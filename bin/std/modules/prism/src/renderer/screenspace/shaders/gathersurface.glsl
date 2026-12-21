@@ -12,7 +12,7 @@
 //
 // The claims follow the table: an entry that counts those of the even frames and those of the odd
 // ones, then two entries a claim, the surface a ray met on the cell.
-PRISM_BUFFER(GatherSurfaceCache) { uvec4 entries[]; } PRISM_BUFFER_INSTANCE(gatherSurfaceCaches);
+PRISM_BUFFER(GatherSurfaceCache) { coherent uvec4 entries[]; } PRISM_BUFFER_INSTANCE(gatherSurfaceCaches);
 
 #define gatherCell(index) prismBuffer(gatherSurfaceCaches, passExtra.y).entries[index]
 
@@ -83,7 +83,7 @@ void gatherClaim(uint cell, uvec4 entry, float count, TraceSurface s)
     uint claimed = ((passExtra.z & 0xffffffu) << 8u) | uint(count);
     if (atomicCompSwap(gatherCell(cell).y, entry.y, claimed) != entry.y)
         return;
-    uint claim = (passExtra.z & 1u) == 0u ? atomicAdd(gatherCell(GatherCells).x, 1u) : atomicAdd(gatherCell(GatherCells).y, 1u);
+    uint claim = (passExtra.w & 2u) == 0u ? atomicAdd(gatherCell(GatherCells).x, 1u) : atomicAdd(gatherCell(GatherCells).y, 1u);
     if (claim >= GatherClaims)
     {
         // A cell without a queue slot still has its original age.
@@ -99,7 +99,7 @@ void gatherClaim(uint cell, uvec4 entry, float count, TraceSurface s)
 uint gatherClaimCount()
 {
     uvec4 counts = gatherCell(GatherCells);
-    return min((passExtra.z & 1u) == 0u ? counts.x : counts.y, GatherClaims);
+    return min((passExtra.w & 2u) == 0u ? counts.x : counts.y, GatherClaims);
 }
 
 // Reads claim `claim` of this frame: its cell and the surface to light. False when the cell has
@@ -139,7 +139,7 @@ uint gatherCellKey(TraceSurface s, inout TraceRandom random)
     uvec3 cell  = uvec3(ivec3(floor(s.position / size + shift)));
     uvec3 side  = uvec3(ivec3(round(s.geometric * 2.0)) + 2);
     uint  key   = tracePcg(cell.x + tracePcg(cell.y + tracePcg(cell.z + tracePcg(side.x + 5u * side.y + 25u * side.z + 125u * floatBitsToUint(size)))));
-    return max(key, 1u);
+    return clamp(key, 1u, TraceNone - 1u);
 }
 
 // Returns the slot and its contents, claiming a free or stale slot on a miss.
@@ -150,7 +150,12 @@ uint gatherCellFind(uint key, out uvec4 entry)
     for (uint i = 0u; i < GatherCellTries; i++)
     {
         uint  index = (key + i) & (GatherCells - 1u);
+        uint observed = atomicAdd(gatherCell(index).x, 0u);
+        if (observed == TraceNone)
+            return TraceNone;
         entry = gatherCell(index);
+        if (entry.x != observed)
+            return TraceNone;
         if (entry.x == key)
             return index;
         if (free == TraceNone && (entry.x == 0u || gatherCellAge(entry.y) > GatherCellStale))
@@ -166,10 +171,16 @@ uint gatherCellFind(uint key, out uvec4 entry)
 
     if (free == TraceNone)
         return TraceNone;
-    uint found = atomicCompSwap(gatherCell(free).x, owner, key);
+    // Reserve the slot before initializing the stamp. Other lanes use the
+    // uncached result while it is reserved, without waiting on this wave.
+    uint found = atomicCompSwap(gatherCell(free).x, owner, TraceNone);
     if (found == owner)
-        gatherCell(free).y = ((passExtra.z - 1u) & 0xffffffu) << 8u;
-    if (found != owner && found != key)
+    {
+        gatherCell(free).yzw = uvec3(((passExtra.z - 1u) & 0xffffffu) << 8u, 0u, 0u);
+        memoryBarrierBuffer();
+        atomicExchange(gatherCell(free).x, key);
+    }
+    else if (found != key)
         return TraceNone;
     entry = gatherCell(free);
     return free;
@@ -178,7 +189,7 @@ uint gatherCellFind(uint key, out uvec4 entry)
 // Returns the light of an entry, and the count of frames it averages: zero when it holds nothing.
 vec3 gatherCellLight(uvec4 entry, out float count)
 {
-    bool kept = passExtra.w != 0u && gatherCellAge(entry.y) <= GatherCellStale;
+    bool kept = (passExtra.w & 1u) != 0u && gatherCellAge(entry.y) <= GatherCellStale;
     count = kept ? float(entry.y & 0xffu) : 0.0;
     return traceUnpackLight(entry.z);
 }

@@ -160,7 +160,7 @@ void main()
 
         vec4 light = fetchTexel(pc.radiance, other, 0);
         WeightedRay sampleRay = WeightedRay(light.rgb, similarity * value / density,
-                                            hit ? length(ray.xyz - position) : parameters.distance, light.a);
+                                            hit ? length(ray.xyz - position) : parameters.distance, abs(light.a));
         float luminance = dot(light.rgb, vec3(0.2126, 0.7152, 0.0722));
         if (luminance > brightest)
         {

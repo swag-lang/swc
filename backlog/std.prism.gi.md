@@ -2520,3 +2520,95 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: a budget-only change respects the new dispatch cap while
   retaining probe lighting, positions and scheduling progress.
 - Related: std.prism.gi.001, std.prism.gi.033
+
+### std.prism.gi.048 — Fit probe trace and update dispatches within device limits
+
+- Evidence: `probeschedule.comp` writes one trace group row and one
+  irradiance or visibility update group per fully scheduled probe.
+  A legal 32 by 16 by 64 grid with two cascades, 64 rays per probe
+  and a budget of 4,194,304 rays can schedule 65,536 full updates.
+  Its atlas fits a 16K device, but those dispatch dimensions exceed
+  a 65,535 group limit. The optional cache also dispatches one X
+  group per 64 ray slots.
+- Next: validate dispatch arguments at, below and above the device
+  limit. Split or reshape large dispatches, or cap per-frame work
+  while advancing the schedule for the remaining probes.
+- Done when: trace, cache and blend dispatches respect the device
+  limits and every scheduled probe completes without starvation.
+- Related: std.prism.gi.033, std.prism.gi.046
+
+### std.prism.gi.050 — Ignore fully masked surfaces when focusing the probe grid
+
+- Evidence: `ProbeFocus` selects the median of CPU visibility rays
+  to place the fine cascade. Its triangle test ignores alpha masking.
+  A front quad with alpha zero and a positive cutoff can therefore
+  capture all 25 focus rays even though the opaque view sees a wall
+  farther away.
+- Next: compare focus depth and fine-grid coverage with the quad removed
+  and with masked-out and surviving alpha controls. Apply the known
+  material cutoff for factor-only masks, and compare textured masks
+  against a focus signal that respects visible depth.
+- Done when: a fully clipped quad does not change the focus or fine
+  cascade placement and visible masked surfaces still contribute.
+- Related: std.prism.gi.031
+
+### std.prism.gi.056 — Apply blended emitter coverage to direct light samples
+
+- Evidence: the emissive table includes BLEND materials, but
+  `traceEmissiveRadiance` checks alpha for MASK only. ReSTIR and
+  secondary direct-light sampling use a shadow segment that stops
+  before the emitter. An unoccluded lit BLEND panel at alpha zero
+  therefore contributes the same direct light as at alpha one.
+- Next: compare alpha zero, one half and one in the endpoint-
+  excluding paths. Apply coverage there, including texture or
+  vertex alpha, and keep the coverage already resolved by ordinary
+  path hits and probe samples that test the emitter itself.
+- Done when: zero-coverage emitters contribute no sampled light,
+  partial coverage has its expected weight, and probe hits count
+  coverage once.
+- Related: std.prism.gi.021, std.prism.gi.023, std.prism.materials.003
+
+### std.prism.gi.057 — Use consistent one-sided emitter facing under shear
+
+- Evidence: `RayScene.addLights` orients emitter triangles using
+  the forward-transformed vertex normals. `traceSurface` aligns
+  its geometric normal to the inverse-transpose shading normal.
+  For a triangle facing +Z with an authored normal proportional
+  to (1, 0, 1), a shear x' = x + 2z leaves its winding unchanged
+  but makes the two paths treat opposite sides as emissive.
+- Next: compare light-table samples, ordinary probe hits and raster
+  facing on both sides of the same sheared emitter. Use a shared
+  geometric facing rule and verify identity and double-sided controls.
+- Done when: each path agrees on which side emits while retaining
+  the authored normal for shading.
+- Related: std.prism.gi.023, std.prism.gi.027
+
+### std.prism.gi.058 — Test ReSTIR neighbors at their actual receiver positions
+
+- Evidence: `restir.comp` reconstructs each spatial tap by
+  extrapolating adjacent normalized rays and multiplying by radial
+  depth. With a 165-degree field of view at 1080 by 1080, a valid
+  startup tap 17 pixels from a receiver five meters away can land
+  about 0.093 meters off the receiver plane, beyond the 0.05-meter
+  support tolerance even though the geometry is coplanar.
+- Next: compare wide and standard field-of-view renders of a sloped
+  plane. Use the actual stored receiver position or the exact
+  tap ray for the support test.
+- Done when: the filter retains coplanar neighbors across the view
+  and still rejects samples from a separate surface.
+- Related: std.prism.gi.023, std.prism.gi.044
+
+### std.prism.gi.059 — Avoid dropping compatible directional priors at cell midpoints
+
+- Evidence: `worldGatherPrior` searches only one neighbor direction
+  per axis, selected by which half contains the query. A mature
+  coplanar entry at X=0.241 has about 0.916 support for a query at
+  X=0.119, but the +X cell is skipped. At X=0.121 the same entry
+  can immediately guide the rays. The support radius exceeds the
+  0.24-meter cell width.
+- Next: sweep a receiver through the midpoint and compare the
+  available prior and guiding weights. Bound cell visits by whether
+  they can still improve support and avoid duplicate probes.
+- Done when: crossing a cell midpoint does not discard an otherwise
+  compatible observation, within a measured lookup budget.
+- Related: std.prism.gi.029

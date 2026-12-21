@@ -8,7 +8,8 @@
 const uint RadianceCacheCapacity = 4096u;
 const uint RadianceCacheEmpty    = 0u;
 const uint RadianceCacheLocked   = 1u;
-const uint RadianceCacheReady    = 2u;
+const uint RadianceCacheReady    = 2u; // Plus the last publication frame.
+const uint RadianceCacheLifetime = 64u;
 const uint RadianceCacheSamples  = 4096u;
 const uint RadianceCacheProbeLimit = 16u;
 const float RadianceCacheScale   = 256.0;
@@ -30,6 +31,12 @@ uint radianceCacheHash(ivec3 cell)
     return result;
 }
 
+uint radianceCacheFirst(uint frame)
+{
+    uint edited = max(probeVolumeTexel(16u).y, uint(uintBitsToFloat(probeVolumeTexel(4u).w)));
+    return RadianceCacheReady + max(edited, frame - min(frame, RadianceCacheLifetime));
+}
+
 bool radianceCacheLookup(uint table, ivec3 cell, out vec3 radiance)
 {
     radiance = vec3(0.0);
@@ -38,8 +45,10 @@ bool radianceCacheLookup(uint table, ivec3 cell, out vec3 radiance)
     {
         uint slot = (base + offset) & (RadianceCacheCapacity - 1u);
         uvec4 address = prismBuffer(radianceCacheBuffers, table).texels[slot * 2u];
-        if (address.w != RadianceCacheReady)
+        if (address.w == RadianceCacheEmpty)
             return false;
+        if (address.w < radianceCacheFirst(probeVolumeTexel(1u).w))
+            continue;
         if (all(equal(ivec3(address.xyz), cell)))
         {
             uvec4 value = prismBuffer(radianceCacheBuffers, table).texels[slot * 2u + 1u];
@@ -53,63 +62,89 @@ bool radianceCacheLookup(uint table, ivec3 cell, out vec3 radiance)
     return false;
 }
 
-void radianceCacheAccumulate(uint table, uint valueIndex, vec3 radiance)
+// Claim a matching entry, an empty slot or the oldest entry in a full
+// window. Never spin on a writer that may be executing in the same wave.
+void radianceCacheUpdate(uint table, ivec3 cell, uvec4 observation)
 {
-    uvec4 value = prismBuffer(radianceCacheBuffers, table).texels[valueIndex];
-    uint count = value.w;
-    if (count >= RadianceCacheSamples)
-    {
-        value.xyz /= 2u;
-        count /= 2u;
-    }
-
-    uvec3 fixedRadiance = uvec3(round(clamp(radiance, vec3(0.0), vec3(64.0)) * RadianceCacheScale));
-    value.xyz += fixedRadiance;
-    value.w = count + 1u;
-    prismBuffer(radianceCacheBuffers, table).texels[valueIndex] = value;
-}
-
-void radianceCacheUpdate(uint table, ivec3 cell, vec3 radiance)
-{
+    uint frame = probeVolumeTexel(1u).w;
+    uint stamp = RadianceCacheReady + frame;
+    uint first = radianceCacheFirst(frame);
     uint base = radianceCacheHash(cell) & (RadianceCacheCapacity - 1u);
-    for (uint offset = 0u; offset < RadianceCacheProbeLimit; offset++)
+    uint candidate = 0u;
+    uint previous = stamp;
+    bool matched = false;
+    for (uint offset = 0u; offset < RadianceCacheProbeLimit; ++offset)
     {
-        uint slot = (base + offset) & (RadianceCacheCapacity - 1u);
-        uint addressIndex = slot * 2u;
-        uint state = atomicAdd(prismBuffer(radianceCacheBuffers, table).texels[addressIndex].w, 0u);
-        if (state == RadianceCacheEmpty)
-        {
-            uint previous = atomicCompSwap(prismBuffer(radianceCacheBuffers, table).texels[addressIndex].w, RadianceCacheEmpty, RadianceCacheLocked);
-            if (previous == RadianceCacheEmpty)
-            {
-                prismBuffer(radianceCacheBuffers, table).texels[addressIndex].xyz = uvec3(cell);
-                prismBuffer(radianceCacheBuffers, table).texels[addressIndex + 1u] = uvec4(0u);
-                radianceCacheAccumulate(table, addressIndex + 1u, radiance);
-                memoryBarrierBuffer();
-                atomicExchange(prismBuffer(radianceCacheBuffers, table).texels[addressIndex].w, RadianceCacheReady);
-                return;
-            }
-
-            state = previous;
-        }
-
-        // The owner can be a lane in the same subgroup. Drop this contended sample so no lane
-        // waits for the owner and no second entry can claim the unpublished cell.
+        uint address = ((base + offset) & (RadianceCacheCapacity - 1u)) * 2u;
+        uint state = atomicAdd(prismBuffer(radianceCacheBuffers, table).texels[address].w, 0u);
         if (state == RadianceCacheLocked)
             return;
-
-        if (state == RadianceCacheReady && all(equal(ivec3(prismBuffer(radianceCacheBuffers, table).texels[addressIndex].xyz), cell)))
+        if (state >= first && all(equal(ivec3(prismBuffer(radianceCacheBuffers, table).texels[address].xyz), cell)))
         {
-            uint previous = atomicCompSwap(prismBuffer(radianceCacheBuffers, table).texels[addressIndex].w, RadianceCacheReady, RadianceCacheLocked);
-            if (previous == RadianceCacheReady)
-            {
-                radianceCacheAccumulate(table, addressIndex + 1u, radiance);
-                memoryBarrierBuffer();
-                atomicExchange(prismBuffer(radianceCacheBuffers, table).texels[addressIndex].w, RadianceCacheReady);
-            }
-            return;
+            matched = true;
+            candidate = address;
+            previous = state;
+            break;
         }
+        if (state < previous)
+        {
+            candidate = address;
+            previous = state;
+        }
+        if (state == RadianceCacheEmpty)
+            break;
     }
+    if (!matched && previous == stamp)
+        return;
+    if (atomicCompSwap(prismBuffer(radianceCacheBuffers, table).texels[candidate].w, previous, RadianceCacheLocked) != previous)
+        return;
+    uvec4 value = uvec4(0u);
+    if (matched)
+    {
+        value = prismBuffer(radianceCacheBuffers, table).texels[candidate + 1u];
+        if (value.w >= RadianceCacheSamples)
+            value /= 2u;
+    }
+    else
+        prismBuffer(radianceCacheBuffers, table).texels[candidate].xyz = uvec3(cell);
+    prismBuffer(radianceCacheBuffers, table).texels[candidate + 1u] = value + observation;
+    memoryBarrierBuffer();
+    atomicExchange(prismBuffer(radianceCacheBuffers, table).texels[candidate].w, stamp);
+}
+
+// Both writers use 64 lanes. Even misses reach the barriers. A local
+// hash collision between distinct keys falls back to a separate update.
+shared uint cacheOwners[64];
+shared ivec3 cacheKeys[64];
+shared uvec4 cacheSums[64];
+bool cacheHit = false;
+ivec3 cacheCell = ivec3(0);
+vec3 cacheLight = vec3(0.0);
+
+void radianceCachePublish(uint table)
+{
+    uint lane = gl_LocalInvocationIndex;
+    uint bin = radianceCacheHash(cacheCell) & 63u;
+    cacheOwners[lane] = 64u;
+    cacheKeys[lane] = cacheCell;
+    cacheSums[lane] = uvec4(0u);
+    barrier();
+    if (cacheHit)
+        atomicMin(cacheOwners[bin], lane);
+    barrier();
+    uint owner = cacheOwners[bin];
+    uvec3 fixedLight = uvec3(round(clamp(cacheLight, vec3(0.0), vec3(64.0)) * RadianceCacheScale));
+    bool joined = cacheHit && all(equal(cacheKeys[min(owner, 63u)], cacheCell));
+    if (joined)
+    {
+        atomicAdd(cacheSums[bin].x, fixedLight.x);
+        atomicAdd(cacheSums[bin].y, fixedLight.y);
+        atomicAdd(cacheSums[bin].z, fixedLight.z);
+        atomicAdd(cacheSums[bin].w, 1u);
+    }
+    barrier();
+    if (cacheHit && (!joined || owner == lane))
+        radianceCacheUpdate(table, cacheCell, joined ? cacheSums[bin] : uvec4(fixedLight, 1u));
 }
 
 #endif

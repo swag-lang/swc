@@ -247,9 +247,10 @@ vec4 traceGlassReflection(uvec2 cell, out vec4 motion)
             // even when the camera and both placements see no change at the center of the pane.
             motion = glassReprojection(receiver, glassVirtualPoint(receiver, surface.position), identity);
         }
-        if (surface.unlit)
+        bool shaded = surface.front || (traceMaterialFlags(surface.material) & TraceMaterialDoubleSided) != 0u;
+        if (shaded && surface.unlit)
             radiance = surface.baseColor;
-        else if (surface.front || (traceMaterialFlags(surface.material) & TraceMaterialDoubleSided) != 0u)
+        else if (shaded)
         {
             traceGuard = vec4(surface.geometric, 1.0);
             radiance = glassDirectLight(surface, -reflected) + reflectedIndirectLight(surface, -reflected);

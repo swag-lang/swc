@@ -23,7 +23,7 @@ const float HalfMax = 60000.0;
 const uint MirrorEmitterDraws = 16u;
 const uint BroadEmitterDraws = 8u;
 
-void main()
+void traceReflection()
 {
     TracedReflectionParameters parameters = TRACED_REFLECTION_PARAMETERS(passTables.w);
     ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
@@ -84,10 +84,12 @@ void main()
     traceThroughGlass = false;
     traceGuard    = vec4(0.0);
     vec3 pane = traceThinGlassTransmission(hit.t, l);
+    // Negative alpha marks a path the opaque screen history cannot reproduce.
+    bool tinted = any(notEqual(pane, vec3(1.0)));
     if (hit.instance == TraceNone)
     {
         imageStore(IMAGE_RGBA32F(passParams.x), cell, vec4(l, 0.0));
-        imageStore(IMAGE_RGBA16F(passParams.y), cell, vec4(min(traceEnvironmentRadiance(l) * pane, vec3(HalfMax)), 1.0));
+        imageStore(IMAGE_RGBA16F(passParams.y), cell, vec4(min(traceEnvironmentRadiance(l) * pane, vec3(HalfMax)), tinted ? -1.0 : 1.0));
         return;
     }
 
@@ -97,8 +99,8 @@ void main()
     float footprint = (depth + hit.t) * pixelAngle + hit.t * min(0.1 * alpha, 0.02);
     TraceSurface s = traceSurface(hit, l, false, footprint);
     vec3 radiance  = vec3(0.0);
-    bool shaded = s.unlit || s.front || (traceMaterialFlags(s.material) & TraceMaterialDoubleSided) != 0u;
-    if (s.unlit)
+    bool shaded = s.front || (traceMaterialFlags(s.material) & TraceMaterialDoubleSided) != 0u;
+    if (shaded && s.unlit)
         radiance = s.baseColor;
     else if (shaded)
     {
@@ -115,9 +117,14 @@ void main()
 
     // Let reflected hits improve the persistent cache used by the probe and reflection bounces.
     if (passParams.w != 0xffffffffu && shaded)
-        radianceCacheUpdate(passParams.w, radianceCacheCell(s.position), radiance);
+    {
+        cacheHit = true;
+        cacheCell = radianceCacheCell(s.position);
+        cacheLight = radiance;
+    }
 
     // Whether the screen shows the hit, as its tracer would find it.
+    covered = covered && !tinted && shaded;
     if (covered)
     {
         vec3 projected = projectWorld(view, s.position);
@@ -132,5 +139,13 @@ void main()
 
     float screenConfidence = covered ? specularHistoryConfidence(view.camera.xyz - s.position, l, s.roughness, s.unlit ? 0.0 : s.metallic) : 0.0;
     imageStore(IMAGE_RGBA32F(passParams.x), cell, vec4(s.position, 1.0));
-    imageStore(IMAGE_RGBA16F(passParams.y), cell, vec4(min(radiance * pane, vec3(HalfMax)), 1.0 - screenConfidence));
+    imageStore(IMAGE_RGBA16F(passParams.y), cell, vec4(min(radiance * pane, vec3(HalfMax)), tinted ? -1.0 : 1.0 - screenConfidence));
+}
+
+void main()
+{
+    traceReflection();
+    // Display gain must never feed back into physical probe lighting.
+    if (passParams.w != 0xffffffffu && passParams.z != 0u && probeParams().z == 1.0)
+        radianceCachePublish(passParams.w);
 }

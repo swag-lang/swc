@@ -242,6 +242,7 @@ struct ScreenOpaqueCopyConstants
 // invalid resources name what the frame does not compute.
 struct ScreenLightingInputs
 {
+    depthPyramid:     GraphResource     // Complete opaque depth, when rays requested its reduction.
     occlusion:        GraphResource     // World bent normal and ambient visibility.
     reflections:      GraphResource     // Reflected light and the share of the lobe its hits cover.
     diffuse:          GraphResource     // Diffuse light and the share of the hemisphere its hits cover, or that the final gather replaces.
@@ -403,6 +404,7 @@ struct ScreenSpaceLighting
     using pipelines:         ScreenSpacePipelines
     prepared:                bool
     fogDispatches:           [5] ScreenDispatch
+    clearDepth:              f32                // Linear depth of the last clear sample.
     fogBounds:               Vector2            // Depth bounds of the last injected grid.
     fogFrame:                FogFrame           // The fog of the frame declared before its injection.
     fogCompose:              FogComposePass
@@ -443,6 +445,7 @@ struct ScreenSpaceLighting
     surfaceCache:            BufferHandle     // Light at the surfaces the gather meets, by world cell, kept from frame to frame.
     surfaceEntry:            Descriptor
     surfaceFrame:            u32
+    claimParity:             u32     // Changes only when a refresh clears the other queue.
     diagnostics:             GraphResource
     shadowToward:            Vector3     // Direction toward the light of the previous traced shadow, whose history a move of the light drops.
 }
@@ -986,6 +989,7 @@ impl ScreenSpaceLighting
         .surfaceEntry = {}
         .surfaceCache = {}
         .surfaceFrame = 0
+        .claimParity  = 0
         device.destroyBuffer(.views)
         .prepared = false
     }
@@ -1019,9 +1023,10 @@ impl ScreenSpaceLighting
         record.viewport               = {cast(f32, temporal.width), cast(f32, temporal.height), 1 / cast(f32, temporal.width), 1 / cast(f32, temporal.height)}
         record.jitter                 = {temporal.jitter.x, temporal.jitter.y, temporal.previousJitter.x, temporal.previousJitter.y}
         record.camera                 = {eye.x, eye.y, eye.z, cast(f32, temporal.frameIndex % 65536)}
-        record.exposure               = {temporal.exposure, temporal.previousExposure, temporal.exposure / Math.max(temporal.previousExposure, 1e-8), 0}
+        record.exposure               = {temporal.exposure, temporal.previousExposure, temporal.exposure / Math.max(temporal.previousExposure, 1e-8), .clearDepth}
         record.samplers               = [.nearest.index, .linear.index, cast #bit (u32, .fogBounds.x), cast #bit (u32, .fogBounds.y)]
         try device.writeBuffer(.views, 0, Swag.makeSlice(cast([*] const u8, ref record), #sizeof(ScreenView)))
+        .clearDepth = record.projection.w / (1 + record.projection.z)
     }
 
     // Returns the guide of the signals of `size`, adding its dispatch to `dispatches` the first
@@ -1224,6 +1229,8 @@ impl ScreenSpaceLighting
                 break
             }
         }
+
+        result.depthPyramid = hzb
 
         // A camera cut, told from the depth history, drops every history of the frame.
         if depthValid
@@ -1683,7 +1690,7 @@ private impl ScreenSpaceLighting
             worldCache = graph.importBuffer("world directional radiance", .worldGatherCache)
             graph.read(placement, worldCache)
             prepareProbes.constants[Extra / 4]     = .worldGatherDescriptor.index
-            prepareProbes.constants[Extra / 4 + 1] = .surfaceFrame
+            prepareProbes.constants[Extra / 4 + 1] = .probes.age
             prepareProbes.constants[Extra / 4 + 2] = .probes.edited
         }
 
@@ -1722,7 +1729,8 @@ private impl ScreenSpaceLighting
 
         dispatch.constants[Extra / 4 + 1] = .surfaceEntry.index
         dispatch.constants[Extra / 4 + 2] = .surfaceFrame
-        dispatch.constants[Extra / 4 + 3] = .previousDepthValid ? 1 : 0
+        .claimParity ^= 2
+        dispatch.constants[Extra / 4 + 3] = .claimParity | cast(u32, .previousDepthValid)
         let cells = graph.importBuffer("gather surface cache", .surfaceCache)
         graph.write(pass, cells)
 
@@ -1753,7 +1761,7 @@ private impl ScreenSpaceLighting
         var refresh = ScreenDispatch.of(.gatherRefreshPipeline, constants, width, height)
         refresh.constants[Extra / 4 + 1] = .surfaceEntry.index
         refresh.constants[Extra / 4 + 2] = .surfaceFrame
-        refresh.constants[Extra / 4 + 3] = .previousDepthValid ? 1 : 0
+        refresh.constants[Extra / 4 + 3] = .claimParity | cast(u32, .previousDepthValid)
         refresh.groupsX                  = GatherClaims / 64
         refresh.groupsY                  = 1
         .dispatches.add(refresh)
@@ -1779,7 +1787,7 @@ private impl ScreenSpaceLighting
             let update = graph.addPass("world gather update", .Compute)
             graph.read(update, atlas.current)
             graph.write(update, worldCache)
-            let publishConstants: [4] u32 = [0, .worldGatherDescriptor.index, .surfaceFrame, .probes.edited]
+            let publishConstants: [4] u32 = [0, .worldGatherDescriptor.index, .probes.age, .probes.edited]
             var publish = ScreenDispatch.of(.worldGatherPipeline, publishConstants, width, height)
             publish.groupsX = dispatch.groupsX
             publish.groupsY = dispatch.groupsY

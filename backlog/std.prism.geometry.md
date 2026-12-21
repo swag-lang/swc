@@ -699,3 +699,92 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: cone rejection preserves coverage of decoded pages and
   still rejects ordinary clusters whose decoded faces all point away.
 - Related: std.prism.geometry.005, std.prism.geometry.009
+
+### std.prism.geometry.011 — Reuse the desired camera cut for CPU cluster draws
+
+- Evidence: `wantedMeshClusters` computes the visible cut to check its
+  index count against the classic level. On the drawing path,
+  `residentMeshClusters` then recomputes the same projected errors and
+  parent propagation before applying the residency filter. The demand
+  path already derives the resident cut from the computed desired cut.
+- Next: filter the existing camera cut for residency before generating the
+  draw list. Compare cluster IDs, index counts and the classic fallback
+  through partial residency, with GPU cluster culling disabled.
+- Done when: both camera cuts and fallback decisions match and the CPU
+  performs projection and error propagation once per accepted instance.
+- Related: std.prism.geometry.001, std.prism.geometry.006
+
+### std.prism.geometry.012 — Keep closed components intact during mesh simplification
+
+- Evidence: `MeshSimplifier.keepsTopology` checks the number of incident
+  faces and common neighbor vertices, without checking edges shared by
+  the two vertex links. On a regular tetrahedron, an edge collapse can
+  pass both that test and the normal flip check. It deletes two faces
+  and leaves the other two on top of each other with opposite winding.
+- Next: test a tetrahedron in the simplifier and small closed components
+  in a larger cooked primitive. Reject collapses whose common link
+  includes the edge between the common neighbors. Keep ordinary sphere
+  and grid reductions as controls.
+- Done when: the collapse preserves closed topology and cannot create
+  duplicate surviving faces, while ordinary reductions still reach
+  their existing triangle targets within the error budget.
+- Related: std.prism.geometry.001, std.prism.streaming.001
+
+### std.prism.geometry.013 — Defer fine classic cuts when publishing a paged cook
+
+- Evidence: a cold paged cook runs `ClusterLevel.cook` and copies every
+  merged classic cut into its delivery. The successful cache write
+  stores the hierarchy alone. The upload stops at the proxy while
+  reopening that pack, and finer classic cuts are merged again from
+  pages if requested later.
+- Next: use the hierarchy to describe all available cuts and materialize
+  only the cuts needed for initial publication. Keep the complete
+  in-memory fallback when the pack cannot be published or reopened.
+- Done when: a successful cold cook reaches its first drawable cut with
+  less decode and copy work, and later classic cuts match the warm
+  pack path and the existing in-memory fallback.
+- Related: std.prism.geometry.001, std.prism.streaming.003
+
+### std.prism.geometry.014 — Restore cluster draws after a transient page failure
+
+- Evidence: a failed cluster read sets `clustersFailed` on the mesh,
+  switching CPU and GPU cuts to classic geometry. The flag survives a
+  successful pack reopen or recook. `installHeader` adopts the new
+  pack without resetting the failure or replacing an existing DAG.
+- Next: fail one read on a valid paged mesh and reopen the pack.
+  Reset the disabled state only once the replacement hierarchy is
+  validated and old residency references are retired. Compare a
+  persistent failure as a retry-throttling control.
+- Done when: classic fallback stays drawable during the failure and
+  the same mesh can return to cluster draws after recovery.
+- Related: std.prism.geometry.006, std.prism.streaming.013
+
+### std.prism.geometry.018 — Rebuild instance hierarchies when internal bounds spread
+
+- Evidence: `InstanceTree` measures refit quality only by the sum of
+  leaf areas. Moving a compact leaf to the other side of a scene
+  need not enlarge that leaf, but its parent can now span the view.
+  The GPU then descends an otherwise irrelevant branch without
+  triggering the rebuild threshold.
+- Next: move a 64-slot leaf across a scene with two large branches.
+  Compare a rebuild metric that includes internal area or overlap
+  against the existing metric using the GPU node-test counters.
+- Done when: visibility agrees with the refit-only path and traversal
+  plus rebuild work drops on the moved-leaf case without regressing
+  ordinary clustered motion.
+- Related: std.prism.geometry.007
+
+### std.prism.geometry.019 — Preserve world-cell fades through GPU cluster draws
+
+- Evidence: draw preparation carries the signed cell fade into
+  indexed draw state but lets cell-fading draws onto the mesh-task
+  path, which sets `levelFade` to zero. The GPU cluster cut likewise
+  queues those draws without a cell-fade check. During a proxy-to-
+  detail transition, both sides can render full coverage.
+- Next: compare indexed, mesh-shader and GPU-cut paths at half
+  progress with a resident packed cut. Keep fading draws on a
+  route that honors the mask or carry the signed fade into GPU
+  draw records.
+- Done when: proxy and detailed draws retain complementary coverage
+  throughout the transition in all supported routes.
+- Related: std.prism.geometry.003, std.prism.geometry.006

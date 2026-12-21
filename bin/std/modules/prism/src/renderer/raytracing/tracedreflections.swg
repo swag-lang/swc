@@ -40,6 +40,7 @@ struct TracedReflectionComposeConstants
     signal:     u32
     screen:     u32
     composed:   u32
+    radiance:   u32
 }
 
 // Records the trace of the traced reflections, whose push constants are those of the traced
@@ -360,6 +361,8 @@ impl TracedReflections
         {
             compose.bind(#offsetof(TracedReflectionComposeConstants.screen), reflections, .Texture)
             graph.read(composing, reflections)
+            compose.bind(#offsetof(TracedReflectionComposeConstants.radiance), radiance, .Texture)
+            graph.read(composing, radiance)
         }
 
         graph.write(composing, composed)

@@ -261,8 +261,8 @@ are also available.
   execute or load. A Flow or Paged layout can be chosen for reflowable chapters; fixed-layout
   pages use their authored viewport and a mixed spine returns to Flow for reflowable chapters.
   Book and chapter search, a session bookmark, same-book reading-position resume and authored
-  Media Overlay audio are available. Two-page spreads, visual cue tracking and print-page labels
-  are not.
+  Media Overlay audio are available. Declared narration tracks are extracted on first playback.
+  Two-page spreads, visual cue tracking and print-page labels remain planned.
   The lens also selects compact (520 px), comfortable (680 px) and wide (900 px) default
   reading columns. Zoom and column changes retain the visible text passage instead of its old
   pixel scroll position; authored CSS keeps priority. These choices last for the open book.

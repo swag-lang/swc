@@ -319,11 +319,10 @@ void main()
     }
     else
     {
-        // The background moves with the camera: reproject its direction, and its point on the far
-        // plane for the depth it had.
-        vec3 world = worldPosition(view, jittered, 1.0);
+        // The sky is at infinity. Its previous depth is the clear value even
+        // when the finite far-plane point would turn beyond that plane.
         motion = uv - previousBackgroundCoordinates(view, jittered);
-        expectedDepth = previousDepth(view, world);
+        expectedDepth = view.exposure.w;
     }
 
     // The reactive mask: the change the transparent draws make to the neighborhood, or the mask the
@@ -369,12 +368,13 @@ void main()
     // layers, but a moving foreground can still uncover the receiver.
     // Test the footprint at the projected output center. A single visible
     // tap preserves a subpixel gap across jitter phases.
-    if (valid && inFrame && rotating)
+    if (valid && inFrame && (rotating || (moving && centerDepth >= 1.0)))
     {
         vec2 halfTexel = 0.5 / vec2(textureExtent(pc.previousDepth, 0));
         vec2 raster = clamp(previous + 0.5 * view.jitter.zw, halfTexel, 1.0 - halfTexel);
         vec4 depths = textureGather(prismTexture2D(previous, pc.previousDepth, view.samplers.x), raster);
-        support = any(greaterThanEqual(depths, vec4(expectedDepth * (1.0 - pc.depthTolerance)))) ? 1.0 : 0.0;
+        float tolerance = centerDepth >= 1.0 ? 1e-6 : pc.depthTolerance;
+        support = any(greaterThanEqual(depths, vec4(expectedDepth * (1.0 - tolerance)))) ? 1.0 : 0.0;
     }
     else if (valid && inFrame &&
              all(greaterThanEqual(previousDepthUV, vec2(0.0))) && all(lessThan(previousDepthUV, vec2(1.0))))

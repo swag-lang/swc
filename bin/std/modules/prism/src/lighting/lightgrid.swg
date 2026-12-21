@@ -1052,7 +1052,6 @@ internal impl LightGrid
         let tiles = .tilesX + .tilesY
         .buildWords.clear()
         .indexCapacity = 0
-        var pairs = 0_u32
         for slice in .slices
         {
             var count = 0_u32
@@ -1064,8 +1063,7 @@ internal impl LightGrid
                 count += 1
             }
 
-            .buildWords.add([bits(slice.near), bits(slice.far), pairs, count])
-            pairs += count
+            .buildWords.add([bits(slice.near), bits(slice.far), 0_u32, count])
         }
 
         for slice in .slices
@@ -1083,8 +1081,71 @@ internal impl LightGrid
                              bits(p.x), bits(p.y), bits(p.z), bits(p.w), .localLights[index]])
         }
 
-        for slice in .slices
+        // Bin sparse slices in 8 by 8 tiles. Keep the compact linear list
+        // for small slices and for lights covering many bins.
+        let base    = .buildWords.count
+        let columns = (.tilesX + 7) / 8
+        let bins    = columns * ((.tilesY + 7) / 8)
+        for ref slice, number in .slices
         {
+            let header = number * 4 + 2
+            let count  = .buildWords[header + 1]
+            let first  = cast(u32, (.buildWords.count - base) / 2)
+            .buildWords[header] = first
+            if count >= 32 and bins > 1
+            {
+                slice.counts.resize(bins)
+                slice.counts.fill(0)
+                var copies = 0_u64
+                for rect in slice.rects where rect != NoTiles
+                {
+                    for y in ((rect >> 19) & 31) to (rect >> 27)
+                    {
+                        for x in ((rect >> 3) & 31) to ((rect >> 11) & 31)
+                        {
+                            slice.counts[y * columns + x] += 1
+                            copies += 1
+                        }
+                    }
+
+                    if copies > cast(u64, count) * 4
+                    {
+                        break
+                    }
+                }
+
+                if copies <= cast(u64, count) * 4
+                {
+                    .buildWords[header + 1] = Swag.U32.Max
+                    var cursor = first + bins
+                    for ref size in slice.counts
+                    {
+                        .buildWords.add([cursor, deref size])
+                        let next = cursor + deref size
+                        deref size = cursor
+                        cursor = next
+                    }
+
+                    .buildWords.resize(.buildWords.count + copies * 2)
+                    for rect, index in slice.rects where rect != NoTiles
+                    {
+                        for y in ((rect >> 19) & 31) to (rect >> 27)
+                        {
+                            for x in ((rect >> 3) & 31) to ((rect >> 11) & 31)
+                            {
+                                let bin = y * columns + x
+                                let at  = base + cast(u64, slice.counts[bin]) * 2
+                                .buildWords[at]     = slice.lights[index]
+                                .buildWords[at + 1] = rect
+                                slice.counts[bin] += 1
+                            }
+                        }
+                    }
+
+                    continue
+                }
+            }
+
             for rect, index in slice.rects where rect != NoTiles
             {
                 .buildWords.add([slice.lights[index], rect])

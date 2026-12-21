@@ -492,10 +492,25 @@ void rasterize(RasterTriangle t, VisibilityDraw draw, uint firstIndex, uint tria
     uint  payload = visibilityPayload(chunk, local, t.front);
     uint  drawn   = 0u;
     float inverse = 1.0 / float(area);
+#ifdef VISIBILITY_RASTER_MASKED
+    for (int qy = t.first.y & ~1; qy <= t.last.y; qy += 2)
+    for (int qx = t.first.x & ~1; qx <= t.last.x; qx += 2)
+    {
+        ivec2 quad = ivec2(qx, qy);
+        vec2 origin, right, below;
+        bool ready = false;
+        for (int lane = 0; lane < 4; ++lane)
+        {
+            int x = qx + (lane & 1);
+            int y = qy + (lane >> 1);
+            if (x < t.first.x || x > t.last.x || y < t.first.y || y > t.last.y)
+                continue;
+#else
     for (int y = t.first.y; y <= t.last.y; ++y)
     {
         for (int x = t.first.x; x <= t.last.x; ++x)
         {
+#endif
             ivec2 center = ivec2(x, y) << SubpixelBits;
             int   wa     = edgeAt(b, c, center);
             int   wb     = edgeAt(c, a, center);
@@ -504,13 +519,16 @@ void rasterize(RasterTriangle t, VisibilityDraw draw, uint firstIndex, uint tria
                 continue;
 
 #ifdef VISIBILITY_RASTER_MASKED
-            // The coordinates of the pixel center, and their differences across its pixel quad
-            // from its first pixel, as the hardware's quad derivatives take them.
-            ivec2 quad   = ivec2(x, y) & ~1;
-            vec2  uv     = maskCoordinates(t.clips, coordinates, ivec2(x, y), size);
-            vec2  origin = maskCoordinates(t.clips, coordinates, quad, size);
-            vec2  right  = maskCoordinates(t.clips, coordinates, quad + ivec2(1, 0), size);
-            vec2  below  = maskCoordinates(t.clips, coordinates, quad + ivec2(0, 1), size);
+            // Compute gradients once, on the first covered lane of the quad.
+            if (!ready)
+            {
+                origin = maskCoordinates(t.clips, coordinates, quad, size);
+                right  = maskCoordinates(t.clips, coordinates, quad + ivec2(1, 0), size);
+                below  = maskCoordinates(t.clips, coordinates, quad + ivec2(0, 1), size);
+                ready = true;
+            }
+            vec2 uv = lane == 0 ? origin : lane == 1 ? right : lane == 2 ? below :
+                      maskCoordinates(t.clips, coordinates, ivec2(x, y), size);
             if (!visibilityMaskCovers(push.materialTable, draw.material, uv, right - origin, below - origin, levelBias))
                 continue;
 #endif

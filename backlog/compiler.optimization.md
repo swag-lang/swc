@@ -891,6 +891,15 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   at least 128 such calls, accounting for 862,180 bytes with adjacent stack adjustments.
   Measure bounded lifecycle loops and shared cleanup separately. Use valid DOCX files and
   early and late failure paths to check load time, drop order, and stack use.
+- The Scope reader now scans the first section into a `PageLayout` and lends its one `Reader`
+  to the fallible body projection. A same-compiler Linux Release build of Scope drops from
+  51,654,312 to 50,650,936 bytes. `Document.loadProjection` goes from 1,122,207 to 106,320
+  code bytes and its `String.opDrop` call sites from 53,096 to 7,250. The projection helper
+  adds 6,559 bytes. Eight alternating pairs per document in a CPU-pinned process produce
+  identical HTML and tracked-change output. Median paired load times improve by 6--25% on
+  three fixtures, vary by +0.15% on the large Internet Governance report, and vary by +2.00%
+  on Christmas Carol, with its individual pairs ranging from -2.83% to +5.98%. The fixed-array
+  expansion still applies in other callers.
 - Lifecycle loop proof. A native Linux Release fixture with a 63-element drop verifies
   the call count, aggregate values, and element order. The unrolled array drop emits
   761 code bytes, the counted loop 55 bytes, and groups of seven with a dynamic tail

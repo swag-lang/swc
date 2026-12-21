@@ -1172,9 +1172,7 @@ internal impl Renderer
     mtd declareViewOpaqueDepth(d: *ViewDraw) fail
     {
         let passes          = unwrap d.passes
-        let depthFeedback   = ref passes.depthFeedback
         let depthPass       = ref passes.depthPass
-        let depthReadback   = ref passes.depthReadback
         let recorders       = ref passes.recorders
         let secondDepthPass = ref passes.secondDepthPass
         let inputTextures   = d.inputs.toSlice()
@@ -1244,24 +1242,6 @@ internal impl Renderer
             if d.virtualSlot != VirtualShadowMaps.NoSlot
             {
                 try me.declareVirtualPages(d)
-            }
-
-            if d.depthSlot
-            {
-                let depth          = d.gbuffer.isValid() ? d.gbuffer : d.sceneColor
-                let output         = .importBuffer("streaming depth tiles", d.depthSlot.output)
-                let readbackTarget = .importBuffer("streaming depth readback", d.depthSlot.readback, .CopyDest)
-                let reduce         = .addPass("streaming depth tiles", .Compute)
-                .use(reduce, depth, .DepthRead)
-                .write(reduce, output)
-                deref depthFeedback = {pipeline: me.streamDepth, sampler: me.defaultEntry, depth, output, slot: d.depthSlot}
-                recorders.add(depthFeedback)
-
-                let copy = .addPass("streaming depth readback", .Copy)
-                .use(copy, output, .CopySource)
-                .use(copy, readbackTarget, .CopyDest)
-                deref depthReadback = {output, target: readbackTarget, slot: d.depthSlot, copy: true}
-                recorders.add(depthReadback)
             }
         }
     }
@@ -1360,6 +1340,54 @@ internal impl Renderer
                     recorders.add(glassHistory)
                     recorders.add(glassSpatial)
                 }
+            }
+
+            if d.depthSlot
+            {
+                let depthFeedback = ref passes.depthFeedback
+                let depthReadback = ref passes.depthReadback
+                var depth         = d.gbuffer.isValid() ? d.gbuffer : d.sceneColor
+                // The early culling pyramid may omit second-phase draws.
+                // Only consume a chain reduced from the complete opaque depth.
+                var pyramid = forwardPass.screenLighting.depthPyramid
+                if not pyramid.isValid() and me.meshOcclusionFor(d.screenSpace)
+                {
+                    pyramid = me.gpuCulling.depthPyramid
+                }
+
+                var shift = 0_u32
+                if pyramid.isValid()
+                {
+                    let levels = HzbLayout.of(d.width, d.height).levels
+                    let tile   = d.depthSlot.snapshot.layout.tile
+                    while shift < levels and ((tile >> shift) & 1) == 0
+                    {
+                        shift += 1
+                    }
+                }
+
+                let output         = .importBuffer("streaming depth tiles", d.depthSlot.output)
+                let readbackTarget = .importBuffer("streaming depth readback", d.depthSlot.readback, .CopyDest)
+                let reduce         = .addPass("streaming depth tiles", .Compute)
+                if shift
+                {
+                    depth = pyramid
+                    .read(reduce, depth)
+                }
+                else
+                {
+                    .use(reduce, depth, .DepthRead)
+                }
+
+                .write(reduce, output)
+                deref depthFeedback = {pipeline: me.streamDepth, sampler: me.defaultEntry, depth, output, slot: d.depthSlot, shift}
+                recorders.add(depthFeedback)
+
+                let copy = .addPass("streaming depth readback", .Copy)
+                .use(copy, output, .CopySource)
+                .use(copy, readbackTarget, .CopyDest)
+                deref depthReadback = {output, target: readbackTarget, slot: d.depthSlot, copy: true}
+                recorders.add(depthReadback)
             }
         }
     }
@@ -1963,20 +1991,10 @@ internal impl Renderer
     mtd declareViewOutput(d: *ViewDraw) fail
     {
         let passes     = unwrap d.passes
-        let copyPass   = ref passes.copyPass
         let outputPass = ref passes.outputPass
         let recorders  = ref passes.recorders
         with let graph = ref .graph
         {
-            // The lit scene, kept for the next frame's screen-space rays.
-            if d.screenSpace and me.screenSpace.lit.isValid()
-            {
-                let litCopy = me.screenSpace.declareLitCopy(ref me.graph, me.copyPipeline, d.sceneColor)
-                litCopy.constants = copyPass.constants
-                litCopy.sampler   = copyPass.sampler
-                recorders.add(litCopy)
-            }
-
             // Keep the inspection geometry out of the lit history sampled by diffuse and reflection rays.
             if d.probeDebug != .None and d.probes.irradiance.isValid()
             {
@@ -2098,6 +2116,17 @@ internal impl Renderer
 
         let shading = profiler.beginJob("Declare forward shading pass", d.declaring)
         try .declareViewForward(ref d)
+        // Screen rays intersect opaque depth. Keep the matching radiance
+        // before camera-path films, overlays and inspection geometry.
+        if d.screenSpace and .screenSpace.lit.isValid()
+        {
+            let passes  = unwrap d.passes
+            let litCopy = .screenSpace.declareLitCopy(ref .graph, .copyPipeline, d.sceneColor)
+            litCopy.constants = passes.copyPass.constants
+            litCopy.sampler   = passes.copyPass.sampler
+            passes.recorders.add(litCopy)
+        }
+
         profiler.endJob(shading)
 
         let overlays = profiler.beginJob("Declare overlays", d.declaring)

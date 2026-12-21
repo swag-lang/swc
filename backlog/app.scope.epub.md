@@ -74,11 +74,12 @@ runtime dependencies.
 
 ### app.scope.epub.004 — Load spine items and their resources on demand
 
-- Evidence: the first chapter still waits for the full package to be extracted and for other
-  chapters to be checked for optional viewports, notes and Media Overlays. The reader uses a
-  private extracted directory to resolve local resources and run whole-book search.
+- Evidence: narration audio is prepared on the playback worker. Other resources and chapters
+  still extract before the first chapter appears, and the worker checks every chapter for
+  optional viewports, notes and Media Overlays. The HTML reader and whole-book search read
+  the private extraction directory.
 - Next: separate package indexing from materializing a chapter. Resolve local CSS and nested
-  imports, images, fonts, notes and audio within the same publication, applying a bounded
+  imports, images, fonts and notes within the same publication, applying a bounded
   cache and cancellation to materialization. Load the saved or requested chapter first.
 - Done when: first content requires only package metadata and the selected chapter's resources.
   Deferred navigation, fixed spreads, note return, playback and whole-book search still work.

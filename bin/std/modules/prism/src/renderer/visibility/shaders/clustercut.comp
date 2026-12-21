@@ -732,7 +732,7 @@ void measureGate(uint gate, uint shadow, vec4 model[4])
         precise vec3 placedExtent = vec3(abs(model[0].x) * extent.x + abs(model[1].x) * extent.y + abs(model[2].x) * extent.z,
                                          abs(model[0].y) * extent.x + abs(model[1].y) * extent.y + abs(model[2].y) * extent.z,
                                          abs(model[0].z) * extent.x + abs(model[1].z) * extent.y + abs(model[2].z) * extent.z);
-        float worldScale = max(length(model[0].xyz), max(length(model[1].xyz), length(model[2].xyz)));
+        float worldScale = lodStretch(model[0].xyz, model[1].xyz, model[2].xyz);
         precise float w = max(dot(viewDepth.xyz, placedCenter) + viewDepth.w - length(placedExtent) * length(viewDepth.xyz), 0.0001);
         texels = viewPixels / w * worldScale;
     }
@@ -781,10 +781,8 @@ void measureCameraGate(uint gate, vec4 model[4])
         precise vec3 placedExtent = vec3(abs(model[0].x) * extent.x + abs(model[1].x) * extent.y + abs(model[2].x) * extent.z,
                                          abs(model[0].y) * extent.x + abs(model[1].y) * extent.y + abs(model[2].y) * extent.z,
                                          abs(model[0].z) * extent.x + abs(model[1].z) * extent.y + abs(model[2].z) * extent.z);
-        float worldScale = max(scaledLength(model[0].xyz), max(scaledLength(model[1].xyz), scaledLength(model[2].xyz)));
-        float radius     = scaledLength(placedExtent);
-        float distance   = scaledLength(placedCenter - viewEye);
-        float nearest    = max(distance - radius, 0.0001);
+        float worldScale = lodStretch(model[0].xyz, model[1].xyz, model[2].xyz);
+        float nearest    = max(lodDistance(placedCenter - viewEye, placedExtent, viewDepth.xyz), 0.0001);
         precise float measured = viewPixels * worldScale / nearest;
         scale = measured;
     }
@@ -901,7 +899,7 @@ void loadSeededView(uint seed)
     for (uint i = 0u; i < 4u; ++i)
         viewRows[i] = model[i];
 
-    viewScale  = max(scaledLength(model[0].xyz), max(scaledLength(model[1].xyz), scaledLength(model[2].xyz)));
+    viewScale  = lodStretch(model[0].xyz, model[1].xyz, model[2].xyz);
     viewRefine = room ? WORD(push.views, push.frameTable + pool) + taken : 0u;
     viewSlot   = pair.x;
     viewDemand = WORD(push.views, entry + 4u);
@@ -919,7 +917,7 @@ void loadSeededView(uint seed)
     }
     else
     {
-        viewDepth  = vec4(0.0);
+        viewDepth  = vec4(camera[0].w, camera[1].w, camera[2].w, camera[3].w);
         viewEye    = vec3(FLOAT(push.views, push.frameTable + FrameLodEye), FLOAT(push.views, push.frameTable + FrameLodEye + 1u),
                           FLOAT(push.views, push.frameTable + FrameLodEye + 2u));
         viewPixels = FLOAT(push.views, push.frameTable + FramePixels);
@@ -1105,9 +1103,7 @@ float nearestDistance(vec3 low, vec3 high)
         return result;
     }
 
-    vec3 point = max(min(viewEye, boxHigh), boxLow);
-    precise vec3 offset = point - viewEye;
-    return scaledLength(offset);
+    return lodDistance((boxLow + boxHigh) * 0.5 - viewEye, (boxHigh - boxLow) * 0.5, viewDepth.xyz);
 }
 
 // The three floats at word `at` of the record at word `record` of the tables.
@@ -1191,9 +1187,8 @@ void boundHidden(uint view, uint group)
     vec3 low, high, boxLow, boxHigh;
     widenedReach(group, low, high);
     placedBox(low, high, boxLow, boxHigh);
-    vec3  nearPoint = max(min(viewEye, boxHigh), boxLow);
     vec3  farPoint  = max(abs(viewEye - boxLow), abs(viewEye - boxHigh));
-    float nearest   = scaledLength(nearPoint - viewEye);
+    float nearest   = lodDistance((boxLow + boxHigh) * 0.5 - viewEye, (boxHigh - boxLow) * 0.5, viewDepth.xyz);
     float farthest  = scaledLength(farPoint);
     float upper     = viewError * max(nearest * (1.0 - ReachMargin), 0.0001) / pixels * (1.0 - ReachMargin);
     float lower     = viewError * max(farthest * (1.0 + ReachMargin), 0.0001) / pixels * (1.0 + ReachMargin);

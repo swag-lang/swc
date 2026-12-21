@@ -34,6 +34,8 @@ private func appendTraceExtras(vertices: *Array!{TracedVertex}, geometry: Geomet
     var cursor = 0_u64
     for vertex in geometry.vertices
     {
+        // buildExtras starts at TEXCOORD_1. UV0 lives in the primary record
+        // and only supplies defaults for absent sets in this extra record.
         var uv: [3] Vector2 = [vertex.texCoord, vertex.texCoord, vertex.texCoord]
         for set in geometry.extraSets
         {
@@ -269,8 +271,7 @@ struct EmissiveTriangle
     flags:       u32
     vertices:    [3] u32     // In light winding order, for separate emission and coverage coordinates.
     extraOffset: u32
-    padding:     [2] u32
-    maxEdge2:    f32     // Squared length of the longest edge for the near-field integration test.
+    translation: Vector3     // Kept separate from the first corner and the two transformed edge vectors.
     probability: f32     // Probability of selecting this triangle by power.
 }
 
@@ -1994,12 +1995,12 @@ private impl RayScene
             var ic       = triangle.c
             let vb       = .vertices[ib]
             let vc       = .vertices[ic]
-            let a        = transform.transformPoint(va.position)
-            var b        = transform.transformPoint(vb.position)
-            var c        = transform.transformPoint(vc.position)
+            let a        = transform.transformDirection(va.position)
+            var b        = transform.transformDirection(vb.position - va.position)
+            var c        = transform.transformDirection(vc.position - va.position)
 
             // The front of the light is the side its vertex normals face.
-            let cross  = (b - a).cross(c - a)
+            let cross  = b.cross(c)
             let normal = transform.transformDirection(va.normal + vb.normal + vc.normal)
             if cross.dot(normal) < 0
             {
@@ -2013,9 +2014,9 @@ private impl RayScene
 
             let area     = cross.length() * 0.5
             let radiance = emission[triangle.original]
-            let maxEdge2 = Math.max((a - b).lengthSquared(), Math.max((b - c).lengthSquared(), (c - a).lengthSquared()))
+            let shift    = Vector3{transform.m[3, 0], transform.m[3, 1], transform.m[3, 2]}
             .lights[first + triangle.original] = EmissiveTriangle{a, area, b, record.material, c, material.flags,
-                                                                  [triangle.a, ib, ic], record.extraOffset, [0, 0], maxEdge2, 0}
+                                                                  [triangle.a, ib, ic], record.extraOffset, shift, 0}
             let luminance = 0.2126 * radiance.x + 0.7152 * radiance.y + 0.0722 * radiance.z
             .lightWeights[first + triangle.original] = Math.max(luminance, 0) * area * Math.ConstF32.Pi * sides
         }

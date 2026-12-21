@@ -50,7 +50,10 @@ internal impl WorldBox
             return {{}, {-1, -1, -1}}
         }
 
-        return {bounds.center(), bounds.size() * 0.5}
+        // Round the center first. At a large offset it can land on one
+        // endpoint, leaving the full interval on the other side.
+        let center = bounds.min * 0.5 + bounds.max * 0.5
+        return {center, Vector3.max(center - bounds.min, bounds.max - center)}
     }
 
     // Reports whether the box holds no point.

@@ -224,6 +224,9 @@ struct Panel
     overlaySound:          maybe *const SoundFile
     overlayVoice:          maybe *Voice
     overlayAudioPath:      String
+    overlayLoad:           Viewer.BackgroundLoad!{bool}
+    overlayPendingCue:     u64 = Swag.U64.Max
+    overlayToast:          maybe *Toast
     overlayCueIndex:       u64 = Swag.U64.Max
     overlayClipEnd:        f64
     overlayPlaying:        bool
@@ -253,7 +256,7 @@ private impl IWnd for Panel
 
     mtd impl onStateEvent(evt: *StateEvent)
     {
-        if evt.kind == .Hide and .overlayPlaying
+        if evt.kind == .Hide and (.overlayPlaying or .overlayPendingCue != Swag.U64.Max)
         {
             .pauseOverlay()
         }
@@ -278,6 +281,12 @@ private impl IWnd for Panel
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if .overlayLoad.claim(evt)
+        {
+            .finishOverlayLoad()
+            return
+        }
+
         if evt.task == ref .regexSearch.task
         {
             .regexSearch.task.waitSubmission(evt.submission)
@@ -470,16 +479,17 @@ private impl Panel
             return
         }
 
-        let icon = .overlayPlaying ? ThemeIcons.Pause : ThemeIcons.Play
+        let active = .overlayPlaying or .overlayPendingCue != Swag.U64.Max
+        let icon   = active ? ThemeIcons.Pause : ThemeIcons.Play
         .readAloudButton.setIcon(.theme().icon(icon, themeActionIconSize(.themeMetrics())))
-        .readAloudButton.setChecked(.overlayPlaying)
-        .readAloudButton.toolTip = .overlayPlaying ? texts().ui_PauseReading : texts().ui_ReadAloudTip
+        .readAloudButton.setChecked(active)
+        .readAloudButton.toolTip = active ? texts().ui_PauseReading : texts().ui_ReadAloudTip
         .readAloudButton.enable(.hasMediaOverlay())
     }
 
     mtd toggleOverlay()
     {
-        if .overlayPlaying
+        if .overlayPlaying or .overlayPendingCue != Swag.U64.Max
         {
             .pauseOverlay()
         }
@@ -514,6 +524,28 @@ private impl Panel
             return
         }
 
+        let cue = ref .book.chapters[.chapter].mediaOverlay.cues[index]
+        if .overlayLoad.isPending() or .book.needsAudio(cue.audioPath)
+        {
+            .overlayCueIndex   = index
+            .overlayPendingCue = index
+            .overlayPlaying    = false
+            .destroyOverlayVoice()
+            if not .overlayLoad.isPending()
+            {
+                .overlayLoad.fileName = cue.audioPath
+                .overlayLoad.start(func|view = me|()->bool fail
+                {
+                    try view.book.materializeAudio(view.fileName, view.overlayLoad.fileName)
+                    return true
+                },
+                                   me)
+            }
+
+            .refreshOverlayControl()
+            return
+        }
+
         if not .overlayEngineAcquired
         {
             if not Sound.acquireEngine()
@@ -525,15 +557,14 @@ private impl Panel
             .overlayEngineAcquired = true
         }
 
-        let cue  = ref .book.chapters[.chapter].mediaOverlay.cues[index]
-        let path = Path.combine(.book.root, cue.audioPath.toString())
+        let path = .book.audioFile(cue.audioPath)
         if .overlayAudioPath != cue.audioPath or not .overlayVoice
         {
             .destroyOverlayVoice()
             .overlayReader.close()
             .overlaySoundFile = {}
             .overlaySound     = null
-            if Path.lowercaseExtension(path) == ".mp4"
+            if Path.lowercaseExtension(cue.audioPath) == ".mp4"
             {
                 catch { .overlayReader = try Video.Reader.open(path) } as e
                 {
@@ -601,8 +632,46 @@ private impl Panel
         .refreshOverlayControl()
     }
 
+    mtd finishOverlayLoad()
+    {
+        let cancelled = .overlayLoad.task.isCancelled()
+        var ready: bool
+        let failure = .overlayLoad.finishDiagnostic(ref ready)
+        let pending = .overlayPendingCue
+        .overlayPendingCue = Swag.U64.Max
+        if pending == Swag.U64.Max
+        {
+            return
+        }
+
+        if not cancelled and failure.kind != .None
+        {
+            .stopOverlay()
+            if not .overlayToast
+            {
+                .overlayToast = Toast.create(me)
+            }
+
+            .overlayToast.show(texts().ui_NarrationUnavailable, failure.text(), .Failure)
+            return
+        }
+
+        // A new playback request can arrive while a cancelled request is retiring.
+        .playOverlayCue(pending)
+    }
+
+    mtd cancelOverlayLoad()
+    {
+        .overlayPendingCue = Swag.U64.Max
+        if .overlayLoad.isPending()
+        {
+            .overlayLoad.task.cancel()
+        }
+    }
+
     mtd pauseOverlay()
     {
+        .cancelOverlayLoad()
         if .overlayVoice
         {
             catch .overlayVoice.pause()
@@ -614,6 +683,7 @@ private impl Panel
 
     mtd stopOverlay()
     {
+        .cancelOverlayLoad()
         .destroyOverlayVoice()
         .overlayCueIndex = Swag.U64.Max
         .overlayClipEnd  = 0
@@ -1578,8 +1648,9 @@ private impl Panel
         .steps.addPageTurn(entries, 1, texts().ui_Next, {.Control, .PageDown})
         if .hasMediaOverlay()
         {
-            entries.add(.overlayPlaying ? texts().ui_PauseReading : texts().ui_ReadAloud,
-                        .overlayPlaying ? .Pause : .Play,
+            let active = .overlayPlaying or .overlayPendingCue != Swag.U64.Max
+            entries.add(active ? texts().ui_PauseReading : texts().ui_ReadAloud,
+                        active ? .Pause : .Play,
                         func|view = me|() { view.toggleOverlay() },
                         defaultKey: {modifiers: .None, key: .Space},
                         bindId: "scope.epub.readAloud")
@@ -1600,7 +1671,9 @@ private impl Panel
 
     internal mtd retire()->bool
     {
-        if not .regexSearch.retire()
+        let audioRetired = .overlayLoad.retire()
+        let searchRetired = .regexSearch.retire()
+        if not audioRetired or not searchRetired
         {
             return false
         }
@@ -1621,8 +1694,10 @@ private impl Panel
 
     mtd opDrop()
     {
-        // A direct window teardown must join the reader before Book drops its extracted files.
+        // A direct teardown joins both readers before Book drops its extracted files.
+        .overlayLoad.task.cancel()
         .regexSearch.clear()
+        .overlayLoad.task.wait()
         .regexSearch.task.wait()
     }
 

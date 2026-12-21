@@ -14,6 +14,15 @@ shared vec2 depths[64];
 
 void main()
 {
+    int level = max(int(tables.w) - 1, 0);
+    if (size.z == 1u)
+    {
+        uvec2 tile = gl_GlobalInvocationID.xy;
+        if (all(lessThan(tile, size.xy)))
+            prismBuffer(streamingDepths, tables.z).depths[tile.y * size.w + tile.x] =
+                texelFetch(prismTexture2D(none, tables.x, tables.y), ivec2(tile), level).rg;
+        return;
+    }
     uvec2 first = gl_WorkGroupID.xy * size.z;
     uvec2 end = min(first + size.zz, size.xy);
     uint lane = gl_LocalInvocationIndex;
@@ -21,8 +30,8 @@ void main()
     for (uint y = first.y + gl_LocalInvocationID.y; y < end.y; y += 8u)
         for (uint x = first.x + gl_LocalInvocationID.x; x < end.x; x += 8u)
         {
-            float depth = texelFetch(prismTexture2D(none, tables.x, tables.y), ivec2(x, y), 0).r;
-            range = vec2(min(range.x, depth), max(range.y, depth));
+            vec2 sampleDepth = texelFetch(prismTexture2D(none, tables.x, tables.y), ivec2(x, y), level).rg;
+            range = vec2(min(range.x, sampleDepth.x), max(range.y, tables.w == 0u ? sampleDepth.x : sampleDepth.y));
         }
 
     depths[lane] = range;

@@ -25,7 +25,7 @@ struct ScreenView
     vec4  viewport;                  // Width and height of the full-resolution images, then their inverses.
     vec4  jitter;                    // Offset of this frame's projection in clip units, then the previous one's.
     vec4  camera;                    // World position of the camera, then the frame index.
-    vec4  exposure;                  // Exposure of this frame, of the previous one, and their ratio.
+    vec4  exposure;                  // Exposure of this frame, of the previous one, their ratio and the previous clear depth.
     uvec4 samplers;                  // Nearest and linear clamped samplers, in the sampler table.
 };
 

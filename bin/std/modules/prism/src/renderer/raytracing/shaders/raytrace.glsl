@@ -722,6 +722,28 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
                 continue;
 
 #ifdef TRACE_GLASS_REFLECTION
+            // On shared edges assign a blended crossing to one triangle.
+            // Project along the ray before applying a half-open edge rule.
+            if (anyHit && traceThroughGlass && (flags & TraceMaterialBlended) != 0u &&
+                (u == 0.0 || v == 0.0 || u + v == 1.0))
+            {
+                vec3 axis = abs(direction.z) < 0.9 * length(direction) ? vec3(0, 0, 1) : vec3(0, 1, 0);
+                vec3 right = cross(direction, axis);
+                vec3 up = cross(right, direction);
+                vec3 edges[3] = vec3[3](-e2, e1, e2 - e1);
+                bool onEdge[3] = bool[3](u == 0.0, v == 0.0, u + v == 1.0);
+                bool owner = true;
+                for (int k = 0; k < 3; ++k)
+                {
+                    if (!onEdge[k])
+                        continue;
+                    vec3 edge = edges[k] * sign(det);
+                    float y = dot(edge, up);
+                    owner = owner && (y > 0.0 || (y == 0.0 && dot(edge, right) > 0.0));
+                }
+                if (!owner)
+                    continue;
+            }
             if (film && traceGlassFilmPasses(TraceHit(t, instance, i, vec2(u, v)), primitive, flags, worldOrigin, worldDirection))
                 continue;
 #endif
@@ -1133,6 +1155,9 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
             uint normalZ = uint(traceMaterial(s.material * TraceMaterialStride + 9u + TraceMapNormal * 2u).w);
             if (normalZ != 0u)
                 mapped.z = traceHitMap(normalZ, samplers.z, coords, s.material, flags, TraceMapNormal).r * 2.0 - 1.0;
+            // A two-channel map without a Z plane reads zero blue before remapping.
+            if (mapped.z == -1.0)
+                mapped.z = sqrt(max(1.0 - dot(mapped.xy, mapped.xy), 0.0));
             mapped.xy *= surface.z;
             vec3 tilted = tangent * mapped.x + bitangent * mapped.y + normal * mapped.z;
             float length2 = dot(tilted, tilted);
@@ -1308,11 +1333,15 @@ uint traceAliasChoose(uint table, uint count, float u, float v)
     return v < entry.x ? index : floatBitsToUint(entry.y);
 }
 
-// Emissive triangle `index`: three vertices with the area, then the material and flags, then
-// the vertex indices and extra stream offset. The last two components hold the
-// squared longest edge and the probability of drawing this triangle by power.
+// EmissiveTriangle stores the first corner and two edges without the
+// placement translation. Subtract the receiver before adding local detail.
 float traceLightProbability(uint index) { return traceEmissive(index * 5u + 4u).w; }
-vec3 traceEmissiveVertex(uint index, uint corner) { return traceEmissive(index * 5u + corner).xyz; }
+vec3 traceEmissiveEdge(uint index, uint edge) { return traceEmissive(index * 5u + edge).xyz; }
+vec3 traceEmissiveOrigin(uint index, vec3 receiver)
+{
+    precise vec3 relative = traceEmissive(index * 5u + 4u).xyz - receiver;
+    return relative + traceEmissive(index * 5u).xyz;
+}
 
 // Returns the radiance an emissive triangle sends toward -`direction` at barycentrics `w`.
 vec3 traceEmissiveRadiance(uint index, vec3 w)
@@ -1427,14 +1456,13 @@ vec3 traceOffset(vec3 position, vec3 geometric, vec3 direction)
     return position + geometric * (dot(geometric, direction) >= 0.0 ? error : -error);
 }
 
-// Reports whether a surface point sees `target`, a point on an emissive triangle. The ray aims
-// from its offset origin: shifted in parallel, it would cross a near triangle before `target`.
-bool traceMeshVisible(vec3 position, vec3 geometric, vec3 target)
+// Keep the target relative to the receiver, even after shifting the ray origin.
+bool traceMeshVisible(vec3 position, vec3 geometric, vec3 delta)
 {
-    vec3  origin   = traceOffset(position, geometric, target - position);
-    vec3  ray      = target - origin;
+    vec3  origin   = traceOffset(position, geometric, delta);
+    vec3  ray      = delta - (origin - position);
     float distance = length(ray);
-    return distance <= 1e-6 || !traceAny(origin, ray / distance, distance * (1.0 - 1e-3));
+    return distance <= 1e-6 || !traceAny(origin, ray / distance, uintBitsToFloat(floatBitsToUint(distance) - 16u));
 }
 
 // Edge of the closed form of a polygon's irradiance, over 2 Pi, between two unit directions. The arc over
@@ -1448,12 +1476,21 @@ vec3 traceArc(vec3 from, vec3 to)
     return cross(from, to) * (x > 0.0 ? v : 0.5 * inversesqrt(max(1.0 - x * x, 1e-7)) - v);
 }
 
-// Whether a triangle is near enough to a point for `traceTriangleLight`: the point is closer to its
-// center than its longest edge. Its points then light the point very unevenly.
-bool traceTriangleNear(uint light, vec3 position, vec3 a, vec3 b, vec3 c)
+// Analytic averaging requires uniform emission and the same visible region
+// as the point sampler. Use the point estimator when geometry clips the
+// emitter or emission and coverage vary across its surface.
+bool traceTriangleNear(uint light, vec3 geometric, vec3 a, vec3 ab, vec3 ac)
 {
-    vec3 toCenter = (a + b + c) / 3.0 - position;
-    return traceEmissive(light * 5u + 4u).z > dot(toCenter, toCenter);
+    vec3 toCenter = a + (ab + ac) / 3.0;
+    float longest = max(dot(ab, ab), max(dot(ac, ac), dot(ab - ac, ab - ac)));
+    if (dot(toCenter, toCenter) >= longest)
+        return false;
+    float h = dot(a, geometric);
+    if (h + min(0.0, min(dot(ab, geometric), dot(ac, geometric))) < 0.0)
+        return false;
+    uint flags = floatBitsToUint(traceEmissive(light * 5u + 2u).w);
+    uint material = floatBitsToUint(traceEmissive(light * 5u + 1u).w);
+    return (flags & TraceMaterialMasked) == 0u && traceMaterialTextures(material).w == 0u;
 }
 
 // A clipped vertex can coincide with the receiver. Its zero direction contributes no arc.
@@ -1538,23 +1575,23 @@ vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, uint draws,
         uint flags = floatBitsToUint(traceEmissive(light * 5u + 2u).w);
         if ((flags & TraceMaterialUnlit) != 0u)
             continue;
-        vec4 a = traceEmissive(light * 5u);
-        vec3 b = traceEmissiveVertex(light, 1u);
-        vec3 c = traceEmissiveVertex(light, 2u);
-        vec3 sampled = a.xyz * weights.x + b * weights.y + c * weights.z;
-        vec3 toLight = sampled - position;
+        vec3 a = traceEmissiveOrigin(light, position);
+        vec3 ab = traceEmissiveEdge(light, 1u);
+        vec3 ac = traceEmissiveEdge(light, 2u);
+        float area = traceEmissive(light * 5u).w;
+        vec3 toLight = a + ab * weights.y + ac * weights.z;
         float square = max(dot(toLight, toLight), 1e-12);
         vec3 l = toLight * inversesqrt(square);
         float receiver = dot(normal, l);
-        float source = -dot(normalize(cross(b - a.xyz, c - a.xyz)), l);
+        float source = -dot(normalize(cross(ab, ac)), l);
         if ((flags & TraceMaterialDoubleSided) != 0u)
             source = abs(source);
         if (receiver <= 0.0 || source <= 0.0 || dot(geometric, l) <= 0.0)
             continue;
-        float geometry = traceTriangleNear(light, position, a.xyz, b, c)
-                       ? TracePi * traceTriangleLight(position, normal, a.xyz, b, c, a.w)
+        float geometry = traceTriangleNear(light, geometric, a, ab, ac)
+                       ? TracePi * traceTriangleLight(vec3(0), normal, a, a + ab, a + ac, area)
                        : receiver * source / square;
-        geometry *= a.w / traceLightProbability(light);
+        geometry *= area / traceLightProbability(light);
         vec3 value = traceEmissiveRadiance(light, weights) * geometry;
         float weight = dot(value, vec3(0.2126, 0.7152, 0.0722));
         // Keep invalid proposals out of the resampling sum.
@@ -1565,7 +1602,7 @@ vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, uint draws,
         {
             chosen = value;
             target = weight;
-            point  = sampled;
+            point  = toLight;
         }
     }
 

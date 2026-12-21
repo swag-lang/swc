@@ -12,6 +12,7 @@ PRISM_PUSH_CONSTANTS
     uint signal;        // Denoised traced reflection light and confidence.
     uint screen;        // Screen-space reflection light and coverage, zero when absent.
     uint composed;      // Storage view of the reflection input of the shading.
+    uint radiance;      // Negative alpha identifies transmission on the reflected path.
 } pc;
 
 void main()
@@ -38,7 +39,8 @@ void main()
         return;
     }
 
-    if (surface.roughness > parameters.screenRoughness)
+    if (surface.roughness > parameters.screenRoughness ||
+        (screen.a > 0.0 && fetchTexel(pc.radiance, p / int(parameters.scale), 0).a < 0.0))
         screen = vec4(0.0);
     imageStore(IMAGE_RGBA16F(pc.composed), p, screen + traced * (1.0 - screen.a));
 }

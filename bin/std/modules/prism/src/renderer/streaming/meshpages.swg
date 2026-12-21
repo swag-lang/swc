@@ -40,6 +40,26 @@ struct MeshClusterGroup
     bytes:       u64     // Bytes of the resources of its children.
 }
 
+internal func cameraLodDepth(projection: Matrix4x4)->Vector4
+{
+    return {projection.m[0, 3], projection.m[1, 3], projection.m[2, 3], projection.m[3, 3]}
+}
+
+// Matches the perspective bound in visibility/shaders/lod.glsl.
+internal func lodDistance(offset, extent: Vector3, depth: Vector4)->f32
+{
+    let forward = Vector3{depth.x, depth.y, depth.z}
+    if forward.dot(forward) == 0
+    {
+        return 1
+    }
+
+    let along = Vector3{Math.abs(depth.x), Math.abs(depth.y), Math.abs(depth.z)}
+    let delta = Vector3{Math.abs(offset.x), Math.abs(offset.y), Math.abs(offset.z)}
+    let z     = Math.max(forward.dot(offset) - along.dot(extent), 0)
+    return z * (z / Math.max((delta + extent).length(), 0.0001))
+}
+
 // How one view measures the hierarchy of one instance.
 struct MeshClusterView
 {
@@ -66,8 +86,7 @@ impl MeshClusterView
             return Math.min(low.x, high.x) + Math.min(low.y, high.y) + Math.min(low.z, high.z) + .depth.w
         }
 
-        let point = Bounds3{min: box.min, max: box.max}.closestPoint(.eye)
-        return (point - .eye).length()
+        return lodDistance((box.min + box.max) * 0.5 - .eye, (box.max - box.min) * 0.5, .depth)
     }
 }
 
@@ -606,6 +625,7 @@ private impl Renderer
         let transform = world.transforms[item.instance]
         let view      = MeshClusterView{frustum: Frustum3.fromMatrix(transform.multiplied(viewProjection)),
                                         transform: transform,
+                                        depth: cameraLodDepth(viewProjection),
                                         eye: eye,
                                         pixels: pixels,
                                         scale: largestScale(transform),
@@ -754,7 +774,7 @@ private impl Renderer
                 let index = streaming.byPrimitive[item.primitive]
                 if index != MeshStreaming.NotStreamed
                 {
-                    let view = .screenMeasure(world, item.instance, item.primitive, .lodEye, .lodPixels, 1)
+                    let view = .screenMeasure(world, item.instance, item.primitive, .lodEye, .lodDepth, .lodPixels, 1)
 
                     // The GPU cuts for the undeformed instances; the others draw their cut here.
                     if view.seen and onGpu and not world.isDeformed(item.instance)

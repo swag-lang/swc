@@ -90,6 +90,14 @@ void main()
 
     uint boundsWord  = push.inputWord + slices * 4u + slices * (tilesX + tilesY) * 2u;
     uint pairsWord   = boundsWord + push.boundCount * 9u;
+    // Sparse slices prefix their pairs with first/count by 8x8 tile bin.
+    if (pairCount == 0xffffffffu)
+    {
+        uint bin = (y >> 3u) * ((tilesX + 7u) >> 3u) + (x >> 3u);
+        uint entryWord = pairsWord + (firstPair + bin) * 2u;
+        firstPair = lightWord(entryWord);
+        pairCount = lightWord(entryWord + 1u);
+    }
     uint clusterWord = clustersWord() + cluster * 2u;
 #ifdef LIGHT_CLUSTERS_LIST
     uint entry = indicesWord() + lightWord(clusterWord);

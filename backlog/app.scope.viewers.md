@@ -23,8 +23,8 @@ opening and scrolling; visible unsupported-content diagnostics. `app.scope.viewe
 cold-open, first-content, adjacent-file and memory measurements on real licensed fixtures alongside
 the named reference. `app.scope.viewers.014` covers clean-machine single-executable delivery.
 
-The order for implementation is reader fidelity and common navigation on already registered
-formats, then advanced inspection. New format selectors remain after those quality gates.
+The first priority is opening and reading large files in already registered formats. Reader
+fidelity and common navigation follow, then advanced inspection and new format selectors.
 
 ## Reading-first delivery plan
 
@@ -37,26 +37,32 @@ performance checks per format. Implement every viewer and decoder in Swag withou
 libraries. Ship the built-in readers in one executable, with no separately installed codecs,
 viewer packages, helper binaries, or network service required to open supported local files.
 
-1. **Document fidelity.** Compare real Word, Excel, PowerPoint, LibreOffice and PDF files on the
+1. **Fast large-file reading.** Open a useful first viewport with bounded input and CPU work.
+   Prioritize the [table viewer](app.scope.table.md#appscopetable001--read-large-tables-through-a-bounded-row-window),
+   [PPTX](app.scope.pptx.md#appscopepptx005--decode-requested-slides-in-large-presentations),
+   and [EPUB](app.scope.epub.md#appscopeepub004--load-spine-items-and-their-resources-on-demand).
+   Use the same qualification for ODP/ODG, DOCX/ODT, XLSX/ODS, PDF, archives, images,
+   text, and traces. Measure cold first content, bytes read before it, peak memory, distant
+   navigation and cancellation in app.scope.viewers.009.
+2. **Document fidelity.** Compare real Word, Excel, PowerPoint, LibreOffice and PDF files on the
    same corpus under app.scope.viewers.009. Start with authored pages and repeated sections in
    [DOCX](app.scope.docx.md) and [ODT](app.scope.odt.md), saved worksheet geometry and charts in
    [XLSX](app.scope.xlsx.md) and [ODS](app.scope.ods.md), and masters and drawings in
    [PPTX](app.scope.pptx.md), [ODP](app.scope.odp.md), and [Draw](app.scope.odg.md). Keep the document ahead of its raw
    archive view. Include partial PDF rendering, bounded loading and explicit omissions in the
    comparison. [File Viewer Plus 7 documents and formats](https://fileviewerplus.com/support/supported_file_formats)
-2. **PDF navigation, output and shared printing.** Extend the shared print path in
+3. **PDF navigation, output and shared printing.** Extend the shared print path in
    app.scope.viewers.002 and add safe embedded-asset inspection in [PDF](app.scope.pdf.md). Use
    mixed text and scanned PDFs to establish search coverage before taking up OCR. Keep
-   [EPUB](app.scope.epub.md) book-wide search and [CBZ](app.scope.comic.md) page layouts in their
-   existing reader plans. [File Viewer Plus PDF controls](https://fileviewerplus.com/support/pdf_files),
+   [EPUB](app.scope.epub.md) and [CBZ](app.scope.comic.md) spread layouts in their reader plans. [File Viewer Plus PDF controls](https://fileviewerplus.com/support/pdf_files),
    [scan and OCR workflow](https://fileviewerplus.com/whats_new)
-3. **Formats that block opening.** Finish the ZIP integrity work and cover the remaining
+4. **Formats that block opening.** Finish the ZIP integrity work and cover the remaining
    7z and RAR variants under [Archive](app.scope.archive.md). Track the supported variants
    of HEIF, AVIF, JPEG XL and camera RAW in [Image](app.scope.image.md). Add VP9 and AV1
    picture decoding inside WebM and Matroska in [Video](std.video.md). Files whose picture
    codec is unavailable can already open their playable audio in [Sound](app.scope.audio.md).
    [File Viewer Plus formats](https://fileviewerplus.com/file_types)
-4. **Multi-file reading.** Extend multipage PDF and Office previews under app.scope.viewers.015.
+5. **Multi-file reading.** Extend multipage PDF and Office previews under app.scope.viewers.015.
    Compare folder search and preview navigation from the same directory and keep first-content
    latency, cancellation, keyboard use, Encre and Papier in the acceptance checks.
    [File Viewer Plus workspace](https://fileviewerplus.com/features), [folder search and previews](https://fileviewerplus.com/whats_new)
@@ -243,11 +249,13 @@ immediately, and coalesce elapsed-time updates independently of painting.
   [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
   [R-D1 test source](https://github.com/WeTransfer/format_parser/blob/c8c8661041c9e0698d0d2acc6516d87707844fa7/spec/fixtures/ERF/RAW_EPSON_RD1.ERF)
   [CC0 R-D1 manifest](https://github.com/ktnyt/Loupe/blob/b3ea98f53e691b2ed69101828942fe35662bdf46/docs/raw-sample-manifest.json)
-- Next: obtain the redistributable R-D1 fixture and bind it to the preview and sensor checks.
+- Next: start the large-file checks with CSV/TSV, PPTX and EPUB. Pair small and large inputs
+  with the same first content, a far-end jump, and a replacement during opening or indexing.
   Map fixtures to content assertions, resource ceilings, interaction, accessibility, themes/DPI
-  and visual states. Start with the weakest document readers, then archive and media
-  variants. For DOCX, include generated and Word-authored input, supported and disclosed-unsupported
-  fields, safe and rejected links, malformed package parts, bounded loading and replacement.
+  and visual states. Extend the cases to the other existing readers, including the redistributable
+  R-D1 preview and sensor fixture. For DOCX, include generated and Word-authored input, supported
+  and disclosed-unsupported fields, safe and rejected links, malformed package parts, bounded
+  loading and replacement.
   Compare DOCX, XLSX, PPTX and PDF with File Viewer Plus 7 on matched inputs and machine.
   Measure cold/warm first content, cancellation, peak resident memory, and bytes read before
   first content. Keep decoder costs separate and establish absolute thresholds before gating.
@@ -544,14 +552,14 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | Diff and patch | `.diff` `.patch` | Code with unified-patch highlighting and an alternate raw Text view | file and hunk navigation, old and new line numbers, intraline and side-by-side views | [app.scope.diff.001](app.scope.diff.md) |
 | Log | `.log` | streamed text, jump to end, recognized event and error jumps on bounded UTF-8 logs | structured entries, live follow, queries, fields, timelines | [app.scope.log.001](app.scope.log.md), [app.scope.log.002](app.scope.log.md) |
 | Subtitles | `.srt` `.vtt` `.ass` `.ssa` `.lrc` `.sub` | searchable cue timeline, overlap markers, cue-aware copy/export with parser-loss counts, authored WebVTT IDs and timing settings | source/styled modes, media check | [app.scope.subtitle.002](app.scope.subtitle.md), [app.scope.subtitle.003](app.scope.subtitle.md) |
-| Tabular text | `.csv` `.tsv` `.tab` | table up to 32 MiB with stable single-column sort and cell search, plus raw text | bounded streaming, dialect controls, composable filters and typed columns | [app.scope.table.001](app.scope.table.md), [app.scope.table.002](app.scope.table.md) |
-| PDF | `.pdf` | page rendering with bounded isolated transparency groups, axial and radial shadings with supported soft masks, and supported JBIG2 Huffman symbol dictionaries, bookmarks, page-label navigation, responsive page thumbnails in the outline, bounded page-range PNG export and markers for omitted content where bounds are known and cancellation on document close | facing pages, region/table selection, component navigation and layer toggles | [std.gui.pdf.002](std.gui.pdf.md), [std.gui.pdf.005](std.gui.pdf.md), [std.gui.pdf.014](std.gui.pdf.md), [app.scope.pdf.006](app.scope.pdf.md), [app.scope.pdf.009](app.scope.pdf.md), [std.gui.pdf.038](std.gui.pdf.md) |
-| DOCX | `.docx` | inherited typography, styled headings/outline, paragraphs, tables, pictures, numbered/bulleted lists, bounded default header/footer text, referenced footnotes/endnotes, automatic footnote continuations at measured line breaks and across compatible authored page breaks, odd and even section starts, classic comments, nested tables, vertical merges across grid spans and safe HTTP(S)/mailto hyperlinks | multi-column sections, more complete page-number fields, anchored comments, complex tables/drawings and tracked changes | [app.scope.docx.001](app.scope.docx.md), [app.scope.docx.002](app.scope.docx.md), [app.scope.docx.003](app.scope.docx.md), [app.scope.docx.004](app.scope.docx.md) |
+| Tabular text | `.csv` `.tsv` `.tab` | progressive opening for large files, stable single-column sort and cell search, plus raw text | bounded streaming, dialect controls, composable filters and typed columns | [app.scope.table.001](app.scope.table.md), [app.scope.table.002](app.scope.table.md) |
+| PDF | `.pdf` | page rendering with bounded isolated transparency groups, axial and radial shadings with supported soft masks, and supported JBIG2 Huffman symbol dictionaries, bookmarks, page-label navigation, responsive page thumbnails in the outline, bounded page-range PNG export and markers for omitted content where bounds are known and cancellation on document close | opening without a full upfront copy, facing pages, region/table selection, component navigation and layer toggles | [std.gui.pdf.002](std.gui.pdf.md), [std.gui.pdf.005](std.gui.pdf.md), [std.gui.pdf.014](std.gui.pdf.md), [app.scope.pdf.006](app.scope.pdf.md), [app.scope.pdf.009](app.scope.pdf.md), [std.gui.pdf.038](std.gui.pdf.md), [std.gui.pdf.056](std.gui.pdf.md) |
+| DOCX | `.docx` | inherited typography, styled headings/outline, paragraphs, tables, pictures, numbered/bulleted lists, bounded default header/footer text, referenced footnotes/endnotes, automatic footnote continuations at measured line breaks and across compatible authored page breaks, odd and even section starts, classic comments, nested tables, vertical merges across grid spans and safe HTTP(S)/mailto hyperlinks | first-page loading, multi-column sections, more complete page-number fields, anchored comments, complex tables/drawings and tracked changes | [app.scope.docx.001](app.scope.docx.md), [app.scope.docx.002](app.scope.docx.md), [app.scope.docx.003](app.scope.docx.md), [app.scope.docx.004](app.scope.docx.md), [app.scope.docx.011](app.scope.docx.md) |
 | XLSX | `.xlsx` | virtual sheets, authored geometry, row/column defaults, common styles, frozen panes, displayed-value search, worker-loaded package facts, active-sheet-first opening, bounded cross-sheet source ranges, saved rectangular print areas, repeated title rows, and supported paper orientation and margins | styled blank regions, broader chart and worksheet fidelity, streaming large source XML parts | [app.scope.xlsx.001](app.scope.xlsx.md), [app.scope.xlsx.028](app.scope.xlsx.md), [app.scope.xlsx.029](app.scope.xlsx.md) |
-| PPTX | `.pptx`, `.ppsx`, `.pptm` | fitted slides, basic geometry with rotation and flips for supported shapes and text, nested groups, simple solid connectors, static tables with horizontal and vertical merges, bar/column/line/area/scatter/pie/doughnut charts with stacking, smoothing, theme colors, axes, legends and labels, cached column and line combos with separate value axes, supported label overrides per data point, inherited solid or stretched duotone theme backgrounds, title list, slide gallery in the outline, text and notes modes; VBA remains inert; legacy presentations and templates receive explicit rejection | table style families and legacy `hMerge`, complex grouped geometry and connector arrowheads, additional combo chart families, advanced chart label placement and text fidelity, remaining backgrounds and master ornaments, omission details, full-screen reading and lazy slides | [app.scope.pptx.002](app.scope.pptx.md), [app.scope.pptx.004](app.scope.pptx.md), [app.scope.pptx.005](app.scope.pptx.md), [app.scope.pptx.006](app.scope.pptx.md), [app.scope.pptx.008](app.scope.pptx.md), [app.scope.pptx.009](app.scope.pptx.md), [app.scope.pptx.010](app.scope.pptx.md), [app.scope.pptx.013](app.scope.pptx.md) |
-| ODT | `.odt` | styled prose, headings and outline, lists, simple tables, pictures and bounded note/comment text | authored pages, drawing anchors and annotations connected to source | [app.scope.odt.001](app.scope.odt.md), [app.scope.odt.002](app.scope.odt.md), [app.scope.odt.003](app.scope.odt.md) |
-| ODG | `.odg` `.fodg` | fitted drawing pages, named outline, unbounded groups with absolute child bounds, nested translations, common vector primitives and freeform polygons, straight connectors, filled regular polygons, standard custom triangles/diamonds/pentagons/hexagons/stars/octagons/parallelograms/trapezoids/crosses/arrows, common flowchart nodes, text frames, solid paint, raster pictures, visible layers and static masters | bounded, rotated or scaled groups and shapes, paths and advanced shapes, stroked or self-intersecting freeform polygons, bitmap backgrounds, curved or multi-segment connectors, complex stroke effects and exact font metrics | [app.scope.odg.001](app.scope.odg.md) |
-| ODS | `.ods` | native sheets, saved formatted values, inherited cell paint, common geometry and displayed-value search | complete number styles, drawings and exact geometry | [app.scope.ods.001](app.scope.ods.md) |
+| PPTX | `.pptx`, `.ppsx`, `.pptm` | first visible slide before full deck decode, fitted slides, basic geometry with rotation and flips for supported shapes and text, nested groups, simple solid connectors, static tables with horizontal and vertical merges, bar/column/line/area/scatter/pie/doughnut charts with stacking, smoothing, theme colors, axes, legends and labels, cached column and line combos with separate value axes, supported label overrides per data point, inherited solid or stretched duotone theme backgrounds, title list, slide gallery in the outline, text and notes modes; VBA remains inert; legacy presentations and templates receive explicit rejection | table style families and legacy `hMerge`, complex grouped geometry and connector arrowheads, additional combo chart families, advanced chart label placement and text fidelity, remaining backgrounds and master ornaments, omission details, full-screen reading and lazy slides | [app.scope.pptx.002](app.scope.pptx.md), [app.scope.pptx.004](app.scope.pptx.md), [app.scope.pptx.005](app.scope.pptx.md), [app.scope.pptx.006](app.scope.pptx.md), [app.scope.pptx.008](app.scope.pptx.md), [app.scope.pptx.009](app.scope.pptx.md), [app.scope.pptx.010](app.scope.pptx.md), [app.scope.pptx.013](app.scope.pptx.md) |
+| ODT | `.odt` | styled prose, headings and outline, lists, simple tables, pictures and bounded note/comment text | first-page loading, authored pages, drawing anchors and annotations connected to source | [app.scope.odt.001](app.scope.odt.md), [app.scope.odt.002](app.scope.odt.md), [app.scope.odt.003](app.scope.odt.md), [app.scope.odt.006](app.scope.odt.md) |
+| ODG | `.odg` `.fodg` | fitted drawing pages, named outline, unbounded groups with absolute child bounds, nested translations, common vector primitives and freeform polygons, straight connectors, filled regular polygons, standard custom triangles/diamonds/pentagons/hexagons/stars/octagons/parallelograms/trapezoids/crosses/arrows, common flowchart nodes, text frames, solid paint, raster pictures, visible layers and static masters | first-page loading, bounded, rotated or scaled groups and shapes, paths and advanced shapes, stroked or self-intersecting freeform polygons, bitmap backgrounds, curved or multi-segment connectors, complex stroke effects and exact font metrics | [app.scope.odg.001](app.scope.odg.md), [app.scope.odp.002](app.scope.odp.md) |
+| ODS | `.ods` | native sheets, saved formatted values, inherited cell paint, common geometry and displayed-value search | selected-sheet loading, complete number styles, drawings and exact geometry | [app.scope.ods.001](app.scope.ods.md), [app.scope.ods.004](app.scope.ods.md) |
 | ODP | `.odp` | fitted slides, basic styles/masters, positioned text/pictures, basic fitted bitmap backgrounds, title list, text and notes modes | complete drawings, remaining background and text styles, master placeholders and lazy slides | [app.scope.odp.001](app.scope.odp.md), [app.scope.odp.003](app.scope.odp.md) |
 | Legacy Office | `.doc` `.xls` `.ppt` | legacy signature, no document projection | container stream inventory and a separate reader decision | [app.scope.binary.016](app.scope.binary.md), [app.scope.viewers.022](app.scope.viewers.md) |
 | EPUB | `.epub` | chapters, EPUB 2/3 contents, landmarks, footnote navigation, book/chapter search, flow and bounded pagination, resume and SMIL Media Overlay audio | fixed-layout spreads, active print-page labels, cue highlighting, lazy extraction, named bookmarks and declared accessibility | [app.scope.epub.001](app.scope.epub.md), [app.scope.epub.002](app.scope.epub.md), [app.scope.epub.004](app.scope.epub.md), [app.scope.epub.006](app.scope.epub.md) |

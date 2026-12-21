@@ -19,35 +19,12 @@ still requires bounded local reading in one executable with its own Swag impleme
 | Audio | Plays authored EPUB Media Overlay SMIL audio clips and follows their text fragments | TTS read-aloud using Piper or operating-system speech, with spoken word/sentence highlighting (comparison only; out of scope for Swag Scope) | Media Overlay playback and TTS fallback; configurable sentence/word highlights and playback-speed controls (TTS is out of scope for Swag Scope) |
 | Accessibility | Does not present EPUB accessibility metadata as a reading feature | Displays declared EPUB accessibility information | Displays EPUB accessibility metadata and reports screen-reader support for the reading view |
 
-## Proposed EPUB update order
+## Reading work
 
-Rendition metadata is now retained in the read-only book model: package default layout, per-spine
-overrides, fixed viewport dimensions (including device dimensions) and progression direction. A
-generated mixed-publication fixture covers those values. The reader now has a Paged mode for
-reflowable chapters and renders fixed-layout pages at their authored viewport (steps 1 to 3
-below are largely delivered; two-page spreads remain open). Steps 4 and 5 are still open.
-
-1. Add real pagination to the shared HTML layout path, opt-in for EPUB. Build page boundaries from
-   the existing laid-out line boxes, compose the visible pages horizontally, and use the same
-   fragment mapping for paint, hit testing, search, links and reading-position restore. Keep the
-   current flow renderer pixel-identical by default. Start with ordinary block/inline text; route
-   tables, floats, positioned content, nested scrolling regions and oversized replacements back to
-   flow with a clear per-chapter reason until their fragmentation rules are supported. A
-   PageUp/PageDown viewport step alone does not satisfy this parity item.
-2. Expose a reader-owned Flow/Paged choice for reflowable chapters and honor fixed-layout pages as
-   authored. Preserve chapter, mode and logical source location in app-owned, identity-checked resume
-   state; keep TOC, landmarks, search, footnote return and Back/Forward usable in either mode.
-3. Validate both layouts with functional tests for page bounds, passage restoration, fixed-layout
-   aspect/viewport, mixed-spine transitions and progression direction. Add and review a focused EPUB
-   paged golden; keep existing flow goldens unchanged.
-4. Improve authored Media Overlay playback: visually track the active text cue while playing the
-   EPUB's supplied audio. This displays authored cues; it does not generate speech.
-
-5. Investigate lazy extraction after defining how EPUB-relative CSS, image, font and footnote
-   resources stay available and bounded. Do not defer package members until that resource contract
-   is clear.
-
-These are viewer changes only. They do not add content editing, note/annotation creation, or TTS.
+Prioritize on-demand chapter and resource loading on large books (app.scope.epub.004).
+The remaining reading work includes fixed-layout spreads (app.scope.epub.002), highlighting
+authored Media Overlay cues (app.scope.epub.003), and package styles and CJK typography
+(app.scope.epub.005).
 
 The comparison sources are the [calibre E-book viewer manual](https://github.com/kovidgoyal/calibre/blob/master/manual/viewer.rst),
 [Thorium Reader 3.5.0 release notes](https://github.com/edrlab/thorium-reader/blob/v3.5.0/changelogs/CHANGELOG-v3.5.0.md),
@@ -97,15 +74,17 @@ runtime dependencies.
 
 ### app.scope.epub.004 — Load spine items and their resources on demand
 
-- Evidence: `Book.load` scans qualifying chapters for optional viewports and notes, loads the
-  Media Overlay catalogue, and extracts the package into a bounded temporary folder before
-  opening the first chapter. Explorer cover extraction already reads a single entry.
-- Next: separate package indexing from materializing a chapter; build a source resolver that
-  confines chapter CSS, images, fonts, notes and audio to that publication.
-- Done when: the initial chapter opens without scanning or extracting unrelated members, deferred
-  chapter navigation and whole-book search still work with cancellation, and closing reclaims
-  pending work and temporary resources.
-- Related: app.scope.archive.001, app.scope.viewers.004
+- Evidence: the first chapter still waits for the full package to be extracted and for other
+  chapters to be checked for optional viewports, notes and Media Overlays. The reader uses a
+  private extracted directory to resolve local resources and run whole-book search.
+- Next: separate package indexing from materializing a chapter. Resolve local CSS and nested
+  imports, images, fonts, notes and audio within the same publication, applying a bounded
+  cache and cancellation to materialization. Load the saved or requested chapter first.
+- Done when: first content requires only package metadata and the selected chapter's resources.
+  Deferred navigation, fixed spreads, note return, playback and whole-book search still work.
+  Closing releases pending work and temporary resources, and failed resources are identified
+  without blocking access to other chapters.
+- Related: app.scope.archive.001, app.scope.viewers.004, app.scope.viewers.009
 
 ### app.scope.epub.005 — Preserve package styles and CJK typography
 

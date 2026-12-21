@@ -401,12 +401,15 @@ impl Renderer
                 meshes.loader.pump(ref meshes.delivered)
             }
 
-            // One mesh can produce several completion notifications for its
-            // source ranges. Limit work by elapsed time and header capacity,
-            // not by the number of dependencies in the pack.
-            while planner.nextDelivery < meshes.delivered.count and
-                  planner.headers.waiting.count < 64 and
-                  clock.elapsedMicroseconds() < 1100
+            // Give older headers a turn and leave time for whole meshes and ready levels.
+            while not planner.headers.deferred.isEmpty() and
+                  planner.headers.waiting.count < MeshHeaderQueue.MaxWaiting and
+                  clock.elapsedMicroseconds() < 950
+            {
+                meshes.deliver(planner.headers.deferred.popFront())
+            }
+
+            while planner.nextDelivery < meshes.delivered.count and clock.elapsedMicroseconds() < 1100
             {
                 meshes.deliver(meshes.delivered[planner.nextDelivery])
                 planner.nextDelivery += 1

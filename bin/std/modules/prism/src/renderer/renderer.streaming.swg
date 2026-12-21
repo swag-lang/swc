@@ -436,6 +436,7 @@ internal impl Renderer
             if let plan = meshes.planner where plan.nextDelivery < meshes.delivered.count or
                                                plan.headers.work.isPending() or
                                                not plan.headers.waiting.isEmpty() or
+                                               not plan.headers.deferred.isEmpty() or
                                                plan.headers.next < plan.headers.batch.count
             {
                 return true

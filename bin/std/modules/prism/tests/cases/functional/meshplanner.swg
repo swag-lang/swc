@@ -250,3 +250,73 @@ using Core
     Swag.check(plannedWhileHeld, "texture planning waited for unrelated mesh headers")
     Swag.check(imagePlan.baseReady and imagePlan.uploads.count == 1)
 }
+
+// A whole mesh can publish even when completed pack headers must wait for preparation.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var files  = documentFiles()
+    let path   = writeSpheresDocument(ref files, 2, 0)
+    let scene  = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var resume = Sync.Event.create()
+    var scheduler: StreamingScheduler
+    scheduler.executor.start()
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    expect renderer.upload(ref scene)
+
+    let meshes  = unwrap renderer.meshStreaming
+    let planner = Memory.new!{MeshPlanner}()
+    meshes.planner    = planner
+    planner.scheduler = ref scheduler
+    planner.headers.executor.start()
+    renderer.setMeshStreamingActive(1, true)
+    let base = meshes.meshes[1].request
+    meshes.loader.waitFor(base)
+    Swag.require(meshes.loader.state(base) == .Ready)
+
+    // Put a ready header ahead of the base in the same delivery batch.
+    let header = meshes.loader.request({priority: 1000, decode: func(context: *Streaming.DecodeContext)
+    {
+        context.output.add("header")
+    }})
+    meshes.loader.waitFor(header)
+    meshes.meshes[0].head  = header
+    meshes.meshes[0].stage = .Header
+    meshes.owners.add(header.id(), 0)
+    planner.headers.waiting.resize(64)
+
+    scope
+    {
+        let gate = ref resume
+        planner.headers.work.submit(func|gate|()
+        {
+            discard expect gate.waitFor(Time.Duration.fromMilliseconds(5000))
+        }, executor: ref planner.headers.executor)
+        defer resume.signal()
+        for 8
+        {
+            renderer.prepareMeshUploads(meshes, trim: false)
+            if not meshes.ready.isEmpty()
+            {
+                var spent = 0_u64
+                expect renderer.writeDelivery(meshes, meshes.ready.back(), ref spent, baseOnly: true)
+                break
+            }
+        }
+
+        Swag.check(meshes.meshes[1].whole and renderer.primitives[1].indexCount != 0)
+        Swag.check(meshes.meshes[0].head == header and planner.headers.waiting.count == 64)
+    }
+
+    planner.headers.work.wait()
+    planner.headers.waiting.clear()
+    renderer.prepareMeshUploads(meshes, trim: false)
+    Swag.check(meshes.meshes[0].preparingHead == header)
+    meshes.stop(0)
+}

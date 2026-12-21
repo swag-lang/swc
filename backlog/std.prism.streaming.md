@@ -1427,16 +1427,12 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   before the mesh planner's clock can bound delivery processing.
   A shared load can finish thousands of tickets together. The
   planner then waits for that batch to drain before pumping
-  again, delaying a later, more urgent visible base. The delivery
-  loop also stops when 64 headers await validation, even if a
-  whole mesh or a decoded level is ready later in the same batch.
+  again, delaying a later, more urgent visible base.
 - Next: complete a burst of tickets from one shared load and make
-  a visible base ready during its drain. Also hold header validation
-  while a full header queue precedes a ready whole mesh. Measure
-  the initial sort and route deliveries through a bounded merge
-  that only applies header capacity to tickets needing that work.
-- Done when: a visible base can advance promptly in either
-  scenario, the preparation budget holds and older work progresses.
+  a visible base ready during its drain. Measure the initial sort
+  and route deliveries through a bounded merge.
+- Done when: a later visible base can advance during the drain,
+  preparation stays within its budget, and older work progresses.
 - Related: std.prism.streaming.003
 
 ### std.prism.streaming.051 — Include directional UV stretch in streamed mip demand

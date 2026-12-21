@@ -970,6 +970,12 @@ internal impl MeshStreaming
 
             if ready
             {
+                if let planner = .planner where planner.headers.waiting.count >= MeshHeaderQueue.MaxWaiting
+                {
+                    planner.headers.deferred.pushBack(request)
+                    return
+                }
+
                 .readHeader(index)
             }
             else

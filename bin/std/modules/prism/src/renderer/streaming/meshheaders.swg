@@ -91,11 +91,14 @@ struct MeshHeaderQueue
     executor: Swag.Executor
     waiting:  Array!{MeshPackHeader}
     batch:    Array!{MeshPackHeader}
+    deferred: Deque!{Streaming.Request}
     next:     u64
 }
 
 impl MeshHeaderQueue
 {
+    const MaxWaiting = 64_u64
+
     mtd clear()
     {
         .work.wait()
@@ -106,6 +109,7 @@ impl MeshHeaderQueue
 
         .batch.clear()
         .waiting.clear()
+        .deferred.clear()
         .next = 0
     }
 

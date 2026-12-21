@@ -2014,6 +2014,12 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   `probeRayBase` gives 128 rays to each probe that traces every ray. At 96 rays charged, 1,365
   probes fit the budget of 131,072 and need room for 174,720 rays. Update `ProbeVolume.scheduled`,
   the CPU statement of the same rule.
+- Evidence: the cursor within each class cannot prevent starvation across classes. A
+  16 × 8 × 16 grid scrolling one X cell per frame adds 128 fresh probes per cascade,
+  while a 512-ray budget at 64 rays per probe serves eight. Already active cells can
+  miss an edit for the duration of the scroll.
+- Next: use a continuous scroll after a lighting edit to test reserved service or
+  age promotion for active cells while fresh work still makes progress.
 - Next: move all that the irradiance update writes to the probe data (the excess, and the two
   directional texels with their drift) out of the buffer that the distance update reads, to remove
   a false dependency. Moving the excess alone keeps the barrier.
@@ -2903,3 +2909,50 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   with the address appropriate to that view, including the
   first frame that switches traversal.
 - Related: std.prism.gi.119
+
+
+### std.prism.gi.121 — Distinguish parallel surfaces in the final gather cache
+
+- Evidence: the surface cache groups hits by a world cell and
+  quantized geometric and shading normals. Two nearby parallel
+  sheets can have identical inputs to that lookup even when
+  one sheet shadows the other. The cached irradiance from the
+  lit sheet can then brighten the occluded receiver.
+- Next: place two partially overlapping sheets with matching
+  normals in one cell and illuminate only the upper one.
+  Compare against uncached hits and a pair separated by a cell
+  boundary. Check surface or plane compatibility at lookup.
+- Done when: the two receivers retain their own irradiance
+  in one cell and nearby samples on each sheet still reuse it.
+- Related: std.prism.gi.034, std.prism.gi.099
+
+### std.prism.gi.122 — Preserve exact probe lighting edit counters on the GPU
+
+- Evidence: the lighting frame is converted from an integer
+  to float before upload. An edit at frame 16,777,217 becomes
+  16,777,216. The schedule clears cached probes outside the
+  active grid only when the current frame equals the edit,
+  so it can miss that invalidation altogether.
+- Next: seed the counter at the float precision boundary,
+  leave a cached probe outside the grid and edit only the sun.
+  Preserve the integer frame across the shader interface and
+  check the neighboring counter values and wrap.
+- Done when: returning to a cached volume after such an edit
+  cannot use probes with the old lighting, and the sheet and
+  gather histories observe the same edit.
+- Related: std.prism.gi.030, std.prism.gi.033
+
+### std.prism.gi.123 — Trace punctual shadows to the light in reflections and final gather
+
+- Evidence: the final gather and traced reflection shaders
+  shorten punctual shadow rays by 0.1 percent and keep the
+  direction from the unshifted receiver. At 20 meters the ray
+  can miss a blocker one centimeter in front of a point light.
+- Next: compare a blocker immediately before and immediately
+  after the light in the final gather, opaque world reflections
+  and glass reflections. Recompute the finite segment from
+  its biased origin, as the probe path does.
+- Done when: every secondary path sees the near blocker before
+  the light, ignores the one behind it and preserves the
+  directional-light result.
+- Related: std.prism.gi.037

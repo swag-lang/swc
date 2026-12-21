@@ -1930,20 +1930,22 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   settled with no new render or asset requests.
 - Related: std.prism.streaming.028, std.prism.streaming.039
 
-### std.prism.streaming.089 — Acknowledge image deliveries only after the planner drains them
+### std.prism.streaming.089 — Acknowledge deliveries only after the renderer drains them
 
-- Evidence: publication updates the scheduler's image delivery
-  watermark before acquiring the image plan and loader. If
-  admission skips images while their planner is in flight,
-  a header completed after the planner's harvest can already
-  be counted without installation. An empty finished plan then
-  leaves service with no wake signal for that ready result.
-- Next: pause the planner after it pumps the loader, complete
+- Evidence: publication samples both loader completion totals
+  before admission. If the image planner has already harvested,
+  a subsequently completed header can be counted without
+  installation. If mesh admission skips its loader after the
+  last cold cook completes, the result can still be in the
+  loader when the scheduler sees matching totals and goes idle.
+- Next: pause the image planner after it pumps, then complete
   an outstanding header and run a mesh-only service step.
-  Resume the empty plan and service again. Acknowledge only
-  the deliveries drained by an accepted image pass.
-- Done when: the header installs and its initial mip is
-  requested using service calls alone.
+  Separately complete the final cold mesh cook while mesh
+  admission cannot obtain its loader batch. Acknowledge the
+  deliveries drained by each accepted pass.
+- Done when: service calls alone install the header and
+  request its initial mip, and the final cooked mesh reaches
+  GPU publication without requiring a new draw request.
 - Related: std.prism.streaming.050, std.prism.streaming.055
 
 ### std.prism.streaming.090 — Charge the residency delta of a recooked texture
@@ -2059,3 +2061,85 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   a transient failure without reloading the region, while
   withdrawn proxies release their inputs and stay withdrawn.
 - Related: std.prism.streaming.021, std.prism.streaming.097
+
+
+### std.prism.streaming.099 — Preserve staging room for an incremental base mesh upload
+
+- Evidence: a cold mesh upload can reserve all destination
+  buffers before asking for its first staging slice. Under a
+  hard Vulkan cap, a 24 MiB destination can leave only 1 MiB
+  free for a 2 MiB slice. When no suitable staging chunk can
+  be reused, the failed write keeps the destination and the
+  single incremental transfer slot. The next attempt requests
+  the same slice and can stall other large uploads as well.
+- Next: inject that cap with no evictable allocations and a
+  second visible mesh. Reserve destination and initial staging
+  together, or adapt the slice and release an unstartable
+  reservation before accepting another delivery.
+- Done when: a fitting mesh advances across the boundary,
+  other visible base meshes still get a turn and the hard
+  cap remains enforced.
+- Related: std.prism.streaming.052, std.prism.streaming.059, std.prism.streaming.074
+
+### std.prism.streaming.100 — Recover a cold mesh after a transient source failure
+
+- Evidence: a failed first whole-mesh request stops its
+  requests and enters `Failed`. Later demand and priority
+  changes leave that state alone. A one-time source failure
+  can leave the mesh absent beside healthy siblings until
+  it is deactivated or the scene is reloaded.
+- Next: fail a single source dependency for one uncached
+  visible mesh and restore the source. Give transient failures
+  a bounded retry and expose a permanent failure to the viewer.
+- Done when: the mesh becomes drawable within the same
+  activation after the one-time failure and a persistent
+  failure never keeps retrying indefinitely.
+- Related: std.prism.streaming.034, std.prism.streaming.092
+
+### std.prism.streaming.101 — Request base geometry after the final pack header installs
+
+- Evidence: installing a valid mesh header records a target
+  level but does not request it. A rotating slice of at most
+  64 active meshes follows demand later in the service step.
+  If that slice misses the last newly installed mesh, the
+  idle check sees no pending loads or headers and can stop
+  service before its first geometry request exists.
+- Next: let the last header complete for a mesh just outside
+  the next request slice, then continue with service calls
+  alone. Queue that base request at installation or keep
+  service active while a required request is still unissued.
+- Done when: a visible pack with a completed header reaches
+  its first drawable level without requiring a new draw.
+- Related: std.prism.streaming.055, std.prism.streaming.089
+
+### std.prism.streaming.102 — Keep loader telemetry off the streaming critical path
+
+- Evidence: the idle predicate and the publication step read
+  loader statistics through its blocking mutex, even when
+  admission uses `tryBatch` to skip a busy loader. Delivery
+  publication can hold that mutex while releasing dependency
+  claims and scheduling the newly unblocked work.
+- Next: hold the publication lock while completing a cold
+  decode with dependencies. Time the statistics read on the
+  device thread and use a nonblocking progress snapshot for
+  the service predicate and admission.
+- Done when: a busy loader does not make the device thread
+  wait for telemetry and completed deliveries still keep
+  service active until they are drained.
+- Related: std.prism.streaming.003, std.prism.streaming.089
+
+### std.prism.streaming.103 — Prepare streamed draw bounds before device publication
+
+- Evidence: when a mesh delivery becomes drawable, Vulkan
+  publication scans every vertex to compute draw bounds on
+  the device thread. This also happens after an asynchronous
+  upload. The service clock is checked between deliveries,
+  so one large mesh can exceed that window on its own.
+- Next: time the bounds scan separately from allocations and
+  traced proxy staging on a cold large mesh. Carry the bounds
+  of the delivered vertex stream from the loader or cooker,
+  including when loading a pack written by an older version.
+- Done when: Vulkan publication avoids the full vertex scan
+  and draw occlusion still uses bounds covering the actual
+  delivered geometry.
+- Related: std.prism.streaming.003, std.prism.geometry.013

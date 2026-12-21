@@ -384,6 +384,18 @@ impl Loader
         }
     }
 
+    // Stops admission and releases all caller tickets before teardown joins the in-flight work.
+    internal mtd abandon()
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        .closing = true
+        for ticket, index in .tickets where ticket.entry and not ticket.byDependent
+        {
+            .dropTicket({cast(u32, index + 1), ticket.generation})
+        }
+    }
+
     // Starts loading what `desc` describes and returns the caller's handle on it.
     //
     // A request with the `key` of a load that is not released joins it instead: its priority

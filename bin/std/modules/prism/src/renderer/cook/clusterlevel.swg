@@ -153,7 +153,7 @@ impl ClusterLevel
 
     // Cooks the levels of detail of `dag` in memory, finest first, each the merge of the
     // clusters its cut draws.
-    func cook(dag: CookedClusterDag)->CookedMesh fail
+    func cook(dag: CookedClusterDag, context: maybe *const Streaming.DecodeContext = null)->CookedMesh fail
     {
         var result: #returntype
         var drawn:  Array!{u32}
@@ -162,6 +162,11 @@ impl ClusterLevel
         let clusters = dag.clusters.toSlice()
         for level in levelsOf(groups, clusters)
         {
+            if context and context.isCancelled()
+            {
+                return {}
+            }
+
             drawn.clear()
             parts.clear()
             clustersOf(groups, clusters, level.threshold, ref drawn)

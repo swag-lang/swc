@@ -478,8 +478,8 @@ internal impl MeshStreaming
 
         .transfer.release()
 
-        // Replacing the loader waits for the decodes in flight, which read the files of `meshes`,
-        // and for the reads of the packs.
+        // Signal abandonment before joining the decodes and releasing their files and packs.
+        .loader.abandon()
         let capture = .loader.profileCapture
         .loader = loaderOf(.planner != null)
         .loader.profileCapture = capture
@@ -684,8 +684,14 @@ internal impl MeshStreaming
             {
                 reportViewActivity(activity, .Meshes)
                 reportViewCook(activity, .Meshes, .Started)
-                defer #fail reportViewCook(activity, .Meshes, .Failed)
+                defer #fail reportViewCook(activity, .Meshes, context.isCancelled() ? .Cancelled : .Failed)
                 let cooked = try decodeCookedMesh(context, file, cook, cache)
+                if context.isCancelled()
+                {
+                    reportViewCook(activity, .Meshes, .Cancelled)
+                    return
+                }
+
                 reportViewCook(activity, .Meshes, cooked ? .Finished : .Failed)
             }
         }

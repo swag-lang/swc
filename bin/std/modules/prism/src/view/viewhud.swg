@@ -363,10 +363,11 @@ internal const ViewCookKinds = cast(u32, ViewCook.Pipelines) + 1
 // One step of the cooking of an asset.
 internal enum ViewCookEvent
 {
-    Queued       // A cook was requested and waits to begin.
-    Started      // A cook began and has not ended.
-    Finished     // A cook that began ended.
-    Failed       // A cook that began could not finish.
+    Queued        // A cook was requested and waits to begin.
+    Started       // A cook began and has not ended.
+    Finished      // A cook that began ended.
+    Failed        // A cook that began could not finish.
+    Cancelled     // A cook stopped after its last owner released it.
 }
 
 // Counts resource preparation for one kind of asset in the current scene.

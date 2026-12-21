@@ -2120,24 +2120,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   ordered with their readers and writers.
 - Related: std.prism.streaming.003, std.prism.streaming.083
 
-### std.prism.streaming.113 — Stop abandoned mesh cooks before building their deliveries
-
-- Evidence: `MeshStreaming.clear` replaces its loader while
-  it still owns mesh requests. Loader teardown waits for
-  decodes without raising their cancellation flags. An
-  in-flight cold mesh cook can keep the scene switch waiting
-  through hierarchy generation and cache publication. A cell
-  release does signal cancellation, but the cook still builds
-  the hierarchy and delivery and can report success.
-- Next: hold a cold decode, then replace the scene or release
-  the cook's only cell. Signal abandoned work before joining
-  the loader and check cancellation at safe cook boundaries.
-  Include a cook with a remaining owner as a control.
-- Done when: abandoned work stops at the next safe boundary
-  without assembling a delivery, writing a pack or reporting
-  success. Borrowed files stay alive until their last reader exits.
-- Related: std.prism.streaming.054
-
 ### std.prism.streaming.114 — Batch sparse traced material updates from a streamed texture
 
 - Evidence: `swapImageTextures` dirties each matching traced
@@ -2301,7 +2283,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: late successes and failures stay attached to
   the scene that issued them, and current-scene counters
   still report its own results.
-- Related: std.prism.streaming.100, std.prism.streaming.113
+- Related: std.prism.streaming.100
 
 ### std.prism.streaming.126 — Count a resident cluster root only when the view can draw it
 

@@ -156,8 +156,13 @@ namespace MeshPageCook
     }
 
     // Builds the hierarchy of `primitive`, whose streams are `geometry`.
-    func build(primitive: *const Primitive, head: StreamedGeometry, geometry: GeometryView)->CookedClusterDag
+    func build(primitive: *const Primitive, head: StreamedGeometry, geometry: GeometryView, context: maybe *const Streaming.DecodeContext = null)->CookedClusterDag
     {
+        if context and context.isCancelled()
+        {
+            return {}
+        }
+
         let bounds    = primitive.bounds()
         let canonical = canonicalPositions(primitive)
         let maxError  = bounds.radius() * MeshCook.MaxRelativeError
@@ -205,6 +210,11 @@ namespace MeshPageCook
         owners.resize(primitive.positions.count)
         for MaxPasses
         {
+            if context and context.isCancelled()
+            {
+                return {}
+            }
+
             if frontier.count < 2
             {
                 break
@@ -277,6 +287,11 @@ namespace MeshPageCook
             {
                 break
             }
+        }
+
+        if context and context.isCancelled()
+        {
+            return {}
         }
 
         // The root holds what no group reduced further.

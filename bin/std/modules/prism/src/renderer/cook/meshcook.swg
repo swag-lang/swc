@@ -144,17 +144,27 @@ impl MeshCook
 
     // Cooks the levels of `primitive`: level zero as imported, then coarser ones while the
     // simplification halves the triangles within the error allowed.
-    func cook(primitive: *const Primitive)->CookedMesh
+    func cook(primitive: *const Primitive)->CookedMesh => cook(primitive, null)
+
+    internal func cook(primitive: *const Primitive, context: maybe *const Streaming.DecodeContext)->CookedMesh
     {
         let streams = GeometryStreams.build(primitive)
         let head    = geometryHead(primitive, streams)
         let radius  = primitive.bounds().radius()
-        return cookLevels(head, streams, primitive.indices.toSlice(), radius, [])
+        return cookLevels(head, streams, primitive.indices.toSlice(), radius, [], context)
     }
 
     // Cooks an already prepared set of streams, keeping the positions marked by `locked` fixed.
     func cookLevels(head: StreamedGeometry, streams: GeometryStreams, sourceIndices: [..] const u32, radius: f32, locked: [..] const bool)->CookedMesh
+        => cookLevels(head, streams, sourceIndices, radius, locked, null)
+
+    private func cookLevels(head: StreamedGeometry, streams: GeometryStreams, sourceIndices: [..] const u32, radius: f32, locked: [..] const bool, context: maybe *const Streaming.DecodeContext)->CookedMesh
     {
+        if context and context.isCancelled()
+        {
+            return {}
+        }
+
         var result: #returntype
         var level0: Array!{u8}
         encodeGeometry(ref level0, head, streams.view(sourceIndices))
@@ -178,6 +188,11 @@ impl MeshCook
         var previous   = originalCount
         while result.levels.count < MaxLevels
         {
+            if context and context.isCancelled()
+            {
+                return {}
+            }
+
             let target = previous / 6 * 3
             if target < MinTriangles * 3
             {
@@ -225,6 +240,9 @@ impl MeshCook
     // Returns whether a pack with a hierarchy is in the cache; failures are ignored, as the next
     // run cooks the primitive again.
     mtd const write(cooked: CookedMesh, dag: CookedClusterDag, cache: *Cook.Cache)->bool
+        => .write(cooked, dag, cache, null)
+
+    internal mtd const write(cooked: CookedMesh, dag: CookedClusterDag, cache: *Cook.Cache, context: maybe *const Streaming.DecodeContext)->bool
     {
         var writer = Streaming.Pack.Writer.create(cooker().producer(), .key.value64())
         let paged  = not dag.groups.isEmpty()
@@ -244,7 +262,17 @@ impl MeshCook
             writer.add(cast(u32, CookedSection.MeshBuffers), Resource, parts.toSlice(), descriptor.toSlice())
         }
 
+        if context and context.isCancelled()
+        {
+            return false
+        }
+
         let bytes = writer.finish()
+        if context and context.isCancelled()
+        {
+            return false
+        }
+
         cache.publish(cooker(), .key, bytes.toSlice())
         return paged and File.exists(cache.localPath(cooker(), .key).toString())
     }
@@ -431,9 +459,14 @@ func encodeLevel(output: *Array!{u8}, source: StreamedGeometry, streams: Geometr
 // `cook` in `cache` when it has a key, and delivers them all: a cooked descriptor, then each
 // level, coarsest first, each starting on a multiple of 16 bytes. A paged primitive cooks its
 // cluster hierarchy, whose cuts are its levels, and publishes the hierarchy alone.
-// Returns false for a usable source whose hierarchy could not be cooked.
+// Returns false when abandoned or when a usable source's hierarchy could not be cooked.
 func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveFile, cook: MeshCook, cache: *Cook.Cache)->bool fail
 {
+    if context.isCancelled()
+    {
+        return false
+    }
+
     var ranges: Array!{[..] const u8}
     for index in context.dependencyCount()
     {
@@ -441,40 +474,62 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
     }
 
     let primitive = try file.decode(ranges.toSlice())
+    if context.isCancelled()
+    {
+        return false
+    }
+
     var dag:    CookedClusterDag
     var cooked: CookedMesh
+    var complete = true
     if cook.paged and MeshPageCook.supports(ref primitive)
     {
         let streams = GeometryStreams.build(ref primitive)
-        let head = geometryHead(ref primitive, streams)
-        let view = streams.view(primitive.indices.toSlice())
-        dag = MeshPageCook.build(ref primitive, head, view)
-        if not cookMeshHierarchy(ref cooked, dag, head, view)
+        let head    = geometryHead(ref primitive, streams)
+        let view    = streams.view(primitive.indices.toSlice())
+        dag = MeshPageCook.build(ref primitive, head, view, context)
+        if context.isCancelled()
         {
-            appendCookedMesh(ref context.output, cooked, false)
             return false
         }
+
+        complete = cookMeshHierarchy(ref cooked, dag, head, view, context)
     }
     else
     {
-        cooked = MeshCook.cook(ref primitive)
+        cooked = MeshCook.cook(ref primitive, context)
+    }
+
+    if context.isCancelled()
+    {
+        return false
     }
 
     var published = false
-    if cook.enabled and not cook.key.isEmpty() and not context.isCancelled()
+    if complete and cook.enabled and not cook.key.isEmpty()
     {
-        published = cook.write(cooked, dag, cache)
+        published = cook.write(cooked, dag, cache, context)
+    }
+
+    if context.isCancelled()
+    {
+        return false
     }
 
     appendCookedMesh(ref context.output, cooked, published)
-    return true
+    return complete
 }
 
 // Preserve the decoded source as a single lossless level when a cluster
 // page cannot be merged. Never publish that result under a hierarchy key.
-func cookMeshHierarchy(cooked: *CookedMesh, dag: CookedClusterDag, head: StreamedGeometry, view: GeometryView)->bool
+func cookMeshHierarchy(cooked: *CookedMesh, dag: CookedClusterDag, head: StreamedGeometry, view: GeometryView, context: maybe *const Streaming.DecodeContext = null)->bool
 {
-    deref cooked = catch ClusterLevel.cook(dag) orelse CookedMesh{}
+    deref cooked = catch ClusterLevel.cook(dag, context) orelse CookedMesh{}
+    if context and context.isCancelled()
+    {
+        return false
+    }
+
     if not cooked.levels.isEmpty()
     {
         return true

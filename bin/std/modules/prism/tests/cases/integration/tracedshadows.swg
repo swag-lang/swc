@@ -284,9 +284,9 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     }
 
     // Queue the shadow without letting a fast worker publish it in this call.
-    device.preparedOnPool = PreparedOnPool
+    device.preparedQueued = true
     Swag.require(not (expect renderer.screenSpace.prepareTracedShadow(gpu, device)))
-    device.preparedOnPool = 0
+    device.preparedQueued = false
     device.waitForShaderCooks()
     var shadow: maybe *VulkanPreparedPipeline
     for job in device.preparedJobs where job.compute and job.state.name == "tracedshadow.comp" and job.built

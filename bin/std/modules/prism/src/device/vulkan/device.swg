@@ -176,13 +176,14 @@ struct VulkanDevice
     imageExecutor:     Swag.Executor
     imagePreparations: Array!{maybe *VulkanImagePreparation}
     imageRetirements:  Array!{maybe *VulkanImageRetirement}
-    cookThread:        Swag.Executor     // Cooks exact material permutations off the device thread.
+    cookDispatcher:   Swag.Executor     // Admits exact material cooks to the shared background pool.
+    cookDispatched:   Sync.Event        // The current admission leaves the pool queue at worker entry.
     baseCookThread:    Swag.Executor     // The first drawable variants bypass the exact cook queue.
     pipelineProfile:   maybe *ProfileSnapshot
     cookJobs:          Array!{*VulkanCookJob}
     preparedJobs:      Array!{*VulkanPreparedPipeline}     // Pipelines prepared on the shared task pool, until a creation takes them.
     preparedLock:      Swag.Mutex     // Guards which prepared jobs started, and the jobs on the pool.
-    preparedOnPool:    u32            // Prepared jobs submitted to the pool and not finished.
+    preparedQueued:    bool           // A prepared job has been submitted but has not entered a worker.
 
     // The bindless tables: one descriptor set bound by every command buffer.
     bindless:     PipelineLayout     // Layout of set zero and the push constants, from the prelude.
@@ -950,8 +951,10 @@ internal impl VulkanDevice
             tiers.add(Cook.Tier{path: .options.sharedShaders, shared: true})
         }
 
+        .shaderCache.profileCapture = .pipelineProfile
         .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders, compiler: .options.shaderCompiler})
-        .cookThread.start("Prism Shader", .Background)
+        .cookDispatched.init()
+        .cookDispatcher.start("Prism Shader Dispatch", .Background)
         .baseCookThread.start("Prism Base Shader", .Background)
         .imageExecutor.start("Prism Upload")
     }

@@ -210,7 +210,14 @@ impl VulkanDevice
     // thread. The pipeline name identifies failures independently of the stage's cache key.
     mtd loadStage(source: Vulkan.Shader.Source, name: string, blocking = true)->Array!{u32} fail
     {
+        var stageWork = .beginPipelineWork("Load pipeline SPIR-V")
         var cooked = .shaderCache.cook(source)
+        if cooked.origin == .Cooked
+        {
+            stageWork.name = "Cook pipeline SPIR-V"
+        }
+
+        stageWork.finish(asset: name)
         switch cooked.origin
         {
         case .Missing:
@@ -483,7 +490,12 @@ impl VulkanDevice
         }
 
         var result: VkPipeline
-        try check(.vkd.vkCreateGraphicsPipelines(.device, .pipelineCache, 1, ref info, null, ref result), "vkCreateGraphicsPipelines")
+        scope
+        {
+            let driver = .beginPipelineWork("Vulkan create graphics pipeline")
+            defer driver.finish(asset: pipeline.name)
+            try check(.vkd.vkCreateGraphicsPipelines(.device, .pipelineCache, 1, ref info, null, ref result), "vkCreateGraphicsPipelines")
+        }
         .nameObject(.VK_OBJECT_TYPE_PIPELINE, cast(u64, result), pipeline.name)
         pipeline.variants.add(VulkanVariant{colors, samples, depth, result})
         return result

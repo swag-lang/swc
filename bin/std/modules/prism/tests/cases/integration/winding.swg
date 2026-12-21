@@ -67,7 +67,7 @@ using Core, Core.Math
         let before = device.stats()
         var gate = Sync.Event.create()
         var blocked: Swag.Work
-        blocked.submit(func|ref gate|() { discard expect gate.waitFor(15_000_ms) }, .Background, ref device.cookThread)
+        blocked.submit(func|ref gate|() { discard expect gate.waitFor(15_000_ms) }, .Background, ref device.cookDispatcher)
         defer
         {
             gate.signal()

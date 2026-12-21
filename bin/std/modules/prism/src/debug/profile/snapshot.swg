@@ -146,6 +146,7 @@ struct ProfileWork
     session: u64
     start:   u64
     name:    string = ""
+    pipeline: bool
 }
 
 impl ProfileWork
@@ -161,7 +162,9 @@ impl ProfileWork
                 return
             }
 
-            if snapshot.streaming.count < ProfileSnapshot.MaxStreamingSpans
+            let spans = .pipeline ? ref snapshot.pipelineSpans : ref snapshot.streaming
+            let limit = .pipeline ? ProfileSnapshot.MaxPipelineSpans : ProfileSnapshot.MaxStreamingSpans
+            if spans.count < limit
             {
                 var span = StreamingSpan{.name, Env.Process.currentThreadId(), .start, end, String.from(asset), bytes, assetType, transfer, proxyBatch}
                 for phase in phases where phase.interval.end > phase.interval.start
@@ -169,7 +172,7 @@ impl ProfileWork
                     span.phases.add(phase)
                 }
 
-                snapshot.streaming.add(#move span)
+                spans.add(#move span)
             }
             else
             {
@@ -194,6 +197,7 @@ struct ProfileSnapshot
     const MaxFrameBytes      = 8 * 1024 * 1024
     const MaxStreamingFrames = 12_000_u32
     const MaxStreamingSpans  = 96_000_u32
+    const MaxPipelineSpans   = 8_000_u32
     const HudIntervalNs      = 250_000_000_u64
     const MinWaitNs          = 500_000_u64
     const MaxWaitSpans       = 8_192_u64
@@ -220,6 +224,7 @@ struct ProfileSnapshot
     startup:          [StartupNames.count] u64
     startupWork:      Array!{StreamingSpan}
     nextHudNs:        u64
+    pipelineSpans:    Array!{StreamingSpan}
     skippedStreaming: u64
     timingBytes:      u64
     nextFrame:        u64
@@ -326,10 +331,10 @@ impl ProfileSnapshot
     mtd const isRecording()->bool => .collecting.load() != 0
 
     // Starts a span that belongs to a streaming worker, independent of any frame's lifetime.
-    mtd beginWork(name: string)->ProfileWork
+    mtd beginWork(name: string, pipeline = false)->ProfileWork
     {
         let session = .collecting.load()
-        return session ? {me, session, snapshotNow(), name} : ProfileWork{}
+        return session ? {me, session, snapshotNow(), name, pipeline} : ProfileWork{}
     }
 
     mtd beginWait(name: string)->u64
@@ -476,6 +481,7 @@ impl ProfileSnapshot
         {
             Sync.scopedLock(ref .streamMutex)
             .streaming        = {}
+            .pipelineSpans    = {}
             .waits            = {}
             .waitSession      = 0
             .skippedStreaming = 0
@@ -568,7 +574,13 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
     scope
     {
         Sync.scopedLock(ref snapshot.streamMutex)
-        streaming        = #move snapshot.streaming
+        streaming = #move snapshot.streaming
+        for ref span in snapshot.pipelineSpans
+        {
+            streaming.add(#move deref span)
+        }
+
+        snapshot.pipelineSpans.clear()
         skippedStreaming = snapshot.skippedStreaming
     }
 

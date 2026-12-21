@@ -141,10 +141,10 @@ using Core.Math
     {
         // Leave the completed build queued while the frame adopts other prepared work.
         pending.started       = false
-        device.preparedOnPool = PreparedOnPool
+        device.preparedQueued = true
         defer
         {
-            device.preparedOnPool = 0
+            device.preparedQueued = false
             pending.started = true
         }
 

@@ -107,6 +107,7 @@ struct ShaderCache
     counters:        ShaderCacheStats
     loadFailure:     String     // Why no compiler is available, when `compile` asked for one.
     compileObserver: maybe func||()
+    profileCapture:  maybe *ProfileSnapshot
     viewActivity:    maybe *ViewActivityLog     // Set once before the view starts preparing pipelines.
 }
 
@@ -452,6 +453,8 @@ internal impl ShaderCache
         reportViewCook(.viewActivity, .Shaders, .Started)
         defer #fail reportViewCook(.viewActivity, .Shaders, .Failed)
         defer #nofail reportViewCook(.viewActivity, .Shaders, .Finished)
+        let shader = .profileCapture?.beginWork("Compile GLSL to SPIR-V", pipeline: true) orelse ProfileWork{}
+        defer shader.finish(asset: source.fileName)
         return try (unwrap .provider).compileShader(source)
     }
 

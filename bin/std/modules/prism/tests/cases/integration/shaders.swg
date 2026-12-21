@@ -266,11 +266,11 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
 
     // Install a prepared job with an explicit barrier before it enters the compiler.
     device.waitForShaderCooks()
-    Swag.require(device.preparedOnPool == 0)
-    device.preparedOnPool = PreparedOnPool
+    Swag.require(not device.preparedQueued)
+    device.preparedQueued = true
     let job = unwrap device.queueComputePipeline(desc)
     job.started = true
-    device.preparedOnPool = 0
+    device.preparedQueued = false
     var gate = Sync.Event.create()
     var timedOut: Swag.AtomicFlag
     job.work.submit(func|job, ref gate, ref timedOut|()
@@ -337,7 +337,54 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(device.stats().blockingCompiles == before)
 }
 
-// Block the exact material queue before uploading. The neutral worker
+// Exact material cooks can enter the worker pool while another background task is running.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var gate = Sync.Event.create()
+    var entered = Sync.Event.create()
+    var held: Swag.Work
+    held.submit(func|ref gate, ref entered|()
+    {
+        entered.signal()
+        discard expect gate.waitFor(5_000_ms)
+    }, .Background)
+    defer
+    {
+        gate.signal()
+        held.wait()
+    }
+
+    Swag.require(expect entered.waitFor(5_000_ms))
+
+    let desc = PipelineDesc{shaders: {CoverVertex, CoverFragment, name: "test.MaterialCookAdmission"},
+                            pushConstantBytes: 16, cullMode: .None, depthTest: false, attachments: {samples: 1}}
+    let material = expect device.queueMaterialPipeline(desc)
+    defer gpu.destroyPipeline(material)
+    let work = ref device.cookJobs[0].compile
+    for 500 where not (work.isPending() or work.isDone())
+    {
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(held.isPending())
+    Swag.require(work.isPending() or work.isDone())
+    gate.signal()
+    device.waitForShaderCooks()
+    device.swapCooked()
+    let before = device.stats()
+    Swag.require(expect device.materialPipelineReady(material))
+    Swag.require((expect drawCover(gpu, material)).g > 250)
+    let after = device.stats()
+    Swag.require(after.blockingCompiles == before.blockingCompiles and
+                 after.awaitedPipelines == before.awaitedPipelines and
+                 after.variantMisses == before.variantMisses)
+}
+
+// Block the exact material dispatcher before uploading. The neutral worker
 // must make the scene drawable without running any shader cook on the frame.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -359,7 +406,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
         {
             discard timedOut.raise()
         }
-    }, .Background, ref gpu.cookThread)
+    }, .Background, ref gpu.cookDispatcher)
     defer
     {
         gate.signal()

@@ -75,6 +75,12 @@ tab for capture counts and paths.
   The Vulkan pipeline-cache file is read on a worker during device and shader-cache setup. The
   view thread shows any remaining wait for the file before it creates the native cache object.
   **Prepare HUD font atlas** shows the CPU preparation that overlaps Vulkan startup.
+- **Queue prepared pipeline**, **Queue base material pipeline** and **Queue exact material pipeline**
+  measure time from enqueue to the start of work on the thread shown. **Load pipeline SPIR-V** and
+  **Cook pipeline SPIR-V** include shader cache work. **Compile GLSL to SPIR-V** measures the compiler
+  call within a cache miss. **Vulkan create graphics pipeline** and **Vulkan create compute pipeline**
+  measure the native driver calls. Pipeline events have their own capacity so frequent streaming
+  events cannot crowd them out.
 - **Declare render passes** groups the CPU work that builds the frame graph. Its children show
   setup and shadows, tracing and probes, visibility, lighting, forward shading, overlays,
   transparency and output. **Compile render passes** measures the next step. The GPU tracks

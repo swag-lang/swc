@@ -2208,3 +2208,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   repeated service ticks even while the maintenance cost
   persists, and detail does not monopolize publication.
 - Related: std.prism.streaming.003, std.prism.streaming.052
+
+### std.prism.streaming.111 — Count drawable paged geometry in the visible mesh indicator
+
+- Evidence: GPU cut feedback can report a visible primitive
+  with resident pages and no classic level. The visible mesh
+  counter tests only whole or classic residency, so it marks
+  that primitive missing even while its pages are drawn.
+- Next: hold the classic merge for an opaque streamed mesh
+  with a drawable GPU cut. Compare the indicator with the
+  emitted page draws at a fixed camera, then withdraw its
+  root pages for a missing-geometry control.
+- Done when: a visible paged draw counts as ready without a
+  classic level, while a visible primitive with no drawable
+  representation counts as missing.
+- Related: std.prism.geometry.064, std.prism.streaming.108

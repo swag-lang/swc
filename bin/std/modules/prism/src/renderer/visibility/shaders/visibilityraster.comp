@@ -385,6 +385,7 @@ RasterTriangle classify(VisibilityDraw draw, uint instance, uint firstIndex, uin
     vec2 size           = vec2(float(push.width), float(push.height));
     mat4 model          = prismBuffer(prismDrawTables, push.drawTable).records[instance].model;
     mat4 viewProjection = prismBuffer(prismVisibilityFrames, push.frameRecord).viewProjection;
+    vec3 positions[3];
     for (uint i = 0u; i < 3u; ++i)
     {
         vec3 vertex = visibilityCornerPosition(draw, firstIndex, triangle * 3u + i);
@@ -392,6 +393,7 @@ RasterTriangle classify(VisibilityDraw draw, uint instance, uint firstIndex, uin
         // As forward.vert, whose invariant position keeps every product apart from its sum.
         precise vec4 world = model * vec4(vertex, 1.0);
         precise vec4 clip  = viewProjection * world;
+        positions[i]    = world.xyz;
         result.clips[i] = clip;
     }
 
@@ -408,12 +410,14 @@ RasterTriangle classify(VisibilityDraw draw, uint instance, uint firstIndex, uin
     }
 
     vec2 halfSize = size * 0.5;
+    vec2 projected[3];
     for (uint i = 0u; i < 3u; ++i)
     {
         precise float inverse = 1.0 / result.clips[i].w;
         precise vec2  ndc     = result.clips[i].xy * inverse;
         precise vec2  window  = ndc * halfSize + halfSize;
         precise float depth   = result.clips[i].z * inverse * 0.5 + 0.5;
+        projected[i]     = ndc;
         result.snapped[i] = ivec2(roundEven((window - 0.5) * float(SubpixelOne)));
         result.depths[i]  = depth;
     }
@@ -444,6 +448,17 @@ RasterTriangle classify(VisibilityDraw draw, uint instance, uint firstIndex, uin
         result.area != 0 &&
         (result.front || (draw.flags & VisibilityDoubleSided) != 0u))
     {
+        if (!result.wide)
+        {
+            // Snapping can give a line coverage even though the original triangle has no area.
+            precise vec2 ab = projected[1] - projected[0];
+            precise vec2 ac = projected[2] - projected[0];
+            precise float area = ab.x * ac.y - ab.y * ac.x;
+            vec3 normal = cross(positions[1] - positions[0], positions[2] - positions[0]);
+            if (area == 0.0 || isnan(area) || isinf(area) || !visibilityFiniteArea(normal))
+                return result;
+        }
+
         ivec2 span = result.last - result.first + 1;
         result.kind   = TriangleInside;
         result.pixels = uint(min(span.x * span.y, 1 << 20));

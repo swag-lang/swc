@@ -144,9 +144,25 @@ bool resolveVisibility()
         tangents[i]    = vec4(mat3(record.model) * vertex.tangent.xyz, vertex.tangent.w);
     }
 
+    vec3 faceNormal = cross(positions[1] - positions[0], positions[2] - positions[0]);
+    if (!visibilityFiniteArea(faceNormal))
+        return false;
+
+#ifdef FLAT_NORMALS
+    // Keep normalization finite for very small or very large triangles.
+    float squaredArea = dot(faceNormal, faceNormal);
+    if (squaredArea == 0.0 || isinf(squaredArea))
+    {
+        vec3 scale = abs(faceNormal);
+        faceNormal /= max(scale.x, max(scale.y, scale.z));
+    }
+#endif
+
     vec2 ndc = gl_FragCoord.xy / viewport.xy * 2.0 - 1.0;
     vec2 quadStep = 1.0 - 2.0 * vec2(ivec2(gl_FragCoord.xy) & 1);
     VisibilityBarycentrics b = visibilityBarycentrics(clips[0], clips[1], clips[2], ndc, viewport.xy, quadStep);
+    if (!b.valid)
+        return false;
 
     vec3 normalDx;
     vec3 normalDy;
@@ -159,7 +175,7 @@ bool resolveVisibility()
 #ifdef MIRRORED_INSTANCE
     worldTangent.w = -worldTangent.w;
 #endif
-    resolveFaceNormal = cross(positions[1] - positions[0], positions[2] - positions[0]);
+    resolveFaceNormal = faceNormal;
 
     // Use the finite differences of the actual quad, including perspective
     // interpolation and a mirrored tangent frame at both ends.

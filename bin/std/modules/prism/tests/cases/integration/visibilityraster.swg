@@ -291,6 +291,79 @@ func denseScene()->Prism.Scene
     return result
 }
 
+// Snapping the three collinear offsets around the center of pixel (32, 32) to 1/256
+// pixel produces a triangle that covers its center. Only the genuine triangle may rasterize.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let features = gpu.features()
+    if not features.primitiveIds or not features.fragmentInt64Atomics or not features.indirect
+    {
+        return
+    }
+
+    var renderer = studioRenderer(gpu)
+    renderer.settings.samples          = 1
+    renderer.settings.visibilityBuffer = true
+    renderer.settings.softwareRaster   = true
+    renderer.settings.gpuCulling       = false
+    expect renderer.visibilityRaster.setCounting(gpu, true)
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    let camera = OrbitCamera{verticalFov: Angle.fromDegrees(90)}
+    let clear  = Vector4{0.02, 0.02, 0.02, 1}
+
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {1, 0, 0, 1}, unlit: true, doubleSided: true})
+    var primitive = primitiveOf(0)
+    let control: [3] Vector3 = [{8.0 / 32, 8.0 / 32, 0}, {12.0 / 32, 8.0 / 32, 0}, {8.0 / 32, 12.0 / 32, 0}]
+    primitive.positions.add(control)
+    primitive.indices.add([0, 1, 2])
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+
+    var reference: Pixel.Image
+    for degenerate in [false, true]
+    {
+        if degenerate
+        {
+            let line = ref scene.meshes[0].primitives[0]
+            const At = 0.5_f32
+            let collinear: [3] Vector3 = [{(At - 5.0 / 1024) / 32, (At - 10.0 / 1024) / 32, 0},
+                                         {(At - 2.0 / 1024) / 32, (At - 3.0 / 1024) / 32, 0},
+                                         {(At + 4.0 / 1024) / 32, (At + 11.0 / 1024) / 32, 0}]
+            line.positions.add(collinear)
+            line.indices.add([3, 4, 5])
+        }
+
+        expect renderer.upload(ref scene)
+        var world: RenderWorld
+        world.extract(ref scene)
+        expect renderer.render(ref world, camera, target, clear)
+        let image = expect gpu.readTarget(target)
+        let counts = expect renderer.visibilityRaster.readCounters(gpu)
+        Swag.require(counts.opaque.computeTriangles == 1 and counts.opaque.computePixels > 0,
+                     Format.toString("collinear fixture %, % triangles and % pixels rasterized",
+                                     degenerate, counts.opaque.computeTriangles, counts.opaque.computePixels))
+        if degenerate
+        {
+            Swag.require(image.pixels.toSlice() == reference.pixels.toSlice(), "snapping a line created a visible sample")
+        }
+        else
+        {
+            reference = image
+        }
+    }
+
+    Swag.require(device.stats().validationMessages == 0)
+}
+
 // Generated local scenes cover standard, textured, alpha-masked, mirrored, and skinned geometry
 // with their small triangles rasterized in compute and through the hardware visibility buffer.
 #[Swag.TestTag("integration.renderer.vulkan")]

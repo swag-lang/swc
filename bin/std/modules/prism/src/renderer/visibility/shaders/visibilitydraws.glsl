@@ -156,12 +156,19 @@ vec2 visibilityCornerTexCoord(VisibilityDraw draw, uint firstIndex, uint corner)
                 prismBuffer(prismVisibilityFloats, draw.vertices).values[base + 1u]);
 }
 
+// A triangle with no finite geometric normal cannot supply a resolved surface.
+bool visibilityFiniteArea(vec3 normal)
+{
+    return any(notEqual(normal, vec3(0.0))) && !any(isnan(normal)) && !any(isinf(normal));
+}
+
 // The barycentrics of a pixel in its triangle and their even-to-odd quad derivatives.
 struct VisibilityBarycentrics
 {
     vec3 lambda;
     vec3 ddx;
     vec3 ddy;
+    bool valid;
 };
 
 // Returns the perspective-correct barycentrics at `ndc` of the triangle of clip positions `c0`,
@@ -186,7 +193,8 @@ VisibilityBarycentrics visibilityBarycentrics(vec4 c0, vec4 c1, vec4 c2, vec2 nd
     float sumY = total + dot(dy, vec3(1.0));
 
     VisibilityBarycentrics result;
-    result.lambda = total != 0.0 ? area / total : vec3(1.0, 0.0, 0.0);
+    result.valid  = total != 0.0 && !isnan(total) && !isinf(total);
+    result.lambda = result.valid ? area / total : vec3(1.0, 0.0, 0.0);
     // A neighbor on the projective horizon has no finite difference.
     result.ddx = sumX != 0.0 ? ((area + dx) / sumX - result.lambda) * quadStep.x : vec3(0.0);
     result.ddy = sumY != 0.0 ? ((area + dy) / sumY - result.lambda) * quadStep.y : vec3(0.0);

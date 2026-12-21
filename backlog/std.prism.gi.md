@@ -2546,34 +2546,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   cascade placement and visible masked surfaces still contribute.
 - Related: std.prism.gi.031
 
-### std.prism.gi.064 — Keep ReSTIR weights valid when emissive triangles change area
-
-- Evidence: transform edits preserve history while triangle
-  identities match. ReSTIR samples fresh candidates with a PDF per
-  unit area and reevaluates old barycentric points on the current
-  triangle, but reuses their previous area-based weights. Enlarging
-  a distant emitter can leave its stationary receiver too dim.
-- Next: scale one emitter up and down and compare raw shading
-  with cold history and a rigid-motion control. Convert old
-  weights to the current measure or discard them on area changes.
-- Done when: a scale edit cannot mix reservoir weights expressed
-  in different area measures.
-- Related: std.prism.gi.023
-
-### std.prism.gi.065 — Retain ReSTIR buffer capacity across resolution changes
-
-- Evidence: `EmissiveLighting.prepare` reallocates a history
-  bank and the scratch pair on dimension changes regardless of
-  available capacity. At 1920 × 1080 that can allocate 158 MB
-  for one bank and the scratch pair, even when existing buffers
-  can address the new logical footprint.
-- Next: track capacity separately from each bank's logical
-  dimensions. Count allocations during a three-size dynamic
-  resolution cycle and compare history reprojection.
-- Done when: a warmed cycle within capacity makes no new buffer
-  allocations and keeps using each history bank's own dimensions.
-- Related: std.prism.gi.023, std.prism.gi.040
-
 ### std.prism.gi.066 — Keep truncated probe-focus rays from selecting farther receivers
 
 - Evidence: `FocusRay.trace` has 768 visits and traverses children

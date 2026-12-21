@@ -1599,3 +1599,33 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: service returns false after both settle, then
   resumes for new requests, budget changes or pending deliveries.
 - Related: std.prism.streaming.003, std.prism.streaming.011
+
+### std.prism.streaming.058 — Skip Vulkan submissions for copyless streaming drafts
+
+- Evidence: a streamed mesh can retain its source ticket and
+  open a transfer draft before allocating the first GPU buffer.
+  When that allocation is denied, sealing the draft still
+  records barriers and submits it without a copy. The draft
+  occupies one of the four in-flight slots until the GPU
+  releases its ticket.
+- Next: reject the first allocation with no other transfer work,
+  then test a refusal after another delivery recorded a copy.
+  Release copyless drafts without a GPU submission and handle
+  their retirement bookkeeping.
+- Done when: failed empty drafts release their claims promptly
+  and batches with recorded copies still complete in order.
+- Related: std.prism.streaming.003, std.prism.streaming.056
+
+### std.prism.streaming.059 — Preserve the mesh upload budget after a failed allocation
+
+- Evidence: an unchunked delivery debits the frame's upload
+  budget before allocating geometry. If the first allocation
+  fails, admission retains the debit even though no data was
+  written. With 16 MiB of upload room, a rejected 12 MiB
+  delivery can defer a separate 6 MiB base that fits on the device.
+- Next: inject a budget refusal before the first copy and
+  attempt the fitting base on the same pass. Account for bytes
+  actually recorded, including an error after a partial write.
+- Done when: failed first allocations leave room for other
+  deliveries and recorded copies still count against the budget.
+- Related: std.prism.streaming.052, std.prism.streaming.058

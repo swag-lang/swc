@@ -2603,3 +2603,31 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: the control reduces variance without shifting the
   mean of individual sectors or their visibility-weighted result.
 - Related: std.prism.gi.034, std.prism.gi.035
+
+### std.prism.gi.070 — Keep software ray hits invariant under instance scale
+
+- Evidence: the software BVH transforms rays into object space
+  and applies a fixed determinant cutoff of 1e-12. Scaling local
+  vertices by 2^-16 and scaling the instance by 2^16 leaves the
+  world triangle unchanged. A perpendicular ray's determinant
+  falls from one to 2^-48 and the intersection is rejected.
+- Next: compare a unit triangle with the rescaled equivalent
+  in software probe and visibility traces. Use a robust
+  intersection test that preserves the world-space ray parameter.
+- Done when: equivalent representations keep the same hit and
+  distance, and parallel and degenerate cases still reject.
+- Related: std.prism.gi.013, std.prism.gi.027
+
+### std.prism.gi.071 — Choose the bounce hemisphere from the geometric normal
+
+- Evidence: probe bounce and final gather use the shading normal
+  to select reflected point-light contributions. A tilted normal
+  can give a lamp behind an opaque sheet positive reflected
+  weight. The visibility ray starts on the lamp's side of the
+  sheet, so the sheet itself cannot reject that contribution.
+- Next: choose the side from the geometric frame and evaluate
+  the lobe with the shading frame. Compare front and rear lamps
+  on a matte sheet with tilted normals and on a diffuse transmitter.
+- Done when: rear lights contribute only through a supported
+  transmission lobe and the front-side reflection keeps its shape.
+- Related: std.prism.gi.027, std.prism.gi.038

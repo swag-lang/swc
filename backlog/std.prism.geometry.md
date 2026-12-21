@@ -905,3 +905,17 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: dispatches respect the device limits and visit each
   entry once with the same cut and visibility results.
 - Related: std.prism.geometry.006, std.prism.gi.048
+
+### std.prism.geometry.031 — Preserve the interpolated shading frame when batching HLOD geometry
+
+- Evidence: the HLOD builder normalizes transformed normals
+  and tangents before storing them. Instance rendering interpolates
+  those transformed vectors before normalization. At the midpoint
+  between +X and +Z normals with an X scale of four, the two
+  paths give normals about 31 degrees apart even at ratio one.
+- Next: compare an instanced smooth triangle with its ratio-one
+  proxy under nonuniform scale and shear. Preserve the same
+  interpolation through proxy cooking and publication.
+- Done when: equivalent proxy and detailed surfaces produce matching
+  normals and normal-mapped shading within the encoding tolerance.
+- Related: std.prism.geometry.003, std.prism.geometry.027

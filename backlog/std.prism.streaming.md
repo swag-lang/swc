@@ -1481,3 +1481,32 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: reloading reads the replacement and the source index
   cannot record one file's content under another file's stamp.
 - Related: std.prism.streaming.001, std.assets.001
+
+### std.prism.streaming.048 — Release dependency tickets when a loader result fails
+
+- Evidence: the loader drops its own staging when an entry becomes
+  failed. It retains the entry's dependency tickets until the
+  caller releases that failed result. Ready siblings can consume
+  staging and queued siblings can still receive the failed entry's
+  priority, even though its decode will never run.
+- Next: release dependency claims when failure becomes terminal.
+  Hold a failed result while one sibling is ready and another is
+  queued. Include a sibling with a separate live consumer.
+- Done when: the error stays queryable, unrelated reads can use the
+  released staging and independent dependency consumers keep working.
+- Related: std.prism.streaming.001, std.prism.streaming.038
+
+### std.prism.streaming.049 — Respect base-level-only samplers in texture residency demand
+
+- Evidence: the Vulkan and CPU samplers with mipmapping disabled
+  sample the first mip of the bound texture. Image streaming ranks
+  finer levels by screen footprint without the sampler mode.
+  A minified draw can settle with a tail as its first mip even
+  when enough residency budget exists for the authored base mip.
+- Next: include base-level-only use when deriving demand. Draw a
+  texture with distinct authored mips under a non-mipmapped sampler
+  and a trilinear control, using view-only demand and spare budget.
+- Done when: the base-level-only binding can reach the same
+  sampled level as the resident image while normal mipmapped
+  bindings retain their footprint-based residency policy.
+- Related: std.prism.streaming.006, std.prism.streaming.031

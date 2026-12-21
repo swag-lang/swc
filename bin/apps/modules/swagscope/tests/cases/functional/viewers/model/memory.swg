@@ -35,3 +35,20 @@ using Viewers.Model
     let image = expect readSky(target)
     Swag.require(image.width > 1 and image.height > 0)
 }
+
+// The packed panorama preserves the source radiance and metadata.
+#test
+{
+    let source = expect Path.absolute(Path.combine(testSourceRoot(), "..", "datas", "overcast-sky.hdr"))
+    let expected = expect readSky(source)
+    let actual   = expect builtInSky()
+
+    Swag.require(actual.width == expected.width and actual.height == expected.height)
+    Swag.require(actual.pixelFormat == expected.pixelFormat and actual.rowStride == expected.rowStride)
+    Swag.require(actual.byteCount == expected.byteCount and actual.metadata.count == expected.metadata.count)
+    Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.byteCount) == 0)
+    for index in actual.metadata.count
+    {
+        Swag.require(actual.metadata[index].opCompare(expected.metadata[index]) == 0)
+    }
+}

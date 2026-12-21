@@ -257,7 +257,7 @@ internal impl Renderer
     mtd drawableMaterial(cache: *PipelineCache, key: ShaderKey, exact: u32)->u32 fail
     {
         if not .deferredPipelines or not .deferredPipelines.options.shaderFallbacks or
-           key.pass() == .VisibilityResolve or try .materialPipelineReady(exact, cache)
+           key.pass() == .VisibilityResolve or try .materialPipelineReady(exact, cache, optional: true)
         {
             return exact
         }
@@ -425,11 +425,11 @@ internal impl Renderer
         return deferredSamples and not immediate ? try .deferredPipelines!.queueMaterialPipeline(desc) : try .device.createPipeline(desc)
     }
 
-    mtd materialPipelineReady(index: u32, cache: *const PipelineCache)->bool fail
+    mtd materialPipelineReady(index: u32, cache: *const PipelineCache, optional = false)->bool fail
     {
         return not .deferredPipelines or
                index == PipelineCache.Missing or
-               try .deferredPipelines.materialPipelineReady(cache.handle(index))
+               try .deferredPipelines.materialPipelineReady(cache.handle(index), optional)
     }
 
     mtd createAlphaPipelines() fail

@@ -1286,7 +1286,7 @@ impl Renderer
                     }
 
                     var resolve = PipelineCache.Missing
-                    if candidate != PipelineCache.Missing and try .materialPipelineReady(candidate, ref .pipelines)
+                    if candidate != PipelineCache.Missing and try .materialPipelineReady(candidate, ref .pipelines, optional: true)
                     {
                         resolve = candidate
                     }

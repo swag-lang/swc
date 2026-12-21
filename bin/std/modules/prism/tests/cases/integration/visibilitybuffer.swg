@@ -172,6 +172,83 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     }
 }
 
+// Shader errors preserve an available forward or neutral draw. Device failures still propagate.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = expect Prism.VulkanDevice.open({validation: true, shaderFallbacks: true})
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
+    renderer.settings.gpuCulling = false
+    renderer.settings.samples = 1
+    renderer.settings.visibilityBuffer = true
+    var scene = expect Prism.Scene.load(testFixturePath("cube.glb"))
+    expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 96, height: 64})
+    defer gpu.destroyTarget(target)
+    let clear = Vector4{0, 0, 1, 1}
+    for 3
+    {
+        expect renderer.render(ref world, camera, target, clear)
+        if not renderer.frameSlots[renderer.frameSlot].pipelines.isEmpty() and renderer.frameSlots[renderer.frameSlot].pipelines[0].resolve != Prism.PipelineCache.Missing
+        {
+            break
+        }
+
+        device.waitForShaderCooks()
+        device.swapCooked()
+    }
+
+    Swag.require(not renderer.frameSlots[renderer.frameSlot].pipelines.isEmpty())
+    let resolve = renderer.frameSlots[renderer.frameSlot].pipelines[0].resolve
+    Swag.require(resolve != Prism.PipelineCache.Missing)
+    let handle = renderer.pipelines.handle(resolve)
+    let pipeline = expect device.pipeline(handle)
+    pipeline.cookError = String.from("injected resolve cook failure")
+    pipeline.stageError = true
+    Swag.require(not (expect renderer.materialPipelineReady(resolve, ref renderer.pipelines, optional: true)))
+    camera.yaw = Angle.fromDegrees(5)
+    expect renderer.render(ref world, camera, target, clear)
+    let image = expect gpu.readTarget(target)
+    Swag.require(not renderer.frameSlots[renderer.frameSlot].pipelines.isEmpty())
+    Swag.require(renderer.frameSlots[renderer.frameSlot].pipelines[0].resolve == Prism.PipelineCache.Missing)
+    Swag.require(image.pixelColor(48, 32).r != image.pixelColor(0, 0).r)
+    let restored = expect device.pipeline(handle)
+    Swag.require(not restored.cookError.isEmpty())
+    restored.cookError.clear()
+    expect renderer.render(ref world, camera, target, clear)
+    Swag.require(renderer.frameSlots[renderer.frameSlot].pipelines[0].resolve == resolve)
+
+    renderer.settings.visibilityBuffer = false
+    expect renderer.render(ref world, camera, target, clear)
+    device.waitForShaderCooks()
+    device.swapCooked()
+    expect renderer.render(ref world, camera, target, clear)
+    let shading = renderer.frameSlots[renderer.frameSlot].pipelines[0].shading
+    let material = renderer.pipelines.handle(shading)
+    let exact = expect device.pipeline(material)
+    exact.cookError = String.from("injected material cook failure")
+    exact.stageError = true
+    camera.yaw = Angle.fromDegrees(15)
+    expect renderer.render(ref world, camera, target, clear)
+    let neutral = expect gpu.readTarget(target)
+    Swag.require(renderer.frameSlots[renderer.frameSlot].pipelines[0].shading != shading)
+    Swag.require(neutral.pixelColor(48, 32).r != neutral.pixelColor(0, 0).r)
+    var strictError: Swag.Error
+    discard catch device.materialPipelineReady(material) into strictError
+    Swag.require(not strictError.isEmpty())
+    let failed = expect device.pipeline(material)
+    failed.stageError = false
+    var fatal: Swag.Error
+    discard catch device.materialPipelineReady(material, optional: true) into fatal
+    Swag.require(not fatal.isEmpty())
+}
+
 // Capture the same cutout with a G-buffer alone, then with the visibility IDs in its fourth output.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

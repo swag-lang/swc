@@ -2277,7 +2277,7 @@ impl Renderer
                     if pipelines.visibility != PipelineCache.Missing
                     {
                         let resolve = try .pipelineFor(gpu, .VisibilityResolve, mirrored == 1, false)
-                        if try .materialPipelineReady(resolve, ref .pipelines)
+                        if try .materialPipelineReady(resolve, ref .pipelines, optional: true)
                         {
                             pipelines.resolve = resolve
                         }
@@ -2530,7 +2530,7 @@ impl Renderer
             }
 
             var resolve = PipelineCache.Missing
-            if candidate != PipelineCache.Missing and try .materialPipelineReady(candidate, ref .pipelines)
+            if candidate != PipelineCache.Missing and try .materialPipelineReady(candidate, ref .pipelines, optional: true)
             {
                 resolve = candidate
             }

@@ -194,37 +194,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
   hits and diagnostics, and no measurable model-open or frame-time regression.
 - Related: std.prism.streaming.001
 
-### std.prism.shaders.073 — Keep drawing with forward shading after an optional resolve cook fails
-
-- Evidence: the renderer draws through forward shading while
-  an optional visibility resolve pipeline is pending. When
-  the deferred cook records an error, the readiness check
-  raises during draw preparation and can fail the frame
-  despite the already usable forward pipeline.
-- Next: inject a failure in only the optional visibility
-  resolve after its geometry and forward pipeline draw.
-  Preserve the forward selection and report the resolve error
-  through the shader cook diagnostics.
-- Done when: the same mesh continues drawing while the failing
-  permutation is reported, and a successful resolve still
-  takes over normally.
-- Related: std.prism.021
-
-### std.prism.shaders.074 — Retain neutral materials after a specialized cook fails
-
-- Evidence: when a deferred exact material cook fails, the
-  readiness check raises before the renderer can reuse the
-  neutral pipeline. A mesh that was already drawing with the
-  neutral material can then stop the entire interactive frame.
-- Next: render an opaque mesh with a working neutral pipeline,
-  then inject a failure in its specialized forward cook.
-  Keep reporting the cook error, and distinguish interactive
-  fallback from callers that require exact shading.
-- Done when: the interactive view keeps presenting that mesh
-  as the camera moves, exact rendering still reports the
-  failure and fatal device failures remain visible to callers.
-- Related: std.prism.shaders.073, std.prism.021
-
 ### std.prism.shaders.075 — Preserve clear-glass shadows while the exact filter cooks
 
 - Evidence: the exact shadow-filter key preserves the

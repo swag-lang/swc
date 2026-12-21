@@ -45,6 +45,7 @@ struct VulkanCookJob
     result:    VulkanPipeline     // The pipeline built from the cooked shaders.
     built:     bool
     error:     String     // Why the shaders did not cook; the fallback then stays.
+    stageError: bool     // Shader source or compilation failed before Vulkan pipeline creation.
     cancelled: bool       // The pipeline was destroyed while its shaders cooked.
     deferred:  bool       // The handle has no live pipeline before this job finishes.
     work:      Swag.Work
@@ -147,6 +148,7 @@ impl VulkanCookJob
         {
             var stages = catch .loadStages(device) as failure
             {
+                .stageError = true
                 .error = Errors.message(failure)
                 return
             }
@@ -721,7 +723,8 @@ impl VulkanDevice
                 .counters.failedCooks += 1
                 if job.deferred and not job.cancelled
                 {
-                    .pipelines[job.pipeline - 1].cookError = #move job.error
+                    .pipelines[job.pipeline - 1].stageError = job.stageError
+                    .pipelines[job.pipeline - 1].cookError  = #move job.error
                 }
             }
 
@@ -759,11 +762,18 @@ impl VulkanDevice
     }
 
     // A render pass may use this handle once its cook has been published.
-    mtd materialPipelineReady(handle: PipelineHandle)->bool fail
+    mtd materialPipelineReady(handle: PipelineHandle, optional = false)->bool fail
     {
         let pipeline = try .pipeline(handle)
         if not pipeline.cookError.isEmpty()
         {
+            // The view already reports failed shader jobs. A usable fallback
+            // covers those stages, but device failures must still propagate.
+            if optional and pipeline.stageError
+            {
+                return false
+            }
+
             fail Errors.BadParameterError{Errors.mkString(pipeline.cookError)}
         }
 

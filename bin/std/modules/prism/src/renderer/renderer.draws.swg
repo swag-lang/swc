@@ -217,7 +217,7 @@ internal impl Renderer
                not fading and
                .visibilityStorage(gpu, level)
             {
-                if try .materialPipelineReady(resolve, ref .pipelines)
+                if try .materialPipelineReady(resolve, ref .pipelines, optional: true)
                 {
                     // A masked draw whose alpha the software rasterization cannot read stays on the
                     // hardware, as does a level the mesh stages draw with the clusters around it.

@@ -2777,3 +2777,19 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   comparable latency to the bright transition and the
   static control retains normal denoising.
 - Related: std.prism.gi.006, std.prism.gi.024
+
+### std.prism.gi.110 — Reproject glossy-glass history when its full grid changes size
+
+- Evidence: glass history keeps the previous crop and checks
+  its bounds, but reprojection combines only the crop origins
+  and a motion vector in current grid units. Changing reflection
+  resolution at a fixed 1920 × 1080 viewport can replace a
+  960 × 540 grid with 853 × 480. The old history then interprets
+  the new center coordinates without scaling them.
+- Next: keep a named camera fixed on a broad glossy pane with
+  an asymmetric reflected pattern and change only reflection
+  resolution. Convert through the previous grid's coordinates
+  or invalidate only on a full grid change.
+- Done when: the resolution edit cannot import shifted light
+  from the old grid and crop-only changes still reuse overlap.
+- Related: std.prism.gi.006, std.prism.gi.107

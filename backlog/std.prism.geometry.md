@@ -1214,3 +1214,19 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: both load paths seed the same supported placements
   on GPU and produce matching pixels and cluster demand.
 - Related: std.prism.geometry.006, std.prism.streaming.078
+
+### std.prism.geometry.057 — Keep degenerate geometry out of hybrid visibility resolve
+
+- Evidence: the compute raster tests triangle area after
+  snapping vertices to its 1/256-pixel grid. Three collinear
+  offsets (−5, −10), (−2, −3) and (4, 11) in 1/1024 pixels
+  snap to a triangle covering the sample at their origin.
+  The visibility resolve then uses the original collinear
+  positions, leaving a zero determinant and flat normal.
+- Next: render this fixture at constant depth and W and
+  compare with a nondegenerate control of the same size.
+  Check the source area before allowing compute coverage and
+  handle degenerate records safely in shading.
+- Done when: the degenerate triangle contributes no phantom
+  sample or invalid normal and valid small triangles still draw.
+- Related: std.prism.geometry.028, std.prism.geometry.055

@@ -128,6 +128,28 @@ func frontPlanes()->CullPlanes
     requireVector(world.transform(world.instancesOf(2)[2]).transformPoint({0, 0, 0}), {20, 5, 0})
 }
 
+// Single-instance lookup skips removed placements and a reused slot, while the
+// authored placement slice keeps its original ordinals.
+#test
+{
+    var scene = hierarchy()
+    scene.meshes.add(triangles([Vector3{}]))
+    scene.nodes[2].instances.add([Transform3.Identity, Transform3.Identity])
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let placed: [2] InstanceHandle = [world.instancesOf(2)[0], world.instancesOf(2)[1]]
+    Swag.require(world.instanceOf(2) == placed[0])
+    world.remove(placed[0])
+    let reused = world.add(1, Matrix4x4.createIdentity())
+    Swag.require(reused.slot == placed[0].slot and reused.generation != placed[0].generation)
+    Swag.require(world.instanceOf(2) == placed[1])
+
+    world.remove(placed[1])
+    Swag.require(not world.instanceOf(2).isValid() and world.contains(reused))
+    Swag.require(world.instancesOf(2) == placed[0 to])
+}
+
 // A removed instance's handle stops naming anything, and its slot comes back under a new
 // generation.
 #test

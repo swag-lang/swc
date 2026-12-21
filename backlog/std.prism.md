@@ -406,6 +406,13 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   while Vulkan opens. Two captures put atlas preparation at 86.36 and 88.78 ms, entirely during
   instance creation. First graph declaration took 9.83 and 5.62 ms. Time to presentation still
   varies with startup work elsewhere.
+- Evidence: interactive draws can keep resident geometry visible with a neutral pipeline while
+  the exact material is cooking. A miss in the neutral pipeline cache still calls regular Vulkan
+  pipeline creation synchronously during draw preparation, even with cached shader stages.
+- Next: keep the exact material cook pending for a cold geometry layout and measure the first
+  neutral pipeline separately. Prepare the required raster state off the frame path and verify
+  the fallback still draws. Separate the initial base-geometry priming time from later frame
+  hitches in the same capture.
 - Next: state the attachments of the fixed graphics passes (output, copy, background, the
   environment filters), which still specialize their variant at the first draw: 7 variant misses
   on the Sponza first frame. Material permutations that depend on the frame's state (fog,

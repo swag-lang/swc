@@ -597,6 +597,15 @@ impl Loader
         return result
     }
 
+    // A worker can be idle with results still waiting for the owner's next pump.
+    internal mtd needsService()->bool
+    {
+        .lock()
+        defer .unlock()
+        return .statistics.queued or .statistics.reading or .statistics.waiting or
+               .statistics.decoding or not .delivery.isEmpty()
+    }
+
     // Returns whether no load is queued, read or decoded.
     //
     // Every request is then ready, failed or released.

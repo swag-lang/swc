@@ -1444,3 +1444,20 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: both cluster and GPU occlusion bounds enclose the
   positions the raster draws, with equivalent results near the origin.
 - Related: std.prism.geometry.026, std.prism.geometry.043
+
+### std.prism.geometry.082 — Fetch masked UVs directly from packed cluster pages
+
+- Evidence: `visibilityCornerTexCoord` calls the full
+  `clusterPageVertex` decoder for each corner of a masked
+  paged triangle, after the software rasterizer has already
+  classified its positions. Only UV0 survives, but its offset
+  still comes through the position and optional tangent layout
+  in that decoder. The masked hardware tail uses the same helper.
+- Next: derive the UV offset from the packed header's position,
+  normal and optional tangent widths. Compare native
+  instructions, buffer loads and timings against the compiler's
+  current dead-code elimination, using pages with and without
+  tangents in the software rasterizer and hardware tail.
+- Done when: both paths keep the same UVs and cutout coverage
+  and the dedicated access reduces measured shader work.
+- Related: std.prism.shaders.059

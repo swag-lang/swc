@@ -125,3 +125,60 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
   holds a stated frame budget, a discrete GPU keeps its native resolution, and a step of the scale
   leaves no visible burst of noise.
 - Related: std.prism.postprocess.002, std.prism.082
+
+### std.prism.postprocess.006 — Keep fog sampling finite when the volume ends at the near plane
+
+- Evidence: `declareFogColumns` accepts a fog far depth at or
+  before the view's near plane. The opaque composition and
+  forward transparent shader divide by `log(far / near)` before
+  sampling the integrated volume. At near and far of one meter,
+  depth at the near clip or the sky gives a zero denominator
+  and a zero numerator.
+- Next: test equal and reversed bounds, with the sky visible
+  and an alpha-blended card. Handle the empty range before the
+  slice lookup and define where the optional tail starts.
+- Done when: both consumers use finite coordinates and agree
+  on the fog contribution on either side of the near-depth limit.
+
+### std.prism.postprocess.007 — Refresh fog extinction where a local volume changes
+
+- Evidence: moving, changing or removing a local fog volume
+  updates the world's lighting revision. The fog history uses
+  view continuity and valid depth bounds. Its injection shader
+  can reuse 92 percent of the reprojected extinction at the
+  default blend even after the local density disappears.
+- Next: move and remove an absorbing volume with a fixed
+  camera and a persistent weak atmosphere. Compare extinction
+  and integrated transmittance in the old and new footprints,
+  and limit history rejection to affected froxels.
+- Done when: edited fog leaves no stale extinction and
+  unedited regions retain their temporal stability.
+
+### std.prism.postprocess.008 — Select local fog volumes against the truncated view frustum
+
+- Evidence: `uploadFogVolumes` checks distance to a
+  camera-centered sphere and takes the nearest 32 volumes.
+  Fog integration ends at a view-depth plane. With a 70-degree
+  vertical field of view, 16:9 aspect and a 10-meter far
+  depth, a 0.4-meter sphere at view position (8.5, 0, -8)
+  is visible but rejected. Volumes behind the camera can also
+  take every slot before a visible volume is considered.
+- Next: test both arrangements. Reject only volumes whose
+  bounds miss the truncated frustum before applying the
+  upload limit.
+- Done when: visible edge volumes are injected and
+  off-frustum volumes cannot consume their budget.
+
+### std.prism.postprocess.009 — Apply fog's horizon to surface rays and the sky
+
+- Evidence: `VolumetricFogSettings.horizon` documents where
+  the medium ends. The sky composition uses it as the end of
+  the analytic tail, but opaque surfaces use their full ray
+  length and alpha-blended surfaces use the full fragment
+  distance once the tail is enabled.
+- Next: compare equally colored opaque and blended cards
+  at 10 and 40 meters and the sky through a uniform absorbing
+  medium with a 5-meter volume and a 10-meter horizon.
+  Bound the tail in world-space distance for all consumers.
+- Done when: transmittance stops changing past the horizon
+  along the same ray for the sky and both surface paths.

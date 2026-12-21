@@ -2039,13 +2039,16 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   requests and enters `Failed`. Later demand and priority
   changes leave that state alone. A one-time source failure
   can leave the mesh absent beside healthy siblings until
-  it is deactivated or the scene is reloaded.
+  it is deactivated or the scene is reloaded. A dependency
+  failure before the decode starts also bypasses the cook HUD
+  failure event, leaving only the visible mesh waiting count.
 - Next: fail a single source dependency for one uncached
   visible mesh and restore the source. Give transient failures
-  a bounded retry and expose a permanent failure to the viewer.
+  a bounded retry and retain the source failure for the viewer
+  before releasing the request.
 - Done when: the mesh becomes drawable within the same
-  activation after the one-time failure and a persistent
-  failure never keeps retrying indefinitely.
+  activation after a one-time failure. A permanent failure is
+  shown with its cause and never keeps retrying indefinitely.
 - Related: std.prism.streaming.034, std.prism.streaming.092
 
 ### std.prism.streaming.103 — Prepare streamed draw bounds before device publication
@@ -2082,18 +2085,20 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   settle normally afterwards.
 - Related: std.prism.streaming.028, std.prism.streaming.088
 
-### std.prism.streaming.105 — Invalidate streaming depth when a deformed occluder moves
+### std.prism.streaming.105 — Invalidate streaming depth when an animated occluder moves
 
 - Evidence: historical streaming depth is accepted when
   the world and depth revision still match. Updating joint
   matrices or morph weights without moving the placement
-  leaves that revision unchanged. Demand can still omit a
+  leaves that revision unchanged. Animated placement through
+  the rig can also move an otherwise rigid occluder without
+  changing the depth revision. Demand can still omit a
   mesh that the old pose covered, even though its current
   draw is visible.
 - Next: capture depth behind a skinned or morphed opaque
   panel, then uncover a streamed object using only its pose
-  at a fixed camera. Compare the next demand sample with
-  an equivalent change of the placement transform.
+  at a fixed camera. Repeat with a rigid panel moved by a
+  translation track and use a direct placement edit as a control.
 - Done when: the uncovered object's detail can be requested
   immediately and a stationary panel still suppresses demand.
 - Related: std.prism.streaming.087
@@ -2115,21 +2120,22 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   ordered with their readers and writers.
 - Related: std.prism.streaming.003, std.prism.streaming.083
 
-### std.prism.streaming.113 — Cancel abandoned mesh cooks before waiting on scene release
+### std.prism.streaming.113 — Stop abandoned mesh cooks before building their deliveries
 
 - Evidence: `MeshStreaming.clear` replaces its loader while
   it still owns mesh requests. Loader teardown waits for
   decodes without raising their cancellation flags. An
   in-flight cold mesh cook can keep the scene switch waiting
-  through hierarchy generation and cache publication.
-- Next: hold a cold decode before an interruptible cook
-  phase, then replace the scene. Signal abandoned requests
-  before joining the loader and check cancellation at safe
-  cook boundaries. Include a cook still owned by the active
-  scene as a control.
-- Done when: teardown stops abandoned work at the next safe
-  boundary without starting a cache write, and borrowed files
-  and packs stay alive until their last reader exits.
+  through hierarchy generation and cache publication. A cell
+  release does signal cancellation, but the cook still builds
+  the hierarchy and delivery and can report success.
+- Next: hold a cold decode, then replace the scene or release
+  the cook's only cell. Signal abandoned work before joining
+  the loader and check cancellation at safe cook boundaries.
+  Include a cook with a remaining owner as a control.
+- Done when: abandoned work stops at the next safe boundary
+  without assembling a delivery, writing a pack or reporting
+  success. Borrowed files stay alive until their last reader exits.
 - Related: std.prism.streaming.054
 
 ### std.prism.streaming.114 — Batch sparse traced material updates from a streamed texture
@@ -2298,3 +2304,52 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: idle traced-scene updates avoid the full mesh
   scan and the final ready batch still publishes promptly.
 - Related: std.prism.streaming.003, std.prism.streaming.122
+
+### std.prism.streaming.124 — Share cold mesh cooks across equivalent geometry recipes
+
+- Evidence: two deferred primitives can share the same accessors
+  and cook recipe while using different materials. Their source
+  reads coalesce, but `loadWhole` submits unkeyed cook jobs.
+  If both lookups miss, both build the same hierarchy and
+  classic levels and try to write the same pack.
+- Next: use two primitives with identical dense geometry and
+  different materials that use the same vertex inputs. Hold
+  their cooks until both lookups miss. Share the work for the
+  same recipe and source generation.
+- Done when: both primitives become drawable from one cook
+  and one pack publication, and cancelling one consumer leaves
+  the other able to finish.
+- Related: std.prism.streaming.043, std.prism.streaming.061
+
+### std.prism.streaming.125 — Scope mesh and texture cook progress to its source scene
+
+- Evidence: the view resets cook counters for a replacement
+  scene before the old streaming loaders are joined. Old
+  mesh and image jobs still report through the shared view
+  log. A late outcome can count a cook for the new scene or
+  attach the previous scene's failure to its HUD.
+- Next: hold an old-scene mesh or texture cook until after
+  the counter reset, then let it complete during teardown.
+  Tag asset cook events with their scene or move the reset
+  to a boundary after the old work and before the new cooks.
+- Done when: late successes and failures stay attached to
+  the scene that issued them, and current-scene counters
+  still report its own results.
+- Related: std.prism.streaming.100, std.prism.streaming.113
+
+### std.prism.streaming.126 — Count a resident cluster root only when the view can draw it
+
+- Evidence: the missing-base counter accepts a root from the
+  shared GPU cut tables without checking the view's active draw
+  route. Those tables can remain valid with GPU culling off.
+  A view without a classic level can then report no missing
+  base even though its CPU draw path rejected the primitive.
+  The same counter gates reserved uploads outside the window.
+- Next: publish the root but hold the classic merge, then
+  switch one view to CPU culling and compare a mixed GPU/CPU
+  view batch. Evaluate coverage for the view that needs the
+  base and include a pending exact pipeline as a control.
+- Done when: an absent base is still reported and can use
+  reserved upload work, and a view drawing a paged root does
+  not report that mesh as missing.
+- Related: std.prism.geometry.064, std.prism.streaming.117

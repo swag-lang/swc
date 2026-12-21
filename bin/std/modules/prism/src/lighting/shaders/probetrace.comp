@@ -14,7 +14,7 @@ layout(local_size_x = 32, local_size_y = 1) in;
 // closest diffuse sheet and up to two clear panes filter the light along the ray.
 vec3 probeLightVisibility(vec3 origin, vec3 direction, float distance, uint sourceSheet)
 {
-    float reach = distance * (1.0 - 1e-3);
+    float reach = uintBitsToFloat(floatBitsToUint(max(distance, 1e-8)) - 1u);
 #ifdef PROBE_DIFFUSE_ONLY
     return traceAny(origin, direction, reach) ? vec3(0.0) : vec3(1.0);
 #else

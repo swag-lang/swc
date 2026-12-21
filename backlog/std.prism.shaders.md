@@ -175,14 +175,8 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.071 — Combine radiance cache updates that target the same cell
 
-- Evidence: `probecache.comp` and `tracedreflections.trace.comp` publish
-  one update per hit. `radianceCacheUpdate` acquires a per-slot lock and
-  drops samples that contend for it. Many nearby hits can therefore issue
-  competing atomics while only one member of a concurrent group updates
-  the cell.
-- Next: count accepted samples and atomics in dense and dispersed hit
-  fixtures. Compare grouping equal full cell keys within a workgroup
-  before updating the cache, preserving radiance sums and sample counts.
+- Next: measure dense and sparse GPU update times after merging equal full
+  cell keys within each 64-lane group. Count observations lost to global contention.
 - Done when: dense hits lose fewer observations and spend less GPU time
   updating the cache, while sparse hits keep the current response.
 - Related: std.prism.gi.004, std.prism.gi.029

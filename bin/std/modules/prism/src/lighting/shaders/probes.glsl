@@ -728,7 +728,12 @@ vec4 gatherProbeLobes(vec3 position, vec3 normal, vec3 diffuseDirection, vec3 sp
     }
 
     float covered = 1.0 - remaining;
+    // Transport remains in physical units. Gain applies once at display.
+#ifdef PROBE_TRACES
+    float intensity = covered > 0.0 ? 1.0 / covered : 0.0;
+#else
     float intensity = covered > 0.0 ? probeParams().z / covered : 0.0;
+#endif
     if (covered > 0.0)
     {
         diagnostics /= covered;

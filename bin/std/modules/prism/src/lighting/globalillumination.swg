@@ -307,12 +307,22 @@ impl GlobalIllumination
 
         let irradiance = .volume.atlasSize(ProbeVolume.IrradianceTexels)
         let visibility = .volume.atlasSize(ProbeVolume.VisibilityTexels)
+        let lightDesc = TextureDesc{width: irradiance.width, height: irradiance.height, format: .Rgba16Float, mipmaps: false, storage: true}
+        let depthDesc = TextureDesc{width: visibility.width, height: visibility.height, format: .Rg16Float, mipmaps: false, storage: true}
         var zeros: Array!{u8}
-        zeros.resize(cast(u64, Math.max(irradiance.width * irradiance.height * 8, visibility.width * visibility.height * 4)))
-        .irradiance = try device.createTexture({width: irradiance.width, height: irradiance.height, format: .Rgba16Float, mipmaps: false, storage: true},
-                                               zeros[0 until irradiance.width * irradiance.height * 8])
-        .visibility = try device.createTexture({width: visibility.width, height: visibility.height, format: .Rg16Float, mipmaps: false, storage: true},
-                                               zeros[0 until visibility.width * visibility.height * 4])
+        switch device
+        {
+        case VulkanDevice as vulkan:
+            .irradiance = try vulkan.createClearedColorTexture(lightDesc)
+            .visibility = try vulkan.createClearedColorTexture(depthDesc)
+        default:
+            let lightBytes = cast(u64, irradiance.width) * irradiance.height * 8
+            let depthBytes = cast(u64, visibility.width) * visibility.height * 4
+            zeros.resize(Math.max(lightBytes, depthBytes))
+            .irradiance = try device.createTexture(lightDesc, zeros[0 until lightBytes])
+            .visibility = try device.createTexture(depthDesc, zeros[0 until depthBytes])
+        }
+
         .sampler = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, mipFilter: .None})
 
         // Six header texels, four probes per texel and a base direction per ray.
@@ -322,13 +332,10 @@ impl GlobalIllumination
         // a valid-looking old probe, or cursors beyond the probes.
         // Two tables of transmitted light of 4096 cells, two texels per cell (probes.glsl).
         let dataSize = cast(u64, .volume.storageCount()) * ProbeBytes + 2 * 4096 * 32
-        if zeros.count < dataSize
-        {
-            zeros.resize(dataSize)
-        }
+        let scheduleSize = (6 + (probes + 3) / 4 + .volume.raysPerProbe) * 16
+        zeros.resize(Math.max(dataSize, scheduleSize))
 
         .data           = try device.createBuffer(BufferDesc{size: dataSize, usage: .Storage | .CopySource}, zeros[0 until dataSize])
-        let scheduleSize = (6 + (probes + 3) / 4 + .volume.raysPerProbe) * 16
         .schedule       = try device.createBuffer(BufferDesc{size: scheduleSize, usage: .Storage | .Indirect | .CopySource}, zeros[0 until scheduleSize])
         .constantBuffer = try device.createBuffer(BufferDesc{size: #sizeof(GpuProbeVolume), usage: .Storage}, [])
         .rays           = try device.createBuffer(BufferDesc{size: cast(u64, .volume.rayCapacity()) * 32, usage: .Storage}, [])

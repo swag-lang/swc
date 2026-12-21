@@ -102,8 +102,7 @@ internal impl Renderer
             renderer.lodPixels = viewPixels(camera, frame.outputHeight)
             let mark = profiler.beginJob("prepare draws")
             defer profiler.endJob(mark)
-            renderer.restoreEvictedSeedDraws(world, frame)
-            renderer.expandClusterDraws(world, frame.viewProjection, frame.gpuClusters)
+            renderer.expandClusterDraws(world, frame.viewProjection, frame)
             try renderer.prepareDraws(world, eye, forward, picking, frame.screenSpace)
             renderer.cullOccludedDraws(world, frame, picking)
         })
@@ -142,9 +141,9 @@ internal impl Renderer
                 // The GPU culls the casters of the primitives it culls for the camera, and seeds the
                 // cut of the casters of those whose camera views it seeds.
                 let onGpu = gpuCulling and request.settings.gpuShadowCulling
-                let seeds = frame.clusterSeeds
-                let cull  = jobs.pool(func|renderer, profiler, world, prepared, onGpu, seeds|(job)
+                let cull  = jobs.pool(func|renderer, profiler, world, prepared, onGpu, frame|(job)
                 {
+                    let seeds   = renderer.gpuCulling.cutsOnGpu ? frame.clusterSeeds : null
                     let casters = renderer.viewState.shadowCulling.select(renderer, world, onGpu, seeds)
                     if prepared.shadowViews
                     {

@@ -1377,21 +1377,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and the GPU's addressing and cut results match a full rebuild.
 - Related: std.prism.geometry.006, std.prism.geometry.075
 
-### std.prism.geometry.077 — Keep a classic draw when GPU cluster residency publication fails
-
-- Evidence: camera seeds can exclude a primitive from the CPU draw
-  list before the GPU residency upload fails. The GPU gate can
-  still see a wanted cut small enough to fit even though no page
-  of that cut is drawable from the last published residency.
-  It can choose the empty paged result over an available classic draw.
-- Next: make a root resident on the CPU and reject one write to its
-  GPU residency record. Keep the compatible classic buffers and
-  pipelines ready, disable occlusion and inspect the chosen bucket.
-- Done when: the visible object draws from its classic level until
-  a usable paged cut is published, while a genuinely occluded object
-  can still produce no draw.
-- Related: std.prism.geometry.021, std.prism.streaming.126
-
 ### std.prism.geometry.078 — Keep cluster cut buffer descriptors within the storage range limit
 
 - Evidence: cluster view, output and visibility buffers grow by
@@ -1468,8 +1453,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: coverage stays continuous on both routes and the
   paged draw takes over without waiting for compilation on the
   frame thread.
-- Related: std.prism.geometry.021, std.prism.geometry.077,
-  std.prism.streaming.147
+- Related: std.prism.geometry.021, std.prism.streaming.147
 
 ### std.prism.geometry.084 — Keep the outgoing HLOD draw until transition pipelines are ready
 
@@ -1508,3 +1492,17 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: the batch adopts GPU culling when ready, retains
   the CPU path until then, and mixed views keep their own
   culling choices.
+
+### std.prism.geometry.086 � Match the seeded and CPU shadow cuts on Windows
+
+- Evidence: on Windows Release, the rippled grid in
+  `tests/cases/integration/clustershadows.swg` fails its pixel
+  comparison between seeded shadow casters and CPU cuts.
+  Reproduced on `c8dd66fdb7` with Vulkan validation and again
+  while testing the independent residency publication fallback.
+  Both paths submit casters and the seeded path reports no overflow.
+- Next: compare per-view caster levels and cluster draws at the
+  same settled camera pose, then compare the depth of the shadow
+  maps before shading.
+- Done when: both paths keep the expected casters and render
+  the same shadowed pixels in the fixture.

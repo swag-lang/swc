@@ -240,8 +240,9 @@ func pixelDifference(a, b: Pixel.Image)->{pixels: u32, largest: s32}
 // Returns the camera draws of `renderer`'s last frame that draw primitive `primitive`.
 func cameraDrawsOf(renderer: *const Renderer, primitive: u32)->u64
 {
+    let frame  = ref renderer.frameSlots[renderer.frameSlot]
     var result = 0_u64
-    for item in renderer.drawItems where item.primitive == primitive
+    for key in frame.keys where frame.items[key & Renderer.DrawIndexMask].primitive == primitive
     {
         result += 1
     }
@@ -615,6 +616,60 @@ func coveredPixels(image: Pixel.Image)->u32
                    draws.classic,
                    onGpu.viewState.gpuCulling.cpuClusterDraws - before,
                    cpu.viewState.gpuCulling.cpuClusterDraws)
+}
+
+// A rejected residency upload leaves the camera's excluded instances to their classic draws.
+// The next successful upload may seed them again.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path   = writeWavesDocument(ref files, 144, 0.025)
+    var scene  = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world  = clusterGrid(ref scene)
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 24, sceneRadius: 60, pitch: Angle.fromDegrees(35)}
+
+    var renderer = clusterRenderer(gpu, ref scene, directory.toString(), true, 1)
+    renderer.settings.gpuOcclusion = false
+    let image = drawClusters(gpu, ref renderer, ref world, camera, target, 4,
+                             func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.seeded and renderer.primitives[0].indexCount != 0)
+    let covered = coveredPixels(image)
+    Swag.require(covered > 0 and cameraDrawsOf(ref renderer, 0) == 0, "the camera must draw from its seed list")
+
+    let buffer = renderer.clusterTables.residency.buffer
+    scope
+    {
+        // Reject the write without submitting an invalid command to Vulkan. Its old descriptor
+        // is still live, as it would be after a failed transfer.
+        renderer.clusterTables.residency.buffer = {}
+        defer renderer.clusterTables.residency.buffer = buffer
+        renderer.clusterTables.dirty.add(renderer.meshStreaming!.byPrimitive[0])
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let fallback = expect gpu.readTarget(target)
+    Swag.require(not renderer.viewState.gpuCulling.seeded and not renderer.clusterTables.dirty.isEmpty())
+    Swag.require(cameraDrawsOf(ref renderer, 0) > 0 and renderer.meshStreamingStats().drawnRegions == 0,
+                 "the camera did not restore the seeded instances as classic draws")
+    Swag.require(coveredPixels(fallback) * 10 >= covered * 9, "a rejected residency upload hides visible instances")
+
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let recovered = expect gpu.readTarget(target)
+    Swag.require(renderer.viewState.gpuCulling.seeded and renderer.clusterTables.dirty.isEmpty())
+    Swag.require(recovered.pixels.toSlice() == image.pixels.toSlice(), "retrying the upload changes the recovered cut")
+    Swag.require(device.stats().validationMessages == 0)
 }
 
 // Through the visibility buffer, the camera's seeded instances of the grid decide on the GPU

@@ -217,15 +217,13 @@ private impl RenderWorld
     // Records the box of the position offsets of every morph target of `mesh`.
     mtd addTargetBoxes(mesh: Mesh)
     {
-        .targetFirst.add(cast(u32, .targetBoxes.count))
         let first = .targetBoxes.count
-        .targetBoxes.resize(first + mesh.targetCount())
-        for primitive in mesh.primitives
+        .targetFirst.add(cast(u32, first))
+        let count = mesh.targetCount()
+        if count
         {
-            for target, index in primitive.targets
-            {
-                .targetBoxes[first + index].add(target.positionBounds())
-            }
+            .targetBoxes.resize(first + count)
+            mesh.addMorphTargetBounds(.targetBoxes.toSlice()[first until .targetBoxes.count])
         }
     }
 

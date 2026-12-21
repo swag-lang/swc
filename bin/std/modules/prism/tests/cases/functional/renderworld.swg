@@ -305,6 +305,48 @@ func frontPlanes()->CullPlanes
     Swag.require(items.count == 1 and items[0].instance == 3)
 }
 
+// A normal-only target keeps its primitive at rest as another primitive moves.
+#test
+{
+    var scene: Scene
+    var mesh = triangles([Vector3.Zero, Vector3.UnitZ])
+    var stationary, translated: MorphTarget
+    stationary.normals.add([Vector3.UnitY, Vector3.UnitY, Vector3.UnitY])
+    let delta = Vector3{10, 0, 0}
+    translated.positions.add([delta, delta, delta])
+    mesh.primitives[0].targets.add(#move stationary)
+    mesh.primitives[1].targets.add(#move translated)
+    mesh.weights.add(0)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+
+    func check(world: *const RenderWorld, weight: f32)
+    {
+        let bounds = world.bounds()
+        requireVector(bounds.min, {Math.min(0, weight * 10), 0, 0})
+        requireVector(bounds.max, {1 + Math.max(0, weight * 10), 1, 1})
+        var visible: Array!{DrawItem}
+        world.cull(frontPlanes(), 0, world.slotCount(), ref visible)
+        Swag.require(visible.count != 0 and visible[0].primitive == 0)
+    }
+
+    for weight in [1_f32, -1]
+    {
+        scene.meshes[0].weights[0] = weight
+        var world: RenderWorld
+        world.extract(ref scene)
+        check(ref world, weight)
+
+        let rig  = AnimationRig.create(ref scene)
+        var pose = AnimationInstance.create(ref rig)
+        world.setLocalBounds(world.instanceOf(0), Bounds{})
+        pose.bind(ref world)
+        pose.evaluate(ref world)
+        check(ref world, weight)
+    }
+}
+
 // Fog volumes keep stable handles: a removed volume's slot goes to the next one under a new
 // generation, and clearing the world forgets them all.
 #test

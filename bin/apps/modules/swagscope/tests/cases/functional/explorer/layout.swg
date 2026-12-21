@@ -106,10 +106,13 @@ using Core, Gui, Pixel
     host.moveMouse(pointer)
     host.finishAnimations()
 
-    // A folder cell has no name or cross at its foot: its path is in its header and its foot counts
-    // what it holds. The close command still closes it.
-    Swag.require(not document.cellCaption.isVisible() and not document.readingLine.isLocallyVisible())
+    // A folder cell names its folder at the start of its foot, on the chip that carries its cross,
+    // before what the folder holds. The close command still closes it.
+    let caption = document.cellCaption
+    Swag.require(not document.readingLine.isLocallyVisible())
     Swag.require(explorer.foot.isLocallyVisible() and explorer.foot.surfaceRect().y >= explorer.grid.surfaceRect().bottom())
+    Swag.require(caption.isVisible() and caption.parent == explorer.foot and caption.close.isLocallyVisible())
+    Swag.require(caption.surfaceRect().right() <= explorer.footLabel.surfaceRect().x)
     Swag.require(document.runCommand(ViewerCommands.Close))
     Swag.require(workspace.documentCount() == 1 and Path.equals(workspace.activeDocument().currentFile, expect Path.absolute(left)))
 }

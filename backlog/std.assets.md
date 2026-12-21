@@ -221,3 +221,18 @@ acting on an entry that proposes a boundary change.
   are not repeatedly copied and evicted, and remote hits keep
   their verification policy.
 - Related: std.assets.001, std.assets.003
+
+### std.assets.005 — Skip shared cache lookups abandoned before they start
+
+- Evidence: a shared lookup can time out while waiting behind
+  another NAS request. The tier worker runs each queued job
+  before checking if the caller abandoned it. Whole-pack reads
+  and verification can therefore delay new lookups even after
+  the share is responsive again.
+- Next: block the first shared read until several queued
+  lookups expire, then release it and submit an active lookup.
+  Retire abandoned jobs at admission and let an already
+  submitted read finish under the existing ownership rules.
+- Done when: the queued expired jobs cause no I/O and the
+  next active lookup reaches the share without waiting on them.
+- Related: std.assets.001, std.assets.003

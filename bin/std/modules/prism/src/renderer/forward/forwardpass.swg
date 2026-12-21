@@ -182,7 +182,7 @@ struct ForwardConstants
     materialIndex:  u32     // Material whose record the draw reads.
     probeVolume:    u32     // Buffer table entry of the constants of the probe volume, zero when shading does not read it.
     probeData:      u32     // Buffer table entry of the data of its probes.
-    levelFade:      f32     // Crossfade of a level of detail: positive, the share of pixels the incoming level draws; negative, that the outgoing one leaves; zero, every pixel.
+    levelFade:      f32     // Dither threshold: positive keeps lower ranks, negative keeps ranks at or above its magnitude, zero keeps every pixel.
     casterOffset:   f32     // World distance a shadow caster moves away from the light: the error of the level it draws.
     drawSlots:      u32     // Buffer table entry of the instances of an instanced draw ([[DrawSlotTable]]), zero for one instance.
     frameRecord:    u32     // Buffer table entry of the pass's [[FrameRecord]].

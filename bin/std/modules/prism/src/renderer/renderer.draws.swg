@@ -334,7 +334,9 @@ internal impl Renderer
             }
 
             let pick = picking ? try .pipelineFor(gpu, .Picking, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
-            .drawPipelines.add(DrawPipelines{depth, shading, gbuffer, level, fading ? -choice.fade : cellFade, 0, pick, visibility})
+            // The finer level always gets the low dither ranks, including after a reversal.
+            let incomingMask = choice.next < level ? choice.fade : choice.fade - 1
+            .drawPipelines.add(DrawPipelines{depth, shading, gbuffer, level, fading ? -incomingMask : cellFade, 0, pick, visibility})
 
             // An opaque cluster small enough for the meshlets of one mesh draw takes the mesh stages
             // in every pass of the camera that draws it.
@@ -377,7 +379,7 @@ internal impl Renderer
             // A crossfade draws the incoming level too, over the pixels the outgoing one leaves.
             if fading
             {
-                .fadeDraws.add(FadeDraw{cast(u32, kept), choice.next, choice.fade, key})
+                .fadeDraws.add(FadeDraw{cast(u32, kept), choice.next, incomingMask, key})
                 .drawnTriangles += .meshLevels[choice.next].indexCount / 3
             }
 

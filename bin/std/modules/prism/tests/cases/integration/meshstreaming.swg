@@ -330,6 +330,24 @@ func streamingRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory:
     let middle = drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
     var stats  = renderer.meshStreamingStats()
     Swag.require(stats.fading == 1, "the change of level did not crossfade")
+
+    // Reverse the same half-fade without advancing it. The two levels must keep their pixels.
+    Swag.require(renderer.levelFades.transitions.count == 1)
+    var key = 0_u64
+    for instancePrimitive, _ in renderer.levelFades.transitions
+    {
+        key = instancePrimitive
+    }
+
+    let transition = ref (unwrap renderer.levelFades.transitions.tryFind(key)).value
+    let original   = deref transition
+    swap(ref transition.shown, ref transition.target)
+    transition.progress = 1 - transition.progress
+    transition.frame    = renderer.levelFades.frame + 1
+    requireSameFrame(middle, drawFrames(gpu, ref renderer, ref scene, camera, target, 1))
+    deref transition = original
+    transition.frame = renderer.levelFades.frame
+
     discard drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
     let coarse = drawFrames(gpu, ref renderer, ref scene, camera, target, 1)
     Swag.require(renderer.meshStreamingStats().fading == 0)

@@ -1078,22 +1078,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   seams remain intact.
 - Related: std.prism.geometry.003
 
-### std.prism.geometry.053 — Preserve pixel coverage when reversing a classic LOD fade
-
-- Evidence: reversing a transition swaps the two levels and
-  complements its progress. The dither shader also switches
-  which level receives the low ranks. At half progress all 64
-  pixels in an 8 × 8 tile can change their source level with
-  effectively no change in coverage.
-- Next: use two levels with distinct colors on the same
-  surface and reverse the transition at half progress. Keep
-  a stable rank direction for the level pair and advance
-  only the threshold in either direction.
-- Done when: changing direction preserves the pixels at the
-  reversal and later frames change only the ranks crossed by
-  progress.
-- Related: std.prism.geometry.035, std.prism.geometry.037
-
 ### std.prism.geometry.054 — Refresh caster LODs in every virtual shadow atlas
 
 - Evidence: changing the global mesh shadow tolerance marks

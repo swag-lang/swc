@@ -69,7 +69,7 @@ internal struct FadeDraw
 {
     source: u32     // Index of the draw it doubles in `Renderer.drawItems`.
     level:  u32     // Entry of `Renderer.meshLevels` it draws: the incoming level.
-    fade:   f32     // Share of the pixels it draws.
+    fade:   f32     // Signed dither threshold, as the first draw uses with the opposite sign.
     key:    u64     // Sort key of the source, without its index.
 }
 

@@ -447,12 +447,11 @@ internal impl MeshStreaming
         return result
     }
 
-    // The loader of the primitives, many of whose ranges are small reads. The frame draws what its
-    // decodes deliver: in the background they would queue behind the pipelines cooked ahead and the
-    // hierarchies of traced proxies, which the pool admits one at a time on a busy processor.
+    // Keep decode and mesh cooking on dedicated workers for interactive
+    // streaming. Frame graphs do not depend on these jobs completing.
     func loaderOf(submitOnWorker: bool)->Streaming.Loader => Streaming.Loader.create({maxReadsInFlight: 32,
                                                                                       decodePriority: .Normal,
-                                                                                      submitOnWorker: submitOnWorker}, "Mesh Loader")
+                                                                                      submitOnWorker: submitOnWorker}, "Mesh Loader", decodeWorkers: submitOnWorker ? Math.clamp(Hardware.processorCount() / 2, 1_u32, 8_u32) : 0)
 
     // The loader goes first: its decodes read the files of `meshes`.
     mtd opDrop()

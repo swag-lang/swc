@@ -85,6 +85,11 @@ void Allocator::configure()
     mi_register_output(&mimallocOutputWithStack, nullptr);
 }
 
+void Allocator::releaseUnused()
+{
+    mi_collect(true);
+}
+
 SWC_END_NAMESPACE();
 
 void* operator new(size_t size)

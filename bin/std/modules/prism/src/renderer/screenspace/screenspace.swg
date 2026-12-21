@@ -451,6 +451,8 @@ struct ScreenSpaceLighting
     claimParity:             u32     // Changes only when a refresh clears the other queue.
     diagnostics:             GraphResource
     shadowToward:            Vector3     // Direction toward the light of the previous traced shadow, whose history a move of the light drops.
+    shadowReach:             f32         // Maximum ray distance of the previous traced shadow.
+    shadowSinRadius:         f32         // Sine of the previous traced light's angular radius.
 }
 
 impl ScreenSpaceLighting
@@ -1502,10 +1504,11 @@ impl ScreenSpaceLighting
     mtd declareTracedShadow(graph: *RenderGraph, screen: ScreenSpaceSettings, settings: TracedShadowSettings, tracing: ScreenShadowTracing, width, height: u32)->GraphResource
     {
         let size      = signalSize(settings.resolution, width, height)
+        let reach     = Math.max(settings.distance, 0)
         let raw       = graph.createTexture("traced shadow", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
         var constants = TracedShadowConstants{trace: tracing.constants}
         constants.trace.passTables = [.viewDescriptor.index, 0, 0, 0]
-        constants.trace.passParams = [size.width | (size.height << 16), Math.clamp(settings.rays, 1, 16) | (size.scale << 8), cast #bit (u32, Math.max(settings.distance, 0)), 0]
+        constants.trace.passParams = [size.width | (size.height << 16), Math.clamp(settings.rays, 1, 16) | (size.scale << 8), cast #bit (u32, reach), 0]
         constants.extra = [cast #bit (u32, tracing.toward.x), cast #bit (u32, tracing.toward.y), cast #bit (u32, tracing.toward.z), cast #bit (u32, tracing.sinRadius)]
 
         let tables   = #offsetof(TracedShadowConstants.trace) + #offsetof(TraceConstants.passTables)
@@ -1523,12 +1526,16 @@ impl ScreenSpaceLighting
         graph.write(pass, raw)
         .dispatches.add(dispatch)
 
-        // The history holds the shadow of the previous direction of the light: once the light
-        // has moved by more than its radius, or a milliradian for a point-like disk, the edges it
-        // left behind would fade only as the blend replaces them.
-        let moved = .shadowToward.dot(tracing.toward) < Math.cos(Math.max(Math.asin(Math.clamp(tracing.sinRadius, 0, 1)), 0.001))
-        .shadowToward = tracing.toward
-        return .declareTemporal(graph, screen, "traced shadow history", "traced shadow history length", raw, {}, size, width, height, .Occlusion, .previousDepth, .previousDepthValid and not moved, ref .dispatches)
+        // A reach or radius edit changes visibility even when the light stands still.
+        // For a direction change, keep the accumulation as long as the disks still overlap
+        // within one radius, or within a milliradian for a point-like disk.
+        let moved   = .shadowToward.dot(tracing.toward) < Math.cos(Math.max(Math.asin(Math.clamp(tracing.sinRadius, 0, 1)), 0.001))
+        let changed = reach != .shadowReach or tracing.sinRadius != .shadowSinRadius
+        .shadowToward    = tracing.toward
+        .shadowReach     = reach
+        .shadowSinRadius = tracing.sinRadius
+        let valid = .previousDepthValid and not moved and not changed
+        return .declareTemporal(graph, screen, "traced shadow history", "traced shadow history length", raw, {}, size, width, height, .Occlusion, .previousDepth, valid, ref .dispatches)
     }
 
     // Declares the pass that shows `settings.debugView` over `display`, after the output pass;

@@ -550,21 +550,6 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   falls by half with no visible lag of the near cascade.
 - Related: std.prism.shadows.001, std.prism.shadows.006
 
-### std.prism.shadows.008 — Refresh traced sun shadows after changing their reach or radius
-
-- Evidence: the trace takes the current ray distance and
-  light radius, but temporal history is rejected only for
-  sufficient light rotation or invalid depth. With a fixed
-  camera and sun direction, rays can already miss a blocker
-  outside the new reach while the filter still uses its shadow.
-- Next: stabilize a traced shadow with a blocker at two meters,
-  reduce the ray reach from three meters to one and compare
-  the first new output with a fresh one-meter view. Repeat
-  with a radius change near a cast edge.
-- Done when: the history follows edits to reach or radius
-  promptly and unchanged settings retain temporal convergence.
-- Related: std.prism.shadows.001, std.prism.gi.006
-
 ### std.prism.shadows.009 — Redraw virtual shadow filters after a moving caster changes position
 
 - Evidence: `invalidateChanges` schedules a moving-only update

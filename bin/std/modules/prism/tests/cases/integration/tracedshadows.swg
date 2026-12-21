@@ -55,6 +55,20 @@ func groundSample(image: Pixel.Image, viewProjection: Matrix4x4, point: Vector3)
     return {red, near + (far - near) * along}
 }
 
+func shadowReadsHistory(renderer: *const Prism.Renderer)->bool
+{
+    let screen = ref renderer.screenSpace
+    let filter = screen.temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)]
+    for ref dispatch in screen.dispatches where dispatch.pipeline.id == filter.id
+    {
+        let flags = cast(ScreenTemporalFlags, dispatch.constants[#offsetof(ScreenTemporalConstants.flags) / 4])
+        return (flags & ScreenTemporalFlags.HistoryValid) != 0
+    }
+
+    Swag.require(false, "the frame did not denoise the traced shadow")
+    return false
+}
+
 // Renders `scene` from `camera` with linear output, no environment and no contact shadows, in
 // frames that trace the scene for the reflections, and returns the last of 48 frames: with
 // `shadowed`, the sun's shadow is traced, four rays per pixel and frame, in place of a shadow map
@@ -89,7 +103,38 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
         try renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
 
-    return try gpu.readTarget(target)
+    let image = try gpu.readTarget(target)
+    if shadowed
+    {
+        Swag.require(shadowReadsHistory(ref renderer))
+
+        // No ray from the ground can hit the slab once the reach is shortened.
+        renderer.settings.shadows.traced.distance = 0.25
+        try renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        Swag.require(not shadowReadsHistory(ref renderer))
+        let open = try gpu.readTarget(target)
+        let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+        let umbra = Vector3{camera.target.x - 0.3, 0, 0}
+        Swag.require(groundSample(open, viewProjection, umbra).red > groundSample(image, viewProjection, umbra).red + 0.1)
+
+        renderer.settings.shadows.traced.distance = 0
+        for 2
+        {
+            try renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        Swag.require(shadowReadsHistory(ref renderer))
+        let lightNode = scene.roots.back()
+        var sun = scene.lights[scene.nodes[lightNode].light]
+        sun.angularDiameter = Angle.fromDegrees(0)
+        world.setLight(world.lightOf(lightNode), sun)
+        try renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        Swag.require(not shadowReadsHistory(ref renderer))
+        try renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        Swag.require(shadowReadsHistory(ref renderer))
+    }
+
+    return image
 }
 
 // A slab one meter above the ground covers x < 0, under a sun of 12 degrees at 45 degrees

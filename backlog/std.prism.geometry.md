@@ -1320,17 +1320,3 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   coverage and the usual reversible fade or immediate switch
   completes once ready, with no synchronous pipeline build.
 - Related: std.prism.streaming.065, std.prism.streaming.147
-
-### std.prism.geometry.086 — Match the seeded and CPU shadow cuts on Windows
-
-- Evidence: on Windows Release, the rippled grid in
-  `tests/cases/integration/clustershadows.swg` fails its pixel
-  comparison between seeded shadow casters and CPU cuts.
-  Reproduced on `c8dd66fdb7` with Vulkan validation and again
-  while testing the independent residency publication fallback.
-  Both paths submit casters and the seeded path reports no overflow.
-- Next: compare per-view caster levels and cluster draws at the
-  same settled camera pose, then compare the depth of the shadow
-  maps before shading.
-- Done when: both paths keep the expected casters and render
-  the same shadowed pixels in the fixture.

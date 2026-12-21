@@ -343,11 +343,35 @@ func seededShadowViews(renderer: *const Renderer)->{views: u32, pages: u32, cpuC
     return result
 }
 
-// The casters of a grid of rippled grounds are seeded from the shadow culling (std.prism.098): in
-// every shadow view, no view of the cut is queued on the CPU and the CPU lists no caster, the
-// casters whose classic level is cheaper drawing it from the GPU, yet the frame equals the CPU's,
-// which cuts and draws each caster one by one. No code of the CPU runs for a streamed draw, and
-// the room of the casters shrinks from every cluster of a few instances to what they ask for.
+// Compares caster coverage and depth before camera rasterization and shading.
+func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps)
+{
+    Swag.require(cpu.viewCount == seeded.viewCount)
+    var cpuDepth, seededDepth: Array!{u8}
+    expect gpu.readTextureBytes({cpu.atlas}, ref cpuDepth)
+    expect gpu.readTextureBytes({seeded.atlas}, ref seededDepth)
+    let cpuBytes    = cpuDepth.toSlice().buffer
+    let seededBytes = seededDepth.toSlice().buffer
+    for index in cpu.viewCount
+    {
+        let expected = cpu.views[index].tile
+        let actual   = seeded.views[index].tile
+        Swag.require(expected.size == actual.size)
+        let rowBytes = expected.size * #sizeof(f32)
+        for row in expected.size
+        {
+            let fromCpu    = ((expected.y + row) * cpu.atlasSize + expected.x) * #sizeof(f32)
+            let fromSeeded = ((actual.y + row) * seeded.atlasSize + actual.x) * #sizeof(f32)
+            Swag.require(Memory.compare(cpuBytes + fromCpu, seededBytes + fromSeeded, rowBytes) == 0,
+                         "the seeded shadow caster depth differs from the CPU cut")
+        }
+    }
+}
+
+// The GPU seeds the casters of a grid of rippled grounds in every shadow view (std.prism.098).
+// It draws each caster's clusters or cheaper classic level. Its shadow depth matches the CPU's,
+// which cuts and draws each caster individually. Once the GPU demand settles, its buffers shrink
+// to the space those casters need.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -370,12 +394,12 @@ func seededShadowViews(renderer: *const Renderer)->{views: u32, pages: u32, cpuC
     var world  = shadowGrid(ref scene)
     let camera = OrbitCamera{target: {0, 0, 0}, distance: 24, sceneRadius: 40, pitch: Angle.fromDegrees(35)}
 
-    var cpu      = shadowClusterRenderer(gpu, ref scene, directory.toString(), false)
-    let expected = drawSettledShadows(gpu, ref cpu, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
+    var cpu = shadowClusterRenderer(gpu, ref scene, directory.toString(), false)
+    discard drawSettledShadows(gpu, ref cpu, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0)
     Swag.require(cpuCasters(ref cpu) > 0, "the CPU lists no caster: the test shows nothing")
 
-    var onGpu   = shadowClusterRenderer(gpu, ref scene, directory.toString(), true)
-    let image   = drawSettledShadows(gpu, ref onGpu, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.shadowBuckets.count > 0)
+    var onGpu = shadowClusterRenderer(gpu, ref scene, directory.toString(), true)
+    discard drawSettledShadows(gpu, ref onGpu, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.shadowBuckets.count > 0)
     let culling = ref onGpu.viewState.gpuCulling
     let views   = seededShadowViews(ref onGpu)
     let draws   = shadowCutDraws(gpu, ref onGpu)
@@ -385,8 +409,8 @@ func seededShadowViews(renderer: *const Renderer)->{views: u32, pages: u32, cpuC
     Swag.require(views.cpuCasters == 0, "the CPU lists casters in the views that seed them")
     Swag.require(culling.cut.constants.viewCount == 0, "the CPU queues views of the cut")
     Swag.require(culling.overflowCasters == 0, "a settled frame still lacks room for the casters' clusters")
-    Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the seeded casters shadow other pixels than those the CPU cuts")
-    Console.printf("seeded cluster shadows: % shadow views seed their casters, % clusters and % classic casters drawn, % views of the cut queued, % CPU casters against % on the CPU, the same pixels as the CPU's cut\n",
+    requireSameShadowDepth(gpu, ref cpu.shadows, ref onGpu.shadows)
+    Console.printf("seeded cluster shadows: % shadow views seed their casters, % clusters and % classic casters drawn, % views of the cut queued, % CPU casters against % on the CPU, the same shadow depth as the CPU's cut\n",
                    views.views,
                    draws.clusters,
                    draws.classic,

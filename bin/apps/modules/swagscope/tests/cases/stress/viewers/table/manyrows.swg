@@ -38,8 +38,8 @@ using Core, Pixel, Gui, Viewers
         let handled = handlePreview(wnd, event)
         if handled and view.load.isPending()
         {
-            sawOpeningRows = view.document.rows.count == 1 and
-                             view.document.cell(view.document.rows[0], 1) == "ready"
+            sawOpeningRows = view.document.rowCount() == 1 and
+                             view.document.cell(view.document.row(0), 1) == "ready"
         }
 
         return handled
@@ -49,28 +49,48 @@ using Core, Pixel, Gui, Viewers
     view.hookOnEvent = handlePreview
     Swag.require(view.failure.kind == .None, view.failure.text())
     Swag.require(sawOpeningRows)
-    Swag.require(view.document.rows.count == 133,
-                 Format.toString("expected 133 rows, got %", view.document.rows.count))
+    Swag.require(view.document.rowCount() == 133,
+                 Format.toString("expected 133 rows, got %", view.document.rowCount()))
     Swag.require(view.document.columns[0] == "id" and view.document.displaySum(0) == 397)
-    Swag.require(view.document.cell(view.document.rows[0], 1) == "ready")
-    Swag.require(Utf8.endsWith(view.document.cell(view.document.rows[1], 1), "\"\nend"))
-    Swag.require(view.document.cell(view.document.rows[132], 1) == "café")
+    Swag.require(view.document.cell(view.document.row(0), 1) == "ready")
+    Swag.require(Utf8.endsWith(view.document.cell(view.document.row(1), 1), "\"\nend"))
+    Swag.require(view.document.cell(view.document.row(132), 1) == "café")
+
+    let counts = view.document.columnFrequencies(0)
+    Swag.require(counts.analyzedRows == 133 and counts.values[0].text == "3" and counts.values[0].count == 130)
+    view.setFirstRecordAsHeader(false)
+    Swag.require(view.document.rowCount() == 134 and view.document.cell(view.document.row(0), 0) == "id")
+    view.setFirstRecordAsHeader(true)
+    view.revealLine(0)
+    Swag.require(view.document.cell(view.document.row(0), 1) == "ready")
+
+    // A cold window must never read a replacement using the previous version's offsets.
+    expect File.writeAllText(file, "id,note\n9,replacement\n")
+    view.revealLine(132)
+    Swag.require(view.document.row(132).count == 0 and view.document.sourceError().count > 0)
 }
 
 // Open a table far larger than its viewport, sort it twice, and reveal its last row by search.
 #[Swag.TestTag("stress")]
 #test
 {
-    let file = Testing.tempFilePath("scope-many-rows-", ".csv")
+    let file = Testing.tempFilePath("scope-many-rows-", ".tsv")
     defer discard catch File.delete(file)
-    var source = String.from("name,quantity,group\n")
+    var stream = expect File.open(file, .CreateNew, .Write, .Delete)
+    expect stream.writeAll(cast([..] const u8, "name\tquantity\tgroup\n"))
+    var padding: Array!{u8}
+    padding.resize(1792)
+    Memory.set(padding.storage(), 'x'_u8, padding.count)
     for index in 20_000
     {
-        source += Format.toString("row%,%,group%\n", index, index, index % 7)
+        let fields = Format.toString("row%\t%\tgroup%", index, index, index % 7)
+        expect stream.writeAll(fields.toSlice())
+        expect stream.writeAll(padding.toSlice())
+        expect stream.writeAll(cast([..] const u8, "\n"))
     }
 
-    source += "target-final,20000,group0\n"
-    expect File.writeAllText(file, source)
+    expect stream.writeAll(cast([..] const u8, "target-final\t20000\tgroup0\n"))
+    stream.close()
 
     var host: Testing.HeadlessHost
     host.setup(820, 520)
@@ -78,7 +98,7 @@ using Core, Pixel, Gui, Viewers
     Swag.require(session.view != null and session.collectMatches != null and session.revealMatch != null)
     let view = assume cast(*Table.Panel, session.view)
     completeViewerBackgroundLoad(ref host, ref view.load)
-    Swag.require(view.document.rows.count == 20_001 and view.list.isVirtual)
+    Swag.require(view.document.rowCount() == 20_001 and view.list.isVirtual)
     Swag.require(view.list.lineCount() == 20_001)
 
     view.sortBy(1)
@@ -90,6 +110,7 @@ using Core, Pixel, Gui, Viewers
     collectViewerMatches(session.collectMatches, "target-final", ref matches)
     Swag.require(matches.count == 1 and session.revealMatch(matches[0], "target-final"))
     Swag.require(view.searchRow == 20_000 and view.list.focusIndex == 0)
+    Swag.require(view.selectionText() == "target-final\t20000\tgroup0\n")
     var image = host.render(ref host.root)
     Swag.require(image.isValid())
 }

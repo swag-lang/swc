@@ -40,6 +40,7 @@ struct Texts
     err_TooLarge:           string = "the table exceeds the 512 MiB input limit or 1 GiB row index limit"
     err_TooManyColumns:     string = "the tabular viewer accepts up to 256 columns"
     err_UnclosedQuote:      string = "a quoted field reaches the end of the file"
+    err_SourceChanged:     string = "the table changed after its row offsets were read"
     ui_Name:                string = "Table"
 }
 

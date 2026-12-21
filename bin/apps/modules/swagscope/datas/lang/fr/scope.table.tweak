@@ -11,6 +11,7 @@ ui_PipeKind        Séparé par des barres verticales
 err_TooLarge       le tableau dépasse la limite de 512 Mio pour le fichier ou de 1 Gio pour l'index des lignes
 err_TooManyColumns la visionneuse tabulaire accepte jusqu'à 256 colonnes
 err_UnclosedQuote  un champ entre guillemets atteint la fin du fichier
+err_SourceChanged le tableau a changé depuis le relevé des positions de ses lignes
 ui_KindText        texte
 ui_KindInteger     entier
 ui_KindDecimal     décimal

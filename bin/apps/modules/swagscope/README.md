@@ -399,8 +399,9 @@ are also available.
   rows with their complete values, tab-separated, ready to paste into a spreadsheet. The first
   row can be toggled between header and data, column frequencies and a type profile appear in the
   information sheet, and Go to Row addresses a row directly. For files over 32 MiB, complete
-  rows from the opening chunk can appear while the worker indexes the rest. The reader accepts
-  up to 512 MiB of source and 1 GiB of row and cell index data. Basic Text remains available.
+  rows from the opening chunk can appear while the worker builds a sparse record index.
+  The viewer decodes row windows on demand from the indexed file revision. The source limit is
+  512 MiB. Basic Text remains available.
 - `Image` maps encoded raster and SVG input read-only, so decoding does not first allocate a
   second file-sized heap buffer. Its selectors follow the registered decoders: among others BMP,
   DDS, EXR, GIF, ICO, JPEG, JPEG 2000, JPEG XL, JPEG XR, KTX2, PNG, PSD, QOI, TGA, TIFF and WebP

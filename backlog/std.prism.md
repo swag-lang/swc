@@ -1411,6 +1411,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   then test the missing bead energy under the existing ray budget. Measure the effect of more
   than two thin sheets, rough sheets and closed volumes in reflection and light paths before
   changing the current fallbacks.
+- Evidence: `transmissionSample` tests the four opaque depths at level zero before sampling
+  the color at the roughness-dependent LOD. A foreground card outside those four depths can
+  still contribute to the coarse color mip that the glass reads. Add a rough pane over a
+  blue backdrop and move a red opaque card through the outer part of its refraction footprint.
 - Done when: every scene of the materials tier passes the image score of std.prism.018.
 - Related: std.prism.013, std.prism.019, std.prism.021, std.prism.028
 
@@ -4350,20 +4354,10 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   across two pairs; p95 varied and mean FLIP against the native frames was about 0.046.
   [Pixel cost report](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#lighting-at-reduced-render-resolution)
 - Evidence: both Linux Release CPU tests in `cpu.temporal.swg` pass at `ff680fc4fd` and fail
-  at `34e28fe0a3` with the same compiler and host. Four moving or settled captures differ.
-  `upscale-5` changes 1,526 of 4,096 pixels beyond tolerance, with a maximum channel delta of
-  125. The first TAA capture still matches. Review the intended image changes before refreshing
+  at `aac9dd4e7e` with the same compiler and host. Four moving or settled captures differ.
+  `upscale-5` changes 1,604 of 4,096 pixels beyond tolerance, with a maximum channel delta of
+  122. The first TAA capture still matches. Review the intended image changes before refreshing
   the references.
-- Evidence: `upscale.comp` gives full history support to in-frame reprojection during a turn
-  in place without reading previous depth. An animated foreground can uncover the wall during
-  that turn even though the wall's motion follows the camera rotation.
-- Next: use a turning camera and a moving occluder in the temporal tests, then inspect the
-  changed CPU captures. Preserve subpixel coverage while rejecting the occluder's history.
-- Next: time skipping the five current-color cubic taps in `taa.comp` when motion is zero.
-  In `upscale.comp`, prototype staging the nine-tap color and optional opaque neighborhoods in
-  workgroup memory. At half scale an 8 by 8 output group addresses at most 49 source texels per
-  image across 576 reads in the current kernel. Compare equal pixels and GPU time at rest and
-  in motion, with transparency on and off.
 - Next: repeat the lighting-pass comparison along the Sponza camera path on a GPU, measure
   temporal quality there, and measure the cost of the still-texel depth test of the upscaler,
   which gathers the previous depth of every still texel and searches the neighborhood of those
@@ -5215,6 +5209,11 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   before and after this change. The rim still looks uniformly gold and the lid reflection
   lacks detail. Check the masked leaf layer and the normal map separately. Probe rays
   now retain two clear layers (std.prism.078) and still omit caustics.
+- Evidence: `RayScene.place` creates one traced instance per primitive, and `traceGlassExit`
+  requires the exit to have the entry hit's exact instance index. Splitting a watertight shell
+  into two primitives can therefore turn a valid exit into the screen-space fallback even with
+  identical materials. Compare the same shell in one primitive and with its rear faces grouped
+  separately, and check which ray hit supplies the exit.
 - Done when: both the base and silhouette of the ball approach Cycles without losing the
   amber improvement or showing sky through a wall.
 
@@ -7297,127 +7296,326 @@ Entries after std.prism.008 describe the modern engine that the first slice must
   rendering features and without delaying an unrelated view or retaining resources after close.
 - Related: std.prism.024, std.prism.026
 
-### std.prism.149 — Match raster material inputs in traced coverage
-
-- Evidence: `TracedVertex` stores UV0 and no vertex color. `traceAlphaCoverage` therefore reads
-  UV0 for base color and opacity and omits vertex alpha. Raster coverage selects the coordinate
-  set of each map in `materialTexCoord` and multiplies by `COLOR_0.a` in `evaluateBaseColor`.
-  The traced surface and emissive triangle records likewise use UV0 for their maps.
-- Next: extend the masked fixture with a texture on UV1 and a separate mask driven by vertex
-  alpha. Compare the raster mask with the software and hardware trace results before changing
-  the traced vertex and material records.
-- Done when: both traversals agree with raster coverage on the fixtures, and traced color and
-  emission sample the authored coordinate sets in resident and streamed geometry.
-- Related: std.prism.020, std.prism.028, std.prism.122
-
-### std.prism.150 — Preserve tangent handedness in mirrored ray hits
-
-- Evidence: `forward.vert` and `visibility.glsl` flip the tangent sign for mirrored instances.
-  `traceSurface` uses the object tangent's sign after transforming its direction to world space.
-  Mirroring along X therefore flips the world-space Y contribution of a tangent-space normal
-  tilted toward positive bitangent in the traced result.
-- Next: extend the mirrored normal-map fixture to read a secondary hit from each traversal.
-- Done when: the raster and both traced paths tilt the normal to the same side for ordinary and
-  mirrored transforms, for both signs of the authored tangent.
-- Related: std.prism.020, std.prism.112
-
-### std.prism.151 — Reject invalid cells before reusing fog history
-
-- Evidence: in `volumetricfog.comp`, a point behind the previous camera can project to an
-  in-frame UV. `fogSliceOf` clamps its negative depth to `near` and selects the first slice.
-  The history also checks the negative extinction sentinel after trilinear filtering, where
-  it can be hidden by valid neighbors and contaminate their color and extinction.
-- Next: test a turn that places froxels behind the previous camera and a silhouette that
-  exposes an unlit cell beside valid history. Check previous clip depth and each contributing tap.
-- Done when: both cases reuse only valid previous froxels and ordinary stationary interpolation
-  remains continuous.
-- Related: std.prism.032, std.prism.034
-
-### std.prism.152 — Keep the bloom mean at the edges of odd levels
-
-- Evidence: exact tap weights for the storage-buffer downsample in `bloom.comp` give an input
-  mean of `1/81` for a unit impulse on a 9 by 9 level. A top-left impulse gives `41/2048`
-  after downsampling and a bottom-right impulse gives `1/256`. The centered bloom fixture
-  does not exercise the asymmetry from edge clamping and the fixed two-texel stride.
-- Next: extend the bloom energy test with corner impulses at odd and even sizes. Revisit the
-  kernel coverage and edge weights on the measured cases.
-- Done when: corner and interior impulses retain the same mean through the chain within the
-  bloom energy test's tolerance.
-- Related: std.prism.020, std.prism.153
-
 ### std.prism.153 — Reuse overlapping bloom downsample taps
 
-- Evidence: the storage-buffer path in `bloom.comp` reads 52 values from 36 distinct interior
-  coordinates per output texel. The shared-box prototype reduced median bloom time by 19 to
-  22 percent on Sponza on Intel Arc. [Bloom measurements](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#experimental-reuse-of-bloom-downsample-boxes)
-- Next: find the first divergent dispatch at 903 by 903 using repeated raw level readbacks.
-  The prototype and the baseline both diverged on repeats at that size, so isolate that case
-  before timing the shared path again.
+- Next: run the 903 by 903 raw-level repeat fixture on Intel Arc to isolate the previously
+  observed divergence there, then time the shared downsample path on Sponza.
+  [Bloom measurements](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#experimental-reuse-of-bloom-downsample-boxes)
 - Done when: the shared path matches a repeatable reference at odd and even sizes and reduces
   median bloom GPU time on Sponza.
 - Related: std.prism.152
 
-### std.prism.154 — Resolve visible triangles that cross the camera plane
-
-- Evidence: `visibilityBarycentrics` starts by dividing each original clip-space vertex by its
-  `w`. Hardware clipping can still produce a visible polygon when one original `w` is zero.
-  For clip vertices `(0, 0.5, -1, 0)`, `(-0.5, -0.5, 0, 1)` and `(0.5, -0.5, 0, 1)`,
-  the point at NDC `(0, -0.25)` survives clipping and has barycentric weights of `1/3` each.
-  The visibility resolve reads the original vertices and divides by zero at that pixel.
-- Next: compare forward and visibility-buffer shading for a textured triangle whose first
-  vertex moves through the camera plane. Reconstruct the weights without dividing by the
-  individual vertex depths, or retain the clipped interpolation data for the resolve.
-- Done when: the ordinary visibility path and the compute raster's hardware tail retain
-  finite attributes and gradients throughout the crossing and agree with forward shading.
-- Related: std.prism.028, std.prism.138
-
-### std.prism.155 — Mark the virtual shadow pages receivers sample after normal offset
-
-- Evidence: `lightVirtualPlace` applies the configured `ShadowSettings.normalOffset` in texels.
-  `VirtualShadowMaps.writeRecord` passes it through, but `virtualMarkAround` uses a fixed
-  two-texel guard. With a receiver at light-space X 109.9 on a 112-texel page and an offset of
-  four texels along X, the marks stop at 111.9 and the shader samples the next page at 113.9.
-- Next: add a receiver next to a page boundary with a normal displacement beyond two texels.
-  Use the configured displacement to bound the requests and check the page actually read.
-- Done when: after the allocation settles, receivers with valid large offsets get their fine
-  shadow page across the boundary and the default-offset fixture retains its page budget.
-- Related: std.prism.100, std.prism.131
-
-### std.prism.156 — Integrate downward fog rays through the base height
-
-- Evidence: `opticalDepth` in `volumetricfog.comp` and `lightMediumTransmittance` in
-  `lights.glsl` split rays that start below the base height. A descending ray starting above
-  it keeps integrating the exponential below the base, where the profile specifies constant
-  density. At density 0.1, falloff 0.5, start two units above base and a 12-unit vertical descent,
-  the computed optical depth is 29.61 instead of 1.1264.
-- Next: add analytic upward, downward and horizontal segment checks, then share the piecewise
-  integral between surface directional lighting and fog scattering.
-- Done when: both paths give the same finite transmittance for segments that cross the base in
-  either direction and agree with the constant-density limit.
-- Related: std.prism.032
-
-### std.prism.157 — Keep dense HDR alpha tails within the blend range
-
-- Evidence: the weights attachment of `AlphaResources` is `Rgba16Float`. For 64 tail fragments
-  with decoded radiance 59,904, alpha near 0.9 and depth near 0.1, the shader sums a numerator
-  of about 78,610 and a denominator of 1.312. `alpharesolve.frag` clamps the overflowing
-  numerator to 65,504 and resolves roughly 49,917 instead of 59,904.
-- Next: read the raw tail attachment and HDR resolve in a dense emissive card fixture with
-  repeated equal colors and reversed submission. Compare accumulation formats or scaling
-  without losing faint layers.
-- Done when: the tail stays finite and retains the reference HDR color and alpha in the dense
-  case, while the existing sparse transparency fixtures retain their coverage.
-- Related: std.prism.028
-
 ### std.prism.158 — Keep exact opaque hits in hardware for transparent visibility
 
-- Evidence: `traceTransparentVisibility` forces `gl_RayFlagsNoOpaqueEXT` for any guarded ray.
-  The TLAS already forces only simplified instances with a positive error offset to report
-  opaque candidates, as `traceHardware` relies on. `traceCandidateGuarded` never skips an
-  instance with a zero offset.
+- Evidence: the candidate classification flags now come from the TLAS record offset.
+  `traceTransparentVisibility` still spells out the instance and primitive reads before its
+  alpha test. Check whether the compiled shader already defers those loads to candidates with
+  coverage.
 - Next: compare the transparent near-field query with and without the ray-wide flag on a
   streamed scene with both exact opaque blockers and guarded proxies. Check the visibility
   results before timing the pass.
 - Done when: the query keeps the same results for exact blockers, guarded proxies and masked
   or blended hits, and guarded frames spend less GPU time in transparent visibility.
 - Related: std.prism.028, std.prism.074, std.prism.125
+
+### std.prism.159 — Keep reused emissive samples tied to their light
+
+- Evidence: `RayScene.place` rebuilds the emissive triangle array in live slot and primitive
+  order. `restir.comp` stores an array index and barycentrics in the reservoir, then merges the
+  previous sample and weight using that index in the new array. Removing emitter A from
+  `[A, B]` makes A's saved index zero name B, so the count and weight from A's proposal can
+  enter the new reservoir as a sample of B. A bounds check still accepts zero.
+- Next: converge two differently colored emissive meshes, remove the first while the receiver
+  stays put, and compare the immediate reservoir with a cold control. Validate the light's
+  identity across frames or invalidate reservoir reuse when triangle indices are reassigned.
+- Done when: inserting, removing or reusing an emitter slot cannot attach its saved weights to
+  another triangle, and a stable light list retains reuse.
+- Related: std.prism.031, std.prism.107, std.prism.132
+
+### std.prism.160 — Choose transparent visibility taps by lobe before depth
+
+- Evidence: `transparentVisibility` in `forwardocclusion.glsl` picks the closest depth from
+  the two grid receivers before checking whether the tap stores diffuse or reflected visibility.
+  At fragment depth 10, a diffuse tap at 10.01 suppresses a reflected tap at 10.02 even with a
+  reach of 0.1. The spatial filter in `transparentvisibility.filter.comp` similarly picks
+  by placement and depth before checking the lobe.
+- Next: exercise crossing diffuse and metallic blended cards whose depth order changes within
+  the filter footprint. Select the nearest compatible tap and compare against isolated cards.
+- Done when: each visible card retains valid visibility on either side of the crossing and
+  the filter never borrows the other lobe's signal.
+- Related: std.prism.028
+
+### std.prism.161 — Match raster sidedness when choosing transparent ray receivers
+
+- Evidence: the transparent and alpha-capture pipelines cull back faces for single-sided
+  materials. `traceVisibilityReceivers` traces the camera leg without a facing test and can
+  spend its receiver budget on a back-facing blended card that the camera never draws.
+  `measureVisibility` finds which side the hit faces after the receiver has already been chosen.
+- Evidence: `tracedreflections.glass.comp` also chooses its receiver with a two-sided
+  `traceClosest` on the camera leg, then discards a single-sided back face. A hidden back
+  face of a near pane can prevent the farther pane from receiving a reflection sample.
+- Next: put a one-sided blended card facing away from the camera in front of two visible
+  receivers, and compare the selected placements with the raster result. Repeat with a
+  back-facing pane in front of a visible reflecting pane. Apply the raster sidedness rule
+  during receiver selection on software traversal and ray queries, including mirrored draws.
+- Done when: single-sided back faces neither take a receiver slot nor hide a visible receiver,
+  while double-sided cards retain their expected visibility and panes retain their reflections.
+- Related: std.prism.028, std.prism.150
+
+### std.prism.162 — Count each reused reflection ray once
+
+- Evidence: `tracedreflections.resolve.comp` rejects off-grid sample addresses to keep clamping
+  from counting a bright ray twice. The rotated pattern can repeat an interior address after
+  rounding. At 75 degrees and unit spread, zero-based taps 6 and 11 both round to `(1, -2)`.
+  The duplicate can count as the second brightest ray and defeat the isolated-firefly bound.
+- Next: inject a single bright ray at the repeated address of an interior 12-tap resolve.
+  Compare a unique-address pattern or a deduplicated gather at matching sample budgets.
+- Done when: a repeated address cannot disable the firefly bound, and distinct bright rays
+  still retain their light.
+- Related: std.prism.109
+
+### std.prism.163 — Keep temporal upscaler locks finite across exposure changes
+
+- Evidence: `upscale.comp` rescales the saved lock luminance by the current-to-previous
+  exposure ratio and writes the product of luminance and remaining lifetime to `Rgba16Float`.
+  A retained lock of 40,000 with a twofold exposure increase and a decay of one eighth writes
+  70,000, beyond the finite range of the history format. Its next bilinear read can carry an
+  infinity into the lock comparison, or a NaN when the lifetime reaches zero.
+- Next: build a narrow HDR feature that leaves a lock, then step exposure by one stop as the
+  feature flattens. Read both the weight and color histories before tone mapping.
+- Done when: the history stays finite and a valid HDR lock keeps its intended lifetime and
+  color through the exposure step.
+- Related: std.prism.034
+
+### std.prism.164 — Keep GPU streaming coverage from wrapping
+
+- Evidence: `instancecull.comp` adds per-instance coverage to a 32-bit word per primitive in
+  units of 1/65,536. With 65,536 measured instances of the same primitive at full coverage,
+  the sum wraps to zero while the separate maximum scale remains positive. `GpuCulling.readDemand`
+  forwards that zero to the image and mesh priority calculations.
+- Next: read back demand for a shared primitive below, at and above the wrap point. Compare
+  a saturating sum with a wider accumulator, keeping the coverage available for the host's
+  per-view weighting before the priority cap.
+- Done when: adding measured coverage cannot lower the reported coverage, including in
+  low-weight views, and ordinary scenes keep their current streaming priorities.
+- Related: std.prism.024, std.prism.135
+
+### std.prism.165 — Reconstruct local exposure at the actual edge cell centers
+
+- Evidence: `exposure.local.comp` clips a partial cell's sample center to the last source texel.
+  `tonemap.frag` reconstructs on the nominal uniform grid and clamps the cell indices only.
+  With a 17-texel source and an 8-texel step, the last two centers are at 12.5 and 16.5 in
+  source pixel coordinates. At 16.5, the reconstruction still gives both cells half of the
+  spatial weight, before applying the luminance weights.
+- Next: compare reconstruction with interpolation between the actual centers for source sizes
+  whose last cell is clipped along either axis. Include a one-cell map and a high-contrast
+  feature at the right and bottom edges.
+- Done when: reconstruction places every cell at its sampled center and the border response
+  stays consistent as output dimensions change.
+- Related: std.prism.033
+
+### std.prism.166 — Preserve local exposure when bilateral weights are tiny
+
+- Evidence: `localLuminance` in `tonemap.frag` floors the denominator at 1e-6 while keeping
+  the weighted log luminance unchanged. When the four cells all have center and filtered logs
+  of -4 and the pixel has log luminance 8, the weights sum to 2^-24. The shader returns
+  about -0.238 instead of -4. With a global log of -4 and local strength 1, the shader
+  applies a two-stop darkening although the local and global estimates agree.
+- Next: exercise a small HDR highlight between map samples. Compare stable normalization
+  with an explicit global fallback when there is too little support for a local estimate.
+- Done when: equal local and global estimates produce no exposure correction at any pixel
+  luminance, and the low-support case stays finite and stable.
+- Related: std.prism.033, std.prism.165
+
+### std.prism.167 — Reuse triangle classification across cluster raster routing
+
+- Evidence: `visibilityraster.comp` classifies every chunk to choose compute or hardware
+  rasterization. After the routing barrier, it keeps the first chunk's results but classifies
+  the other chunks again unless the entire cluster went to the mesh tail. A full 192-triangle
+  streamed cluster rasterized by compute runs 320 classifications, repeating the transformed
+  vertex fetches, clip tests and setup for 128 triangles.
+- Next: compare retaining just the classification and setup needed for the chosen path
+  with recomputation. Measure register or shared memory use and time the compute and vertex
+  tail paths on scenes with full streamed clusters.
+- Done when: the visibility texels and the tail contents agree, and time for streamed
+  clusters drops without a measured regression on the mesh tail path.
+- Related: std.prism.028, std.prism.098, std.prism.138
+
+### std.prism.168 — Combine visibility permutation bits within each tile
+
+- Evidence: every covered pixel with a nonzero resolve group in `visibilityclassify.comp`
+  atomically ORs its group bit into the mask word owned by its 8-by-8 workgroup. A full
+  tile with a single permutation issues 64 atomic operations to set the same bit.
+- Next: compare reducing permutation bits within the workgroup or subgroup before publishing
+  each mask word. Include uniform and mixed tiles, group indices across word boundaries,
+  empty pixels, invalid records and partial edge tiles.
+- Done when: the tile masks, decoded pixels and optional counters match the current pass
+  and classification is faster on representative scenes.
+- Related: std.prism.028, std.prism.138
+
+### std.prism.169 — Reuse the base probe ray directions
+
+- Evidence: `probeRayDirection` computes the spherical Fibonacci direction before applying
+  the probe's signs and the frame rotation. At 128 rays per probe, each of the 96 blended
+  directions is evaluated in the trace and again in both variants of `probeupdate.comp`
+  for a probe that stays active. Valid radiance-cache hits evaluate it again in
+  `probecache.comp`. Placement rays likewise reevaluate the fixed sequence in relocation.
+- Next: compare a small shared table of base directions for the configured ray count with
+  the current sine and cosine path. Measure trace, relocation and both atlas updates at
+  the supported ray counts. Verify that every consumer reconstructs the direction used
+  for the original hit and that cache points stay in the same cells.
+- Done when: direction reuse lowers GPU time while retaining placement, distance and
+  irradiance within the established precision of the current trace.
+- Related: std.prism.023, std.prism.117, std.prism.125
+
+### std.prism.170 — Keep per-sample coverage in the tone-mapped MSAA resolve
+
+- Evidence: `sceneresolve.frag` accumulates premultiplied samples with weight
+  `1 / (alpha + luma)`. Its accumulated alpha is therefore `1 / (1 + straightLuma)`
+  per nonzero sample, independent of how much that sample covers. The sorted transparent
+  pass can leave fractional alpha in the multisampled scene target. In a pixel split
+  evenly between samples with straight luminance 1 at full alpha and 4 at alpha 1/16,
+  the shader resolves premultiplied luminance 0.987. Weighting each premultiplied sample
+  by the intended `alpha / (alpha + luma)` gives 0.570 at the same resolved alpha of 0.53125.
+- Next: extend the MSAA resolve fixture to exercise unequal, nonzero sample coverage.
+  Compare against the coverage-weighted reference, including transparent edges over clear
+  and opaque backgrounds.
+- Done when: fractional samples contribute in proportion to coverage and tone-mapped
+  weight, while fully covered and empty samples retain the existing resolve.
+- Related: std.prism.019, std.prism.028
+
+### std.prism.171 — Clip glossy glass history against the current receiver surface
+
+- Evidence: `glassreflections.temporal.comp` checks both identity and depth for the
+  previous bilinear taps, but the current 3-by-3 clipping window checks identity alone.
+  Two folds of the same pane can have the same placement and side and different depths.
+  If a reflection disappears at the nearer fold and a farther fold still has the old color,
+  that unrelated tap can keep the clip bound open. At full reprojection support, a stale
+  sample within the enlarged bound retains 72% of its old signal on that frame.
+- Next: remove a reflected target from one fold while a neighboring fold still sees it.
+  Compare bounds formed from taps whose depths match the current pane, allowing for its
+  depth slope.
+- Done when: a different depth layer cannot keep a vanished reflection alive, and the
+  temporal filter still gathers valid history across a sloped pane.
+- Related: std.prism.028, std.prism.064
+
+### std.prism.172 — Keep distant glass and shadow depth guides representable
+
+- Evidence: `tracedreflections.glass.comp` and `glassrefraction.comp` write view depth
+  in an Rgba16Float alpha channel; `contactshadow.comp` similarly writes positive linear
+  depth in Rg16Float. The orbit camera's far plane grows with scene radius and distance.
+  At a view depth of 70,000 world units, the guide cannot be stored as a finite half value.
+  Both infinity and the largest finite half value fall outside the forward matching
+  tolerances, so valid glass rays and contact masks can be discarded.
+- Evidence: `tracedshadow.comp` writes the same unscaled receiver depth to Rgba16Float,
+  and its temporal pass also stores the filtered signal in that format. The opaque
+  forward shader checks that depth before taking visibility from the traced shadow.
+- Next: compare finite, relative depth guides or full-width depth where required across
+  scene scales. Check glossy and mirror reflection, closed-glass sky exits, contact
+  masks and traced directional shadows at depths on either side of the format limit.
+- Done when: a valid guide stays finite and matches its receiver at large view depths,
+  and nearby depth layers retain the existing rejection behavior.
+- Related: std.prism.022, std.prism.028, std.prism.069
+
+### std.prism.173 — Share cube texel work across the irradiance coefficients
+
+- Evidence: `irradiance.frag` projects one spherical harmonic coefficient per fragment
+  in a nine-pixel row. Each fragment independently walks the cube, fetches radiance,
+  reconstructs the direction and computes the exact texel solid angle. At face size 32,
+  the nine fragments issue 55,296 source sample calls for 6,144 distinct texels.
+- Next: compare a tiled projection that shares radiance, direction and solid angle
+  across all nine coefficients, then reduces the partial sums. Keep the existing draw
+  available for devices without the required compute support. Measure cold environment
+  bakes and compare coefficients against the existing projection.
+- Done when: the cold irradiance bake is faster and preserves the response to a uniform
+  environment and a small bright emitter.
+- Related: std.prism.019, std.prism.091
+
+### std.prism.174 — Reuse overlapping taps in the glossy glass spatial filter
+
+- Evidence: `glassreflections.spatial.comp` reads a placement and a packed depth and
+  radiance sample for each tap of its 3-by-3 filter. A full interior 8-by-8 workgroup
+  on a single pane visits 576 tap addresses across its invocations, with only 100
+  distinct addresses. It also decodes the same packed guides in several invocations.
+- Next: compare staging a tile and its one-cell halo once per workgroup against the
+  direct reads. Profile dense planar panes and sparse or folded panes, where the direct
+  path can stop early, and compare the filtered radiance, coverage and inverse depth.
+- Done when: the filter preserves its edge and layer rejection and runs faster in the
+  dense case without increasing the cost of the sparse case.
+- Related: std.prism.028, std.prism.171
+
+### std.prism.175 — Keep near ray hits under scene translation
+
+- Evidence: `traceOffset` in `raytrace.glsl` pushes the start along the surface normal
+  by 1e-4 times the distance from the world origin, with a minimum scale of one.
+  Translating a receiver and its camera and caster together from world X=0 to X=1,000
+  raises the offset from 0.1 mm to 100 mm in meter units. An upward ray from the
+  translated receiver starts above a parallel blocker 50 mm away that the original
+  ray hits. Both traced occlusion and traced directional shadows use this offset.
+- Next: translate a receiver and a nearby blocker together with the camera. Compare
+  an offset based on the hit-position error and representable world coordinates,
+  keeping the G-buffer reconstruction error and the proxy guard in the test.
+- Done when: both traversal paths retain the blocker under translation within
+  representable scene precision, without reintroducing self-intersections.
+- Related: std.prism.022, std.prism.023, std.prism.074
+
+### std.prism.176 — Preserve cutout coverage in the Vulkan BC7 base level
+
+- Evidence: `texturecook.bc7.comp` chooses a shared parity bit per endpoint by
+  minimizing RGBA error. For a uniform RGBA8 block of (17, 33, 65, 128), the odd
+  endpoint (17, 33, 65, 127) scores 1, and the even endpoint (16, 32, 64, 128) scores
+  3. The block decodes to alpha 127, so a mask with cutoff 0.5 discards the whole
+  block even though the source passes. The host can choose this opt-in encoder for
+  the base level of an alpha-bearing BC7 texture.
+- Next: cook a cutout around its threshold through the real streaming path and read
+  back coverage at the base level and across the first mip transition. Compare an
+  alpha-aware fit with routing affected textures to the established fallback, including
+  textures shared by materials with different cutoffs.
+- Done when: the Vulkan base level retains the authored coverage of the threshold
+  fixture, and opaque color textures can still use the fast path.
+- Related: std.prism.024, std.prism.149
+
+### std.prism.177 — Keep narrow directional shadow disks from collapsing to a ray
+
+- Evidence: `tracedshadow.comp` reconstructs the disk radius from its cosine in
+  32-bit floats. At an angular radius of 0.0001 radians, the cosine rounds to one.
+  Every sampled sine is then zero, even though a disk sample at radial quantile
+  0.75 should have a transverse component near 8.66e-5. A narrow, nonzero light
+  becomes a hard shadow and spends its ray budget repeating the same direction.
+- Next: compare a cap sampler that retains the small transverse component with
+  a double-precision reference and an analytic blocker edge. Specialize the exact
+  zero-radius case to one traversal and check opaque, cutout and blended casters.
+- Done when: nonzero radii retain the expected penumbra, and a point-like directional
+  light traces once per signal texel with matching visibility.
+- Related: std.prism.022, std.prism.035
+
+### std.prism.178 — Accumulate open-ray moments for traced bent normals
+
+- Evidence: `tracedocclusion.comp` normalizes each frame's sum of open directions
+  and substitutes the surface normal when all its rays are blocked. The shared
+  `temporal.comp` occlusion path averages RGB without using the open fraction. With
+  one ray per frame and equal filter weights, three blocked frames and one open ray
+  at 60 degrees yield a bent direction about 14 degrees from the normal. The only
+  open ray points at 60 degrees. The scalar visibility of one quarter is still correct.
+- Next: compare accumulating the unnormalized directional moment through both
+  spatial and temporal filters and normalizing for shading. Use a receiver with a
+  known narrow opening beside a diffuse and a glossy patch, with one and several rays.
+- Done when: the direction converges toward the cosine-weighted opening, including
+  when several visits see no open ray, while scalar visibility and the horizon
+  occlusion path retain their behavior.
+- Related: std.prism.023, std.prism.035, std.prism.064
+
+### std.prism.179 — Mark each virtual shadow page once per guard rectangle
+
+- Evidence: `virtualMarkAround` in `lights.glsl` looks up and marks four corners
+  at offsets of two texels. At 11,664 of the 12,544 texel centers in a 112-by-112
+  page interior, all four corners address the same page. Each corner repeats the
+  page-coordinate and window work and tests the same mark word, even when the guarded
+  atomic write has already been avoided.
+- Next: compare finding the bounds of the guard rectangle in page coordinates and
+  visiting each intersected page once. Compare mark buffers including negative
+  coordinates, clipmap boundaries, level transitions and wide penumbrae, then time
+  the marking pass in the stationary and moving Bistro views.
+- Done when: the mark buffers match and redundant page tests decrease without a
+  frame-time regression at page or window boundaries.
+- Related: std.prism.100, std.prism.131, std.prism.155

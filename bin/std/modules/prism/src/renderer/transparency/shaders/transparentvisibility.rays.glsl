@@ -5,9 +5,9 @@ float traceTransparentVisibility(vec3 origin, vec3 direction, float reach, float
 {
     const uint exactHits = 4u;
     rayQueryEXT query;
-    uint rayFlags = gl_RayFlagsTerminateOnFirstHitEXT;
-    if (traceGuard.w > 0.0)
-        rayFlags |= gl_RayFlagsNoOpaqueEXT;
+    // The TLAS exposes guarded proxies as candidates. Exact opaque
+    // blockers can terminate traversal without entering the shader.
+    const uint rayFlags = gl_RayFlagsTerminateOnFirstHitEXT;
 
     rayQueryInitializeEXT(query, accelerationStructureEXT(traceFrame.topAddress), rayFlags, 3u,
                           origin, min(reach, 1e-6), direction, reach);
@@ -21,7 +21,7 @@ float traceTransparentVisibility(vec3 origin, vec3 direction, float reach, float
         uint instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
         uint primitiveIndex = floatBitsToUint(traceInstance(instance * 7u + 6u)).x;
         uvec4 primitive = tracePrimitive(primitiveIndex);
-        uint flags = traceMaterialFlags(primitive.z);
+        uint flags = traceCandidateFlags(query) & (TraceProxyBit - 1u);
         if ((flags & TraceMaterialAlpha) == 0u)
         {
             rayQueryConfirmIntersectionEXT(query);
@@ -31,7 +31,7 @@ float traceTransparentVisibility(vec3 origin, vec3 direction, float reach, float
         uint triangle = primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
         uvec3 tri = traceTriangleRecord(triangle).xyz;
         vec2 w = rayQueryGetIntersectionBarycentricsEXT(query, false);
-        vec2 coverage = traceAlphaCoverage(primitive.z, flags, tri, w);
+        vec2 coverage = traceAlphaCoverage(primitive, flags, tri, w);
         if ((flags & TraceMaterialMasked) != 0u)
         {
             if (coverage.x >= coverage.y)
@@ -106,7 +106,7 @@ bool traceVisibilityReceivers(vec3 origin, vec3 direction, float farDistance, ou
         uint instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
         uvec4 info = floatBitsToUint(traceInstance(instance * 7u + 6u));
         uvec4 primitive = tracePrimitive(info.x);
-        uint flags = traceMaterialFlags(primitive.z);
+        uint flags = traceCandidateFlags(query) & (TraceProxyBit - 1u);
         if ((flags & TraceMaterialAlpha) == 0u)
         {
             rayQueryConfirmIntersectionEXT(query);
@@ -116,7 +116,7 @@ bool traceVisibilityReceivers(vec3 origin, vec3 direction, float farDistance, ou
         uint triangle = primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
         vec2 w = rayQueryGetIntersectionBarycentricsEXT(query, false);
         uvec4 tri = traceTriangleRecord(triangle);
-        vec2 coverage = traceAlphaCoverage(primitive.z, flags, tri.xyz, w);
+        vec2 coverage = traceAlphaCoverage(primitive, flags, tri.xyz, w);
         if ((flags & TraceMaterialMasked) != 0u)
         {
             if (coverage.x >= coverage.y)

@@ -281,23 +281,7 @@ float profileAt(float y)
 // `distance`: constant below the base height, then decaying exponentially above it.
 float opticalDepth(vec3 position, vec3 direction, float distance)
 {
-    float falloff = pc.medium.z;
-    if (falloff <= 0.0)
-        return pc.medium.x * distance;
-
-    float below = position.y - pc.medium.y;
-    float level  = 0.0;
-    if (below < 0.0)
-    {
-        // The constant layer under the base height, crossed upward or not left at all.
-        level = direction.y > 0.0 ? min(-below / direction.y, distance) : distance;
-        position += direction * level;
-        distance -= level;
-    }
-
-    float rate = falloff * direction.y;
-    float decayed = abs(rate * distance) < 1e-4 ? distance : (1.0 - exp(-rate * distance)) / rate;
-    return pc.medium.x * level + profileAt(position.y) * decayed;
+    return heightOpticalDepth(pc.medium.xyz, position.y, direction.y, distance);
 }
 
 // Returns the light that arrives at a point with `illuminance` toward the unit `towardLight` and
@@ -798,14 +782,31 @@ void main()
     if ((pc.lights.z & FogHistory) != 0u)
     {
         vec3 center = cellPosition(view, vec2(cell.xy) + 0.5, float(cell.z) + 0.5, near, far);
-        vec2 uv = previousCoordinates(view, center);
-        float previous = fogSliceOf(previousDepth(view, center), float(fogSlices()), near, far) / float(fogSlices());
-        if (all(greaterThanEqual(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0))) && previous < 1.0)
+        vec4 clip = view.previousViewProjection * vec4(center, 1.0);
+        if (clip.w >= near && clip.w < far && all(lessThanEqual(abs(clip.xy), vec2(clip.w))))
         {
-            // A cell left unlit last frame holds a negative extinction: its history is rejected.
-            vec4 old = textureLod(prismTexture3D(pc.history, view.samplers.y), vec3(uv, previous), 0.0);
-            if (old.a >= 0.0)
-                current = mix(old, current, max(pc.ambient.w, 1.0 / 32.0));
+            vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+            float slices = float(fogSlices());
+            float previous = fogSliceOf(clip.w, slices, near, far) / slices;
+            // Do not interpolate the negative sentinel with lit neighbors.
+            // Reconstruct trilinear weights using only valid taps.
+            ivec3 last = textureSize(prismTexture3D(pc.history, view.samplers.y), 0) - 1;
+            vec3 coord = vec3(uv, previous) * vec3(last + 1) - 0.5;
+            ivec3 base = ivec3(floor(coord));
+            vec3 part = fract(coord);
+            vec4 old = vec4(0.0);
+            float total = 0.0;
+            for (int i = 0; i < 8; ++i)
+            {
+                ivec3 side = ivec3(i & 1, (i >> 1) & 1, i >> 2);
+                vec4 value = texelFetch(prismTexture3D(pc.history, view.samplers.y), clamp(base + side, ivec3(0), last), 0);
+                vec3 w = mix(1.0 - part, part, vec3(side));
+                float weight = value.a >= 0.0 ? w.x * w.y * w.z : 0.0;
+                old += value * weight;
+                total += weight;
+            }
+            if (total > 0.0)
+                current = mix(current, old / total, total * (1.0 - max(pc.ambient.w, 1.0 / 32.0)));
         }
     }
 

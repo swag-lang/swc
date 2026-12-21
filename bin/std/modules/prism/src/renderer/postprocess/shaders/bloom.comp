@@ -27,25 +27,61 @@ vec3 fetchLevel(uint offset, ivec2 size, ivec2 texel)
     return prismBuffer(bloomChains, tables.x).texels[offset + uint(texel.y * size.x + texel.x)].rgb;
 }
 
-// Average of the 2x2 texels around the texel corner `corner`.
-vec3 box(ivec2 corner)
-{
-    ivec2 size = sizes.xy;
-    if (offsets.x == SourceTexture)
-        return textureLod(prismTexture2D(none, tables.y, tables.z), vec2(corner) / vec2(size), 0.0).rgb;
+// The two separable halves of the 13-tap kernel are a box after
+// filtering at +/-2 with (1,2,1)/4 and at +/-1 with (1,0,1)/2.
+// On an odd axis the box covers two whole texels plus a fraction,
+// split between its ends. Every input texel contributes equally.
+const int Span = 21; // Eight pairs, one odd texel and two guards per side.
+// Reduce each source row once, then reuse it for every vertical
+// footprint in the group. No group reads another group's result.
+shared vec3 wideRows[Span][8];
+shared vec3 narrowRows[Span][8];
 
-    return (fetchLevel(offsets.x, size, corner + ivec2(-1, -1)) + fetchLevel(offsets.x, size, corner + ivec2(0, -1)) +
-            fetchLevel(offsets.x, size, corner + ivec2(-1, 0)) + fetchLevel(offsets.x, size, corner)) * 0.25;
+vec3 boxWeights(int i, int source, int destination)
+{
+    float tail = float(source - 2 * destination);
+    float first = float(destination) - float(i) * tail;
+    return vec3(first, float(destination), float(source - destination) - first) / float(source);
+}
+
+// Reflect at texel boundaries. Clamping a two-texel lobe repeats
+// the edge instead of giving the adjacent texel its share.
+ivec2 reflectTexel(ivec2 p, ivec2 size)
+{
+    return min(max(p, -p - 1), 2 * size - 1 - p);
 }
 
 vec3 downsample(ivec2 texel)
 {
-    ivec2 c = texel * 2 + 1;
-    vec3 result = box(c) * 0.125;
-    result += (box(c + ivec2(-2, -2)) + box(c + ivec2(2, -2)) + box(c + ivec2(-2, 2)) + box(c + ivec2(2, 2))) * 0.03125;
-    result += (box(c + ivec2(0, -2)) + box(c + ivec2(-2, 0)) + box(c + ivec2(2, 0)) + box(c + ivec2(0, 2))) * 0.0625;
-    result += (box(c + ivec2(-1, -1)) + box(c + ivec2(1, -1)) + box(c + ivec2(-1, 1)) + box(c + ivec2(1, 1))) * 0.125;
-    return result;
+    ivec2 local = ivec2(gl_LocalInvocationID.xy);
+    ivec2 origin = 2 * (texel - local) - 2;
+    int x = 2 * local.x;
+    vec3 wx = boxWeights(texel.x, sizes.x, sizes.z);
+    for (int y = local.y; y < Span; y += 8)
+    {
+        vec3 a = fetchLevel(offsets.x, sizes.xy, reflectTexel(origin + ivec2(x, y), sizes.xy));
+        vec3 b = fetchLevel(offsets.x, sizes.xy, reflectTexel(origin + ivec2(x + 1, y), sizes.xy));
+        vec3 c = fetchLevel(offsets.x, sizes.xy, reflectTexel(origin + ivec2(x + 2, y), sizes.xy));
+        vec3 d = fetchLevel(offsets.x, sizes.xy, reflectTexel(origin + ivec2(x + 3, y), sizes.xy));
+        vec3 e = fetchLevel(offsets.x, sizes.xy, reflectTexel(origin + ivec2(x + 4, y), sizes.xy));
+        vec3 f = fetchLevel(offsets.x, sizes.xy, reflectTexel(origin + ivec2(x + 5, y), sizes.xy));
+        vec3 g = fetchLevel(offsets.x, sizes.xy, reflectTexel(origin + ivec2(x + 6, y), sizes.xy));
+        vec3 ac = a + c, bd = b + d, ce = c + e, df = d + f, eg = e + g;
+        wideRows[y][local.x] = ((ac + ce) * wx.x + (bd + df) * wx.y + (ce + eg) * wx.z) * 0.25;
+        narrowRows[y][local.x] = (bd * wx.x + ce * wx.y + df * wx.z) * 0.5;
+    }
+    barrier();
+
+    int y = 2 * local.y;
+    vec3 wy = boxWeights(texel.y, sizes.y, sizes.w);
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 3; ++i)
+    {
+        vec3 wide = wideRows[y + i][local.x] + 2.0 * wideRows[y + i + 2][local.x] + wideRows[y + i + 4][local.x];
+        vec3 narrow = narrowRows[y + i + 1][local.x] + narrowRows[y + i + 3][local.x];
+        sum += (wide + 2.0 * narrow) * (0.125 * wy[i]);
+    }
+    return sum;
 }
 
 // Fold the three bilinear taps of one tent axis into the weights of the three
@@ -55,6 +91,13 @@ vec3 tentWeights(float delta, float stepSize)
 {
     vec2 d = vec2(-delta, delta);
     vec2 sides = (max(d - stepSize, 0.0) + 2.0 * max(d, 0.0) + max(d + stepSize, 0.0)) * 0.25;
+    if (stepSize < 0.5)
+    {
+        // Integrate the linear reconstruction over each fine pixel.
+        // On an odd level the sample phases alone are not balanced.
+        vec2 end = clamp(d + 0.5 * stepSize, 0.0, stepSize);
+        sides = max(d - 0.5 * stepSize, 0.0) + end * end * (0.5 / stepSize);
+    }
     return vec3(sides.x, 1.0 - sides.x - sides.y, sides.y);
 }
 
@@ -88,9 +131,9 @@ void main()
     vec3 result;
     if (tables.w == 0u)
     {
+        result = downsample(texel);
         if (any(greaterThanEqual(texel, sizes.zw)))
             return;
-        result = downsample(texel);
     }
     else
     {

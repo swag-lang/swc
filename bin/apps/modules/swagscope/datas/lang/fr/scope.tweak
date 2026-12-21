@@ -20,7 +20,7 @@ explore_FileStore Swag File Store
 explore_FileStoreMode Parcourir un Swag File Store
 ui_FilterFiles  Filtrer les fichiers par nom
 ui_FolderHistory Dossiers récents
-ui_MenuLocate       Afficher ce fichier dans son dossier
+ui_MenuLocate       Afficher dans le gestionnaire de fichiers
 ui_MenuOpenDefault  Ouvrir avec l'application par défaut
 ui_MenuOpenWith     Ouvrir avec une autre application…
 ui_MenuCopyPath     Copier le chemin complet
@@ -181,7 +181,7 @@ explore_ClearFilter Retirer ce filtre
 explore_NotFound Emplacement introuvable
 explore_CopyLocation Copier l’emplacement actuel
 explore_OpenSystemFolder Ouvrir dans le gestionnaire de fichiers
-explore_RevealArchive Afficher l’archive dans son dossier
+explore_RevealArchive Afficher l’archive dans le gestionnaire de fichiers
 explore_MediaOptions Options des informations de médias en ligne
 ui_GeneralOptions Options générales…
 ui_GeneralOptionsTitle Options
@@ -546,7 +546,7 @@ help_NextFile  Ouvrir le fichier suivant dans la liste parcourue par le lecteur 
 help_InformationComputeSha256  Calculer l’empreinte SHA-256 du fichier.
 help_FileOpenDefault  Ouvrir le fichier avec l’application que le système lui associe.
 help_FileOpenWith  Choisir une autre application pour ouvrir le fichier.
-help_FileLocate  Afficher le fichier dans son dossier.
+help_FileLocate  Sélectionner le fichier dans le gestionnaire de fichiers.
 help_FileCopyPath  Copier le chemin complet du fichier dans le presse-papiers.
 help_FileCopyName  Copier le nom du fichier dans le presse-papiers.
 help_FileForget  Retirer le fichier de l’historique des fichiers ouverts.

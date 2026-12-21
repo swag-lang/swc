@@ -28,11 +28,15 @@ impl AlphaResources
                cast(u64, width) * height <= budget / BytesPerPixel
     }
 
-    func declare(graph: *RenderGraph, width, height: u32)->AlphaResources
+    // Keep the numerator and denominator in full precision through blending.
+    func weightFormat(features: DeviceFeatures)->TextureFormat
+        => features.rgba32FloatBlend ? .Rgba32Float : .Rgba16Float
+
+    func declare(graph: *RenderGraph, width, height: u32, features: DeviceFeatures)->AlphaResources
     {
         let bytes        = cast(u64, width) * height * BytesPerPixel
         let layers       = graph.createBuffer("alpha layers", {size: bytes, usage: .Storage})
-        let weights      = graph.createTexture("alpha tail weights", {width, height, format: .Rgba16Float, renderable: true, mipmaps: false})
+        let weights      = graph.createTexture("alpha tail weights", {width, height, format: weightFormat(features), renderable: true, mipmaps: false})
         let opticalDepth = graph.createTexture("alpha tail optical depth", {width, height, format: .R16Float, renderable: true, mipmaps: false})
         return {layers, weights, opticalDepth}
     }

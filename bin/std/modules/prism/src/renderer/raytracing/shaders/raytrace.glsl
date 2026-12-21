@@ -69,7 +69,7 @@ PRISM_BUFFER(TraceAlias) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceAliasBuffer
 
 #define traceBlasNode(i) prismBuffer(traceNodeBuffers, sceneTables.x).data[i]
 #define traceTriangleRecord(i) prismBuffer(traceTriangleBuffers, sceneTables.z).data[i]
-#define tracePrimitive(i) prismBuffer(tracePrimitiveBuffers, sceneTables.w).data[i]
+#define tracePrimitive(i) prismBuffer(tracePrimitiveBuffers, sceneTables.w).data[2u * (i)]
 #define traceTlasNode(i) prismBuffer(traceNodeBuffers, worldTables.x).data[i]
 #define traceInstance(i) prismBuffer(traceInstanceBuffers, worldTables.y).data[i]
 #define traceMaterial(i) prismBuffer(traceMaterialBuffers, worldTables.z).data[i]
@@ -326,6 +326,45 @@ vec4 traceSampleTexture(uint textureEntry, uint samplerEntry, vec2 uv)
     return textureLod(prismTexture2D(none, textureEntry, samplerEntry), uv, 0.0);
 }
 
+// UV0 is in the primary records. Read another coordinate set only
+// when both the primitive and the individual map request one.
+vec2 traceExtraUv(uint index, uint coord)
+{
+    vec4 pair = traceVertex(index * 3u + (coord == 3u ? 1u : 0u));
+    return coord == 2u ? pair.zw : pair.xy;
+}
+
+vec4 traceVertexColor(uvec3 vertices, uint extra, vec3 weights)
+{
+    if (extra == 0u)
+        return vec4(1.0);
+    uvec3 at = (vertices + extra) * 3u + 2u;
+    return traceVertex(at.x) * weights.x + traceVertex(at.y) * weights.y + traceVertex(at.z) * weights.z;
+}
+
+struct TraceCoordinates
+{
+    uvec3 vertices;
+    uint extra;
+    vec3 weights;
+    vec2 uv;
+    float uvArea;
+    float footprint;
+};
+
+vec2 traceMapCoordinates(TraceCoordinates hit, uint coord, out float uvArea)
+{
+    uvArea = hit.uvArea;
+    if (coord == 0u || hit.extra == 0u)
+        return hit.uv;
+    uvec3 at = hit.vertices + hit.extra;
+    vec2 a = traceExtraUv(at.x, coord);
+    vec2 b = traceExtraUv(at.y, coord);
+    vec2 c = traceExtraUv(at.z, coord);
+    uvArea = hit.footprint * abs(determinant(mat2(b - a, c - a)));
+    return a * hit.weights.x + b * hit.weights.y + c * hit.weights.z;
+}
+
 vec2 traceMaterialUv(vec2 uv, uint material, uint flags, uint slot)
 {
     if ((flags & (TraceTextureMapping << slot)) == 0u)
@@ -338,15 +377,25 @@ vec2 traceMaterialUv(vec2 uv, uint material, uint flags, uint slot)
     return vec2(dot(u, point), dot(v, point));
 }
 
+vec2 tracePointUv(TraceCoordinates coords, uint material, uint flags, uint slot)
+{
+    if ((flags & (TraceTextureMapping << slot)) == 0u)
+        return coords.uv;
+    uint index = material * TraceMaterialStride + 8u + slot * 2u;
+    float unused;
+    vec2 uv = traceMapCoordinates(coords, uint(traceMaterial(index).w), unused);
+    return traceMaterialUv(uv, material, flags, slot);
+}
+
 #if defined(PROBE_TRACES) || defined(TRACE_DIFFUSE_TRANSMISSION)
-vec4 traceDiffuseTransmission(uint material, uint flags, vec2 uv)
+vec4 traceDiffuseTransmission(uint material, uint flags, TraceCoordinates coords)
 {
     vec4 value = traceMaterial(material * TraceMaterialStride + 6u);
     uvec4 maps = floatBitsToUint(traceMaterial(material * TraceMaterialStride + 7u));
     if (maps.x != 0u)
-        value.a *= traceSampleTexture(maps.x, maps.y, traceMaterialUv(uv, material, flags, TraceMapDiffuseTransmission)).a;
+        value.a *= traceSampleTexture(maps.x, maps.y, tracePointUv(coords, material, flags, TraceMapDiffuseTransmission)).a;
     if (maps.z != 0u)
-        value.rgb *= traceSampleTexture(maps.z, maps.w, traceMaterialUv(uv, material, flags, TraceMapDiffuseTransmissionColor)).rgb;
+        value.rgb *= traceSampleTexture(maps.z, maps.w, tracePointUv(coords, material, flags, TraceMapDiffuseTransmissionColor)).rgb;
     return clamp(value, 0.0, 1.0);
 }
 #endif
@@ -357,9 +406,11 @@ vec2 traceVertexUv(uint index)
 }
 
 // Coverage and the threshold of a masked material at a ray hit.
-vec2 traceAlphaCoverage(uint material, uint flags, uvec3 vertices, vec2 weights)
+vec2 traceAlphaCoverage(uvec4 primitive, uint flags, uvec3 vertices, vec2 weights)
 {
-    float alpha = traceMaterialBase(material).a;
+    uint material = primitive.z;
+    vec3 bary = vec3(1.0 - weights.x - weights.y, weights);
+    float alpha = traceMaterialBase(material).a * traceVertexColor(vertices, primitive.w, bary).a;
     uint baseColorEntry = traceMaterialTextures(material).x;
     vec4 opacity = traceMaterial(material * TraceMaterialStride + 5u);
     uvec2 map = floatBitsToUint(opacity.yz);
@@ -368,14 +419,15 @@ vec2 traceAlphaCoverage(uint material, uint flags, uvec3 vertices, vec2 weights)
 
     vec2 uv = traceVertexUv(vertices.x) * (1.0 - weights.x - weights.y) +
               traceVertexUv(vertices.y) * weights.x + traceVertexUv(vertices.z) * weights.y;
+    TraceCoordinates coords = TraceCoordinates(vertices, primitive.w, bary, uv, 0.0, 0.0);
     if (baseColorEntry != 0u)
     {
-        vec2 sampleUv = traceMaterialUv(uv, material, flags, TraceMapBaseColor);
+        vec2 sampleUv = tracePointUv(coords, material, flags, TraceMapBaseColor);
         alpha *= traceSampleTexture(baseColorEntry, traceMaterialSamplers(material).x, sampleUv).a;
     }
     if (map.x != 0u)
     {
-        vec2 sampleUv = traceMaterialUv(uv, material, flags, TraceMapOpacity);
+        vec2 sampleUv = tracePointUv(coords, material, flags, TraceMapOpacity);
         alpha *= traceSampleTexture(map.x, map.y, sampleUv).r;
     }
 
@@ -401,10 +453,10 @@ bool traceBlendRejects(uvec4 placement, float alpha, vec3 origin, vec3 direction
     return traceNext(random) >= alpha;
 }
 
-bool traceAlphaRejects(uvec4 placement, uint material, uint flags, uvec4 triangle, vec2 weights,
+bool traceAlphaRejects(uvec4 placement, uvec4 primitive, uint flags, uvec4 triangle, vec2 weights,
                        vec3 origin, vec3 direction, bool anyHit)
 {
-    vec2 coverage = traceAlphaCoverage(material, flags, triangle.xyz, weights);
+    vec2 coverage = traceAlphaCoverage(primitive, flags, triangle.xyz, weights);
     if ((flags & TraceMaterialMasked) != 0u)
         return coverage.x < coverage.y;
 
@@ -555,9 +607,9 @@ void traceRememberGlassFilm(TraceGlassFilm candidate, vec3 origin, vec3 directio
 
 #ifdef TRACE_GLASS_REFLECTION
 // Both traversals composite unlit films in front of a reflected object in depth order.
-bool traceGlassFilmPasses(TraceHit candidate, uint material, uint flags, vec3 origin, vec3 direction)
+bool traceGlassFilmPasses(TraceHit candidate, uvec4 primitive, uint flags, vec3 origin, vec3 direction)
 {
-    float opacity = traceAlphaCoverage(material, flags, traceTriangleRecord(candidate.triangle).xyz, candidate.barycentrics).x;
+    float opacity = traceAlphaCoverage(primitive, flags, traceTriangleRecord(candidate.triangle).xyz, candidate.barycentrics).x;
     if (opacity >= 1.0)
         return false;
     if (opacity > 0.0)
@@ -666,10 +718,10 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
                 continue;
 
 #ifdef TRACE_GLASS_REFLECTION
-            if (film && traceGlassFilmPasses(TraceHit(t, instance, i, vec2(u, v)), primitive.z, flags, worldOrigin, worldDirection))
+            if (film && traceGlassFilmPasses(TraceHit(t, instance, i, vec2(u, v)), primitive, flags, worldOrigin, worldDirection))
                 continue;
 #endif
-            if (hasAlpha && traceAlphaRejects(info, primitive.z, flags, tri, vec2(u, v), worldOrigin, worldDirection, anyHit))
+            if (hasAlpha && traceAlphaRejects(info, primitive, flags, tri, vec2(u, v), worldOrigin, worldDirection, anyHit))
                 continue;
 
 #ifdef TRACE_THIN_GLASS
@@ -749,6 +801,15 @@ TraceHit traceScene(vec3 origin, vec3 direction, float tMax, bool anyHit)
 #ifdef PRISM_RAY_QUERY
 #extension GL_EXT_ray_tracing : require
 
+// RayTracingScene places material flags in the unused hit group offset
+// of inline queries. The high bit marks simplified geometry.
+const uint TraceProxyBit = 0x800000u;
+
+uint traceCandidateFlags(rayQueryEXT query)
+{
+    return uint(rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, false));
+}
+
 // Reports whether the ray passes through a candidate and retains a probe's thin shadow filter.
 bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool anyHit)
 {
@@ -756,9 +817,7 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
     return false;
 #else
     uint  instance  = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
-    uvec4 info      = floatBitsToUint(traceInstance(instance * 7u + 6u));
-    uvec4 primitive = tracePrimitive(info.x);
-    uint flags = traceMaterialFlags(primitive.z);
+    uint flags = traceCandidateFlags(query) & (TraceProxyBit - 1u);
     bool hasAlpha = (flags & TraceMaterialAlpha) != 0u;
 #ifdef TRACE_GLASS_REFLECTION
     // The alpha compositor already applies the coverage of films in front of the glass.
@@ -786,6 +845,8 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
     if (!hasAlpha && !sheet && !thinGlass)
         return false;
 
+    uvec4 info = floatBitsToUint(traceInstance(instance * 7u + 6u));
+    uvec4 primitive = tracePrimitive(info.x);
     uint triangle   = primitive.y + uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
     vec2  w         = rayQueryGetIntersectionBarycentricsEXT(query, false);
 #ifdef TRACE_GLASS_REFLECTION
@@ -793,10 +854,10 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
     if (!anyHit && traceThroughGlass && (flags & filmFlags) == (TraceMaterialBlended | TraceMaterialUnlit))
     {
         float t = rayQueryGetIntersectionTEXT(query, false);
-        return traceGlassFilmPasses(TraceHit(t, instance, triangle, w), primitive.z, flags, origin, direction);
+        return traceGlassFilmPasses(TraceHit(t, instance, triangle, w), primitive, flags, origin, direction);
     }
 #endif
-    if (hasAlpha && traceAlphaRejects(info, primitive.z, flags, traceTriangleRecord(triangle), w, origin, direction, anyHit))
+    if (hasAlpha && traceAlphaRejects(info, primitive, flags, traceTriangleRecord(triangle), w, origin, direction, anyHit))
         return true;
 
 #ifdef TRACE_THIN_GLASS
@@ -824,7 +885,7 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
 // Reports whether the guard skips the candidate triangle of `query`, traced along `direction`.
 bool traceCandidateGuarded(rayQueryEXT query, vec3 direction)
 {
-    if (traceGuard.w <= 0.0)
+    if (traceGuard.w <= 0.0 || (traceCandidateFlags(query) & TraceProxyBit) == 0u)
         return false;
     uint  instance = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
     vec4 record = traceInstance(instance * 7u + 6u);
@@ -938,12 +999,16 @@ struct TraceSurface
 // A secondary hit covers a patch of the surface. Convert its UV area to
 // texel area for each resident map, including the authored UV transform.
 // Keep level zero for point samples, visibility tests and degenerate UVs.
-vec4 traceHitMap(uint textureEntry, uint samplerEntry, vec2 uv, uint material, uint flags, uint slot, float uvArea)
+vec4 traceHitMap(uint textureEntry, uint samplerEntry, TraceCoordinates coords, uint material, uint flags, uint slot)
 {
+    vec2 uv = coords.uv;
+    float uvArea = coords.uvArea;
     if ((flags & (TraceTextureMapping << slot)) != 0u)
     {
         uint index = material * TraceMaterialStride + 8u + slot * 2u;
-        vec3 u = traceMaterial(index).xyz;
+        vec4 row = traceMaterial(index);
+        uv = traceMapCoordinates(coords, uint(row.w), uvArea);
+        vec3 u = row.xyz;
         vec3 v = traceMaterial(index + 1u).xyz;
         uv = vec2(dot(u, vec3(uv, 1.0)), dot(v, vec3(uv, 1.0)));
         uvArea *= abs(u.x * v.y - u.y * v.x);
@@ -966,7 +1031,8 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
     vec4 w2 = traceInstance(hit.instance * 7u + 5u);
     uvec4 info = floatBitsToUint(traceInstance(hit.instance * 7u + 6u));
     uvec4 tri  = traceTriangleRecord(hit.triangle);
-    s.material = tracePrimitive(info.x).z;
+    uvec4 primitive = tracePrimitive(info.x);
+    s.material = primitive.z;
 
     vec3 weights = vec3(1.0 - hit.barycentrics.x - hit.barycentrics.y, hit.barycentrics);
     vec4 a0 = traceVertex(tri.x * 3u), a1 = traceVertex(tri.x * 3u + 1u);
@@ -1000,20 +1066,23 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
     vec2 uvC = vec2(c0.w, c1.w);
     vec2 uv = uvA * weights.x + uvB * weights.y + uvC * weights.z;
     float uvArea = 0.0;
+    float areaScale = 0.0;
     if (footprint > 0.0)
     {
         float projectedArea = max(abs(dot(areaVector, rayDirection)), 0.2 * length(areaVector));
-        uvArea = footprint * footprint * abs(determinant(mat2(uvB - uvA, uvC - uvA))) / max(projectedArea, 1e-16);
+        areaScale = footprint * footprint / max(projectedArea, 1e-16);
+        uvArea = areaScale * abs(determinant(mat2(uvB - uvA, uvC - uvA)));
     }
-    vec4  base      = traceMaterialBase(s.material);
+    TraceCoordinates coords = TraceCoordinates(tri.xyz, primitive.w, weights, uv, uvArea, areaScale);
+    vec4  base      = traceMaterialBase(s.material) * traceVertexColor(tri.xyz, primitive.w, weights);
     vec4  surface   = traceMaterialSurface(s.material);
     uvec4 textures  = traceMaterialTextures(s.material);
     uvec4 samplers  = traceMaterialSamplers(s.material);
 
     if (textures.x != 0u)
-        base *= traceHitMap(textures.x, samplers.x, uv, s.material, flags, TraceMapBaseColor, uvArea);
+        base *= traceHitMap(textures.x, samplers.x, coords, s.material, flags, TraceMapBaseColor);
 #if defined(PROBE_TRACES) || defined(TRACE_DIFFUSE_TRANSMISSION)
-    s.diffuseTransmission = (flags & TraceDiffuseTransmission) != 0u ? traceDiffuseTransmission(s.material, flags, uv) : vec4(0.0);
+    s.diffuseTransmission = (flags & TraceDiffuseTransmission) != 0u ? traceDiffuseTransmission(s.material, flags, coords) : vec4(0.0);
 #endif
     s.baseColor = base.rgb;
     s.metallic  = surface.x;
@@ -1021,7 +1090,7 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
     s.specular  = surface.w;
     if (textures.y != 0u)
     {
-        vec4 mr = traceHitMap(textures.y, samplers.y, uv, s.material, flags, TraceMapMetallicRoughness, uvArea);
+        vec4 mr = traceHitMap(textures.y, samplers.y, coords, s.material, flags, TraceMapMetallicRoughness);
         s.roughness *= mr.g;
         s.metallic  *= mr.b;
     }
@@ -1033,8 +1102,10 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
         {
             vec3 tangent   = normalize(traceTransformDirection(o0, o1, o2, objectTangent.xyz));
             tangent        = normalize(tangent - normal * dot(normal, tangent));
-            vec3 bitangent = cross(normal, tangent) * (objectTangent.w < 0.0 ? -1.0 : 1.0);
-            vec3 mapped    = traceHitMap(textures.z, samplers.z, uv, s.material, flags, TraceMapNormal, uvArea).xyz * 2.0 - 1.0;
+            // Reflection reverses the orientation of the tangent frame.
+            bool mirrored = dot(cross(o0.xyz, o1.xyz), o2.xyz) < 0.0;
+            vec3 bitangent = cross(normal, tangent) * ((objectTangent.w < 0.0) != mirrored ? -1.0 : 1.0);
+            vec3 mapped    = traceHitMap(textures.z, samplers.z, coords, s.material, flags, TraceMapNormal).xyz * 2.0 - 1.0;
             // The trace record binds the BC5 plane without the raster
             // pass's separate Z plane. Zero blue decodes to -1 here.
             if (mapped.z == -1.0)
@@ -1059,7 +1130,7 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
 
     vec3 emitted = emission.rgb;
     if (textures.w != 0u)
-        emitted *= traceHitMap(textures.w, samplers.w, uv, s.material, flags, TraceMapEmissive, uvArea).rgb;
+        emitted *= traceHitMap(textures.w, samplers.w, coords, s.material, flags, TraceMapEmissive).rgb;
     s.emission = s.front || (flags & TraceMaterialDoubleSided) != 0u ? emitted : vec3(0.0);
     return s;
 }
@@ -1201,13 +1272,10 @@ uint traceAliasChoose(uint table, uint count, float u, float v)
     return v < entry.x ? index : floatBitsToUint(entry.y);
 }
 
-float traceAliasProbability(uint table, uint index)
-{
-    return prismBuffer(traceAliasBuffers, table).data[index].z;
-}
-
 // Emissive triangle `index`: three vertices with the area, then the material and flags, then
-// the texture coordinates of its vertices.
+// the texture coordinates of its vertices. The last two components hold the
+// squared longest edge and the probability of drawing this triangle by power.
+float traceLightProbability(uint index) { return traceEmissive(index * 5u + 4u).w; }
 vec3 traceEmissiveVertex(uint index, uint corner) { return traceEmissive(index * 5u + corner).xyz; }
 
 // Returns the radiance an emissive triangle sends toward -`direction` at barycentrics `w`.
@@ -1334,11 +1402,10 @@ vec3 traceArc(vec3 from, vec3 to)
 
 // Whether a triangle is near enough to a point for `traceTriangleLight`: the point is closer to its
 // center than its longest edge. Its points then light the point very unevenly.
-bool traceTriangleNear(vec3 position, vec3 a, vec3 b, vec3 c)
+bool traceTriangleNear(uint light, vec3 position, vec3 a, vec3 b, vec3 c)
 {
-    vec3 ab = b - a, bc = c - b, ca = a - c;
     vec3 toCenter = (a + b + c) / 3.0 - position;
-    return max(dot(ab, ab), max(dot(bc, bc), dot(ca, ca))) > dot(toCenter, toCenter);
+    return traceEmissive(light * 5u + 4u).z > dot(toCenter, toCenter);
 }
 
 // A clipped vertex can coincide with the receiver. Its zero direction contributes no arc.
@@ -1436,9 +1503,10 @@ vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, uint draws,
             source = abs(source);
         if (receiver <= 0.0 || source <= 0.0 || dot(geometric, l) <= 0.0)
             continue;
-        float geometry = traceTriangleNear(position, a.xyz, b, c) ? TracePi * traceTriangleLight(position, normal, a.xyz, b, c, a.w)
-                                                                  : receiver * source / square;
-        geometry *= a.w / traceAliasProbability(lightTables.y, light);
+        float geometry = traceTriangleNear(light, position, a.xyz, b, c)
+                       ? TracePi * traceTriangleLight(position, normal, a.xyz, b, c, a.w)
+                       : receiver * source / square;
+        geometry *= a.w / traceLightProbability(light);
         vec3 value = traceEmissiveRadiance(light, weights) * geometry;
         float weight = dot(value, vec3(0.2126, 0.7152, 0.0722));
         // Keep invalid proposals out of the resampling sum.

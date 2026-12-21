@@ -236,10 +236,6 @@ void main()
     // The shading normal and perceptual roughness of the surface, and how far it moved on screen
     // since the previous frame, in texture units.
     MaterialInfo m = evaluateMaterial(s);
-#ifdef ALPHA_MASK
-    if (m.baseColor.a < materialAlphaCutoff())
-        discard;
-#endif
 #ifdef MATERIAL_UNLIT
     m.perceptualRoughness = 1.0;
     m.metallic = 0.0;
@@ -409,8 +405,8 @@ void main()
 
     vec4 tail = unpackAlphaLayer(key);
     float proximity = 1.0 - float(key >> 40ul) / 16777214.0;
-    // The common scale keeps the weighted sum in range under bright, dense overdraw.
-    float weight = clamp(8.0 * proximity * proximity * proximity, 0.05, 8.0) / 256.0;
+    // Leave headroom for 64 full-brightness layers even on FP16 blend targets.
+    float weight = clamp(8.0 * proximity * proximity * proximity, 0.05, 8.0) / 1024.0;
     fragment = vec4(tail.rgb, 1.0) * (tail.a * weight);
     alphaOpticalDepth = -log(max(1.0 - tail.a, 1e-6));
 #elif defined(ALPHA_BLEND)

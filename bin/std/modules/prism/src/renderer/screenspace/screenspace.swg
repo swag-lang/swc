@@ -529,6 +529,7 @@ impl ScreenSpaceLighting
             result += LightGrid.virtualPagesSource()
         }
 
+        result += LightGrid.heightIntegralSource()
         result += cast(string, VolumetricFogSource)
         return result
     }
@@ -642,7 +643,7 @@ impl ScreenSpaceLighting
             prepare(device, "volumetricfog.comp", cast(string, fogBody(variant)), FogVariants[variant])
         }
 
-        let composeText   = source(cast(string, VolumetricFogSource), FogComposeDefine)
+        let composeText   = source(cast(string, fogBody(Swag.U64.Max)), FogComposeDefine)
         let depthCopyText = source(cast(string, DepthCopySource))
         device.preparePipeline(fogComposeDesc(fullScreenVertex, composeText))
         device.preparePipeline(depthCopyDesc(fullScreenVertex, depthCopyText))
@@ -737,7 +738,7 @@ impl ScreenSpaceLighting
 
             if not .fogComposePipeline.id
             {
-                let composeText = source(cast(string, VolumetricFogSource), FogComposeDefine)
+                let composeText = source(cast(string, fogBody(Swag.U64.Max)), FogComposeDefine)
                 .fogComposePipeline = try device.createPipeline(fogComposeDesc(fullScreenVertex, composeText))
             }
         }

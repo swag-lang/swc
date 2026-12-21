@@ -636,7 +636,6 @@ struct ModelView
     cameraPose:      Prism.AnimationInstance
     selectedCamera:  u32     // One-based authored camera, or zero for free navigation.
     cpuFrames:       bool
-    queuedFrame:     bool
     requestedFrame:  u64
     collectedFrame:  u64
     displayedFrame:  u64
@@ -660,7 +659,7 @@ struct ModelView
     frameHeight:     u32
     hudDensity:      f32  = 1     // Physical pixels per logical pixel of the last HUD settings.
     cameraRevision:  u64
-    priorCamera:     u64
+    frameCameras:    [4] u64     // Camera revision for each outstanding request, indexed by its serial.
     requestedCamera: u64
     collectedCamera: u64
     displayedCamera: u64
@@ -961,16 +960,18 @@ impl ModelView
         .view.setBadges("", "", .badges.toSlice())
         .view.setRenderSettings(.frameSettings())
         let camera = .frameCamera()
-        .queuedFrame     = ahead
-        .requestedFrame  = .view.request(camera, width, height, background)
-        .priorCamera     = .requestedCamera
+        let serial = .view.request(camera, width, height, background)
+        .frameCameras[serial % .frameCameras.count] = .cameraRevision
+        .requestedFrame  = serial
         .requestedCamera = .cameraRevision
         .stale           = false
         .inFlight        = true
     }
 
-    // During navigation or playback record one more frame while the GPU copies the previous
-    // image. Match the collected serial to its camera even if the worker skipped a request.
+    // Keep a playback request ready while the worker records a frame, the
+    // GPU renders another and the viewer reads back the previous image.
+    // Limit manual navigation to two requests for lower input latency.
+    // Match by serial because the worker can skip a superseded request.
     mtd tickFrame()
     {
         if .collectFrame()
@@ -978,9 +979,8 @@ impl ModelView
             let first = .preparing
             .preparing       = false
             .inFlight        = .collectedFrame != .requestedFrame
-            .queuedFrame     = false
             .framesShown     += 1
-            .collectedCamera = .inFlight ? .priorCamera : .requestedCamera
+            .collectedCamera = .frameCameras[.collectedFrame % .frameCameras.count]
             .invalidate()
 
             if first
@@ -1003,7 +1003,8 @@ impl ModelView
 
         let playing = .isAnimationPlaying()
         let moving  = playing or .cameraRevision != .requestedCamera
-        if .inFlight and (not moving or not .cpuFrames or .queuedFrame or .preparing)
+        let limit   = playing ? cast(u64, .frameCameras.count) : 2_u64
+        if .inFlight and (not moving or not .cpuFrames or .requestedFrame >= .collectedFrame + limit or .preparing)
         {
             return
         }

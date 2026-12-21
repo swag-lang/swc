@@ -1425,3 +1425,44 @@ func averagingScene(slab: Prism.Material, patch: bool)->Prism.Scene
         Swag.require(Math.abs(behindSquare / behindWall - share) <= 0.15 * share)
     }
 }
+
+// Two exact layers leave 64 HDR samples in the additive tail. At this
+// depth the former half-float numerator overflowed before normalization.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not AlphaResources.supports(gpu.features(), 32, 32)
+    {
+        return
+    }
+
+    var renderer = expect refractionRenderer(gpu, exposure: 1, sky: 0)
+    renderer.settings.samples = 1
+    var scene: Scene
+    scene.materials.add(Material{unlit: true, alphaMode: .Blend, baseColor: {59904, 0, 0, 0.9}})
+    for layer in 66
+    {
+        addSquare(ref scene, 0.15, 2.78 - cast(f32, layer) * 0.00005, 0)
+    }
+
+    for order in 2
+    {
+        if order
+        {
+            for i in 33
+            {
+                swap(ref scene.roots[i], ref scene.roots[65 - i])
+            }
+        }
+
+        discard expect drawnFromFront(gpu, ref renderer, ref scene, 32, 32)
+        let weights = accessOf(ref renderer, "alpha resolve", "alpha tail weights", .Sampled)
+        Swag.require(weights != null)
+        let raw = expect gpu.readTexture({weights.texture})
+        let sample = texelAt(raw, 16, 16)
+        Swag.require(sample.w > 0 and Math.abs(sample.x / sample.w - 59904) < 600)
+    }
+}

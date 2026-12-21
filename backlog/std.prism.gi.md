@@ -2728,3 +2728,52 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   other stationary targets and the deformation control still
   rejects invalid history.
 - Related: std.prism.gi.006, std.prism.gi.024
+
+### std.prism.gi.107 — Validate transmitted targets in glossy-glass history
+
+- Evidence: a reflected blend film supplies the history
+  key and virtual hit position. The actual target is
+  recorded only on paths without a film, even though its
+  transmitted radiance is part of the composed signal.
+  A moving bright object behind a fixed translucent film
+  can leave the entire reflected history eligible for reuse.
+- Next: reflect a moving bright panel through a fixed film
+  of low opacity. Compare with the film removed and with
+  the panel still. Validate changes in the transmitted
+  contribution as well as the film.
+- Done when: reflected movement discards stale transmitted
+  light while stable layers retain compatible history.
+- Related: std.prism.gi.024, std.prism.gi.106
+
+### std.prism.gi.108 — Keep directional gather capacity for distinct faces in one cell
+
+- Evidence: the world gather uses one spatial key per 24 cm
+  cell and tries four entries. Incompatible fresh entries
+  are preserved. A fifth surface with a different normal
+  in that cell can repeatedly fail to publish while the
+  other four continue refreshing.
+- Next: supply five incompatible receiver directions in a
+  single cell and measure cache hits by direction under
+  repeated refresh. Preserve entries for compatible nearby
+  normals across quantization boundaries while sharing
+  writing capacity among different faces.
+- Done when: every observed face can establish a guide and
+  incompatible surfaces still keep separate histories.
+- Related: std.prism.gi.029, std.prism.gi.099
+
+### std.prism.gi.109 — Release SSR history when a changing off-center source turns dark
+
+- Evidence: the lit history stores reactive luminance in its
+  mip chain. A small display off the center of the reflection
+  footprint can mark its white flash, then stop marking new
+  samples as soon as it turns black. When the center tap stays
+  on a static wall, the previous reflection can retain the
+  flash after the raw reflected signal has gone dark.
+- Next: pulse a display lying near the edge of a wide
+  reflection footprint. Compare the raw and filtered rise
+  and fall. Preserve reactive support or prior reactive
+  state across the transition to zero energy.
+- Done when: a dark transition clears the old flash with
+  comparable latency to the bright transition and the
+  static control retains normal denoising.
+- Related: std.prism.gi.006, std.prism.gi.024

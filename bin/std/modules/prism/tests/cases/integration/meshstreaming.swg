@@ -53,7 +53,7 @@ func requireSameFrame(a, b: Pixel.Image)
     expect renderer.upload(ref scene)
     let meshes = unwrap renderer.meshStreaming
     meshes.meshes[0].seen = true
-    meshes.missing = 1
+    Swag.require(meshes.missing == 0)
     let expired = Prism.StreamingFrameBudget.start(true, 33)
     Threading.Thread.sleep(5_ms)
     Swag.require(not expired.hasRoom())
@@ -66,6 +66,48 @@ func requireSameFrame(a, b: Pixel.Image)
     }
 
     Swag.require(renderer.meshStreamingStats().resident > 0)
+}
+
+// Queue the next request while its predecessor still owns the frame slot.
+// No idle service or synchronous frame can publish this delivery.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
+    renderer.deviceThread = ref executor
+    var scene = expect Prism.Scene.load(testFixturePath("cube.glb"), {deferMeshBuffers: true})
+    expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    let prepare = func||(_: Threading.TaskJob) fail {}
+    let completed = func||(failure: string) { Swag.require(failure == "") }
+    let request = Prism.RenderView{camera: camera, target: target, settings: renderer.settings, background: {0, 0, 1, 1}}
+    expect renderer.renderPrepared(ref world, prepare, request, completed, prepareScene: prepare)
+    for 20
+    {
+        Swag.require(renderer.hasFrameInFlight())
+        expect renderer.renderPrepared(ref world, prepare, request, completed)
+    }
+
+    renderer.finishFrames()
+    Swag.require(renderer.meshStreamingStats().resident > 0)
+    let image = expect gpu.readTarget(target)
+    Swag.require(image.pixelColor(32, 32).r != image.pixelColor(0, 0).r)
 }
 
 // A scene whose primitives stream from their files draws none of them while they are paused,

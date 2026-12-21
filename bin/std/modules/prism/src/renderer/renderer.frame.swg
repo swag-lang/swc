@@ -527,10 +527,12 @@ private impl Renderer
             .finishFrames()
         }
 
-        // A frame already recording keeps its published resources. When it finishes, the view
-        // can service streaming independently without delaying the next frame's CPU preparation.
+        // The frame still recording owns its bindings until handover. Continuous
+        // requests need an admission step there even if the idle poll never runs.
+        let inFlight = .hasFrameInFlight()
+        let serviceAfterHandover = inFlight and (.meshStreaming or .imageStreaming)
         if not prepareScene and
-           not .hasFrameInFlight() and
+           not inFlight and
            (.hasStreamingDemand() or .hasTracedStreamingWork())
         {
             discard try .advanceStreaming(ref .frameProfiler, viewDemandOnly)
@@ -637,8 +639,13 @@ private impl Renderer
             renderer.takeFrameSlot(slot)
         })
 
-        let prepare = jobs.device(func|renderer, world, input, frame, profiler, picking|(_) fail
+        let prepare = jobs.device(func|renderer, world, input, frame, profiler, picking, serviceAfterHandover, viewDemandOnly|(_) fail
         {
+            if serviceAfterHandover and (renderer.hasStreamingDemand() or renderer.hasTracedStreamingWork())
+            {
+                try renderer.publishStreaming(profiler, viewDemandOnly)
+            }
+
             scope
             {
                 let requesting = profiler.beginJob("Request visible assets")

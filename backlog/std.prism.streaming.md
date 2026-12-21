@@ -2209,22 +2209,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   applying the resulting plan preserves priority and residency.
 - Related: std.prism.streaming.003, std.prism.streaming.041
 
-### std.prism.streaming.117 — Admit ready bases from the latest measured view
-
-- Evidence: the expired-window admission gate reads the mesh
-  missing count computed from the preceding visibility sample.
-  The image gate reads the last accepted plan's statistics,
-  even when a completed plan already reports new missing tails.
-  Either gate can skip every service tick after the first view
-  finds the asset and its data becomes ready.
-- Next: measure one cold view, finish the CPU delivery and keep
-  the frame window expired while servicing without draws. Test
-  a newly visible mesh and a completed image plan separately.
-  Use current missing demand or ready base work at the gate.
-- Done when: both assets publish without another visibility
-  sample, and an expired window still bounds optional uploads.
-- Related: std.prism.streaming.055
-
 ### std.prism.streaming.118 — Give another visible base a turn after an unsuccessful reserved attempt
 
 - Evidence: the expired-window reserve counts a base attempt
@@ -2273,24 +2257,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   oversized mesh's recoverability, and retained CPU data is
   reclaimed or remains within its budget.
 - Related: std.prism.streaming.038, std.prism.streaming.099
-
-### std.prism.streaming.121 — Publish ready assets during continuous overlapped frames
-
-- Evidence: the CPU readback path can keep a pending frame slot
-  on entry to every `renderFrame` call. Streaming is skipped
-  with any pending slot, and the handover finishes the prior
-  frame without servicing it. A continuously fed view also
-  bypasses the idle poll. A mesh can stay absent with a ready
-  CPU delivery until the caller leaves a gap in its requests.
-- Next: force CPU readback and queue every next non-picking
-  frame before the previous handover. Let a cold visible mesh
-  finish decoding and compare publication with a run that
-  leaves one frame gap. Service pending work at a safe bounded
-  frame boundary while requests continue.
-- Done when: ready geometry and image tails publish during
-  continuous requests, and in-flight frames keep the resources
-  with which they were recorded.
-- Related: std.prism.streaming.003
 
 ### std.prism.streaming.122 — Publish ready traced proxies past an unrelated build
 
@@ -2369,4 +2335,4 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: an absent base is still reported and can use
   reserved upload work, and a view drawing a paged root does
   not report that mesh as missing.
-- Related: std.prism.geometry.064, std.prism.streaming.117
+- Related: std.prism.geometry.064

@@ -40,13 +40,14 @@ impl StreamingUpload
 internal impl Renderer
 {
     // Keep the last published resources usable when the loader owns its request tables.
+    // Always harvest an available plan. The previous visibility counts may predate
+    // this camera. The write loop enforces the deadline against the actual uploads.
     mtd admitStreaming(images: maybe *ImageStreaming, meshes: maybe *MeshStreaming, capped, viewDemandOnly: bool, budget: StreamingFrameBudget) fail
     {
         let renderer = me
         if let textures = images where textures.planner
         {
             if textures.planAvailable() and
-               (budget.hasRoom() or textures.planner!.stats.visibleMissing) and
                try textures.loader.tryBatch(func|renderer, textures, meshes, capped, viewDemandOnly, ref budget|() fail
             {
                 try renderer.admitMeshBatch(textures, meshes, capped, viewDemandOnly, budget)
@@ -67,8 +68,7 @@ internal impl Renderer
         let renderer = me
         if let geometry = meshes where geometry.planner
         {
-            if (budget.hasRoom() or geometry.missing) and
-               try geometry.loader.tryBatch(func|renderer, images, geometry, capped, viewDemandOnly, ref budget|() fail
+            if try geometry.loader.tryBatch(func|renderer, images, geometry, capped, viewDemandOnly, ref budget|() fail
             {
                 try renderer.pumpStreaming(images, geometry, capped, viewDemandOnly, budget)
             })

@@ -2318,3 +2318,19 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: a view reports an absent base in both cases,
   and a view drawing a paged root counts the mesh as ready.
 - Related: std.prism.geometry.064
+
+### std.prism.streaming.127 — Drain automatic decode batches iteratively when the pool runs inline
+
+- Evidence: a decode completion reserves and submits the
+  next automatic decode before returning. With no scheduler
+  workers, `Work.submit` immediately runs it on the same
+  thread. Many loads released by one completed dependency
+  can therefore build a call stack proportional to the queue.
+- Next: use the zero-worker configuration with one decode
+  slot and let one held read release a large batch of small
+  dependent decodes. Drain inline completions iteratively
+  outside the loader lock and include cancellation during drain.
+- Done when: all ready decodes finish with bounded stack
+  depth, the loader still observes priorities and every
+  cancelled load releases its slot and data.
+- Related: std.prism.streaming.085, std.assets.002

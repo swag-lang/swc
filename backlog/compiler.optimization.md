@@ -689,6 +689,15 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   the estimate to 3,857,967 bytes. These counts exclude references from the rest
   of the Scope image and the CRT. LLD's identical folding, after `/OPT:REF`, saves
   a further 685,056 bytes in the sizing fixture.
+- Linux Shaderc prelink probe. GCC 14 full LTO across the pinned dependencies
+  reports conflicting SPIR-V enum definitions between glslang and SPIRV-Headers
+  and fails in LTO partitioning. Optimizing SPIRV-Tools alone before passing a
+  native relocatable object to the existing archive recipe avoids that dependency
+  boundary. A native shared-library probe linked with the system C++ runtime
+  shrinks by 432,480 bytes. Its 41 successful shader inputs yield identical
+  SPIR-V, and seven alternating compile batches have a median paired change of
+  -0.57%. Measure the complete Scope executable and hardware-backed model
+  workloads before adopting a separate SPIRV-Tools prelink in packaging.
 - Expansion: omit unreachable bodies, data, and metadata edges; remove initialization only when
   its effects permit; recover granularity where unrelated writable globals share an object.
   Evaluate semantic merging of specialized/generic bodies beyond byte equality while preserving

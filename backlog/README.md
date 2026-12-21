@@ -37,6 +37,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [app.scope.diskusage.md](app.scope.diskusage.md) | Swag Scope disk usage viewer |
 | [app.scope.docx.md](app.scope.docx.md) | Swag Scope DOCX viewer |
 | [app.scope.epub.md](app.scope.epub.md) | Swag Scope EPUB viewer |
+| [app.scope.files.md](app.scope.files.md) | Swag Scope instant file name index |
 | [app.scope.font.md](app.scope.font.md) | Swag Scope font viewer |
 | [app.scope.hexa.md](app.scope.hexa.md) | Swag Scope hexadecimal viewer |
 | [app.scope.html.md](app.scope.html.md) | Swag Scope HTML viewer |

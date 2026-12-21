@@ -5,7 +5,7 @@ ui_Landmark           Repère
 ui_PrintPage          Page imprimée %
 ui_Previous           Chapitre précédent
 ui_Next               Chapitre suivant
-ui_Preparing          Préparation du livre…
+ui_Preparing          Préparation du livre
 ui_CoverSubstitute    L’image de couverture déclarée par le livre remplace sa couverture SVG.
 ui_CoverUndeclared    Cette couverture SVG nécessite une image de couverture déclarée.
 ui_CoverMissing       L’image de couverture déclarée par ce livre est manquante.

@@ -1,5 +1,5 @@
 ui_Name "Document OpenDocument"
-ui_Preparing "Préparation du document…"
+ui_Preparing "Préparation du document"
 ui_Details "OpenDocument · % paragraphes"
 ui_OneParagraph "OpenDocument · 1 paragraphe"
 ui_Tables " · % tableaux"

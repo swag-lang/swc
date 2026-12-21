@@ -6,7 +6,7 @@ using Core, Gui
 struct Texts
 {
     ui_Name:             string = "OpenDocument Text"
-    ui_Preparing:        string = "Preparing document…"
+    ui_Preparing:        string = "Preparing document"
     ui_Details:          string = "OpenDocument · % paragraphs"
     ui_OneParagraph:     string = "OpenDocument · 1 paragraph"
     ui_Tables:           string = " · % tables"

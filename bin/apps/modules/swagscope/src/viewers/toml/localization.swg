@@ -6,7 +6,7 @@ using Core, Gui
 struct Texts
 {
     ui_Structure:   string = "TOML Structure"
-    ui_Preparing:   string = "Reading TOML…"
+    ui_Preparing:   string = "Reading TOML"
     ui_Empty:       string = "No tables or keys."
     ui_Path:        string = "TOML Path"
     ui_CopyPath:    string = "Copy TOML Path"

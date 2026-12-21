@@ -1,5 +1,5 @@
 ui_Structure   Structure JSON
-ui_Preparing   Lecture du JSON…
+ui_Preparing   Lecture du JSON
 ui_Pointer     Pointeur JSON
 ui_Root        Racine
 ui_CopyPointer Copier le pointeur JSON

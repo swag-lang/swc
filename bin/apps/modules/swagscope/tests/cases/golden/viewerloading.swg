@@ -29,7 +29,7 @@ using Core, Gui, Pixel
     let title  = loading.label.position
     let detail = loading.detail.position
     let font   = unwrap loading.label.font().regular
-    Swag.require(Utf8.contains(loading.label.text(), "02-Inspection.pdf"))
+    Swag.require(loading.label.text() == "Ouverture de 02-Inspection.pdf")
     Swag.require(Utf8.contains(loading.detail.text(), "47"))
     Swag.require(title.width >= Painter.measureStringSnapped(loading.label.text(), font, deviceScale: loading.deviceScale()))
     Swag.require(detail.height >= loading.detail.itf.measureContent({detail.width, 0}).y)
@@ -41,4 +41,31 @@ using Core, Gui, Pixel
     Swag.require(detail.right() < card.right() and loading.card.position.width < loading.position.width)
     var image = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "viewer.loading.progress.encre")
+}
+
+// A reader with no progress detail centers one line beside the activity mark.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = createFramedViewerWindow(ref host, true, width: 520, height: 360)
+    defer host.shutdown()
+    window.home.hide()
+    window.applyLayout()
+
+    let loading = window.loadingOverlay
+    loading.setFile("sample.txt")
+    loading.reveal()
+    loading.cover(window.documentPanel.clientRect())
+
+    let title   = loading.label.position
+    let spinner = loading.spinner.position
+    let card    = loading.card.clientRect()
+    let padding = loading.themeMetrics().toast_Padding
+    Swag.require(loading.label.text() == "Opening sample.txt" and not loading.detail.isLocallyVisible())
+    Swag.require(spinner.x == padding and card.right() - title.right() >= padding)
+    Swag.require(title.y >= padding and card.bottom() - title.bottom() >= padding)
+    Swag.require(Math.abs(spinner.vertCenter() - title.vertCenter()) <= 0.5)
+    let image = host.renderSettled(window)
+    Pixel.Testing.assertImageGolden(ref image, "viewer.loading.paper")
 }

@@ -7,7 +7,7 @@ using Core, Gui
 struct Texts
 {
     ui_Name:                    string = "Word document"
-    ui_Preparing:               string = "Preparing document…"
+    ui_Preparing:               string = "Preparing document"
     ui_Details:                 string = "Word document · % paragraphs"
     ui_OneParagraph:            string = "Word document · 1 paragraph"
     ui_OneTable:                string = " · 1 table"

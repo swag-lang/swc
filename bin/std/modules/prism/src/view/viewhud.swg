@@ -431,7 +431,7 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
 
     if busy and not group.open
     {
-        hud.openGroup(PrepareGroup, "Preparation")
+        hud.openGroup(PrepareGroup, "Cooking, compiling and streaming")
     }
     else if not busy and group.open
     {
@@ -496,13 +496,13 @@ private func cookName(kind: ViewCook)->string
 {
     switch kind
     {
-    case .Shaders:     return "Shaders"
-    case .Environment: return "Environment"
-    case .Meshes:      return "Meshes"
-    case .Geometry:    return "Visible meshes"
-    case .Images:      return "Visible textures"
-    case .Textures:    return "Textures"
-    case .Pipelines:   return "Pipelines"
+    case .Shaders:     return "Compiling shaders"
+    case .Environment: return "Baking lighting environment"
+    case .Meshes:      return "Cooking meshes"
+    case .Geometry:    return "Streaming visible meshes"
+    case .Images:      return "Streaming visible textures"
+    case .Textures:    return "Cooking textures"
+    case .Pipelines:   return "Creating pipelines"
     }
 }
 

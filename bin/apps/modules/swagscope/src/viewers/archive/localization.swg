@@ -24,7 +24,7 @@ struct Texts
     err_VerifyPackedSize:      string = "Deflate stream length does not match the ZIP directory"
     ui_Empty:                  string = "This archive contains no files."
     ui_Select:                 string = "Select a file to preview it."
-    ui_Previewing:             string = "Preparing preview…"
+    ui_Previewing:             string = "Preparing preview"
     ui_PreviewError:           string = "This entry cannot be previewed."
     ui_PreviewDepth:           string = "This archive entry is nested too deeply to preview."
     ui_PreviewBytes:           string = "The unpacked entries are too large to preview together."

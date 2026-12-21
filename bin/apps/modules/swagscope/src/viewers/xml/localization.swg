@@ -6,7 +6,7 @@ using Core, Gui
 struct Texts
 {
     ui_Structure:          string = "XML Structure"
-    ui_Preparing:          string = "Reading XML…"
+    ui_Preparing:          string = "Reading XML"
     ui_Path:               string = "XML Path"
     ui_Namespace:          string = "Namespace"
     ui_NoNamespace:        string = "None"

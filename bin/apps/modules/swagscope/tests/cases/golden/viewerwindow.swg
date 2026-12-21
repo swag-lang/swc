@@ -249,13 +249,16 @@ func assertViewerPanelCorner(image: *const Image, panel: *Wnd)
                  window.loadingOverlay.detail.parent == window.loadingOverlay.card)
     Swag.require(window.loadingOverlay.label.position.width > 0 and window.loadingOverlay.label.position.height > 0)
     let overlay = window.loadingOverlay
-    Swag.require(overlay.detail.text() == "Preparing shaders and graphics pipelines", overlay.detail.text())
-    Swag.require(overlay.detail.position.y > overlay.spinner.position.bottom())
-    Swag.require(overlay.detail.position.x >= overlay.themeMetrics().toast_DetailGap * 2)
-    Swag.require(overlay.card.clientRect().bottom() - overlay.detail.position.bottom() >= overlay.themeMetrics().toast_DetailGap)
-    Swag.require(Math.abs(overlay.spinner.position.center().y - overlay.label.position.center().y) <= 0.5)
-    let titleCenter = (overlay.spinner.position.x + overlay.label.position.right()) * 0.5
-    Swag.require(Math.abs(titleCenter - overlay.detail.position.center().x) <= 0.5)
+    Swag.require(overlay.label.text() == "Loading")
+    Swag.require(overlay.detail.text() == "Compiling shaders and creating pipelines", overlay.detail.text())
+    let title   = overlay.label.position
+    let detail  = overlay.detail.position
+    let metrics = overlay.themeMetrics()
+    let centerY = (title.y + detail.bottom()) * 0.5
+    Swag.require(title.x == detail.x and detail.y - title.bottom() == metrics.infoSheet_LineGap)
+    Swag.require(title.y >= metrics.toast_Padding and overlay.card.clientRect().bottom() - detail.bottom() >= metrics.toast_Padding)
+    Swag.require(overlay.card.clientRect().right() - detail.right() >= metrics.toast_Padding)
+    Swag.require(Math.abs(overlay.spinner.position.vertCenter() - centerY) <= 0.5)
     Swag.require(overlay.detail.font().regular!.height < overlay.label.font().regular!.height)
     var image = host.render(window)
     Pixel.Testing.assertImageGolden(ref image, "loading")

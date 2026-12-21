@@ -1,5 +1,5 @@
 ui_Name "Classeur"
-ui_Preparing "Préparation du classeur…"
+ui_Preparing "Préparation du classeur"
 ui_Details "Classeur · % feuilles · % cellules"
 ui_True "VRAI"
 ui_False "FAUX"

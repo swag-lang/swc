@@ -722,34 +722,26 @@ private func drawHudGroups(draw: *HudDraw, groups: [..] const HudGroup, bounds: 
             let rowTotal = hudProgressTotal(progress)
             let finished = progress.active == 0 and progress.done + progress.failed >= rowTotal
             let opacity  = finished and not progress.failed ? 0.55_f32 : 1
-            let amount   = Format.toString("% / %", progress.done, rowTotal)
-            let amounted = measureText(amount, {size: size, padding: 0}).x
-            writer.screenText(right - amounted, y, amount, {size: size, color: fadedInk(style.ink, opacity), padding: 0})
+            let amount   = Format.toString(progress.active ? " / % / %" : "% / %", progress.done, rowTotal)
+            var countX   = right - measureText(amount, {size: size, padding: 0}).x
+            writer.screenText(countX, y, amount, {size: size, color: fadedInk(style.ink, opacity), padding: 0})
+            if progress.active
+            {
+                let active = Format.toString("x%", progress.active)
+                countX -= measureText(active, {size: size, padding: 0}).x
+                writer.screenText(countX, y, active, {size: size, color: style.accent, padding: 0})
+            }
 
-            // Work in progress and failures read before the count, against it.
-            var notes: Array!{HudRun}
-            var noteColor = style.accent
+            var labelRoom = Math.max(0, countX - bounds.x - style.gap)
             if progress.failed
             {
-                notes.add(HudRun{Format.toString("% failed", progress.failed)})
-                noteColor = hudIconColor(.Error)
-            }
-            else if progress.active
-            {
-                notes.add(HudRun{Format.toString("% in progress", progress.active), .Italic})
-            }
-
-            let notesRoom = Math.max(0, bounds.width - amounted - style.gap)
-            var noted: f32
-            if not notes.isEmpty()
-            {
-                let noteRuns = notes.toSlice()
-                noted = Math.min(notesRoom, measureHudRuns(noteRuns, size).x)
-                drawHudRunsRight(writer, noteRuns, {bounds.x, y}, notesRoom, size, noteColor)
+                let failure: [1] HudRun = [{Format.toString("% failed", progress.failed)}]
+                drawHudRunsRight(writer, failure, {bounds.x, y}, labelRoom, size, hudIconColor(.Error))
+                labelRoom = Math.max(0, labelRoom - measureHudRuns(failure, size).x - style.gap)
             }
 
             let labels: [1] HudRun = [{String.from(row.label)}]
-            drawHudRuns(writer, labels, {bounds.x, y}, Math.max(0, notesRoom - noted - style.gap), size, fadedInk(style.softInk, opacity))
+            drawHudRuns(writer, labels, {bounds.x, y}, labelRoom, size, fadedInk(style.softInk, opacity))
 
             // The bar reads done, then in progress, then failed, over the ground of what remains.
             let barY = y + textHeight + style.gap * 0.75

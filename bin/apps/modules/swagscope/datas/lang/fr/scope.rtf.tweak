@@ -1,5 +1,5 @@
 ui_Name "Document de texte enrichi"
-ui_Preparing "Préparation du document…"
+ui_Preparing "Préparation du document"
 ui_Details "Document de texte enrichi · % paragraphes"
 ui_ImageOmitted "[Image non affichée]"
 ui_ObjectOmitted "[Objet incorporé non affiché]"

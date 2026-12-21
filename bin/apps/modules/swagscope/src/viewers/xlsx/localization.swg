@@ -79,7 +79,7 @@ struct Texts
     ui_AllHidden:                 string = "All sheets in this workbook are hidden."
     ui_Cell:                      string = "% cell"
     ui_Cells:                     string = "% cells"
-    ui_Preparing:                 string = "Preparing workbook…"
+    ui_Preparing:                 string = "Preparing workbook"
     ui_Details:                   string = "Workbook · % sheets · % cells"
     ui_FormatsOmitted:            string = " · % number formats not shown"
     ui_FormatNotice:              string = "Some cells use number formats this viewer cannot show; their stored values are displayed."

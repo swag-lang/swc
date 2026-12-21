@@ -243,7 +243,8 @@ using Core, Core.Math
     Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 0)
 
     // Each category retains its total across preparation batches until a new scene starts.
-    let labels: [ViewCookKinds] string = ["Shaders", "Environment", "Meshes", "Textures", "Visible meshes", "Visible textures", "Pipelines"]
+    let labels: [ViewCookKinds] string = ["Compiling shaders", "Baking lighting environment", "Cooking meshes", "Cooking textures",
+                                        "Streaming visible meshes", "Streaming visible textures", "Creating pipelines"]
     for kind in ViewCook
     {
         resetViewCooks(ref activity)
@@ -273,7 +274,7 @@ using Core, Core.Math
     reportViewCook(ref activity, .Textures, .Started)
 
     settleViewCooks(ref activity, false)
-    Swag.require(lines.isEmpty() and hud.groups.count == 1 and hud.groups[0].title == "Preparation")
+    Swag.require(lines.isEmpty() and hud.groups.count == 1 and hud.groups[0].title == "Cooking, compiling and streaming")
     reportViewCook(ref activity, .Textures, .Finished)
     settleViewCooks(ref activity, false)
     Swag.require(not hud.hasGroup(PrepareGroup) and lines.isEmpty())
@@ -353,7 +354,7 @@ using Core, Core.Math
                  lines[0].expires == DebugDraw.Hud.Forever)
     let secondFailure = beginViewPipeline(ref view.activity, "Shadow trace")
     endViewPipeline(ref view.activity, secondFailure, false)
-    Swag.require(lines.count == 1 and lines[0].category == "Pipelines" and lines[0].runs[0].text == "2 failed")
+    Swag.require(lines.count == 1 and lines[0].category == "Creating pipelines" and lines[0].runs[0].text == "2 failed")
 }
 
 // Pipeline preparations may overlap, including native work that outlives a scene upload.
@@ -402,8 +403,8 @@ using Core, Core.Math
     hud.setBadges("Modified rendering", "Reset all", badges)
     let runs: [1] DebugDraw.HudRun = [{String.from("hangar.hdr not found")}]
     hud.post(.BottomRight, DebugDraw.HudMessage{category: "Sky", runs: runs, icon: .Warning, dismissible: true}, DebugDraw.Hud.Forever)
-    hud.openGroup("prepare", "Preparation")
-    hud.setProgress("prepare", "textures", "Textures", {done: 3, active: 1, total: 8})
+    hud.openGroup("prepare", "Cooking, compiling and streaming")
+    hud.setProgress("prepare", "textures", "Cooking textures", {done: 3, active: 1, total: 8})
 
     var frame: DebugDraw.Frame
     frame.reset({})
@@ -432,6 +433,36 @@ using Core, Core.Math
 
     hud.dismiss(message.id)
     Swag.require(hud.lineCount(.BottomRight) == 0 and hud.hasGroup("prepare"))
+}
+
+// The active count is an accented prefix even when another cook has failed.
+#test
+{
+    var hud: DebugDraw.Hud
+    hud.openGroup("prepare", "Cooking, compiling and streaming")
+    hud.setProgress("prepare", "textures", "Cooking textures", {done: 120, active: 1, failed: 2, total: 234})
+    let emitter: DebugDraw.IEmitter = ref hud
+    var frame: DebugDraw.Frame
+    frame.reset({})
+    var writer  = frame.writer()
+    let context = OverlayContext{width: 640, height: 360, outputWidth: 640, outputHeight: 360}
+    emitter.emit(ref context, ref writer)
+
+    let accent = DebugDraw.packColor(hud.style.accent)
+    var glyphs: Array!{u32}
+    for index in frame.blockCount()
+    {
+        let block = frame.block(index)
+        if block.kind == .Glyph
+        {
+            for ref record in block.records[0 until block.used] where record.color == accent
+            {
+                glyphs.add(cast #bit (u32, record.b.z))
+            }
+        }
+    }
+
+    Swag.require(Slice.equals(glyphs.toSlice(), [DebugDraw.glyphIndex('x'), DebugDraw.glyphIndex('1')]))
 }
 
 // The panel prioritizes recent entries and animates the rows through a change in capacity.

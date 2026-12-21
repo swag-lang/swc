@@ -5,7 +5,7 @@ using Core, Gui
 
 struct Texts
 {
-    ui_Reading:     string = "Reading INI…"
+    ui_Reading:     string = "Reading INI"
     ui_Empty:       string = "No sections or keys."
     ui_Section:     string = "INI Section"
     ui_Key:         string = "INI Key"
@@ -18,7 +18,7 @@ struct Texts
     ui_RowLimit:    string = "This INI file exceeds the outline limit."
     ui_Changed:     string = "The INI file changed. Reopen it to inspect the current source."
 
-    ui_PropReading:     string = "Reading Java Properties…"
+    ui_PropReading:     string = "Reading Java Properties"
     ui_PropEmpty:       string = "No properties."
     ui_PropKey:         string = "Property Key"
     ui_PropValue:       string = "Decoded Value"

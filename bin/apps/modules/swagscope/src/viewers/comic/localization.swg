@@ -16,7 +16,7 @@ struct Texts
     ui_First:       string = "First Page"
     ui_Last:        string = "Last Page"
     ui_RightToLeft: string = "Read Right to Left"
-    ui_Preparing:   string = "Preparing page…"
+    ui_Preparing:   string = "Preparing page"
     ui_OnePage:     string = "1 page"      // Length of a one-page book.
     ui_Pages:       string = "% pages"     // Length of a longer book.
     err_NoPages:    string = "This comic book contains no readable pages."

@@ -7,7 +7,7 @@ using Core, Gui
 struct Texts
 {
     ui_Name:                    string = "Rich text document"
-    ui_Preparing:               string = "Preparing document…"
+    ui_Preparing:               string = "Preparing document"
     ui_Details:                 string = "Rich text document · % paragraphs"
     ui_StylesSimplified:        string = " · some styles simplified"
     ui_UnsupportedFontCodePage: string = " · unsupported font code page %"

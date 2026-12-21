@@ -580,11 +580,11 @@ impl ViewerLoadingOverlay
             .spinner                 = Spinner.create(result.card, {0, 0, SpinnerSize, SpinnerSize})
             .spinner.backgroundStyle = .Transparent
             .label                   = Label.create(result.card, appStrings().ui_Loading, flags: .Ellipsis)
-            .label.setTextAlignment(.Center, .OpticalCenter)
+            .label.setTextAlignment(.Left, .OpticalCenter)
             .label.style.addStyleSheetColors("label_DisabledText $text")
             .detail = Label.create(result.card, "", flags: .SecondaryText | .WordWrap)
             .detail.style.setFont(parent.theme().createDefaultFont(parent.themeMetrics().hintLine_FontSize), .Regular)
-            .detail.setTextAlignment(.Center, .Center)
+            .detail.setTextAlignment(.Left, .Center)
             .detail.style.addStyleSheetColors("label_DisabledText $softText")
             .detail.hide()
             .hide()
@@ -597,43 +597,39 @@ impl ViewerLoadingOverlay
     mtd cover(rect: Math.Rectangle)
     {
         let metrics     = .themeMetrics()
-        let padding     = metrics.miniBar_Padding
-        let gap         = metrics.toast_DetailGap
         let scale       = .deviceScale()
-        let maxBody     = Math.max(1, Math.min(512, Math.floor((rect.width - 4 * padding) * scale) / scale))
-        let titleLead   = SpinnerSize + padding
+        let maxWidth    = Math.max(1, Math.min(512, Math.floor((rect.width - 2 * metrics.action_Gap) * scale) / scale))
+        let padding     = Math.min(metrics.toast_Padding, Math.floor(Math.min(maxWidth, rect.height) * 0.1 * scale) / scale)
+        let spinnerRoom = Math.max(0, maxWidth - 2 * padding - 1)
+        let spinnerSize = Math.min(SpinnerSize, spinnerRoom)
+        let labelX      = padding + spinnerSize + Math.min(metrics.toast_Gap, spinnerRoom - spinnerSize)
+        let textRoom    = Math.max(1, maxWidth - labelX - padding)
         let titleSize   = .label.itf.measureContent({})
-        let titleWide   = Math.ceil(titleSize.x * scale + 1) / scale
-        let rowWidth    = Math.min(maxBody, titleLead + titleWide)
         let hasDetail   = .detail.isLocallyVisible()
-        let detailInset = Math.max(padding, gap * 2)
-        let detailExtra = (detailInset - padding) * 2
-        let detailRoom  = Math.max(1, maxBody - detailExtra)
-        let detailFit   = hasDetail ? .detail.itf.measureContent({detailRoom, 0}) : Math.Point{}
-        let detailWide  = hasDetail ? Math.ceil(detailFit.x * scale + 1) / scale + detailExtra : 0
-        let bodyWidth   = Math.min(maxBody, Math.max(rowWidth, detailWide))
+        let detailFit   = hasDetail ? .detail.itf.measureContent({textRoom, 0}) : Math.Point{}
+        let textWidth   = Math.min(textRoom, Math.ceil(Math.max(titleSize.x, detailFit.x) * scale + 1) / scale)
 
         // Word wrapping depends on the width the label actually receives. Measure again at that
         // width and round the height out to a physical pixel before placing the two lines.
-        let detailWidth  = Math.max(1, bodyWidth - detailExtra)
-        let detailSize   = hasDetail ? .detail.itf.measureContent({detailWidth, 0}) : Math.Point{}
+        let detailGap    = hasDetail ? metrics.infoSheet_LineGap : 0
+        let detailSize   = hasDetail ? .detail.itf.measureContent({textWidth, 0}) : Math.Point{}
         let titleHeight  = Math.ceil(titleSize.y * scale) / scale
         let detailHeight = Math.ceil(detailSize.y * scale) / scale
-        let rowHeight    = Math.max(SpinnerSize, titleHeight)
-        let detailTop    = padding + rowHeight + gap
-        let width        = bodyWidth + 2 * padding
-        let height       = hasDetail ? detailTop + detailHeight + Math.max(padding, gap) : rowHeight + 2 * padding
-        let rowX         = padding + (bodyWidth - rowWidth) * 0.5
+        let textHeight   = titleHeight + detailGap + detailHeight
+        let bodyHeight   = Math.max(spinnerSize, textHeight)
+        let titleY       = padding + (bodyHeight - textHeight) * 0.5
+        let width        = labelX + textWidth + padding
+        let height       = bodyHeight + 2 * padding
         let x            = (rect.width - width) * 0.5
         let y            = (rect.height - height) * 0.5
 
         .setPosition(rect, computeLayout: false)
         .card.setPosition({x, y, width, height}, computeLayout: false)
-        .spinner.setPosition({rowX, padding + (rowHeight - SpinnerSize) * 0.5, SpinnerSize, SpinnerSize}, computeLayout: false)
-        .label.setPosition({rowX + titleLead, padding, Math.max(1, rowWidth - titleLead), rowHeight}, computeLayout: false)
+        .spinner.setPosition({padding, padding + (bodyHeight - spinnerSize) * 0.5, spinnerSize, spinnerSize}, computeLayout: false)
+        .label.setPosition({labelX, titleY, textWidth, titleHeight}, computeLayout: false)
         if hasDetail
         {
-            .detail.setPosition({detailInset, detailTop, detailWidth, detailHeight}, computeLayout: false)
+            .detail.setPosition({labelX, titleY + titleHeight + detailGap, textWidth, detailHeight}, computeLayout: false)
         }
     }
 

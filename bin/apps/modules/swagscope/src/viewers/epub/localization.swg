@@ -23,7 +23,7 @@ struct Texts
     ui_PrintPage:           string = "Print page %"
     ui_Previous:            string = "Previous Chapter"
     ui_Next:                string = "Next Chapter"
-    ui_Preparing:           string = "Preparing book…"
+    ui_Preparing:           string = "Preparing book"
     ui_CoverSubstitute:     string = "Showing the book’s declared cover image in place of its SVG cover."
     ui_CoverUndeclared:     string = "This SVG cover needs a declared cover image."
     ui_CoverMissing:        string = "The cover image declared by this book is missing."

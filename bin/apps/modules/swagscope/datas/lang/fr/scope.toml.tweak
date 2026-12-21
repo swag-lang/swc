@@ -1,5 +1,5 @@
 ui_Structure    Structure TOML
-ui_Preparing    Lecture du TOML…
+ui_Preparing    Lecture du TOML
 ui_Empty        Aucune table ni clé.
 ui_Path         Chemin TOML
 ui_CopyPath     Copier le chemin TOML

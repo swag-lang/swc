@@ -6,7 +6,7 @@ using Core, Gui
 struct Texts
 {
     ui_Structure:   string = "JSON Structure"
-    ui_Preparing:   string = "Reading JSON…"
+    ui_Preparing:   string = "Reading JSON"
     ui_Pointer:     string = "JSON Pointer"
     ui_Root:        string = "Root"
     ui_CopyPointer: string = "Copy JSON Pointer"

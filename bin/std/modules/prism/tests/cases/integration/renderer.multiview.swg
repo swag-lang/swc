@@ -59,3 +59,46 @@ using Core.Math
     Swag.require(image.pixelColor(35, 14).b == 255 and image.pixelColor(35, 14).g == 0)
     Swag.require(device.stats().stateMismatches == 0)
 }
+
+// A second view adds reflection variants without taking ownership of the first
+// view's pipelines or borrowing its view buffer. Destroying the first keeps both paths live.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not ScreenSpaceLighting.supports(gpu.features())
+    {
+        return
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    var scene = texturedSquares(1, {})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 64, height: 48})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    var settings = RenderSettings{samples: 1}
+    settings.screenSpace.enabled = true
+    settings.screenSpace.occlusion.enabled = true
+    settings.screenSpace.reflections.enabled = false
+    var request: [1] RenderView = [{view: renderer.createView(), camera: camera, target: target, settings: settings}]
+    let first = request[0].view
+    expect renderer.renderViews(ref world, request)
+    let hzb = renderer.screenSpace.hzbPipeline.id
+    let ao = renderer.screenSpace.gtaoPipeline.id
+    Swag.require(hzb != 0 and ao != 0)
+    request[0].view = renderer.createView()
+    request[0].settings.screenSpace.reflections.enabled = true
+    expect renderer.renderViews(ref world, request)
+    let trace = renderer.screenSpace.tracePipelines[0].id
+    Swag.require(trace != 0 and renderer.screenSpace.hzbPipeline.id == hzb)
+    renderer.destroyView(first)
+    expect renderer.renderViews(ref world, request)
+    Swag.require(renderer.screenSpace.gtaoPipeline.id == ao and renderer.screenSpace.tracePipelines[0].id == trace)
+    Swag.require(device.stats().stateMismatches == 0)
+}

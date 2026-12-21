@@ -336,6 +336,33 @@ struct TracedShadowConstants
     extra: [4] u32
 }
 
+// Only the active renderer owns these immutable pipelines. Logical views exchange
+// their histories and descriptors without taking the pipelines with them.
+struct ScreenSpacePipelines
+{
+    hzbPipeline:             PipelineHandle
+    gtaoPipeline:            PipelineHandle
+    temporalPipelines:       [4] PipelineHandle
+    cutPipeline:             PipelineHandle
+    opaqueCopyPipeline:      PipelineHandle
+    guidePipeline:           PipelineHandle
+    fogPipelines:            [8] PipelineHandle     // Column depths and the two fog paths selected by the slice budget.
+    fogComposePipeline:      PipelineHandle     // Full-screen blend of the volumetric fog over the opaque scene.
+    tracePipelines:          [2] PipelineHandle     // Reflections, then diffuse light.
+    resolvePipelines:        [2] PipelineHandle
+    debugPipeline:           PipelineHandle
+    depthCopyPipeline:       PipelineHandle
+    antiAliasingPipeline:    PipelineHandle
+    gatherPipeline:          PipelineHandle
+    gatherPlacementPipeline: PipelineHandle
+    gatherRefreshPipeline:   PipelineHandle
+    gatherFilterPipeline:    PipelineHandle
+    worldGatherPipeline:     PipelineHandle
+    verifyPipeline:          PipelineHandle
+    tracedOcclusionPipeline: PipelineHandle
+    tracedShadowPipeline:    PipelineHandle
+}
+
 // The screen-space half of the renderer's indirect lighting (std.prism.023): ambient occlusion
 // with bent normals, stochastic reflections and diffuse light traced through a hierarchical
 // depth, each denoised over space and time.
@@ -373,17 +400,10 @@ struct TracedShadowConstants
 #[Swag.NoCopy]
 struct ScreenSpaceLighting
 {
+    using pipelines:         ScreenSpacePipelines
     prepared:                bool
-    hzbPipeline:             PipelineHandle
-    gtaoPipeline:            PipelineHandle
-    temporalPipelines:       [4] PipelineHandle
-    cutPipeline:             PipelineHandle
-    opaqueCopyPipeline:      PipelineHandle
-    guidePipeline:           PipelineHandle
-    fogPipelines:            [8] PipelineHandle     // Column depths and the two fog paths selected by the slice budget.
     fogDispatches:           [5] ScreenDispatch
     fogFrame:                FogFrame           // The fog of the frame declared before its injection.
-    fogComposePipeline:      PipelineHandle     // Full-screen blend of the volumetric fog over the opaque scene.
     fogCompose:              FogComposePass
     fogClock:                Time.Stopwatch         // Time since the previous fogged frame, which the wind moves the medium by.
     fogDrift:                Vector3                // Distance the wind has carried the medium's noise.
@@ -393,11 +413,6 @@ struct ScreenSpaceLighting
     fogVolumeEntry:          Descriptor             // Its descriptor in the buffer table.
     fogVolumeCapacity:       u64                    // Bytes of the buffer.
     fogVolumeTexels:         Array!{Vector4}        // The fog volumes as uploaded.
-    tracePipelines:          [2] PipelineHandle     // Reflections, then diffuse light.
-    resolvePipelines:        [2] PipelineHandle
-    debugPipeline:           PipelineHandle
-    depthCopyPipeline:       PipelineHandle
-    antiAliasingPipeline:    PipelineHandle
     nearestSampler:          SamplerHandle
     linearSampler:           SamplerHandle
     nearest:                 Descriptor
@@ -422,20 +437,12 @@ struct ScreenSpaceLighting
     probes:                  ScreenProbes          // Probe volume that lights diffuse ray hits, set each frame; none by default.
     occlusionTracing:        ScreenTracing         // The traced scene the ambient occlusion traces, set each frame; none by default.
     gatherTracing:           ScreenTracing
-    gatherPipeline:          PipelineHandle
-    gatherPlacementPipeline: PipelineHandle
-    gatherRefreshPipeline:   PipelineHandle
-    gatherFilterPipeline:    PipelineHandle
-    worldGatherPipeline:     PipelineHandle
     worldGatherCache:        BufferHandle
     worldGatherDescriptor:   Descriptor
     surfaceCache:            BufferHandle     // Light at the surfaces the gather meets, by world cell, kept from frame to frame.
     surfaceEntry:            Descriptor
     surfaceFrame:            u32
-    verifyPipeline:          PipelineHandle
     diagnostics:             GraphResource
-    tracedOcclusionPipeline: PipelineHandle
-    tracedShadowPipeline:    PipelineHandle
     shadowToward:            Vector3     // Direction toward the light of the previous traced shadow, whose history a move of the light drops.
 }
 
@@ -698,8 +705,15 @@ impl ScreenSpaceLighting
             return
         }
 
-        .hzbPipeline = try compute(device, "hzb.comp", cast(string, HzbSource))
-        .cutPipeline = try compute(device, "cut.comp", cast(string, CutSource))
+        if not .hzbPipeline.id
+        {
+            .hzbPipeline = try compute(device, "hzb.comp", cast(string, HzbSource))
+        }
+
+        if not .cutPipeline.id
+        {
+            .cutPipeline = try compute(device, "cut.comp", cast(string, CutSource))
+        }
 
         .nearestSampler = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, magFilter: .Nearest, minFilter: .Nearest, mipFilter: .Nearest})
         .linearSampler  = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge})
@@ -892,11 +906,6 @@ impl ScreenSpaceLighting
     // Releases common and optional pipelines.
     mtd release(device: IDevice)
     {
-        if not .prepared
-        {
-            return
-        }
-
         func releaseOptional(device: IDevice, pipeline: *PipelineHandle)
         {
             if pipeline.id
@@ -906,8 +915,8 @@ impl ScreenSpaceLighting
             }
         }
 
-        device.destroyPipeline(.hzbPipeline)
-        device.destroyPipeline(.cutPipeline)
+        releaseOptional(device, ref .hzbPipeline)
+        releaseOptional(device, ref .cutPipeline)
         for ref pipeline in .fogPipelines
         {
             releaseOptional(device, pipeline)
@@ -939,6 +948,12 @@ impl ScreenSpaceLighting
 
         releaseOptional(device, ref .debugPipeline)
         releaseOptional(device, ref .depthCopyPipeline)
+        // The default view may never have drawn, while a logical view built the pipelines.
+        if not .prepared
+        {
+            return
+        }
+
         device.destroyDescriptor(.nearest)
         device.destroyDescriptor(.linear)
         device.destroyDescriptor(.viewDescriptor)

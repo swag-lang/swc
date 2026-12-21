@@ -414,6 +414,7 @@ private impl Renderer
     mtd enterView(request: *const RenderView, state: *RenderViewState) fail
     {
         swap(ref .viewState, state)
+        swap(ref .screenSpace.pipelines, ref state.screenSpace.pipelines)
         swap(ref .graph.history, ref .viewState.histories)
         .activeView  = request.view
         .settings    = request.settings
@@ -471,5 +472,6 @@ private impl Renderer
         .enteredView      = {}
         swap(ref .graph.history, ref .viewState.histories)
         swap(ref .viewState, state)
+        swap(ref .screenSpace.pipelines, ref state.screenSpace.pipelines)
     }
 }

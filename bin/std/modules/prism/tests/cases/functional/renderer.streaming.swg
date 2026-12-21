@@ -39,7 +39,8 @@ const LevelBytes = 262_144_u64
 
     let cook           = TextureCook.create(true, .Rgba8, linearLight: true)
     let cooked         = expect cook.cook(image)
-    let middle: [8] u8 = [188, 188, 188, 1, 32, 96, 192, 255]
+    // The two boxes have source weights (2, 2, 1) and (1, 2, 2) over five.
+    let middle: [8] u8 = [170, 174, 188, 51, 171, 182, 220, 153]
     Swag.require(cooked.levels.count == 3)
     Swag.require(cooked.levels[0].toSlice() == pixels)
     Swag.require(cooked.levels[1].toSlice() == middle)
@@ -896,4 +897,25 @@ const LevelBytes = 262_144_u64
     streaming.images[3].demand = UnseenDemand
     streaming.prepareReads(Swag.U64.Max)
     Swag.require(planner.mapped.count == 4 and planner.mapped[0] == 1 and planner.mapped[1] == 2)
+}
+
+// The last texel occupies a fifth of the level, along either axis.
+#test
+{
+    for vertical in [false, true]
+    {
+        var image = Pixel.Image.create(vertical ? 1 : 5, vertical ? 5 : 1, .RGBA8)
+        for ref byte, index in image.pixels
+        {
+            deref byte = index >= 16 ? 255 : 0
+        }
+
+        let first = halve(ref image, null)
+        let last = halve(ref first, null)
+        for channel in 4
+        {
+            Swag.require(first.pixels[channel] == 0 and first.pixels[4 + channel] == 102)
+            Swag.require(last.pixels[channel] == 51)
+        }
+    }
 }

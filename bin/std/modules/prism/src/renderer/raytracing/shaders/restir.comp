@@ -228,7 +228,7 @@ float evaluateSample(TraceSurface s, vec3 wo, uint light, vec2 barycentrics, out
     float diffuse = traceTriangleNear(light, s.geometric, a, ab, ac)
                   ? traceTriangleLight(vec3(0), s.normal, a, a + ab, a + ac, traceEmissive(light * 5u).w)
                   : receiver * spread / TracePi;
-    contribution = (albedo * diffuse + specular * spread) * traceEmissiveRadiance(light, w);
+    contribution = (albedo * diffuse + specular * spread) * traceEmissiveRadiance(light, w, true);
     return traceLuminance(contribution);
 }
 
@@ -366,15 +366,6 @@ void filterLight(uvec2 pixel, uint index, vec3 eye)
     }
 
     // The present light around the pixel, its mean and its spread.
-    vec3 origin, center, right, down;
-    traceCameraRay(vec2(pixel) + 0.5, origin, center);
-    traceCameraRay(vec2(pixel) + vec2(1.5, 0.5), origin, right);
-    traceCameraRay(vec2(pixel) + vec2(0.5, 1.5), origin, down);
-    right /= dot(right, center);
-    down  /= dot(down, center);
-    right -= center;
-    down  -= center;
-
     vec3  sum    = vec3(0.0);
     vec2  levels = vec2(0.0);     // Luminance and its square.
     float total  = 0.0;
@@ -417,13 +408,13 @@ void filterLight(uvec2 pixel, uint index, vec3 eye)
         ivec2 last  = max(at, ivec2(pixel) - step);
         if (any(lessThan(first, ivec2(0))) || any(greaterThanEqual(last, ivec2(passParams.xy))))
             continue;
-        uvec4 other = restirRecord(passExtra.z, uint(at.y) * passParams.x + uint(at.x));
-        if (other.y == NoSurface || dot(s.normal, unpackDirection(other.y)) < 0.9)
+        uint neighbor = uint(at.y) * passParams.x + uint(at.x);
+        vec3 position, normal;
+        if (!loadReceiver(passTables.x, neighbor, position, normal) || dot(s.normal, normal) < 0.9)
             continue;
-        vec3 position = eye + normalize(center + right * float(step.x) + down * float(step.y)) * uintBitsToFloat(other.z);
         if (abs(dot(position - s.position, s.normal)) > limit)
             continue;
-        vec3 light = traceUnpackLight(other.x);
+        vec3 light = traceUnpackLight(restirRecord(passExtra.z, neighbor).x);
         float level = traceLuminance(light);
         sum    += light;
         levels += vec2(level, level * level);
@@ -583,7 +574,7 @@ void main()
 
         finishReservoir(r);
 
-        shaded.w = length(s.position - eye);
+        shaded.w = 1.0;
         if (r.W > 0.0)
         {
             evaluateSample(s, wo, r.light, r.barycentrics, contribution, toLight, distance);
@@ -596,5 +587,5 @@ void main()
         shaded.rgb = vec3(0.0);
     bool covered = shaded.w >= 0.0;
     restirRecord(passTables.y, index) = uvec4(covered ? tracePackLight(shaded.rgb / lightReflectance(s), 0.5) : 0u,
-                                              covered ? packDirection(s.normal) : NoSurface, floatBitsToUint(shaded.w), 0u);
+                                              0u, 0u, 0u);
 }

@@ -967,19 +967,20 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   geometry under the existing mandatory-tail rules.
 - Related: std.prism.geometry.001, std.prism.streaming.001
 
-### std.prism.streaming.011 — Apply mesh budget changes through service-only streaming
+### std.prism.streaming.011 — Apply residency budget changes through service-only streaming
 
-- Evidence: `setMeshMemoryBudget` changes the cap without marking a new
-  mesh plan pending. With the Vulkan scheduler, `streamingNeedsService`
-  checks mesh reads, headers and ready deliveries but omits capture,
-  pending plan work and unapplied results. A settled renderer can report
-  idle as soon as its budget is lowered, leaving finer levels resident
-  until another frame is drawn.
-- Next: lower the budget of a settled Vulkan scene and drive only
-  `serviceStreaming`. Track changed budgets and unfinished replan work
-  until the currently applicable admission and eviction results are applied.
-- Done when: service-only operation retires fine levels down to the new
-  budget, retains the mandatory base and returns idle after settling.
+- Evidence: neither `setMeshMemoryBudget` nor
+  `setImageMemoryBudget` marks its planner pending.
+  The Vulkan service check tests read and delivery work, but a
+  lowered cap on settled geometry or images can leave it idle
+  with fine levels still resident. For meshes it also omits
+  capture, pending plan work and unapplied results.
+- Next: lower each budget separately in a settled Vulkan scene
+  and drive only `serviceStreaming`. Track changed budgets and
+  unfinished plans until their applicable eviction results land.
+- Done when: service-only operation retires fine levels down to
+  the applicable budgets, retains mandatory bases and reaches
+  idle after settling.
 - Related: std.prism.streaming.003
 
 ### std.prism.streaming.012 — Bound slot snapshots while the world handoff is blocked
@@ -1243,3 +1244,92 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   replaces its placeholder and both upload paths agree under
   minification.
 - Related: std.prism.streaming.001, std.prism.streaming.003
+
+### std.prism.streaming.030 — Keep urgent memory trim active across busy planner passes
+
+- Evidence: a denied visible base upload sets `streamTrim` so the
+  next image plan trims optional detail. If the image planner is
+  still busy, the next boundary can pump only meshes and clear
+  that flag without retrying the image. When the trimmed image
+  plan arrives, admission compares its zero budget with the normal
+  budget and discards the trim.
+- Next: hold the image worker across an intervening mesh-only
+  service pass after a denied tail upload. Track the trim request
+  until its drop work is applied or the denied upload is no longer
+  needed.
+- Done when: temporary planner contention does not cancel pending
+  reclamation, and the visible tail can use the space once its
+  retirements complete.
+- Related: std.prism.streaming.003, std.prism.streaming.021
+
+### std.prism.streaming.031 — Validate the demand policy on completed image plans
+
+- Evidence: an image plan built by `serviceStreaming` with
+  `viewDemandOnly` disabled can select detail for images that no
+  view samples. `takeImagePlan` accepts the result by budget
+  alone. When the next service call or draw enables view-only
+  demand, that earlier off-screen detail can still be uploaded.
+- Next: switch from background prefetch to view-only service while
+  a plan is in flight. Validate the plan's policy before admitting
+  raises and requests, and keep the visible tail as a control.
+- Done when: view-only admission uses the current policy and still
+  publishes eligible data from a matching plan.
+- Related: std.prism.streaming.003
+
+### std.prism.streaming.032 — Recover fine classic levels after an in-memory cook loses residency
+
+- Evidence: when a cooked pack cannot be reopened,
+  `keepCookedLevels` marks the mesh packless and leaves its existing
+  GPU levels drawable. The budget planner can still evict its fine
+  levels. On returning near the mesh, packless demand is limited to
+  the remaining resident level and no reopen or recook is attempted.
+- Next: force a cooked mesh to retain its in-memory levels without
+  a readable pack. Apply budget pressure, then restore room at the
+  same near view. Protect unrecoverable levels or add a demand-
+  driven recook with bounded retries.
+- Done when: the mesh can regain its earlier detail after pressure
+  subsides, or the necessary levels are explicitly kept and charged.
+- Related: std.prism.geometry.014, std.prism.streaming.022
+
+### std.prism.streaming.033 — Honor a zero-priority pause for partially resident meshes
+
+- Evidence: `MeshStreaming.setPriority` pauses header, whole and
+  level requests but leaves the `Resident` stage unchanged. A
+  nonpaged cook can enter that stage after publishing only coarse
+  levels. When the camera approaches, the next plan can reopen
+  the pack for finer levels despite the zero priority.
+- Next: pause a partially resident nonpaged mesh, move the view
+  closer and keep budget available. Verify that lookup, reads and
+  finer publication resume only after raising its priority.
+- Done when: a paused mesh stays drawable at its held levels
+  without starting new work while its priority is zero.
+- Related: std.prism.streaming.001, std.prism.streaming.032
+
+### std.prism.streaming.034 — Keep the drawable fallback after a failed pack reopen
+
+- Evidence: a cold paged mesh cook can publish a classic proxy
+  before reopening the new pack. Invalid headers go through
+  `rejectPack`, which keeps that proxy on reopen. A read failure
+  is sent straight to `recook`, so repeated reopen failures can
+  repeatedly cook and replace the same usable fallback.
+- Next: inject a one-shot and a persistent failure between pack
+  lookup and header delivery after a successful cold cook.
+  Route failed reads through the reopen fallback policy.
+- Done when: a persistent error cannot cause unbounded recooks,
+  and the coarsest drawable level survives while recovery is tried.
+- Related: std.prism.geometry.014, std.prism.streaming.032
+
+### std.prism.streaming.035 — Retain intermediate classic levels within the recent-demand window
+
+- Evidence: the classic planner keeps one finest level and its
+  age. If level 0 was needed on plan 0, level 1 on plan 110 and
+  level 2 when level 0 expires, it replaces the retained level
+  directly with level 2. Level 1 can be evicted even with ample
+  budget, although its own demand is still recent.
+- Next: exercise this sequence at the 120-plan boundary.
+  Track last demand by resident level or use a bounded window
+  that preserves intermediate requests.
+- Done when: expiration releases level 0 alone, level 1 remains
+  eligible until its own age or budget pressure, and retention
+  alone does not reread an already evicted level.
+- Related: std.prism.streaming.001, std.prism.streaming.022

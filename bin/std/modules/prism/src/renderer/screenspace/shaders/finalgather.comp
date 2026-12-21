@@ -171,7 +171,7 @@ void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
         // A polished metal mirrors the ray in proportion to the light it mirrors. The ray then also
         // brings the emission it meets, which no direct light holds.
         s = traceSurface(hit, direction, false, 0.02 * hit.t);
-        float polish   = gatherPolish(s);
+        float polish   = s.unlit ? 0.0 : gatherPolish(s);
         bool  mirrored = polish > 0.0 && traceNext(random) < polish;
         if (mirrored)
         {

@@ -460,7 +460,7 @@ bool traceAlphaRejects(uvec4 placement, uvec4 primitive, uint flags, uvec4 trian
 #ifdef TRACE_RESTIR_HISTORY
     // The camera fallback recovers the opaque material behind composited
     // layers. Shadow rays still sample blend coverage as usual.
-    if (!anyHit && passExtra.w != 0u && (flags & TraceMaterialBlended) != 0u)
+    if (!anyHit && (flags & TraceMaterialBlended) != 0u)
         return true;
 #endif
     vec2 coverage = traceAlphaCoverage(primitive, flags, triangle.xyz, weights);

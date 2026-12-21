@@ -90,6 +90,7 @@ struct EnvironmentRecord
 #[Swag.NoCopy]
 struct Environment
 {
+    contentKey:       u64               // Stable across descriptor changes and independent of recycled texture slots.
     device:           maybe IDevice     // Null for an environment that holds nothing.
 
     public

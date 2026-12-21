@@ -2554,23 +2554,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   cascade placement and visible masked surfaces still contribute.
 - Related: std.prism.gi.031
 
-### std.prism.gi.086 — Detect panorama changes when Vulkan reuses a radiance handle
-
-- Evidence: the probe lighting revision uses the radiance
-  texture ID to avoid depending on the bound descriptor.
-  Vulkan recycles that ID after environment eviction. If the
-  outgoing panorama is evicted and a second replacement takes
-  its ID before the next draw, the old probe history can
-  survive the content change at equal intensity and rotation.
-- Next: warm five distinct panoramas, revisit the oldest and
-  settle the probes. Set two new panoramas without drawing in
-  between and exercise a reused radiance slot. Track content
-  or allocation generation across the switch.
-- Done when: new panorama content changes the lighting stamp
-  even with the same handle, and rebinding the same panorama
-  across views leaves the stamp stable.
-- Related: std.prism.gi.030, std.prism.gi.033
-
 ### std.prism.gi.087 — Detect changing view textures that dominate a reflection footprint
 
 - Evidence: the SSR resolve tests reactive coverage separately
@@ -2622,21 +2605,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   progresses across the fade.
 - Related: std.prism.geometry.027, std.prism.gi.030
 
-### std.prism.gi.090 — Keep the ReSTIR receiver behind alpha-blended surfaces without a G-buffer
-
-- Evidence: the primary receiver ray skips alpha-blended
-  geometry only when ReSTIR has a G-buffer. ReSTIR can also
-  run without screen-space lighting. Its ray can then stop at
-  a blended panel, and the opaque receiver behind it rejects
-  the resulting emissive lighting on depth mismatch.
-- Next: use a translucent panel in front of a wall lit by an
-  off-camera emitter. Compare the opaque contribution with
-  and without a G-buffer and account for the panel's opacity
-  in the final composite.
-- Done when: both configurations retain the same emissive
-  lighting on the wall under the panel.
-- Related: std.prism.gi.023
-
 ### std.prism.gi.091 — Preserve emissive lighting when ReSTIR exceeds a device's buffer range
 
 - Evidence: the renderer disables the entire emissive pass
@@ -2667,21 +2635,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: sparse receivers lose the outgoing color promptly
   and retain effective denoising when lighting is steady.
 - Related: std.prism.gi.023, std.prism.gi.044
-
-### std.prism.gi.093 — Keep unlit hits out of final-gather mirror transport
-
-- Evidence: final-gather cache refresh can follow a mirror ray
-  before checking if the first hit is unlit. An unlit green
-  panel with metallic factor one and roughness zero can reflect
-  a black sky into the cache instead of contributing green.
-  The uncached first hit uses the unlit base color directly.
-- Next: compare otherwise identical unlit panels of roughness
-  zero and 0.3 in a black environment. Handle the first unlit
-  hit before choosing a reflection and retain the unlit check
-  for the material hit by a valid reflection.
-- Done when: unlit color reaches the cache independently of
-  metallic and roughness parameters and lit metals still reflect.
-- Related: std.prism.gi.026, std.prism.gi.029
 
 ### std.prism.gi.094 — Reproject glossy-glass history across crop size changes
 

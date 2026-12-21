@@ -39,6 +39,7 @@ impl Renderer
         let baked = Memory.new!{Environment}()
         defer #fail Memory.delete(baked)
         deref baked = try .baker.bake(image, options)
+        baked.contentKey = key
         if .environments.count > Kept
         {
             .discardEnvironment(.environments[0].environment)
@@ -68,6 +69,7 @@ impl Renderer
                 let baked = Memory.new!{Environment}()
                 defer #fail Memory.delete(baked)
                 deref baked = try .baker.bakeImage(image, SolarOptions, false)
+                baked.contentKey = Hash.xxHash64(image.pixels.toSlice())
 
                 .discardEnvironment(.solarEnvironment)
                 .solarEnvironment = baked

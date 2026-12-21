@@ -509,9 +509,9 @@ impl GlobalIllumination
         let lights             = Swag.makeSlice(cast([*] const u8, cast(*const void, scene.punctual.toSlice().buffer)), scene.punctual.count * #sizeof(TracedLight))
         let worldToEnvironment = Swag.makeSlice(cast([*] const u8, ref scene.frame.environmentRotation), #sizeof(Matrix4x4))
         // Descriptor slots change when another view binds its own sky.
-        // Only the radiance resource, intensity and rotation affect the probes.
-        let cube = scene.environmentShown ? scene.environmentShown.radiance.texture.id : 0_u32
-        let sky: [2] u32 = [cube, cast #bit (u32, scene.frame.environment.x)]
+        // The device may recycle a discarded panorama's texture slot.
+        let cube = scene.environmentShown ? scene.environmentShown.contentKey : 0_u64
+        let sky: [2] u64 = [cube, cast(u64, cast #bit (u32, scene.frame.environment.x))]
         let environment = Swag.makeSlice(cast([*] const u8, ref sky), #sizeof(sky))
         let geometry           = Swag.makeSlice(cast([*] const u8, ref scene.revision), #sizeof(u64))
         let instances          = scene.instances.toSlice()

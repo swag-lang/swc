@@ -285,3 +285,37 @@ acting on an entry that proposes a boundary change.
   quadratically, and a priority change reaches every queued
   dependency that needs it.
 - Related: std.prism.streaming.050
+
+### std.assets.011 — Skip cancelled file-lane reads that have not started
+
+- Evidence: the loader checks cancellation before submitting
+  a group to the source. A threaded file lane queues that
+  group and performs its reads without another check. When a
+  camera turn abandons ranges already in the lane's FIFO,
+  those reads still consume I/O and loader slots before a
+  newly visible mesh can proceed.
+- Next: hold the first read in a one-lane batch, cancel the
+  later reads and request a different visible mesh. Let the
+  source skip cancelled work before the physical read and
+  publish a completion that frees each reserved slot once.
+- Done when: the newly visible base can advance without the
+  cancelled reads reaching storage, and a read that already
+  started retains its destination until I/O finishes.
+- Related: std.prism.streaming.085, std.prism.streaming.147
+
+### std.assets.012 — Keep recently read files in the streaming handle cache
+
+- Evidence: threaded file lanes return an open-file hit
+  without promoting it and evict from the oldest opening.
+  The Linux ring cache similarly closes the first idle file
+  in opening order. A frequently read scene file can be
+  closed and reopened while less recently read packs stay
+  open.
+- Next: fill one lane's cache, read the first file again,
+  open one more and read the first file a third time. Compare
+  opens and latency in a mixed scene and pack workload.
+  Update recency without changing reopening semantics or
+  closing handles with I/O in flight.
+- Done when: the recently read file survives bounded handle
+  pressure and stale or replaced files are still reopened.
+- Related: std.prism.streaming.047

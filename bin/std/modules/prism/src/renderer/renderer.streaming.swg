@@ -500,7 +500,43 @@ internal impl Renderer
         return true
     }
 
-    mtd publishStreaming(profiler: *FrameProfiler, viewDemandOnly: bool) fail
+    // The first interactive draw has no previous frame to cover a missing
+    // mesh. Pump the already requested base geometry while the material
+    // workers run, without waiting for finer levels or texture residency.
+    mtd primeViewGeometry() fail
+    {
+        if not .meshStreaming or not .streamScheduler or not .streamOnUpload
+        {
+            return
+        }
+
+        let meshes = .meshStreaming
+        let start = Time.monotonicMilliseconds()
+        while Time.monotonicMilliseconds() - start < 3000
+        {
+            var pending = false
+            for index in meshes.active.items
+            {
+                let mesh = ref meshes.meshes[index]
+                if not mesh.whole and mesh.resident >= mesh.levels.count and
+                   (mesh.stage == .Header or mesh.stage == .Whole or mesh.stage == .Levels)
+                {
+                    pending = true
+                    break
+                }
+            }
+
+            if not pending or .streamTrim
+            {
+                return
+            }
+
+            try .publishStreaming(ref .frameProfiler, true, priming: true)
+            Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+        }
+    }
+
+    mtd publishStreaming(profiler: *FrameProfiler, viewDemandOnly: bool, priming = false) fail
     {
         let streaming = profiler.beginJob("streaming")
         defer profiler.endJob(streaming)
@@ -564,6 +600,11 @@ internal impl Renderer
             let pump = profiler.beginJob("stream pump", streaming)
             defer profiler.endJob(pump)
             try .admitStreaming(.imageStreaming, .meshStreaming, capped: false, viewDemandOnly: viewDemandOnly or not .streamOnUpload, budget: budget)
+        }
+
+        if priming
+        {
+            return
         }
 
         if .rayScene.uploaded

@@ -238,6 +238,7 @@ internal impl ViewOutput
         .hudState.updateWarnings(ref view.hud, memory, Time.monotonicMilliseconds())
         .hudState.updateReadings(ref view.hud, ref record.stats, memory, record.resolution, record.failure.isEmpty())
         view.publishMemory(memory, ref .hudState.budgets)
+        reportViewGeometry(ref view.activity, memory.meshVisible, memory.meshMissing)
         view.publishVirtualShadows(renderer.shadows.virtual.stats)
         reportViewShaders(ref view.activity, shaderCompileCount(renderer.device), .shaderBase)
         let images = renderer.imageStreaming ? renderer.imageStreaming.loader.stats() : Streaming.LoaderStats{}

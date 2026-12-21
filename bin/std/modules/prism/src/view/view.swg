@@ -166,8 +166,8 @@ impl View
     //
     // With `sharedFrames`, requests prefer GPU images for [[Prism.View.takeSharedFrame]] and
     // fall back to [[Prism.View.takeFrame]] when the device cannot export them. With
-    // `shaderFallbacks`, interactive frames omit draws whose material pipelines are still
-    // cooking. The draws appear in later frames as the pipelines become available. Interactive
+    // `shaderFallbacks`, interactive frames draw resident meshes with a shared neutral
+    // material until their specialized pipelines are available. Interactive
     // views on software Vulkan also use raster lighting to keep requests responsive. Turn
     // `shaderFallbacks` off to wait for exact material shaders and use all requested lighting.
     // `shaderCompiler` is borrowed until the view closes and may be called on worker threads.

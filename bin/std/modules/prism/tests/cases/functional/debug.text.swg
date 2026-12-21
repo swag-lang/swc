@@ -243,7 +243,7 @@ using Core, Core.Math
     Swag.require(not hud.hasGroup(PrepareGroup) and hud.lineCount(.BottomRight) == 0)
 
     // Each category retains its total across preparation batches until a new scene starts.
-    let labels: [ViewCookKinds] string = ["Shaders", "Environment", "Meshes", "Textures", "Pipelines"]
+    let labels: [ViewCookKinds] string = ["Shaders", "Environment", "Meshes", "Textures", "Visible meshes", "Pipelines"]
     for kind in ViewCook
     {
         resetViewCooks(ref activity)
@@ -280,6 +280,23 @@ using Core, Core.Math
 
     settleViewCooks(ref activity, true)
     Swag.require(not hud.hasGroup(PrepareGroup) and lines.isEmpty())
+}
+
+// Drawable coverage follows the current view even after every mesh has cooked.
+#test
+{
+    var hud: DebugDraw.Hud
+    var log: ViewActivityLog
+    log.hud = ref hud
+    reportViewGeometry(ref log, 199, 77)
+    settleViewCooks(ref log, true)
+    Swag.require(hud.hasGroup(PrepareGroup))
+    let row = ref hud.groups[0].rows[0]
+    Swag.require(row.progress.done == 122 and row.progress.total == 199)
+    reportViewGeometry(ref log, 100, 1)
+    Swag.require(hud.groups[0].rows[0].progress.done == 99)
+    reportViewGeometry(ref log, 100, 0)
+    Swag.require(not hud.hasGroup(PrepareGroup))
 }
 
 // An empty streaming queue does not mean the driver has finished preparing materials.

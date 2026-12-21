@@ -371,3 +371,31 @@ func levelsSettled(renderer: *Renderer)->bool
         Swag.require(published == (damage ? 1 : 2), "the primitive is not cooked exactly once")
     }
 }
+
+// A damaged generated page must not hide a successfully decoded primitive.
+#test
+{
+    var files = documentFiles()
+    let path  = writeWavesDocument(ref files, 48, 0.025)
+    let scene = expect Scene.load(path.toString())
+    let shape = ref scene.meshes[0].primitives[0]
+    let streams = GeometryStreams.build(shape)
+    let head = geometryHead(shape, streams)
+    let view = streams.view(shape.indices.toSlice())
+    var dag = MeshPageCook.build(shape, head, view)
+    Swag.require(not dag.parts.isEmpty())
+    for ref part in dag.parts
+    {
+        part.clear()
+    }
+
+    var cooked: CookedMesh
+    Swag.require(not cookMeshHierarchy(ref cooked, dag, head, view))
+    var bytes: Array!{u8}
+    appendCookedMesh(ref bytes, cooked, false)
+    let delivery = expect cookedLevelsOf(bytes.toSlice())
+    Swag.require(not delivery.published and delivery.parts.count == 1)
+    var original: Array!{u8}
+    encodeGeometry(ref original, head, view)
+    Swag.require(delivery.parts[0] == original.toSlice())
+}

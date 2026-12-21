@@ -685,8 +685,8 @@ internal impl MeshStreaming
                 reportViewActivity(activity, .Meshes)
                 reportViewCook(activity, .Meshes, .Started)
                 defer #fail reportViewCook(activity, .Meshes, .Failed)
-                defer #nofail reportViewCook(activity, .Meshes, .Finished)
-                try decodeCookedMesh(context, file, cook, cache)
+                let cooked = try decodeCookedMesh(context, file, cook, cache)
+                reportViewCook(activity, .Meshes, cooked ? .Finished : .Failed)
             }
         }
         else

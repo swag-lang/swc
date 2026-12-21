@@ -2128,21 +2128,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   immediately and a stationary panel still suppresses demand.
 - Related: std.prism.geometry.040, std.prism.streaming.087
 
-### std.prism.streaming.106 — Draw decodable meshes when only their cold cook fails
-
-- Evidence: a cold mesh can decode from its source and fail
-  later in cooked level or cluster construction. That failure
-  enters the same terminal state as a failed source. The raw
-  upload is chosen after an unavailable cook lookup, but the
-  failed cook path never tries it after successful decoding.
-- Next: inject a failure during cluster cooking after a
-  source mesh decodes. Compare with cooking disabled and
-  keep the source geometry usable for a raw fallback.
-- Done when: the mesh stays drawable after a cook-only error,
-  absent or invalid source data still reports failure, and
-  later openings can cook the mesh again.
-- Related: std.prism.streaming.034, std.prism.streaming.100
-
 ### std.prism.streaming.107 — Ignore cancelled image deliveries after the last deactivation
 
 - Evidence: a ready image leaves a notification in the loader

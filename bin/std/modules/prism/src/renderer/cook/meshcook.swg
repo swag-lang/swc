@@ -431,7 +431,8 @@ func encodeLevel(output: *Array!{u8}, source: StreamedGeometry, streams: Geometr
 // `cook` in `cache` when it has a key, and delivers them all: a cooked descriptor, then each
 // level, coarsest first, each starting on a multiple of 16 bytes. A paged primitive cooks its
 // cluster hierarchy, whose cuts are its levels, and publishes the hierarchy alone.
-func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveFile, cook: MeshCook, cache: *Cook.Cache) fail
+// Returns false for a usable source whose hierarchy could not be cooked.
+func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveFile, cook: MeshCook, cache: *Cook.Cache)->bool fail
 {
     var ranges: Array!{[..] const u8}
     for index in context.dependencyCount()
@@ -445,8 +446,14 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
     if cook.paged and MeshPageCook.supports(ref primitive)
     {
         let streams = GeometryStreams.build(ref primitive)
-        dag    = MeshPageCook.build(ref primitive, geometryHead(ref primitive, streams), streams.view(primitive.indices.toSlice()))
-        cooked = try ClusterLevel.cook(dag)
+        let head = geometryHead(ref primitive, streams)
+        let view = streams.view(primitive.indices.toSlice())
+        dag = MeshPageCook.build(ref primitive, head, view)
+        if not cookMeshHierarchy(ref cooked, dag, head, view)
+        {
+            appendCookedMesh(ref context.output, cooked, false)
+            return false
+        }
     }
     else
     {
@@ -460,6 +467,24 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
     }
 
     appendCookedMesh(ref context.output, cooked, published)
+    return true
+}
+
+// Preserve the decoded source as a single lossless level when a cluster
+// page cannot be merged. Never publish that result under a hierarchy key.
+func cookMeshHierarchy(cooked: *CookedMesh, dag: CookedClusterDag, head: StreamedGeometry, view: GeometryView)->bool
+{
+    deref cooked = catch ClusterLevel.cook(dag) orelse CookedMesh{}
+    if not cooked.levels.isEmpty()
+    {
+        return true
+    }
+
+    var source: Array!{u8}
+    encodeGeometry(ref source, head, view)
+    cooked.infos.add(CookedMeshLevel{source.count, cast(u32, view.indices.count), 0})
+    cooked.levels.add(#move source)
+    return false
 }
 
 // Reserve the complete in-memory delivery before copying the coarsest level.

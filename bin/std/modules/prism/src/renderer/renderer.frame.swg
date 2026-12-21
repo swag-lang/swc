@@ -313,6 +313,19 @@ internal impl Renderer
     // preparation began, once the frame before has completed: the passes of that frame read them.
     mtd beginView(world: *const RenderWorld, cameraFrame: *const CameraFrame) fail
     {
+        if let device = .deferredPipelines
+        {
+            if .awaitsInstanceCulling(ref .settings)
+            {
+                .adoptInstanceCullPipelines(device)
+            }
+
+            if .settings.gpuOcclusion and (cameraFrame.gpuCulling or .settings.meshShaders)
+            {
+                .adoptOcclusionPyramid(device)
+            }
+        }
+
         scope
         {
             let environment = .frameProfiler.beginJob("Prepare frame environment")
@@ -518,11 +531,9 @@ private impl Renderer
         // requests need an admission step there even if the idle poll never runs.
         let inFlight = .hasFrameInFlight()
         let serviceAfterHandover = inFlight and (.meshStreaming or .imageStreaming)
-        let cullPending = .deferredPipelines and request.settings.gpuCulling and
-                          not .instanceCullReady.isRaised()
         if not prepareScene and
            not inFlight and
-           (.hasStreamingDemand() or .hasTracedStreamingWork() or cullPending)
+           (.hasStreamingDemand() or .hasTracedStreamingWork() or (not picking and .awaitsInstanceCulling(ref request.settings)))
         {
             discard try .advanceStreaming(ref .frameProfiler, viewDemandOnly)
         }

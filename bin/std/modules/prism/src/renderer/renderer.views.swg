@@ -92,7 +92,14 @@ impl Renderer
         let renderer = me
         let jobs     = ref .frameJobs
         let profiler = ref (unwrap .stateOf(views[0].view)).frameProfiler
-        if .hasStreamingDemand() or .hasTracedStreamingWork()
+        var cullPending = false
+        for ref view in views where .awaitsInstanceCulling(ref view.settings)
+        {
+            cullPending = true
+            break
+        }
+
+        if .hasStreamingDemand() or .hasTracedStreamingWork() or cullPending
         {
             discard try .advanceStreaming(profiler, true)
         }

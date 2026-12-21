@@ -60,6 +60,109 @@ using Core.Math
     Swag.require(device.stats().stateMismatches == 0)
 }
 
+// A resident scene can adopt the GPU culling passes independently of streamed assets.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let features = gpu.features()
+    if not Renderer.supportsInstanceCulling(features) or not features.storageTextures or
+       not features.sampledDepth or not Swag.workerCount()
+    {
+        return
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
+    var scene = texturedSquares(1, {})
+    scene.materials[0] = Material{unlit: true, baseColor: {0.8, 0.3, 0.1, 1}}
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    Swag.require(not renderer.hasStreamingDemand() and not renderer.hasTracedStreamingWork())
+
+    let first  = expect gpu.createTarget({width: 64, height: 48})
+    let second = expect gpu.createTarget({width: 64, height: 48})
+    defer gpu.destroyTarget(first)
+    defer gpu.destroyTarget(second)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    var settings = RenderSettings{toneMapper: .Clamp, samples: 1}
+    settings.shadows.enabled      = false
+    settings.screenSpace.enabled  = false
+    settings.gpuCulling           = false
+    settings.gpuOcclusion         = false
+    var views: [2] RenderView = [
+        {view: renderer.createView(), camera: camera, target: first, settings: settings},
+        {view: renderer.createView(), camera: camera, target: second, settings: settings}]
+
+    Renderer.prepareVisibilityPipelines(device)
+    for 3
+    {
+        expect renderer.renderViews(ref world, views)
+        device.waitForShaderCooks()
+        device.swapCooked()
+    }
+
+    let baseline = expect gpu.readTarget(first)
+    Swag.require(baseline.pixelColor(32, 24).r > 100)
+    for ref view in views
+    {
+        view.settings.gpuCulling = true
+    }
+
+    for 3
+    {
+        expect renderer.renderViews(ref world, views)
+        device.waitForShaderCooks()
+        device.swapCooked()
+    }
+
+    for view in views
+    {
+        Swag.require((unwrap renderer.stateOf(view.view)).gpuCulling.instanced)
+        let image = expect gpu.readTarget(view.target)
+        Swag.require(image.pixels.toSlice() == baseline.pixels.toSlice())
+    }
+
+    var pyramid: maybe *VulkanPreparedPipeline
+    for job in device.preparedJobs where job.compute and job.state.name == "hzb.comp" and job.built
+    {
+        pyramid = job
+        break
+    }
+
+    settings.gpuCulling    = true
+    settings.gpuOcclusion  = true
+    renderer.settings      = settings
+    let pending = unwrap pyramid
+    scope
+    {
+        // Leave the completed build queued while the frame adopts other prepared work.
+        pending.started       = false
+        device.preparedOnPool = PreparedOnPool
+        defer
+        {
+            device.preparedOnPool = 0
+            pending.started = true
+        }
+
+        expect renderer.render(ref world, camera, first, {})
+        Swag.require(renderer.gpuCulling.instanced and not renderer.gpuCulling.occludes)
+        let image = expect gpu.readTarget(first)
+        Swag.require(image.pixels.toSlice() == baseline.pixels.toSlice())
+    }
+
+    let before = device.stats()
+    expect renderer.render(ref world, camera, first, {})
+    Swag.require(renderer.gpuCulling.instanced and renderer.gpuCulling.occludes)
+    let image = expect gpu.readTarget(first)
+    Swag.require(image.pixels.toSlice() == baseline.pixels.toSlice())
+    let after = device.stats()
+    Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+}
+
 // A freshly rendered target used as a masked material's base color must transition for the
 // compute rasterizer, in both phases, even when the visibility pass is its first graphics reader.
 #[Swag.TestTag("integration.renderer.vulkan")]

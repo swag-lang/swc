@@ -519,11 +519,6 @@ internal impl Renderer
         if let device = .deferredPipelines where supportsInstanceCulling(device.caps)
         {
             .adoptInstanceCullPipelines(device)
-            if .instanceCullPipelines[1].isValid()
-            {
-                discard .instanceCullReady.raise()
-            }
-
             if .meshStreaming and .clusterCutFeatures() and not .clusterTables.ready()
             {
                 .clusterTables.adoptPipelines(device)

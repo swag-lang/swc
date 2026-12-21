@@ -1336,24 +1336,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   completes once ready, with no synchronous pipeline build.
 - Related: std.prism.streaming.065, std.prism.streaming.147
 
-### std.prism.geometry.085 — Adopt prepared culling and occlusion in resident views
-
-- Evidence: deferred Vulkan views require `instanceCullReady`
-  before using GPU instance culling. `renderViews` services
-  adoption only while streamed assets or traced work need it.
-  The single-view path does service culling on its own, but
-  it can stop after the frustum pipelines are ready while
-  the depth pyramid shader is still pending. An otherwise
-  resident scene can keep the earlier culling route in either case.
-- Next: render two persistent views of an eagerly uploaded
-  scene with deferred GPU culling. Then use a single view with
-  GPU culling and occlusion and hold just the depth pyramid
-  build until GPU frustum culling is already active. Service
-  each requested stage until it is adopted or has failed.
-- Done when: each route adopts the available pipelines without
-  unrelated streaming work and preserves the earlier drawable
-  route while a later stage is pending.
-
 ### std.prism.geometry.086 — Match the seeded and CPU shadow cuts on Windows
 
 - Evidence: on Windows Release, the rippled grid in

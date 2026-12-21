@@ -1533,6 +1533,12 @@ impl Renderer
         }
     }
 
+    mtd const awaitsInstanceCulling(settings: *const RenderSettings)->bool
+    {
+        return .deferredPipelines and settings.gpuCulling and
+               not .instanceCullReady.isRaised() and supportsInstanceCulling(.device.features())
+    }
+
     // A view whose cull is still cooking keeps the CPU instance list.
     mtd adoptInstanceCullPipelines(device: *VulkanDevice)
     {
@@ -1547,6 +1553,15 @@ impl Renderer
             }
         }
 
+        if .instanceCullPipelines[1].isValid()
+        {
+            discard .instanceCullReady.raise()
+        }
+    }
+
+    // The second phase may finish cooking after the frustum pass is already in use.
+    mtd adoptOcclusionPyramid(device: *VulkanDevice)
+    {
         if device.caps.storageTextures and device.caps.sampledDepth and not .occlusionPyramidPipeline.isValid()
         {
             let source = occlusionPyramidSource()

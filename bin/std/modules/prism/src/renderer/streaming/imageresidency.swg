@@ -811,17 +811,28 @@ internal func coordinateScale(primitive: *const Primitive, set: u32)->f32
     return area > 0 and mapped > 0 ? cast(f32, Math.sqrt(mapped / area)) : 0
 }
 
-// Returns the largest factor by which `transform` scales a length, from its axes.
+// Bounds affine stretch by the Gram row sums as in visibility/shaders/lod.glsl.
+// Normalize before squaring so both tiny and very large axes stay representable.
 internal func largestScale(transform: Matrix4x4)->f32
 {
     let m = transform.m
-    let x  = Vector3{m[0, 0], m[0, 1], m[0, 2]}
-    let y  = Vector3{m[1, 0], m[1, 1], m[1, 2]}
-    let z  = Vector3{m[2, 0], m[2, 1], m[2, 2]}
+    var x = Vector3{m[0, 0], m[0, 1], m[0, 2]}
+    var y = Vector3{m[1, 0], m[1, 1], m[1, 2]}
+    var z = Vector3{m[2, 0], m[2, 1], m[2, 2]}
+    let peak  = Vector3.max(x.absolute(), Vector3.max(y.absolute(), z.absolute()))
+    let scale = Math.max(peak.x, Math.max(peak.y, peak.z))
+    if scale == 0
+    {
+        return 0
+    }
+
+    x /= scale
+    y /= scale
+    z /= scale
     let xy = Math.abs(x.dot(y))
     let yz = Math.abs(y.dot(z))
     let zx = Math.abs(z.dot(x))
-    return Math.sqrt(Math.max(x.dot(x) + xy + zx, Math.max(y.dot(y) + xy + yz, z.dot(z) + yz + zx)))
+    return scale * Math.sqrt(Math.max(x.dot(x) + xy + zx, Math.max(y.dot(y) + xy + yz, z.dot(z) + yz + zx)))
 }
 
 // Returns the textures of an image: one for its color use, one for its data use.

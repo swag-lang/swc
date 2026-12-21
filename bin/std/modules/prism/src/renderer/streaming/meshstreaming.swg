@@ -1821,13 +1821,16 @@ internal impl Renderer
         let levels = .meshLevels.toSlice()[gpu.levelFirst until gpu.levelFirst + gpu.levelCount]
         let scale  = .lodPixels > 0 ? .screenMeasure(world, instance, primitive, .lodEye, .lodDepth, .lodPixels, 1).scale : Swag.F32.Inf
         let key    = (cast(u64, instance) << 32) | primitive
+        let generation = world.generations[instance]
         var result: LevelChoice
         if advance
         {
-            result = .levelFades.advance(key, levels, gpu.levelResident, scale, .meshLevelError)
+            result = .levelFades.advance(key, levels, gpu.levelResident, scale, .meshLevelError, generation)
             .noteDrawnLevel(primitive, result.next != NoLevel ? Math.min(result.level, result.next) : result.level)
         }
-        else if let found = .levelFades.transitions.tryFind(key) where found.value.shown >= gpu.levelResident and found.value.target >= gpu.levelResident
+        else if let found = .levelFades.transitions.tryFind(key) where found.value.generation == generation and
+                                                                       found.value.shown >= gpu.levelResident and
+                                                                       found.value.target >= gpu.levelResident
         {
             result = LevelFades.choiceOf(ref found.value)
         }

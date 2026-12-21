@@ -1820,21 +1820,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   read starts without a separate pump.
 - Related: std.assets.002, std.prism.streaming.038
 
-### std.prism.streaming.077 — Bound handoff application while the producer keeps publishing
-
-- Evidence: each applied world handoff packet frees a slot, so a
-  producer can publish another packet while `receive` is still
-  draining the ready list. The three slots bound queued storage,
-  but one receive can apply an unbounded sequence of successive
-  packets instead of returning to the renderer.
-- Next: synchronize a producer to publish again when each slot
-  becomes free. Apply only the serial prefix available on entry
-  or a bounded slice per receive, including when a full snapshot
-  is followed by deltas.
-- Done when: the first receive returns under sustained publication
-  and subsequent receives still apply every accepted packet in order.
-- Related: std.prism.streaming.001
-
 ### std.prism.streaming.078 — Keep existing placement deltas valid when mounting catalog entries
 
 - Evidence: every batch of regional HLOD descriptors calls
@@ -1850,4 +1835,4 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: attaching a small batch adds work proportional to
   the new catalog rows and actual slot changes, and later handoffs
   render the new meshes with matching bounds.
-- Related: std.prism.streaming.077, std.prism.geometry.042
+- Related: std.prism.geometry.042

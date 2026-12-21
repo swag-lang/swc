@@ -347,15 +347,19 @@ impl WorldHandoff
         return true
     }
 
-    // Applies to `target` every packet published since the last call, in the order they were
-    // published, and returns their number. `target` then draws what the source held at the last
-    // of them, and its own change log names the slots they changed.
+    // Applies up to two published packets to `target` in publication order.
+    //
+    // Returns the number of packets applied. The target holds the state of the last applied
+    // packet, and its change log names the slots that changed.
     //
     // Call it on the thread that renders `target`, while nothing reads `target`.
     mtd receive(target: *RenderWorld)->u64
     {
         var result: u64
-        while true
+
+        // The producer can refill each slot we free. Bound this call by the number of slots
+        // it can have ready at once, with one slot reserved for writing.
+        for .states.count - 1
         {
             var next = 3_u32
             for index in 3_u32 where Swag.atomicLoad(ref .states[index]) == PacketReady
@@ -380,5 +384,7 @@ impl WorldHandoff
             .received += 1
             result    += 1
         }
+
+        return result
     }
 }

@@ -1239,12 +1239,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   level requests but leaves the `Resident` stage unchanged. A
   nonpaged cook can enter that stage after publishing only coarse
   levels. When the camera approaches, the next plan can reopen
-  the pack for finer levels despite the zero priority.
-- Next: pause a partially resident nonpaged mesh, move the view
-  closer and keep budget available. Verify that lookup, reads and
-  finer publication resume only after raising its priority.
-- Done when: a paused mesh stays drawable at its held levels
-  without starting new work while its priority is zero.
+  the pack for finer levels despite the zero priority. A paged
+  mesh has the opposite problem: CPU and GPU cut selection reject
+  its resident pages at zero priority, and the planners can then
+  retire them. It can switch abruptly to a coarser classic level
+  or lose its first drawable root before the classic merge arrives.
+- Next: pause a partially resident nonpaged mesh and approach it
+  with room in the budget. Also pause a paged mesh that is already
+  drawing, with a coarse or pending classic replacement. Separate
+  use of resident pages from demand for new reads and transfers.
+- Done when: a paused mesh keeps its drawable representation
+  at steady budget, starts no new fine work, and resumes normally
+  when its priority is raised.
 - Related: std.prism.streaming.001, std.prism.streaming.032
 
 ### std.prism.streaming.034 — Keep the drawable fallback after a failed pack reopen
@@ -2517,3 +2523,37 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   can advance during slow cache writes, and the paged path
   only reopens a published pack.
 - Related: std.prism.geometry.013, std.prism.streaming.061
+
+### std.prism.streaming.149 — Keep explicitly activated meshes when their last cell leaves
+
+- Evidence: renderer cell references cover demand from every
+  controller, but they omit demand issued directly through
+  `setMeshStreamingActive` and `setImageStreamingActive`.
+  Releasing the last cell deactivates both assets. In a native
+  Release reproduction, removing a hidden cell dropped the
+  mesh's draw and its BaseColor while the explicitly activated
+  instance remained in the same world. Both stayed absent
+  across subsequent frames until explicit reactivation.
+- Next: track direct activation and cell ownership separately
+  and update residency from the combined demand. Test a
+  visible world instance beside a hidden cell using the same
+  mesh and image, and release the two claims in both orders.
+- Done when: releasing one claim leaves the other drawable,
+  and releasing the final claim retires both resources.
+
+### std.prism.streaming.150 — Restore a paused texture tail after a refused mip downgrade
+
+- Evidence: a memory-budget refusal during `publishImageDrops`
+  releases the entire image and swaps in placeholder bindings.
+  With priority zero the image becomes paused, so subsequent
+  plans cannot restore the tail although the mip budget promises
+  to retain it. A temporary allocation refusal can therefore
+  remove an existing texture indefinitely.
+- Next: start with a visible KTX2 texture containing fine mips
+  and its tail. Pause it and lower the budget, refuse the smaller
+  replacement once, then restore allocation headroom while it
+  stays paused. Preserve the old texture where it fits, or
+  recover the tail without treating that as a fine-mip request.
+- Done when: the temporary refusal cannot strand a paused
+  texture on a placeholder and hard memory limits still hold.
+- Related: std.prism.streaming.037, std.prism.streaming.135

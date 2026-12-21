@@ -1157,3 +1157,39 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   half-float tolerance. Check thin gaps at grazing angles and curved exits.
 - Done when: preserve the order-independent floor tint for two raster filters
   without brightening surfaces behind opaque walls or tinting receivers in front.
+
+### std.prism.materials.015 — Preserve blended transmission while the exact shader cooks
+
+- Evidence: the neutral transparent material keeps specular
+  transmission for opaque-mode panes but drops it for alpha
+  blending. The background-copy plan uses that selected
+  shader's features. If the last blended transmitter uses
+  the neutral variant, the frame can stop providing its
+  refracted background and show a nearly opaque shaded card.
+- Next: draw a patterned backdrop through a high-alpha
+  blended transmitter. Hold the exact shader pending and
+  preserve the minimal transmission path in the neutral
+  variant without assigning the card to the opaque pane
+  depth passes.
+- Done when: both shader states show the transmitted
+  backdrop, plain alpha blending still works, and opaque-mode
+  panes retain their existing depth ordering.
+- Related: std.prism.materials.003
+
+### std.prism.materials.016 — Apply HLOD fade coverage to transparent capture and pane depth
+
+- Evidence: draw preparation includes the cell fade in the
+  transparent shading variant, but `prepareAlphaCapture`
+  and `preparePaneDepth` request their variants without it.
+  Classic primitives with no mesh levels can then submit both
+  sides at full coverage during the fade. Two coincident
+  half-alpha cards accumulate to three quarters opacity, and
+  a discarded near pane can still write blocking depth.
+- Next: fade between coincident classic blended cards with
+  all pipelines ready and compare ordered capture with regular
+  sorted draws. Add two transmissive panes and compare lit
+  coverage against captured pane depths.
+- Done when: capture and pane-depth masks match the lit
+  draws throughout the fade, including when neither primitive
+  has classic mesh levels.
+- Related: std.prism.geometry.084

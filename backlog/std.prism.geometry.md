@@ -878,18 +878,20 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   range and shared cluster boundaries still decode consistently.
 - Related: std.prism.geometry.010, std.prism.geometry.012
 
-### std.prism.geometry.029 — Select the finest cluster cut when the LOD tolerance is zero
+### std.prism.geometry.029 — Select the finest resident geometry when the LOD tolerance is zero
 
 - Evidence: the zero tolerance promises the finest level.
-  The CPU cut and GPU traversal still require projected error
-  greater than zero to refine. A coplanar simplification can
-  remove an interior vertex with distinct color or UVs at zero
-  position error, even when the finest pages are resident.
-- Next: use a coplanar fan with non-affine vertex color as a
-  fixture. Give zero tolerance an explicit finest-cut rule for
-  visible groups and keep request priority independent of that error.
-- Done when: CPU and GPU cuts match the original level at zero
-  tolerance, including when HZB occlusion is enabled.
+  The CPU and GPU cluster cuts require positive projected
+  error to refine. The classic CPU chooser also accepts coarser
+  resident levels whose projected error is zero. A coplanar
+  simplification can therefore remove distinct vertex colors
+  or UVs at zero measured position error.
+- Next: use a coplanar fan with non-affine vertex color and two
+  resident zero-error levels. Give zero tolerance an explicit
+  finest-resident rule for both classic draws and visible cluster
+  cuts, with positive request priority for missing refinement.
+- Done when: classic and cluster paths draw the original at
+  zero tolerance when resident, including with HZB occlusion.
 - Related: std.prism.geometry.006, std.prism.geometry.028
 
 ### std.prism.geometry.030 — Fit cluster-cut dispatches within device workgroup limits
@@ -991,3 +993,17 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: the first frame keeps the outgoing coverage and
   the next frames use complementary masks.
 - Related: std.prism.streaming.001
+
+### std.prism.geometry.037 — Apply camera hysteresis to the GPU's classic LOD fallback
+
+- Evidence: the GPU cluster gate's classic draw uses one error
+  threshold each frame. With the default hysteresis, a CPU draw
+  that just switched to fine holds it until the coarse error
+  falls below 0.75 pixels. The GPU fallback can alternate levels
+  as the coarse error moves between 0.99 and 1.01 pixels.
+- Next: exercise that oscillation with all levels resident and
+  the gate consistently choosing classic draws. Preserve the
+  previous drawable level for the view and instance generation.
+- Done when: the fallback follows the configured hysteresis
+  and still switches after crossing the actual exit threshold.
+- Related: std.prism.geometry.001, std.prism.geometry.036

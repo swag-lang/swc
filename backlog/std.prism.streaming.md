@@ -1643,3 +1643,45 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: bytes from one source version never populate the
   other version's recipe entry.
 - Related: std.prism.streaming.047, std.assets.001
+
+### std.prism.streaming.062 — Keep small-instance coverage in GPU streaming feedback
+
+- Evidence: the instance culler rounds every primitive placement's
+  coverage to a multiple of 1/65536 before summing it. At 3840 ×
+  2160, a 32-pixel contribution becomes zero. Thirty thousand
+  such placements of one primitive can lose over a tenth of the
+  view's measured coverage and fall behind other read requests.
+- Next: compare CPU and GPU demand for small repeated placements.
+  Increase accumulation precision or aggregate before rounding,
+  retaining the carry into the high word.
+- Done when: small placements retain their combined coverage and
+  the GPU's read priorities agree with the CPU control.
+- Related: std.prism.streaming.017, std.prism.streaming.023
+
+### std.prism.streaming.063 — Retry cache lookup when a raw fallback is reactivated
+
+- Evidence: a cache miss with on-demand cooking disabled clears
+  the same flag that enables future lookups. Deactivating and
+  reactivating the texture or mesh releases the raw residency
+  but keeps the flag cleared. A pack published since the miss
+  is ignored until the scene is reloaded.
+- Next: distinguish configured cache eligibility from the
+  current load's fallback. Activate with an empty cache,
+  deactivate, publish a matching pack and reactivate.
+- Done when: the new activation can use the pack without a
+  local cook or a scene reload.
+- Related: std.prism.streaming.043, std.prism.streaming.044
+
+### std.prism.streaming.064 — Share source verification across texture cook variant lookups
+
+- Evidence: a CPU recipe miss can trigger a separate Vulkan BC7
+  lookup after the first lookup has released its source dependencies.
+  A recently written texture cannot reuse an indexed digest and
+  may be reread just to test the second recipe. This includes
+  BC5 normal maps whose cook cannot use the Vulkan BC7 encoder.
+- Next: verify a fresh source once for the ordered CPU and Vulkan
+  lookups and skip variants that cannot supply the chosen format.
+  Measure read and hash bytes on a cold BC7 image and a BC5 control.
+- Done when: the two lookups share source verification, the CPU
+  pack remains preferred and normal maps skip the redundant lookup.
+- Related: std.prism.streaming.060, std.prism.streaming.061

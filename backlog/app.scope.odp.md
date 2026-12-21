@@ -30,14 +30,16 @@ Reference product: [LibreOffice Impress Guide](https://books.libreoffice.org/en/
   properties, slide fields agree with Impress and omitted geometry is named.
 - Related: app.scope.odg.001, app.scope.viewers.009
 
-### app.scope.odp.002 — Defer ODP slide, preview and note loading
+### app.scope.odp.002 — Defer ODP slides, ODG pages and their previews and notes
 
 - Evidence: `Odp.load` scans `content.xml` and builds every slide before presenting the first
-  one. The shared panel already creates visible gallery previews on demand.
+  one. The same renderer projects the entire content of ODG and FODG drawings before showing
+  a page. The shared panel creates visible gallery previews on demand.
 - Next: index document order and bounded slide offsets, then use the shared presentation model
   to load selected slides, visible thumbnail neighbors and the selected slide's notes.
-- Done when: large decks can show the first slide without rendering later slides, cancelling or
-  switching documents releases work, and an unavailable slide leaves the remaining deck usable.
+- Done when: large decks and drawings show their first slide or page without decoding the
+  others. Cancelling or switching documents releases work, and an unavailable page leaves the
+  rest of the document usable.
 - Related: app.scope.pptx.005, app.scope.viewers.004
 
 ### app.scope.odp.003 — Show static Impress tables, charts and rich slide objects

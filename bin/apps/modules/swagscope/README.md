@@ -371,7 +371,8 @@ are also available.
   Macros and external resources remain inert.
 - `Presentation` reads `.pptx`, `.ppsx` and `.pptm` as static slide decks. VBA stays inert; legacy
   `.ppt`/`.pps` presentations and `.pot`/`.potx`/`.potm` templates receive a format-specific
-  unsupported notice. It fits one slide at a time at its authored aspect ratio. Text boxes, bounded
+  unsupported notice. It fits one slide at a time at its authored aspect ratio. The first
+  visible slide can appear while the rest of the deck is decoded. Text boxes, bounded
   raster pictures, solid backgrounds, common shapes, simple connectors, groups, and static tables
   keep their supported positions and sizes. Supported shapes and their text follow authored rotation
   and flips, including within groups. Title placeholders inherit layout/master bounds
@@ -397,8 +398,9 @@ are also available.
   empty cells last; columns of quantities are aligned on the right. Ctrl+C copies the selected
   rows with their complete values, tab-separated, ready to paste into a spreadsheet. The first
   row can be toggled between header and data, column frequencies and a type profile appear in the
-  information sheet, and Go to Row addresses a row directly. Source files
-  are capped at 32 MiB; larger tables retain the bounded streamed basic-text alternative.
+  information sheet, and Go to Row addresses a row directly. For files over 32 MiB, complete
+  rows from the opening chunk can appear while the worker indexes the rest. The reader accepts
+  up to 512 MiB of source and 1 GiB of row and cell index data. Basic Text remains available.
 - `Image` maps encoded raster and SVG input read-only, so decoding does not first allocate a
   second file-sized heap buffer. Its selectors follow the registered decoders: among others BMP,
   DDS, EXR, GIF, ICO, JPEG, JPEG 2000, JPEG XL, JPEG XR, KTX2, PNG, PSD, QOI, TGA, TIFF and WebP

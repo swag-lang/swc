@@ -268,3 +268,13 @@ lives in `app.scope.viewers.003`.
   including the lines that advance through two stops, and tabs past the last stop land on the
   default grid. The document text keeps its logical reading and selection order.
 - Related: app.scope.docx.001
+
+### app.scope.docx.011 — Present the first page of a large DOCX before projecting the full body
+
+- Evidence: opening validates and loads the entire `word/document.xml` part, then projects
+  the document before the first page becomes available.
+- Next: index body ranges and section dependencies with bounded package reads, then resolve the
+  first readable page and its referenced assets on the opening worker.
+- Done when: later body content and unrelated images do not delay the first page. Section
+  geometry, navigation, search and print remain revision-consistent, with bounded cancellation.
+- Related: app.scope.docx.001, app.scope.viewers.004, app.scope.viewers.009

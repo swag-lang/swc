@@ -212,6 +212,7 @@ void main()
     // At a stationary silhouette, jitter intentionally samples both surfaces. A full
     // depth rejection there would replace the accumulated edge with a new raw sample.
     bool reprojected = any(greaterThan(abs(motion * size), vec2(0.25)));
+    bool stillGap = false;
     float visible = 0.0;
     if (valid && expectedDepth > 0.0 &&
         all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0))) &&
@@ -252,16 +253,42 @@ void main()
         float compressed   = compressLuma(lockedLuma);
         bool  holds        = compressed * SimilarRatio + 1e-3 >= compressLuma(lumaLow) &&
                              compressed <= compressLuma(lumaHigh) * SimilarRatio + 1e-3;
-        if (!locks)
+        // A sky sample has no parallax. Check the eye before keeping an opening's history,
+        // since a translating camera can move the opening even if its sky color stays still.
+        bool keepGap = false;
+        bool previousGap = previousLock.w != 0.0 && previousLock.y > 0.0;
+        bool skyRidge = locks && centerDepth >= 1.0;
+        if ((skyRidge || previousGap) && all(lessThan(abs(motion * size), vec2(0.01))))
         {
-            lifetime = max(previousLock.y - pc.lockDecay * (holds ? 1.0 : 2.0), 0.0);
+            vec4 eye = view.previousViewProjection * vec4(view.camera.xyz, 1.0);
+            if (max(max(abs(eye.x), abs(eye.y)), abs(eye.w)) < 1e-5)
+            {
+                keepGap = previousGap;
+                if (skyRidge)
+                {
+                    ivec2 left  = max(p - ivec2(1, 0), ivec2(0));
+                    ivec2 right = min(p + ivec2(1, 0), last);
+                    ivec2 above = max(p - ivec2(0, 1), ivec2(0));
+                    ivec2 below = min(p + ivec2(0, 1), last);
+                    stillGap = (fetchTexel(pc.depth, left, 0).x < 1.0 && fetchTexel(pc.depth, right, 0).x < 1.0) ||
+                               (fetchTexel(pc.depth, above, 0).x < 1.0 && fetchTexel(pc.depth, below, 0).x < 1.0);
+                }
+            }
+        }
+
+        // An opening between opaque samples can disappear for the rest of the jitter cycle.
+        // On a still view, retain that coverage for a full cycle, even if all current taps miss it.
+        if (!locks || (keepGap && !stillGap))
+        {
+            lifetime = max(previousLock.y - pc.lockDecay * ((holds || keepGap) ? 1.0 : 2.0), 0.0);
             lockedAt = lockedLuma;
+            stillGap = keepGap;
         }
         // A transparent surface, here now or in the previous frame, can change what the feature
         // is without the mask telling it moved, at its dilated edge: no lock there, where the
         // clipping keeps the history to what shows now.
         lifetime *= (1.0 - shown) * (1.0 - smoothstep(0.0, 0.05, max(reactive, wasShown)));
-        float lock = reprojected && !holds ? 0.0 : clamp(lifetime * 4.0, 0.0, 1.0);
+        float lock = reprojected && !holds ? 0.0 : (stillGap && lifetime > 0.0 ? 1.0 : clamp(lifetime * 4.0, 0.0, 1.0));
         float historyLuma = compressLuma(dot(history.rgb, vec3(0.2126, 0.7152, 0.0722)));
         // A newly detected ridge must not lock stale lighting into a stationary pixel.
         // Only a live lock from the previous frame can vouch for a feature the current
@@ -313,5 +340,5 @@ void main()
     }
 
     imageStore(IMAGE_RGBA16F(pc.destination), p, result);
-    imageStore(IMAGE_RGBA16F(pc.samplesOut), p, vec4(samples, lifetime, lockedAt, 0.0));
+    imageStore(IMAGE_RGBA16F(pc.samplesOut), p, vec4(samples, lifetime, lockedAt, stillGap && lifetime > 0.0 ? 1.0 : 0.0));
 }

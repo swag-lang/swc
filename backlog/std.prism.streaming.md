@@ -2177,7 +2177,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the first base request still starts without
   another frame, and the number of finer levels no longer
   determines the device time spent on header installation.
-- Related: std.prism.streaming.103, std.prism.streaming.110
+- Related: std.prism.geometry.013, std.prism.streaming.103
 
 ### std.prism.streaming.113 — Cancel abandoned mesh cooks before waiting on scene release
 

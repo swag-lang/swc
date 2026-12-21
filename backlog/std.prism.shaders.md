@@ -209,7 +209,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: a clear pane does not black out its receiver
   during a cook, and the other two caster types keep their
   existing coverage and filtering.
-- Related: std.prism.021, std.prism.shaders.074
+- Related: std.prism.021, std.prism.shadows.001
 
 ### std.prism.shaders.076 — Prepare mesh-stage variants before they reach a frame
 

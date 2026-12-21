@@ -2401,3 +2401,79 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the tail stays bound, detail can arrive once
   allocation recovers and device loss is still reported.
 - Related: std.prism.streaming.021, std.prism.streaming.066
+
+### std.prism.streaming.136 — Retry a transient first read of a required HLOD texture
+
+- Evidence: a whole-image read failure immediately leaves the
+  image in its settled Failed state. Restoring the source
+  during the same activation does not issue another read.
+  A child with a required BaseColor image stays hidden even
+  when its geometry is ready. A native fixture restored the
+  file and only recovered after the child was reactivated.
+- Next: fail the first read of a required PNG, restore the same
+  source and keep the child prefetched. Retry a source failure
+  within a bounded policy before making it terminal. Include a
+  permanent read failure and the secondary-texture fallback.
+- Done when: a transient failure no longer prevents a switch
+  during the same activation, and a permanent failure can still
+  leave the current proxy in place.
+- Related: std.prism.streaming.065, std.prism.streaming.092
+
+### std.prism.streaming.137 — Account for eager meshes when planning streamed classic levels
+
+- Evidence: classic level admission charges already uploaded
+  non-deferred geometry through `meshResidentBytes`, but mesh
+  planning reserves only the whole geometry held by streaming
+  and its classic bases. A fine level can remain decoded and
+  queued indefinitely above the achievable memory budget.
+- Next: set a 100 MiB mesh limit with 64 MiB uploaded eagerly
+  and a 16 MiB streamed base. Compare a 32 MiB refinement
+  with a fitting 16 MiB refinement. Align the plan's fixed
+  charges with the admission check.
+- Done when: the plan converges on levels that can publish,
+  keeps the bases and avoids retaining unusable decoded detail.
+- Related: std.prism.streaming.068, std.prism.streaming.074
+
+### std.prism.streaming.138 — Keep short residency plans moving beside large mesh header batches
+
+- Evidence: validating mesh headers, building image and mesh
+  plans, and preparing cluster admissions all use one executor.
+  The mesh header job can run its entire batch before a queued
+  image plan begins, even when the image's first mip is ready.
+- Next: hold a large batch of cold mesh headers and complete a
+  small independent image read. Profile the queued and running
+  times separately and split header work or isolate its lane
+  while retaining bounded planner ownership.
+- Done when: a small ready tail can advance during bulk header
+  preparation, and cancelled headers still release their leases.
+- Related: std.prism.streaming.003, std.prism.streaming.129
+
+### std.prism.streaming.139 — Reuse the single-image path during HLOD prefetch
+
+- Evidence: tracking required texture roles now allocates a
+  temporary image hash table for the first image in each cell.
+  Cells using one already-active atlas therefore allocate and
+  release a table even though they start no new image request.
+- Next: count allocations while prefetching many cells that
+  share one atlas. Keep the first image inline and aggregate
+  its required roles before allocating a table for other images.
+- Done when: single-image cells avoid the temporary table, and
+  a texture used for both BaseColor and a secondary slot
+  always retains its required role.
+- Related: std.prism.streaming.078, std.prism.streaming.084
+
+### std.prism.streaming.140 — Record opening stream completion during continuous frame requests
+
+- Evidence: overlapped frames can now publish streamed assets
+  at handover. The view records the opening settlement marker
+  only from its idle service poll or while waiting on a shared
+  target. Continuous readback requests can finish uploading
+  without either path recording when the opening settled.
+- Next: profile a cold scene with continuous non-picking
+  readback requests and check whether it records settlement
+  after the last publication. Include an idle-poll control and
+  preserve the requirement for a first presentation.
+- Done when: the opening trace records its streaming milestone
+  promptly in both presentation paths and pending work does not
+  produce an early milestone.
+- Related: std.prism.streaming.003, std.prism.streaming.104

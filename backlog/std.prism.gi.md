@@ -3119,3 +3119,19 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: the history responds to a changed traced target
   and still accumulates on reflectors unaffected by the upload.
 - Related: std.prism.gi.126, std.prism.gi.130
+
+### std.prism.gi.134 — Reset ambient occlusion history when its estimator changes
+
+- Evidence: screen-space GTAO and traced near-field occlusion
+  use the same temporal history at equal resolution. Their
+  bent-normal values have different meanings. The streaming
+  preview can also switch between them without a camera cut,
+  leaving the previous estimate in the blended response.
+- Next: stabilize GTAO on a stationary receiver, then enable
+  traced occlusion with a nearby blocker outside the depth
+  image. Compare with a fresh traced view and exercise both
+  directions of the automatic streaming-preview switch.
+- Done when: visibility and bent normals start from the new
+  estimator on a switch and keep accumulating across frames
+  that use the same estimator.
+- Related: std.prism.gi.006, std.prism.streaming.097

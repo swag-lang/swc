@@ -2307,15 +2307,14 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 - Evidence: the missing-base counter accepts a root from the
   shared GPU cut tables without checking the view's active draw
-  route. Those tables can remain valid with GPU culling off.
-  A view without a classic level can then report no missing
-  base even though its CPU draw path rejected the primitive.
-  The same counter gates reserved uploads outside the window.
+  route. With GPU culling off, those tables can remain in use
+  and report an evicted root as resident. A view without a
+  classic level can then report no missing base even though
+  its CPU draw path rejected the primitive.
 - Next: publish the root but hold the classic merge, then
   switch one view to CPU culling and compare a mixed GPU/CPU
   view batch. Evaluate coverage for the view that needs the
   base and include a pending exact pipeline as a control.
-- Done when: an absent base is still reported and can use
-  reserved upload work, and a view drawing a paged root does
-  not report that mesh as missing.
+- Done when: a view reports an absent base in both cases,
+  and a view drawing a paged root counts the mesh as ready.
 - Related: std.prism.geometry.064

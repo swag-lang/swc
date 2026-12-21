@@ -226,3 +226,34 @@ Correctness and performance work centered on GLSL, including material sampling, 
   each pane contributes only in its assigned layer during
   shader cooking, with separate opaque and blended controls.
 - Related: std.prism.021, std.prism.materials.001
+
+### std.prism.shaders.078 — Keep transparent visibility upsampling on the receiving placement
+
+- Evidence: the transparent visibility filter preserves the
+  two receiver identities. The forward upsampler chooses
+  samples by receiver kind and depth alone. Two neighboring
+  placements at the same depth can therefore share occlusion
+  or reflected emission along their edge.
+- Next: place two adjacent blended cards at nearly equal
+  depth on a reduced visibility grid and put only one in a
+  cavity. Use the sampled placement identity in reconstruction,
+  with a single-card edge interpolation control.
+- Done when: the open card keeps its own visibility on the
+  boundary and compatible taps still interpolate across it.
+- Related: std.prism.gi.132, std.prism.materials.001
+
+### std.prism.shaders.079 — Bound transparent visibility filtering to covered regions
+
+- Evidence: the projected transparent rectangle already
+  bounds the rays. The trace still clears two RGBA32F samples
+  per cell outside it, and the filter reads them and writes
+  full-grid signal and placement histories. At the 960 × 540
+  cap, those stores declare about 27.7 MiB per temporally
+  filtered frame even for a tiny transparent object.
+- Next: profile a small static and moving blended object in
+  a 4K view. Limit dispatch and writes to covered regions
+  with the required neighbor border and account for changes
+  in coverage between the current and previous views.
+- Done when: work scales with the covered grid region and
+  moving objects leave no stale visibility in uncovered cells.
+- Related: std.prism.shaders.078, std.prism.gi.132

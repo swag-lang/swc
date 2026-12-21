@@ -1306,3 +1306,48 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: both compute phases sample a transitioned target
   after its producer and match the hardware mask coverage.
 - Related: std.prism.geometry.001, std.prism.shaders.059
+
+### std.prism.geometry.071 — Recompute only skins affected by a local world refresh
+
+- Evidence: `RenderWorld.refresh` updates the requested
+  subtrees, then recomputes all extracted skin poses and
+  bounds. Editing an unrelated light still evaluates every
+  joint even when the change log emits no deformation data.
+- Next: refresh a light outside the dependencies of a scene
+  with many skins. Count joint evaluations and track the skin
+  nodes affected by changed transforms and weights. Include
+  an external joint driving a skin outside the edited subtree.
+- Done when: unrelated skins do no pose or bounds work, and
+  dependent skins and their placements still update.
+- Related: std.prism.025, std.prism.geometry.033
+
+### std.prism.geometry.072 — Evaluate one skin pose for all placements of a rig node
+
+- Evidence: the rig records one mesh entry per placement.
+  Animation reevaluates inverse transforms, joint poses and
+  local bounds for each live entry, although entries sharing
+  a node use the same local pose and weights.
+- Next: animate a skinned node with many placements and count
+  pose and bounds evaluations. Reuse the local result for the
+  live placements and check distinct placement transforms and
+  one removed placement.
+- Done when: joint evaluation scales with deformed nodes,
+  each live placement keeps its own transform and all palettes
+  and world bounds match the original evaluation.
+- Related: std.prism.025, std.prism.geometry.071
+
+### std.prism.geometry.073 — Keep placement revisions stable after an unchanged animation pose
+
+- Evidence: the single-instance and batch animation paths
+  advance the world placement revision whenever a rig has
+  mesh entries, even if its item writes change no placement.
+  The handoff can publish an empty packet and the ray scene
+  can rescan all placement slots.
+- Next: evaluate the same rig pose twice in a world with many
+  static ray instances. Count handoff packets and placement scans.
+  Publish the placement revision only for changed placements
+  and exercise both a real movement and a pose-only change.
+- Done when: identical evaluations avoid redundant packets
+  and ray placement scans while actual pose and placement
+  updates reach their consumers.
+- Related: std.prism.025, std.prism.geometry.071

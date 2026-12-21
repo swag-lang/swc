@@ -4349,13 +4349,28 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Evidence: at 67% linear scale on Intel Arc, the atrium's median forward pass cost fell 36–47%
   across two pairs; p95 varied and mean FLIP against the native frames was about 0.046.
   [Pixel cost report](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#lighting-at-reduced-render-resolution)
+- Evidence: both Linux Release CPU tests in `cpu.temporal.swg` pass at `ff680fc4fd` and fail
+  at `34e28fe0a3` with the same compiler and host. Four moving or settled captures differ.
+  `upscale-5` changes 1,526 of 4,096 pixels beyond tolerance, with a maximum channel delta of
+  125. The first TAA capture still matches. Review the intended image changes before refreshing
+  the references.
+- Evidence: `upscale.comp` gives full history support to in-frame reprojection during a turn
+  in place without reading previous depth. An animated foreground can uncover the wall during
+  that turn even though the wall's motion follows the camera rotation.
+- Next: use a turning camera and a moving occluder in the temporal tests, then inspect the
+  changed CPU captures. Preserve subpixel coverage while rejecting the occluder's history.
+- Next: time skipping the five current-color cubic taps in `taa.comp` when motion is zero.
+  In `upscale.comp`, prototype staging the nine-tap color and optional opaque neighborhoods in
+  workgroup memory. At half scale an 8 by 8 output group addresses at most 49 source texels per
+  image across 576 reads in the current kernel. Compare equal pixels and GPU time at rest and
+  in motion, with transparency on and off.
 - Next: repeat the lighting-pass comparison along the Sponza camera path on a GPU, measure
   temporal quality there, and measure the cost of the still-texel depth test of the upscaler,
   which gathers the previous depth of every still texel and searches the neighborhood of those
   next to a nearer surface.
 - Done when: Sponza rendered at 67 % of 1280x720 and upscaled stays within an agreed FLIP of the
-  native frame, thin geometry does not shimmer under a moving camera, and the frame cost of the
-  lighting passes falls with the render resolution.
+  native frame, thin geometry does not shimmer under a moving camera, the moving occluder leaves
+  no trail, the reviewed CPU references pass, and the lighting cost falls with render resolution.
 - Related: std.prism.023, std.prism.026
 
 ### std.prism.035 — Check Sponza's response to a moving sun
@@ -7281,3 +7296,128 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: warm openings measurably reach the first presented frame sooner with the same
   rendering features and without delaying an unrelated view or retaining resources after close.
 - Related: std.prism.024, std.prism.026
+
+### std.prism.149 — Match raster material inputs in traced coverage
+
+- Evidence: `TracedVertex` stores UV0 and no vertex color. `traceAlphaCoverage` therefore reads
+  UV0 for base color and opacity and omits vertex alpha. Raster coverage selects the coordinate
+  set of each map in `materialTexCoord` and multiplies by `COLOR_0.a` in `evaluateBaseColor`.
+  The traced surface and emissive triangle records likewise use UV0 for their maps.
+- Next: extend the masked fixture with a texture on UV1 and a separate mask driven by vertex
+  alpha. Compare the raster mask with the software and hardware trace results before changing
+  the traced vertex and material records.
+- Done when: both traversals agree with raster coverage on the fixtures, and traced color and
+  emission sample the authored coordinate sets in resident and streamed geometry.
+- Related: std.prism.020, std.prism.028, std.prism.122
+
+### std.prism.150 — Preserve tangent handedness in mirrored ray hits
+
+- Evidence: `forward.vert` and `visibility.glsl` flip the tangent sign for mirrored instances.
+  `traceSurface` uses the object tangent's sign after transforming its direction to world space.
+  Mirroring along X therefore flips the world-space Y contribution of a tangent-space normal
+  tilted toward positive bitangent in the traced result.
+- Next: extend the mirrored normal-map fixture to read a secondary hit from each traversal.
+- Done when: the raster and both traced paths tilt the normal to the same side for ordinary and
+  mirrored transforms, for both signs of the authored tangent.
+- Related: std.prism.020, std.prism.112
+
+### std.prism.151 — Reject invalid cells before reusing fog history
+
+- Evidence: in `volumetricfog.comp`, a point behind the previous camera can project to an
+  in-frame UV. `fogSliceOf` clamps its negative depth to `near` and selects the first slice.
+  The history also checks the negative extinction sentinel after trilinear filtering, where
+  it can be hidden by valid neighbors and contaminate their color and extinction.
+- Next: test a turn that places froxels behind the previous camera and a silhouette that
+  exposes an unlit cell beside valid history. Check previous clip depth and each contributing tap.
+- Done when: both cases reuse only valid previous froxels and ordinary stationary interpolation
+  remains continuous.
+- Related: std.prism.032, std.prism.034
+
+### std.prism.152 — Keep the bloom mean at the edges of odd levels
+
+- Evidence: exact tap weights for the storage-buffer downsample in `bloom.comp` give an input
+  mean of `1/81` for a unit impulse on a 9 by 9 level. A top-left impulse gives `41/2048`
+  after downsampling and a bottom-right impulse gives `1/256`. The centered bloom fixture
+  does not exercise the asymmetry from edge clamping and the fixed two-texel stride.
+- Next: extend the bloom energy test with corner impulses at odd and even sizes. Revisit the
+  kernel coverage and edge weights on the measured cases.
+- Done when: corner and interior impulses retain the same mean through the chain within the
+  bloom energy test's tolerance.
+- Related: std.prism.020, std.prism.153
+
+### std.prism.153 — Reuse overlapping bloom downsample taps
+
+- Evidence: the storage-buffer path in `bloom.comp` reads 52 values from 36 distinct interior
+  coordinates per output texel. The shared-box prototype reduced median bloom time by 19 to
+  22 percent on Sponza on Intel Arc. [Bloom measurements](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#experimental-reuse-of-bloom-downsample-boxes)
+- Next: find the first divergent dispatch at 903 by 903 using repeated raw level readbacks.
+  The prototype and the baseline both diverged on repeats at that size, so isolate that case
+  before timing the shared path again.
+- Done when: the shared path matches a repeatable reference at odd and even sizes and reduces
+  median bloom GPU time on Sponza.
+- Related: std.prism.152
+
+### std.prism.154 — Resolve visible triangles that cross the camera plane
+
+- Evidence: `visibilityBarycentrics` starts by dividing each original clip-space vertex by its
+  `w`. Hardware clipping can still produce a visible polygon when one original `w` is zero.
+  For clip vertices `(0, 0.5, -1, 0)`, `(-0.5, -0.5, 0, 1)` and `(0.5, -0.5, 0, 1)`,
+  the point at NDC `(0, -0.25)` survives clipping and has barycentric weights of `1/3` each.
+  The visibility resolve reads the original vertices and divides by zero at that pixel.
+- Next: compare forward and visibility-buffer shading for a textured triangle whose first
+  vertex moves through the camera plane. Reconstruct the weights without dividing by the
+  individual vertex depths, or retain the clipped interpolation data for the resolve.
+- Done when: the ordinary visibility path and the compute raster's hardware tail retain
+  finite attributes and gradients throughout the crossing and agree with forward shading.
+- Related: std.prism.028, std.prism.138
+
+### std.prism.155 — Mark the virtual shadow pages receivers sample after normal offset
+
+- Evidence: `lightVirtualPlace` applies the configured `ShadowSettings.normalOffset` in texels.
+  `VirtualShadowMaps.writeRecord` passes it through, but `virtualMarkAround` uses a fixed
+  two-texel guard. With a receiver at light-space X 109.9 on a 112-texel page and an offset of
+  four texels along X, the marks stop at 111.9 and the shader samples the next page at 113.9.
+- Next: add a receiver next to a page boundary with a normal displacement beyond two texels.
+  Use the configured displacement to bound the requests and check the page actually read.
+- Done when: after the allocation settles, receivers with valid large offsets get their fine
+  shadow page across the boundary and the default-offset fixture retains its page budget.
+- Related: std.prism.100, std.prism.131
+
+### std.prism.156 — Integrate downward fog rays through the base height
+
+- Evidence: `opticalDepth` in `volumetricfog.comp` and `lightMediumTransmittance` in
+  `lights.glsl` split rays that start below the base height. A descending ray starting above
+  it keeps integrating the exponential below the base, where the profile specifies constant
+  density. At density 0.1, falloff 0.5, start two units above base and a 12-unit vertical descent,
+  the computed optical depth is 29.61 instead of 1.1264.
+- Next: add analytic upward, downward and horizontal segment checks, then share the piecewise
+  integral between surface directional lighting and fog scattering.
+- Done when: both paths give the same finite transmittance for segments that cross the base in
+  either direction and agree with the constant-density limit.
+- Related: std.prism.032
+
+### std.prism.157 — Keep dense HDR alpha tails within the blend range
+
+- Evidence: the weights attachment of `AlphaResources` is `Rgba16Float`. For 64 tail fragments
+  with decoded radiance 59,904, alpha near 0.9 and depth near 0.1, the shader sums a numerator
+  of about 78,610 and a denominator of 1.312. `alpharesolve.frag` clamps the overflowing
+  numerator to 65,504 and resolves roughly 49,917 instead of 59,904.
+- Next: read the raw tail attachment and HDR resolve in a dense emissive card fixture with
+  repeated equal colors and reversed submission. Compare accumulation formats or scaling
+  without losing faint layers.
+- Done when: the tail stays finite and retains the reference HDR color and alpha in the dense
+  case, while the existing sparse transparency fixtures retain their coverage.
+- Related: std.prism.028
+
+### std.prism.158 — Keep exact opaque hits in hardware for transparent visibility
+
+- Evidence: `traceTransparentVisibility` forces `gl_RayFlagsNoOpaqueEXT` for any guarded ray.
+  The TLAS already forces only simplified instances with a positive error offset to report
+  opaque candidates, as `traceHardware` relies on. `traceCandidateGuarded` never skips an
+  instance with a zero offset.
+- Next: compare the transparent near-field query with and without the ray-wide flag on a
+  streamed scene with both exact opaque blockers and guarded proxies. Check the visibility
+  results before timing the pass.
+- Done when: the query keeps the same results for exact blockers, guarded proxies and masked
+  or blended hits, and guarded frames spend less GPU time in transparent visibility.
+- Related: std.prism.028, std.prism.074, std.prism.125

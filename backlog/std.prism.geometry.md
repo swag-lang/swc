@@ -1184,22 +1184,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   classic draws still wait for their own data.
 - Related: std.prism.geometry.021
 
-### std.prism.geometry.065 — Validate early mesh pages against an initialized stream layout
-
-- Evidence: a deferred primitive starts without a shader key
-  or extra vertex stride. A page that arrives before the first
-  classic level is checked against those fields. A valid page
-  with vertex colors, secondary UVs or flat normals can be
-  rejected and disable cluster draws for the activation.
-- Next: delay the classic merge on a colored or multi-UV
-  primitive and publish a valid root page first. Establish
-  the stream layout before comparing page and primitive
-  metadata, and include a mismatched page as a control.
-- Done when: a valid early page can establish cluster
-  residency, the classic result agrees with the same layout
-  and an incompatible page is still rejected.
-- Related: std.prism.geometry.014, std.prism.geometry.064
-
 ### std.prism.geometry.066 — Preserve two-sided cluster coverage under neutral mesh shaders
 
 - Evidence: the neutral pipeline keeps two-sided raster

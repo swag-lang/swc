@@ -159,6 +159,10 @@ impl Renderer
                     let streams = GeometryStreams.build(primitive)
                     try .writeGeometry(cast(u32, .primitives.count - 1), streams.view(primitive.indices.toSlice()))
                 }
+                else
+                {
+                    .setDeferredStreams(.primitives.backPtr(), ref primitive.deferred)
+                }
 
                 try .deformation.addPrimitive(.device, primitive)
             }
@@ -337,27 +341,9 @@ impl Renderer
                     continue
                 }
 
-                let recipe     = ref primitive.deferred.recipe
-                let attributes = ref recipe.primitive.attributes
-                var sets = 0_u32
-                while sets < 3 and attributes.texCoord(sets + 1) != Gltf.Missing and (recipe.texCoordSets & (2_u32 << sets))
-                {
-                    sets += 1
-                }
-
-                let material  = .primitives[current].material
-                let deformed  = .deformation.deforms(current)
-                var key = .materials[material].key | (cast(u64, sets) << ShaderKey.TexCoordShift) | ShaderKey.LevelFadeBit
-                if attributes.normal == Gltf.Missing
-                {
-                    key |= ShaderKey.FlatNormalBit
-                }
-
-                if attributes.color0 != Gltf.Missing
-                {
-                    key |= ShaderKey.VertexColorBit
-                }
-
+                let material = .primitives[current].material
+                let deformed = .deformation.deforms(current)
+                let key      = .primitives[current].key
                 let coverage = key & (ShaderKey.PrimitiveMask | ShaderKey.FlatNormalBit | ShaderKey.DoubleSidedBit |
                                       (3_u64 << ShaderKey.AlphaShift))
                 let transparent = .materials[material].transparent
@@ -487,6 +473,11 @@ impl Renderer
                 let material = primitive.material < materialCount ? firstMaterial + primitive.material : .defaultMaterial
                 .primitives.add(GpuPrimitive{material: material, center: primitive.bounds().center()})
                 .primitives.backPtr().pipelines = Unresolved
+                if not primitive.deferred.isEmpty()
+                {
+                    .setDeferredStreams(.primitives.backPtr(), ref primitive.deferred)
+                }
+
                 .deformation.primitives.add({})
             }
         }
@@ -553,33 +544,40 @@ impl Renderer
         return result
     }
 
-    // Derives the shader key and the second stream's stride of primitive `gpu` from the streams
-    // of `geometry`, and resolves its pipelines again.
+    // Initializes the layout that early pages must match, even with no classic buffers.
+    private mtd setDeferredStreams(gpu: *GpuPrimitive, file: *const PrimitiveFile)
+    {
+        let layout = file.streamLayout()
+        .setStreamLayout(gpu, layout.extraSets, layout.hasColors, layout.flatNormals, withLevels: true)
+    }
+
+    // Derives the shader key and the second stream's stride from the decoded vertex streams.
     internal mtd setStreams(gpu: *GpuPrimitive, geometry: GeometryView)
     {
-        gpu.key = .materials[gpu.material].key | (cast(u64, geometry.extraSets) << ShaderKey.TexCoordShift)
-        if geometry.hasColors
+        .setStreamLayout(gpu, geometry.extraSets, geometry.hasColors, geometry.flatNormals, withLevels: gpu.levelCount != 0)
+    }
+
+    private mtd setStreamLayout(gpu: *GpuPrimitive, extraSets: u32, hasColors, flatNormals, withLevels: bool)
+    {
+        gpu.key = .materials[gpu.material].key | (cast(u64, extraSets) << ShaderKey.TexCoordShift)
+        if hasColors
         {
             gpu.key |= ShaderKey.VertexColorBit
         }
 
-        if geometry.flatNormals
+        if flatNormals
         {
             gpu.key |= ShaderKey.FlatNormalBit
         }
 
-        // A primitive drawn by levels of detail fades from one to the next.
-        if gpu.levelCount
+        // The conventional draws can fade once their levels arrive.
+        if withLevels
         {
             gpu.key |= ShaderKey.LevelFadeBit
         }
 
-        if geometry.extras.count
-        {
-            gpu.extraStride = cast(u32, (geometry.extraSets * 2 + (geometry.hasColors ? 4 : 0)) * #sizeof(f32))
-        }
-
-        gpu.pipelines = Unresolved
+        gpu.extraStride = cast(u32, (extraSets * 2 + (hasColors ? 4 : 0)) * #sizeof(f32))
+        gpu.pipelines   = Unresolved
     }
 }
 

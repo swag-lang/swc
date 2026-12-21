@@ -93,6 +93,30 @@ impl PrimitiveFile
 
 internal impl PrimitiveFile
 {
+    // The vertex layout is known before any range or cooked page arrives. Coordinate sets
+    // after the first form a contiguous stream, as the decoded primitive packs them.
+    mtd const streamLayout()->{extraSets: u32, hasColors: bool, flatNormals: bool}
+    {
+        var extraSets = 0_u32
+        if .hlod
+        {
+            while extraSets < 3 and extraSets + 1 < .hlodSets and (.hlodFlags & (16_u32 << extraSets))
+            {
+                extraSets += 1
+            }
+
+            return {extraSets, (.hlodFlags & 4) != 0, (.hlodFlags & 1) == 0}
+        }
+
+        let attributes = ref .recipe.primitive.attributes
+        while extraSets < 3 and attributes.texCoord(extraSets + 1) != Gltf.Missing and (.recipe.texCoordSets & (2_u32 << extraSets))
+        {
+            extraSets += 1
+        }
+
+        return {extraSets, attributes.color0 != Gltf.Missing, attributes.normal == Gltf.Missing}
+    }
+
     mtd const decodeIdentity(seed: u64)->u64
     {
         if .hlod

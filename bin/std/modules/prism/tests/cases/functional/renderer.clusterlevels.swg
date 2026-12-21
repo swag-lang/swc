@@ -427,6 +427,75 @@ func levelsSettled(renderer: *Renderer)->bool
     }
 }
 
+private impl Renderer
+{
+    mtd publishEarlyPageForTest(streaming: *MeshStreaming, mesh: *StreamedMesh, root: u32) fail
+    {
+        try .writeMeshCluster(streaming, mesh, root)
+    }
+}
+
+// A root page may arrive before the first classic level. Its colors and flat normals still
+// have to match the deferred primitive, including when a page has a valid but different layout.
+#test
+{
+    var files = documentFiles()
+    let path  = writeWavesDocument(ref files, 28, 0)
+    var json  = String.from(expect File.readAllText(path))
+    json.replace("\"NORMAL\": 1", "\"COLOR_0\": 1")
+    let colored = files.write("colored.gltf", json.toSlice())
+    let eager   = expect Scene.load(colored.toString())
+    let scene   = expect Scene.load(colored.toString(), {deferMeshBuffers: true})
+    let source  = ref eager.meshes[0].primitives[0]
+    let streams = GeometryStreams.build(source)
+    let geometry = streams.view(source.indices.toSlice())
+    Swag.require(geometry.hasColors and geometry.flatNormals)
+    let cooked = MeshPageCook.build(source, geometryHead(source, streams), geometry)
+    let root   = cooked.groups.back().firstChild
+    var writer = Streaming.Pack.Writer.create(MeshCook.cooker().producer(), 0)
+    MeshPageCook.writeDag(ref writer, cooked)
+    let packed = writer.finish()
+    let index  = expect Streaming.Pack.Index.parse(packed.toSlice())
+
+    for mismatch in [false, true]
+    {
+        var device: RecordingDevice
+        var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {enabled: false}})
+        expect renderer.upload(ref scene)
+        let streaming = unwrap renderer.meshStreaming
+        let mesh      = ref streaming.meshes[0]
+        mesh.clusters = readMeshClusters(ref index, cast(u32, source.indices.count))
+        Swag.require(not mesh.clusters.isEmpty() and renderer.primitives[0].indexCount == 0)
+
+        var page = cooked.parts[root]
+        if mismatch
+        {
+            var head = expect ClusterPage.check(page.toSlice())
+            head.layout &= ~ClusterPage.FlatNormals
+            Memory.copy(page.storage(), ref head, #sizeof(ClusterPageHead))
+            discard expect ClusterPage.check(page.toSlice())
+        }
+
+        let bytes = page.toSlice()
+        let request = streaming.loader.request({decode: func|bytes|(context: *Streaming.DecodeContext)
+        {
+            context.output.add(bytes)
+        }})
+        streaming.loader.waitFor(request)
+        mesh.clusters.clusters[root].request = request
+        expect renderer.publishEarlyPageForTest(streaming, mesh, root)
+        Swag.require(mesh.clusters.clusters[root].resident == not mismatch and mesh.clustersFailed == mismatch,
+                     "the early page must match the deferred vertex layout")
+
+        let early = renderer.primitives[0]
+        expect renderer.writeGeometry(0, geometry)
+        let classic = renderer.primitives[0]
+        Swag.require(early.extraStride == classic.extraStride and early.extraStride == 4 * #sizeof(f32))
+        const Layout = ShaderKey.FlatNormalBit | ShaderKey.VertexColorBit
+        Swag.require((early.key & Layout) == Layout and (classic.key & Layout) == Layout)
+    }
+}
+
 // A damaged generated page must not hide a successfully decoded primitive.
 #test
 {

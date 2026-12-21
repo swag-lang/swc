@@ -51,6 +51,7 @@ internal struct WorldChanges
     fogVolumes:        WorldFogVolumes
     placementRevision: u64     // Revisions of the source once the packet is applied.
     depthRevision:     u64
+    lightingRevision:  u64
     logOrigin:         u64             // Change log of the source the entries belong to.
     logStart:          u64             // First serial the log of `world` answers for, when `full`.
     logFirst:          u64             // Serial of the first of `log`.
@@ -102,6 +103,7 @@ internal impl WorldChanges
         .fogVolumes        = source.fogVolumes
         .placementRevision = source.placementRevision
         .depthRevision     = source.depthRevision
+        .lightingRevision  = source.lightingRevision
     }
 
     // Brings `target` to the state the packet describes, and its change log to the point of the
@@ -136,6 +138,7 @@ internal impl WorldChanges
         target.fogVolumes        = .fogVolumes
         target.placementRevision = .placementRevision
         target.depthRevision     = .depthRevision
+        target.lightingRevision  = .lightingRevision
         target.continueChanges(.logOrigin, .logFirst, .log.toSlice())
     }
 }
@@ -274,15 +277,16 @@ internal impl RenderWorld
 #[Swag.Opaque, Swag.NoCopy]
 struct WorldHandoff
 {
-    packets:   [3] WorldChanges
-    states:    [3] u32 = [PacketWriting, PacketFree, PacketFree]     // Read and written atomically.
-    writer:    u32              // Packet the writer fills.
-    published: u64              // Next serial the writer publishes.
-    received:  u64              // Next serial the reader applies.
-    revision:  u64              // Placement revision of the source at the last publish.
-    cursor:    ChangeCursor     // Where the writer read the source's change log up to.
-    changed:   Array!{u32}      // Slots changed since `cursor`.
-    holding:   bool             // Whether the writer's packet holds changes not handed over.
+    packets:          [3] WorldChanges
+    states:           [3] u32 = [PacketWriting, PacketFree, PacketFree]     // Read and written atomically.
+    writer:           u32              // Packet the writer fills.
+    published:        u64              // Next serial the writer publishes.
+    received:         u64              // Next serial the reader applies.
+    revision:         u64              // Placement revision of the source at the last publish.
+    lightingRevision: u64              // Light and fog state of the source at the last publish.
+    cursor:           ChangeCursor     // Where the writer read the source's change log up to.
+    changed:          Array!{u32}      // Slots changed since `cursor`.
+    holding:          bool             // Whether the writer's packet holds changes not handed over.
 }
 
 impl WorldHandoff
@@ -322,15 +326,19 @@ impl WorldHandoff
         }
 
         let revision = source.placementRevision
-        if packet.isEmpty() and revision == .revision and not .holding
+        if packet.isEmpty() and
+           revision == .revision and
+           source.lightingRevision == .lightingRevision and
+           not .holding
         {
             return true
         }
 
         packet.addTotals(source)
-        .cursor   = source.changeCursor()
-        .revision = revision
-        .holding  = true
+        .cursor           = source.changeCursor()
+        .revision         = revision
+        .lightingRevision = source.lightingRevision
+        .holding          = true
         for index in 3_u32 where index != .writer and Swag.atomicLoad(ref .states[index]) == PacketFree
         {
             packet.serial = .published

@@ -118,6 +118,82 @@ func requireMirror(mirror, source: *const RenderWorld)
     Swag.require(mirror.changeOrigin == source.changeOrigin and mirror.changeEnd == source.changeEnd)
 }
 
+// Light and fog edits reach the mirror even when geometry has stopped changing.
+#test
+{
+    var source, mirror, relayed: RenderWorld
+    var handoff, relay: WorldHandoff
+    let identity = Matrix4x4.createIdentity()
+    let position = Vector3{1, 2, 3}
+    let moved    = Matrix4x4.createTranslation(position)
+    let cursor   = source.changeCursor()
+
+    let light = source.addLight(Light{}, identity)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1 and mirror.containsLight(light))
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(relay.receive(ref relayed) == 1 and relayed.containsLight(light))
+
+    let fog = source.addFogVolume(FogVolume{}, identity)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1 and mirror.containsFogVolume(fog))
+    source.setLightTransform(light, moved)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1)
+    requireVector(mirror.lightPosition(light), position)
+
+    source.setFogVolumeTransform(fog, moved)
+    Swag.require(handoff.publish(ref source))
+    source.setLight(light, Light{range: 8})
+    Swag.require(handoff.publish(ref source))
+    source.setFogVolume(fog, FogVolume{shape: .Sphere, density: 0.25})
+    source.setLight(light, Light{range: 12})
+    Swag.require(not handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 2)
+    requireVector(mirror.fogVolumes.records[fog.slot].center, position)
+    Swag.require(mirror.lights.records[light.slot].range == 8)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1)
+    Swag.require(mirror.fogVolumes.records[fog.slot].volume.shape == .Sphere)
+    Swag.require(mirror.fogVolumes.records[fog.slot].volume.density == 0.25)
+    Swag.require(mirror.lights.records[light.slot].range == 12)
+    requireVector(mirror.lightPosition(light), position)
+
+    source.removeFogVolume(fog)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1 and not mirror.containsFogVolume(fog))
+    source.removeLight(light)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1 and not mirror.containsLight(light))
+    Swag.require(relay.publish(ref mirror))
+    Swag.require(relay.receive(ref relayed) == 1 and not relayed.containsLight(light))
+    Swag.require(mirror.changeOrigin == cursor.origin and mirror.changeEnd == cursor.serial)
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 0)
+}
+
+// A node carrying just a light can move without advancing the placement revision.
+#test
+{
+    var scene: Scene
+    scene.lights.add(Light{})
+    scene.nodes.add(Node{light: 0})
+    scene.roots.add(0)
+    var source, mirror: RenderWorld
+    var handoff:        WorldHandoff
+    source.extract(ref scene)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1)
+    let light    = source.lightOf(0)
+    let revision = source.placementRevision
+    let position = Vector3{2, 0, 0}
+    scene.nodes[0].translation = position
+    discard source.refresh(ref scene, [0_u32])
+    Swag.require(source.placementRevision == revision)
+    Swag.require(handoff.publish(ref source))
+    Swag.require(handoff.receive(ref mirror) == 1)
+    requireVector(mirror.lightPosition(light), position)
+}
+
 // A mirror continues the change log of its source, and so does a mirror of that mirror: the
 // frame slots of a view, each fed by its own hand-off relaying the world a program hands over,
 // share that log. A renderer alternating between the slots then reads the slots changed since

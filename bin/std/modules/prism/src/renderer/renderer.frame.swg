@@ -659,7 +659,7 @@ private impl Renderer
             }
         })
         let table    = .scheduleDrawTable(graph, world, profiler, slot.table, filter.active)
-        let prepared = .scheduleViewPreparation(jobs, world, input, frame, picking, filter.active)
+        let prepared = .scheduleViewPreparation(jobs, world, input, frame, picking, filter.active, table)
         let view     = jobs.device(func|renderer, world, frame|(_) fail { try renderer.beginView(world, frame) })
         let uploads  = .scheduleViewUploads(jobs, world, frame, prepared, slot.early)
         let draw     = jobs.device(func|renderer, world, input, frame, slot, picking|(job) fail

@@ -1167,24 +1167,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   path with picking output working.
 - Related: std.prism.geometry.035, std.prism.021
 
-### std.prism.geometry.068 — Keep classic shadow casters until GPU seed admission succeeds
-
-- Evidence: the shadow CPU filter excludes a caster using
-  the camera seed mask. The shadow GPU path later rejects it
-  if its uploaded classic level count differs from the new
-  stream header. The ordinary GPU shadow buckets also exclude
-  primitives with classic LODs, leaving no caster even while
-  the old indexed levels are still drawable.
-- Next: install a warm header with a different level count
-  on a static paged caster and hold the first replacement
-  delivery. Force the shadow to redraw and compare GPU shadow
-  culling with CPU culling. Transfer caster ownership only
-  once the shadow seed path accepts it.
-- Done when: the caster keeps its shadow through the header
-  transition and a ready seed takes over without a second
-  draw for that view.
-- Related: std.prism.geometry.021, std.prism.streaming.081
-
 ### std.prism.geometry.071 — Recompute only skins affected by a local world refresh
 
 - Evidence: `RenderWorld.refresh` updates the requested

@@ -462,7 +462,7 @@ private impl Renderer
             // cut on the GPU when the frame cuts there, through the paged pipeline that decodes
             // their packed pages.
             let paged = not moving and not filters and not deformed and .clusterCasters(item.primitive) ? try .pipelineFor(gpu, .Shadow, false, false, paged: true) : PipelineCache.Missing
-            if paged != PipelineCache.Missing and try .materialPipelineReady(paged, cache)
+            if paged != PipelineCache.Missing and try .materialPipelineReady(paged, cache, optional: true)
             {
                 if .gpuCulling.cutsOnGpu and .queueShadowClusterCut(world, view, index, deref item, paged)
                 {

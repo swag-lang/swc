@@ -85,7 +85,7 @@ internal impl Renderer
     // The jobs write only the renderer's draw lists, its light grid and its shadow views, which
     // the passes of the frame before no longer read ([[Prism.Renderer.holdDraws]]), and leave
     // their results in `viewPreparation`.
-    mtd scheduleViewPreparation(jobs: FrameJobs, world: *const RenderWorld, request: *const RenderView, frame: *const CameraFrame, picking, gpuCulling: bool)->PreparationJobs
+    mtd scheduleViewPreparation(jobs: FrameJobs, world: *const RenderWorld, request: *const RenderView, frame: *const CameraFrame, picking, gpuCulling: bool, table = Threading.TaskNode{})->PreparationJobs
     {
         let renderer = me
         let profiler = ref .frameProfiler
@@ -123,7 +123,8 @@ internal impl Renderer
             if request.settings.shadows.enabled
             {
                 let tracedShadows = request.settings.shadows.traced.enabled
-                let plan = jobs.device(func|renderer, profiler, prepared, world, frame, tracedShadows|(_) fail
+                let onGpu = gpuCulling and request.settings.gpuShadowCulling
+                let plan = jobs.device(func|renderer, profiler, prepared, world, frame, tracedShadows, onGpu|(_) fail
                 {
                     if renderer.lightGrid.lightCount()
                     {
@@ -142,23 +143,26 @@ internal impl Renderer
                         renderer.shadows.plan(ref renderer.lightGrid, renderer.settings.shadows, prepared.lightingBounds, renderer.tracedCascades(prepared), virtual)
                         prepared.shadowViews = renderer.shadows.viewCount
                     }
+
+                    try renderer.prepareShadowSeeds(world, frame, onGpu and prepared.shadowViews != 0)
                 })
 
-                // The GPU culls the casters of the primitives it culls for the camera, and seeds the
-                // cut of the casters of those whose camera views it seeds.
-                let onGpu = gpuCulling and request.settings.gpuShadowCulling
-                let cull  = jobs.pool(func|renderer, profiler, world, prepared, onGpu, frame|(job)
+                let cull = jobs.pool(func|renderer, profiler, world, prepared|(job)
                 {
-                    let seeds   = renderer.gpuCulling.cutsOnGpu ? frame.clusterSeeds : null
-                    let casters = renderer.viewState.shadowCulling.select(renderer, world, onGpu, seeds)
                     if prepared.shadowViews
                     {
+                        let casters = renderer.viewState.shadowCulling.select(world)
                         renderer.shadows.cull(world, job, profiler, prepared.lightsJob, casters)
                     }
                 })
                 jobs.precede(grid, plan)
                 jobs.precede(result.draws, plan)
                 jobs.precede(plan, cull)
+                if onGpu and table.isValid()
+                {
+                    jobs.precede(table, plan)
+                }
+
                 drawLists = cull
                 if tracedShadows
                 {

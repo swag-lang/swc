@@ -2,6 +2,13 @@
 
 using Core, Core.Math
 
+// Pipelines for a primitive admitted to the seeded shadow cut for this frame.
+struct ShadowSeedPipelines
+{
+    paged:   u32 = PipelineCache.Missing
+    classic: u32 = PipelineCache.Missing
+}
+
 // One draw batch of the casters culled on the GPU for the shadow views of a frame: a primitive
 // drawn with its shadow pipeline, as one indexed indirect draw in each view.
 struct ShadowCullBucket
@@ -64,9 +71,8 @@ struct ShadowCulling
     active:     bool             // Whether the shadow views of the current frame cull on the GPU.
     primitives: Array!{bool}     // Whether the GPU draws each primitive in the shadow views, or seeds the cut of its casters.
     meshes:     Array!{bool}     // Whether it draws every primitive of each mesh.
-    seeding:    Array!{bool}     // Whether it seeds the cut of the casters of each primitive.
-    source:     u64              // Revision of the camera's culling the lists above follow, zero for none,
-    seedSource: u64              // and of the seeds they count, zero for none.
+    seeds:      Array!{ShadowSeedPipelines}
+    source:     u64              // Revision of the camera's culling lists, zero for none.
     revision:   u64              // Changes when the lists do.
     cpuSlots:   CpuCullSlots     // The slots whose casters the CPU culls.
     ordered:    Array!{u32}      // The same, in slot order.
@@ -108,21 +114,12 @@ impl ShadowCulling
                 .lists + ordinal * .entries}
     }
 
-    // Decides whether the shadow views of a frame cull on the GPU, with `active`, and brings the
-    // slots the CPU culls up to date with `world`; the primitives of `seeds`, whose camera views
-    // the frame seeds, leave the CPU's culling too. Returns what the CPU culls.
-    mtd select(renderer: *const Renderer, world: *const RenderWorld, active: bool, seeds: maybe *const ClusterSeedSet = null)->ShadowCasterSlots
+    // Updates the CPU caster list after the renderer has reserved the seeded draws.
+    mtd select(world: *const RenderWorld)->ShadowCasterSlots
     {
-        .active = active
-        if not active
+        if not .active
         {
             return {}
-        }
-
-        let seedSource = seeds ? seeds.revision : 0
-        if .source != renderer.cullRevision or .seedSource != seedSource
-        {
-            .refreshEligibility(renderer, seeds)
         }
 
         let primitiveSlice = .primitives.toSlice()
@@ -136,20 +133,17 @@ impl ShadowCulling
         return {true, .ordered.toSlice(), primitiveSlice}
     }
 
-    // Decides which primitives the GPU draws in the shadow views: those of the camera's culling
-    // and of `seeds` whose material does not filter light.
-    private mtd refreshEligibility(renderer: *const Renderer, seeds: maybe *const ClusterSeedSet)
+    // Keeps on the CPU the primitives with neither a regular draw nor an admitted seed.
+    mtd refreshEligibility(renderer: *const Renderer)
     {
         .primitives.clear()
         .meshes.clear()
-        .seeding.clear()
         for eligible, primitive in renderer.cullPrimitives
         {
             let material = renderer.primitives[primitive].material
             let lit      = not renderer.materials[material].filtersLight
-            let seeded   = seeds and primitive < seeds.seeds.count and seeds.seeds[primitive]
+            let seeded   = primitive < .seeds.count and .seeds[primitive].paged != PipelineCache.Missing
             .primitives.add((eligible or seeded) and lit)
-            .seeding.add(seeded and lit)
         }
 
         for mesh in renderer.meshFirst.count - 1
@@ -164,7 +158,6 @@ impl ShadowCulling
         }
 
         .source     = renderer.cullRevision
-        .seedSource = seeds ? seeds.revision : 0
         .revision   += 1
     }
 
@@ -178,8 +171,8 @@ impl ShadowCulling
         .buffers.clear()
         .buckets.clear()
         .ordinals.clear()
+        .seeds.clear()
         .source     = 0
-        .seedSource = 0
         .cpuSlots   = {}
     }
 }
@@ -187,6 +180,83 @@ impl ShadowCulling
 // The culling of the shadow casters on the GPU ([[ShadowCulling]]).
 impl Renderer
 {
+    // Admit the same seeded casters to the CPU exclusion filter and to the GPU cut.
+    // Preparing their pipelines may queue work. A pending pipeline leaves the caster on the CPU.
+    mtd prepareShadowSeeds(world: *const RenderWorld, frame: *const CameraFrame, enabled: bool) fail
+    {
+        let culling = ref .viewState.shadowCulling
+        culling.active = enabled and world.slotCount() != 0 and
+                         .drawTable().cullRecords.count == world.slotCount() and
+                         hasShadowRedraw(ref .shadows)
+        if not culling.active
+        {
+            return
+        }
+
+        var candidates: [..] const bool = []
+        if let source = frame.clusterSeeds where .gpuCulling.cutsOnGpu and source.count and source.seeds.count == .primitives.count
+        {
+            candidates = source.seeds.toSlice()
+        }
+
+        var changed = candidates.count != culling.seeds.count
+        culling.seeds.resize(candidates.count)
+        for candidate, primitive in candidates
+        {
+            var next: ShadowSeedPipelines
+            if candidate
+            {
+                next = try .shadowSeedPipelines(cast(u32, primitive))
+            }
+
+            changed = changed or (next.paged == PipelineCache.Missing) != (culling.seeds[primitive].paged == PipelineCache.Missing)
+            culling.seeds[primitive] = next
+        }
+
+        if changed or culling.source != .cullRevision
+        {
+            culling.refreshEligibility(me)
+        }
+    }
+
+    private func hasShadowRedraw(shadows: *const ShadowMaps)->bool
+    {
+        for index in shadows.viewCount where not shadows.views[index].retained
+        {
+            return true
+        }
+
+        return false
+    }
+
+    private mtd shadowSeedPipelines(primitive: u32)->ShadowSeedPipelines fail
+    {
+        let gpu = ref .primitives[primitive]
+        if .materials[gpu.material].filtersLight or not .seedsClusterCut(primitive) or
+           not gpu.indexCount or gpu.levelResident >= gpu.levelCount
+        {
+            return {}
+        }
+
+        let streaming = unwrap .meshStreaming
+        if gpu.levelCount != streaming.meshes[streaming.byPrimitive[primitive]].levels.count or
+           not .meshLevels[gpu.levelFirst + gpu.levelResident].indices.isValid()
+        {
+            return {}
+        }
+
+        let cache   = .activeView.isValid() ? ref .viewState.shadowPipelines : ref .pipelines
+        let paged   = try .pipelineFor(gpu, .Shadow, false, false, paged: true)
+        let classic = try .pipelineFor(gpu, .Shadow, false, false)
+        if not try .materialPipelineReady(paged, cache, optional: true) or
+           not try .materialPipelineReady(classic, cache)
+        {
+            return {}
+        }
+
+        return {paged, classic}
+    }
+
     // Numbers in `ShadowCulling.ordinals` the first `views` shadow views that the GPU culls in the
     // current frame, those drawn again, and returns how many; none when the frame's shadow views
     // do not cull on the GPU. The draw table of the frame must be uploaded.

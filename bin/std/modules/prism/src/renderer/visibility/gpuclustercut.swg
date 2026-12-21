@@ -2252,7 +2252,10 @@ impl Renderer
         }
 
         let streamed = ref streaming.meshes[meshIndex]
+        let gpu      = ref .primitives[item.primitive]
         if streamed.clusters.isEmpty() or
+           streamed.levels.isEmpty() or
+           (gpu.indexCount and gpu.levelCount != streamed.levels.count) or
            not streamed.pack or
            streamed.clustersFailed or
            streamed.priority <= 0 or
@@ -2803,30 +2806,15 @@ impl Renderer
                         continue
                     }
 
-                    for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where primitive < seedFlags.count and
-                                                                                       seedFlags[primitive] and
-                                                                                       .seedsClusterCut(primitive)
+                    for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where
+                        primitive < shadowCulling.seeds.count and shadowCulling.seeds[primitive].paged != PipelineCache.Missing
                     {
-                        let gpu = ref .primitives[primitive]
-                        if primitive >= shadowCulling.seeding.count or
-                           not shadowCulling.seeding[primitive] or
-                           not gpu.indexCount or
-                           gpu.levelCount != streaming.meshes[streaming.byPrimitive[primitive]].levels.count
-                        {
-                            continue
-                        }
-
-                        let pipeline = try .pipelineFor(gpu, .Shadow, false, false, paged: true)
-                        let classic  = try .pipelineFor(gpu, .Shadow, false, false)
-                        if not try .materialPipelineReady(pipeline, shadowCache) or not try .materialPipelineReady(classic, shadowCache)
-                        {
-                            continue
-                        }
-
+                        let gpu      = ref .primitives[primitive]
+                        let admitted = shadowCulling.seeds[primitive]
                         let clusters = cast(u64, .clusterTables.meshes[streaming.byPrimitive[primitive]].clusterCount)
                         shadowCasters.add({mesh: cast(u32, mesh), primitive: primitive,
-                                           pipeline: pipeline,
-                                           classic: classic,
+                                           pipeline: admitted.paged,
+                                           classic: admitted.classic,
                                            slots: slots,
                                            room: cast(u32, Math.min(slots * clusters, culling.casterRoomOf(primitive, clusters))),
                                            classicFirst: classicLevels})

@@ -99,10 +99,11 @@ func shadowClusterDraws(gpu: IDevice, renderer: *Renderer)->u64 => shadowCutDraw
 // Returns the casters the CPU listed in the shadow views of the last frame of `renderer`.
 func cpuCasters(renderer: *const Renderer)->u64
 {
+    let submitted = ref renderer.frameSlots[renderer.frameSlot]
     var result = 0_u64
-    for view in renderer.shadows.views
+    for index in renderer.shadows.viewCount
     {
-        result += view.keys.count
+        result += submitted.shadowKeys[index * 3].count
     }
 
     return result
@@ -329,11 +330,12 @@ func shadowGrid(scene: *Scene)->RenderWorld
 // those views.
 func seededShadowViews(renderer: *const Renderer)->{views: u32, pages: u32, cpuCasters: u64}
 {
+    let submitted = ref renderer.frameSlots[renderer.frameSlot]
     var result: #returntype
     for index in renderer.shadows.viewCount where renderer.shadowClustersOf(index).count
     {
         result.views      += 1
-        result.cpuCasters += renderer.shadows.views[index].keys.count
+        result.cpuCasters += submitted.shadowKeys[index * 3].count
         if renderer.shadows.views[index].paged
         {
             result.pages += 1
@@ -440,6 +442,27 @@ func requireSameShadowDepth(gpu: IDevice, cpu, seeded: *const ShadowMaps)
                    room)
     Swag.require(room < start, "the room of the casters does not shrink with what they ask for")
     Swag.require(onGpu.viewState.gpuCulling.overflowCasters == 0, "the room of the casters shrinks below what they ask for")
+
+    // A replacement header can arrive while the current classic levels and root are still resident.
+    onGpu.finishFrames()
+    let pendingStream = onGpu.meshStreaming
+    let mesh          = ref pendingStream.meshes[pendingStream.byPrimitive[0]]
+    let levelCount    = mesh.levels.count
+    Swag.require(levelCount == onGpu.primitives[0].levelCount)
+    let extraLevel = mesh.levels.back()
+    mesh.levels.add(extraLevel)
+    expect onGpu.render(ref world, camera, target, {0, 0, 0, 1})
+    onGpu.finishFrames()
+    Swag.require(mesh.levels.count != onGpu.primitives[0].levelCount)
+    mesh.levels.resize(levelCount)
+    let pending = seededShadowViews(ref onGpu)
+    Swag.require(pending.views == 0 and cpuCasters(ref onGpu) > 0,
+                 "a caster with a pending classic layout disappeared from both shadow paths")
+
+    expect onGpu.render(ref world, camera, target, {0, 0, 0, 1})
+    let restored = seededShadowViews(ref onGpu)
+    Swag.require(restored.views > 0 and restored.views == onGpu.shadows.viewCount and restored.cpuCasters == 0)
+    requireSameShadowDepth(gpu, ref cpu.shadows, ref onGpu.shadows)
 }
 
 // Draws every page of the virtual shadow maps of `renderer` again, until a frame draws none, and

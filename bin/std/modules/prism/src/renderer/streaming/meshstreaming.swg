@@ -559,7 +559,7 @@ internal impl MeshStreaming
     mtd begin(index: u32)
     {
         let streamed = ref .meshes[index]
-        if streamed.pack
+        if streamed.pack and not streamed.reopen and not streamed.packless
         {
             streamed.stage = .Levels
             .updateLevels(index)
@@ -875,6 +875,7 @@ internal impl MeshStreaming
         mesh.cuts          = not header.clusters.isEmpty()
         mesh.levelRevision += 1
         mesh.levels        = #move header.levels
+        .retireLevelPack(mesh)
         mesh.pack          = header.pack
         header.pack        = null
         if mesh.cuts and mesh.clusters.isEmpty()
@@ -885,6 +886,11 @@ internal impl MeshStreaming
 
             // The first classic detail request uses the new hierarchy's visibility.
             mesh.scale = 0
+        }
+
+        if not mesh.cuts and not mesh.clusters.isEmpty()
+        {
+            mesh.clustersFailed = true
         }
 
         mesh.awaitingClusters = false
@@ -898,13 +904,9 @@ internal impl MeshStreaming
         }
     }
 
-    // Retries a failed level from the primitive's source ranges. A successful cook publishes
-    // the replacement pack atomically. Keep any pack another reader has repaired in the meantime,
-    // and keep drawing the resident levels.
-    mtd levelsFailed(index: u32)
+    // Releases the source of the old pack after its outstanding reads.
+    mtd retireLevelPack(streamed: *StreamedMesh)
     {
-        let streamed = ref .meshes[index]
-        .stop(index)
         if let pack = streamed.pack
         {
             if .planner
@@ -918,8 +920,19 @@ internal impl MeshStreaming
 
             streamed.pack = null
         }
+    }
 
-        streamed.clustersFailed = true
+    // Retries the classic level from the source ranges. Keep the old source while its resident
+    // cluster cut is still drawable. The replacement pack is published atomically.
+    mtd levelsFailed(index: u32)
+    {
+        let streamed = ref .meshes[index]
+        .stop(index)
+        if not streamed.cuts or streamed.clustersFailed
+        {
+            .retireLevelPack(streamed)
+        }
+
         .loadWhole(index, true)
     }
 

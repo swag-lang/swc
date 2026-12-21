@@ -669,7 +669,28 @@ func coveredPixels(image: Pixel.Image)->u32
     let recovered = expect gpu.readTarget(target)
     Swag.require(renderer.viewState.gpuCulling.seeded and renderer.clusterTables.dirty.isEmpty())
     Swag.require(recovered.pixels.toSlice() == image.pixels.toSlice(), "retrying the upload changes the recovered cut")
-    Swag.require(device.stats().validationMessages == 0)
+
+    // A failed classic level can arrive while only the cluster root is drawable.
+    let streaming = unwrap renderer.meshStreaming
+    let meshIndex = streaming.byPrimitive[0]
+    let oldPack   = streaming.meshes[meshIndex].pack
+    renderer.releaseLevels(0)
+    streaming.meshes[meshIndex].resident = cast(u32, streaming.meshes[meshIndex].levels.count)
+    streaming.levelsFailed(meshIndex)
+    Swag.require(renderer.primitives[0].indexCount == 0 and renderer.seedsClusterCut(0))
+    Swag.require(streaming.hasDrawableBase(meshIndex, ref renderer.clusterTables),
+                 "classic repair concealed a resident GPU root")
+    Swag.require(streaming.meshes[meshIndex].stage == .Whole and streaming.meshes[meshIndex].pack == oldPack)
+
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let repairing = expect gpu.readTarget(target)
+    Swag.require(renderer.viewState.gpuCulling.seeded)
+    Swag.require(coveredPixels(repairing) * 10 >= covered * 9, "a repair frame lost the cluster cut")
+
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => renderer.primitives[0].indexCount > 0)
+    Swag.require(streaming.meshes[meshIndex].pack and streaming.meshes[meshIndex].pack != oldPack,
+                 "classic repair did not reopen the replacement pack")
+    Swag.require(renderer.seedsClusterCut(0) and device.stats().validationMessages == 0)
 }
 
 // Through the visibility buffer, the camera's seeded instances of the grid decide on the GPU

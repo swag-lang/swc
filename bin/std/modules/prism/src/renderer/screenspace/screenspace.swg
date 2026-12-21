@@ -441,6 +441,7 @@ struct ScreenSpaceLighting
     guides:                  [2] GraphResource     // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
     probes:                  ScreenProbes          // Probe volume that lights diffuse ray hits, set each frame; none by default.
     occlusionTracing:        ScreenTracing         // The traced scene the ambient occlusion traces, set each frame; none by default.
+    tracedOcclusionHistory:  bool                  // Whether the previous occlusion used the traced estimator.
     gatherTracing:           ScreenTracing
     worldGatherCache:        BufferHandle
     worldGatherDescriptor:   Descriptor
@@ -792,6 +793,17 @@ impl ScreenSpaceLighting
         return .tracedShadowPipeline.isValid() and .guidePipeline.isValid() and temporal.isValid()
     }
 
+    mtd prepareTracedOcclusion(device: IDevice, interactive: maybe *VulkanDevice)->bool fail
+    {
+        if not .tracedOcclusionPipeline.isValid()
+        {
+            let text = tracedOcclusionSource()
+            .tracedOcclusionPipeline = try effectPipeline(device, interactive, "tracedocclusion.comp", text)
+        }
+
+        return .tracedOcclusionPipeline.isValid()
+    }
+
     // Cache each optional pipeline independently. Hardware reflections share the
     // temporal resolve even when screen-space rays are disabled.
     mtd prepareEffects(device: IDevice, fullScreenVertex: string, frame: *const RenderSettings, antiAliasing, reflects, opaqueCopy: bool, interactive: maybe *VulkanDevice = null) fail
@@ -942,12 +954,6 @@ impl ScreenSpaceLighting
         if opaqueCopy
         {
             try ensure(device, ref .opaqueCopyPipeline, "opaquecopy.comp", cast(string, OpaqueSource))
-        }
-
-        if settings.occlusion.enabled and settings.occlusion.traced and not .tracedOcclusionPipeline.id
-        {
-            let text = tracedOcclusionSource()
-            .tracedOcclusionPipeline = try device.createComputePipeline({shaders: {glslCompute: text, name: "tracedocclusion.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
 
         if settings.occlusion.enabled
@@ -1653,7 +1659,10 @@ private impl ScreenSpaceLighting
         graph.write(pass, raw)
         .dispatches.add(dispatch)
 
-        return .declareTemporal(graph, settings, "ambient occlusion history", "ambient occlusion history length", raw, {}, size, width, height, .Occlusion, previousDepth, depthValid, ref .dispatches)
+        // The two estimators encode different bent normals. Start a new accumulation on a switch.
+        let historyValid = depthValid and .tracedOcclusionHistory == .occlusionTracing.active
+        .tracedOcclusionHistory = .occlusionTracing.active
+        return .declareTemporal(graph, settings, "ambient occlusion history", "ambient occlusion history length", raw, {}, size, width, height, .Occlusion, previousDepth, historyValid, ref .dispatches)
     }
 
     // Returns the dispatch that searches the horizons of the ambient occlusion `raw`, of `size`, in

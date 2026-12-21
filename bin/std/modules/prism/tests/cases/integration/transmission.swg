@@ -135,9 +135,9 @@ func edgePosition(row: Array!{f32})->f32
 
 // Opens a renderer that shows linear values unchanged, scaled by `exposure`, lit by a uniform
 // environment of radiance `sky`, so that what the slab reflects stays flat across the image.
-func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25)->Prism.Renderer fail
+func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25, deferred = false)->Prism.Renderer fail
 {
-    var result = try Prism.Renderer.create(gpu, {quality: .Reference})
+    var result = try Prism.Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: deferred})
     result.settings.solarSky.enabled = false
     result.settings.toneMapper       = .Clamp
     result.settings.exposure         = {exposure}
@@ -1001,12 +1001,12 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
-    if not Prism.TracedReflections.supports(gpu.features())
+    if not Prism.TracedReflections.supports(gpu.features()) or not Swag.workerCount()
     {
         return
     }
 
-    var renderer = expect refractionRenderer(gpu, sky: 0)
+    var renderer = expect refractionRenderer(gpu, sky: 0, deferred: true)
     renderer.settings.samples = 1
     renderer.settings.tracedReflections.enabled = true
     with ref renderer.settings.screenSpace
@@ -1025,6 +1025,46 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     let target = expect gpu.createTarget({width: 128, height: 128})
     defer gpu.destroyTarget(target)
     let camera = frontCamera()
+    Prism.GlassReflectionPass.preparePipelines(device)
+    device.waitForShaderCooks()
+    var spatial: maybe *Prism.VulkanPreparedPipeline
+    for job in device.preparedJobs where job.compute and job.state.name == "glassreflections.spatial.comp" and job.built
+    {
+        spatial = job
+        break
+    }
+
+    let pending = unwrap spatial
+    scope
+    {
+        pending.built = false
+        defer
+        {
+            for job in device.preparedJobs where job == pending
+            {
+                job.built = true
+                break
+            }
+        }
+
+        // Let the trace and material pipelines settle while the spatial filter stays pending.
+        for 6
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+            device.waitForShaderCooks()
+            device.swapCooked()
+        }
+
+        let before = device.stats()
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let raw   = (expect gpu.readTarget(target)).pixelColor(64, 64)
+        let after = device.stats()
+        Swag.require(raw.r > 20 and livePasses(ref renderer, "glass reflections") == 1)
+        Swag.require(livePasses(ref renderer, "glass reflection history") == 0)
+        Swag.require(livePasses(ref renderer, "glass reflection filter") == 0)
+        Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+    }
+
     for 12
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})

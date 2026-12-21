@@ -215,7 +215,6 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 - Done when: an unused or pending stage cannot delay or
   abort presentation and each optional effect becomes
   available once the stages it uses are ready.
-- Related: std.prism.shaders.081
 
 ### std.prism.postprocess.012 — Reset metered exposure consistently when disabling it
 

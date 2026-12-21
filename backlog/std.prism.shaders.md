@@ -228,19 +228,3 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: work scales with the covered grid region and
   moving objects leave no stale visibility in uncovered cells.
 - Related: std.prism.shaders.078, std.prism.gi.132
-
-### std.prism.shaders.081 — Adopt late screen-space effect pipelines without blocking the frame
-
-- Evidence: the deferred glass trace adopts without waiting,
-  but the first frame with glass motion calls synchronous
-  creation for the history and spatial filters. It can wait
-  for a prewarmed native pipeline or create one on a miss.
-  The traced occlusion variant can also be created
-  synchronously when enabled.
-- Next: hold the glossy spatial filter after the trace
-  becomes usable, then delay traced occlusion during a live
-  settings change. Adopt them asynchronously, keeping raw
-  glass or horizon occlusion usable while cooking.
-- Done when: neither build stalls the frame and each effect
-  switches to its prepared pipeline without a blank frame.
-- Related: std.prism.shaders.080

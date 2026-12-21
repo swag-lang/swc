@@ -31,6 +31,20 @@ func occlusionAt(image: Pixel.Image, camera: Prism.OrbitCamera, point: Vector3, 
     return total / 25
 }
 
+func occlusionReadsHistory(renderer: *const Prism.Renderer)->bool
+{
+    let screen = ref renderer.screenSpace
+    let filter = screen.temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)]
+    for ref dispatch in screen.dispatches where dispatch.pipeline.id == filter.id
+    {
+        let flags = cast(ScreenTemporalFlags, dispatch.constants[#offsetof(ScreenTemporalConstants.flags) / 4])
+        return (flags & ScreenTemporalFlags.HistoryValid) != 0
+    }
+
+    Swag.require(false, "the frame did not denoise occlusion")
+    return false
+}
+
 // A floor runs under a ceiling slab `Height` meters above it. With a radius `Radius` and almost
 // no fade, a cosine-distributed ray from the floor deep under the slab is blocked when it meets
 // the ceiling within the radius, at cos(theta) above Height / Radius: the cosine-weighted share of
@@ -60,9 +74,9 @@ func occlusionAt(image: Pixel.Image, camera: Prism.OrbitCamera, point: Vector3, 
     addBoxNode(ref scene, {-6, Height, -6}, {6, Height + 0.1, 0})
 
     // The occlusion traces the scene in frames that trace it for the reflections.
-    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
     renderer.settings.screenSpace.enabled              = true
-    renderer.settings.screenSpace.occlusion.traced     = true
+    renderer.settings.screenSpace.occlusion.traced     = false
     renderer.settings.screenSpace.occlusion.resolution = .Full
     renderer.settings.screenSpace.occlusion.radius     = Radius
     renderer.settings.screenSpace.occlusion.falloff    = 0.01
@@ -81,11 +95,41 @@ func occlusionAt(image: Pixel.Image, camera: Prism.OrbitCamera, point: Vector3, 
 
     let target = expect gpu.createTarget({width: Width, height: Rows})
     defer gpu.destroyTarget(target)
-    for 48
+    for 6
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        device.waitForShaderCooks()
+        device.swapCooked()
+    }
+
+    Swag.require(renderer.viewPreparation.reflects and livePasses(ref renderer, "ambient occlusion") == 1)
+    renderer.settings.screenSpace.occlusion.traced = true
+    scope
+    {
+        // Leave the new variant queued while the existing horizon pass draws.
+        Swag.require(device.preparedOnPool == 0)
+        device.preparedOnPool = PreparedOnPool
+        defer device.preparedOnPool = 0
+        let before = device.stats()
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        Swag.require(livePasses(ref renderer, "ambient occlusion") == 1)
+        Swag.require(livePasses(ref renderer, "traced occlusion") == 0)
+        Swag.require(occlusionReadsHistory(ref renderer))
+        let after = device.stats()
+        Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
+    }
+    device.waitForShaderCooks()
+
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(livePasses(ref renderer, "traced occlusion") == 1)
+    Swag.require(not occlusionReadsHistory(ref renderer))
+    for 47
     {
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     }
 
+    Swag.require(livePasses(ref renderer, "traced occlusion") == 1)
+    Swag.require(occlusionReadsHistory(ref renderer))
     let image    = expect gpu.readTarget(target)
     let covered  = occlusionAt(image, camera, {0, 0, -1}, Width, Rows) / 255
     let open     = occlusionAt(image, camera, {0, 0, 1.2}, Width, Rows) / 255
@@ -93,4 +137,11 @@ func occlusionAt(image: Pixel.Image, camera: Prism.OrbitCamera, point: Vector3, 
     Console.printf("traced occlusion: under the slab % (expected %), open floor %\n", covered, expected, open)
     Swag.require(Math.abs(covered - expected) < 0.06, "the traced visibility under the slab differs from the analytic share")
     Swag.require(open > 0.95, "the open floor is unoccluded")
+
+    renderer.settings.screenSpace.occlusion.traced = false
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(livePasses(ref renderer, "ambient occlusion") == 1)
+    Swag.require(not occlusionReadsHistory(ref renderer))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(occlusionReadsHistory(ref renderer))
 }

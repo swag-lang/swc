@@ -1296,8 +1296,10 @@ internal impl Renderer
 
                 // The occlusion traces the scene only in frames that prepared it for another pass.
                 let tracesOcclusion = not preview and
+                                      screenSettings.occlusion.enabled and
                                       screenSettings.occlusion.traced and
-                                      (d.emissive or d.reflects or d.traces)
+                                      (d.emissive or d.reflects or d.traces) and
+                                      try me.screenSpace.prepareTracedOcclusion(me.device, me.deferredPipelines)
                 me.screenSpace.occlusionTracing = tracesOcclusion ? ScreenTracing{true, me.rayScene.constants(), d.top} : ScreenTracing{}
                 let gather = d.traces and
                              screenSettings.diffuse.enabled and
@@ -1322,18 +1324,9 @@ internal impl Renderer
                     recorders.add(dispatch)
                 }
 
-                if glassReflections.motion.isValid()
+                if glassReflections.motion.isValid() and
+                   try GlassReflectionPass.prepareFilters(me.device, me.deferredPipelines, ref me.glassHistoryPipeline, ref me.glassSpatialPipeline)
                 {
-                    if not me.glassHistoryPipeline.isValid()
-                    {
-                        me.glassHistoryPipeline = try GlassReflectionPass.createHistoryPipeline(me.device)
-                    }
-
-                    if not me.glassSpatialPipeline.isValid()
-                    {
-                        me.glassSpatialPipeline = try GlassReflectionPass.createSpatialPipeline(me.device)
-                    }
-
                     // On placement edits also compare the reflected target, not just the pane.
                     let hasPrevious = me.temporal.valid and me.glassHistoryFrame + 1 == me.temporal.frameIndex
                     let history = glassReflections.resolveHistory(graph,

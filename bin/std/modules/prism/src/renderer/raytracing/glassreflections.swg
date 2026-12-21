@@ -170,15 +170,30 @@ impl GlassReflectionPass
         device.prepareComputePipeline({shaders: {glslCompute: spatial, name: "glassreflections.spatial.comp"}})
     }
 
-    private func createFilterPipeline(device: IDevice, name, sourceCode: string)->PipelineHandle fail
+    private func filterPipeline(device: IDevice, interactive: maybe *VulkanDevice, name, sourceCode: string)->PipelineHandle fail
     {
         let source = filterSource(sourceCode)
-        return try device.createComputePipeline({shaders: {glslCompute: source, name: name},
-                                                 pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        let desc   = ComputePipelineDesc{shaders: {glslCompute: source, name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes}
+        return interactive ? interactive.adoptCompute(desc) : try device.createComputePipeline(desc)
     }
 
-    func createHistoryPipeline(device: IDevice)->PipelineHandle fail => try createFilterPipeline(device, "glassreflections.temporal.comp", HistorySource)
-    func createSpatialPipeline(device: IDevice)->PipelineHandle fail => try createFilterPipeline(device, "glassreflections.spatial.comp", SpatialSource)
+    // Keep the unfiltered trace drawable until both filters can run together.
+    func prepareFilters(device: IDevice, interactive: maybe *VulkanDevice, history, spatial: *PipelineHandle)->bool fail
+    {
+        if not history.isValid()
+        {
+            deref history = try filterPipeline(device, interactive, "glassreflections.temporal.comp", HistorySource)
+        }
+
+        if not spatial.isValid()
+        {
+            deref spatial = try filterPipeline(device, interactive, "glassreflections.spatial.comp", SpatialSource)
+        }
+
+        return history.isValid() and spatial.isValid()
+    }
+
+    func createSpatialPipeline(device: IDevice)->PipelineHandle fail => try filterPipeline(device, null, "glassreflections.spatial.comp", SpatialSource)
 
     // Projects a conservative box of the glass into a grid of at most 960 by 540 cells.
     // Keep an extra cell for the forward pass's filter and use the whole view at the eye plane.

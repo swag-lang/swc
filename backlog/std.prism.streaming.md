@@ -1425,20 +1425,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   cannot record one file's content under another file's stamp.
 - Related: std.prism.streaming.001, std.assets.001
 
-### std.prism.streaming.048 — Release dependency tickets when a loader result fails
-
-- Evidence: the loader drops its own staging when an entry becomes
-  failed. It retains the entry's dependency tickets until the
-  caller releases that failed result. Ready siblings can consume
-  staging and queued siblings can still receive the failed entry's
-  priority, even though its decode will never run.
-- Next: release dependency claims when failure becomes terminal.
-  Hold a failed result while one sibling is ready and another is
-  queued. Include a sibling with a separate live consumer.
-- Done when: the error stays queryable, unrelated reads can use the
-  released staging and independent dependency consumers keep working.
-- Related: std.prism.streaming.001, std.prism.streaming.038
-
 ### std.prism.streaming.049 — Respect base-level-only samplers in texture residency demand
 
 - Evidence: the Vulkan and CPU samplers with mipmapping disabled
@@ -1735,3 +1721,81 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   can come from an earlier budget or error policy, including when
   the policy changes between two publication batches.
 - Related: std.prism.streaming.011, std.prism.streaming.045
+
+### std.prism.streaming.069 — Install the pack completion callback before concurrent reads
+
+- Evidence: a mounted scene gives the same pack source to the
+  image and mesh loaders. The source lazily assigns its queue's
+  callback inside `submit` without synchronization. Two first
+  submissions can write the callback concurrently, while an
+  I/O completion can read it outside the queue lock.
+- Next: race the first image and mesh submissions to one pack
+  with a controlled I/O source. Install the callback once after
+  the pack source reaches its stable address and before it can
+  be shared with submitters.
+- Done when: both loaders receive each expected completion
+  exactly once and concurrent submission and completion require
+  no writes to the callback.
+- Related: std.assets.002, std.prism.streaming.039
+
+### std.prism.streaming.070 — Admit texture tails before fine mips during prefetch
+
+- Evidence: the texture planner ranks each image by its next
+  missing mip, but read admission can use the remaining quota
+  on finer mips from that same image before visiting the next
+  one. Under the 48-request cap, twelve textures with a tail
+  and three fine reads each can leave four other textures
+  without even a tail request in the same service pass.
+- Next: start with sixteen textures whose headers are ready and
+  prefetch with enough memory for them all. Give the ranked
+  tails a turn before admitting fine reads in both the mapped
+  pack and ordinary read paths.
+- Done when: the first pass reserves a tail read for each
+  eligible texture in the fixture, then uses the remaining
+  admission slots for detail.
+- Related: std.prism.streaming.031, std.prism.streaming.050
+
+### std.prism.streaming.071 — Keep streaming placeholders neutral for each material slot
+
+- Evidence: placeholders are shared by all color or data slots
+  of an image. An image used for both a normal map and
+  metallic-roughness gets white data, which tilts the normal.
+  A shared base-color and emissive image gets white color,
+  which can make a material glow while the image is missing.
+- Next: render both slot pairings before the image arrives and
+  after it is deactivated. Assign each binding its own neutral
+  placeholder and continue sharing the resident image copies.
+- Done when: the normal is flat and emission is dark while the
+  image is absent, and both bindings switch to the resident
+  texture when the image returns.
+- Related: std.prism.streaming.018, std.prism.streaming.065
+
+### std.prism.streaming.072 — Publish image raises that fit during an unrelated drop
+
+- Evidence: the renderer suppresses every planned image raise
+  while any image drop is incomplete. An independent 1 MiB
+  texture tail may already be prepared with 2 MiB of current
+  logical room and enough GPU memory. It still waits for the
+  drop that a larger raise needs.
+- Next: hold the unrelated drop's preparation or transfer
+  ticket and let the small texture use the room available
+  before the drop completes. Keep admission of the larger
+  raise tied to the bytes actually reclaimed.
+- Done when: the small texture becomes resident during the
+  pending drop, and both the logical and GPU budgets hold.
+- Related: std.prism.streaming.056, std.prism.streaming.066
+
+### std.prism.streaming.073 — Keep absent pages out of deferred cluster retirement
+
+- Evidence: retiring the previous camera cut is time- and
+  count-limited. Beyond the limit, even pages with no resident
+  allocation, request or upload are marked wanted again.
+  The next cluster plan can start reads for those pages when
+  budget becomes available after the camera turns away.
+- Next: leave more than 32 pages of one cut unloaded, change
+  the cut while the primitive remains active and then add room.
+  Charge the retirement allowance to work that owns resources
+  and keep deferred retirement distinct from new read demand.
+- Done when: the abandoned cut starts no reads while outstanding
+  uploads and resident pages still retire safely.
+- Related: std.prism.streaming.041, std.prism.streaming.045

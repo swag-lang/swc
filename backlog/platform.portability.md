@@ -1003,3 +1003,35 @@ products.
 - Done when: the same Windows and Linux gate rejects a new native dependency in portable code,
   reports the affected source and symbol, and accepts a deliberate dependency in an approved leaf.
 - Related: platform.portability.001, platform.portability.003, platform.portability.105
+
+### platform.portability.108 — Enumerate NTFS volumes and read their change journal
+
+- Evidence: walking a Windows volume folder by folder takes minutes for a million files. NTFS
+  exposes every entry through
+  [`FSCTL_ENUM_USN_DATA`](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_enum_usn_data)
+  and every later change through
+  [`FSCTL_READ_USN_JOURNAL`](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_read_usn_journal),
+  but both need a volume handle that only an elevated process can open.
+- Next: bind the two controls and their record versions in `win32`, then define a portable
+  enumeration and change-cursor contract that app.scope.files.003 consumes. Decide between a
+  minimal Windows service that owns the volume handles and serves records to Scope over a local
+  pipe, and an elevation prompt; keep folder walking plus `Core.Directory.Watcher` as the path
+  without privilege and for FAT and exFAT volumes.
+- Done when: an NTFS volume of one million entries enumerates in a few seconds, changes made
+  while Scope was closed are replayed from the stored cursor, a journal reset or wrap is reported
+  so the caller rescans, and an unprivileged Scope still works through the fallback path.
+- Related: app.scope.files.001, app.scope.files.003, platform.portability.109
+
+### platform.portability.109 — Watch whole Linux file systems without per-folder watches
+
+- Evidence: `Core.Directory.Watcher` uses inotify on Linux, which needs one watch per folder and
+  is limited by `fs.inotify.max_user_watches`. [fanotify](https://man7.org/linux/man-pages/man7/fanotify.7.html)
+  with `FAN_MARK_FILESYSTEM` and `FAN_REPORT_DFID_NAME` reports creations, deletions and renames
+  for a whole file system, but requires `CAP_SYS_ADMIN`. Linux keeps no persistent change journal.
+- Next: bind fanotify in `linux` and use it when the capability is available. Otherwise fill the
+  index with parallel `getdents64` walks and watch folders with inotify up to a configured share of
+  the limit, rescanning unwatched folders by modification time on launch and on a schedule.
+- Done when: a home folder of one million entries is walked in seconds on an SSD, changes appear
+  within a second through either path, reaching the watch limit degrades to scheduled rescans
+  with a visible reason, and changes made while Scope was closed are found on launch.
+- Related: app.scope.files.003, platform.portability.108

@@ -1031,25 +1031,10 @@ private impl Loader
         entry.decode     = null
         entry.source     = null
         entry.dependents.clear()
-        let dependencies = #move entry.dependencies
         entry.live       = false
         entry.generation += 1
         .retiring.add(entry)
-        for index in dependencies
-        {
-            let ticket = ref .tickets[index - 1]
-            if ticket.entry
-            {
-                let target = ticket.entry
-                for dependent, position in target.dependents where dependent == entry
-                {
-                    target.dependents.removeAt(position)
-                    break
-                }
-
-                .dropTicket({index, ticket.generation})
-            }
-        }
+        .releaseDependencies(entry)
     }
 
     // Sets the staging bytes an entry holds to `bytes`.
@@ -1171,6 +1156,7 @@ private impl Loader
         .chargeStaging(entry, 0)
         .statistics.failed += 1
         .statistics.ready  += 1
+        .releaseDependencies(entry)
         .deliver(entry)
         let dependents = entry.dependents
         for dependent in dependents
@@ -1680,6 +1666,12 @@ private impl Loader
             .pushHeap(ref .decodeQueue, dependent)
         }
 
+        .releaseDependencies(entry)
+    }
+
+    // Detaches the entry before dropping the tickets that kept its dependencies alive.
+    mtd releaseDependencies(entry: *LoadEntry)
+    {
         let dependencies = #move entry.dependencies
         for index in dependencies
         {

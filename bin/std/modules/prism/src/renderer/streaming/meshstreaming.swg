@@ -1920,7 +1920,12 @@ internal impl Renderer
         let m      = view.viewProjection.m
         let alongX = Vector3{m[0, 0], m[1, 0], m[2, 0]}.length()
         let alongY = Vector3{m[0, 1], m[1, 1], m[2, 1]}.length()
-        var pixels = 0.5 * cast(f32, view.tile.size) * Math.max(alongX, alongY)
+        let alongW = Vector3{m[0, 3], m[1, 3], m[2, 3]}
+        let focal  = Math.max(alongX, alongY)
+        // Perspective division adds -ndc * dw to the projected displacement.
+        // The two image axes are orthogonal to depth and |ndc| <= sqrt(2)
+        // inside a tile. The same bound reduces to focal for a cascade.
+        var pixels = 0.5 * cast(f32, view.tile.size) * Math.sqrt(focal * focal + 2 * alongW.dot(alongW))
         if view.texelLimit > 0
         {
             pixels = Math.min(pixels, view.texelLimit)

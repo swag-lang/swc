@@ -211,6 +211,7 @@ struct Renderer
     fadeDraws:                           Array!{FadeDraw}             // Second draws of the crossfades of the frame, kept between frames.
     casterOffsets:                       bool = true                  // Whether casters move away from the light by the error of their level; off only to measure what it prevents.
     lodEye:                              Vector3                      // Eye of the current frame, for the screen measures of its draws.
+    lodDepth:                            Vector4                      // Clip W for the camera LOD error bound.
     lodPixels:                           f32                          // Pixels a unit of length covers at a distance of one in the current frame.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.

@@ -729,3 +729,47 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   duplicate surviving faces, while ordinary reductions still reach
   their existing triangle targets within the error budget.
 - Related: std.prism.geometry.001, std.prism.streaming.001
+
+### std.prism.geometry.013 — Defer fine classic cuts when publishing a paged cook
+
+- Evidence: a cold paged cook runs `ClusterLevel.cook` and copies every
+  merged classic cut into its delivery. The successful cache write
+  stores the hierarchy alone. The upload stops at the proxy while
+  reopening that pack, and finer classic cuts are merged again from
+  pages if requested later.
+- Next: use the hierarchy to describe all available cuts and materialize
+  only the cuts needed for initial publication. Keep the complete
+  in-memory fallback when the pack cannot be published or reopened.
+- Done when: a successful cold cook reaches its first drawable cut with
+  less decode and copy work, and later classic cuts match the warm
+  pack path and the existing in-memory fallback.
+- Related: std.prism.geometry.001, std.prism.streaming.003
+
+### std.prism.geometry.014 — Restore cluster draws after a transient page failure
+
+- Evidence: a failed cluster read sets `clustersFailed` on the mesh,
+  switching CPU and GPU cuts to classic geometry. The flag survives a
+  successful pack reopen or recook. `installHeader` adopts the new
+  pack without resetting the failure or replacing an existing DAG.
+- Next: fail one read on a valid paged mesh and reopen the pack.
+  Reset the disabled state only once the replacement hierarchy is
+  validated and old residency references are retired. Compare a
+  persistent failure as a retry-throttling control.
+- Done when: classic fallback stays drawable during the failure and
+  the same mesh can return to cluster draws after recovery.
+- Related: std.prism.geometry.006, std.prism.streaming.013
+
+### std.prism.geometry.015 — Keep finite affine stretch bounds across the float range
+
+- Evidence: `largestScale` and `lodStretch` square FP32 axis
+  components before forming the bound. An orthogonal transform with
+  scales 2^64, 2^-32 and 2^-32 has determinant one and a finite
+  stretch of 2^64, but its longest axis squared overflows. A level
+  error of 2^-60 should then give a world offset of 16 instead of
+  infinity.
+- Next: normalize the axes before forming the squared bound and
+  rescale the result. Compare host and shader estimates across
+  large, small, orthogonal and sheared transforms.
+- Done when: representable stretch and caster offsets stay finite
+  and ordinary affine bounds remain conservative on both paths.
+- Related: std.prism.geometry.006, std.prism.geometry.007

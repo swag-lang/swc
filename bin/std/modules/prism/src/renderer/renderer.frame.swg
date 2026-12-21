@@ -106,6 +106,7 @@ impl Renderer
 
         let eye = camera.position()
         .lodEye    = eye
+        .lodDepth  = cameraLodDepth(projection)
         .lodPixels = viewPixels(camera, height)
         .expandClusterDraws(world, projection)
         try .prepareDraws(world, eye, (camera.target - eye).normalized(), picking: true, screenSpace: false, advanceLevels: false)

@@ -437,6 +437,7 @@ impl ClusterCutTables
             var source = String.from("#version 450\n#define ")
             source += mode
             source += "\n"
+            source += cast(string, #include("shaders/lod.glsl"))
             source += cast(string, Source)
             .pipelines[index] = try device.createComputePipeline({shaders: {glslCompute: source, name: "clustercut.comp"}, pushConstantBytes: cast(u32, #sizeof(ClusterCutConstants))})
         }
@@ -2058,6 +2059,7 @@ impl Renderer
         let transform = world.transforms[item.instance]
         let view      = MeshClusterView{frustum: Frustum3.fromMatrix(transform.multiplied(viewProjection)),
                                         transform: transform,
+                                        depth: cameraLodDepth(viewProjection),
                                         eye: .lodEye,
                                         pixels: .lodPixels,
                                         scale: largestScale(transform),

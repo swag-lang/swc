@@ -207,12 +207,11 @@ float evaluateSample(TraceSurface s, vec3 wo, uint light, vec2 barycentrics, out
         return 0.0;
 
     vec3 w  = vec3(1.0 - barycentrics.x - barycentrics.y, barycentrics);
-    vec3 a  = traceEmissiveVertex(light, 0u);
-    vec3 b  = traceEmissiveVertex(light, 1u);
-    vec3 c  = traceEmissiveVertex(light, 2u);
-    vec3 p  = a * w.x + b * w.y + c * w.z;
-    vec3 n  = normalize(cross(b - a, c - a));
-    vec3 toLight = p - s.position;
+    vec3 a  = traceEmissiveOrigin(light, s.position);
+    vec3 ab = traceEmissiveEdge(light, 1u);
+    vec3 ac = traceEmissiveEdge(light, 2u);
+    vec3 n  = normalize(cross(ab, ac));
+    vec3 toLight = a + ab * w.y + ac * w.z;
     distance  = length(toLight);
     direction = toLight / max(distance, 1e-8);
     float cosine = dot(n, -direction);
@@ -226,8 +225,8 @@ float evaluateSample(TraceSurface s, vec3 wo, uint light, vec2 barycentrics, out
     if (receiver <= 0.0)
         return 0.0;
     float spread  = cosine / max(distance * distance, 1e-8);
-    float diffuse = traceTriangleNear(light, s.position, a, b, c)
-                  ? traceTriangleLight(s.position, s.normal, a, b, c, traceEmissive(light * 5u).w)
+    float diffuse = traceTriangleNear(light, s.geometric, a, ab, ac)
+                  ? traceTriangleLight(vec3(0), s.normal, a, a + ab, a + ac, traceEmissive(light * 5u).w)
                   : receiver * spread / TracePi;
     contribution = (albedo * diffuse + specular * spread) * traceEmissiveRadiance(light, w);
     return traceLuminance(contribution);
@@ -238,7 +237,7 @@ bool visible(TraceSurface s, vec3 direction, float distance)
     // Match the guard of the indirect lighting rays. The rasterized
     // receiver can lie just behind its simplified tracing geometry.
     traceGuard = vec4(s.geometric, 1.0);
-    bool clear = traceMeshVisible(s.position, s.geometric, s.position + direction * distance);
+    bool clear = traceMeshVisible(s.position, s.geometric, direction * distance);
     traceGuard = vec4(0.0);
     return clear;
 }
@@ -257,7 +256,7 @@ bool drawnSurface(ivec2 pixel, out TraceSurface s, out bool sky)
         return false;
 
     // Octahedral normal, roughness and metallic on two bits, then the diffuse albedo: zero in
-    // alpha for an unlit or emissive surface.
+    // alpha for unlit or emissive surfaces, full alpha only for standard F0.
     vec4 shape       = texelFetch(prismTextures2D[nonuniformEXT(passExtra.y)], pixel, 0);
     vec4 reflectance = texelFetch(prismTextures2D[nonuniformEXT(passExtra.z)], pixel, 0);
     if (shape.w != 0.0 || reflectance.a != 1.0)
@@ -361,11 +360,9 @@ void filterLight(uvec2 pixel, uint index, vec3 eye)
             found  += weight;
         }
 
+        // Normalize radiance alone. Missing taps contribute zero age.
         if (found > 0.0)
-        {
-            past   /= found;
-            frames /= found;
-        }
+            past /= found;
     }
 
     // The present light around the pixel, its mean and its spread.
@@ -393,12 +390,27 @@ void filterLight(uvec2 pixel, uint index, vec3 eye)
     TraceRandom random = traceRandom(pixel, passParams.z, 2u);
     float angle = traceNext(random) * 2.0 * TracePi;
     vec2  turn  = vec2(cos(angle), sin(angle)) * radius;
+    uvec2 visited = uvec2(0u);
     for (uint i = 0u; i < FilterTaps; i++)
     {
         vec2  tap  = FilterDisk[i];
         ivec2 step = ivec2(round(vec2(tap.x * turn.x - tap.y * turn.y, tap.x * turn.y + tap.y * turn.x)));
         if (!sampledPixel(ivec2(pixel) + step))
             step.x += (i & 1u) == 0u ? 1 : -1;
+        if (all(equal(step, ivec2(0))))
+            continue;
+        // A collision needs the two unrounded points within (3,1) for
+        // opposite parity corrections, (2,1) otherwise. For FilterDisk
+        // the nearer radius is then <= 4.37, hence |x| <= 5, |y| <= 4.
+        // All addresses have the same checkerboard parity.
+        if (abs(step.x) <= 5 && abs(step.y) <= 4)
+        {
+            uint bit = uint((step.y + 4) * 11 + step.x + 5) >> 1u;
+            uint mask = 1u << (bit & 31u);
+            if ((visited[bit >> 5u] & mask) != 0u)
+                continue;
+            visited[bit >> 5u] |= mask;
+        }
         // The opposite pixel must be in the image too: pixels on one side only would shift the light.
         ivec2 at    = ivec2(pixel) + step;
         ivec2 first = min(at, ivec2(pixel) - step);

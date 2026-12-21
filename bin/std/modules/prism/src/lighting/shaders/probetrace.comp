@@ -107,8 +107,7 @@ uint probeEmitter(TraceHit hit)
 // both sample densities per steradian, including the number of draws of each.
 vec2 probeDensities(uint light, vec3 direction, float distance, uvec2 draws)
 {
-    vec3 a = traceEmissiveVertex(light, 0u);
-    vec3 normal = cross(traceEmissiveVertex(light, 1u) - a, traceEmissiveVertex(light, 2u) - a);
+    vec3 normal = cross(traceEmissiveEdge(light, 1u), traceEmissiveEdge(light, 2u));
     float projected = -0.5 * dot(normal, direction);
     if ((floatBitsToUint(traceEmissive(light * 5u + 2u).w) & TraceMaterialDoubleSided) != 0u)
         projected = abs(projected);
@@ -125,10 +124,10 @@ vec3 probeMeshSample(vec3 origin, vec3 geometric, uvec2 draws, inout TraceRandom
     uint light = traceChooseEmissive(random, weights, 0u, 1u);
     if ((floatBitsToUint(traceEmissive(light * 5u + 2u).w) & TraceMaterialUnlit) != 0u)
         return vec3(0.0);
-    vec3 point = traceEmissiveVertex(light, 0u) * weights.x + traceEmissiveVertex(light, 1u) * weights.y
-               + traceEmissiveVertex(light, 2u) * weights.z;
-    vec3 start = traceOffset(origin, geometric, point - origin);
-    vec3 delta = point - start;
+    vec3 offset = traceEmissiveOrigin(light, origin) + traceEmissiveEdge(light, 1u) * weights.y
+                + traceEmissiveEdge(light, 2u) * weights.z;
+    vec3 start = traceOffset(origin, geometric, offset);
+    vec3 delta = offset - (start - origin);
     float distance = length(delta);
     if (distance <= 1e-6)
         return vec3(0.0);

@@ -194,23 +194,6 @@ Correctness and performance work centered on GLSL, including material sampling, 
   hits and diagnostics, and no measurable model-open or frame-time regression.
 - Related: std.prism.streaming.001
 
-### std.prism.shaders.075 — Preserve clear-glass shadows while the exact filter cooks
-
-- Evidence: the exact shadow-filter key preserves the
-  specular transmission feature for clear panes. Its neutral
-  variant drops that feature, so a clear non-blended pane
-  selects diffuse transmission. With the default zero
-  diffuse factor, the filter writes full absorption instead
-  of the pane's light transmission.
-- Next: hold the exact filter cook for a clear pane with
-  zero diffuse transmission and a lit receiver behind it.
-  Compare filtered depths and throughput before and after the
-  swap, with a diffuse filter and an opaque caster as controls.
-- Done when: a clear pane does not black out its receiver
-  during a cook, and the other two caster types keep their
-  existing coverage and filtering.
-- Related: std.prism.021, std.prism.shadows.001
-
 ### std.prism.shaders.076 — Prepare mesh-stage variants before they reach a frame
 
 - Evidence: a streamed cluster bucket gets its mesh pipeline

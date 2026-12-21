@@ -232,7 +232,11 @@ impl ShaderKey
     // ([[Prism.Renderer.bakeFallbacks]]).
     mtd const fallback()->ShaderKey
     {
-        let kept = (3_u64 << AlphaShift) |
+        // The shadow filter uses the transmission bit to select a clear
+        // dielectric instead of the diffuse transmission factor.
+        let filter = .pass() == .ShadowFilter ? cast(u64, MaterialFeatures.Transmission) << FeatureShift : 0
+        let kept = filter |
+                   (3_u64 << AlphaShift) |
                    (7_u64 << PassShift) |
                    AlphaCaptureBit |
                    VisibilityBit |

@@ -669,7 +669,8 @@ func passTarget(pass: RecordedSubmission)->TargetHandle
                  not resolve.attachments.depth)
     Swag.require(resolve.fragment.contains("PRISM_PUSH_CONSTANTS { uint samples; } resolve;"))
     Swag.require(resolve.fragment.contains("texelFetch(prismTexture2DMS(resolve.samples), texel, i)"))
-    Swag.require(resolve.fragment.contains("1.0 / (alpha + luma)"))
+    Swag.require(resolve.fragment.contains("alpha > 0.0 ? alpha / (alpha + luma) : 0.0"))
+    Swag.require(resolve.fragment.contains("weighted += vec4(value.rgb, alpha) * weight"))
 
     var read   = false
     let output = passes.back()
@@ -776,9 +777,9 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
 }
 
 // A transmissive surface reads the opaque scene behind it: a copy pass fills a mip-chained
-// texture from the scene color after the opaque passes, and the transparent pass reads it. Each
-// level below the first is averaged from the one above by a dispatch, or by the device's blits on
-// a device without storage textures.
+// texture from the scene color after the opaque passes, and the transparent pass reads it.
+// One aligned tile can write three levels in one dispatch. Devices without storage textures
+// use blits instead.
 #test
 {
     var scene: Scene
@@ -800,7 +801,14 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     // The 8 by 8 copy has three levels below the first.
     let copy = passes[2].commands
     Swag.require(copy[0].kind == .BeginTexturePass and device.texture(copy[0].texture.id).mipmaps)
-    Swag.require(countOf(copy, .Dispatch) == 3 and countOf(copy, .GenerateMipmaps) == 0)
+    Swag.require(countOf(copy, .Dispatch) == 1 and countOf(copy, .GenerateMipmaps) == 0)
+    var levels: DownsampleConstants
+    for command in copy where command.kind == .SetPushConstants and command.dataSize == #sizeof(DownsampleConstants)
+    {
+        Memory.copy(ref levels, (unwrap passes[2].uniforms.buffer) + command.dataOffset, #sizeof(DownsampleConstants))
+    }
+
+    Swag.require(levels.second != 0 and levels.third != 0 and levels.second != levels.third)
 
     // The frame record of the transparent pass names the copy and a sampler in the tables.
     var record: FrameRecord
@@ -1642,4 +1650,15 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     {
         Swag.require(draw.indexCount == expected[index].indexCount and draw.constants.drawIndex == expected[index].constants.drawIndex)
     }
+}
+
+// A neutral glass shadow must still choose the dielectric transmission path.
+#test
+{
+    let glass = ShaderKey.ofMaterial(Material{transmission: 1}, 0)
+    let clear = ShaderKey.forPass(glass, .ShadowFilter, false, false)
+    let diffuse = ShaderKey.forPass(0, .ShadowFilter, false, false)
+    Swag.require(clear.fallback().bits == clear.bits and clear.fallback().features() & .Transmission)
+    Swag.require(diffuse.fallback().bits == diffuse.bits and clear.bits != diffuse.bits)
+    Swag.require(ShaderKey.forPass(glass, .Shadow, false, false).fallback().bits == ShaderKey.forPass(0, .Shadow, false, false).fallback().bits)
 }

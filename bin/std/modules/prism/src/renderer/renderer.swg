@@ -593,6 +593,15 @@ impl Renderer
                     {
                         discard .pipelines.add(key, try .compile(key))
                     }
+
+                    if pass == .ShadowFilter
+                    {
+                        key.bits |= cast(u64, MaterialFeatures.Transmission) << ShaderKey.FeatureShift
+                        if .pipelines.find(key) == PipelineCache.Missing
+                        {
+                            discard .pipelines.add(key, try .compile(key))
+                        }
+                    }
                 }
             }
         }

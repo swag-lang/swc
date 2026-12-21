@@ -28,6 +28,7 @@ owned by a viewer lives in the corresponding domain:
 - [app.scope.pdf.md](app.scope.pdf.md) — PDF viewer
 - [app.scope.pptx.md](app.scope.pptx.md) — PPTX viewer
 - [app.scope.rtf.md](app.scope.rtf.md) — RTF viewer
+- [app.scope.search.md](app.scope.search.md) — content search across files
 - [app.scope.xlsx.md](app.scope.xlsx.md) — XLSX viewer
 - [app.scope.binary.md](app.scope.binary.md) — structured binary viewer
 - [app.scope.archive.md](app.scope.archive.md) — archive viewer
@@ -270,3 +271,15 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   routes, the reader resumes with its source listing, and first-presentation timings are
   reproducible by format.
 - Related: app.scope.024, app.scope.033
+
+### app.scope.040 — Install, inspect and remove local models
+
+- Evidence: transcription, text recognition and picture search need model files from a few
+  megabytes to 1.5 GB with their own licenses, which cannot ship inside the executable.
+- Next: add a settings page that lists each model family from std.neural.014 with size, license,
+  source and installed state. Download a chosen model only after the user confirms it, resume an
+  interrupted transfer, verify its SHA-256, and also accept a model folder the user already has.
+- Done when: a user can install, verify and remove each model without leaving Scope, nothing is
+  downloaded without confirmation, a feature whose model is missing offers to install it, and
+  Scope runs fully offline once models are installed.
+- Related: std.neural.014, std.net.013, app.scope.audio.014

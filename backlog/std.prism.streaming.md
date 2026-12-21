@@ -910,20 +910,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   mip and selecting a different set uses that set's scale in both paths.
 - Related: std.prism.streaming.001
 
-### std.prism.streaming.007 — Count each draw's coverage once per streamed image
-
-- Evidence: `addImageDemand` in `imageresidency.swg` adds a draw's coverage
-  for every material slot. When occlusion and metallic-roughness read the
-  same packed image, a draw covering 40 percent of the view adds 80 percent
-  to that image. Coverage contributes directly to mip priority in both
-  planner and immediate paths.
-- Next: compare a one-slot material with the same image bound to two slots.
-  Combine the maximum mip demand of the effective bindings per image and
-  count the draw's coverage once, including a view override of one slot.
-- Done when: shared bindings preserve the largest required mip while the
-  image keeps the same coverage and budget priority as the one-slot control.
-- Related: std.prism.streaming.001
-
 ### std.prism.streaming.009 — Capture mesh residency plans from the active catalog entries
 
 - Evidence: `MeshPlanner.capture` inspects up to 256 catalog positions per
@@ -1012,19 +998,19 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   residency is published.
 - Related: std.prism.streaming.001, std.prism.streaming.003
 
-### std.prism.streaming.016 — Choose a consistent upload format for streamed KTX2 mips
+### std.prism.streaming.016 — Use one planned and decoded format for streamed KTX2 mips
 
-- Evidence: `appendLevel` selects native blocks or RGBA8 separately for
-  each mip. A bottom-up BC1 texture with heights 8, 4, 2 and 1 can
-  turn the first two levels in block form only. The tail decode then
-  sees both formats and rejects the texture even though every level
-  can be decoded.
-- Next: choose the representation for the entire chain before publishing
-  its tail, as the eager importer does. Compare eager and deferred loads
-  of an asymmetric, bottom-up texture at each mip, and retain a
-  top-down native-block control.
-- Done when: the whole streamed chain uploads with one format and
-  renders the same orientation as eager loading at every mip.
+- Evidence: `appendLevel` selects native blocks or RGBA8 separately
+  for each mip. A bottom-up BC1 tail can mix block-compatible and
+  decoded levels and reject the combined result. Before publication,
+  `expectedFormat` can also budget a BC4 image used as color at
+  eight bytes per block even when the decode must deliver RGBA8.
+- Next: choose the representation for the entire chain before
+  requesting levels and use it to estimate residency. Compare eager
+  and deferred loading of bottom-up BC1, native top-down BC1 and a
+  BC4 color binding that requires decoding.
+- Done when: all streamed mips agree with eager orientation and
+  the pre-admission byte costs match the delivered format.
 - Related: std.prism.streaming.001
 
 ### std.prism.streaming.017 — Read back only measured instance demand
@@ -1053,7 +1039,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   keys where the interpretations differ.
 - Done when: both interpretations match their separate-image controls
   through cold cooking, warm cache loading and streamed mip changes.
-- Related: std.prism.streaming.001, std.prism.streaming.007
+- Related: std.prism.streaming.001
 
 ### std.prism.streaming.019 — Preserve cutout coverage in cooked mask mips
 
@@ -1125,8 +1111,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   against the current view's draw ownership before merging it.
 - Done when: coverage and priorities agree with the CPU control on
   the first fallback frame, and stable GPU views still use readbacks.
-- Related: std.prism.geometry.007, std.prism.streaming.007,
-  std.prism.streaming.017
+- Related: std.prism.geometry.007, std.prism.streaming.017
 
 ### std.prism.streaming.024 — Keep mixed manual and automatic budgets within the device share
 
@@ -1559,19 +1544,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   another ticket still needs it.
 - Related: std.prism.streaming.003, std.prism.streaming.043
 
-### std.prism.streaming.055 — Service unsampled texture demand after the last rendered view
+### std.prism.streaming.055 — Service unsampled texture demand and priority edits
 
-- Evidence: frame-boundary streaming can finish planning from
-  the previous view before the new view publishes its demand.
-  `streamingNeedsService` checks loader work and prepared uploads,
-  but never checks whether the latest demand frame was sampled.
-  After one camera change into an already coarse asset, idle can
-  be reported before the texture upgrade is even requested.
-- Next: hold an older, empty plan until a new view has measured
-  demand, then drive service without another draw. Keep the
-  sampling generation pending until its demand is planned.
-- Done when: the new visible detail can arrive from that one
-  view sample and service reaches idle after the work settles.
+- Evidence: a frame can publish new demand after streaming
+  finishes the previous sample. Raising the priority of a
+  partially resident image only changes priorities of existing
+  requests. The service predicate can see neither new input
+  when there is no loader work or prepared upload yet.
+- Next: drive service without another draw after a new camera
+  sample, then after a priority increase with unchanged camera.
+  Track each input until a residency plan processes it.
+- Done when: both changes can request and publish the appropriate
+  detail, and service returns to idle once it settles.
 - Related: std.prism.streaming.003, std.prism.streaming.011
 
 ### std.prism.streaming.056 — Keep prepared textures when the Vulkan transfer queue is full
@@ -1587,3 +1571,132 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: a stable replacement stays prepared across queue
   contention and each change publishes once.
 - Related: std.prism.streaming.003, std.prism.streaming.015
+
+### std.prism.streaming.057 — Report idle for settled streaming without a Vulkan planner
+
+- Evidence: without a streaming scheduler, `streamingNeedsService`
+  reports whether any image or mesh is active. Residency keeps
+  these entries active after their work finishes, so a CPU
+  renderer's service-only loop can keep returning true forever.
+- Next: account for outstanding work and unapplied demand in
+  the synchronous planner path. Service a deferred image and a
+  mesh to completion on the CPU device without further draws.
+- Done when: service returns false after both settle, then
+  resumes for new requests, budget changes or pending deliveries.
+- Related: std.prism.streaming.003, std.prism.streaming.011
+
+### std.prism.streaming.058 — Skip Vulkan submissions for copyless streaming drafts
+
+- Evidence: a streamed mesh can retain its source ticket and
+  open a transfer draft before allocating the first GPU buffer.
+  When that allocation is denied, sealing the draft still
+  records barriers and submits it without a copy. The draft
+  occupies one of the four in-flight slots until the GPU
+  releases its ticket.
+- Next: reject the first allocation with no other transfer work,
+  then test a refusal after another delivery recorded a copy.
+  Release copyless drafts without a GPU submission and handle
+  their retirement bookkeeping.
+- Done when: failed empty drafts release their claims promptly
+  and batches with recorded copies still complete in order.
+- Related: std.prism.streaming.003, std.prism.streaming.056
+
+### std.prism.streaming.059 — Preserve the mesh upload budget after a failed allocation
+
+- Evidence: an unchunked delivery debits the frame's upload
+  budget before allocating geometry. If the first allocation
+  fails, admission retains the debit even though no data was
+  written. With 16 MiB of upload room, a rejected 12 MiB
+  delivery can defer a separate 6 MiB base that fits on the device.
+- Next: inject a budget refusal before the first copy and
+  attempt the fitting base on the same pass. Account for bytes
+  actually recorded, including an error after a partial write.
+- Done when: failed first allocations leave room for other
+  deliveries and recorded copies still count against the budget.
+- Related: std.prism.streaming.052, std.prism.streaming.058
+
+### std.prism.streaming.060 — Keep BC7 recipe keys separate across texture reactivation
+
+- Evidence: a completed Vulkan BC7 cook keeps its CPU fallback
+  key after deactivation. When reactivated without a level
+  index, the image repeats the CPU lookup but can skip the
+  Vulkan lookup because that fallback key is still set.
+  The Vulkan encoder can then publish under the CPU recipe key.
+- Next: track the lookup variant and initialize its state on
+  each attempt. Cook an opaque BC7 image with no CPU pack,
+  deactivate it and reactivate it while the Vulkan pack remains.
+- Done when: reactivation finds the Vulkan pack without
+  recooking, and only the CPU encoder fills the CPU recipe entry.
+- Related: std.prism.streaming.043, std.prism.streaming.044
+
+### std.prism.streaming.061 — Publish streamed cooks under the key of the bytes they consumed
+
+- Evidence: a cache miss carries the key of the source inspected
+  during lookup, but the texture and mesh cook paths read their
+  source again. If a valid file is replaced between those events,
+  the newly read data can be published under the earlier key
+  even when the file source opens a fresh handle.
+- Next: bind publication to the same source generation as
+  lookup, or retry when the source changes. Replace a same-size
+  source after a miss and verify both source versions through
+  independent cache lookups.
+- Done when: bytes from one source version never populate the
+  other version's recipe entry.
+- Related: std.prism.streaming.047, std.assets.001
+
+### std.prism.streaming.062 — Keep small-instance coverage in GPU streaming feedback
+
+- Evidence: the instance culler rounds every primitive placement's
+  coverage to a multiple of 1/65536 before summing it. At 3840 ×
+  2160, a 32-pixel contribution becomes zero. Thirty thousand
+  such placements of one primitive can lose over a tenth of the
+  view's measured coverage and fall behind other read requests.
+- Next: compare CPU and GPU demand for small repeated placements.
+  Increase accumulation precision or aggregate before rounding,
+  retaining the carry into the high word.
+- Done when: small placements retain their combined coverage and
+  the GPU's read priorities agree with the CPU control.
+- Related: std.prism.streaming.017, std.prism.streaming.023
+
+### std.prism.streaming.063 — Retry cache lookup when a raw fallback is reactivated
+
+- Evidence: a cache miss with on-demand cooking disabled clears
+  the same flag that enables future lookups. Deactivating and
+  reactivating the texture or mesh releases the raw residency
+  but keeps the flag cleared. A pack published since the miss
+  is ignored until the scene is reloaded.
+- Next: distinguish configured cache eligibility from the
+  current load's fallback. Activate with an empty cache,
+  deactivate, publish a matching pack and reactivate.
+- Done when: the new activation can use the pack without a
+  local cook or a scene reload.
+- Related: std.prism.streaming.043, std.prism.streaming.044
+
+### std.prism.streaming.064 — Share source verification across texture cook variant lookups
+
+- Evidence: a CPU recipe miss can trigger a separate Vulkan BC7
+  lookup after the first lookup has released its source dependencies.
+  A recently written texture cannot reuse an indexed digest and
+  may be reread just to test the second recipe. This includes
+  BC5 normal maps whose cook cannot use the Vulkan BC7 encoder.
+- Next: verify a fresh source once for the ordered CPU and Vulkan
+  lookups and skip variants that cannot supply the chosen format.
+  Measure read and hash bytes on a cold BC7 image and a BC5 control.
+- Done when: the two lookups share source verification, the CPU
+  pack remains preferred and normal maps skip the redundant lookup.
+- Related: std.prism.streaming.060, std.prism.streaming.061
+
+### std.prism.streaming.065 — Recheck residency before committing an active HLOD transition
+
+- Evidence: `trySetDetail` normally checks the requested side's
+  readiness. During an active fade it commits immediately.
+  If a Vulkan allocation refusal drops a child texture to its
+  placeholder during the fade, the call can hide the still-ready
+  proxy and report success before that texture is drawable again.
+- Next: reject or defer completion while the requested side
+  is no longer ready. Force a child-only texture to lose its
+  tail during a fade and then restore its residency.
+- Done when: a completed transition follows the same readiness
+  contract as an immediate switch and resumes when the target
+  side becomes ready again.
+- Related: std.prism.streaming.030, std.prism.geometry.027

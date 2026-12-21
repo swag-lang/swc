@@ -3,14 +3,10 @@
 
 using Core, Core.Errors, Gui, Pixel
 
-private const OvercastSky = #include("../../../datas/overcast-sky.hdr")
-
 struct SkyRequest
 {
     file: String
 }
-
-func builtInSky()->Image fail => try Image.decode(OvercastSky)
 
 // Returns the illuminance of the strongest visible directional light, in lux.
 func directionalIlluminance(scene: *const Prism.Scene)->f32

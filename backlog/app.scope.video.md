@@ -291,3 +291,15 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   reason is visible when decoding is unsupported, and picture playback and playable sound
   selection remain available on mixed-codec files.
 - Related: app.scope.video.010, std.video.047, std.video.051
+
+### app.scope.video.021 — Generate a transcript for a film without subtitles
+
+- Evidence: the Film viewer paints cues only from embedded or sidecar subtitle tracks; a film
+  without one has no text to read, search or copy.
+- Next: decode the selected sound track to 16 kHz mono PCM, transcribe it with std.neural.010
+  in the background, and present the result as a recognized subtitle track in the transcript of
+  app.scope.video.018. Register `scope.video.transcribe` and offer saving the track as SRT.
+- Done when: a film without subtitles gains a timed transcript that follows playback and seeks
+  it, the track is marked as recognized with its model and language, progress and cancellation
+  are visible, and playback never stalls while it runs.
+- Related: std.neural.010, app.scope.video.018, app.scope.search.007

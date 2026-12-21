@@ -1,0 +1,87 @@
+#global private
+
+using Core, Core.Math, Core.Math.Geometry
+
+private impl Renderer
+{
+    mtd cameraCutForTest(world: *const RenderWorld, view: MeshClusterView, viewProjection: Matrix4x4)
+    {
+        .drawItems.clear()
+        .drawItems.add({instance: 0, primitive: 0})
+        .lodEye    = view.eye
+        .lodDepth  = view.depth
+        .lodPixels = view.pixels
+        .expandClusterDraws(world, viewProjection)
+    }
+}
+
+// The CPU camera draw reuses the wanted cut and uses the same resident clusters as a full
+// resident cut. A missing root leaves the classic draw in place.
+#test
+{
+    var scene = texturedSquares(1, {})
+    var world: RenderWorld
+    world.extract(ref scene)
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {enabled: false}})
+    renderer.primitives.add({material: 0})
+    renderer.materials.add({})
+
+    let streaming = MeshStreaming.create(null, false)
+    renderer.meshStreaming    = streaming
+    renderer.meshMemoryBudget = 1024
+    streaming.hasClusters     = true
+    streaming.byPrimitive.add(0)
+    streaming.meshes.resize(1)
+    let mesh = ref streaming.meshes[0]
+    mesh.pack = Memory.new!{Streaming.Pack.Source}()
+    mesh.levels.add(StreamedMeshLevel{indexCount: 30, bytes: 32})
+
+    let bounds = Bounds{min: {-1, -1, 0}, max: {1, 1, 0}}
+    let dag    = ref mesh.clusters
+    dag.parents.add(1)
+    dag.groups.add(MeshClusterGroup{bounds: bounds, error: 1, childCount: 2, parentCount: 1})
+    dag.groups.add(MeshClusterGroup{bounds: bounds, firstChild: 2, childCount: 1, bytes: 16})
+    dag.clusters.add(MeshCluster{bounds: bounds, source: MeshPageCook.NoGroup, indexCount: 6, slot: 10})
+    dag.clusters.add(MeshCluster{bounds: bounds, source: MeshPageCook.NoGroup, indexCount: 9, slot: 11})
+    dag.clusters.add(MeshCluster{bounds: bounds, group: 1, source: 0, indexCount: 3, slot: 12})
+
+    let projection = Matrix4x4.createOrthographic(-10, 10, -10, 10, -10, 10)
+    let view       = MeshClusterView{frustum: Frustum3.fromMatrix(projection),
+                                     transform: Matrix4x4.createIdentity(),
+                                     eye: {0, 0, 2},
+                                     depth: cameraLodDepth(projection),
+                                     pixels: 16,
+                                     scale: 1,
+                                     error: 1,
+                                     resident: true}
+    let residency: [4] [3] bool = [[false, false, false], [false, true, true],
+                                   [true, true, false], [true, true, true]]
+    let counts: [4] u64 = [0, 3, 15, 15]
+    for mask, index in residency
+    {
+        for ref cluster, number in dag.clusters
+        {
+            cluster.resident = mask[number]
+        }
+
+        var refine: Array!{f32}
+        var draws:  Array!{u32}
+        dag.cut(ref refine, view)
+        let count = dag.drawn(refine.toSlice(), view.frustum, ref draws)
+        Swag.require(count == counts[index])
+        renderer.cameraCutForTest(ref world, view, projection)
+        if count
+        {
+            Swag.require(renderer.meshPageDrawLevels.count == draws.count)
+            for cluster, number in draws
+            {
+                Swag.require(renderer.meshPageDrawLevels[number] == dag.clusters[cluster].slot)
+            }
+        }
+        else
+        {
+            Swag.require(renderer.meshPageDrawLevels.toSlice() == [NoLevel])
+        }
+    }
+}

@@ -180,15 +180,13 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   with no visible delay.
 - Related: std.prism.141
 
-### app.scope.model.013 — Pack the built-in HDR panorama without delaying model open
+### app.scope.model.013 — Measure the packed HDR panorama on Windows
 
-- Evidence: Scope embeds 1,195,816 bytes for the 1024 by 512 overcast sky.
-  Zstandard level 12 on the Radiance file produces 719,346 bytes. Reversibly
-  differencing each RGBE channel along each scanline before compression produces
-  504,658 bytes with Zstandard or 610,787 with LZ4-HC. These are payload sizes.
-- Next: prototype direct reconstruction of the image from the packed RGBE rows.
-  Compare decoded pixels bit for bit and time first model open and uncached
-  thumbnails on the same fixtures, including allocation and buffer costs.
-- Done when: both executable formats save space with identical panorama pixels
-  and no measurable regression in first model open or thumbnail generation.
+- Evidence: Scope's 16-row LZ4 blocks save 241,656 bytes in the Linux Release
+  executable. The decoded pixels and metadata match the Radiance asset. Linux
+  decoder pairs show no slowdown on first use and a lower median on repeats.
+- Next: build Windows Release, run the panorama parity test, and compare the
+  first model frame with a cold environment cache on the same adapter.
+- Done when: Windows saves space and keeps the first model opening within
+  baseline timing variance.
 - Related: app.scope.model.009

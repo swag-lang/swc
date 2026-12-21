@@ -700,20 +700,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   still rejects ordinary clusters whose decoded faces all point away.
 - Related: std.prism.geometry.005, std.prism.geometry.009
 
-### std.prism.geometry.011 — Reuse the desired camera cut for CPU cluster draws
-
-- Evidence: `wantedMeshClusters` computes the visible cut to check its
-  index count against the classic level. On the drawing path,
-  `residentMeshClusters` then recomputes the same projected errors and
-  parent propagation before applying the residency filter. The demand
-  path already derives the resident cut from the computed desired cut.
-- Next: filter the existing camera cut for residency before generating the
-  draw list. Compare cluster IDs, index counts and the classic fallback
-  through partial residency, with GPU cluster culling disabled.
-- Done when: both camera cuts and fallback decisions match and the CPU
-  performs projection and error propagation once per accepted instance.
-- Related: std.prism.geometry.001, std.prism.geometry.006
-
 ### std.prism.geometry.012 — Keep closed components intact during mesh simplification
 
 - Evidence: `MeshSimplifier.keepsTopology` checks the number of incident
@@ -878,18 +864,20 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   range and shared cluster boundaries still decode consistently.
 - Related: std.prism.geometry.010, std.prism.geometry.012
 
-### std.prism.geometry.029 — Select the finest cluster cut when the LOD tolerance is zero
+### std.prism.geometry.029 — Select the finest resident geometry when the LOD tolerance is zero
 
 - Evidence: the zero tolerance promises the finest level.
-  The CPU cut and GPU traversal still require projected error
-  greater than zero to refine. A coplanar simplification can
-  remove an interior vertex with distinct color or UVs at zero
-  position error, even when the finest pages are resident.
-- Next: use a coplanar fan with non-affine vertex color as a
-  fixture. Give zero tolerance an explicit finest-cut rule for
-  visible groups and keep request priority independent of that error.
-- Done when: CPU and GPU cuts match the original level at zero
-  tolerance, including when HZB occlusion is enabled.
+  The CPU and GPU cluster cuts require positive projected
+  error to refine. The classic CPU chooser also accepts coarser
+  resident levels whose projected error is zero. A coplanar
+  simplification can therefore remove distinct vertex colors
+  or UVs at zero measured position error.
+- Next: use a coplanar fan with non-affine vertex color and two
+  resident zero-error levels. Give zero tolerance an explicit
+  finest-resident rule for both classic draws and visible cluster
+  cuts, with positive request priority for missing refinement.
+- Done when: classic and cluster paths draw the original at
+  zero tolerance when resident, including with HZB occlusion.
 - Related: std.prism.geometry.006, std.prism.geometry.028
 
 ### std.prism.geometry.030 — Fit cluster-cut dispatches within device workgroup limits
@@ -949,3 +937,45 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: both cameras report the expected deformation motion
   independent of drawing order.
 - Related: std.prism.geometry.023, std.prism.geometry.024
+
+### std.prism.geometry.034 — Consume cluster-cut readback once per submitted cut
+
+- Evidence: a slot with only seeded views can pass the feedback
+  length check after its pending view and caster arrays are
+  cleared. When the slot records no new cut, its feedback lengths
+  remain valid and later frames can invalidate and traverse the
+  same global cluster demand buffer again.
+- Next: mark each submitted result consumed after copying.
+  Disable cuts after a seed-only cut in a scene with GPU
+  instance culling still active and count readbacks per slot.
+- Done when: each submitted cut contributes feedback at most
+  once and frames without a cut do no repeated demand readback.
+- Related: std.prism.geometry.006, std.prism.streaming.017
+
+### std.prism.geometry.035 — Pick with the LOD of the requested presented frame
+
+- Evidence: a tiled pick of a retained frame restores its camera
+  and pose. The classic LOD path still reuses the latest transition
+  for that instance generation. A later distant view can therefore
+  remove a fine protrusion from a pick of an earlier close view,
+  even while both levels remain resident.
+- Next: retain or identify the level and fade drawn by that
+  presented frame. Compare delayed tiled picks with the frame's
+  actual IDs while changing the camera with both levels resident.
+- Done when: picking an older close or distant frame preserves
+  its original hit coverage, with an explicit residency fallback.
+- Related: std.prism.geometry.022, std.prism.geometry.023
+
+### std.prism.geometry.037 — Apply camera hysteresis to the GPU's classic LOD fallback
+
+- Evidence: the GPU cluster gate's classic draw uses one error
+  threshold each frame. With the default hysteresis, a CPU draw
+  that just switched to fine holds it until the coarse error
+  falls below 0.75 pixels. The GPU fallback can alternate levels
+  as the coarse error moves between 0.99 and 1.01 pixels.
+- Next: exercise that oscillation with all levels resident and
+  the gate consistently choosing classic draws. Preserve the
+  previous drawable level for the view and instance generation.
+- Done when: the fallback follows the configured hysteresis
+  and still switches after crossing the actual exit threshold.
+- Related: std.prism.geometry.001

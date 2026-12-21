@@ -410,6 +410,7 @@ impl ViewerHome
     const ActionsGap    = 8.0
     const VacantMargin  = 12.0     // Room a vacant cell keeps around its sentence and actions.
     const VacantGap     = 14.0     // Between the sentence of a vacant cell and its first action.
+    const VacantUnderlineGap = 3.0 // Between the sentence of a chosen empty cell and its rule.
     const TitleSize     = 22_u32
     const FontSize      = 14_u32
     const MonoSize      = 12_u32
@@ -765,6 +766,17 @@ impl ViewerHome
     {
         let workspace = .window.workspace
         return workspace != null and workspace.vacancy == .window and workspace.isTiled()
+    }
+
+    // Returns the stroke under the sentence of a chosen empty cell: an empty cell has no name to
+    // outline and nothing to close, so its choice reads as one light rule under its invitation.
+    mtd vacantUnderline(place: *const ViewerHomeLayout)->Math.Rectangle
+    {
+        let body  = .theme().createDefaultFont(FontSize)
+        let width = Painter.measureString(appStrings().home_VacantInvite, body).width
+        let left  = Math.round(.clientRect().horzCenter() - width * 0.5)
+        let top   = Math.round(place.line + body.height * 0.5 + VacantUnderlineGap)
+        return Math.Rectangle{left, top, Math.round(width), .themeMetrics().wnd_BorderSize}
     }
 
     // Returns where the invitation of a vacant cell stands, centred in the cell. The sentence is the
@@ -1691,7 +1703,8 @@ impl ViewerHome
         painter.fillRoundRect({client.right() - 7, y, 3, thumb}, 1.5, 1.5, .themeColors().scrollBar_Box)
     }
 
-    // Paints the invitation of a vacant cell: one faint sentence, when the cell has room for it.
+    // Paints the invitation of a vacant cell: one faint sentence, when the cell has room for it,
+    // underlined while the cell is the chosen one.
     private mtd paintVacancy(painter: *Painter, place: *const ViewerHomeLayout)
     {
         if not place.invite
@@ -1703,6 +1716,10 @@ impl ViewerHome
         let line  = appStrings().home_VacantInvite
         let width = Painter.measureString(line, body).width
         painter.drawString(Math.round(.clientRect().horzCenter() - width * 0.5), body.opticalLineTop(place.line), line, body, .themeColors().faintText)
+        if .window.workspace?.marksActiveCell(.window) orelse false
+        {
+            painter.fillRect(.vacantUnderline(place), activeCellOutline(me))
+        }
     }
 
     // Paints a home without history: the mark and the invitation; the actions are children.

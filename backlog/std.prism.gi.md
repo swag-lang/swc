@@ -2546,20 +2546,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   cascade placement and visible masked surfaces still contribute.
 - Related: std.prism.gi.031
 
-### std.prism.gi.066 — Keep truncated probe-focus rays from selecting farther receivers
-
-- Evidence: `FocusRay.trace` has 768 visits and traverses children
-  in node order. A farther branch can spend the budget before a
-  closer child is visited, and the focus estimator consumes the
-  partial depth as if it were the nearest hit.
-- Next: visit intersecting children by entry depth and distinguish
-  budget exhaustion when an unvisited branch may still win.
-  Swap the child order in a fixture with a cheap near surface
-  and a dense overlapping far branch.
-- Done when: swapping siblings does not move the probe focus
-  toward a farther hit and per-ray work remains bounded.
-- Related: std.prism.gi.031
-
 ### std.prism.gi.067 — Keep directional gather entries tied to their probe lifetime
 
 - Evidence: the world directional gather stamps entries with
@@ -2646,20 +2632,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   trace modes regardless of how the mesh groups the faces.
 - Related: std.prism.gi.019, std.prism.gi.071
 
-### std.prism.gi.073 — Use triangle facing when selecting probe focus receivers
-
-- Evidence: `FocusRay.trace` culls a one-sided triangle by the
-  sum of its vertex normals. A grazing ray can hit the front
-  face in the raster and miss it in the focus calculation when
-  those shading normals lean toward the ray.
-- Next: select the side using triangle winding, including the
-  renderer's convention on mirrored instances. Place a grazing
-  face before a distant wall and vary only the vertex normals.
-- Done when: the focus depth agrees with raster facing for
-  one-sided and double-sided fixtures and is invariant to changes
-  in shading normals.
-- Related: std.prism.gi.031, std.prism.gi.066
-
 ### std.prism.gi.074 — Keep ReSTIR receiver reconstruction finite at the near plane
 
 - Evidence: `drawnSurface` accepts a covered depth of zero
@@ -2672,3 +2644,61 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: near-plane receivers yield finite positions and
   normal emissive-light evaluation while the sky remains excluded.
 - Related: std.prism.gi.023
+
+### std.prism.gi.075 — Match traced ReSTIR fallback receivers to the visible opaque surface
+
+- Evidence: ReSTIR traces a fresh camera ray when an opaque
+  G-buffer receiver has nonstandard Fresnel reflectance. The
+  ray can stop at an alpha-blended layer in front. The opaque
+  pass then rejects the result's depth and the visible receiver
+  loses direct emissive light when that layer wins the ray.
+- Next: use the known opaque depth to find the required material
+  without accepting intervening blend hits. Compare a nonstandard
+  dielectric behind a blend layer with the same surface alone
+  and a standard-Fresnel control.
+- Done when: the visible opaque receiver gets the same emissive
+  contribution for equivalent lighting, with cutout coverage intact.
+- Related: std.prism.gi.023
+
+### std.prism.gi.076 — Fall back to the scene when a screen hit needs diffuse transmission
+
+- Evidence: `gatherScreenTrace` accepts a fully diffuse-transmitting
+  surface whose compact G-buffer albedo is zero. The reconstructed
+  hit has zero diffuse transmission too. Without hardware ray
+  queries, this shortcut can replace a software BVH hit that
+  would carry the panel's backlighting into the gather.
+- Next: identify diffuse transmitters that need a full material
+  hit and let the scene traversal shade them. Compare a backlit
+  panel with the screen shortcut enabled and disabled.
+- Done when: equivalent screen-visible and off-screen panels
+  retain the same transmitted contribution on the software path.
+- Related: std.prism.gi.019, std.prism.gi.027
+
+### std.prism.gi.077 — Keep probe lighting revisions independent of environment descriptor slots
+
+- Evidence: traced views share an environment descriptor slot.
+  Switching between per-view sky cubes can allocate a new slot
+  when returning to the same cube. Probe lighting hashes the
+  slot index as part of the environment, so a fixed view can
+  repeatedly shorten its irradiance history.
+- Next: identify the environment by its radiance resource or
+  content revision along with rotation and intensity. Alternate
+  views with distinct fixed cubes and deliberately vary slot reuse.
+- Done when: slot reassignment leaves each view's lighting age
+  stable and a real cube, rotation or intensity edit still relights.
+- Related: std.prism.gi.030, std.prism.gi.033
+
+### std.prism.gi.078 — Carry view-texture reactivity through screen-space reflections
+
+- Evidence: the G-buffer marks surfaces showing another view
+  as reactive even when their geometry is static. The SSR
+  resolve ignores that channel when choosing the hit's previous
+  lit color. A broad, stationary reflection can retain the old
+  display image for many frames after the display changes.
+- Next: propagate the hit's reactivity into reflection history
+  weighting. At a fixed camera, change a large emissive view
+  texture from black to white and include a static reflected surface.
+- Done when: the display reflection follows the new color after
+  the inherent previous-frame fetch and static hits keep their
+  established filtering.
+- Related: std.prism.gi.006, std.prism.gi.024

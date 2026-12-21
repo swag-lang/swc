@@ -1367,6 +1367,7 @@ impl ViewerWorkspace
                 }
 
                 .updateMediaViewport(view.document)
+                view.document.cellCaption.markActive(.marksActiveCell(view.document))
             }
         }
         else
@@ -1393,6 +1394,7 @@ impl ViewerWorkspace
         {
             .vacancy.setPosition(.gridPaneRect(unwrap scene, .vacantCell))
             .vacancy.applyLayout()
+            .vacancy.home.invalidate()
         }
 
         .focusDelegate = .focusOnGrid ? null : .activeDocument()

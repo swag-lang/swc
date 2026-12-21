@@ -138,3 +138,14 @@ Reference product: [XnView MP](https://www.xnview.com/en/image-viewer/) and [Gwe
   state the available demosaic, color and scaling policy, and a missing rendition does not hide
   the one that can be read.
 - Related: app.scope.image.003, app.scope.image.006, app.scope.image.010
+
+### app.scope.image.018 — Select and copy text recognized in a picture
+
+- Evidence: a screenshot or a photo of a document shows text the reader can neither select nor
+  copy.
+- Next: run std.neural.012 on the current picture on request, overlay the recognized lines on
+  their regions, and let the user select, copy and search them like text. Register
+  `scope.image.recognizeText`.
+- Done when: recognized lines align with the pixels at every zoom and rotation, selection follows
+  reading order, low-confidence lines are distinguishable, and the overlay can be hidden.
+- Related: std.neural.012, app.capture.048, app.scope.search.004

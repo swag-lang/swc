@@ -347,6 +347,65 @@ func frontPlanes()->CullPlanes
     }
 }
 
+// A mesh can draw a rigid primitive alongside skinned ones. Its rigid vertices
+// stay in mesh space, including any position morph that moves them there.
+#test
+{
+    func check(world: *const RenderWorld, minY: f32)
+    {
+        let bounds = world.bounds()
+        requireVector(bounds.min, {0, minY, 0})
+        Swag.require(bounds.max.x >= 31 and bounds.max.y >= 7 and bounds.max.z >= 1)
+        var visible: Array!{DrawItem}
+        world.cull(frontPlanes(), 0, world.slotCount(), ref visible)
+        Swag.require(visible.count != 0 and visible[0].primitive == 0)
+    }
+
+    for morph in [false, true]
+    {
+        var scene:      Scene
+        var mesh = triangles([Vector3.Zero, Vector3.UnitZ])
+        var influences: SkinInfluences
+        influences.joints.resize(12)
+        let weight = Vector4{1, 0, 0, 0}
+        influences.weights.add([weight, weight, weight])
+        mesh.primitives[1].influences.add(#move influences)
+        let minY = morph ? -0.5_f32 : 0
+        if morph
+        {
+            var rigid, skinned: MorphTarget
+            let delta = Vector3{0, minY, 0}
+            rigid.positions.add([delta, delta, delta])
+            skinned.normals.add([Vector3.UnitY, Vector3.UnitY, Vector3.UnitY])
+            mesh.primitives[0].targets.add(#move rigid)
+            mesh.primitives[1].targets.add(#move skinned)
+            mesh.weights.add(1)
+        }
+
+        scene.meshes.add(#move mesh)
+        var skin: Skin
+        skin.joints.add(1)
+        skin.inverseBindMatrices.add(Matrix4x4.createIdentity())
+        scene.skins.add(#move skin)
+        scene.nodes.add(Node{mesh: 0, skin: 0})
+        scene.nodes.add(Node{})
+        scene.roots.add([0_u32, 1])
+
+        var world: RenderWorld
+        world.extract(ref scene)
+        scene.nodes[1].translation = {30, 6, 0}
+        world.refresh(ref scene, [1_u32])
+        check(ref world, minY)
+
+        let rig  = AnimationRig.create(ref scene)
+        var pose = AnimationInstance.create(ref rig)
+        world.setLocalBounds(world.instanceOf(0), Bounds{})
+        pose.bind(ref world)
+        pose.evaluate(ref world)
+        check(ref world, minY)
+    }
+}
+
 // Fog volumes keep stable handles: a removed volume's slot goes to the next one under a new
 // generation, and clearing the world forgets them all.
 #test

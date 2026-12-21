@@ -144,16 +144,18 @@ impl SceneTabsPresentation
         let colors  = .themeColors()
         let metrics = .themeMetrics()
         let corner  = metrics.corner_Chip
-        let textInk = ink(frame.raised ? colors.text : colors.faintText, frame.opacity)
+        let label   = frame.active ? colors.tabItem_PushButtonSelectedText : (frame.raised ? colors.text : colors.faintText)
+        let textInk = ink(label, frame.opacity)
         if frame.raised
         {
-            painter.fillRoundRect(rect, corner, corner, ink(colors.raised, frame.opacity))
+            let ground = frame.active ? colors.tabItem_PushButtonSelected : colors.raised
+            painter.fillRoundRect(rect, corner, corner, ink(ground, frame.opacity))
         }
 
         let stroke = metrics.wnd_BorderSize
         if frame.active and rect.width > stroke and rect.height > stroke
         {
-            let outline = Color.lerp(colors.raised, colors.arc, 0.72)
+            let outline = colors.tabItem_PushButtonSelectedBorder
             painter.drawRoundRect(rect, corner, corner, ink(outline, frame.opacity), stroke)
         }
 

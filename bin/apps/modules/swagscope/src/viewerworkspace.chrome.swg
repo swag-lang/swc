@@ -12,7 +12,7 @@ struct SceneTabItem
 
 // The scenes of a workspace, set in the strip between the commands and the actions.
 //
-// The active scene is a raised chip with an Arc outline, its name and its close glyph. Other
+// The active scene is a selected button chip with Arc ink and ground. Other
 // tabs use faint ink at rest and show their chip and close glyph under the pointer. A final
 // chip lists the tabs outside the strip as `+N`, or `k / n` when only the active tab fits.
 struct SceneTabs

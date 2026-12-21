@@ -324,6 +324,7 @@ private impl AnimationInstance
 
             let nodeWorld = .worlds[mesh.node]
             var morphed   = mesh.bounds
+            var rigid     = mesh.rigidBounds
             if mesh.weightCount
             {
                 let weights = .weights.toSlice()[mesh.weightFirst until mesh.weightFirst + mesh.weightCount]
@@ -331,6 +332,7 @@ private impl AnimationInstance
 
                 let targets = rig.targetBoxes.toSlice()[mesh.targetFirst until mesh.targetFirst + mesh.weightCount]
                 morphed = morphedBounds(mesh.bounds, targets, weights)
+                rigid   = morphedBounds(mesh.rigidBounds, targets, weights)
             }
 
             if mesh.skin == NoSkin
@@ -347,7 +349,7 @@ private impl AnimationInstance
             // the renderer applies the inverse bind matrix of the joint before it.
             let skin    = ref rig.skins[mesh.skin]
             let inverse = nodeWorld.inverted()
-            var bounds: Bounds
+            var bounds  = rigid
             for joint, position in skin.joints
             {
                 let toNode = (joint < .worlds.count ? .worlds[joint] : Matrix4x4.createIdentity()).multiplied(inverse)

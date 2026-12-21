@@ -6,8 +6,8 @@ using Core, Pixel, Gui
 // grid cell sets it at the start of its foot, the reading line or the Explorer's, in the shape of
 // the same chip without its ground. Either way the cross follows the name it closes.
 //
-// In a grid the chip of the active cell is outlined, as the current tab is in the strip, only
-// lighter: an outline with no raised ground. It is the one mark of the cell the keyboard works in.
+// In a grid the chip of the active cell has an outline. Its faint name and transparent ground
+// keep the keyboard focus mark distinct from the selected tab in the strip.
 struct ViewerFileCaption
 {
     using wnd:  Wnd
@@ -162,8 +162,7 @@ impl ViewerFileCaption
     private mtd trailingRoom()->f32  => .frameTrailing() + (.close.isLocallyVisible() ? CloseGap + CloseSize : 0)
 }
 
-// The ink that outlines what names the active cell of a grid: the ink of the current tab's
-// outline in the strip, here without the tab's raised ground.
+// The ink that outlines the name of the active cell of a grid.
 func activeCellOutline(wnd: *Wnd)->Color
 {
     let colors = wnd.themeColors()

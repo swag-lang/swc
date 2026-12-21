@@ -13,6 +13,7 @@ internal struct RigMesh
     boxFirst:    u32        // First joint box in `jointBoxes` for a skinned mesh with tight boxes.
     targetFirst: u32        // First target box in `targetBoxes`.
     bounds:      Bounds     // Rest box of the mesh, in its own space.
+    rigidBounds: Bounds     // Rest box of the primitives that are not skinned.
     tightBoxes:  bool       // Whether `jointBoxes` bound its skinned vertices joint by joint.
     item:        u32        // Index of the placement in the rig's items.
 }
@@ -196,6 +197,11 @@ private impl AnimationRig
         }
 
         entry.skin = node.skin
+        for primitive in mesh.primitives where primitive.influences.isEmpty()
+        {
+            entry.rigidBounds.add(primitive.bounds())
+        }
+
         if targetCount
         {
             .addPlacements(node, entry)

@@ -847,3 +847,31 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: both paths refine at the configured perspective
   error limit and orthographic shadow selection stays stable.
 - Related: std.prism.geometry.006, std.prism.streaming.001
+
+### std.prism.geometry.026 — Reuse the local view vector for cluster cone tests
+
+- Evidence: `facesAway` inverts the same model matrix and
+  transforms the same eye or orthographic direction for each
+  eligible cluster. The emit dispatch visits multiple cluster
+  groups with the same resolved instance and view.
+- Next: compute the local cone input once per resolved view when
+  cone tests are active. Profile the emit dispatch on dense,
+  opaque single-sided geometry.
+- Done when: culling and draw output match for perspective,
+  orthographic, reflected and sheared instances, with a measured
+  reduction in the cone test work.
+- Related: std.prism.geometry.006, std.prism.geometry.010
+
+### std.prism.geometry.027 — Choose one shadow caster representation during an HLOD fade
+
+- Evidence: `WorldStreaming.advanceDetail` keeps the proxy and
+  children visible with complementary camera coverage. Shadow
+  draws can submit both sets at full coverage. A proxy that fills
+  an opening therefore blocks light through that opening until
+  it is hidden, even when the detailed opening is already visible.
+- Next: switch the caster representation once per fade direction
+  at a defined coverage threshold. Exercise both directions with
+  a proxy covering an arch and verify retained shadows at the switch.
+- Done when: standard and cached shadow maps use the same selected
+  representation, and reversing the fade updates the caster choice.
+- Related: std.prism.geometry.003, std.prism.shadows.007

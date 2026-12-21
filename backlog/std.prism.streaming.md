@@ -1262,18 +1262,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   retirements complete.
 - Related: std.prism.streaming.003, std.prism.streaming.021
 
-### std.prism.streaming.031 — Validate the demand policy on completed image plans
+### std.prism.streaming.031 — Validate the current admission settings on completed image plans
 
-- Evidence: an image plan built by `serviceStreaming` with
-  `viewDemandOnly` disabled can select detail for images that no
-  view samples. `takeImagePlan` accepts the result by budget
-  alone. When the next service call or draw enables view-only
-  demand, that earlier off-screen detail can still be uploaded.
-- Next: switch from background prefetch to view-only service while
-  a plan is in flight. Validate the plan's policy before admitting
-  raises and requests, and keep the visible tail as a control.
-- Done when: view-only admission uses the current policy and still
-  publishes eligible data from a matching plan.
+- Evidence: `takeImagePlan` only compares the residency budget.
+  A plan built with background prefetch enabled can still
+  upload off-screen detail after switching to view-only demand.
+  A plan built with a larger upload budget can also admit
+  several transfers after that budget is lowered.
+- Next: switch to view-only service or lower the upload budget
+  while a plan is in flight. Validate the settings when taking
+  the plan or rerank under the new constraints.
+- Done when: admission follows the current demand policy and
+  upload budget, including the first-upload progress exception.
 - Related: std.prism.streaming.003
 
 ### std.prism.streaming.032 — Recover fine classic levels after an in-memory cook loses residency
@@ -1362,3 +1362,31 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: reacquired levels are identical and the mapped byte
   counter increases again for compatible mips.
 - Related: std.prism.streaming.003, std.prism.streaming.015
+
+### std.prism.streaming.038 — Admit smaller independent reads when the staging head cannot fit
+
+- Evidence: `Loader.startReads` stops at the first priority-queue
+  entry that exceeds the remaining staging budget. Its fallback
+  only considers dependency chains. With 60 MiB retained out
+  of 64, a queued 8 MiB read can leave an independent 1 MiB
+  texture tail waiting despite free read slots and staging room.
+- Next: test a retained ready result with a blocked large read
+  and smaller queued requests. Admit fitting work within a
+  bounded search and preserve progress for the blocked head.
+- Done when: the texture tail can finish during the hold and
+  the highest-priority read still starts once its staging fits.
+- Related: std.prism.streaming.001
+
+### std.prism.streaming.039 — Retire packs independently of unrelated loader traffic
+
+- Evidence: the image and mesh pack collectors require the whole
+  loader to be idle. Requests from other packs can indefinitely
+  retain a retired pack whose reads and callbacks are complete.
+  The source's own idle flag currently cannot see reads selected
+  by the loader that have yet to reach it.
+- Next: track outstanding work per source from selection through
+  completion. Stress repeated retirements while another source
+  stays busy, including a pause between selection and submission.
+- Done when: each retired pack is reclaimed after its own work
+  drains and stays alive across delayed submission.
+- Related: std.prism.streaming.003, std.prism.streaming.027

@@ -549,3 +549,17 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 - Done when: the Bistro at Medium draws no shadow view at rest, and in motion its cascade cost
   falls by half with no visible lag of the near cascade.
 - Related: std.prism.shadows.001, std.prism.shadows.006
+
+### std.prism.shadows.008 — Preserve point shadow silhouettes when biasing coarse casters
+
+- Evidence: the indexed and mesh shadow shaders move each
+  vertex along its face's clip-W axis before projection. A thin
+  coarse caster spanning the +X/+Z join then shrinks toward the
+  center of each face. At distance 10, an offset of 0.08 can
+  leave several texels clear on either side of a 1024-texel seam.
+- Next: apply the caster depth offset without changing projected
+  coverage. Compare indexed and mesh draws of a thin caster across
+  the seam at a fixed LOD and repeat with a spot-light control.
+- Done when: depth bias prevents self-shadowing without moving
+  the perspective silhouette or opening the cube-face seam.
+- Related: std.prism.shadows.001, std.prism.geometry.025

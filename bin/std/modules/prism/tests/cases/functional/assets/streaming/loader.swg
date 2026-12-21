@@ -514,7 +514,7 @@ impl Streaming.ISource for ObservedReadSource
     discard pumped(ref loader)
     source.advance()
     discard pumped(ref loader)
-    Swag.require(loader.state(failed) == .Failed and loader.error(failed) == "a request it depends on failed")
+    Swag.require(loader.state(failed) == .Failed and loader.error(failed) == "missing range")
     Swag.require(loader.stats().stagingBytes == 1)
     Swag.require(source.submitted.count == 3 and source.submitted[2] == "other@0")
 
@@ -528,7 +528,7 @@ impl Streaming.ISource for ObservedReadSource
     loader.release(shared)
     loader.release(other)
     Swag.require(loader.stats().stagingBytes == 0 and loader.isIdle())
-    Swag.require(loader.state(failed) == .Failed and loader.error(failed) == "a request it depends on failed")
+    Swag.require(loader.state(failed) == .Failed and loader.error(failed) == "missing range")
     loader.release(failed)
 }
 
@@ -550,6 +550,8 @@ impl Streaming.ISource for ObservedReadSource
     Swag.require(delivered.count == 2)
     Swag.require(loader.state(header) == .Failed and loader.error(header) == "injected failure")
     Swag.require(loader.state(body) == .Failed and loader.stats().failed == 2)
+    let failure = loader.requestFailure(body)
+    Swag.require(failure.kind == .DependencyRead and failure.message == "injected failure")
 
     let broken = func(_: *Streaming.DecodeContext) fail { fail Errors.InvalidFormatError{"bad bytes"} }
     let other  = loader.request({source: ref source, resource: "body", size: 1, decode: broken})

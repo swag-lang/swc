@@ -168,6 +168,34 @@ internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event:
     log.showCooks()
 }
 
+// Retires a cook whose dependency failed before decoding. A retry leaves no warning.
+internal func reportViewMeshLoadFailure(log: maybe *ViewActivityLog, name, message: string, queuedCook: bool)
+{
+    if not log
+    {
+        return
+    }
+
+    Sync.scopedLock(ref log.mutex)
+    if queuedCook
+    {
+        let count = ref log.cooks[cast(u32, ViewCook.Meshes)]
+        count.queued -= Math.min(count.queued, 1)
+        if message.count
+        {
+            count.failed += 1
+        }
+
+        log.showCooks()
+    }
+
+    if let hud = log.hud where log.logs and message.count
+    {
+        let runs: [1] DebugDraw.HudRun = [{String.from(message)}]
+        hud.set(.BottomRight, cookKey(.Meshes), DebugDraw.HudMessage{category: name, runs: runs, icon: .Warning, dismissible: true}, DebugDraw.Hud.Forever)
+    }
+}
+
 // Counts shader compilations since `base` for cook diagnostics.
 internal func reportViewShaders(log: *ViewActivityLog, compiled, base: u64)
 {

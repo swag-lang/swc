@@ -264,6 +264,8 @@ internal struct StreamedMesh
     preparingHead:    Streaming.Request     // Identity of a header owned by the preparation worker.
     head:             Streaming.Request     // The first bytes of its pack, while they are read.
     request:          Streaming.Request     // Its whole geometry, decoded or cooked.
+    wholeCooking:     bool                  // Whether this request cooks the geometry.
+    retriedRead:      bool                  // The whole load already retried a source failure.
     uploadRequest:    Streaming.Request
     uploadBuffers:    GeometryBuffers
     uploadSequence:   u64
@@ -641,10 +643,12 @@ internal impl MeshStreaming
 
     // Requests the ranges of a primitive, then the decode of its streams from them; the decode
     // cooks its levels when `cooking`.
-    mtd loadWhole(index: u32, cooking: bool)
+    mtd loadWhole(index: u32, cooking: bool, retry = false)
     {
         let streamed = ref .meshes[index]
-        streamed.requested = .coarsePriority(streamed)
+        streamed.requested    = .coarsePriority(streamed)
+        streamed.wholeCooking = cooking
+        streamed.retriedRead  = retry
         let file    = unwrap streamed.file
         let files:  Streaming.ISource = .source
         let backing = streamed.backing
@@ -662,14 +666,20 @@ internal impl MeshStreaming
                 }
             }
 
-            ranges.add(.loader.request({source: source,
-                                        resource: backing ? WorldPack.Resource : range.path.toString(),
-                                        offset: range.offset,
-                                        size: range.size,
-                                        priority: streamed.requested,
-                                        key: range.key(),
-                                        decode: decode,
-                                        profileAsset: streamed.profileName, profileType: .Mesh}))
+            let desc = Streaming.RequestDesc{source: source,
+                                             resource: backing ? WorldPack.Resource : range.path.toString(),
+                                             offset: range.offset,
+                                             size: range.size,
+                                             priority: streamed.requested,
+                                             key: range.key(),
+                                             decode: decode,
+                                             profileAsset: streamed.profileName, profileType: .Mesh}
+            if retry and not backing
+            {
+                .source.reopen(range.path.toString())
+            }
+
+            ranges.add(retry ? .loader.retryRead(desc) : .loader.request(desc))
         }
 
         var build: func||(*Streaming.DecodeContext) fail
@@ -940,8 +950,7 @@ internal impl MeshStreaming
             }
             else
             {
-                .stop(index)
-                streamed.stage = .Failed
+                .failedWhole(index, request)
             }
 
             return
@@ -1224,6 +1233,24 @@ internal impl MeshStreaming
         default:
             break
         }
+    }
+
+    // A read can recover without another activation. Failures after the decode starts are final.
+    mtd failedWhole(index: u32, request: Streaming.Request)
+    {
+        let streamed   = ref .meshes[index]
+        let failure    = .loader.requestFailure(request)
+        let retry      = not streamed.retriedRead and failure.kind == .DependencyRead
+        let queuedCook = streamed.wholeCooking and (failure.kind == .Dependency or failure.kind == .DependencyRead)
+        reportViewMeshLoadFailure(.activity, streamed.profileName.toString(), retry ? "" : failure.message, queuedCook)
+        .stop(index)
+        if retry
+        {
+            .loadWhole(index, streamed.wholeCooking, retry: true)
+            return
+        }
+
+        streamed.stage = .Failed
     }
 
     // Changes the priority of one streamed primitive, applying it to its pending requests.

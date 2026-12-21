@@ -1503,20 +1503,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   detail, and service returns to idle once it settles.
 - Related: std.prism.streaming.003, std.prism.streaming.011
 
-### std.prism.streaming.056 — Keep prepared textures when the Vulkan transfer queue is full
-
-- Evidence: residency raises and drops take completed textures
-  from their preparation job before checking transfer capacity.
-  With all batches occupied, they release the new textures and
-  retry later, potentially repeating allocations and view creation
-  for the same valid replacement.
-- Next: occupy the transfer slots while a raise and a drop
-  finish preparation. Defer taking their textures until a slot
-  opens, while still publishing any completed transfer.
-- Done when: a stable replacement stays prepared across queue
-  contention and each change publishes once.
-- Related: std.prism.streaming.003, std.prism.streaming.015
-
 ### std.prism.streaming.057 — Report idle for settled streaming without a Vulkan planner
 
 - Evidence: without a streaming scheduler, `streamingNeedsService`
@@ -1544,7 +1530,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   their retirement bookkeeping.
 - Done when: failed empty drafts release their claims promptly
   and batches with recorded copies still complete in order.
-- Related: std.prism.streaming.003, std.prism.streaming.056
+- Related: std.prism.streaming.003
 
 ### std.prism.streaming.059 — Preserve the mesh upload budget after a failed allocation
 
@@ -1657,7 +1643,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: ready transfers can use the allowance left by a
   blocked delivery, and the first actual transfer can still
   exceed the allowance to make progress.
-- Related: std.prism.streaming.056, std.prism.streaming.059
+- Related: std.prism.streaming.059
 
 ### std.prism.streaming.068 — Apply classic mesh eviction under the current budget
 
@@ -1721,7 +1707,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   raise tied to the bytes actually reclaimed.
 - Done when: the small texture becomes resident during the
   pending drop, and both the logical and GPU budgets hold.
-- Related: std.prism.streaming.056, std.prism.streaming.066
+- Related: std.prism.streaming.066
 
 ### std.prism.streaming.073 — Keep absent pages out of deferred cluster retirement
 

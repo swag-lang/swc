@@ -29,6 +29,63 @@ using Core, Core.Math
     Swag.require(device.streamDone(sequence), "an asset transfer waited for a draw submission")
 }
 
+// A full Vulkan transfer queue must not discard a prepared texture for a finer or coarser chain.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let streaming = ImageStreaming.create(gpu.features(), null, false, device: device)
+    defer Memory.delete(streaming)
+    let desc = TextureDesc{width: 8, height: 8, format: .Rgba8, levels: 2}
+
+    for dropping in [false, true]
+    {
+        let first = dropping ? 1_u32 : 0_u32
+        var image = StreamedImage{dataUse: true, resident: dropping ? 0_u32 : 1_u32}
+        var replacements: [2] ImageReplacement
+        defer gpu.destroyTexture(replacements[1].texture)
+
+        Swag.require(not expect streaming.prepareReplacement(ref image, first, dropping, desc, false, ref replacements))
+        let prepared = unwrap image.preparation
+        prepared.work.wait()
+        Swag.require(not expect streaming.prepareReplacement(ref image, first, dropping, desc, false, ref replacements))
+        prepared.work.wait()
+        Swag.require(prepared.stage == .Views)
+
+        device.captureTransfers = true
+        defer device.captureTransfers = false
+        var uploads: Array!{BufferHandle}
+        defer
+        {
+            device.drainStreamTransfers()
+            for buffer in uploads
+            {
+                gpu.destroyBuffer(buffer)
+            }
+        }
+
+        for VulkanDevice.StreamBatchesInFlight
+        {
+            uploads.add(expect gpu.createBuffer({size: 4, usage: .Storage}, "data"))
+            device.sealStreamBatch()
+        }
+
+        Swag.require(not device.canQueueStreamTransfer())
+        for 2
+        {
+            Swag.require(not expect streaming.prepareReplacement(ref image, first, dropping, desc, false, ref replacements),
+                         "a full transfer queue detached a prepared texture")
+            Swag.require(image.preparation == prepared and not replacements[1].texture.isValid())
+        }
+
+        device.drainStreamTransfers()
+        Swag.require(expect streaming.prepareReplacement(ref image, first, dropping, desc, false, ref replacements))
+        Swag.require(not image.preparation and replacements[1].texture.isValid())
+    }
+}
+
 // Appends keep the published buffer and its prefix. A compaction can rewrite that prefix
 // only in a replacement, so a preceding frame can still read the old table.
 #[Swag.TestTag("integration.renderer.vulkan")]

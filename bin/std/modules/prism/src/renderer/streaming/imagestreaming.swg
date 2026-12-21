@@ -1414,12 +1414,6 @@ internal impl Renderer
         if capturing
         {
             let device = unwrap streaming.uploads.device
-            if not device.canQueueStreamTransfer()
-            {
-                .releaseImageReplacements(replacements)
-                return false
-            }
-
             for part in parts
             {
                 let request = image.stage == .Whole ? image.whole : image.requests[part.first]

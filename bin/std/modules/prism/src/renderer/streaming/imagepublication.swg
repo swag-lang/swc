@@ -64,6 +64,13 @@ impl ImageStreaming
                 return false
             }
 
+            // Advance native preparation while transfers are busy, but keep completed images
+            // in their job until the device thread can record their copies.
+            if job.stage == .Views and vk.captureTransfers and not vk.canQueueStreamTransfer()
+            {
+                return false
+            }
+
             .updates += 1
             defer #fail .cancelPreparation(image)
             if not (try vk.advanceStreamedImage(job))

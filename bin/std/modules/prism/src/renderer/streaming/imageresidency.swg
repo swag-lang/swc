@@ -1059,11 +1059,6 @@ internal impl Renderer
         }
 
         let capturing = streaming.uploads.device and streaming.uploads.device.captureTransfers and not completed
-        if capturing and not streaming.uploads.device!.canQueueStreamTransfer()
-        {
-            .releaseImageReplacements(replacements)
-            return false
-        }
 
         for pass in 2 where not completed
         {

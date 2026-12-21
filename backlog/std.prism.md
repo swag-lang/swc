@@ -7499,3 +7499,84 @@ Entries after std.prism.008 describe the modern engine that the first slice must
 - Done when: the history stays finite and a valid HDR lock keeps its intended lifetime and
   color through the exposure step.
 - Related: std.prism.034
+
+### std.prism.164 — Keep GPU streaming coverage from wrapping
+
+- Evidence: `instancecull.comp` adds per-instance coverage to a 32-bit word per primitive in
+  units of 1/65,536. With 65,536 measured instances of the same primitive at full coverage,
+  the sum wraps to zero while the separate maximum scale remains positive. `GpuCulling.readDemand`
+  forwards that zero to the image and mesh priority calculations.
+- Next: read back demand for a shared primitive below, at and above the wrap point. Compare
+  a saturating sum with a wider accumulator, keeping the coverage available for the host's
+  per-view weighting before the priority cap.
+- Done when: adding measured coverage cannot lower the reported coverage, including in
+  low-weight views, and ordinary scenes keep their current streaming priorities.
+- Related: std.prism.024, std.prism.135
+
+### std.prism.165 — Reconstruct local exposure at the actual edge cell centers
+
+- Evidence: `exposure.local.comp` clips a partial cell's sample center to the last source texel.
+  `tonemap.frag` reconstructs on the nominal uniform grid and clamps the cell indices only.
+  With a 17-texel source and an 8-texel step, the last two centers are at 12.5 and 16.5 in
+  source pixel coordinates. At 16.5, the reconstruction still gives both cells half of the
+  spatial weight, before applying the luminance weights.
+- Next: compare reconstruction with interpolation between the actual centers for source sizes
+  whose last cell is clipped along either axis. Include a one-cell map and a high-contrast
+  feature at the right and bottom edges.
+- Done when: reconstruction places every cell at its sampled center and the border response
+  stays consistent as output dimensions change.
+- Related: std.prism.033
+
+### std.prism.166 — Preserve local exposure when bilateral weights are tiny
+
+- Evidence: `localLuminance` in `tonemap.frag` floors the denominator at 1e-6 while keeping
+  the weighted log luminance unchanged. When the four cells all have center and filtered logs
+  of -4 and the pixel has log luminance 8, the weights sum to 2^-24. The shader returns
+  about -0.238 instead of -4. With a global log of -4 and local strength 1, the shader
+  applies a two-stop darkening although the local and global estimates agree.
+- Next: exercise a small HDR highlight between map samples. Compare stable normalization
+  with an explicit global fallback when there is too little support for a local estimate.
+- Done when: equal local and global estimates produce no exposure correction at any pixel
+  luminance, and the low-support case stays finite and stable.
+- Related: std.prism.033, std.prism.165
+
+### std.prism.167 — Reuse triangle classification across cluster raster routing
+
+- Evidence: `visibilityraster.comp` classifies every chunk to choose compute or hardware
+  rasterization. After the routing barrier, it keeps the first chunk's results but classifies
+  the other chunks again unless the entire cluster went to the mesh tail. A full 192-triangle
+  streamed cluster rasterized by compute runs 320 classifications, repeating the transformed
+  vertex fetches, clip tests and setup for 128 triangles.
+- Next: compare retaining just the classification and setup needed for the chosen path
+  with recomputation. Measure register or shared memory use and time the compute and vertex
+  tail paths on scenes with full streamed clusters.
+- Done when: the visibility texels and the tail contents agree, and time for streamed
+  clusters drops without a measured regression on the mesh tail path.
+- Related: std.prism.028, std.prism.098, std.prism.138
+
+### std.prism.168 — Combine visibility permutation bits within each tile
+
+- Evidence: every covered pixel with a nonzero resolve group in `visibilityclassify.comp`
+  atomically ORs its group bit into the mask word owned by its 8-by-8 workgroup. A full
+  tile with a single permutation issues 64 atomic operations to set the same bit.
+- Next: compare reducing permutation bits within the workgroup or subgroup before publishing
+  each mask word. Include uniform and mixed tiles, group indices across word boundaries,
+  empty pixels, invalid records and partial edge tiles.
+- Done when: the tile masks, decoded pixels and optional counters match the current pass
+  and classification is faster on representative scenes.
+- Related: std.prism.028, std.prism.138
+
+### std.prism.169 — Reuse the base probe ray directions
+
+- Evidence: `probeRayDirection` computes the spherical Fibonacci direction before applying
+  the probe's signs and the frame rotation. At 128 rays per probe, each of the 96 blended
+  directions is evaluated in the trace and again in both variants of `probeupdate.comp`
+  for a probe that stays active. Valid radiance-cache hits evaluate it again in
+  `probecache.comp`. Placement rays likewise reevaluate the fixed sequence in relocation.
+- Next: compare a small shared table of base directions for the configured ray count with
+  the current sine and cosine path. Measure trace, relocation and both atlas updates at
+  the supported ray counts. Verify that every consumer reconstructs the direction used
+  for the original hit and that cache points stay in the same cells.
+- Done when: direction reuse lowers GPU time while retaining placement, distance and
+  irradiance within the established precision of the current trace.
+- Related: std.prism.023, std.prism.117, std.prism.125

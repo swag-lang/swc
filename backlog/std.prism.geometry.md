@@ -833,3 +833,34 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: picks use the selected frame's placements, or report
   unavailable when that snapshot can no longer be replayed.
 - Related: std.prism.geometry.006, std.prism.streaming.012
+
+### std.prism.geometry.023 — Keep tiled picks out of the deformation motion history
+
+- Evidence: a tiled pick of a retained frame uploads that frame's
+  joints through the same `uploadFrame` that rotates current and
+  previous deformation arrays for normal rendering. Draw poses
+  at joint translations 0 and 1, pick the first frame, then draw
+  at 2. Motion is measured from the picked pose at 0 instead of
+  from the previously rendered pose at 1.
+- Next: use a pick-scoped palette upload or keep auxiliary uploads
+  out of the render history rotation. Compare G-buffer motion
+  across the same animation with and without a tiled pick.
+- Done when: picking an older pose gives the correct hit without
+  changing the next rendered frame's deformation motion.
+- Related: std.prism.geometry.022, std.prism.gi.028
+
+### std.prism.geometry.024 — Reject previous deformation from a reused instance slot
+
+- Evidence: `Deformation.captured` uses the previous palette when
+  the total array length matches. A reused slot can retain its
+  range and receive a new pose without changing that length.
+  The model transform checks the instance generation, but the
+  G-buffer still reads the previous occupant's joints or morph
+  weights for the new instance.
+- Next: reuse a deformed slot between frames with a stationary
+  replacement and a different pose in the same range. Compare
+  motion against a new-slot control and validate the instance
+  generation and layout of previous pose reads.
+- Done when: a replacement starts with its current deformation
+  as previous, and continuing instances retain valid pose motion.
+- Related: std.prism.geometry.001, std.prism.gi.028

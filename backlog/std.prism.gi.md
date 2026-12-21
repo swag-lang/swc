@@ -2658,3 +2658,19 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: a reflected light edit settles promptly in both
   paths while steady-scene noise stays within its current range.
 - Related: std.prism.gi.006, std.prism.gi.024, std.prism.gi.034
+
+### std.prism.gi.063 — Weight reflection history by accepted reprojection support
+
+- Evidence: `surfaceHistory` normalizes age by the weight of the
+  accepted depth taps. The shared reflection filter then accepts
+  any support of at least 0.25 and blends using the full normalized
+  age. One tap with weight 0.251 and age 64 can supply 63/64 of
+  the result on a broad, otherwise well-supported reflection.
+- Next: sweep accepted weights through the threshold on a moving
+  silhouette, and vary reflected radiance while keeping coverage
+  and current support comparable. Limit inherited confidence
+  according to the surviving footprint.
+- Done when: weak support cannot have the weight of a complete
+  footprint and small support changes do not switch abruptly
+  from near-full history to none.
+- Related: std.prism.gi.006, std.prism.gi.024, std.prism.gi.044

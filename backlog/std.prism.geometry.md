@@ -916,23 +916,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and still switches after crossing the actual exit threshold.
 - Related: std.prism.geometry.001
 
-### std.prism.geometry.040 — Publish deformation changes only when the pose or bounds move
-
-- Evidence: extracted-node refresh revisits every deformed node
-  after a light-only edit. Rewriting the same joint columns,
-  morphs or bounds logs instance changes, which can copy palettes
-  and invalidate static shadow pages. A genuinely moving skin
-  with no morphs can also stay in the static shadow layer because
-  refresh writes its joint columns without marking motion.
-- Next: compare change-log entries, handoff bytes and virtual shadow
-  pages after moving only a light and after animating only a
-  joint. Share change and motion detection with rig evaluation
-  and cover a pose change that preserves the local bounds.
-- Done when: a stable pose adds no deformation work downstream,
-  and a moving skin updates the dynamic shadow layer even when
-  its bounds stay equal.
-- Related: std.prism.geometry.033, std.prism.shadows.006
-
 ### std.prism.geometry.041 — Bound indirect instance-tree dispatches across shadow views
 
 - Evidence: shadow culling dispatches the tree root by view on Y,

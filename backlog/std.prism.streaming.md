@@ -2110,7 +2110,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   an equivalent change of the placement transform.
 - Done when: the uncovered object's detail can be requested
   immediately and a stationary panel still suppresses demand.
-- Related: std.prism.geometry.040, std.prism.streaming.087
+- Related: std.prism.streaming.087
 
 ### std.prism.streaming.108 — Present the cold view while unrelated base meshes load
 

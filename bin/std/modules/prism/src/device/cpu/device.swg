@@ -482,6 +482,7 @@ internal impl CpuDevice
             .sampledDepth               = true
             .sampledDepthSamples        = 1 | 4
             .r16FloatBlend              = true
+            .rgba32FloatBlend           = true
             .maxColorImages             = MaxColorImages
             .bcTextures                 = true
             .astcTextures               = true

@@ -405,3 +405,50 @@ func layeredGround(gpu: IDevice, scene: *const Scene, dims: bool)->u8 fail
     let dimmed = expect layeredGround(gpu, ref scene, true)
     Swag.require(cast(s32, dimmed) + 10 < cast(s32, bright), "the fog does not dim the sunlight on surfaces")
 }
+
+// A descending segment must cross exactly the same two layers as the
+// reversed segment. Test the integral inserted into both lighting paths.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().storageTextures
+    {
+        return
+    }
+
+    var code = String.from("#version 450\n")
+    code += LightGrid.heightIntegralSource()
+    code += """
+        layout(local_size_x = 1) in;
+        PRISM_PUSH_CONSTANTS { uint destination; };
+        PRISM_IMAGE(rgba32f, image2D, outputImage);
+        void main()
+        {
+            vec3 medium = vec3(0.1, 0.0, 0.5);
+            vec4 value = vec4(heightOpticalDepth(medium, 2.0, -1.0, 12.0),
+                              heightOpticalDepth(medium, -10.0, 1.0, 12.0),
+                              heightOpticalDepth(medium, 2.0, 0.0, 12.0),
+                              heightOpticalDepth(vec3(0.1, 0.0, 0.0), 2.0, -1.0, 12.0));
+            imageStore(prismImage(outputImage, destination), ivec2(0), value);
+        }
+        """
+    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code, name: "test.heightIntegral"}, pushConstantBytes: 4})
+    defer gpu.destroyPipeline(pipeline)
+    let output = expect gpu.createTexture({width: 1, height: 1, format: .Rgba32Float, storage: true}, [])
+    defer gpu.destroyTexture(output)
+    let destination = expect gpu.createStorageTextureDescriptor(output, 0)
+    defer gpu.destroyDescriptor(destination)
+    var commands: CommandList
+    commands.barrier(Barrier.ofTexture(output, .ShaderRead, .ShaderWrite))
+    commands.setPipeline(pipeline)
+    commands.setPushConstants(destination.index)
+    commands.dispatch(1)
+    commands.barrier(Barrier.ofTexture(output, .ShaderWrite, .ShaderRead))
+    discard expect submitList(gpu, ref commands)
+    let result = expect gpu.readTexture({output})
+    let crossing = 1.0_f32 + 0.2 * (1 - Math.exp(-1.0_f32))
+    requireTexel(result, 0, 0, {crossing, crossing, 1.2 * Math.exp(-1.0_f32), 1.2}, 0.00001)
+}

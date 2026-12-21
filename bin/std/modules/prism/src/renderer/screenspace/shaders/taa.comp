@@ -181,9 +181,13 @@ void main()
         // In motion the current color is read at the unjittered center with a Catmull-Rom filter,
         // bounded by the neighborhood so that its lobes do not ring: a bilinear read would average
         // up to four texels and soften every frame the history then keeps.
-        vec4 sharp = sampleCatmullRom(pc.color, view.samplers.y, uv + view.jitter.xy * 0.5, size);
-        sharp = max(fromYCoCg(clamp(toYCoCg(sharp), low, high)), vec4(0.0));
-        current = mix(fetchTexel(pc.color, p, 0), sharp, moving);
+        current = fetchTexel(pc.color, p, 0);
+        if (moving > 0.0)
+        {
+            vec4 sharp = sampleCatmullRom(pc.color, view.samplers.y, uv + view.jitter.xy * 0.5, size);
+            sharp = max(fromYCoCg(clamp(toYCoCg(sharp), low, high)), vec4(0.0));
+            current = mix(current, sharp, moving);
+        }
     }
     vec4 result = current;
     float samples = 1.0;

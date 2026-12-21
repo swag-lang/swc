@@ -38,6 +38,7 @@ struct DeviceFeatures
         sampledDepth:                      bool            // Depth images of targets that shaders read.
         sampledDepthSamples:               u32             // Sample counts of targets whose depth image shaders read, one bit per count: one for single-sampled targets only, zero without `sampledDepth`.
         r16FloatBlend:                     bool            // Blendable single-channel float color images that shaders can sample.
+        rgba32FloatBlend:                  bool            // Blendable [[Prism.TextureFormat.Rgba32Float]] color images that shaders can sample.
         maxColorImages:                    u32    = 1      // Color images of one target or pass, at most [[Prism.MaxColorImages]].
         maxBindlessStorageTextures:        u32             // Entries of the storage texture table.
         maxBindlessAccelerationStructures: u32             // Entries of the acceleration structure table.

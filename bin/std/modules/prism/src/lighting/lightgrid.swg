@@ -286,6 +286,16 @@ impl LightGrid
     // carry, and its textures through the table entries the header of the data names.
     func glslSource()->string => cast(string, LightsSource)
 
+    // The surface and volumetric light paths integrate the same height profile.
+    internal func heightIntegralSource()->string
+    {
+        let source = cast(string, LightsSource)
+        let first  = Utf8.indexOf(source, "// height integral: begin")
+        let last   = Utf8.indexOf(source, "// height integral: end")
+        Swag.assert(first < last and last != Swag.U64.Max, "the light code lost its height integral")
+        return source[first until last]
+    }
+
     // Returns the page addressing of the virtual shadow maps within [[LightGrid.glslSource]]: its
     // constants, the placement of a point on a drawn page, the bilinear visibility of a point, and
     // with `PRISM_VIRTUAL_MARKS` the marking of the pages a point reads. It reads the light data

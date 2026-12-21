@@ -110,8 +110,8 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
 
 // Bloom moves light from a bright square to its surroundings and keeps its energy: the chain's
 // upsampled level zero, divided by the level count, keeps the average of the frame, and the
-// displayed frame with all of it replaced by the blur keeps the sum of the painted one. Four
-// levels keep the glow off the borders, where clamped taps lose a few percent of it.
+// displayed frame with all of it replaced by the blur keeps the sum of the painted one. The
+// corner cases below exercise the same property at the edges.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -346,5 +346,88 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
         Swag.require(Math.abs(summed[i * 4] / 4096 - 6) < 0.001)
         Swag.require(Math.abs(summed[i * 4 + 1] - 1.5) < 0.001)
         Swag.require(Math.abs(summed[i * 4 + 2] - 3) < 0.001)
+    }
+}
+
+// A unit impulse has the same energy at every corner and in the middle.
+// Read each accumulated level before tone mapping, including odd reductions.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let pipeline = paintPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+    var settings: RenderSettings
+    settings.bloom = {intensity: 1, levels: 6}
+    let sizes: [3] u32 = [18, 32, 67]
+    for size in sizes
+    {
+        let display = expect gpu.createTarget({width: size, height: size})
+        defer gpu.destroyTarget(display)
+        var graph: RenderGraph
+        defer graph.release(gpu)
+        for corner in 5
+        {
+            let x = cast(f32, corner == 4 ? size / 2 : (corner & 1 ? size - 1 : 0))
+            let y = cast(f32, corner == 4 ? size / 2 : (corner & 2 ? size - 1 : 0))
+            let paint = PaintPass{pipeline: pipeline, constants: {inside: {1, 1, 1, 1}, rect: {x, y, x + 1, y + 1}}}
+            showPainted(gpu, ref renderer, ref graph, display, paint, settings, size)
+
+            let post = ref renderer.post
+            let data = readFloats(gpu, graph.buffer(post.bloomPass.chain), 0, post.chainTexels * 4)
+            for level, i in post.levels
+            {
+                let first = i == 0 ? post.bloomOffset : level.offset
+                let count = level.width * level.height
+                var sum: f64 = 0
+                for j in count
+                {
+                    sum += data[(first + j) * 4]
+                }
+
+                let energy = sum * cast(f64, size * size) / cast(f64, count) / cast(f64, post.levels.count - i)
+                Swag.require(Math.abs(energy - 1) < 0.005)
+            }
+        }
+    }
+}
+
+// Repeated reads of the complete chain catch dependencies between partial
+// workgroups that a comparison of the last, coarsest level cannot see.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let pipeline = paintPipeline(gpu)
+    defer gpu.destroyPipeline(pipeline)
+    let display = expect gpu.createTarget({width: 903, height: 903})
+    defer gpu.destroyTarget(display)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+    var settings: RenderSettings
+    settings.bloom = {intensity: 1, levels: 6}
+    let paint = PaintPass{pipeline: pipeline, constants: {inside: {4096, 0.125, 3.5, 1}, outside: {0.003, 0.25, 0.5, 1}, rect: {881, 879, 903, 903}}}
+    var first: Array!{f32}
+    for iteration in 3
+    {
+        showPainted(gpu, ref renderer, ref graph, display, paint, settings, 903)
+        let post = ref renderer.post
+        let data = readFloats(gpu, graph.buffer(post.bloomPass.chain), 0, post.chainTexels * 4)
+        if iteration == 0
+        {
+            first.add(data.toSlice())
+            continue
+        }
+
+        for value, i in data
+        {
+            Swag.require(value == first[i], "repeated bloom dispatches must produce identical raw levels")
+        }
     }
 }

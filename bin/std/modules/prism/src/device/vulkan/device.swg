@@ -986,6 +986,8 @@ internal impl VulkanDevice
     // Fills the features the device reports.
     mtd describe()
     {
+        var fullColor: VkFormatProperties
+        .vki.vkGetPhysicalDeviceFormatProperties(.physical, .VK_FORMAT_R32G32B32A32_SFLOAT, ref fullColor)
         var singleChannel: VkFormatProperties
         .vki.vkGetPhysicalDeviceFormatProperties(.physical, .VK_FORMAT_R16_SFLOAT, ref singleChannel)
         let blendable = VkFormatFeatureFlagBits.VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
@@ -1019,6 +1021,7 @@ internal impl VulkanDevice
             .sampledDepthSamples               = (me.sampleCounts & cast(u32, me.limits.sampledImageDepthSampleCounts)) | 1
             .maxColorImages                    = Math.min(MaxColorImages, me.limits.maxColorAttachments)
             .r16FloatBlend                     = singleChannel.optimalTilingFeatures & blendable == blendable
+            .rgba32FloatBlend                  = fullColor.optimalTilingFeatures & blendable == blendable
             .storageTextures                   = me.storageImages
             .rayQuery                          = me.rayQuery
             .maxBindlessStorageTextures        = me.tableSizes[cast(u32, DescriptorKind.StorageTexture)]

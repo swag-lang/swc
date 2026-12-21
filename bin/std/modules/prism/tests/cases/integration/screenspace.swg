@@ -945,6 +945,31 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
     Swag.require(Math.abs(trail[1] - trail[0]) <= 6, "no trail where the cube rested")
     Swag.require(Math.abs(trail[3] - trail[2]) <= 6, "no trail where the cube passed")
     Swag.require(Math.abs(cubes[1] - cubes[0]) <= cubes[0] * 0.05, "the cube shows where it is")
+
+    // Turn about a fixed eye as the cube uncovers the floor. The floor's
+    // motion agrees with pure camera rotation even behind the moving cube.
+    var renderer = antiAliasingRenderer(gpu, ref scene, true)
+    renderer.settings.resolution.maxScale = 0.5
+    renderer.settings.resolution.upscaling = .Temporal
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 96, height: 64})
+    defer gpu.destroyTarget(target)
+    let moving = world.instanceOf(1)
+    world.setTransform(moving, Matrix4x4.createTranslation({-1.2, 0, 0}))
+    for 12
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let eye = camera.position()
+    camera.yaw = Angle.fromDegrees(4)
+    camera.target += eye - camera.position()
+    world.setTransform(moving, Matrix4x4.createTranslation({1.2, 0, 0}))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let exposed = pixelOf(camera, {-1.2, 0.3, 0.3}, 96, 64)
+    let turned = expect gpu.readTarget(target)
+    Swag.require(Math.abs(meanRed(turned, exposed) - trail[0]) <= 6, "a pure turn cannot carry the moving cube onto the floor")
 }
 
 // A single-sampled frame takes the depth of its G-buffer instead of a depth prepass: with the

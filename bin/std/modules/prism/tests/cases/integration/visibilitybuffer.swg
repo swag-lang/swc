@@ -377,3 +377,44 @@ func levelRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: str
         Swag.require(different == 0, "the classic levels resolved draw other pixels than the forward frame")
     }
 }
+
+// The hardware clips the triangle, but the resolve reads its original
+// vertices. The top vertex crosses w = 0 while the lower edge stays visible.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    var renderer = visibilityRenderer(gpu)
+    var scene: Scene
+    let colors: [16] u8 = [240, 40, 20, 255, 40, 220, 30, 255, 20, 40, 240, 255, 190, 160, 30, 255]
+    scene.images.add(Pixel.Image.create(2, 2, .RGBA8, colors))
+    scene.textures.add(Texture{image: 0})
+    scene.materials.add(Material{doubleSided: true, unlit: true})
+    scene.materials[0].setTexture(.BaseColor, {texture: 0})
+    var primitive: Primitive
+    primitive.material = 0
+    primitive.positions.add(Vector3{0, 0.25, 1})
+    primitive.positions.add(Vector3{-0.4, -0.3, 0})
+    primitive.positions.add(Vector3{0.4, -0.3, 0})
+    let indices: [3] u32 = [0, 1, 2]
+    primitive.indices.add(indices)
+    var uv: Array!{Vector2}
+    uv.add(Vector2{0.5, 1})
+    uv.add(Vector2{0, 0})
+    uv.add(Vector2{1, 0})
+    primitive.texCoordSets.add(#move uv)
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+    let depths: [3] f32 = [1, 1.01, 0.99]
+    for depth in depths
+    {
+        scene.meshes[0].primitives[0].positions[0].z = depth
+        let comparison = compareVisibility(gpu, ref renderer, ref scene, OrbitCamera{}, "eye-plane")
+        requireVisibilityMatches(comparison, 1000, ExactTolerance)
+    }
+}

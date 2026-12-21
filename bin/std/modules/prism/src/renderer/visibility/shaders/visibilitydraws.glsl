@@ -170,37 +170,24 @@ struct VisibilityBarycentrics
 // Shading" (2015), as the visibility buffer of The Forge evaluates them.
 VisibilityBarycentrics visibilityBarycentrics(vec4 c0, vec4 c1, vec4 c2, vec2 ndc, vec2 size)
 {
-    vec3 invW = 1.0 / vec3(c0.w, c1.w, c2.w);
-    vec2 n0   = c0.xy * invW.x;
-    vec2 n1   = c1.xy * invW.y;
-    vec2 n2   = c2.xy * invW.z;
-
-    float invDet = 1.0 / determinant(mat2(n2 - n1, n0 - n1));
-    vec3  ddx    = vec3(n1.y - n2.y, n2.y - n0.y, n0.y - n1.y) * invDet * invW;
-    vec3  ddy    = vec3(n2.x - n1.x, n0.x - n2.x, n1.x - n0.x) * invDet * invW;
-    float ddxSum = dot(ddx, vec3(1.0));
-    float ddySum = dot(ddy, vec3(1.0));
-
-    vec2  delta      = ndc - n0;
-    float interpInvW = invW.x + delta.x * ddxSum + delta.y * ddySum;
-    float interpW    = 1.0 / interpInvW;
+    // The weights annihilate both rows of (clip.xy - ndc * clip.w).
+    // Their cross product stays finite even for an original vertex on
+    // the eye plane. The rasterizer clipped the triangle before shading.
+    vec3 w = vec3(c0.w, c1.w, c2.w);
+    vec3 x = vec3(c0.x, c1.x, c2.x) - ndc.x * w;
+    vec3 y = vec3(c0.y, c1.y, c2.y) - ndc.y * w;
+    vec3 area = cross(x, y);
+    float total = dot(area, vec3(1.0));
+    vec3 dx = cross(y, w) * (2.0 / size.x);
+    vec3 dy = cross(w, x) * (2.0 / size.y);
+    float sumX = total + dot(dx, vec3(1.0));
+    float sumY = total + dot(dy, vec3(1.0));
 
     VisibilityBarycentrics result;
-    result.lambda.x = interpW * (invW.x + delta.x * ddx.x + delta.y * ddy.x);
-    result.lambda.y = interpW * (delta.x * ddx.y + delta.y * ddy.y);
-    result.lambda.z = interpW * (delta.x * ddx.z + delta.y * ddy.z);
-
-    // One pixel spans two units of normalized device coordinates over the size of the view.
-    vec2 pixel = 2.0 / size;
-    ddx    *= pixel.x;
-    ddy    *= pixel.y;
-    ddxSum *= pixel.x;
-    ddySum *= pixel.y;
-
-    float interpWx = 1.0 / (interpInvW + ddxSum);
-    float interpWy = 1.0 / (interpInvW + ddySum);
-    result.ddx = interpWx * (result.lambda * interpInvW + ddx) - result.lambda;
-    result.ddy = interpWy * (result.lambda * interpInvW + ddy) - result.lambda;
+    result.lambda = total != 0.0 ? area / total : vec3(1.0, 0.0, 0.0);
+    // A neighbor on the projective horizon has no finite difference.
+    result.ddx = sumX != 0.0 ? (area + dx) / sumX - result.lambda : vec3(0.0);
+    result.ddy = sumY != 0.0 ? (area + dy) / sumY - result.lambda : vec3(0.0);
     return result;
 }
 

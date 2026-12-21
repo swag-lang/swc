@@ -21,6 +21,60 @@ struct TracedVertex
     tangent:  Vector4     // Zero when the primitive has no texture coordinates.
 }
 
+// Keep the primary stream compact. When a primitive has extra attributes,
+// append a parallel block after its vertices. The first two four-word
+// records carry UV1..3 and the third one carries linear RGBA.
+private func appendTraceExtras(vertices: *Array!{TracedVertex}, geometry: GeometryView)->u32
+{
+    if geometry.extras.count == 0
+    {
+        return 0
+    }
+
+    var cursor = 0_u64
+    for vertex in geometry.vertices
+    {
+        var uv: [3] Vector2 = [vertex.texCoord, vertex.texCoord, vertex.texCoord]
+        for set in geometry.extraSets
+        {
+            uv[set] = {geometry.extras[cursor], geometry.extras[cursor + 1]}
+            cursor += 2
+        }
+
+        var color = Vector4{1, 1, 1, 1}
+        if geometry.hasColors
+        {
+            color = {geometry.extras[cursor], geometry.extras[cursor + 1], geometry.extras[cursor + 2], geometry.extras[cursor + 3]}
+            cursor += 4
+        }
+
+        vertices.add(TracedVertex{{uv[0].x, uv[0].y, uv[1].x}, uv[1].y, {uv[2].x, uv[2].y, 0}, 0, color})
+    }
+
+    return cast(u32, geometry.vertices.count)
+}
+
+private func tracedTexCoord(vertices: [..] const TracedVertex, index, extraOffset, set: u32)->Vector2
+{
+    if set == 0 or extraOffset == 0
+    {
+        return {vertices[index].u, vertices[index].v}
+    }
+
+    let extra = vertices[index + extraOffset]
+    if set == 1
+    {
+        return {extra.position.x, extra.position.y}
+    }
+
+    if set == 2
+    {
+        return {extra.position.z, extra.u}
+    }
+
+    return {extra.normal.x, extra.normal.y}
+}
+
 // One triangle of a traced primitive: three indices in the vertex array, and its index within
 // its primitive, which names its emissive triangle record.
 struct TracedTriangle
@@ -37,8 +91,12 @@ struct TracedPrimitive
     root:          u32
     firstTriangle: u32
     material:      u32
+    extraOffset:   u32     // Vertex displacement to the optional attributes, or zero.
     triangleCount: u32
+    padding:       [3] u32
 }
+
+#assert(#sizeof(TracedPrimitive) == 2 * #sizeof(Vector4))
 
 // One material as the shaders read it: eight four-word texels, texture mappings and volume attenuation.
 struct TracedMaterial
@@ -100,7 +158,8 @@ struct StagedProxy
     simplifyTo: f32     // When positive, the error in local units its whole geometry is simplified to first.
     counted:    u64     // Triangles it adds to [[RayScene.stagedTriangles]], as staged.
     cancelled:  Swag.AtomicFlag
-    source:     Array!{Vertex}
+    source:     GeometryStreams
+    extraOffset: u32
     vertices:   Array!{TracedVertex}
     indices:    Array!{u32}
     nodes:      Array!{BvhNode}
@@ -130,7 +189,8 @@ impl StagedProxy
 
         scope
         {
-            let source = #move .source
+            let streams = #move .source
+            let source = streams.vertices.toSlice()
             if .cancelled.isRaised()
             {
                 return
@@ -141,6 +201,8 @@ impl StagedProxy
             {
                 .vertices.add(TracedVertex{vertex.position, vertex.texCoord.x, vertex.normal, vertex.texCoord.y, vertex.tangent})
             }
+
+            .extraOffset = appendTraceExtras(ref .vertices, streams.view(.indices.toSlice()))
         }
 
         if .cancelled.isRaised()
@@ -152,7 +214,7 @@ impl StagedProxy
         {
             var positions: Array!{Vector3}
             positions.reserve(.vertices.count)
-            for vertex in .vertices
+            for vertex in .vertices.toSlice()[0 until (.extraOffset ? cast(u64, .extraOffset) : .vertices.count)]
             {
                 positions.add(vertex.position)
             }
@@ -773,7 +835,8 @@ impl RayScene
             {
                 let material    = primitive.material < defaultMaterial ? primitive.material : defaultMaterial
                 let firstVertex = cast(u32, .vertices.count)
-                for vertex in buildVertices(primitive)
+                let streams = GeometryStreams.build(primitive)
+                for vertex in streams.vertices
                 {
                     .vertices.add(TracedVertex{vertex.position, vertex.texCoord.x, vertex.normal, vertex.texCoord.y, vertex.tangent})
                 }
@@ -800,7 +863,8 @@ impl RayScene
                     .triangles.add(TracedTriangle{firstVertex + primitive.indices[i], firstVertex + primitive.indices[i + 1], firstVertex + primitive.indices[i + 2], t})
                 }
 
-                .addTracedPrimitive({root, firstTriangle, material, cast(u32, triangleCount)})
+                let extraOffset = appendTraceExtras(ref .vertices, streams.view(primitive.indices.toSlice()))
+                .addTracedPrimitive({root: root, firstTriangle: firstTriangle, material: material, extraOffset: extraOffset, triangleCount: cast(u32, triangleCount)})
                 let skin  = primitive.influences.isEmpty() ? 0_u8 : SkinDeformation
                 let morph = primitive.targets.isEmpty() ? 0_u8 : MorphDeformation
                 .deformation.add(skin | morph)
@@ -1192,7 +1256,10 @@ internal impl RayScene
         proxy.error      = error
         proxy.counted    = geometry.indices.count / 3
         proxy.simplifyTo = simplifyTo
-        proxy.source.add(geometry.vertices)
+        proxy.source.vertices.add(geometry.vertices)
+        proxy.source.extras.add(geometry.extras)
+        proxy.source.extraSets = geometry.extraSets
+        proxy.source.hasColors = geometry.hasColors
         proxy.indices.add(geometry.indices)
         .stagedTriangles += proxy.counted
         .staged.add(proxy)
@@ -1620,6 +1687,7 @@ private impl RayScene
         record.root = root
         record.firstTriangle = firstTriangle
         record.triangleCount = cast(u32, triangleCount)
+        record.extraOffset   = proxy.extraOffset
         let material = .materials[record.material]
         .emission[primitive].clear()
         if not material.emission.isZero() and not (material.flags & UnlitFlag)
@@ -1822,7 +1890,7 @@ private impl RayScene
         for slot, i in mappedSlots
         {
             let reference = material.texture(slot)
-            if reference.isPresent() and not reference.transform.isIdentity()
+            if reference.isPresent() and (reference.texCoord != 0 or not reference.transform.isIdentity())
             {
                 result.flags       |= TextureMappingFlag << cast(u32, i)
                 result.mappings[i] = TextureMapping.of(reference)
@@ -1845,7 +1913,11 @@ private impl RayScene
 
         let reference = material.textures[cast(u32, TextureSlot.Emissive)]
         let image     = scene.imageOf(reference)
-        let texCoords = primitive.texCoords()
+        var texCoords = primitive.texCoords(Math.min(reference.texCoord, 3))
+        if texCoords.count != primitive.positions.count
+        {
+            texCoords = primitive.texCoords()
+        }
         let count     = primitive.triangleCount()
         result.resize(count)
         if image >= scene.images.count or
@@ -1903,6 +1975,8 @@ private impl RayScene
         let material = .materials[record.material]
         let sides    = material.flags & DoubleSidedFlag ? 2.0_f32 : 1.0_f32
         let emission = .emission[primitive].toSlice()
+        let uvSet    = cast(u32, material.mappings[3].row0.w)
+        let vertices = .vertices.toSlice()
         let first    = .lights.count
         .lights.resize(first + record.triangleCount)
         .lightWeights.resize(first + record.triangleCount)
@@ -1912,8 +1986,10 @@ private impl RayScene
         {
             let triangle = .triangles[i]
             let va       = .vertices[triangle.a]
-            var vb       = .vertices[triangle.b]
-            var vc       = .vertices[triangle.c]
+            var ib       = triangle.b
+            var ic       = triangle.c
+            let vb       = .vertices[ib]
+            let vc       = .vertices[ic]
             let a        = transform.transformPoint(va.position)
             var b        = transform.transformPoint(vb.position)
             var c        = transform.transformPoint(vc.position)
@@ -1926,16 +2002,18 @@ private impl RayScene
                 let swapped = b
                 b = c
                 c = swapped
-                let swappedVertex = vb
-                vb = vc
-                vc = swappedVertex
+                let swappedVertex = ib
+                ib = ic
+                ic = swappedVertex
             }
 
             let area     = cross.length() * 0.5
             let radiance = emission[triangle.original]
             let maxEdge2 = Math.max((a - b).lengthSquared(), Math.max((b - c).lengthSquared(), (c - a).lengthSquared()))
             .lights[first + triangle.original] = EmissiveTriangle{a, area, b, record.material, c, material.flags,
-                                                                  {va.u, va.v}, {vb.u, vb.v}, {vc.u, vc.v}, maxEdge2, 0}
+                                                                  tracedTexCoord(vertices, triangle.a, record.extraOffset, uvSet),
+                                                                  tracedTexCoord(vertices, ib, record.extraOffset, uvSet),
+                                                                  tracedTexCoord(vertices, ic, record.extraOffset, uvSet), maxEdge2, 0}
             let luminance = 0.2126 * radiance.x + 0.7152 * radiance.y + 0.0722 * radiance.z
             .lightWeights[first + triangle.original] = Math.max(luminance, 0) * area * Math.ConstF32.Pi * sides
         }

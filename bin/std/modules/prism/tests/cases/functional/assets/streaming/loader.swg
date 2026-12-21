@@ -10,6 +10,22 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     return result
 }
 
+// Cancelling a completed read before the next pump must allow service to sleep.
+#test
+{
+    var source: Streaming.MemorySource
+    source.add("header", "ready")
+    var loader = Streaming.Loader.create({})
+    let request = loader.request({source: ref source, resource: "header", size: 5})
+    loader.waitFor(request)
+    let other = loader.retainReady(request)
+    Swag.require(other.isValid())
+    loader.release(other)
+    Swag.require(loader.needsService())
+    loader.release(request)
+    Swag.require(not loader.needsService() and pumped(ref loader).isEmpty())
+}
+
 // A caller-owned destination is also the ready view. Releasing the handle while reading
 // gives its memory back only after I/O can no longer touch it.
 #test

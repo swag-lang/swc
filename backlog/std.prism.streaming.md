@@ -2128,22 +2128,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   immediately and a stationary panel still suppresses demand.
 - Related: std.prism.geometry.040, std.prism.streaming.087
 
-### std.prism.streaming.107 — Ignore cancelled image deliveries after the last deactivation
-
-- Evidence: a ready image leaves a notification in the loader
-  until a pump drains it. Releasing the last active image
-  invalidates the ticket but leaves its notification queued.
-  The scheduler now treats that queue as pending work, while
-  the image planner exits early with no active images to drain.
-- Next: let the last active image complete a load, then
-  deactivate it before the plan harvests the result. Service
-  without drawing and disregard notifications whose tickets
-  can no longer be delivered.
-- Done when: the scene reaches idle after the last deactivation
-  and a pending delivery for a still-active image continues
-  to wake service.
-- Related: std.prism.streaming.088, std.prism.streaming.104
-
 ### std.prism.streaming.108 — Present the cold view while unrelated base meshes load
 
 - Evidence: interactive scene upload waits up to three

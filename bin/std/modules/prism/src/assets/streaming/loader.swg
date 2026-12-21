@@ -617,8 +617,25 @@ impl Loader
             deref sample = .lockedStats()
         }
 
-        return .statistics.queued or .statistics.reading or .statistics.waiting or
-               .statistics.decoding or not .delivery.isEmpty()
+        if .statistics.queued or .statistics.reading or .statistics.waiting or .statistics.decoding
+        {
+            return true
+        }
+
+        // Releasing the last active asset can leave a stale notification
+        // without any planner left to pump it. Preserve all live tickets.
+        while not .delivery.isEmpty()
+        {
+            let ticket = .ticketOf(.delivery[.delivery.count - 1])
+            if ticket and not ticket.delivered
+            {
+                return true
+            }
+
+            .delivery.removeAt(.delivery.count - 1)
+        }
+
+        return false
     }
 
     // Returns whether no load is queued, read or decoded.

@@ -1199,3 +1199,18 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   with valid bindings, and smaller supported views keep the
   compute raster path.
 - Related: std.prism.geometry.008, std.prism.geometry.048
+
+### std.prism.geometry.056 — Seed resident cluster cuts for mounted HLOD meshes
+
+- Evidence: the renderer builds its primitive eligibility table
+  at upload. Regional HLOD mounting extends the primitive
+  catalog, but the GPU seed list stays bounded by the original
+  eligibility table. After a new proxy's root pages arrive,
+  its visible placements still need CPU-prepared cut views.
+- Next: mount a region with a dense opaque proxy eligible for
+  paged cooking. Compare seeded and CPU-queued cuts after its
+  root is resident against the same geometry loaded at upload.
+  Extend eligibility and seed updates for appended catalog entries.
+- Done when: both load paths seed the same supported placements
+  on GPU and produce matching pixels and cluster demand.
+- Related: std.prism.geometry.006, std.prism.streaming.078

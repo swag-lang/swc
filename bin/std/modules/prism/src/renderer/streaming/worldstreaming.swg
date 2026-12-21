@@ -100,9 +100,10 @@ private impl StreamCell
 //
 // The engine chooses cells from its spatial index and supplies placements by mesh index. A cell
 // holds each mesh and each streamed image its materials read once, even when repeated across
-// placements. Prefetched cells hold resources without adding instances. Resources shared by
-// several cells stay active until the last cell leaves, including across controllers of the
-// same renderer.
+// placements. Prefetched cells hold resources without adding instances. A mesh or image
+// stays active while any cell of the renderer references it or the renderer requests it
+// directly through [[Prism.Renderer.setMeshStreamingActive]] or
+// [[Prism.Renderer.setImageStreamingActive]].
 //
 // Use a [[Prism.Renderer]] created with [[Prism.RendererOptions.streamOnUpload]] disabled.
 // The renderer and each controller's [[Prism.RenderWorld]] must use the same scene catalog
@@ -384,9 +385,9 @@ impl WorldStreaming
         for mesh in cell.meshes
         {
             renderer.cellMeshRefs[mesh] += 1
-            if renderer.cellMeshRefs[mesh] == 1
+            if renderer.cellMeshRefs[mesh] == 1 and not renderer.explicitMeshStreams.contains(mesh)
             {
-                renderer.setMeshStreamingActive(mesh, true)
+                renderer.applyMeshStreamingActive(mesh, true)
             }
         }
 
@@ -394,9 +395,9 @@ impl WorldStreaming
         {
             let image = use.index
             renderer.cellImageRefs[image] += 1
-            if renderer.cellImageRefs[image] == 1
+            if renderer.cellImageRefs[image] == 1 and not renderer.explicitImageStreams.contains(image)
             {
-                renderer.setImageStreamingActive(image, true)
+                renderer.applyImageStreamingActive(image, true)
             }
         }
 
@@ -794,9 +795,9 @@ impl WorldStreaming
         for mesh in cell.meshes
         {
             renderer.cellMeshRefs[mesh] -= 1
-            if renderer.cellMeshRefs[mesh] == 0
+            if renderer.cellMeshRefs[mesh] == 0 and not renderer.explicitMeshStreams.contains(mesh)
             {
-                renderer.setMeshStreamingActive(mesh, false)
+                renderer.applyMeshStreamingActive(mesh, false)
             }
         }
 
@@ -804,9 +805,9 @@ impl WorldStreaming
         {
             let image = use.index
             renderer.cellImageRefs[image] -= 1
-            if renderer.cellImageRefs[image] == 0
+            if renderer.cellImageRefs[image] == 0 and not renderer.explicitImageStreams.contains(image)
             {
-                renderer.setImageStreamingActive(image, false)
+                renderer.applyImageStreamingActive(image, false)
             }
         }
     }

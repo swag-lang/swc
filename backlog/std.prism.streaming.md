@@ -2488,23 +2488,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   only reopens a published pack.
 - Related: std.prism.geometry.013, std.prism.streaming.061
 
-### std.prism.streaming.149 — Keep explicitly activated meshes when their last cell leaves
-
-- Evidence: renderer cell references cover demand from every
-  controller, but they omit demand issued directly through
-  `setMeshStreamingActive` and `setImageStreamingActive`.
-  Releasing the last cell deactivates both assets. In a native
-  Release reproduction, removing a hidden cell dropped the
-  mesh's draw and its BaseColor while the explicitly activated
-  instance remained in the same world. Both stayed absent
-  across subsequent frames until explicit reactivation.
-- Next: track direct activation and cell ownership separately
-  and update residency from the combined demand. Test a
-  visible world instance beside a hidden cell using the same
-  mesh and image, and release the two claims in both orders.
-- Done when: releasing one claim leaves the other drawable,
-  and releasing the final claim retires both resources.
-
 ### std.prism.streaming.150 — Restore a paused texture tail after a refused mip downgrade
 
 - Evidence: a memory-budget refusal during `publishImageDrops`

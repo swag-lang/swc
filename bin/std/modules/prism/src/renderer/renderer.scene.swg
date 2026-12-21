@@ -696,6 +696,8 @@ internal impl Renderer
         .meshFirst.clear()
         .cellMeshRefs.clear()
         .cellImageRefs.clear()
+        .explicitMeshStreams.clear()
+        .explicitImageStreams.clear()
         .colorTextures.clear()
         .dataTextures.clear()
         .samplers.clear()

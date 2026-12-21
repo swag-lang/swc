@@ -2505,21 +2505,22 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   instead of total deliveries, and resets never touch commands
   still in use.
 
-### std.prism.streaming.147 — Deliver visible base geometry during the first cold camera turn
+### std.prism.streaming.147 â€” Preserve visible Bistro geometry through the first cold camera turn
 
-- Evidence: a Windows High capture of the Bistro from the
-  scooter still loses the left hedge during the cold turn.
-  The warm run retains it with GPU occlusion both enabled and
-  disabled. The cold memory report sampled 648 of 1068 visible
-  meshes without drawable geometry while the cooks were still in
-  progress. Isolating decode workers removed the seconds-long
-  stalls but did not make those first deliveries arrive in time.
-- Next: trace the first drawable base of the left hedge and
-  neighboring pavement from view demand through file reads,
-  decode, upload and draw selection. Prioritize visible bases
-  and keep the last drawable representation during replacements.
-  Compare identical camera poses across cold and warm runs.
-- Done when: the cold turn preserves the hedge and pavement
-  coverage without waiting on I/O or cooks on the frame path.
-- Related: std.prism.geometry.021, std.prism.streaming.019,
-  std.prism.streaming.124
+- Evidence: the left hedge loses coverage in a Windows High
+  capture from the scooter during the cold turn. The warm run
+  keeps it with GPU occlusion both enabled and disabled.
+  Aggregate cold counters show 648 of 1068 visible meshes
+  awaiting drawable geometry, which cannot identify whether
+  individual hedge and pavement primitives are awaiting their
+  first draw or losing an already drawn representation.
+- Next: trace the first submitted draw and each subsequent
+  change of representation by primitive for the left hedge
+  and nearby pavement. Compare identical camera poses and
+  record classic draw, page draw, pipeline readiness, eviction
+  and culling decisions when coverage disappears.
+- Done when: under the same cold camera route, each already
+  drawn, still-visible primitive keeps coverage while its
+  replacement streams or cooks, without a frame-path wait.
+- Related: std.prism.geometry.021, std.prism.geometry.083,
+  std.prism.geometry.084

@@ -1463,3 +1463,41 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: both paths keep the same UVs and cutout coverage
   and the dedicated access reduces measured shader work.
 - Related: std.prism.shaders.059
+
+### std.prism.geometry.083 — Keep a classic draw while the paged pipeline cooks
+
+- Evidence: a newly resident root can take a drawable classic
+  primitive out of the CPU list before the paged material's
+  pipeline is ready. GPU seeding can then produce only a
+  measurement without a classic fallback. With CPU cut
+  selection, `expandClusterDraws` replaces the classic item
+  with paged items that draw preparation drops when their
+  pipelines are still pending. No root eviction is necessary.
+- Next: draw a classic mesh, publish its cluster root and hold
+  the required paged pipeline pending with the classic pipeline
+  ready. Repeat with GPU and CPU cut selection. Keep the
+  classic draw until all passes needed by the paged replacement
+  can submit.
+- Done when: coverage stays continuous on both routes and the
+  paged draw takes over without waiting for compilation on the
+  frame thread.
+- Related: std.prism.geometry.021, std.prism.geometry.077,
+  std.prism.streaming.147
+
+### std.prism.geometry.084 — Keep the outgoing HLOD draw until fade pipelines are ready
+
+- Evidence: `WorldStreaming.canFade` checks resource residency.
+  Applying the fade immediately makes both sides use material
+  variants with `LevelFadeBit`. An outgoing classic
+  primitive with no mesh levels can already draw but lack
+  this variant. Its neutral material key keeps the fade bit,
+  so draw preparation can drop both sides while their
+  pipelines cook even though the geometry remains resident.
+- Next: render an HLOD proxy and its children without fading,
+  hold only their fade pipelines pending, and request a
+  transition between coincident surfaces. Keep the outgoing
+  side fully visible until the fade variants can be used.
+- Done when: the first fade frame always retains coverage
+  and the usual reversible fade starts once ready, with no
+  synchronous pipeline build on the frame thread.
+- Related: std.prism.streaming.065, std.prism.streaming.147

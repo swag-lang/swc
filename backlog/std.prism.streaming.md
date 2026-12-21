@@ -1023,3 +1023,134 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   root, and admitted roots can become drawable without exceeding the
   residency budget.
 - Related: std.prism.geometry.006, std.prism.streaming.010
+
+### std.prism.streaming.015 — Retire superseded asynchronous image replacements
+
+- Evidence: a Vulkan mip upgrade stores the new textures in
+  `image.transfer` until a later admission publishes them. Cancelling
+  the finer requests or pausing the image leaves this transfer intact.
+  If no new raise or drop follows, the finished replacement still owns
+  GPU memory outside the image's reported resident bytes.
+- Next: pause an image and reverse its requested mip while an upgrade is
+  in flight. Retire replacements that no longer serve the current target
+  after their tickets complete, keeping the published texture available.
+- Done when: both cases recover the replacement memory at the device
+  boundary and the old texture remains drawable until a valid new
+  residency is published.
+- Related: std.prism.streaming.001, std.prism.streaming.003
+
+### std.prism.streaming.016 — Choose a consistent upload format for streamed KTX2 mips
+
+- Evidence: `appendLevel` selects native blocks or RGBA8 separately for
+  each mip. A bottom-up BC1 texture with heights 8, 4, 2 and 1 can
+  turn the first two levels in block form only. The tail decode then
+  sees both formats and rejects the texture even though every level
+  can be decoded.
+- Next: choose the representation for the entire chain before publishing
+  its tail, as the eager importer does. Compare eager and deferred loads
+  of an asymmetric, bottom-up texture at each mip, and retain a
+  top-down native-block control.
+- Done when: the whole streamed chain uploads with one format and
+  renders the same orientation as eager loading at every mip.
+- Related: std.prism.streaming.001
+
+### std.prism.streaming.017 — Read back only measured instance demand
+
+- Evidence: GPU instance culling allocates, clears and copies three
+  demand words per scene primitive for each measured view.
+  `GpuCulling.readDemand` then scans every record, including ones left
+  at zero. A catalog of one million primitives copies 12 MB per view
+  even if only a few hundred primitives contribute demand.
+- Next: benchmark compacting nonzero primitive IDs and their accumulated
+  demand against the dense path on sparse and dense views. Preserve
+  coverage across both culling phases and the existing per-view weights.
+- Done when: sparse views transfer and scan fewer records, with the same
+  texture and geometry priorities as the dense path.
+- Related: std.prism.streaming.003, std.prism.geometry.001
+
+### std.prism.streaming.018 — Cook color and data mip chains with their own transfer functions
+
+- Evidence: when one streamed image is used as both color and data,
+  `ImageStreaming` cooks one chain without linear-light filtering and
+  copies it into both GPU textures. Averaging equal black and white
+  gives a stored value of 128 in RGBA8. That is correct for linear
+  data, but the sRGB copy decodes it to about 0.216 instead of 0.5.
+- Next: compare a shared image with separate copies bound as color
+  and data. Distinguish the generated mip payloads and their cache
+  keys where the interpretations differ.
+- Done when: both interpretations match their separate-image controls
+  through cold cooking, warm cache loading and streamed mip changes.
+- Related: std.prism.streaming.001, std.prism.streaming.007
+
+### std.prism.streaming.019 — Preserve cutout coverage in cooked mask mips
+
+- Evidence: `TextureCook` averages alpha without knowing the mask
+  cutoff. At a cutoff of 0.5, a footprint with one opaque and three
+  transparent texels becomes alpha 0.25 and loses all covered area.
+  Texture usage metadata groups masked and blended base color under
+  the same alpha flag.
+- Next: measure surviving coverage across mips of a foliage card with
+  varying density. Compare coverage-preserving mask mips with plain
+  averaging, including a blended control and a shared image with
+  multiple cutoffs.
+- Done when: masked silhouettes retain representative coverage as
+  mips change and blended materials preserve their intended opacity.
+- Related: std.prism.streaming.001, std.prism.materials.003
+
+### std.prism.streaming.020 — Keep image planning waits off cell transitions
+
+- Evidence: `setImagePriority` and `setImageStreamingActive` join the
+  in-flight image plan before applying an edit, even before activation
+  checks for a no-op. World streaming invokes those edits as cells
+  gain or lose their first or last image references, so a cell
+  transition can wait on an entire plan outside the admission budget.
+- Next: profile a boundary crossing with a large image plan still
+  running. Skip no-op edits and compare queuing real edits at plan
+  boundaries with versioned inputs and publication.
+- Done when: steady cell transitions do not wait for the full plan
+  and late plan results cannot publish a superseded texture.
+- Related: std.prism.streaming.003
+
+### std.prism.streaming.021 — Surface asynchronous Vulkan failures in service-only streaming
+
+- Evidence: an asynchronous batch that fails before submission
+  records a device streaming error without signalling its timeline.
+  The normal graphics submit checks that error, but
+  `serviceStreaming` continues reporting pending work while that
+  unsignalled batch remains in the queue.
+- Next: inject a recoverable recording failure in a service-only Vulkan
+  session. Report the original error at the service boundary and
+  retire failed and skipped batches after their worker work ends.
+- Done when: service reports the original failure, retained leases
+  are released safely and failed copies are never published.
+- Related: std.prism.streaming.003, std.prism.streaming.011
+
+### std.prism.streaming.022 — Budget classic cuts by their decoded GPU footprint
+
+- Evidence: a warm paged pack sets the classic LOD's planned size to
+  the sum of its packed page bytes. The Vulkan admission check uses
+  the actual decoded vertex and index bytes. With a 2 MiB packed cut,
+  a 5 MiB decoded cut and only 3 MiB free, the plan can repeatedly
+  request a ready level that admission cannot upload.
+- Next: keep packed read bytes separate from decoded allocation
+  bytes and update the planner when a cut is decoded. Compare cold
+  and warm residency under a budget between the two sizes.
+- Done when: the planner settles using actual allocation costs and
+  no rejected ready cut keeps competing indefinitely for unavailable
+  memory.
+- Related: std.prism.geometry.013, std.prism.streaming.010
+
+### std.prism.streaming.023 — Avoid counting GPU demand after a view returns to CPU culling
+
+- Evidence: `measureViewDemand` measures the current CPU draw list
+  and then adds cached GPU demand independently of whether that view
+  still uses GPU culling. Turning GPU culling off can count the same
+  coverage from a current CPU draw and a previous GPU sample. A draw
+  covering 30 percent of the view then contributes about 60 percent.
+- Next: hold the camera fixed while switching between culling modes
+  with GPU samples still in flight. Validate the GPU demand source
+  against the current view's draw ownership before merging it.
+- Done when: coverage and priorities agree with the CPU control on
+  the first fallback frame, and stable GPU views still use readbacks.
+- Related: std.prism.geometry.007, std.prism.streaming.007,
+  std.prism.streaming.017

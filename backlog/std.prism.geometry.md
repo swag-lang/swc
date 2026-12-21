@@ -729,3 +729,18 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   duplicate surviving faces, while ordinary reductions still reach
   their existing triangle targets within the error budget.
 - Related: std.prism.geometry.001, std.prism.streaming.001
+
+### std.prism.geometry.013 — Defer fine classic cuts when publishing a paged cook
+
+- Evidence: a cold paged cook runs `ClusterLevel.cook` and copies every
+  merged classic cut into its delivery. The successful cache write
+  stores the hierarchy alone. The upload stops at the proxy while
+  reopening that pack, and finer classic cuts are merged again from
+  pages if requested later.
+- Next: use the hierarchy to describe all available cuts and materialize
+  only the cuts needed for initial publication. Keep the complete
+  in-memory fallback when the pack cannot be published or reopened.
+- Done when: a successful cold cook reaches its first drawable cut with
+  less decode and copy work, and later classic cuts match the warm
+  pack path and the existing in-memory fallback.
+- Related: std.prism.geometry.001, std.prism.streaming.003

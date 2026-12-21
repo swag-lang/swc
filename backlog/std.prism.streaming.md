@@ -1679,22 +1679,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the policy changes between two publication batches.
 - Related: std.prism.streaming.011, std.prism.streaming.045
 
-### std.prism.streaming.069 — Install the pack completion callback before concurrent reads
-
-- Evidence: a mounted scene gives the same pack source to the
-  image and mesh loaders. The source lazily assigns its queue's
-  callback inside `submit` without synchronization. Two first
-  submissions can write the callback concurrently, while an
-  I/O completion can read it outside the queue lock.
-- Next: race the first image and mesh submissions to one pack
-  with a controlled I/O source. Install the callback once after
-  the pack source reaches its stable address and before it can
-  be shared with submitters.
-- Done when: both loaders receive each expected completion
-  exactly once and concurrent submission and completion require
-  no writes to the callback.
-- Related: std.assets.002, std.prism.streaming.039
-
 ### std.prism.streaming.070 — Admit texture tails before fine mips during prefetch
 
 - Evidence: the texture planner ranks each image by its next

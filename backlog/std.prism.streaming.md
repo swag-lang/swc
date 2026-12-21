@@ -1868,3 +1868,33 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the independent tail can become resident before
   the blocked encode finishes and the cook queue stays bounded.
 - Related: std.prism.streaming.054, std.prism.streaming.064
+
+### std.prism.streaming.081 — Keep classic geometry drawable through a successful recook
+
+- Evidence: a failed read leaves the existing coarse resident
+  level in use during the recook. On the first cooked delivery,
+  the renderer releases the old indexed levels and tracing
+  proxy before a replacement upload has completed. A partial
+  transfer or pending fence can leave the mesh absent.
+- Next: fail a fine-level read with a drawable coarse level,
+  let the CPU recook succeed and hold its first GPU transfer
+  behind a fence. Keep the existing stores referenced until
+  the first drawable replacement can be published.
+- Done when: both the raster draw and tracing proxy remain
+  usable throughout replacement and old storage retires safely.
+- Related: std.prism.streaming.034, std.prism.streaming.074
+
+### std.prism.streaming.082 — Admit fitting mapped tails after larger reservations fail
+
+- Evidence: mapped texture admission counts a request before
+  it acquires a staging lease. An acquisition that returns no
+  lease still uses a request slot. With 48 oversized tails
+  ahead of a smaller fitting one, a service pass can use its
+  entire quota without submitting a read.
+- Next: keep 16 KiB free in the mapped pool, queue 48 tails
+  larger than 16 KiB, then add a ready 4 KiB tail. Charge
+  actual submissions to the request quota and bound candidate
+  scanning separately, preserving another turn for larger tails.
+- Done when: the small tail starts using the available space
+  and higher-priority tails resume when their leases fit.
+- Related: std.prism.streaming.038, std.prism.streaming.070

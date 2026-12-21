@@ -402,6 +402,68 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
 }
 
+// A deferred Draco mesh gets its base material before geometry or exact shaders are needed.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let cache = freshDirectory("draco-base")
+    let empty = freshDirectory("draco-base-baked")
+    let all: [2] String = [cache, empty]
+    defer deleteDirectories(all)
+    let device = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty, shaderFallbacks: true})
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    let features = gpu.features()
+    if not ScreenSpaceLighting.supports(features) or not features.primitiveIds or features.maxColorImages < 4
+    {
+        return
+    }
+
+    var files = documentFiles()
+    let bytes = expect File.readAllBytes(testFixturePath("draco-cube.drc"))
+    discard files.write("mesh.drc", bytes.toSlice())
+    let decoded = expect Draco.decode(bytes.toSlice())
+    var positionId = Swag.U32.Max
+    for attribute in decoded.attributes where attribute.type == .Position
+    {
+        positionId = attribute.uniqueId
+        break
+    }
+
+    Swag.require(positionId != Swag.U32.Max)
+    let json = Format.toString(#raw """
+        {"asset":{"version":"2.0"},"extensionsUsed":["KHR_draco_mesh_compression"],"extensionsRequired":["KHR_draco_mesh_compression"],
+         "buffers":[{"uri":"mesh.drc","byteLength":%}],"bufferViews":[{"buffer":0,"byteLength":%}],
+         "accessors":[{"componentType":5126,"count":5,"type":"VEC3","min":[-1,-1,-1],"max":[1,1,1]},
+                      {"componentType":5123,"count":18,"type":"SCALAR"}],
+         "materials":[{"alphaMode":"MASK","doubleSided":true}],
+         "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0,
+           "extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":%}}}}]}],
+         "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}]}
+        """, bytes.count, bytes.count, positionId)
+    let path  = files.write("mesh.gltf", cast([..] const u8, json.toSlice()))
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    Swag.require(scene.meshes[0].primitives[0].deferred.recipe.dracoDecoder != null)
+
+    var renderer = expect Renderer.create(gpu, {quality: .High, deferMaterialPipelines: true, streamOnUpload: false})
+    let before = device.stats().blockingCompiles
+    expect renderer.upload(ref scene)
+    device.waitForShaderCooks()
+    device.swapCooked()
+    let primitive = ref renderer.primitives[0]
+    Swag.require(not primitive.indexCount)
+    for visibility in [false, true]
+    {
+        renderer.visibilityFrame     = visibility
+        renderer.visibilityInGBuffer = visibility
+        let pipelines = expect renderer.cameraPipelines(primitive, false, false, false, true, false)
+        Swag.require(expect renderer.cameraPipelinesReady(pipelines),
+                     "the compressed primitive has a pending base pipeline before its first draw")
+    }
+
+    Swag.require(device.stats().blockingCompiles == before)
+}
+
 // A renderer builds the pipelines of its fixed passes on the shared task pool as soon as it is
 // created: once they are built, frames in High quality, whose material permutations cook off the
 // frame, compile no shader on their thread and take those pipelines built, waiting for none. A

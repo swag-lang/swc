@@ -318,8 +318,8 @@ impl Renderer
         }
     }
 
-    // Geometry recipes tell us their vertex inputs before I/O starts. Only
-    // prime shared base permutations so exact materials cannot delay them.
+    // Deferred geometry describes its vertex inputs before any buffers arrive.
+    // Prime the shared variants used by both the ordinary and visibility-buffer passes.
     mtd queueStreamedBaseMaterials(scene: *const Scene) fail
     {
         let savedMultisample = .multisample
@@ -342,7 +342,7 @@ impl Renderer
             {
                 let current = index
                 index += 1
-                if primitive.deferred.isEmpty() or primitive.deferred.hlod or primitive.deferred.recipe.dracoDecoder
+                if primitive.deferred.isEmpty() or primitive.deferred.hlod
                 {
                     continue
                 }
@@ -365,10 +365,10 @@ impl Renderer
                 discard try .pipelineFor(ref base, .Opaque, false, deformed, baseOnly: true)
                 if screen
                 {
-                    discard try .pipelineFor(ref base, .GBuffer, false, deformed, baseOnly: true)
+                    discard try .pipelineFor(ref base, .GBuffer, false, deformed, baseOnly: true, plainGBuffer: true)
                 }
 
-                if visibility and not .visibilityInGBuffer
+                if visibility
                 {
                     discard try .pipelineFor(ref base, .Visibility, false, deformed, baseOnly: true)
                 }

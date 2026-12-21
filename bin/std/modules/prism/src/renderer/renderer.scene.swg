@@ -505,7 +505,7 @@ impl Renderer
     {
         let buffers = try .createGeometry(geometry)
         .publishGeometry(index, geometry, buffers)
-        .meshLevelBytes += buffers.bytes
+        .eagerMeshBytes += buffers.bytes
     }
 
     // Makes a complete set of vertex streams and indices drawable.
@@ -653,6 +653,7 @@ internal impl Renderer
         }
 
         .meshLevels.clear()
+        .eagerMeshBytes       = 0
         .meshLevelBytes       = 0
         .uploadedTextureBytes = 0
         .clusterPages.releaseAll(.device)

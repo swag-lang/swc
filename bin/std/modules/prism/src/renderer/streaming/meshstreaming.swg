@@ -22,13 +22,13 @@ struct MeshStreamingStats
         releasedRegions:  u32     // Clusters dropped since the upload, because no view needed them or the memory budget gave their bytes to others.
         drawnRegions:     u32     // Cluster draws of the last camera, including instances.
         bytes:            u64     // Bytes of vertex streams and indices written for them since the upload.
-        residentBytes:    u64     // Bytes of vertex streams and indices they hold on the GPU now.
+        residentBytes:    u64     // Bytes of resident vertex streams and indices, including geometry uploaded with the scene.
         drawnTriangles:   u64     // Triangles the camera's draws of the last frame held, every primitive included, both levels of a crossfade.
         shadowTriangles:  u64     // Triangles the casters of every shadow view of the last frame held.
         fading:           u32     // Draws of the last frame in a crossfade between two levels: each drew twice.
         evicted:          u32     // Levels dropped since the upload because the memory budget needed their bytes.
         released:         u32     // Levels dropped since the upload because the screen no longer needed them.
-        memoryBudget:     u64     // Bytes of GPU memory the streamed geometry may hold ([[Prism.Renderer.setMeshMemoryBudget]]).
+        memoryBudget:     u64     // Geometry bytes the residency plan budgets ([[Prism.Renderer.setMeshMemoryBudget]]).
         proxies:          u32     // Primitives the traced scene holds through their proxy level ([[Prism.GlobalIlluminationSettings.proxyError]]).
         stagedProxies:    u32     // Proxies resident and waiting for the next batched update of the traced scene.
         proxyBytes:       u64     // Bytes of the levels finer than the coarsest that the memory budget holds whatever the view, for the proxies.
@@ -1470,10 +1470,9 @@ impl Renderer
         if let streaming = .meshStreaming
         {
             result = streaming.stats()
-            result.residentBytes = streaming.wholeBytes
         }
 
-        result.residentBytes += .meshLevelBytes
+        result.residentBytes = .meshResidentBytes()
         if .rayScene.uploaded
         {
             let traced = .rayScene.stats()
@@ -1654,13 +1653,14 @@ impl Renderer
         }
     }
 
-    // Sets the bytes of GPU memory the streamed geometry may hold: the primitives drawn whole
-    // and the coarsest level of each primitive with levels whatever the budget, then the finer
-    // levels, those the screen needs most first, a resident level counting as needed twice as
-    // much. A level finer than the screen needs where the primitive is drawn is released; the
-    // levels the budget no longer holds go, the least needed first, and are read again when the
-    // screen needs them and the budget has room. A primitive no frame draws keeps its levels
-    // until their memory goes to others. Images have a budget of their own
+    // Sets the geometry memory budget used when choosing streamed levels of detail.
+    //
+    // Geometry uploaded with the scene, primitives drawn whole, and required base levels
+    // take priority. Finer levels compete for the remaining bytes by screen need, with
+    // resident levels weighted twice as heavily. A drawn primitive releases levels finer than the
+    // screen needs. When the budget shrinks, the least needed levels are released first and
+    // reloaded when the screen needs them and the budget has room. A primitive outside all
+    // views keeps its levels until their memory is needed elsewhere. Images have a separate budget
     // ([[Prism.Renderer.setImageMemoryBudget]]). The budget set holds until
     // [[Prism.Renderer.useDeviceMemoryBudgets]]; until then, it follows the memory of the device.
     mtd setMeshMemoryBudget(bytes: u64)
@@ -2120,12 +2120,11 @@ internal impl Renderer
         slot.bytes    = 0
     }
 
-    // Returns the bytes of GPU memory the streamed geometry holds: the levels of detail, and the
-    // primitives written whole.
+    // Returns resident geometry bytes, including scene uploads, streamed whole meshes and levels.
     mtd const meshResidentBytes()->u64
     {
         let whole = .meshStreaming ? .meshStreaming.wholeBytes : 0
-        return .meshLevelBytes + whole
+        return .eagerMeshBytes + .meshLevelBytes + whole
     }
 
     // Drops the resident levels of each primitive finer than the level its plan gives it, its
@@ -2432,7 +2431,7 @@ internal impl Renderer
     // Collects ready mesh deliveries and drops levels outside the current plan.
     mtd prepareMeshUploads(streaming: *MeshStreaming, trim: bool)
     {
-        let memoryBudget = trim ? 0_u64 : .meshMemoryBudget
+        let memoryBudget = trim ? 0_u64 : .meshMemoryBudget - Math.min(.meshMemoryBudget, .eagerMeshBytes)
         if let planner = streaming.planner
         {
             .prepareMeshPlan(streaming, planner, memoryBudget)

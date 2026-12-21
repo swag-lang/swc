@@ -124,3 +124,50 @@ using Core
     streaming.resetCameraDemand(ref tables)
     Swag.require(streaming.missing == 1)
 }
+
+// Eager geometry and the streamed base share the budget. A refinement that cannot
+// coexist with them releases its ready request while a fitting refinement stays planned.
+#test
+{
+    var scene = texturedSquare({})
+    scene.materials[0].setTexture(.BaseColor, {})
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+    expect renderer.upload(ref scene)
+    let eager     = renderer.meshStreamingStats().residentBytes
+    let baseBytes = eager / 4
+    Swag.require(baseBytes > 0)
+    renderer.setMeshMemoryBudget(eager + 2 * baseBytes)
+
+    let streaming = MeshStreaming.create(null, false)
+    defer Memory.delete(streaming)
+    streaming.meshes.resize(1)
+    streaming.active.add(0)
+    let mesh = ref streaming.meshes[0]
+    mesh.stage    = .Levels
+    mesh.proxy    = 1
+    mesh.resident = 1
+    mesh.seen     = true
+    mesh.scale    = 4
+    mesh.coverage = 0.25
+    mesh.drawn    = 1
+    mesh.levels.add(StreamedMeshLevel{})
+    mesh.levels.add(StreamedMeshLevel{bytes: baseBytes, error: 1})
+
+    for fits in [false, true]
+    {
+        let request = streaming.loader.request({decode: func(context: *Streaming.DecodeContext) { context.output.add("ready") }})
+        streaming.loader.waitFor(request)
+        streaming.owners.add(request.id(), 0)
+        mesh.levels[0].request = request
+        mesh.levels[0].bytes   = fits ? baseBytes : 2 * baseBytes
+        renderer.prepareMeshUploads(streaming, trim: false)
+
+        Swag.check(mesh.target == (fits ? 0_u32 : 1_u32) and mesh.resident == 1)
+        Swag.check(streaming.loader.state(request) == (fits ? .Ready : .Released))
+        Swag.check(renderer.meshStreamingStats().residentBytes == eager and renderer.primitives[0].indexCount != 0)
+        streaming.stop(0)
+        streaming.ready.clear()
+    }
+}

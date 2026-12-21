@@ -2401,21 +2401,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   allocation recovers and device loss is still reported.
 - Related: std.prism.streaming.021, std.prism.streaming.066
 
-### std.prism.streaming.137 — Account for eager meshes when planning streamed classic levels
-
-- Evidence: classic level admission charges already uploaded
-  non-deferred geometry through `meshResidentBytes`, but mesh
-  planning reserves only the whole geometry held by streaming
-  and its classic bases. A fine level can remain decoded and
-  queued indefinitely above the achievable memory budget.
-- Next: set a 100 MiB mesh limit with 64 MiB uploaded eagerly
-  and a 16 MiB streamed base. Compare a 32 MiB refinement
-  with a fitting 16 MiB refinement. Align the plan's fixed
-  charges with the admission check.
-- Done when: the plan converges on levels that can publish,
-  keeps the bases and avoids retaining unusable decoded detail.
-- Related: std.prism.streaming.068, std.prism.streaming.074
-
 ### std.prism.streaming.138 — Keep short residency plans moving beside large mesh header batches
 
 - Evidence: validating mesh headers, building image and mesh

@@ -206,10 +206,11 @@ struct Renderer
     clusterTables:                       ClusterCutTables             // Their hierarchies and residency, on the GPU.
     clusterResidencyDirty:               bool                         // A cluster came or went since the residency was last written.
     poolClusterPages:                    bool                         // Whether a frame of the scene cut on the GPU, so that the GPU keeps the residency.
-    meshLevelBytes:                      u64                          // Bytes of the buffers of `meshLevels`.
+    eagerMeshBytes:                      u64                          // Geometry bytes uploaded directly with the scene.
+    meshLevelBytes:                      u64                          // Geometry bytes of streamed levels and resident clusters.
     meshLevelError:                      f32  = 1                     // Screen pixels the error of a drawn level of detail may cover.
     meshShadowError:                     f32  = 1                     // Shadow texels the error of a caster's level of detail may cover.
-    meshMemoryBudget:                    u64  = 512 * 1024 * 1024     // Bytes of GPU memory the streamed geometry holds: set, or derived from `deviceMemory`.
+    meshMemoryBudget:                    u64  = 512 * 1024 * 1024     // Geometry budget for streaming decisions, set or derived from `deviceMemory`.
     meshBudgetSet:                       bool                         // Whether [[Prism.Renderer.setMeshMemoryBudget]] chose `meshMemoryBudget`.
     deviceMemory:                        DeviceMemory                 // The memory of the device when the last frame began.
     fadeDraws:                           Array!{FadeDraw}             // Second draws of the crossfades of the frame, kept between frames.

@@ -234,9 +234,8 @@ using Core, Gui, Audio
     Swag.require(not highlight.isLocallyVisible())
 }
 
-// The active cell outlines the chip of its name, at the start of its reading line, as the current
-// tab is outlined in the strip. The other cells keep the chip's shape without its outline, so the
-// names never move as the focus does, and every name keeps its faint reading colour.
+// The selected tab has the button ground. The active cell outlines its name at the start of its
+// reading line, and every cell keeps its faint reading colour and the position of its name.
 #test
 {
     var host: Testing.HeadlessHost
@@ -246,13 +245,18 @@ using Core, Gui, Audio
     let second = expect Path.absolute(scopeTestFixturePath("cpp/sample.cpp"))
     workspace.openScene([first, second], .SideBySide)
     openViews(ref host, workspace)
-    let scene = unwrap workspace.scene()
-    let arc   = workspace.themeColors().arc
+    let scene  = unwrap workspace.scene()
+    let colors = workspace.themeColors()
+    let tabs   = workspace.tabs
+    Swag.require(colors.tabItem_PushButtonSelectedText.contrastRatio(colors.tabItem_PushButtonSelected) >= 3.5)
     var names: [2] f32
     for active in 2
     {
         workspace.selectView(active)
-        let image = host.renderSettled(ref host.surfaceWnd)
+        let image  = host.renderSettled(ref host.surfaceWnd)
+        let tab    = tabs.items[tabs.itemOf(workspace.active)].rect
+        let ground = tabs.localToSurface(Math.Point{tab.x + SceneTabs.Leading * 0.5, tab.vertCenter()})
+        Swag.require(image.pixelColor(cast(s32, ground.x), cast(s32, ground.y)) == colors.tabItem_PushButtonSelected)
         for view, index in scene.views
         {
             let document = unwrap view.document
@@ -260,7 +264,7 @@ using Core, Gui, Audio
             let marked   = index == active
             Swag.require(caption.isVisible() and caption.cell and caption.active == marked)
             Swag.require(isChipOutlined(ref image, caption) == marked)
-            Swag.require(caption.title.themeColors().label_TextLight != arc)
+            Swag.require(caption.title.themeColors().label_TextLight != colors.arc)
 
             // The name stands at the same place whether its chip is outlined or not.
             let x = caption.title.surfaceRect().x

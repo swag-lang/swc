@@ -2,7 +2,7 @@
 
 using Core, Gui, Pixel
 
-// Hover a second tab while the active scene keeps its outline and close glyph.
+// Hover a second tab while the active scene keeps its selected ground and close glyph.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -29,11 +29,14 @@ using Core, Gui, Pixel
     Swag.require(not strip.painted[1].active and strip.painted[1].raised and strip.painted[1].close)
     Swag.require(not strip.painted[2].active and not strip.painted[2].raised and not strip.painted[2].close)
 
-    let active    = strip.painted[0].rect
-    let hover     = strip.painted[1].rect
-    let outline   = image.pixelColor(cast(s32, active.horzCenter()), cast(s32, active.y))
-    let hoverEdge = image.pixelColor(cast(s32, hover.horzCenter()), cast(s32, hover.y))
-    Swag.require(outline.contrastRatio(hoverEdge) >= 3)
+    let active       = strip.painted[0].rect
+    let hover        = strip.painted[1].rect
+    let colors       = tabs.themeColors()
+    let inset        = SceneTabs.Leading * 0.5
+    let activeGround = image.pixelColor(cast(s32, active.x + inset), cast(s32, active.vertCenter()))
+    let hoverGround  = image.pixelColor(cast(s32, hover.x + inset), cast(s32, hover.vertCenter()))
+    Swag.require(hoverGround == colors.raised and activeGround.b > hoverGround.b)
+    Swag.require(colors.tabItem_PushButtonSelectedText.contrastRatio(activeGround) >= 4.5)
     assertScopeImageGolden(ref image, "scene.tabs.active-hover.encre")
 
     workspace.activeDocument().sendCommandEvent(TabCommands.CloseOthers)

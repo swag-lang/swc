@@ -1976,3 +1976,51 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the header installs and its initial mip is
   requested using service calls alone.
 - Related: std.prism.streaming.050, std.prism.streaming.055
+
+### std.prism.streaming.090 — Charge the residency delta of a recooked texture
+
+- Evidence: when a cooked mip read fails, the texture can retain
+  its resident tail until a whole-image replacement is published.
+  The planner adds the full replacement size to the logical
+  budget even though the old tail leaves during the swap.
+  With a 2 MiB tail and 10 MiB of other textures, an 8 MiB
+  replacement should fit an 18 MiB logical budget but the plan
+  can evict 2 MiB from unrelated textures.
+- Next: reproduce the replacement with enough GPU memory for
+  both old and new allocations during the transfer. Admit the
+  net logical growth and keep the transient allocation check.
+- Done when: the replacement publishes without evicting
+  unrelated detail when the resulting residency fits.
+- Related: std.prism.streaming.044, std.prism.streaming.072
+
+### std.prism.streaming.091 — Restore mip residency planning after repairing a texture pack
+
+- Evidence: repairing a pack after a fine mip read fails
+  clears the mip index. The whole cooked replacement then
+  becomes Complete without an index and is treated as fixed
+  residency. Later demand and budget changes cannot release
+  its fine mips during the same activation.
+- Next: fail a fine read after its tail is visible, complete
+  the recook and then move away or lower the budget. Reattach
+  the repaired mip index and matching residency after the
+  drawable replacement is published.
+- Done when: repair preserves the drawable base and the fine
+  mips can be dropped and requested again like those in a
+  warm pack.
+- Related: std.prism.streaming.044, std.prism.streaming.090
+
+### std.prism.streaming.092 — Recover a KTX2 fine mip after a transient read failure
+
+- Evidence: a failed fine read of an ordinary KTX2 asset
+  marks the image Failed while leaving its tail bound.
+  The planner no longer requests ranges for that state,
+  so it cannot restore detail even when the file becomes
+  readable and its demand stays high.
+- Next: fail one fine range after publishing a valid tail,
+  then let the same source answer normally. Retry a transient
+  failure within a bounded policy and keep a separate
+  permanent-failure control.
+- Done when: the tail stays drawable, the requested detail
+  returns during the same activation and a permanent
+  failure does not keep spinning.
+- Related: std.prism.streaming.044, std.prism.streaming.047

@@ -1471,7 +1471,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Related: std.prism.geometry.021, std.prism.geometry.077,
   std.prism.streaming.147
 
-### std.prism.geometry.084 — Keep the outgoing HLOD draw until fade pipelines are ready
+### std.prism.geometry.084 — Keep the outgoing HLOD draw until transition pipelines are ready
 
 - Evidence: `WorldStreaming.canFade` checks resource residency.
   Applying the fade immediately makes both sides use material
@@ -1480,11 +1480,31 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   this variant. Its neutral material key keeps the fade bit,
   so draw preparation can drop both sides while their
   pipelines cook even though the geometry remains resident.
-- Next: render an HLOD proxy and its children without fading,
-  hold only their fade pipelines pending, and request a
-  transition between coincident surfaces. Keep the outgoing
-  side fully visible until the fade variants can be used.
-- Done when: the first fade frame always retains coverage
-  and the usual reversible fade starts once ready, with no
-  synchronous pipeline build on the frame thread.
+  An immediate switch similarly hides the outgoing side before
+  checking an incoming material variant that is still pending.
+- Next: hold only the fade pipelines pending and request a
+  transition between coincident surfaces already drawn without
+  fading. Repeat with zero duration and an incoming primitive
+  whose normal layout selects a different pending pipeline.
+  Keep the outgoing side fully visible until the replacement
+  can actually draw.
+- Done when: the first frame of either transition retains
+  coverage and the usual reversible fade or immediate switch
+  completes once ready, with no synchronous pipeline build.
 - Related: std.prism.streaming.065, std.prism.streaming.147
+### std.prism.geometry.085 — Adopt prepared instance culling in resident view batches
+
+- Evidence: deferred Vulkan views require `instanceCullReady`
+  before using GPU instance culling. The single-view path
+  services adoption even without streamed assets or traced
+  work. `renderViews` only services those two conditions,
+  so an otherwise resident unlit batch can stay on the CPU
+  after its culling pipelines finish.
+- Next: render two persistent views of an eagerly uploaded
+  scene with deferred material pipelines and GPU culling
+  requested. Hold and release the culling pipeline build.
+  Use the same nonblocking adoption before the batch chooses
+  its culling mode.
+- Done when: the batch adopts GPU culling when ready, retains
+  the CPU path until then, and mixed views keep their own
+  culling choices.

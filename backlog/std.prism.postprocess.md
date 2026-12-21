@@ -182,3 +182,17 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
   Bound the tail in world-space distance for all consumers.
 - Done when: transmittance stops changing past the horizon
   along the same ray for the sky and both surface paths.
+### std.prism.postprocess.010 — Keep ordinary fog drawing while virtual marking cooks
+
+- Evidence: `fogReady` checks the whole pipeline set for the
+  selected column layout, including the virtual-shadow fog
+  marking stage. A view with classic shadows or shadows off
+  never records that stage. Its in-scattering and extinction
+  can be omitted while that unused pipeline remains pending.
+- Next: hold only the virtual marking variant in a fogged
+  room with classic shadows and all common fog stages ready.
+  Gate marking separately and use a virtual-shadow view as
+  the control for the stage that needs it.
+- Done when: ordinary fog continues to draw, and the graph
+  only uses the marking stage after adoption when virtual
+  shadows call for it.

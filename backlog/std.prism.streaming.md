@@ -831,6 +831,14 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   At `8d1bcfe63c`, 387 frames averaged 34.0 fps and took 78.4 ms at p99,
   with a 107.4 ms maximum. Traced scene update still reached 46.1 ms.
   All mesh and texture decode scopes ran on their dedicated loader threads.
+- Later cold reproductions reached 17.1 fps at `c18c4f05cd` and 16.6 fps at
+  `b39825ae33`. The latter reached 69.0 ms in traced scene update. A control
+  with only the cook sharing change reversed gave 16.6 fps. Rebuilding the
+  Prism sources from the original 34.0 fps revision gave 18.1 fps. During
+  that control the RTX 4050 Laptop GPU was at full utilization and 1260 MHz
+  in P3. The driver also reported active software power and thermal limits
+  during the session. The same Prism sources produced 34.0 and 18.1 fps
+  under the two sets of runtime conditions.
 - Texture preparation: Vulkan creates streamed images and views on a device executor. The render
   thread admits bounded batches of ready replacements. Retirement waits for the GPU timeline and
   sends native destruction back to the executor. Across three paced lavapipe runs of all 405

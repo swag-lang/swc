@@ -773,3 +773,32 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: representable stretch and caster offsets stay finite
   and ordinary affine bounds remain conservative on both paths.
 - Related: std.prism.geometry.006, std.prism.geometry.007
+
+### std.prism.geometry.016 — Start fresh LOD history when an instance slot is reused
+
+- Evidence: `cameraLevels` keys fade state by slot and primitive.
+  Replacing an instance with another of the same mesh between
+  consecutive draws reuses that key despite changing its generation.
+  A new draw whose coarsest level projects to 0.88 pixels can inherit
+  a finer level indefinitely inside the 0.75-to-1-pixel hysteresis
+  interval. It can also inherit a blend already in progress.
+- Next: remove and re-add the same mesh in one slot between visible
+  frames, once during a fade and once around the hysteresis threshold.
+  Check the instance generation in both the advancing and picking paths.
+- Done when: a reused slot selects its LOD as a new draw and existing
+  instances keep their uninterrupted transitions.
+- Related: std.prism.geometry.001
+
+### std.prism.geometry.017 — Keep rounded culling boxes conservative
+
+- Evidence: `WorldBox.from` rounds the center and half extent
+  independently. For a local X interval of 1,000,000 to
+  1,000,000.0625, the FP32 center rounds to 1,000,000 and the
+  half extent is 0.03125. After translating by -1,000,000, the
+  box ends at X=0.03125 while the mesh reaches X=0.0625.
+- Next: derive extents from both endpoints and the stored center.
+  Compare an offset thin card with an equivalent origin-based card
+  as a frustum plane moves between the reported and actual edge.
+- Done when: packed bounds contain their source geometry and CPU,
+  GPU and caster culling preserve the visible part of either card.
+- Related: std.prism.geometry.007, std.prism.geometry.009

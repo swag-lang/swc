@@ -1154,3 +1154,31 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the first fallback frame, and stable GPU views still use readbacks.
 - Related: std.prism.geometry.007, std.prism.streaming.007,
   std.prism.streaming.017
+
+### std.prism.streaming.024 — Keep mixed manual and automatic budgets within the device share
+
+- Evidence: `applyDeviceMemory` computes the usual one-third geometry
+  and two-thirds image split, then leaves any manually set budget
+  untouched. An available streaming share of 1,152 MiB and a manual
+  geometry budget of 768 MiB can therefore leave an automatic image
+  budget of 768 MiB, overcommitting the share by 384 MiB.
+- Next: test each manual override above its usual share on a recording
+  device. Cap the automatic sibling by the available remainder while
+  retaining the manual cap and existing minimum-budget policy.
+- Done when: one override cannot overcommit the automatic allocation
+  where the reserve and mandatory floors fit, and the automatic pair
+  still follows the normal split.
+- Related: std.prism.streaming.001, std.prism.streaming.010
+
+### std.prism.streaming.025 — Locate world-pack chunks without scanning their whole resource
+
+- Evidence: `Streaming.Pack.Source.submit` trims a resource's chunk
+  range from both ends for every logical read. A small request touching
+  one chunk of a 1 GiB world catalog with 64 KiB chunks checks 16,383
+  other chunk boundaries before submitting its read.
+- Next: binary-search the resource's ordered `chunkStarts` span.
+  Compare payloads and checksum results for boundary, single-chunk
+  and multi-chunk reads and time sparse requests in a large world pack.
+- Done when: range lookup scales logarithmically and returns exactly
+  the same chunks and bytes as the existing source.
+- Related: std.prism.streaming.001, std.assets.002

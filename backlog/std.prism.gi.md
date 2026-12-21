@@ -3135,3 +3135,43 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   estimator on a switch and keep accumulating across frames
   that use the same estimator.
 - Related: std.prism.gi.006, std.prism.streaming.097
+
+### std.prism.gi.135 — Evaluate clearcoat occlusion for the coat's own lobe
+
+- Evidence: indirect clearcoat samples the sky or probes with its own
+  normal and roughness but uses occlusion derived from the base lobe.
+  Even with only a white environment, changing base roughness can darken
+  a fixed coat under constant material occlusion.
+- Next: isolate clearcoat on a normally viewed surface with fixed coat
+  inputs and material occlusion of 0.25. Sweep base roughness. Repeat
+  with a coat normal that points toward the open side of a probe-lit wall.
+- Done when: coat visibility follows its own lobe, the underlying
+  layer still responds to its inputs and local probe light is preserved.
+- Related: std.prism.gi.111, std.prism.gi.115
+
+### std.prism.gi.136 — Keep unlit surfaces visible in polished probe reflections
+
+- Evidence: the probe tracer skips its secondary metallic ray when
+  the environment, emitter list and punctual light list are all empty.
+  A secondary ray can return an Unlit surface's color independently
+  of those sources. A polished mirror can therefore lose that image.
+- Next: trace a polished mirror aimed at a white Unlit card in a dark
+  world, then add a point light out of range of both surfaces. Compare
+  the same probe rays and keep a dark scene without the card as a control.
+- Done when: the card contributes with or without the out-of-range light
+  and truly dark scenes can still skip work proven to be unnecessary.
+- Related: std.prism.gi.026, std.prism.gi.132
+
+### std.prism.gi.137 — Accumulate transmission from multiple diffuse sheets in probe lighting
+
+- Evidence: software and hardware shadow traversals let diffuse
+  sheets pass and record only the nearest sheet. Probe visibility
+  multiplies clear-pane tint by that one transmission value, so other
+  sheets cannot attenuate the light reaching the receiver.
+- Next: trace a white light through a red and a blue transmissive
+  sheet with disjoint channel transmission. Swap their order and
+  compare hardware and software visibility before probe bounces.
+- Done when: stacked sheets apply their combined transmission in
+  either order, a single sheet keeps its current tint and an opaque
+  blocker still stops all channels.
+- Related: std.prism.gi.111, std.prism.shadows.001

@@ -1351,3 +1351,57 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and ray placement scans while actual pose and placement
   updates reach their consumers.
 - Related: std.prism.025, std.prism.geometry.071
+
+### std.prism.geometry.074 — Preserve cooked HLOD alignment when changing the grid origin
+
+- Evidence: a cooked proxy has its children's relative offsets
+  baked using the grid width at cook time. Changing the width
+  after mounting moves the grid placements but does not update
+  those offsets, so proxy and detail no longer cover the same area.
+- Next: mount a proxy built from adjacent 16-meter cells, change the
+  grid width to 32 meters and switch to its children. Treat the cook
+  width as an invariant for attached HLODs or require their rebuild.
+- Done when: changing the origin at the same width preserves
+  alignment and the controller cannot present mismatched widths.
+- Related: std.prism.geometry.043, std.prism.streaming.078
+
+### std.prism.geometry.075 — Recompute cluster residency only for hierarchies with changed pages
+
+- Evidence: publication or eviction of one page sets a renderer-wide
+  dirty bit. The next GPU cut walks all hierarchies and their pages,
+  rebuilds placement records and propagates group residency even
+  though the table upload already knows which meshes changed.
+- Next: profile a large stable catalog while publishing or evicting
+  one page per frame. Mark the changed hierarchies at mutation time
+  and preserve a full refresh for rebuilt tables.
+- Done when: a local page change visits only its affected hierarchy
+  and both page retirement and publication update the GPU words.
+- Related: std.prism.geometry.006, std.prism.streaming.116
+
+### std.prism.geometry.076 — Reuse cluster topology as new mesh headers arrive
+
+- Evidence: installing a hierarchy advances the cluster revision.
+  The next GPU cut rebuilds the catalog's topology and index bounds
+  for every previously prepared hierarchy before the new one can draw.
+  Staggered cold headers repeat this work on successive frames.
+- Next: deliver one of several equivalent-cost headers per frame.
+  Measure repeated topology and bound construction, then retain
+  per-hierarchy results and prepare new ones off the frame thread.
+- Done when: an added hierarchy does not rebuild unchanged topology
+  and the GPU's addressing and cut results match a full rebuild.
+- Related: std.prism.geometry.006, std.prism.geometry.075
+
+### std.prism.geometry.077 — Keep a classic draw when GPU cluster residency publication fails
+
+- Evidence: camera seeds can exclude a primitive from the CPU draw
+  list before the GPU residency upload fails. The GPU gate can
+  still see a wanted cut small enough to fit even though no page
+  of that cut is drawable from the last published residency.
+  It can choose the empty paged result over an available classic draw.
+- Next: make a root resident on the CPU and reject one write to its
+  GPU residency record. Keep the compatible classic buffers and
+  pipelines ready, disable occlusion and inspect the chosen bucket.
+- Done when: the visible object draws from its classic level until
+  a usable paged cut is published, while a genuinely occluded object
+  can still produce no draw.
+- Related: std.prism.geometry.021, std.prism.streaming.126

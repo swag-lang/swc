@@ -29,6 +29,7 @@ owned by a viewer lives in the corresponding domain:
 - [app.scope.pptx.md](app.scope.pptx.md) — PPTX viewer
 - [app.scope.rtf.md](app.scope.rtf.md) — RTF viewer
 - [app.scope.search.md](app.scope.search.md) — content search across files
+- [app.scope.files.md](app.scope.files.md) — instant file name index across volumes
 - [app.scope.xlsx.md](app.scope.xlsx.md) — XLSX viewer
 - [app.scope.binary.md](app.scope.binary.md) — structured binary viewer
 - [app.scope.archive.md](app.scope.archive.md) — archive viewer
@@ -131,7 +132,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 - Done when: users can locate and reveal matching files below the folder, abort an unfinished
   traversal, and see skipped or unreadable locations. Opening or leaving a result keeps the
   previous folder and scroll position available.
-- Related: app.scope.viewers.004, app.scope.viewers.015
+- Related: app.scope.viewers.004, app.scope.viewers.015, app.scope.files.004
 
 ### app.scope.025 — Explain unresolved files when restoring a saved scene
 

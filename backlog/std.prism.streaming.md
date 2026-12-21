@@ -1428,20 +1428,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   cannot record one file's content under another file's stamp.
 - Related: std.prism.streaming.001, std.assets.001
 
-### std.prism.streaming.048 — Release dependency tickets when a loader result fails
-
-- Evidence: the loader drops its own staging when an entry becomes
-  failed. It retains the entry's dependency tickets until the
-  caller releases that failed result. Ready siblings can consume
-  staging and queued siblings can still receive the failed entry's
-  priority, even though its decode will never run.
-- Next: release dependency claims when failure becomes terminal.
-  Hold a failed result while one sibling is ready and another is
-  queued. Include a sibling with a separate live consumer.
-- Done when: the error stays queryable, unrelated reads can use the
-  released staging and independent dependency consumers keep working.
-- Related: std.prism.streaming.001, std.prism.streaming.038
-
 ### std.prism.streaming.049 — Respect base-level-only samplers in texture residency demand
 
 - Evidence: the Vulkan and CPU samplers with mipmapping disabled

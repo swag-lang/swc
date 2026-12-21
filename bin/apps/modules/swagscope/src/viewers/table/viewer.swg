@@ -217,6 +217,7 @@ struct Document
         pages:            Array!{RecordPage}
         records:          u64
         cache:            maybe *RecordCache
+        headings:         Array!{String}
         headerLayout:     Array!{ColumnSample}
         dataLayout:       Array!{ColumnSample}
         openingSumColumn: u64 = Swag.U64.Max
@@ -284,6 +285,34 @@ impl Document
         return cell.count ? Swag.makeString(.bytes.storage() + cell.start, cell.count) : ""
     }
 
+    private mtd const pageOf(record: u64)->u64
+    {
+        let cache = unwrap .cache
+        let current = cache.page
+        if current < .pages.count and record >= .pages[current].first and
+           (current + 1 == .pages.count or record < .pages[current + 1].first)
+        {
+            return current
+        }
+
+        var first = 0_u64
+        var end   = .pages.count
+        while first + 1 < end
+        {
+            let middle = first + (end - first) / 2
+            if record < .pages[middle].first
+            {
+                end = middle
+            }
+            else
+            {
+                first = middle
+            }
+        }
+
+        return first
+    }
+
     private mtd const recordData(record: u64)->{data: maybe *const Document, row: Row}
     {
         let cache = unwrap .cache
@@ -292,26 +321,9 @@ impl Document
             return {null, Row{}}
         }
 
-        var index = cache.page
-        if index == Swag.U64.Max or record < .pages[index].first or
-           (index + 1 < .pages.count and record >= .pages[index + 1].first)
+        let index = .pageOf(record)
+        if index != cache.page
         {
-            var first = 0_u64
-            var end   = .pages.count
-            while first + 1 < end
-            {
-                let middle = first + (end - first) / 2
-                if record < .pages[middle].first
-                {
-                    end = middle
-                }
-                else
-                {
-                    first = middle
-                }
-            }
-
-            index       = first
             cache.page  = index
             cache.data = {}
             catch { cache.data = try readRecordPage(.source, .version, .delimiter, .pages[index]) } as failure
@@ -395,7 +407,19 @@ impl Document
 
     private mtd setColumnName(index: u64)
     {
-        let heading = .firstRecordIsHeader ? .cell(.firstRecord, index) : ""
+        var heading = ""
+        if .firstRecordIsHeader
+        {
+            if not .cache
+            {
+                heading = .cell(.firstRecord, index)
+            }
+            else if index < .headings.count
+            {
+                heading = .headings[index].toString()
+            }
+        }
+
         if heading.count
         {
             .columns[index] = heading
@@ -469,6 +493,15 @@ impl Document
     // Collect the first displayed summary during indexing, while each page is still decoded.
     private mtd readOpeningPage(decoded: *const Document)
     {
+        if not .records
+        {
+            let row = decoded.rows[0]
+            for column in row.count
+            {
+                .headings.add(String.from(decoded.cell(row, column)))
+            }
+        }
+
         for row, index in decoded.rows
         {
             let record = .records + index
@@ -539,6 +572,7 @@ private struct TableIndexReadyEvent
     delimiter: u8
     version: File.Version
     pages: Array!{RecordPage}
+    headings: Array!{String}
     headerLayout, dataLayout: Array!{ColumnSample}
 }
 
@@ -617,17 +651,11 @@ private func loadDocument(fileName: string,
             if document.records
             {
                 document.cache = Memory.new!{RecordCache}()
-                document.firstRecord = document.row(0)
                 document.columns.resize(width)
                 discard document.setFirstRecordAsHeader(true)
                 if document.records <= LayoutRows
                 {
                     document.selectOpeningSum()
-                }
-
-                if document.cache.error.count
-                {
-                    fail InvalidFormatError{Errors.mkString(document.cache.error)}
                 }
             }
 
@@ -659,6 +687,11 @@ private func loadDocument(fileName: string,
         batch.width        = width
         batch.delimiter    = document.delimiter
         batch.version      = document.version
+        if not publishedPages
+        {
+            batch.headings = document.headings
+        }
+
         batch.headerLayout = document.headerLayout
         batch.dataLayout   = document.dataLayout
         batch.pages.add(document.pages.toSlice()[publishedPages to])
@@ -671,14 +704,16 @@ private func loadDocument(fileName: string,
     return {}
 }
 
-private func readRecordPage(fileName: string, version: File.Version, delimiter: u8, page: RecordPage)->Document fail
+private func checkRecordVersion(stream: *const File.FileStream, version: File.Version) fail
 {
-    var stream = try File.open(fileName, .Open, .Read, .ReadWrite | .Delete)
     if not version.sameVersion(try stream.version())
     {
         fail InvalidFormatError{Errors.mkString(texts().err_SourceChanged)}
     }
+}
 
+private func readRecordRange(stream: *File.FileStream, delimiter: u8, page: RecordPage)->Document fail
+{
     try stream.seek(.Begin, page.start)
     var parser: Parser
     parser.document.delimiter = delimiter
@@ -689,6 +724,11 @@ private func readRecordPage(fileName: string, version: File.Version, delimiter: 
     var offset = page.start
     while offset < page.end
     {
+        if Swag.isCancelled()
+        {
+            return {}
+        }
+
         let count = Math.min(buffer.count, page.end - offset)
         let bytes = buffer.toSlice()[until count]
         if not try stream.readExact(bytes)
@@ -701,12 +741,16 @@ private func readRecordPage(fileName: string, version: File.Version, delimiter: 
     }
 
     try parser.finishRecords()
-    if not version.sameVersion(try stream.version())
-    {
-        fail InvalidFormatError{Errors.mkString(texts().err_SourceChanged)}
-    }
-
     return #move parser.document
+}
+
+private func readRecordPage(fileName: string, version: File.Version, delimiter: u8, page: RecordPage)->Document fail
+{
+    var stream = try File.open(fileName, .Open, .Read, .ReadWrite | .Delete)
+    try checkRecordVersion(ref stream, version)
+    let decoded = try readRecordRange(ref stream, delimiter, page)
+    try checkRecordVersion(ref stream, version)
+    return #move decoded
 }
 
 // Bounds the text handed to the single-line rich-text renderer. A table keeps the complete cell
@@ -1335,6 +1379,135 @@ internal func dateKey(text: string)->u32
     return year * 10_000 + month * 100 + day
 }
 
+private struct DisplayCell
+{
+    text: string = ""
+    start, size: u64
+}
+
+private func displayCell(value: string, focus = Swag.U64.Max)->DisplayCell
+{
+    let range = cellPreviewRange(value, focus)
+    return {value[range.start until range.end], range.start, value.count}
+}
+
+private struct RowWindowRange
+{
+    generation, first, end: u64
+}
+
+private impl RowWindowRange
+{
+    mtd const has(line, generation: u64)->bool => .generation == generation and line >= .first and line < .end
+
+    mtd const covers(other: RowWindowRange)->bool => .has(other.first, other.generation) and other.end <= .end
+}
+
+private struct RowWindowCell
+{
+    offset, count, start, size: u64
+}
+
+private struct RowWindow
+{
+    range: RowWindowRange
+    rows: Array!{Row}
+    cells: Array!{RowWindowCell}
+    bytes: Array!{u8}
+}
+
+private impl RowWindow
+{
+    mtd append(line: u64, decoded: *const Document, row: Row, matchColumn, matchOffset: u64)
+    {
+        .rows[line - .range.first] = {.cells.count, row.count}
+        for column in row.count
+        {
+            let focus = column == matchColumn ? matchOffset : Swag.U64.Max
+            let cell  = displayCell(decoded.cell(row, column), focus)
+            .cells.add({.bytes.count, cell.text.count, cell.start, cell.size})
+            .bytes.add(cast([..] const u8, cell.text))
+        }
+    }
+
+    mtd const cell(line, column: u64)->DisplayCell
+    {
+        let row = .rows[line - .range.first]
+        if column >= row.count
+        {
+            return {}
+        }
+
+        let cell = .cells[row.first + column]
+        return {cell.count ? Swag.makeString(.bytes.storage() + cell.offset, cell.count) : "", cell.start, cell.size}
+    }
+}
+
+private struct WindowRecord
+{
+    page: RecordPage
+    line, record: u64
+}
+
+private struct RowWindowRequest
+{
+    range: RowWindowRange
+    fileName: String
+    version: File.Version
+    delimiter: u8
+    records: Array!{WindowRecord}
+    matchLine: u64 = Swag.U64.Max
+    matchColumn, matchOffset: u64
+}
+
+// Group visible rows by source page. A sorted viewport can draw from many distant pages.
+private func readRowWindow(request: *const RowWindowRequest)->RowWindow fail
+{
+    if Swag.isCancelled()
+    {
+        return {}
+    }
+
+    var stream = try File.open(request.fileName, .Open, .Read, .ReadWrite | .Delete)
+    try checkRecordVersion(ref stream, request.version)
+    var window: #returntype
+    window.range = request.range
+    window.rows.resize(request.range.end - request.range.first)
+    var decoded: Document
+    var pageStart = Swag.U64.Max
+    for record in request.records
+    {
+        if Swag.isCancelled()
+        {
+            return {}
+        }
+
+        if record.page.start != pageStart
+        {
+            decoded = {}
+            decoded = try readRecordRange(ref stream, request.delimiter, record.page)
+            pageStart = record.page.start
+        }
+
+        let local = record.record - record.page.first
+        if local >= decoded.rows.count
+        {
+            if Swag.isCancelled()
+            {
+                return {}
+            }
+
+            fail InvalidFormatError{Errors.mkString(texts().err_SourceChanged)}
+        }
+
+        let column = record.line == request.matchLine ? request.matchColumn : Swag.U64.Max
+        window.append(record.line, ref decoded, decoded.rows[local], column, request.matchOffset)
+    }
+
+    try checkRecordVersion(ref stream, request.version)
+    return #move window
+}
+
 // The table viewer: rows under each column's name and kind, quantities aligned on the right,
 // and search matches highlighted in place. File and selection facts use the host's reading line.
 #[Swag.ReflectPublic]
@@ -1359,6 +1532,11 @@ struct Panel
     searchOffset: u64
     searchLength: u64
     load:         Viewer.BackgroundLoad!{Document}
+    windowLoad:   Viewer.BackgroundLoad!{RowWindow}
+    window:       RowWindow
+    windowRequest: RowWindowRequest
+    windowGeneration: u64
+    revealSearchBounds: bool
     services:     Viewer.HostServices
     failure:      Viewer.FailureDiagnostic
 
@@ -1381,6 +1559,7 @@ private impl IWnd for Panel
         if .built
         {
             .fitWidth()
+            .requestVisibleRows()
         }
     }
 
@@ -1397,6 +1576,18 @@ private impl IWnd for Panel
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if evt.task == ref .windowLoad.task
+        {
+            // The body has returned, but the notification can reach the GUI before the task settles.
+            .windowLoad.task.waitSubmission(evt.submission)
+            if evt.submission == .windowLoad.task.currentSubmission() and .windowLoad.claim(evt)
+            {
+                .finishRowWindow()
+            }
+
+            return
+        }
+
         if not .load.claim(evt)
         {
             evt.accepted = false
@@ -1407,13 +1598,19 @@ private impl IWnd for Panel
         .failure = .load.finishDiagnostic(ref finished)
         if .failure.kind != .None
         {
+            .resetRowWindow()
             .services.failed(me, ref .failure)
             return
         }
 
         let focused = .list.focusIndex < .document.rowCount() ? .documentRow(.list.focusIndex) : Swag.U64.Max
         let header  = .document.columns.isEmpty() or .document.firstRecordIsHeader
-        let keepRows = .document.cache != null
+        let keepRows = finished.cache != null and .list.isVirtual
+        if keepRows and not .document.cache
+        {
+            .seedWindowFromPreview()
+        }
+
         discard finished.setFirstRecordAsHeader(header)
         .document = #move finished
         if keepRows
@@ -1513,14 +1710,16 @@ private impl Panel
 
     mtd publishDocument()
     {
-        .refreshColumns()
+        .resetRowWindow()
         .order.clear()
         .rowLines.clear()
+        .refreshColumns()
         .footSumColumn = Swag.U64.Max
         .list.setVirtualCount(cast(u32, .document.rowCount()))
         .applyLayout()
         .fitWidth()
 
+        .requestVisibleRows()
         .refreshDetails()
     }
 
@@ -1538,6 +1737,7 @@ private impl Panel
 
         .applyLayout()
         .fitWidth()
+        .requestVisibleRows()
         .refreshDetails()
     }
 
@@ -1554,11 +1754,13 @@ private impl Panel
         let previousWidth   = .document.columns.count
         if first
         {
+            .seedWindowFromPreview()
             .document = {}
             .document.source    = .load.fileName
             .document.version   = batch.version
             .document.delimiter = batch.delimiter
             .document.cache     = Memory.new!{RecordCache}()
+            .document.headings  = #move batch.headings
         }
 
         .document.pages.add(batch.pages.toSlice())
@@ -1567,7 +1769,6 @@ private impl Panel
         .document.dataLayout   = #move batch.dataLayout
         if first
         {
-            .document.firstRecord = .document.row(0)
             .document.firstRecordIsHeader = header
         }
 
@@ -1760,7 +1961,7 @@ private impl Panel
     }
 
     // Returns the document row shown at line `index`.
-    mtd documentRow(index: u64)->u64 => .order.count ? .order[index] : index
+    mtd const documentRow(index: u64)->u64 => .order.count ? .order[index] : index
 
     // Returns the values of `column`, one per line in the order shown, an empty cell as an empty line.
     internal mtd columnText(column: u64)->String
@@ -1874,6 +2075,7 @@ private impl Panel
         }
 
         .list.header.setSortIndicator(column, .descending ? .Descending : .Ascending)
+        .resetRowWindow()
         .list.unselectAll()
         if focused != Swag.U64.Max
         {
@@ -1883,7 +2085,134 @@ private impl Panel
         .list.invalidate()
 
         // The focused row now stands on another line, and the foot sums the sorted column.
+        .requestVisibleRows()
         .refreshDetails()
+    }
+
+    mtd resetRowWindow()
+    {
+        .windowGeneration += 1
+        .window = {}
+        if .windowLoad.isPending()
+        {
+            .windowLoad.task.cancel()
+        }
+    }
+
+    // Keep the already decoded opening rows visible during the first indexed read.
+    mtd seedWindowFromPreview()
+    {
+        let first = .list.firstVisibleLineIndex()
+        if first == Swag.U32.Max
+        {
+            return
+        }
+
+        let end = Math.min(cast(u64, .list.lastVisibleLineIndex()) + 1, .document.rowCount())
+        .window.range = {.windowGeneration, first, end}
+        .window.rows.resize(end - first)
+        for line in cast(u64, first) until end
+        {
+            let column = line == .searchRow ? .searchColumn : Swag.U64.Max
+            .window.append(line, ref .document, .document.row(line), column, .searchOffset)
+        }
+    }
+
+    mtd requestVisibleRows()
+    {
+        if not .document.cache or not .list.isVirtual or .windowLoad.retiring or
+           .failure.kind != .None or .document.sourceError().count
+        {
+            return
+        }
+
+        let first = .list.firstVisibleLineIndex()
+        if first == Swag.U32.Max
+        {
+            return
+        }
+
+        let end = Math.min(cast(u64, .list.lastVisibleLineIndex()) + 1, .document.rowCount())
+        let wanted = RowWindowRange{.windowGeneration, first, end}
+        if .windowLoad.isPending()
+        {
+            if not .windowRequest.range.covers(wanted)
+            {
+                .windowLoad.task.cancel()
+            }
+
+            return
+        }
+
+        if .window.range.covers(wanted)
+        {
+            return
+        }
+
+        // Fetch a few adjacent rows so ordinary wheel and keyboard movement often stays warm.
+        const Overscan = 12_u64
+        let start = Math.max(cast(u64, first), Overscan) - Overscan
+        let limit = Math.min(end + Overscan, .document.rowCount())
+        .windowRequest.range       = {.windowGeneration, start, limit}
+        .windowRequest.fileName    = .document.source
+        .windowRequest.version     = .document.version
+        .windowRequest.delimiter   = .document.delimiter
+        .windowRequest.matchLine   = .searchRow < .document.rowCount() ? cast(u64, .lineOfRow(.searchRow)) : Swag.U64.Max
+        .windowRequest.matchColumn = .searchColumn
+        .windowRequest.matchOffset = .searchOffset
+        .windowRequest.records.clear()
+        let header = cast(u64, .document.firstRecordIsHeader)
+        for line in start until limit
+        {
+            let record = .documentRow(line) + header
+            .windowRequest.records.add({.document.pages[.document.pageOf(record)], line, record})
+        }
+
+        .windowRequest.records.sort(func(a, b)->s32 => a.page.start <=> b.page.start)
+        let view = me
+        .windowLoad.start(func|view|()->RowWindow fail => try readRowWindow(ref view.windowRequest), me)
+    }
+
+    mtd finishRowWindow()
+    {
+        let cancelled = .windowLoad.task.isCancelled()
+        var ready: RowWindow
+        let failure = .windowLoad.finishDiagnostic(ref ready)
+        if not cancelled and .windowRequest.range.generation == .windowGeneration
+        {
+            if failure.kind != .None
+            {
+                .document.cache!.error = failure.text()
+                .window = {}
+            }
+            else
+            {
+                .window = #move ready
+            }
+
+            .list.invalidate()
+            .refreshDetails()
+            .alignSearchMatch()
+        }
+
+        .requestVisibleRows()
+    }
+
+    mtd const visibleCell(line, column: u64)->DisplayCell
+    {
+        if .document.cache
+        {
+            if .window.range.has(line, .windowGeneration)
+            {
+                return .window.cell(line, column)
+            }
+
+            return {}
+        }
+
+        let rowIndex = .documentRow(line)
+        let focus = rowIndex == .searchRow and column == .searchColumn ? .searchOffset : Swag.U64.Max
+        return displayCell(.document.cell(.document.row(rowIndex), column), focus)
     }
 
     // Reports structure, selected row and numeric summary together on the host's reading line.
@@ -1898,7 +2227,7 @@ private impl Panel
         var foot    = Format.toString("% · % · % · UTF-8", rows, columns, delimiterKind(.document.delimiter))
         if .list.focusIndex < .document.rowCount()
         {
-            let cell = .document.cell(.document.row(.documentRow(.list.focusIndex)), 0)
+            let cell = .visibleCell(.list.focusIndex, 0).text
             foot = Format.toString("% · %", foot, Format.toString(texts().ui_RowAt, .list.focusIndex + 1))
             if cell.count
             {
@@ -1932,7 +2261,15 @@ private impl Panel
 
     internal mtd retire()->bool
     {
-        return .load.retire()
+        let opening = .load.retire()
+        let rows    = .windowLoad.retire()
+        return opening and rows
+    }
+
+    mtd opDrop()
+    {
+        .windowLoad.task.cancel()
+        .windowLoad.task.wait()
     }
 
     // Fills list line `index` with previews of the row's cells. The cell holding the current search
@@ -1944,13 +2281,17 @@ private impl Panel
             return
         }
 
+        if .document.cache and not .window.range.has(index, .windowGeneration)
+        {
+            .requestVisibleRows()
+            return
+        }
+
         let rowIndex = .documentRow(index)
-        let row      = .document.row(rowIndex)
         for column in .document.columns.count
         {
-            let value = .document.cell(row, column)
-            let range = cellPreviewRange(value, rowIndex == .searchRow and column == .searchColumn ? .searchOffset : Swag.U64.Max)
-            let item  = line.setItem(cast(u32, column), value[range.start until range.end])
+            let cell = .visibleCell(index, column)
+            let item = line.setItem(cast(u32, column), cell.text)
             if column < .numeric.count and .numeric[column]
             {
                 item.horzAlign = .Right
@@ -1961,25 +2302,25 @@ private impl Panel
             {
                 item.colorBk = .themeColors().edit_SelectedBk
                 item.colorFg = .themeColors().label_Text
-                if .searchLength and Viewer.isByteRangeInBounds(value.count, .searchOffset, .searchLength)
+                if .searchLength and Viewer.isByteRangeInBounds(cell.size, .searchOffset, .searchLength)
                 {
-                    let markedStart = Math.max(.searchOffset, range.start)
-                    let markedEnd   = Math.min(.searchOffset + .searchLength, range.end)
+                    let markedStart = Math.max(.searchOffset, cell.start)
+                    let markedEnd   = Math.min(.searchOffset + .searchLength, cell.start + cell.text.count)
                     if markedStart < markedEnd
                     {
                         // The cell is data, set literally; the match is its bold run.
                         with item.name
                         {
                             .clear()
-                            if range.start
+                            if cell.start
                             {
                                 .append("\u2026")
                             }
 
-                            .append(value[range.start until markedStart])
-                            .append(value[markedStart until markedEnd], {bold: true})
-                            .append(value[markedEnd until range.end])
-                            if range.end < value.count
+                            .append(cell.text[until markedStart - cell.start])
+                            .append(cell.text[markedStart - cell.start until markedEnd - cell.start], {bold: true})
+                            .append(cell.text[markedEnd - cell.start to])
+                            if cell.start + cell.text.count < cell.size
                             {
                                 .append("\u2026")
                             }
@@ -2021,6 +2362,14 @@ private impl Panel
             {
                 result.refreshDetails()
             }
+
+            .scrollWnd.sigScrollPositionChanged += func|result|(_, previous, current)
+            {
+                if previous.y != current.y
+                {
+                    result.requestVisibleRows()
+                }
+            }
         }
 
         result.built = true
@@ -2049,7 +2398,8 @@ impl Panel
 
     mtd revealMatch(match: Viewer.SearchMatch, _: string)->bool
     {
-        if match.major >= .document.rowCount() or match.minor >= .document.row(match.major).count
+        if match.major >= .document.rowCount() or match.minor >= .document.columns.count or
+           (not .document.cache and match.minor >= .document.row(match.major).count)
         {
             return false
         }
@@ -2058,52 +2408,60 @@ impl Panel
         .searchColumn = match.minor
         .searchOffset = match.offset
         .searchLength = match.length
+        .revealSearchBounds = true
+        .resetRowWindow()
         .list.unselectAll()
         let line = .lineOfRow(match.major)
         .list.setFocusedIndex(line, ensureVisible: false)
         .list.ensureVisibleLine(line)
-        var bounds: Math.Rectangle
-        if .searchBounds(ref bounds)
-        {
-            Viewer.revealListSearchBounds(.list, bounds)
-        }
-
+        .requestVisibleRows()
+        .alignSearchMatch()
         .list.invalidate()
         return true
+    }
+
+    private mtd alignSearchMatch()
+    {
+        var bounds: Math.Rectangle
+        if .revealSearchBounds and .searchBounds(ref bounds)
+        {
+            .revealSearchBounds = false
+            Viewer.revealListSearchBounds(.list, bounds)
+        }
     }
 
     // A cell shows a window of its value, with an ellipsis on each side it had to cut, so the
     // mark is placed in the text the reader can actually see rather than in the stored value.
     mtd searchBounds(result: *Math.Rectangle)->bool
     {
-        if .searchRow >= .document.rowCount() or .searchColumn >= .document.row(.searchRow).count
+        if .searchRow >= .document.rowCount() or .searchColumn >= .document.columns.count
         {
             return false
         }
 
-        let value = .document.cell(.document.row(.searchRow), .searchColumn)
-        if not Viewer.isByteRangeInBounds(value.count, .searchOffset, .searchLength)
+        let line = .lineOfRow(.searchRow)
+        let cell = .visibleCell(line, .searchColumn)
+        if not Viewer.isByteRangeInBounds(cell.size, .searchOffset, .searchLength)
         {
             return false
         }
 
-        let range       = cellPreviewRange(value, .searchOffset)
-        let markedStart = Math.max(.searchOffset, range.start)
-        let markedEnd   = Math.min(.searchOffset + .searchLength, range.end)
+        let markedStart = Math.max(.searchOffset, cell.start)
+        let markedEnd   = Math.min(.searchOffset + .searchLength, cell.start + cell.text.count)
         if markedEnd <= markedStart
         {
             return false
         }
 
         var shown: String
-        if range.start
+        if cell.start
         {
             shown += "\u2026"
         }
 
         let lead = shown.length
-        shown += value[range.start until range.end]
-        return Viewer.listCellMatchBounds(.list, .lineOfRow(.searchRow), cast(u32, .searchColumn), shown, lead + markedStart - range.start, markedEnd - markedStart, result)
+        shown += cell.text
+        return Viewer.listCellMatchBounds(.list, line, cast(u32, .searchColumn), shown, lead + markedStart - cell.start, markedEnd - markedStart, result)
     }
 
     // Moves the keyboard focus to row `line` as the table shows it, the one the row readout names,
@@ -2117,6 +2475,7 @@ impl Panel
 
         .list.unselectAll()
         .list.setFocusedIndex(line)
+        .requestVisibleRows()
         .refreshDetails()
     }
 
@@ -2216,10 +2575,16 @@ impl Panel
 
     mtd clearSearch()
     {
+        if .searchRow != Swag.U64.Max
+        {
+            .resetRowWindow()
+        }
+
         .searchRow    = Swag.U64.Max
         .searchColumn = 0
         .searchOffset = 0
         .searchLength = 0
+        .revealSearchBounds = false
         .list.unselectAll()
         .list.invalidate()
     }

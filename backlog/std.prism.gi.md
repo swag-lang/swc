@@ -2646,21 +2646,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   retain the same transmitted contribution on the software path.
 - Related: std.prism.gi.019, std.prism.gi.027
 
-### std.prism.gi.078 — Carry view-texture reactivity through screen-space reflections
-
-- Evidence: the G-buffer marks surfaces showing another view
-  as reactive even when their geometry is static. The SSR
-  resolve ignores that channel when choosing the hit's previous
-  lit color. A broad, stationary reflection can retain the old
-  display image for many frames after the display changes.
-- Next: propagate the hit's reactivity into reflection history
-  weighting. At a fixed camera, change a large emissive view
-  texture from black to white and include a static reflected surface.
-- Done when: the display reflection follows the new color after
-  the inherent previous-frame fetch and static hits keep their
-  established filtering.
-- Related: std.prism.gi.006, std.prism.gi.024
-
 ### std.prism.gi.079 — Apply reflected sky occlusion to the sky contribution
 
 - Evidence: probe updates calculate an occluded sky deficit in

@@ -355,6 +355,9 @@ void main()
     vec4  high = vec4(-1e30);
     float momentTotal = 0.0;
     float momentSquares = 0.0;
+#ifdef REFLECTIONS
+    float reactiveWeight = 0.0;
+#endif
 #ifndef SURFACE_GATHER
     ivec2 centerLocal = nearest - tileFirst;
     int centerIndex = centerLocal.y * tileWidth + centerLocal.x;
@@ -394,7 +397,7 @@ void main()
             // normal tests below already reject a different receiver.
             float distanceWeight = 1.0;
 #else
-            float distanceWeight = colors ? hitDistanceSupport(centerHitDistance, tileHitDistances[index]) : 1.0;
+            float distanceWeight = colors ? hitDistanceSupport(abs(centerHitDistance), abs(tileHitDistances[index])) : 1.0;
 #endif
             vec2  delta   = vec2(cell) - position;
             vec2  tent    = max(1.0 - abs(delta), vec2(0.0));
@@ -425,6 +428,10 @@ void main()
             m1.rgb      += value.rgb * moment;
             m1.a        += value.a * weight;
             m2          += value * value * moment;
+#ifdef REFLECTIONS
+            if (tileHitDistances[index] < 0.0)
+                reactiveWeight += moment;
+#endif
             momentTotal += moment;
             momentSquares += moment * moment;
             total       += weight;
@@ -571,6 +578,13 @@ void main()
             motionBlend = min(motionBlend, max(coverageChange, 0.0));
 #endif
             historyLength = min(previousLength * persistence + 1.0, MaxHistoryLength);
+#ifdef REFLECTIONS
+            // A stationary receiver can reflect a display that changes
+            // every frame. Shorten only the history supported by those hits.
+            float reactive = smoothstep(0.0, 0.5, reactiveWeight / max(momentTotal, 1e-6));
+            historyLength = mix(historyLength, 1.0, reactive);
+            motionBlend = max(motionBlend, reactive);
+#endif
 #ifdef SURFACE_GATHER
             historyLength = min(historyLength, max(GatherEditLength, float(min(pc.editAge, 65535u)) + 1.0));
 #endif

@@ -144,6 +144,7 @@ void main()
     ivec2 rayLast = ivec2(pc.raySize) - 1;
 
     vec3  radiance  = vec3(0.0);
+    float reactiveWeight = 0.0;
     float hitWeight = 0.0;     // Weights of the hits, tamed.
     float hitDistance = 0.0;   // Weighted distances of the accepted hits.
     float covered   = 0.0;     // Weights of the hits.
@@ -212,13 +213,14 @@ void main()
             probes = fetchTexel(pc.hitLight, other, 0);
 #endif
 
+        float reactive = 0.0;
         float support = probes.a;
         vec3 light = probes.rgb * (support / Pi);
         float distanceToHit = length(hitPosition - position);
         if (!cut && support < 1.0)
         {
             ivec2 hitTexel = clamp(ivec2(ray.xy * size), ivec2(0), last);
-            vec3 hitMotion = fetchTexel(pc.motion, hitTexel, 0).xyz;
+            vec4 hitMotion = fetchTexel(pc.motion, hitTexel, 0);
             vec2 previous = previousRasterUV(view, ray.xy, hitMotion.xy, pc.previousDepth);
             float expectedDepth = exp2(hitMotion.z);
             float historyShare = (1.0 - support) * borderFade(previous, 0.05);
@@ -226,6 +228,9 @@ void main()
             vec4 prior = hitHistory(view, previous, expectedDepth, log2(max(footprint, 1.0)));
             light += prior.rgb * (historyShare / max(view.exposure.y, 1e-8));
             support += prior.a * historyShare;
+#ifndef INDIRECT_DIFFUSE
+            reactive = hitMotion.w;
+#endif
         }
 
         if (support <= 0.0)
@@ -241,6 +246,7 @@ void main()
         radiance    += light * contribution;
         hitWeight   += contribution;
         hitDistance += distanceToHit * contribution;
+        reactiveWeight += reactive * share;
         covered     += share;
     }
 
@@ -254,5 +260,8 @@ void main()
     }
 
     imageStore(IMAGE_RGBA16F(pc.destination), cell, result);
-    imageStore(IMAGE_R32F(pc.hitDistance), cell, vec4(hitWeight > 0.0 ? hitDistance / hitWeight : 0.0));
+    // Distances are nonnegative. Use the sign to mark a reflection
+    // whose accepted footprint contains a changing view texture.
+    float distance = hitWeight > 0.0 ? hitDistance / hitWeight : 0.0;
+    imageStore(IMAGE_R32F(pc.hitDistance), cell, vec4(reactiveWeight > 0.2 * covered ? -distance : distance));
 }

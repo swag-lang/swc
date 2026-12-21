@@ -407,6 +407,54 @@ impl Streaming.ISource for ObservedReadSource
     Swag.require(loader.stats().stagingBytes == 0 and loader.isIdle())
 }
 
+// Holding a failed result leaves its error queryable while ready and queued dependencies are
+// released. A sibling with another caller remains readable at its own priority.
+#test
+{
+    var source: FakeSource
+    source.add("ready", "ready")
+    source.add("shared", "s")
+    source.add("private", "private")
+    source.add("other", "o")
+    var loader = Streaming.Loader.create({manual: true, maxReadsInFlight: 1})
+    let io: Streaming.ISource = ref source
+    let ready  = loader.request({source: io, resource: "ready", size: 5})
+    discard pumped(ref loader)
+    source.advance()
+    discard pumped(ref loader)
+    Swag.require(loader.state(ready) == .Ready)
+
+    let missing   = loader.request({source: io, resource: "missing", size: 1, priority: 10})
+    let shared    = loader.request({source: io, resource: "shared", size: 1, priority: 1})
+    let exclusive = loader.request({source: io, resource: "private", size: 7, priority: 1})
+    let other     = loader.request({source: io, resource: "other", size: 1, priority: 3})
+    let after: [4] Streaming.Request = [ready, missing, shared, exclusive]
+    let failed    = loader.request({after: after, priority: 6, decode: func(_: *Streaming.DecodeContext) {}})
+    loader.release(ready)
+    loader.release(missing)
+    loader.release(exclusive)
+
+    discard pumped(ref loader)
+    source.advance()
+    discard pumped(ref loader)
+    Swag.require(loader.state(failed) == .Failed and loader.error(failed) == "a request it depends on failed")
+    Swag.require(loader.stats().stagingBytes == 1)
+    Swag.require(source.submitted.count == 3 and source.submitted[2] == "other@0")
+
+    source.advance()
+    discard pumped(ref loader)
+    source.advance()
+    discard pumped(ref loader)
+    Swag.require(loader.state(other) == .Ready and cast(string, loader.data(other)) == "o")
+    Swag.require(loader.state(shared) == .Ready and cast(string, loader.data(shared)) == "s")
+    Swag.require(source.submitted.count == 4 and source.submitted[3] == "shared@0")
+    loader.release(shared)
+    loader.release(other)
+    Swag.require(loader.stats().stagingBytes == 0 and loader.isIdle())
+    Swag.require(loader.state(failed) == .Failed and loader.error(failed) == "a request it depends on failed")
+    loader.release(failed)
+}
+
 // A failure reaches the requests that depend on the failed one, and a failing decode fails its
 // request.
 #test

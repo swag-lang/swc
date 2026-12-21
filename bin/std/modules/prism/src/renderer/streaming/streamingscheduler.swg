@@ -14,8 +14,6 @@ struct StreamingScheduler
     heaps:           DeviceMemory
     nextSample:      u64
     nextService:     u64
-    imageDeliveries: u64
-    meshDeliveries:  u64
 }
 
 impl StreamingScheduler

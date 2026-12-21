@@ -85,6 +85,31 @@ struct ImagePlanGate
 
     var clock: Time.Stopwatch
     clock.start()
+    // A header finishing after an empty harvest must wake service even when
+    // a publication step runs before the image worker can return its plan.
+    let images = unwrap renderer.imageStreaming
+    Swag.helpUntil(func|images, ref clock|()->bool => images.loader.isIdle() or clock.elapsedMilliseconds() >= 60_000)
+    Swag.require(images.loader.isIdle() and images.loader.stats().completed > 0)
+    let planner   = unwrap images.planner
+    let scheduler = unwrap planner.scheduler
+    planner.work.wait()
+    let gate = Memory.new!{ImagePlanGate}()
+    defer Memory.delete(gate)
+    gate.release.init()
+    scheduler.submit(ref planner.work, func|gate|()
+    {
+        if not (expect gate.release.waitFor(60_000_ms))
+        {
+            discard gate.timedOut.raise()
+        }
+    })
+    scheduler.nextService = 0
+    let serviced = expect renderer.serviceStreaming()
+    gate.release.signal()
+    planner.work.wait()
+    Swag.require(serviced and not gate.timedOut.isRaised())
+    Swag.require(renderer.streamingNeedsService(), "the loader still holds a completed image header")
+
     while renderer.imageStreamingStats().complete == 0 and clock.elapsedMilliseconds() < 60_000
     {
         discard expect renderer.serviceStreaming()

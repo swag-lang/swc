@@ -410,12 +410,7 @@ internal impl Renderer
 
         if let images = .imageStreaming
         {
-            let loads = images.loader.stats()
-            if loads.queued or
-               loads.reading or
-               loads.waiting or
-               loads.decoding or
-               loads.completed + loads.failed != scheduler.imageDeliveries
+            if images.loader.needsService()
             {
                 return true
             }
@@ -429,13 +424,7 @@ internal impl Renderer
 
         if let meshes = .meshStreaming
         {
-            let loads = meshes.loader.stats()
-            if loads.queued or
-               loads.reading or
-               loads.waiting or
-               loads.decoding or
-               loads.completed + loads.failed != scheduler.meshDeliveries or
-               not meshes.ready.isEmpty()
+            if meshes.loader.needsService() or not meshes.ready.isEmpty()
             {
                 return true
             }
@@ -551,17 +540,6 @@ internal impl Renderer
         if let scheduler = .streamScheduler
         {
             scheduler.nextService = Time.monotonicMilliseconds() + StreamingScheduler.PollIntervalMs
-            if let images = .imageStreaming
-            {
-                let loads = images.loader.stats()
-                scheduler.imageDeliveries = loads.completed + loads.failed
-            }
-
-            if let meshes = .meshStreaming
-            {
-                let loads = meshes.loader.stats()
-                scheduler.meshDeliveries = loads.completed + loads.failed
-            }
         }
 
         let budget = StreamingFrameBudget.start(.streamScheduler != null, .settings.resolution.targetMs)

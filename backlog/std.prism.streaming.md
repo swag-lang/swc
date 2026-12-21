@@ -1930,24 +1930,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   settled with no new render or asset requests.
 - Related: std.prism.streaming.028, std.prism.streaming.039
 
-### std.prism.streaming.089 — Acknowledge deliveries only after the renderer drains them
-
-- Evidence: publication samples both loader completion totals
-  before admission. If the image planner has already harvested,
-  a subsequently completed header can be counted without
-  installation. If mesh admission skips its loader after the
-  last cold cook completes, the result can still be in the
-  loader when the scheduler sees matching totals and goes idle.
-- Next: pause the image planner after it pumps, then complete
-  an outstanding header and run a mesh-only service step.
-  Separately complete the final cold mesh cook while mesh
-  admission cannot obtain its loader batch. Acknowledge the
-  deliveries drained by each accepted pass.
-- Done when: service calls alone install the header and
-  request its initial mip, and the final cooked mesh reaches
-  GPU publication without requiring a new draw request.
-- Related: std.prism.streaming.050, std.prism.streaming.055
-
 ### std.prism.streaming.090 — Charge the residency delta of a recooked texture
 
 - Evidence: when a cooked mip read fails, the texture can retain

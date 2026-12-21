@@ -433,3 +433,32 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: sky history survives valid overlap during rotation while
   newly revealed sky still rejects previous foreground samples.
 - Related: std.prism.postprocess.002
+
+### std.prism.shaders.066 — Preserve normal reconstruction for BC5 maps without a Z plane
+
+- Evidence: `traceSurface` reads the companion Z plane when present but
+  retains the decoded blue value otherwise. On a two-channel BC5 texture
+  with no companion, blue is zero, so a nearly flat map sends the traced
+  normal toward negative tangent-space Z. `decodeNormalMap` still
+  reconstructs positive Z for the same map in the raster path.
+- Next: trace a reflective view of the existing two-channel BC5 fixture.
+  Restore the reconstruction for maps without a Z plane and include the
+  RGB and BC5 plus BC4 paths as controls.
+- Done when: BC5 without a companion matches the raster normal, while
+  maps carrying filtered Z still use their stored value.
+- Related: std.prism.streaming.001, std.prism.gi.027
+
+### std.prism.shaders.067 — Preserve authored dielectric F0 in G-buffer ReSTIR receivers
+
+- Evidence: the traced receiver path now stores the material's dielectric
+  F0, while `drawnSurface` in `restir.comp` still assigns 0.04 to every
+  accepted dielectric. `forward.frag` already applies authored F0 and
+  specular weight to the stored diffuse reflectance. An opaque dielectric
+  with IOR 2.5 and unit specular weight therefore uses 0.04 in the
+  G-buffer receiver and about 0.184 in the ray receiver.
+- Next: compare both receiver paths under the same emissive source using
+  roughness, IOR and specular controls. Carry the matching material terms
+  into the G-buffer receiver or fall back where it lacks them.
+- Done when: switching receiver paths preserves the authored Fresnel and
+  diffuse response while keeping the ordinary dielectric fast path.
+- Related: std.prism.gi.023, std.prism.gi.027

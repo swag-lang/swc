@@ -916,21 +916,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   and still switches after crossing the actual exit threshold.
 - Related: std.prism.geometry.001
 
-### std.prism.geometry.038 — Refresh a node's pose after removing its first placement
-
-- Evidence: a node extracted into several placements exposes
-  each instance handle. The deformation refresh exits when handle
-  zero is gone, even if later placements remain alive. Moving a
-  joint then leaves the surviving placements on their old pose
-  and bounds.
-- Next: remove the first of two placements of a skinned node,
-  move a joint on a separate node and call `RenderWorld.refresh`.
-  Build the shared palette from a live placement and copy it by
-  slot identity.
-- Done when: all surviving placements receive current joint and
-  morph data and bounds after any one placement is removed.
-- Related: std.prism.geometry.024
-
 ### std.prism.geometry.039 — Include rigid primitives in partly skinned mesh bounds
 
 - Evidence: a mesh is treated as skinned if any primitive has

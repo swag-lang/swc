@@ -2210,8 +2210,12 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   Rg16F, and the screen depth pyramid in R32F. Dispatch only the cells the view covers in the
   pyramid.
 - Next, around the rays themselves, each checked by reading and not yet timed:
-  - the gather, the emissive lighting and the reflections test `traceFrame.topAddress` in every
-    `traceClosest` and `traceAny`, and compile the software walk with its two stacks of 40 words
+  - the hardware-only adaptive gather and refresh experiment on the fixed Bistro Scooter
+    view at 1328 by 747 High gave no measured gain. The median gather was 9.04 ms with
+    the general shader and 9.46 ms with the specialized shader. Keep the general
+    gather and profile the opaque forward shading, which took 15.58 ms in the reference.
+  - the emissive lighting tests `traceFrame.topAddress` in every
+    `traceClosest` and `traceAny`, and compiles the software walk with its two stacks of 40 words
     beside the ray query. Compile it out of the pipelines of a frame that has a top level, as
     `PROBE_TRACES` does; the report measured 6.6 to 7.1 % on the probe trace. The frames before
     the first top level need the software variant ready, or that frame hitches;

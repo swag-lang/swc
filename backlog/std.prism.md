@@ -1087,6 +1087,20 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   rendering features and without delaying an unrelated view or retaining resources after close.
 - Related: std.prism.streaming.001, std.prism.026
 
+### std.prism.186 — Share screen-space pipelines across logical views
+
+- Evidence: every `RenderViewState` owns its own `ScreenSpaceLighting`. Its first
+  draw creates the same HZB and camera-cut pipelines as earlier views and prepares
+  its own optional trace and resolve variants. `VulkanDevice.createComputePipeline`
+  adds a handle for one prepared pipeline or builds another from the cached stage.
+  A second view can therefore build native state even when its shader stages are warm.
+- Next: count native pipeline creations for two identical views, then share immutable
+  screen-space pipeline variants at renderer scope. Exercise different effects on
+  each view, destroy the first view, and compare the surviving view's image histories.
+- Done when: views on one renderer reuse the native state for identical variants,
+  while view records, temporal histories and transient resources remain independent.
+- Related: std.prism.021, std.prism.147
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

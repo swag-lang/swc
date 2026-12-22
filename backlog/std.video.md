@@ -146,7 +146,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   the largest costs left, and compare slice waves. Reuse the motion search for exact QP 0.
   Rate control still overshoots by about 13 percent on a two-second clip its key picture
   dominates.
-- Next: `Mp4.trimSoftwareRecording` copies packets beside newly encoded ones and requires the exact
+  `Mp4.trimSoftwareRecording` copies packets beside newly encoded ones and requires the exact
   AVC configuration of the encoder. CABAC and the 8×8 transform need a Main or High configuration,
   so trimming must first accept both the old and the new one.
 - Done when: both capture rates produce playable files at useful bitrates in the native decoder

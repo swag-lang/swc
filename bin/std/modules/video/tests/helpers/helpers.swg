@@ -192,6 +192,7 @@ impl EncodedStreamCheck
             Swag.require(Slice.equals(decoded.chromaR.toSlice(), expected.chromaR.toSlice()))
         }
     }
+}
 
 // Waits until the Matroska reader has indexed its sound tracks, which it does in the background.
 func waitForMatroskaAudio(reader: *Reader, count: u32)

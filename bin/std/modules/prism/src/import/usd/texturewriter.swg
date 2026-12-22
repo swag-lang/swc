@@ -2,6 +2,13 @@
 
 using Core, Core.Math
 
+// A decoded image to encode, and the texture file that receives it.
+struct TextureEncoding
+{
+    image: u32     // Index in `Scene.images`.
+    file:  u32     // Index in `SceneWriter.textures`.
+}
+
 // Encodes the images of a scene as files that USD viewers read: PNG, JPEG and OpenEXR.
 impl SceneWriter
 {
@@ -10,7 +17,8 @@ impl SceneWriter
     // importer could not read.
     //
     // An image left in its file is copied unchanged when viewers read its format. Any other is
-    // written as PNG, or as OpenEXR when its pixels are floating-point.
+    // written as PNG, or as OpenEXR when its pixels are floating-point. The images already decoded
+    // stay without content until [[encodeTextures]].
     mtd addTextureFile(image: u32, name: string)->String fail
     {
         var file: PackageFile
@@ -19,8 +27,8 @@ impl SceneWriter
         let isDecoded = .scene.images[image].isValid()
         if isDecoded
         {
-            extension  = imageExtension(.scene.images[image])
-            file.bytes = try encodeImage(.scene.images[image], extension, image)
+            extension = imageExtension(.scene.images[image])
+            .encodings.add({image, cast(u32, .textures.count)})
         }
         else if .isStored(image)
         {
@@ -55,6 +63,58 @@ impl SceneWriter
         let result = file.path
         .textures.add(#move file)
         return result
+    }
+
+    // Encodes the images that [[addTextureFile]] put off, in parallel. When several fail, the
+    // failure is the one of the first.
+    mtd encodeTextures() fail
+    {
+        var failures: Array!{Swag.Error}
+        failures.resize(.encodings.count)
+
+        // The largest images start first, so that none ends the export alone.
+        let scene = .scene
+        var order: Array!{u32}
+        for index in cast(u32, .encodings.count)
+        {
+            order.add(index)
+        }
+
+        func pixelBytes(scene: *const Scene, encoding: TextureEncoding)->u64 => scene.images[encoding.image].pixels.count
+
+        let encodings = .encodings.toSlice()
+        order.sort(func|scene, encodings|(a, b)->s32
+        {
+            let first  = pixelBytes(scene, encodings[a])
+            let second = pixelBytes(scene, encodings[b])
+            return first != second ? second <=> first : a <=> b
+        })
+
+        let textures = .textures.toSlice()
+        let results  = failures.toSlice()
+        var graph: Threading.TaskGraph
+        for index in order
+        {
+            discard graph.add(func|scene, encodings, textures, results, index|(_)
+            {
+                if Swag.isCancelled()
+                {
+                    return
+                }
+
+                let encoding = encodings[index]
+                let file     = ref textures[encoding.file]
+                let format   = imageExtension(scene.images[encoding.image])
+                catch { file.bytes = try encodeImage(scene.images[encoding.image], format, encoding.image); } into results[index]
+            })
+        }
+
+        try graph.run()
+        try checkImportCancellation("USD")
+        for ref failure in failures where not failure.isEmpty()
+        {
+            fail failure.value()
+        }
     }
 
     // Reports whether scene image `image` was left in its file by the importer.

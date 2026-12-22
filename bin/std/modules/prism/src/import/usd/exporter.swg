@@ -111,7 +111,8 @@ public func save(scene: Scene, fileName: string, options: ExportOptions = {}) fa
         let format = extension == ".usda" ? FileFormat.Text : FileFormat.Crate
         let name   = Path.fileName(fileName) orelse ""
         let stem   = Path.fileNameWithoutExtension(fileName) orelse ""
-        files = try encodeFiles(scene, name, Format.toString("%_textures", stem), format, options)
+        let folder = Format.toString("%_textures", stem)
+        files = try encodeFiles(scene, name, folder, format, options)
     }
     else
     {

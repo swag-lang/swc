@@ -397,7 +397,13 @@ impl Indexer
             // What moves to a path replaces what the arcs of its parent bring there.
             let relocates = ref .layers.stacks[node.stack].relocates
             let isBrought = index != 0 and (isMoved[node.parent] or (node.origin != NoIndexNode and isMoved[node.origin]))
-            isMoved[index] = isBrought or (not node.isVariant and relocates.sourceOf(childPath(node.path, name)).count != 0)
+            isMoved[index] = isBrought
+            if not isBrought and not node.isVariant and not relocates.isEmpty()
+            {
+                let path = childPath(node.path, name)
+                isMoved[index] = relocates.sourceOf(path).count != 0
+            }
+
             if isBrought
             {
                 isDropped[index] = true

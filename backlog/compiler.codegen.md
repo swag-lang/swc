@@ -597,69 +597,30 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   drops without regressing the codec consumers of compiler.codegen.007.
 - Related: compiler.codegen.007.
 
-### compiler.codegen.037 — Release owned temporary arguments after borrowed calls
+### compiler.codegen.037 — Release a temporary whose view is stored by a handled call
 
-- Evidence: In a native Release Core probe with a dedicated allocator, 100 calls to
-  `record.addField(1, Serialization.Value.fromBytes([42_u8, 11]))` retain 100 byte buffers after
-  the records leave scope. Discarding the same factory result directly or transferring it with
-  `addFieldMove` retains none. A direct `reader.initialize(expect FileStore.itemPath(root, id))`
-  also retains one allocation per call. Binding the returned path before passing it releases the
-  allocation. The SCC writer now transfers ownership when the record consumes the value.
-- Evidence: the cleanup in `c7344a2a45` fixed the reduced leaks but broke native Release tests.
-  `filestore.catalog.swg` faulted in `Core.Array.free`, the JPEG encoder-alias test saw invalid
-  bytes, Prism `boundary.swg` passed an invalid directory name, and the second Vulkan
-  `meshstreaming.swg` case faulted in `Allocator.allocate`. All four test files pass when only
-  the temporary-drop changes in `CodeGen.cpp` are reverted.
-- Evidence: three defects of that cleanup were isolated. `moveArgumentOrigin` stopped at the
-  `try`/`expect` wrapper, so a result passed to a `#fwd` parameter kept its pending drop and was
-  dropped once stored (Draco's `result.attributes.add(try convertAttribute(...))`). Operand
-  temporaries of `catch`, `unwrap`, `!` and `assume` ended right after the call, before a result
-  that borrows them was read (`gltf.document.swg:72`). Expression bodies of non-inlined
-  functions never registered their temporaries' drops. Stepping `moveArgumentOrigin` through
-  `AstErrorManagementExpr`, forwarding operand temporaries like results except under `catch`,
-  and flushing at the function's return for expression bodies passed draco, meshstreaming,
-  `borrowedtemporary.swg`, the native and JIT suites, with two new native cases reducing them.
-  Expression bodies now use their implicit return as the drop boundary for completed
-  operand temporaries. `shortbodytemporary.swg` checks the drop and the independent ownership
-  of an aggregate returned by the same expression.
-  Under `catch` an operand temporary is still dropped with the call before a borrowing result
-  is read.
-- Evidence: when a fallible call returned a record that needed a contextual conversion, the
-  conversion consumed the record without cancelling its pending drop. The drop retained the
-  original storage while the cast and the assignment saw the destination storage. This
-  corrupted the owned glyph outlines in `pdf.fontprogram.swg`. The wrapper now carries the
-  live storage through the cast, and `managedoperand.swg` checks the transfer and its failure
-  path. Borrowed operands cross `try` when it returns a view consumed in the expression.
-  A stored or returned pointer, string, or slice keeps its existing lifetime until semantic
-  analysis can track the borrow. The same applies to views in records, arrays and dynamic
-  descriptors. This preserves the JPEG encoder aliases and TagBin codec.
-- Evidence: the implicit-conversion fixture still retains the inner `expect` result when its
-  fallible consumer is itself wrapped in `expect` or `catch`. The consumer's scalar return
-  does not prove that the argument is dead: a variant that stores the view in a global while
-  returning its length needs the owner to survive the call.
-- Evidence: an operand that may not run keeps its temporaries when the value it selects can borrow
-  them: the arms of a conditional and the right side of `orelse` when the result is a pointer, a
-  string or a record, and what follows the first `?.` of an optional chain. They are never dropped.
-  Operands of `and` and `or`, conditions, and arms that select a number or a boolean drop theirs.
-  What always runs, the left side of `orelse` and the start of a chain, drops its temporaries at the
-  end of the statement unless that statement stores or returns a view. Swag Scope relies on that
-  exception: `let folder = Path.directoryName(fixture(name)) orelse ""` reads the view later.
-- Next: replay the remaining owning-struct fixture from `c7344a2a45` and trace ownership of
-  stored views and operands evaluated under `catch`.
-- Done when: both reduced calls destroy the temporary exactly once on success and failure,
-  and native consumers preserve the ownership of stored results and borrowed views.
-
-### compiler.codegen.039 — Release the storage a caught result leaves when it is assigned
-
-- Evidence: with a fallible `make` that returns a struct owning an `Array!{u64}` of 100,000 elements,
-  1,000 runs of `items[0] = catch make() { continue; }` keep about 900 MB, and so does
-  `items[0] = catch make() orelse {}`. `catch { items[0] = try make() }`, the same assignment to a
-  local array or through a pointer, and `items[0] = expect make()` keep nothing. Release, through the JIT.
-  `items` is an `Array`, so the target goes through `opIndexSet`.
-- Next: find whether the temporary the caught result is stored in misses its drop once
-  `opIndexSet` has copied it, then count allocations in a native test of each form.
-- Done when: every form releases what it allocated, through the JIT and in native executables.
-- Related: compiler.codegen.037.
+- Evidence: `let found = try find(owner.toString())` keeps the temporary for the rest of the
+  function, and never drops it, when three things hold: the call sits under `try`, `expect` or
+  `catch`, the operand reaches it as a view, and the stored or returned value can hold that view (a
+  pointer, a string, a slice, an interface, or a structure). `=> build(owner.toString())` does the
+  same when it returns a structure. `registerTemporaryDrop` skips these drops on purpose. Every other
+  operand of a handled call is dropped once, on success and on failure.
+- Evidence: the same exception covers an arm of a conditional, both sides of `orelse` and a link of an
+  optional chain, when the statement stores or returns the view: `x ? null : table.tryFind(build())`.
+  Swag Scope relies on it, as `let folder = Path.directoryName(fixture(name)) orelse ""` reads the
+  view later. An argument that contains a `try`, as in `Value.ofString(.String, try readString())`,
+  was also seen to keep its owner in the USD importer; this one is not reduced.
+- Evidence: without `try`, the same statement drops the operand at its end. A result that views it
+  then dangles with no diagnostic: `func view(s: String)->string => s.toString()` followed by
+  `let v = view(build())` prints freed memory. `sanity_err_borrow_temporary` covers a direct
+  conversion only, not a view that a call returns.
+- Evidence: dropping these operands too passed every compiler suite but `managedoperand.swg`, which
+  states the current lifetime, and freed the memory that the example above reads under `expect`. The
+  JPEG encoder aliases and the TagBin codec have relied on that lifetime.
+- Next: let the escape analysis tell whether the result of a call can view an argument, report the
+  view that outlives its temporary, correct the consumers it finds, then drop these operands.
+- Done when: a view of a temporary argument that a call returns is either consumed by the statement
+  or reported, with and without `try`, and no operand outlives its statement.
 
 ### compiler.codegen.040 — Copy the owned fields of a record literal beside an untyped constant
 
@@ -700,3 +661,29 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   512-entry array, owned strings and scalar defaults, and compare the emitted initialization.
 - Done when: the cause is known, a native case holds the defaults of such a struct at several sizes,
   and the two extra fields leave the ODS tests passing.
+
+### compiler.codegen.044 — Drop once the value `catch` takes from an expression around a `try`
+
+- Evidence: `catch` around an expression that is not itself a call drops its value twice. A handle
+  that counts its live values reports a second drop, native Release, for
+  `(catch Pair{first: try make(ok)} orelse {}).first.read()` and
+  `let v = catch (ok ? try make(ok) : build()) orelse {}`. After a failure,
+  `let v = catch Pair{first: try make(ok)} orelse Pair{second: build()}` does the same.
+- Evidence: `catch list[try position(ok)] orelse build()` never drops the fallback.
+- Next: decide in one place whether the slot of `catch` owns its value when the operand is a literal,
+  a conditional or a place, instead of asking whether the operand is a call. Move or copy the operand
+  and the fallback into the slot by the same rule.
+- Done when: a native case counts the live values of each form on success and on failure.
+- Related: compiler.codegen.037.
+
+### compiler.codegen.045 — Drop the temporary an expanded call or a conditional branch leaves
+
+- Evidence: the owned result of a `#[Swag.Inline]` function is never dropped when the statement does
+  not keep it: `borrow(buildInline())`, `buildInline().read()`, `target[1] = buildInline()`,
+  `discard (buildInline())`. The same functions without the attribute leave nothing.
+- Evidence: a branch of `?:` that joins an owned value with a named one leaks the owned one, as in
+  `borrow(ok ? other : catch make(ok) orelse build())` when that branch runs.
+- Next: register the drop of an expanded result like that of an emitted call, and keep the owner of a
+  result whose view the statement stores.
+- Done when: a native case counts the live values of each form.
+- Related: compiler.codegen.037.

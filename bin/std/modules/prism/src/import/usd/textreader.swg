@@ -571,7 +571,8 @@ private impl TextReader
             // A string without a name is the comment.
             if try .scanner.isAtString()
             {
-                let comment = Value.ofString(.String, try .scanner.readString("a comment"))
+                let text    = try .scanner.readString("a comment")
+                let comment = Value.ofString(.String, text)
                 try .setField(owner, prim, property, "comment", comment)
                 continue
             }
@@ -632,10 +633,12 @@ private impl TextReader
             setEdit(ref .layer.prims[prim].payloads, edit, try .readReferences())
 
         case "inherits":
-            setEdit(ref .layer.prims[prim].inherits, edit, try .readPaths(.anchorOf(prim), onlyPrims: true))
+            let anchor = .anchorOf(prim)
+            setEdit(ref .layer.prims[prim].inherits, edit, try .readPaths(anchor, onlyPrims: true))
 
         case "specializes":
-            setEdit(ref .layer.prims[prim].specializes, edit, try .readPaths(.anchorOf(prim), onlyPrims: true))
+            let anchor = .anchorOf(prim)
+            setEdit(ref .layer.prims[prim].specializes, edit, try .readPaths(anchor, onlyPrims: true))
 
         case "variantSets":
             let names = try .readStrings("a variant set name")
@@ -659,7 +662,8 @@ private impl TextReader
             }
 
         case "relocates":
-            try .setField(.Prim, prim, 0, "relocates", try .readRelocates(.anchorOf(prim)))
+            let anchor = .anchorOf(prim)
+            try .setField(.Prim, prim, 0, "relocates", try .readRelocates(anchor))
 
         default:
             return false
@@ -857,7 +861,8 @@ private impl TextReader
             entry.name     = try .scanner.readString("a substitution")
             entry.typeName = "string"
             try .scanner.require(':', "substitutions")
-            entry.value = Value.ofString(.String, try .scanner.readString("a substitution"))
+            let target = try .scanner.readString("a substitution")
+            entry.value = Value.ofString(.String, target)
             result.entries.add(#move entry)
             if not try .scanner.accept(',')
             {
@@ -1103,7 +1108,8 @@ private impl TextReader
             let isGiven = try .scanner.accept('=')
             if isGiven and isRelationship
             {
-                let targets = try .readPaths(.anchorOf(prim))
+                let anchor  = .anchorOf(prim)
+                let targets = try .readPaths(anchor)
                 setEdit(ref .layer.prims[prim].properties[index].targets, edit, #move targets)
             }
             else if isGiven
@@ -1114,7 +1120,8 @@ private impl TextReader
 
         case "connect":
             try .scanner.require('=', "a connection")
-            let targets = try .readPaths(.anchorOf(prim))
+            let anchor  = .anchorOf(prim)
+            let targets = try .readPaths(anchor)
             setEdit(ref .layer.prims[prim].properties[index].targets, edit, #move targets)
 
         case "timeSamples":

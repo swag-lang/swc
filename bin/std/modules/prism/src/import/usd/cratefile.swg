@@ -217,7 +217,7 @@ impl CrateFile
         {
             result.reserve(count)
             result.count = count
-            try decodeIntegers!{u32}(result.storage(), count, source)
+            try decodeIntegers!{u32}(result.toSlice(), source)
         }
 
         return result
@@ -1001,14 +1001,14 @@ impl CrateFile
 
         result.reserve(count * size)
         result.count = count * size
-        let target = result.storage()
+        let target = result.toSlice()
         switch layout.kind
         {
-        case .Int, .UInt:     try decodeIntegers!{u32}(cast([*] u32, target), count, try .integerSource(ref cursor, count, 4))
-        case .Int64, .UInt64: try decodeIntegers!{u64}(cast([*] u64, target), count, try .integerSource(ref cursor, count, 8))
-        case .Half:           try .compressedFloats!{u16}(cast([*] u16, target), count, ref cursor, layout.kind)
-        case .Float:          try .compressedFloats!{u32}(cast([*] u32, target), count, ref cursor, layout.kind)
-        default:              try .compressedFloats!{u64}(cast([*] u64, target), count, ref cursor, layout.kind)
+        case .Int, .UInt:     try decodeIntegers!{u32}(writableScalarsOf!{u32}(target), try .integerSource(ref cursor, count, 4))
+        case .Int64, .UInt64: try decodeIntegers!{u64}(writableScalarsOf!{u64}(target), try .integerSource(ref cursor, count, 8))
+        case .Half:           try .compressedFloats!{u16}(writableScalarsOf!{u16}(target), ref cursor, layout.kind)
+        case .Float:          try .compressedFloats!{u32}(writableScalarsOf!{u32}(target), ref cursor, layout.kind)
+        default:              try .compressedFloats!{u64}(writableScalarsOf!{u64}(target), ref cursor, layout.kind)
         }
 
         return result
@@ -1028,9 +1028,9 @@ impl CrateFile
 
     // Reads floating-point numbers, of which `Bits` is the bit pattern, stored as integers when
     // they all are, or as indices in a table of the few values they have.
-    #[Swag.Safety(.BoundCheck, false)]
-    private mtd const compressedFloats!{Bits}(target: [*] Bits, count: u64, cursor: *CrateCursor, kind: ComponentKind) fail
+    private mtd const compressedFloats!{Bits}(target: [..] Bits, cursor: *CrateCursor, kind: ComponentKind) fail
     {
+        let count  = target.count
         let coding = try cursor.read!{u8}()
         if coding == 'i'
         {
@@ -1038,10 +1038,10 @@ impl CrateFile
             var integers: Array!{s32}
             integers.reserve(count)
             integers.count = count
-            try decodeIntegers!{u32}(cast([*] u32, integers.storage()), count, source)
-            for index in count
+            try decodeIntegers!{u32}(cast([..] u32, integers.toSlice()), source)
+            for integer, index in integers
             {
-                let number = cast(f64, integers.storage()[index])
+                let number = cast(f64, integer)
                 switch kind
                 {
                 case .Half:  target[index] = cast #wrap(Bits, floatToHalf(cast(f32, number)))
@@ -1059,15 +1059,14 @@ impl CrateFile
         }
 
         let tableCount = cast(u64, try cursor.read!{u32}())
-        let table      = cast([*] const Bits, (try cursor.take(tableCount * #sizeof(Bits))).buffer)
+        let table      = scalarsOf!{Bits}(try cursor.take(tableCount * #sizeof(Bits)))
         let source     = try .integerSource(cursor, count, 4)
         var indices: Array!{u32}
         indices.reserve(count)
         indices.count = count
-        try decodeIntegers!{u32}(indices.storage(), count, source)
-        for index in count
+        try decodeIntegers!{u32}(indices.toSlice(), source)
+        for slot, index in indices
         {
-            let slot = indices.storage()[index]
             if slot >= tableCount
             {
                 fail invalidError("USD crate compressed array has the entry % in a table of %", slot, tableCount)

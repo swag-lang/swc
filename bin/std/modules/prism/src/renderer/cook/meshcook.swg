@@ -264,9 +264,7 @@ impl MeshCook
         var writer = .packWriter(cooked, dag)
         if not context.isCancelled()
         {
-            // Bind the receipt first: assigned straight from the call, it would never be dropped.
-            let publication = cache.enqueuePublication(cooker(), .key, ref writer, context)
-            context.publication = publication
+            context.publication = cache.enqueuePublication(cooker(), .key, ref writer, context)
         }
     }
 

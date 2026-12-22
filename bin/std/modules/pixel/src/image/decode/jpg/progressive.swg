@@ -1,6 +1,6 @@
 //! Format: Joint Photographic Experts Group (JPEG) decoder component.
-//! Supported: Baseline and progressive Huffman-coded grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
-//! Not supported: Arithmetic coding, lossless JPEG, and unsupported chroma sampling layouts.
+//! Supported: Sequential, progressive and lossless grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
+//! Not supported: Arithmetic-coded lossless and hierarchical JPEG, and unsupported chroma sampling layouts.
 //! Role: This file owns progressive scan coefficient refinement.
 //
 #global namespace Jpg
@@ -139,6 +139,20 @@ impl Decoder
 
         deref present = mask
         return true
+    }
+
+    // Decodes the AC coefficients of a block that a sequential scan stores after its DC coefficient.
+    private mtd decodeSequentialAc(component: u32, column, row: s32) fail
+    {
+        let plane = .coefficientPlane(component)
+        let block = cast(u64, row) * cast(u64, plane.blockNumX) + cast(u64, column)
+        .spectralStart = 1
+        defer .spectralStart = 0
+        let decoded = .decodeBlockAcFirst(plane.values.storage() + block * 64, ref plane.nonzeroAc.storage()[block], ref .h[.compAcTab[component]])
+        if not decoded or .eobRun
+        {
+            fail InvalidFormatError{"decode error"}
+        }
     }
 
     #[Swag.Inline]
@@ -328,6 +342,10 @@ impl Decoder
                     else
                     {
                         .decodeBlockDcFirst(componentId, blkX, blkY)
+                        if .sequentialFlag
+                        {
+                            try .decodeSequentialAc(componentId, blkX, blkY)
+                        }
                     }
 
                     if .compsInScan == 1
@@ -389,6 +407,12 @@ impl Decoder
     // Decodes the entropy-coded data of the current scan.
     mtd decodeProgressiveScan() fail
     {
+        if .arithmeticFlag
+        {
+            try .decodeArithmeticScan()
+            return
+        }
+
         let refinementScan = .successiveHigh != 0
         if .spectralStart == 0
         {

@@ -141,25 +141,35 @@ private impl ObjectIsolation
         }
     }
 
+    // Keeps `material` and those of `variants`, and gives them their new indices. Returns whether there
+    // is a variant.
+    mtd takeLook(material: *u32, variants: *Array!{VariantMaterial})->bool
+    {
+        if deref material != NoMaterial
+        {
+            deref material = .materials.keep(deref material)
+        }
+
+        for ref mapping in variants where mapping.material != NoMaterial
+        {
+            mapping.material = .materials.keep(mapping.material)
+        }
+
+        return not variants.isEmpty()
+    }
+
     mtd takeMesh()
     {
         var mesh       = .source.meshes[.source.nodes[.object].mesh]
         var hasVariant = false
         for ref primitive in mesh.primitives
         {
-            if primitive.material != NoMaterial
-            {
-                primitive.material = .materials.keep(primitive.material)
-            }
+            hasVariant = .takeLook(ref primitive.material, ref primitive.variants) or hasVariant
+        }
 
-            for ref mapping in primitive.variants
-            {
-                hasVariant = true
-                if mapping.material != NoMaterial
-                {
-                    mapping.material = .materials.keep(mapping.material)
-                }
-            }
+        for ref marks in mesh.marks
+        {
+            hasVariant = .takeLook(ref marks.material, ref marks.variants) or hasVariant
         }
 
         .result.meshes.add(#move mesh)

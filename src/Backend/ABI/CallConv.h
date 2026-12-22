@@ -27,6 +27,10 @@ struct StructArgPassingInfo
 struct StructReturnPassingInfo
 {
     uint64_t passByValueSizeMask = 0;
+
+    // A value with a lifecycle hook returns through caller storage whatever its size: a hook
+    // needs an address, and the caller owns, moves or drops the result where it lives.
+    bool passLifecycleByReference = false;
 };
 
 struct AlignedCallStack

@@ -53,7 +53,10 @@ frequencies of color channels, by an amount that `dwaLevel` sets, and keep alpha
 
 The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.jpe`,
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file
-loads as one stored JPEG image with its stereo layout intact. The TGA decoder also
+loads as one stored JPEG image with its stereo layout intact. JPEG scans can use Huffman or
+arithmetic coding, and can hold the color components together or apart. Twelve-bit JPEG and
+lossless JPEG of nine to sixteen bits return `Gray16` or `RGB16`, with the range of their samples
+scaled to sixteen bits. TIFF strips and tiles can hold these frames too. The TGA decoder also
 accepts `.icb`, `.vda`, and `.vst`.
 [[Pixel.Jpg.EncodeOptions]] writes 8-bit grayscale and RGB JPEG. Set
 `progressive` to write the DC scan first and one AC scan per component.

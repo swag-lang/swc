@@ -452,3 +452,29 @@ func skinned(scene: Scene, vertex: u64)->Vector3
         requireNear(read.lights[0].intensity, 0.1, 1e-4)
     }
 }
+
+// Points and lines are written as `Points` and `BasisCurves`, which a scene reads back as shapes of
+// their width, and pixels, which USD has no unit for, are left out.
+#test
+{
+    var scene: Scene
+    scene.materials.add(Material{name: "Ink", baseColor: {0, 0.5, 1, 1}, metallic: 0})
+    var drawing = Mesh{name: "Drawing"}
+    var path    = linesOf([Vector3{0, 0, 0}, Vector3{2, 0, 0}, Vector3{2, 1, 0}], [0_u32, 1, 1, 2], 0)
+    path.size = 0.02
+    path.unit = .Scene
+    drawing.marks.add(path)
+    path.kind = .Points
+    path.indices.clear()
+    drawing.marks.add(#move path)
+    scene.meshes.add(#move drawing)
+    discard addNode(ref scene, Usd.NoNode, Node{name: "Holder", mesh: 0})
+    for format in [Usd.FileFormat.Text, .Crate]
+    {
+        let read = roundTripUsd(scene, format)
+        Swag.require(read.meshes.count == 2 and read.triangleCount() > 0)
+        let bounds = read.bounds()
+        Swag.require(bounds.min.distanceTo({0, 0, 0}) < 0.03 and bounds.max.distanceTo({2, 1, 0}) < 0.03)
+        Swag.require(read.materials[read.meshes[0].primitives[0].material].name == "Ink")
+    }
+}

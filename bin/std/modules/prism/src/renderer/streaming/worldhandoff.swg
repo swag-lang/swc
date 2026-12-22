@@ -54,6 +54,7 @@ internal struct WorldChanges
     materialRevision:  u64
     placementRevision: u64     // Revisions of the source once the packet is applied.
     depthRevision:     u64
+    instancesRevision: u64
     lightingRevision:  u64
     logOrigin:         u64             // Change log of the source the entries belong to.
     logStart:          u64             // First serial the log of `world` answers for, when `full`.
@@ -111,6 +112,7 @@ internal impl WorldChanges
 
         .placementRevision = source.placementRevision
         .depthRevision     = source.depthRevision
+        .instancesRevision = source.instancesRevision
         .lightingRevision  = source.lightingRevision
     }
 
@@ -153,6 +155,7 @@ internal impl WorldChanges
 
         target.placementRevision = .placementRevision
         target.depthRevision     = .depthRevision
+        target.instancesRevision = .instancesRevision
         target.lightingRevision  = .lightingRevision
         target.continueChanges(.logOrigin, .logFirst, .log.toSlice())
     }

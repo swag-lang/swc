@@ -70,8 +70,9 @@ out. [[Prism.Usd.save]] writes a scene of any origin as a USD text, binary or pa
 
 OBJ, STL and PLY leave out faces without area and cut polygons of any shape into triangles. Vertex
 and facet colors are read as sRGB. Colored and textured parts get a material that is no metal. A
-mesh without normals is shaded flat. A cloud of points is drawn as a small tetrahedron on each
-one, sized from the spacing of the cloud, because a scene holds triangles only.
+mesh without normals is shaded flat. A cloud of colored points is drawn as points, and one without
+colors as a small lit tetrahedron on each point, sized from the spacing of the cloud, since points
+of one color would show no relief.
 
 STL imports binary and ASCII files with one unshared vertex per corner. Each `solid` of a text file
 becomes a named mesh. The facet normal is kept when it agrees with the winding, which decides the
@@ -84,7 +85,8 @@ model. A `range_grid` becomes a surface, open where the depth jumps. Vertices wi
 is not finite are left out. A Gaussian splat file shows the colored centres of its splats.
 
 OBJ imports each object as a named mesh, or each group when the file names no object. Smoothing
-groups give the normals the file does not have. A file without faces shows its vertices. Prism
+groups give the normals the file does not have. Its points and lines stay with the object and the
+material they follow, and a file that draws nothing shows its vertices. Prism
 converts OBJ texture coordinates to its top-origin convention.
 
 MTL materials keep the geometry usable: a library, a map or a value that cannot be read is left
@@ -116,14 +118,17 @@ and is listed in [[Prism.Scene.ignoredExtensions]]. Objects of type `other` are 
 that requires another extension is refused; an optional one is skipped and listed there too.
 
 FBX imports binary files of either byte order and ASCII files, of versions 6.0 to 7.7: the model
-hierarchy with its pivots, polygon meshes with their smoothing groups and tangents, Lambert, Phong
+hierarchy with its pivots, polygon meshes with their smoothing groups and tangents, lines, Lambert, Phong
 and common physically based materials, embedded or neighboring textures, skins, blend shapes with
 their shapes in between, animation stacks with their layers and repeated curves, cameras and
 lights. Of the levels of detail of a group, those the file shows stay visible, or the first one.
 NURBS surfaces, patches and area lights are not read.
 
-A scene draws triangles only. The point and line primitives of glTF, OBJ and FBX files are left out and
-counted in [[Prism.Scene.skippedPrimitives]].
+Points and lines sit beside the triangles of a mesh, in [[Prism.Mesh.marks]]. Each
+[[Prism.MarkSet]] is drawn with one material and optional colors, at a size in pixels or in scene
+units. Marks follow the node of their mesh, its visibility and its material variants, and are
+picked like surfaces. They are not lit, cast no shadow and do not show in ray-traced reflections. The curves
+of OBJ and FBX files are left out and counted in [[Prism.Scene.skippedPrimitives]].
 
 ## Show the settings of a view
 

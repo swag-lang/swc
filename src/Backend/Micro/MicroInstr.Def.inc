@@ -975,7 +975,8 @@ SWC_MICRO_INSTR_DEF(
 // register allocator was spilling in vectorized ChaCha rounds. VEX names the
 // destination separately. Layout [dst, src, opBits, microOp, imm]. Created
 // after register allocation by the post-RA peephole, like the three-operand
-// arithmetic form; nothing before then emits this opcode.
+// arithmetic form; nothing before then emits this opcode. The integer multiply
+// writes the CPU flags; the rotate and the packed shifts leave them alone.
 SWC_MICRO_INSTR_DEF(
     OpBinaryRegRegImm,
     MicroInstrDef{
@@ -983,7 +984,7 @@ SWC_MICRO_INSTR_DEF(
         .special               = MicroInstrRegSpecial::None,
         .microOpIndex          = 3,
         .callConvIndex         = 0,
-        .flags                 = MicroInstrFlagsE::Zero,
+        .flags                 = MicroInstrFlagsE::DefinesCpuFlags,
         .memBaseOperandIndex   = 0,
         .memOffsetOperandIndex = 0,
         .opBitsMask            = (1 << 2),

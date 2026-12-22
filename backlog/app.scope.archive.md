@@ -219,3 +219,26 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 - Done when: each variant extracts bytes whose recorded checksum matches, or reports the exact
   missing feature before extraction.
 - Related: app.scope.archive.001, app.scope.archive.005, std.core.062
+
+### app.scope.archive.014 — Explore embedded items through the standard viewers
+
+- Evidence: Explorer already has a listing and on-demand materialization path for archives.
+  The Binary viewer separately enumerates SCC manifest entries and chunks, previews some
+  capture image chunks, and reports PE resources. These contents have no shared navigation
+  or viewer handoff. An archive member opened in Scope also needs a source identity that
+  survives opening it in a separate tab and returning to its parent.
+- Next: define a read-only Explorer source with a revisioned source identity, stable child
+  identifiers, display names, content type, and capabilities. Move the archive adapter to
+  that boundary first. Use the same entry actions for listing, opening, copying and exporting
+  where applicable. Give viewers seekable content when the source provides it and keep the
+  archive and member path in navigation history. Materialize a managed copy for an explicit
+  external action that needs a filesystem path. Add SCC entries keyed by manifest references
+  and chunk identifiers.
+  Expose PE icon groups as ICO entries with their image variants using the existing PE
+  resource reader. [Microsoft icon resources](https://learn.microsoft.com/en-us/windows/win32/menurc/resource-file-formats#cursor-and-icon-resources)
+  Reuse ISO directory browsing and evaluate read-only VHD and NTFS adapters at the same
+  boundary. Expose a document package by choice while keeping its normal viewer available.
+- Done when: one walkthrough opens a ZIP member, a DOCX image with its EXIF and GPS metadata
+  when present, an SCC item, a PE icon and a file inside a disk image in their standard viewers.
+  The breadcrumb and Back follow the same nested route, including across tabs. Reading does
+  not require an extraction step. Export and external opening follow each source's capabilities.

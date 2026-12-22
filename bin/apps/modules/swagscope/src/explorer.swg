@@ -175,6 +175,7 @@ struct ExplorerTemporary
     title:   String
     archive: String
     child:   Viewers.Archive.VirtualChild
+    external: bool    // An external application may still need the prepared copy.
 }
 
 // Owns exploration independently of the file currently being viewed.
@@ -266,6 +267,7 @@ struct Explorer
     selected:              u64                   = Swag.U64.Max
     visibleFiles:          Array!{String}
     pendingOpen:           u64                   = Swag.U64.Max
+    pendingOpenAction:     maybe WndId
     temporaryFiles:        Array!{ExplorerTemporary}
     cached:                Array!{u64}
     sortColumn:            u32
@@ -1469,6 +1471,8 @@ impl Explorer
         {
             return
         }
+        let revision = .listingRevision
+        let selected = .selected
 
         with var options: FileDlgOptions
         {
@@ -1479,6 +1483,10 @@ impl Explorer
 
         let dialog = FileDlg.create(unwrap .window.surface, options)
         if dialog.doModal() != Dialog.BtnOk
+        {
+            return
+        }
+        if .listingRevision != revision or (not all and .selected != selected)
         {
             return
         }
@@ -2302,7 +2310,8 @@ impl Explorer
             return
         }
 
-        let entry        = ref .entries[.shown[row]]
+        let index        = .shown[row]
+        let entry        = ref .entries[index]
         let path         = String.from(entry.path)
         let directory    = entry.directory
         let nativeFolder = directory and not .listing.isArchive and not .listing.isFileStore
@@ -2333,9 +2342,8 @@ impl Explorer
 
         if .listing.isArchive
         {
-            let archive  = .logicalPath(.listing.path)
-            let location = Format.toString("%/%", archive, path)
-            .window.showLocationMenu(location, position, directory: false, archive: .nativeArchivePath())
+            let menu = .createArchiveEntryMenu(index)
+            discard menu.doModal(position, autoDestroy: true)
         }
         else if directory
         {
@@ -3658,7 +3666,7 @@ impl Explorer
         for index in reversed(.temporaryFiles.count)
         {
             let file = ref .temporaryFiles[index]
-            if .retainsPreview(file.file)
+            if file.external or .retainsPreview(file.file)
             {
                 continue
             }
@@ -3765,7 +3773,7 @@ impl Explorer
         .activate(.selected)
     }
 
-    mtd isReaderEntry(index: u64)->bool
+    mtd const isReaderEntry(index: u64)->bool
     {
         let entry = ref .entries[index]
         return not entry.directory and not entry.archiveLink and not .listing.archive.isDebian()
@@ -3798,7 +3806,8 @@ impl Explorer
     mtd openArchiveReader(index: u64, fileStep = false)
     {
         .window.queueArchiveMember(.readerEntryPath(index), fileStep)
-        .pendingOpen = index
+        .pendingOpen       = index
+        .pendingOpenAction = null
         .requestPreview()
     }
 
@@ -4141,7 +4150,9 @@ impl Explorer
             return false
         }
 
+        preview.openAction  = opening ? .pendingOpenAction : null
         .pendingOpen        = Swag.U64.Max
+        .pendingOpenAction  = null
         preview.path        = entry.path
         preview.mediaFile   = entry.albumTrack
         preview.musicArtwork = .showsMusicArtwork() or not entry.albumTrack.isEmpty()
@@ -4413,6 +4424,7 @@ impl IWnd for Explorer
                         file: #move preview.temporary,
                         title: title,
                         archive: archive,
+                        external: preview.openAction != null,
                         child: {
                             path: path,
                             parentPath: String.from(parent),
@@ -4441,7 +4453,18 @@ impl IWnd for Explorer
 
                     if preview.opening
                     {
-                        if preview.error.isEmpty() and extracted
+                        if let action = preview.openAction
+                        {
+                            if preview.error.isEmpty() and extracted
+                            {
+                                .window.runFileAction(action, .temporaryFiles.back().file)
+                            }
+                            else
+                            {
+                                .setStatus(preview.error)
+                            }
+                        }
+                        else if preview.error.isEmpty() and extracted
                         {
                             .window.finishArchiveMember(.temporaryFiles.back().file)
                         }

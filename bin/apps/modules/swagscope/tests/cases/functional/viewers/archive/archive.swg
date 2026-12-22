@@ -48,6 +48,52 @@ func writeZipFixture()->String
     return path
 }
 
+// Archive member actions open that member through the ordinary reader.
+#test
+{
+    let path = writeZipFixture()
+    defer discard catch File.delete(path)
+    var host: Testing.HeadlessHost
+    host.setup(920, 680)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(path)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    explorer.navigate(path, "docs/")
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.shown.count == 1 and explorer.entries[explorer.shown[0]].name == "readme.txt")
+
+    var handled: bool
+    host.app.sigFrame += func|host = ref host, ref handled|(_)
+    {
+        if let menu = host.capturedPopupMenu() where not handled
+        {
+            let expected = [ViewerCommands.OpenChosen, ViewerCommands.OpenDefault, ViewerCommands.OpenWith,
+                            ViewerCommands.RevealArchive, ViewerCommands.CopyPath, ViewerCommands.CopyName, ViewerCommands.ExtractChosen]
+            var index: u64
+            for item in menu.items where item and item.id and not item.separator
+            {
+                Swag.require(index < expected.count and item.id == expected[index] and not item.disabled)
+                index += 1
+            }
+            Swag.require(index == expected.count)
+            handled = true
+            Swag.require(host.clickPopupMenuItem(ViewerCommands.OpenChosen))
+        }
+    }
+
+    explorer.showEntryMenu(0, explorer.surfaceRect().center())
+    host.app.sigFrame.clear()
+    Swag.require(handled)
+    host.pump()
+    completeArchiveMemberOpen(ref host, explorer)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.currentView and not window.isExploring())
+    Swag.require(window.logicalFile() == Format.toString("%/docs/readme.txt", path))
+    Swag.require((expect File.readAllText(window.currentFile)) == "Archive preview through the text viewer.\n")
+}
+
 func buildZipLinkFixture()->Array!{u8}
 {
     var entries: [3] ZipFixtureEntry

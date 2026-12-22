@@ -233,6 +233,11 @@ func openArchiveMember(host: *Testing.HeadlessHost, explorer: *Explorer, index: 
 {
     explorer.grid.select(index)
     explorer.activate(index)
+    completeArchiveMemberOpen(host, explorer)
+}
+
+func completeArchiveMemberOpen(host: *Testing.HeadlessHost, explorer: *Explorer)
+{
     for 16
     {
         let waitingForPreviews = explorer.pendingOpen != Swag.U64.Max

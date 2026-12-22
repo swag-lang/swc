@@ -420,17 +420,56 @@ impl ViewerWindow
         return menu
     }
 
-    internal mtd addFileActions(menu: *MenuCtrl)
+    internal mtd addFileActions(menu: *MenuCtrl, archiveMember = false)
     {
         bindPathMenu(menu)
         let texts = appStrings()
-        .addOpenItemAction(menu)
+        if archiveMember
+        {
+            .addPathAction(menu, texts.cmd_OpenChosen, ViewerCommands.OpenChosen)
+        }
+        else
+        {
+            .addOpenItemAction(menu)
+        }
         .addPathAction(menu, texts.ui_MenuOpenDefault, ViewerCommands.OpenDefault)
         .addPathAction(menu, texts.ui_MenuOpenWith, ViewerCommands.OpenWith)
-        .addPathAction(menu, texts.ui_MenuLocate, ViewerCommands.Locate)
+        if archiveMember
+        {
+            .addPathAction(menu, texts.explore_RevealArchive, ViewerCommands.RevealArchive)
+        }
+        else
+        {
+            .addPathAction(menu, texts.ui_MenuLocate, ViewerCommands.Locate)
+        }
         menu.addSeparator()
         .addPathAction(menu, texts.ui_MenuCopyPath, ViewerCommands.CopyPath)
         .addPathAction(menu, texts.ui_MenuCopyName, ViewerCommands.CopyName)
+    }
+
+    internal mtd createArchiveEntryActionsMenu(readable, extract: bool, openName: string)->*MenuCtrl
+    {
+        let menu = MenuCtrl.createPopup(me, owner: me)
+        let texts = appStrings()
+        if readable
+        {
+            .addFileActions(menu, archiveMember: true)
+        }
+        else
+        {
+            bindPathMenu(menu)
+            .addPathAction(menu, openName, ViewerCommands.OpenChosen)
+            .addPathAction(menu, texts.explore_RevealArchive, ViewerCommands.RevealArchive)
+            menu.addSeparator()
+            .addPathAction(menu, texts.ui_MenuCopyPath, ViewerCommands.CopyPath)
+            .addPathAction(menu, texts.ui_MenuCopyName, ViewerCommands.CopyName)
+        }
+        if extract
+        {
+            menu.addSeparator()
+            menu.addItem(texts.cmd_Extract, ViewerCommands.ExtractChosen, .commandGlyph(.Download), disabled: .explorer!.extraction.started)
+        }
+        return menu
     }
 
     internal mtd addLocationActions(menu: *MenuCtrl, directory, archive: bool)

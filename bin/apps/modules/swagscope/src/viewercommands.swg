@@ -1229,6 +1229,8 @@ impl ViewerWindow
         let browsing  = .isExploring()
         let places    = browsing and .explorer!.showingPlaces()
         let exploring = browsing and not places
+        let archiveEntry = exploring and .explorer!.hasArchiveEntry(.explorer.selected)
+        let archiveExternal = archiveEntry and .explorer!.archiveEntryCanOpenExternally(.explorer.selected)
         let compare   = .lineComparison() != null
         let search    = compare or (.activeChoiceIndex < .instances.count and .instances[.activeChoiceIndex].revealMatch != null)
         let canFilter = not compare and
@@ -1368,27 +1370,27 @@ impl ViewerWindow
         case ViewerCommands.OpenDefault:
             name   = texts.ui_MenuOpenDefault
             icon   = .commandGlyph(pathActionGlyph(evt.id))
-            hidden = .fileActionPath().count == 0
+            hidden = .fileActionPath().count == 0 and not archiveExternal
 
         case ViewerCommands.OpenWith:
             name   = texts.ui_MenuOpenWith
             icon   = .commandGlyph(pathActionGlyph(evt.id))
-            hidden = .fileActionPath().count == 0
+            hidden = .fileActionPath().count == 0 and not archiveExternal
 
         case ViewerCommands.Locate:
-            name   = texts.ui_MenuLocate
-            icon   = .commandGlyph(pathActionGlyph(evt.id))
-            hidden = .fileActionPath().count == 0
+            name   = archiveEntry ? texts.explore_RevealArchive : texts.ui_MenuLocate
+            icon   = .commandGlyph(pathActionGlyph(archiveEntry ? ViewerCommands.RevealArchive : evt.id))
+            hidden = .fileActionPath().count == 0 and not archiveEntry
 
         case ViewerCommands.CopyPath:
             name   = texts.ui_MenuCopyPath
             icon   = .commandGlyph(pathActionGlyph(evt.id))
-            hidden = .fileActionPath().count == 0
+            hidden = .fileActionPath().count == 0 and not archiveEntry
 
         case ViewerCommands.CopyName:
             name   = texts.ui_MenuCopyName
             icon   = .commandGlyph(pathActionGlyph(evt.id))
-            hidden = .fileActionPath().count == 0
+            hidden = .fileActionPath().count == 0 and not archiveEntry
 
         case ViewerCommands.Forget:
             name   = texts.ui_MenuForget
@@ -2148,7 +2150,14 @@ impl ViewerWindow
 
         case ViewerCommands.OpenDefault, ViewerCommands.OpenWith,
              ViewerCommands.Locate, ViewerCommands.CopyPath, ViewerCommands.CopyName:
-            .runFileAction(id, .fileActionPath())
+            if let explorer = .explorer where .isExploring() and explorer.hasArchiveEntry(explorer.selected)
+            {
+                explorer.runArchiveEntryAction(id, explorer.selected)
+            }
+            else
+            {
+                .runFileAction(id, .fileActionPath())
+            }
 
         case ViewerCommands.Forget where hasFile:
             .historyWindow().forgetRecent(.currentFile.toString())
@@ -2623,6 +2632,18 @@ impl ViewerWindow
         if arguments.count == 1 and not CommandLine.isOption(arguments[0], {})
         {
             return .runCommand(id, arguments[0])
+        }
+
+        if isArchiveEntryAction(id) and
+           (arguments[0] == "--member" or Utf8.startsWith(arguments[0], "--member="))
+        {
+            var options: ArchiveEntryOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            if .isExploring()
+            {
+                .explorer!.runArchiveEntryAction(id, ref options)
+            }
+            return true
         }
 
         if id == ViewerCommands.OpenPlace or id == ViewerCommands.PinFolder

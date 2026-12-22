@@ -383,6 +383,7 @@ struct ExplorerPreview
     index:           u64
     generation:      u64
     opening:         bool
+    openAction:      maybe WndId    // External launch to perform on the Explorer's thread.
     recentFile:      bool     // Home already knows this path is a file.
     cachedOnly:      bool     // Reads the last local preview without opening the source.
     online:          bool     // Resolves final artwork before an eligible film is published.

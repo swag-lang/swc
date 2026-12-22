@@ -1,5 +1,5 @@
-//! Format: VP9 intra picture uncompressed decode header and tile layout.
-//! Role: Separates the compressed header and tile partitions and reads the key-picture coding state.
+//! Format: VP9 uncompressed decode header after the picture dimensions.
+//! Role: Reads the coding state of a frame and separates its compressed header from its tile partitions.
 //
 #global namespace Vp9
 #global internal
@@ -42,9 +42,21 @@ struct Segmentation
     features:       [8, 4] SegmentFeature     // Segment by quantizer, filter, reference and skip.
 }
 
-struct KeyFrameLayout
+// The interpolation a frame selects for its blocks, in the order the block syntax codes them.
+enum Interpolation: u8
+{
+    Regular
+    Smooth
+    Sharp
+    Bilinear
+    Switchable     // Each block codes one of the three eight-tap filters.
+}
+
+struct FrameLayout
 {
     header:              ParsedFrameHeader
+    interpolation:       Interpolation
+    highPrecisionMotion: bool
     refreshFrameContext: bool
     frameParallel:       bool
     frameContextIndex:   u8
@@ -57,7 +69,7 @@ struct KeyFrameLayout
     compressedSize:      u64
 }
 
-impl KeyFrameLayout
+impl FrameLayout
 {
     mtd const tileCursor()->TileCursor => TileCursor{offset: .compressedOffset + .compressedSize,
                                                      remaining: .tileColumns * .tileRows}
@@ -69,9 +81,10 @@ private func readSigned(bits: *BitReader, width: u32)->s16 fail
     return try bits.read(1) ? -value : value
 }
 
-private func readLoopFilter(bits: *BitReader)->LoopFilter fail
+// Filter deltas persist from the preceding frame wherever the header does not replace them.
+private func readLoopFilter(bits: *BitReader, prior: *const LoopFilter)->LoopFilter fail
 {
-    var result: LoopFilter
+    var result = deref prior
     result.level        = cast(u8, try bits.read(6))
     result.sharpness    = cast(u8, try bits.read(3))
     result.deltaEnabled = try bits.read(1) != 0
@@ -113,9 +126,11 @@ private func readQuantization(bits: *BitReader)->Quantization fail
     return result
 }
 
-private func readSegmentation(bits: *BitReader)->Segmentation fail
+// Segment features persist from the preceding frame until a header replaces the whole set. The
+// probabilities of the map only apply to the frame that carries them.
+private func readSegmentation(bits: *BitReader, prior: *const Segmentation)->Segmentation fail
 {
-    var result: Segmentation
+    var result = Segmentation{absolute: prior.absolute, features: prior.features}
     result.enabled = try bits.read(1) != 0
     if not result.enabled
     {
@@ -153,6 +168,7 @@ private func readSegmentation(bits: *BitReader)->Segmentation fail
     }
 
     result.absolute = try bits.read(1) != 0
+    result.features = Segmentation{}.features
     const Widths = [8_u32, 6, 2, 0]
     for segment in 8_u64
     {
@@ -169,7 +185,7 @@ private func readSegmentation(bits: *BitReader)->Segmentation fail
     return result
 }
 
-func parseKeyFrameLayout(bytes: [..] const u8)->KeyFrameLayout fail
+func parseKeyFrameLayout(bytes: [..] const u8)->FrameLayout fail
 {
     var bits   = BitReader{bytes: bytes}
     let header = try readFrameHeader(ref bits)
@@ -178,32 +194,38 @@ func parseKeyFrameLayout(bytes: [..] const u8)->KeyFrameLayout fail
         fail UnsupportedFormatError{"VP9 key picture layout needs a key picture"}
     }
 
-    return try readIntraFrameLayout(ref bits, ref header)
+    let initial = InheritedLayout{}
+    return try readIntraFrameLayout(ref bits, ref header, ref initial)
 }
 
-func readIntraFrameLayout(bits: *BitReader, header: *const ParsedFrameHeader)->KeyFrameLayout fail
+// The coding state a frame inherits from its predecessor. The default is the state after a reset.
+struct InheritedLayout
+{
+    loopFilter:   LoopFilter
+    segmentation: Segmentation
+}
+
+func readIntraFrameLayout(bits: *BitReader, header: *const ParsedFrameHeader, inherited: *const InheritedLayout)->FrameLayout fail
 {
     Swag.assert(header.kind == .Key or header.kind == .IntraOnly)
-    return try readFrameTileLayout(bits, header, header.width)
+    var layout = FrameLayout{header: deref header}
+    try readFrameTileLayout(bits, ref layout, header.width, inherited)
+    return layout
 }
 
-func readInterFrameLayout(bits: *BitReader, header: *const ParsedFrameHeader, width: u32)->{tiles: KeyFrameLayout, highPrecisionMotion: bool, switchableInterpolation: bool} fail
+func readInterFrameLayout(bits: *BitReader, header: *const ParsedFrameHeader, width: u32, inherited: *const InheritedLayout)->FrameLayout fail
 {
     Swag.assert(header.kind == .Inter)
-    let highPrecisionMotion     = try bits.read(1) != 0
-    let switchableInterpolation = try bits.read(1) != 0
-    if not switchableInterpolation
-    {
-        discard try bits.read(2)
-    }
-
-    return {tiles: (try readFrameTileLayout(bits, header, width)), highPrecisionMotion: highPrecisionMotion, switchableInterpolation: switchableInterpolation}
+    const Filters = [Interpolation.Smooth, .Regular, .Sharp, .Bilinear]
+    var layout    = FrameLayout{header: deref header}
+    layout.highPrecisionMotion = try bits.read(1) != 0
+    layout.interpolation       = try bits.read(1) ? .Switchable : Filters[try bits.read(2)]
+    try readFrameTileLayout(bits, ref layout, width, inherited)
+    return layout
 }
 
-private func readFrameTileLayout(bits: *BitReader, header: *const ParsedFrameHeader, width: u32)->KeyFrameLayout fail
+private func readFrameTileLayout(bits: *BitReader, layout: *FrameLayout, width: u32, inherited: *const InheritedLayout) fail
 {
-    var layout: KeyFrameLayout
-    layout.header = deref header
     if not layout.header.errorResilient
     {
         layout.refreshFrameContext = try bits.read(1) != 0
@@ -215,9 +237,9 @@ private func readFrameTileLayout(bits: *BitReader, header: *const ParsedFrameHea
     }
 
     layout.frameContextIndex = cast(u8, try bits.read(2))
-    layout.loopFilter        = try readLoopFilter(bits)
+    layout.loopFilter        = try readLoopFilter(bits, ref inherited.loopFilter)
     layout.quantization      = try readQuantization(bits)
-    layout.segmentation      = try readSegmentation(bits)
+    layout.segmentation      = try readSegmentation(bits, ref inherited.segmentation)
 
     // VP9 tiles are at most 64 superblocks wide and, except at the right edge, at least four.
     let superblockColumns = (width + 63) / 64
@@ -234,7 +256,7 @@ private func readFrameTileLayout(bits: *BitReader, header: *const ParsedFrameHea
 
     if columns > 64
     {
-        fail InvalidFormatError{"VP9 key picture exceeds 64 tile columns"}
+        fail InvalidFormatError{"VP9 frame exceeds 64 tile columns"}
     }
 
     layout.tileColumns    = columns
@@ -243,14 +265,12 @@ private func readFrameTileLayout(bits: *BitReader, header: *const ParsedFrameHea
     let padBits = cast(u32, (8 - (bits.position & 7)) & 7)
     if try bits.read(padBits)
     {
-        fail InvalidFormatError{"VP9 key picture header padding needs zero bits"}
+        fail InvalidFormatError{"VP9 frame header padding needs zero bits"}
     }
 
     layout.compressedOffset = bits.position / 8
     if not layout.compressedSize or layout.compressedSize >= bits.bytes.count - layout.compressedOffset
     {
-        fail InvalidFormatError{"VP9 key picture needs a compressed header followed by tile data"}
+        fail InvalidFormatError{"VP9 frame needs a compressed header followed by tile data"}
     }
-
-    return layout
 }

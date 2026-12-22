@@ -14,13 +14,13 @@ enum IntraTransform
     AdstAdst
 }
 
-struct KeyQuantizer
+struct BlockQuantizer
 {
     dc: s32
     ac: s32
 }
 
-func keyTransformType(mode: IntraMode, chroma: bool)->IntraTransform
+func intraTransformType(mode: IntraMode, chroma: bool)->IntraTransform
 {
     if chroma
     {
@@ -36,7 +36,7 @@ func keyTransformType(mode: IntraMode, chroma: bool)->IntraTransform
     }
 }
 
-func keyQuantizer(quantization: *const Quantization, chroma: bool)->KeyQuantizer
+func blockQuantizer(quantization: *const Quantization, chroma: bool)->BlockQuantizer
 {
     const Dc: [256] s32 = [
         4, 8, 8, 9, 10, 11, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19,
@@ -82,7 +82,7 @@ func keyQuantizer(quantization: *const Quantization, chroma: bool)->KeyQuantizer
 private func roundTransform(value: s64)->s32 => cast(s32, (value + 8192) >> 14)
 
 // A DCT with only the DC coefficient contributes the same residual to every pixel.
-func addLossyDcResidual!{Size: u32}(dst: [*] u8, stride: u32, coefficient: s32, quantizer: KeyQuantizer)
+func addLossyDcResidual!{Size: u32}(dst: [*] u8, stride: u32, coefficient: s32, quantizer: BlockQuantizer)
 {
     const Cos16 = 11585_s64
     const Shift = Size == 4 ? 4_u32 : (Size == 8 ? 5_u32 : 6_u32)
@@ -143,7 +143,7 @@ private func inverseAdstLine4(x0, x1, x2, x3: s64)->[4] s32
             roundTransform(third), roundTransform(first + second - middle)]
 }
 
-private func addLossyResidualWide4(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: KeyQuantizer, transform: IntraTransform)
+private func addLossyResidualWide4(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, transform: IntraTransform)
 {
     let horizontalAdst = transform == .DctAdst or transform == .AdstAdst
     let verticalAdst   = transform == .AdstDct or transform == .AdstAdst
@@ -229,7 +229,7 @@ private func addLossyPrediction4(residual: Simd.U32x4, pixels: [*] const u8)->Si
     return ((cast #bit(Simd.S32x4, residual) + 8) >> 4) + cast #bit(Simd.S32x4, wide)
 }
 
-func addLossyResidual4(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: KeyQuantizer, transform: IntraTransform)
+func addLossyResidual4(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, transform: IntraTransform)
 {
     const DcLane: Simd.S32x4 = [1, 0, 0, 0]
     let ac    = Simd.splat(quantizer.ac)
@@ -437,7 +437,7 @@ private func addDctPrediction8(residual0, residual1: Simd.U32x4, pixels: [*] u8)
     Simd.storeLow8(pixels, Simd.packUnsigned(words, words))
 }
 
-private func tryAddDctResidual8(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: KeyQuantizer)->bool
+private func tryAddDctResidual8(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer)->bool
 {
     const DcLane: Simd.S32x4 = [1, 0, 0, 0]
     let ac = Simd.splat(quantizer.ac)
@@ -474,7 +474,7 @@ private func tryAddDctResidual8(dst: [*] u8, stride: u32, coefficients: [*] cons
     return true
 }
 
-private func addLossyResidualWide8(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: KeyQuantizer, transform: IntraTransform)
+private func addLossyResidualWide8(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, transform: IntraTransform)
 {
     let horizontalAdst = transform == .DctAdst or transform == .AdstAdst
     let verticalAdst   = transform == .AdstDct or transform == .AdstAdst
@@ -744,7 +744,7 @@ private func tryAddDctColumns16(dst: [*] u8, stride: u32, rows: [*] const s32)->
     return true
 }
 
-func addLossyResidual16(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: KeyQuantizer, transform: IntraTransform, scan, endOfBlock: u32)
+func addLossyResidual16(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, transform: IntraTransform, scan, endOfBlock: u32)
 {
     if endOfBlock == 1 and transform == .DctDct
     {
@@ -752,7 +752,7 @@ func addLossyResidual16(dst: [*] u8, stride: u32, coefficients: [*] const s32, q
         return
     }
 
-    let activeRows     = keyCoefficientRows16(scan, endOfBlock)
+    let activeRows     = coefficientRows16(scan, endOfBlock)
     let horizontalAdst = transform == .DctAdst or transform == .AdstAdst
     let verticalAdst   = transform == .AdstDct or transform == .AdstAdst
     var rows:   [256] s32
@@ -866,7 +866,7 @@ private func inverseHybridParallel8(first, second: *[4] Simd.U32x4, adst: bool)
     }
 }
 
-private func tryAddHybridResidual8(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: KeyQuantizer, transform: IntraTransform)->bool
+private func tryAddHybridResidual8(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, transform: IntraTransform)->bool
 {
     const DcLane: Simd.S32x4 = [1, 0, 0, 0]
     let ac = Simd.splat(quantizer.ac)
@@ -917,7 +917,7 @@ private func tryAddHybridResidual8(dst: [*] u8, stride: u32, coefficients: [*] c
     return true
 }
 
-func addLossyResidual8(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: KeyQuantizer, transform: IntraTransform)
+func addLossyResidual8(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, transform: IntraTransform)
 {
     let packed = transform == .DctDct ? tryAddDctResidual8(dst, stride, coefficients, quantizer) :
                  tryAddHybridResidual8(dst, stride, coefficients, quantizer, transform)
@@ -1031,7 +1031,7 @@ private func inverseDctLine32(source: [*] const s64)->[32] s32
     return result
 }
 
-func addLossyResidual32(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: KeyQuantizer, endOfBlock: u32)
+func addLossyResidual32(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, endOfBlock: u32)
 {
     if endOfBlock == 1
     {
@@ -1042,7 +1042,7 @@ func addLossyResidual32(dst: [*] u8, stride: u32, coefficients: [*] const s32, q
     var rows:   [1024] s32
     var source: [32] s64
     let ac         = cast(s64, quantizer.ac)
-    let activeRows = keyCoefficientRows32(endOfBlock)
+    let activeRows = coefficientRows32(endOfBlock)
     for row in activeRows
     {
         let dc = cast(s64, row ? quantizer.ac : quantizer.dc)

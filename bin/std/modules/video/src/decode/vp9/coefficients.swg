@@ -6,37 +6,6 @@
 
 using Core.Math
 
-struct KeyCoefficientProbs
-{
-    values: [4] CoefficientProbabilities
-}
-
-func keyCoefficientProbs(updates: *const KeyProbabilityUpdates)->KeyCoefficientProbs
-{
-    const Defaults = [KeyCoefficientDefaults4, KeyCoefficientDefaults8, KeyCoefficientDefaults16, KeyCoefficientDefaults32]
-    var result: KeyCoefficientProbs
-    for size in min(3_u32, updates.transformMode) + 1
-    {
-        for plane in 2_u64
-        {
-            for band in 6_u64
-            {
-                for context in band ? 6_u64 : 3_u64
-                {
-                    for node in 3_u64
-                    {
-                        let probability = Defaults[size][plane, band, context, node]
-                        result.values[size][plane, band, context, node] = applyProbabilityUpdate(probability,
-                                                                                                 updates.coefficient[size, plane, 0, band, context, node])
-                    }
-                }
-            }
-        }
-    }
-
-    return result
-}
-
 // Reads a magnitude of five or more: its category, then the bits the category carries.
 //
 // These are the rare tokens, so the reader's fields make one round trip here and the common
@@ -96,7 +65,7 @@ private func readLargeMagnitude(reader: *RangeReader, pareto: [*] const u8, ener
 }
 
 // Each scan entry stores the raster position and its two energy neighbors.
-private const KeyScan16 = #run
+private const LargeScan16 = #run
 {
     const Positions: [3, 256] u8 = [
         [0, 16, 1, 32, 17, 2, 48, 33, 18, 3, 64, 34, 49, 19, 65, 80,
@@ -165,7 +134,7 @@ private const KeyScan16 = #run
 }
 
 // The inverse transform need only process rows represented by the scan prefix.
-private const KeyScan16Rows = #run
+private const LargeScan16Rows = #run
 {
     var result: [3, 256] u8
     for order in 3_u32
@@ -173,7 +142,7 @@ private const KeyScan16Rows = #run
         var rows: u8
         for index in 256_u32
         {
-            let position = KeyScan16[order, index, 0]
+            let position = LargeScan16[order, index, 0]
             rows = max(rows, (position >> 4) + 1)
             result[order, index] = rows
         }
@@ -183,10 +152,10 @@ private const KeyScan16Rows = #run
 }
 
 #[Swag.Inline]
-func keyCoefficientRows16(scan, endOfBlock: u32)->u32 => KeyScan16Rows[scan, endOfBlock - 1]
+func coefficientRows16(scan, endOfBlock: u32)->u32 => LargeScan16Rows[scan, endOfBlock - 1]
 
 // The 32x32 DCT uses the default scan with 16-bit raster indices.
-private const KeyScan32 = #run
+private const LargeScan32 = #run
 {
     const Positions: [1024] u16 = [
         0, 32, 1, 64, 33, 2, 96, 65, 34, 128, 3, 97, 66, 160, 129, 35,
@@ -272,13 +241,13 @@ private const KeyScan32 = #run
 
 // Rows outside the scan prefix are zero and need no horizontal transform.
 #[Swag.Inline]
-func keyCoefficientRows32(endOfBlock: u32)->u32 => KeyScan32[endOfBlock - 1, 3]
+func coefficientRows32(endOfBlock: u32)->u32 => LargeScan32[endOfBlock - 1, 3]
 
 // The offset of each scan position's band in one plane of the probabilities: a band holds
 // six contexts of three nodes. Larger transforms use the bands of the 4x4 one at their first
 // positions, and band 5 from position 21 onward.
 private const BandNodes = 6 * 3
-private const KeyLargeBandOffsets = #run
+private const LargeBandOffsets = #run
 {
     const Leading = [0_u8, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]
     var result: [1024] u8
@@ -290,7 +259,11 @@ private const KeyLargeBandOffsets = #run
     return result
 }
 
-func readTransformCoefficients!{Size: u32}(reader: *RangeReader, probabilities: *const CoefficientProbabilities, chroma: bool, scan: u32, initialContext: u32, coefficients: [*] s32)->u32 fail
+// Reads the coefficients of one block in raster order and returns how many positions the block scans.
+//
+// `coefficients` holds zeros on entry. `probabilities` addresses the nodes of one transform size, plane
+// kind and reference kind, and `counts` their counters when `Counting` records them for adaptation.
+func readTransformCoefficients!{Size: u32, Counting: bool}(reader: *RangeReader, probabilities: [*] const u8, counts: maybe [*] u32, scan: u32, initialContext: u32, coefficients: [*] s32)->u32 fail
 {
     const BandOffsets4 = [0_u8, 18, 18, 36, 36, 36, 54, 54, 54, 54, 72, 72, 72, 90, 90, 90]
 
@@ -361,11 +334,20 @@ func readTransformCoefficients!{Size: u32}(reader: *RangeReader, probabilities: 
     const EntrySize = Size == 32 ? 8_u32 : 3_u32
     let positions = Size == 4 ? cast([*] const u8, Scan4.buffer) :
                     (Size == 8 ? cast([*] const u8, Scan8.buffer) :
-                     (Size == 16 ? cast([*] const u8, KeyScan16.buffer) : cast([*] const u8, KeyScan32.buffer)))
+                     (Size == 16 ? cast([*] const u8, LargeScan16.buffer) : cast([*] const u8, LargeScan32.buffer)))
     let scanTable = positions + scan * Count * EntrySize
-    let bands     = Size == 4 ? BandOffsets4.buffer : KeyLargeBandOffsets.buffer
+    let bands     = Size == 4 ? BandOffsets4.buffer : LargeBandOffsets.buffer
     Swag.assert(initialContext <= 2)
-    let planeNodes = cast([*] const u8, probabilities) + (chroma ? 6 * BandNodes : 0)
+
+    // The counters follow the layout of the nodes, with five counters for three nodes.
+    #[Swag.Inline]
+    func count(counts: maybe [*] u32, nodeOffset, symbol: u32)
+    {
+        if Counting
+        {
+            counts![nodeOffset / 3 * 5 + symbol] += 1
+        }
+    }
 
     var energy: [Count] u8
 
@@ -395,12 +377,15 @@ func readTransformCoefficients!{Size: u32}(reader: *RangeReader, probabilities: 
         }
 
         let context = index ? (1 + cast(u32, energy[above]) + energy[left]) >> 1 : initialContext
-        let nodes   = planeNodes + bands[index] + 3 * context
+        let offset  = bands[index] + 3 * context
+        let nodes   = probabilities + offset
         if afterNonzero
         {
+            count(counts, offset, 4)
             try reader.decide(nodes[0])
             if not bit
             {
+                count(counts, offset, 3)
                 break
             }
         }
@@ -409,6 +394,7 @@ func readTransformCoefficients!{Size: u32}(reader: *RangeReader, probabilities: 
         if not bit
         {
             // VP9 omits EOB decisions between consecutive ZERO tokens.
+            count(counts, offset, 0)
             afterNonzero = false
             index        += 1
             continue
@@ -419,6 +405,7 @@ func readTransformCoefficients!{Size: u32}(reader: *RangeReader, probabilities: 
         var magnitude = 1_s32
         let pivot     = nodes[2]
         try reader.decide(pivot)
+        count(counts, offset, 1 + cast(u32, bit))
         if bit
         {
             let pareto = cast([*] const u8, CoefficientParetoProbs.buffer) + 8 * (cast(u32, pivot) - 1)

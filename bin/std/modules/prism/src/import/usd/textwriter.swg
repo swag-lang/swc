@@ -50,7 +50,7 @@ private func putNumbers(output: *NumberText, value: Value, layout: ElementLayout
     func putNumber(output: *NumberText, bytes: [..] const u8, kind: ComponentKind)
     {
         #[Swag.Inline]
-        func load!{T}(from: [..] const u8)->T => cast([*] const T, from[0 until #sizeof(T)].buffer)[0]
+        func load!{T}(from: [..] const u8)->T => cast([*] const T, pointerAt!{u8}(from, 0, #sizeof(T)))[0]
 
         #[Swag.Inline]
         func putSigned(output: *NumberText, value: s64)

@@ -64,17 +64,26 @@ impl NumberText
         }
     }
 
-    // Returns the storage after the text written so far.
+    // Returns the storage after the text written so far, which has to have `size` bytes.
     #[Swag.Inline]
-    private mtd room()->[..] u8
+    private mtd room(size: u64)->[*] u8
     {
-        return Swag.makeSlice(.bytes.storage() + .bytes.count, .bytes.capacity - .bytes.count)
+        #static if #safety(Swag.SafetyWhat.BoundCheck)
+        {
+            Swag.assert(.bytes.capacity - .bytes.count >= size, "number text without room")
+        }
+        else
+        {
+            discard size
+        }
+
+        return .bytes.storage() + .bytes.count
     }
 
     #[Swag.Inline]
     mtd put(byte: u8)
     {
-        .room()[0]   = byte
+        .room(1)[0]  = byte
         .bytes.count += 1
     }
 
@@ -123,7 +132,7 @@ impl NumberText
         }
 
         let count  = digits.count - start
-        let target = .room()
+        let target = .room(count)
         for index in count
         {
             target[index] = digits[start + index]
@@ -175,7 +184,7 @@ impl NumberText
         StrConv.Dtoa.appendInvariant(ref .scratch, value, 'g', precision, false)
         for bucket in .scratch
         {
-            Memory.copy(.room()[0 until bucket.count].buffer, unwrap bucket.data, bucket.count)
+            Memory.copy(.room(bucket.count), unwrap bucket.data, bucket.count)
             .bytes.count += bucket.count
         }
     }

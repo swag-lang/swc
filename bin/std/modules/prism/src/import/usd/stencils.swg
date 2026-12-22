@@ -94,11 +94,11 @@ impl Stencils
             let target = output[row * width until (row + 1) * width]
             for term in .starts[row] until .starts[row + 1]
             {
-                let weight  = weights[term]
-                let source  = cast(u64, sources[term])
-                let isInput = source < .inputCount
-                let place   = (isInput ? source : source - .inputCount) * width
-                let from    = (isInput ? values : cast([..] const f32, output))[place until place + width]
+                let weight = weights[term]
+                let source = cast(u64, sources[term])
+                let from   = source < .inputCount ?
+                             pointerAt!{f32}(values, source * width, width) :
+                             pointerAt!{f32}(output, (source - .inputCount) * width, width)
                 if width == 3
                 {
                     target[0] += from[0] * weight

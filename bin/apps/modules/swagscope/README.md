@@ -518,6 +518,16 @@ are also available.
   multi-disk archives, unsupported compression methods, oversized directories, and previews above
   256 MiB stop with an exact explanation. Nested archives use the same navigation history and
   retain their logical paths while their temporary sources remain owned by exploration.
+- `Shortcut` shows where a shortcut leads: Windows shell links (`.lnk`), internet shortcuts (`.url`,
+  `.website`), freedesktop launchers (`.desktop`) and macOS location files (`.webloc`, `.inetloc`,
+  `.fileloc`, as XML or binary property lists). The page gives the target, its arguments, starting
+  folder, shortcut key, window, icon and administrator request, then the size, dates, volume, share
+  and computer Windows recorded, and says when data follows the shortcut in its file. Reading a
+  shortcut never resolves or starts what it names. Open Target, or a press on the target, shows a
+  file or a folder in Scope and opens a web address in the browser; a target missing at its recorded
+  path is looked for at the path relative to the shortcut. A desktop entry is read in its reference
+  language, and an ANSI shell link as Windows-1252. The property store and console settings of a
+  shell link are not shown.
 - `Binary` displays a format's structure tree with field name, decoded value, file offset, and
   meaning. Its bounded 64 MiB prefix is read through a mapping and scanned pages are released from
   the process working set once the owned report is built. It recognizes Windows images, COFF and

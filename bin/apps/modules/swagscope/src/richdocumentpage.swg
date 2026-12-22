@@ -18,6 +18,9 @@ struct RichDocumentPage!{T}
     commandPrefix: String
     lensSource:    maybe func||(*RichDocumentPage!{T}, *Viewer.LensEntries)
 
+    linkHandler:  maybe HtmlLinkHandler      // Handles the links of the page before its default navigation.
+    languageHtml: maybe func(*T)->string     // Writes the page again when its own words change language.
+
     late
     {
         status:   *Label
@@ -56,7 +59,8 @@ impl IWnd for RichDocumentPage
         }
 
         let margin = .themeMetrics().floating_Inset
-        .view.margin = {margin, 0, margin, 0}
+        .view.margin      = {margin, 0, margin, 0}
+        .view.linkHandler = .linkHandler
         if .openLinks
         {
             .view.sigLinkActivated += func|page = me|(_, url)
@@ -76,6 +80,11 @@ impl IWnd for RichDocumentPage
     {
         if evt.kind == .LanguageChanged and .view
         {
+            if .languageHtml
+            {
+                .showHtml(.languageHtml(ref .document))
+            }
+
             .services.showDetails(me, .document.details())
         }
 

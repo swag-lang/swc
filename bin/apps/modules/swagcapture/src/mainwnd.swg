@@ -1158,6 +1158,11 @@ impl MainWnd
 
         .residentPanel?.close()
         .workspace = .Resident
+        if .lastInPlaceOutput == ActionInPlace.CopyAndQuit
+        {
+            .lastInPlaceOutput = ActionInPlace.Copy
+        }
+
         surface.hide()
         .saveAppState()
         let texts = appStrings()

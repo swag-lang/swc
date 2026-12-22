@@ -11,12 +11,14 @@ using Core, Gui, Pixel
     journey.setup()
     let main    = journey.main
     let surface = journey.surface
+    main.rememberInPlaceOutput(ActionInPlace.CopyAndQuit)
     main.showHub()
     let hub = unwrap main.residentPanel
     Swag.require(main.workspace == .Hub and not surface.hasTrayIcon())
     hub.choose(ActionGlobal.Minimize)
     journey.waitFor("explicit resident mode", func|main|()->bool => main.workspace == .Resident)
     Swag.require(surface.isHidden and surface.hasTrayIcon() and main.residentPanel == null)
+    Swag.require(main.lastInPlaceOutput == ActionInPlace.Copy)
 
     main.captureOptions.pictureDestination = .InPlace
     journey.finishInPlacePicture(unwrap ResidentPanel.open(main, .AtPointer))

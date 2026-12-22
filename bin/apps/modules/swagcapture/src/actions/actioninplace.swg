@@ -20,7 +20,7 @@ impl ActionInPlace
     const Cancel       = "capture.inPlace.cancel"
     const FollowTarget = "capture.inPlace.followTarget"
 
-    const PictureOutputs = [Copy, Pin, Editor]
+    const PictureOutputs = [Copy, Pin, Editor, CopyAndQuit]
     const OutputIds      = [Color, Pin, Editor, Save, Copy, CopyAndQuit, Record, FollowTarget, Cancel]
 }
 
@@ -190,9 +190,17 @@ impl IActionUI for ActionInPlace
 
 impl MainWnd
 {
+    mtd const canCopyAndQuitInPlace()->bool
+        => ClipboardSurvivesExit and .workspace != .Resident
+
     // Older settings and unavailable commands fall back to Copy.
     mtd const inPlaceOutputCommand()->WndId
     {
+        if .lastInPlaceOutput == ActionInPlace.CopyAndQuit and not .canCopyAndQuitInPlace()
+        {
+            return ActionInPlace.Copy
+        }
+
         for id in ActionInPlace.PictureOutputs where .lastInPlaceOutput == id
         {
             return id

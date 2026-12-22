@@ -58,4 +58,8 @@ using Core, Gui, Pixel
     Swag.require(annotated and copied.isValid())
     Swag.require(copied.pixelColor(20, 20) == Argb.Magenta)
     Swag.require(main.residentPanel == null and journey.surface.isHidden and not journey.surface.hasTrayIcon())
+
+    main.lastInPlaceOutput.clear()
+    expect app.loadState()
+    Swag.require(main.inPlaceOutputCommand() == ActionInPlace.CopyAndQuit)
 }

@@ -349,7 +349,7 @@ impl InPlaceEditWnd
     private mtd showOutputMenu(button: *IconButton)
     {
         let menu = MenuCtrl.createPopup(me)
-        for id in ActionInPlace.PictureOutputs
+        for id in ActionInPlace.PictureOutputs where id != ActionInPlace.CopyAndQuit
         {
             menu.addItem(id)
         }
@@ -585,7 +585,7 @@ impl InPlaceEditWnd
     }
 
     mtd const canCopyAndQuit()->bool
-        => ClipboardSurvivesExit and .source.workspace != .Resident and g_CaptureMedia == .Picture
+        => .source.canCopyAndQuitInPlace() and g_CaptureMedia == .Picture
 
     // Copies the zone with what is drawn on it, then closes the overlay after a successful copy.
     mtd copy(quitAfterCopy = false)
@@ -599,10 +599,7 @@ impl InPlaceEditWnd
         }
 
         .clipboard = quitAfterCopy ? .CopiedAndQuit : .Copied
-        if not quitAfterCopy
-        {
-            .source.rememberInPlaceOutput(ActionInPlace.Copy)
-        }
+        .source.rememberInPlaceOutput(quitAfterCopy ? ActionInPlace.CopyAndQuit : ActionInPlace.Copy)
 
         exitWithResult(false)
     }

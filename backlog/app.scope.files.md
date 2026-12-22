@@ -34,13 +34,13 @@ belong to platform.portability.108 and platform.portability.109.
 
 ### app.scope.files.003 — Keep the shared index current
 
-- Evidence: Explorer warms one shared index per local NTFS volume. Scope serves saved
-  snapshots while a single throttled worker checks the volume journal cursor, and pauses
-  that worker while a realtime viewer is open. Changed or unverifiable snapshots are rebuilt
-  in the background. The index does not yet apply individual filesystem changes.
-- Next: Replay the NTFS journal from a saved cursor through platform.portability.108. On Linux
-  use platform.portability.109 and reconcile changes made while Scope was closed. Update
-  affected directory totals and searchable entries without rebuilding the whole index.
+- Evidence: Explorer warms one shared index per local NTFS volume. Its throttled worker
+  pauses for realtime viewers and resumes unfinished MFT enumeration from saved packets.
+  NTFS name changes are replayed after enumeration and when reopening a saved name index.
+  A journal gap or an unresolved change requires a fresh enumeration.
+- Next: Follow the cursor throughout the session, publish changes to open Disk Usage
+  views, and update affected paths and directory totals without rehydrating a whole volume.
+  On Linux use platform.portability.109 and reconcile changes made while Scope was closed.
 - Done when: Changes appear during a session within a second, changes made while Scope was
   closed are reconciled on launch, and a lost cursor triggers a visible rescan.
 - Related: platform.portability.108, platform.portability.109, app.scope.files.001

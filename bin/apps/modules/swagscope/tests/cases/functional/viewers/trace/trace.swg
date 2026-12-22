@@ -524,7 +524,10 @@ func trackPoint(timeline: *Timeline, track: u32)->Math.Point
     // Change the scope twice before delivering a task notification.
     host.click(trackPoint(timeline, 0))
     host.click(trackPoint(timeline, 1))
-    Swag.require(not pane.report.ready and pane.list.lineCount() == 0)
+
+    // The worker may already have answered, but never with the rows of an earlier scope.
+    let pending = not pane.report.ready and pane.list.lineCount() == 0
+    Swag.require(pending or (pane.report.tracks.count == 1 and pane.report.tracks[0].label == "Worker"))
     finishAnalysis(ref host, pane)
     let worker = readAnalysis(view)
     Swag.require(worker.ready and not worker.allVisible and worker.tracks.count == 1)

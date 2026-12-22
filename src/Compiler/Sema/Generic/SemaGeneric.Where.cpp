@@ -235,33 +235,30 @@ namespace SemaGeneric
             if (!context.root || context.spanWhereRef.isInvalid())
                 return Result::Continue;
 
-            const auto constraints = sema.ast().nodeSpan(context.spanWhereRef);
-            for (auto chunk = constraints.chunksBegin(); chunk != constraints.chunksEnd(); ++chunk)
+            const auto constraints = sema.ast().nodeRefs(context.spanWhereRef);
+            for (const AstNodeRef constraintRef : constraints)
             {
-                for (const AstNodeRef constraintRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
+                if (!isWhereConstraint(sema, constraintRef))
+                    continue;
+
+                AstNodeRef evalRef = AstNodeRef::invalid();
+                SWC_RESULT(evalGenericConstraintNode(sema, *context.root, constraintRef, context.bindings, evalRef));
+
+                if (evalRef.isInvalid())
+                    continue;
+
+                const GenericConstraintOutcome outcome = classifyGenericConstraintOutcome(sema, sema.viewNodeTypeConstant(evalRef));
+                if (outcome.kind == GenericConstraintOutcomeKind::Satisfied)
+                    continue;
+
+                outSatisfied = false;
+                if (outFailure)
                 {
-                    if (!isWhereConstraint(sema, constraintRef))
-                        continue;
-
-                    AstNodeRef evalRef = AstNodeRef::invalid();
-                    SWC_RESULT(evalGenericConstraintNode(sema, *context.root, constraintRef, context.bindings, evalRef));
-
-                    if (evalRef.isInvalid())
-                        continue;
-
-                    const GenericConstraintOutcome outcome = classifyGenericConstraintOutcome(sema, sema.viewNodeTypeConstant(evalRef));
-                    if (outcome.kind == GenericConstraintOutcomeKind::Satisfied)
-                        continue;
-
-                    outSatisfied = false;
-                    if (outFailure)
-                    {
-                        fillGenericConstraintFailure(sema, *outFailure, context, constraintRef, outcome);
-                        return Result::Continue;
-                    }
-
-                    return reportGenericConstraintFailure(sema, context, constraintRef, outcome);
+                    fillGenericConstraintFailure(sema, *outFailure, context, constraintRef, outcome);
+                    return Result::Continue;
                 }
+
+                return reportGenericConstraintFailure(sema, context, constraintRef, outcome);
             }
 
             return Result::Continue;

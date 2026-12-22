@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Micro/MicroOperands.h"
 
 #if SWC_HAS_UNITTEST
 
@@ -550,10 +551,7 @@ SWC_TEST_BEGIN(MicroSsa_RebuildForgetsErasedAndRecycledSlots)
         return Result::Error;
 
     builder.instructions().releaseErasedRefs();
-    std::array<MicroInstrOperand, 3> ops;
-    ops[0].reg          = copy;
-    ops[1].reg          = value;
-    ops[2].opBits       = MicroOpBits::B64;
+    const auto ops      = MicroOperands::regReg(copy, value, MicroOpBits::B64);
     const auto recycled = builder.instructions().insertSyntheticBefore(builder.operands(), end, MicroInstrOpcode::LoadRegReg, ops);
     if (recycled != removed)
         return Result::Error;

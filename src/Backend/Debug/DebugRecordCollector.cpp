@@ -48,7 +48,6 @@ namespace
 
         DebugInfoConstantRecord& record = out.emplace_back();
         record.name                     = Utf8(symbol.name(ctx));
-        record.linkageName              = symbol.getFullScopedName(ctx);
         record.typeRef                  = symbol.typeRef();
         record.isConst                  = true;
         record.valueRef                 = symbol.cstRef();
@@ -137,7 +136,6 @@ namespace
 
                 DebugInfoLocalRecord& record = storage.parameters.emplace_back();
                 record.name                  = Utf8(symVar->name(builder.ctx()));
-                record.linkageName           = symVar->getFullScopedName(builder.ctx());
                 record.typeRef               = symVar->typeRef();
                 record.isConst               = symVar->hasExtraFlag(SymbolVariableFlagsE::Let);
                 record.offset                = symVar->debugStackSlotOffset();
@@ -158,7 +156,6 @@ namespace
 
                 DebugInfoLocalRecord& record = storage.locals.emplace_back();
                 record.name                  = Utf8(symVar->name(builder.ctx()));
-                record.linkageName           = symVar->getFullScopedName(builder.ctx());
                 record.typeRef               = symVar->typeRef();
                 record.isConst               = symVar->hasExtraFlag(SymbolVariableFlagsE::Let);
                 record.offset                = symVar->offset();
@@ -245,7 +242,6 @@ void collectDebugRecords(NativeBackendBuilder&                      builder,
 
             DebugInfoDataRecord& record = out.globals.emplace_back();
             record.name                 = Utf8(symbol->name(builder.ctx()));
-            record.linkageName          = symbol->getFullScopedName(builder.ctx());
             record.typeRef              = symbol->typeRef();
             record.isConst              = symbol->hasExtraFlag(SymbolVariableFlagsE::Let);
             record.symbolName           = debugDataSymbolName(builder.ctx(), *symbol);

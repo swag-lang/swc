@@ -7,19 +7,6 @@ using Math.Simd
 // AES-XTS data-unit tweak size in bytes.
 public const AesXtsTweakSize = 16
 
-private func aesXtsMultiplyTweak(tweak: *[AesXtsTweakSize] u8)
-{
-    var carry = 0_u8
-    for index in AesXtsTweakSize
-    {
-        let next = (deref tweak)[index] >> 7
-        (deref tweak)[index] = cast(u8, ((deref tweak)[index] << 1) | carry)
-        carry = next
-    }
-
-    (deref tweak)[0] ^= 0x87_u8 & cast(u8, 0_u8 - carry)
-}
-
 #[Swag.Inline]
 private func aesXtsMultiplyTweak(tweak: U8x16)->U8x16
 {
@@ -57,13 +44,13 @@ private func aesXtsAdvanceTweakPair!{Bits: u8, Carryless: bool}(tweak, low, high
     {
         const Polynomial: AesXtsTweakPair = [0x87, 0, 0x87, 0]
         let reduced = Swag.vecCarrylessMul(carry, Polynomial, 0x00)
-        return (tweak << Bits) ^ (high >> (64_u8 - Bits)) ^ reduced
     }
     else
     {
         let reduced = (carry ^ (carry << 1)) ^ ((carry << 2) ^ (carry << 7))
-        return (tweak << Bits) ^ (high >> (64_u8 - Bits)) ^ reduced
     }
+
+    return (tweak << Bits) ^ (high >> (64_u8 - Bits)) ^ reduced
 }
 
 #[Swag.Inline]
@@ -188,12 +175,9 @@ private func aesXtsCryptPairsHardware!{Decrypt: bool, Duplicated: bool, Carryles
 private func aesXtsCryptPairsWithWideRoundKeys!{Decrypt: bool, Carryless: bool}(schedule: [*] const u32, rounds: u32, tweaks: *[4] u64, input: [*] const u8, output: [*] u8, blockCount: u64)
 {
     var keys: AesXtsWideRoundKeys
+    defer Crypto.secureClear(keys)
     aesXtsPrepareWideRoundKeys(schedule, rounds, ref keys)
-    aesXtsCryptPairsHardware!{Decrypt, true, Carryless}(cast([*] const u32, ref keys[0]), rounds, tweaks, input, output, blockCount)
-    for index in keys.count
-    {
-        Swag.atomicStore(ref keys[index], 0_u64)
-    }
+    aesXtsCryptPairsHardware!{Decrypt, true, Carryless}(cast([*] const u32, keys.buffer), rounds, tweaks, input, output, blockCount)
 }
 
 private func aesXtsCryptBlocksHardware!{Decrypt: bool}(aes: *Aes, initialTweak: U8x16, input: [*] const u8, output: [*] u8, blockCount: u64)->U8x16
@@ -229,6 +213,7 @@ private func aesXtsCryptBlocksWideHardware!{Decrypt: bool, Carryless: bool}(aes:
     let schedule   = aes.hardwareRoundKeyWords()
     let rounds     = cast(u32, schedule.count / 4) - 1
     var tweaks     = aesXtsPrepareTweakPair(tweak)
+    defer Crypto.secureClear(tweaks)
     if wideBlocks >= 432
     {
         aesXtsCryptPairsWithWideRoundKeys!{Decrypt, Carryless}(schedule.buffer, rounds, ref tweaks, input, output, wideBlocks)
@@ -247,11 +232,6 @@ private func aesXtsCryptBlocksWideHardware!{Decrypt: bool, Carryless: bool}(aes:
         let offset = wideBlocks * AesBlockSize
         let last   = aesXtsCryptBlocksHardware!{Decrypt}(aes, load(cast([*] const u8, ref tweaks[0])), input + offset, output + offset, blockCount - wideBlocks)
         store(ref (deref tweak)[0], last)
-    }
-
-    for index in tweaks.count
-    {
-        Swag.atomicStore(ref tweaks[index], 0_u64)
     }
 }
 
@@ -281,36 +261,15 @@ private func aesXtsDispatchHardware!{Decrypt: bool}(aes: *Aes, tweak: *[AesXtsTw
     store(ref (deref tweak)[0], next)
 }
 
-private func aesXtsCryptBlockSoftware(aes: *Aes, tweak: U8x16, input: [*] const u8, output: [*] u8, decrypt: bool) fail
-{
-    var block: [AesXtsTweakSize] u8
-    defer Crypto.secureClear(block)
-    store(ref block[0], load(input) ^ tweak)
-    let result = Swag.makeSlice(output, AesXtsTweakSize)
-    if decrypt
-    {
-        try aes.decryptBlock(block, result)
-    }
-    else
-    {
-        try aes.encryptBlock(block, result)
-    }
-
-    store(output, load(output) ^ tweak)
-}
-
-private func aesXtsCryptBlock(aes: *Aes, tweak: [AesXtsTweakSize] u8, input: *[AesXtsTweakSize] u8, output: *[AesXtsTweakSize] u8, decrypt: bool) fail
+private func aesXtsCryptBlock(aes: *Aes, tweak, input: U8x16, decrypt: bool)->U8x16
 {
     if aes.usesHardwareRounds()
     {
-        let data      = load(ref (deref input)[0])
-        let whitening = load(ref tweak[0])
-        let result    = decrypt ? aesXtsCryptBlockHardware!{true}(aes, whitening, data) : aesXtsCryptBlockHardware!{false}(aes, whitening, data)
-        store(ref (deref output)[0], result)
-        return
+        return decrypt ? aesXtsCryptBlockHardware!{true}(aes, tweak, input) : aesXtsCryptBlockHardware!{false}(aes, tweak, input)
     }
 
-    try aesXtsCryptBlockSoftware(aes, load(ref tweak[0]), ref (deref input)[0], ref (deref output)[0], decrypt)
+    let whitened = input ^ tweak
+    return (decrypt ? aes.decryptBlockSoftware(whitened) : aes.encryptBlockSoftware(whitened)) ^ tweak
 }
 
 // Encrypts or decrypts one XTS-AES data unit with a 32 or 64-byte combined key.
@@ -336,10 +295,11 @@ func aesXtsCrypt(key, dataUnitNumber, input: [..] const u8, output: [..] u8, dec
     }
 
     let keySize  = key.count / 2
-    var dataAes  = try Aes.create(key[0 until keySize])
-    var tweakAes = try Aes.create(key[keySize until key.count])
+    var dataAes  = try Aes.create(key[until keySize])
+    var tweakAes = try Aes.create(key[keySize to])
 
     var tweak: [AesXtsTweakSize] u8
+    defer Crypto.secureClear(tweak)
     try tweakAes.encryptBlock(dataUnitNumber, tweak)
     let fullBlocks     = input.count / AesBlockSize
     let remainder      = input.count % AesBlockSize
@@ -361,8 +321,8 @@ func aesXtsCrypt(key, dataUnitNumber, input: [..] const u8, output: [..] u8, dec
         var whitening = load(ref tweak[0])
         for block in ordinaryBlocks
         {
-            let byteOffset = block * AesBlockSize
-            try aesXtsCryptBlockSoftware(ref dataAes, whitening, input.buffer + byteOffset, output.buffer + byteOffset, decrypt)
+            let offset = block * AesBlockSize
+            store(output.buffer + offset, aesXtsCryptBlock(ref dataAes, whitening, load(input.buffer + offset), decrypt))
             whitening = aesXtsMultiplyTweak(whitening)
         }
 
@@ -371,62 +331,22 @@ func aesXtsCrypt(key, dataUnitNumber, input: [..] const u8, output: [..] u8, dec
 
     if remainder
     {
-        let lastFullOffset = ordinaryBlocks * AesBlockSize
-        let partialOffset  = lastFullOffset + AesBlockSize
-        var sourceFull:    [AesXtsTweakSize] u8
-        var sourcePartial: [AesXtsTweakSize] u8
-        var intermediate:  [AesXtsTweakSize] u8
-        var resultFull:    [AesXtsTweakSize] u8
-        var nextTweak      = tweak
-        Swag.memcpy(ref sourceFull[0], input.buffer + lastFullOffset, AesXtsTweakSize)
-        Swag.memcpy(ref sourcePartial[0], input.buffer + partialOffset, remainder)
-        aesXtsMultiplyTweak(ref nextTweak)
+        // The partial block completes itself with the end of the last full result, which it
+        // replaces. Decryption takes the two last tweaks in the opposite order.
+        let current = load(tweak.buffer)
+        let next    = aesXtsMultiplyTweak(current)
+        let first   = decrypt ? next : current
+        let last    = decrypt ? current : next
 
-        if decrypt
-        {
-            try aesXtsCryptBlock(ref dataAes, nextTweak, ref sourceFull, ref intermediate, true)
-            var stolen: [AesXtsTweakSize] u8
-            for index in remainder
-            {
-                stolen[index] = sourcePartial[index]
-            }
-
-            for index in remainder until AesXtsTweakSize
-            {
-                stolen[index] = intermediate[index]
-            }
-
-            try aesXtsCryptBlock(ref dataAes, tweak, ref stolen, ref resultFull, true)
-            Swag.memcpy(output.buffer + lastFullOffset, ref resultFull[0], AesXtsTweakSize)
-            Swag.memcpy(output.buffer + partialOffset, ref intermediate[0], remainder)
-            Crypto.secureClear(stolen)
-        }
-        else
-        {
-            try aesXtsCryptBlock(ref dataAes, tweak, ref sourceFull, ref intermediate, false)
-            var stolen: [AesXtsTweakSize] u8
-            for index in remainder
-            {
-                stolen[index] = sourcePartial[index]
-            }
-
-            for index in remainder until AesXtsTweakSize
-            {
-                stolen[index] = intermediate[index]
-            }
-
-            try aesXtsCryptBlock(ref dataAes, nextTweak, ref stolen, ref resultFull, false)
-            Swag.memcpy(output.buffer + lastFullOffset, ref resultFull[0], AesXtsTweakSize)
-            Swag.memcpy(output.buffer + partialOffset, ref intermediate[0], remainder)
-            Crypto.secureClear(stolen)
-        }
-
-        Crypto.secureClear(sourceFull)
-        Crypto.secureClear(sourcePartial)
-        Crypto.secureClear(intermediate)
-        Crypto.secureClear(resultFull)
-        Crypto.secureClear(nextTweak)
+        let fullOffset    = ordinaryBlocks * AesBlockSize
+        let partialOffset = fullOffset + AesBlockSize
+        var intermediate: [AesBlockSize] u8
+        defer Crypto.secureClear(intermediate)
+        store(intermediate.buffer, aesXtsCryptBlock(ref dataAes, first, load(input.buffer + fullOffset), decrypt))
+        var stolen = intermediate
+        defer Crypto.secureClear(stolen)
+        Swag.memcpy(stolen.buffer, input.buffer + partialOffset, remainder)
+        Swag.memcpy(output.buffer + partialOffset, intermediate.buffer, remainder)
+        store(output.buffer + fullOffset, aesXtsCryptBlock(ref dataAes, last, load(stolen.buffer), decrypt))
     }
-
-    Crypto.secureClear(tweak)
 }

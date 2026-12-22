@@ -67,6 +67,7 @@ func commandHelp(id: string)->string
     case "scope.information.computeSha256":         return appStrings().help_InformationComputeSha256
     case "scope.file.openDefault":                  return appStrings().help_FileOpenDefault
     case "scope.file.openWith":                     return appStrings().help_FileOpenWith
+    case "scope.file.exploreContents":              return appStrings().help_ExploreContents
     case "scope.file.locate":                       return appStrings().help_FileLocate
     case "scope.file.copyPath":                     return appStrings().help_FileCopyPath
     case "scope.file.copyName":                     return appStrings().help_FileCopyName

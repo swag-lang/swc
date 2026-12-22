@@ -16,12 +16,6 @@ class JITExecManager
 public:
     explicit JITExecManager(CompilerInstance& compiler);
 
-    enum class Strategy : uint8_t
-    {
-        MainThreadQueued,
-        Immediate,
-    };
-
     struct Request
     {
         const SymbolFunction* function = nullptr;
@@ -63,9 +57,6 @@ public:
 
     OwnerWait acquireOwnerWait(const TaskContext& owner);
 
-    void     setStrategy(Strategy strategy) noexcept { strategy_ = strategy; }
-    Strategy strategy() const noexcept { return strategy_; }
-
     Result     submit(TaskContext& ctx, const Request& request);
     Completion consumeCompletion(TaskContext& ctx, AstNodeRef nodeRef, const SourceCodeRef& codeRef);
     bool       hasItem(const TaskContext& ctx, AstNodeRef nodeRef, const SourceCodeRef& codeRef) const;
@@ -73,9 +64,6 @@ public:
     bool       executePendingMainThread();
     bool       completeWaitingOnIgnoredDependency();
     bool       wakeWaiting();
-#if SWC_DEV_MODE
-    Utf8 debugDescribeState() const;
-#endif
 
 private:
     class ExecJob;
@@ -153,7 +141,6 @@ private:
     // Only Pending items are queued. They cannot be consumed until a worker has
     // removed them and published Completed under mutex_.
     std::deque<Item*> pendingItems_;
-    Strategy          strategy_        = Strategy::MainThreadQueued;
     bool              workerScheduled_ = false;
 };
 

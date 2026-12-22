@@ -226,19 +226,19 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
   members. An archive item can open in its own tab or a linked content pane, and the Explorer
   breadcrumb follows the parent containers. The archive worker publishes decoded members in
   read-only Core memory files for nested archive readers and ordinary stream and mapping consumers.
-  The linked reader can step through the source listing and accept drops from it. Binary's
-  Explore Contents action opens an SCC listing using stable chunk identifiers, with Capture
-  preview PNGs routed to Picture and untyped chunks routed to Hex.
+  The linked reader can step through the source listing and accept drops from it. One Explore
+  Contents command, in the caption, the file menus and Lens, lists what a document holds as
+  archive members: PE resources with whole icon groups, installer streams, Office pictures, mail
+  and PDF attachments, embedded pictures, cover art, model textures and SCC chunks.
   The [format inventory and navigation contract](../docs/design/scope-containers.md) cover
   the rest of the viewer registry, including package parts, mail, PDF, media and model assets.
 - Next: resolve sibling resources of individual archive members and persist the source
   address in session history. Keep actual file export and external application launches as
   explicit operations. Use SCC manifest references and roles to resolve additional typed
-  chunks and their siblings.
-  Expose PE icon groups as ICO entries with their image variants using the existing PE
-  resource reader. [Microsoft icon resources](https://learn.microsoft.com/en-us/windows/win32/menurc/resource-file-formats#cursor-and-icon-resources)
+  chunks and their siblings. List the SVG outputs of notebooks, the content of text FBX files and
+  the metafiles of older Office documents.
   Reuse ISO directory browsing and evaluate read-only VHD and NTFS adapters at the same
-  boundary. Expose a document package by choice while keeping its normal viewer available.
+  boundary.
 - Done when: one walkthrough opens a ZIP member, a DOCX image with its EXIF and GPS metadata
   when present, an SCC item, a PE icon and a file inside a disk image in their standard viewers.
   The breadcrumb and Back follow the same nested route, including across tabs. Reading does

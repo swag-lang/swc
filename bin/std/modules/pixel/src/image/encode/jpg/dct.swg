@@ -104,6 +104,34 @@ impl Encoder
         }
     }
 
+    // Reads one block of a grayscale image, repeating the last row and column of a partial one.
+    mtd loadFromGray!{Complete: bool}(source: [*] const u8, columns, rows: u32)
+    {
+        using Math.Simd
+
+        let samples = cast([*] s16, ref .duY[0])
+        for y in 8
+        {
+            var word: u64
+            #static if Complete
+            {
+                word = cast([*] const u64, source - y * .stride)[0]
+            }
+            else
+            {
+                let row   = source - Math.min(y, rows - 1) * .stride
+                let bytes = cast([*] u8, ref word)
+                for x in 8
+                {
+                    bytes[x] = row[Math.min(x, columns - 1)]
+                }
+            }
+
+            let values = widenLow(cast #bit(U8x16, splat(word)))
+            store(samples + y * 8, cast #bit(S16x8, values) - 128)
+        }
+    }
+
     // Applies one AAN forward transform to each of the vector's four lanes.
     func transformFourLines(values: [*] Math.Simd.F32x4)
     {
@@ -438,13 +466,13 @@ impl Encoder
     }
 
     #[Swag.Inline]
-    mtd writeFlatComponent(sample: s32, scale: f32, prior: *s16, dcTable, acTable: [*] const u32)
+    mtd writeFlatComponent!{Raw: bool = false}(sample: s32, scale: f32, prior: *s16, dcTable, acTable: [*] const u32)
     {
         // A uniform block has one DC term, scaled by eight in each AAN pass.
         let scaled = cast(f32, sample * 64) * scale
         let value  = cast(s16, (cast(s16, (scaled + 16384.5)) - 16384))
-        .writeDc(value, prior, dcTable)
-        .writePackedCode(acTable[0])
+        .writeDc!{Raw}(value, prior, dcTable)
+        .writePackedCode!{Raw}(acTable[0])
     }
 
     mtd processDU!{Luma: bool, Raw: bool = false}(componentDU: [*] s16, fdtbl: [*] f32, dC: *s16)

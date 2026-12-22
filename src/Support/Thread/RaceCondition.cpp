@@ -43,9 +43,6 @@ RaceCondition::RaceCondition(Instance* inst, Mode mode) :
 
 RaceCondition::~RaceCondition()
 {
-    if (!inst_)
-        return;
-
     std::scoped_lock      lk(inst_->mu);
     const std::thread::id tid = std::this_thread::get_id();
 

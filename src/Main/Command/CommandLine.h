@@ -1,7 +1,7 @@
 #pragma once
 #include "Backend/RuntimeBuildConfig.h"
 #include "Backend/RuntimeName.h"
-#include "Format/FormatOptions.h"
+#include "Format/FormatNamedStyle.h"
 #include "Main/FileSystem.h"
 #include "Support/Core/Utf8.h"
 #include "Support/Core/Utf8Helper.h"

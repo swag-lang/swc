@@ -19,8 +19,6 @@ struct Texts
     ui_ColOffset:              string = "Offset"                    // Header of the file offset column.
     ui_ColDetail:              string = "Meaning"                   // Header of the explanation column.
     ui_MenuCopyAll:            string = "Copy the Whole Report"     // Menu entry copying every row.
-    ui_ExploreContents:        string = "Explore Contents"
-    ui_ContainerChanged:       string = "The container changed while it was being read."
     ui_MenuExtractAttachments: string = "Extract Attachments…"        // Menu entry writing the attachments of a mail message into a folder.
     ui_AttachmentsExtracted:   string = "% attachments extracted"     // Toast after extracting several attachments.
     ui_AttachmentExtracted:    string = "1 attachment extracted"      // Toast after extracting one attachment.
@@ -141,7 +139,6 @@ struct Texts
     cfb_InvalidAllocation: string = "The compound file directory allocation is invalid or cyclic."
     cfb_InvalidDirectory:  string = "The compound file directory contains invalid or repeated entries."
     cfb_OutsidePrefix:     string = "The compound file directory needs sectors outside the loaded file prefix."
-    cfb_ExtendedFat:       string = "The compound file directory needs an extended DIFAT, which is outside this inspection."
     cfb_Limit:             string = "The compound file directory exceeds the inspection limit."
 
     dicom_FileMeta:            string = "File Meta Information"                                               // DICOM group preceding the data set.

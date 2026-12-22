@@ -1,6 +1,5 @@
 #pragma once
 #include "Compiler/Lexer/SourceCodeRange.h"
-#include "Compiler/Lexer/Token.h"
 #include "Support/Core/RefTypes.h"
 #include "Support/Core/Utf8.h"
 #include "Support/Report/DiagnosticDef.h"
@@ -10,6 +9,7 @@ SWC_BEGIN_NAMESPACE();
 class SourceFile;
 class TaskContext;
 enum class DiagnosticId;
+enum class TokenId : uint16_t;
 
 struct DiagnosticArgument
 {

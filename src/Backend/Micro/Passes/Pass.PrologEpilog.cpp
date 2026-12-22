@@ -3,6 +3,7 @@
 #include "Backend/ABI/ABICall.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/Passes/Pass.PrologEpilogSanitize.h"
@@ -52,11 +53,7 @@ namespace
 
     void insertStackAdjust(const MicroPassContext& context, MicroInstrRef insertBeforeRef, MicroReg stackPointerReg, MicroOp op, uint64_t value)
     {
-        MicroInstrOperand ops[4];
-        ops[0].reg      = stackPointerReg;
-        ops[1].opBits   = MicroOpBits::B64;
-        ops[2].microOp  = op;
-        ops[3].valueU64 = value;
+        const auto ops = MicroOperands::regOpImm(stackPointerReg, MicroOpBits::B64, op, value);
         context.instructions->insertSyntheticBefore(*context.operands, insertBeforeRef, MicroInstrOpcode::OpBinaryRegImm, ops);
     }
 
@@ -974,10 +971,7 @@ void MicroPrologEpilogPass::insertSavedRegsPrologue(const MicroPassContext& cont
         pushFrameOps[0].reg = conv.framePointer;
         instructions.insertSyntheticBefore(operands, insertBeforeRef, MicroInstrOpcode::Push, pushFrameOps);
 
-        MicroInstrOperand setFrameOps[3];
-        setFrameOps[0].reg    = conv.framePointer;
-        setFrameOps[1].reg    = conv.stackPointer;
-        setFrameOps[2].opBits = MicroOpBits::B64;
+        const auto setFrameOps = MicroOperands::regReg(conv.framePointer, conv.stackPointer, MicroOpBits::B64);
         instructions.insertSyntheticBefore(operands, insertBeforeRef, MicroInstrOpcode::LoadRegReg, setFrameOps);
     }
 
@@ -1028,11 +1022,7 @@ void MicroPrologEpilogPass::insertSavedRegsPrologue(const MicroPassContext& cont
     // push/pop form.
     for (const SavedRegSlot& slot : savedRegSlots_)
     {
-        MicroInstrOperand storeOps[4];
-        storeOps[0].reg      = conv.stackPointer;
-        storeOps[1].reg      = slot.reg;
-        storeOps[2].opBits   = slot.slotBits;
-        storeOps[3].valueU64 = slot.offset;
+        const auto storeOps = MicroOperands::regMem(conv.stackPointer, slot.reg, slot.slotBits, slot.offset);
         instructions.insertSyntheticBefore(operands, saveInsertBeforeRef, MicroInstrOpcode::LoadMemReg, storeOps);
     }
 }
@@ -1063,11 +1053,7 @@ void MicroPrologEpilogPass::insertSavedRegsEpilogue(const MicroPassContext& cont
 
     for (const SavedRegSlot& slot : savedRegSlots_)
     {
-        MicroInstrOperand loadOps[4];
-        loadOps[0].reg      = slot.reg;
-        loadOps[1].reg      = conv.stackPointer;
-        loadOps[2].opBits   = slot.slotBits;
-        loadOps[3].valueU64 = slot.offset;
+        const auto loadOps = MicroOperands::regMem(slot.reg, conv.stackPointer, slot.slotBits, slot.offset);
         instructions.insertSyntheticBefore(operands, reloadBeforeRef, MicroInstrOpcode::LoadRegMem, loadOps);
     }
 

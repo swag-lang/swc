@@ -89,14 +89,7 @@ namespace
         const TypeRef   normalizedWhatTypeRef = normalizeIntrinsicLifecycleTypeRef(codeGen, whatTypeRef);
         const TypeInfo& whatType              = codeGen.typeMgr().get(normalizedWhatTypeRef);
         if (whatType.isPointerOrReference())
-        {
-            if (!whatPayload.isAddress())
-                return whatPayload.reg;
-
-            const MicroReg pointerReg = codeGen.nextVirtualIntRegister();
-            codeGen.builder().emitLoadRegMem(pointerReg, whatPayload.reg, 0, MicroOpBits::B64);
-            return pointerReg;
-        }
+            return codeGen.valueReg(whatPayload);
 
         SWC_ASSERT(whatPayload.isAddress());
         return whatPayload.reg;
@@ -105,11 +98,7 @@ namespace
     MicroReg materializeIntrinsicLifecycleCountReg(CodeGen& codeGen, AstNodeRef countRef)
     {
         const CodeGenNodePayload& countPayload = codeGen.payload(countRef);
-        const MicroReg            countReg     = codeGen.nextVirtualIntRegister();
-        if (countPayload.isAddress())
-            codeGen.builder().emitLoadRegMem(countReg, countPayload.reg, 0, MicroOpBits::B64);
-        else
-            codeGen.builder().emitLoadRegReg(countReg, countPayload.reg, MicroOpBits::B64);
+        const MicroReg            countReg     = codeGen.copyValueReg(countPayload);
 
         return countReg;
     }
@@ -158,13 +147,8 @@ namespace
         const auto    storeBits   = CodeGenTypeHelpers::scalarStoreBits(fillType, ctx);
         if (storeBits != MicroOpBits::Zero)
         {
-            MicroBuilder& builder = codeGen.builder();
-            MicroReg      srcReg  = srcPayload.reg;
-            if (srcPayload.isAddress())
-            {
-                srcReg = codeGen.nextVirtualRegisterForType(fillTypeRef, fillType);
-                builder.emitLoadRegMem(srcReg, srcPayload.reg, 0, storeBits);
-            }
+            MicroBuilder&  builder = codeGen.builder();
+            const MicroReg srcReg  = codeGen.valueReg(srcPayload, fillTypeRef, fillType, storeBits);
 
             builder.emitLoadMemReg(dstAddressReg, 0, srcReg, storeBits);
             return CodeGenMemoryHelpers::emitDynamicIdentity(codeGen, fillTypeRef, dstAddressReg);
@@ -249,12 +233,7 @@ namespace
         const auto storeBits = CodeGenTypeHelpers::scalarStoreBits(fillType, codeGen.ctx());
         if (storeBits != MicroOpBits::Zero && !intrinsicInitTypeUsesFloatPayload(codeGen, fillType))
         {
-            MicroReg fillReg = srcPayload.reg;
-            if (srcPayload.isAddress())
-            {
-                fillReg = codeGen.nextVirtualIntRegister();
-                codeGen.builder().emitLoadRegMem(fillReg, srcPayload.reg, 0, storeBits);
-            }
+            const MicroReg fillReg = codeGen.valueReg(srcPayload, storeBits);
 
             CodeGenMemoryHelpers::emitMemFill(codeGen, dstAddressReg, fillReg, static_cast<uint32_t>(sizeOf), count);
             return Result::Continue;
@@ -369,17 +348,15 @@ namespace
         if (!addressReg.isValid())
             return Result::Continue;
 
-        if (checksDrop)
+        // The drop of a value with a lifecycle checks the storage itself. Any other one only ends it.
+        if (!hasLifecycle)
         {
             const uint64_t elementSize = codeGen.typeMgr().get(targetTypeRef).sizeOf(codeGen.ctx());
+            const uint8_t  writeClass  = MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic);
             if (countRef.isValid())
-                SWC_RESULT(CodeGenSafety::emitValueBorrowWriteElements(codeGen, addressReg, materializeIntrinsicLifecycleCountReg(codeGen, countRef), elementSize, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
-            else
-                SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, addressReg, elementSize, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
+                return CodeGenSafety::emitValueBorrowWriteElements(codeGen, addressReg, materializeIntrinsicLifecycleCountReg(codeGen, countRef), elementSize, writeClass);
+            return CodeGenSafety::emitValueBorrowWrite(codeGen, addressReg, elementSize, writeClass);
         }
-
-        if (!hasLifecycle)
-            return Result::Continue;
 
         // Under lifecycle safety, 'Swag.drop' poisons the dropped storage: the caller is
         // expected to re-initialize or overwrite it before any further use.

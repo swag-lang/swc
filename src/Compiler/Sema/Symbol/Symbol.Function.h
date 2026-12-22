@@ -1,9 +1,9 @@
 ﻿#pragma once
 #include "Backend/JIT/JITMemory.h"
 #include "Backend/Micro/MachineCode.h"
-#include "Backend/Micro/MicroInstr.h"
 #include "Backend/Micro/MicroReg.h"
-#include "Compiler/Parser/Ast/AstNodes.h"
+#include "Compiler/Parser/Ast/AstNode.h"
+#include "Compiler/Sema/Core/AttributeList.h"
 #include "Compiler/Sema/Generic/GenericInstanceKey.h"
 #include "Compiler/Sema/Generic/GenericInstanceOrigin.h"
 #include "Compiler/Sema/Helpers/SemaCloneTypes.h"
@@ -29,6 +29,8 @@ class JITPatchJob;
 class NativeBackendBuilder;
 class TaskContext;
 struct SemaLexicalScope;
+enum class AstFunctionFlagsE : AstNode::ParserFlags;
+enum class TokenId : uint16_t;
 
 enum class SymbolFunctionFlagsE : uint16_t
 {
@@ -84,11 +86,7 @@ public:
         return codeRef();
     }
 
-    TokenId intrinsicId() const
-    {
-        const auto* fnDecl = decl() ? decl()->safeCast<AstFunctionDecl>() : nullptr;
-        return fnDecl ? fnDecl->intrinsicId : TokenId::Invalid;
-    }
+    TokenId intrinsicId() const;
 
     void setReturnTypeRef(TypeRef typeRef) { returnType_ = typeRef; }
 
@@ -403,7 +401,6 @@ public:
     void setVariadicParamFlag(TaskContext& ctx);
     void addLocalVariable(TaskContext& ctx, SymbolVariable* sym);
 
-    Utf8 computeName(const TaskContext& ctx) const;
     Utf8 computePublicApiBaseSymbolName(const TaskContext& ctx) const;
     Utf8 computePublicApiSymbolName(const TaskContext& ctx) const;
 
@@ -848,7 +845,7 @@ private:
     // functions a program imports are never generated, and a lowered one keeps its machine code.
     std::atomic<MicroBuilder*> microInstrBuilder_ = nullptr;
     MachineCode                loweredMicroCode_;
-    std::atomic<uint64_t>      callClobbers_ = MicroInstr::K_CALL_CLOBBERS_ALL;
+    std::atomic<uint64_t>      callClobbers_ = K_CALL_CLOBBERS_ALL;
 
     mutable std::shared_mutex            callDependenciesMutex_;
     mutable std::shared_mutex            closureAdapterMutex_;

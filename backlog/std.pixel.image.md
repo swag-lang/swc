@@ -273,11 +273,11 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.066 — Read TIFF scientific and old-style JPEG encodings
 
-- Evidence: the TIFF decoder rejects LogLuv, ThunderScan, NeXT and LERC compression, and old-style JPEG
+- Evidence: the TIFF decoder rejects LogLuv, ThunderScan and NeXT compression, and old-style JPEG
   whose tables sit outside the JPEG stream.
-- Next: rebuild the JPEG tables of old-style files from their TIFF fields, then add LERC, which
-  GeoTIFF elevation models use.
-- Done when: an old-style JPEG file with separate tables decodes, and LERC fixtures match GDAL.
+- Next: rebuild the JPEG tables of old-style files from their TIFF fields, then add LogLuv.
+- Done when: an old-style JPEG file with separate tables decodes, and LogLuv fixtures match
+  libtiff.
 - Related: std.pixel.image.044
 
 ### std.pixel.image.068 — Preserve Photoshop layer masks and blend state

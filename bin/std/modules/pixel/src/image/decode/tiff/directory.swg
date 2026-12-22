@@ -42,6 +42,7 @@ const TAG_PIXEL_SCALE       = 33550
 const TAG_ICC_PROFILE       = 34675
 const TAG_GEO_KEYS          = 34735
 const TAG_NO_DATA           = 42113
+const TAG_LERC_PARAMETERS   = 50674
 
 // Field types
 const TYPE_BYTE      = 1
@@ -258,6 +259,7 @@ struct Directory
     fields:     [TAG_REFERENCE_LEVELS - TAG_IMAGE_WIDTH + 1] maybe [*] const u8
     iccProfile: maybe [*] const u8
     noData:     maybe [*] const u8     // GDAL text for the value of missing samples.
+    lerc:       maybe [*] const u8     // Version and outer compression of LERC blocks.
     geographic: bool     // The page has a GeoTIFF scale or coordinate system.
 }
 
@@ -287,6 +289,10 @@ impl Directory
             else if tag == TAG_NO_DATA and not .noData
             {
                 .noData = field
+            }
+            else if tag == TAG_LERC_PARAMETERS and not .lerc
+            {
+                .lerc = field
             }
             else if tag == TAG_PIXEL_SCALE or tag == TAG_GEO_KEYS
             {

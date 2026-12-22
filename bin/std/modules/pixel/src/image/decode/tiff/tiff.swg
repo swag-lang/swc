@@ -2,8 +2,8 @@
 //! Supported: Classic and BigTIFF pages in either byte order, stored in strips or tiles with interleaved or separate planes.
 //! Supported colors: Bilevel, grayscale, palette, RGB, CMYK, YCbCr, CIE L*a*b* and ICC L*a*b*, with an optional alpha channel.
 //! Supported samples: Integers up to 64 bits, signed or not, and 16-, 24-, 32- or 64-bit floating point.
-//! Supported compression: None, CCITT RLE, Group 3 and Group 4, LZW, PackBits, Deflate, LZMA, Zstandard, JPEG, JPEG 2000 and WebP.
-//! Not supported: Complex samples, LogLuv, ThunderScan, NeXT, LERC, and JPEG tables split across old-style JPEG tags.
+//! Supported compression: None, CCITT RLE, Group 3 and Group 4, LZW, PackBits, Deflate, LZMA, Zstandard, LERC, JPEG, JPEG 2000 and WebP.
+//! Not supported: Complex samples, LogLuv, ThunderScan, NeXT, and JPEG tables split across old-style JPEG tags.
 //! Role: This file selects the layout of a page and owns top-level decoding.
 //
 #global namespace Tiff
@@ -272,6 +272,15 @@ private func checkCompression(reader: *const BlockReader) fail
             return
         }
 
+    case COMPRESSION_LERC:
+        let integers = samples.storage == .U8 or samples.storage == .U16 or samples.integers
+        let bytes    = samples.bits == 8 or samples.bits == 16 or samples.bits == 32
+        let floats   = samples.storage == .F32 and (samples.bits == 32 or samples.bits == 64)
+        if (integers ? bytes : floats) and samples.predictor == 1 and photometric != PHOTO_YCBCR
+        {
+            return
+        }
+
     case COMPRESSION_WEBP:
         if byteSamples and photometric == PHOTO_RGB and not reader.planar
         {
@@ -365,6 +374,20 @@ private func parsePage(file: FileLayout, directory: *const Directory, options: D
     }
 
     try checkCompression(reader)
+    if reader.compression == COMPRESSION_LERC
+    {
+        // Blobs hold typed values instead of file bytes.
+        reader.samples.littleEndian = not BIG_ENDIAN
+        if let field = directory.lerc
+        {
+            let parameters = try file.readValues(field)
+            if parameters.count >= 2
+            {
+                reader.lercWrapping = cast(u32, Math.min(parameters.read(1), 255_u64))
+            }
+        }
+    }
+
     switch predictor
     {
     case 1:  break

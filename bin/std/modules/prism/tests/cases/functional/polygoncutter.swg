@@ -59,6 +59,8 @@ func near(value, expected: f32)->bool => Math.abs(value - expected) < 1e-3 * exp
     let line:   [?] Vector3 = [{0, 0, 0}, {1, 0, 0}, {2, 0, 0}, {3, 0, 0}]
     cutter.cut(line)
     Swag.require(cutter.triangles.isEmpty())
+    cutter.cut(line[until 3])
+    Swag.require(cutter.triangles.isEmpty())
     cutter.cut(line[until 2])
     Swag.require(cutter.triangles.isEmpty())
 

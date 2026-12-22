@@ -4,6 +4,34 @@ The Explorer should open a readable child in the same viewer whether the bytes c
 an archive, a document, or another container. An embedded item can itself be a container. Its
 breadcrumb, history, and context menu should work at any depth.
 
+## Contents of a document
+
+A file that holds other files keeps its own viewer by default. `Explore Contents`
+(`scope.file.exploreContents`, Alt+Down) lists what it holds, and the same command returns to the
+document. The caption shows it as a toggle beside View As when the open document has contents, and
+every file menu offers it for the formats that can. It also works on a member of an archive.
+
+[contents.swg](../../bin/apps/modules/swagscope/src/viewers/archive/contents.swg) presents these
+contents as the members of an archive. Thumbnails, extraction, dragging, external opening, tabs,
+history and nesting therefore need nothing of their own. A format adds one collector, which offers
+its items in a stable order; listing, reading one item and the probe behind the caption button all
+run through it.
+
+| Source | Contents |
+| --- | --- |
+| EXE, DLL and other PE files | Icons and cursors with every size, bitmaps, manifests, pages, fonts and custom resources |
+| MSI, DOC, XLS, PPT | Streams of an installer, pictures of a document |
+| DOCX, PPTX, EPUB and other packages | The files of the package |
+| EML, MSG, TNEF | Attachments |
+| PDF | Attachments and page images |
+| RTF, notebooks, HTML, Markdown, SVG | Embedded pictures |
+| MP3, FLAC, M4A, MP4, MKV | Cover art, and the attachments of a Matroska file |
+| GLB, glTF, binary FBX | Textures |
+| SCC | Chunks |
+
+Not listed yet: SVG outputs of a notebook, embedded data of a text FBX, and the EMF or WMF
+drawings of an older Office document.
+
 ## What Scope supports today
 
 This audit covers all 28 file plugins and the Disk Usage location plugin in the

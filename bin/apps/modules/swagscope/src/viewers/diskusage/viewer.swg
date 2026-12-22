@@ -635,7 +635,7 @@ impl Panel
 
         let menu = MenuCtrl.createPopup(window, owner: window)
         menu.addItem(Action.Open)
-        window.addFileActions(menu)
+        window.addFileActions(menu, .selected.path)
         setPathMenuArguments(menu, .selected.path)
         discard menu.doModal(position, autoDestroy: true)
     }

@@ -146,6 +146,8 @@ func archiveColumnOnly(column: u32)->bool => column >= ExplorerColumnValues.coun
 func validSortColumn(column: u32)->u32 =>
     column < SortColumnValues.count and explorerColumnSortable(SortColumnValues[column]) ? column : 0
 
-// Returns the title of an archive column, which writes sizes as exact byte counts.
-func archiveColumnTitle(column: ExplorerColumn)->string =>
-    column == .Size ? Viewers.Archive.texts().ui_ColRawBytes : explorerColumnTitle(column)
+// Returns the title of an archive column, which writes sizes as exact byte counts. The contents of a
+// document are not packed, so they only have a size.
+func archiveColumnTitle(column: ExplorerColumn, contents = false)->string =>
+    column != .Size ? explorerColumnTitle(column) :
+    contents ? Viewers.Archive.texts().ui_ColPlainBytes : Viewers.Archive.texts().ui_ColRawBytes

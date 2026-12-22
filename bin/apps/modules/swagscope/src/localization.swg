@@ -10,6 +10,8 @@ struct AppStrings
 {
     location_Volume:            string = "Volume"     // Label of the volume picker.
     location_PathHint:          string = "Enter a folder or volume path."
+    help_ExploreContents:       string = "Show what the file holds, such as icons, pictures or attachments, as files to open."
+    help_ReadDocument:          string = "Go back to reading the document whose contents are shown."
     help_ReturnToExplorer:      string = "Show the folder in Explorer again and restore the previous listing when available."
     tab_New:                    string = "New Tab"
     tab_NewGrid:                string = "New Grid Tab"
@@ -207,6 +209,7 @@ struct AppStrings
     explore_FileTags:              string = "File tags"
     explore_ReadFailed:            string = "The folder could not be read."           // Heading above a folder-listing error.
     explore_Empty:                 string = "No files to show"                        // Exploration control or status.
+    explore_NoContents:            string = "This file holds nothing to explore."     // Empty contents of a document.
     explore_NoMatches:             string = "No files match this filter."             // Empty filtered folder.
     explore_OneItem:               string = "1 item"                                  // Exploration control or status.
     explore_Count:                 string = "% items"                                 // Exploration control or status.
@@ -474,6 +477,8 @@ struct AppStrings
     cmd_ExtractAll:                string = "Extract All…"               // Command extracting the whole explored archive to a folder.
     cmd_Extract:                   string = "Extract…"                   // Command extracting the chosen member or folder of the archive to a folder.
     cmd_Explore:                   string = "Explore Folder"             // Command showing the folder of the open file as a contact sheet.
+    cmd_ExploreContents:           string = "Explore Contents"           // Command listing what the open or chosen file holds.
+    cmd_ReadDocument:              string = "Back to Document"           // The same command, from the contents of a document.
     cmd_ReturnToExplorer:          string = "Return to Explorer"         // Command returning to the folder after opening one of its files.
     cmd_Reload:                    string = "Reload"                     // Command reading the open file again.
     cmd_Quit:                      string = "Quit"                       // Command leaving Swag Scope.

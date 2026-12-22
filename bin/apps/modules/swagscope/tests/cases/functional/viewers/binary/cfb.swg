@@ -108,9 +108,9 @@ func cfbFixture(version: u16)->Array!{u8}
     let file = Testing.tempFilePath("scope-cfb-invalid-", ".msi")
     defer discard catch File.delete(file)
     let strings = Binary.texts()
-    let offsets = [512_u64 + 12, 2176 + 72, 72, 48]
-    let values  = [3_u64, 2, 1, 1000]
-    let details = [strings.cfb_InvalidAllocation, strings.cfb_InvalidDirectory, strings.cfb_ExtendedFat, strings.cfb_InvalidAllocation]
+    let offsets = [512_u64 + 12, 2176 + 72, 44, 48]
+    let values  = [3_u64, 2, 500, 1000]
+    let details = [strings.cfb_InvalidAllocation, strings.cfb_InvalidDirectory, strings.cfb_InvalidAllocation, strings.cfb_InvalidAllocation]
     for offset, index in offsets
     {
         var bytes = cfbFixture(3)

@@ -153,7 +153,7 @@ impl Explorer
         let query     = .filter.text()
         .refreshPinnedFolderButton()
         .pinFolder.show(listing and .pinFolder.isLocallyVisible())
-        .extractAll.show(listing and .listing.isArchive)
+        .extractAll.show(listing and .listing.isArchive and not .listing.archive.entries.isEmpty())
         .modeMenu.show(not places)
         .sortButton.show(listing and exploring and .mode != .Details)
         let texts     = appStrings()

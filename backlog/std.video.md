@@ -68,7 +68,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: redistributable fixtures match reference planes for each format added.
 - Related: std.video.005, std.video.046
 
-
 ### std.video.013 — Reduce H.264 multi-slice scheduling waits
 
 - Evidence: the six-slice 4K High CABAC camera fixture contains 48 pictures and two GOPs of 24.

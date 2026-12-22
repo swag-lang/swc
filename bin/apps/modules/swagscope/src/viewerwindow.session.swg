@@ -324,7 +324,7 @@ impl ViewerWindow
         for choice, index in deref choices where choice.key == "hex"
         {
             // Removing the element ends the storage `choice` reads.
-            var bytes = #copy choice
+            var bytes: ViewerPluginChoice = choice
             choices.removeAtOrdered(index)
             choices.insertAt(0, #move bytes)
             return

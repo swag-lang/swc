@@ -276,6 +276,11 @@ func commandHelp(id: string)->string
     case "scope.pdf.fitWidth":                      return appStrings().help_PdfFitWidth
     case "scope.pdf.layoutContinuous":              return appStrings().help_PdfLayoutContinuous
     case "scope.pdf.layoutSingle":                  return appStrings().help_PdfLayoutSingle
+    case "scope.pdf.layoutFacing":                  return appStrings().help_PdfLayoutFacing
+    case "scope.pdf.layoutContinuousFacing":        return appStrings().help_PdfLayoutContinuousFacing
+    case "scope.pdf.coverPage":                     return appStrings().help_PdfCoverPage
+    case "scope.pdf.rotateClockwise":               return appStrings().help_PdfRotateClockwise
+    case "scope.pdf.rotateCounterClockwise":        return appStrings().help_PdfRotateCounterClockwise
     case "scope.pdf.presentation":                  return appStrings().help_PdfPresentation
     case "scope.pdf.zoomMenu":                      return appStrings().help_PdfZoomMenu
     case "scope.pdf.copyText":                      return appStrings().help_PdfCopyText

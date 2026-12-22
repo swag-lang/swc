@@ -326,17 +326,6 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   eviction respects it outside pinned pages, and a corpus comparison states the remaining error.
 - Related: std.pixel.027, std.gui.pdf.036
 
-### std.gui.pdf.038 — PdfView has no facing-page layout
-
-- Evidence: `PdfPageLayout` exposes Single and Continuous. `PdfView` already shares navigation,
-  search, selection, and bounded page residency between them. PDF.js supports odd and even spread
-  alignment alongside page and vertical scroll. [PDF.js viewer](https://github.com/mozilla/pdf.js/blob/master/web/pdf_viewer.js).
-- Next: add Facing and Continuous Facing through the existing layout and visible-range machinery,
-  with an explicit cover-page rule that does not infer reading intent from page dimensions alone.
-- Done when: both facing layouts preserve navigation, search, cross-page selection, and cache
-  bounds; cover handling, unequal page sizes, gaps, and viewport resizing have regression coverage.
-- Related: std.gui.pdf.039, app.scope.pdf.010
-
 ### std.gui.pdf.039 — PdfView cannot fit a selected region to the viewport
 
 - Evidence: `PdfZoomMode` (`controls/pdf/view.swg`) exposes FitPage, FitWidth, and Free; no
@@ -345,7 +334,6 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   implement it using the same page-to-viewport transforms as selection and search highlighting.
 - Done when: fitting a nonempty region keeps it visible with defined padding, empty selection
   has a defined result, and selection spanning pages works in every supported layout.
-- Related: std.gui.pdf.038
 
 ### std.gui.pdf.040 — PdfView cannot move a text caret or extend selection from the keyboard
 

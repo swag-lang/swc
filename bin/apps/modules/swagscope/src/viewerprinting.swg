@@ -40,9 +40,9 @@ impl ViewerWindow
         }
 
         let path = String.from(.currentFile)
-        if view is Viewers.PdfDocument.Panel
+        if view is Viewers.PdfDocument.Panel as pdf
         {
-            PrintDlg.printPdf(owner, path)
+            PrintDlg.printPdf(owner, path, pdf.pdfView.rotation)
             return
         }
 

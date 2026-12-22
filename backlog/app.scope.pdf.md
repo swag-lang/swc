@@ -29,7 +29,7 @@ Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/ind
 - Done when: returning through search and link history restores the selection saved at each
   position, and invalid or blocked annotation targets can be inspected without running actions.
 
-### app.scope.pdf.004 — Rotate PDF pages and inspect page geometry on the canvas
+### app.scope.pdf.004 — Inspect page geometry on the canvas
 
 - Evidence: Information follows the current page and distinguishes its displayed size from the
   resolved `MediaBox` and authored or inherited `CropBox`. On the first page of Adobe's PDF
@@ -42,20 +42,18 @@ Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/ind
   coordinates for display and also prints the `CropBox` fallback for the absent `BleedBox`.
   The engine already matches Poppler (`-cropbox`) on generated pages with a CropBox offset,
   inherited `/Rotate 180`, and a reversed negative MediaBox with `/Rotate -90` (mean pixel
-  difference 1.3 to 5, antialiasing only). Scope still lacks interactive clockwise/counter-clockwise rotation, a coordinate probe,
-  on-page box overlays, and a temporary crop-to-content view. PDF.js exposes both directions
-  of non-destructive rotation.
+  difference 1.3 to 5, antialiasing only). Pages turn by quarters in the view, with their
+  thumbnails, search, selection and print. Scope still lacks a coordinate probe, on-page box
+  overlays, and a temporary crop-to-content view.
   [Adobe PDF Reference 1.2](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/master/docs/pdfstandards/pdfreference1.2.pdf)
   · [Adobe PDF Reference 1.5](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/master/docs/pdfstandards/pdfreference1.5_v6.pdf)
   · [RISC-V ABI Specification v1.0](https://github.com/riscv-non-isa/riscv-elf-psabi-doc/releases/download/v1.0/riscv-abi.pdf)
   · [PDF.js](https://github.com/mozilla/pdf.js/blob/master/web/viewer.html)
-- Next: implement non-destructive per-document quarter-turn rotation in `PdfView`, including its
-  page layout, vector and tile rendering, text selection, search bounds, thumbnails, and print
-  behavior; keep the page-geometry overlays as a later step.
-- Done when: rotation affects rendering, search bounds, selection, thumbnails, and print
-  consistently, and the unrotated view retains its current performance. Inspection can identify the
-  effective page boxes, show their bounds and page-space coordinates on the canvas, and reset a
-  temporary crop. These operations leave the PDF bytes intact.
+- Next: outline the page boxes over the page in view, show the page-space coordinates under the
+  pointer, and add a crop-to-content view that a second use of the command resets.
+- Done when: inspection can identify the effective page boxes, show their bounds and page-space
+  coordinates on the canvas at every rotation, and reset a temporary crop, leaving the PDF bytes
+  intact.
 
 ### app.scope.pdf.006 — PDF components are listed but cannot be navigated, toggled or checked
 
@@ -97,21 +95,18 @@ Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/ind
   navigate its exact source bounds, and see when the table structure cannot be inferred.
 - Related: std.gui.pdf.039
 
-### app.scope.pdf.010 — Expose facing pages and present directly from a tiled workspace
+### app.scope.pdf.010 — Present directly from a tiled workspace
 
 - Evidence: the PDF Presentation command displays and turns one fitted page at a time in
   full screen when a single pane is visible. Leaving restores the prior page, point, zoom,
   and layout. Scope and Okular presented physical pages 3 and 4 of Julia Evans's PyCon 2015
-  slides. PDF.js also exposes facing spreads with odd/even first-page placement.
+  slides. The command is unavailable while the workspace shows several panes.
   [PyCon 2015 slides](https://raw.githubusercontent.com/jvns/talks/master/2015-04-pycon/slides.pdf)
-  · [PDF.js](https://github.com/mozilla/pdf.js/blob/master/web/viewer.html)
-- Next: connect the facing-page layout from std.gui.pdf.038 to the lens and reading state.
-  Allow presentation to take temporary focus from a tiled workspace and restore the previous
-  pane arrangement on exit.
-- Done when: either spread alignment can be chosen and restored for a document, page labels,
-  bookmarks, and search still address logical pages, and presentation can return to a tiled
-  workspace at the preceding layout and reading position.
-- Related: std.gui.pdf.038, app.scope.viewers.003
+- Next: allow presentation to take temporary focus from a tiled workspace and restore the
+  previous pane arrangement on exit.
+- Done when: presentation can return to a tiled workspace at the preceding layout and reading
+  position.
+- Related: app.scope.viewers.003
 
 ### app.scope.pdf.012 — Compare conflicting PDF Info and XMP properties
 

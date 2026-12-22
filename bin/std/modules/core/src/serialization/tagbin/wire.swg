@@ -14,38 +14,6 @@ const DocumentVersion = 2_u16
 // Offset in the document header of the payload length, which its checksum follows.
 const PayloadLengthOffset = 36_u64
 
-// Returns the number of bytes the varint of `value` takes.
-#[Swag.Inline]
-func varintWidth(value: u64)->u64
-{
-    var width     = 1_u64
-    var remaining = value >> 7
-    while remaining
-    {
-        width     += 1
-        remaining >>= 7
-    }
-
-    return width
-}
-
-// Writes `value` as a varint at `destination` and returns its width.
-#[Swag.Inline]
-func putVarint(destination: [*] u8, value: u64)->u64
-{
-    var current = value
-    var width: u64
-    while current >= 0x80
-    {
-        destination[width] = cast(u8, (current & 0x7F) | 0x80)
-        width   += 1
-        current >>= 7
-    }
-
-    destination[width] = cast(u8, current)
-    return width + 1
-}
-
 // Reads the varint at `cursor` in `bytes` and moves the cursor past it. The cursor does not move
 // on failure: when the varint is truncated, exceeds 64 bits, or is not in its shortest form.
 func readVarint(bytes: [..] const u8, cursor: *u64)->u64 fail

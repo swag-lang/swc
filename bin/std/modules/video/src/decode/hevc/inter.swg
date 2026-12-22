@@ -675,13 +675,41 @@ impl Decoder
         let origin  = .blockIndex(xPb, yPb)
         let stride  = cast(u64, .gridWidth)
         let value   = deref motion
-        for row in blocksY
+        var line    = .motion.storage() + origin
+        if blocksX & 3
         {
-            let line = origin + cast(u64, row) * stride
-            for column in blocksX
+            for blocksY
             {
-                .motion[line + cast(u64, column)] = value
+                for column in blocksX
+                {
+                    line[column] = value
+                }
+
+                line += stride
             }
+
+            return
+        }
+
+        // Four records fill three whole vectors.
+        #assert(#sizeof(PuMotion) == 12)
+        let records = [value, value, value, value]
+        let pattern = cast([*] const u8, ref records)
+        let first   = Simd.load(pattern)
+        let second  = Simd.load(pattern + 16)
+        let third   = Simd.load(pattern + 32)
+        for blocksY
+        {
+            var group = cast([*] u8, line)
+            for blocksX >> 2
+            {
+                Simd.store(group, first)
+                Simd.store(group + 16, second)
+                Simd.store(group + 32, third)
+                group += 48
+            }
+
+            line += stride
         }
     }
 }

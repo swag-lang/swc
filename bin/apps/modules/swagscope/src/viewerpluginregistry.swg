@@ -337,6 +337,24 @@ impl ViewerPluginRegistry
             break
         }
 
+        // TypeScript sources and MPEG transport streams share `.ts`. The bytes tell them apart.
+        if .namesTextAndMedia(ref key)
+        {
+            for plugin, index in .plugins where not matched[index] and
+                                                plugin.matchNames and
+                                                not plugin.textual and
+                                                plugin.probe and
+                                                key.matchingSelector(plugin, wildcard: false).count and
+                                                plugin.probe(content)
+            {
+                result.add(ViewerPluginChoice{index, plugin.key, .Content})
+                matched[index]      = true
+                content.claimed     = true
+                content.claimedText = false
+                break
+            }
+        }
+
         for plugin, index in .plugins where plugin.matchNames and not matched[index]
         {
             let selector = key.matchingSelector(plugin, wildcard: false)
@@ -388,8 +406,22 @@ impl ViewerPluginRegistry
         return result
     }
 
+    // Whether a viewer of text and one of another kind both claim the name.
+    private mtd const namesTextAndMedia(key: *const NameKey)->bool
+    {
+        var isText, isMedia = false
+        for plugin in .plugins where plugin.matchNames and key.matchingSelector(plugin, wildcard: false).count
+        {
+            isText  = isText or plugin.textual
+            isMedia = isMedia or not plugin.textual
+        }
+
+        return isText and isMedia
+    }
+
     // Selects the same reader as opening the file. A named match is sufficient unless the
-    // container may actually be audio, a JSON file may be a trace, or a reader was chosen explicitly.
+    // container may actually be audio, a JSON file may be a trace, the name belongs to text and to
+    // media, or a reader was chosen explicitly.
     mtd const previewReader(path, logicalName, preferred: string)->string
     {
         if not preferred.count and
@@ -398,9 +430,12 @@ impl ViewerPluginRegistry
            not Viewers.Trace.canTryFile(logicalName)
         {
             let name = NameKey.from(logicalName)
-            for ref plugin in .plugins where plugin.matchNames and name.matchingSelector(plugin, wildcard: false).count
+            if not .namesTextAndMedia(ref name)
             {
-                return plugin.key
+                for ref plugin in .plugins where plugin.matchNames and name.matchingSelector(plugin, wildcard: false).count
+                {
+                    return plugin.key
+                }
             }
         }
 

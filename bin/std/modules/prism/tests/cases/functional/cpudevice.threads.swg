@@ -4,14 +4,16 @@ using Core, Core.Math
 
 // Renders the glTF cube with the screen-space effects, the bloom and the automatic exposure on, which
 // run compute passes beside the draws, once with the device on the calling thread and once with
-// its draws and dispatches shared between threads: every frame has the same bytes.
+// its draws and dispatches shared between threads: every frame has the same bytes. The exposure adapts
+// at once, as its speed follows the time between frames.
 #test
 {
     var scene    = expect Prism.Scene.load(testFixturePath("cube.glb"))
     var settings = cpuRenderSettings()
-    settings.screenSpace.enabled  = true
-    settings.autoExposure.enabled = true
-    settings.bloom.intensity      = 0.5
+    settings.screenSpace.enabled          = true
+    settings.autoExposure.enabled         = true
+    settings.autoExposure.adaptationSpeed = 0
+    settings.bloom.intensity              = 0.5
 
     var single: Array!{Pixel.Image}
     var shared: Array!{Pixel.Image}

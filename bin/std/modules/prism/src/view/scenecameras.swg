@@ -126,10 +126,10 @@ impl SceneCameras
         for clip, index in scene.animations
         {
             var transforms: Animation
-            for channel in clip.channels where channel.path != .Weights and included[channel.node]
+            for channel in clip.channels where channel.path.isTransform() and included[channel.target]
             {
                 let sampler = cast(u32, transforms.samplers.count)
-                transforms.channels.add({slots[channel.node], channel.path, sampler})
+                transforms.channels.add({slots[channel.target], channel.path, sampler})
                 transforms.samplers.add(clip.samplers[channel.sampler])
             }
 
@@ -162,7 +162,7 @@ impl SceneCameras
 
     private func hasTransformTrack(clip: *const Animation, node: u32)->bool
     {
-        for channel in clip.channels where channel.node == node
+        for channel in clip.channels where channel.moves(node)
         {
             return true
         }

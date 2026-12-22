@@ -26,17 +26,22 @@ SWC_TEST_BEGIN(LoopLoadForward_CarriesTheStoredElementIntoTheNextTrip)
     //   7 - the only step precedes the accesses: kept.
     //   8 - a table dispatch after the loop names other labels: forwarded.
     //   9 - the table dispatch also names the loop header: entered by a jump, kept.
-    for (uint32_t variant = 0; variant < 10; ++variant)
+    //  10 - the load wraps its address to 32 bits: another element, kept.
+    // Elements of every width take the same path.
+    for (uint32_t round = 0; round < 4 * 11; ++round)
     {
-        MicroBuilder   builder(ctx);
-        X64Encoder     encoder(ctx);
-        const MicroReg sp     = encoder.stackPointerReg();
-        const MicroReg frame  = MicroReg::virtualIntReg(1);
-        const MicroReg index  = MicroReg::virtualIntReg(2);
-        const MicroReg value  = MicroReg::virtualIntReg(3);
-        const MicroReg other  = MicroReg::virtualIntReg(4);
-        const MicroReg row1   = MicroReg::virtualIntReg(5);
-        const auto     header = builder.createLabel();
+        const uint32_t    variant = round % 11;
+        const uint32_t    bytes   = 1u << round / 11;
+        const MicroOpBits bits    = microOpBitsFromChunkSize(bytes);
+        MicroBuilder      builder(ctx);
+        X64Encoder        encoder(ctx);
+        const MicroReg    sp     = encoder.stackPointerReg();
+        const MicroReg    frame  = MicroReg::virtualIntReg(1);
+        const MicroReg    index  = MicroReg::virtualIntReg(2);
+        const MicroReg    value  = MicroReg::virtualIntReg(3);
+        const MicroReg    other  = MicroReg::virtualIntReg(4);
+        const MicroReg    row1   = MicroReg::virtualIntReg(5);
+        const auto        header = builder.createLabel();
         builder.emitLoadRegReg(frame, sp, MicroOpBits::B64);
         builder.emitLoadRegReg(other, MicroReg::intReg(2), MicroOpBits::B64);
         builder.emitLoadAddressRegMem(row1, frame, 0x200, MicroOpBits::B64);
@@ -47,17 +52,17 @@ SWC_TEST_BEGIN(LoopLoadForward_CarriesTheStoredElementIntoTheNextTrip)
         if (variant == 6 || variant == 7)
             builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
         if (variant == 5)
-            builder.emitLoadAmcMemReg(frame, index, 8, 8, MicroOpBits::B64, value, MicroOpBits::B64);
-        builder.emitLoadAmcRegMem(value, MicroOpBits::B64, frame, index, 8, 0, MicroOpBits::B64);
-        builder.emitOpBinaryRegImm(value, ApInt(3, 64), MicroOp::Add, MicroOpBits::B64);
+            builder.emitLoadAmcMemReg(frame, index, bytes, bytes, MicroOpBits::B64, value, bits);
+        builder.emitLoadAmcRegMem(value, bits, frame, index, bytes, 0, variant == 10 ? MicroOpBits::B32 : MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(value, ApInt(3, getNumBits(bits)), MicroOp::Add, bits);
         if (variant != 5)
-            builder.emitLoadAmcMemReg(frame, index, 8, 8, MicroOpBits::B64, value, MicroOpBits::B64);
+            builder.emitLoadAmcMemReg(frame, index, bytes, bytes, MicroOpBits::B64, value, bits);
         if (variant == 1)
-            builder.emitLoadAmcMemReg(row1, index, 8, 8, MicroOpBits::B64, value, MicroOpBits::B64);
+            builder.emitLoadAmcMemReg(row1, index, bytes, bytes, MicroOpBits::B64, value, bits);
         if (variant == 2)
-            builder.emitLoadAmcMemReg(other, index, 8, 0, MicroOpBits::B64, value, MicroOpBits::B64);
+            builder.emitLoadAmcMemReg(other, index, bytes, 0, MicroOpBits::B64, value, bits);
         if (variant == 3)
-            builder.emitLoadAmcMemReg(frame, index, 8, 0, MicroOpBits::B64, value, MicroOpBits::B64);
+            builder.emitLoadAmcMemReg(frame, index, bytes, 0, MicroOpBits::B64, value, bits);
         if (variant != 7)
             builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
         builder.emitCmpRegImm(index, ApInt(10, 64), MicroOpBits::B64);

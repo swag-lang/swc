@@ -59,7 +59,7 @@ impl ViewerWindow
 
             let pluginIndex = .choices[.activeChoiceIndex].pluginIndex
             for file, index in sequence.files where index == sequence.displayed or
-                                                        .index.offersViewer(deref file, pluginIndex, probe: false)
+                                                    .index.offersViewer(deref file, pluginIndex, probe: false)
             {
                 files.add(deref file)
                 ordinals.add(index)

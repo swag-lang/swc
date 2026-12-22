@@ -668,3 +668,108 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     renderScreenSpace(ref device, ref renderer, 1, 97, 73)
     Swag.require(livePasses(ref renderer, "reflection trace") == 1)
 }
+
+// Every input of the light of the reflections restarts the age that shortens their history: the
+// headlight that stands in for the lights, the probes and the reach of the rays. A headlight a
+// scene light replaces is none of them.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings.solarSky.enabled          = false
+    renderer.settings.headlight                 = 1
+    renderer.settings.screenSpace.enabled       = true
+    renderer.settings.tracedReflections.enabled = true
+    var scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+
+    // Draws two frames and returns the age after the first.
+    let ageAfterEdit = func|ref renderer, camera, target|(world: *const RenderWorld)->u32
+    {
+        expect renderer.render(world, camera, target, {0, 0, 0, 1})
+        let result = renderer.screenSpace.reflectionAge
+        expect renderer.render(world, camera, target, {0, 0, 0, 1})
+        Swag.require(renderer.screenSpace.reflectionAge == result + 1, "an unchanged frame restarts the reflections")
+        return result
+    }
+
+    discard ageAfterEdit(ref world)
+    Swag.require(ageAfterEdit(ref world) > 0)
+    renderer.settings.headlight *= 0.5
+    Swag.require(ageAfterEdit(ref world) == 0, "the headlight does not restart the reflections")
+    renderer.settings.tracedReflections.distance *= 0.5
+    Swag.require(ageAfterEdit(ref world) == 0, "the reach of the rays does not restart the reflections")
+    renderer.settings.globalIllumination.enabled = true
+    Swag.require(ageAfterEdit(ref world) == 0, "the probes do not restart the reflections")
+    Swag.require(cast #bit (u32, renderer.globalIllumination.constants.params[3]) == renderer.globalIllumination.lightingFrame)
+    renderer.settings.globalIllumination.enabled = false
+    Swag.require(ageAfterEdit(ref world) == 0, "the end of the probes does not restart the reflections")
+    discard world.addLight(Light{kind: .Point, intensity: 10}, Matrix4x4.createTranslation({0, 5, 0}))
+    Swag.require(ageAfterEdit(ref world) == 0)
+    renderer.settings.headlight *= 0.5
+    Swag.require(ageAfterEdit(ref world) > 0, "a headlight that lights nothing restarts the reflections")
+}
+
+// Draws a frame of `world` and returns the radius its occlusion pass searched.
+func occlusionReach(device: *RecordingDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->f32
+{
+    let start = device.submissions.count
+    expect renderer.render(world, camera, target, {0, 0, 0, 1})
+    for ref submission in device.submissions.toSlice()[start until device.submissions.count]
+    {
+        var pipeline = 0_u32
+        for command in submission.commands
+        {
+            if command.kind == .SetPipeline
+            {
+                pipeline = command.pipeline.id
+            }
+            else if command.kind == .SetPushConstants and pipeline == renderer.screenSpace.gtaoPipeline.id
+            {
+                return cast(*const GtaoConstants, ref submission.uniforms[command.dataOffset]).radius
+            }
+        }
+    }
+
+    return -1
+}
+
+// The ambient occlusion keeps its configured reach until the probes are first updated, and only
+// then leaves the light beyond their near field to them.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings.solarSky.enabled                    = false
+    renderer.settings.screenSpace.enabled                 = true
+    renderer.settings.screenSpace.occlusion.enabled       = true
+    renderer.settings.screenSpace.occlusion.radius        = 1000
+    renderer.settings.globalIllumination.useRadianceCache = false
+    var scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+
+    Swag.require(occlusionReach(ref device, ref renderer, ref world, camera, target) == 1000)
+    renderer.settings.globalIllumination.enabled = true
+    let pending = occlusionReach(ref device, ref renderer, ref world, camera, target)
+    Swag.require(renderer.globalIllumination.active and not renderer.globalIllumination.updated)
+    Swag.require(pending == 1000, "the occlusion lost its reach to probes that hold no light")
+
+    expect renderer.upload(ref scene)
+    let updated = occlusionReach(ref device, ref renderer, ref world, camera, target)
+    Swag.require(renderer.globalIllumination.updated)
+    Swag.require(updated == 0.5_f32 * renderer.globalIllumination.volume.spacing[0])
+}

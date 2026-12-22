@@ -334,6 +334,7 @@ struct VirtualShadowMaps
     geometry:         Array!{VirtualGeometry}      // Per streamed mesh, what its primitive held on the GPU at the last update.
     streamedParts:    Array!{VirtualPlacement}     // Only changed primitives within those instances.
     streamed:         Array!{u32}                  // Instances whose streamed geometry changed since then.
+    filtering:        Array!{u32}                  // Changed instances with a light-filtering caster, in the order of the changes.
 
     // The GPU side.
     state:         BufferHandle
@@ -440,9 +441,9 @@ impl VirtualShadowMaps
     const MaxPieces        = 8_u32      // Pieces a moving instance's box is cut in at most to invalidate the pages along it.
     const MaxDeferred      = 64_u64     // Rectangles a level keeps waiting for its turn before they merge.
 
-    const MarkSource = #include("shaders/virtualmark.comp")
-    const PageSource = #include("shaders/virtualpages.comp")
-    const CopySource = #include("shaders/virtualcopy.glsl")
+    const MarkSource = #run shaderText(#include("shaders/virtualmark.comp"))
+    const PageSource = #run shaderText(#include("shaders/virtualpages.comp"))
+    const CopySource = #run shaderText(#include("shaders/virtualcopy.glsl"))
     const PageModes: [7] string = ["VIRTUAL_CLEAR", "VIRTUAL_UPDATE", "VIRTUAL_REQUEST", "VIRTUAL_ALLOCATE", "VIRTUAL_SLOTS", "VIRTUAL_TABLES", "VIRTUAL_CULL"]
 
     mtd opDrop()
@@ -541,10 +542,10 @@ impl VirtualShadowMaps
         result += Format.toString("#define VSM_CULL_HEADER %u\n#define VSM_CULL_SLOT_WORDS %u\n#define VSM_TEMPLATE_WORDS %u\n#define VSM_NO_VIEW %u\n", CullHeader, CullSlotWords, TemplateWords, NoView)
         if mode == "VIRTUAL_CULL"
         {
-            result += cast(string, ClusterPagePool.Source)
+            result += ClusterPagePool.Source
         }
 
-        result += cast(string, copy ? CopySource : PageSource)
+        result += copy ? CopySource : PageSource
         return result
     }
 
@@ -623,7 +624,7 @@ impl VirtualShadowMaps
 
                   """
         result += LightGrid.glslSource()
-        result += cast(string, MarkSource)
+        result += MarkSource
         return result
     }
 
@@ -1023,8 +1024,9 @@ impl VirtualShadowMaps
     // Brings the virtual shadow maps of `lights` up to the camera `camera` and to the instances of
     // `world`, sizes the page slots of the frame and writes its input. A light absent from `lights`
     // loses its pages. The instances of `streamed`, whose streamed geometry changed, invalidate the
-    // pages under them as a moving one does.
-    mtd update(world: *const RenderWorld, camera: VirtualCamera, lights: [..] const VirtualLightInput, settings: ShadowSettings, streamed: [..] const u32 = [])
+    // pages under them as a moving one does. Those of `filtering`, whose casters filter light, have
+    // their pages drawn whole as they move.
+    mtd update(world: *const RenderWorld, camera: VirtualCamera, lights: [..] const VirtualLightInput, settings: ShadowSettings, streamed: [..] const u32 = [], filtering: [..] const u32 = [])
     {
         .serial += 1
         .invalidations.clear()
@@ -1067,7 +1069,7 @@ impl VirtualShadowMaps
             }
         }
 
-        .invalidateChanges(world)
+        .invalidateChanges(world, filtering)
         if .streamedParts.count
         {
             for part in .streamedParts
@@ -1521,8 +1523,9 @@ private impl VirtualShadowMaps
 
     // Invalidates the drawn pages the boxes of the instances `world` changed since the last
     // update touched, before or after the change; every page when the world's log no longer
-    // answers for them.
-    mtd invalidateChanges(world: *const RenderWorld)
+    // answers for them. `filtering` names, in the order of that log, the changed instances with a
+    // light-filtering caster.
+    mtd invalidateChanges(world: *const RenderWorld, filtering: [..] const u32)
     {
         .changes.clear()
         let known = .cursor.origin != 0 and world.changedSlots(.cursor, ref .changes)
@@ -1569,9 +1572,17 @@ private impl VirtualShadowMaps
         //
         // A moving instance invalidates the pages along its oriented box, cut in pieces along its
         // longest axis, as a swinging string of lights crosses its world box on a diagonal.
+        // The tints of a page hold every caster: a moving one that filters light redraws them all.
         // The log can name a tail slot added and removed between both snapshots.
+        var nextFilter = 0_u64
         for slot in .changes where slot < .boxes.count
         {
+            let filters = nextFilter < filtering.count and filtering[nextFilter] == slot
+            if filters
+            {
+                nextFilter += 1
+            }
+
             let moving    = world.isMoving(slot)
             let wasMoving = .moving[slot]
             let alone     = moving and wasMoving
@@ -1580,8 +1591,8 @@ private impl VirtualShadowMaps
             let placed    = live ? VirtualPlacement{world.localBoxes[slot], world.transforms[slot]} : VirtualPlacement{{{}, {-1, -1, -1}}, {}}
             if alone
             {
-                .invalidatePieces(.placed[slot])
-                .invalidatePieces(placed)
+                .invalidatePieces(.placed[slot], not filters)
+                .invalidatePieces(placed, not filters)
             }
             else
             {

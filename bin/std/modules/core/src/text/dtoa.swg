@@ -258,8 +258,7 @@ public func append(buf: *ConcatBuffer, val: f64, fmt: u8, precision: s64, forceS
 // Appends a float with JSON's culture-independent decimal point and signs.
 public func appendInvariant(buf: *ConcatBuffer, val: f64, fmt: u8, precision: s64, forceSign: bool)
 {
-    var numberFormat: NumberFormatInfo
-    appendWithFormat(buf, val, fmt, precision, forceSign, numberFormat)
+    appendWithFormat(buf, val, fmt, precision, forceSign, NumberFormatInfo{})
 }
 
 func appendWithFormat(buf: *ConcatBuffer, val: f64, fmt: u8, precision: s64, forceSign: bool, numberFormat: NumberFormatInfo)

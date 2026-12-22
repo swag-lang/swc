@@ -126,17 +126,17 @@ struct TracedReflections
 
 impl TracedReflections
 {
-    private const CommonSource    = #include("shaders/tracedreflections.glsl")
-    private const TraceSource     = #include("shaders/tracedreflections.trace.comp")
-    private const GlassSource     = #include("shaders/tracedreflections.glass.comp")
-    private const LightingSource  = #include("shaders/tracedreflectionlighting.glsl")
-    private const ClearSource     = #include("shaders/tracedreflections.clear.comp")
-    private const CandidateSource = #include("shaders/tracedreflections.screen.comp")
-    private const ResolveSource   = #include("shaders/tracedreflections.resolve.comp")
-    private const ComposeSource   = #include("shaders/tracedreflections.compose.comp")
-    private const ScreenSource    = #include("../screenspace/shaders/screenspace.glsl")
-    private const ProbesSource    = #include("../../lighting/shaders/probes.glsl")
-    private const CacheSource     = #include("../../lighting/shaders/radiancecache.glsl")
+    private const CommonSource    = #run shaderText(#include("shaders/tracedreflections.glsl"))
+    private const TraceSource     = #run shaderText(#include("shaders/tracedreflections.trace.comp"))
+    private const GlassSource     = #run shaderText(#include("shaders/tracedreflections.glass.comp"))
+    private const LightingSource  = #run shaderText(#include("shaders/tracedreflectionlighting.glsl"))
+    private const ClearSource     = #run shaderText(#include("shaders/tracedreflections.clear.comp"))
+    private const CandidateSource = #run shaderText(#include("shaders/tracedreflections.screen.comp"))
+    private const ResolveSource   = #run shaderText(#include("shaders/tracedreflections.resolve.comp"))
+    private const ComposeSource   = #run shaderText(#include("shaders/tracedreflections.compose.comp"))
+    private const ScreenSource    = #run shaderText(#include("../screenspace/shaders/screenspace.glsl"))
+    private const ProbesSource    = #run shaderText(#include("../../lighting/shaders/probes.glsl"))
+    private const CacheSource     = #run shaderText(#include("../../lighting/shaders/radiancecache.glsl"))
 
     // The G-buffer and the software BVH both use the screen-space passes' compute features.
     func supports(features: DeviceFeatures)->bool => ScreenSpaceLighting.supports(features)
@@ -164,13 +164,13 @@ impl TracedReflections
             source += "#define TRACE_GLASS_REFLECTION\n"
         }
 
-        source += cast(string, RayScene.ShaderSource)
-        source += cast(string, ScreenSource)
-        source += cast(string, CommonSource)
-        source += cast(string, ProbesSource)
+        source += RayScene.ShaderSource
+        source += ScreenSource
+        source += CommonSource
+        source += ProbesSource
         source += "#define PRISM_IBL_REFLECTANCE_ONLY\n"
         source += Environment.glslSource()
-        source += cast(string, LightingSource)
+        source += LightingSource
         return source
     }
 
@@ -178,8 +178,8 @@ impl TracedReflections
     private func glassSource()->String
     {
         var result = rayShaderSource(thinGlass: true, glassReflection: true)
-        result += cast(string, #include("../shaders/depthguide.glsl"))
-        result += cast(string, GlassSource)
+        result += #run shaderText(#include("../shaders/depthguide.glsl"))
+        result += GlassSource
         return result
     }
 
@@ -187,15 +187,15 @@ impl TracedReflections
     private func traceSource(hardware: bool)->String
     {
         var result = rayShaderSource(thinGlass: true, hardware: hardware)
-        result += cast(string, CacheSource)
-        result += cast(string, TraceSource)
+        result += CacheSource
+        result += TraceSource
         return result
     }
 
     // Returns the compute stage of the screen-space pass `body`.
     private func screenSource(body: string)->String
     {
-        var text = String.from(cast(string, TracedReflections.CommonSource))
+        var text = String.from(TracedReflections.CommonSource)
         text += body
         return ScreenSpaceLighting.source(text)
     }
@@ -217,10 +217,10 @@ impl TracedReflections
     {
         let trace = traceSource(false)
         device.prepareComputePipeline(traceDesc(trace, false))
-        device.prepareComputePipeline(screenDesc("tracedreflections.clear.comp", screenSource(cast(string, ClearSource))))
-        device.prepareComputePipeline(screenDesc("tracedreflections.screen.comp", screenSource(cast(string, CandidateSource))))
-        device.prepareComputePipeline(screenDesc("tracedreflections.resolve.comp", screenSource(cast(string, ResolveSource))))
-        device.prepareComputePipeline(screenDesc("tracedreflections.compose.comp", screenSource(cast(string, ComposeSource))))
+        device.prepareComputePipeline(screenDesc("tracedreflections.clear.comp", screenSource(ClearSource)))
+        device.prepareComputePipeline(screenDesc("tracedreflections.screen.comp", screenSource(CandidateSource)))
+        device.prepareComputePipeline(screenDesc("tracedreflections.resolve.comp", screenSource(ResolveSource)))
+        device.prepareComputePipeline(screenDesc("tracedreflections.compose.comp", screenSource(ComposeSource)))
     }
 
     internal func prepareHardwareTrace(device: *VulkanDevice)
@@ -257,22 +257,22 @@ impl TracedReflections
 
         if not .clearPipeline.isValid()
         {
-            .clearPipeline = device.adoptCompute(screenDesc("tracedreflections.clear.comp", screenSource(cast(string, ClearSource))))
+            .clearPipeline = device.adoptCompute(screenDesc("tracedreflections.clear.comp", screenSource(ClearSource)))
         }
 
         if not .screenPipeline.isValid()
         {
-            .screenPipeline = device.adoptCompute(screenDesc("tracedreflections.screen.comp", screenSource(cast(string, CandidateSource))))
+            .screenPipeline = device.adoptCompute(screenDesc("tracedreflections.screen.comp", screenSource(CandidateSource)))
         }
 
         if not .resolvePipeline.isValid()
         {
-            .resolvePipeline = device.adoptCompute(screenDesc("tracedreflections.resolve.comp", screenSource(cast(string, ResolveSource))))
+            .resolvePipeline = device.adoptCompute(screenDesc("tracedreflections.resolve.comp", screenSource(ResolveSource)))
         }
 
         if not .composePipeline.isValid()
         {
-            .composePipeline = device.adoptCompute(screenDesc("tracedreflections.compose.comp", screenSource(cast(string, ComposeSource))))
+            .composePipeline = device.adoptCompute(screenDesc("tracedreflections.compose.comp", screenSource(ComposeSource)))
         }
 
         return .traceFor(hardware).isValid() and
@@ -313,22 +313,22 @@ impl TracedReflections
 
             if not .clearPipeline.isValid()
             {
-                .clearPipeline = try device.createComputePipeline(screenDesc("tracedreflections.clear.comp", screenSource(cast(string, ClearSource))))
+                .clearPipeline = try device.createComputePipeline(screenDesc("tracedreflections.clear.comp", screenSource(ClearSource)))
             }
 
             if not .screenPipeline.isValid()
             {
-                .screenPipeline = try device.createComputePipeline(screenDesc("tracedreflections.screen.comp", screenSource(cast(string, CandidateSource))))
+                .screenPipeline = try device.createComputePipeline(screenDesc("tracedreflections.screen.comp", screenSource(CandidateSource)))
             }
 
             if not .resolvePipeline.isValid()
             {
-                .resolvePipeline = try device.createComputePipeline(screenDesc("tracedreflections.resolve.comp", screenSource(cast(string, ResolveSource))))
+                .resolvePipeline = try device.createComputePipeline(screenDesc("tracedreflections.resolve.comp", screenSource(ResolveSource)))
             }
 
             if not .composePipeline.isValid()
             {
-                .composePipeline = try device.createComputePipeline(screenDesc("tracedreflections.compose.comp", screenSource(cast(string, ComposeSource))))
+                .composePipeline = try device.createComputePipeline(screenDesc("tracedreflections.compose.comp", screenSource(ComposeSource)))
             }
 
             .parameters     = try device.createBuffer(BufferDesc{size: #sizeof(TracedReflectionParameters), usage: .Storage}, [])

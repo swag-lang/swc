@@ -193,9 +193,9 @@ public impl Keyboard
         var button: u16
         switch key
         {
-        case .LButton: button = 1 << 8
-        case .MButton: button = 1 << 9
-        case .RButton: button = 1 << 10
+        case .LButton: button = Linux.XCB_BUTTON_MASK_1
+        case .MButton: button = Linux.XCB_BUTTON_MASK_2
+        case .RButton: button = Linux.XCB_BUTTON_MASK_3
         case .XButton1, .XButton2: return false
         default:       break
         }

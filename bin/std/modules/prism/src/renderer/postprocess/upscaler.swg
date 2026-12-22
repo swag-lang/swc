@@ -95,8 +95,8 @@ impl Upscaler
     // Format of the output color.
     const OutputFormat = TextureFormat.Rgba16Float
 
-    private const UpscaleSource = #include("shaders/upscale.comp")
-    private const SharpenSource = #include("shaders/sharpen.frag")
+    private const UpscaleSource = #run shaderText(#include("shaders/upscale.comp"))
+    private const SharpenSource = #run shaderText(#include("shaders/sharpen.frag"))
     private const SpatialDefine = "#define SPATIAL\n"
 
     // Reports whether a device with `features` runs the upscalers.
@@ -108,7 +108,7 @@ impl Upscaler
     // Returns the description of the sharpening pass.
     private func sharpenDesc(fullScreenVertex: string)->PipelineDesc
     {
-        return {shaders: {fullScreenVertex, cast(string, SharpenSource), name: "sharpen.frag"},
+        return {shaders: {fullScreenVertex, SharpenSource, name: "sharpen.frag"},
                 cullMode: .None,
                 depthTest: false,
                 attachments: {color: OutputFormat, samples: 1},
@@ -119,8 +119,8 @@ impl Upscaler
     // task pool of `device`.
     internal func preparePipelines(device: *VulkanDevice, fullScreenVertex: string)
     {
-        let temporal = ScreenSpaceLighting.source(cast(string, UpscaleSource))
-        let spatial  = ScreenSpaceLighting.source(cast(string, UpscaleSource), SpatialDefine)
+        let temporal = ScreenSpaceLighting.source(UpscaleSource)
+        let spatial  = ScreenSpaceLighting.source(UpscaleSource, SpatialDefine)
         device.prepareComputePipeline({shaders: {glslCompute: temporal, name: "upscale.temporal.comp"}})
         device.prepareComputePipeline({shaders: {glslCompute: spatial, name: "upscale.spatial.comp"}})
         device.preparePipeline(sharpenDesc(fullScreenVertex))
@@ -132,11 +132,11 @@ impl Upscaler
         let bytes = ScreenDispatch.PushConstantBytes
         if temporal and not .temporalPipeline.id
         {
-            .temporalPipeline = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(cast(string, UpscaleSource)), name: "upscale.temporal.comp"}, pushConstantBytes: bytes})
+            .temporalPipeline = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(UpscaleSource), name: "upscale.temporal.comp"}, pushConstantBytes: bytes})
         }
         else if not temporal and not .spatialPipeline.id
         {
-            .spatialPipeline = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(cast(string, UpscaleSource), SpatialDefine), name: "upscale.spatial.comp"}, pushConstantBytes: bytes})
+            .spatialPipeline = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(UpscaleSource, SpatialDefine), name: "upscale.spatial.comp"}, pushConstantBytes: bytes})
         }
     }
 

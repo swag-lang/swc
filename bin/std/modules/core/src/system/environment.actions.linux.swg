@@ -2,21 +2,35 @@
 #global public
 #global namespace Env
 
+private func quietStartInfo(tool: string, arguments: [..] const string)->StartInfo
+{
+    return {fileName: tool, arguments: arguments, standardInput: .Discard, standardOutput: .Discard, standardError: .Discard}
+}
+
+// Runs a desktop tool without its output, and returns whether it succeeded within two seconds.
+//
+// A tool that takes longer is stopped.
+internal func runDesktopTool(tool: string, arguments: [..] const string)->bool fail
+{
+    var process = try startProcess(quietStartInfo(tool, arguments))
+    defer
+    {
+        if process.isRunning()
+        {
+            discard catch process.kill()
+        }
+    }
+
+    return try process.tryWaitForExit(Time.Duration.fromMilliseconds(2000)) and process.exitCode() == 0
+}
+
 private func launchDesktopAction(argument: string)->bool
 {
     // Detach our streams from a launcher that may outlive this call. Process cleanup hands
     // the live child to Core's reaper without waiting for the desktop application to close.
     let arguments = [argument]
-    with let info = StartInfo{fileName: "xdg-open", arguments: arguments}
-    {
-        .standardInput  = .Discard
-        .standardOutput = .Discard
-        .standardError  = .Discard
-    }
-
-    var outcome: Swag.Error
-    discard catch startProcess(info) into outcome
-    return outcome.value() == null
+    discard catch startProcess(quietStartInfo("xdg-open", arguments)) { return false }
+    return true
 }
 
 // Opens a file or directory with its system-default application through `xdg-open`.
@@ -73,9 +87,7 @@ func showInFileExplorer(path: string)->bool
     const Hex = "0123456789ABCDEF"
     for byte in absolute.toString()
     {
-        if (byte >= 'a' and byte <= 'z') or
-           (byte >= 'A' and byte <= 'Z') or
-           (byte >= '0' and byte <= '9') or
+        if Latin1.isAsciiLetterOrDigit(byte) or
            byte == '/' or
            byte == '-' or
            byte == '_' or
@@ -98,22 +110,5 @@ func showInFileExplorer(path: string)->bool
                      "--object-path", "/org/freedesktop/FileManager1",
                      "--method", "org.freedesktop.FileManager1.ShowItems", "--timeout", "2",
                      items.toString(), ""]
-    with let info = StartInfo{fileName: "gdbus", arguments: arguments}
-    {
-        .standardInput  = .Discard
-        .standardOutput = .Discard
-        .standardError  = .Discard
-    }
-
-    var process = catch startProcess(info) { return false }
-    defer
-    {
-        if process.isRunning()
-        {
-            discard catch process.kill()
-        }
-    }
-
-    let finished = catch process.tryWaitForExit(Time.Duration.fromMilliseconds(2000)) { return false }
-    return finished and process.exitCode() == 0
+    return catch runDesktopTool("gdbus", arguments) { return false }
 }

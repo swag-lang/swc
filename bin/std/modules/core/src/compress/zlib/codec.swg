@@ -213,7 +213,7 @@ impl ZLib
 
 private func appendZLibTrailer(result: *Array!{u8}, checksum: u32)
 {
-    cast([*] u32, result.emplaceAddress(4))[0] = Math.nativeToBigEndian(checksum)
+    Math.writeBigEndian!{u32}(result.emplaceAddress(4), checksum)
 }
 
 // Checks the header of a zlib stream and returns the size of its window.

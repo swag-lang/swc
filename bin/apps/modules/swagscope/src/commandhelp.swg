@@ -306,6 +306,14 @@ func commandHelp(id: string)->string
     case "scope.docx.previousChange":               return appStrings().help_DocxPreviousChange
     case "scope.docx.goToChange":                   return appStrings().help_DocxGoToChange
     case "scope.explore.up":                        return appStrings().help_ExploreUp
+    case ViewerCommands.SearchFolder:               return appStrings().help_SearchFolder
+    case ViewerCommands.SearchBelow:                return appStrings().help_SearchBelow
+    case ViewerCommands.StopSearch:                 return appStrings().help_StopSearch
+    case ViewerCommands.SkippedPlaces:              return appStrings().help_SkippedPlaces
+    case ViewerCommands.ShowInItsFolder:            return appStrings().help_ShowInItsFolder
+    case ViewerCommands.ClearFilter:                return appStrings().help_ClearFilters
+    case ViewerCommands.RemoveCriterion:            return appStrings().help_RemoveCriterion
+    case ViewerCommands.HiddenItems:                return appStrings().help_HiddenItems
     case "scope.explore.refresh":                   return appStrings().help_ExploreRefresh
     case "scope.explore.location":                  return appStrings().help_ExploreLocation
     case "scope.explore.mode.0":                    return appStrings().help_ExploreMode0
@@ -398,6 +406,12 @@ func commandHelp(id: string)->string
     case "scope.video.loopEnd":                     return appStrings().help_VideoLoopEnd
     case "scope.video.editLoopRange":               return appStrings().help_VideoEditLoopRange
     case "scope.video.undoSeek":                    return appStrings().help_VideoUndoSeek
+    case "scope.video.redoSeek":                    return appStrings().help_VideoRedoSeek
+    case "scope.video.chapters":                    return appStrings().help_VideoChapters
+    case "scope.video.goToChapter":                 return appStrings().help_VideoGoToChapter
+    case "scope.video.selectEdition":               return appStrings().help_VideoSelectEdition
+    case "scope.video.previousChapter":             return appStrings().help_VideoPreviousChapter
+    case "scope.video.nextChapter":                 return appStrings().help_VideoNextChapter
     case "scope.video.playbackHelp":                return appStrings().help_VideoPlaybackHelp
     case "scope.video.audioTrack":                  return appStrings().help_VideoAudioTrack
     case "scope.video.tracks":                      return appStrings().help_VideoTracks

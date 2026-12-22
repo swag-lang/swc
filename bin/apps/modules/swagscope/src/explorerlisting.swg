@@ -14,6 +14,7 @@ struct ExplorerEntry
 {
     name:           String
     path:           String
+    location:       String     // The folder of a search result, written from where the search began.
     size:           u64
     folderSize:     ExplorerFolderSize
     creationStamp:  u64
@@ -76,6 +77,9 @@ struct ExplorerFileStoreBreadcrumb
 impl ExplorerEntry
 {
     mtd const viewerFileName()->string => .fileStoreId.isNull() ? .path.toString() : .name.toString()
+
+    // Hidden by its attribute, or by the leading dot of its name.
+    mtd const isHidden()->bool => explorerHiddenName(.name, .attributes)
 
     mtd const sizeText()->String
     {
@@ -205,7 +209,10 @@ impl ExplorerEntry
         case 9:
             order = .lines == other.lines ? 0 : (.lines < other.lines ? -1 : 1)
 
-        case 10, 11, 12:
+        case 10:
+            order = Text.compareNames(.location, other.location)
+
+        case 11, 12, 13:
             if archive
             {
                 order = Viewers.Archive.compareMembers(.archiveMember(archive),
@@ -485,6 +492,29 @@ private func probeTable(entry: *ExplorerEntry)
     }
 }
 
+// Returns the entry a listing or a search shows for one file or folder of the file system.
+func explorerFileEntry(file: *const File.FileInfo)->ExplorerEntry
+{
+    with var entry: ExplorerEntry
+    {
+        .name          = Path.fileName(file.fullName) orelse file.fullName.toString()
+        .path          = file.fullName
+        .size          = file.size
+        .creationStamp = Hash.hash64(file.creationTime)
+        .modifiedStamp = Hash.hash64(file.lastWriteTime)
+        .directory     = file.isDirectory()
+        .modified      = file.lastWriteTime.toString(.DateTimeIsoHm)
+        .when          = file.lastWriteTime.toLocal()
+        .created       = file.creationTime.toString(.DateTimeIsoHm)
+        .accessed      = file.lastAccessTime.toString(.DateTimeIsoHm)
+        .createdWhen   = file.creationTime.toLocal()
+        .accessedWhen  = file.lastAccessTime.toLocal()
+        .attributes    = cast(u64, file.attributes)
+    }
+
+    return entry
+}
+
 // A listing is acquired off the GUI thread; archive folders are projected without extraction.
 struct ExplorerListing
 {
@@ -526,24 +556,7 @@ impl ExplorerListing
             let files = try Directory.enumerate(path, {})
             for ref file in files where not explorerTemporaryPeer(file.fullName)
             {
-                with var entry: ExplorerEntry
-                {
-                    .name          = Path.fileName(file.fullName) orelse file.fullName.toString()
-                    .path          = file.fullName
-                    .size          = file.size
-                    .creationStamp = Hash.hash64(file.creationTime)
-                    .modifiedStamp = Hash.hash64(file.lastWriteTime)
-                    .directory     = file.isDirectory()
-                    .modified      = file.lastWriteTime.toString(.DateTimeIsoHm)
-                    .when          = file.lastWriteTime.toLocal()
-                    .created       = file.creationTime.toString(.DateTimeIsoHm)
-                    .accessed      = file.lastAccessTime.toString(.DateTimeIsoHm)
-                    .createdWhen   = file.creationTime.toLocal()
-                    .accessedWhen  = file.lastAccessTime.toLocal()
-                    .attributes    = cast(u64, file.attributes)
-                }
-
-                result.entries.add(#move entry)
+                result.entries.add(explorerFileEntry(file))
             }
         }
         else

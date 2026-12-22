@@ -247,20 +247,16 @@ impl Dfa
     // The index behind an identifier, tags stripped.
     mtd const indexOf(identifier: u32)->u64 => cast(u64, (identifier & StateIndexMask)) >> .strideShift
 
+    // The program counters recorded at `offset` in the state data, behind their count. The dead
+    // state records none.
+    mtd const recordedPcs(offset: u64)->[..] const u32
+    {
+        return Swag.makeSlice(unwrap .stateData.buffer + offset + 1, cast(u64, .stateData[offset]))
+    }
+
     mtd const sameState(stateId: u32, pcs: [..] const u32, flags: u32)->bool
     {
-        if .stateFlags[stateId] != flags
-        {
-            return false
-        }
-
-        let offset = .stateOffset[stateId]
-        if .stateData[offset] != cast(u32, pcs.count)
-        {
-            return false
-        }
-
-        return Slice.equals(.stateData[offset + 1 until offset + 1 + pcs.count], pcs)
+        return .stateFlags[stateId] == flags and Slice.equals(.recordedPcs(.stateOffset[stateId]), pcs)
     }
 
     mtd growIndex()
@@ -268,7 +264,7 @@ impl Dfa
         .resetIndex(.hashSlots.count * 2)
         for offset, stateId in .stateOffset
         {
-            let pcs = .stateData[offset + 1 until offset + 1 + .stateData[offset]]
+            let pcs = .recordedPcs(offset)
 
             var slot = hashState(.stateFlags[stateId], pcs) & .hashMask
             while .hashSlots[slot] != 0

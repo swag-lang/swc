@@ -128,7 +128,7 @@ private impl Attribute
 
         if .indexed
         {
-            if cast(u64, element) >= .indices.count
+            if cast #bit (u64, element) >= .indices.count
             {
                 fail invalidError("FBX layer \"%\" has % indices, too few for the mesh", .name, .indices.count)
             }
@@ -140,7 +140,7 @@ private impl Attribute
             }
         }
 
-        if cast(u64, element) >= .values.count / .width
+        if cast #bit (u64, element) >= .values.count / .width
         {
             fail invalidError("FBX layer \"%\" refers to value % of %", .name, element, .values.count / .width)
         }
@@ -192,7 +192,7 @@ impl GeometrySource
         for value, index in stored
         {
             let point = value < 0 ? ~value : value
-            if cast(u64, point) >= result.points.count
+            if cast #bit (u64, point) >= result.points.count
             {
                 fail invalidError("FBX geometry % refers to vertex % of %", graph.idOf(object), point, result.points.count)
             }

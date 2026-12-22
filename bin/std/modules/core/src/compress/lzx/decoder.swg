@@ -305,9 +305,9 @@ public impl Decoder
             }
 
             let offsets = bits.data.buffer + at
-            .r0           = readLe32(offsets)
-            .r1           = readLe32(offsets + 4)
-            .r2           = readLe32(offsets + 8)
+            .r0           = Math.readLittleEndian!{u32}(offsets)
+            .r1           = Math.readLittleEndian!{u32}(offsets + 4)
+            .r2           = Math.readLittleEndian!{u32}(offsets + 8)
             .padded       = .blockRemaining & 1 != 0
             .intelStarted = true
             bits.at       += 12 * 8
@@ -432,11 +432,11 @@ public impl Decoder
 
             let operand  = frame.buffer + at + 1
             let position = cast(s32, .intelPosition) + cast(s32, at)
-            let absolute = cast #bit (s32, readLe32(operand))
+            let absolute = cast #bit (s32, Math.readLittleEndian!{u32}(operand))
             if absolute >= -position and absolute < cast(s32, .intelSize)
             {
                 let relative = absolute >= 0 ? absolute - position : absolute + cast(s32, .intelSize)
-                writeLe32(operand, cast #bit (u32, relative))
+                Math.writeLittleEndian!{u32}(operand, cast #bit (u32, relative))
             }
 
             at += 5

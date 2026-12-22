@@ -295,9 +295,18 @@ impl Explorer
         // One chip per filter in force, between the path and the tools; a narrow cell squeezes
         // them, then drops them, before it squeezes the path any further.
         .kindChip.setLabel(.filterKindName())
-        .queryChip.setLabel(query)
+        let criteria = parseExplorerFilterCriteria(query)
+        .queryChip.setLabel(criteria.name)
+        .labelFactChips(ref criteria.facts)
         let before = right
-        .placeChip(.queryChip, listing and query.count != 0 and not open, ref right, leftEdge)
+        .scopeChip.setLabel(texts.explore_Folders)
+        .placeChip(.scopeChip, listing and .search.below and query.count != 0, ref right, leftEdge)
+        for index in reversed(.factChips.count)
+        {
+            .placeChip(.factChips[index], listing and index < criteria.facts.count and not open, ref right, leftEdge)
+        }
+
+        .placeChip(.queryChip, listing and not criteria.name.isEmpty() and not open, ref right, leftEdge)
         .placeChip(.kindChip, listing and .hasKindFilter(), ref right, leftEdge)
 
         // The path takes what remains and ellipsizes in it.
@@ -306,6 +315,59 @@ impl Explorer
         .address.refreshPath()
         .address.show()
         .layoutFoot()
+        .layoutEmptyActions()
+    }
+
+    // Names a chip after each fact, creating those the header does not have yet.
+    private mtd labelFactChips(facts: *const Array!{String})
+    {
+        while .factChips.count < facts.count
+        {
+            let chip = ExplorerChip.create(unwrap .tools.parent)
+            chip.sigCleared += func|view = me|(cleared) { discard view.removeCriterion(cleared.text) }
+            .factChips.add(chip)
+        }
+
+        for ref fact, index in deref facts
+        {
+            .factChips[index].setLabel(fact.toString())
+        }
+    }
+
+    // Stands the two ways out of an empty filter result under the sentence that announces it.
+    private mtd layoutEmptyActions()
+    {
+        let empty = .listingMatchesRequest and
+                    not .treeMode and
+                    not .showingPlaces() and
+                    not .search.running and
+                    not .failure.isLocallyVisible() and
+                    .shown.isEmpty() and
+                    (.filter.text().count != 0 or .hasKindFilter())
+        .emptyBelow.show(empty and .filter.text().count != 0 and not .search.below and .canSearchBelow())
+        .emptyClear.show(empty)
+        if not empty
+        {
+            return
+        }
+
+        let text = appStrings()
+        .emptyBelow.setQuietText(text.explore_SearchBelow)
+        .emptyClear.setQuietText(text.explore_ClearFilters)
+
+        // Each page writes its sentence at its own height.
+        let rows  = .list.isLocallyVisible()
+        let page  = rows ? .list.listView.surfaceRect() : .scroll.surfaceRect()
+        let start = .surfaceToLocal(Math.Point{page.x, page.y})
+        let line  = rows ? .list.lineHeight() * 2.5 : .themeMetrics().floating_Inset * 2
+        let below = .emptyBelow.isLocallyVisible()
+        let width = .emptyClear.position.width + (below ? .emptyBelow.position.width + HeaderGap : 0)
+        var x     = Math.round(start.x + (page.width - width) * 0.5)
+        for button in [.emptyBelow, .emptyClear] where button.isLocallyVisible()
+        {
+            button.setPosition({x, Math.round(start.y + line + ControlSize * 0.5), button.position.width, ControlSize})
+            x += button.position.width + HeaderGap
+        }
     }
 
     // Give quick listings no progress mark and keep a shown mark up for the minimum reading time.
@@ -478,10 +540,44 @@ impl Explorer
     // Lifts the text query: the field, the chip and the filter of the listing.
     mtd clearQuery()
     {
+        .search.below = false
         .window.searchBox.setText("")
         .filter.setText("")
         .filterOpen = false
         .layoutTools()
+    }
+
+    // Lifts one criterion of the query, the last one when `criterion` is empty, and keeps the others
+    // with the folders they look through. Returns whether the query held it.
+    mtd removeCriterion(criterion: string)->bool
+    {
+        let criteria = parseExplorerFilterCriteria(.filter.text())
+        var removed  = String.from(criterion)
+        if removed.isEmpty() and criteria.facts.count
+        {
+            removed = criteria.facts[criteria.facts.count - 1]
+        }
+        else if removed.isEmpty()
+        {
+            removed = criteria.name
+        }
+
+        let query = explorerQueryWithout(.filter.text(), removed)
+        if query == .filter.text()
+        {
+            return false
+        }
+
+        if query.isEmpty()
+        {
+            .clearQuery()
+            return true
+        }
+
+        .window.searchBox.setText(query, notify: false)
+        .filter.setText(query)
+        .layoutTools()
+        return true
     }
 
     // Builds the quiet line under the listing: what it holds, what is chosen, and what to do
@@ -521,6 +617,19 @@ impl Explorer
         {
             .style.setStyleSheetColors("btnIcon_Text $link")
             .sigPressed += func|view = me|(_) { discard view.window.runCommand(SceneCommands.CompareSelection) }
+            .hide()
+        }
+
+        with .stopLink = IconButton.createQuiet(.foot, menu: false)
+        {
+            .style.setStyleSheetColors("btnIcon_Text $link")
+            .sigPressed += func|view = me|(_) { discard view.window.runCommand(ViewerCommands.StopSearch) }
+            .hide()
+        }
+
+        with .skippedLink = IconButton.createQuiet(.foot, menu: true)
+        {
+            .sigPressed += func|view = me|(_) { discard view.window.runCommand(ViewerCommands.SkippedPlaces) }
             .hide()
         }
     }
@@ -563,6 +672,8 @@ impl Explorer
             .footSpace.hide()
             .openLink.hide()
             .compareLink.hide()
+            .stopLink.hide()
+            .skippedLink.hide()
             .layoutFoot()
             return
         }
@@ -596,6 +707,10 @@ impl Explorer
         .compareLink.setQuietText(text.scene_Compare)
         .openLink.show(several)
         .compareLink.show(several)
+        .stopLink.setQuietText(text.explore_Stop)
+        .stopLink.show(.search.running)
+        .skippedLink.setQuietText(Format.toString(text.explore_Skipped, .search.progress.skipped))
+        .skippedLink.show(.search.active and .search.progress.skipped != 0)
         .layoutFoot()
     }
 
@@ -634,7 +749,7 @@ impl Explorer
             right -= HeaderGap
         }
 
-        for link in [.compareLink, .openLink] where link.isLocallyVisible()
+        for link in [.compareLink, .openLink, .skippedLink, .stopLink] where link.isLocallyVisible()
         {
             let width = link.position.width
             right -= width

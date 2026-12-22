@@ -2,7 +2,7 @@
 
 Usage: tool.py <command> [options]
 Workspace commands: std, apps, examples, reference, scripts, build, format, docs.
-Validation commands: tests, unittests, coverage, goldens, vault.
+Validation commands: tests, unittests, coverage, batches, goldens, vault.
 Host commands: compiler, setup, wsl, linux-tests, linux-host, package-linux.
 Use dm immediately after a workspace or validation command to select the DevMode compiler.
 Use `tool.py tests [dm] [functional|goldens|smoke|integrations] [swc options]` to run a pass.
@@ -31,6 +31,7 @@ COMPILER_SUITES = ('cpp', *SOURCE_SUITES, 'workspace')
 TEST_PASSES = ('functional', 'goldens', 'smoke', 'integrations')
 COMPILER_TOOLS = ('build', 'format', 'docs', 'scripts', 'coverage', 'vault')
 HOST_TOOLS = {
+    'batches': 'test-batches.py',
     'wsl': 'linux.py',
     'linux-tests': 'linux-tests.py',
     'linux-host': 'linux-host.py',
@@ -113,6 +114,9 @@ def source_stages(compiler, bin_root, suite, options, output_root=None):
         # The expected-error semantic corpus depends on deterministic cross-file analysis.
         workers = '1' if directory == 'errors/sema' else '0'
         stage_options = without_options(options, ('-j', '--num-cores')) if directory == 'errors/sema' else options
+        # An expected-error fixture holds no test: natively it would link a program without '#main'.
+        if directory.startswith('errors/native'):
+            stage_options = [option for option in stage_options if option != '--no-test-jit']
         command = [str(compiler), 'test', '--directory', str(bin_root / 'unittests' / directory),
                    '--module-namespace', suite.capitalize(), '--artifact-kind', 'executable',
                    '--num-cores', workers, *flags,

@@ -142,6 +142,9 @@ impl OrderedMap
     #[Inline]
     mtd const isEmpty()->bool => .count == 0
 
+    // Returns whether both maps hold equal keys with equal values, in the same order.
+    mtd const opEquals(other: OrderedMap)->bool => .entries == other.entries
+
     // Returns the number of entries that fit without allocating.
     #[Inline]
     mtd const capacity()->u64 => .entries.capacity

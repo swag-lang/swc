@@ -119,17 +119,17 @@ struct ListCtrl
             }
         }
 
-        sigSelectionChanged:  SigArray!{func||(*Wnd)}                         // Emitted after the selected row set changes.
-        sigCheckedChanged:    SigArray!{func||(*Wnd)}                         // Emitted after the checked row set changes.
-        sigRightClicked:      SigArray!{func||(*Wnd, Math.Point)}             // Emitted for a right click, with the local position.
-        sigLeftDoubleClicked: SigArray!{func||(*Wnd, Math.Point)}             // Emitted for a left double click, with the local position.
+        sigSelectionChanged:  SigArray!{func||(*Wnd)}                 // Emitted after the selected row set changes.
+        sigCheckedChanged:    SigArray!{func||(*Wnd)}                 // Emitted after the checked row set changes.
+        sigRightClicked:      SigArray!{func||(*Wnd, Math.Point)}     // Emitted for a right click, with the local position.
+        sigLeftDoubleClicked: SigArray!{func||(*Wnd, Math.Point)}     // Emitted for a left double click, with the local position.
         // Emitted after a row expands or collapses. A virtual list owns no child row: it passes the
         // transient row, whose `index` is the row clicked, and its source answers with other rows.
-        sigExpanded:          SigArray!{func||(*Wnd, *ListLine)}
-        sigCollapsed:         SigArray!{func||(*Wnd, *ListLine)}
-        sigKeyPressed:        SigArray!{func||(*Wnd, *KeyEvent)}              // Emitted for a key press before the list reads it; accept the event to claim the key.
-        onFillVirtualLine:    maybe func(*ListCtrl, maybe *ListLine, u32)     // Fills a transient row before a virtual row is painted.
-        compareLines:         maybe func(maybe *ListLine, maybe *ListLine, u32, bool)->s32     // Compares two rows for custom sorting.
+        sigExpanded:       SigArray!{func||(*Wnd, *ListLine)}
+        sigCollapsed:      SigArray!{func||(*Wnd, *ListLine)}
+        sigKeyPressed:     SigArray!{func||(*Wnd, *KeyEvent)}     // Emitted for a key press before the list reads it; accept the event to claim the key.
+        onFillVirtualLine: maybe func(*ListCtrl, maybe *ListLine, u32)     // Fills a transient row before a virtual row is painted.
+        compareLines:      maybe func(maybe *ListLine, maybe *ListLine, u32, bool)->s32     // Compares two rows for custom sorting.
     }
 
     toFreeLines:      ArrayPtr!{ListLine}         // Owns every allocated root row.
@@ -1769,7 +1769,10 @@ impl ListCtrl
         // The first column takes the room the others leave in the actual viewport.
         // Measuring the outer scroll window would create a false horizontal overflow
         // whenever a vertical bar reserves its gutter.
-        if .listFlags.has(.StretchFirstColumn) and not .columnsChosen and .header != null and not .header.items.isEmpty()
+        if .listFlags.has(.StretchFirstColumn) and
+           not .columnsChosen and
+           .header != null and
+           not .header.items.isEmpty()
         {
             let metrics = .themeMetrics()
             let others  = .header.contentWidth() - .header.itemWidthAt(0)

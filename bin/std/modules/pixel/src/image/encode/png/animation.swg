@@ -201,7 +201,7 @@ private impl AnimationWriter
         try writeFramedChunk(ref .sink, TypeIHdr, header)
 
         var control: [8] u8
-        Encoder.writeU32(ref control[4], .options.loopCount)
+        Math.writeBigEndian!{u32}(ref control[4], .options.loopCount)
         .controlOffset = .sink.position() + 8
         try writeFramedChunk(ref .sink, TypeAcTl, control)
     }
@@ -307,11 +307,11 @@ private impl AnimationWriter
         try validateChunkLength(payload.count + (first ? 0 : 4))
 
         var frame: [26] u8
-        Encoder.writeU32(ref frame[0], .sequence)
-        Encoder.writeU32(ref frame[4], cast(u32, area.width))
-        Encoder.writeU32(ref frame[8], cast(u32, area.height))
-        Encoder.writeU32(ref frame[12], cast(u32, area.x))
-        Encoder.writeU32(ref frame[16], cast(u32, area.y))
+        Math.writeBigEndian!{u32}(ref frame[0], .sequence)
+        Math.writeBigEndian!{u32}(ref frame[4], cast(u32, area.width))
+        Math.writeBigEndian!{u32}(ref frame[8], cast(u32, area.height))
+        Math.writeBigEndian!{u32}(ref frame[12], cast(u32, area.x))
+        Math.writeBigEndian!{u32}(ref frame[16], cast(u32, area.y))
         frame[20] = Math.byteAt(duration, 1)
         frame[21] = Math.byteAt(duration, 0)
         frame[22] = Math.byteAt(ticksPerSecond, 1)
@@ -325,7 +325,7 @@ private impl AnimationWriter
         else
         {
             var prefix: [4] u8
-            Encoder.writeU32(ref prefix[0], .sequence + 1)
+            Math.writeBigEndian!{u32}(ref prefix[0], .sequence + 1)
             try writeFramedChunk(ref .sink, TypeFdAt, payload, prefix)
             .sequence += 2
         }

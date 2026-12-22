@@ -197,6 +197,26 @@ impl HashTable
     #[Inline]
     mtd const isEmpty()->bool => .count == 0
 
+    // Returns whether both tables hold the same keys with equal values, whatever their order.
+    mtd const opEquals(other: HashTable)->bool
+    {
+        if .count != other.count
+        {
+            return false
+        }
+
+        for ref key, value in me
+        {
+            let entry = other.tryFind(deref key)
+            if not entry or not Slice.equalValues(entry.value, deref value)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
     // Drops every entry and releases the slots.
     mtd opDrop()
     {

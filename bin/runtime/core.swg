@@ -678,7 +678,7 @@ func __runtimeValueCast(toType: maybe typeinfo, source: *const maybe any, storag
     let view: maybe *Interface = target.kind == .Interface ? ref result.view : null
 
     // The result's constness is carried by the cast expression; lookup only reads this address.
-    let sourceData = cast #unconst(maybe *void, cast(maybe *const void, source.buffer))
+    let sourceData = cast #unconst(maybe *void, cast(maybe *const void, (deref source).buffer))
     let found      = __dynamicCastImpl(target, sourceType, sourceData, view, false, null, true, readOnly or copyReadOnly)
     if target.kind == .Interface
     {

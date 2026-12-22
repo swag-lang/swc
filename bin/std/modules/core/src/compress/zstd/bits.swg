@@ -68,7 +68,7 @@ impl ReverseBits
         {
             let offset = bytes.count - 8
             .start = cast(u32, offset * 8)
-            .word  = readLe64(bytes.buffer + offset)
+            .word  = Math.readLittleEndian!{u64}(bytes.buffer + offset)
         }
         else
         {
@@ -85,7 +85,7 @@ impl ReverseBits
             let endByte = (.remaining + 7) >> 3
             let offset  = Math.max(endByte, 8_u32) - 8
             .start = offset << 3
-            .word  = readLe64((unwrap .source) + offset)
+            .word  = Math.readLittleEndian!{u64}((unwrap .source) + offset)
         }
 
         return .word >> (position - .start)
@@ -130,7 +130,7 @@ impl ReverseBits
         let position = .remaining - width
 
         // Earlier positions have eight source bytes available. The final word is cached.
-        let word = position < .start ? readLe64((unwrap .source) + (position >> 3)) >> (position & 7) :
+        let word = position < .start ? Math.readLittleEndian!{u64}((unwrap .source) + (position >> 3)) >> (position & 7) :
                    .word >> (position - .start)
         .remaining = position
         return word & ((1_u64 << width) - 1)

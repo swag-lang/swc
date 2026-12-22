@@ -496,7 +496,7 @@ private impl Renderer
     }
 }
 
-// A damaged generated page must not hide a successfully decoded primitive.
+// Even a damaged page outside the initial cut must leave the decoded source drawable.
 #test
 {
     var files = documentFiles()
@@ -508,18 +508,32 @@ private impl Renderer
     let view = streams.view(shape.indices.toSlice())
     var dag = MeshPageCook.build(shape, head, view)
     Swag.require(not dag.parts.isEmpty())
-    for ref part in dag.parts
+    let groups   = dag.groups.toSlice()
+    let clusters = dag.clusters.toSlice()
+    let levels   = ClusterLevel.levelsOf(groups, clusters)
+    var base, finest: Array!{u32}
+    ClusterLevel.clustersOf(groups, clusters, levels.back().threshold, ref base)
+    ClusterLevel.clustersOf(groups, clusters, ClusterLevel.Original, ref finest)
+    var damaged = false
+    for cluster in finest where not Slice.contains(base.toSlice(), cluster)
     {
-        part.clear()
+        dag.parts[cluster].clear()
+        damaged = true
+        break
     }
 
-    var cooked: CookedMesh
-    Swag.require(not cookMeshHierarchy(ref cooked, dag, head, view))
-    var bytes: Array!{u8}
-    appendCookedMesh(ref bytes, cooked, false)
-    let delivery = expect cookedLevelsOf(bytes.toSlice())
-    Swag.require(not delivery.published and delivery.parts.count == 1)
+    Swag.require(damaged)
+
     var original: Array!{u8}
     encodeGeometry(ref original, head, view)
-    Swag.require(delivery.parts[0] == original.toSlice())
+    for baseOnly in [false, true]
+    {
+        var cooked: CookedMesh
+        Swag.require(not cookMeshHierarchy(ref cooked, dag, head, view, baseOnly: baseOnly))
+        var bytes: Array!{u8}
+        appendCookedMesh(ref bytes, cooked, false)
+        let delivery = expect cookedLevelsOf(bytes.toSlice())
+        Swag.require(not delivery.published and delivery.parts.count == 1)
+        Swag.require(delivery.parts[0] == original.toSlice())
+    }
 }

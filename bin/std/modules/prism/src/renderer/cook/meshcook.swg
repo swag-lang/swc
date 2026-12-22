@@ -44,8 +44,15 @@ struct CookedMeshLevel
 // The levels of a primitive cooked in memory, finest first.
 struct CookedMesh
 {
-    levels: Array!{Array!{u8}}          // Encoded geometry of each level.
-    infos:  Array!{CookedMeshLevel}     // Description of each level.
+    levels: Array!{Array!{u8}}          // Encoded geometry, or just the coarsest cut of a published hierarchy.
+    infos:  Array!{CookedMeshLevel}     // Describes every level. Cuts still in pages carry the size of their pages.
+}
+
+private enum CookedMeshDeliveryFlag: u8
+{
+    Complete
+    Published
+    PublishedBase
 }
 
 impl MeshCook
@@ -500,25 +507,18 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
         return false
     }
 
-    var dag:    CookedClusterDag
-    var cooked: CookedMesh
-    var complete = true
+    let publish = cacheable and
+                  digests.count == ranges.count and
+                  MeshCook.recipe(file, cook.paged).sourceKey(digests.toSlice(), []) == cook.key
     if cook.paged and MeshPageCook.supports(ref primitive)
     {
-        let streams = GeometryStreams.build(ref primitive)
-        let head    = geometryHead(ref primitive, streams)
-        let view    = streams.view(primitive.indices.toSlice())
-        dag = MeshPageCook.build(ref primitive, head, view, context)
-        if context.isCancelled()
-        {
-            return false
-        }
-
-        complete = cookMeshHierarchy(ref cooked, dag, head, view, context)
+        return decodePagedMesh(context, ref primitive, cook, cache, publish)
     }
-    else
+
+    let cooked = MeshCook.cook(ref primitive, context)
+    if publish and not context.isCancelled()
     {
-        cooked = MeshCook.cook(ref primitive, context)
+        discard cook.write(cooked, {}, cache, context)
     }
 
     if context.isCancelled()
@@ -526,13 +526,31 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
         return false
     }
 
+    appendCookedMesh(ref context.output, cooked, false)
+    return true
+}
+
+private func decodePagedMesh(context: *Streaming.DecodeContext, primitive: *const Primitive, cook: MeshCook, cache: *Cook.Cache, publish: bool)->bool
+{
+    let streams = GeometryStreams.build(primitive)
+    let head    = geometryHead(primitive, streams)
+    let view    = streams.view(primitive.indices.toSlice())
+    let dag     = MeshPageCook.build(primitive, head, view, context)
+    if context.isCancelled()
+    {
+        return false
+    }
+
+    var cooked: CookedMesh
+    var complete  = cookMeshHierarchy(ref cooked, dag, head, view, context, baseOnly: publish)
     var published = false
-    if complete and
-       cacheable and
-       digests.count == ranges.count and
-       MeshCook.recipe(file, cook.paged).sourceKey(digests.toSlice(), []) == cook.key
+    if complete and publish and not context.isCancelled()
     {
         published = cook.write(cooked, dag, cache, context)
+        if not published and not context.isCancelled()
+        {
+            complete = cookMeshHierarchy(ref cooked, dag, head, view, context)
+        }
     }
 
     if context.isCancelled()
@@ -546,9 +564,9 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
 
 // Preserve the decoded source as a single lossless level when a cluster
 // page cannot be merged. Never publish that result under a hierarchy key.
-func cookMeshHierarchy(cooked: *CookedMesh, dag: CookedClusterDag, head: StreamedGeometry, view: GeometryView, context: maybe *const Streaming.DecodeContext = null)->bool
+func cookMeshHierarchy(cooked: *CookedMesh, dag: CookedClusterDag, head: StreamedGeometry, view: GeometryView, context: maybe *const Streaming.DecodeContext = null, baseOnly = false)->bool
 {
-    deref cooked = catch ClusterLevel.cook(dag, context) orelse CookedMesh{}
+    deref cooked = catch ClusterLevel.cook(dag, context, baseOnly) orelse CookedMesh{}
     if context and context.isCancelled()
     {
         return false
@@ -585,23 +603,27 @@ func appendCookedMesh(output: *Array!{u8}, cooked: CookedMesh, published: bool)
         appendCookedBytes(output, cooked.levels[cooked.levels.count - 1 - index].toSlice())
     }
 
-    // Only the in-memory delivery has this footer. A published pack with a cluster hierarchy lets the
-    // renderer upload its coarsest level first and choose which detail to stream next.
-    output.add(cast(u8, published))
+    // The footer is only in the loader delivery. The on-disk pack keeps its existing layout.
+    let baseOnly = cooked.levels.count < cooked.infos.count
+    Swag.assert(not baseOnly or (published and cooked.levels.count == 1))
+    let flag = baseOnly ? CookedMeshDeliveryFlag.PublishedBase :
+               published ? CookedMeshDeliveryFlag.Published : CookedMeshDeliveryFlag.Complete
+    output.add(cast(u8, flag))
 }
 
 // Returns the levels a cooking decode delivered in `data`, coarsest first, and their parts.
 func cookedLevelsOf(data: [..] const u8)->{levels: [..] const CookedMeshLevel, parts: Array!{[..] const u8}, published: bool} fail
 {
     var head: CookedMeshDescriptor
-    if data.count < #sizeof(CookedMeshDescriptor)
+    if data.count <= #sizeof(CookedMeshDescriptor)
     {
         fail Errors.InvalidFormatError{"a cooked primitive delivered no levels"}
     }
 
     Memory.copy(ref head, data.buffer, #sizeof(CookedMeshDescriptor))
     let size = #sizeof(CookedMeshDescriptor) + cast(u64, head.levels) * #sizeof(CookedMeshLevel)
-    if size > data.count
+    let end  = data.count - 1
+    if size > end
     {
         fail Errors.InvalidFormatError{"a cooked primitive delivered a cut descriptor"}
     }
@@ -612,12 +634,19 @@ func cookedLevelsOf(data: [..] const u8)->{levels: [..] const CookedMeshLevel, p
         fail Errors.InvalidFormatError{"a cooked primitive delivered an invalid descriptor"}
     }
 
+    let flag = data[end]
+    if flag > cast(u8, CookedMeshDeliveryFlag.PublishedBase)
+    {
+        fail Errors.InvalidFormatError{"a cooked primitive delivered an invalid descriptor"}
+    }
+
+    let partCount = flag == cast(u8, CookedMeshDeliveryFlag.PublishedBase) ? 1 : levels.count
     var parts: Array!{[..] const u8}
-    var offset = size
-    for level in levels
+    var offset    = size
+    for level in levels[0 until partCount]
     {
         offset = aligned(offset)
-        if offset + level.bytes > data.count
+        if offset > end or level.bytes > end - offset
         {
             fail Errors.InvalidFormatError{"a cooked primitive delivered fewer levels than it declares"}
         }
@@ -626,10 +655,15 @@ func cookedLevelsOf(data: [..] const u8)->{levels: [..] const CookedMeshLevel, p
         offset += level.bytes
     }
 
+    if offset != end
+    {
+        fail Errors.InvalidFormatError{"a cooked primitive delivered an invalid descriptor"}
+    }
+
     var result: #returntype
     result.levels    = levels
     result.parts     = #move parts
-    result.published = offset < data.count and data[offset] == 1
+    result.published = flag != cast(u8, CookedMeshDeliveryFlag.Complete)
     return result
 }
 

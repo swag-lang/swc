@@ -660,8 +660,17 @@ internal impl MeshStreaming
         let source  = backing orelse files
         var ranges: Array!{Streaming.Request}
         ranges.reserve(file.ranges.count)
-        let cook     = streamed.cook
-        let verify   = cooking and not cook.key.isEmpty() and streamed.cookDigests.count == file.ranges.count
+        var cook = streamed.cook
+        if streamed.packless
+        {
+            // A failed reopen needs an independent delivery with every in-memory cut.
+            cook.enabled = false
+        }
+
+        let verify = cooking and
+                     not streamed.packless and
+                     not cook.key.isEmpty() and
+                     streamed.cookDigests.count == file.ranges.count
         var wholeKey = verify ? Hash.xxHash64(cook.key.digest, 0xD6B0_9695_DA58_E3ED) : 0
         for ref range, number in file.ranges
         {
@@ -958,11 +967,18 @@ internal impl MeshStreaming
                 }
                 else
                 {
-                    // A lookup that failed has no key to publish under.
-                    streamed.looking      = false
-                    streamed.cook.enabled = false
-                    .stop(index)
-                    .loadWhole(index, false)
+                    streamed.looking = false
+                    if streamed.reopen
+                    {
+                        .keepCookedLevels(index)
+                    }
+                    else
+                    {
+                        // A lookup that failed has no key to publish under.
+                        streamed.cook.enabled = false
+                        .stop(index)
+                        .loadWhole(index, false)
+                    }
                 }
 
                 return
@@ -980,7 +996,7 @@ internal impl MeshStreaming
             }
             else
             {
-                .recook(index)
+                .rejectPack(index)
             }
 
             return
@@ -2447,7 +2463,7 @@ internal impl Renderer
                 for part in cooked.levels.count
                 {
                     let level = cooked.levels[cooked.levels.count - 1 - part]
-                    levels.add(StreamedMeshLevel{error: level.error, indexCount: level.indexCount, bytes: cooked.parts[part].count})
+                    levels.add(StreamedMeshLevel{error: level.error, indexCount: level.indexCount, bytes: level.bytes})
                 }
 
                 .releaseLevels(streamed.primitive)
@@ -2464,8 +2480,8 @@ internal impl Renderer
             for level in reversed(streamed.resident)
             {
                 let part = cooked.levels.count - 1 - level
-                if level < streamed.proxy and
-                   (baseOnly or .streamTrim or streamed.awaitingClusters or level < wanted)
+                if part >= cooked.parts.count or
+                   (level < streamed.proxy and (baseOnly or .streamTrim or streamed.awaitingClusters or level < wanted))
                 {
                     break
                 }

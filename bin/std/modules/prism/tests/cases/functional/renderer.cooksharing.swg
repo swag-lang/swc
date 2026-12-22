@@ -55,7 +55,7 @@ using Core
         streaming.loader.waitFor(classic)
         let output = streaming.loader.data(other)
         let cooked = expect cookedLevelsOf(output)
-        Swag.check(cooked.published and cooked.parts.count > 1)
+        Swag.check(cooked.published and cooked.parts.count == 1 and cooked.levels.count > 1)
         if not cancel
         {
             Swag.check(streaming.loader.data(first).buffer == output.buffer)
@@ -142,7 +142,7 @@ using Core
     let range = ref file.ranges[0]
     var bytes = expect File.readAllBytes(range.path.toString())
     bytes[range.offset] ^= 1
-    discard expect File.writeAllBytes(range.path.toString(), bytes.toSlice())
+    expect Cook.writeReplacing(range.path.toString(), bytes.toSlice())
     streaming.source.reopen(range.path.toString())
     streaming.readLookup(0)
     streaming.loader.waitFor(mesh.request)
@@ -236,7 +236,8 @@ using Core
     image.fill(Pixel.Color.fromRgb(255, 0, 0))
     let after = expect image.encode("changed.bmp")
     Swag.require(before.count() == after.count())
-    discard expect File.writeAllBytes(path.toString(), after)
+    let bytes = after.toArray()
+    expect Cook.writeReplacing(path.toString(), bytes.toSlice())
     streaming.source.reopen(path.toString())
     streaming.readLookup(texture)
     streaming.loader.waitFor(texture.whole)

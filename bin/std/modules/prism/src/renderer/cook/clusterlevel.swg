@@ -151,20 +151,54 @@ impl ClusterLevel
         }
     }
 
-    // Cooks the levels of detail of `dag` in memory, finest first, each the merge of the
-    // clusters its cut draws.
-    func cook(dag: CookedClusterDag, context: maybe *const Streaming.DecodeContext = null)->CookedMesh fail
+    // Cooks the cuts of `dag` in memory, finest first. A base-only delivery keeps the
+    // descriptions of the finer cuts and leaves their geometry in the cluster pages.
+    func cook(dag: CookedClusterDag, context: maybe *const Streaming.DecodeContext = null, baseOnly = false)->CookedMesh fail
     {
         var result: #returntype
-        var drawn:  Array!{u32}
-        var parts:  Array!{[..] const u8}
+        if dag.groups.isEmpty()
+        {
+            return result
+        }
+
+        if baseOnly
+        {
+            // Validate generated pages even when no initial cut decodes them.
+            const Streams = ClusterPage.Colors | ClusterPage.FlatNormals | (3_u32 << ClusterPage.ExtraSetShift)
+            var layout = 0_u32
+            for part, index in dag.parts
+            {
+                if context and context.isCancelled()
+                {
+                    return {}
+                }
+
+                let page = try ClusterPage.check(part.toSlice())
+                if index and (page.layout & Streams) != layout
+                {
+                    fail Errors.InvalidFormatError{"the clusters of a level of detail hold different vertex streams"}
+                }
+
+                layout = page.layout & Streams
+            }
+        }
+
+        var drawn: Array!{u32}
+        var parts: Array!{[..] const u8}
         let groups   = dag.groups.toSlice()
         let clusters = dag.clusters.toSlice()
-        for level in levelsOf(groups, clusters)
+        let levels   = levelsOf(groups, clusters)
+        for level, index in levels
         {
             if context and context.isCancelled()
             {
                 return {}
+            }
+
+            if baseOnly and index + 1 < levels.count
+            {
+                result.infos.add(CookedMeshLevel{level.bytes, level.indexCount, level.error})
+                continue
             }
 
             drawn.clear()

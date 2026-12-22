@@ -1111,7 +1111,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the planner settles using actual allocation costs and
   no rejected ready cut keeps competing indefinitely for unavailable
   memory.
-- Related: std.prism.geometry.013, std.prism.streaming.010
+- Related: std.prism.streaming.010
 
 ### std.prism.streaming.023 — Avoid counting GPU demand after a view returns to CPU culling
 
@@ -1269,20 +1269,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   when its priority is raised.
 - Related: std.prism.streaming.001, std.prism.streaming.032
 
-### std.prism.streaming.034 — Keep the drawable fallback after a failed pack reopen
-
-- Evidence: a cold paged mesh cook can publish a classic proxy
-  before reopening the new pack. Invalid headers go through
-  `rejectPack`, which keeps that proxy on reopen. A read failure
-  is sent straight to `recook`, so repeated reopen failures can
-  repeatedly cook and replace the same usable fallback.
-- Next: inject a one-shot and a persistent failure between pack
-  lookup and header delivery after a successful cold cook.
-  Route failed reads through the reopen fallback policy.
-- Done when: a persistent error cannot cause unbounded recooks,
-  and the coarsest drawable level survives while recovery is tried.
-- Related: std.prism.geometry.014, std.prism.streaming.032
-
 ### std.prism.streaming.035 — Retain intermediate classic levels within the recent-demand window
 
 - Evidence: the classic planner keeps one finest level and its
@@ -1380,7 +1366,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   cooking disabled and enabled.
 - Done when: disabled on-demand cooking loads the source without
   invoking an encoder or publishing a replacement pack.
-- Related: std.prism.streaming.034, std.assets.001
+- Related: std.assets.001
 
 ### std.prism.streaming.045 — Apply cluster residency plans against the current trim budget
 
@@ -1800,7 +1786,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   replacement is ready to publish.
 - Done when: rays keep the previous proxy throughout the rebuild,
   the replacement takes over when ready, and old storage retires safely.
-- Related: std.prism.streaming.034, std.prism.streaming.074
+- Related: std.prism.streaming.074
 
 ### std.prism.streaming.082 — Admit fitting mapped tails after larger reservations fail
 
@@ -2026,7 +2012,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: Vulkan publication avoids the full vertex scan
   and draw occlusion still uses bounds covering the actual
   delivered geometry.
-- Related: std.prism.streaming.003, std.prism.geometry.013
+- Related: std.prism.streaming.003
 
 
 ### std.prism.streaming.104 — Retire completed transfer batches before service goes idle
@@ -2243,7 +2229,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   while keeping valid pack references and the coarsest-first order.
 - Done when: one dense primitive's finer cuts do not monopolize
   frame-boundary preparation and an independent base still advances.
-- Related: std.prism.geometry.013, std.prism.streaming.116
+- Related: std.prism.streaming.116
 
 ### std.prism.streaming.130 — Keep deferred pack reads independent of working-directory changes
 
@@ -2433,7 +2419,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: completed raster payloads and unrelated decodes
   can advance during slow cache writes, and the paged path
   only reopens a published pack.
-- Related: std.prism.geometry.013, std.prism.streaming.061
+- Related: std.prism.streaming.061
 
 ### std.prism.streaming.150 — Restore a paused texture tail after a refused mip downgrade
 

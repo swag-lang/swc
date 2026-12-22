@@ -946,3 +946,31 @@ sampled deviations also matched on both cases. Functional tests compare
 the direct and parallel distances bit for bit around the parallel size
 threshold, including scales that underflow or overflow a squared norm.
 All 44 focused Prism tests passed under native Release.
+
+## First draw of a cold paged mesh
+
+The cold cook describes all classic cuts but merges only the coarsest
+one before handing the mesh to the renderer. The committed hierarchy
+supplies finer cuts on demand. A failed publication or reopen still
+produces the complete in-memory chain.
+
+`renderer.pagedmeshfirstdraw.swg` times scene upload through the first
+offscreen CPU frame that draws the 80,000-triangle wave mesh, with a
+fresh cook cache per process. The timer excludes source generation,
+scene import, device creation, and frame readback. On Windows native
+Release, the median fell from 391.35 to 355.76 ms (9.1%) over 12 fresh
+processes per build in six ABBA blocks after warm-up. Four blocks were
+faster. Times varied with host load, from 183 to 3,189 ms before and
+182 to 945 ms after. Every first frame drew the same 800-triangle cut
+and had pixel hash `2391257663056524673`.
+
+In memory on the same mesh, preparing all cuts took 14.13 ms versus
+1.02 ms for the coarsest cut with page validation. Delivery assembly
+took 547 vs 2 µs, producing 7,561,601 vs 48,929 bytes including metadata.
+These are medians of 12 runs per path in ABBA order within one process,
+with hierarchy construction, pack publication, and rendering excluded.
+
+The functional tests compare the initial cut and every later pack cut
+byte for byte with the complete in-memory cook. They also check the
+complete delivery after publication or reopen fails, including a failed
+header read followed by a repaired pack.

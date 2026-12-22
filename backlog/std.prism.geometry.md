@@ -703,23 +703,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   still rejects ordinary clusters whose decoded faces all point away.
 - Related: std.prism.geometry.005, std.prism.geometry.009
 
-### std.prism.geometry.013 — Defer fine classic cuts when publishing a paged cook
-
-- Evidence: a cold paged cook runs `ClusterLevel.cook` and copies every
-  merged classic cut into its delivery. The successful cache write
-  stores the hierarchy alone. The upload stops at the proxy while
-  reopening that pack, and finer classic cuts are merged again from
-  pages if requested later.
-- Next: time cut merging, delivery assembly, and the first drawable cut
-  on a cold paged mesh. Use the hierarchy to describe all available
-  cuts and materialize the initial proxy. Request finer cuts from the
-  committed pack as demand rises. Exercise publication and reopen
-  failures to check the complete in-memory fallback.
-- Done when: a successful cold cook reaches its first drawable cut with
-  less decode and copy work, and later classic cuts match the warm
-  pack path and the existing in-memory fallback.
-- Related: std.prism.geometry.001, std.prism.streaming.003, std.prism.streaming.148
-
 ### std.prism.geometry.014 — Restore cluster draws after a transient page failure
 
 - Evidence: a failed cluster read sets `clustersFailed` on the mesh,

@@ -144,37 +144,11 @@ public func openFileWith(path: string)->bool
         return false
     }
 
-    let native = catch Path.nativePath(path) { return false }
-    var descriptor: s32 = -1
-    for
-    {
-        descriptor = Linux.openat(Linux.AT_FDCWD, native.storage(), Linux.O_RDONLY | Linux.O_NONBLOCK | Linux.O_NOCTTY | Linux.O_CLOEXEC)
-        if descriptor >= 0
-        {
-            break
-        }
-
-        if Linux.errno() != Linux.EINTR
-        {
-            return false
-        }
-    }
-
+    let native     = catch Path.nativePath(path) { return false }
+    let descriptor = cast(s32, catch Errors.callLinux(path, Linux.openat(Linux.AT_FDCWD, native.storage(), Linux.O_RDONLY | Linux.O_NONBLOCK | Linux.O_NOCTTY | Linux.O_CLOEXEC)) { return false })
     defer discard Linux.close(descriptor)
     var info: Linux.stat
-    for
-    {
-        if Linux.fstat(descriptor, ref info) == 0
-        {
-            break
-        }
-
-        if Linux.errno() != Linux.EINTR
-        {
-            return false
-        }
-    }
-
+    catch Errors.callLinux(path, Linux.fstat(descriptor, ref info)) { return false }
     let kind = info.st_mode & Linux.S_IFMT
     if kind != Linux.S_IFREG and kind != Linux.S_IFDIR
     {

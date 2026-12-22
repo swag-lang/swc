@@ -107,6 +107,28 @@ internal func clearLeftoverDefaultRoot(root: string) fail
     }
 }
 
+// Returns the first default root that is empty or could be cleared, or an empty string when none is.
+//
+// The operating system reuses process ids and the default root is named after this one, so a dead
+// run whose id came around again may have left files here. Adopting them would hand this run that
+// run's state — the opposite of what the sandbox promises — so the root has to start empty. Only
+// the default root is ever cleared: no live process can hold this id, while an explicit root
+// belongs to the launcher. The clear itself can still fail while a third party — an indexer, a
+// cleaner walking the temporary directory — holds handles inside the leftover, and that hold says
+// nothing about this run: fall back to a fresh sibling instead of dying, leaving the leftover
+// findable for the run it names.
+private func pickDefaultRoot()->String
+{
+    for attempt in MaxDefaultRootNames
+    {
+        let root = defaultSandboxRoot(cast(u32, attempt))
+        catch clearLeftoverDefaultRoot(root) { continue }
+        return root
+    }
+
+    return ""
+}
+
 // Arms the sandbox before any application code runs, when the launcher asked for it.
 //
 // 'swc test' and 'swc smoke' hand the root down as a run argument, so isolation is a property
@@ -130,34 +152,10 @@ internal func clearLeftoverDefaultRoot(root: string) fail
             }
             else
             {
-                // The operating system reuses process ids and the default root is named after
-                // this one, so a dead run whose id came around again may have left files here.
-                // Adopting them would hand this run that run's state — the opposite of what the
-                // sandbox promises — so the root has to start empty. Only the default root is
-                // ever cleared: no live process can hold this id, while an explicit root belongs
-                // to the launcher. The clear itself can still fail while a third party — an
-                // indexer, a cleaner walking the temporary directory — holds handles inside the
-                // leftover, and that hold says nothing about this run: fall back to a fresh
-                // sibling instead of dying, leaving the leftover findable for the run it names.
-                var adopted = false
-                for attempt in MaxDefaultRootNames
+                root = pickDefaultRoot()
+                if root.isEmpty()
                 {
-                    root    = defaultSandboxRoot(cast(u32, attempt))
-                    adopted = true
-                    catch clearLeftoverDefaultRoot(root.toString())
-                    {
-                        adopted = false
-                    }
-
-                    if adopted
-                    {
-                        break
-                    }
-                }
-
-                if not adopted
-                {
-                    Swag.print("[swag.sandbox] cannot clear the leftover sandbox root at '", root.toString(), "', nor adopt a sibling\n")
+                    Swag.print("[swag.sandbox] cannot clear the leftover sandbox root at '", defaultSandboxRoot().toString(), "', nor adopt a sibling\n")
                     abortUnsandboxed()
                 }
             }
@@ -361,17 +359,12 @@ internal func denySystemMutation(mutation: SystemMutation)->bool
 
 // Reports whether `path` names `root` itself or something below it.
 //
-// Invalid platform path names are rejected before resolution. Both sides are resolved first. Windows normalizes separator style and case; Linux preserves
+// Both sides are resolved first. Windows normalizes separator style and case; Linux preserves
 // case and treats backslashes as ordinary filename bytes. An invalid or unresolvable path
 // contains nothing. Linux resolves existing symbolic links before comparing containment.
 func isInsideDirectory(root: string, path: string)->bool
 {
-    if root.count == 0
-    {
-        return false
-    }
-
-    if not Path.isValidPathName(root) or not Path.isValidPathName(path)
+    if root.count == 0 or not Path.isValidPathName(root) or not Path.isValidPathName(path)
     {
         return false
     }
@@ -392,12 +385,7 @@ func isInsideDirectory(root: string, path: string)->bool
     let f = full.toString()
     let r = base.toString()
 
-    if f.count < r.count
-    {
-        return false
-    }
-
-    if f[until r.count] != r
+    if not Utf8.startsWith(f, r)
     {
         return false
     }
@@ -412,15 +400,7 @@ func isInsideDirectory(root: string, path: string)->bool
 }
 
 // Reports whether `path` is inside the sandbox, which is always true when no sandbox is armed.
-func isInsideSandbox(path: string)->bool
-{
-    if not g_Sandboxed
-    {
-        return true
-    }
-
-    return isInsideDirectory(g_SandboxRoot.toString(), path)
-}
+func isInsideSandbox(path: string)->bool => not g_Sandboxed or isInsideDirectory(g_SandboxRoot.toString(), path)
 
 // Reports whether `path` is inside the granted corpus, which is always false when none was granted.
 func isInsideCorpus(path: string)->bool => isInsideDirectory(g_CorpusRoot.toString(), path)
@@ -497,30 +477,23 @@ internal func containsReparsePoint(path: string)->bool fail
     let rootLength   = cast(u64, Path.rootLength(fullPath))
     var segmentBegin = rootLength
 
-    for index in fullPath.count where index >= rootLength
+    for end in rootLength to fullPath.count
     {
-        let c = index < fullPath.count ? fullPath[index] : 0_u8
-        if c != '/' and index != fullPath.count - 1
+        if end < fullPath.count and fullPath[end] != '/'
         {
             continue
         }
 
-        let end = c == '/' ? index : index + 1
         if end > segmentBegin
         {
-            let prefix = fullPath[until end]
-            var attributes: File.FileAttributes
-            var outcome:    Swag.Error
-            catch { attributes = try File.attributes(prefix) } into outcome
-            let error = outcome.value()
-            if error != null
+            let attributes = catch File.attributes(fullPath[until end]) as error
             {
                 if error is Errors.FileNotFoundError
                 {
                     return false
                 }
 
-                try outcome.raise()
+                fail error
             }
 
             if attributes.has(.ReparsePoint)
@@ -529,7 +502,7 @@ internal func containsReparsePoint(path: string)->bool fail
             }
         }
 
-        segmentBegin = index + 1
+        segmentBegin = end + 1
     }
 
     return false

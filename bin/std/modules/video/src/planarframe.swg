@@ -17,9 +17,9 @@ using Core, Pixel
 //
 // ```swag
 // var picture: PlanarFrame
-// try reader.decodeFramePlanesInto(&picture, index)
+// try reader.decodeFramePlanesInto(ref picture, index)
 // let planes = picture.view()
-// var texture = renderer.addImage(&planes)
+// var texture = renderer.addImage(ref planes)
 // painter.drawTexture(rectangle, texture)
 // ```
 //

@@ -60,8 +60,10 @@ public struct NameOrderOptions
 // using Core
 //
 // let query = try Text.NameMatcher.create("file", {matchCase: false})
-// if query.isMatch("Readme_File.txt") { }
+// if query.isMatch("Readme_File.txt")
+// {
 //     Swag.assert(query.findAll("Readme_File.txt").count == 1)
+// }
 // ```
 #[Swag.Opaque]
 public struct NameMatcher

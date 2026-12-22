@@ -28,7 +28,7 @@ enum StreamRedirection
 // var environment = Env.currentEnvironment()
 // environment.set("SWAG_PATH", "c:/swag/bin")
 //
-// var info = Env.StartInfo{fileName: "swc.exe", arguments: ["test"], environment: &environment}
+// var info = Env.StartInfo{fileName: "swc.exe", arguments: ["test"], environment: ref environment}
 // let process = try Env.runProcess(info)
 // ```
 struct ProcessEnvironment
@@ -270,8 +270,10 @@ func startProcess(info: StartInfo)->Process fail
 //
 // ```swag
 // let process = try Env.runProcess("swc.exe", ["--help"])
-// if process.exitCode() != 0 { }
+// if process.exitCode() != 0
+// {
 //     fail Errors.BadParameterError{"the compiler refused to answer"}
+// }
 // Swag.print(process.standardOutput())
 // ```
 func runProcess(fileName: string)->Process fail

@@ -178,8 +178,10 @@ recipe.addInput("notes.txt")
 let key = try cache.keyOf(recipe)
 if not cache.lookup(cooker, key).isHit()
 {
+    let notes  = try File.readAllText("notes.txt")
+    let text   = notes.toUpper()
     var writer = Streaming.Pack.Writer.create(cooker.producer(), key.value64())
-    let parts: [1] [..] const u8 = [Utf8.toUpper(try File.readAllText("notes.txt")).toSlice()]
+    let parts: [1] [..] const u8 = [text.toSlice()]
     writer.add(kind: 1, name: "text", parts: parts)
     cache.publish(cooker, key, writer.finish().toSlice())
 }
@@ -188,14 +190,14 @@ if not cache.lookup(cooker, key).isHit()
 #[Swag.NoCopy]
 struct Cache
 {
-    options:  CacheOptions
-    tiers:    Array!{*CacheTier}
-    sources:  SourceIndex
+    options:          CacheOptions
+    tiers:            Array!{*CacheTier}
+    sources:          SourceIndex
     mutex:            Mutex
     counters:         CacheStats
     cookers:          HashTable!{String, u32}     // Version of each registered cooker.
     writes:           PackWrites
-    beforeLocalWrite: maybe func||(name: string)    // Test seam for a slow or suspended local tier.
+    beforeLocalWrite: maybe func||(name: string)     // Test seam for a slow or suspended local tier.
 
     internal temporaryDirectory: String     // Private to this cache, removed once the workers have stopped.
 }
@@ -204,10 +206,10 @@ struct Cache
 #[Swag.NoCopy]
 struct CacheTier
 {
-    path:   String
-    access: TierAccess
-    shared: bool
-    used:   u64     // Bytes of the results of a local tier, as last counted.
+    path:       String
+    access:     TierAccess
+    shared:     bool
+    used:       u64     // Bytes of the results of a local tier, as last counted.
     recentHits: HashTable!{String, Time.DateTime}     // Exact lookup order in this cache, under Cache.mutex.
 
     // A shared tier runs its I/O on a thread of its own, so that a slow volume holds no worker.
@@ -239,7 +241,7 @@ struct TierJob
     key:       u64
     whole:     bool           // Whether a find reads and checks the whole file, to copy it.
     bytes:     Array!{u8}     // What a write writes; the file a find read whole.
-    charge:    u64           // Bytes reserved for a streaming write in the shared tier.
+    charge:    u64            // Bytes reserved for a streaming write in the shared tier.
     found:     bool
     mutex:     Mutex
     done:      Condition
@@ -770,7 +772,10 @@ internal impl Cache
                     continue
                 }
 
-                if not coalesceTouch or not .options.localBudget or tier.access == .Read or .markLocalHit(tier, name, info.lastWriteTime, profile)
+                if not coalesceTouch or
+                   not .options.localBudget or
+                   tier.access == .Read or
+                   .markLocalHit(tier, name, info.lastWriteTime, profile)
                 {
                     let touching = profile?.now() orelse 0
                     catch File.touch(path)
@@ -855,7 +860,7 @@ internal impl Cache
     func matchesLocalPack(path: string, producer, key, length: u64, profile: maybe *StreamingPhases)->bool
     {
         let reading = profile?.now() orelse 0
-        let index = catch Streaming.Pack.Index.load(path)
+        let index   = catch Streaming.Pack.Index.load(path)
         {
             profile?.finish("Read cooked pack index", reading)
             return false

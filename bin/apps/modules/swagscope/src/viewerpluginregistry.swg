@@ -316,7 +316,7 @@ impl ViewerPluginRegistry
         let size      = traceName ? Viewers.Trace.ProbeLimit : Viewer.ProbeHeadSize
         let fileHead  = readProbeHead(fileName, size)
         let head      = fileHead.toSlice()
-        var content = Viewer.ProbeContent{fileName: fileName, head: head[until Math.min(head.count, Viewer.ProbeHeadSize)], claimedText: true}
+        var content   = Viewer.ProbeContent{fileName: fileName, head: head[until Math.min(head.count, Viewer.ProbeHeadSize)], claimedText: true}
 
         if Viewers.Sound.hasMatroskaSound(fileName, content.head, readLateMatroskaTracks)
         {

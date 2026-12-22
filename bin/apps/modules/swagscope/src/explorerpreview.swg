@@ -414,7 +414,7 @@ impl ExplorerPreview
         .archiveRange = {}
         .linkTarget.clear()
         .error.clear()
-        .failure       = .None
+        .failure = .None
         .clearTemporary()
         .archivePool    = null
         .service.models = null

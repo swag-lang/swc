@@ -323,9 +323,10 @@ impl ViewerWindow
 
         for choice, index in deref choices where choice.key == "hex"
         {
-            let bytes = choice
+            // Removing the element ends the storage `choice` reads.
+            var bytes = #copy choice
             choices.removeAtOrdered(index)
-            choices.insertAt(0, bytes)
+            choices.insertAt(0, #move bytes)
             return
         }
     }
@@ -634,8 +635,8 @@ impl ViewerWindow
 
         .currentFile.clear()
         .committedMember.clear()
-        .openingRequest    = 0
-        .openingFile       = {}
+        .openingRequest = 0
+        .openingFile    = {}
         .explorerFiles.clear()
         if not forExplorer
         {

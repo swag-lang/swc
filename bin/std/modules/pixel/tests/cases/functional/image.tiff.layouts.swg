@@ -157,3 +157,20 @@ private func requirePattern(image: Image, x, y, sourceX, sourceY, tolerance: s32
                  words[2] == 49_u32 << 23 and
                  words[3] == 0x7F80_0000)
 }
+
+// Old-style JPEG strips with their tables in separate fields rebuild one 4:2:0 image.
+#test
+{
+    let image = expect Image.load(getTestFixturePath("old-jpeg-tables.tiff"))
+    Swag.require(image.width == 61 and image.height == 45)
+    for y in image.height
+    {
+        for x in image.width
+        {
+            let color = image.pixelColor(x, y)
+            Swag.require(Math.abs(cast(s32, color.r) - (x * 2 + 20)) <= 12)
+            Swag.require(Math.abs(cast(s32, color.g) - y * 3) <= 12)
+            Swag.require(Math.abs(cast(s32, color.b) - (x * y / 40 + 10)) <= 24)
+        }
+    }
+}

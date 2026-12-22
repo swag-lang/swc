@@ -827,7 +827,7 @@ vec4 tracedGlassExit(MaterialInfo m)
         return vec4(0.0);
 
     vec4 exitLight = texelFetch(prismTexture2D(none, glassExit.x, glassExit.y), texel, 0);
-    float depth = 1.0 / gl_FragCoord.w;
+    float depth = fragmentDepth;
     if (exitLight.a <= 0.0 || abs(decodeGuideDepth(exitLight.a) - depth) >= depth * 0.002)
         return vec4(0.0);
 
@@ -1691,7 +1691,7 @@ vec4 shadeSurface(Surface s)
 #ifdef MATERIAL_UNLIT
     return m.baseColor;
 #else
-    vec3 v = normalize(cameraPosition.xyz - s.position);
+    vec3 v = normalize(towardCamera(s.position));
     prepareLighting(m, v);
     applyOcclusion(m, s, v);
     vec3 color = shadeEnvironment(m, s.position, v);

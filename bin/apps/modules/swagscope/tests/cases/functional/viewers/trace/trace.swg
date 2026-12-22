@@ -478,7 +478,7 @@ func trackPoint(timeline: *Timeline, track: u32)->Math.Point
     expect view.registerCommands(ref catalog, "Trace")
     expect catalog.run(view.commandTarget, TraceCommands.Measure, ["--start-us=4", "--end-us=16"])
     let analyze = unwrap timeline.analyzeButton
-    let gap     = timeline.themeMetrics().action_Gap
+    let gap     = TraceSpacing
     Swag.require(analyze.isLocallyVisible() and analyze.position.bottom() + gap == timeline.plot().y)
     host.click(analyze.surfaceRect().center())
     let pane = unwrap view.analysis

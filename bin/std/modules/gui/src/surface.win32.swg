@@ -691,7 +691,7 @@ private func winProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM)->LRE
             discard BeginPaint(hWnd, ref ps)
             if not surface.initializing and not surface.inDiscretePlacement
             {
-                surface.invalidatePhysicalRect(Math.Rectangle{cast(f32, ps.rcPaint.left), cast(f32, ps.rcPaint.top), cast(f32, (ps.rcPaint.right - ps.rcPaint.left)), cast(f32, (ps.rcPaint.bottom - ps.rcPaint.top))})
+                surface.invalidatePresentation()
             }
 
             EndPaint(hWnd, ref ps)
@@ -1188,6 +1188,10 @@ impl Surface
 
     // Returns the Win32 window handle owned by this surface.
     mtd const win32Handle()->HWND => .hWnd
+
+    // Reports whether the desktop shows nothing of this surface. A native placement can show the
+    // window without going through [[Gui.Surface.show]], so the window itself is asked.
+    internal mtd isOffDesktop()->bool => .isHidden and not IsWindowVisible(.hWnd)
 
     internal mtd presentNativeTarget(target: *const Pixel.RenderTarget)->bool fail
     {
@@ -1694,6 +1698,7 @@ impl Surface
             .initializing = false
         }
 
+        .wnd.settleStyles()
         .invalidate()
         .wnd.applyLayout(.size())
 

@@ -162,12 +162,13 @@ internal struct LightSlot
 struct LightGrid
 {
     // Inputs of the current build.
-    view:   LightView
-    tanX:   f32     // Half width of the view at depth one.
-    tanY:   f32     // Half height of the view at depth one.
-    cutoff: f32     // Illuminance below which a light is ignored, before exposure.
-    tilesX: u32 = TilesX
-    tilesY: u32 = TilesY
+    view:         LightView
+    tanX:         f32      // Half width of the view at depth one, at every depth of an orthographic view.
+    tanY:         f32      // Half height of the view at depth one, at every depth of an orthographic view.
+    orthographic: bool     // Whether the view keeps its extent at every depth.
+    cutoff:       f32      // Illuminance below which a light is ignored, before exposure.
+    tilesX:       u32 = TilesX
+    tilesY:       u32 = TilesY
 
     // Lights in GPU order: every live light of the world, in slot order.
     gpuLights:   Array!{GpuLight}
@@ -328,6 +329,7 @@ impl LightGrid
         .view          = view
         .tanX          = 1 / Math.max(Math.abs(view.projection.m[0, 0]), 1e-6)
         .tanY          = 1 / Math.max(Math.abs(view.projection.m[1, 1]), 1e-6)
+        .orthographic  = view.projection.m[2, 3] == 0
         .cutoff        = ExposedCutoff / Math.max(view.exposure, 1e-30)
         .shadowAtlas   = {}
         .gatherLights(world, sun)
@@ -802,7 +804,7 @@ internal impl LightGrid
         for bound in .bounds where bound.visible
         {
             let nearDepth = bound.center.z - bound.radius
-            if not bound.rangeBound or bound.radius > nearDepth * tileSlope
+            if not bound.rangeBound or bound.radius > .spread(nearDepth) * tileSlope
             {
                 return 1
             }
@@ -845,6 +847,10 @@ internal impl LightGrid
     #[Swag.Inline]
     func tile(ndc: f32, count: u32)->u32 => cast(u32, Math.clamp(Math.floor((ndc + 1) * 0.5 * count), 0, cast(f32, count - 1)))
 
+    // Returns how many times wider the view is at `depth` than at depth one.
+    #[Swag.Inline]
+    mtd const spread(depth: f32)->f32 => .orthographic ? 1 : depth
+
     func tileBounds(tile, count: u32, tangent, near, far: f32)->Vector2
     {
         let low  = (cast(f32, tile) / count * 2 - 1) * tangent
@@ -866,12 +872,12 @@ internal impl LightGrid
         slice.edges.resize(.tilesX + .tilesY)
         for x in .tilesX
         {
-            slice.edges[x] = tileBounds(x, .tilesX, .tanX, near, far)
+            slice.edges[x] = tileBounds(x, .tilesX, .tanX, .spread(near), .spread(far))
         }
 
         for y in .tilesY
         {
-            slice.edges[.tilesX + y] = tileBounds(y, .tilesY, .tanY, near, far)
+            slice.edges[.tilesX + y] = tileBounds(y, .tilesY, .tanY, .spread(near), .spread(far))
         }
 
         slice.rects.resize(slice.lights.count)
@@ -883,14 +889,16 @@ internal impl LightGrid
 
             // Screen rectangle of the sphere within the slab of the slice: X over depth is
             // monotonic in depth for a fixed X, so the extremes are at the slab's two depths.
-            let a  = Math.max(near, c.z - r)
-            let b  = Math.min(far, c.z + r)
+            var a  = Math.max(near, c.z - r)
+            var b  = Math.min(far, c.z + r)
             var x0 = 0_u32
             var y0 = 0_u32
             var x1 = .tilesX - 1
             var y1 = .tilesY - 1
             if a > 1e-4
             {
+                a = .spread(a)
+                b = .spread(b)
                 let minX = Math.min((c.x - r) / (a * .tanX), (c.x - r) / (b * .tanX))
                 let maxX = Math.max((c.x + r) / (a * .tanX), (c.x + r) / (b * .tanX))
                 let minY = Math.min((c.y - r) / (a * .tanY), (c.y - r) / (b * .tanY))

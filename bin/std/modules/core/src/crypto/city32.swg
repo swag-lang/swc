@@ -17,7 +17,14 @@ impl City32
     const C2 = 0x1B873593
 
     #[Swag.Inline]
-    func fetch(buf: [*] const u8)->u32 => Math.littleEndianToNative(cast([*] const u32, buf)[0])
+    func fetch(buf: [*] const u8)->u32 => Math.readLittleEndian!{u32}(buf)
+
+    // Reads and scrambles one input word.
+    #[Swag.Inline, Swag.Safety(.Overflow, false)]
+    func fetchMixed(buf: [*] const u8)->u32 => Math.ror(fetch(buf) * C1, 17) * C2
+
+    #[Swag.Inline, Swag.Safety(.Overflow, false)]
+    func rotateAdd(h: u32, count: u8)->u32 => Math.ror(h, count) * 5 + 0xE6546B64
 
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
     func len0to4(data: [..] const u8, seed: u32)->u32
@@ -81,52 +88,28 @@ impl City32
         var g = C1 * cast(u32, len)
 
         // len > 24
-        var f  = g
-        var a0 = Math.ror(fetch(s + len - 4) * C1, 17) * C2
-        var a1 = Math.ror(fetch(s + len - 8) * C1, 17) * C2
-        var a2 = Math.ror(fetch(s + len - 16) * C1, 17) * C2
-        var a3 = Math.ror(fetch(s + len - 12) * C1, 17) * C2
-        var a4 = Math.ror(fetch(s + len - 20) * C1, 17) * C2
-        h ^= a0
-        h = Math.ror(h, 19)
-        h = h * 5 + 0xE6546B64
-        h ^= a2
-        h = Math.ror(h, 19)
-        h = h * 5 + 0xE6546B64
-        g ^= a1
-        g = Math.ror(g, 19)
-        g = g * 5 + 0xE6546B64
-        g ^= a3
-        g = Math.ror(g, 19)
-        g = g * 5 + 0xE6546B64
-        f += a4
-        f = Math.ror(f, 19)
-        f = f * 5 + 0xE6546B64
+        var f = g
+        h = rotateAdd(h ^ fetchMixed(s + len - 4), 19)
+        h = rotateAdd(h ^ fetchMixed(s + len - 16), 19)
+        g = rotateAdd(g ^ fetchMixed(s + len - 8), 19)
+        g = rotateAdd(g ^ fetchMixed(s + len - 12), 19)
+        f = rotateAdd(f + fetchMixed(s + len - 20), 19)
 
         for (len - 1) / 20
         {
-            a0 = Math.ror(fetch(s) * C1, 17) * C2
-            a1 = fetch(s + 4)
-            a2 = Math.ror(fetch(s + 8) * C1, 17) * C2
-            a3 = Math.ror(fetch(s + 12) * C1, 17) * C2
-            a4 = fetch(s + 16)
-            h  ^= a0
-            h  = Math.ror(h, 18)
-            h  = h * 5 + 0xE6546B64
-            f  += a1
-            f  = Math.ror(f, 19)
-            f  = f * C1
-            g  += a2
-            g  = Math.ror(g, 18)
-            g  = g * 5 + 0xE6546B64
-            h  ^= a3 + a1
-            h  = Math.ror(h, 19)
-            h  = h * 5 + 0xE6546B64
-            g  ^= a4
-            g  = Math.byteSwap(g) * 5
-            h  += a4 * 5
-            h  = Math.byteSwap(h)
-            f  += a0
+            let a0 = fetchMixed(s)
+            let a1 = fetch(s + 4)
+            let a2 = fetchMixed(s + 8)
+            let a3 = fetchMixed(s + 12)
+            let a4 = fetch(s + 16)
+            h = rotateAdd(h ^ a0, 18)
+            f = Math.ror(f + a1, 19) * C1
+            g = rotateAdd(g + a2, 18)
+            h = rotateAdd(h ^ (a3 + a1), 19)
+            g = Math.byteSwap(g ^ a4) * 5
+            h = Math.byteSwap(h + a4 * 5)
+            f += a0
+
             let previousF = f
             f = g
             g = h
@@ -138,12 +121,9 @@ impl City32
         g = Math.ror(g, 17) * C1
         f = Math.ror(f, 11) * C1
         f = Math.ror(f, 17) * C1
-        h = Math.ror(h + g, 19)
-        h = h * 5 + 0xE6546B64
+        h = rotateAdd(h + g, 19)
         h = Math.ror(h, 17) * C1
-        h = Math.ror(h + f, 19)
-        h = h * 5 + 0xE6546B64
-        h = Math.ror(h, 17) * C1
-        return h
+        h = rotateAdd(h + f, 19)
+        return Math.ror(h, 17) * C1
     }
 }

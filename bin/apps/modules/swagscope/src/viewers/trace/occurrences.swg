@@ -55,7 +55,7 @@ impl OccurrencePane
         let pane  = Wnd.create!{OccurrencePane}(parent, "scope.trace.occurrences", {0, 0, 0, 8 * size.list_LineHeight})
         pane.panel     = panel
         pane.dockStyle = .Bottom
-        pane.margin.y  = size.action_Gap
+        pane.margin.y  = TraceSpacing
         let header = Wnd.create!{Wnd}(pane, "scope.trace.occurrences.controls", {0, 0, 0, size.control_InspectorHeight})
         header.dockStyle = .Top
         with let close = Viewer.createReadingButton(header, .WndClose)
@@ -68,7 +68,7 @@ impl OccurrencePane
         with pane.selectedTracks = CheckButton.create(header, words.ui_OccurrenceSelected)
         {
             .dockStyle  = .Left
-            .margin.z   = size.action_Gap
+            .margin.z   = TraceSpacing
             .sigChanged += func|pane|(_)
             {
                 pane.sendCommandEvent(TraceCommands.OccurrenceFilters, [pane.selectedTracks.isChecked() ?
@@ -79,7 +79,7 @@ impl OccurrencePane
         with pane.measuredRange = CheckButton.create(header, words.ui_OccurrenceMeasured)
         {
             .dockStyle  = .Left
-            .margin.z   = size.action_Gap
+            .margin.z   = TraceSpacing
             .sigChanged += func|pane|(_)
             {
                 pane.sendCommandEvent(TraceCommands.OccurrenceFilters, [pane.measuredRange.isChecked() ?

@@ -12,23 +12,6 @@ const ChaCha20NonceSize = 12
 // Size in bytes of one ChaCha20 key-stream block.
 const ChaCha20BlockSize = 64
 
-internal func chacha20BuffersOverlap(input: [..] const u8, output: [..] u8)->bool
-{
-    if not input.count or not output.count
-    {
-        return false
-    }
-
-    let source      = cast(u64, input.buffer)
-    let destination = cast(u64, output.buffer)
-    return source <= destination ? destination - source < input.count : source - destination < output.count
-}
-
-internal func chacha20HasPartialOverlap(input: [..] const u8, output: [..] u8)->bool
-{
-    return chacha20BuffersOverlap(input, output) and input.buffer != output.buffer
-}
-
 private const ChaChaConstants = cast(Simd.U32x4, [0x61707865_u32, 0x3320646E, 0x79622D32, 0x6B206574])
 
 #[Swag.Inline]
@@ -890,9 +873,9 @@ func chacha20Xor(key, nonce, source: [..] const u8, destination: [..] u8, initia
 {
     try validateChaCha20Xor(key, nonce, source.count, destination.count, initialCounter)
 
-    if chacha20HasPartialOverlap(source, destination) or
-       chacha20BuffersOverlap(key, destination) or
-       chacha20BuffersOverlap(nonce, destination)
+    if partiallyOverlap(source, destination) or
+       buffersOverlap(key, destination) or
+       buffersOverlap(nonce, destination)
     {
         fail Errors.BadParameterError{"ChaCha20 destination overlaps another input buffer"}
     }

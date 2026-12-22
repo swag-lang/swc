@@ -188,7 +188,9 @@ internal impl DynamicResolution
     {
         let back = camera.axes().back
         let eye  = camera.target + back * camera.distance
-        let fov  = camera.verticalFov.radians
+
+        // An orthographic view has no angle: its height at the target stands for one.
+        let fov = camera.isOrthographic() ? camera.halfHeight * 2 / camera.distance : camera.verticalFov.radians
         if .previousFov > 0
         {
             let angle = fov * 0.025

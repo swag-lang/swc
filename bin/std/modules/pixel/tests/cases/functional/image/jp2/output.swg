@@ -144,3 +144,30 @@ using Core, Core.Errors
                  reals[3] == 4.125 and
                  reals[4] == -3.375)
 }
+
+// Workers write separate rows of a large tile.
+#test
+{
+    const Width  = 331
+    const Height = 257
+    var samples: [3] Array!{s32}
+    for ref plane, c in samples
+    {
+        plane.resize(Width * Height)
+        for ref value, i in plane
+        {
+            deref value = cast(s32, (i * (7 + 2 * c)) % 256) - 128
+        }
+    }
+
+    let planes: [3] Jp2.OutputPlane = [
+        {samples53: samples[0].toSlice(), precision: 8},
+        {samples53: samples[1].toSlice(), precision: 8},
+        {samples53: samples[2].toSlice(), precision: 8}]
+    let format = expect Jp2.outputFormat(planes)
+    var serial = Image.create(Width, Height, format)
+    var shared = Image.create(Width, Height, format)
+    expect Jp2.writeReconstructedTile(ref serial, planes, .Reversible, 0, 0, Width, Height)
+    expect Jp2.writeReconstructedTile(ref shared, planes, .Reversible, 0, 0, Width, Height, useWorkers: true)
+    Swag.require(Slice.equals(serial.pixels.toSlice(), shared.pixels.toSlice()))
+}

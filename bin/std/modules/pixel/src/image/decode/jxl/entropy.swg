@@ -204,7 +204,7 @@ internal func readEntropy(input: *BitInput, contextCount: u32, allowLz = true)->
     return #move result
 }
 
-struct PredictionNode
+internal struct PredictionNode
 {
     property, child, context, predictor: u32
     split, offset: s32
@@ -275,9 +275,6 @@ internal struct ResidualPlan
     coding:            EntropyCode
     fused:             Array!{Array!{u32}}
     spatial, weighted: bool
-    propertyMask:      u64
-    simpleGradient = true
-    simpleWeighted = true
     references:        u32
 }
 
@@ -306,9 +303,8 @@ internal func readPredictionPlan(input: *BitInput, nodeLimit: u64, large: bool)-
                 fail UnsupportedFormatError{"JPEG XL prediction tree needs more reference channels"}
             }
 
-            result.propertyMask |= 1_u64 << (property - 1)
-            result.spatial      = result.spatial or property > 2
-            result.weighted     = result.weighted or property == 16
+            result.spatial  = result.spatial or property > 2
+            result.weighted = result.weighted or property == 16
             if property > 16
             {
                 result.references = Math.max(result.references, (property - 17) / 4 + 1)
@@ -337,8 +333,6 @@ internal func readPredictionPlan(input: *BitInput, nodeLimit: u64, large: bool)-
 
         result.weighted = result.weighted or predictor == 6
         let multiplier = (extra + 1) << shift
-        result.simpleGradient = result.simpleGradient and predictor == 5 and not offset and multiplier == 1
-        result.simpleWeighted = result.simpleWeighted and predictor == 6 and not offset and multiplier == 1
         result.nodes.add({context: leaves, predictor: predictor, offset: offset, multiplier: multiplier})
         leaves += 1
     }
@@ -368,6 +362,129 @@ internal func predictionFor(plan: *const ResidualPlan, properties: *const ([Prop
     }
 
     return node
+}
+
+// Resolves two levels of a prediction tree. Each comparison selects the second of two results
+// when the property does not exceed its limit, as in the coded tree.
+struct FlatNode
+{
+    limit:      s32
+    limits:     [2] s32
+    child:      u32     // First of the four results, or the coded node of a leaf.
+    property:   u8      // `LeafProperty` for a leaf.
+    properties: [2] u8
+}
+
+const LeafProperty = 0xFF_u8
+
+// The part of a prediction tree that one plane can reach. The plane and its group are known
+// beforehand, so that the nodes testing them disappear.
+internal struct PlaneTree
+{
+    nodes:             Array!{FlatNode}
+    spatial, weighted: bool
+    simpleGradient, simpleWeighted: bool
+    references:        u32
+}
+
+impl PlaneTree
+{
+    mtd observe(node: *const PredictionNode)
+    {
+        if node.property
+        {
+            .spatial        = true
+            .weighted       = .weighted or node.property == 16
+            .simpleGradient = .simpleGradient and node.property == 10
+            .simpleWeighted = .simpleWeighted and node.property == 16
+            if node.property > 16
+            {
+                .references = Math.max(.references, (node.property - 17) / 4 + 1)
+            }
+
+            return
+        }
+
+        let direct = not node.offset and node.multiplier == 1
+        .weighted       = .weighted or node.predictor == 6
+        .simpleGradient = .simpleGradient and direct and node.predictor == 5
+        .simpleWeighted = .simpleWeighted and direct and node.predictor == 6
+    }
+}
+
+impl ResidualPlan
+{
+    // Skips the tests whose outcome is the same for the whole plane.
+    mtd const resolve(start: u32, channel, group: s32)->u32
+    {
+        var index = start
+        while .nodes[index].property == 1 or .nodes[index].property == 2
+        {
+            let node  = ref .nodes[index]
+            let value = node.property == 1 ? channel : group
+            index = node.child + cast(u32, value <= node.split)
+        }
+
+        return index
+    }
+
+    internal mtd const flatten(channel, group: s32)->PlaneTree
+    {
+        var result = PlaneTree{simpleGradient: true, simpleWeighted: true}
+        var pending: Array!{u32}     // Coded node of every flat node.
+        pending.add(.resolve(0, channel, group))
+        var next: u32
+        while next < pending.count
+        {
+            let index = pending[next]
+            let node  = ref .nodes[index]
+            next += 1
+            result.observe(node)
+            if not node.property
+            {
+                result.nodes.add({child: index, property: LeafProperty})
+                continue
+            }
+
+            var flat = FlatNode{limit: node.split, child: cast(u32, pending.count), property: cast(u8, node.property - 1)}
+            for side in 2_u32
+            {
+                let inner  = .resolve(node.child + side, channel, group)
+                let branch = ref .nodes[inner]
+                if not branch.property
+                {
+                    pending.add(inner)
+                    pending.add(inner)
+                    continue
+                }
+
+                result.observe(branch)
+                flat.limits[side]     = branch.split
+                flat.properties[side] = cast(u8, branch.property - 1)
+                pending.add(.resolve(branch.child, channel, group))
+                pending.add(.resolve(branch.child + 1, channel, group))
+            }
+
+            result.nodes.add(flat)
+        }
+
+        return #move result
+    }
+}
+
+#[Swag.Inline]
+internal func predictionIn(tree: [*] const FlatNode, properties: *const ([PropertyCount] s32))->u32
+{
+    var node = tree
+    while node.property != LeafProperty
+    {
+        let first  = cast(u32, (deref properties)[node.properties[0]] <= node.limits[0])
+        let second = cast(u32, (deref properties)[node.properties[1]] <= node.limits[1])
+        let side   = (deref properties)[node.property] <= node.limit
+        node = tree + node.child + (side ? second + 2 : first)
+    }
+
+    return node.child
 }
 
 internal const LzWindow = 1_u32 << 20

@@ -1572,7 +1572,10 @@ Result PELinker::resolveSymbols(LinkImage& image, LinkDebugInfo& debugInfo, std:
 
     Diagnostic diag;
     dropFoldedFunctions(debugInfo, ioSymbols, foldedFunctionSymbols);
-    if (!mergeCoffObjectsIntoImage(image, diag, std::move(pulledObjects)))
+
+    // Debug records name the functions they describe, so a debug image keeps every function.
+    const CoffLinkRoots roots{.forcedSymbols = forcedSymbols, .aliases = &aliasMap};
+    if (!mergeCoffObjectsIntoImage(image, diag, std::move(pulledObjects), debugInfo.enabled ? nullptr : &roots))
         return builder_->reportError(diag);
 
     addLinkSymbolAliases(image, aliases);

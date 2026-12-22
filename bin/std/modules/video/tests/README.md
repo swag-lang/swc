@@ -2040,6 +2040,12 @@ ffmpeg -r 25 -i gmc.m4v -c copy -map_metadata -1 -fflags +bitexact ffmpeg-libxvi
 
 - `ffmpeg-mpeg4-quarter-sample.avi`: quarter-sample motion with four vectors and direct planes.
   20,132 bytes, SHA-256: `821319ed81317c7f0374f131d32543aebb16be4dc8889a8ac5c0653e5050e36d`.
+- `ffmpeg-mpeg4.mp4` and `ffmpeg-mpeg4.mov`: the same command writing the files MP4 and QuickTime
+  players made of this codec, with the setup headers in the sample description.
+  15,104 bytes, SHA-256:
+  `341f181cbd0ad2aa23d84332bca3d5626d6a33143752bc127a5814a446db1f37` and
+  15,059 bytes, SHA-256:
+  `b85a7383dac7419a69339a13c6127ede0812d836d840684ec22ed699fc47832e`.
 - `ffmpeg-mpeg4-interlaced.avi`: field transforms and field motion, first field on top.
   28,182 bytes, SHA-256: `edd650b2bbb0bbe3ccadfeae6d171a795123952e6632cd229e97f306b8cdee45`.
 - `ffmpeg-mpeg4-interlaced-alternate.avi`: the bottom field first, the alternate vertical scan and

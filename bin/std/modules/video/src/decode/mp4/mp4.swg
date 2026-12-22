@@ -1,6 +1,6 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component.
-//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, H.264, H.265, VP9, or ProRes video, AAC-LC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
-//! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/H.264/H.265/VP9/ProRes, and audio codecs other than AAC-LC, AC-3, or MPEG Layers II and III.
+//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, VP9, or ProRes video, AAC-LC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
+//! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/MPEG-4 Part 2/H.264/H.265/VP9/ProRes, and audio codecs other than AAC-LC, AC-3, or MPEG Layers II and III.
 //! Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.
 //
 #global namespace Mp4
@@ -86,6 +86,9 @@ const Mpeg2CodecIds: [4] u32 = [
 
 const JpegName       = ".jpg"
 const JpegObjectType = 0x6C_u8
+
+// MPEG-4 Part 2, whose setup headers the elementary-stream descriptor holds.
+const Mpeg4VisualObjectType = 0x20_u8
 
 // The profiles of MPEG-2 video, from Simple to 4:2:2, and MPEG-1 video.
 const FirstMpeg2ObjectType = 0x60_u8
@@ -300,6 +303,7 @@ struct Track
     isAvc:             bool
     isHevc:            bool
     isMpeg2:           bool     // MPEG-2 video, or MPEG-1, which the same decoder reads.
+    isMpeg4:           bool     // MPEG-4 Part 2 video.
     isVp9:             bool
     isProRes:          bool
     isAac:             bool
@@ -327,7 +331,7 @@ private impl Track
 {
     // Whether the track carries a coded picture stream this module decodes across access units,
     // as opposed to the still images a Motion JPEG track stores.
-    mtd const isCodedVideo()->bool => .isAvc or .isHevc or .isVp9 or .isMpeg2 or .isProRes
+    mtd const isCodedVideo()->bool => .isAvc or .isHevc or .isVp9 or .isMpeg2 or .isMpeg4 or .isProRes
 
     // Which coded picture format the track names, once it is known to carry one.
     internal mtd const pictureKind()->u32
@@ -337,6 +341,7 @@ private impl Track
         case .isVp9:    return PictureVp9
         case .isHevc:   return PictureHevc
         case .isMpeg2:  return PictureMpeg2
+        case .isMpeg4:  return PictureMpeg4
         case .isProRes: return PictureProRes
         default:        return PictureAvc
         }
@@ -1572,9 +1577,10 @@ impl Track
             .isJpeg  = objectType == JpegObjectType
             .isMpeg2 = (objectType >= FirstMpeg2ObjectType and objectType <= LastMpeg2ObjectType) or
                        objectType == Mpeg1ObjectType
+            .isMpeg4 = objectType == Mpeg4VisualObjectType and .videoConfig.count != 0
         }
 
-        if .isJpeg or .isMpeg2 or .isProRes
+        if .isJpeg or .isMpeg2 or .isMpeg4 or .isProRes
         {
             try .parseStillSampleProperties(source, entry)
         }

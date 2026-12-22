@@ -65,7 +65,7 @@ The built-in formats cover these streams.
   It covers the rectangular 8-bit tools of the Simple, Advanced Simple and Core profiles: quarter-sample
   and global motion, fields, data partitions and reversible codes.
 - ISO-BMFF (`.mp4`, `.m4v`, and `.mov`) reads Motion JPEG, MPEG-1, MPEG-2,
-  H.264, H.265, VP9, and ProRes pictures, writes
+  MPEG-4 Part 2, H.264, H.265, VP9, and ProRes pictures, writes
   Motion JPEG, and exposes AAC-LC, AC-3, and MPEG Layer II and III audio. Classic sample
   tables and movie fragments, with any number of tracks in each fragment, carry the same codecs.
   Motion JPEG output can write a pixel aspect ratio. [[Video.Mp4.FragmentedWriter]] separately

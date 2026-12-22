@@ -15,6 +15,8 @@ struct Mpeg4Case
 // used them.
 const Mpeg4Cases = [
     Mpeg4Case{"ffmpeg-mpeg4-quarter-sample.avi", 128, 96, 9, "0963BAA1A3AC418D05DEE997162E945F"},
+    Mpeg4Case{"ffmpeg-mpeg4.mp4", 128, 96, 9, "0963BAA1A3AC418D05DEE997162E945F"},
+    Mpeg4Case{"ffmpeg-mpeg4.mov", 128, 96, 9, "0963BAA1A3AC418D05DEE997162E945F"},
     Mpeg4Case{"ffmpeg-mpeg4-interlaced.avi", 128, 128, 9, "11890D9C92ECD0BECBB614BFA0A97896"},
     Mpeg4Case{"ffmpeg-mpeg4-interlaced-alternate.avi", 128, 128, 9, "D53061B062B076BD469C8AC782B01927"},
     Mpeg4Case{"ffmpeg-mpeg4-interlaced-quarter-sample.avi", 128, 128, 9, "C0C882781E7A04F29A87D7640B5F67C2"},

@@ -9,6 +9,34 @@ impl Property
     // Returns the number of samples, zero for a constant attribute.
     mtd const sampleCount()->u64 => Math.min(.samples.times.count, .samples.values.count)
 
+    // Reports whether the value changes between two samples: files often repeat a constant.
+    mtd const varies()->bool
+    {
+        for index in 1 until Math.max(.sampleCount(), 1_u64)
+        {
+            let previous = ref .samples.values[index - 1]
+            let value    = ref .samples.values[index]
+            if value.type != previous.type or
+               value.text() != previous.text() or
+               not Slice.equals(value.bytes.toSlice(), previous.bytes.toSlice())
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Reports whether the numbers of sample `index` hold until the next one instead of blending.
+    mtd const holds(index: u64)->bool
+    {
+        let value  = ref .samples.values[index]
+        let next   = ref .samples.values[index + 1]
+        let kind   = elementLayout(value.type).kind
+        let blends = kind == .Half or kind == .Float or kind == .Double
+        return not blends or next.type != value.type or next.bytes.count != value.bytes.count
+    }
+
     // Returns the value in force at time code `code`, the earlier sample between two, or null when
     // the attribute has none there or blocks it.
     mtd const valueAt(code: f64)->maybe *const Value

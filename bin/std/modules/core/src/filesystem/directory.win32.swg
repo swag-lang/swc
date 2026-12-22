@@ -56,7 +56,6 @@ internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
     using File
     var result:   #returntype
     var findData: WIN32_FIND_DATAW
-    var fileTime: SYSTEMTIME
     let fileNameBuffer = cast([*] const u16, findData.cFileName.buffer)
     var scanPath       = String.from(dirName)
     if scanPath.back() == Path.VolumeSeparator
@@ -91,19 +90,13 @@ internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
         let fileName = Utf8.fromUtf16(Swag.makeSlice(fileNameBuffer, Utf16.lengthUntilZero(findData.cFileName)))
         with var info: FileInfo
         {
-            .fullName   = Path.combine(scanPath.toString(), fileName.toString())
-            .attributes = FileAttributes.fromDWORD(findData.dwFileAttributes)
-            .size       = Math.make64(findData.nFileSizeHigh, findData.nFileSizeLow)
+            .fullName       = Path.combine(scanPath.toString(), fileName.toString())
+            .attributes     = FileAttributes.fromDWORD(findData.dwFileAttributes)
+            .size           = Math.make64(findData.nFileSizeHigh, findData.nFileSizeLow)
+            .creationTime   = nativeDateTime(findData.ftCreationTime)
+            .lastAccessTime = nativeDateTime(findData.ftLastAccessTime)
+            .lastWriteTime  = nativeDateTime(findData.ftLastWriteTime)
         }
-
-        catch FileTimeToSystemTime(ref findData.ftCreationTime, ref fileTime)
-        info.creationTime = Time.dateTimeFromSystem(fileTime)
-
-        catch FileTimeToSystemTime(ref findData.ftLastAccessTime, ref fileTime)
-        info.lastAccessTime = Time.dateTimeFromSystem(fileTime)
-
-        catch FileTimeToSystemTime(ref findData.ftLastWriteTime, ref fileTime)
-        info.lastWriteTime = Time.dateTimeFromSystem(fileTime)
 
         result.add(#move info)
 
@@ -174,27 +167,24 @@ func isRemote(path: string)->bool
     const ExtendedPrefix = #raw "\\?\"
     const DevicePrefix = #raw "\\.\"
 
-    if path.count >= ExtendedUncPrefix.count and
-       Path.equals(path[until ExtendedUncPrefix.count], ExtendedUncPrefix)
+    if Path.startsWith(path, ExtendedUncPrefix)
     {
         return true
     }
 
     var normalized = path
-    if path.count >= ExtendedPrefix.count and
-       Path.equals(path[until ExtendedPrefix.count], ExtendedPrefix)
+    if Path.startsWith(path, ExtendedPrefix)
     {
         normalized = path[ExtendedPrefix.count to]
     }
-    else if path.count >= DevicePrefix.count and
-            Path.equals(path[until DevicePrefix.count], DevicePrefix)
+    else if Path.startsWith(path, DevicePrefix)
     {
         normalized = path[DevicePrefix.count to]
     }
 
     if normalized.count >= 2 and
-       (normalized[0] == '\\' or normalized[0] == '/') and
-       (normalized[1] == '\\' or normalized[1] == '/')
+       Path.isDirectorySeparator(normalized[0]) and
+       Path.isDirectorySeparator(normalized[1])
     {
         return true
     }

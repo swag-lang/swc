@@ -180,12 +180,12 @@ func describeMember(sheet: *InfoSheet, member: *const ZipEntry, range: MemberRan
     sheet.addReading(strings.explore_Compressed, packed)
     sheet.addReading(member.container == ContentsContainer ? strings.explore_Size : archiveStrings.ui_Unpacked, memberByteCount(member.uncompressedSize))
     let permissions = memberPermissions(member)
-    sheet.addReading(archiveStrings.ui_Permissions, permissions.count ? permissions.toString() : archiveStrings.ui_NotRecorded)
+    sheet.addReading(archiveStrings.ui_Permissions, permissions.count ? permissions.toString() : archiveStrings.ui_NotRecorded, mono: permissions.count != 0)
     if member.isDebian
     {
         let end = member.dataOffset + member.uncompressedSize
         sheet.addReading(archiveStrings.ui_DebianVersion, debianVersion)
-        sheet.addReading(archiveStrings.ui_SourceRange, Format.toString("[%, %)", member.dataOffset, end))
+        sheet.addReading(archiveStrings.ui_SourceRange, Format.toString("[%, %)", member.dataOffset, end), mono: true)
         sheet.addNote(archiveStrings.ui_DebianReadOnly)
         if member.path != "debian-binary"
         {
@@ -194,7 +194,7 @@ func describeMember(sheet: *InfoSheet, member: *const ZipEntry, range: MemberRan
     }
     else if range.known
     {
-        sheet.addReading(archiveStrings.ui_SourceRange, Format.toString("[%, %)", range.offset, range.offset + range.length))
+        sheet.addReading(archiveStrings.ui_SourceRange, Format.toString("[%, %)", range.offset, range.offset + range.length), mono: true)
     }
 
     if not member.isTar and not member.isDebian
@@ -206,7 +206,7 @@ func describeMember(sheet: *InfoSheet, member: *const ZipEntry, range: MemberRan
         else
         {
             let crc = Format.toString("%{X08}", member.crc32)
-            sheet.addReading("CRC-32", Format.toString("% %", crc.toString()[0 until 4], crc.toString()[4 to]))
+            sheet.addReading("CRC-32", Format.toString("% %", crc.toString()[0 until 4], crc.toString()[4 to]), mono: true)
         }
     }
 }

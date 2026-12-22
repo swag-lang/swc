@@ -39,10 +39,10 @@ impl FloatPlane
     }
 }
 
-// The samples start undefined. Rows hold whole vectors.
+// The samples start undefined. Rows hold whole vectors of eight samples.
 internal func makePlane(width, height: u32, paddedWidth = 0_u32, paddedHeight = 0_u32)->FloatPlane
 {
-    let stride = (Math.max(width, paddedWidth) + 3) & ~3_u32
+    let stride = (Math.max(width, paddedWidth) + 7) & ~7_u32
     let rows   = Math.max(height, paddedHeight)
     var result = FloatPlane{width: width, height: height, stride: stride, rows: rows}
     let area   = cast(u64, stride) * rows
@@ -53,12 +53,12 @@ internal func makePlane(width, height: u32, paddedWidth = 0_u32, paddedHeight = 
 
 // Converts any integer. Each half stays within the range that the exponent trick represents exactly.
 #[Swag.Inline]
-internal func toFloats(value: S32x4)->F32x4
+internal func toFloats(value: S32x8)->F32x8
 {
-    let low  = cast #bit(U32x4, value) & Simd.splat(0xFFFF_u32)
+    let low  = cast #bit(U32x8, value) & 0xFFFF_u32
     let high = value >> 16
-    let base = cast #bit(F32x4, low | Simd.splat(0x4B00_0000_u32)) - Simd.splat(8388608_f32)
-    return base + (cast #bit(F32x4, high + Simd.splat(0x4B40_0000_s32)) - Simd.splat(12582912_f32)) * Simd.splat(65536_f32)
+    let base = cast #bit(F32x8, low | 0x4B00_0000_u32) - 8388608_f32
+    return base + (cast #bit(F32x8, high + 0x4B40_0000_s32) - 12582912_f32) * 65536_f32
 }
 
 internal func mirror(position: s32, size: u32)->u32
@@ -92,7 +92,7 @@ impl RowRing
     {
         .border = border
         .slots  = 2 * border + 1
-        .stride = ((plane.width + 3) & ~3_u32) + 2 * RingPadding
+        .stride = ((plane.width + 7) & ~7_u32) + 2 * RingPadding
         .width  = plane.width
         .height = plane.height
         .end    = end

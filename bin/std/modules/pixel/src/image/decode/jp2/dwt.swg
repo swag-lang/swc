@@ -750,7 +750,36 @@ private func reconstructColumns!{T, Scratch, Fast: bool}(matrix: [*] T, stride, 
     }
 }
 
-private func synthesize!{T, Scratch, Fast: bool}(coefficients: [..] T, width, height, x0, y0, levels: u32) fail
+// Large levels are split between workers. Rows are independent of each other, and so are columns.
+private struct SynthesisLevel!{T, Scratch}
+{
+    matrix:  [*] T
+    scratch: [*] Scratch     // `total` values for each lane.
+    stride, pitch, total, width, height, x, y: u64
+}
+
+private func synthesizeRows!{T, Scratch, Fast: bool}(work: *SynthesisLevel!{T, Scratch}, lane, lanes: u32) fail
+{
+    let start = work.height * lane / lanes
+    let end   = work.height * (lane + 1) / lanes
+    try reconstructRows!{T, Scratch, Fast}(work.matrix + start * work.stride, work.stride, work.width, end - start,
+                                           work.x & 1, work.scratch + lane * work.total + 1)
+}
+
+private func synthesizeColumns!{T, Scratch, Fast: bool}(work: *SynthesisLevel!{T, Scratch}, lane, lanes: u32) fail
+{
+    // Whole column blocks keep every column on the same code path for any lane count.
+    let blocks = (work.width + ColumnBlockWidth - 1) / ColumnBlockWidth
+    let start  = blocks * lane / lanes * ColumnBlockWidth
+    let end    = Math.min(blocks * (lane + 1) / lanes * ColumnBlockWidth, work.width)
+    if start < end
+    {
+        try reconstructColumns!{T, Scratch, Fast}(work.matrix + start, work.stride, end - start, work.height,
+                                                  work.y & 1, work.scratch + lane * work.total + 1, work.pitch)
+    }
+}
+
+private func synthesize!{T, Scratch, Fast: bool}(coefficients: [..] T, width, height, x0, y0, levels: u32, useWorkers: bool) fail
 {
     let stride = cast(u64, width)
     if stride * height != coefficients.count or levels > MaxDecompositions
@@ -767,27 +796,29 @@ private func synthesize!{T, Scratch, Fast: bool}(coefficients: [..] T, width, he
     let yLimit = cast(u64, y0) + height
 
     // Horizontal lines reuse the first lane. Columns use the same scratch in cache-sized blocks.
+    let most  = useWorkers ? laneCount(coefficients.count) : 1_u32
     let pitch = Math.max(stride, cast(u64, height)) + 2
     let total = pitch * Math.min(ColumnBlockWidth, stride)
     var scratch: Array!{Scratch}
-    scratch.grow(total)
-    scratch.count = total
-    let line = scratch.storage() + 1
+    scratch.grow(total * most)
+    scratch.count = total * most
+    var work = SynthesisLevel!{T, Scratch}{matrix: coefficients.buffer, scratch: scratch.storage(), stride: stride, pitch: pitch, total: total}
     for level in levels
     {
         let shift = levels - level - 1
         let bias  = (1_u64 << shift) - 1
-        let left  = (cast(u64, x0) + bias) >> shift
-        let top   = (cast(u64, y0) + bias) >> shift
-        let w     = ((xLimit + bias) >> shift) - left
-        let h     = ((yLimit + bias) >> shift) - top
-        if not w or not h
+        work.x      = (cast(u64, x0) + bias) >> shift
+        work.y      = (cast(u64, y0) + bias) >> shift
+        work.width  = ((xLimit + bias) >> shift) - work.x
+        work.height = ((yLimit + bias) >> shift) - work.y
+        if not work.width or not work.height
         {
             continue
         }
 
-        try reconstructRows!{T, Scratch, Fast}(coefficients.buffer, stride, w, h, left & 1, line)
-        try reconstructColumns!{T, Scratch, Fast}(coefficients.buffer, stride, w, h, top & 1, line, pitch)
+        let lanes = most > 1 ? laneCount(work.width * work.height) : 1_u32
+        try runLanes(ref work, lanes, func(input, lane, lanes) fail => try synthesizeRows!{T, Scratch, Fast}(input, lane, lanes))
+        try runLanes(ref work, lanes, func(input, lane, lanes) fail => try synthesizeColumns!{T, Scratch, Fast}(input, lane, lanes))
     }
 }
 
@@ -839,21 +870,21 @@ private func simpleAddsFit53(coefficients: [..] const s32, levels: u32)->bool
     return true
 }
 
-internal func inverse53(coefficients: [..] s32, width, height, x0, y0, levels: u32) fail
+internal func inverse53(coefficients: [..] s32, width, height, x0, y0, levels: u32, useWorkers = false) fail
 {
     if simpleAddsFit53(coefficients, levels)
     {
-        try synthesize!{s32, s64, true}(coefficients, width, height, x0, y0, levels)
+        try synthesize!{s32, s64, true}(coefficients, width, height, x0, y0, levels, useWorkers)
     }
     else
     {
-        try synthesize!{s32, s64, false}(coefficients, width, height, x0, y0, levels)
+        try synthesize!{s32, s64, false}(coefficients, width, height, x0, y0, levels, useWorkers)
     }
 }
 
 // Input coefficients are dequantized with the nominal subband gains 0/1/1/2.
 // Lifting uses the standard K and reciprocal K normalization.
-internal func inverse97(coefficients: [..] f32, width, height, x0, y0, levels: u32) fail
+internal func inverse97(coefficients: [..] f32, width, height, x0, y0, levels: u32, useWorkers = false) fail
 {
-    try synthesize!{f32, f32, false}(coefficients, width, height, x0, y0, levels)
+    try synthesize!{f32, f32, false}(coefficients, width, height, x0, y0, levels, useWorkers)
 }

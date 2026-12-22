@@ -369,7 +369,7 @@ impl Sha512Core
     {
         const DigestSize = DigestWords * #sizeof(u64)
         const BitLength  = (cast(u64, Sha512BlockSize) + DigestSize) * 8_u64
-        Crypto.writeSha512HmacDigest!{DigestWords}(digest, .data.buffer)
+        Crypto.writeSha2Digest!{u64, DigestWords}(digest, .data.buffer)
         .data[DigestSize] = 0x80
         Swag.memset(.data.buffer + DigestSize + 1, 0, Sha512LengthOffset - DigestSize - 1)
         Math.writeBigEndian!{u64}(.data.buffer + Sha512LengthOffset, 0)

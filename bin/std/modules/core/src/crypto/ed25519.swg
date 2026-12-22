@@ -372,7 +372,7 @@ private func ed25519Hash(parts: [..] const Ed25519HashPart)->[64] u8
         hash.update(part)
     }
 
-    let result = sha512DigestBytes!{8}(hash.finalize())
+    let result = sha2DigestBytes(hash.finalize())
     hash.clear()
     return result
 }

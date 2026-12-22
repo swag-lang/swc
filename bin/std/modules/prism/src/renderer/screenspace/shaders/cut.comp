@@ -56,27 +56,28 @@ void main()
         {
             // Motion without this frame's jitter, as the G-buffer stores it; the depth history
             // lies on the previous frame's jittered grid.
+            float expected = previousClipDepth(view, clip);
             vec2 previous = clip.xy / clip.w * 0.5 + 0.5;
             vec2 camera   = uv - view.jitter.xy * 0.5 - previous;
             vec3 motion   = fetchTexel(pc.motion, p, 0).xyz;
             bool still    = length((motion.xy - camera) * size) < 1.0 &&
-                            abs(exp2(motion.z) - clip.w) <= pc.depthTolerance * clip.w;
+                            abs(exp2(motion.z) - expected) <= pc.depthTolerance * expected;
             vec2 raster   = previousRasterUV(view, uv, camera, pc.previousDepth);
             if (still && all(greaterThanEqual(raster, vec2(0.0))) && all(lessThan(raster, vec2(1.0))))
             {
                 // Jitter can put the nearest tap across a thin edge even when the
                 // camera is still. Test the footprint for subpixel motion only.
-                float tolerance = pc.depthTolerance * clip.w;
+                float tolerance = pc.depthTolerance * expected;
                 bool match;
                 if (all(lessThan(abs(camera * size), vec2(0.5))))
                 {
                     vec4 depths = textureGather(prismTexture2D(none, pc.previousDepth, view.samplers.x), raster);
-                    match = any(lessThanEqual(abs(depths - clip.w), vec4(tolerance)));
+                    match = any(lessThanEqual(abs(depths - expected), vec4(tolerance)));
                 }
                 else
                 {
                     float stored = sampleTexture(pc.previousDepth, view.samplers.x, raster, 0.0).x;
-                    match = abs(stored - clip.w) <= tolerance;
+                    match = abs(stored - expected) <= tolerance;
                 }
 
                 atomicAdd(counted, 1u);

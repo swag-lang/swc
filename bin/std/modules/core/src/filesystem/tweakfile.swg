@@ -49,6 +49,14 @@ private struct FieldPath
     type:   maybe typeinfo     // Type the path ends on, or null when the name resolves to nothing.
 }
 
+// A `$` reference, copied once every line is read.
+private struct PendingReference
+{
+    folder:      *Folder       // Folder that both values belong to.
+    source:      FieldPath     // Value to copy.
+    destination: FieldPath     // Value to replace.
+}
+
 impl TweakFile
 {
     // Reads a value name, which walks into a nested struct at each '.'.
@@ -175,195 +183,166 @@ impl TweakFile
     {
         Swag.assert(not .folders.isEmpty())
 
-        struct PendingReference
-        {
-            public
-            {
-                folder:      *Folder       // Folder where the reference is defined
-                source:      FieldPath     // Source value that is being referenced
-                destination: FieldPath     // Destination value to copy to
-            }
-        }
-
         var pendingReferences: Array!{PendingReference}
-        var currentFolder:     maybe *Folder
-
+        var currentFolder = .folders.backPtr()
         for rawLine, lineIndex in lines
         {
+            let line = lineIndex + 1
             if not Utf8.isValid(cast([..] const u8, rawLine))
             {
-                fail SyntaxError{"tweak file is not valid UTF-8", line: lineIndex + 1}
+                fail SyntaxError{"tweak file is not valid UTF-8", line: line}
             }
 
-            var remaining = Tokenize.eatSpaces(rawLine)
-            if remaining.count == 0
+            let content = Tokenize.eatSpaces(rawLine)
+            if content.count == 0 or content[0] == '#'
             {
                 continue
             }
 
-            if remaining[0] == '#'
+            if content[0] == '/'
             {
-                continue
+                currentFolder = try .parseFolder(content[1 to], line)
             }
-
-            // Folder declaration line (starts with '/')
-            if remaining[0] == '/'
+            else
             {
-                remaining = Tokenize.eatCount(remaining, 1)
-                var folderName = ""
-                catch { folderName = try StrConv.parseIdentifier(remaining) } { fail SyntaxError{"invalid folder name", line: lineIndex + 1} }
-
-                // Each folder line selects afresh: an unknown name must not fall back to the
-                // folder an earlier line selected.
-                currentFolder = null
-                for ref folder in .folders
-                {
-                    // A folder line names the struct without its namespace, so a tweak
-                    // written for 'Gui.ThemeColors' simply says '/ThemeColors'. The full
-                    // name keeps working for files that spelled it out.
-                    let structType = assume cast(*const Swag.TypeInfoStruct, folder.type)
-                    if folder.type.name == folderName or structType.structName == folderName
-                    {
-                        currentFolder = folder
-                        break
-                    }
-                }
-
-                if not currentFolder
-                {
-                    let message = Format.toString("unknown folder [[%]]", folderName)
-                    fail SyntaxError{Errors.mkString(message), line: lineIndex + 1}
-                }
-
-                continue
-            }
-
-            currentFolder = currentFolder orelse .folders.backPtr()
-
-            // Value declaration
-            remaining = Tokenize.eatSpaces(remaining)
-            var fieldName = ""
-            catch { fieldName = try parseName(remaining) } { fail SyntaxError{"invalid value name", line: lineIndex + 1} }
-
-            // Search value in folder type
-            let path = resolveName(currentFolder.type, fieldName)
-            if not path.type
-            {
-                let message = Format.toString("value [[%]] not found in folder [[%]]",
-                                              fieldName,
-                                              currentFolder.type.name)
-                fail SyntaxError{Errors.mkString(message), line: lineIndex + 1}
-            }
-
-            remaining = Tokenize.eatCount(remaining, fieldName.count)
-            remaining = Tokenize.eatSpaces(remaining)
-            if not remaining.count
-            {
-                fail SyntaxError{"missing value", line: lineIndex + 1}
-            }
-
-            // Reference to another value using '$' syntax
-            if remaining[0] == '$'
-            {
-                remaining = Tokenize.eatCount(remaining, 1)
-                var sourceName = ""
-                catch { sourceName = try parseName(remaining) } { fail SyntaxError{"invalid reference name", line: lineIndex + 1} }
-
-                let sourcePath = resolveName(currentFolder.type, sourceName)
-                if not sourcePath.type
-                {
-                    let message = Format.toString("reference [[%]] not found in folder [[%]]",
-                                                  sourceName,
-                                                  currentFolder.type.name)
-                    fail SyntaxError{Errors.mkString(message), line: lineIndex + 1}
-                }
-
-                if path.type != sourcePath.type
-                {
-                    let message = Format.toString("reference [[%]] type mismatch", sourceName)
-                    fail SyntaxError{Errors.mkString(message), line: lineIndex + 1}
-                }
-
-                let folder = currentFolder
-                pendingReferences.add(PendingReference{folder, sourcePath, path})
-                .assigned.addOnce(cast([*] u8, folder.data) + path.offset)
-                remaining = Tokenize.eatSpaces(Tokenize.eatCount(remaining, sourceName.count))
-                if remaining.count and remaining[0] != '#'
-                {
-                    fail SyntaxError{"invalid characters after value", line: lineIndex + 1}
-                }
-
-                continue
-            }
-
-            // Parse and assign value to field. A text owns the rest of its line, so it is read
-            // apart from the value grammar, where '#' starts a comment.
-            let destination = cast([*] u8, currentFolder.data) + path.offset
-            .assigned.addOnce(destination)
-            if Reflection.isString(path.type) or path.type == String
-            {
-                catch { try .parseText(destination, path.type, remaining) } { fail SyntaxError{"invalid text value", line: lineIndex + 1} }
-                continue
-            }
-
-            catch { remaining = try StrConv.parseValue(destination, path.type, remaining) } { fail SyntaxError{"invalid value", line: lineIndex + 1} }
-
-            // Ensure nothing invalid follows the value
-            if remaining.count and not Latin1.isSpace(remaining[0]) and remaining[0] != '#'
-            {
-                fail SyntaxError{"syntax error in value", line: lineIndex + 1}
-            }
-
-            remaining = Tokenize.eatSpaces(remaining)
-            if remaining.count and remaining[0] != '#'
-            {
-                fail SyntaxError{"invalid characters after value", line: lineIndex + 1}
+                try .parseField(currentFolder, content, line, ref pendingReferences)
             }
         }
 
-        // Resolve references in a second pass
-        while not pendingReferences.isEmpty()
-        {
-            var readyIndex = 0_u64
-            var reference  = pendingReferences[readyIndex]
+        try copyReferences(ref pendingReferences)
+    }
 
+    // Returns the folder that the name after a '/' selects.
+    private mtd parseFolder(text: string, line: u64)->*Folder fail
+    {
+        let name = catch StrConv.parseIdentifier(text) { fail SyntaxError{"invalid folder name", line: line} }
+
+        // A folder line names the struct without its namespace, so a tweak written for
+        // 'Gui.ThemeColors' simply says '/ThemeColors'. The full name keeps working for files
+        // that spelled it out.
+        for ref folder in .folders
+        {
+            let structType = assume cast(*const Swag.TypeInfoStruct, folder.type)
+            if folder.type.name == name or structType.structName == name
+            {
+                return folder
+            }
+        }
+
+        let message = Format.toString("unknown folder [[%]]", name)
+        fail SyntaxError{Errors.mkString(message), line: line}
+    }
+
+    // Assigns the field that `text` declares, or records the reference it makes.
+    private mtd parseField(folder: *Folder, text: string, line: u64, references: *Array!{PendingReference}) fail
+    {
+        let name = catch parseName(text) { fail SyntaxError{"invalid value name", line: line} }
+        let path = resolveName(folder.type, name)
+        if not path.type
+        {
+            let message = Format.toString("value [[%]] not found in folder [[%]]", name, folder.type.name)
+            fail SyntaxError{Errors.mkString(message), line: line}
+        }
+
+        let value = Tokenize.eatSpaces(text[name.count to])
+        if not value.count
+        {
+            fail SyntaxError{"missing value", line: line}
+        }
+
+        let destination = cast([*] u8, folder.data) + path.offset
+        var remaining: string
+        if value[0] == '$'
+        {
+            let sourceName = catch parseName(value[1 to]) { fail SyntaxError{"invalid reference name", line: line} }
+            let source     = resolveName(folder.type, sourceName)
+            if not source.type
+            {
+                let message = Format.toString("reference [[%]] not found in folder [[%]]", sourceName, folder.type.name)
+                fail SyntaxError{Errors.mkString(message), line: line}
+            }
+
+            if path.type != source.type
+            {
+                let message = Format.toString("reference [[%]] type mismatch", sourceName)
+                fail SyntaxError{Errors.mkString(message), line: line}
+            }
+
+            references.add({folder, source, path})
+            .assigned.addOnce(destination)
+            remaining = value[1 + sourceName.count to]
+        }
+        else
+        {
+            .assigned.addOnce(destination)
+
+            // A text owns the rest of its line, so it is read apart from the value grammar,
+            // where '#' starts a comment.
+            if Reflection.isString(path.type) or path.type == String
+            {
+                catch .parseText(destination, path.type, value) { fail SyntaxError{"invalid text value", line: line} }
+                return
+            }
+
+            remaining = catch StrConv.parseValue(destination, path.type, value) { fail SyntaxError{"invalid value", line: line} }
+            if remaining.count and not Latin1.isSpace(remaining[0]) and remaining[0] != '#'
+            {
+                fail SyntaxError{"syntax error in value", line: line}
+            }
+        }
+
+        remaining = Tokenize.eatSpaces(remaining)
+        if remaining.count and remaining[0] != '#'
+        {
+            fail SyntaxError{"invalid characters after value", line: line}
+        }
+    }
+
+    // Returns the index of the reference that still has to fill what `reference` reads, or [[Swag.U64.Max]].
+    private func findDependency(references: *const Array!{PendingReference}, reference: PendingReference)->u64
+    {
+        for candidate, index in references where reference.folder == candidate.folder and
+                                                 reference.source.offset == candidate.destination.offset and
+                                                 reference.source.type == candidate.destination.type
+        {
+            return index
+        }
+
+        return Swag.U64.Max
+    }
+
+    // Copies every referenced value, after the values it reads itself are settled.
+    private func copyReferences(references: *Array!{PendingReference}) fail
+    {
+        while not references.isEmpty()
+        {
             // Follow what each reference reads until one reads a settled value. A chain without
             // a cycle visits every reference at most once, so a longer one has closed a loop.
-            var hops = 0_u64
+            var ready = 0_u64
+            var hops  = 0_u64
             for
             {
-                var foundDependency = false
-                for index in pendingReferences.count
-                {
-                    let candidate = pendingReferences[index]
-                    if reference.folder == candidate.folder and
-                       reference.source.offset == candidate.destination.offset and
-                       reference.source.type == candidate.destination.type
-                    {
-                        hops += 1
-                        if hops >= pendingReferences.count
-                        {
-                            fail SyntaxError{"tweak references form a cycle through '$'"}
-                        }
-
-                        readyIndex      = index
-                        reference       = pendingReferences[readyIndex]
-                        foundDependency = true
-                        break
-                    }
-                }
-
-                if not foundDependency
+                let dependency = findDependency(references, references[ready])
+                if dependency == Swag.U64.Max
                 {
                     break
                 }
+
+                hops += 1
+                if hops >= references.count
+                {
+                    fail SyntaxError{"tweak references form a cycle through '$'"}
+                }
+
+                ready = dependency
             }
 
-            let destination = cast([*] u8, reference.folder.data) + reference.destination.offset
-            let source      = cast([*] u8, reference.folder.data) + reference.source.offset
-            Reflection.assign(destination, source, reference.destination.type)
-
-            pendingReferences.removeAt(readyIndex)
+            let reference = references[ready]
+            let data      = cast([*] u8, reference.folder.data)
+            Reflection.assign(data + reference.destination.offset,
+                              data + reference.source.offset,
+                              unwrap reference.destination.type)
+            references.removeAt(ready)
         }
     }
 }

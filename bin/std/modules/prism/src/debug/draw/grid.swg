@@ -103,6 +103,41 @@ struct Grid
     slots:    [FrameRing.MaxFramesInFlight] GridSlot     // Constants of each frame slot, which the GPU is done with when the slot comes back.
 }
 
+private impl Grid
+{
+    // Replaces the rays of the uniforms by the ground points themselves, which move linearly over
+    // the screen of an orthographic view, as their depth does. Returns false for a horizontal view.
+    mtd followParallelRays(context: *const OverlayContext, planeHeight: f32)->bool
+    {
+        let inverse = context.inverseViewProjection
+        let start   = inverse.transformPoint({0, 0, -1})
+        let forward = (inverse.transformPoint({0, 0, 1}) - start).normalized()
+        if Math.abs(forward.y) < 1e-4
+        {
+            return false
+        }
+
+        // A point of the near plane at screen Y `y` meets the ground after `first + step * y`.
+        let stepX = inverse.transformPoint({1, 0, -1}) - start
+        let stepY = inverse.transformPoint({0, 1, -1}) - start
+        let first = (planeHeight + context.eye.y - start.y) / forward.y
+        let step  = -stepY.y / forward.y
+        let range = context.farPlane - context.nearPlane
+        let slope = Math.abs(step) < 1e-7 ? 1e-7 : step
+        let from  = Math.clamp((-context.nearPlane - first) / slope, -1, 1)
+        let near  = Math.clamp(-first / slope, -1, 1)
+        let far   = Math.clamp((range - first) / slope, -1, 1)
+        .uniforms.rayCenter    = {start.x + forward.x * first, 0, start.z + forward.z * first, 0}
+        .uniforms.rayStepX     = {stepX.x, 0, stepX.z, 0}
+        .uniforms.rayStepY     = {stepY.x + forward.x * step, 0, stepY.z + forward.z * step, 0}
+        .uniforms.stripEdges   = {from, near, far, slope > 0 ? 1 : -1}
+        .uniforms.projection.x = first / range
+        .uniforms.projection.y = step / range
+        .uniforms.projection.w = Math.abs(forward.y)
+        return true
+    }
+}
+
 impl Grid
 {
     // Changes what the next frames draw.
@@ -142,9 +177,10 @@ impl IRenderOverlay for Grid
                                                    pushConstantBytes: 16})
         }
 
-        let valid       = settings.sanitized()
-        let planeHeight = valid.height - context.eye.y
-        if Math.abs(planeHeight) < 1e-7
+        let valid        = settings.sanitized()
+        let planeHeight  = valid.height - context.eye.y
+        let orthographic = context.isOrthographic()
+        if Math.abs(planeHeight) < 1e-7 and not orthographic
         {
             return
         }
@@ -161,7 +197,7 @@ impl IRenderOverlay for Grid
         let horizon      = Math.clamp(-rayCenter.y / slope, -1, 1)
         let farEdge      = Math.clamp((planeHeight / context.farPlane - rayCenter.y) / slope, -1, 1)
         let nearEdge     = Math.clamp((planeHeight / context.nearPlane - rayCenter.y) / slope, -1, 1)
-        if horizon == towardGround
+        if horizon == towardGround and not orthographic
         {
             return
         }
@@ -176,6 +212,11 @@ impl IRenderOverlay for Grid
         .uniforms.stripEdges = {horizon, farEdge, nearEdge, towardGround}
         .uniforms.grid       = {valid.cellSize, majorInterval, context.exposure, logInterval}
         .uniforms.projection = {depthScale, -context.nearPlane * depthScale, 1 / logInterval, 0}
+        if orthographic and not .followParallelRays(context, planeHeight)
+        {
+            return
+        }
+
         .uniforms.minorColor = valid.minorColor
         .uniforms.majorColor = valid.majorColor
         .uniforms.axisXColor = valid.axisXColor

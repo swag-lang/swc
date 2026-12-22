@@ -4,7 +4,7 @@ using Core, Core.Math
 
 // What a new scene and a new environment ask of the renderer of a [[Prism.View]] before the next
 // frame: the extraction of the scene, which the frame runs in its world job, and its upload and
-// the environment's bake, which the frame runs as a job of the device beside it. What no frame
+// the environment's bake and the material variant, which the frame runs as a job of the device beside it. What no frame
 // ran, the view's thread runs in place.
 internal struct ViewSceneWork
 {
@@ -13,6 +13,8 @@ internal struct ViewSceneWork
     environment: Pixel.Image            // The environment to bake, when `relight`.
     options:     EnvironmentOptions
     relight:     bool
+    shown:       maybe *const Scene     // The scene whose material variant changes, or null.
+    variant:     u32      // The variant `shown` takes, after `scene` is uploaded.
     extracted:   bool     // Whether `scene` was extracted.
     applied:     bool     // Whether the upload and the bake ran.
 }
@@ -20,7 +22,7 @@ internal struct ViewSceneWork
 internal impl ViewSceneWork
 {
     // Reports whether the upload or the bake has yet to run.
-    mtd const asksDevice()->bool => (.scene != null or .relight) and not .applied
+    mtd const asksDevice()->bool => (.scene != null or .relight or .shown != null) and not .applied
 
     // Reports whether everything asked has run.
     mtd const isDone()->bool => not .asksDevice() and (.scene == null or .extracted)
@@ -60,6 +62,14 @@ internal impl ViewSceneWork
             }
 
             renderer.profiler().endJob(uploading)
+        }
+
+        if let shown = .shown where result.isEmpty()
+        {
+            catch renderer.applyVariant(shown, .variant) as error
+            {
+                result = Format.toString("cannot show the material variant: %", Errors.message(error))
+            }
         }
 
         if .relight

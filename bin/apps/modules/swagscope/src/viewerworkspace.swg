@@ -1539,6 +1539,7 @@ impl ViewerWorkspace
             document.refreshReadingAppearance()
         }
 
+        document.restoreInformation()
         .tabs.invalidate()
         let focused = document.focusedWindow()
         if .focusOnGrid
@@ -1691,11 +1692,17 @@ impl ViewerWorkspace
     // of their own: the scene keeps the whole window under the strip whatever their number.
     mtd showsSceneTabs()->bool => not .scenes.isEmpty() and .stripInset() > 0
 
-    mtd sceneArea()->Math.Rectangle => .clientRect()
+    // Returns the room of the scene: the window, less the lane of an open comparison.
+    mtd sceneArea()->Math.Rectangle
+    {
+        var area = .clientRect()
+        area.width -= .comparisonLane()
+        return area
+    }
 
     mtd gridBody()->Math.Rectangle
     {
-        var body  = .clientRect()
+        var body  = .sceneArea()
         let strip = .stripInset()
         body.y      += strip
         body.height = Math.max(body.height - strip, 0)

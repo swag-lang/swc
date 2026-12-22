@@ -27,7 +27,7 @@ void placeGatherPoints(ScreenView view, ivec2 tile, uint lane)
             point.normal = readGBuffer(passTables.z, p).normal;
             point.pixel = p;
             float depth = linearDepth(view, d);
-            point.footprint = max(2.0 * depth / (abs(view.projection.y) * view.viewport.y), 1e-6);
+            point.footprint = max(2.0 * viewSpread(view, depth) / (abs(view.projection.y) * view.viewport.y), 1e-6);
             vec4 metrics;
             float tested;
             vec4 probes = sampleProbeDiagnostics(point.position, point.normal, false, metrics, tested);
@@ -39,7 +39,7 @@ void placeGatherPoints(ScreenView view, ivec2 tile, uint lane)
             point.light = traceLuminance(probes.rgb);
             // Bound the offset by the uncertainty of the stored depth.
             float next = linearDepth(view, uintBitsToFloat(floatBitsToUint(d) + 1u));
-            point.position += (view.camera.xyz - point.position) * (4.0 * max(next - depth, 0.0) / depth);
+            point.position += towardCamera(view, point.position) * (4.0 * max(next - depth, 0.0) / viewSpread(view, depth));
             candidates[lane] = point;
         }
     }
@@ -177,13 +177,14 @@ float priorRadianceLength(ScreenView view, vec3 position)
     ivec2 base = ivec2(floor(address));
     float total = 0.0;
     float samples = 0.0;
-    float tolerance = uintBitsToFloat(passExtra.w) * clip.w;
+    float expected = previousClipDepth(view, clip);
+    float tolerance = uintBitsToFloat(passExtra.w) * expected;
     for (int y = 0; y < 2; ++y)
     for (int x = 0; x < 2; ++x)
     {
         ivec2 cell = clamp(base + ivec2(x, y), ivec2(0), size - 1);
         float depth = fetchTexel(probeHistory.y, cell, 0).x;
-        if (abs(depth - clip.w) > tolerance)
+        if (abs(depth - expected) > tolerance)
             continue;
         vec2 tent = 1.0 - abs(vec2(x, y) - fraction);
         float weight = tent.x * tent.y;

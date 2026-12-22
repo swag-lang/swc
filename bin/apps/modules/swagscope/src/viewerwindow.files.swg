@@ -504,7 +504,7 @@ impl ViewerWindow
         .addPathAction(menu, texts.ui_MenuCopyPath, ViewerCommands.CopyLocation)
     }
 
-    mtd createLocationMenu(path: string, directory: bool, archive: string = "", place = false, canPin = true)->*MenuCtrl
+    mtd createLocationMenu(path: string, directory: bool, archive: string = "", place = false, canPin = true, analyze = true)->*MenuCtrl
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
         if place
@@ -518,7 +518,7 @@ impl ViewerWindow
             .addFolderPinAction(menu, path)
         }
 
-        if directory and not archive.count and not .index.locations.isEmpty()
+        if analyze and directory and not archive.count and not .index.locations.isEmpty()
         {
             menu.addSeparator()
             .addLocationViewerActions(menu, path)
@@ -528,9 +528,9 @@ impl ViewerWindow
         return menu
     }
 
-    mtd showLocationMenu(path: string, position: Math.Point, directory: bool, archive: string = "", place = false, canPin = true)
+    mtd showLocationMenu(path: string, position: Math.Point, directory: bool, archive: string = "", place = false, canPin = true, analyze = true)
     {
-        let menu = .createLocationMenu(path, directory, archive, place, canPin)
+        let menu = .createLocationMenu(path, directory, archive, place, canPin, analyze)
         discard menu.doModal(position, autoDestroy: true)
     }
 
@@ -811,9 +811,32 @@ impl ViewerWindow
         catch .saveState()
     }
 
-    // Image-only controls retain their own wrapping sequence.
+    // Image-only controls retain their own wrapping sequence. A picture read from a container
+    // walks the listing of that container: its temporary file has no neighbors of its own.
     mtd navigateImage(delta: s32)
     {
+        if not .committedMember.isEmpty()
+        {
+            let sequence = .memberSequence()
+            let count    = sequence.files.count
+            if sequence.displayed == Swag.U64.Max
+            {
+                return
+            }
+
+            for step in 1 until count
+            {
+                let index = (sequence.displayed + (delta < 0 ? count - step : step)) % count
+                if .namesImage(sequence.files[index])
+                {
+                    .openStep(sequence, index)
+                    return
+                }
+            }
+
+            return
+        }
+
         let files   = .imageSiblings()
         let current = FileSequence.position(files.toSlice(), .currentFile)
         if current == Swag.U64.Max or files.count <= 1
@@ -858,16 +881,19 @@ impl ViewerWindow
     private mtd imageSiblings()->Array!{String}
     {
         var result: #returntype
-        for file in .folderFiles
+        for file in .folderFiles where .namesImage(deref file)
         {
-            var pluginIndex: u64
-            if .index.namePlugin(deref file, ref pluginIndex) and .index.plugins[pluginIndex].key == "image"
-            {
-                result.add(deref file)
-            }
+            result.add(deref file)
         }
 
         return result
+    }
+
+    // Reports whether the name of `file` selects the image viewer.
+    private mtd namesImage(file: string)->bool
+    {
+        var pluginIndex: u64
+        return .index.namePlugin(file, ref pluginIndex) and .index.plugins[pluginIndex].key == "image"
     }
 }
 

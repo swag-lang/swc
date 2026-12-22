@@ -47,10 +47,14 @@ impl ViewerWorkspace
         var token = String.from(IndexRestartArgument)
         token.append(id)
         let parameter = Utf16.toZeroTerminated(token)
-        var request = SHELLEXECUTEINFOW{cbSize: #sizeof(SHELLEXECUTEINFOW),
-                                         fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
-                                         lpVerb: verb.buffer, lpFile: file.buffer, lpParameters: parameter.buffer,
-                                         lpDirectory: directory.buffer, nShow: SW_SHOWNORMAL}
+        var request: SHELLEXECUTEINFOW
+        request.cbSize       = cast(DWORD, #sizeof(request))
+        request.fMask        = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC
+        request.lpVerb       = verb.buffer
+        request.lpFile       = file.buffer
+        request.lpParameters = parameter.buffer
+        request.lpDirectory  = directory.buffer
+        request.nShow        = SW_SHOWNORMAL
         catch
         {
             try ShellExecuteExW(ref request)
@@ -66,11 +70,13 @@ impl ViewerWorkspace
             }
             fail error
         }
-        if not request.hProcess
+        // The shell returns an opaque process handle independent of the request strings.
+        let processHandle = cast(ULONG_PTR, request.hProcess)
+        if not processHandle
         {
             fail Swag.SystemError{"Windows did not return the restarted process"}
         }
-        .indexRestart.child    = request.hProcess
+        .indexRestart.child    = cast(HANDLE, processHandle)
         .indexRestart.ready    = ready
         .indexRestart.timer    = .addTimer(50_ms)
         .indexRestart.deadline = Time.monotonicMicroseconds() + 30_000_000
@@ -137,7 +143,7 @@ func runIndexRestart(index: #move ViewerPluginRegistry, id: string) fail
         if not ready
         {
             let error = GetLastError()
-            workspace.surface!.hide()
+            workspace.surface.hide()
             try failWinError(error)
         }
         defer CloseHandle(ready)

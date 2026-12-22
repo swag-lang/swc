@@ -476,21 +476,24 @@ const SEE_MASK_NOASYNC        = 0x00000100_u32
 // Parameters and result of [[Win32.ShellExecuteExW]].
 struct SHELLEXECUTEINFOW
 {
-    cbSize:       DWORD
-    fMask:        ULONG
-    hwnd:         HWND
-    lpVerb:       LPCWSTR
-    lpFile:       LPCWSTR
-    lpParameters: LPCWSTR
-    lpDirectory:  LPCWSTR
-    nShow:        INT
-    hInstApp:     HINSTANCE
-    lpIDList:     LPVOID
-    lpClass:      LPCWSTR
-    hkeyClass:    HKEY
-    dwHotKey:     DWORD
-    hMonitor:     HANDLE
-    hProcess:     HANDLE
+    public
+    {
+        cbSize:       DWORD
+        fMask:        ULONG
+        hwnd:         HWND
+        lpVerb:       LPCWSTR
+        lpFile:       LPCWSTR
+        lpParameters: LPCWSTR
+        lpDirectory:  LPCWSTR
+        nShow:        INT
+        hInstApp:     HINSTANCE
+        lpIDList:     LPVOID
+        lpClass:      LPCWSTR
+        hkeyClass:    HKEY
+        dwHotKey:     DWORD
+        hMonitor:     HANDLE
+        hProcess:     HANDLE
+    }
 }
 
 struct NOTIFYICONIDENTIFIER

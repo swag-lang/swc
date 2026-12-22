@@ -415,7 +415,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   dimensions and color information, and native decode meets a declared quality and size target.
 - Related: std.video.046, app.scope.viewers.009
 
-### std.video.057 — Cover the rest of the H.264 Baseline and Extended tools
+### std.video.058 — Cover the rest of the H.264 Baseline and Extended tools
 
 - Evidence: `sp1_bt_a` and `sp2_bt_b` of the JVT suite are refused for their SP slices. Slice groups
   and separate colour planes are refused in interlaced streams, and raw macroblocks inside data

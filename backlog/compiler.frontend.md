@@ -180,3 +180,17 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   passes values. Add a fixture under `bin/unittests/errors/sema`.
 - Done when: the call has one located diagnostic and no internal compiler error.
 - Related: compiler.frontend.015.
+
+### compiler.frontend.024 — An inlined receiver is resolved again in the caller in devmode
+
+- Evidence: in the devmode configuration, `if not .state.grid.at(column, 1).usesReferences()`, where
+  both methods are inline and `at` returns `.blocks.storage() + index`, reports
+  `sema_err_auto_scope_missing_struct_member: struct 'Tile' has no field 'blocks'` when the enclosing
+  loop variable is an argument of `at`. The release configuration accepts it, and `-j 1` changes
+  nothing. Small copies of the shape pass. A trace shows the receiver bound as an implicit cast around
+  the already inlined `at` in both failing calls of the AV1 decoder. The decoder stores the result of
+  `at` in a local first.
+- Next: in the receiver branch of the argument binding of `SemaInline.cpp`, rebuild the cast around the
+  original call as `bindingInlineArgumentRef` does for the other arguments, and check that the
+  receiver is still evaluated once. Reduce the AV1 shape to a test under `bin/unittests/native/inline`.
+- Done when: a chained inline call compiles alike in both configurations.

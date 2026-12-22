@@ -40,9 +40,12 @@ public struct ExportOptions
 // Prism, not equal; `prism:` attributes on the material keep what it has no input for. Unlit
 // materials become emissive ones.
 //
-// Material variants, tangents, texture filters, light ranges, the second face of area lights, the
-// infinite far plane or free aspect ratio of a camera, and meshes, lights and cameras that no node
-// places are left out.
+// Material variants become the variants of a set named `materials` on the default prim, which
+// selects its variant `default`: the scene without a variant.
+//
+// Tangents, texture filters, light ranges, the second face of area lights, the infinite far plane
+// or free aspect ratio of a camera, and meshes, lights and cameras that no node places are left
+// out.
 //
 // Images are encoded as PNG, or as OpenEXR when they are floating-point; one the importer left in
 // its file is copied when it is a PNG, JPEG or OpenEXR image.

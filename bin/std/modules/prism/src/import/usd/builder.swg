@@ -16,8 +16,9 @@ interface IAssetSource
 // The material of a gprim or a subset, and the primvars its textures read.
 struct BoundMaterial
 {
-    material:          u32 = NoMaterial     // Index in `Scene.materials`.
-    texCoordNames:     Array!{String}       // Primvar of each texture coordinate set, without `primvars:`: `TextureRef.texCoord` indexes it.
+    material:          u32 = NoMaterial            // Index in `Scene.materials`.
+    variants:          Array!{VariantMaterial}     // Materials that replace it, `NoMaterial` for none.
+    texCoordNames:     Array!{String}              // Primvar of each texture coordinate set, without `primvars:`: `TextureRef.texCoord` indexes it.
     readsDisplayColor: bool     // Whether the material multiplies its base color by `displayColor`, so the vertices carry it.
 }
 
@@ -30,6 +31,7 @@ struct SceneBuilder
     stage:         *const Layer     // Composed stage: no arcs left, asset paths already resolved for `source`.
     source:        IAssetSource     // Reads textures.
     options:       ImportOptions
+    variants:      [..] const MaterialVariant = []     // Other looks of the stage, indexed like `Scene.variants`.
     scene:         Scene
     primNodes:     Array!{u32}        // First scene node of each prim of the stage, `NoNode` when it has none.
     nodePrims:     Array!{u32}        // Prim each scene node stands for, or `NoPrim`. A prim of a prototype has one node per instance.

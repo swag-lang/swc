@@ -132,16 +132,7 @@ impl SceneWriter
             .writeInfluences(prim, primitive)
         }
 
-        if primitive.material != NoMaterial
-        {
-            if .scene.materials[primitive.material].doubleSided
-            {
-                prim.author("doubleSided", "bool", scalarValue!{bool}(.Bool, true)).uniform = true
-            }
-
-            prim.applySchema("MaterialBindingAPI")
-            prim.authorRelationship("material:binding", [.materialPaths[primitive.material]])
-        }
+        .bindMaterial(index, primitive)
 
         // Morph targets are child prims, which moves the prims: `prim` is not valid beyond.
         .writeMorphTargets(index, primitive, targetNames)

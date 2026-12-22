@@ -43,6 +43,7 @@ struct SceneWriter
     colored:          Array!{bool}                // Whether the diffuse color of each material is the vertex color.
     geometry:         Array!{SharedGeometry}      // Geometry that nodes place, by mesh and skin.
     nodePrims:        Array!{u32}                 // Prim of each node, once written.
+    varying:          Array!{VaryingMesh}         // Meshes whose material depends on the variant.
     skinned:          Array!{u32}                 // Nodes that place a skinned mesh.
     jointOrder:       Array!{u32}                 // Joint of the skeleton being written for each joint of its skin.
 }
@@ -73,6 +74,7 @@ impl SceneWriter
         try .writeMaterials(MaterialsPrimName)
         try .writeNodes()
         try .writeSkins()
+        try .writeVariants()
     }
 
     private mtd validate() fail

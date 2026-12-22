@@ -186,6 +186,12 @@ private impl TextParser
 // Parses a whole word as a finite number.
 private func parseFinite(token: string)->{ value: f32, ok: bool }
 {
+    let plain = plainF32(token, 0)
+    if plain.end and plain.end == token.count
+    {
+        return {plain.value, true}
+    }
+
     let parsed = catch StrConv.parseF32Invariant(token) orelse {0, 0, false}
     if parsed.eat != token.count or parsed.ovf or not Math.isFinite(parsed.value)
     {

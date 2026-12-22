@@ -19,5 +19,5 @@ func limitError(format: string, values: ...)->Errors.OverflowError
     return Errors.OverflowError{Errors.mkString(Format.toString(format, values))}
 }
 
-func readU16(bytes: [..] const u8, offset: u64)->u16 => Math.make16(bytes[offset + 1], bytes[offset])
-func readU32(bytes: [..] const u8, offset: u64)->u32 => Math.make32(bytes[offset + 3], bytes[offset + 2], bytes[offset + 1], bytes[offset])
+func readU16(bytes: [..] const u8, offset: u64)->u16 => Math.readLittleEndian!{u16}(bytes[offset until offset + 2].buffer)
+func readU32(bytes: [..] const u8, offset: u64)->u32 => Math.readLittleEndian!{u32}(bytes[offset until offset + 4].buffer)

@@ -486,7 +486,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   creates an `io_uring` ring of its own (raw `io_uring_setup`/`io_uring_enter`, both queues in one
   mapping, bindings in `std/linux` `linux.io_uring.swg` and `sys.eventfd.swg`; kernel 5.6 and
   later, checked through the reported features) driven by one I/O thread
-  (`src/streaming/filesource.linux.swg`): `submit` only queues the batch and writes an eventfd
+  (`src/assets/streaming/filesource.linux.swg`): `submit` only queues the batch and writes an eventfd
   whose read stays armed in the ring, so the thread sleeps in `io_uring_enter` whether it waits
   for reads or for work; it opens the files (64 kept open, never one with a read in the ring),
   keeps at most `queueDepth - 1` reads in flight, continues short reads and splits ranges above
@@ -2354,8 +2354,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: under the same cold camera route, each already
   drawn, still-visible primitive keeps coverage while its
   replacement streams or cooks, without a frame-path wait.
-- Related: std.prism.geometry.021, std.prism.geometry.084,
-  std.prism.streaming.151
+- Related: std.prism.geometry.021, std.prism.geometry.084
 
 ### std.prism.streaming.150 — Restore a paused texture tail after a refused mip downgrade
 

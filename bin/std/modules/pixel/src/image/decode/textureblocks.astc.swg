@@ -1,17 +1,14 @@
-//! Format: ASTC 4x4 LDR block decompression for KTX2.
-//! Supported: Every block mode legal for a 4x4 footprint, including weight grids smaller than the block,
-//!            one to four partitions, every LDR endpoint mode, dual-plane blocks, and LDR void extents,
-//!            decoded to RGBA8 the way the LDR profile defines UNORM8 output.
-//! Not supported: Other footprints and 3D blocks. Illegal encodings, HDR endpoint modes, and HDR void
-//!                extents decode to the error color, as the LDR profile requires.
-//! Role: This file reconstructs the sixteen texels of one 128-bit ASTC block.
+//! Format: ASTC block decompression for KTX2.
+//! Supported: Every block mode of the two-dimensional footprints, including weight grids smaller than the
+//!            block, one to four partitions, every endpoint mode, dual-plane blocks, and void extents.
+//!            The LDR profile gives RGBA8, and the HDR profile half floats.
+//! Not supported: 3D blocks. Illegal encodings, and HDR content in the LDR profile, decode to the error
+//!                color.
+//! Role: This file parses one 128-bit ASTC block and reconstructs its texels.
 //
 #global namespace TextureBlocks
 
 using Core, Core.Math
-
-// Magenta, the color of every texel of an illegal block in the LDR profile.
-internal const AstcErrorColor = 0xFFFF00FF_u32
 
 // Integer sequence ranges from 2 to 256 levels: the plain bits of each value, and the trit (3) or
 // quint (5) that multiplies them, or 1 when the value is plain bits only.
@@ -22,9 +19,17 @@ private const AstcRangeBase: [21] u32 = [1, 3, 1, 5, 3, 1, 5, 3, 1, 5, 3, 1, 5, 
 private const AstcMinColorRange = 4_u32
 private const AstcMaxColorRange = 20_u32
 
-// The block footprint, and the weight grid of 4x4 texels with its interpolation padding.
-private const AstcBlockSize = 4_u32
-private const AstcPlaneSize = 24_u32
+private const AstcMaxWeights = 64_u32
+
+// Weights of one plane, with the row that interpolation reads past the grid.
+private const AstcPlaneSize = 80_u32
+
+// Width and height of a block in texels.
+internal struct Footprint
+{
+    width  = 4_u32
+    height = 4_u32
+}
 
 private struct AstcBits
 {
@@ -87,6 +92,21 @@ private struct AstcBlockMode
 private struct AstcEndpointPair
 {
     first, second: u32
+}
+
+// Everything that the texels of a block share. Endpoints are UNORM16, or twelve-bit logarithmic
+// values scaled to 16 bits in the channels that `logarithmic` marks.
+private struct AstcBlock
+{
+    uniform:        bool     // Every texel has the color of the first endpoint.
+    failed:         bool
+    layout:         AstcBlockMode
+    partitions:     u32
+    partitionIndex: u32
+    planeChannel:   u32
+    first, second:  [4] Simd.U32x4     // Endpoints of each partition.
+    logarithmic:    [4] u8             // One bit per channel.
+    weights:        [2 * AstcPlaneSize] u8
 }
 
 // Number of bits of `count` integers of `range` in an integer sequence.
@@ -405,8 +425,8 @@ private func astcBlockMode(mode: u32)->AstcBlockMode
         }
     }
 
-    // Ranges 0 and 1 are reserved, and a 4x4 block holds at most a 4x4 weight grid.
-    if range < 2 or result.width > AstcBlockSize or result.height > AstcBlockSize
+    // Ranges 0 and 1 are reserved.
+    if range < 2
     {
         return result
     }
@@ -416,31 +436,27 @@ private func astcBlockMode(mode: u32)->AstcBlockMode
     return result
 }
 
-// Returns the color of a void-extent block, or the error color for an HDR or malformed one.
-private func astcVoidExtentColor(block: AstcBits)->u32
+// Reads the constant color of a void-extent block.
+private func readAstcVoidExtent(result: *AstcBlock, block: AstcBits, hdr: bool)
 {
-    // Bit 9 selects HDR, and bits 10 and 11 are reserved ones.
-    if block.field(9, 3) != 6
-    {
-        return AstcErrorColor
-    }
+    // Bit 9 selects half floats, and bits 10 and 11 are reserved ones.
+    let halves = block.field(9, 1) != 0
+    let lowS   = block.field(12, 13)
+    let highS  = block.field(25, 13)
+    let lowT   = block.field(38, 13)
+    let highT  = block.field(51, 13)
 
     // All-ones coordinates mark a constant block; any other extent must not be empty.
-    let lowS    = block.field(12, 13)
-    let highS   = block.field(25, 13)
-    let lowT    = block.field(38, 13)
-    let highT   = block.field(51, 13)
     let allOnes = (lowS & highS & lowT & highT) == 0x1FFF
-    if not allOnes and (lowS >= highS or lowT >= highT)
+    let empty   = not allOnes and (lowS >= highS or lowT >= highT)
+    result.uniform = true
+    result.failed  = block.field(10, 2) != 3 or empty or (halves and not hdr)
+    if halves
     {
-        return AstcErrorColor
+        result.logarithmic[0] = 15
     }
 
-    // Keep the top eight bits of each UNORM16 channel.
-    return block.field(72, 8) |
-           (block.field(88, 8) << 8) |
-           (block.field(104, 8) << 16) |
-           (block.field(120, 8) << 24)
+    result.first[0] = [block.field(64, 16), block.field(80, 16), block.field(96, 16), block.field(112, 16)]
 }
 
 private func isAstcHdrEndpointMode(mode: u32)->bool
@@ -553,14 +569,14 @@ private func astcHash(seed: u32)->u32
 }
 
 // Returns the partition of texel (`x`, `y`) with the specification's hash of the partition index.
-private func astcPartition(index, partitions, x, y: u32)->u32
+private func astcPartition(index, partitions, x, y: u32, small: bool)->u32
 {
     let seed = index + (partitions - 1) * 1024
     let hash = astcHash(seed)
 
     // Blocks of fewer than 31 texels double their coordinates; a 2D block ignores the depth seeds.
-    let column     = x << 1
-    let row        = y << 1
+    let column     = small ? x << 1 : x
+    let row        = small ? y << 1 : y
     let oddSeed    = (seed & 1) != 0
     let fourShift  = (seed & 2) != 0 ? 4_u32 : 5
     let partsShift = partitions == 3 ? 6_u32 : 5
@@ -600,69 +616,51 @@ private func astcPartition(index, partitions, x, y: u32)->u32
     return c >= d ? 2 : 3
 }
 
-// Bilinearly samples the `width` x `height` weight grid of one plane at texel (`x`, `y`).
-private func astcTexelWeight(grid: [*] const u32, plane, width, height, x, y: u32)->u32
+// Position of a texel on the weight grid, along one axis.
+private struct AstcGridStep
 {
-    // A 4x4 footprint scales texel coordinates by (1024 + 2) / 3 before mapping them to the grid.
-    const Scale = (1024 + AstcBlockSize / 2) / (AstcBlockSize - 1)
-    let gridX    = (Scale * x * (width - 1) + 32) >> 6
-    let gridY    = (Scale * y * (height - 1) + 32) >> 6
-    let fracX    = gridX & 15
-    let fracY    = gridY & 15
-    let weight11 = (fracX * fracY + 8) >> 4
-    let weight10 = fracY - weight11
-    let weight01 = fracX - weight11
-    let weight00 = 16 + weight11 - fracX - fracY
+    index:    u32
+    fraction: u32
+}
+
+#[Swag.Inline]
+private func astcGridStep(position, size, gridSize: u32)->AstcGridStep
+{
+    let scaled = ((1024 + size / 2) / (size - 1) * position * (gridSize - 1) + 32) >> 6
+    return {scaled >> 4, scaled & 15}
+}
+
+// Bilinearly samples the weight grid of one plane.
+#[Swag.Inline]
+private func astcTexelWeight(grid: [*] const u8, width: u32, column, row: AstcGridStep)->u32
+{
+    let weight11 = (column.fraction * row.fraction + 8) >> 4
+    let weight10 = row.fraction - weight11
+    let weight01 = column.fraction - weight11
+    let weight00 = 16 + weight11 - column.fraction - row.fraction
 
     // Zero-weight neighbors past the grid edge read the padding after it.
-    let first = plane * AstcPlaneSize + (gridX >> 4) + (gridY >> 4) * width
-    return (grid[first] * weight00 +
-            grid[first + 1] * weight01 +
-            grid[first + width] * weight10 +
-            grid[first + width + 1] * weight11 + 8) >> 4
+    let first = grid + column.index + row.index * width
+    return (first[0] * weight00 +
+            first[1] * weight01 +
+            first[width] * weight10 +
+            first[width + 1] * weight11 + 8) >> 4
 }
 
-private func fillAstcBlock(pixels: *[16] u32, color: u32)
+// Widens packed RGBA8 to UNORM16 channels.
+#[Swag.Inline]
+private func expandAstcColor(color: u32)->Simd.U32x4
 {
-    for index in 16
-    {
-        (deref pixels)[index] = color
-    }
+    let channels: Simd.U32x4 = [color & 255, (color >> 8) & 255, (color >> 16) & 255, color >> 24]
+    return channels * 257_u32
 }
 
-// Decodes one ASTC 4x4 block to sixteen RGBA8 texels, row by row with red in the low byte.
-//
-// Illegal blocks and HDR content decode to `AstcErrorColor`.
-#[Swag.NoInline]
-func decodeAstcBlock(source: [*] const u8, pixels: *[16] u32)
+// Reads the endpoints of every partition, or returns false when the block is illegal.
+private func readAstcEndpoints(result: *AstcBlock, block: AstcBits, weightBits: u32, hdr: bool)->bool
 {
-    let block = AstcBits{loadAlphaBits(source), loadAlphaBits(source + 8)}
-    let mode  = block.field(0, 11)
-    if (mode & 0x1FF) == 0x1FC
-    {
-        fillAstcBlock(pixels, astcVoidExtentColor(block))
-        return
-    }
-
-    let layout     = astcBlockMode(mode)
-    let partitions = block.field(11, 2) + 1
-    if not layout.legal or (layout.dualPlane and partitions == 4)
-    {
-        fillAstcBlock(pixels, AstcErrorColor)
-        return
-    }
-
-    let planes      = layout.dualPlane ? 2_u32 : 1
-    let weightCount = layout.width * layout.height * planes
-    let weightBits  = astcIntegerBits(layout.weightRange, weightCount)
-    if weightBits < 24 or weightBits > 96
-    {
-        fillAstcBlock(pixels, AstcErrorColor)
-        return
-    }
-
     // A shared endpoint mode, or a base class with per-partition choices whose high bits sit
     // below the weights. The dual-plane channel selector sits below them.
+    let partitions = result.partitions
     var endpointModes: [4] u32
     var colorStart = 17_u32
     var colorEnd   = 128 - weightBits
@@ -695,11 +693,11 @@ func decodeAstcBlock(source: [*] const u8, pixels: *[16] u32)
         }
     }
 
-    var planeChannel = 4_u32
-    if layout.dualPlane
+    result.planeChannel = 4
+    if result.layout.dualPlane
     {
-        colorEnd     -= 2
-        planeChannel = block.field(colorEnd, 2)
+        colorEnd -= 2
+        result.planeChannel = block.field(colorEnd, 2)
     }
 
     // HDR endpoint modes are errors in the LDR profile.
@@ -707,86 +705,228 @@ func decodeAstcBlock(source: [*] const u8, pixels: *[16] u32)
     for partition in partitions
     {
         let endpointMode = endpointModes[partition]
-        if isAstcHdrEndpointMode(endpointMode)
+        if not hdr and isAstcHdrEndpointMode(endpointMode)
         {
-            fillAstcBlock(pixels, AstcErrorColor)
-            return
+            return false
         }
 
         colorCount += ((endpointMode >> 2) + 1) * 2
     }
 
+    if colorCount > 18 or colorEnd < colorStart
+    {
+        return false
+    }
+
     // Endpoints use the largest range whose integers fit between the configuration and the weights.
     var colorRange = AstcMaxColorRange
-    if colorCount <= 18 and colorEnd >= colorStart
+    while colorRange >= AstcMinColorRange and astcIntegerBits(colorRange, colorCount) > colorEnd - colorStart
     {
-        while colorRange >= AstcMinColorRange and astcIntegerBits(colorRange, colorCount) > colorEnd - colorStart
-        {
-            colorRange -= 1
-        }
+        colorRange -= 1
     }
 
-    if colorCount > 18 or colorEnd < colorStart or colorRange < AstcMinColorRange
+    if colorRange < AstcMinColorRange
     {
-        fillAstcBlock(pixels, AstcErrorColor)
-        return
+        return false
     }
 
-    var colorValues: [64] u32
+    var colorValues: [18] u32
     var colorStream = AstcStream{block, colorStart}
     decodeAstcIntegers(ref colorStream, colorRange, colorCount, cast([*] u32, ref colorValues))
-
-    var endpoints: [4] AstcEndpointPair
     var next = 0_u32
     for partition in partitions
     {
         var values: [8] s32
-        let count = ((endpointModes[partition] >> 2) + 1) * 2
+        let endpointMode = endpointModes[partition]
+        let count        = ((endpointMode >> 2) + 1) * 2
         for index in count
         {
             values[index] = cast(s32, unquantizeAstcColor(colorRange, colorValues[next + index]))
         }
 
-        endpoints[partition] = astcEndpoints(endpointModes[partition], cast([*] s32, ref values))
         next += count
+        if isAstcHdrEndpointMode(endpointMode)
+        {
+            let ends = astcHdrEndpoints(endpointMode, values)
+            result.logarithmic[partition] = endpointMode == 14 ? 7 : 15
+            result.first[partition]       = ends[0]
+            result.second[partition]      = ends[1]
+            continue
+        }
+
+        let pair = astcEndpoints(endpointMode, cast([*] s32, ref values))
+        result.first[partition]  = expandAstcColor(pair.first)
+        result.second[partition] = expandAstcColor(pair.second)
+    }
+
+    return true
+}
+
+// Parses a block for a footprint. The result is marked as failed when the profile forbids it.
+private func readAstcBlock(result: *AstcBlock, source: [*] const u8, footprint: Footprint, hdr: bool)
+{
+    let block = AstcBits{loadAlphaBits(source), loadAlphaBits(source + 8)}
+    let mode  = block.field(0, 11)
+    if (mode & 0x1FF) == 0x1FC
+    {
+        readAstcVoidExtent(result, block, hdr)
+        return
+    }
+
+    let layout = astcBlockMode(mode)
+    result.uniform    = true
+    result.failed     = true
+    result.layout     = layout
+    result.partitions = block.field(11, 2) + 1
+    if not layout.legal or
+       layout.width > footprint.width or
+       layout.height > footprint.height or
+       (layout.dualPlane and result.partitions == 4)
+    {
+        return
+    }
+
+    let planes      = layout.dualPlane ? 2_u32 : 1
+    let weightCount = layout.width * layout.height * planes
+    let weightBits  = astcIntegerBits(layout.weightRange, weightCount)
+    if weightCount > AstcMaxWeights or weightBits < 24 or weightBits > 96
+    {
+        return
+    }
+
+    if not readAstcEndpoints(result, block, weightBits, hdr)
+    {
+        return
     }
 
     // Weights fill the block downward from its last bit, so read them from the bit-reversed block.
-    var weightValues: [64] u32
+    var weightValues: [AstcMaxWeights] u32
     var weightStream = AstcStream{AstcBits{Math.reverse(block.high), Math.reverse(block.low)}, 0}
     decodeAstcIntegers(ref weightStream, layout.weightRange, weightCount, cast([*] u32, ref weightValues))
 
     // The two planes interleave their weights at each grid point.
-    var weights: [48] u32
     for index in weightCount
     {
         let plane = index % planes
-        weights[plane * AstcPlaneSize + index / planes] = unquantizeAstcWeight(layout.weightRange, weightValues[index])
+        result.weights[plane * AstcPlaneSize + index / planes] = cast(u8, unquantizeAstcWeight(layout.weightRange, weightValues[index]))
     }
 
-    let partitionIndex = block.field(13, 10)
-    for y in AstcBlockSize
-    {
-        for x in AstcBlockSize
-        {
-            let partition = partitions > 1 ? astcPartition(partitionIndex, partitions, x, y) : 0
-            let weight0   = astcTexelWeight(cast([*] const u32, ref weights), 0, layout.width, layout.height, x, y)
-            let weight1   = layout.dualPlane ? astcTexelWeight(cast([*] const u32, ref weights), 1, layout.width, layout.height, x, y) : weight0
-            let pair      = endpoints[partition]
+    result.partitionIndex = block.field(13, 10)
+    result.uniform        = false
+    result.failed         = false
+}
 
-            // Interpolate the UNORM16 expansion of each channel and keep its top eight bits.
-            var color = 0_u32
+// Stores the interpolated channels of a texel, whose `logarithmic` bits tell how to read them.
+#[Swag.Inline]
+private func storeAstcTexel!{HDR: bool}(target: [*] u8, color: Simd.U32x4, logarithmic: u8)
+{
+    #static if HDR
+    {
+        for channel in 4_u32
+        {
+            let bit = (logarithmic >> channel) & 1
+            cast([*] u16, target)[channel] = bit ? astcLogarithmToHalf(color[channel]) : astcNormalizedToHalf(color[channel])
+        }
+    }
+    else
+    {
+        // The LDR profile keeps the top eight bits.
+        const HighBytes = cast(Simd.U8x16, [1_u8, 5, 9, 13, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
+        let packed = Simd.shuffle(cast #bit(Simd.U8x16, color), HighBytes)
+        deref cast(*u32, target) = cast #bit(Simd.U32x4, packed)[0]
+    }
+}
+
+// Decodes one block to rows of `footprint.width` RGBA texels, in bytes or in half floats.
+#[Swag.NoInline]
+func decodeAstcBlock!{HDR: bool}(source: [*] const u8, pixels: [*] u8, footprint: Footprint)
+{
+    const TexelBytes = HDR ? 8_u32 : 4_u32
+    var block: AstcBlock
+    readAstcBlock(ref block, source, footprint, HDR)
+    if block.uniform
+    {
+        var texel: [8] u8
+        if block.failed
+        {
+            const ErrorColor: Simd.U32x4 = [0xFFFF, 0, 0xFFFF, 0xFFFF]
+            storeAstcTexel!{HDR}(texel.buffer, ErrorColor, 0)
+        }
+        else if block.logarithmic[0]
+        {
+            // A void extent stores half floats directly.
             for channel in 4
             {
-                let shift  = cast(u32, channel) * 8
-                let weight = cast(u32, channel) == planeChannel ? weight1 : weight0
-                let first  = ((pair.first >> shift) & 255) * 257
-                let second = ((pair.second >> shift) & 255) * 257
-                let value  = (first * (64 - weight) + second * weight + 32) >> 6
-                color |= (value >> 8) << shift
+                (cast([*] u16, texel.buffer))[channel] = cast(u16, block.first[0][channel])
             }
+        }
+        else
+        {
+            storeAstcTexel!{HDR}(texel.buffer, block.first[0], 0)
+        }
 
-            (deref pixels)[y * AstcBlockSize + x] = color
+        for index in footprint.width * footprint.height
+        {
+            Memory.copy(pixels + index * TexelBytes, texel.buffer, TexelBytes)
+        }
+
+        return
+    }
+
+    // The second plane replaces the weight of one channel.
+    var planeMask: Simd.U32x4
+    if block.layout.dualPlane
+    {
+        planeMask[block.planeChannel] = Swag.U32.Max
+    }
+
+    let small   = footprint.width * footprint.height < 31
+    let weights = cast([*] const u8, block.weights.buffer)
+    var columns: [12] AstcGridStep
+    for x in footprint.width
+    {
+        columns[x] = astcGridStep(x, footprint.width, block.layout.width)
+    }
+
+    for y in footprint.height
+    {
+        let row = astcGridStep(y, footprint.height, block.layout.height)
+        for x in footprint.width
+        {
+            let partition = block.partitions > 1 ? astcPartition(block.partitionIndex, block.partitions, x, y, small) : 0
+            let weight0   = astcTexelWeight(weights, block.layout.width, columns[x], row)
+            let weight1   = block.layout.dualPlane ? astcTexelWeight(weights + AstcPlaneSize, block.layout.width, columns[x], row) : weight0
+            let weight    = Simd.select(planeMask, Simd.splat(weight1), Simd.splat(weight0))
+            let color     = (block.first[partition] * (64_u32 - weight) + block.second[partition] * weight + 32_u32) >> 6
+            storeAstcTexel!{HDR}(pixels + (y * footprint.width + x) * TexelBytes, color, block.logarithmic[partition])
+        }
+    }
+}
+
+func decodeAstcRange!{HDR: bool}(image: *Image, source: [*] const u8, columns, first, end: u64, sourceTopDown: bool, footprint: Footprint)
+{
+    const TexelBytes = HDR ? 8_u64 : 4_u64
+    let width  = cast(u64, image.width)
+    let height = cast(u64, image.height)
+    let stride = cast(u64, image.rowStride)
+    let pixels = image.pixels.storage()
+    var texels: [12 * 12] u64
+    let block  = cast([*] u8, texels.buffer)
+    for blockY in first until end
+    {
+        let firstY    = blockY * footprint.height
+        let countY    = Math.min(cast(u64, footprint.height), height - firstY)
+        let sourceRow = source + blockY * columns * 16
+        for blockX in columns
+        {
+            let firstX   = blockX * footprint.width
+            let rowBytes = Math.min(cast(u64, footprint.width), width - firstX) * TexelBytes
+            decodeAstcBlock!{HDR}(sourceRow + blockX * 16, block, footprint)
+            for row in countY
+            {
+                let y = sourceTopDown ? height - 1 - firstY - row : firstY + row
+                Memory.copy(pixels + y * stride + firstX * TexelBytes, block + row * footprint.width * TexelBytes, rowBytes)
+            }
         }
     }
 }

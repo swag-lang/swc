@@ -122,6 +122,9 @@ struct OptionalChainCodeGenPayload
 {
     MicroLabelRef falseLabel = MicroLabelRef::invalid();
     MicroLabelRef doneLabel  = MicroLabelRef::invalid();
+
+    // A link already left the chain, so what follows it may not run.
+    bool hasExit = false;
 };
 
 SWC_END_NAMESPACE();

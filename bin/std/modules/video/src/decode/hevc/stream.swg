@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns an indexed track: display order, seeking, and decoding on demand.
 //
 #global namespace Hevc
@@ -104,9 +104,6 @@ private struct ThreadedHevcSample
     rank: u64
 }
 
-// A PPS that becomes effective at a new Annex B sequence, in decode order.
-alias AnnexBPictureSet = AnnexPictureSet
-
 private struct DecodedHevcSample
 {
     frame: *Frame
@@ -149,9 +146,8 @@ struct HevcStream
     decodeLimit:         u64 = Swag.U64.Max
     skippedNonReference: u64
     readsAnnexB:         bool
-    annexPpsChanges:     Array!{AnnexBPictureSet}
-    annexPpsId:          u32 = Swag.U32.Max
-    lanePpsEpoch:        [HevcMaxFrameThreads] u64
+    annexSets:           Array!{AnnexPictureSet}     // Every definition of a stream that has several, in stream order.
+    laneSetEpoch:        [HevcMaxFrameThreads] u64
     width:               s32
     height:              s32
     sampleAspectWidth:   u32 = 1
@@ -173,9 +169,8 @@ impl HevcStream
         .readsAnnexB = readsAnnexB
         for lane in HevcMaxFrameThreads
         {
-            .decoders[lane].renewablePpsId = .annexPpsId
             try .configure(ref .decoders[lane])
-            .lanePpsEpoch[lane] = 0
+            .laneSetEpoch[lane] = 0
         }
 
         // A frame thread is its own thread, outside the job pool, and the thread that asked for
@@ -412,9 +407,9 @@ impl HevcStream
         let sample = cast(u64, .sampleAtRank[rank])
         var sync   = sample
 
-        // A raw leading picture sorts before its own access point. Start at an
+        // A leading picture sorts before its own access point. Start at an
         // earlier point so a seek preserves every intervening display rank.
-        while sync > 0 and (.syncFlags[sync] == 0 or (.readsAnnexB and .rankOfSample[sync] > rank))
+        while sync > 0 and (.syncFlags[sync] == 0 or .rankOfSample[sync] > rank)
         {
             sync -= 1
         }
@@ -437,9 +432,11 @@ impl HevcStream
             {
                 .decoders[lane].reset()
                 discard catch .configure(ref .decoders[lane])
-                .lanePpsEpoch[lane] = 0
+                .laneSetEpoch[lane] = 0
             }
 
+            // Leading pictures left out after one access point are shown when decoding starts earlier.
+            .dropped.clear()
             .nextDecode = sync
         }
         else
@@ -666,16 +663,16 @@ impl HevcStream
         return HevcNoLane
     }
 
-    // Installs the most recent indexed PPS in a free lane. Seeking may start at
-    // an IDR that inherits a PPS from a sequence it never has to decode.
-    private mtd installAnnexPictureSet(source: *ByteSource, sample: u64, lane: u32) fail
+    // Brings the parameter sets of a free lane to those in force at `sample`. The lane may have
+    // skipped the pictures that carried them, after a seek or while other lanes decoded.
+    private mtd installAnnexSets(source: *ByteSource, sample: u64, lane: u32) fail
     {
         var first = 0_u64
-        var end   = .annexPpsChanges.count
+        var end   = .annexSets.count
         while first < end
         {
             let middle = first + (end - first) / 2
-            if .annexPpsChanges[middle].sample <= sample
+            if .annexSets[middle].sample <= sample
             {
                 first = middle + 1
             }
@@ -685,18 +682,39 @@ impl HevcStream
             }
         }
 
-        if first == .lanePpsEpoch[lane]
+        // Only the last definition of each set counts. A picture set reads the sequence set it
+        // refers to, whose key is lower.
+        let epoch = first
+        var latest: Array!{AnnexPictureSet}
+        var seen:   [AnnexSetKeys] bool
+        while first > .laneSetEpoch[lane]
         {
-            return
+            first -= 1
+            let entry = .annexSets[first]
+            if seen[entry.key]
+            {
+                continue
+            }
+
+            seen[entry.key] = true
+            var position = latest.count
+            while position and latest[position - 1].key > entry.key
+            {
+                position -= 1
+            }
+
+            latest.insertAt(position, entry)
         }
 
-        // The stream configuration reinstalls epoch zero whenever decoding restarts.
-        Swag.assert(first != 0)
-        let entry = .annexPpsChanges[first - 1]
-        try source.seek(entry.offset)
-        let bytes = try source.peek(entry.size)
-        try .decoders[lane].readParameterSet(NalPps, bytes[2 until entry.size])
-        .lanePpsEpoch[lane] = first
+        for entry in latest
+        {
+            try source.seek(entry.offset)
+            let bytes = try source.peek(entry.size)
+            let kind  = cast(u32, bytes[0]) >> 1
+            discard try .decoders[lane].readParameterSet(kind, bytes[2 until entry.size])
+        }
+
+        .laneSetEpoch[lane] = epoch
     }
 
     private mtd startFrame(source: *ByteSource)->bool fail
@@ -741,9 +759,9 @@ impl HevcStream
         let payload = ref .payloads[lane]
         if .readsAnnexB
         {
-            if .annexPpsChanges.count
+            if .annexSets.count
             {
-                try .installAnnexPictureSet(source, sample, lane)
+                try .installAnnexSets(source, sample, lane)
             }
 
             try source.seek(entry.offset)
@@ -866,7 +884,7 @@ impl HevcStream
             }
 
             let nalType = cast(u32, (data[offset] >> 1)) & 0x3F
-            if isVideoCodingNal(nalType)
+            if isVideoCodingNal(nalType) and isBaseLayerNal(data[offset], data[offset + 1])
             {
                 count += 1
             }
@@ -893,7 +911,7 @@ impl HevcStream
             }
 
             let nalType = cast(u32, (data[offset] >> 1)) & 0x3F
-            if isVideoCodingNal(nalType)
+            if isVideoCodingNal(nalType) and isBaseLayerNal(data[offset], data[offset + 1])
             {
                 hasPicture = true
                 if isReferenceNal(nalType)

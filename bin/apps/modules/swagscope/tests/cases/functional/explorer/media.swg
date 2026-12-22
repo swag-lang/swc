@@ -67,11 +67,11 @@ using Core, Gui, Pixel, Audio
         let explorer = Explorer.create(window.documentPanel, window)
         window.explorer       = explorer
         window.explorerActive = true
-        explorer.entries.add({name: "Long movie.mkv", attempted: true,
-                              movie: {title: "A long film title that fills more than a single line when the folder view is narrow",
-                                      imdbRating: "8.2/10",
-                                      director: "A director with a long name",
-                                      actors: "First performer with a long name, Second performer with a long name, Third performer with a long name, Fourth performer with a long name"}})
+        explorer.entries.add({name: "Long movie.mkv", attempted: true})
+        explorer.entries[0].media.setMovie({title: "A long film title that fills more than a single line when the folder view is narrow",
+                                            imdbRating: "8.2/10",
+                                            director: "A director with a long name",
+                                            actors: "First performer with a long name, Second performer with a long name, Third performer with a long name, Fourth performer with a long name"})
         explorer.fill()
         explorer.show()
         explorer.grid.select(0)
@@ -119,8 +119,8 @@ using Core, Gui, Pixel, Audio
     let explorer = Explorer.create(window.documentPanel, window)
     window.explorer       = explorer
     window.explorerActive = true
-    explorer.entries.add({name: "Film.mkv", size: 123, attempted: true,
-                          movie: {title: "Film", director: "A director", overview: "A long synopsis"}})
+    explorer.entries.add({name: "Film.mkv", size: 123, attempted: true})
+    explorer.entries[0].media.setMovie({title: "Film", director: "A director", overview: "A long synopsis"})
     explorer.entries[0].technical.add(.Format, "Matroska")
     explorer.entries[0].technical.add(.Dimensions, "1920 × 1080 px")
     explorer.entries.add({name: "notes.txt", size: 10, attempted: true})
@@ -162,9 +162,7 @@ using Core, Gui, Pixel, Audio
     for ref entry, index in explorer.entries where entry.name == "glint-aac-mjpeg.mp4"
     {
         selected = index
-        entry.movie.title    = "Glint"
-        entry.movie.director = "A director"
-        entry.movie.overview = "A short film"
+        entry.media.setMovie({title: "Glint", director: "A director", overview: "A short film"})
         entry.technical.add(.Format, "MPEG-4")
         break
     }

@@ -28,6 +28,10 @@ struct TrackInfo
         language:  String        // ISO 639-2 code or BCP 47 tag, or empty when unspecified.
         isDefault: bool          // The track is meant to be selected when the viewer states no preference.
         isForced:  bool          // The track holds subtitles to show even when the viewer asked for none.
+
+        // This module decodes the codec the track declares. No packet was read to tell, so a damaged
+        // stream or a rarer coding tool can still fail.
+        isPlayable: bool
     }
 }
 
@@ -78,11 +82,12 @@ internal const MaxAttachments        = 1_024_u64
 // A playable track declared past [[MaxDescribedTracks]] keeps an entry number that names nothing.
 internal struct ContainerInfo
 {
-    tracks:         Array!{TrackInfo}
-    soundTracks:    Array!{u32}     // Entry of `tracks` behind each playable sound track, in reader order.
-    subtitleTracks: Array!{u32}     // Entry of `tracks` behind each playable subtitle track, in reader order.
-    chapters:       Array!{ChapterInfo}
-    attachments:    Array!{AttachmentInfo}
+    tracks:                Array!{TrackInfo}
+    soundTracks:           Array!{u32}     // Entry of `tracks` behind each playable sound track, in reader order.
+    subtitleTracks:        Array!{u32}     // Entry of `tracks` behind each playable subtitle track, in reader order.
+    pictureSubtitleTracks: Array!{u32}     // The same for each subtitle track that holds pictures.
+    chapters:              Array!{ChapterInfo}
+    attachments:           Array!{AttachmentInfo}
 }
 
 internal impl ContainerInfo

@@ -390,9 +390,8 @@ impl DocumentOutline
     private mtd rebuildRows()
     {
         .clear()
-        let filter  = .filter.toString()
-        let matcher = assume Text.NameMatcher.create(filter)
-        for heading in .headings where .filter.isEmpty() or matcher.isMatch(heading.title.toString())
+        let filter = assume Text.NameFilter.create(.filter)
+        for heading in .headings where filter.isMatch(heading.title.toString())
         {
             .add(heading.title, heading.level, heading.sourceOffset)
         }

@@ -108,7 +108,7 @@ namespace
         conv.independentArgBanks = true;
         conv.isSystemVAMD64      = true;
         // Frames use explicit storage even though the ABI permits a 128-byte red zone.
-        conv.stackRedZone = false;
+        conv.stackRedZone                            = false;
     }
 
     void setupCallConvC(CallConv& conv, const CallConv& native)
@@ -145,6 +145,9 @@ namespace
         conv.structArgPassing.passByValueSizeMask    = (uint64_t{1} << 1) | (uint64_t{1} << 2) | (uint64_t{1} << 4) | (uint64_t{1} << 8);
         conv.structArgPassing.passByValueInIntSlots  = true;
         conv.structReturnPassing.passByValueSizeMask = (uint64_t{1} << 1) | (uint64_t{1} << 2) | (uint64_t{1} << 4) | (uint64_t{1} << 8);
+        // A C signature keeps the platform rule, which knows nothing of the hooks.
+        conv.structReturnPassing.passLifecycleByReference = true;
+
         conv.stackRedZone                            = false;
         // Direct Swag calls may borrow a large value-semantic aggregate because the callee cannot
         // mutate the parameter; calls through runtime function values add a defensive copy because

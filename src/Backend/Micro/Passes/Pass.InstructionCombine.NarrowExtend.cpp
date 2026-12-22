@@ -981,36 +981,6 @@ namespace InstructionCombine
             outClaims     = {def.instRef, source.isPhi ? def.instRef : source.instRef};
             return ext[1].reg;
         }
-
-        // Every reader of the flags `ref` sets tests an unsigned order or
-        // equality, up to the next flag write in the same block.
-        bool flagsReadOnlyUnsigned(const Context& ctx, MicroInstrRef ref)
-        {
-            auto scanIt = MicroStorage::Iterator{ctx.storage, ref};
-            ++scanIt;
-            for (; scanIt.current.isValid(); ++scanIt)
-            {
-                const MicroInstrRef scanRef = scanIt.current;
-                const MicroInstr*   scan    = &*scanIt;
-                if (!scan || scan->op == MicroInstrOpcode::Label)
-                    return false;
-                const MicroInstrOperand* scanOps = scan->ops(*ctx.operands);
-                if (MicroPassHelpers::instructionActuallyUsesCpuFlags(*scan, scanOps))
-                {
-                    uint8_t condIndex = 0;
-                    if (!MicroPassHelpers::conditionOperandIndex(scan->op, condIndex) || !MicroPassHelpers::isUnsignedOrEqualityCondition(scanOps[condIndex].cpuCond))
-                        return false;
-                }
-
-                const MicroInstrFlags flags = MicroInstr::info(scan->op).flags;
-                if (flags.has(MicroInstrFlagsE::JumpInstruction))
-                    return ctx.builder && MicroPassHelpers::areCpuFlagsDeadAfterInCfg(*ctx.builder, scanRef);
-                if (MicroPassHelpers::instructionOverwritesCpuFlags(*scan, scanOps) || flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                    flags.has(MicroInstrFlagsE::TerminatorInstruction))
-                    return true;
-            }
-            return true;
-        }
     }
 
     // A variable shift reads five or six bits of its count, which an
@@ -1072,7 +1042,7 @@ namespace InstructionCombine
         if (!source.isValid() || getNumBits(sourceBits) >= getNumBits(ops[1].opBits))
             return false;
         const uint64_t value = ops[2].valueU64 & getBitsMask(ops[1].opBits);
-        if (value > getBitsMask(sourceBits) || !flagsReadOnlyUnsigned(ctx, ref) || !ctx.claimAll({ref, claims[0], claims[1]}))
+        if (value > getBitsMask(sourceBits) || !MicroPassHelpers::areCpuFlagsReadOnlyUnsigned(*ctx.storage, *ctx.operands, ref, ctx.builder) || !ctx.claimAll({ref, claims[0], claims[1]}))
             return false;
 
         MicroInstrOperand narrow[3] = {ops[0], ops[1], ops[2]};

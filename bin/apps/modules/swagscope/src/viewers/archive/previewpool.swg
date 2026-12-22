@@ -196,6 +196,7 @@ impl PreviewPool
 
     mtd clearTar()
     {
+        releaseModelScene()
         .mutex.lock()
         defer .mutex.unlock()
         .tarGeneration += 1
@@ -239,7 +240,8 @@ impl PreviewPool
     }
 
     // Replaces the worker's reservation key with the process-local filename it published.
-    mtd publishMemory(key: string, file: #move File.MemoryFile)->String fail
+    // The file holds `bytes` bytes, which a converted member only bounds when it is reserved.
+    mtd publishMemory(key: string, file: #move File.MemoryFile, bytes: u64)->String fail
     {
         .mutex.lock()
         defer .mutex.unlock()
@@ -247,6 +249,7 @@ impl PreviewPool
         {
             let path = String.from(file.path())
             reservation.file     = path
+            reservation.bytes    = bytes
             reservation.inMemory = true
             reservation.work     = 0
             .memoryFiles.add(#move file)
@@ -286,6 +289,7 @@ impl PreviewPool
     mtd opDrop()
     {
         // All child workers have exited when the owning window releases its storage.
+        releaseModelScene()
         for ref reservation in .reservations where not reservation.inMemory
         {
             discard catch File.delete(reservation.file)

@@ -188,7 +188,7 @@ struct Properties
     hotItem:             maybe *PropertiesItem        // Row under the mouse.
     currentSectionIndex: u32 = Swag.U32.Max           // Section the viewport is scrolled to.
     stringFilter:        String                       // Active row filter.
-    stringFilterMatcher: Text.NameMatcher             // Prepared matcher reused while filtering and painting.
+    stringFilterMatcher: Text.NameFilter              // Prepared filter reused while filtering and painting.
     cursorSet:           bool                         // Whether the grid set the cursor this frame.
     resizingColumn:      bool                         // Whether a column-resize drag is in progress.
     aniBar:              BlendColor                   // Animation of the live column-resize rule.
@@ -995,7 +995,9 @@ impl Properties
         }
     }
 
-    // Shows only the rows whose text contains `filter`, ignoring Latin-1 case; an empty filter shows every row.
+    // Shows only the rows whose text matches `filter`, ignoring Latin-1 case; an empty filter shows every row.
+    //
+    // Words can match in any order; see [[Core.Text.NameFilter]] for the syntax.
     mtd setFilter(filter: string)
     {
         if .stringFilter == filter
@@ -1004,11 +1006,11 @@ impl Properties
         }
 
         .stringFilter        = filter
-        .stringFilterMatcher = assume Text.NameMatcher.create(filter)
+        .stringFilterMatcher = assume Text.NameFilter.create(filter)
         .updateStates()
     }
 
-    // Counts visible rows whose value name or description contains the text filter.
+    // Counts visible rows whose value name or description matches the text filter.
     //
     // Returns zero when no text filter is set.
     mtd matchCount()->u32
@@ -1022,7 +1024,7 @@ impl Properties
         for it in .items
         {
             let item = unwrap it
-            if item.data != null and item.line.isLocallyVisible() and .nameMatch(item) != Swag.U64.Max
+            if item.data != null and item.line.isLocallyVisible() and .matchesName(item)
             {
                 result += 1
             }
@@ -1057,7 +1059,7 @@ impl Properties
                 continue
             }
 
-            if not .stringFilter.isEmpty() and .nameMatch(item) == Swag.U64.Max
+            if not .stringFilter.isEmpty() and not .matchesName(item)
             {
                 continue
             }

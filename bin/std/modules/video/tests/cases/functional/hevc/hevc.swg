@@ -192,9 +192,10 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
 
     requireError(try decoder.readNalUnit([0x80_u8, 0x01, 0x00]), Errors.InvalidFormatError)
 
-    // The decoder supports only layer zero, and temporal_id_plus1 cannot be zero.
-    requireError(try decoder.readNalUnit([0x02_u8, 0x09, 0x00]), Errors.InvalidFormatError)
+    // The base layer decodes alone, so a unit of another layer is ignored, clause 7.4.2.2.
+    Swag.require(not expect decoder.readNalUnit([0x02_u8, 0x09, 0x00]))
 
+    // The field temporal_id_plus1 cannot be zero.
     requireError(try decoder.readNalUnit([0x02_u8, 0x00, 0x00]), Errors.InvalidFormatError)
 
     // IDR_W_RADL, temporal_id_plus1 = 1, first segment, no prior-picture flag, PPS id zero.
@@ -250,9 +251,9 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
 // reconstruction path applies the bit-depth scale exactly once after this derivation.
 #test
 {
-    Swag.require(Hevc.deriveChromaOffset(0, 3, 1) == -64)
-    Swag.require(Hevc.deriveChromaOffset(300, 3, 1) == 127)
-    Swag.require(Hevc.deriveChromaOffset(-300, 1, 1) == -128)
+    Swag.require(Hevc.deriveChromaOffset(0, 3, 1, 128) == -64)
+    Swag.require(Hevc.deriveChromaOffset(300, 3, 1, 128) == 127)
+    Swag.require(Hevc.deriveChromaOffset(-300, 1, 1, 128) == -128)
 }
 
 // A maximum-width entry-point offset is rejected instead of wrapping to zero.

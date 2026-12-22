@@ -989,3 +989,42 @@ func uafCarrierThroughFrame(host: *UafHost)
     uafCarrierThroughFrame(ref host)
     Swag.require(host.value == 1)
 }
+
+// Releasing what a global points to says nothing about the caller's own parameters:
+// the first one is neither released nor blamed at the call sites.
+struct UafShared
+{
+    users: u32 = 1
+}
+
+impl UafShared
+{
+    #[Swag.Sanity(.Lifecycle, true)]
+    func release(shared: *UafShared)
+    {
+        shared.users -= 1
+        if not shared.users
+        {
+            myFree(shared, #sizeof(UafShared))
+        }
+    }
+}
+
+var gUafShared: maybe *UafShared
+
+#[Swag.Sanity(.Lifecycle, true)]
+func uafForgetShared(kept: string = "")->u64
+{
+    UafShared.release(unwrap gUafShared)
+    gUafShared = null
+    return kept.count
+}
+
+#[Swag.Sanity(.Lifecycle, true)]
+#test
+{
+    let shared = cast(*UafShared, myAlloc(#sizeof(UafShared)))
+    shared.users = 1
+    gUafShared   = shared
+    Swag.require(uafForgetShared() == 0)
+}

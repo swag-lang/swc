@@ -99,6 +99,26 @@ impl Layout
             }
         }
     }
+
+    // States whether the module decodes `track`, described before.
+    mtd markPlayable(track: *const Track, isPlayable: bool)
+    {
+        if track.infoIndex < .trackInfos.count
+        {
+            .trackInfos[track.infoIndex].isPlayable = isPlayable
+        }
+    }
+
+    // Tells the chapter lists from the subtitles. A track is a chapter list because another one says
+    // so, which may come later in the file.
+    mtd markChapterTracks()
+    {
+        for ref info in .trackInfos where .holdsChapters(cast(u32, info.id))
+        {
+            info.kind       = .Other
+            info.isPlayable = false
+        }
+    }
 }
 
 impl Decoder
@@ -113,12 +133,7 @@ impl Decoder
         .openSubtitles(source, layout, movieOrigin, ref budget)
         .openChapters(source, layout, movieOrigin, ref budget)
 
-        // A track is a chapter list because another one says so, which may come later in the file.
-        for ref info in layout.trackInfos where layout.holdsChapters(cast(u32, info.id))
-        {
-            info.kind = .Other
-        }
-
+        layout.markChapterTracks()
         .container.tracks = #move layout.trackInfos
     }
 
@@ -182,4 +197,15 @@ impl Decoder
 impl IContainerInfoDecoder for Decoder
 {
     mtd const impl containerInfo()->*const ContainerInfo => ref .container
+}
+
+impl ITrackListDecoder for Decoder
+{
+    mtd impl readTracks(source: *ByteSource)->Array!{TrackInfo} fail
+    {
+        var layout: Layout
+        try layout.parseTrackList(source)
+        layout.markChapterTracks()
+        return #move layout.trackInfos
+    }
 }

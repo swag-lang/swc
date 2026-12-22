@@ -82,13 +82,12 @@ private func putFacet(bytes: *Array!{u8}, a, b, c: Vector3, normal: Vector3)
     let broken = "ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_index\nend_header\n0 0 0\n3 0 1 2\n"
     requireError(try Scene.decode(broken, "scan.ply"))
 
-    // A cloud without faces is drawn as a small tetrahedron on each point, with the point's color.
+    // A colored cloud without faces is drawn as points.
     let cloud  = "ply\nformat ascii 1.0\nelement vertex 2\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n0 0 0 255 0 0\n10 0 0 0 255 0\n"
     let marked = expect Scene.decode(cloud, "scan.ply")
-    let points = marked.meshes[0].primitives[0]
-    Swag.require(marked.triangleCount() == 8 and points.positions.count == 8 and points.colors.count == 8)
-    Swag.require(points.colors[0].x == 1 and points.colors[7].y == 1)
-    Swag.require(Math.abs(points.positions[0].x) < 1 and Math.abs(points.positions[4].x - 10) < 1)
+    let points = marked.meshes[0].marks[0]
+    Swag.require(marked.triangleCount() == 0 and points.kind == .Points and points.count() == 2)
+    Swag.require(points.colors[0].x == 1 and points.colors[1].y == 1 and points.positions[1].x == 10)
     requireError(try Scene.decode("ply\nformat ascii 1.0\nelement vertex 0\nproperty float x\nproperty float y\nproperty float z\nend_header\n", "scan.ply"))
 }
 

@@ -89,22 +89,6 @@ namespace
         return nullptr;
     }
 
-    bool isLazyEvaluationNode(const AstNodeId id)
-    {
-        switch (id)
-        {
-            case AstNodeId::LogicalExpr:
-            case AstNodeId::ConditionalExpr:
-            case AstNodeId::NullCoalescingExpr:
-            case AstNodeId::OptionalChainExpr:
-            case AstNodeId::ErrorManagementExpr:
-            case AstNodeId::ErrorManagementStmt:
-                return true;
-            default:
-                return false;
-        }
-    }
-
     bool isTemporaryDropEvaluationBoundary(const AstNode& parent, const AstNodeRef childRef)
     {
         switch (parent.id())
@@ -189,6 +173,60 @@ namespace
             const TypeRef storedTypeRef = codeGen.sema().viewStored(ref, SemaNodeViewPartE::Type).typeRef();
             if (isTemporaryBorrowView(codeGen, storedTypeRef) || isTemporaryBorrowView(codeGen, codeGen.viewType(ref).typeRef()))
                 return true;
+        }
+    }
+
+    // How a node that skips some of its operands constrains the temporaries of one of them.
+    enum class LazyTemporary : uint8_t
+    {
+        Unconstrained, // The node runs all its operands.
+        Forwarded,     // The operand always runs, and its value may leave the node while it borrows the temporaries.
+        OperandEnd,    // The node keeps nothing of the temporaries and drops them once it has read the operand.
+        Conditional,   // The operand may be skipped, and its value may still borrow the temporaries.
+    };
+
+    LazyTemporary classifyLazyTemporary(CodeGen& codeGen, AstNodeRef parentRef, AstNodeRef operandRef)
+    {
+        const AstNode& parent    = codeGen.node(parentRef);
+        const auto     isOperand = [&](AstNodeRef childRef) {
+            return operandRef == childRef || codeGen.resolvedNodeRef(operandRef) == codeGen.resolvedNodeRef(childRef);
+        };
+
+        // A number or a boolean cannot name the storage it was read from.
+        const auto selectsScalar = [&] {
+            const TypeRef resultTypeRef = codeGen.viewType(parentRef).typeRef();
+            if (resultTypeRef.isInvalid())
+                return false;
+            const TypeInfo& type = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), resultTypeRef);
+            return type.isBool() || type.isScalarNumeric();
+        };
+
+        switch (parent.id())
+        {
+            case AstNodeId::LogicalExpr:
+                return LazyTemporary::OperandEnd;
+
+            case AstNodeId::ConditionalExpr:
+                return isOperand(parent.cast<AstConditionalExpr>().nodeCondRef) || selectsScalar() ? LazyTemporary::OperandEnd : LazyTemporary::Conditional;
+
+            case AstNodeId::NullCoalescingExpr:
+                if (isOperand(parent.cast<AstNullCoalescingExpr>().nodeLeftRef))
+                    return LazyTemporary::Forwarded;
+                return selectsScalar() ? LazyTemporary::OperandEnd : LazyTemporary::Conditional;
+
+            case AstNodeId::OptionalChainExpr:
+            {
+                // Everything before the first null exit runs whatever the chain finds.
+                const auto* state = codeGen.safeNodePayload<OptionalChainCodeGenPayload>(parentRef);
+                return state && !state->hasExit ? LazyTemporary::Forwarded : LazyTemporary::Conditional;
+            }
+
+            case AstNodeId::ErrorManagementExpr:
+            case AstNodeId::ErrorManagementStmt:
+                return LazyTemporary::Conditional;
+
+            default:
+                return LazyTemporary::Unconstrained;
         }
     }
 
@@ -1377,9 +1415,9 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
         }
     }
 
-    AstNodeRef flushRootRef          = valueRef;
-    AstNodeRef forwardedValueRef     = resolvedNodeRef(valueRef);
-    bool       crossesManagedWrapper = false;
+    AstNodeRef flushRootRef         = valueRef;
+    AstNodeRef forwardedValueRef    = resolvedNodeRef(valueRef);
+    bool       crossesBorrowingNode = false;
     for (size_t up = 0;; ++up)
     {
         const AstNodeRef parentRef = visit_.parentNodeRef(up);
@@ -1417,7 +1455,7 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
                                             CodeGenFunctionHelpers::isOwnedCallResult(*this, valueRef);
                 if (forwardsResult || borrowsOperand)
                 {
-                    crossesManagedWrapper = true;
+                    crossesBorrowingNode = true;
                     // A value may borrow an earlier call's owned result after 'try' succeeds.
                     // On failure the enclosing expression is abandoned and unwinds its drops.
                     if (forwardsResult)
@@ -1431,7 +1469,17 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
         if (const auto* paren = parent.safeCast<AstParenExpr>(); paren && forwardedValueRef == resolvedNodeRef(paren->nodeExprRef))
             forwardedValueRef = resolvedNodeRef(parentRef);
 
-        if (isLazyEvaluationNode(parent.id()))
+        const LazyTemporary lazyTemporary = classifyLazyTemporary(*this, parentRef, flushRootRef);
+        if (lazyTemporary == LazyTemporary::Forwarded)
+            crossesBorrowingNode = true;
+
+        if (lazyTemporary == LazyTemporary::OperandEnd)
+        {
+            flushRootRef = parentRef;
+            break;
+        }
+
+        if (lazyTemporary == LazyTemporary::Conditional)
         {
             if (!ownsValue)
                 return;
@@ -1470,9 +1518,9 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
         flushRootRef = parentRef;
     }
 
-    if (crossesManagedWrapper)
+    if (crossesBorrowingNode)
     {
-        // A stored or returned view can still name the managed result after the expression
+        // A stored or returned view can still name the temporary after the expression
         // ends. Keep the existing lifetime until semantic analysis can account for that borrow.
         const AstNodeRef storedRef = temporaryDropStoredValue(node(flushRootRef));
         if (storedRef.isValid() && temporaryResultCanHoldBorrow(*this, viewType(storedRef).typeRef(), flushRootRef))
@@ -2193,7 +2241,7 @@ Result CodeGen::emitDeferredActionsDownTo(size_t stopScopeIndex)
     return emitDeferredActionsFrom(deferScopes_.size() - 1, deferScopes_.back().actions.size(), stopScopeIndex, true);
 }
 
-Result CodeGen::emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::*ownerField, AstNodeRef ownerRef)
+Result CodeGen::emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::* ownerField, AstNodeRef ownerRef)
 {
     if (!hasDeferredStatements_)
         return Result::Continue;

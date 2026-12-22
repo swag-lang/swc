@@ -173,8 +173,8 @@ func collectFbx(path: string, collector: *ContentsCollector) fail
             }
 
             var name: string = ""
-            var data = cast([..] const u8, "")
-            var fieldAt = object.children
+            var data         = cast([..] const u8, "")
+            var fieldAt      = object.children
             while true
             {
                 let one = readFbxNode(bytes, fieldAt, wide)
@@ -187,7 +187,7 @@ func collectFbx(path: string, collector: *ContentsCollector) fail
                 switch one.name
                 {
                 case "RelativeFilename", "Filename", "FileName": name = cast(string, fbxPayload(bytes, one))
-                case "Content":                                  data = fbxPayload(bytes, one)
+                case "Content": data = fbxPayload(bytes, one)
                 }
             }
 

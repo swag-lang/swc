@@ -17,6 +17,8 @@ The text namespaces separate operations by encoding:
 | Placeholder-based formatting | [[Core.Format]] |
 | Tokenization | [[Core.Tokenize]] |
 | Regular expressions | [[Core.Parser.RegExp]] |
+| Finding text inside names and labels | [[Core.Text.NameMatcher]] |
+| Filtering lists with several words | [[Core.Text.NameFilter]] |
 
 Indexing UTF-8 by byte is appropriate for ASCII delimiters and encoded storage,
 but not for counting displayed characters. Decode runes when character boundaries

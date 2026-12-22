@@ -292,9 +292,9 @@ impl SceneBuilder
             case .Geometry:
                 switch graph.classOf(link.object)
                 {
-                case "Mesh": try .placeMesh(index, link.object, slots, geometric)
-                case "Line", "NurbsCurve": .scene.skippedPrimitives += 1
-                default:     break
+                case "Mesh", "Line": try .placeMesh(index, link.object, slots, geometric)
+                case "NurbsCurve":   .scene.skippedPrimitives += 1
+                default: break
                 }
 
             case .Attribute:
@@ -389,6 +389,11 @@ impl SceneBuilder
             fail limitError("FBX scene holds too many distinct meshes or materials")
         }
 
+        if .graph.classOf(object) == "Line"
+        {
+            return try .addLines(object, slots)
+        }
+
         var shape     = try .shapeOf(index, object, slots)
         let source    = ref shape.source
         let partSlots = ref shape.slots
@@ -409,6 +414,48 @@ impl SceneBuilder
             result.clusters = #move shape.clusters
             result.targets  = #move shape.targets
             result.mesh     = cast(u32, .scene.meshes.count)
+            .scene.meshes.add(#move mesh)
+        }
+
+        .built.add(#move result)
+        return cast(u32, .built.count - 1)
+    }
+
+    // Builds the polylines of geometry `object`, drawn with the first of the materials in `slots`,
+    // and returns their index in `built`.
+    private mtd addLines(object: u32, slots: Array!{u32})->u32 fail
+    {
+        let graph  = .graph
+        var source = try GeometrySource.readLines(graph, object, .options)
+        with var marks: MarkSet
+        {
+            .kind      = .Lines
+            .material  = slots.isEmpty() ? NoMaterial : me.materials.resolve(slots[0], ref source)
+            .positions = source.points
+        }
+
+        for line in source.polygons
+        {
+            for corner in line.first + 1 until line.first + line.count
+            {
+                marks.indices.add([source.corners[corner - 1], source.corners[corner]])
+            }
+        }
+
+        var result = BuiltMesh{geometry: object, materials: slots}
+        if not marks.indices.isEmpty()
+        {
+            if marks.positions.count > .budget.vertices or marks.indices.count > .budget.indices
+            {
+                fail limitError("FBX scene exceeds the limits of % vertices and % indices", .options.maxVertices, .options.maxIndices)
+            }
+
+            .budget.vertices -= marks.positions.count
+            .budget.indices  -= marks.indices.count
+            var mesh: Mesh
+            mesh.name = graph.nameOf(object)
+            mesh.marks.add(#move marks)
+            result.mesh = cast(u32, .scene.meshes.count)
             .scene.meshes.add(#move mesh)
         }
 

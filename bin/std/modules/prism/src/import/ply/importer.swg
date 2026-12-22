@@ -946,7 +946,7 @@ private impl Builder
         let isBlended = .resolveAlpha()
         if .primitive.indices.isEmpty()
         {
-            mesh.primitives.add(try markPoints(ref .primitive, "PLY", .options))
+            try addCloud(ref mesh, #move .primitive, "PLY", .options)
         }
         else
         {
@@ -992,16 +992,23 @@ private impl Builder
         }
 
         // Colors need a material of their own, since the default one is a metal.
-        var painted = NoMaterial
+        let painted = cast(u32, scene.materials.count)
+        var isUsed  = false
         for ref part in mesh.primitives where part.material == NoMaterial and not part.colors.isEmpty()
         {
-            if painted == NoMaterial
-            {
-                painted = cast(u32, scene.materials.count)
-                scene.materials.add(Material{metallic: 0, alphaMode: isBlended ? .Blend : .Opaque})
-            }
-
             part.material = painted
+            isUsed        = true
+        }
+
+        for ref cloud in mesh.marks
+        {
+            cloud.material = painted
+            isUsed         = true
+        }
+
+        if isUsed
+        {
+            scene.materials.add(Material{metallic: 0, alphaMode: isBlended ? .Blend : .Opaque})
         }
 
         scene.meshes.add(#move mesh)
@@ -1040,7 +1047,7 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
 }
 
 // Imports PLY files, in ASCII and in binary of either byte order: polygon meshes, triangle strips,
-// range scans, point clouds, and Gaussian splats shown as the cloud of their centres. Vertices
+// range scans, point clouds, and Gaussian splats shown as the colored points of their centres. Vertices
 // without a finite position are left out, with the faces that use them.
 //
 // The neighbouring samples of a range scan make a surface, open where the depth jumps. Faces can

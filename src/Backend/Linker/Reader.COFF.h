@@ -34,6 +34,8 @@ struct CoffInputSection
     uint32_t  bssSize         = 0;
 
     std::vector<CoffInputReloc> relocs;
+
+    const CoffInputSection* foldedInto = nullptr; // the identical section that stands for this one
 };
 
 // A symbol that this object defines in one of its sections.
@@ -86,7 +88,8 @@ EnumFlags<LinkSectionFlagsE> linkSectionFlagsFromCoffCharacteristics(uint32_t ch
 bool                         linkRelocKindFromCoffType(LinkRelocKind& outKind, uint16_t type);
 
 // The names a link reaches besides the relocations of its own content. With them, the merge
-// leaves out the COMDAT code and constants that nothing reaches.
+// leaves out the COMDAT code and constants that nothing reaches, and keeps one copy of
+// identical functions whose address nothing observes.
 struct CoffLinkRoots
 {
     std::span<const Utf8>                 forcedSymbols;

@@ -715,7 +715,7 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     // read-only formats.
     let decodable = Reader.decodableFormats()
     let encodable = Writer.encodableFormats()
-    Swag.require(decodable.count == 9 and encodable.count == 3)
+    Swag.require(decodable.count == 11 and encodable.count == 3)
     for index in encodable.count
     {
         Swag.require(decodable[index].name == encodable[index].name)
@@ -728,9 +728,11 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
                  decodable[2].matches("a.3gp") and
                  decodable[2].matches("a.F4V"))
     Swag.require(decodable[3].matches("a.mkv") and decodable[3].matches("a.WEBM"))
-    Swag.require(decodable[4].matches("a.mjpeg") and decodable[4].matches("a.MJPG"))
-    Swag.require(decodable[5].matches("a.h264") and decodable[5].matches("a.264"))
-    Swag.require(decodable[6].matches("a.hevc") and decodable[6].matches("a.H265"))
-    Swag.require(decodable[7].matches("a.mpg") and decodable[7].matches("a.VOB") and decodable[7].matches("a.m2v"))
-    Swag.require(decodable[8].matches("a.ts") and decodable[8].matches("a.M2TS") and decodable[8].matches("a.mts"))
+    Swag.require(decodable[4].matches("a.ivf"))
+    Swag.require(decodable[5].matches("a.mjpeg") and decodable[5].matches("a.MJPG"))
+    Swag.require(decodable[6].matches("a.h264") and decodable[6].matches("a.264"))
+    Swag.require(decodable[7].matches("a.hevc") and decodable[7].matches("a.H265"))
+    Swag.require(decodable[8].matches("a.m4e"))
+    Swag.require(decodable[9].matches("a.mpg") and decodable[9].matches("a.VOB") and decodable[9].matches("a.m2v"))
+    Swag.require(decodable[10].matches("a.ts") and decodable[10].matches("a.M2TS") and decodable[10].matches("a.mts"))
 }

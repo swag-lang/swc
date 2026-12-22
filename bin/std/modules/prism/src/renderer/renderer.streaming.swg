@@ -44,7 +44,9 @@ internal impl Renderer
         }
     }
 
-    func viewPixels(camera: OrbitCamera, height: u32)->f32 => cast(f32, height) * 0.5 / Math.tan(camera.verticalFov.radians * 0.5)
+    // Returns the pixels a world unit covers at a distance of one, or anywhere in an orthographic
+    // view, whose level-of-detail distances are one ([[cameraLodDepth]]).
+    func viewPixels(camera: OrbitCamera, height: u32)->f32 => cast(f32, height) * 0.5 / camera.halfHeightAt(1)
 
     mtd prepareStreamingDepth(world: *const RenderWorld, frame: *const CameraFrame, camera: OrbitCamera)->maybe *StreamingDepthSlot fail
     {
@@ -263,8 +265,11 @@ internal impl Renderer
                     gi.volume.adaptView(ref renderer.rayScene, frame.outputProjection, renderer.probeSceneBounds)
                 }
 
-                let eye = uniforms.cameraPosition
-                gi.beginFrame(settings, {eye.x, eye.y, eye.z}, preparation.lightingBounds)
+                // The probes surround the viewer, or the middle of what an orthographic view shows.
+                let eye    = uniforms.cameraPosition
+                let middle = frame.lens.y != 0 ? frame.lens.x + frame.lens.y * 0.5 : 0
+                let ahead  = Vector3{-frame.view.m[0, 2], -frame.view.m[1, 2], -frame.view.m[2, 2]} * middle
+                gi.beginFrame(settings, Vector3{eye.x, eye.y, eye.z} + ahead, preparation.lightingBounds)
             }
 
             let toLight = Vector3{uniforms.lightDirection.x, uniforms.lightDirection.y, uniforms.lightDirection.z}

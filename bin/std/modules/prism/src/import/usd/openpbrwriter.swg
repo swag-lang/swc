@@ -47,6 +47,44 @@ func needsOpenPbr(material: Material, isTinted: bool)->bool
 
 impl SceneWriter
 {
+    // Reports whether the clip shows a layer of `source` that needs an OpenPBR surface.
+    mtd const animatesLayers(source: Material)->bool
+    {
+        if source.unlit
+        {
+            return false
+        }
+
+        for path in [AnimationPath.Specular, .SpecularColor, .SheenColor, .Transmission, .Iridescence, .AnisotropyStrength, .DiffuseTransmission]
+        {
+            if .animates(path)
+            {
+                return true
+            }
+        }
+
+        return .animates(.Clearcoat) and source.texture(.ClearcoatNormal).isPresent()
+    }
+
+    // Reports whether a number of the OpenPBR surface of `source` is not in proportion to an
+    // animated property.
+    mtd const bendsOpenPbr(source: Material)->bool
+    {
+        // The width of an anisotropic lobe, the tint of a volume, and the two parts of a dispersion.
+        let volume      = source.volume
+        let isStretched = source.anisotropy.strength > 0 and .animates(.Roughness)
+        let isVolume    = volume.thickness > 0 or .animates(.Thickness)
+        let isAbsorbing = isVolume and (Math.isFinite(volume.attenuationDistance) or .animates(.AttenuationDistance))
+        return isStretched or
+               .animates(.AnisotropyStrength) or
+               .animates(.Dispersion) or
+               (isAbsorbing and
+                (.animates(.BaseColor) or
+                 .animates(.Thickness) or
+                 .animates(.AttenuationDistance) or
+                 .animates(.AttenuationColor)))
+    }
+
     // Writes the OpenPBR surface of `source` in the prim `material`.
     mtd writeOpenPbr(material: u32, source: Material, isTinted: bool) fail
     {
@@ -71,7 +109,7 @@ private impl OpenPbrWriter
         try .writeTransmission()
 
         let sheen = .source.sheen
-        if sheen.color != Vector3.Zero
+        if sheen.color != Vector3.Zero or .writer.animates(.SheenColor)
         {
             let color = try .colorOf(.SheenColor, sheen.color)
             .setNumber("fuzz_weight", 1)
@@ -80,7 +118,7 @@ private impl OpenPbrWriter
         }
 
         let film = .source.iridescence
-        if film.factor > 0
+        if film.factor > 0 or .writer.animates(.Iridescence)
         {
             // Micrometers here, nanometers in the scene.
             let thinnest = film.thicknessMinimum / 1000
@@ -130,11 +168,11 @@ private impl OpenPbrWriter
         }
 
         var opacity = try .scalarOf(.BaseColor, 3, factor.w)
-        if .source.alphaMode == .Mask and .source.alphaCutoff > 0
+        if .source.alphaMode == .Mask and (.source.alphaCutoff > 0 or .writer.animates(.AlphaCutoff))
         {
             let test = .addNode("Coverage", "ND_ifgreatereq_float", "float")
             .setNumberOf(test, "value1", factor.w, opacity)
-            .setNumberOf(test, "value2", .source.alphaCutoff)
+            .setNumberOf(test, "value2", .writer.cutoffOf(deref .source))
             .setNumberOf(test, "in1", 1)
             .setNumberOf(test, "in2", 0)
             opacity = .outputOf(test)
@@ -153,7 +191,7 @@ private impl OpenPbrWriter
         .setColor("specular_color", specular.color, try .colorOf(.SpecularColor, specular.color))
 
         let strength = .source.anisotropy.strength
-        if strength <= 0
+        if strength <= 0 and not .writer.animates(.AnisotropyStrength)
         {
             .setNumber("specular_roughness", .source.roughness, roughness)
             return
@@ -174,7 +212,7 @@ private impl OpenPbrWriter
         }
 
         let rotation = .source.anisotropy.rotation
-        if rotation.radians != 0
+        if rotation.radians != 0 or .writer.animates(.AnisotropyRotation)
         {
             // Turn the tangent around the normal. The node turns clockwise.
             let tangent = .addNode("SurfaceTangent", "ND_tangent_vector3", "float3")
@@ -192,7 +230,7 @@ private impl OpenPbrWriter
     mtd writeCoat() fail
     {
         let coat = .source.clearcoat
-        if coat.factor <= 0
+        if coat.factor <= 0 and not .writer.animates(.Clearcoat)
         {
             return
         }
@@ -207,8 +245,9 @@ private impl OpenPbrWriter
 
     mtd writeEmission() fail
     {
-        let color = .source.emissive
-        if color != Vector3.Zero and .source.emissiveStrength > 0
+        let color     = .source.emissive
+        let isColored = color != Vector3.Zero or .writer.animates(.Emissive)
+        if isColored and (.source.emissiveStrength > 0 or .writer.animates(.EmissiveStrength))
         {
             .setNumber("emission_luminance", .source.emissiveStrength)
             .setColor("emission_color", color, try .colorOf(.Emissive, color))
@@ -220,21 +259,23 @@ private impl OpenPbrWriter
     {
         let scatter = .source.diffuseTransmission
         let volume  = .source.volume
-        let isThin  = volume.thickness <= 0
-        if .source.transmission <= 0 and scatter.factor <= 0
+        let isThin  = volume.thickness <= 0 and not .writer.animates(.Thickness)
+        let isClear = .source.transmission > 0 or .writer.animates(.Transmission)
+        let isMilky = scatter.factor > 0 or .writer.animates(.DiffuseTransmission)
+        if not isClear and not isMilky
         {
             return
         }
 
         let surface = ref .writer.layer.prims[.surface]
         surface.author("inputs:geometry_thin_walled", "bool", scalarValue!{bool}(.Bool, isThin))
-        if .source.transmission > 0
+        if isClear
         {
             .setNumber("transmission_weight", .source.transmission, try .scalarOf(.Transmission, 0, .source.transmission))
             try .writeTransmissionColor()
 
             // The scale is at most one.
-            if .source.dispersion > 0
+            if .source.dispersion > 0 or .writer.animates(.Dispersion)
             {
                 let excess = Math.max(.source.dispersion, 1)
                 .setNumber("transmission_dispersion_scale", .source.dispersion / excess)
@@ -242,7 +283,7 @@ private impl OpenPbrWriter
             }
         }
 
-        if scatter.factor > 0
+        if isMilky
         {
             .setNumber("subsurface_weight", scatter.factor, try .scalarOf(.DiffuseTransmission, 3, scatter.factor))
             .setColor("subsurface_color", scatter.color, try .colorOf(.DiffuseTransmissionColor, scatter.color))
@@ -260,9 +301,9 @@ private impl OpenPbrWriter
     mtd writeTransmissionColor() fail
     {
         let volume      = .source.volume
-        let isAbsorbing = volume.thickness > 0 and
-                          Math.isFinite(volume.attenuationDistance) and
-                          volume.attenuationDistance > 0
+        let isLimited   = Math.isFinite(volume.attenuationDistance) and volume.attenuationDistance > 0
+        let isAbsorbing = (volume.thickness > 0 or .writer.animates(.Thickness)) and
+                          (isLimited or .writer.animates(.AttenuationDistance))
         let tint    = Vector3{.source.baseColor.x, .source.baseColor.y, .source.baseColor.z}
         let texture = try .colorOf(.BaseColor, tint)
         if not isAbsorbing
@@ -273,7 +314,10 @@ private impl OpenPbrWriter
 
         // Light crosses the thickness, so the tint becomes the absorption that gives it there.
         var color = volume.attenuationColor
-        if texture.isEmpty() and tint != Vector3{1, 1, 1}
+        if texture.isEmpty() and
+           tint != Vector3{1, 1, 1} and
+           isLimited and
+           volume.thickness > 0
         {
             let crossings = volume.attenuationDistance / volume.thickness
             color.x *= Math.pow(Math.saturate(tint.x), crossings)
@@ -281,7 +325,7 @@ private impl OpenPbrWriter
             color.z *= Math.pow(Math.saturate(tint.z), crossings)
         }
 
-        .setNumber("transmission_depth", volume.attenuationDistance)
+        .setNumber("transmission_depth", isLimited ? volume.attenuationDistance : 0)
         .setColor("transmission_color", color)
         .setCustom(AttenuationColorAttribute, "color3f", scalarValue!{Vector3}(.Vec3f, volume.attenuationColor))
     }
@@ -377,7 +421,7 @@ private impl OpenPbrWriter
 
         // Floating-point images hold linear light; the others store colors in sRGB.
         let isColor     = holdsColor(slot)
-        let coordinates = .coordinatesOf(reference, slotName(slot))
+        let coordinates = .coordinatesOf(reference, slotName(slot), .writer.animatesCoordinates(slot))
         let node        = .addNode(slotName(slot), isColor ? "ND_image_color4" : "ND_image_vector4", isColor ? "color4f" : "float4")
         let prim        = ref .writer.layer.prims[node]
         let asset       = prim.author("inputs:file", "asset", Value.ofString(.AssetPath, Format.toString("./%", file)))
@@ -394,8 +438,9 @@ private impl OpenPbrWriter
         return .images[cast(u32, slot)]
     }
 
-    // Returns the output that holds the coordinates `reference` reads.
-    mtd coordinatesOf(reference: TextureRef, textureName: string)->String
+    // Returns the output that holds the coordinates `reference` reads. `isMoving` keeps a transform
+    // that is the identity at rest.
+    mtd coordinatesOf(reference: TextureRef, textureName: string, isMoving: bool)->String
     {
         let set    = texCoordName(reference.texCoord)
         let name   = Format.toString("MtlxTexCoord_%", set)
@@ -411,7 +456,7 @@ private impl OpenPbrWriter
             .writer.layer.prims[reader].author("inputs:geomprop", "string", Value.ofString(.String, set))
         }
 
-        if reference.transform.isIdentity()
+        if reference.transform.isIdentity() and not isMoving
         {
             return .outputOf(reader)
         }
@@ -443,7 +488,7 @@ private impl OpenPbrWriter
             return {}
         }
 
-        let isScaled = factor != Vector3{1, 1, 1}
+        let isScaled = factor != Vector3{1, 1, 1} or .writer.isAnimated()
         let suffix   = isScaled ? "Scaled" : "Rgb"
         let name     = String.join("Mtlx", slotName(slot), suffix)
         for child in .writer.layer.prims[.material].children where .writer.layer.prims[child].name == name
@@ -481,7 +526,7 @@ private impl OpenPbrWriter
         .writer.layer.prims[extract].author("inputs:index", "int", scalarValue!{s32}(.Int, cast(s32, channel)))
 
         var result = .outputOf(extract)
-        if factor != 1
+        if factor != 1 or .writer.isAnimated()
         {
             let product = .addNode(Format.toString("%_Scaled", name), "ND_multiply_float", "float")
             .setInput(product, "in1", "float", result)
@@ -489,7 +534,7 @@ private impl OpenPbrWriter
             result = .outputOf(product)
         }
 
-        if added != 0
+        if added != 0 or (slot == .IridescenceThickness and .writer.isAnimated())
         {
             let sum = .addNode(Format.toString("%_Offset", name), "ND_add_float", "float")
             .setInput(sum, "in1", "float", result)

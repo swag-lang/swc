@@ -61,7 +61,7 @@ void main()
     vec2 uv       = texelCenter(p, size);
     vec3 position = worldPosition(view, uv, d);
     vec3 n        = surface.normal;
-    vec3 v        = normalize(view.camera.xyz - position);
+    vec3 v        = normalize(towardCamera(view, position));
 #ifdef INDIRECT_DIFFUSE
     vec3 l = tangentFrame(n) * sampleCosine(sampleNoise(cell, frame, 1u));
 #else
@@ -74,8 +74,8 @@ void main()
 #endif
 
     // Start a little off the surface, in proportion to its depth.
-    float depth  = linearDepth(view, d);
-    vec3  origin = position + n * (0.002 * depth);
+    float reach  = viewReach(view, linearDepth(view, d));
+    vec3  origin = position + n * (0.002 * reach);
     vec3  start, end;
     projectRay(view, origin, l, pc.distance, start, end);
 #ifdef INDIRECT_DIFFUSE
@@ -92,7 +92,7 @@ void main()
         vec3 separation = hitPosition - position;
         // The intersection tolerance can stop at a neighboring texel of the receiver. Its
         // actual surface must be above the receiver's tangent plane to contribute radiance.
-        if (hitDepth < 1.0 && dot(separation, n) > 0.001 * depth &&
+        if (hitDepth < 1.0 && dot(separation, n) > 0.001 * reach &&
             dot(separation, separation) <= pc.distance * pc.distance)
         {
 #ifdef INDIRECT_DIFFUSE
@@ -106,7 +106,7 @@ void main()
             }
             float confidence = 1.0;
 #else
-            float confidence = specularHistoryConfidence(view.camera.xyz - hitPosition, l, trace.roughness, trace.metallic);
+            float confidence = specularHistoryConfidence(towardCamera(view, hitPosition), l, trace.roughness, trace.metallic);
 #endif
             imageStore(IMAGE_RGBA32F(pc.destination), cell, vec4(trace.position.xy, hitDepth, 1.0 + confidence));
 #ifdef SCREEN_PROBES

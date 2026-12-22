@@ -36,6 +36,7 @@ struct FrameRecord
     fogRadiance:              Vector4
     fogAmbient:               Vector4
     fogLights:                [4] u32
+    lens:                     Vector4     // Near plane and depth range of an orthographic camera, then those of the previous frame; zero ranges in perspective.
 }
 
 #assert(#sizeof(FrameRecord) <= GraphRecords.RecordBytes)

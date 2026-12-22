@@ -622,6 +622,7 @@ internal impl Renderer
                     filterConstants.clipToPrevious = d.frame.inverseViewProjection.multiplied(previous)
                     filterConstants.depthScale     = -d.cameraFrame.projection.m[2, 2]
                     filterConstants.depthOffset    = d.cameraFrame.projection.m[3, 2]
+                    filterConstants.lens           = d.frame.lens
                 }
 
                 if temporalVisibility

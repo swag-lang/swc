@@ -69,6 +69,11 @@ func checkAnimation(scene: Scene, index: u32) fail
             fail invalidError("USD cannot store animation %: channel % refers to a missing object or sampler", index, channelIndex)
         }
 
+        if channel.path.isTextureTransform() and cast(u32, channel.slot) >= TextureSlotCount
+        {
+            fail invalidError("USD cannot store animation %: channel % refers to a missing texture slot", index, channelIndex)
+        }
+
         var components = cast(u64, channel.path.components())
         if channel.path == .Weights
         {

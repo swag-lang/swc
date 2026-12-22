@@ -4,115 +4,42 @@
 
 using Win32
 
+// The native flag of every portable attribute.
+private const NativeAttributes: [?] { native: DWORD, attribute: FileAttributes } = [
+    {FILE_ATTRIBUTE_READONLY,              .ReadOnly},
+    {FILE_ATTRIBUTE_HIDDEN,                .Hidden},
+    {FILE_ATTRIBUTE_SYSTEM,                .System},
+    {FILE_ATTRIBUTE_DIRECTORY,             .Directory},
+    {FILE_ATTRIBUTE_ARCHIVE,               .Archive},
+    {FILE_ATTRIBUTE_DEVICE,                .Device},
+    {FILE_ATTRIBUTE_NORMAL,                .Normal},
+    {FILE_ATTRIBUTE_TEMPORARY,             .Temporary},
+    {FILE_ATTRIBUTE_SPARSE_FILE,           .SparseFile},
+    {FILE_ATTRIBUTE_REPARSE_POINT,         .ReparsePoint},
+    {FILE_ATTRIBUTE_COMPRESSED,            .Compressed},
+    {FILE_ATTRIBUTE_OFFLINE,               .Offline},
+    {FILE_ATTRIBUTE_NOT_CONTENT_INDEXED,   .NotContentIndexed},
+    {FILE_ATTRIBUTE_ENCRYPTED,             .Encrypted},
+    {FILE_ATTRIBUTE_INTEGRITY_STREAM,      .IntegrityStream},
+    {FILE_ATTRIBUTE_NO_SCRUB_DATA,         .NoScrubData},
+    {FILE_ATTRIBUTE_RECALL_ON_OPEN,        .RecallOnOpen},
+    {FILE_ATTRIBUTE_PINNED,                .Pinned},
+    {FILE_ATTRIBUTE_UNPINNED,              .Unpinned},
+    {FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, .RecallOnDataAccess}]
+
 internal impl FileAttributes
 {
     func fromDWORD(attributes: DWORD)->FileAttributes
     {
-        using FileAttributes
+        var result = FileAttributes.None
         if attributes == 0xFFFFFFFF
         {
-            return None
+            return result
         }
 
-        var result: FileAttributes = None
-        if attributes & FILE_ATTRIBUTE_READONLY
+        for known in NativeAttributes where attributes & known.native
         {
-            result |= ReadOnly
-        }
-
-        if attributes & FILE_ATTRIBUTE_HIDDEN
-        {
-            result |= Hidden
-        }
-
-        if attributes & FILE_ATTRIBUTE_SYSTEM
-        {
-            result |= System
-        }
-
-        if attributes & FILE_ATTRIBUTE_DIRECTORY
-        {
-            result |= Directory
-        }
-
-        if attributes & FILE_ATTRIBUTE_ARCHIVE
-        {
-            result |= Archive
-        }
-
-        if attributes & FILE_ATTRIBUTE_DEVICE
-        {
-            result |= Device
-        }
-
-        if attributes & FILE_ATTRIBUTE_NORMAL
-        {
-            result |= Normal
-        }
-
-        if attributes & FILE_ATTRIBUTE_TEMPORARY
-        {
-            result |= Temporary
-        }
-
-        if attributes & FILE_ATTRIBUTE_SPARSE_FILE
-        {
-            result |= SparseFile
-        }
-
-        if attributes & FILE_ATTRIBUTE_REPARSE_POINT
-        {
-            result |= ReparsePoint
-        }
-
-        if attributes & FILE_ATTRIBUTE_COMPRESSED
-        {
-            result |= Compressed
-        }
-
-        if attributes & FILE_ATTRIBUTE_OFFLINE
-        {
-            result |= Offline
-        }
-
-        if attributes & FILE_ATTRIBUTE_NOT_CONTENT_INDEXED
-        {
-            result |= NotContentIndexed
-        }
-
-        if attributes & FILE_ATTRIBUTE_ENCRYPTED
-        {
-            result |= Encrypted
-        }
-
-        if attributes & FILE_ATTRIBUTE_INTEGRITY_STREAM
-        {
-            result |= IntegrityStream
-        }
-
-        if attributes & FILE_ATTRIBUTE_NO_SCRUB_DATA
-        {
-            result |= NoScrubData
-        }
-
-        if attributes & FILE_ATTRIBUTE_RECALL_ON_OPEN
-        {
-            result |= RecallOnOpen
-        }
-
-        if attributes & FILE_ATTRIBUTE_PINNED
-        {
-            result |= Pinned
-        }
-
-        if attributes & FILE_ATTRIBUTE_UNPINNED
-        {
-            result |= Unpinned
-        }
-
-        if attributes & FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
-        {
-            result |= RecallOnDataAccess
+            result |= known.attribute
         }
 
         return result

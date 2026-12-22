@@ -71,7 +71,7 @@ vec4 traceGlassExit(uvec2 pixel, float paneDepth)
             vec3 attenuation = medium.w > 0.0 ? pow(medium.rgb, vec3(distance / medium.w)) : vec3(1.0);
             float throughput = exitTransmission(clamp(-dot(inside, exitSurface.normal), 0.0, 1.0), ior);
             vec3 radiance = traceEnvironmentRadiance(outside) * attenuation * throughput;
-            float depth = (traceFrame.viewProjection * vec4(surface.position, 1.0)).w;
+            float depth = traceViewDepth(surface.position);
             return vec4(min(radiance, vec3(60000.0)), encodeGuideDepth(depth));
         }
 

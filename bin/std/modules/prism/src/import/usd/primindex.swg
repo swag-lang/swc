@@ -22,6 +22,9 @@ private const MaxArcDepth   = 200_u32
 // Nesting of the prims whose arcs are resolved to resolve the one of another prim.
 private const MaxIndexNesting = 400_u64
 
+// Sites of the indices that a cycle cut short, which nothing reuses.
+private const MaxCycleNodes = 262144_u64
+
 const NoIndexNode = Swag.U32.Max
 
 // The arcs of a site that are not followed yet, all those of a stage before any of the next one:
@@ -67,6 +70,15 @@ struct PrimIndex
 
     // What a class arc brings from the prims around its target has every site once.
     isUnique: bool
+
+    // Targets of references that have no opinion. A class does not lead to them again.
+    emptySites: Array!{EmptySite}
+}
+
+private struct EmptySite
+{
+    stack: u32
+    path:  String
 }
 
 private func isClassArc(kind: ArcKind)->bool => kind == .Inherit or kind == .Specialize
@@ -131,50 +143,56 @@ impl PrimIndex
 
     // Returns the nodes from the strongest to the weakest.
     //
-    // A specialized site is weaker than everything else, wherever its arc is: it comes after the
-    // whole tree, or after the whole specialized site that its arc is in.
+    // The specialized sites are weaker than everything else, wherever their arcs are. Those that
+    // the prim itself specializes come before the ones of the prims around it, and what a site
+    // specializes in turn follows it.
     mtd const strengthOrder()->Array!{u32}
     {
         struct Walk
         {
-            index:    *const PrimIndex
-            children: Array!{Array!{u32}}
-            order:    Array!{u32}
-            ranks:    Array!{u32}     // Order in which the specialized sites are met.
-            rank:     u32
+            index:       *const PrimIndex
+            children:    Array!{Array!{u32}}
+            order:       Array!{u32}
+            specialized: Array!{u32}
+            ranks:       Array!{u32}     // Order in which the specialized sites of a site are met.
         }
 
-        func visit(walk: *Walk, node: u32, specialized: *Array!{u32})
+        // Adds `node` with what is below it, except the specialized sites, which go to `found`.
+        func visit(walk: *Walk, node: u32, order, found: *Array!{u32})
         {
-            walk.order.add(node)
+            order.add(node)
             for child in walk.children[node]
             {
                 if walk.index.nodes[child].kind != .Specialize
                 {
-                    visit(walk, child, specialized)
+                    visit(walk, child, order, found)
                 }
                 else if walk.index.nodes[child].origin == NoIndexNode
                 {
-                    walk.ranks[child] = walk.rank
-                    walk.rank         += 1
-                    specialized.add(child)
+                    found.add(child)
                 }
             }
         }
 
-        func finish(walk: *Walk, node: u32)
+        // Lists the specialized sites of the tree of `node`, in the order in which they are met.
+        // `around` holds the ones that lead to `node`.
+        func list(walk: *Walk, node: u32, around: Array!{u32})
         {
-            var specialized: Array!{u32}
-            visit(walk, node, ref specialized)
+            var order: Array!{u32}
+            var found: Array!{u32}
+            visit(walk, node, ref order, ref found)
+            for site, rank in found
+            {
+                walk.ranks[site] = cast(u32, rank)
+            }
 
-            // The arcs of the prim itself come before those of the prims around it, as in one site.
-            specialized.sort(func|walk|(a, b)
+            found.sort(func|walk|(a, b)
             {
                 let depths = walk.index.nodes[a].below <=> walk.index.nodes[b].below
                 return depths != 0 ? depths : walk.ranks[a] <=> walk.ranks[b]
             })
 
-            for site in specialized
+            for site in found
             {
                 // What the referencing layer stacks say of the site comes first, the outermost before.
                 // They are implied one from the other, from the innermost.
@@ -188,9 +206,27 @@ impl PrimIndex
                     }
                 }
 
-                for index in images.count
+                Slice.reverse(images.toSlice())
+                var inner: Array!{u32} = around
+                for image in images
                 {
-                    finish(walk, images[images.count - 1 - index])
+                    // A site that the prim itself specializes passes before those of the prims around
+                    // it, but not before the ones that lead to it.
+                    var place = 0_u64
+                    let below = walk.index.nodes[image].below
+                    while place < walk.specialized.count and
+                          (walk.index.nodes[walk.specialized[place]].below <= below or around.contains(walk.specialized[place]))
+                    {
+                        place += 1
+                    }
+
+                    walk.specialized.insertAt(place, image)
+                    inner.add(image)
+                }
+
+                for image in images
+                {
+                    list(walk, image, inner)
                 }
             }
         }
@@ -203,7 +239,6 @@ impl PrimIndex
         }
 
         walk.children.resize(.nodes.count)
-        walk.ranks.resize(.nodes.count)
         for ref node, index in .nodes where node.parent != NoIndexNode
         {
             walk.children[node.parent].add(cast(u32, index))
@@ -214,7 +249,16 @@ impl PrimIndex
             children.sort(func|me|(a, b) => me.compareSiblings(a, b))
         }
 
-        finish(ref walk, 0)
+        walk.ranks.resize(.nodes.count)
+        var ignored: Array!{u32}
+        list(ref walk, 0, {})
+        visit(ref walk, 0, ref walk.order, ref ignored)
+
+        for site in walk.specialized
+        {
+            visit(ref walk, site, ref walk.order, ref ignored)
+        }
+
         return walk.order
     }
 
@@ -234,6 +278,11 @@ impl PrimIndex
     private mtd const contains(stack: u32, path: string)->bool
     {
         for ref node in .nodes where node.stack == stack and not node.isVariant and node.path == path
+        {
+            return true
+        }
+
+        for ref site in .emptySites where site.stack == stack and site.path == path
         {
             return true
         }
@@ -278,6 +327,7 @@ struct Indexer
     maps:       Array!{NamespaceMap}
     indices:    Array!{PrimIndex}           // Indices of the prims around the targets of the arcs.
     known:      HashTable!{String, u32}     // Index of a site in `indices`.
+    cycleNodes: u64                         // Sites of the indices that are not in `known`.
     extraRules: u64                         // Rules of `maps` past the usual ones.
     pending:    Array!{String}              // Sites whose index is being built.
     cycles:     u64                         // Arcs refused because they come back to a pending site.
@@ -461,6 +511,14 @@ impl Indexer
         if .cycles == cycles
         {
             .known.add(key, result)
+        }
+        else
+        {
+            .cycleNodes += .indices[result].nodes.count
+            if .cycleNodes > MaxCycleNodes
+            {
+                fail limitError("USD prim <%> is in too many arcs that lead back to where they start", path)
+            }
         }
 
         return result
@@ -871,6 +929,7 @@ impl Indexer
            not isClassArc(site.kind) and
            not .layers.stacks[site.stack].relocates.isConcerned(site.path)
         {
+            index.emptySites.add(EmptySite{site.stack, site.path})
             return false
         }
 
@@ -1016,7 +1075,7 @@ impl Indexer
             // The class may be the same site, reached through an arc inside the layer stack. Its
             // opinions count once, but it still has to reach the stacks further out.
             let image = index.nodes.count
-            discard try .addSite(index, site, withAncestors: path == class.path)
+            discard try .addSite(index, site, withAncestors: path != class.path or stack != class.stack)
             if stack == class.stack and path == class.path
             {
                 index.nodes[image].specs.clear()

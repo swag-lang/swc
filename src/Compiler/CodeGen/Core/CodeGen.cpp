@@ -1310,9 +1310,23 @@ Result CodeGen::emitLifecycleAction(const SymbolFunction& calledFunction, const 
 
 Result CodeGen::emitLifecycle(const TypeRef typeRef, const LifecycleKind lifecycleKind, const MicroReg addressReg)
 {
-    if (hasLifecycle(typeRef, lifecycleKind))
-        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(*this, addressReg, typeMgr().get(typeRef).sizeOf(ctx()), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Lifecycle)));
+    if (!hasLifecycle(typeRef, lifecycleKind))
+        return emitLifecycleRec(*this, typeRef, lifecycleKind, addressReg);
 
+    // An 'opDrop' may stop the threads still working in the value, which end their own borrows of
+    // its fields. The storage dies only when it returns, so that is when no borrow may remain. The
+    // writes it makes meanwhile carry their own checks.
+    const uint64_t sizeInBytes = typeMgr().get(typeRef).sizeOf(ctx());
+    const uint8_t  writeClass  = MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Lifecycle);
+    if (lifecycleKind == LifecycleKind::Drop)
+    {
+        const MicroReg stableAddressReg = nextVirtualIntRegister();
+        builder().emitLoadRegReg(stableAddressReg, addressReg, MicroOpBits::B64);
+        SWC_RESULT(emitLifecycleRec(*this, typeRef, lifecycleKind, addressReg));
+        return CodeGenSafety::emitValueBorrowWrite(*this, stableAddressReg, sizeInBytes, writeClass);
+    }
+
+    SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(*this, addressReg, sizeInBytes, writeClass));
     return emitLifecycleRec(*this, typeRef, lifecycleKind, addressReg);
 }
 

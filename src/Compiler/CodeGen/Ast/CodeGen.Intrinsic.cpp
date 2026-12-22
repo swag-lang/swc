@@ -348,17 +348,15 @@ namespace
         if (!addressReg.isValid())
             return Result::Continue;
 
-        if (checksDrop)
+        // The drop of a value with a lifecycle checks the storage itself. Any other one only ends it.
+        if (!hasLifecycle)
         {
             const uint64_t elementSize = codeGen.typeMgr().get(targetTypeRef).sizeOf(codeGen.ctx());
+            const uint8_t  writeClass  = MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic);
             if (countRef.isValid())
-                SWC_RESULT(CodeGenSafety::emitValueBorrowWriteElements(codeGen, addressReg, materializeIntrinsicLifecycleCountReg(codeGen, countRef), elementSize, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
-            else
-                SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, addressReg, elementSize, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
+                return CodeGenSafety::emitValueBorrowWriteElements(codeGen, addressReg, materializeIntrinsicLifecycleCountReg(codeGen, countRef), elementSize, writeClass);
+            return CodeGenSafety::emitValueBorrowWrite(codeGen, addressReg, elementSize, writeClass);
         }
-
-        if (!hasLifecycle)
-            return Result::Continue;
 
         // Under lifecycle safety, 'Swag.drop' poisons the dropped storage: the caller is
         // expected to re-initialize or overwrite it before any further use.

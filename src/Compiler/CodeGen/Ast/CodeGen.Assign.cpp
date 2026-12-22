@@ -482,11 +482,30 @@ namespace
         return codeGen.sema().isLValue(codeGen.node(rightRef));
     }
 
+    // Whether replacing the target runs a destructor first. Its drop then checks the storage once
+    // the destructor returns, which is also when the new value is written.
+    bool dropsAssignTarget(CodeGen& codeGen, const AssignTarget& target)
+    {
+        if (!target.opTypeRef.isValid())
+            return false;
+        const TypeInfo& targetType = codeGen.typeMgr().get(target.opTypeRef);
+        return (targetType.isStructOrAggregateStruct() || targetType.isArray()) && codeGen.hasLifecycle(target.opTypeRef, CodeGen::LifecycleKind::Drop);
+    }
+
+    Result emitTargetBorrowCheck(CodeGen& codeGen, const AssignTarget& target, AstNodeRef leftRef)
+    {
+        if (!target.payload.isAddress() || CodeGenSafety::isUnborrowableLocalWrite(codeGen, leftRef) || CodeGenSafety::isCheckedReturnStorageWrite(codeGen, leftRef))
+            return Result::Continue;
+        return CodeGenSafety::emitValueBorrowWrite(codeGen, target.payload.reg, codeGen.typeMgr().get(target.typeRef).sizeOf(codeGen.ctx()), CodeGenSafety::borrowWriteClassOfTarget(codeGen, leftRef));
+    }
+
     Result emitAssignLifecycle(CodeGen& codeGen, AstNodeRef leftRef, const CodeGenNodePayload& originalRightPayload, TypeRef rightTypeRef, TypeRef originalRightTypeRef, TokenId assignOp, AstModifierFlags modifierFlags, AstNodeRef rightRef)
     {
-        const AssignEncodeContext encodeCtx = buildAssignEncodeContext(codeGen, leftRef, originalRightPayload, rightTypeRef, assignOp);
-        if (encodeCtx.target.payload.isAddress() && !CodeGenSafety::isUnborrowableLocalWrite(codeGen, leftRef) && !CodeGenSafety::isCheckedReturnStorageWrite(codeGen, leftRef))
-            SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, encodeCtx.target.payload.reg, codeGen.typeMgr().get(encodeCtx.target.typeRef).sizeOf(codeGen.ctx()), CodeGenSafety::borrowWriteClassOfTarget(codeGen, leftRef)));
+        const AssignEncodeContext encodeCtx      = buildAssignEncodeContext(codeGen, leftRef, originalRightPayload, rightTypeRef, assignOp);
+        const bool                skipTargetDrop = modifierFlags.hasAny({AstModifierFlagsE::NoDrop, AstModifierFlagsE::FirstInit, AstModifierFlagsE::Relocate});
+        const bool                hasTargetDrop  = !skipTargetDrop && assignOp == TokenId::SymEqual && dropsAssignTarget(codeGen, encodeCtx.target);
+        if (!hasTargetDrop)
+            SWC_RESULT(emitTargetBorrowCheck(codeGen, encodeCtx.target, leftRef));
 
         if (assignOp != TokenId::SymEqual)
             return emitAssignEncoded(codeGen, encodeCtx, assignOp);
@@ -497,16 +516,14 @@ namespace
         if (!targetType.isStructOrAggregateStruct() && !targetType.isArray())
             return emitAssignEncoded(codeGen, encodeCtx, assignOp);
 
-        const bool isMove         = modifierFlags.hasAny({AstModifierFlagsE::Move, AstModifierFlagsE::Relocate});
-        const bool isRelocate     = modifierFlags.has(AstModifierFlagsE::Relocate);
-        const bool skipTargetDrop = modifierFlags.has(AstModifierFlagsE::NoDrop) || modifierFlags.has(AstModifierFlagsE::FirstInit) || isRelocate;
+        const bool isMove     = modifierFlags.hasAny({AstModifierFlagsE::Move, AstModifierFlagsE::Relocate});
+        const bool isRelocate = modifierFlags.has(AstModifierFlagsE::Relocate);
 
         const SymbolVariable* sourceStorage  = originalRightPayload.runtimeStorageSym ? originalRightPayload.runtimeStorageSym : codeGen.runtimeStorageSymbol(rightRef);
         const bool            ownedRValue    = originalRightPayload.isAddress() && (CodeGenFunctionHelpers::isFreshAggregateLiteral(codeGen, rightRef) || CodeGenFunctionHelpers::isOwnedCallResult(codeGen, rightRef));
         const bool            movesTemporary = originalRightPayload.ownsValue || (sourceStorage && codeGen.hasTemporaryDrop(*sourceStorage)) || ownedRValue;
 
         const CodeGen::LifecycleKind postKind         = isMove || movesTemporary ? CodeGen::LifecycleKind::PostMove : CodeGen::LifecycleKind::PostCopy;
-        const bool                   hasTargetDrop    = !skipTargetDrop && codeGen.hasLifecycle(encodeCtx.target.opTypeRef, CodeGen::LifecycleKind::Drop);
         const bool                   hasPostLifecycle = codeGen.hasLifecycle(encodeCtx.target.opTypeRef, postKind);
 
         const bool canTouchSource   = isMove && originalRightPayload.isAddress() && canReinitializeMoveSource(codeGen, rightRef, originalRightTypeRef);
@@ -671,9 +688,10 @@ namespace
     // Named sources were copied into the snapshot before any target changed.
     Result emitAssignDestructuringField(CodeGen& codeGen, AstNodeRef leftRef, const CodeGenNodePayload& fieldPayload, TypeRef fieldTypeRef, CodeGen::LifecycleKind postKind, AstModifierFlags modifiers)
     {
-        AssignEncodeContext encodeCtx = buildAssignEncodeContext(codeGen, leftRef, fieldPayload, fieldTypeRef, TokenId::SymEqual);
-        if (encodeCtx.target.payload.isAddress() && !CodeGenSafety::isUnborrowableLocalWrite(codeGen, leftRef) && !CodeGenSafety::isCheckedReturnStorageWrite(codeGen, leftRef))
-            SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, encodeCtx.target.payload.reg, codeGen.typeMgr().get(encodeCtx.target.typeRef).sizeOf(codeGen.ctx()), CodeGenSafety::borrowWriteClassOfTarget(codeGen, leftRef)));
+        AssignEncodeContext encodeCtx     = buildAssignEncodeContext(codeGen, leftRef, fieldPayload, fieldTypeRef, TokenId::SymEqual);
+        const bool          hasTargetDrop = !modifiers.hasAny({AstModifierFlagsE::NoDrop, AstModifierFlagsE::Relocate}) && dropsAssignTarget(codeGen, encodeCtx.target);
+        if (!hasTargetDrop)
+            SWC_RESULT(emitTargetBorrowCheck(codeGen, encodeCtx.target, leftRef));
 
         const TypeInfo& targetType   = codeGen.typeMgr().get(encodeCtx.target.opTypeRef);
         const TypeInfo& sourceType   = codeGen.typeMgr().get(fieldTypeRef);
@@ -681,7 +699,6 @@ namespace
         if (!targetType.isStructOrAggregateStruct() && !targetType.isArray())
             return emitAssignEncoded(codeGen, encodeCtx, TokenId::SymEqual);
 
-        const bool hasTargetDrop    = !modifiers.hasAny({AstModifierFlagsE::NoDrop, AstModifierFlagsE::Relocate}) && codeGen.hasLifecycle(encodeCtx.target.opTypeRef, CodeGen::LifecycleKind::Drop);
         const bool hasPostLifecycle = codeGen.hasLifecycle(encodeCtx.target.opTypeRef, postKind);
         if (!hasTargetDrop && !hasPostLifecycle && !remapsFields)
             return emitAssignEncoded(codeGen, encodeCtx, TokenId::SymEqual);

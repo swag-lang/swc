@@ -144,7 +144,6 @@ struct ViewerPluginHost
     infoParent:      *Wnd
     commandParent:   *Wnd
     sourceFileName:  string
-    sourceContent:   maybe *const Array!{u8}
     pluginIcon:      Icon
     hostServices:    Viewer.HostServices
     window:          maybe *ViewerWindow
@@ -337,16 +336,6 @@ impl Viewer.Host for ViewerPluginHost
     mtd impl application()->*Application => .documentParent.app()
     mtd impl contentParent()->*Wnd       => .documentParent
     mtd impl fileName()->string          => .sourceFileName
-
-    mtd impl contentBytes()->maybe [..] const u8
-    {
-        if let source = .sourceContent
-        {
-            return source.toSlice()
-        }
-
-        return null
-    }
 
     mtd impl icon()->Icon => .pluginIcon
     mtd impl services()->Viewer.HostServices => .hostServices

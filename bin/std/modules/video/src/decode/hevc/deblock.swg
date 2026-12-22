@@ -128,7 +128,6 @@ private struct DeblockContext
 {
     decoder:   *Decoder
     vertical:  bool
-    stepX:     u32
     stepY:     u32
     bandCount: u32
     laneCount: u32
@@ -173,30 +172,14 @@ impl Decoder
         let sps   = unwrap .activeSps
         let first = row << sps.ctbLog2Size
         let end   = Math.min(first + sps.ctbSize, sps.height)
-        var y     = first
-        while y < end
+        for vertical in [true, false]
         {
-            var x = 0_u32
-            while x < sps.width
+            var y = first
+            while y < end
             {
-                .filterBlockEdge(cast(s32, x), cast(s32, y), true)
-                x += 8
+                .filterBlockRow(y, vertical)
+                y += vertical ? 4 : 8
             }
-
-            y += 4
-        }
-
-        y = first
-        while y < end
-        {
-            var x = 0_u32
-            while x < sps.width
-            {
-                .filterBlockEdge(cast(s32, x), cast(s32, y), false)
-                x += 4
-            }
-
-            y += 8
         }
     }
 
@@ -204,29 +187,19 @@ impl Decoder
     private mtd filterEdges(vertical: bool)
     {
         let sps       = unwrap .activeSps
-        let stepX     = vertical ? 8_u32 : 4_u32
         let stepY     = vertical ? 4_u32 : 8_u32
         let bandCount = (sps.height + stepY - 1) / stepY
         let laneCount = Math.min(Swag.workerCount(), DeblockLanes, bandCount)
 
         if laneCount > 1
         {
-            var context = DeblockContext{me, vertical, stepX, stepY, bandCount, laneCount}
+            var context = DeblockContext{me, vertical, stepY, bandCount, laneCount}
             parallel for |ref context| parIndex in cast(u64, laneCount)
             {
-                let index = cast(u32, parIndex)
-                let width = context.decoder.activeSps!.width
-                var band  = index
+                var band = cast(u32, parIndex)
                 while band < context.bandCount
                 {
-                    let y = band * context.stepY
-                    var x = 0_u32
-                    while x < width
-                    {
-                        context.decoder.filterBlockEdge(cast(s32, x), cast(s32, y), context.vertical)
-                        x += context.stepX
-                    }
-
+                    context.decoder.filterBlockRow(band * context.stepY, context.vertical)
                     band += context.laneCount
                 }
             }
@@ -234,45 +207,61 @@ impl Decoder
             return
         }
 
-        var y = 0_u32
-        while y < sps.height
+        for band in bandCount
         {
-            var x = 0_u32
-            while x < sps.width
-            {
-                .filterBlockEdge(cast(s32, x), cast(s32, y), vertical)
-                x += stepX
-            }
-
-            y += stepY
+            .filterBlockRow(band * stepY, vertical)
         }
     }
 
-    // Filters the leading edge of one four-sample block, when it carries one.
+    // Filters the leading edges of one row of four-sample blocks.
     //
-    // Most blocks carry none, so the test for one is inlined in the loops that scan the picture.
-    #[Swag.Inline]
-    private mtd filterBlockEdge(x, y: s32, vertical: bool)
+    // Most blocks carry none, so eight flags are tested at once. Vertical edges only filter on the
+    // eight-sample grid, which is every other block.
+    private mtd filterBlockRow(y: u32, vertical: bool)
     {
-        if vertical and not x
-        {
-            return
-        }
-
         if not vertical and not y
         {
             return
         }
 
-        let index = .blockIndex(x, y)
-        let flags = .edgeFlags[index]
-        let mask  = vertical ? EdgeTransformLeft | EdgePredictionLeft : EdgeTransformTop | EdgePredictionTop
-        if (flags & mask) == 0
-        {
-            return
-        }
+        const LeftEdges = 0x0005_0005_0005_0005_u64
+        const TopEdges  = 0x0A0A_0A0A_0A0A_0A0A_u64
+        #assert(LeftEdges & 0xFF == EdgeTransformLeft | EdgePredictionLeft)
+        #assert(TopEdges & 0xFF == EdgeTransformTop | EdgePredictionTop)
 
-        .filterFlaggedEdge(x, y, vertical, index, flags)
+        let origin = .blockIndex(0, cast(s32, y))
+        let flags  = .edgeFlags.storage() + origin
+        let mask   = vertical ? LeftEdges : TopEdges
+        let width  = cast(u64, .gridWidth)
+        var column = 0_u64
+        while column < width
+        {
+            var edges = 0_u64
+            if column + 8 <= width
+            {
+                edges = cast([*] const u64, flags + column)[0]
+            }
+            else
+            {
+                Memory.copy(ref edges, flags + column, width - column)
+            }
+
+            edges &= mask
+            if vertical and not column
+            {
+                edges &= ~0xFF_u64
+            }
+
+            while edges
+            {
+                let offset = Swag.trailingZeros(edges) / 8
+                let block  = column + offset
+                edges &= ~(0xFF_u64 << (offset * 8))
+                .filterFlaggedEdge(cast(s32, block << MinBlockLog2), cast(s32, y), vertical, origin + block, flags[block])
+            }
+
+            column += 8
+        }
     }
 
     // Filters an edge the block flags carry, when the filter may cross it and has a strength.
@@ -281,7 +270,10 @@ impl Decoder
         let sps = unwrap .activeSps
         let xP  = vertical ? x - 1 : x
         let yP  = vertical ? y : y - 1
-        if not .filterAcrossAllowed(x, y, xP, yP)
+
+        // An edge inside a coding tree block separates samples of one slice and one tile.
+        let isOuter = (cast(u32, (vertical ? x : y)) & (sps.ctbSize - 1)) == 0
+        if isOuter and not .filterAcrossAllowed(x, y, xP, yP)
         {
             return
         }
@@ -360,7 +352,15 @@ impl Decoder
             return 1
         }
 
-        return .motionDiffers(ref .motion[indexQ], ref .motion[indexP]) ? 1_u32 : 0_u32
+        // Blocks of one prediction unit share its whole record, which settles most of the others.
+        let motionQ = ref .motion[indexQ]
+        let motionP = ref .motion[indexP]
+        if motionQ.isSame(motionP)
+        {
+            return 0
+        }
+
+        return .motionDiffers(motionQ, motionP) ? 1_u32 : 0_u32
     }
 
     // Reports whether two prediction blocks differ enough for the edge between them to be

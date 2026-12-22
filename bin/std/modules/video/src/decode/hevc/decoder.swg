@@ -47,6 +47,19 @@ struct PuMotion
     predFlags: u8     // Bit 0 for list 0, bit 1 for list 1.
 }
 
+impl PuMotion
+{
+    // Reports whether two records are identical, including what their unused list holds.
+    #[Swag.Inline]
+    mtd const isSame(other: *const PuMotion)->bool
+    {
+        #assert(#sizeof(.mv) == #sizeof(u64) and #sizeof(.refIdx) == #sizeof(u16))
+        return cast([*] const u64, ref .mv)[0] == cast([*] const u64, ref other.mv)[0] and
+               cast([*] const u16, ref .refIdx)[0] == cast([*] const u16, ref other.refIdx)[0] and
+               .predFlags == other.predFlags
+    }
+}
+
 // The reference pictures one slice predicts from, resolved to entries of the decoded picture
 // buffer, clause 8.3.4.
 struct RefPicList
@@ -466,29 +479,27 @@ impl Decoder
     // Builds the z-scan order array of clause 6.5.2.
     private mtd buildZScan(sps: *const Sps)
     {
+        // The order inside a coding tree block interleaves the bits of both coordinates, so each
+        // one contributes on its own.
         let depth = sps.ctbLog2Size - MinBlockLog2
+        let side  = 1_u32 << depth
+        var spread: [1 << (MaxCtbLog2SizeY - MinBlockLog2)] u32
+        for position in side
+        {
+            for bit in depth
+            {
+                spread[position] |= ((position >> bit) & 1) << (2 * bit)
+            }
+        }
+
         for y in .gridHeight
         {
+            let line   = .zScan.storage() + cast(u64, y) * cast(u64, .gridWidth)
+            let ctbRow = (y >> depth) * sps.widthInCtbs
+            let rowZ   = 2 * spread[y & (side - 1)]
             for x in .gridWidth
             {
-                let ctbX    = (x << MinBlockLog2) >> sps.ctbLog2Size
-                let ctbY    = (y << MinBlockLog2) >> sps.ctbLog2Size
-                var address = .ctbRsToTs[ctbY * sps.widthInCtbs + ctbX] << (depth * 2)
-                for bit in depth
-                {
-                    let mask = 1_u32 << bit
-                    if mask & x
-                    {
-                        address += mask * mask
-                    }
-
-                    if mask & y
-                    {
-                        address += 2 * mask * mask
-                    }
-                }
-
-                .zScan[cast(u64, y) * cast(u64, .gridWidth) + cast(u64, x)] = address
+                line[x] = (.ctbRsToTs[ctbRow + (x >> depth)] << (depth * 2)) + rowZ + spread[x & (side - 1)]
             }
         }
     }

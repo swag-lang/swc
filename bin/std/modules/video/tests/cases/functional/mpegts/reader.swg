@@ -451,7 +451,7 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
 {
     var bytes = fixtureBytes(AvcName)
     retypeTrack(ref bytes, PicturePid, 0x02)
-    requireOpenError(ref bytes, "MPEG transport stream carries MPEG-1 or MPEG-2 video, which is not supported")
+    requireOpenError(ref bytes, "MPEG transport stream program has no coded picture")
     retypeTrack(ref bytes, PicturePid, 0xEA)
     requireOpenError(ref bytes, "MPEG transport stream carries pictures in an unsupported video codec")
 

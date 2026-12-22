@@ -173,18 +173,15 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 - Done when: the combined call survives repeated runs from the maximized mixed-DPI state with a
   regression test at the owning boundary, or the current `Surface` is shown not to reproduce it.
 
-### app.capture.021 — Move remaining capture export work off the interface thread
+### app.capture.021 — Encode the linked pictures of the in-place editor off the interface thread
 
-- Evidence: video exports with unannotated source pixels now use one owned, cancellable worker
-  job for streaming copies, source-preserving trims and conversion; bulk library exports advance
-  only after publication. Still-image encoding and in-place saves also write on workers, and
-  replacing an existing linked image commits its up-to-date state after success. Composition and
-  timed exports that need the editor renderer still run on the interface thread.
-- Next: move renderer-independent image composition and timed animation work into owned jobs;
-  then find a bounded handoff for renderer-bound video frames. Preserve save order and failure
-  reports, including when the editor closes immediately.
-- Done when: these paths leave the interface responsive and cancel, failure and window-close
-  release each result without disturbing save ordering.
+- Evidence: every other export runs on a worker, private captures included. The in-place editor
+  still encodes and writes a linked picture on the interface thread, because its window closes
+  right after the save and would wait for its own worker.
+- Next: hand the composed picture to the main window's image writes, which outlive the in-place
+  editor, and report its result there.
+- Done when: saving a full-screen capture in place closes the editor without waiting for the
+  encoder, and a failed write is still reported.
 - Related: app.capture.025, app.capture.037, language.parallelism.001
 
 ### app.capture.025 — Capture image chunks have no measured alternative to deflate

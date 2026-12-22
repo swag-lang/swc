@@ -16,6 +16,9 @@ var g_ExplorerReadsFreeSpace = true
 
 const SortOptions = [ViewerCommands.SortName, ViewerCommands.SortType, ViewerCommands.SortSize,
                      ViewerCommands.SortModified]
+
+// The orders only the listing of an archive offers.
+const ArchiveSortOptions = [ViewerCommands.SortPacked, ViewerCommands.SortMethod, ViewerCommands.SortPermissions]
 enum ExplorerKindFilter { All, Videos, Images, Audio, Documents, Subtitles, Archives, Folders }
 enum ExplorerArtworkSource { Online, Local }
 const ExplorerModeValues:          [6] ExplorerMode          = [.Names, .Details, .Small, .Medium, .Large, .Auto]
@@ -270,6 +273,7 @@ struct Explorer
     columns:               ExplorerColumns
     shownColumns:          Array!{u32}     // The `ExplorerColumn` of each header column, in order.
     columnWidths:          [10] f32        // What each column was last given, kept while it is hidden.
+    archiveColumnWidths:   [6] f32         // What the reader gave each archive column; zero follows the page.
     kindFilter:            ExplorerKindFilter
     additionalKindFilters: u32     // Other file kinds included with `kindFilter`.
     filterCriteriaValid:   bool                  = true
@@ -372,18 +376,21 @@ impl Explorer
             .padding.z   = ExplorerGrid.CellInset
             .ruleInset   = ExplorerGrid.CellInset
             .itemPadding = ExplorerGrid.ArchiveCellInset
-            .updateFlags(remove: .Separators)
-            let text    = appStrings()
-            let archive = Viewers.Archive.texts()
-            .addColumn(text.explore_Name)
-            .addColumn(archive.ui_ColPackedBytes, align: .Right).isClickable = false
-            .addColumn(archive.ui_ColRawBytes, align: .Right)
-            .addColumn(text.explore_Modified, align: .Right)
-            .addColumn(archive.ui_ColMethod).isClickable   = false
-            .addColumn(archive.ui_Permissions).isClickable = false
-            .sigColumnClicked += func|result|(_, column)
+            for column in ArchiveColumnValues
             {
+                let right = column == .Packed or column == .Size or column == .Modified
+                .addColumn(archiveColumnTitle(column), align: right ? .Right : .Left)
+            }
+
+            .sigColumnClicked += func|result|(_, position)
+            {
+                let column = cast(u32, ArchiveColumnValues[position])
                 result.sortBy(column, result.sortColumn == column and not result.descending)
+            }
+
+            .sigLayoutChanged += func|result|(_)
+            {
+                result.grid.adoptArchiveColumns()
             }
 
             .hide()
@@ -508,6 +515,8 @@ impl Explorer
                     result.lastGridScroll = position
                 }
 
+                result.archiveHeader.scrollPos.x = position.x
+                result.archiveHeader.invalidate()
                 result.prioritizeVisible()
             }
         }
@@ -836,6 +845,12 @@ impl Explorer
             page.addChoice(sortCommandName(column), .sortColumn == column, func|window, id|() { window.sendCommandEvent(id) })
         }
 
+        for id in ArchiveSortOptions where .listing.isArchive
+        {
+            let column = sortColumnOf(id)
+            page.addChoice(sortCommandName(column), .sortColumn == column, func|window, id|() { window.sendCommandEvent(id) })
+        }
+
         page.addToggle(appStrings().cmd_SortDescending,
                        .descending,
                        func|window|(descending)
@@ -845,7 +860,7 @@ impl Explorer
                        icon: .theme().icon(.ChevronDown, themeRowIconSize(.themeMetrics())))
     }
 
-    mtd sortLabel()->string => explorerColumnTitle(ExplorerColumnValues[.sortColumn])
+    mtd sortLabel()->string => explorerColumnTitle(SortColumnValues[.sortColumn])
 
     mtd sortDirectionIcon()->Icon => .theme().icon(.descending ? .ChevronDown : .ChevronUp, .themeMetrics().chevron_Size)
 
@@ -892,13 +907,13 @@ impl Explorer
 
         page.addCommand(ViewerCommands.ThumbnailCaptions, .window)
 
-        if .showsColumns()
+        if .resizesColumns()
         {
             page.addLink(text.explore_Columns,
                          "",
                          func|view = me|(choices)
                          {
-                             for id in ViewerCommands.Columns
+                             for id in ViewerCommands.Columns where view.showsColumns()
                              {
                                  choices.addCommand(id, view.window)
                              }
@@ -919,6 +934,9 @@ impl Explorer
     // Reports whether the page lists files in columns the reader can choose. The listing of an
     // archive has columns of its own.
     mtd showsColumns()->bool => .mode == .Details and not .listing.isArchive
+
+    // Reports whether the page lists files in columns the reader can resize.
+    mtd resizesColumns()->bool => .mode == .Details
 
     mtd setTileCaption(show: bool)
     {
@@ -1140,7 +1158,10 @@ impl Explorer
 
         .sortOrder.sort(func|explorer, column, descending|(first, second)->s32
         {
-            return explorer.entries[first].compareForSort(ref explorer.entries[second], column, descending)
+            return explorer.entries[first].compareForSort(ref explorer.entries[second],
+                                                          column,
+                                                          descending,
+                                                          ref explorer.listing.archive)
         })
     }
 
@@ -1153,13 +1174,10 @@ impl Explorer
             .list.header.setSortIndicator(cast(u32, position), direction)
         }
 
-        if .sortColumn < .archiveHeader.items.count and .archiveHeader.itemAt(.sortColumn).isClickable
+        .archiveHeader.clearSortIndicator()
+        for column, position in ArchiveColumnValues where cast(u32, column) == .sortColumn
         {
-            .archiveHeader.setSortIndicator(.sortColumn, direction)
-        }
-        else
-        {
-            .archiveHeader.clearSortIndicator()
+            .archiveHeader.setSortIndicator(cast(u32, position), direction)
         }
     }
 
@@ -1630,13 +1648,11 @@ impl Explorer
             .list.header.itemAt(cast(u32, position)).name = explorerColumnTitle(ExplorerColumnValues[column])
         }
 
-        let archive = Viewers.Archive.texts()
-        .archiveHeader.itemAt(0).name = text.explore_Name
-        .archiveHeader.itemAt(1).name = archive.ui_ColPackedBytes
-        .archiveHeader.itemAt(2).name = archive.ui_ColRawBytes
-        .archiveHeader.itemAt(3).name = text.explore_Modified
-        .archiveHeader.itemAt(4).name = archive.ui_ColMethod
-        .archiveHeader.itemAt(5).name = archive.ui_Permissions
+        for column, position in ArchiveColumnValues
+        {
+            .archiveHeader.itemAt(cast(u32, position)).name = archiveColumnTitle(column)
+        }
+
         .archiveHeader.invalidate()
         .refreshQuietMenus()
     }
@@ -3272,6 +3288,17 @@ impl Explorer
     // Gives the Details listing the columns, and their widths, it starts with.
     mtd resetColumns()
     {
+        if .grid.rows
+        {
+            for index in .archiveColumnWidths.count
+            {
+                .archiveColumnWidths[index] = 0
+            }
+
+            .grid.refreshLayout()
+            return
+        }
+
         for column in ExplorerColumnValues
         {
             .columnWidths[cast(u32, column)] = explorerColumnWidth(column)
@@ -3288,6 +3315,12 @@ impl Explorer
     // others leave, and the others shrink together when they would leave it too little.
     mtd fitColumns()
     {
+        if .grid.rows
+        {
+            .grid.fillArchiveColumns()
+            return
+        }
+
         let header = .list.header
         let room   = .list.listView.paddedClientRect().width
         if room <= 0 or header.items.count == 0
@@ -3429,7 +3462,9 @@ impl Explorer
         .refreshQuietMenus()
 
         // Archive details keep their compression readings in a dedicated column.
+        // They scroll sideways once the reader makes them wider than the page.
         .grid.rows = mode == .Details and .listing.isArchive
+        .scroll.updateFlags(add: .grid.rows ? .None : .DisableHorizontal, remove: .grid.rows ? .DisableHorizontal : .None)
         .list.header.show(mode == .Details)
         .refreshListingVisibility()
         .applyLayout()
@@ -4436,6 +4471,12 @@ impl IWnd for Explorer
 
             .failure.hide()
             .listing = #move listing
+            if not .listing.isArchive and archiveColumnOnly(.sortColumn)
+            {
+                // The listing already stands by name, which these columns leave a folder.
+                .sortColumn = 0
+            }
+
             .forgetStaleVerification()
             .folder = .requestedFolder
             .listingMatchesRequest = true
@@ -4785,6 +4826,7 @@ struct ExplorerGrid
     nameTimer:       maybe *Timer
     nameScrolls:     [2] ExplorerNameScroll     // At most the hovered and selected titles.
     rows:            bool     // Whether the entries stand one per line, as an archive lists them.
+    fittingColumns:  bool     // Whether the page, not the reader, is giving the archive columns their widths.
     posters:         bool     // Whether the tiles stand upright, as the posters of a folder of films.
     tile:            Math.Point = {160, 142}
     board:           ExplorerBoard
@@ -4829,6 +4871,11 @@ impl ExplorerGrid
     const RowPitch         = 34.0
     const RatioWidth       = 64.0
     const ArchiveCellInset = 12.0
+
+    // The least a reader can leave an archive column: a glyph and a few letters of the name, or
+    // an ellipsized reading.
+    const ArchiveNameMinimum   = 96.0_f32
+    const ArchiveColumnMinimum = 48.0_f32
 
     // Reuses standard animated marks for every visible tile waiting for a final preview.
     mtd ensureSpinners(count: u64)
@@ -4901,7 +4948,19 @@ impl ExplorerGrid
             .columns = 1
             .cell    = Math.Point{Math.max(.clientRect().width - 2 * CellInset, 0), RowPitch}
             .fitArchiveColumns()
-            .explorer.scroll.setScrollSize(0, cast(f32, .explorer.shown.count) * RowPitch + 2 * CellInset)
+
+            // Rows are as wide as their columns, and the page scrolls only when they pass its edge.
+            let header   = .explorer.archiveHeader
+            let last     = cast(u32, header.items.count) - 1
+            let content  = header.itemPositionAt(last) + header.itemWidthAt(last) - header.padding.x
+            let overflow = content > .cell.x + 0.5
+            if overflow
+            {
+                .cell.x = content
+            }
+
+            .explorer.scroll.setScrollSize(overflow ? content + 2 * CellInset : 0,
+                                           cast(f32, .explorer.shown.count) * RowPitch + 2 * CellInset)
             .invalidate()
             return
         }
@@ -4942,24 +5001,99 @@ impl ExplorerGrid
         .startNameScroll()
     }
 
+    // Returns the width the archive columns share in the page, without the gaps between them.
+    private mtd archiveColumnRoom()->f32
+    {
+        let gaps = cast(f32, .explorer.archiveHeader.items.count - 1) * .themeMetrics().header_Separator
+        return Math.max(.clientRect().width - 2 * CellInset - gaps, 0)
+    }
+
+    // Gives each archive column the width the reader chose, or its share of the page.
     mtd fitArchiveColumns()
     {
         let header = .explorer.archiveHeader
-        let room   = Math.max(.cell.x - cast(f32, header.items.count - 1) * .themeMetrics().header_Separator, 0)
+        let room   = .archiveColumnRoom()
 
         // Keep the name and unpacked length first as the listing narrows. Information exposes
         // the member's complete metadata at any width.
-        let raw         = room >= 176 ? Math.clamp(Math.floor(room * 0.20), 88.0, 164.0) : 0
-        let date        = room >= 320 ? Math.clamp(Math.floor(room * 0.22), 112.0, 136.0) : 0
-        let packed      = room >= 480 ? Math.clamp(Math.floor(room * 0.23), 110.0, 164.0) : 0
-        let method      = room >= 712 ? 108.0 : 0
-        let permissions = room >= 832 ? 114.0 : 0
-        header.setItemWidth(0, room - packed - raw - date - method - permissions)
-        header.setItemWidth(1, packed)
-        header.setItemWidth(2, raw)
-        header.setItemWidth(3, date)
-        header.setItemWidth(4, method)
-        header.setItemWidth(5, permissions)
+        let raw:         f32     = room >= 176 ? Math.clamp(Math.floor(room * 0.20), 88.0, 164.0) : 0
+        let date:        f32     = room >= 320 ? Math.clamp(Math.floor(room * 0.22), 112.0, 136.0) : 0
+        let packed:      f32     = room >= 480 ? Math.clamp(Math.floor(room * 0.23), 110.0, 164.0) : 0
+        let method:      f32     = room >= 712 ? 108.0 : 0
+        let permissions: f32     = room >= 832 ? 114.0 : 0
+        let name = room - packed - raw - date - method - permissions
+        let shares:      [6] f32 = [name, packed, raw, date, method, permissions]
+
+        .fittingColumns = true
+        defer .fittingColumns = false
+        for share, index in shares
+        {
+            let position = cast(u32, index)
+            let chosen   = .explorer.archiveColumnWidths[index]
+            let width    = chosen > 0 ? chosen : share
+            let minimum  = index == 0 ? ArchiveNameMinimum : ArchiveColumnMinimum
+            header.setItemWidthLimits(position, minimum: Math.min(width, minimum))
+            header.setItemWidth(position, width)
+
+            // A column the page has no room for leaves no separator behind.
+            header.itemAt(position).isResizable = width > 0
+        }
+    }
+
+    // Keeps the widths a dragged separator leaves. Every visible column stops following the page,
+    // so the others hold their place under the pointer; the hidden ones still come back with room.
+    mtd adoptArchiveColumns()
+    {
+        if .fittingColumns
+        {
+            return
+        }
+
+        let header = .explorer.archiveHeader
+        for index in ArchiveColumnValues.count
+        {
+            let width = header.itemWidthAt(cast(u32, index))
+            if width > 0
+            {
+                .explorer.archiveColumnWidths[index] = width
+            }
+        }
+
+        .refreshLayout()
+    }
+
+    // Narrows or widens the visible archive columns so they exactly fill the page, as
+    // [[Explorer.fitColumns]] does for a folder.
+    mtd fillArchiveColumns()
+    {
+        let header = .explorer.archiveHeader
+        let room   = .archiveColumnRoom()
+        var others = 0.0_f32
+        for index in 1 until ArchiveColumnValues.count
+        {
+            others += header.itemWidthAt(cast(u32, index))
+        }
+
+        var scale = 1.0_f32
+        if others > 0 and room - others < Explorer.MinimumNameWidth
+        {
+            scale = Math.clamp((room - Explorer.MinimumNameWidth) / others, 0.5, 1)
+        }
+
+        var left = room
+        for index in 1 until ArchiveColumnValues.count
+        {
+            let width = header.itemWidthAt(cast(u32, index))
+            if width > 0
+            {
+                let fitted = Math.max(Math.floor(width * scale), ArchiveColumnMinimum)
+                .explorer.archiveColumnWidths[index] = fitted
+                left -= fitted
+            }
+        }
+
+        .explorer.archiveColumnWidths[0] = Math.max(left, ArchiveNameMinimum)
+        .refreshLayout()
     }
 
     // Lays one album out: its cover at the left, then at its right its title over its tracks, one
@@ -5843,11 +5977,11 @@ impl ExplorerGrid
         let reach = .rows ? .cell.y : place.height + (.board == .Album ? 0 : FileTile.captionHeight(me) + Gap)
         if top < .scrollPos.y
         {
-            .explorer.scroll.setScrollPos(0, top)
+            .explorer.scroll.setScrollPos(.scrollPos.x, top)
         }
         else if top + reach > .scrollPos.y + .clientRect().height
         {
-            .explorer.scroll.setScrollPos(0, top + reach - .clientRect().height)
+            .explorer.scroll.setScrollPos(.scrollPos.x, top + reach - .clientRect().height)
         }
 
         .startNameScroll()

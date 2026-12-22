@@ -2969,6 +2969,60 @@ otherwise identical stream at slice QP zero decodes that sample to 128.
 - `h264-pcm-deblock-qp.h264`, 1190 bytes, SHA-256 `16b1aa9117caf525e66f27273ced631471c756ca24ceb7acf6e164194c646cbd`.
 - `h264-pcm-deblock-qp.yuv`, 1536 bytes, SHA-256 `dd4fa30f75903e3f9a2463992ac2a3aadeb32b0cb7150fa6b6a5dac806fc9187`.
 
+### H.264 conformance streams
+
+The `jvt-*.h264` files are H.264 conformance bitstreams of the Joint Video Team, published for
+testing decoders against Rec. ITU-T H.264 and redistributed unmodified, except that those named
+`-start` stop after their first NAL units. They were fetched from the
+copy ChromiumOS keeps under `chromiumos-test-assets-public/tast/cros/video/test_vectors/h264/`.
+`conformance.swg` states the SHA-256 of all pictures of each stream, in display order, as planar
+eight-bit samples written by FFmpeg 6.1.1 (`ffmpeg -i <stream> -f rawvideo -`).
+
+| Local file | Conformance name | What it exercises | Size | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `jvt-sl1-sva-b.h264` | `SL1_SVA_B` | Direct quadrants beside smaller B partitions, 33 pictures | 11 373 | `47cdb0ded4dab7f41d8fdda4e76d7d01d38a5b58d8ac57e44e93b389bf107158` |
+| `jvt-hcafr1-hhi.h264` | `HCAFR1_HHI` | High profile intra with fall-back scaling lists, 10 pictures | 19 672 | `bc6b6fe1d3860c88eb6564125c20c3cd272240bf6a22b4fb93876c64cb1b6e83` |
+| `jvt-hcaff1-hhi.h264` | `HCAFF1_HHI` | Field pairs among frame-coded pictures with CABAC, 10 frames | 19 850 | `752efafeb176bbf622565e5b3853c82e35bb50143e7175239802576b18e9f22c` |
+| `jvt-hcamff1-hhi.h264` | `HCAMFF1_HHI` | Macroblock-adaptive frames with CABAC, 10 frames | 19 978 | `329608bd31d8f56a8250e69b17d2add59faeff86815d135761e227d491d774fc` |
+| `jvt-hpcvfl-brcm-a-start.h264` | `HPCVFL_BRCM_A` | Field pairs with CAVLC, first 3 frames | 29 319 | `a4e81e345d6f39e04006678c09da55fca76f01ba8c867d0692b2eaa49b56de8c` |
+| `jvt-capama3-sand-f-start.h264` | `CAPAMA3_Sand_F` | A field pair among adaptive frames, first 3 frames | 42 016 | `2374b2e61633ae10876b08990bebc6dd93b8d50394a3be55f2e4f3fe7eb30471` |
+| `jvt-ts-hcaff1-hhi.ts` | `HCAFF1_HHI` | The pictures of `jvt-hcaff1-hhi.h264` in a transport stream | 22,184 | `47b87cc00d9a023b856a0a0b87d5514786bc055f94470b55bc7409dfb5450906` |
+| `jvt-ts-capama3-sand-f-start.ts` | `CAPAMA3_Sand_F` | The pictures of `jvt-capama3-sand-f-start.h264` in a transport stream | 43,804 | `f5c41a179cd1fd19400cafdf387893b89574999a93a416787c78e363a4d42e46` |
+
+The two transport streams were written by a script for this repository. Each field or frame has its
+own PES packet, which starts with an access unit delimiter and states its time.
+
+`conformance.swg` checks one generated stream the same way. `ffmpeg-h264-default-scaling.h264` (1 692
+bytes, SHA-256 `c5f7f21fe93d8d7137444a48b1d976ccd51d007f2c7785fbf15fbeaa68db4565`) states its
+matrices in the picture set alone, whose absent lists then stand for the default ones:
+
+```bash
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=10 -frames:v 4 -pix_fmt yuv420p -c:v libx264 \
+    -x264-params threads=1:cqm=jvt:bframes=0 ffmpeg-h264-default-scaling.h264
+```
+
+Four more are the adaptive interlaced frames x264 writes, in the formats and with the tools the
+conformance streams above leave out. The last one codes noise as raw macroblocks:
+
+| Local file | Size | SHA-256 |
+| --- | --- | --- |
+| `ffmpeg-h264-mbaff-cavlc.h264` | 10 386 | `43c5bba8b60b87bf19e6df9afb9fa0ea88462b0ff9c36588ae7d1321ca11a06c` |
+| `ffmpeg-h264-mbaff-cabac-422.h264` | 12 178 | `a12adfde8cde5b9cc0b36099e69beb867cc14afae46c9419cc6a4facbf1e77c2` |
+| `ffmpeg-h264-mbaff-cabac-444.h264` | 8 602 | `2a725d444c8a651e71480648c6f138d0f1de9ba384d0755e8b7990a6fa0d2171` |
+| `ffmpeg-h264-mbaff-cabac-pcm.h264` | 5 399 | `9c2d088bb2c51a19b5e06883b78b8056e15ef68d92b7c5c758ee4fd87746cd61` |
+
+```bash
+encode() {
+    ffmpeg -f lavfi -i "$4" -frames:v $3 -pix_fmt $2 -c:v libx264 -x264-params "threads=1:$5" ffmpeg-h264-mbaff-$1.h264
+}
+moving="testsrc2=s=80x64:r=50,rotate=0.05*n:c=gray,tinterlace=interleave_top"
+noise="nullsrc=s=48x32:r=25,geq=lum='if(gt(X,15),random(1)*255,X+Y+N)':cb='if(gt(X,7),random(2)*255,128)':cr='if(gt(X,7),random(3)*255,128)'"
+encode cavlc yuv420p 8 "$moving" interlaced=1:cabac=0:direct=temporal:bframes=4:b-adapt=0:b-pyramid=normal:ref=4:slices=2:qp=28
+encode cabac-422 yuv422p 8 "$moving" interlaced=1:direct=spatial:bframes=3:b-adapt=0:ref=4:weightp=2:qp=28:constrained-intra=1
+encode cabac-444 yuv444p 6 "$moving" bff=1:direct=temporal:bframes=2:b-adapt=0:ref=3:qp=28
+encode cabac-pcm yuv420p 3 "$noise" interlaced=1:qp=1:subme=7:psy=0:bframes=0
+```
+
 ### MPEG transport streams
 
 FFmpeg 6.1.1 generated the `ffmpeg-ts-*` streams from its own synthetic sources. The `.sha256`
@@ -3003,3 +3057,66 @@ the same license as this repository.
 | `ffmpeg-ts-hevc-cra.sha256` | 768 | `9df9f99b59a9da6c15fea9cae9b6a515c288915224c03ffa8b143188588c2e0e` |
 | `ffmpeg-ts-two-programs.ts` | 13,160 | `94f7e215a95c1f0f3d64b01929540fa524059d1d789e60fa35e8794dc1da739a` |
 | `ffmpeg-ts-two-programs.sha256` | 320 | `3cf479e4c0c608f931b3b8c5457e511cc11555b81b1d45ca5fdd98a8a4c16c9a` |
+
+## MPEG-1 and MPEG-2 video
+
+The `generated-mpeg2-*.m2v` streams come from a random bitstream writer: it draws macroblock types,
+motion vectors, matrices, tables and coefficients within what ISO/IEC 13818-2 allows. No available
+encoder writes field pictures, dual-prime or 16x8 prediction, or concealment vectors. The
+`ffmpeg-*` files are FFmpeg 6.1.1 encodings of its `testsrc2` picture at 64x48 and 25 fps, with a
+440 Hz `sine` tone where they carry sound. Each `.sha256` file holds one digest a picture, of its
+three planes as `ffmpeg -flags bitexact -idct simple` decodes them.
+
+| Local file | What it exercises | Size | SHA-256 |
+| --- | --- | --- | --- |
+| `generated-mpeg2-fields.m2v` | Field pictures alone, 4:2:0, with an open group | 3,841 | `5605427a57768d19c3a4fe0cb2b51b1a4f12aff5ac6a3a384e8cbd871f72e888` |
+| `generated-mpeg2-frames.m2v` | Interlaced frame pictures alone, 4:2:0 | 3,770 | `bfc5368f3ac5aee82ff4a0d7856ad3677a4101bb46cfe5eb42b35932c5bf0f2f` |
+| `generated-mpeg2-422.m2v` | Frame and field pictures mixed, 4:2:2 | 5,625 | `6b3d35b16bd10e4e0d7eb8d805a292b50a821fd48f9332ac37c2337e4f6c2177` |
+| `generated-mpeg2-film.m2v` | A cadence of three and two fields | 2,494 | `a584ffd6c22e7250a26f2036354c71d113630d072cffac401b6bbe3320c34846` |
+| `ffmpeg-mpeg1.m1v` | `-c:v mpeg1video -g 9 -bf 2 -q:v 6` | 5,250 | `95d1f038534d502c702bd871fc7a812be5cc9a858f7f6291e24330982d39f12c` |
+| `ffmpeg-mpeg2.mkv` | `-c:v mpeg2video -g 9 -bf 2 -q:v 6` | 6,280 | `b9baed1ca5a75c4327512a86566b047f7408f43fdb549fa481a8abb552418918` |
+| `ffmpeg-mpeg2.mp4` | The pictures of `ffmpeg-mpeg2.mkv`, copied | 6,706 | `45d0d08a3f5d93942ca57ad70eabad3ef77c9c0c74ab79293ca45bd7d192a5fd` |
+| `ffmpeg-mpeg2-ac3.vob` | `-c:v mpeg2video -g 9 -bf 2 -q:v 8 -c:a ac3 -b:a 96k -f vob` | 18,432 | `ad899e3d69d0c3d8f60ed7a0be2c7c6a4fdf9d3436540a6a952bc22a042f62c7` |
+| `ffmpeg-mpeg1-mp3.mpg` | `-c:v mpeg1video -g 9 -bf 2 -q:v 8 -c:a libmp3lame -b:a 64k -f mpeg` | 14,336 | `1f356fc6e4474b8667d5803452521a657b1c7d49b5badf32b6fce52079642fa9` |
+| `ffmpeg-ts-mpeg2-ac3.ts` | The packets of `ffmpeg-mpeg2-ac3.vob`, `-map 0:v -map 0:a -c copy -bitexact -f mpegts` | 23,876 | `74f0a248ffbe3a30ad6705e050570de198528ee0c2207f4131b8eb09d4b1ebd3` |
+| `generated-ts-mpeg2-fields.ts` | `-fflags +genpts -r 25 -i generated-mpeg2-fields.m2v -c copy -f mpegts` | 7,520 | `0b14acdd9ff82a102003de861f97925f25ffe21b9ac6d56429f4d8400399107c` |
+| `ffmpeg-mpeg2-mp2.mkv` | The pictures of `ffmpeg-mpeg2.mkv` with `-f lavfi -i sine=440:r=48000:d=0.48 -c:v copy -c:a mp2 -b:a 64k -ac 1` | 10,481 | `1e61b2a1551e2362ba6ed86b60f7bd26e8fc584e8d134c81e614a9039612b507` |
+| `ffmpeg-mpeg2-mp2.ts` | The packets of `ffmpeg-mpeg2-mp2.mkv`, `-c copy` | 16,356 | `e8a2d33937b053d8f19383c560f3345831795840f067f8480404f87f177e78cf` |
+| `ffmpeg-mpeg2-mp2.vob` | The packets of `ffmpeg-mpeg2-mp2.mkv`, `-c copy` | 12,288 | `f72c4ac5d16bad224bcb2110f3c879d79f6a959d1012dd924ffb0f66ecfaaaa3` |
+| `ffmpeg-mpeg2-mp2.mpg` | The packets of `ffmpeg-mpeg2-mp2.mkv`, `-c copy` | 10,240 | `743f9a3b591c142357d2cd151dbf2f784b5788bf1579edd170ee6539e4873cba` |
+| `ffmpeg-mpeg2-mp2.mp4` | The packets of `ffmpeg-mpeg2-mp2.mkv`, `-c copy` | 11,263 | `303263ec51dfe9a56b3d859a005adbd4b7b8d87c258fcd24903a95499f46dcb0` |
+| `ffmpeg-mjpeg-mp2.avi` | Its sound with `testsrc2=s=64x48:r=25 -t 0.48 -c:v mjpeg -q:v 20` | 23,010 | `033c81106297a39f9255681c146c8e040a02603826e42f3280df9bf456122a77` |
+| `ffmpeg-mpeg2-mp2.pcm` | FFmpeg's decode of that sound, PCM16 | 46,080 | `1b63353e1df4d1b773bf8d4b51099ed0a3ac5f0f230f7addf386186670118985` |
+| `ffmpeg-mpeg2-pcm16-stereo.vob` | Six pictures of `ffmpeg-mpeg2.mkv` with 0.12 s of sines, `-c:a pcm_dvd -sample_fmt s16`, stereo | 26,624 | `a7256e25bce6d3d63baaa7bc061b71781e4bd8734a6e7486f99fdb573fff4d5d` |
+| `ffmpeg-mpeg2-pcm16-stereo.pcm` | FFmpeg's decode of that sound, PCM16 | 23,040 | `656e6454b7f0b94fa5d51e582b40de8a46d761c060d786fd4500bcee14521786` |
+| `ffmpeg-mpeg2-pcm24-stereo.vob` | Six pictures of `ffmpeg-mpeg2.mkv` with 0.12 s of sines, `-c:a pcm_dvd -sample_fmt s32`, stereo | 38,912 | `da3ec1c01e74846bbc5dbf1a7a83ce9efdae3083627e11ed1770a2cbbe7f65a0` |
+| `ffmpeg-mpeg2-pcm24-stereo.pcm` | FFmpeg's decode of that sound, PCM16 | 23,040 | `bc5162cc7e7ff5fb9745ca25b96ec8b02afb5bc13fd4d7128f15bac304366a13` |
+| `ffmpeg-mpeg2-pcm16-5.1.vob` | Six pictures of `ffmpeg-mpeg2.mkv` with 0.12 s of sines, `-c:a pcm_dvd -sample_fmt s16`, 5.1 | 73,728 | `532fd619e522d41e274a2d6ba31f61aa8f286b02e3bfeb3f0faa9f72a9240b64` |
+| `ffmpeg-mpeg2-pcm16-5.1.pcm` | FFmpeg's decode of that sound, PCM16 | 69,120 | `b2624abca831296e55f68e431c4491784e7f6cbb41d9baa67ea9d259039523c4` |
+
+All of them are synthetic and use the license of this repository.
+
+## Apple ProRes video
+
+The `generated-prores-*.mov` streams come from a random bitstream writer: it draws coefficients,
+quantisation matrices, quantisers, slice widths, slice header forms and alpha runs, with every
+coefficient sum inside the range of the transform. Their frames are progressive, top field first and
+bottom field first in turn. The `ffmpeg-prores-*` files are FFmpeg 6.1.1 encodings of its `testsrc2`
+picture at 25 fps.
+
+Each `.sha256` file holds one digest a picture, of its three planes as FFmpeg decodes them:
+little-endian 16-bit samples of 10 bits for 4:2:2 and 12 bits for 4:4:4. The frame without chroma has
+its chroma at 512 rather than at the 511 of FFmpeg. The `-alpha.sha256` files hold one digest a
+picture of the alpha the stream was made from, rounded to 8 bits.
+
+| Local file | What it holds | Size | SHA-256 |
+| --- | --- | --- | --- |
+| `ffmpeg-prores-422.mov` | `-c:v prores_ks -profile:v 2 -vendor apl0 -pix_fmt yuv422p10le`, 66x34, 4 frames | 7,586 | `cc611474a58b96e5a78d9d41d6cc4752895cdccf94311d31dff103e490672604` |
+| `ffmpeg-prores-422.mkv` | The same frames, copied: no atom header, and the profile in the private data | 7,386 | `ff066a4ee9a96c881b9736c4468eef800ea75b7e68ac5a2f56920f9d288c65fa` |
+| `ffmpeg-prores-pcm-96khz.mov` | The same frames, copied beside `sine=r=96000` in `pcm_s24le`: a version 2 sound description | 13,899 | `eb68ad07613046c856fcdba93d825c4bd40ae610aa0866ffbdc1a4c777e80760` |
+| `ffmpeg-prores-interlaced.mov` | `-vf setfield=bff -c:v prores_ks -flags:v +ildct -profile:v 3 -pix_fmt yuv422p10le`, 66x34, 3 frames | 9,283 | `96fd5c1a7d6fdb848114bab864b99b9b6f07ea656b87b327e4e9653e7ad091fe` |
+| `ffmpeg-prores-4444.mov` | `-c:v prores_ks -profile:v 4 -alpha_bits 16 -pix_fmt yuva444p10le`, 50x34, 3 frames whose alpha is a moving ramp | 29,791 | `6bce05826da267fe732748e92f4883839c8e4f132300c5bc56fc0a64aeac6871` |
+| `generated-prores-422.mov` | 54x37, 6 frames, one of them without chroma | 5,073 | `dda72ee7f8f77b41cfe7ddaa0381e849bcedab8fc4a72fa926260889cdc3449a` |
+| `generated-prores-4444.mov` | 41x30, 6 frames with 8-bit alpha | 3,830 | `894d4713b0f43eb6007dc5de29e42e29283cacba634832e9f26fd914e2ec0518` |
+
+All of them are synthetic and use the license of this repository.

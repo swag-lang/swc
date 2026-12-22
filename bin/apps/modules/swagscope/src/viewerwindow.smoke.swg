@@ -19,8 +19,8 @@ impl ViewerWindow
         .smokeSpecIndex = 0
         .smokeWaitSteps = 0
         .smokeFile.clear()
-        .smokeSelected  = false
-        .smokeRunning   = true
+        .smokeSelected = false
+        .smokeRunning  = true
 
         // A 10 ms cadence leaves the viewers' own 4-8 ms progressive timers a dispatch turn
         // between readiness checks instead of letting the review timer dominate a smoke loop.
@@ -165,6 +165,6 @@ impl ViewerWindow
         .smokeSpecIndex += 1
         .smokeWaitSteps = 0
         .smokeFile.clear()
-        .smokeSelected  = false
+        .smokeSelected = false
     }
 }

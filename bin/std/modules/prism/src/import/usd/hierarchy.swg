@@ -22,10 +22,12 @@ struct SceneReader
     private visibilities:     HashTable!{u32, u32}        // Sampler of each prim that shows and hides, for its next instances.
     domes:                    Array!{Dome}                // Dome lights found so far.
     private meshes:           HashTable!{String, u32}     // Meshes built so far, by `meshKey`.
+    private pointChannels:    HashTable!{u32, u32}        // Sampler of the target weights of each mesh with animated points.
     private displayMaterials: HashTable!{u32, u32}        // Materials of the gprims without one, by their traits.
     private unitNode:         u32 = NoNode                // Node that converts the units and the axes of the stage, or `NoNode`.
     private visits:           u64
     private depth:            u64     // Prims being visited, one inside the other.
+    stageCorners:             u64     // Face corners of the subdivided meshes of the stage, once counted.
     instanceCount:            u64     // Mesh instances placed so far, held under `ImportOptions.maxInstances`.
 }
 
@@ -228,12 +230,12 @@ impl SceneReader
         default:
             if isDrawable(typeName)
             {
-                if let points = builder.stage.prims[prim].property("points") where points.sampleCount() > 1
+                if let points = builder.stage.prims[prim].property("points") where points.sampleCount() > 1 and typeName != "Mesh"
                 {
                     builder.ignore("UsdGeomPointBased.points.timeSamples")
                 }
 
-                builder.scene.nodes[index].mesh = try .meshOf(prim)
+                .placeMesh(index, try .meshOf(prim))
             }
             else if let feature = ignoredSchema(typeName)
             {
@@ -377,6 +379,20 @@ impl SceneReader
         .channels.add(prim, #move added)
     }
 
+    // Gives `mesh` to node `index`, with the animation of its points.
+    mtd placeMesh(index, mesh: u32)
+    {
+        let node = ref .builder.scene.nodes[index]
+        node.mesh = mesh
+        if let sampler = .pointChannels.tryFind(mesh)
+        {
+            let clip = ref .animation.samplers[sampler.value]
+            node.weights.resize(clip.components)
+            sampleValues(clip, 0, node.weights.toSlice())
+            .animation.channels.add(AnimationChannel{index, .Weights, sampler.value})
+        }
+    }
+
     // Returns the mesh of the gprim `prim`, or `NoMesh` when it draws nothing. The instances of a
     // prototype share it.
     mtd meshOf(prim: u32)->u32 fail
@@ -390,9 +406,10 @@ impl SceneReader
         }
 
         var primitives: Array!{Primitive}
+        var clip:       AnimationSampler
         switch builder.stage.prims[source].typeName.toString()
         {
-        case "Mesh":   primitives = try .readMesh(source)
+        case "Mesh":   primitives = try .readMesh(source, ref clip)
         case "Points": primitives = try .readPoints(source)
         default:       primitives = try .readShape(source)
         }
@@ -403,6 +420,11 @@ impl SceneReader
         {
             result = cast(u32, builder.scene.meshes.count)
             builder.scene.meshes.add(Mesh{name: builder.nameOf(source), primitives: #move primitives})
+            if clip.components
+            {
+                .pointChannels.add(result, cast(u32, .animation.samplers.count))
+                .animation.samplers.add(#move clip)
+            }
         }
 
         .meshes.add(key, result)
@@ -424,6 +446,14 @@ impl SceneReader
         if prototype.typeName != element.typeName
         {
             return prim
+        }
+
+        for ref variant in .builder.variants
+        {
+            if variant.bindings.contains(prim) or variant.bindings.contains(element.prototype)
+            {
+                return prim
+            }
         }
 
         for ref property in element.properties where not isPlacing(property.name)
@@ -463,6 +493,17 @@ impl SceneReader
                 {
                     let bytes = property.value.bytes.toSlice()
                     result += Format.toString(" %=%:%", name, bytes.count, Hash.xxHash64(bytes))
+                }
+            }
+
+            for ref variant, index in builder.variants
+            {
+                if let changed = variant.bindings.tryFind(ancestor)
+                {
+                    for ref property in changed.value
+                    {
+                        result += Format.toString(" %:%=%", index, property.name, .targetsKey(property))
+                    }
                 }
             }
         }
@@ -515,7 +556,20 @@ impl SceneReader
             primitive.material = .displayMaterial(prim, primitive)
         }
 
-        let material = ref builder.scene.materials[primitive.material]
+        primitive.variants = bound.variants
+        for ref mapping in primitive.variants where mapping.material == NoMaterial
+        {
+            mapping.material = .displayMaterial(prim, primitive)
+        }
+
+        // The tangents follow the first look that reads them.
+        var reader = primitive.material
+        for ref mapping in primitive.variants where not builder.scene.materials[reader].readsTangentFrame()
+        {
+            reader = mapping.material
+        }
+
+        let material = ref builder.scene.materials[reader]
         if material.readsTangentFrame()
         {
             primitive.generateTangents(material.tangentTexCoord())

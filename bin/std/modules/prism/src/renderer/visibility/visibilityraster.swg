@@ -367,6 +367,7 @@ impl VisibilityRaster
         .buckets     = buckets
 
         let range = device.features().maxStorageBufferBytes
+
         // Every word table is padded to a whole Vector4 for its descriptor.
         let words = Math.max(.chunkWords.count, Math.max(.workWords.count, .maskedWords.count))
         if (words + 3) / 4 > range / #sizeof(Vector4) or

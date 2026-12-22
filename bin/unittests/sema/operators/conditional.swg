@@ -88,3 +88,50 @@ func semaTest007()
         return cast(u32, typed) + cast(u32, bare)
     }
 }
+
+func semaTest008()
+{
+    // Two array literals join with the element type a single literal holding their elements
+    // would have, whatever their order.
+    func joinsArrayLiterals(flag: bool, value: u8)
+    {
+        #assert(#typeof(flag ? [0_u16, 1] : [2_u16, 3]) == #type [2] u16)
+
+        let equal    = flag ? [0_u16, 1, 2] : [0_u16, 2, 3]
+        let promoted = flag ? [0_u8, 1] : [2_u16, 3]
+        let left     = flag ? [0_u8, 1] : [2, 3]
+        let right    = flag ? [2, 3] : [0_u8, 1]
+        let signs    = flag ? [-1_s8, 1] : [200_u8, 3]
+        let nested   = flag ? [[0_u8, 1], [2, 3]] : [[4_u8, 5], [6, 7]]
+        let chained  = flag ? (flag ? [0_u16, 1] : [0_u16, 2]) : [3_u16, 4]
+        let runtime  = flag ? [value, 1] : [value, 2]
+        let floats   = flag ? [1.0_f32, 2] : [3.0_f32, 4]
+        #assert(#typeof(equal) == #type [3] u16)
+        #assert(#typeof(promoted) == #type [2] u16)
+        #assert(#typeof(left) == #type [2] u8)
+        #assert(#typeof(right) == #type [2] u8)
+        #assert(#typeof(signs) == #type [2] s16)
+        #assert(#typeof(nested) == #type [2] [2] u8)
+        #assert(#typeof(chained) == #type [2] u16)
+        #assert(#typeof(runtime) == #type [2] u8)
+        #assert(#typeof(floats) == #type [2] f32)
+
+        // Untyped elements are wide enough for the values of both branches.
+        let untyped = flag ? [1, 2] : [3, 4]
+        let wide    = flag ? [1, 2] : [5000000000, 4]
+        #assert(#typeof(untyped) == #type [2] s32)
+        #assert(#typeof(wide) == #type [2] s64)
+
+        // A binding still decides.
+        let bound: [2] u8 = flag ? [1, 2] : [3, 4]
+        #assert(#typeof(bound) == #type [2] u8)
+
+        for element in flag ? [0_u8, 1] : [2_u8, 3]
+        {
+            #assert(#typeof(element) == u8)
+        }
+
+        const Selected = true ? [0_u8, 1] : [2_u16, 3]
+        #assert(#typeof(Selected) == #type [2] u16)
+    }
+}

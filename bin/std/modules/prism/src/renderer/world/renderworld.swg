@@ -71,15 +71,15 @@ internal impl WorldBox
 
         // Match the rounded products of forward.vert. Transforming the
         // center separately loses the low bits of thin, translated boxes.
-        let m  = transform.m
-        let lo = .center - .extent
-        let hi = .center + .extent
-        let x  = Vector3{m[0, 0], m[0, 1], m[0, 2]}
-        let y  = Vector3{m[1, 0], m[1, 1], m[1, 2]}
-        let z  = Vector3{m[2, 0], m[2, 1], m[2, 2]}
-        let t  = Vector3{m[3, 0], m[3, 1], m[3, 2]}
-        let low  = Vector3.min(x * lo.x, x * hi.x) + Vector3.min(y * lo.y, y * hi.y) + Vector3.min(z * lo.z, z * hi.z) + t
-        let high = Vector3.max(x * lo.x, x * hi.x) + Vector3.max(y * lo.y, y * hi.y) + Vector3.max(z * lo.z, z * hi.z) + t
+        let m      = transform.m
+        let lo     = .center - .extent
+        let hi     = .center + .extent
+        let x      = Vector3{m[0, 0], m[0, 1], m[0, 2]}
+        let y      = Vector3{m[1, 0], m[1, 1], m[1, 2]}
+        let z      = Vector3{m[2, 0], m[2, 1], m[2, 2]}
+        let t      = Vector3{m[3, 0], m[3, 1], m[3, 2]}
+        let low    = Vector3.min(x * lo.x, x * hi.x) + Vector3.min(y * lo.y, y * hi.y) + Vector3.min(z * lo.z, z * hi.z) + t
+        let high   = Vector3.max(x * lo.x, x * hi.x) + Vector3.max(y * lo.y, y * hi.y) + Vector3.max(z * lo.z, z * hi.z) + t
         let middle = low * 0.5 + high * 0.5
         return {middle, Vector3.max(middle - low, high - middle)}
     }
@@ -283,6 +283,8 @@ struct RenderWorld
     nodeReached:      Array!{bool}
     deformedNodes:    Array!{u32}      // Nodes whose instance is deformed.
     nodeShown:        Array!{bool}     // Whether the node and its ancestors are visible.
+    nodeRefreshes:    Array!{u64}      // Value of `refreshes` when each node was last placed.
+    refreshes:        u64              // Refreshes since the extraction.
 
     lights:           WorldLights         // Lights placed by nodes or added, see `lights.swg`.
     fogVolumes:       WorldFogVolumes     // Fog volumes added, see `fogvolumes.swg`.
@@ -330,6 +332,7 @@ impl RenderWorld
         .nodeWorlds.resize(nodeCount)
         .nodeReached.resize(nodeCount)
         .nodeShown.resize(nodeCount)
+        .nodeRefreshes.resize(nodeCount)
         .lights.nodeLights.resize(nodeCount)
         for ref parent in .nodeParents
         {
@@ -370,13 +373,15 @@ impl RenderWorld
     //
     // Only those instances are touched, so the cost follows the number of moved nodes, not the
     // size of the scene. A change of hierarchy, mesh or node count needs a new
-    // [[Prism.RenderWorld.extract]]. Returns the number of instances updated.
+    // [[Prism.RenderWorld.extract]]. Skins follow the refreshed joints wherever their node is, and
+    // changed morph weights apply to any node. Returns the number of instances updated.
     #[Swag.Discardable]
     mtd refresh(scene: *const Scene, nodes: [..] const u32)->u64
     {
         Swag.assert(scene.nodes.count == .nodeWorlds.count, "the scene is not the one extracted")
         var result:  u64
         var pending: Array!{u32}
+        .refreshes += 1
         for node in nodes where .nodeReached[node]
         {
             pending.add(node)
@@ -600,6 +605,8 @@ impl RenderWorld
         .nodeWorlds.clear()
         .nodeReached.clear()
         .nodeShown.clear()
+        .nodeRefreshes.clear()
+        .refreshes = 0
         .lights.clear()
         .fogVolumes.records.clear()
         .fogVolumes.generations.clear()
@@ -1010,8 +1017,9 @@ private impl RenderWorld
         let local  = node.localTransform()
         let world  = parent == NoNode ? local : local.multiplied(.nodeWorlds[parent])
         let shown  = node.visible and (parent == NoNode or .nodeShown[parent])
-        .nodeWorlds[index] = world
-        .nodeShown[index]  = shown
+        .nodeWorlds[index]    = world
+        .nodeShown[index]     = shown
+        .nodeRefreshes[index] = .refreshes
         .placeNodeLight(scene, index, world, shown)
         if node.mesh == NoMesh or node.mesh >= .meshBoxes.count
         {
@@ -1068,8 +1076,8 @@ private impl RenderWorld
     // Sets the transform of slot `slot` and everything derived from it.
     mtd place(slot: u32, transform: Matrix4x4)
     {
-        let determinant       = transform.determinant()
-        .transforms[slot]      = transform
+        let determinant = transform.determinant()
+        .transforms[slot]     = transform
         .normalMatrices[slot] = rasterNormalMatrix(transform, determinant)
         .mirrored[slot]       = determinant < 0
         .singular[slot]       = determinant == 0
@@ -1087,9 +1095,9 @@ internal func rasterNormalMatrix(transform: Matrix4x4, determinant: f32)->Matrix
         return transform.inverted().transposed()
     }
 
-    let x = Vector3{transform.m[0, 0], transform.m[0, 1], transform.m[0, 2]}
-    let y = Vector3{transform.m[1, 0], transform.m[1, 1], transform.m[1, 2]}
-    let z = Vector3{transform.m[2, 0], transform.m[2, 1], transform.m[2, 2]}
+    let x      = Vector3{transform.m[0, 0], transform.m[0, 1], transform.m[0, 2]}
+    let y      = Vector3{transform.m[1, 0], transform.m[1, 1], transform.m[1, 2]}
+    let z      = Vector3{transform.m[2, 0], transform.m[2, 1], transform.m[2, 2]}
     let area: [3] Vector3 = [y.cross(z), z.cross(x), x.cross(y)]
     var result = Matrix4x4.createIdentity()
     for normal, row in area

@@ -14,9 +14,9 @@ impl SheetStyleDefaults
     func parse(source: string, beforeSheetData = false)->SheetStyleDefaults fail
     {
         var result: #returntype
-        var scan             = Package.Scanner.create(source)
+        var scan         = Package.Scanner.create(source)
         var token:  Package.Token
-        var declarations     = 0_u32
+        var declarations = 0_u32
         while scan.next(ref token)
         {
             if token.kind != .Start

@@ -93,6 +93,8 @@ private func hasVideoTrackSignature(source: *ByteSource, box: Box)->bool fail
     const HevcConfigurationSize = 23_u64
     const VpConfigurationSize   = 12_u64
     return track.isJpeg or
+           track.isMpeg2 or
+           track.isProRes or
            (track.isAvc and
             track.videoConfig.count >= AvcConfigurationSize and
             track.videoConfig[0] == 1) or
@@ -162,4 +164,10 @@ private func hasVideoSignature(bytes: [..] const u8)->bool fail
 impl IVideoSignatureProbe for Decoder
 {
     mtd impl matchesSignature(bytes: [..] const u8)->bool => catch hasVideoSignature(bytes) orelse false
+}
+
+impl IVideoContainerProbe for Decoder
+{
+    // The movie often lies past the prefix, after the media data or beside long sample tables.
+    mtd impl matchesContainer(bytes: [..] const u8)->bool => bytes.count >= 12 and Utf8.startsWith(bytes[4 to], "ftyp")
 }

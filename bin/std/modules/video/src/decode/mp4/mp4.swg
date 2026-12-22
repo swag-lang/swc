@@ -1,6 +1,6 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component.
-//! Supported: Classic sample-table files containing Motion JPEG, H.264, H.265, or VP9 video and AAC-LC or MPEG Layer III audio, classic AAC-LC or MPEG Layer III audio-only files, plus bounded H.264 and AAC-LC movie fragments with simple final audio edits.
-//! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, multiple tracks in one movie fragment, movie fragments of pictures other than H.264, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/H.264/H.265/VP9, and audio codecs other than AAC-LC or Layer III.
+//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, H.264, H.265, VP9, or ProRes video and AAC-LC or MPEG Layer II or III audio, classic AAC-LC or MPEG Layer II or III audio-only files, plus bounded H.264 and AAC-LC movie fragments with simple final audio edits.
+//! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, multiple tracks in one movie fragment, movie fragments of pictures other than H.264, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/H.264/H.265/VP9/ProRes, and audio codecs other than AAC-LC, AC-3, or MPEG Layers II and III.
 //! Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.
 //
 #global namespace Mp4
@@ -73,12 +73,24 @@ const HevcCodecIds: [2] u32 = [
     fourCc('h'_u32, 'v'_u32, 'c'_u32, '1'_u32),
     fourCc('h'_u32, 'e'_u32, 'v'_u32, '1'_u32)]
 
-const JpegName        = ".jpg"
-const JpegObjectType  = 0x6C_u8
-const BoxHeaderSize   = 8_u64
-const FullBoxSize     = 4_u64
-const NoFrameIndex    = Swag.U64.Max
-const AacFrameSamples = 1024_u32
+// QuickTime names MPEG video in the sample entry, which then holds no setup headers.
+const Mpeg2CodecIds: [4] u32 = [
+    fourCc('m'_u32, '2'_u32, 'v'_u32, '1'_u32),
+    fourCc('m'_u32, 'p'_u32, '2'_u32, 'v'_u32),
+    fourCc('m'_u32, '1'_u32, 'v'_u32, '1'_u32),
+    fourCc('m'_u32, 'p'_u32, '1'_u32, 'v'_u32)]
+
+const JpegName       = ".jpg"
+const JpegObjectType = 0x6C_u8
+
+// The profiles of MPEG-2 video, from Simple to 4:2:2, and MPEG-1 video.
+const FirstMpeg2ObjectType = 0x60_u8
+const LastMpeg2ObjectType  = 0x65_u8
+const Mpeg1ObjectType      = 0x6A_u8
+const BoxHeaderSize        = 8_u64
+const FullBoxSize          = 4_u64
+const NoFrameIndex         = Swag.U64.Max
+const AacFrameSamples      = 1024_u32
 
 // Bound classic sample-table expansion before allocating per-sample metadata.
 const MaxClassicSampleCount = 1_048_576_u32
@@ -258,7 +270,7 @@ struct Track
     offsets:           Array!{u64}
     syncSamples:       Array!{u32}          // Zero-based sync sample indices; empty means every sample.
     ctsEntries:        Array!{CtsEntry}     // Composition offset runs, empty for decode-order streams.
-    videoConfig:       Array!{u8}           // The `avcC`, `hvcC` or `vpcC` decoder configuration of a coded track.
+    videoConfig:       Array!{u8}           // The decoder configuration of a coded track: `avcC`, `hvcC`, `vpcC`, or the headers of its pictures.
     pixelAspectWidth:  u32
     pixelAspectHeight: u32
     displayRotationQuarterTurns: u32
@@ -271,9 +283,12 @@ struct Track
     isJpeg:            bool
     isAvc:             bool
     isHevc:            bool
+    isMpeg2:           bool     // MPEG-2 video, or MPEG-1, which the same decoder reads.
     isVp9:             bool
+    isProRes:          bool
     isAac:             bool
-    isMp3:             bool
+    isMpegAudio:       bool     // MPEG audio, whose frames state the layer.
+    mpegLayer:         SoundFileEncoding
     isAc3:             bool
     editMediaTime:     s64
     editDuration:      u64
@@ -288,10 +303,20 @@ private impl Track
 {
     // Whether the track carries a coded picture stream this module decodes across access units,
     // as opposed to the still images a Motion JPEG track stores.
-    mtd const isCodedVideo()->bool => .isAvc or .isHevc or .isVp9
+    mtd const isCodedVideo()->bool => .isAvc or .isHevc or .isVp9 or .isMpeg2 or .isProRes
 
     // Which coded picture format the track names, once it is known to carry one.
-    internal mtd const pictureKind()->u32 => .isVp9 ? PictureVp9 : (.isHevc ? PictureHevc : PictureAvc)
+    internal mtd const pictureKind()->u32
+    {
+        switch
+        {
+        case .isVp9:    return PictureVp9
+        case .isHevc:   return PictureHevc
+        case .isMpeg2:  return PictureMpeg2
+        case .isProRes: return PictureProRes
+        default:        return PictureAvc
+        }
+    }
 }
 
 // One run of samples sharing a composition-time offset.
@@ -322,6 +347,33 @@ private func readFullBox(source: *ByteSource)->u8 fail
     let version = try source.readByte()
     try source.skip(3)
     return version
+}
+
+// Takes the setup headers of an MPEG-2 track from its first sample when its sample entry holds
+// none: they are repeated in the stream.
+private func readMpeg2Setup(source: *ByteSource, samples: [..] const SampleEntry, config: *Array!{u8}) fail
+{
+    const MaxSetupSize = 64 * 1024_u64
+    if not config.isEmpty() or samples.count == 0
+    {
+        return
+    }
+
+    config.resize(Math.min(samples[0].size, MaxSetupSize))
+    try source.seek(samples[0].offset)
+    try source.readExact(config.toSlice())
+    config.resize(Mpeg2.setupHeaders(config.toSlice()).count)
+}
+
+// Takes the header of the first frame of a ProRes track, which alone states its geometry in full.
+private func readProResSetup(source: *ByteSource, samples: [..] const SampleEntry, config: *Array!{u8}) fail
+{
+    if samples.count
+    {
+        config.resize(Math.min(samples[0].size, ProRes.MaxSetupSize))
+        try source.seek(samples[0].offset)
+        try source.readExact(config.toSlice())
+    }
 }
 
 // Reads an ISO descriptor tag and its base-128 length.
@@ -457,7 +509,7 @@ impl Layout
 
     mtd const hasUnsupportedFragmentAudioTrack()->bool
     {
-        for ref track in .audioTracks where track.isMp3 or track.isAc3
+        for ref track in .audioTracks where track.isMpegAudio or track.isAc3
         {
             return true
         }
@@ -719,7 +771,7 @@ impl Layout
                 }
                 else if candidate.handler == AudioHandlerId and
                         candidate.hasDescription and
-                        (candidate.isAac or candidate.isMp3 or candidate.isAc3)
+                        (candidate.isAac or candidate.isMpegAudio or candidate.isAc3)
                 {
                     .audioTracks.add(#move candidate)
                     var fragments: AudioFragmentSamples
@@ -1222,13 +1274,18 @@ impl Track
             fail InvalidFormatError{"MP4 video track needs positive frame dimensions"}
         }
 
-        .isJpeg = Slice.contains(JpegCodecIds, .codec)
+        .isJpeg   = Slice.contains(JpegCodecIds, .codec)
+        .isMpeg2  = Slice.contains(Mpeg2CodecIds, .codec)
+        .isProRes = ProRes.codecName(.codec) != null
         if .codec == Mpeg4VisualId
         {
-            .isJpeg = try .parseMpeg4VisualDescription(source, entry)
+            let objectType = try .parseMpeg4VisualDescription(source, entry)
+            .isJpeg  = objectType == JpegObjectType
+            .isMpeg2 = (objectType >= FirstMpeg2ObjectType and objectType <= LastMpeg2ObjectType) or
+                       objectType == Mpeg1ObjectType
         }
 
-        if .isJpeg
+        if .isJpeg or .isMpeg2 or .isProRes
         {
             try .parseStillSampleProperties(source, entry)
         }
@@ -1253,7 +1310,7 @@ impl Track
         }
     }
 
-    // Motion JPEG has no configuration record to find. Read its visual properties directly.
+    // An entry without a configuration record of its own only needs its visual properties read.
     mtd parseStillSampleProperties(source: *ByteSource, entry: Box) fail
     {
         const VisualSampleEntrySize = 78_u64
@@ -1312,8 +1369,15 @@ impl Track
             fail InvalidFormatError{"MP4 audio track needs channels and a sample rate"}
         }
 
+        // QuickTime describes high rates and floating point in a later version. A track whose sound
+        // is not decoded in any case leaves the pictures readable.
         if version > 1
         {
+            if .codec != Mpeg4AudioId and .codec != Ac3AudioId
+            {
+                return
+            }
+
             fail UnsupportedFormatError{"video decoder does not support this MP4 audio sample-entry version"}
         }
 
@@ -1441,8 +1505,8 @@ impl Track
         }
         else if objectType == 0x69 or objectType == 0x6B
         {
-            // std/audio checks the Layer III frame header while building the packet index.
-            .isMp3 = true
+            // std/audio checks the frame headers while building the packet index.
+            .isMpegAudio = true
         }
     }
 
@@ -1540,11 +1604,11 @@ impl Track
         }
     }
 
-    // Reports whether an `mp4v` sample entry identifies ISO/IEC 10918-1 JPEG samples.
+    // Returns the object type an `mp4v` sample entry states, or zero when it states none.
     //
-    // FFmpeg uses the generic MPEG-4 visual sample entry for Motion JPEG and carries the real
-    // codec as object type `0x6c` in its elementary-stream descriptor.
-    mtd parseMpeg4VisualDescription(source: *ByteSource, entry: Box)->bool fail
+    // The entry is generic: its elementary-stream descriptor names the real codec, which can be
+    // MPEG-2 or JPEG as well as MPEG-4.
+    mtd parseMpeg4VisualDescription(source: *ByteSource, entry: Box)->u8 fail
     {
         const VisualSampleEntrySize = 78_u64
         var position = entry.data + VisualSampleEntrySize
@@ -1560,12 +1624,12 @@ impl Track
             position = child.end
         }
 
-        return false
+        return 0
     }
 
-    // Reads enough of `esds` to identify its decoder object type.
+    // Reads the decoder object type of `esds`, and the setup headers it holds into `videoConfig`.
     #[Swag.Propagate]
-    mtd parseElementaryStreamDescriptor(source: *ByteSource, end: u64)->bool fail
+    mtd parseElementaryStreamDescriptor(source: *ByteSource, end: u64)->u8 fail
     {
         if FullBoxSize > end - source.position()
         {
@@ -1608,7 +1672,22 @@ impl Track
             fail InvalidFormatError{"MP4 decoder-configuration descriptor is truncated"}
         }
 
-        return source.readByte() == JpegObjectType
+        // Buffer size and bit rates separate the object type from the codec's own setup, which is
+        // optional.
+        const RateFieldsSize = 12_u64
+        let objectType = source.readByte()
+        if decoder.end - source.position() > RateFieldsSize
+        {
+            source.skip(RateFieldsSize)
+            let specific = readDescriptor(source, decoder.end)
+            if specific.tag == 5 and specific.end > source.position()
+            {
+                .videoConfig.resize(specific.end - source.position())
+                source.readExact(.videoConfig.toSlice())
+            }
+        }
+
+        return objectType
     }
 
     // Skips bytes without leaving their descriptor.
@@ -1974,12 +2053,15 @@ impl Track
         return result
     }
 
-    // Expands this AAC or Layer III track into the packet index consumed by std/audio.
+    // Selects the decoder of the layer the first packet states.
+    mtd const mpegDecoder()->PacketDecoder => .mpegLayer == .Mp2 ? PacketDecoder.mp2() : PacketDecoder.mp3()
+
+    // Expands this AAC, AC-3, or MPEG audio track into the packet index consumed by std/audio.
     //
     // The duration a sample table states is a presentation time, and a writer is free to spread it
     // across packets so that a track's total lands on a clock it cares about. What a packet decodes
     // to is the codec's business, not the container's: AAC-LC access units have a fixed duration,
-    // while Layer III packets state theirs in the frame header. The table is still required to
+    // while MPEG audio packets state theirs in the frame header. The table is still required to
     // describe every packet, because a table that does not is a broken one.
     mtd buildSoundPackets(source: *ByteSource)->{ packets: Array!{SoundPacket}, frameCount: u64, maxPacketFrames: u32 } fail
     {
@@ -2001,18 +2083,23 @@ impl Track
         for frame in frames
         {
             var frameSamples = AacFrameSamples
-            if .isMp3
+            if .isMpegAudio
             {
                 if frame.size < 4
                 {
-                    fail InvalidFormatError{"MP4 Layer III packet is shorter than its frame header"}
+                    fail InvalidFormatError{"MP4 MPEG audio packet is shorter than its frame header"}
                 }
 
                 var header: [4] u8
                 try source.seek(frame.offset)
                 let headerSlice = Swag.makeSlice(ref header[0], header.count)
                 try source.readExact(headerSlice)
-                frameSamples = (try Audio.mp3FrameInfo(headerSlice)).sampleFrames
+                if result.packets.isEmpty()
+                {
+                    .mpegLayer = Audio.mpegAudioEncoding(headerSlice)
+                }
+
+                frameSamples = (try Audio.elementaryFrame(.mpegLayer, headerSlice)).sampleFrames
             }
             else if .isAc3
             {
@@ -2279,7 +2366,7 @@ impl IDecoder for Decoder
                 {
                     let packetLayout = try audioTrack.buildSoundPackets(source)
                     var options: PacketStreamOptions
-                    if layout.hasVideo and (audioTrack.isMp3 or audioTrack.isAc3)
+                    if layout.hasVideo and (audioTrack.isMpegAudio or audioTrack.isAc3)
                     {
                         let audioTimes = try audioTrack.sampleTimes()
                         if audioTimes.count and audioTrack.timescale
@@ -2325,7 +2412,7 @@ impl IDecoder for Decoder
                             {
                                 options.leadingTrimFrames  = leading
                                 options.trailingTrimFrames = decodedFrames - leading - audibleFrames
-                                if audioTrack.isMp3
+                                if audioTrack.isMpegAudio
                                 {
                                     options.timelineStartSeconds = 0
                                 }
@@ -2333,13 +2420,13 @@ impl IDecoder for Decoder
                         }
                     }
 
-                    if audioTrack.isMp3 and audioTrack.timescale != audioTrack.sampleRate
+                    if audioTrack.isMpegAudio and audioTrack.timescale != audioTrack.sampleRate
                     {
-                        fail UnsupportedFormatError{"MP4 Layer III tracks with a non-sample-rate clock are unsupported"}
+                        fail UnsupportedFormatError{"MP4 MPEG audio tracks with a non-sample-rate clock are unsupported"}
                     }
 
                     let decoder = audioTrack.isAc3 ? PacketDecoder.ac3() :
-                                  (audioTrack.isMp3 ? PacketDecoder.mp3() : PacketDecoder.aacLc())
+                                  (audioTrack.isMpegAudio ? audioTrack.mpegDecoder() : PacketDecoder.aacLc())
                     let sound = try SoundFile.openPacketStream(path, decoder, audioTrack.sampleRate, audioTrack.channelCount, packetLayout.frameCount, packetLayout.packets.toSlice(), audioTrack.aacConfig.toSlice(), options)
                     .soundTracks.add(#move sound)
                 }
@@ -2361,10 +2448,11 @@ impl IDecoder for Decoder
 
             switch
             {
-            case layout.track.isVp9:  .info.codecName = "VP9"
-            case layout.track.isHevc: .info.codecName = "H.265 / HEVC"
-            case layout.track.isAvc:  .info.codecName = "H.264 / AVC"
-            case layout.track.isJpeg: .info.codecName = "Motion JPEG"
+            case layout.track.isVp9:    .info.codecName = "VP9"
+            case layout.track.isHevc:   .info.codecName = "H.265 / HEVC"
+            case layout.track.isAvc:    .info.codecName = "H.264 / AVC"
+            case layout.track.isJpeg:   .info.codecName = "Motion JPEG"
+            case layout.track.isProRes: .info.codecName = unwrap ProRes.codecName(layout.track.codec)
             default: .info.codecName = "MPEG-4 Part 2"
             }
 
@@ -2399,10 +2487,24 @@ impl IDecoder for Decoder
                     samples.add(SampleEntry{frame.offset, frame.size, times[index], syncFlags[index] != 0})
                 }
 
+                if layout.track.isMpeg2
+                {
+                    try readMpeg2Setup(source, samples.toSlice(), ref layout.track.videoConfig)
+                }
+                else if layout.track.isProRes
+                {
+                    try readProResSetup(source, samples.toSlice(), ref layout.track.videoConfig)
+                }
+
                 .isCoded = true
                 try .video.open(ref layout.track, #move samples)
                 .info.width  = .video.width()
                 .info.height = .video.height()
+                if layout.track.isMpeg2
+                {
+                    .info.codecName = Mpeg2.codecName(.video.mpeg2.decoder.sequence.isMpeg1)
+                }
+
                 if layout.track.isAvc
                 {
                     .info.avcColor = .video.avc.initialColor

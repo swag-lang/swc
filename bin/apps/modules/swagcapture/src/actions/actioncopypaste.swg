@@ -85,7 +85,7 @@ impl IActionUI for ActionCopyPaste
             evt.hidden        = main.libraryMode
             evt.disabled      = not capture or
                                 (capture.isPrivate() and capture.privateSourceLost) or
-                                (capture.isTimed() and capture.mediaMissing)
+                                (capture.isTimed() and (capture.mediaMissing or main.exportBusy()))
             if capture and capture.media == .Video
             {
                 evt.name     = appStrings().act_CopyVideo

@@ -76,7 +76,7 @@ impl SceneReader
         // Without a sheared placement, a single mesh needs no node of its own.
         if meshes.count == 1 and meshes[0].sheared.isEmpty() and not meshes[0].transforms.isEmpty()
         {
-            builder.scene.nodes[index].mesh      = meshes[0].mesh
+            .placeMesh(index, meshes[0].mesh)
             builder.scene.nodes[index].instances = #move meshes[0].transforms
             return
         }
@@ -87,7 +87,7 @@ impl SceneReader
             if not list.transforms.isEmpty()
             {
                 let child = try .addNode(name, NoPrim)
-                builder.scene.nodes[child].mesh      = list.mesh
+                .placeMesh(child, list.mesh)
                 builder.scene.nodes[child].instances = #move list.transforms
                 builder.scene.nodes[index].children.add(child)
             }
@@ -95,7 +95,7 @@ impl SceneReader
             for placed in list.sheared
             {
                 let child = try .addNode(name, NoPrim)
-                builder.scene.nodes[child].mesh      = list.mesh
+                .placeMesh(child, list.mesh)
                 builder.scene.nodes[child].matrix    = placed.toMatrix4x4()
                 builder.scene.nodes[child].hasMatrix = true
                 builder.scene.nodes[index].children.add(child)

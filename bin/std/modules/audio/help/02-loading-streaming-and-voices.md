@@ -37,6 +37,10 @@ voice's streaming position. It is suitable for background analysis such as a
 waveform: walk the payload in small blocks and publish partial results while the
 voice remains free to start immediately.
 
+[[Audio.SoundFile.fromSource]] makes a sound without a file: an [[Audio.ISampleSource]] computes its
+samples from any frame a voice asks for, on the audio update path. [[Audio.Midi.SequencePlayer]] is
+such a source. The source must outlive the sound and its voices, and the sound has no payload to read.
+
 Use [[Audio.Voice.pause]] to preserve the current playback position and
 [[Audio.Voice.play]] to resume. [[Audio.Voice.stop]] ends the current playback
 and rewinds it to the beginning;

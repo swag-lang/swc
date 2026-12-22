@@ -73,6 +73,38 @@ impl ClipTracks
         }
     }
 
+    // Appends the time of every key of `sampler` and of every time code between them, for a value
+    // that depends on it in another way than USD interpolates.
+    mtd const addDenseTimes(times: *Array!{f32}, sampler: *const AnimationSampler)
+    {
+        let keys = sampler.times.toSlice()
+        for time, key in keys
+        {
+            if key
+            {
+                .addSegmentTimes(times, keys[key - 1], time, sampler.interpolation == .Step ? .Step : .CubicSpline)
+            }
+
+            times.add(time)
+        }
+    }
+
+    // Returns the transform of `node`, whose index is `index`, to its parent at `time`.
+    mtd const localTransform(node: Node, index: u32, time: f32)->Matrix4x4
+    {
+        if not .moves(index)
+        {
+            return node.localTransform()
+        }
+
+        let translation = .sampler(index, .Translation)
+        let rotation    = .sampler(index, .Rotation)
+        let scale       = .sampler(index, .Scale)
+        return Matrix4x4.createTRS(translation ? sampleVector(translation, time) : node.translation,
+                                   rotation ? sampleRotation(rotation, time) : node.rotation,
+                                   scale ? sampleVector(scale, time) : node.scale)
+    }
+
     private mtd const addSegmentTimes(times: *Array!{f32}, start, end: f32, interpolation: Interpolation)
     {
         switch interpolation

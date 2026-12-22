@@ -322,6 +322,20 @@ namespace
         return (value + alignment - 1) & ~(alignment - 1);
     }
 
+    // The image section an input joins. Compilers that give every function and object its own
+    // section name it after the symbol ('.text._ZN...'): the suffix served the selection of
+    // the input and would only add a section header and a name to the image. A section grouped
+    // by its execution frequency ('.text.unlikely') stays apart from the rest of the code.
+    std::string_view imageSectionName(const std::string_view name)
+    {
+        for (const std::string_view group : {".text.hot", ".text.unlikely", ".text.startup", ".text.exit", ".text", ".rodata", ".data.rel.ro", ".data", ".bss", ".gcc_except_table"})
+        {
+            if (name.starts_with(group) && (name.size() == group.size() || name[group.size()] == '.'))
+                return group;
+        }
+        return name;
+    }
+
     size_t ElfImageLink::section(const std::string_view name, const uint32_t type, const uint64_t flags, const uint64_t align)
     {
         for (size_t index = 1; index < sections_.size(); ++index)
@@ -677,7 +691,7 @@ namespace
                                                    : input.flags & (ELF::SHF_ALLOC | ELF::SHF_WRITE | ELF::SHF_EXEC);
         const uint64_t         alignment = array ? std::max<uint64_t>(8, input.align) : input.align;
         const std::string_view name      = array ? arrayName : tls ? (input.type == ELF::SHT_NOBITS ? ".tbss" : ".tdata")
-                                                                   : std::string_view(input.name);
+                                                                   : imageSectionName(input.name);
         input.output                     = section(name, input.type, flags, alignment);
         if (tls)
         {
@@ -697,7 +711,7 @@ namespace
             output.entrySize = 8;
         }
         input.contribution = alignTo(output.size, alignment);
-        if (input.name == ".text" && output.size < input.contribution)
+        if (name == ".text" && output.size < input.contribution)
             textPadding_.emplace_back(output.size, input.contribution);
         output.size = input.contribution + input.size;
         if (output.size > UINT32_MAX)

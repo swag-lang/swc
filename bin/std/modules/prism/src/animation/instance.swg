@@ -311,8 +311,11 @@ private impl AnimationInstance
             .rotations[index] = rotation.normalized()
         }
 
-        for mesh in rig.meshes where mesh.weightCount
+        // The placements of a node share its weights: complete them once.
+        var weightedNode = Swag.U32.Max
+        for mesh in rig.meshes where mesh.weightCount and mesh.node != weightedNode
         {
+            weightedNode = mesh.node
             let covered  = .coverage[mesh.node].w
             let restPart = Math.max(1 - covered, 0)
             let scale    = 1 / Math.max(covered, 1)
@@ -421,6 +424,10 @@ private impl AnimationInstance
             }
         }
 
+        // The placements of a node follow one another in the rig and share its pose, which the first
+        // live one computes: `poses` then holds its joints and `bounds` its box.
+        var posedNode = Swag.U32.Max
+        var bounds: Bounds
         for mesh in rig.meshes where mesh.skin != NoSkin or mesh.weightCount
         {
             let handle = .items[mesh.item].instance()
@@ -429,52 +436,66 @@ private impl AnimationInstance
                 continue
             }
 
-            let nodeWorld = .worlds[mesh.node]
-            var morphed   = mesh.bounds
-            var rigid     = mesh.rigidBounds
+            if mesh.node != posedNode
+            {
+                bounds    = .poseMesh(mesh)
+                posedNode = mesh.node
+            }
+
             if mesh.weightCount
             {
-                let weights = .weights.toSlice()[mesh.weightFirst until mesh.weightFirst + mesh.weightCount]
-                world.setMorphWeights(handle, weights)
-
-                let targets = rig.targetBoxes.toSlice()[mesh.targetFirst until mesh.targetFirst + mesh.weightCount]
-                morphed = morphedBounds(mesh.bounds, targets, weights)
-                rigid   = morphedBounds(mesh.rigidBounds, targets, weights)
+                world.setMorphWeights(handle, .weights.toSlice()[mesh.weightFirst until mesh.weightFirst + mesh.weightCount])
             }
 
-            if mesh.skin == NoSkin
+            if mesh.skin != NoSkin
             {
-                if mesh.weightCount
-                {
-                    world.setLocalBounds(handle, morphed)
-                }
-
-                continue
+                world.setJointPoses(handle, mesh.skin, .poses.toSlice()[0 until rig.skins[mesh.skin].joints.count])
             }
 
-            // A joint pose takes the joint's space to its world, then back to the node's space;
-            // the renderer applies the inverse bind matrix of the joint before it.
-            let skin    = ref rig.skins[mesh.skin]
-            let inverse = nodeWorld.inverted()
-            var bounds  = rigid
-            for joint, position in skin.joints
-            {
-                let toNode = (joint < .worlds.count ? .worlds[joint] : Matrix4x4.createIdentity()).multiplied(inverse)
-                .poses[position] = toNode
-                if mesh.tightBoxes
-                {
-                    bounds.add(rig.jointBoxes[mesh.boxFirst + position].transformed(toNode).toBounds())
-                }
-                else
-                {
-                    bounds.add(morphed.transformed(skin.inverseBindMatrices[position].multiplied(toNode)))
-                }
-            }
-
-            world.setJointPoses(handle, mesh.skin, .poses.toSlice()[0 until skin.joints.count])
             world.setLocalBounds(handle, bounds)
         }
 
         return moved
+    }
+
+    // Computes the joint poses of the deformed mesh `mesh` into `poses` and returns its box in the
+    // space of its node, as the current pose and weights deform it.
+    mtd poseMesh(mesh: RigMesh)->Bounds
+    {
+        let rig     = unwrap .rig
+        var morphed = mesh.bounds
+        var bounds  = mesh.rigidBounds
+        if mesh.weightCount
+        {
+            let weights = .weights.toSlice()[mesh.weightFirst until mesh.weightFirst + mesh.weightCount]
+            let targets = rig.targetBoxes.toSlice()[mesh.targetFirst until mesh.targetFirst + mesh.weightCount]
+            morphed = morphedBounds(mesh.bounds, targets, weights)
+            bounds  = morphedBounds(mesh.rigidBounds, targets, weights)
+        }
+
+        if mesh.skin == NoSkin
+        {
+            return morphed
+        }
+
+        // A joint pose takes the joint's space to its world, then back to the node's space;
+        // the renderer applies the inverse bind matrix of the joint before it.
+        let skin    = ref rig.skins[mesh.skin]
+        let inverse = .worlds[mesh.node].inverted()
+        for joint, position in skin.joints
+        {
+            let toNode = (joint < .worlds.count ? .worlds[joint] : Matrix4x4.createIdentity()).multiplied(inverse)
+            .poses[position] = toNode
+            if mesh.tightBoxes
+            {
+                bounds.add(rig.jointBoxes[mesh.boxFirst + position].transformed(toNode).toBounds())
+            }
+            else
+            {
+                bounds.add(morphed.transformed(skin.inverseBindMatrices[position].multiplied(toNode)))
+            }
+        }
+
+        return bounds
     }
 }

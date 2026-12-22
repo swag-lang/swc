@@ -11,6 +11,9 @@ private const TilesPerSide = 10_s32
 // Placements of tiled textures that one material can mix.
 private const MaxTileSpaces = 4_u64
 
+// Placements of tiled textures that the looks of one primitive can mix.
+private const MaxCutSpaces = 16_u64
+
 // Distance to the border of a tile below which a coordinate is on it, in tiles.
 private const BorderTolerance = 1e-5_f32
 
@@ -24,6 +27,7 @@ struct TileSpace
 }
 
 // The tile that each [[TileSpace]] of a material selects: 1 for tile 1001, zero outside the grid.
+// A tile space that is not cut selects none.
 alias TileKey = [MaxTileSpaces] u8
 
 // A material that reads tiled textures. It stands for one material of the scene per tile.
@@ -37,11 +41,11 @@ struct TiledMaterial
     materials:     HashTable!{u32, u32}     // Material of the scene by [[TileKey]].
 }
 
-// A part of a primitive, and the tiles it is in.
+// A part of a primitive, and the tile it is in for each of the spaces it was cut by.
 private struct TiledPart
 {
     primitive: Primitive
-    key:       TileKey
+    tiles:     [MaxCutSpaces] u8
 }
 
 // Cuts the triangles of a primitive along the borders of the tiles.
@@ -103,6 +107,7 @@ private func partOf(source: *const Primitive, indices: [..] const u32)->Primitiv
 
     let kept = vertices.toSlice()
     result.material  = source.material
+    result.variants  = source.variants
     result.positions = selected(source.positions.toSlice(), kept)
     result.normals   = selected(source.normals.toSlice(), kept)
     result.tangents  = selected(source.tangents.toSlice(), kept)
@@ -128,14 +133,21 @@ private func partOf(source: *const Primitive, indices: [..] const u32)->Primitiv
     return result
 }
 
-// Appends to `values` the element `t` of the way from element `a` to element `b`.
-private func addBetween!{T}(values: *Array!{T}, a, b: u32, t: f32)
+// Returns the factor that makes `direction` a unit vector, one when it has no length.
+private func scaleToUnit(direction: Vector3)->f32
+{
+    let length = direction.length()
+    return length > 0 ? 1 / length : 1
+}
+
+// Appends to `values` the element `t` of the way from element `a` to element `b`, times `scale`.
+private func addBetween!{T}(values: *Array!{T}, a, b: u32, t: f32, scale = 1_f32)
 {
     if not values.isEmpty()
     {
         let from  = values[a]
         let other = values[b]
-        values.add(from * (1 - t) + other * t)
+        values.add((from * (1 - t) + other * t) * scale)
     }
 }
 
@@ -149,25 +161,31 @@ private func addVertexBetween(primitive: *Primitive, a, b: u32, t: f32)
         addBetween(set, a, b, t)
     }
 
-    for ref target in primitive.targets
-    {
-        addBetween(ref target.positions, a, b, t)
-        addBetween(ref target.normals, a, b, t)
-        addBetween(ref target.tangents, a, b, t)
-    }
-
+    // The offsets of a direction follow its length, so that a morphed vertex keeps the direction
+    // between those of both ends.
+    var normalScale  = 1_f32
+    var tangentScale = 1_f32
     if not primitive.normals.isEmpty()
     {
         let normal = primitive.normals[a] * (1 - t) + primitive.normals[b] * t
-        primitive.normals.add(normal.normalizedOrZero())
+        normalScale = scaleToUnit(normal)
+        primitive.normals.add(normal * normalScale)
     }
 
     if not primitive.tangents.isEmpty()
     {
         let first   = primitive.tangents[a]
         let blend   = first * (1 - t) + primitive.tangents[b] * t
-        let tangent = Vector3{blend.x, blend.y, blend.z}.normalizedOrZero()
-        primitive.tangents.add({tangent.x, tangent.y, tangent.z, first.w})
+        let tangent = Vector3{blend.x, blend.y, blend.z}
+        tangentScale = scaleToUnit(tangent)
+        primitive.tangents.add({tangent.x * tangentScale, tangent.y * tangentScale, tangent.z * tangentScale, first.w})
+    }
+
+    for ref target in primitive.targets
+    {
+        addBetween(ref target.positions, a, b, t)
+        addBetween(ref target.normals, a, b, t, normalScale)
+        addBetween(ref target.tangents, a, b, t, tangentScale)
     }
 
     addInfluencesBetween(primitive, a, b, t)
@@ -432,7 +450,7 @@ private impl TileCutter
 impl SceneReader
 {
     // Splits the primitives of the gprim `prim` whose material reads tiled textures: one part per
-    // tile, with a material that reads the images of that tile.
+    // tile, with materials that read the images of that tile, for each variant too.
     //
     // A triangle over several tiles is cut at their borders. A material reads the grid of 100
     // tiles that OpenUSD does; a part outside of it, or in a tile without a file, shows what the
@@ -440,9 +458,9 @@ impl SceneReader
     mtd splitTiles(prim: u32, primitives: *Array!{Primitive}) fail
     {
         var isTiled: bool
-        for ref primitive in primitives where .materials.tiled.contains(primitive.material)
+        for ref primitive in primitives
         {
-            isTiled = true
+            isTiled = isTiled or not .cutSpaces(primitive).isEmpty()
         }
 
         if not isTiled
@@ -454,8 +472,8 @@ impl SceneReader
         var result: Array!{Primitive}
         for ref primitive in primitives
         {
-            let known = .materials.tiled.tryFind(primitive.material)
-            if known == null
+            let spaces = .cutSpaces(primitive)
+            if spaces.isEmpty()
             {
                 result.add(#move deref primitive)
                 continue
@@ -464,13 +482,7 @@ impl SceneReader
             // The parts count in the place of the whole.
             builder.vertexCount -= primitive.positions.count
             builder.indexCount  -= primitive.indices.count
-            let material = primitive.material
-            let spaces   = known.value.spaces
-            if primitive.tangents.isEmpty() and known.value.tangentSet != Swag.U32.Max
-            {
-                primitive.generateTangents(known.value.tangentSet)
-            }
-
+            .orientTiles(primitive)
             var parts: Array!{TiledPart}
             parts.add(TiledPart{primitive: #move deref primitive})
             for space, index in spaces
@@ -480,7 +492,12 @@ impl SceneReader
 
             for ref part in parts
             {
-                part.primitive.material = .materials.tileMaterial(material, part.key)
+                part.primitive.material = .materials.materialIn(part.primitive.material, spaces.toSlice(), part.tiles)
+                for ref mapping in part.primitive.variants
+                {
+                    mapping.material = .materials.materialIn(mapping.material, spaces.toSlice(), part.tiles)
+                }
+
                 try .checkBudget(prim, part.primitive.positions.count, part.primitive.indices.count)
                 builder.vertexCount += part.primitive.positions.count
                 builder.indexCount  += part.primitive.indices.count
@@ -489,6 +506,52 @@ impl SceneReader
         }
 
         deref primitives = #move result
+    }
+
+    // Returns the tile spaces of all the looks of `primitive`.
+    private mtd cutSpaces(primitive: *const Primitive)->Array!{TileSpace}
+    {
+        var result: #returntype
+        for look in 1 + primitive.variants.count
+        {
+            let material = look ? primitive.variants[look - 1].material : primitive.material
+            if let known = .materials.tiled.tryFind(material)
+            {
+                for space in known.value.spaces where not result.contains(deref space)
+                {
+                    if result.count == MaxCutSpaces
+                    {
+                        .builder.ignore("USD texture tiles placed in more than 16 ways by material variants")
+                        return result
+                    }
+
+                    result.add(space)
+                }
+            }
+        }
+
+        return result
+    }
+
+    // Generates the tangents of `primitive` when the first of its looks that reads some is tiled:
+    // the material that stands for the tiles does not tell.
+    private mtd orientTiles(primitive: *Primitive)
+    {
+        for look in 1 + primitive.variants.count
+        {
+            let material = look ? primitive.variants[look - 1].material : primitive.material
+            let known    = .materials.tiled.tryFind(material)
+            if known != null and known.value.tangentSet != Swag.U32.Max
+            {
+                primitive.generateTangents(known.value.tangentSet)
+                return
+            }
+
+            if .builder.scene.materials[material].readsTangentFrame()
+            {
+                return
+            }
+        }
     }
 
     // Splits each of `parts` over the tiles of `space`, the one of number `index`.
@@ -502,7 +565,7 @@ impl SceneReader
             if part.primitive.texCoords(space.texCoord).count != part.primitive.positions.count
             {
                 // Without coordinates, a texture is read at the origin.
-                part.key[index] = 1
+                part.tiles[index] = 1
                 result.add(#move deref part)
                 continue
             }
@@ -511,13 +574,13 @@ impl SceneReader
             try cutter.run(me, prim)
             for triangles, tile in cutter.indices where not triangles.isEmpty()
             {
-                var key = part.key
-                key[index] = cast(u8, tile)
+                var tiles = part.tiles
+                tiles[index] = cast(u8, tile)
                 var inside = partOf(ref part.primitive, triangles.toSlice())
                 vertexCount += inside.positions.count
                 indexCount  += inside.indices.count
                 try .checkBudget(prim, vertexCount, indexCount)
-                result.add({#move inside, key})
+                result.add({#move inside, tiles})
             }
         }
 
@@ -527,6 +590,27 @@ impl SceneReader
 
 impl MaterialReader
 {
+    // Returns what `material` becomes where the spaces `spaces` are in the tiles `tiles`.
+    mtd materialIn(material: u32, spaces: [..] const TileSpace, tiles: [MaxCutSpaces] u8)->u32
+    {
+        let known = .tiled.tryFind(material)
+        if known == null
+        {
+            return material
+        }
+
+        var key: TileKey
+        for space, slot in known.value.spaces
+        {
+            for other, index in spaces where deref other == deref space
+            {
+                key[slot] = tiles[index]
+            }
+        }
+
+        return .tileMaterial(material, key)
+    }
+
     // Returns the material of the scene that `material` becomes in the tiles of `key`, created on
     // its first use.
     mtd tileMaterial(material: u32, key: TileKey)->u32

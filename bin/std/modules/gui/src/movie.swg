@@ -177,7 +177,7 @@ impl Movie
     // the file cannot be read or indexed, or when its representative image cannot be decoded.
     mtd load(fileName: string, options: DecodeOptions = {}) fail
     {
-        var reader     = try ImageReader.load(fileName, options)
+        var reader = try ImageReader.load(fileName, options)
         try .loadReader(#move reader)
     }
 

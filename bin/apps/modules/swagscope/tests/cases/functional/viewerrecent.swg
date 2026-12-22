@@ -5,9 +5,9 @@ using Core, Gui
 #test
 {
     var host: Testing.HeadlessHost
-    let image  = scopeTestFixturePath("png/title.png")
-    let second = scopeTestFixturePath("png/sample.png")
-    let window = openFramedViewerWindow(ref host, image, false)
+    let image   = expect Path.absolute(scopeTestFixturePath("png/title.png"))
+    let second  = expect Path.absolute(scopeTestFixturePath("png/sample.png"))
+    let window  = openFramedViewerWindow(ref host, image, false)
     let picture = String.from(window.recentViewerKey())
     Swag.require(picture.count and window.viewerRecent.count == 1)
 
@@ -75,8 +75,8 @@ using Core, Gui
     let workspace = testWorkspace(ref host, light: true)
     defer host.shutdown()
 
-    let first  = scopeTestFixturePath("png/title.png")
-    let second = scopeTestFixturePath("png/sample.png")
+    let first  = expect Path.absolute(scopeTestFixturePath("png/title.png"))
+    let second = expect Path.absolute(scopeTestFixturePath("png/sample.png"))
     workspace.openDocument(first)
     openViews(ref host, workspace)
     workspace.openDocument(second, newTab: true)
@@ -97,8 +97,8 @@ using Core, Gui
     Swag.require(clock.isLocallyVisible())
 
     host.clickWnd(clock)
-    let pane = unwrap window.recentPanel
-    let frame = pane.panel.surfaceRect()
+    let pane   = unwrap window.recentPanel
+    let frame  = pane.panel.surfaceRect()
     let button = clock.surfaceRect()
     Swag.require(pane.panel.anchor == .None)
     Swag.require(Math.abs(frame.horzCenter() - button.horzCenter()) < 1)
@@ -119,9 +119,9 @@ using Core, Gui
 
     host.clickWnd(clock)
     Swag.require(window.recentPanel != null)
-    let list = window.recentPanel.list
+    let list     = window.recentPanel.list
     let viewport = list.listView.surfaceRect()
-    var row = Math.Point{viewport.horzCenter(), viewport.y + list.lineHeight() * 0.5}
+    var row      = Math.Point{viewport.horzCenter(), viewport.y + list.lineHeight() * 0.5}
     host.surface.surfaceToScreen(ref row)
     let request = window.fileRequest
     host.click(row)

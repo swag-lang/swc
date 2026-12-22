@@ -20,10 +20,10 @@ func renderThumbnail(fileName: string, side: u32, colors: *const ThemeColors)->I
     }
 
     var content = catch loadViewerContent(fileName, snapshot: true) { return {} }
+
     // Keep this source alive while the viewer takes its own reference to it.
     let source = content.source
-    return try TypeFace.renderImage(ref source, content.faceIndices[content.selectedFaceIndex],
-                                    func|side, colors, ref content|(face)->Image fail
+    return try TypeFace.renderImage(ref source, content.faceIndices[content.selectedFaceIndex], func|side, colors, ref content|(face)->Image fail
     {
         content.typeFace = face
         return try renderViewerThumbnail(side, colors, func|ref content|(root)

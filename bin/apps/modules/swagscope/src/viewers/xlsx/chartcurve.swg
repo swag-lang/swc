@@ -114,9 +114,9 @@ func drawSplineSegment(painter: *Painter, start, finish: Math.Vector2, startMome
     var last = start
     for step in 1 until SplineSteps + 1
     {
-        let x = start.x + (finish.x - start.x) * cast(f32, step) / cast(f32, SplineSteps)
-        let c = cast(f64, step) / cast(f64, SplineSteps)
-        let a = 1 - c
+        let x      = start.x + (finish.x - start.x) * cast(f32, step) / cast(f32, SplineSteps)
+        let c      = cast(f64, step) / cast(f64, SplineSteps)
+        let a      = 1 - c
         let linear = Math.mulAdd(c, cast(f64, finish.y), a * cast(f64, start.y))
         let curve  = Math.mulAdd(Math.mulAdd(c * c, c, -c), finishMoment, Math.mulAdd(a * a, a, -a) * startMoment)
         let y      = linear + curve * span * span / 6

@@ -101,6 +101,9 @@ impl CrateRep
     }
 }
 
+// No type code of a value.
+const NoValueType = Swag.U32.Max
+
 // Reports whether the layout's single scalar can be stored compressed in an array.
 func crateCompresses(layout: ElementLayout)->bool
 {

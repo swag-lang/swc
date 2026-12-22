@@ -40,13 +40,13 @@ private func appendTraceExtras(vertices: *Array!{TracedVertex}, geometry: Geomet
         for set in geometry.extraSets
         {
             uv[set] = {geometry.extras[cursor], geometry.extras[cursor + 1]}
-            cursor += 2
+            cursor  += 2
         }
 
         var color = Vector4{1, 1, 1, 1}
         if geometry.hasColors
         {
-            color = {geometry.extras[cursor], geometry.extras[cursor + 1], geometry.extras[cursor + 2], geometry.extras[cursor + 3]}
+            color  = {geometry.extras[cursor], geometry.extras[cursor + 1], geometry.extras[cursor + 2], geometry.extras[cursor + 3]}
             cursor += 4
         }
 
@@ -134,18 +134,18 @@ struct TracedSpan
 // [[RayScene.insert]] moves them. The frame never builds a hierarchy.
 struct StagedProxy
 {
-    primitive:  u32
-    error:      f32     // How far its surface may lie from the primitive's, in local units.
-    simplifyTo: f32     // When positive, the error in local units its whole geometry is simplified to first.
-    counted:    u64     // Triangles it adds to [[RayScene.stagedTriangles]], as staged.
-    cancelled:  Swag.AtomicFlag
-    source:     GeometryStreams
+    primitive:   u32
+    error:       f32     // How far its surface may lie from the primitive's, in local units.
+    simplifyTo:  f32     // When positive, the error in local units its whole geometry is simplified to first.
+    counted:     u64     // Triangles it adds to [[RayScene.stagedTriangles]], as staged.
+    cancelled:   Swag.AtomicFlag
+    source:      GeometryStreams
     extraOffset: u32
-    vertices:   Array!{TracedVertex}
-    indices:    Array!{u32}
-    nodes:      Array!{BvhNode}
-    triangles:  Array!{TracedTriangle}
-    work:       Swag.Work
+    vertices:    Array!{TracedVertex}
+    indices:     Array!{u32}
+    nodes:       Array!{BvhNode}
+    triangles:   Array!{TracedTriangle}
+    work:        Swag.Work
 }
 
 impl StagedProxy
@@ -171,7 +171,7 @@ impl StagedProxy
         scope
         {
             let streams = #move .source
-            let source = streams.vertices.toSlice()
+            let source  = streams.vertices.toSlice()
             if .cancelled.isRaised()
             {
                 return
@@ -272,7 +272,7 @@ struct EmissiveTriangle
     vertices:    [3] u32     // In light winding order, for separate emission and coverage coordinates.
     extraOffset: u32
     translation: Vector3     // Kept separate from the first corner and the two transformed edge vectors.
-    probability: f32     // Probability of selecting this triangle by power.
+    probability: f32         // Probability of selecting this triangle by power.
 }
 
 // One punctual light as the shaders read it: 64 bytes.
@@ -311,7 +311,8 @@ impl TracedPunctualInput
 {
     mtd const matches(other: *const TracedPunctualInput)->bool
     {
-        return .revision == other.revision and .hasSun == other.hasSun and
+        return .revision == other.revision and
+               .hasSun == other.hasSun and
                Memory.compare(ref .sun, ref other.sun, #sizeof(TracedLight)) == 0 and
                Memory.compare(ref .headlight, ref other.headlight, #sizeof(TracedLight)) == 0
     }
@@ -622,23 +623,23 @@ struct RayScene
     emission:    Array!{Array!{Vector3}}     // Emitted radiance of each triangle of each primitive; empty for none.
 
     // Streamed primitives, which enter and leave through their proxy levels.
-    errors:            Array!{f32}              // Error of the geometry each primitive is traced with, in local units; zero when exact.
-    spans:             Array!{TracedSpan}       // Where each primitive's geometry lies in the arrays.
-    staged:            Array!{*StagedProxy}     // Proxies waiting for the next update, in the order they arrived, each building its hierarchy.
-    retired:           Array!{*StagedProxy}     // Withdrawn proxies kept alive until their worker finishes.
-    stagedTriangles:   u64
-    leaving:           Array!{u32}     // Primitives that leave at the next update.
-    entered:           Array!{u32}     // Primitives the last update added, for the acceleration structures.
-    left:              Array!{u32}     // Primitives the last update removed.
-    readySinceNs:      u64             // First service of the current ready group.
-    baseVertices:      u64             // Ends of the arrays after the upload: a compaction moves only what follows.
-    baseNodes:         u64
-    baseTriangles:     u64
-    garbage:           u64             // Triangles of departed proxies the arrays still hold.
-    emptyNode:         u32             // An empty hierarchy, the root of a primitive without triangles.
-    revision:          u64             // Changes with every update of the geometry.
-    offsets:           bool = true     // Whether instances carry the error of their proxy; off only to measure what it prevents.
-    counters:          TracedSceneStats
+    errors:             Array!{f32}              // Error of the geometry each primitive is traced with, in local units; zero when exact.
+    spans:              Array!{TracedSpan}       // Where each primitive's geometry lies in the arrays.
+    staged:             Array!{*StagedProxy}     // Proxies waiting for the next update, in the order they arrived, each building its hierarchy.
+    retired:            Array!{*StagedProxy}     // Withdrawn proxies kept alive until their worker finishes.
+    stagedTriangles:    u64
+    leaving:            Array!{u32}     // Primitives that leave at the next update.
+    entered:            Array!{u32}     // Primitives the last update added, for the acceleration structures.
+    left:               Array!{u32}     // Primitives the last update removed.
+    readySinceNs:       u64             // First service of the current ready group.
+    baseVertices:       u64             // Ends of the arrays after the upload: a compaction moves only what follows.
+    baseNodes:          u64
+    baseTriangles:      u64
+    garbage:            u64             // Triangles of departed proxies the arrays still hold.
+    emptyNode:          u32             // An empty hierarchy, the root of a primitive without triangles.
+    revision:           u64             // Changes with every update of the geometry.
+    offsets:            bool = true     // Whether instances carry the error of their proxy; off only to measure what it prevents.
+    counters:           TracedSceneStats
     publishedGeometry:  TracedSceneStats
     proxyTransfer:      u64
     proxyTransferWork:  ProfileWork
@@ -648,10 +649,10 @@ struct RayScene
     pendingTriangles:   ElementArray
     pendingPrimitives:  ElementArray
     pendingUpload:      bool     // Whether the CPU proxy batch still needs to reach the GPU.
-    compacted:         bool
-    keptNodes:         u64
-    keptVertices:      u64
-    keptTriangles:     u64
+    compacted:          bool
+    keptNodes:          u64
+    keptVertices:       u64
+    keptTriangles:      u64
 
     // Placement and emissive tables are reusable across views of the same world.
     preparedPlacement:  u64     // Placement revision the instance and light tables hold; zero to build them again.
@@ -667,12 +668,12 @@ struct RayScene
     lights:             Array!{EmissiveTriangle}
     lightWeights:       Array!{f32}
     lightKeys:          Array!{[4] u32}     // Slot, generation, primitive and triangle count in proposal order.
-    lightAreas:         Array!{f32}     // Reference area for each reservoir sample index.
+    lightAreas:         Array!{f32}         // Reference area for each reservoir sample index.
     lightRevision:      u64
     lightTable:         AliasTable
     punctual:           Array!{TracedLight}
-    punctualInput:      TracedPunctualInput   // Inputs of the punctual records last uploaded.
-    punctualCounts:     [2] u32              // Total and directional light counts, excluding the empty-table placeholder.
+    punctualInput:      TracedPunctualInput     // Inputs of the punctual records last uploaded.
+    punctualCounts:     [2] u32     // Total and directional light counts, excluding the empty-table placeholder.
     punctualReady:      bool
     frameDirectionals:  Array!{TracedDirectionalLight}
     frameLocalLights:   Array!{TracedLight}
@@ -851,7 +852,7 @@ impl RayScene
             {
                 let material    = primitive.material < defaultMaterial ? primitive.material : defaultMaterial
                 let firstVertex = cast(u32, .vertices.count)
-                let streams = GeometryStreams.build(primitive)
+                let streams     = GeometryStreams.build(primitive)
                 for vertex in streams.vertices
                 {
                     .vertices.add(TracedVertex{vertex.position, vertex.texCoord.x, vertex.normal, vertex.texCoord.y, vertex.tangent})
@@ -952,9 +953,11 @@ impl RayScene
     private mtd preparePunctualLights(device: IDevice, world: *const RenderWorld, headlight: TracedLight, sun: RenderLight) fail
     {
         let input = TracedPunctualInput{revision: world.lightingRevision,
-                                       hasSun: sun.live,
-                                       sun: sun.live ? TracedLight.from(sun) : TracedLight{},
-                                       headlight: not world.lightCount() and not sun.live and not headlight.radiance.isZero() ? headlight : TracedLight{}}
+                                        hasSun: sun.live,
+                                        sun: sun.live ? TracedLight.from(sun) : TracedLight{},
+                                        headlight: not world.lightCount() and
+                                                   not sun.live and
+                                                   not headlight.radiance.isZero() ? headlight : TracedLight{}}
         if .punctualReady and .punctualInput.matches(ref input)
         {
             return
@@ -1082,13 +1085,15 @@ internal impl RayScene
         var count   = 0_u64
         .lights.clear()
         .lightWeights.clear()
-        var emitters = 0_u64
+        var emitters   = 0_u64
         var reassigned = false
         var coverageSeeds: Array!{u32}
         for slot in world.slotCount()
         {
             let mesh = world.meshes[slot]
-            if mesh == NoMesh or world.singular[slot] or not RenderWorld.tracesCell(world.cellFades[slot])
+            if mesh == NoMesh or
+               world.singular[slot] or
+               not RenderWorld.tracesCell(world.cellFades[slot])
             {
                 continue
             }
@@ -1188,11 +1193,13 @@ internal impl RayScene
         .lightKeys.resize(emitters)
         .lightAreas.resize(.lights.count)
         .lightTable.build(.lightWeights.toSlice())
+
         // Keep the PDF with the geometry. A sampled triangle otherwise needs
         // a second lookup in the alias table after its index becomes known.
         for ref light, index in .lights
         {
             light.probability = .lightTable.entries[index].probability
+
             // A reservoir is weighted per unit area. Rigid transforms can round
             // the cross product slightly. Keep a fixed reference so a gradual
             // scale change cannot slip through by small steps each frame.
@@ -1200,7 +1207,7 @@ internal impl RayScene
             if reassigned or Math.abs(light.area - area) > area * 0.00001
             {
                 .lightAreas[index] = light.area
-                reassigned = true
+                reassigned         = true
             }
         }
 
@@ -1233,7 +1240,7 @@ internal impl RayScene
             material.textures[1] = texture
 
         case cast(u32, TextureSlot.Normal):
-            material.textures[2] = texture
+            material.textures[2]        = texture
             material.mappings[2].row1.w = normalZ
 
         case cast(u32, TextureSlot.Emissive):
@@ -1413,8 +1420,8 @@ internal impl RayScene
             if pending or (admitted and not budget.hasRoom())
             {
                 .staged[kept] = proxy
-                kept += 1
-                readyLeft = readyLeft or not pending
+                kept          += 1
+                readyLeft     = readyLeft or not pending
                 continue
             }
 
@@ -1543,17 +1550,15 @@ internal impl RayScene
             }
             else
             {
-                try .pendingVertices.write(device, vertexData, device.caps.maxStorageBufferBytes,
-                                           kept: vertices, source: .vertexArray.data.buffer,
-                                           headroom: appendOnly ? ElementArray.SnapshotHeadroom : 0)
+                try .pendingVertices.write(device, vertexData, device.caps.maxStorageBufferBytes, kept: vertices, source: .vertexArray.data.buffer, headroom: appendOnly ? ElementArray.SnapshotHeadroom : 0)
             }
 
             // New catalog records may grow this array while the batch is in flight.
             let bytes = Swag.makeSlice(cast([*] const u8, unwrap .primitives.buffer), .primitives.count * #sizeof(TracedPrimitive))
             .pendingPrimitives.concurrentRead = .primitiveArray.concurrentRead
             try .pendingPrimitives.replace(device, bytes.count / #sizeof(Vector4), try device.keepStreamPayload(bytes))
-            .proxyTransfer      = device.streamDraft!.sequence
-            .proxyTransferWork  = work
+            .proxyTransfer     = device.streamDraft!.sequence
+            .proxyTransferWork = work
             let copiedNodes     = .blasNodes.count * 2 - (.pendingNodes.buffer.isValid() ? 0 : nodes)
             let copiedVertices  = vertexData.count - (.pendingVertices.data.buffer.isValid() ? 0 : vertices)
             let copiedTriangles = .triangles.count - (.pendingTriangles.buffer.isValid() ? 0 : triangles)
@@ -1756,7 +1761,7 @@ private impl RayScene
         // primitive is not read on the CPU.
         let primitive = proxy.primitive
         let record    = ref .primitives[primitive]
-        record.root = root
+        record.root          = root
         record.firstTriangle = firstTriangle
         record.triangleCount = cast(u32, triangleCount)
         record.extraOffset   = proxy.extraOffset
@@ -1992,7 +1997,8 @@ private impl RayScene
         {
             texCoords = primitive.texCoords()
         }
-        let count     = primitive.triangleCount()
+
+        let count = primitive.triangleCount()
         result.resize(count)
         if image >= scene.images.count or
            texCoords.count != primitive.positions.count or

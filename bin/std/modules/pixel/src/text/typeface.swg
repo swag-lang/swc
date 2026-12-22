@@ -164,9 +164,9 @@ public impl TypeFace
     func renderImage(source: *const FontSource, faceIndex: u32, paint: func||(*TypeFace)->Image fail)->Image fail
     {
         var face: TypeFace
-        face.face = try source.loadFace(faceIndex)
+        face.face       = try source.loadFace(faceIndex)
         face.faceLoaded = true
-        face.fullName = face.familyName()
+        face.fullName   = face.familyName()
         return try paint(ref face)
     }
 

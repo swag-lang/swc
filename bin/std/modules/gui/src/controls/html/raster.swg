@@ -16,8 +16,7 @@ public impl HtmlView
     // Each viewport dimension is limited to 16,384 CSS pixels. The output limit is 24 million
     // pixels and 8,192 pixels per axis. Invalid geometry fails with [[Core.Errors.BadParameterError]].
     // Resource limits fail with [[Core.Errors.OverflowError]]. Cancellation returns an empty image.
-    func renderFixedImage(source: string, viewport: Math.Point, region: Math.Rectangle, scale: f32, paper = Color.fromArgb(Argb.White),
-                          colors: maybe *const ThemeColors = null)->Image fail
+    func renderFixedImage(source: string, viewport: Math.Point, region: Math.Rectangle, scale: f32, paper = Color.fromArgb(Argb.White), colors: maybe *const ThemeColors = null)->Image fail
     {
         if not Math.isFinite(viewport.x) or
            not Math.isFinite(viewport.y) or

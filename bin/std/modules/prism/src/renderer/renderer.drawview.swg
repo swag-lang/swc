@@ -361,12 +361,16 @@ internal impl Renderer
                     continue
                 }
 
-                let view = ref .shadows.views[group.view]
+                // Every page of the group draws the same casters.
+                let view     = ref .shadows.views[group.view]
+                let culled   = .viewState.shadowCulling.drawsOf(group.view)
+                let clusters = .shadowClustersOf(group.view)
+                let cut      = .gpuCulling.captured()
                 for slot in group.first until group.first + group.count
                 {
                     shadowPasses.add(ShadowPass{renderer: me, world: d.world, keys: view.keys.toSlice(), slots: view.keySlots, tile: VirtualShadowMaps.stagingTile(slot), paged: true,
-                                                bias: bias, frame: d.frame, culled: .viewState.shadowCulling.drawsOf(group.view), clusters: .shadowClustersOf(group.view),
-                                                cut: .gpuCulling.captured(), pageRecord: virtual.recordEntries[slot].index, group: cast(u32, groupIndex), pageSlot: slot})
+                                                bias: bias, frame: d.frame, culled: culled, clusters: clusters,
+                                                cut: cut, pageRecord: virtual.recordEntries[slot].index, group: cast(u32, groupIndex), pageSlot: slot})
                 }
             }
 
@@ -593,8 +597,10 @@ internal impl Renderer
                 }
             }
 
-            if not d.blendVisibility.isEmpty() and d.top.isValid() and
-               me.transparentVisibilityPipeline.isValid() and me.transparentVisibilityFilterPipeline.isValid()
+            if not d.blendVisibility.isEmpty() and
+               d.top.isValid() and
+               me.transparentVisibilityPipeline.isValid() and
+               me.transparentVisibilityFilterPipeline.isValid()
             {
                 let spacing            = me.globalIllumination.volume.spacing[0]
                 let occlusion          = nearFieldSettings(me.settings.screenSpace, spacing).occlusion
@@ -634,7 +640,10 @@ internal impl Renderer
 
             // Global illumination (std.prism.023): the probes the frame updates are traced,
             // relocated and blended; shading reads the volume.
-            let glass = d.reflects and d.transmits and me.settings.tracedReflections.frontLayer and me.settings.tracedReflections.distance > 0
+            let glass = d.reflects and
+                        d.transmits and
+                        me.settings.tracedReflections.frontLayer and
+                        me.settings.tracedReflections.distance > 0
             d.probes = ProbeResources{}
             if me.globalIllumination.active
             {
@@ -657,7 +666,6 @@ internal impl Renderer
 
             if glass and me.glassReflectionPipeline.isValid()
             {
-
                 let volume      = d.probes.irradiance.isValid() ? me.globalIllumination.probeVolumeIndex() : 0
                 let localLights = try me.glassReflectionLights.prepare(me.device, me.rayScene.frameLocalLights.toSlice())
                 let sampleFrame = d.antiAliasing or d.temporalUpscaling ? cast(u32, me.temporal.frameIndex & 4095) : 0
@@ -1277,7 +1285,7 @@ internal impl Renderer
             if d.screenSpace
             {
                 var screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.globalIllumination.volume.spacing[0]) : me.settings.screenSpace
-                let preview = me.awaitsStreamedAcceleration()
+                let preview        = me.awaitsStreamedAcceleration()
                 if (preview and screenSettings.diffuse.finalGather == .Adaptive) or
                    not me.screenSpace.gatherReady(screenSettings.diffuse.finalGather)
                 {
@@ -1326,13 +1334,13 @@ internal impl Renderer
                 {
                     // On placement edits also compare the reflected target, not just the pane.
                     let hasPrevious = me.temporal.valid and me.glassHistoryFrame + 1 == me.temporal.frameIndex
-                    let history = glassReflections.resolveHistory(graph,
-                                                                  me.glassHistoryPipeline,
-                                                                  me.screenSpace.cut,
-                                                                  me.glassHistoryOrigin,
-                                                                  hasPrevious,
-                                                                  d.world.placementRevision != me.temporal.previousRevision,
-                                                                  glassHistory)
+                    let history     = glassReflections.resolveHistory(graph,
+                                                                      me.glassHistoryPipeline,
+                                                                      me.screenSpace.cut,
+                                                                      me.glassHistoryOrigin,
+                                                                      hasPrevious,
+                                                                      d.world.placementRevision != me.temporal.previousRevision,
+                                                                      glassHistory)
                     transparentPass.reflections   = history.radiance
                     transparentPass.filteredGlass = glassReflections.resolveSpatial(graph,
                                                                                     me.glassSpatialPipeline,
@@ -1352,6 +1360,7 @@ internal impl Renderer
                 let depthFeedback = ref passes.depthFeedback
                 let depthReadback = ref passes.depthReadback
                 var depth         = d.gbuffer.isValid() ? d.gbuffer : d.sceneColor
+
                 // The early culling pyramid may omit second-phase draws.
                 // Only consume a chain reduced from the complete opaque depth.
                 var pyramid = forwardPass.screenLighting.depthPyramid
@@ -2125,6 +2134,7 @@ internal impl Renderer
 
         let shading = profiler.beginJob("Declare forward shading pass", d.declaring)
         try .declareViewForward(ref d)
+
         // Screen rays intersect opaque depth. Keep the matching radiance
         // before camera-path films, overlays and inspection geometry.
         if d.screenSpace and .screenSpace.lit.isValid()

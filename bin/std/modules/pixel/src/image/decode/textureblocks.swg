@@ -1,9 +1,7 @@
 //! Format: GPU block-compression reconstruction shared by texture containers.
-//! Supported: BC1, BC2, BC3, BC4 unsigned, BC5 unsigned, BC6H, BC7, UASTC LDR, ASTC 4x4 LDR, ETC2 RGB8,
-//!            and ETC2 RGBA8 blocks.
-//! Not supported: Signed BC4/BC5, other ASTC footprints, ASTC HDR, ETC2 punch-through alpha, EAC R11/RG11,
-//!                or encoder-side compression.
-//! Role: This file turns independently stored 4x4 GPU blocks into packed raster samples.
+//! Supported: BC1 through BC7, UASTC LDR, two-dimensional ASTC, ETC2, and EAC blocks.
+//! Not supported: Three-dimensional ASTC, or encoder-side compression.
+//! Role: This file turns independently stored GPU blocks into packed raster samples.
 //
 #global namespace TextureBlocks
 
@@ -24,6 +22,15 @@ internal enum Format
     ASTC4x4
     ETC2RGB
     ETC2RGBA
+    BC4Signed
+    BC5Signed
+    ETC2PunchThrough
+    EacR11
+    EacR11Signed
+    EacRg11
+    EacRg11Signed
+    ASTC        // Any footprint, in the LDR profile.
+    AstcHdr     // Any footprint, in the HDR profile.
 }
 
 internal func blockBytes(format: Format)->u64
@@ -31,14 +38,33 @@ internal func blockBytes(format: Format)->u64
     switch #complete format
     {
     case .None: unreachable
-    case .BC1, .BC4, .ETC2RGB: return 8
-    case .BC2, .BC3, .BC5, .BC6HUnsigned, .BC6HSigned, .BC7, .UASTC, .ASTC4x4, .ETC2RGBA: return 16
+    case .BC1, .BC4, .BC4Signed, .ETC2RGB, .ETC2PunchThrough, .EacR11, .EacR11Signed: return 8
+
+    case .BC2, .BC3, .BC5, .BC5Signed, .BC6HUnsigned, .BC6HSigned, .BC7,
+         .UASTC, .ASTC4x4, .ETC2RGBA, .EacRg11, .EacRg11Signed, .ASTC, .AstcHdr:
+        return 16
     }
 }
 
 internal func decodedFormat(format: Format)->PixelFormat
 {
-    return format == .BC6HUnsigned or format == .BC6HSigned ? .RGBF16 : .RGBA8
+    switch format
+    {
+    case .BC6HUnsigned, .BC6HSigned, .BC5Signed, .EacRg11Signed: return .RGBF16
+    case .BC4Signed, .EacR11Signed: return .GrayF16
+    case .EacR11:  return .Gray16
+    case .EacRg11: return .RGB16
+    case .AstcHdr: return .RGBAF16
+    default:       return .RGBA8
+    }
+}
+
+// Returns the encoded size of an image, whose partial edge blocks are stored whole.
+internal func encodedBytes(format: Format, width, height: u32, footprint: Footprint = {})->u64
+{
+    let columns = (cast(u64, width) + footprint.width - 1) / footprint.width
+    let rows    = (cast(u64, height) + footprint.height - 1) / footprint.height
+    return columns * rows * blockBytes(format)
 }
 
 #[Swag.Inline]
@@ -201,7 +227,11 @@ private func decodeRgbaBlockRange!{FMT: Format}(image: *Image, source: [*] const
             let countX = Math.min(4_u64, width - firstX)
             let block  = sourceRow + blockX * oneBlock
 
-            #static if FMT == .BC7 or FMT == .UASTC or FMT == .ASTC4x4 or FMT == .ETC2RGB or FMT == .ETC2RGBA
+            #static if FMT == .BC7 or
+                       FMT == .UASTC or
+                       FMT == .ETC2RGB or
+                       FMT == .ETC2RGBA or
+                       FMT == .ETC2PunchThrough
             {
                 var rgba: [16] u32
                 #static if FMT == .BC7
@@ -212,13 +242,9 @@ private func decodeRgbaBlockRange!{FMT: Format}(image: *Image, source: [*] const
                 {
                     Uastc.decodeBlock(block, ref rgba)
                 }
-                else if FMT == .ASTC4x4
+                else if FMT == .ETC2RGB or FMT == .ETC2PunchThrough
                 {
-                    decodeAstcBlock(block, ref rgba)
-                }
-                else if FMT == .ETC2RGB
-                {
-                    decodeEtc2Block(block, ref rgba)
+                    decodeEtc2Block!{FMT == .ETC2PunchThrough}(block, ref rgba)
                 }
                 else
                 {
@@ -463,11 +489,19 @@ private func fillRepeatedTexture!{FMT: Format}(image: *Image, source: [*] const 
     }
 }
 
-private func decodeBlockRange!{FMT: Format}(image: *Image, source: [*] const u8, columns, first, end, oneBlock: u64, sourceTopDown: bool)
+private func decodeBlockRange!{FMT: Format}(image: *Image, source: [*] const u8, columns, first, end, oneBlock: u64, sourceTopDown: bool, footprint: Footprint)
 {
     #static if FMT == .BC6HUnsigned or FMT == .BC6HSigned
     {
         decodeBc6hRange!{FMT == .BC6HSigned}(image, source, columns, first, end, sourceTopDown)
+    }
+    else if FMT == .ASTC or FMT == .AstcHdr
+    {
+        decodeAstcRange!{FMT == .AstcHdr}(image, source, columns, first, end, sourceTopDown, footprint)
+    }
+    else if isSampleFormat(FMT)
+    {
+        decodeSampleRange!{FMT}(image, source, columns, first, end, sourceTopDown)
     }
     else
     {
@@ -475,9 +509,9 @@ private func decodeBlockRange!{FMT: Format}(image: *Image, source: [*] const u8,
     }
 }
 
-private func decodeBlocks!{FMT: Format}(image: *Image, source: [*] const u8, columns, rows, oneBlock: u64, sourceTopDown: bool)
+private func decodeBlocks!{FMT: Format}(image: *Image, source: [*] const u8, columns, rows, oneBlock: u64, sourceTopDown: bool, footprint: Footprint = {})
 {
-    #static if FMT != .BC6HUnsigned and FMT != .BC6HSigned
+    #static if decodedFormat(FMT) == .RGBA8 and FMT != .ASTC
     {
         // Scanning encoded blocks costs much less than reconstructing identical rows.
         if image.byteCount >= 1024 * 1024 and repeatedTextureBlock(source, columns * rows, oneBlock)
@@ -495,24 +529,24 @@ private func decodeBlocks!{FMT: Format}(image: *Image, source: [*] const u8, col
             // Each batch writes separate rows in either storage orientation.
             let rowsPerBatch = (rows + workers - 1) / workers
             let batches      = (rows + rowsPerBatch - 1) / rowsPerBatch
-            parallel for |image, source, columns, rows, oneBlock, sourceTopDown, rowsPerBatch| batch in batches
+            parallel for |image, source, columns, rows, oneBlock, sourceTopDown, footprint, rowsPerBatch| batch in batches
             {
                 let first = batch * rowsPerBatch
                 let end   = Math.min(first + rowsPerBatch, rows)
-                decodeBlockRange!{FMT}(image, source, columns, first, end, oneBlock, sourceTopDown)
+                decodeBlockRange!{FMT}(image, source, columns, first, end, oneBlock, sourceTopDown, footprint)
             }
 
             return
         }
     }
 
-    decodeBlockRange!{FMT}(image, source, columns, 0, rows, oneBlock, sourceTopDown)
+    decodeBlockRange!{FMT}(image, source, columns, 0, rows, oneBlock, sourceTopDown, footprint)
 }
 
-internal func decode(image: *Image, source: [..] const u8, format: Format, sourceTopDown = true) fail
+internal func decode(image: *Image, source: [..] const u8, format: Format, sourceTopDown = true, footprint: Footprint = {}) fail
 {
-    let columns  = (cast(u64, image.width) + 3) / 4
-    let rows     = (cast(u64, image.height) + 3) / 4
+    let columns  = (cast(u64, image.width) + footprint.width - 1) / footprint.width
+    let rows     = (cast(u64, image.height) + footprint.height - 1) / footprint.height
     let oneBlock = blockBytes(format)
     if columns > Swag.U64.Max / rows or columns * rows > source.count / oneBlock
     {
@@ -530,18 +564,26 @@ internal func decode(image: *Image, source: [..] const u8, format: Format, sourc
 
     switch #complete format
     {
-    case .None:         unreachable
-    case .BC1:          decodeBlocks!{.BC1}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC2:          decodeBlocks!{.BC2}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC3:          decodeBlocks!{.BC3}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC4:          decodeBlocks!{.BC4}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC5:          decodeBlocks!{.BC5}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC6HUnsigned: decodeBlocks!{.BC6HUnsigned}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC6HSigned:   decodeBlocks!{.BC6HSigned}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC7:          decodeBlocks!{.BC7}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .UASTC:        decodeBlocks!{.UASTC}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .ASTC4x4:      decodeBlocks!{.ASTC4x4}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .ETC2RGB:      decodeBlocks!{.ETC2RGB}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .ETC2RGBA:     decodeBlocks!{.ETC2RGBA}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .None:             unreachable
+    case .BC1:              decodeBlocks!{.BC1}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .BC2:              decodeBlocks!{.BC2}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .BC3:              decodeBlocks!{.BC3}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .BC4:              decodeBlocks!{.BC4}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .BC5:              decodeBlocks!{.BC5}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .BC6HUnsigned:     decodeBlocks!{.BC6HUnsigned}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .BC6HSigned:       decodeBlocks!{.BC6HSigned}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .BC7:              decodeBlocks!{.BC7}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .UASTC:            decodeBlocks!{.UASTC}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .ETC2RGB:          decodeBlocks!{.ETC2RGB}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .ETC2RGBA:         decodeBlocks!{.ETC2RGBA}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .BC4Signed:        decodeBlocks!{.BC4Signed}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .BC5Signed:        decodeBlocks!{.BC5Signed}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .ETC2PunchThrough: decodeBlocks!{.ETC2PunchThrough}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .EacR11:           decodeBlocks!{.EacR11}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .EacR11Signed:     decodeBlocks!{.EacR11Signed}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .EacRg11:          decodeBlocks!{.EacRg11}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .EacRg11Signed:    decodeBlocks!{.EacRg11Signed}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .ASTC, .ASTC4x4:   decodeBlocks!{.ASTC}(image, source.buffer, columns, rows, oneBlock, sourceTopDown, footprint)
+    case .AstcHdr:          decodeBlocks!{.AstcHdr}(image, source.buffer, columns, rows, oneBlock, sourceTopDown, footprint)
     }
 }

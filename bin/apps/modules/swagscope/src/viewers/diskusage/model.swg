@@ -78,7 +78,7 @@ impl Model
 {
     mtd reset(paths: [..] const String)
     {
-        deref me = {}
+        deref me     = {}
         .tracksTypes = true
         #static if #os == Swag.TargetOs.Linux
         {
@@ -153,12 +153,12 @@ impl Model
     mtd attachFile(id: u32, bytes: u64, indexed: *const FileIndex.Entry)
     {
         let entry = ref .entries[id]
-        entry.bytes = bytes
-        entry.files = 1
-        entry.allocated = indexed.allocated
+        entry.bytes             = bytes
+        entry.files             = 1
+        entry.allocated         = indexed.allocated
         entry.unknownAllocation = entry.link or indexed.allocationKnown ? 0 : 1
-        entry.linkKey = indexed.linkKey
-        entry.sharedAllocation = false
+        entry.linkKey           = indexed.linkKey
+        entry.sharedAllocation  = false
         if entry.linkKey.count and not entry.unknownAllocation
         {
             let group = .linkGroups.add(entry.linkKey, Array!{u32}{}, updateValue: false)
@@ -167,8 +167,10 @@ impl Model
             {
                 entry.allocated = 0
             }
+
             group.value.add(id)
         }
+
         .adjustAncestors(entry, add: true)
     }
 
@@ -187,12 +189,13 @@ impl Model
             {
                 let owner = ref .entries[group.value[0]]
                 .adjustAncestors(owner, add: false)
-                owner.allocated = entry.allocated
+                owner.allocated        = entry.allocated
                 owner.sharedAllocation = false
                 .adjustAncestors(owner, add: true)
                 return group.value[0]
             }
         }
+
         return NoEntry
     }
 
@@ -203,18 +206,18 @@ impl Model
             if add
             {
                 let totals = .fileTypes.add(entry.extension, FileType{name: entry.extension}, updateValue: false)
-                totals.value.bytes += entry.bytes
-                totals.value.allocated += entry.allocated
+                totals.value.bytes             += entry.bytes
+                totals.value.allocated         += entry.allocated
                 totals.value.unknownAllocation += entry.unknownAllocation
-                totals.value.files += entry.files
+                totals.value.files             += entry.files
             }
             else
             {
                 let totals = unwrap .fileTypes.tryFind(entry.extension)
-                totals.value.bytes -= entry.bytes
-                totals.value.allocated -= entry.allocated
+                totals.value.bytes             -= entry.bytes
+                totals.value.allocated         -= entry.allocated
                 totals.value.unknownAllocation -= entry.unknownAllocation
-                totals.value.files -= entry.files
+                totals.value.files             -= entry.files
                 if not totals.value.files
                 {
                     .fileTypes.remove(entry.extension)
@@ -240,6 +243,7 @@ impl Model
                 aggregate.files             -= entry.files
                 aggregate.unknownAllocation -= entry.unknownAllocation
             }
+
             ancestor = aggregate.parent
         }
     }
@@ -259,6 +263,7 @@ impl Model
         {
             return true
         }
+
         var current = id
         while current != NoEntry
         {
@@ -266,8 +271,10 @@ impl Model
             {
                 return true
             }
+
             current = .entries[current].parent
         }
+
         return false
     }
 

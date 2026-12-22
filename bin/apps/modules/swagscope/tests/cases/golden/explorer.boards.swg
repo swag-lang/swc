@@ -68,6 +68,7 @@ internal func addFolder(host: *Testing.HeadlessHost, explorer: *Explorer, name: 
                 picture.cover(side, side)
                 mosaic.mix(picture, cast(s32, index % 2) * side, cast(s32, 1 - index / 2) * side)
             }
+
             next += 1
         }
     }
@@ -108,7 +109,7 @@ internal func fillMixedFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     explorer.entries[at - 4].pages = 12
     with let code = ref explorer.entries[at - 3]
     {
-        .lines   = 214
+        .lines = 214
     }
 
     with let markdown = ref explorer.entries[at - 1]
@@ -140,8 +141,7 @@ internal func fillMixedFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     let samples = [
         {index: 4, file: "pdf/sample.pdf"}, {index: 5, file: "swg/sample.swg"}, {index: 6, file: "wav/pacman-beginning.wav"},
         {index: 7, file: "md/comprehensive.md"}, {index: 9, file: "bin/hex-telemetry.bin"}, {index: 10, file: "otf/cjk.otf"},
-        {index: 11, file: "zip/archive.zip"}
-    ]
+        {index: 11, file: "zip/archive.zip"}]
     for sample in samples
     {
         let path  = scopeTestFixturePath(sample.file)
@@ -278,7 +278,7 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     let image  = host.renderSettled(ref host.surfaceWnd)
     for row in explorer.shown.count
     {
-        let tile    = grid.tileRect(row)
+        let tile = grid.tileRect(row)
         for point in [Math.Point{tile.x + 2, tile.vertCenter()}, Math.Point{tile.horzCenter(), tile.y + 2}]
         {
             let color = image.pixelColor(cast(s32, origin.x + point.x), cast(s32, origin.y + point.y))

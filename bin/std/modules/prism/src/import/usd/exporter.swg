@@ -26,16 +26,26 @@ public struct ExportOptions
 // USD holds one timeline, so one clip is written, the one [[Prism.Usd.ExportOptions.animation]]
 // selects. The default prim `/Scene` holds one `Xform` per node, except for the joints of a skin
 // that carry nothing else: they are in its `Skeleton`. Names become USD identifiers, and the
-// original stays in `displayName`. Geometry that several nodes place is stored once.
+// original stays in `displayName`. Geometry that several nodes place is stored once. The instances
+// of a node become a `PointInstancer`, or for a skinned mesh prims that share one `SkelRoot`,
+// which are read back as separate nodes.
 //
 // Materials become `UsdPreviewSurface` networks. That surface has no sheen, iridescence,
 // anisotropy, volume, dispersion, diffuse transmission, specular tint, clearcoat normal or
-// transmission texture. These are left out, and so are material variants, tangents, texture
-// filters, light ranges, the second face of area lights, the infinite far plane or free aspect
-// ratio of a camera, and meshes, lights and cameras that no node places. A transmitting surface
-// becomes a transparent one, whose opacity is what it does not transmit. Vertex colors are always
-// stored, but a surface shows them only when its base color is plain white. Unlit materials become
-// emissive ones.
+// transmission texture, and shows vertex colors only when the base color is plain white. A
+// material that uses one of these also gets an OpenPBR network of MaterialX nodes, which
+// [[Prism.Usd.Importer]] and the renderers that know MaterialX prefer. For the others, a
+// transmitting surface becomes a transparent one, whose opacity is what it does not transmit.
+// OpenPBR has its own models of sheen and of volumes, so another renderer shows these close to
+// Prism, not equal; `prism:` attributes on the material keep what it has no input for. Unlit
+// materials become emissive ones.
+//
+// Material variants become the variants of a set named `materials` on the default prim, which
+// selects its variant `default`: the scene without a variant.
+//
+// Tangents, texture filters, light ranges, the second face of area lights, the infinite far plane
+// or free aspect ratio of a camera, and meshes, lights and cameras that no node places are left
+// out.
 //
 // The environment of the scene becomes a dome light, whose panorama is an OpenEXR image.
 //
@@ -47,8 +57,8 @@ public struct ExportOptions
 // environment. Use
 // [[Prism.Usd.save]], which writes them beside the layer. Encoding also fails when an index or an
 // array length of the scene is inconsistent, when a primitive is still in its files
-// ([[Prism.ImportOptions.deferMeshBuffers]]), when a skinned mesh is instanced, and with
-// [[Prism.ImportCancelledError]] when the work running it is asked to stop.
+// ([[Prism.ImportOptions.deferMeshBuffers]]), and with [[Prism.ImportCancelledError]] when the work
+// running it is asked to stop.
 //
 // ```swag
 // let scene = try Prism.Scene.load("chair.glb")

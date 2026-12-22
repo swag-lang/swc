@@ -23,7 +23,7 @@ using Core, Gui, Viewers
     var workbooks = [expect Xlsx.Workbook.load(excel, prioritizeActive: true), expect Ods.load(calc)]
     for ref book, index in workbooks
     {
-        let path = index == 0 ? excel : calc
+        let path  = index == 0 ? excel : calc
         let chart = expect Xlsx.paintWorkbookThumbnail(book, 320, ref colors)
         book.sheets[book.activeSheet].pictures.clear()
         let cells = expect Xlsx.paintWorkbookThumbnail(book, 320, ref colors)

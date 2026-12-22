@@ -21,7 +21,7 @@ impl SceneReader
         }
 
         try .checkBudget(prim, points.count * 4, points.count * 12)
-        let domain    = PrimvarDomain{1, points.count, points.count}
+        let domain    = PrimvarDomain{1, points.count, points.count, points.count}
         let bound     = try .materials.materialFor(prim)
         let usesColor = bound.material == NoMaterial or bound.readsDisplayColor
         let colors    = usesColor ? builder.primvar("displayColor", 3, domain) : Primvar{}

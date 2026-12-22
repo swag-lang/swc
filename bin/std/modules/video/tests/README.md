@@ -2015,6 +2015,58 @@ same 96x64, 60-frame content as the H.264 and H.265 fixtures and a difference is
   `d099ba62af714cff4f93034a03a0ff8887853616091cccfe3182e3195d19b9e1`.
 - License: same as this repository.
 
+The streams below cover the tools of the MPEG-4 Part 2 Advanced Simple and Core profiles. They are
+synthetic: `testsrc2` turning slowly about its centre, at 25 pictures or 50 fields a second. The
+MD5 of each test is that of the planes FFmpeg 6.1.1 decodes with
+`-threads 1 -cpuflags 0 -idct simple`: with several threads it predicts direct field macroblocks
+from fields that are not decoded yet, and its x86 transform departs from the portable one by one
+level on extreme values.
+
+```sh
+P="-f lavfi -i testsrc2=s=128x96:r=25 -vf rotate=0.02*n:c=gray"
+I="-f lavfi -i testsrc2=s=128x64:r=50 -vf rotate=0.02*n:c=gray,tinterlace=merge"
+E="-threads 1 -qscale:v 6 -map_metadata -1 -fflags +bitexact"
+ffmpeg $P -frames:v 9 -c:v mpeg4 -bf 2 -flags +qpel+mv4 $E ffmpeg-mpeg4-quarter-sample.avi
+ffmpeg $I -frames:v 9 -c:v mpeg4 -bf 2 -flags +ildct+ilme+mv4 -top 1 $E ffmpeg-mpeg4-interlaced.avi
+ffmpeg $I -frames:v 9 -c:v mpeg4 -bf 1 -flags +ildct+ilme -alternate_scan 1 -top 0 \
+  -mpeg_quant 1 $E ffmpeg-mpeg4-interlaced-alternate.avi
+ffmpeg $I -frames:v 9 -c:v mpeg4 -bf 2 -flags +ildct+ilme+qpel -top 1 $E \
+  ffmpeg-mpeg4-interlaced-quarter-sample.avi
+ffmpeg $P -frames:v 6 -c:v mpeg4 -data_partitioning 1 -flags +mv4+aic -ps 300 -g 4 $E \
+  ffmpeg-mpeg4-partitioned.avi
+ffmpeg $P -frames:v 9 -c:v libxvid -gmc 1 -bf 2 $E -bsf:v mpeg4_unpack_bframes gmc.m4v
+ffmpeg -r 25 -i gmc.m4v -c copy -map_metadata -1 -fflags +bitexact ffmpeg-libxvid-global-motion.avi
+```
+
+- `ffmpeg-mpeg4-quarter-sample.avi`: quarter-sample motion with four vectors and direct planes.
+  20,132 bytes, SHA-256: `821319ed81317c7f0374f131d32543aebb16be4dc8889a8ac5c0653e5050e36d`.
+- `ffmpeg-mpeg4-interlaced.avi`: field transforms and field motion, first field on top.
+  28,182 bytes, SHA-256: `edd650b2bbb0bbe3ccadfeae6d171a795123952e6632cd229e97f306b8cdee45`.
+- `ffmpeg-mpeg4-interlaced-alternate.avi`: the bottom field first, the alternate vertical scan and
+  the MPEG quantiser.
+  25,198 bytes, SHA-256: `60f6a97cb98aaa8ced83a315c18aa22ebebf78bd2a53c5266f1770b0c7b9aaf8`.
+- `ffmpeg-mpeg4-interlaced-quarter-sample.avi`: field motion in quarter samples, predicted as
+  libavcodec splits its fields.
+  28,696 bytes, SHA-256: `cdb7eb1ebbc45f73c3484bed2d2b1bc30529765cf8a75dd1f7696c0ff35a6550`.
+- `ffmpeg-mpeg4-partitioned.avi`: video packets whose motion, texture headers and coefficients are
+  separate partitions.
+  16,770 bytes, SHA-256: `a4b8301810324069b7bb78328190bb5215c2d11e314e812b6fc3c2c9855d4c9c`.
+- `edited-mpeg4-reversible-codes.avi`: the partitioned stream with its coefficients rewritten in
+  reversible codes, which no available encoder writes. Every event of its last partition was
+  written again with the codes of tables B.23 and B.24, 121 of them with escapes, and the volume header says
+  so. FFmpeg decodes both files to the same samples.
+  17,164 bytes, SHA-256: `c954ebbf2dd63297634d53f1c0ee144bc2fd8cf77aa27b62ca99041af72c0727`.
+- `ffmpeg-libxvid-global-motion.avi`: Xvid 1.3.7 with global motion of three warping points.
+  17,330 bytes, SHA-256: `69baaad98f5fbbb4684a82a10376983ef34af49dd1ab5190bd6f2b43ac169191`.
+- `ffmpeg-libxvid-global-motion-quarter-sample.avi`: the same with `-flags +qpel+mv4`, where the
+  global vector of a macroblock is averaged in quarter samples.
+  16,998 bytes, SHA-256: `70e60a9ebcced68ec66dea8855bfbaeb55a37e097bf12691d971e7dcfa01ff37`.
+- License: same as this repository.
+
+The digests of the streams that a test signs with another encoder's name come from the same FFmpeg
+with `-bug autodetect+direct_blocksize`: DivX predicts a direct macroblock in quarter samples as
+one block, and FFmpeg only follows it when told to.
+
 `ffmpeg-libxvid-packed.avi` uses FFmpeg's libxvid encoder to pack P- and B-pictures together.
 The file has 24 AVI slots at 25 fps, including two empty slots after the first anchor. FFmpeg
 emits 22 pictures when decoded to `yuv420p`, supplying the luma probes used for seeking.

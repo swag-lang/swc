@@ -61,6 +61,8 @@ The built-in formats cover these streams.
   costs. The container index locates Motion JPEG and uncompressed frames directly.
   MPEG-4 Part 2 seeks to a preceding sync picture and reconstructs prediction dependencies
   through the requested frame.
+  It covers the rectangular 8-bit tools of the Simple, Advanced Simple and Core profiles: quarter-sample
+  and global motion, fields, data partitions and reversible codes.
 - ISO-BMFF (`.mp4`, `.m4v`, and `.mov`) reads Motion JPEG, MPEG-1, MPEG-2,
   H.264, H.265, VP9, and ProRes pictures, writes
   Motion JPEG, and exposes AAC-LC, AC-3, and MPEG Layer II and III audio from classic sample tables.

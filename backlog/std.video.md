@@ -205,7 +205,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: new configuration changes preserve stable display numbering and bounded reference
   fixtures decode and seek exactly.
 
-### std.video.039 — Reduce MPEG-4 Part 2 decode cost and isolate QPEL differences
+### std.video.039 — Reduce MPEG-4 Part 2 decode cost and check Xvid drift
 
 - Evidence: `bench/video-benchmark` measures four noisy 1080p I/P/B streams, one
   thread, in milliseconds per picture, against FFmpeg 6.1 twice: the `ffmpeg` command, and a bare
@@ -252,17 +252,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   (`ffmpeg-mpeg4-motion-4k`), 0.91 (`ffmpeg-mpeg4-bvop`) and 1.07 (`ffmpeg-mpeg4-custom-matrix`)
   times its cost, measured before the MPEG quantiser moved to pairs, after which the last two
   run at 0.75 and 0.97; the two 32 by 32 fixtures run at a quarter of it, where fixed cost per
-  picture dominates. On the first QPEL P picture, macroblock `(0,2)` matches motion vectors and
-  pre-residual prediction within one sample, but inferred residuals differ by up to 32. Block 0
-  dequantized coefficients match; an independent IDCT matches Swag. FFmpeg post-IDCT samples are
-  still needed to locate the gap.
+  picture dominates.
+  Quarter-sample motion, fields and partitions cost the streams that use none of them about two
+  percent more instructions on `ffmpeg-mpeg4-motion-4k`, and are not themselves timed. FFmpeg
+  decodes streams signed by Xvid with Xvid's own inverse transform; Swag keeps one transform for
+  every stream, so a long group of such pictures may drift from what Xvid shows.
 - Next: time the last two passes on whole streams on a quiet host. A predicted block that codes
   nothing still pays a call that saves five registers. Measure the fixtures' actual error
   against FFmpeg and tighten the stream test tolerances to it.
-  Capture FFmpeg's actual post-IDCT QPEL samples before changing motion compensation, and add a
-  B-picture QPEL fixture.
+  Time quarter-sample and global motion against the libavcodec loop, and measure the drift on a long
+  Xvid group before deciding whether its transform is worth carrying.
 - Done when: the same inputs approach single-worker FFmpeg while maintaining conformance and
-  measured sample-error bounds, and the QPEL difference has a reproducible explanation.
+  measured sample-error bounds.
 
 ### std.video.040 — Reduce the remaining RealVideo filter cost
 

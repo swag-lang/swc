@@ -83,7 +83,7 @@ impl ModelTransform
     // the parent, which matters only to a model that does not inherit it the standard way.
     mtd const local(translation: Vector3, rotation: Quaternion, scale, parentScale: Vector3)->Transform3
     {
-        let turn   = .preRotation.multiply(rotation).multiply(.postRotation)
+        let turn   = .localRotation(rotation)
         let inner  = .scaleOffset + .scalePivot - .rotationPivot - .scalePivot * scale
         var result = Transform3{translation + .rotationOffset + .rotationPivot + turn.rotate(inner), turn, scale}
         if .inherit != .Standard
@@ -95,6 +95,9 @@ impl ModelTransform
 
         return result
     }
+
+    // Returns the rotation of `local`, which depends on `rotation` alone.
+    mtd const localRotation(rotation: Quaternion)->Quaternion => .preRotation.multiply(rotation).multiply(.postRotation)
 
     // Returns the factor that turns the effect of the parent scale on `axis`, a local axis seen
     // from the parent, into the wanted one. It is exact when the parent scale is uniform or the

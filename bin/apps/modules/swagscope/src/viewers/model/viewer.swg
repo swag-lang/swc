@@ -1405,9 +1405,9 @@ impl ModelView
             return hit.position
         }
 
-        let rect      = .clientRect()
-        let depth     = Math.max((eye - .orbitPivot).dot(axes.back), .sceneRadius * 0.05)
-        let units     = .unitsPerPixel(depth)
+        let rect  = .clientRect()
+        let depth = Math.max((eye - .orbitPivot).dot(axes.back), .sceneRadius * 0.05)
+        let units = .unitsPerPixel(depth)
         return eye - axes.back * depth + axes.right * ((position.x - rect.horzCenter()) * units) +
                axes.up * ((rect.vertCenter() - position.y) * units)
     }

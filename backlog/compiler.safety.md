@@ -232,17 +232,40 @@ is the current scorecard.
   that prevent one are listed by the compiler.
 - Related: compiler.safety.036, language.design.071.
 
-### compiler.safety.041 — The value-borrow guard checks a drop before `opDrop` can join its workers
+### compiler.safety.042 — An element read by a loop survives its removal from the collection
 
-- Evidence: `Memory.delete` of a Prism `MeshStreaming` panicked in half of the `devmode` runs of
-  `meshheaders.swg`. A decode worker was inside `Array.add` under the loader's lock, borrowing the
-  array's allocator for `Core.Memory.realloc`. `Swag.drop` checks the whole value first, while the
-  `opDrop` of the loader is what waits for that worker. Prism now stops its loaders explicitly.
-- Impact: any type whose `opDrop` joins threads that borrow its fields can panic at random with
-  the guard on, including at the end of a scope and when it is assigned.
-- Open decision: keep the documented check before destruction, so such types need an explicit stop,
-  or check borrows of other threads only after the user `opDrop` returns, before the fields drop.
-- Next: write a deterministic reproducer beside `value_borrow_concurrent.swg` with a worker held
-  inside a borrow until `opDrop` signals it, then decide and state the rule in the reference.
-- Done when: the reference says when a drop may meet a borrow of another thread, and the
-  reproducer checks it.
+- Evidence: Swag Scope moved a viewer choice to the front of its array with this code, and the
+  compiler said nothing. `let` keeps the loop variable's view of the element, `removeAtOrdered`
+  destroys that element and shifts the next one into its slot, and `insertAt` reads the slot:
+
+  ```swag
+  for choice, index in deref list where choice.key == "hex"
+  {
+      let bytes = choice
+      list.removeAtOrdered(index)
+      list.insertAt(0, bytes)
+      return
+  }
+  ```
+
+  On `text, hex, image` it yields `image, text, image` in `release` and in `devmode`: `hex` is lost
+  without any report. On the last element it reads a destroyed string, which only the `devmode`
+  poison exposed. `let bytes = list[1]` copies the element and gives the right order.
+- The binding is a view: for a structure that owns a `String`, writing `list[1].key` shows through
+  both `choice` and `let seen = choice`, and `var seen = choice` behaves the same. After
+  `list.reserve(4096)`, `seen` still reads the released buffer. A plain structure of five `u64` was
+  copied instead, so the hazard depends on the element type.
+- Impact: silent wrong data, or a use after drop, in a program with no pointer in sight.
+- Two gaps meet here. Replacing `removeAtOrdered` with `reserve(4096)` compiles too, although the
+  array moves and the reference rejects a view read after such a change: the element a loop binds is
+  not tracked as a view of the collection. And a method is summarized as invalidating views only
+  when it hands what its receiver owns to the allocator, while `removeAtOrdered` drops and shifts
+  elements in place.
+- Next: give the loop variable, and a `let` bound to it, the borrow of the visited collection. Then
+  summarize the methods that drop or overwrite owned elements in place (`removeAt`,
+  `removeAtOrdered`, `removeBack`, `clear`, `insertAt`, `sort`). Count the new reports over `bin/`
+  after each step. Leaving the loop right after the change stays legal when nothing reads the
+  element again.
+- Done when: neither form of the example compiles, the message suggests `#copy`, the correct loops of
+  `bin/` still compile, and the reference states the rule beside the growing collections.
+- Related: compiler.safety.037, compiler.safety.038.

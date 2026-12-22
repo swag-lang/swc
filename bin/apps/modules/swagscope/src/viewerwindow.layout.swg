@@ -210,11 +210,12 @@ impl ViewerWindow
 
         let caption   = .cellCaption
         let exploring = .isExploring()
+        let location  = .isLocationViewer()
         let places    = exploring and .explorer!.showingPlaces()
         let footer    = .workspace?.usesCellCaptions() orelse false
         // A cell with no displayed file can still be closed while its first frame is prepared.
         var path = .currentFile.isEmpty() ? .desiredFile() : .logicalFile()
-        if .isLocationViewer()
+        if location
         {
             path = .locationRequest.paths[0]
         }
@@ -257,7 +258,8 @@ impl ViewerWindow
         let label = footer ? .workspace!.mediaCaption(me, name) : String.from(name)
         let size  = themeRowIconSize(.themeMetrics())
         .refreshFollowLink(footer)
-        caption.setFile(path, label, exploring ? .theme().icon(.Folder, size) : .fileNameIcon(name, size))
+        let icon = exploring or location ? .theme().fileGlyph(name, true, size) : .fileNameIcon(name, size)
+        caption.setFile(path, label, icon)
         caption.setFramed(not footer)
         caption.setCell(footer)
         caption.markActive(footer and .workspace!.marksActiveCell(me))

@@ -88,10 +88,12 @@ impl SceneTabs
             return .workspace.activeDocument().sceneLayoutGlyph(.glyphLayout(scene), GlyphSize)
         }
 
-        let path      = value.views[0].path.toString()
-        let exploring = .isExplorerTab(scene)
-        let kind      = .theme().fileGlyph(path, exploring, GlyphSize)
-        if exploring
+        let view      = ref value.views[0]
+        let path      = view.path.toString()
+        let directory = .isExplorerTab(scene) or not view.location.paths.isEmpty() or
+                        (view.document?.isLocationViewer() orelse false)
+        let kind      = .theme().fileGlyph(path, directory, GlyphSize)
+        if directory
         {
             return kind
         }

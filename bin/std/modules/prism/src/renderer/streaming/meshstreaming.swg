@@ -290,7 +290,8 @@ internal struct StreamedMesh
     keep:             u32 = NoLevel                    // Finest level the screen needed within the last `RetainedPlans` plans: the resident levels down to it stay while the memory holds them.
     keepAge:          u32                              // Plans since the screen last needed `keep`.
     reopen:           bool                             // Whether its pack is read again after a cook, for the levels it did not keep.
-    packless:         bool                             // Whether its pack could not be found after its cook: its levels are never read again.
+    packless:         bool                             // No backing pack. Finer levels must come from the source.
+    sourceGoal:       u32 = NoLevel                    // Last level requested from the source while the pack was unavailable.
     proxyBound:       f32 = -1                         // Largest error, in local units, of the level the traced scene takes; negative when nothing is traced.
     proxy:            u32 = NoLevel                    // Level the traced scene takes, the coarsest when nothing is traced: it and those coarser stay resident.
     clusters:         MeshClusterDag                   // Optional cluster hierarchy of a dense primitive.
@@ -614,9 +615,8 @@ internal impl MeshStreaming
         .loadWhole(index, cooking)
     }
 
-    // Keeps the levels a primitive just cooked when its pack cannot be found or read: it does not
-    // cook again for the levels it dropped, but for those it skipped while it waited for its
-    // cluster hierarchy, once, without reading a pack again.
+    // Keep the drawable levels when the new pack cannot be reopened. A later
+    // plan can still request detail from the source without polling the cache.
     mtd keepCookedLevels(index: u32)
     {
         let streamed = ref .meshes[index]
@@ -1161,14 +1161,28 @@ internal impl MeshStreaming
     mtd updateLevels(index: u32, baseOnly = false)
     {
         let streamed = ref .meshes[index]
-        if streamed.stage == .Resident and
-           streamed.levels.count and
-           streamed.target < streamed.resident and
-           not streamed.packless and
-           not streamed.pack
+        if streamed.stage == .Resident and streamed.levels.count
         {
-            streamed.reopen = true
-            .begin(index)
+            if streamed.target >= streamed.resident
+            {
+                streamed.sourceGoal = NoLevel
+            }
+            else if streamed.packless
+            {
+                // Retry only on a new demand. In particular a refused GPU
+                // allocation must not start another source cook each frame.
+                if streamed.sourceGoal != streamed.target
+                {
+                    streamed.sourceGoal = streamed.target
+                    .loadWhole(index, true)
+                }
+            }
+            else if not streamed.pack
+            {
+                streamed.reopen = true
+                .begin(index)
+            }
+
             return
         }
 
@@ -1664,6 +1678,7 @@ impl Renderer
                 streamed.target      = Math.min(streamed.proxy, streamed.resident)
                 streamed.reopen      = false
                 streamed.packless    = false
+                streamed.sourceGoal  = NoLevel
                 streamed.scale       = 0
                 streamed.shadow      = 0
                 streamed.coverage    = 0

@@ -367,7 +367,17 @@ impl Renderer
     // Opens the cook cache `options` describe; null when it has no tier.
     internal func openCookCache(options: CookOptions)->maybe *Cook.Cache
     {
-        let local = cookDirectory(options)
+        var local = cookDirectory(options)
+
+        // A shared miss can outlive the view that triggered it. Without a local
+        // copy of the newly cooked pack, the next view cannot reopen its cuts.
+        // Keep only this renderer's results, under the usual eviction budget.
+        let temporary = local.isEmpty() and options.enabled and options.onDemand and options.meshes and options.shared.count != 0
+        if temporary
+        {
+            local = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-stream-%", Guid128.random()))
+        }
+
         var tiers: Array!{Cook.Tier}
         if local.count
         {
@@ -385,7 +395,16 @@ impl Renderer
         }
 
         let result = Memory.new!{Cook.Cache}()
-        result.open({tiers: tiers.toSlice(), localBudget: options.localBudget, sharedTimeout: options.sharedTimeout, copyShared: options.copyShared, racyWindow: options.racyWindow})
+        result.open({tiers: tiers.toSlice(),
+                     localBudget: options.localBudget,
+                     sharedTimeout: options.sharedTimeout,
+                     copyShared: options.copyShared and not temporary,
+                     racyWindow: options.racyWindow})
+        if temporary
+        {
+            result.temporaryDirectory = #move local
+        }
+
         return result
     }
 

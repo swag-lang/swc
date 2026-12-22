@@ -528,11 +528,12 @@ const LevelBytes = 262_144_u64
     camera.fit(squareBounds(0))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 
-    // The square spans one texture unit over two units of length, and its box reaches sqrt(2)
-    // units toward the camera.
+    // The square spans one texture unit over two units of length. Its corners
+    // have the same depth as its center, with a larger scale off the optical axis.
     let pixels   = 4 / Math.tan(camera.verticalFov.radians * 0.5)
-    let nearest  = camera.distance - Math.sqrt(2_f32)
-    let expected = Math.log2(pixels / nearest / 0.5)
+    let depth    = camera.distance
+    let corner   = Math.sqrt(depth * depth + 2)
+    let expected = Math.log2(pixels * corner / (depth * depth) / 0.5)
     let seen     = streamed(ref renderer, 0)
     let unseen   = streamed(ref renderer, 1)
     Swag.require(Math.abs(seen.demand - expected) < 1e-3)

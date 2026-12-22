@@ -192,6 +192,8 @@ struct Cache
     mutex:    Mutex
     counters: CacheStats
     cookers:  HashTable!{String, u32}     // Version of each registered cooker.
+
+    internal temporaryDirectory: String     // Private to this cache, removed once the workers have stopped.
 }
 
 #[Swag.NoDoc]
@@ -294,6 +296,11 @@ impl Cache
             }
 
             Memory.delete(tier)
+        }
+
+        if not .temporaryDirectory.isEmpty()
+        {
+            catch Directory.delete(.temporaryDirectory, true)
         }
     }
 

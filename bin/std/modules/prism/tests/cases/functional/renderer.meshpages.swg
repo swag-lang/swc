@@ -855,11 +855,16 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
         // Resident clusters share the buffers of the page pool: the shading pass binds each chunk
         // drawn once, and siblings that follow each other draw as one range.
         var drawnPages: HashTable!{u32, u32}
-        for cluster in dag.clusters where cluster.slot != NoLevel
+        var damaged = NoLevel
+        for cluster, number in dag.clusters where cluster.slot != NoLevel
         {
             for level in renderer.meshPageDrawLevels where level == cluster.slot
             {
                 discard drawnPages.findOrAdd(cluster.place.chunk)
+                if cluster.group != dag.root()
+                {
+                    damaged = cast(u32, number)
+                }
             }
         }
 
@@ -881,16 +886,18 @@ func streamClusters(dag: *MeshClusterDag, view: MeshClusterView, budget: u64, ru
 
         Swag.require(draws <= close.drawnRegions and binds == drawnPages.count)
 
-        // The clusters of coarser groups are listed first; damaging one later makes the hierarchy
-        // fail.
+        // The clusters of coarser groups are listed first. Corrupt a requested child
+        // below the root so the classic base read cannot repair it before paging.
         let clusterDemand = (unwrap renderer.meshStreaming).clusterDemand.toSlice()
         let demand        = clusterDemand[0]
         let index         = (unwrap mesh.pack).packIndex()
-        let damagedChunk  = index.resourceChunks(dag.clusters[demand.cluster].resource).first
         for load in clusterDemand
         {
             Swag.require(dag.clusters[load.cluster].group <= dag.clusters[demand.cluster].group)
         }
+
+        Swag.require(damaged != NoLevel)
+        let damagedChunk = index.resourceChunks(dag.clusters[damaged].resource).first
 
         var expected: Array!{bool}
         expected.resize(dag.clusters.count)

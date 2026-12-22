@@ -293,6 +293,79 @@ func levelsSettled(renderer: *Renderer)->bool
     }
 }
 
+// Draw from afar, then move close enough to require the original geometry.
+func requireRestoredDetail(sharedOnly: bool)
+{
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 48, 0.025)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var near: OrbitCamera
+    near.fit(scene.bounds())
+    var far = near
+    far.distance    = 2000
+    far.sceneRadius = 2000
+
+    var backing: String
+    scope
+    {
+        var cook = CookOptions{directory: directory, localBudget: 1}
+        if sharedOnly
+        {
+            cook = CookOptions{shared: directory, sharedAccess: .Read, copyShared: false}
+        }
+
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: cook})
+        renderer.settings.shadows.enabled = false
+        renderer.setMeshLevelFade(0)
+        expect renderer.upload(ref scene)
+        drawMeshesUntil(ref renderer, ref world, far, target, func(r: *Renderer)->bool => r.meshStreamingStats().resident == 1)
+
+        let mesh = ref renderer.meshStreaming!.meshes[0]
+        if sharedOnly
+        {
+            Swag.require(mesh.cuts and not mesh.packless and not mesh.clusters.isEmpty())
+            backing = mesh.cookPath
+            Swag.require(File.exists(backing))
+            Swag.require(not File.exists(Path.combine(directory, Cook.Cache.fileName(MeshCook.cooker(), mesh.cook.key))))
+        }
+        else
+        {
+            Swag.require(mesh.packless and mesh.resident > 0)
+        }
+
+        renderer.setMeshLevelError(0)
+        drawMeshesUntil(ref renderer, ref world, near, target, func(r: *Renderer)->bool => r.meshStreamingStats().resident == 1)
+        expect renderer.render(ref world, near, target, {0, 0, 0, 1})
+        Swag.require(mesh.resident == 0 and renderer.meshStreamingStats().drawnTriangles == 48 * 48 * 2)
+    }
+
+    if sharedOnly
+    {
+        Swag.require(not File.exists(backing))
+    }
+}
+
+// A read-only shared miss still needs a backing pack for its cuts.
+#test
+{
+    requireRestoredDetail(sharedOnly: true)
+}
+
+// A pack evicted before it can be opened cannot pin a coarse level.
+#test
+{
+    requireRestoredDetail(sharedOnly: false)
+}
+
 // A pack at the path of a paged primitive that cannot serve it is cooked again, once: one the
 // cook of another key wrote, one of the right key without a hierarchy, and one that does not
 // parse. The renderer reads the pack it publishes in its place, though its file source opened

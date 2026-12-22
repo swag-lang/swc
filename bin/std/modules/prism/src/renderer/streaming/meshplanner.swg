@@ -41,12 +41,6 @@ impl MeshPlanScratch
             default: streamed.needed = streamed.seen or streamed.shadow > 0 ? Math.min(wantedMeshLevel!{T}(streamed, levelError, shadowError), streamed.drawn) : streamed.resident
             }
 
-            // A primitive that can no longer read its levels keeps those it holds.
-            if streamed.packless or streamed.stage == .Paused
-            {
-                streamed.needed = Math.max(streamed.needed, Math.min(streamed.resident, coarsest))
-            }
-
             // The levels the screen needed a moment ago stay resident, so that a view stepping back
             // and returning finds them: the finest one needed within `MeshStreaming.RetainedPlans` plans.
             if streamed.needed <= streamed.keep or streamed.keepAge >= MeshStreaming.RetainedPlans
@@ -229,7 +223,6 @@ struct MeshPlanEntry
     levels:   [..] const MeshPlanLevel = []
 
     stage:    StreamedMeshStage
-    packless: bool
     seen:     bool
     proxy:    u32
     resident: u32
@@ -307,7 +300,7 @@ impl MeshPlanner
 
             .active.add(cast(u32, .entries.count))
             .entries.add({index: index, revision: mesh.levelRevision, first: .levels.count, count: mesh.levels.count,
-                          stage: mesh.stage, packless: mesh.packless, seen: mesh.seen, proxy: mesh.proxy,
+                          stage: mesh.stage, seen: mesh.seen, proxy: mesh.proxy,
                           resident: mesh.resident, drawn: mesh.drawn, keep: mesh.keep, keepAge: mesh.keepAge,
                           scale: mesh.scale, shadow: mesh.shadow, coverage: mesh.coverage, priority: mesh.priority})
             for level in mesh.levels

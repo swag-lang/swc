@@ -274,7 +274,9 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
     defer catch Directory.delete(directory, true)
     let path   = writeWavesDocument(ref files, 288, 0.025)
     let scene  = expect Scene.load(path.toString(), {deferMeshBuffers: true})
-    let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(85)}
+    // At this distance the projected error keeps both sheets on the clustered
+    // path and the index bounds decide the hidden root without descending it.
+    let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.15, sceneRadius: 2, pitch: Angle.fromDegrees(85)}
     let away   = Matrix4x4.createTranslation({100, 0, 0})
     let cover  = Matrix4x4.createTRS({0, 0.4, 0}, Quaternion.Identity, {4, 1, 4})
 

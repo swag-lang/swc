@@ -745,6 +745,47 @@ func cameraCutDraws(gpu: IDevice, renderer: *Renderer)->{clusters: u64, classic:
     return result
 }
 
+// A full classic mesh can be resident while a moving camera still waits for
+// the pages of a different part of the same surface.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().indirectCount
+    {
+        return
+    }
+
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeWavesDocument(ref files, 144, 0.025)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 96, height: 96})
+    defer gpu.destroyTarget(target)
+    var renderer = clusterRenderer(gpu, ref scene, directory.toString(), true, 0)
+    var camera   = OrbitCamera{target: {-0.6, 0, 0}, distance: 0.12, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
+    let ready    = func(r: *Renderer)->bool => r.primitives[0].levelResident == 0 and r.viewState.gpuCulling.seeded
+    discard drawClusters(gpu, ref renderer, ref world, camera, target, 4, ready)
+    let before = cameraCutDraws(gpu, ref renderer)
+    Swag.require(before.clusters > 0 and before.classic == 0)
+
+    camera.target.x = 0.6
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let first   = expect gpu.readTarget(target)
+    let waiting = cameraCutDraws(gpu, ref renderer)
+    Swag.require(waiting.classic == 1 and waiting.clusters == 0, "a partial cut replaced the resident original")
+
+    let settled = drawClusters(gpu, ref renderer, ref world, camera, target, 4, ready)
+    let after   = cameraCutDraws(gpu, ref renderer)
+    Swag.require(after.clusters > 0 and after.classic == 0, "drawing the original stopped page demand")
+    Swag.require(coveredPixels(first) > 0 and first.pixels.toSlice() == settled.pixels.toSlice())
+}
+
 // Returns a world of `scene` with 144 more instances of its first mesh in 12 rows and columns 3
 // units apart, none over the first one.
 func clusterGrid(scene: *Scene)->RenderWorld

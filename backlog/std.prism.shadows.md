@@ -581,3 +581,14 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 - Done when: native memory drops after stable low use,
   page draws stay correct and ordinary load changes do not
   cause repeated reallocations.
+
+### std.prism.shadows.011 — Isolate a one-frame lighting discontinuity during a camera turn
+
+- Evidence: at 584/30 s in the Bistro streaming clip on Vulkan High, a bright strip can
+  cross the left edge of the shaded wall and pavement. The two replays have identical
+  packed normals and roughness across that frame, including the strip.
+- Next: compare direct light visibility, shadow page coverage and caster readiness
+  at the affected pixels over the turn, starting with the leftmost 48 columns at
+  1347 by 699. Check the first differing pass before changing any filter.
+- Done when: repeated turns preserve the shadow across the edge without waiting
+  for streaming or blurring the boundary.

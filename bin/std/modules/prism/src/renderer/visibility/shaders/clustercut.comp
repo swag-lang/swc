@@ -290,8 +290,8 @@ const uint ShadowRuns    = 24u;
 // visited groups, the first word of its visibility, whether it is valid, then for a seeded caster
 // the word of its gate record (NoGate otherwise), its limit, the indices its wanted cut draws, the
 // clusters its resident cut draws, the record of its shadow view, the classic level it draws
-// instead, the texels of its classic level's measure, and its choice (`ChoiceClusters` or
-// `ChoiceClassic`, zero while undecided); then, for a gated camera view that hides groups, the sum
+// instead, the texels of its classic level's measure, its choice (zero while undecided),
+// and whether a visible ancestor stands in for missing detail. A gated camera also keeps the sum
 // of the upper bounds of the indices below its hidden groups, the largest of their lower bounds,
 // the number of its hidden groups with `Unbounded` when one has no upper bound, and whether it
 // descends them (std.prism.135).
@@ -308,6 +308,7 @@ const uint ResolvedShadow  = 63u;
 const uint ResolvedLevel   = 64u;
 const uint ResolvedTexels  = 65u;
 const uint ResolvedChoice  = 66u;
+const uint ResolvedMissing = 67u;
 const uint ResolvedHigh    = 68u;
 const uint ResolvedLow     = 69u;
 const uint ResolvedHidden  = 70u;
@@ -315,6 +316,7 @@ const uint ResolvedDescend = 71u;
 
 const uint ChoiceClusters = 1u;
 const uint ChoiceClassic  = 2u;
+const uint ChoicePrefetch = 3u; // Draw the original and request the missing pages.
 const uint Unbounded      = 0x80000000u;
 
 // Words of a gate record before the levels: the number of levels, the finest resident one, the
@@ -990,6 +992,7 @@ void storeView(uint record)
     WORD(push.outputs, record + ResolvedLevel)  = viewLevel;
     WORD(push.outputs, record + ResolvedTexels) = floatBitsToUint(viewTexels);
     WORD(push.outputs, record + ResolvedChoice) = 0u;
+    WORD(push.outputs, record + ResolvedMissing) = 0u;
     WORD(push.outputs, record + ResolvedHigh)    = 0u;
     WORD(push.outputs, record + ResolvedLow)     = 0u;
     WORD(push.outputs, record + ResolvedHidden)  = 0u;
@@ -1753,9 +1756,9 @@ void emitClusters(bool gated)
 
     // A gated view counts its cut first and lists its clusters once the gate keeps them: in the
     // gated emit, and in the second phase for the groups it descends there. A view that draws its
-    // classic level lists none.
+    // classic level lists none, except that a temporary fallback still lists demand.
     bool gatedView = viewGate != NoGate;
-    if ((gated || lateStep) && gatedView && viewChoice != ChoiceClusters)
+    if ((gated || lateStep) && gatedView && viewChoice != ChoiceClusters && viewChoice != ChoicePrefetch)
         return;
     if (gated && !gatedView)
         return;
@@ -1828,6 +1831,9 @@ void emitClusters(bool gated)
                 atomicMax(WORD(push.outputs, viewDemand + cluster), floatBitsToUint(min(value, RootPriority)));
         }
 
+        if (viewChoice == ChoicePrefetch)
+            continue;
+
         bool wantedDraw = source == NoGroup || !refined(source, false);
         bool drawn      = resident ? residentRefines(group) && (source == NoGroup || !refined(source, true)) : wantedDraw;
         if (!wantedDraw && !drawn)
@@ -1847,6 +1853,8 @@ void emitClusters(bool gated)
 
             if (!lists)
             {
+                if (!wantedDraw && (viewFlags & ShadowFlag) == 0u)
+                    atomicOr(WORD(push.outputs, resolvedOf(view) + ResolvedMissing), 1u);
                 drawnCount += 1u;
                 continue;
             }
@@ -2013,13 +2021,17 @@ void gateView(bool final)
         atomicAdd(WORD(push.outputs, blockWord(BoundDecided)), 1u);
     }
 
-    if (cheaper && reserveRun(run, WORD(push.outputs, record + ResolvedDrawn), WORD(push.views, gate + GateRoom), feedback + FeedbackRun))
+    // A visible ancestor can be much coarser than the desired cut. Draw
+    // the available original while the missing children are streamed.
+    bool prefetch = cheaper && !caster && WORD(push.outputs, record + ResolvedLevel) == 0u &&
+                    WORD(push.outputs, record + ResolvedMissing) != 0u;
+    if (cheaper && !prefetch && reserveRun(run, WORD(push.outputs, record + ResolvedDrawn), WORD(push.views, gate + GateRoom), feedback + FeedbackRun))
     {
         WORD(push.outputs, record + ResolvedChoice) = ChoiceClusters;
         return;
     }
 
-    WORD(push.outputs, record + ResolvedChoice) = ChoiceClassic;
+    WORD(push.outputs, record + ResolvedChoice) = prefetch ? ChoicePrefetch : ChoiceClassic;
 
     // The classic level, a caster moved away from the light by its error in world units, as
     // Prism.Renderer.shadowLevel moves it.
@@ -2031,7 +2043,7 @@ void gateView(bool final)
 
     // What it drew streams as the CPU's draws ask: the texels of its measure and its level.
     atomicAdd(WORD(push.outputs, feedback + FeedbackClassic), 1u);
-    if (cheaper || !pooled)
+    if ((cheaper && !prefetch) || !pooled)
         atomicAdd(WORD(push.outputs, feedback + FeedbackOverflow), 1u);
     atomicMax(WORD(push.outputs, feedback + FeedbackTexels), WORD(push.outputs, record + ResolvedTexels));
     atomicMax(WORD(push.outputs, feedback + FeedbackLevel), levels - level);

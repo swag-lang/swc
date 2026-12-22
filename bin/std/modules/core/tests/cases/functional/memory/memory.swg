@@ -305,3 +305,36 @@ impl MemoryArrayDropProbe
         }
     }
 }
+
+struct ExclusiveAllocator {}
+
+impl Swag.IAllocator for ExclusiveAllocator
+{
+    mtd impl alloc(request: *Swag.AllocatorRequest) { request.address = null }
+    mtd impl realloc(request: *Swag.AllocatorRequest) { request.address = null }
+    mtd impl free(_: *Swag.AllocatorRequest) {}
+}
+
+// Workers share the runtime allocator, never one that a thread installed for itself.
+#test
+{
+    let previous = Swag.getContext().allocator
+    var runtime:   Swag.Allocator
+    var exclusive: ExclusiveAllocator
+    Memory.withAllocator(runtime)
+    {
+        Swag.require(Memory.workerAllocator() != null)
+    }
+
+    Memory.withAllocator(exclusive)
+    {
+        Swag.require(Memory.workerAllocator() == null)
+    }
+
+    Memory.withAllocator(null)
+    {
+        Swag.require(Memory.workerAllocator() == null)
+    }
+
+    Swag.require(Swag.getContext().allocator == previous)
+}

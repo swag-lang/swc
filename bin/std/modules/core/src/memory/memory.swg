@@ -100,6 +100,18 @@ func releaseTemporaryAllocations()
     Swag.getContext().tempAllocator.releaseAll()
 }
 
+// Returns the context allocator when tasks on the runtime workers can share it, or null.
+//
+// Only the runtime's own [[Swag.Allocator]] is known to accept concurrent calls. A parallel
+// algorithm keeps to the calling thread when this returns null, and otherwise installs the
+// result in each task with [[Core.Memory.withAllocator]].
+func workerAllocator()->maybe Swag.IAllocator
+{
+    let allocator = Swag.getContext().allocator
+    let sharedType: typeinfo = Swag.Allocator
+    return allocator and Swag.kindOf(allocator) == sharedType ? allocator : null
+}
+
 // Runs `stmt` with `allocator` installed as the context allocator, then restores the previous context.
 #[Swag.Macro]
 func withAllocator(allocator: maybe Swag.IAllocator, stmt: #code)

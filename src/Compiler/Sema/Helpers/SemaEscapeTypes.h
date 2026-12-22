@@ -161,8 +161,7 @@ struct SemaEscapeSummaryEdge
 
     // A caller can release a global pointee by passing the value read from this
     // exact global pointer slot to a freeing callee.
-    const SymbolVariable* callerGlobalPointer                 = nullptr;
-    bool                  callerGlobalWasWrittenBeforeRelease = false;
+    const SymbolVariable* callerGlobalPointer = nullptr;
 
     SemaEscapeSummaryEdgeKind kind           = SemaEscapeSummaryEdgeKind::ReturnToReturn;
     bool                      callerIndirect = false;
@@ -193,14 +192,24 @@ struct SemaEscapeSummaryEdge
 // One unresolved release forwarding, reduced to what closing the module's frees summaries needs.
 struct SemaEscapeFreesForwarding
 {
-    SymbolFunction*       caller                              = nullptr;
-    const SymbolFunction* callee                              = nullptr;
-    uint32_t              callerParamIndex                    = 0;
-    uint32_t              calleeParamIndex                    = 0;
-    bool                  callerIndirect                      = false;
-    bool                  calleeIndirect                      = false;
-    const SymbolVariable* callerGlobalPointer                 = nullptr;
-    bool                  callerGlobalWasWrittenBeforeRelease = false;
+    SymbolFunction*       caller              = nullptr;
+    const SymbolFunction* callee              = nullptr;
+    uint32_t              callerParamIndex    = 0;
+    uint32_t              calleeParamIndex    = 0;
+    bool                  callerIndirect      = false;
+    bool                  calleeIndirect      = false;
+    const SymbolVariable* callerGlobalPointer = nullptr;
+
+    explicit SemaEscapeFreesForwarding(const SemaEscapeSummaryEdge& edge) :
+        caller(edge.caller),
+        callee(edge.callee),
+        callerParamIndex(edge.callerParamIndex),
+        calleeParamIndex(edge.calleeParamIndex),
+        callerIndirect(edge.callerIndirect),
+        calleeIndirect(edge.calleeIndirect),
+        callerGlobalPointer(edge.callerGlobalPointer)
+    {
+    }
 };
 
 struct SemaEscapeGlobalSummaryForwarding

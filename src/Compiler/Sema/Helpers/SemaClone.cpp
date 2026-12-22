@@ -374,14 +374,11 @@ namespace
 
     void collectClosureCaptureIdentifiers(Sema& sema, const Ast& sourceAst, SpanRef captureArgsRef, SmallVector<IdentifierRef>& outIdentifiers)
     {
-        const auto captures = sourceAst.nodeSpan(captureArgsRef);
-        for (auto chunk = captures.chunksBegin(); chunk != captures.chunksEnd(); ++chunk)
+        const auto captures = sourceAst.nodeRefs(captureArgsRef);
+        for (const AstNodeRef captureRef : captures)
         {
-            for (const AstNodeRef captureRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-            {
-                const auto& captureArg = sourceAst.node(captureRef).cast<AstClosureArgument>();
-                collectSourceIdentifierUses(sema, sourceAst, captureArg.nodeIdentifierRef, outIdentifiers);
-            }
+            const auto& captureArg = sourceAst.node(captureRef).cast<AstClosureArgument>();
+            collectSourceIdentifierUses(sema, sourceAst, captureArg.nodeIdentifierRef, outIdentifiers);
         }
     }
 

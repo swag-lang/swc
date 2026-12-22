@@ -45,7 +45,6 @@ namespace CodeGenStructHelpers
 
     void emitRecordOrTupleCast(CodeGen& codeGen, MicroReg destination, MicroReg source, TypeRef sourceType, TypeRef targetType);
 
-    size_t                structLikeFieldIndex(CodeGen& codeGen, const TypeInfo& typeInfo, const SourceCodeRef& fieldNameRef);
     size_t                structLikeFieldCount(const TypeInfo& typeInfo);
     StructLikeFieldLayout structLikeFieldLayout(CodeGen& codeGen, StructLikeFieldLayoutCursor& cursor, const TypeInfo& typeInfo, size_t fieldIndex);
 }

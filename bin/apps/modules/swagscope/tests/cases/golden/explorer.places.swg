@@ -13,7 +13,10 @@ using Core, Gui, Pixel
     window.home.useSystemPlaces = true
     for folder in ["cpp", "txt", "pdf", "png", "srt", "wav"]
     {
-        window.systemPlaces.add(scopeTestFixturePath(folder))
+        // The Explorer records normalized paths, and Places compares the two.
+        var place = scopeTestFixturePath(folder)
+        Path.normalize(ref place)
+        window.systemPlaces.add(place)
     }
 
     window.pinnedFolders.add(scopeTestFixturePath("txt"))

@@ -245,12 +245,7 @@ namespace
 
         // The pointer VALUE is the pointee's address: load it when the payload still holds
         // the pointer's own storage, then continue as an address payload of the pointee.
-        MicroReg pointeeAddressReg = ioPayload.reg;
-        if (ioPayload.isAddress())
-        {
-            pointeeAddressReg = codeGen.nextVirtualIntRegister();
-            codeGen.builder().emitLoadRegMem(pointeeAddressReg, ioPayload.reg, 0, MicroOpBits::B64);
-        }
+        const MicroReg pointeeAddressReg = codeGen.valueReg(ioPayload);
 
         ioTypeRef = referenceType.payloadTypeRef();
         ioPayload.setIsAddress();
@@ -357,12 +352,7 @@ namespace
 
             if (srcType.isIntLike() && srcBits != MicroOpBits::Zero && dstBits != MicroOpBits::Zero)
             {
-                MicroReg srcReg = argPayload.reg;
-                if (argPayload.isAddress())
-                {
-                    srcReg = codeGen.nextVirtualIntRegister();
-                    builder.emitLoadRegMem(srcReg, argPayload.reg, 0, srcBits);
-                }
+                const MicroReg srcReg = codeGen.valueReg(argPayload, srcBits);
 
                 const MicroReg dstReg = codeGen.nextVirtualFloatRegister();
                 CodeGenMemoryHelpers::emitConvertIntToFloat(codeGen, dstReg, srcReg, srcBits, dstBits, !srcType.isIntSigned());
@@ -1857,20 +1847,4 @@ Result CodeGenCallHelpers::emitCallWithResolvedArgsToReg(CodeGen& codeGen, AstNo
     return emitPostCallDrops(codeGen, preparedArgs);
 }
 
-Result CodeGenCallHelpers::emitCallWithResolvedArgs(CodeGen& codeGen, AstNodeRef callRef, const SymbolFunction& calledFunction, std::span<const ResolvedCallArgument> args)
-{
-    codeGen.function().addCallDependency(&calledFunction);
-
-    const CallConvKind                     callConvKind  = calledFunction.callConvKind();
-    const CallConv&                        callConv      = CallConv::get(callConvKind);
-    const ABITypeNormalize::NormalizedType normalizedRet = ABITypeNormalize::normalize(codeGen.ctx(), callConv, codeGen.typeMgr().get(calledFunction.returnTypeRef()), ABITypeNormalize::Usage::Return);
-    SWC_ASSERT(normalizedRet.isVoid);
-
-    PreparedCallArguments preparedArgs;
-    SWC_RESULT(buildPreparedABIArguments(preparedArgs, codeGen, callRef, calledFunction, MicroReg::invalid(), args));
-    emitPreparedCall(codeGen, calledFunction, callConv, preparedArgs.args);
-    releaseTransientStack(codeGen, callConv, preparedArgs);
-
-    return emitPostCallDrops(codeGen, preparedArgs);
-}
 SWC_END_NAMESPACE();

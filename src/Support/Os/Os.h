@@ -78,11 +78,6 @@ namespace Os
     bool isFileSharingError();
     bool isFileSharingError(std::error_code error);
 
-    [[noreturn]]
-    void exit(ExitCode code);
-    [[noreturn]]
-    void terminate();
-
     fs::path getTemporaryPath();
 #ifdef __linux__
     // A per-user compiler cache directory with verified private ownership.
@@ -101,8 +96,6 @@ namespace Os
     // access-denied on a shared library or an executable. Best effort: an empty result means
     // nobody was found, not that nobody holds the file.
     void queryFileLockOwners(std::vector<FileLockOwner>& outOwners, const fs::path& path);
-
-    bool isDebuggerAttached();
 
     // Zero-initialized process storage shared with independently loaded Swag runtimes.
     // Views and their publication anchor remain valid until process exit.

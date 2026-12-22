@@ -49,14 +49,9 @@ public:
     void setAllBits();
     void invertAllBits();
 
-    bool     isSignBitSet() const;
-    bool     isSignBitClear() const;
-    bool     isNegative() const;
-    bool     isNonNegative() const;
-    bool     isStrictlyPositive() const;
-    bool     isNonPositive() const;
-    uint64_t getSignBit() const;
-    void     setSignBit(bool isNegative);
+    bool isSignBitSet() const;
+    bool isNegative() const;
+    bool isNonNegative() const;
 
     void bitwiseOr(uint64_t rhs);
     void bitwiseOr(const ApInt& rhs);
@@ -92,7 +87,6 @@ public:
     static ApInt maxValueSigned(uint32_t bitWidth);
 
     bool eq(const ApInt& rhs) const;
-    bool ne(const ApInt& rhs) const;
 
     bool ult(const ApInt& rhs) const;
     bool ule(const ApInt& rhs) const;

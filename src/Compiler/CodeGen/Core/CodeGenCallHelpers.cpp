@@ -196,6 +196,16 @@ namespace
         }
     }
 
+    bool lowerDefaultToBytes(CodeGen& codeGen, SmallVector<std::byte>& outBytes, ConstantRef defaultCstRef, const TypeInfo& storageType)
+    {
+        const uint64_t rawSize = storageType.sizeOf(codeGen.ctx());
+        if (rawSize == 0 || rawSize > std::numeric_limits<uint32_t>::max())
+            return false;
+
+        outBytes.resize(rawSize);
+        return ConstantLower::lowerToBytes(codeGen.sema(), std::span{outBytes.data(), outBytes.size()}, defaultCstRef, storageType) == Result::Continue;
+    }
+
     bool materializeDefaultConstantPayload(CodeGen& codeGen, CodeGenNodePayload& outPayload, TypeRef targetTypeRef, ConstantRef defaultCstRef)
     {
         if (!targetTypeRef.isValid() || !defaultCstRef.isValid())
@@ -208,13 +218,8 @@ namespace
 
         if (prefersAddressBackedCallConstantPayload(storageType))
         {
-            const uint64_t rawSize = storageType.sizeOf(ctx);
-            if (rawSize == 0 || rawSize > std::numeric_limits<uint32_t>::max())
-                return false;
-
             SmallVector<std::byte> rawBytes;
-            rawBytes.resize(rawSize);
-            if (ConstantLower::lowerToBytes(codeGen.sema(), std::span{rawBytes.data(), rawBytes.size()}, defaultCstRef, storageType) != Result::Continue)
+            if (!lowerDefaultToBytes(codeGen, rawBytes, defaultCstRef, storageType))
                 return false;
 
             const ConstantRef materializedCstRef = CodeGenConstantHelpers::materializeStaticPayloadConstant(codeGen, storageTypeRef, std::span{rawBytes.data(), rawBytes.size()});
@@ -258,13 +263,8 @@ namespace
                 return true;
         }
 
-        const uint64_t rawSize = storageType.sizeOf(ctx);
-        if (rawSize == 0 || rawSize > std::numeric_limits<uint32_t>::max())
-            return false;
-
         SmallVector<std::byte> rawBytes;
-        rawBytes.resize(rawSize);
-        if (ConstantLower::lowerToBytes(codeGen.sema(), std::span{rawBytes.data(), rawBytes.size()}, defaultCstRef, storageType) != Result::Continue)
+        if (!lowerDefaultToBytes(codeGen, rawBytes, defaultCstRef, storageType))
             return false;
 
         const ConstantValue materializedCst = ConstantValue::make(codeGen.ctx(), rawBytes.data(), storageTypeRef);

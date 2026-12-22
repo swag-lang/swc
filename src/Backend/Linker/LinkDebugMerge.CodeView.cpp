@@ -55,11 +55,6 @@ namespace
     constexpr size_t K_TYPE_STRUCTURE_DERIVE = 12;
     constexpr size_t K_TYPE_STRUCTURE_VSHAPE = 16;
 
-    std::span<const std::byte> asBytes(const std::string& record)
-    {
-        return {reinterpret_cast<const std::byte*>(record.data()), record.size()};
-    }
-
     // Reads a NUL-terminated name; a name the span cuts short ends with the span.
     std::string_view readName(const std::span<const std::byte> bytes, const size_t offset)
     {
@@ -193,7 +188,7 @@ namespace
         if (offset + sizeof(uint32_t) > ioRecord.size())
             return false;
 
-        uint32_t index = BinaryPatch::readU32(asBytes(ioRecord), offset);
+        uint32_t index = BinaryPatch::readU32(std::as_bytes(std::span(ioRecord)), offset);
         if (index < K_FIRST_TYPE_INDEX)
             return true;
 
@@ -218,7 +213,7 @@ namespace
 
     bool remapFieldList(std::string& ioRecord, const std::vector<uint32_t>& imageIndices)
     {
-        const std::span<const std::byte> bytes = asBytes(ioRecord);
+        const std::span<const std::byte> bytes = std::as_bytes(std::span(ioRecord));
         size_t                           pos   = K_RECORD_HEADER;
         while (pos < bytes.size())
         {
@@ -280,7 +275,7 @@ namespace
             {
                 if (ioRecord.size() < K_TYPE_ARGLIST_ARGS)
                     return false;
-                const uint32_t count = BinaryPatch::readU32(asBytes(ioRecord), K_RECORD_HEADER);
+                const uint32_t count = BinaryPatch::readU32(std::as_bytes(std::span(ioRecord)), K_RECORD_HEADER);
                 for (uint32_t i = 0; i < count; ++i)
                 {
                     if (!remapTypeField(ioRecord, K_TYPE_ARGLIST_ARGS + i * sizeof(uint32_t), imageIndices))
@@ -533,7 +528,7 @@ void LinkDebugMerger::mergeInlineeLines(ObjectSymbols& symbols, const ObjectType
         }
 
         const std::string* id = types.findFunctionId(memberId);
-        if (!id || BinaryPatch::readU32(asBytes(*id), K_TYPE_FUNC_ID_SCOPE) || !line || line > K_CV_LINE_MASK || !validInlineChecksum(symbols.checksums, symbols.strings, checksumOffset))
+        if (!id || BinaryPatch::readU32(std::as_bytes(std::span(*id)), K_TYPE_FUNC_ID_SCOPE) || !line || line > K_CV_LINE_MASK || !validInlineChecksum(symbols.checksums, symbols.strings, checksumOffset))
             continue;
 
         const uint32_t file       = imageFileIndex(symbols, checksumOffset);
@@ -605,7 +600,7 @@ void LinkDebugMerger::mergeSymbolRecords(ObjectSymbols& symbols, const ObjectTyp
                 function->displayName   = Utf8(readName(record, K_PROC_NAME));
                 function->objIndex      = symbols.compiland;
                 function->codeSize      = BinaryPatch::readU32(record, K_PROC_CODE_SIZE);
-                function->procTypeIndex = id ? BinaryPatch::readU32(asBytes(*id), K_TYPE_FUNC_ID_TYPE) : 0;
+                function->procTypeIndex = id ? BinaryPatch::readU32(std::as_bytes(std::span(*id)), K_TYPE_FUNC_ID_TYPE) : 0;
                 functionSymbol          = (*target)->view();
                 break;
             }

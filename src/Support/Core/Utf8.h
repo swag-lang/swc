@@ -107,7 +107,6 @@ public:
     void trim();
     void clean();
     void make_lower();
-    void make_upper();
     void replace_loop(std::string_view from, std::string_view to, bool loopReplace = false);
 };
 

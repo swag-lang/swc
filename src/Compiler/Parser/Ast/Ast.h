@@ -7,20 +7,12 @@
 #include "Support/Core/PointerSet.h"
 #include "Support/Core/RefTypes.h"
 #include "Support/Report/Assert.h"
-#include "Support/Thread/JobManager.h"
+#include "Support/Thread/ThreadIndex.h"
 
 SWC_BEGIN_NAMESPACE();
 
 class SourceView;
 class Verify;
-
-enum class AstFlagsE : uint32_t
-{
-    Zero        = 0,
-    HasErrors   = 1 << 0,
-    HasWarnings = 1 << 1,
-};
-using AstFlags = EnumFlags<AstFlagsE>;
 
 class Ast
 {
@@ -34,6 +26,36 @@ public:
         bool     empty() const { return !first_.total; }
 
         const AstNodeRef& operator[](size_t index) const;
+
+        // Walks the references in order, one continuation chunk after the other.
+        class Iterator
+        {
+        public:
+            explicit Iterator(const PagedStore::SpanView::ChunkIterator& chunk) :
+                chunk_(chunk)
+            {
+            }
+
+            bool              operator==(std::default_sentinel_t end) const { return chunk_ == end; }
+            const AstNodeRef& operator*() const { return static_cast<const AstNodeRef*>(chunk_->ptr)[index_]; }
+
+            Iterator& operator++()
+            {
+                if (++index_ == chunk_->count)
+                {
+                    ++chunk_;
+                    index_ = 0;
+                }
+                return *this;
+            }
+
+        private:
+            PagedStore::SpanView::ChunkIterator chunk_;
+            uint32_t                            index_ = 0;
+        };
+
+        Iterator                begin() const { return Iterator(first_); }
+        std::default_sentinel_t end() const { return {}; }
 
     private:
         friend class Ast;
@@ -64,8 +86,6 @@ public:
     const SourceFile* sourceFile() const { return srcView_ ? srcView_->file() : nullptr; }
     void              setSourceView(SourceView& srcView) { srcView_ = &srcView; }
     std::mutex&       generatedParseMutex() { return generatedParseMutex_; }
-    bool              hasFlag(AstFlags flag) const { return flags_.has(flag); }
-    void              addFlag(AstFlags flag) { flags_.add(flag); }
     void              captureParsedNodeBoundary();
     bool              isAdditionalNode(AstNodeRef nodeRef) const;
 
@@ -98,8 +118,8 @@ public:
         return shards_[refShard(globalRef)].store.span<AstNodeRef>(refLocal(globalRef));
     }
 
-    // Borrow references for sparse indexed queries without copying the list.
-    // Indexing walks continuation chunks; sequential walks use nodeSpan instead.
+    // Borrow the references of a list without copying it, to walk it or for sparse indexed queries:
+    // indexing walks continuation chunks each time.
     NodeSpanView nodeRefs(SpanRef spanRef) const;
 
     size_t                spanSize(SpanRef spanRef) const;
@@ -198,7 +218,7 @@ public:
     static uint32_t refLocal(uint32_t globalRef) { return globalRef & LOCAL_MASK; }
 
 private:
-    static uint32_t chooseShard() { return JobManager::threadIndex() % SHARD_COUNT; }
+    static uint32_t chooseShard() { return ThreadIndex::current() % SHARD_COUNT; }
 
     template<typename T>
     void appendSpan(SmallVector<T>& out, SpanRef spanRef) const;
@@ -236,7 +256,6 @@ private:
     Shard                                       shards_[SHARD_COUNT];
     SourceView*                                 srcView_ = nullptr;
     AstNodeRef                                  root_    = AstNodeRef::invalid();
-    AstFlags                                    flags_   = AstFlagsE::Zero;
     std::mutex                                  generatedParseMutex_;
     mutable std::shared_mutex                   reachableNodeIndexMutex_;
     mutable std::unique_ptr<ReachableNodeIndex> reachableNodeIndex_;

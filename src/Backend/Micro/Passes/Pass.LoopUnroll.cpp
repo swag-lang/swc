@@ -5213,6 +5213,109 @@ namespace
         storage.erase(order[h + 1]);
         return true;
     }
+
+    // `for v in a` counts its remaining trips down next to the index that addresses the element:
+    //
+    //     %i = 0                                    %i = 0
+    //   H:                                          cmp  %n, 0
+    //     cmp  %n, 0                                je   X
+    //     je   X                                  H:
+    //     ...body...                      ->        ...body...
+    //     %i += 1                                   %i += 1
+    //     %n -= 1                                   cmp  %i, %n
+    //     jmp  H                                    jb   H
+    //   X:                                        X:
+    //
+    // The index reaches the starting count on the trip that brings the remainder to zero, so one
+    // of the two steps goes, and the loop takes the counted form the vectorizers and the unroller
+    // read. Nothing else may read the remainder: it no longer changes.
+    bool rotateRemainingCount(MicroPassContext& context, const std::vector<MicroInstrRef>& order, const uint32_t h, const uint32_t latch)
+    {
+        MicroStorage&        storage  = *context.instructions;
+        MicroOperandStorage& operands = *context.operands;
+        if (h + 6 > latch || latch + 1 >= order.size())
+            return false;
+
+        const MicroInstr* cmp   = storage.ptr(order[h + 1]);
+        const MicroInstr* exit  = storage.ptr(order[h + 2]);
+        const MicroInstr* step  = storage.ptr(order[latch - 2]);
+        const MicroInstr* count = storage.ptr(order[latch - 1]);
+        if (cmp->op != MicroInstrOpcode::CmpRegImm || exit->op != MicroInstrOpcode::JumpCond || step->op != MicroInstrOpcode::OpBinaryRegImm ||
+            count->op != MicroInstrOpcode::OpBinaryRegImm)
+            return false;
+
+        const MicroInstrOperand* cmpOps    = cmp->ops(operands);
+        const MicroInstrOperand* exitOps   = exit->ops(operands);
+        const MicroInstrOperand* stepOps   = step->ops(operands);
+        const MicroInstrOperand* countOps  = count->ops(operands);
+        uint32_t                 countStep = latch - 1;
+        if (stepOps[0].reg == cmpOps[0].reg)
+        {
+            std::swap(stepOps, countOps);
+            countStep = latch - 2;
+        }
+
+        const MicroReg remaining = cmpOps[0].reg;
+        const MicroReg index     = stepOps[0].reg;
+        if (!remaining.isVirtualInt() || !index.isVirtualInt() || index == remaining || cmpOps[1].opBits != MicroOpBits::B64 ||
+            cmpOps[2].hasWideImmediateValue() || cmpOps[2].valueU64 || (exitOps[0].cpuCond != MicroCond::Equal && exitOps[0].cpuCond != MicroCond::Zero))
+            return false;
+        const auto stepsByOne = [](const MicroInstrOperand* ops, const MicroReg reg, const MicroOp op) {
+            return ops[0].reg == reg && ops[1].opBits == MicroOpBits::B64 && ops[2].microOp == op && !ops[3].hasWideImmediateValue() && ops[3].valueU64 == 1;
+        };
+        if (!stepsByOne(stepOps, index, MicroOp::Add) || !stepsByOne(countOps, remaining, MicroOp::Subtract) || !startsAtZero(context, order, h, index))
+            return false;
+
+        // The body leaves both alone, and the remainder has no reader but the test and its step.
+        for (uint32_t o = 0; o < order.size(); ++o)
+        {
+            const bool inLoop = o > h && o < latch;
+            if (o == h + 1 || o == countStep || (inLoop && o >= latch - 2))
+                continue;
+            const MicroInstrUseDef useDef = storage.ptr(order[o])->collectUseDef(operands, context.encoder);
+            if (std::ranges::contains(useDef.uses, remaining))
+                return false;
+            if (inLoop && (std::ranges::contains(useDef.defs, remaining) || std::ranges::contains(useDef.defs, index)))
+                return false;
+        }
+
+        // The loop is left by falling out of its new latch, so the exit has to follow it.
+        const MicroInstr* after = storage.ptr(order[latch + 1]);
+        if (after->op != MicroInstrOpcode::Label || after->ops(operands)[0].valueU64 != exitOps[2].valueU64)
+            return false;
+        for (const MicroRelocation& relocation : context.builder->codeRelocations())
+        {
+            if (relocation.instructionRef == order[h])
+                return false;
+        }
+
+        // Neither side of the loop may read the flags of the test that moves.
+        if (!MicroPassHelpers::areCpuFlagsDeadAfterInCfg(*context.builder, order[h + 2]))
+            return false;
+
+        const uint64_t    headerId = storage.ptr(order[h])->ops(operands)[0].valueU64;
+        const MicroOpBits jumpBits = storage.ptr(order[latch])->ops(operands)[1].opBits;
+
+        MicroInstrOperand compare[3];
+        compare[0].reg    = index;
+        compare[1].reg    = remaining;
+        compare[2].opBits = MicroOpBits::B64;
+        storage.insertDerivedBefore(operands, order[latch], MicroInstrOpcode::CmpRegReg, compare);
+        MicroInstrOperand jump[3];
+        jump[0].cpuCond  = MicroCond::Below;
+        jump[1].opBits   = jumpBits;
+        jump[2].valueU64 = headerId;
+        storage.insertDerivedBefore(operands, order[latch], MicroInstrOpcode::JumpCond, jump);
+        MicroInstrOperand label[1];
+        label[0].valueU64 = headerId;
+        storage.insertDerivedBefore(operands, order[h + 3], MicroInstrOpcode::Label, label);
+
+        storage.erase(order[latch]);
+        storage.erase(order[countStep]);
+        storage.erase(order[h]);
+        return true;
+    }
+
     // A loop tested at the top whose counter starts at a constant below its
     // bound (see TopTestedLoop) runs its body at least once, so it becomes the
     // counted form the unroller recognizes: the body, then `add %j, k / cmp %j,
@@ -5440,7 +5543,8 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
             if (holdsTable(label.ordinal, jumpOrdinal))
                 continue;
             if (rotateConstantCountdown(context, order, labels, label.ordinal, jumpOrdinal) ||
-                rotateConstantCountUp(context, order, labels, label.ordinal, jumpOrdinal))
+                rotateConstantCountUp(context, order, labels, label.ordinal, jumpOrdinal) ||
+                rotateRemainingCount(context, order, label.ordinal, jumpOrdinal))
             {
                 rotated = true;
                 break;

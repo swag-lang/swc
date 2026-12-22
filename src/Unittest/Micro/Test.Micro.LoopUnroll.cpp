@@ -2373,6 +2373,48 @@ SWC_TEST_BEGIN(LoopUnroll_RejectedCandidateKeepsRelocationsForFollowingLoop)
 }
 SWC_TEST_END()
 
+// A walk counts the remaining trips down next to its index. The index alone decides once nothing
+// else reads the remainder; a body or an exit that reads it, or an index that does not start at
+// zero, keeps the two.
+SWC_TEST_BEGIN(LoopUnroll_RemainingCountGivesWayToTheIndex)
+{
+    for (uint32_t variant = 0; variant < 4; ++variant)
+    {
+        constexpr MicroReg  remaining = MicroReg::virtualIntReg(1);
+        constexpr MicroReg  index     = MicroReg::virtualIntReg(2);
+        constexpr MicroReg  value     = MicroReg::virtualIntReg(3);
+        constexpr MicroReg  base      = MicroReg::virtualIntReg(4);
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef header = builder.createLabel();
+        const MicroLabelRef exit   = builder.createLabel();
+        builder.emitLoadRegReg(base, MicroReg::intReg(1), MicroOpBits::B64);
+        builder.emitLoadRegReg(remaining, MicroReg::intReg(2), MicroOpBits::B64);
+        builder.emitLoadRegImm(index, ApInt(variant == 3 ? 1 : 0, 64), MicroOpBits::B64);
+        builder.placeLabel(header);
+        builder.emitCmpRegImm(remaining, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+        builder.emitLoadAmcRegMem(value, MicroOpBits::B64, base, index, 8, 0, MicroOpBits::B64);
+        if (variant == 1)
+            builder.emitOpBinaryRegReg(value, remaining, MicroOp::Add, MicroOpBits::B64);
+        builder.emitLoadMemReg(base, 0, value, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(remaining, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, header);
+        builder.placeLabel(exit);
+        if (variant == 2)
+            builder.emitLoadMemReg(base, 8, remaining, MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+        const uint32_t compares = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegReg);
+        const uint32_t steps    = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegImm);
+        if (compares != (variant == 0 ? 1u : 0u) || steps != (variant == 0 ? 1u : 2u))
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 // `for &x in slice` over a constant length counts down and tests at the top. Variants:
 //   0 - five trips over a stepped pointer: flattened, the copies address the
 //       pointer the loop started from through their own address operations.

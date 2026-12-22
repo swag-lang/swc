@@ -705,7 +705,7 @@ struct RayScene
 
 impl RayScene
 {
-    const ShaderSource = #include("shaders/raytrace.glsl")
+    const ShaderSource = #run shaderText(#include("shaders/raytrace.glsl"))
 
     // Flags of `TracedMaterial.flags`.
     const UnlitFlag                = 1_u32

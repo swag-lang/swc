@@ -46,7 +46,7 @@ impl IRenderPass for PaintPass
 // Creates the pipeline of `PaintFragment`, drawing into a 16-bit float target.
 func paintPipeline(gpu: IDevice)->PipelineHandle
 {
-    return expect gpu.createPipeline({shaders: {cast(string, PostProcess.FullScreenShader), PaintFragment, name: "test.PaintFragment"},
+    return expect gpu.createPipeline({shaders: {PostProcess.FullScreenShader, PaintFragment, name: "test.PaintFragment"},
                                       cullMode: .None,
                                       depthTest: false,
                                       attachments: {color: .Rgba16Float, samples: 1},
@@ -77,7 +77,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     var lit = scene
     if settings.resolution.sharpness > 0
     {
-        expect renderer.upscaler.prepareSharpen(gpu, cast(string, PostProcess.FullScreenShader))
+        expect renderer.upscaler.prepareSharpen(gpu, PostProcess.FullScreenShader)
         lit = renderer.upscaler.declareSharpen(graph, scene, size, size, settings.resolution.sharpness, renderer.clampEntry.index)
         recorders.add(ref renderer.upscaler.sharpen)
     }

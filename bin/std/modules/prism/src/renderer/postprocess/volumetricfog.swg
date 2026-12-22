@@ -76,7 +76,7 @@ struct FogComposeConstants
 #assert(#sizeof(FogIntegrateConstants) == 32)
 #assert(#sizeof(FogComposeConstants) == 112)
 
-const VolumetricFogSource = #include("shaders/volumetricfog.comp")
+const VolumetricFogSource = #run shaderText(#include("shaders/volumetricfog.comp"))
 
 // Defines of the compute pipelines of `shaders/volumetricfog.comp`, in the order of
 // [[ScreenSpaceLighting.fogPipelines]]; `FogComposeDefine` selects its fragment stage.

@@ -99,7 +99,7 @@ struct StreamingOcclusion
 
 impl StreamingOcclusion
 {
-    const Source = #include("shaders/streamingdepth.comp")
+    const Source = #run shaderText(#include("shaders/streamingdepth.comp"))
 
     mtd reset()
     {

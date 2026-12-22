@@ -259,8 +259,8 @@ impl LightGrid
     // Invocations of a work group of the passes that count and list the lights of each cluster.
     internal const ClusterGroup = 64_u32
 
-    private const LightsSource   = #include("shaders/lights.glsl")
-    private const ClustersSource = #include("shaders/lightclusters.comp")
+    private const LightsSource   = #run shaderText(#include("shaders/lights.glsl"))
+    private const ClustersSource = #run shaderText(#include("shaders/lightclusters.comp"))
 
     // Returns the GLSL functions that read the lights of the grid at a surface point.
     //
@@ -284,14 +284,14 @@ impl LightGrid
     // Insert it after the prelude of a stage that defines `PRISM_LIGHTS`. It reads the light data
     // from the bindless buffer table, at the index the push constants of [[Prism.LightGrid.bind]]
     // carry, and its textures through the table entries the header of the data names.
-    func glslSource()->string => cast(string, LightsSource)
+    func glslSource()->string => LightsSource
 
     // The surface and volumetric light paths integrate the same height profile.
     internal func heightIntegralSource()->string
     {
-        let source = cast(string, LightsSource)
-        let first  = Utf8.indexOf(source, "// height integral: begin")
-        let last   = Utf8.indexOf(source, "// height integral: end")
+        let source = LightsSource
+        let first  = Utf8.indexOf(source, "//@height integral: begin")
+        let last   = Utf8.indexOf(source, "//@height integral: end")
         Swag.assert(first < last and last != Swag.U64.Max, "the light code lost its height integral")
         return source[first until last]
     }
@@ -303,9 +303,9 @@ impl LightGrid
     // before it, as the volumetric fog does.
     internal func virtualPagesSource()->string
     {
-        let source = cast(string, LightsSource)
-        let first  = Utf8.indexOf(source, "// virtual pages: begin")
-        let last   = Utf8.indexOf(source, "// virtual pages: end")
+        let source = LightsSource
+        let first  = Utf8.indexOf(source, "//@virtual pages: begin")
+        let last   = Utf8.indexOf(source, "//@virtual pages: end")
         Swag.assert(first < last and last != Swag.U64.Max, "the light code lost the markers of its virtual pages")
         return source[first until last]
     }
@@ -1035,7 +1035,7 @@ internal impl LightGrid
             var source = String.from("#version 450\n#define ")
             source += pass
             source += "\n"
-            source += cast(string, ClustersSource)
+            source += ClustersSource
             .clusterPipelines[index] = try device.createComputePipeline({shaders: {glslCompute: source, name: "lightclusters.comp"}, pushConstantBytes: cast(u32, #sizeof(LightClusterConstants))})
         }
     }

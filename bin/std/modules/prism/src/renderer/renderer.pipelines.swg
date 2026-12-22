@@ -34,13 +34,13 @@ impl Renderer
 
         if features.compute and features.storageTextures and TextureFormat.Rgba16Float.supportsStorage()
         {
-            compute(device, "downsample.comp", cast(string, DownsampleShader))
-            compute(device, "transmissionrefresh.comp", cast(string, TransmissionRefreshShader))
+            compute(device, "downsample.comp", DownsampleShader)
+            compute(device, "transmissionrefresh.comp", TransmissionRefreshShader)
         }
 
         if features.sampledDepth
         {
-            compute(device, "streamingdepth.comp", cast(string, StreamingOcclusion.Source))
+            compute(device, "streamingdepth.comp", StreamingOcclusion.Source)
         }
 
         prepareVisibilityPipelines(device)
@@ -49,7 +49,7 @@ impl Renderer
 
         if features.compute and features.storageBuffers
         {
-            compute(device, "jointpalette.comp", cast(string, DeformationResources.PaletteSource))
+            compute(device, "jointpalette.comp", DeformationResources.PaletteSource)
         }
 
         if PostProcess.isSupported(device)
@@ -59,14 +59,14 @@ impl Renderer
 
         if ScreenSpaceLighting.supports(features)
         {
-            ScreenSpaceLighting.preparePipelines(device, cast(string, FullScreenShader))
+            ScreenSpaceLighting.preparePipelines(device, FullScreenShader)
             compute(device, "contactshadow.comp", cast(string, ScreenContactShadows.source()))
             GlassReflectionPass.preparePipelines(device)
         }
 
         if Upscaler.supports(features)
         {
-            Upscaler.preparePipelines(device, cast(string, FullScreenShader))
+            Upscaler.preparePipelines(device, FullScreenShader)
         }
 
         if GlobalIllumination.supports(features)
@@ -85,26 +85,26 @@ impl Renderer
 
 internal impl Renderer
 {
-    const DownsampleShader = #include("shaders/downsample.comp")
+    const DownsampleShader = #run shaderText(#include("shaders/downsample.comp"))
 
-    const TransmissionRefreshShader = #include("shaders/transmissionrefresh.comp")
+    const TransmissionRefreshShader = #run shaderText(#include("shaders/transmissionrefresh.comp"))
 
-    const FullScreenShader = #include("shaders/fullscreen.vert")
+    const FullScreenShader = #run shaderText(#include("shaders/fullscreen.vert"))
 
     // Returns the fragment stage of the environment drawn behind the scene.
     func backgroundShader()->String
     {
         var result = String.from("#version 450\n")
-        result += cast(string, PreludeSource)
+        result += PreludeSource
         result += Environment.glslSource()
-        result += cast(string, BackgroundShader)
+        result += BackgroundShader
         return result
     }
 
     // Returns the description of the output pass, which tone maps the scene color.
     func toneMapDesc()->PipelineDesc
     {
-        return {shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader), name: "tonemap.frag"},
+        return {shaders: {FullScreenShader, ToneMapShader, name: "tonemap.frag"},
                 cullMode: .None,
                 depthTest: false,
                 pushConstantBytes: cast(u32, #sizeof(OutputConstants))}
@@ -113,7 +113,7 @@ internal impl Renderer
     // Returns the description of the tone-mapped resolve of the multisampled scene color.
     func resolveDesc()->PipelineDesc
     {
-        return {shaders: {cast(string, FullScreenShader), cast(string, ResolveShader), name: "sceneresolve.frag"},
+        return {shaders: {FullScreenShader, ResolveShader, name: "sceneresolve.frag"},
                 cullMode: .None,
                 depthTest: false,
                 depthWrite: false,
@@ -124,7 +124,7 @@ internal impl Renderer
     // Returns the description of the pass that copies the opaque scene for transmission.
     func copyDesc()->PipelineDesc
     {
-        return {shaders: {cast(string, FullScreenShader), cast(string, CopyShader), name: "copy.frag"},
+        return {shaders: {FullScreenShader, CopyShader, name: "copy.frag"},
                 cullMode: .None,
                 depthTest: false,
                 pushConstantBytes: cast(u32, #sizeof(CopyConstants))}
@@ -134,7 +134,7 @@ internal impl Renderer
     // `fragment`.
     func backgroundDesc(fragment: string)->PipelineDesc
     {
-        return {shaders: {cast(string, BackgroundVertex), fragment, name: "background.frag"},
+        return {shaders: {BackgroundVertex, fragment, name: "background.frag"},
                 pushConstantBytes: cast(u32, #sizeof(ForwardConstants)),
                 cullMode: .None,
                 depthCompare: .LessEqual,
@@ -144,7 +144,7 @@ internal impl Renderer
     // Returns the description of the pass that composes views into a destination.
     func compositionDesc()->PipelineDesc
     {
-        return {shaders: {cast(string, ComposeVertex), cast(string, ComposeShader), name: "compose.frag"},
+        return {shaders: {ComposeVertex, ComposeShader, name: "compose.frag"},
                 cullMode: .None, depthTest: false, depthWrite: false, pushConstantBytes: cast(u32, #sizeof(CompositionConstants))}
     }
 
@@ -526,57 +526,57 @@ private impl Renderer
     func alphaShaders()->{clear, resolveVertex, resolveFragment: String}
     {
         var header = String.from(AlphaShaderHeader)
-        header += cast(string, AlphaLayerSource)
+        header += AlphaLayerSource
         var clear = header
-        clear += cast(string, #include("shaders/alphaclear.comp"))
+        clear += #run shaderText(#include("shaders/alphaclear.comp"))
         var resolveVertex = String.from("#version 450\n")
         resolveVertex += AlphaResolveConstants.ShaderLayout
-        resolveVertex += cast(string, #include("shaders/alpharesolve.vert"))
+        resolveVertex += #run shaderText(#include("shaders/alpharesolve.vert"))
         var resolveFragment = #move header
         resolveFragment += AlphaResolveConstants.ShaderLayout
-        resolveFragment += cast(string, #include("shaders/alpharesolve.frag"))
+        resolveFragment += #run shaderText(#include("shaders/alpharesolve.frag"))
         return {#move clear, #move resolveVertex, #move resolveFragment}
     }
 
-    const VertexShader = #include("shaders/forward.vert")
+    const VertexShader = #run shaderText(#include("shaders/forward.vert"))
 
-    const FragmentShader = #include("shaders/forward.frag")
+    const FragmentShader = #run shaderText(#include("shaders/forward.frag"))
 
-    const MaterialSource = #include("shaders/material.glsl")
+    const MaterialSource = #run shaderText(#include("shaders/material.glsl"))
 
-    const PreludeSource = #include("shaders/prelude.glsl")
+    const PreludeSource = #run shaderText(#include("shaders/prelude.glsl"))
 
-    const BrdfSource = #include("../lighting/shaders/brdf.glsl")
+    const BrdfSource = #run shaderText(#include("../lighting/shaders/brdf.glsl"))
 
-    const BackgroundVertex = #include("shaders/background.vert")
+    const BackgroundVertex = #run shaderText(#include("shaders/background.vert"))
 
-    const BackgroundShader = #include("shaders/background.frag")
+    const BackgroundShader = #run shaderText(#include("shaders/background.frag"))
 
-    const CopyShader = #include("shaders/copy.frag")
+    const CopyShader = #run shaderText(#include("shaders/copy.frag"))
 
-    const ToneMapShader = #include("shaders/tonemap.frag")
+    const ToneMapShader = #run shaderText(#include("shaders/tonemap.frag"))
 
-    const ResolveShader = #include("shaders/sceneresolve.frag")
+    const ResolveShader = #run shaderText(#include("shaders/sceneresolve.frag"))
 
-    const ProbesSource = #include("../lighting/shaders/probes.glsl")
+    const ProbesSource = #run shaderText(#include("../lighting/shaders/probes.glsl"))
 
-    const ProbesForward = #include("../lighting/shaders/probesforward.glsl")
+    const ProbesForward = #run shaderText(#include("../lighting/shaders/probesforward.glsl"))
 
-    const ForwardOcclusion = #include("shaders/forwardocclusion.glsl")
+    const ForwardOcclusion = #run shaderText(#include("shaders/forwardocclusion.glsl"))
 
-    const ForwardGlass = #include("shaders/glassreflections.glsl")
+    const ForwardGlass = #run shaderText(#include("shaders/glassreflections.glsl"))
 
-    const ComposeVertex = #include("shaders/compose.vert")
+    const ComposeVertex = #run shaderText(#include("shaders/compose.vert"))
 
-    const ComposeShader = #include("shaders/compose.frag")
+    const ComposeShader = #run shaderText(#include("shaders/compose.frag"))
 
-    const VisibilitySource = #include("shaders/visibility.glsl")
+    const VisibilitySource = #run shaderText(#include("shaders/visibility.glsl"))
 
-    const MeshClustersSource = #include("shaders/meshclusters.glsl")
+    const MeshClustersSource = #run shaderText(#include("shaders/meshclusters.glsl"))
 
-    const TaskShader = #include("shaders/forward.task")
+    const TaskShader = #run shaderText(#include("shaders/forward.task"))
 
-    const MeshShader = #include("shaders/forward.mesh")
+    const MeshShader = #run shaderText(#include("shaders/forward.mesh"))
 }
 
 internal impl Renderer
@@ -595,7 +595,7 @@ internal impl Renderer
         let header    = pass == .AlphaCapture ? AlphaShaderHeader : "#version 450\n"
         let depthOnly = pass == .Shadow and key.alphaMode() == .Opaque
         var defines   = String.from(depthOnly ? "#define PRISM_DEPTH_ONLY\n" : "")
-        defines += cast(string, PreludeSource)
+        defines += PreludeSource
         if lights
         {
             defines += "#define PRISM_LIGHTS\n"
@@ -637,13 +637,13 @@ internal impl Renderer
         {
             // A resolve covers the tiles of its permutation and fetches the surface of each pixel
             // the classification decoded (shaders/visibility.glsl).
-            result.vertex   = String.from(cast(string, VisibilityTiles.VertexSource))
+            result.vertex   = String.from(VisibilityTiles.VertexSource)
             result.fragment = String.from(header)
             result.fragment += "#define PRISM_VISIBILITY_PUSH\n"
             result.fragment += defines
-            result.fragment += cast(string, ClusterPagePool.Source)
-            result.fragment += cast(string, VisibilityRaster.DrawsSource)
-            result.fragment += cast(string, VisibilitySource)
+            result.fragment += ClusterPagePool.Source
+            result.fragment += VisibilityRaster.DrawsSource
+            result.fragment += VisibilitySource
         }
         else if mesh
         {
@@ -653,10 +653,10 @@ internal impl Renderer
             stage += defines
             if key.has(ShaderKey.PagedBit)
             {
-                stage += cast(string, ClusterPagePool.Source)
+                stage += ClusterPagePool.Source
             }
 
-            stage           += cast(string, MeshClustersSource)
+            stage           += MeshClustersSource
             result.task     = String.from(header)
             result.task     += "#define PRISM_FORWARD_TASK\n"
             if doubleSidedTask
@@ -665,11 +665,11 @@ internal impl Renderer
             }
 
             result.task     += stage
-            result.task     += cast(string, TaskShader)
+            result.task     += TaskShader
             result.mesh     = String.from(header)
             result.mesh     += "#define PRISM_FORWARD_MESH\n"
             result.mesh     += stage
-            result.mesh     += cast(string, MeshShader)
+            result.mesh     += MeshShader
             result.fragment = String.from(header)
             result.fragment += "#define PRISM_FORWARD_FRAGMENT\n"
             result.fragment += "#define PRISM_MESH_PUSH\n"
@@ -692,15 +692,15 @@ internal impl Renderer
             result.vertex += defines
             if key.has(ShaderKey.DeformedBit)
             {
-                result.vertex += cast(string, DeformationResources.VertexSource)
+                result.vertex += DeformationResources.VertexSource
             }
 
             if key.has(ShaderKey.PagedBit)
             {
-                result.vertex += cast(string, ClusterPagePool.Source)
+                result.vertex += ClusterPagePool.Source
             }
 
-            result.vertex   += cast(string, VertexShader)
+            result.vertex   += VertexShader
             result.fragment = String.from(header)
             result.fragment += "#define PRISM_FORWARD_FRAGMENT\n"
             result.fragment += defines
@@ -716,8 +716,8 @@ internal impl Renderer
 
         if pass == .AlphaCapture
         {
-            result.fragment += cast(string, AlphaLayerSource)
-            result.fragment += cast(string, #include("shaders/alphacapture.glsl"))
+            result.fragment += AlphaLayerSource
+            result.fragment += #run shaderText(#include("shaders/alphacapture.glsl"))
         }
 
         if pass == .GBuffer and .device.features().maxColorImages >= 3
@@ -725,7 +725,7 @@ internal impl Renderer
             result.fragment += "#define GBUFFER_REFLECTANCE\n"
         }
 
-        result.fragment += cast(string, BrdfSource)
+        result.fragment += BrdfSource
         result.fragment += Environment.glslSource()
         if lights
         {
@@ -741,20 +741,20 @@ internal impl Renderer
 
         if lights and key.has(ShaderKey.ProbesBit)
         {
-            result.fragment += cast(string, ProbesForward)
-            result.fragment += cast(string, ProbesSource)
+            result.fragment += ProbesForward
+            result.fragment += ProbesSource
             if (pass == .Transparent or pass == .AlphaCapture) and key.alphaMode() == .Blend
             {
                 result.fragment += "#define PRISM_TRANSPARENT_OCCLUSION\n"
-                result.fragment += cast(string, TransparentVisibilityPass.EmissionSource)
-                result.fragment += cast(string, ForwardOcclusion)
+                result.fragment += TransparentVisibilityPass.EmissionSource
+                result.fragment += ForwardOcclusion
             }
         }
 
-        result.fragment += cast(string, #include("shaders/depthguide.glsl"))
+        result.fragment += #run shaderText(#include("shaders/depthguide.glsl"))
         if pass == .Transparent and (key.features() & .Transmission)
         {
-            result.fragment += cast(string, ForwardGlass)
+            result.fragment += ForwardGlass
         }
 
         if pass == .Transparent or pass == .AlphaCapture
@@ -765,12 +765,12 @@ internal impl Renderer
                 result.fragment += LightGrid.heightIntegralSource()
             }
 
-            result.fragment += cast(string, #include("postprocess/shaders/fogtail.glsl"))
+            result.fragment += #run shaderText(#include("postprocess/shaders/fogtail.glsl"))
             result.fragment += "#endif\n"
         }
 
-        result.fragment += cast(string, MaterialSource)
-        result.fragment += cast(string, FragmentShader)
+        result.fragment += MaterialSource
+        result.fragment += FragmentShader
         return result
     }
 }

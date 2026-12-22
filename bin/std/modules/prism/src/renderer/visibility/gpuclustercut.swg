@@ -114,7 +114,7 @@ struct ClusterCutTables
 
 impl ClusterCutTables
 {
-    private const Source = #include("shaders/clustercut.comp")
+    private const Source = #run shaderText(#include("shaders/clustercut.comp"))
 
     // Words of a mesh header, a group record and a cluster record in the tables.
     const MeshWords    = 9_u32
@@ -426,8 +426,8 @@ impl ClusterCutTables
         var source = String.from("#version 450\n#define ")
         source += mode
         source += "\n"
-        source += cast(string, #include("shaders/lod.glsl"))
-        source += cast(string, Source)
+        source += #run shaderText(#include("shaders/lod.glsl"))
+        source += Source
         return source
     }
 

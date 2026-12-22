@@ -439,9 +439,9 @@ impl VirtualShadowMaps
     const MaxPieces        = 8_u32      // Pieces a moving instance's box is cut in at most to invalidate the pages along it.
     const MaxDeferred      = 64_u64     // Rectangles a level keeps waiting for its turn before they merge.
 
-    const MarkSource = #include("shaders/virtualmark.comp")
-    const PageSource = #include("shaders/virtualpages.comp")
-    const CopySource = #include("shaders/virtualcopy.glsl")
+    const MarkSource = #run shaderText(#include("shaders/virtualmark.comp"))
+    const PageSource = #run shaderText(#include("shaders/virtualpages.comp"))
+    const CopySource = #run shaderText(#include("shaders/virtualcopy.glsl"))
     const PageModes: [7] string = ["VIRTUAL_CLEAR", "VIRTUAL_UPDATE", "VIRTUAL_REQUEST", "VIRTUAL_ALLOCATE", "VIRTUAL_SLOTS", "VIRTUAL_TABLES", "VIRTUAL_CULL"]
 
     mtd opDrop()
@@ -538,10 +538,10 @@ impl VirtualShadowMaps
         result += Format.toString("#define VSM_CULL_HEADER %u\n#define VSM_CULL_SLOT_WORDS %u\n#define VSM_TEMPLATE_WORDS %u\n#define VSM_NO_VIEW %u\n", CullHeader, CullSlotWords, TemplateWords, NoView)
         if mode == "VIRTUAL_CULL"
         {
-            result += cast(string, ClusterPagePool.Source)
+            result += ClusterPagePool.Source
         }
 
-        result += cast(string, copy ? CopySource : PageSource)
+        result += copy ? CopySource : PageSource
         return result
     }
 
@@ -620,7 +620,7 @@ impl VirtualShadowMaps
 
                   """
         result += LightGrid.glslSource()
-        result += cast(string, MarkSource)
+        result += MarkSource
         return result
     }
 

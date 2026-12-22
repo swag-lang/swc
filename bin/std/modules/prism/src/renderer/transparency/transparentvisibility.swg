@@ -25,21 +25,21 @@ struct TransparentVisibilityPass
 
 impl TransparentVisibilityPass
 {
-    private const Source       = #include("shaders/transparentvisibility.comp")
-    const RaySource            = #include("shaders/transparentvisibility.rays.glsl")
-    const EmissionSource       = #include("shaders/transparentemission.glsl")
-    private const ScreenSource = #include("../screenspace/shaders/screenspace.glsl")
-    private const FilterSource = #include("shaders/transparentvisibility.filter.comp")
+    private const Source       = #run shaderText(#include("shaders/transparentvisibility.comp"))
+    const RaySource            = #run shaderText(#include("shaders/transparentvisibility.rays.glsl"))
+    const EmissionSource       = #run shaderText(#include("shaders/transparentemission.glsl"))
+    private const ScreenSource = #run shaderText(#include("../screenspace/shaders/screenspace.glsl"))
+    private const FilterSource = #run shaderText(#include("shaders/transparentvisibility.filter.comp"))
 
     // Returns the compute stage of the visibility trace.
     func traceSource()->String
     {
         var result = String.from("#version 450\n")
-        result += cast(string, RayScene.ShaderSource)
-        result += cast(string, ScreenSource)
-        result += cast(string, RaySource)
-        result += cast(string, EmissionSource)
-        result += cast(string, Source)
+        result += RayScene.ShaderSource
+        result += ScreenSource
+        result += RaySource
+        result += EmissionSource
+        result += Source
         return result
     }
 
@@ -47,8 +47,8 @@ impl TransparentVisibilityPass
     func filterSource()->String
     {
         var result = String.from("#version 450\n")
-        result += cast(string, EmissionSource)
-        result += cast(string, FilterSource)
+        result += EmissionSource
+        result += FilterSource
         return result
     }
 

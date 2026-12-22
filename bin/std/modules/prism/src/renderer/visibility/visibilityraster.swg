@@ -230,20 +230,20 @@ impl VisibilityRaster
     // Word of a list of the mesh tail where the count of its clusters lies.
     const MeshTailCount = 3_u64
 
-    private const RasterSource       = #include("shaders/visibilityraster.comp")
-    private const TailVertexSource   = #include("shaders/visibilitytail.vert")
-    private const TailFragmentSource = #include("shaders/visibilitytail.frag")
-    private const DepthSource        = #include("shaders/visibilitydepth.frag")
-    const DrawsSource                = #include("shaders/visibilitydraws.glsl")
-    private const FullScreenSource   = #include("../shaders/fullscreen.vert")
+    private const RasterSource       = #run shaderText(#include("shaders/visibilityraster.comp"))
+    private const TailVertexSource   = #run shaderText(#include("shaders/visibilitytail.vert"))
+    private const TailFragmentSource = #run shaderText(#include("shaders/visibilitytail.frag"))
+    private const DepthSource        = #run shaderText(#include("shaders/visibilitydepth.frag"))
+    const DrawsSource                = #run shaderText(#include("shaders/visibilitydraws.glsl"))
+    private const FullScreenSource   = #run shaderText(#include("../shaders/fullscreen.vert"))
 
     // Returns `body` after the version line and `extensions`, then the declarations of the draws.
     func source(body: string, extensions: string = "")->String
     {
         var result = String.from("#version 450\n")
         result += extensions
-        result += cast(string, ClusterPagePool.Source)
-        result += cast(string, DrawsSource)
+        result += ClusterPagePool.Source
+        result += DrawsSource
         result += body
         return result
     }
@@ -433,7 +433,7 @@ impl VisibilityRaster
         }
 
         extensions += modes[index]
-        return source(cast(string, RasterSource), extensions)
+        return source(RasterSource, extensions)
     }
 
     // Returns the stages of the hardware tail `index`: of the opaque triangles, then of the masked
@@ -442,13 +442,13 @@ impl VisibilityRaster
     {
         if index == 0
         {
-            return {source(cast(string, TailVertexSource)), source(cast(string, TailFragmentSource))}
+            return {source(TailVertexSource), source(TailFragmentSource)}
         }
 
         // The vertex stage samples nothing: only the fragment stage tests the alpha.
         const Masked = "#define VISIBILITY_TAIL_MASKED\n"
         const Sample = "#define VISIBILITY_TAIL_MASKED\n#define VISIBILITY_MASK_SAMPLE(map, uv, dx, dy, bias) texture(map, uv, bias)\n"
-        return {source(cast(string, TailVertexSource), Masked), source(cast(string, TailFragmentSource), Sample)}
+        return {source(TailVertexSource, Masked), source(TailFragmentSource, Sample)}
     }
 
     // Returns the compute pipeline of `text`, a source [[VisibilityRaster.computeSource]] returned.
@@ -470,7 +470,7 @@ impl VisibilityRaster
     // Returns the pipeline that writes the depth of the 64-bit buffer, from its fragment stage.
     func depthDesc(fragment: string)->PipelineDesc
     {
-        return {shaders: {cast(string, FullScreenSource), fragment, name: "visibilitydepth.frag"},
+        return {shaders: {FullScreenSource, fragment, name: "visibilitydepth.frag"},
                 cullMode: .None,
                 depthCompare: .Always,
                 colorWrite: false,
@@ -504,7 +504,7 @@ impl VisibilityRaster
             device.preparePipeline(tailDesc(stages.vertex, stages.fragment))
         }
 
-        let depthFragment = source(cast(string, DepthSource))
+        let depthFragment = source(DepthSource)
         device.preparePipeline(depthDesc(depthFragment))
     }
 
@@ -531,7 +531,7 @@ impl VisibilityRaster
             }
         }
 
-        let fragment = source(cast(string, DepthSource))
+        let fragment = source(DepthSource)
         .depth = device.adoptGraphics(depthDesc(fragment))
     }
 
@@ -558,7 +558,7 @@ impl VisibilityRaster
             .tails[index] = try device.createPipeline(tailDesc(stages.vertex, stages.fragment))
         }
 
-        let depthFragment = source(cast(string, DepthSource))
+        let depthFragment = source(DepthSource)
         .depth = try device.createPipeline(depthDesc(depthFragment))
     }
 

@@ -609,13 +609,13 @@ private impl Overlay
         }
     }
 
-    const Prelude    = #include("shaders/debug.glsl")
-    const CullShader = #include("shaders/cull.comp")
+    const Prelude    = #run shaderText(#include("shaders/debug.glsl"))
+    const CullShader = #run shaderText(#include("shaders/cull.comp"))
 
     // Vertex and fragment shaders of each kind of record.
     const DebugShaderNames: [6] string         = ["lines", "points", "rects", "glyphs", "wire", "solid"]
-    const VertexShaders:    [KindCount] string = [#include("shaders/lines.vert"), #include("shaders/points.vert"), #include("shaders/rects.vert"), #include("shaders/glyphs.vert"), #include("shaders/wire.vert"), #include("shaders/solid.vert")]
-    const FragmentShaders:  [KindCount] string = [#include("shaders/lines.frag"), #include("shaders/points.frag"), #include("shaders/rects.frag"), #include("shaders/glyphs.frag"), #include("shaders/lines.frag"), #include("shaders/solid.frag")]
+    const VertexShaders:    [KindCount] string = [#run shaderText(#include("shaders/lines.vert")), #run shaderText(#include("shaders/points.vert")), #run shaderText(#include("shaders/rects.vert")), #run shaderText(#include("shaders/glyphs.vert")), #run shaderText(#include("shaders/wire.vert")), #run shaderText(#include("shaders/solid.vert"))]
+    const FragmentShaders:  [KindCount] string = [#run shaderText(#include("shaders/lines.frag")), #run shaderText(#include("shaders/points.frag")), #run shaderText(#include("shaders/rects.frag")), #run shaderText(#include("shaders/glyphs.frag")), #run shaderText(#include("shaders/lines.frag")), #run shaderText(#include("shaders/solid.frag"))]
 
     // Creates the first pipeline for each kind and depth test the frame or its batches draw.
     // Screen draws share the front pipeline. X-ray draws use both hidden and tested pipelines.
@@ -650,8 +650,8 @@ private impl Overlay
 
                 if vertex.isEmpty()
                 {
-                    vertex    = String.from(cast(string, Prelude))
-                    fragment  = String.from(cast(string, Prelude))
+                    vertex    = String.from(Prelude)
+                    fragment  = String.from(Prelude)
                     vertex   += VertexShaders[kind]
                     fragment += FragmentShaders[kind]
                 }

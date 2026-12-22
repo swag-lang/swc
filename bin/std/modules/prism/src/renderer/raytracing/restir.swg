@@ -78,7 +78,7 @@ struct EmissiveLighting
 
 impl EmissiveLighting
 {
-    const Shader = #include("shaders/restir.comp")
+    const Shader = #run shaderText(#include("shaders/restir.comp"))
 
     const BufferCount = 9_u64
 
@@ -95,8 +95,8 @@ impl EmissiveLighting
     func source()->String
     {
         var result = String.from("#version 450\n#define TRACE_PASS_EXTRA\n#define TRACE_RESTIR_HISTORY\n")
-        result += cast(string, RayScene.ShaderSource)
-        result += cast(string, Shader)
+        result += RayScene.ShaderSource
+        result += Shader
         return result
     }
 

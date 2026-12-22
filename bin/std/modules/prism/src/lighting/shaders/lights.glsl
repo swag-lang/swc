@@ -853,7 +853,7 @@ vec3 lightShadowView(uint view, vec3 worldPosition, vec3 normal, mat2x3 footprin
     return vec3(lit);
 }
 
-// height integral: begin
+//@height integral: begin
 // Integrate from the lower endpoint so the exponential never grows,
 // including for long downward rays crossing the constant layer.
 float heightOpticalDepth(vec3 medium, float height, float slope, float distance)
@@ -869,7 +869,7 @@ float heightOpticalDepth(vec3 medium, float height, float slope, float distance)
     float integral = span < 1e-3 ? lengthAbove * (1.0 - 0.5 * span) : (1.0 - exp(-span)) / rate;
     return medium.x * (lengthBelow + exp(-max(low, 0.0) * medium.z) * integral);
 }
-// height integral: end
+//@height integral: end
 
 // Returns the transmittance of the volumetric fog's height profile (lightMedium) from
 // `worldPosition` toward a directional light along the unit `towardLight`, over the fog's reach:
@@ -886,7 +886,7 @@ float lightMediumTransmittance(vec3 worldPosition, vec3 towardLight)
 
 // Virtual shadow maps -----------------------------------------------------------------------------
 //
-// virtual pages: begin
+//@virtual pages: begin
 // The page addressing of the virtual shadow maps, which reads the light data through lightTexel
 // alone: the lights below, the marking pass (virtualmark.comp) and the volumetric fog
 // (renderer/postprocess/shaders/volumetricfog.comp) share it (Prism.LightGrid.virtualPagesSource).
@@ -1146,7 +1146,7 @@ void virtualMarkPoint(uint marks, uint slot, uint record, vec4 position, float c
     }
 }
 #endif
-// virtual pages: end
+//@virtual pages: end
 
 // Returns the mean distance in meters between the receiver `placed` and the casters within
 // `search` texels of it, zero without a caster there.

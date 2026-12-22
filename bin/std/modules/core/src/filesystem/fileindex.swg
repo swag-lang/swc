@@ -26,6 +26,57 @@ const NoParent = Swag.U32.Max
 
 private const SnapshotMagic = 0x5844494647415753_u64
 private const SnapshotRevision = 5_u32
+private const SnapshotBlockBytes = 256 * 1024_u64
+
+// Lets a caller suspend work at batch boundaries or return false to stop an index operation.
+alias Checkpoint = func||()->bool
+
+// Identifies a mounted volume and its preferred path for reconstructing indexed names.
+struct VolumeLocation
+{
+    public
+    {
+        root: String       // Absolute path of the preferred mount point.
+        identity: String   // Opaque operating system identity shared by alternate mount points.
+    }
+}
+
+// Resolves the local Windows volume containing an existing path.
+//
+// An empty identity means there is no supported local volume for the path.
+func volumeLocation(path: string)->VolumeLocation => volumeLocationNative(path)
+
+internal func checkIndexWork(checkpoint: maybe Checkpoint)->bool
+{
+    return not Swag.isCancelled() and (not checkpoint or checkpoint())
+}
+
+private func checkSnapshotWork(checkpoint: maybe Checkpoint) fail
+{
+    if checkpoint and not checkIndexWork(checkpoint)
+    {
+        fail Errors.BadParameterError{"The file index operation was interrupted"}
+    }
+}
+
+private func copySnapshotBytes(target: *Array!{u8}, bytes: [..] const u8, checkpoint: maybe Checkpoint) fail
+{
+    target.reserve(target.count + bytes.count)
+    for var offset = 0_u64; offset < bytes.count; offset += SnapshotBlockBytes
+    {
+        try checkSnapshotWork(checkpoint)
+        target.add(bytes[offset until Math.min(offset + SnapshotBlockBytes, bytes.count)])
+    }
+}
+
+private func writeSnapshotBytes(stream: *File.FileStream, bytes: [..] const u8, checkpoint: maybe Checkpoint) fail
+{
+    for var offset = 0_u64; offset < bytes.count; offset += SnapshotBlockBytes
+    {
+        try checkSnapshotWork(checkpoint)
+        try stream.writeAll(bytes[offset until Math.min(offset + SnapshotBlockBytes, bytes.count)])
+    }
+}
 
 internal struct JournalStamp
 {
@@ -301,37 +352,46 @@ impl Index
     // hard-link names, so use a directory scan when complete coverage is required.
     mtd tryVolumeNames(root: string)->bool
     {
+        return .tryVolumeNames(root, null)
+    }
+
+    // Enumerates NTFS names with a checkpoint between I/O batches and groups of entries.
+    //
+    // A false checkpoint result stops the scan and leaves this index unchanged.
+    // The returned index omits sizes and may omit additional hard-link names.
+    mtd tryVolumeNames(root: string, checkpoint: maybe Checkpoint)->bool
+    {
         let absolute = catch Path.absolute(root) { return false }
-        let volumeRoot = Path.rootName(absolute) orelse ""
-        if not volumeRoot.count or not Path.equals(absolute, volumeRoot)
-        {
-            return false
-        }
 
         var records: Array!{VolumeName}
         var stamp: JournalStamp
-        if not volumeNamesNative(absolute, ref records, ref stamp)
+        if not volumeNamesNative(absolute, ref records, ref stamp, checkpoint)
         {
             return false
         }
 
-        var staged: Index
-        var failure: Swag.Error
-        catch staged.begin(absolute) into failure
-        if not failure.isEmpty()
+        let info = catch File.info(absolute) { return false }
+        if not info.isDirectory()
         {
             return false
         }
+        var staged: Index
+        staged.append(absolute, NoParent, ref info)
         staged.journal = stamp
         staged.namesOnly = true
-        staged.active = false
+        staged.volumeMetadata = true
         var directories: HashTable!{u64, u32}
         const RecordMask = 0x0000FFFFFFFFFFFF_u64
         const RootRecord = 5_u64
         var ignored: HashSet!{u64}
         var remaining = records.count
-        for ref record in records
+        for ref record, index in records
         {
+            if index % 512 == 0 and not checkIndexWork(checkpoint)
+            {
+                return false
+            }
+
             if (record.id & RecordMask) < 16
             {
                 ignored.add(record.id)
@@ -342,8 +402,13 @@ impl Index
         while remaining and not Swag.isCancelled()
         {
             var progress: u64
-            for ref record in records
+            for ref record, index in records
             {
+                if index % 512 == 0 and not checkIndexWork(checkpoint)
+                {
+                    return false
+                }
+
                 if not record.id
                 {
                     continue
@@ -401,7 +466,7 @@ impl Index
             }
         }
 
-        if remaining
+        if remaining or not checkIndexWork(checkpoint)
         {
             return false
         }
@@ -692,47 +757,71 @@ impl Index
     // Saves a completed index, replacing the destination after writing succeeds.
     mtd const save(fileName: string) fail
     {
+        try .save(fileName, null)
+    }
+
+    // Saves a completed index with a checkpoint between groups of entries and blocks of bytes.
+    //
+    // Writing or stopping the operation early leaves the previous snapshot in place.
+    mtd const save(fileName: string, checkpoint: maybe Checkpoint) fail
+    {
         if .active or .entries.isEmpty()
         {
             fail Errors.BadParameterError{}
         }
 
-        var bytes: Array!{u8}
-        writeSnapshotValue(ref bytes, SnapshotMagic)
-        writeSnapshotValue(ref bytes, SnapshotRevision)
-        writeSnapshotValue(ref bytes, (.allocations ? 1_u32 : 0_u32) | (.namesOnly ? 2_u32 : 0_u32) | (.volumeMetadata ? 4_u32 : 0_u32))
-        writeSnapshotValue(ref bytes, .errors)
-        writeSnapshotValue(ref bytes, .entries.count)
-        writeSnapshotValue(ref bytes, .names.count)
-        writeSnapshotValue(ref bytes, .folded.count)
-        writeSnapshotValue(ref bytes, .journal.id)
-        writeSnapshotValue(ref bytes, .journal.next)
-        bytes.add(.names.toSlice())
-        bytes.add(.folded.toSlice())
-        for ref item in .entries
-        {
-            writeSnapshotValue(ref bytes, item.nameOffset)
-            writeSnapshotValue(ref bytes, item.nameLength)
-            writeSnapshotValue(ref bytes, item.foldedOffset)
-            writeSnapshotValue(ref bytes, item.foldedLength)
-            writeSnapshotValue(ref bytes, item.parent)
-            writeSnapshotValue(ref bytes, item.size)
-            writeSnapshotValue(ref bytes, cast(u32, item.attributes))
-            let date: [7] u16 = [item.modified.year, item.modified.month, item.modified.day,
-                                 item.modified.hour, item.modified.minute, item.modified.second, item.modified.millisecond]
-            for value in date
-            {
-                writeSnapshotValue(ref bytes, value)
-            }
-            writeSnapshotValue(ref bytes, item.identity)
-            writeSnapshotValue(ref bytes, item.allocated)
-            bytes.add(item.allocationKnown ? 1_u8 : 0_u8)
-            writeSnapshotValue(ref bytes, cast(u32, item.linkKey.count))
-            bytes.add(cast([..] const u8, item.linkKey.toString()))
-        }
+        try checkSnapshotWork(checkpoint)
         let temporary = Format.toString("%.%.tmp", fileName, Guid128.random())
-        defer discard catch File.delete(temporary)
-        discard try File.writeAllBytes(temporary, bytes.toSlice())
+        defer { discard catch File.delete(temporary) }
+        scope
+        {
+            var stream = try File.openWrite(temporary)
+            var bytes: Array!{u8}
+            writeSnapshotValue(ref bytes, SnapshotMagic)
+            writeSnapshotValue(ref bytes, SnapshotRevision)
+            writeSnapshotValue(ref bytes, (.allocations ? 1_u32 : 0_u32) | (.namesOnly ? 2_u32 : 0_u32) | (.volumeMetadata ? 4_u32 : 0_u32))
+            writeSnapshotValue(ref bytes, .errors)
+            writeSnapshotValue(ref bytes, .entries.count)
+            writeSnapshotValue(ref bytes, .names.count)
+            writeSnapshotValue(ref bytes, .folded.count)
+            writeSnapshotValue(ref bytes, .journal.id)
+            writeSnapshotValue(ref bytes, .journal.next)
+            try stream.writeAll(bytes.toSlice())
+            try writeSnapshotBytes(ref stream, .names.toSlice(), checkpoint)
+            try writeSnapshotBytes(ref stream, .folded.toSlice(), checkpoint)
+
+            bytes.clear()
+            for ref item, index in .entries
+            {
+                if index % 512 == 0
+                {
+                    try writeSnapshotBytes(ref stream, bytes.toSlice(), checkpoint)
+                    bytes.clear()
+                }
+
+                writeSnapshotValue(ref bytes, item.nameOffset)
+                writeSnapshotValue(ref bytes, item.nameLength)
+                writeSnapshotValue(ref bytes, item.foldedOffset)
+                writeSnapshotValue(ref bytes, item.foldedLength)
+                writeSnapshotValue(ref bytes, item.parent)
+                writeSnapshotValue(ref bytes, item.size)
+                writeSnapshotValue(ref bytes, cast(u32, item.attributes))
+                let date: [7] u16 = [item.modified.year, item.modified.month, item.modified.day,
+                                     item.modified.hour, item.modified.minute, item.modified.second, item.modified.millisecond]
+                for value in date
+                {
+                    writeSnapshotValue(ref bytes, value)
+                }
+                writeSnapshotValue(ref bytes, item.identity)
+                writeSnapshotValue(ref bytes, item.allocated)
+                bytes.add(item.allocationKnown ? 1_u8 : 0_u8)
+                writeSnapshotValue(ref bytes, cast(u32, item.linkKey.count))
+                bytes.add(cast([..] const u8, item.linkKey.toString()))
+            }
+            try writeSnapshotBytes(ref stream, bytes.toSlice(), checkpoint)
+            try stream.closeChecked()
+        }
+        try checkSnapshotWork(checkpoint)
         try File.move(fileName, temporary, replace: true)
     }
 
@@ -741,7 +830,29 @@ impl Index
     // A malformed snapshot leaves the current index unchanged.
     mtd load(fileName: string) fail
     {
-        let bytes = try File.readAllBytes(fileName)
+        try .load(fileName, null)
+    }
+
+    // Loads a saved snapshot with a checkpoint between blocks of bytes and groups of entries.
+    //
+    // A read failure, malformed snapshot, or false checkpoint result leaves this index unchanged.
+    mtd load(fileName: string, checkpoint: maybe Checkpoint) fail
+    {
+        try checkSnapshotWork(checkpoint)
+        var stream = try File.openRead(fileName)
+        let length = try stream.size()
+        var bytes: Array!{u8}
+        bytes.reserve(length)
+        for var offset = 0_u64; offset < length; offset += SnapshotBlockBytes
+        {
+            try checkSnapshotWork(checkpoint)
+            bytes.resize(Math.min(offset + SnapshotBlockBytes, length))
+            if not (try stream.readExact(bytes.toSlice()[offset to]))
+            {
+                fail Errors.BadParameterError{"The file index snapshot ended early"}
+            }
+        }
+
         var reader = SnapshotReader{bytes: bytes.toSlice()}
         if (try reader.readValue!{u64}()) != SnapshotMagic or (try reader.readValue!{u32}()) != SnapshotRevision
         {
@@ -761,8 +872,8 @@ impl Index
 
         var names: Array!{u8}
         var folded: Array!{u8}
-        names.add(try reader.readBytes(nameBytes))
-        folded.add(try reader.readBytes(foldedBytes))
+        try copySnapshotBytes(ref names, try reader.readBytes(nameBytes), checkpoint)
+        try copySnapshotBytes(ref folded, try reader.readBytes(foldedBytes), checkpoint)
         if count > (reader.bytes.count - reader.position) / 75
         {
             fail Errors.BadParameterError{}
@@ -772,6 +883,11 @@ impl Index
         entries.reserve(count)
         for id in count
         {
+            if id % 512 == 0
+            {
+                try checkSnapshotWork(checkpoint)
+            }
+
             var item: Entry
             item.nameOffset   = try reader.readValue!{u64}()
             item.nameLength   = try reader.readValue!{u32}()
@@ -807,6 +923,7 @@ impl Index
         {
             fail Errors.BadParameterError{}
         }
+        try checkSnapshotWork(checkpoint)
         deref me = {entries: #move entries, names: #move names, folded: #move folded,
                     errors: errors, allocations: (flags & 1) != 0, namesOnly: (flags & 2) != 0, volumeMetadata: (flags & 4) != 0, journal: journal}
     }

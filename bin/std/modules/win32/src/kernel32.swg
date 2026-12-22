@@ -737,6 +737,8 @@ const FIND_FIRST_EX_ON_DISK_ENTRIES_ONLY = 4
     func GetLogicalDriveStringsA(nBufferLength: DWORD, lpBuffer: LPCSTR)->DWORD
     func GetLogicalDriveStringsW(nBufferLength: DWORD, lpBuffer: LPWSTR)->DWORD
     func GetDriveTypeW(lpRootPathName: LPCWSTR)->UINT
+    func GetVolumePathNameW(lpszFileName: LPCWSTR, lpszVolumePathName: LPWSTR, cchBufferLength: DWORD)->BOOL
+    func GetVolumeNameForVolumeMountPointW(lpszVolumeMountPoint: LPCWSTR, lpszVolumeName: LPWSTR, cchBufferLength: DWORD)->BOOL
 
     func GetSystemInfo(lpSystemInfo: *SYSTEM_INFO)
     func K32GetProcessMemoryInfo(hProcess: HANDLE, ppsmemCounters: *PROCESS_MEMORY_COUNTERS, cb: DWORD)->BOOL

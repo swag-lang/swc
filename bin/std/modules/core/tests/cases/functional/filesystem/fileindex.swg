@@ -54,6 +54,35 @@ using Swag
     Swag.require(restored.search("example", ref results) == 1)
     Swag.require(Path.equals(restored.path(results[0]), Path.combine(sub, "Example.txt")))
     Swag.require(not restored.scanning())
+
+    var stops: u32
+    let stopDuringSnapshot = func|ref stops|()->bool
+    {
+        stops += 1
+        return stops < 4
+    }
+    var other: FileIndex.Index
+    expect other.begin(sub)
+    while other.advance()
+    {
+    }
+    var interrupted: Swag.Error
+    catch other.save(snapshot, stopDuringSnapshot) into interrupted
+    Swag.require(not interrupted.isEmpty() and stops == 4)
+    expect restored.load(snapshot)
+    Swag.require(restored.count() == index.count())
+
+    stops = 0
+    catch other.load(snapshot, stopDuringSnapshot) into interrupted
+    Swag.require(not interrupted.isEmpty() and stops == 4 and other.count() == 2)
+
+    let volume = FileIndex.volumeLocation(root)
+    if not volume.identity.isEmpty()
+    {
+        let nestedVolume = FileIndex.volumeLocation(sub)
+        Swag.require(volume.identity == nestedVolume.identity and Path.equals(volume.root, nestedVolume.root))
+    }
+
     let damaged = Path.combine(root, "damaged.snapshot")
     discard expect File.writeAllBytes(damaged, data)
     var error: Swag.Error

@@ -4,22 +4,98 @@
 
 using Win32
 
-// Volume access can be unavailable to an unelevated process. Never request elevation here.
-func journalNative(root: string)->JournalStamp
+private func readVolumePath(buffer: [..] const u16)->String
 {
-    let absolute = catch Path.absolute(root) { return {} }
-    if absolute.count < 3 or absolute[1] != ':' or not Path.isDirectorySeparator(absolute[2])
+    var length: u64
+    while length < buffer.count and buffer[length]
+    {
+        length += 1
+    }
+
+    return length < buffer.count ? Utf8.fromUtf16(buffer[until length]) : String{}
+}
+
+private func volumeMountPath(path: string)->String
+{
+    let absolute = catch Path.absolute(path) { return {} }
+    let name     = Utf16.toZeroTerminated(absolute)
+    var buffer: Array!{u16}
+    buffer.resize(32768)
+    if not GetVolumePathNameW(name.buffer, buffer.buffer, cast(DWORD, buffer.count)) or
+       GetDriveTypeW(buffer.buffer) == DRIVE_REMOTE
     {
         return {}
     }
 
-    var volume = String.from("\\\\.\\")
-    volume += absolute[until 2]
-    let name = Utf16.toZeroTerminated(volume)
-    let handle = catch CreateFileW(name.buffer, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                    null, OPEN_EXISTING, 0, null) { return {} }
-    defer CloseHandle(handle)
+    return readVolumePath(buffer.toSlice())
+}
 
+private func volumeDevice(mount: string)->String
+{
+    if not mount.count
+    {
+        return {}
+    }
+
+    var device: [MAX_PATH] u16
+    let name = Utf16.toZeroTerminated(mount)
+    if not GetVolumeNameForVolumeMountPointW(name.buffer, device, MAX_PATH)
+    {
+        return {}
+    }
+
+    return readVolumePath(device)
+}
+
+func volumeLocationNative(path: string)->VolumeLocation
+{
+    let mount = volumeMountPath(path)
+    let device = volumeDevice(mount)
+    if device.isEmpty()
+    {
+        return {}
+    }
+
+    // Alternate mount points of the same volume share the preferred path and its cache.
+    let name = Utf16.toZeroTerminated(device)
+    var mounts: Array!{u16}
+    mounts.resize(32768)
+    var required: DWORD
+    var preferred = mount
+    catch
+    {
+        try GetVolumePathNamesForVolumeNameW(name.buffer, mounts.buffer, cast(DWORD, mounts.count), ref required)
+        let first = readVolumePath(mounts.toSlice())
+        if not first.isEmpty()
+        {
+            preferred = first
+        }
+    }
+    let root = catch Path.absolute(preferred) { return {} }
+    return {root: root, identity: device}
+}
+
+// Volume reads use existing access. Sandboxed runs never open a raw host volume.
+private func openVolume(mount: string)->HANDLE
+{
+    if Env.isSandboxed()
+    {
+        return null
+    }
+
+    let device = volumeDevice(mount)
+    if device.isEmpty()
+    {
+        return null
+    }
+
+    let name = Utf16.toZeroTerminated(device.toString()[until device.count - 1])
+    return catch CreateFileW(name.buffer, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            null, OPEN_EXISTING, 0, null) orelse null
+}
+
+private func readJournal(handle: HANDLE)->JournalStamp
+{
     var data: USN_JOURNAL_DATA_V0
     var returned: DWORD
     if not DeviceIoControl(handle, FSCTL_QUERY_USN_JOURNAL, null, 0, cast(LPVOID, ref data), #sizeof(data), ref returned, null) or
@@ -31,6 +107,23 @@ func journalNative(root: string)->JournalStamp
     return {id: data.UsnJournalID, next: data.NextUsn}
 }
 
+func journalNative(root: string)->JournalStamp
+{
+    if Env.isSandboxed()
+    {
+        return {}
+    }
+
+    let handle = openVolume(volumeMountPath(root))
+    if not handle
+    {
+        return {}
+    }
+
+    defer CloseHandle(handle)
+    return readJournal(handle)
+}
+
 // Reads a scalar from an already bounds-checked Windows USN record.
 #[Swag.Inline]
 private func usnValue!{T}(bytes: [..] const u8, offset: u64)->T
@@ -40,30 +133,42 @@ private func usnValue!{T}(bytes: [..] const u8, offset: u64)->T
     return value
 }
 
-func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *JournalStamp)->bool
+func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *JournalStamp, checkpoint: maybe Checkpoint)->bool
 {
-    let journal = journalNative(root)
+    if Env.isSandboxed() or not checkIndexWork(checkpoint)
+    {
+        return false
+    }
+
+    let mount = volumeMountPath(root)
+    if mount.isEmpty()
+    {
+        return false
+    }
+
+    let absolute = catch Path.absolute(mount) { return false }
+    if not Path.equals(root, absolute)
+    {
+        return false
+    }
+
+    let handle = openVolume(mount)
+    if not handle
+    {
+        return false
+    }
+
+    defer CloseHandle(handle)
+    let journal = readJournal(handle)
     if not journal.id
     {
         return false
     }
 
-    let absolute = catch Path.absolute(root) { return false }
-    if absolute.count < 3 or absolute[1] != ':'
-    {
-        return false
-    }
-    var volume = String.from("\\\\.\\")
-    volume += absolute[until 2]
-    let name = Utf16.toZeroTerminated(volume)
-    let handle = catch CreateFileW(name.buffer, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                    null, OPEN_EXISTING, 0, null) { return false }
-    defer CloseHandle(handle)
-
     var input = MFT_ENUM_DATA_V0{LowUsn: 0, HighUsn: Swag.S64.Max}
     var buffer: Array!{u8}
-    buffer.resize(1024 * 1024)
-    while not Swag.isCancelled()
+    buffer.resize(checkpoint ? 128 * 1024 : 1024 * 1024)
+    while checkIndexWork(checkpoint)
     {
         var returned: DWORD
         if not DeviceIoControl(handle, FSCTL_ENUM_USN_DATA, cast(LPVOID, ref input), #sizeof(input),

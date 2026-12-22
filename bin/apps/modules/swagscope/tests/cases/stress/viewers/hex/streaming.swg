@@ -27,7 +27,7 @@ const StreamedFileSize = Hex.WindowSize * 32 + 1234_u64
     // Refill before the visible screen reaches the edge, and retain enough overlap that a
     // reversal stays in the same window instead of alternating disk reads.
     let screen         = 1024_u64
-    let approachingEnd = Hex.WindowSize - Hex.WindowAlign + screen
+    let approachingEnd = Hex.WindowSize - Hex.WindowAlign / 2 + screen
     Swag.require(doc.ensure(approachingEnd, screen))
     Swag.require(doc.windowStart > 0)
     let prefetchedStart = doc.windowStart
@@ -74,6 +74,7 @@ const StreamedFileSize = Hex.WindowSize * 32 + 1234_u64
     host.keyPress(.End, .Control)
     Swag.require(view.grid.caret == StreamedFileSize - 1)
     Swag.require(view.grid.topRow == view.grid.maxTopRow())
+    settleHexWindow(ref host, view.grid)
     host.paint(view)
     Swag.require(view.grid.doc.window.count <= Hex.WindowSize)
     Swag.require(view.grid.doc.byteAt(view.grid.caret) == cast(u8, ((StreamedFileSize - 1) & 0xFF)))

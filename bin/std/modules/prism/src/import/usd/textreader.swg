@@ -632,10 +632,12 @@ private impl TextReader
             setEdit(ref .layer.prims[prim].payloads, edit, try .readReferences())
 
         case "inherits":
-            setEdit(ref .layer.prims[prim].inherits, edit, try .readPaths(.anchorOf(prim), onlyPrims: true))
+            let anchor = .anchorOf(prim)
+            setEdit(ref .layer.prims[prim].inherits, edit, try .readPaths(anchor, onlyPrims: true))
 
         case "specializes":
-            setEdit(ref .layer.prims[prim].specializes, edit, try .readPaths(.anchorOf(prim), onlyPrims: true))
+            let anchor = .anchorOf(prim)
+            setEdit(ref .layer.prims[prim].specializes, edit, try .readPaths(anchor, onlyPrims: true))
 
         case "variantSets":
             let names = try .readStrings("a variant set name")
@@ -659,7 +661,8 @@ private impl TextReader
             }
 
         case "relocates":
-            try .setField(.Prim, prim, 0, "relocates", try .readRelocates(.anchorOf(prim)))
+            let anchor = .anchorOf(prim)
+            try .setField(.Prim, prim, 0, "relocates", try .readRelocates(anchor))
 
         default:
             return false
@@ -1103,7 +1106,8 @@ private impl TextReader
             let isGiven = try .scanner.accept('=')
             if isGiven and isRelationship
             {
-                let targets = try .readPaths(.anchorOf(prim))
+                let anchor  = .anchorOf(prim)
+                let targets = try .readPaths(anchor)
                 setEdit(ref .layer.prims[prim].properties[index].targets, edit, #move targets)
             }
             else if isGiven
@@ -1114,7 +1118,8 @@ private impl TextReader
 
         case "connect":
             try .scanner.require('=', "a connection")
-            let targets = try .readPaths(.anchorOf(prim))
+            let anchor  = .anchorOf(prim)
+            let targets = try .readPaths(anchor)
             setEdit(ref .layer.prims[prim].properties[index].targets, edit, #move targets)
 
         case "timeSamples":

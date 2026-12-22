@@ -14,7 +14,8 @@ impl SceneReader
         var result: #returntype
         let builder = .builder
         let element = ref builder.stage.prims[prim]
-        let points  = try pointsOf(element, builder.stage.pathOf(prim), builder.timeStart)
+        let path    = builder.stage.pathOf(prim)
+        let points  = try pointsOf(element, path, builder.timeStart)
         if points.isEmpty()
         {
             return result

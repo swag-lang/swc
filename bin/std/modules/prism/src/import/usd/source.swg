@@ -217,7 +217,8 @@ impl FileSource
         }
 
         let remaining = .maxBytes - Math.min(.maxBytes, .readBytes)
-        let bytes     = catch File.readAllBytes(Path.combine(.directory, relative), remaining) as e
+        let file      = Path.combine(.directory, relative)
+        let bytes     = catch File.readAllBytes(file, remaining) as e
         {
             if e is Errors.OverflowError
             {

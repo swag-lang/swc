@@ -594,7 +594,8 @@ impl SceneReader
         let builder = .builder
         let element = ref builder.stage.prims[prim]
         var drawing: MeshDrawing
-        drawing.control = try readTopology(element, builder.stage.pathOf(prim), builder.timeStart)
+        let path    = builder.stage.pathOf(prim)
+        drawing.control = try readTopology(element, path, builder.timeStart)
         let control = ref drawing.control
         if control.corners.isEmpty()
         {

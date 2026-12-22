@@ -196,7 +196,12 @@ impl Relocates
     // The path of a source before the moves is the one that the arc leads to.
     mtd const follow(map: NamespaceMap, from: string)->NamespaceMap
     {
-        let below = .isEmpty() ? null : .byOriginParents.tryFind(from)
+        if .isEmpty()
+        {
+            return map
+        }
+
+        let below = .byOriginParents.tryFind(from)
         if not below
         {
             return map

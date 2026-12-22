@@ -9,6 +9,23 @@ private func validateX11Size(width, height: s32) fail
     }
 }
 
+private const MotifResize   = 2_u32
+private const MotifMove     = 4_u32
+private const MotifMinimize = 8_u32
+private const MotifMaximize = 16_u32
+private const MotifClose    = 32_u32
+
+// Asks the window manager to keep the client area at `width` by `height` pixels.
+private func setX11FixedSize(context: *LinuxDesktop.Context, window: u32, width, height: s32) fail
+{
+    // The first word selects the minimum and maximum sizes that follow at 5 and 7.
+    var hints: [18]u32
+    hints[0] = (1 << 4) | (1 << 5)
+    hints[5], hints[7] = cast(u32, width)
+    hints[6], hints[8] = cast(u32, height)
+    try LinuxDesktop.setProperty(context, window, Linux.XCB_ATOM_WM_NORMAL_HINTS, Linux.XCB_ATOM_WM_SIZE_HINTS, 32, hints.count, hints)
+}
+
 private func releaseX11Window(window: *LinuxDesktop.WindowState)
 {
     let context = unwrap window.context
@@ -46,12 +63,12 @@ internal func createWindowNative(result: *Window, options: WindowOptions) fail
         fail Errors.BadParameterError{"window identifier and title must contain valid UTF-8"}
     }
 
-    for value in options.identifier where value == 0
+    if hasZeroByte(options.identifier)
     {
         fail Errors.BadParameterError{"window identifier contains a zero byte"}
     }
 
-    for value in options.title where value == 0
+    if hasZeroByte(options.title)
     {
         fail Errors.BadParameterError{"window title contains a zero byte"}
     }
@@ -74,14 +91,14 @@ internal func createWindowNative(result: *Window, options: WindowOptions) fail
     defer #fail Linux.free(window)
     window.context         = context
     window.stopLoopOnClose = options.stopLoopOnClose
-    window.resizable       = (options.flags & .Resizable) != .None
+    window.resizable       = options.flags.has(.Resizable)
     window.id              = context.xcb_generate_id(connection)
     window.drawable        = {context.connection, window.id, context.screen.root_visual, context.screenIndex}
     window.protocolsAtom   = try LinuxDesktop.atom(context, "WM_PROTOCOLS")
     window.deleteAtom      = try LinuxDesktop.atom(context, "WM_DELETE_WINDOW")
-    let eventMask = (1 << 15) | (1 << 17) | Linux.XCB_EVENT_MASK_FOCUS_CHANGE |
-                    Linux.XCB_EVENT_MASK_POINTER_MOTION | Linux.XCB_EVENT_MASK_BUTTON_PRESS |
-                    Linux.XCB_EVENT_MASK_BUTTON_RELEASE
+    let eventMask = Linux.XCB_EVENT_MASK_EXPOSURE | Linux.XCB_EVENT_MASK_STRUCTURE_NOTIFY |
+                    Linux.XCB_EVENT_MASK_FOCUS_CHANGE | Linux.XCB_EVENT_MASK_POINTER_MOTION |
+                    Linux.XCB_EVENT_MASK_BUTTON_PRESS | Linux.XCB_EVENT_MASK_BUTTON_RELEASE
     let values: [2]u32 = [context.screen.black_pixel, eventMask]
     try LinuxDesktop.check(context,
                            context.xcb_create_window_checked(connection,
@@ -95,57 +112,42 @@ internal func createWindowNative(result: *Window, options: WindowOptions) fail
                                                              0,
                                                              1,
                                                              context.screen.root_visual,
-                                                             (1 << 1) | (1 << 11),
+                                                             Linux.XCB_CW_BACK_PIXEL | Linux.XCB_CW_EVENT_MASK,
                                                              values))
-    defer #fail
+    defer #fail LinuxDesktop.destroyWindow(context, window.id)
+    try LinuxDesktop.setProperty(context, window.id, window.protocolsAtom, Linux.XCB_ATOM_ATOM, 32, 1, ref window.deleteAtom)
+    let utf8  = try LinuxDesktop.atom(context, "UTF8_STRING")
+    let name  = try LinuxDesktop.atom(context, "_NET_WM_NAME")
+    let title = options.title
+    try LinuxDesktop.setProperty(context, window.id, name, utf8, 8, title.count, title.buffer)
+    try LinuxDesktop.setProperty(context, window.id, Linux.XCB_ATOM_WM_NAME, Linux.XCB_ATOM_STRING, 8, title.count, title.buffer)
+    var className = Format.toString("%\0%\0", options.identifier, options.identifier)
+    try LinuxDesktop.setProperty(context, window.id, Linux.XCB_ATOM_WM_CLASS, Linux.XCB_ATOM_STRING, 8, className.count, className.storage())
+    if not window.resizable
     {
-        let error = context.xcb_request_check(connection, context.xcb_destroy_window_checked(connection, window.id))
-        if error
-        {
-            Linux.free(error)
-        }
+        try setX11FixedSize(context, window.id, options.width, options.height)
     }
 
-    try LinuxDesktop.check(context, context.xcb_change_property_checked(connection, 0, window.id, window.protocolsAtom, 4, 32, 1, ref window.deleteAtom))
-    let utf8 = try LinuxDesktop.atom(context, "UTF8_STRING")
-    let name = try LinuxDesktop.atom(context, "_NET_WM_NAME")
-    try LinuxDesktop.check(context, context.xcb_change_property_checked(connection, 0, window.id, name, utf8, 8, cast(u32, options.title.count), options.title.buffer))
-    try LinuxDesktop.check(context, context.xcb_change_property_checked(connection, 0, window.id, 39, 31, 8, cast(u32, options.title.count), options.title.buffer))
-    var className = String.from(options.identifier)
-    className.append("\0")
-    className.append(options.identifier)
-    className.append("\0")
-    try LinuxDesktop.check(context, context.xcb_change_property_checked(connection, 0, window.id, 67, 31, 8, cast(u32, className.count), className.buffer))
-    if not (options.flags & .Resizable)
+    // The window manager reads the wanted controls from the hints of the Motif toolkit.
+    var functions = MotifMove | MotifClose
+    if options.flags.has(.Resizable)
     {
-        var hints: [18]u32
-        hints[0] = (1 << 4) | (1 << 5)
-        hints[5] = cast(u32, options.width)
-        hints[7] = hints[5]
-        hints[6] = cast(u32, options.height)
-        hints[8] = hints[6]
-        try LinuxDesktop.check(context, context.xcb_change_property_checked(connection, 0, window.id, 40, 41, 32, 18, hints))
+        functions |= MotifResize
+    }
+
+    if options.flags.has(.Minimizable)
+    {
+        functions |= MotifMinimize
+    }
+
+    if options.flags.has(.Maximizable)
+    {
+        functions |= MotifMaximize
     }
 
     let motif = try LinuxDesktop.atom(context, "_MOTIF_WM_HINTS")
-    var capabilities: u32 = 4 | 32
-    if options.flags & .Resizable
-    {
-        capabilities |= 2
-    }
-
-    if options.flags & .Minimizable
-    {
-        capabilities |= 8
-    }
-
-    if options.flags & .Maximizable
-    {
-        capabilities |= 16
-    }
-
-    let motifHints: [5]u32 = [1, capabilities, 0, 0, 0]
-    try LinuxDesktop.check(context, context.xcb_change_property_checked(connection, 0, window.id, motif, motif, 32, 5, motifHints))
+    let motifHints: [5]u32 = [1, functions, 0, 0, 0]
+    try LinuxDesktop.setProperty(context, window.id, motif, motif, 32, motifHints.count, motifHints)
     if not context.windows
     {
         context.stopRequested = false
@@ -237,13 +239,13 @@ impl Window
         // still needs an explicit paint request, and SendEvent always carries 32 bytes.
         var storage: Linux.xcb_generic_event_t
         let event = cast(*Linux.xcb_expose_event_t, cast(*void, ref storage))
-        event.response_type = 12
+        event.response_type = Linux.XCB_EXPOSE
         event.window        = window.id
         catch LinuxDesktop.check(context,
                                  context.xcb_send_event_checked(unwrap context.connection,
                                                                 0,
                                                                 window.id,
-                                                                1 << 15,
+                                                                Linux.XCB_EVENT_MASK_EXPOSURE,
                                                                 cast([*] const u8, ref storage)))
     }
 
@@ -253,29 +255,17 @@ impl Window
     internal mtd setClientSizeNative(width, height: s32) fail
     {
         try validateX11Size(width, height)
-        let window       = try .x11State()
-        let context      = unwrap window.context
-        let size: [2]u32 = [cast(u32, width), cast(u32, height)]
+        let window  = try .x11State()
+        let context = unwrap window.context
         if not window.resizable
         {
-            var hints: [18]u32
-            hints[0] = (1 << 4) | (1 << 5)
-            hints[5] = cast(u32, width)
-            hints[7] = hints[5]
-            hints[6] = cast(u32, height)
-            hints[8] = hints[6]
-            try LinuxDesktop.check(context,
-                                   context.xcb_change_property_checked(unwrap context.connection,
-                                                                       0,
-                                                                       window.id,
-                                                                       40,
-                                                                       41,
-                                                                       32,
-                                                                       18,
-                                                                       hints))
+            try setX11FixedSize(context, window.id, width, height)
         }
 
-        try LinuxDesktop.check(context, context.xcb_configure_window_checked(unwrap context.connection, window.id, 4 | 8, size))
+        try LinuxDesktop.configure(context,
+                                   window.id,
+                                   Linux.XCB_CONFIG_WINDOW_WIDTH | Linux.XCB_CONFIG_WINDOW_HEIGHT,
+                                   [cast(u32, width), cast(u32, height)])
     }
 
     internal mtd clientSizeNative()->{width, height: s32} fail
@@ -315,8 +305,10 @@ impl Window
             fail Errors.BadParameterError{"X11 window coordinates must be between -32768 and 32767 pixels"}
         }
 
-        let position: [2]u32 = [cast #bit(u32, x), cast #bit(u32, y)]
-        try LinuxDesktop.check(context, context.xcb_configure_window_checked(unwrap context.connection, window.id, 1 | 2, position))
+        try LinuxDesktop.configure(context,
+                                   window.id,
+                                   Linux.XCB_CONFIG_WINDOW_X | Linux.XCB_CONFIG_WINDOW_Y,
+                                   [cast #bit(u32, x), cast #bit(u32, y)])
     }
 
     internal mtd hideNative() fail
@@ -358,9 +350,11 @@ impl Window
 
         // Override-redirect prevents a window manager from moving or activating this drawable.
         let overrideRedirect: u32 = 1
-        try LinuxDesktop.check(context, context.xcb_change_window_attributes_checked(connection, window.id, 1 << 9, ref overrideRedirect))
-        let position: [2]u32 = [cast #bit(u32, -32768_s32), cast #bit(u32, -32768_s32)]
-        try LinuxDesktop.check(context, context.xcb_configure_window_checked(connection, window.id, 1 | 2, position))
+        try LinuxDesktop.check(context, context.xcb_change_window_attributes_checked(connection, window.id, Linux.XCB_CW_OVERRIDE_REDIRECT, ref overrideRedirect))
+        try LinuxDesktop.configure(context,
+                                   window.id,
+                                   Linux.XCB_CONFIG_WINDOW_X | Linux.XCB_CONFIG_WINDOW_Y,
+                                   [cast #bit(u32, -32768_s32), cast #bit(u32, -32768_s32)])
         try .showNative()
     }
 }
@@ -426,11 +420,7 @@ public func processWindowMessages()->bool
     }
 
     let context = catch LinuxDesktop.ensure() { return false }
-    catch LinuxDesktop.requireUiThread(context)
-    {
-        return false
-    }
-
+    catch LinuxDesktop.requireUiThread(context) { return false }
     for 4096
     {
         if context.stopRequested
@@ -451,10 +441,10 @@ public func processWindowMessages()->bool
         {
         case Linux.XCB_MOTION_NOTIFY, Linux.XCB_BUTTON_PRESS, Linux.XCB_BUTTON_RELEASE: id = cast(*Linux.xcb_button_press_event_t, cast(*void, event)).event
         case Linux.XCB_FOCUS_IN, Linux.XCB_FOCUS_OUT: id = cast(*Linux.xcb_focus_in_event_t, cast(*void, event)).event
-        case 12: id = cast(*Linux.xcb_expose_event_t, cast(*void, event)).window
-        case 17: id = cast(*Linux.xcb_destroy_notify_event_t, cast(*void, event)).window
-        case 22: id = cast(*Linux.xcb_configure_notify_event_t, cast(*void, event)).window
-        case 33: id = cast(*Linux.xcb_client_message_event_t, cast(*void, event)).window
+        case Linux.XCB_EXPOSE:           id = cast(*Linux.xcb_expose_event_t, cast(*void, event)).window
+        case Linux.XCB_DESTROY_NOTIFY:   id = cast(*Linux.xcb_destroy_notify_event_t, cast(*void, event)).window
+        case Linux.XCB_CONFIGURE_NOTIFY: id = cast(*Linux.xcb_configure_notify_event_t, cast(*void, event)).window
+        case Linux.XCB_CLIENT_MESSAGE:   id = cast(*Linux.xcb_client_message_event_t, cast(*void, event)).window
         default: continue
         }
 
@@ -482,7 +472,7 @@ public func processWindowMessages()->bool
                 callback(owner, kind == Linux.XCB_FOCUS_IN)
             }
 
-        case 12:
+        case Linux.XCB_EXPOSE:
             let paint    = cast(*Linux.xcb_expose_event_t, cast(*void, event))
             let callback = owner.callbacks.onPaint
             if paint.count == 0 and callback
@@ -490,10 +480,10 @@ public func processWindowMessages()->bool
                 callback(owner)
             }
 
-        case 17:
+        case Linux.XCB_DESTROY_NOTIFY:
             releaseX11Window(window)
 
-        case 22:
+        case Linux.XCB_CONFIGURE_NOTIFY:
             let resize   = cast(*Linux.xcb_configure_notify_event_t, cast(*void, event))
             let callback = owner.callbacks.onResize
             if callback
@@ -501,7 +491,7 @@ public func processWindowMessages()->bool
                 callback(owner, resize.width, resize.height)
             }
 
-        case 33:
+        case Linux.XCB_CLIENT_MESSAGE:
             let message = cast(*Linux.xcb_client_message_event_t, cast(*void, event))
             if message.format == 32 and
                message.type == window.protocolsAtom and

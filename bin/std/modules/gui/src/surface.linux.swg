@@ -109,9 +109,12 @@ impl Surface
             result.colormap = 0
         }
 
-        let id = context.xcb_generate_id(connection)
-        let events: u32 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 6) |
-                          (1 << 15) | (1 << 17) | (1 << 21) | (1 << 22)
+        let id     = context.xcb_generate_id(connection)
+        let events = Linux.XCB_EVENT_MASK_KEY_PRESS | Linux.XCB_EVENT_MASK_KEY_RELEASE |
+                     Linux.XCB_EVENT_MASK_BUTTON_PRESS | Linux.XCB_EVENT_MASK_BUTTON_RELEASE |
+                     Linux.XCB_EVENT_MASK_POINTER_MOTION | Linux.XCB_EVENT_MASK_EXPOSURE |
+                     Linux.XCB_EVENT_MASK_STRUCTURE_NOTIFY | Linux.XCB_EVENT_MASK_FOCUS_CHANGE |
+                     Linux.XCB_EVENT_MASK_PROPERTY_CHANGE
         let values: [4]u32 = [0, 0, events, result.colormap]
         try LinuxDesktop.check(context,
                                context.xcb_create_window_checked(connection,
@@ -125,10 +128,10 @@ impl Surface
                                                                  0,
                                                                  1,
                                                                  visual,
-                                                                 (1 << 1) |
-                                                                 (1 << 3) |
-                                                                 (1 << 11) |
-                                                                 (1 << 13),
+                                                                 Linux.XCB_CW_BACK_PIXEL |
+                                                                 Linux.XCB_CW_BORDER_PIXEL |
+                                                                 Linux.XCB_CW_EVENT_MASK |
+                                                                 Linux.XCB_CW_COLORMAP,
                                                                  values))
         result.windowId = id
         result.drawable = {context.connection, id, visual, context.screenIndex}
@@ -152,16 +155,16 @@ impl Surface
         }
 
         let protocols: [2]u32 = [try LinuxDesktop.atom(context, "WM_DELETE_WINDOW"), try LinuxDesktop.atom(context, "_NET_WM_PING")]
-        try LinuxDesktop.property(context, id, try LinuxDesktop.atom(context, "WM_PROTOCOLS"), 4, 32, 2, protocols)
+        try LinuxDesktop.property(context, id, try LinuxDesktop.atom(context, "WM_PROTOCOLS"), Linux.XCB_ATOM_ATOM, 32, 2, protocols)
         let motif: [5]u32 = [2, 0, 0, 0, 0]
         try LinuxDesktop.property(context, id, try LinuxDesktop.atom(context, "_MOTIF_WM_HINTS"), try LinuxDesktop.atom(context, "_MOTIF_WM_HINTS"), 32, 5, motif)
         let identity = result.surfaceId.toString()
         try LinuxDesktop.property(context, id, try LinuxDesktop.atom(context, "_SWAG_GUI_SURFACE"), try LinuxDesktop.atom(context, "UTF8_STRING"), 8, cast(u32, identity.count), identity.buffer)
         var className = String.from("swag")
         className += "\0Swag\0"
-        try LinuxDesktop.property(context, id, 67, 31, 8, cast(u32, className.count), className.buffer)
+        try LinuxDesktop.property(context, id, Linux.XCB_ATOM_WM_CLASS, Linux.XCB_ATOM_STRING, 8, cast(u32, className.count), className.buffer)
         let process = cast(u32, Env.Process.currentProcessId())
-        try LinuxDesktop.property(context, id, try LinuxDesktop.atom(context, "_NET_WM_PID"), 6, 32, 1, ref process)
+        try LinuxDesktop.property(context, id, try LinuxDesktop.atom(context, "_NET_WM_PID"), Linux.XCB_ATOM_CARDINAL, 32, 1, ref process)
         if app.appIcon.isValid()
         {
             var icons: Array!{u32}
@@ -179,7 +182,7 @@ impl Surface
                 }
             }
 
-            try LinuxDesktop.property(context, id, try LinuxDesktop.atom(context, "_NET_WM_ICON"), 6, 32, cast(u32, icons.count), icons.buffer)
+            try LinuxDesktop.property(context, id, try LinuxDesktop.atom(context, "_NET_WM_ICON"), Linux.XCB_ATOM_CARDINAL, 32, cast(u32, icons.count), icons.buffer)
         }
 
         let owner = app.mainSurface
@@ -333,7 +336,7 @@ impl Surface
 
         let context = expect LinuxDesktop.ensure()
         let kind    = expect LinuxDesktop.atom(context, .flags.has(.ToolWindow) ? "_NET_WM_WINDOW_TYPE_UTILITY" : "_NET_WM_WINDOW_TYPE_NORMAL")
-        expect LinuxDesktop.property(context, .windowId, expect LinuxDesktop.atom(context, "_NET_WM_WINDOW_TYPE"), 4, 32, 1, ref kind)
+        expect LinuxDesktop.property(context, .windowId, expect LinuxDesktop.atom(context, "_NET_WM_WINDOW_TYPE"), Linux.XCB_ATOM_ATOM, 32, 1, ref kind)
         .applyNativeSizeHints(context)
         .setNativeState("_NET_WM_STATE_ABOVE", .topMost)
     }
@@ -351,7 +354,7 @@ impl Surface
         hints[6] = cast(u32, fixed ? .position.height : Math.max(1, .minSize.y * .dpiScale))
         hints[7] = cast(u32, fixed ? .position.width : .maxSize.x > 0 ? .maxSize.x * .dpiScale : 65535)
         hints[8] = cast(u32, fixed ? .position.height : .maxSize.y > 0 ? .maxSize.y * .dpiScale : 65535)
-        expect LinuxDesktop.property(context, .windowId, 40, 41, 32, 18, hints)
+        expect LinuxDesktop.property(context, .windowId, Linux.XCB_ATOM_WM_NORMAL_HINTS, Linux.XCB_ATOM_WM_SIZE_HINTS, 32, 18, hints)
     }
 
     private mtd setNativeState(name: string, enabled: bool, secondName: maybe string = null)
@@ -389,7 +392,7 @@ impl Surface
                 states.add(secondState)
             }
 
-            expect LinuxDesktop.property(context, .windowId, stateProperty, 4, 32, cast(u32, states.count), states.buffer)
+            expect LinuxDesktop.property(context, .windowId, stateProperty, Linux.XCB_ATOM_ATOM, 32, cast(u32, states.count), states.buffer)
         }
         else
         {
@@ -454,7 +457,14 @@ impl Surface
             Swag.assert(next.x >= -32768 and next.x <= 32767 and next.y >= -32768 and next.y <= 32767)
             Swag.assert(next.width <= 65535 and next.height <= 65535)
             let values: [4]u32 = [cast #bit(u32, cast(s32, next.x)), cast #bit(u32, cast(s32, next.y)), cast(u32, next.width), cast(u32, next.height)]
-            expect LinuxDesktop.check(context, context.xcb_configure_window_checked(connection, .windowId, 15, values))
+            expect LinuxDesktop.check(context,
+                                      context.xcb_configure_window_checked(connection,
+                                                                           .windowId,
+                                                                           Linux.XCB_CONFIG_WINDOW_X |
+                                                                           Linux.XCB_CONFIG_WINDOW_Y |
+                                                                           Linux.XCB_CONFIG_WINDOW_WIDTH |
+                                                                           Linux.XCB_CONFIG_WINDOW_HEIGHT,
+                                                                           values))
         }
 
         .sendResizeEvent(next.width, next.height)
@@ -534,7 +544,7 @@ impl Surface
 
         let context = expect LinuxDesktop.ensure()
         let value   = cast(u32, cast(f64, next) * 4294967295.0_f64)
-        expect LinuxDesktop.property(context, .windowId, expect LinuxDesktop.atom(context, "_NET_WM_WINDOW_OPACITY"), 6, 32, 1, ref value)
+        expect LinuxDesktop.property(context, .windowId, expect LinuxDesktop.atom(context, "_NET_WM_WINDOW_OPACITY"), Linux.XCB_ATOM_CARDINAL, 32, 1, ref value)
     }
 
     // Hides the surface without releasing its native or rendering resources.
@@ -890,7 +900,9 @@ impl Surface
 
         .removeTrayIcon()
         let id = context.xcb_generate_id(connection)
-        let values: [4]u32 = [0, 0, (1 << 2) | (1 << 15) | (1 << 17), .colormap]
+        let values: [4]u32 = [0, 0, Linux.XCB_EVENT_MASK_BUTTON_PRESS |
+                              Linux.XCB_EVENT_MASK_EXPOSURE |
+                              Linux.XCB_EVENT_MASK_STRUCTURE_NOTIFY, .colormap]
         expect LinuxDesktop.check(context,
                                   context.xcb_create_window_checked(connection,
                                                                     32,
@@ -903,10 +915,10 @@ impl Surface
                                                                     0,
                                                                     1,
                                                                     .drawable.visual,
-                                                                    (1 << 1) |
-                                                                    (1 << 3) |
-                                                                    (1 << 11) |
-                                                                    (1 << 13),
+                                                                    Linux.XCB_CW_BACK_PIXEL |
+                                                                    Linux.XCB_CW_BORDER_PIXEL |
+                                                                    Linux.XCB_CW_EVENT_MASK |
+                                                                    Linux.XCB_CW_COLORMAP,
                                                                     values))
         .trayWindow  = id
         .trayManager = manager

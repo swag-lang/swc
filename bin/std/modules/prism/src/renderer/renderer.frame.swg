@@ -120,7 +120,18 @@ impl Renderer
                           advanceLevels: false)
         try .preparePickingTarget(TileSize, TileSize)
         try .uploadDrawTable(world)
-        try .deformation.uploadFrame(.device, world)
+
+        // The pick takes the array no frame reads, then gives the pair of the last frame back, from
+        // which the next one measures its motion.
+        let poses     = .deformation.current
+        let lastPoses = .deformation.previous
+        defer
+        {
+            .deformation.current  = poses
+            .deformation.previous = lastPoses
+        }
+
+        try .deformation.uploadFrame(.device, world, inFlight: true)
         try .uploadMaterialTable()
 
         let frame = FrameRecord{viewProjection: tileProjection, cameraPosition: {eye.x, eye.y, eye.z, 1},

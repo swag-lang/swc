@@ -208,10 +208,20 @@ impl Document
     // Decodes the numbers of `element`, an array or a list of scalars, at most `limit` of them.
     mtd const reals(element: u32, limit: u64)->Array!{f64} fail => try .numbers!{f64}(element, limit)
 
+    // Decodes the numbers of `element` in single precision, at most `limit` of them.
+    mtd const floats(element: u32, limit: u64)->Array!{f32} fail => try .numbers!{f32}(element, limit)
+
     // Decodes the integers of `element`, an array or a list of scalars, at most `limit` of them.
     mtd const integers(element: u32, limit: u64)->Array!{s64} fail => try .numbers!{s64}(element, limit)
 
-    private mtd const numbers!{T}(element: u32, limit: u64)->Array!{T} fail
+    // Returns how many numbers `element` declares.
+    mtd const numberCount(element: u32)->u64
+    {
+        let first = .value(element)
+        return not first ? 0_u64 : first.kind == .Array ? first.count : .elements[element].valueCount
+    }
+
+    mtd const numbers!{T}(element: u32, limit: u64)->Array!{T} fail
     {
         var result: #returntype
         let first = .value(element)
@@ -236,7 +246,7 @@ impl Document
                 let value = unwrap .value(element, index)
                 switch value.kind
                 {
-                case .Integer: result.add(cast(T, value.integer))
+                case .Integer: result.add(try numberOf!{T}(value.integer, name))
                 case .Real:    result.add(try numberOf!{T}(value.real, name))
                 default:       fail invalidError("FBX % holds a value that is not a number", name)
                 }
@@ -247,51 +257,68 @@ impl Document
 
         if not first.element
         {
-            try parseNumbers!{T}(ref result, first, name)
-            return result
+            return try parseNumbers!{T}(first, name)
         }
 
         // Check the declared size against what the bytes can hold before allocating it.
-        let size  = elementSize(first.element)
-        let total = first.count * size
+        let total = first.count * elementSize(first.element)
+        if first.packed and total > (first.data.count + 1) * MaxInflateRatio
+        {
+            fail invalidError("FBX % declares % numbers, more than its compressed bytes can hold", name, count)
+        }
+
+        if not first.packed and first.data.count != total
+        {
+            fail invalidError("FBX % declares % numbers but holds % bytes", name, count, first.data.count)
+        }
+
+        if first.packed and count and isStoredAs!{T}(first.element, .swapped)
+        {
+            setSize(ref result, count)
+            try inflate(Swag.makeSlice(cast([*] u8, result.storage()), total), first.data, name, count)
+            return result
+        }
+
+        setSize(ref result, count)
+        if first.packed and streamNumbers!{T}(result.toSlice(), first, .swapped, name)
+        {
+            return result
+        }
+
+        try checkImportCancellation("FBX")
         var bytes = first.data
         var unpacked: Array!{u8}
         if first.packed
         {
-            if total > (first.data.count + 1) * MaxInflateRatio
-            {
-                fail invalidError("FBX % declares % numbers, more than its compressed bytes can hold", name, count)
-            }
-
-            var zlib: Compress.ZLib
-            unpacked = catch zlib.decompress(first.data, total, total) as e
-            {
-                fail invalidError("FBX % cannot be decompressed: %", name, Errors.message(e))
-            }
-
+            setSize(ref unpacked, total)
+            try inflate(unpacked.toSlice(), first.data, name, count)
             bytes = unpacked.toSlice()
         }
 
-        if bytes.count != total
-        {
-            fail invalidError("FBX % declares % numbers but holds % bytes", name, count, bytes.count)
-        }
-
-        result.reserve(count)
-        for index in count
-        {
-            let offset = index * size
-            switch first.element
-            {
-            case 'f': result.add(try numberOf!{T}(readF32(bytes, offset, .swapped), name))
-            case 'd': result.add(try numberOf!{T}(readF64(bytes, offset, .swapped), name))
-            case 'l': result.add(cast(T, cast #bit(s64, readU64(bytes, offset, .swapped))))
-            case 'i': result.add(cast(T, cast #bit(s32, readU32(bytes, offset, .swapped))))
-            default:  result.add(cast(T, cast #bit(s8, bytes[offset])))
-            }
-        }
-
+        try convertNumbers!{T}(result.toSlice(), bytes, first.element, .swapped, name)
         return result
+    }
+}
+
+// Gives an empty array `count` elements that the caller writes before it reads them.
+func setSize!{T}(array: *Array!{T}, count: u64)
+{
+    array.reserve(count)
+    array.count = count
+}
+
+// Decompresses the zlib stream `packed` of the array `name`, which must fill `output` exactly.
+private func inflate(output: [..] u8, packed: [..] const u8, name: string, count: u64) fail
+{
+    var zlib: Compress.ZLib
+    let size = catch zlib.decompressInto(output, packed) as e
+    {
+        fail invalidError("FBX % cannot be decompressed: %", name, Errors.message(e))
+    }
+
+    if size != output.count
+    {
+        fail invalidError("FBX % declares % numbers but holds % bytes", name, count, size)
     }
 }
 
@@ -304,74 +331,6 @@ func elementSize(letter: u8)->u64
     case 'f', 'i': return 4
     case 'b', 'c': return 1
     default:       return 0
-    }
-}
-
-private func numberOf!{T}(value: f64, name: string)->T fail
-{
-    #static if T == s64
-    {
-        if not (Math.abs(value) < 9.0e18)
-        {
-            fail invalidError("FBX % holds a number that is not an integer", name)
-        }
-    }
-    else
-    {
-        discard name
-    }
-
-    return cast(T, value)
-}
-
-private func isSeparator(c: u8)->bool => c == ',' or Latin1.isSpace(c)
-
-// Reads the comma-separated numbers of an ASCII array.
-private func parseNumbers!{T}(result: *Array!{T}, value: *const Value, name: string) fail
-{
-    let bytes = value.data
-
-    // Every number takes two characters but the last, so the count cannot be a lie that allocates.
-    result.reserve(Math.min(value.count, bytes.count / 2 + 1))
-    var offset = 0_u64
-    while true
-    {
-        while offset < bytes.count and isSeparator(bytes[offset])
-        {
-            offset += 1
-        }
-
-        if offset == bytes.count
-        {
-            break
-        }
-
-        let start = offset
-        while offset < bytes.count and not isSeparator(bytes[offset])
-        {
-            offset += 1
-        }
-
-        let token = cast(string, bytes[start until offset])
-        #static if T == s64
-        {
-            let number = try parseNumber(token)
-            result.add(number.kind == .Integer ? number.integer : try numberOf!{T}(number.real, name))
-        }
-        else
-        {
-            result.add((try parseNumber(token)).real)
-        }
-
-        if result.count > value.count
-        {
-            break
-        }
-    }
-
-    if result.count != value.count
-    {
-        fail invalidError("FBX % does not hold the % numbers it declares", name, value.count)
     }
 }
 

@@ -29,7 +29,7 @@ internal func localeNameFromEnvironment(lcAll, lcMessages, lang: string)->String
         }
         else
         {
-            if not ((byte >= 'a' and byte <= 'z') or (byte >= 'A' and byte <= 'Z') or Latin1.isDigit(byte))
+            if not Latin1.isAsciiLetterOrDigit(byte)
             {
                 return ""
             }

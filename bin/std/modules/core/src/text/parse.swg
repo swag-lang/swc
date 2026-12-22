@@ -272,10 +272,7 @@ func parseF64(str: string)->{ value: f64, eat: u32, ovf: bool } fail => try StrC
 
 // Parses an invariant-culture floating-point number as an `f64`.
 public func parseF64Invariant(str: string)->{ value: f64, eat: u32, ovf: bool } fail
-{
-    var numberFormat: NumberFormatInfo
-    return try StrConv.Atod.parse(str, numberFormat)
-}
+    => try StrConv.Atod.parse(str, NumberFormatInfo{})
 
 // Matches the ASCII spelling in a bounded span. Text conversions also accept 0/1 and
 // the capitalized forms. The JSON scanner can ask for null while skipping an untyped value.

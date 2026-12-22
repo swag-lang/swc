@@ -211,16 +211,25 @@ internal impl Renderer
     // passes of the frame before do not read. The traced scene must follow the beginning of the
     // view ([[Renderer.beginView]]), whose environment and probe volume it reads, and which follows
     // the completion of the frame before: its tables and constants are those the passes of that
-    // frame read.
-    mtd scheduleViewUploads(jobs: FrameJobs, world: *const RenderWorld, frame: *const CameraFrame, prepared: PreparationJobs, inFlight: bool)->ViewUploads
+    // frame read. With `sharedPoses`, a view drawn before from the same batch uploaded the
+    // deformation: another upload would make the current poses the previous ones.
+    mtd scheduleViewUploads(jobs: FrameJobs, world: *const RenderWorld, frame: *const CameraFrame, prepared: PreparationJobs, inFlight: bool, sharedPoses = false)->ViewUploads
     {
         let renderer = me
         let profiler = ref .frameProfiler
         var result: #returntype
-        result.uploads = jobs.device(func|renderer, profiler, world, inFlight|(_) fail
+        result.uploads = jobs.device(func|renderer, profiler, world, inFlight, sharedPoses|(_) fail
         {
             let deforming = profiler.beginJob("deformation upload")
-            try renderer.deformation.uploadFrame(renderer.device, world, inFlight)
+            if sharedPoses
+            {
+                renderer.deformation.shareFrame()
+            }
+            else
+            {
+                try renderer.deformation.uploadFrame(renderer.device, world, inFlight)
+            }
+
             profiler.endJob(deforming)
 
             let drawing = profiler.beginJob("material table upload")
@@ -363,7 +372,12 @@ private impl Renderer
 
             .measureImageDemand(world, items, frame.viewProjection, eye, scale, size, size / area)
             .measureMeshDemand(world, items, frame.viewProjection, eye, scale, size, size / area, ref state.gpuCulling)
-            .measureCulledDemand(ref state.gpuCulling, size / area)
+
+            // A view that culls on the CPU again has measured every draw above.
+            if frame.gpuCulling
+            {
+                .measureCulledDemand(ref state.gpuCulling, size / area)
+            }
         }
     }
 

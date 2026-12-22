@@ -1,5 +1,5 @@
 //! Format: Tagged Image File Format (TIFF) decoder component.
-//! Supported: Strips and tiles, interleaved or separate planes, and raw, CCITT, LZW, PackBits, Deflate, LZMA, Zstandard, LERC, JPEG, JPEG 2000 and WebP blocks.
+//! Supported: Strips and tiles, interleaved or separate planes, and raw, CCITT, LZW, PackBits, Deflate, LZMA, Zstandard, LERC, ThunderScan, NeXT, LogLuv, JPEG, JPEG 2000 and WebP blocks.
 //! Role: This file locates and decompresses blocks, then writes their visible rows or a requested region.
 //
 #global namespace Tiff
@@ -519,6 +519,21 @@ private impl BlockReader
 
         case COMPRESSION_LERC:
             try .unpackLerc(source, limit, area.storedRows, target, scratch)
+
+        case COMPRESSION_THUNDERSCAN:
+            target.reserve(expected)
+            try unpackThunderScan(target.storage(), source, .blockWidth, area.storedRows)
+            return target.storage()
+
+        case COMPRESSION_NEXT:
+            target.reserve(expected)
+            try unpackNext(target.storage(), source, .blockWidth, area.storedRows)
+            return target.storage()
+
+        case COMPRESSION_LOG_RLE, COMPRESSION_LOG_LUV:
+            let packed = .compression == COMPRESSION_LOG_LUV
+            try unpackLogBlock(source, .blockWidth, area.storedRows, .samples.samples, packed, target)
+            return target.storage()
 
         case COMPRESSION_CCITT_RLE, COMPRESSION_CCITT_GROUP3, COMPRESSION_CCITT_GROUP4:
             var fax: Ccitt.Parameters

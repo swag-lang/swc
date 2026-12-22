@@ -77,6 +77,10 @@ impl String
     #[Inline]
     mtd const storage()->[*] u8 => .buffer orelse cast([*] u8, cast(u64, 1))
 
+    // Returns the address of the storage inside the string.
+    #[Inline]
+    private mtd inlineStorage()->[*] u8 => ref .padding[0]
+
     // Tests the source start against used bytes, excluding the terminator and spare capacity.
     #[Inline]
     private mtd const aliasesContent(value: maybe string)->bool
@@ -220,7 +224,7 @@ impl String
     {
         if .buffer and .capacity <= StringSmallSize
         {
-            .buffer = cast(maybe [*] u8, ref .padding[0])
+            .buffer = .inlineStorage()
         }
     }
 
@@ -234,7 +238,7 @@ impl String
 
         if .capacity <= StringSmallSize
         {
-            .buffer = cast(maybe [*] u8, ref .padding[0])
+            .buffer = .inlineStorage()
         }
         else
         {
@@ -254,7 +258,7 @@ impl String
             return
         }
 
-        if .buffer != cast(maybe *u8, ref .padding[0])
+        if .buffer != .inlineStorage()
         {
             Memory.free(.buffer, .capacity, .allocator)
         }
@@ -368,47 +372,21 @@ impl String
             return
         }
 
-        .buffer = cast(maybe [*] u8, ref .padding[0])
+        .buffer = .inlineStorage()
     }
 
     // Replaces every occurrence of the rune `what` with `by`.
     mtd replace(what: rune, by: string)
     {
-        if not .length
+        // A rune UTF-8 cannot encode never occurs, and would be encoded as the replacement character.
+        if not Utf8.isValidRune(what)
         {
-            return
-        }
-
-        if .aliasesContent(by)
-        {
-            let copy = String.from(by)
-            .replace(what, copy)
             return
         }
 
         var encoded: [4] u8
-        let whatLength = cast(u64, Utf8.encodeRune(encoded, what))
-        let byLength   = by.count
-
-        var idx = Utf8.indexOf(.toString(), what, 0)
-        while idx != Swag.U64.Max
-        {
-            .grow(.length - whatLength + byLength + 1)
-            let buffer = unwrap .buffer
-            Memory.copyOverlapping(buffer + idx + byLength, buffer + idx + whatLength, .length - idx - whatLength)
-            Memory.copy(buffer + idx, by.buffer, byLength)
-            .length = .length - whatLength + byLength
-            idx     += byLength
-            if idx == .length
-            {
-                break
-            }
-
-            idx = Utf8.indexOf(.toString(), what, idx)
-        }
-
-        let buffer = unwrap .buffer
-        buffer[.length] = 0
+        let count = Utf8.encodeRune(encoded, what)
+        .replace(cast(string, encoded[until count]), by)
     }
 
     // Replaces every occurrence of `what` with `by` under the case policy `comparisonType`.
@@ -709,9 +687,9 @@ impl String
         if newCapacity <= StringSmallSize
         {
             // Copy the bytes before releasing their previous allocation.
-            if .buffer and .buffer != cast(maybe *u8, ref .padding[0])
+            if .buffer and .buffer != .inlineStorage()
             {
-                Memory.copy(ref .padding[0], .buffer, .length + 1)
+                Memory.copy(.inlineStorage(), .buffer, .length + 1)
                 Memory.free(.buffer, .capacity, .allocator)
             }
 
@@ -719,10 +697,10 @@ impl String
 
             // Point the header at its own inline storage.
             .capacity = StringSmallSize
-            .buffer   = cast(maybe [*] u8, ref .padding[0])
+            .buffer   = .inlineStorage()
         }
         // Grow from inline storage into an allocation.
-        else if .buffer == cast(maybe *u8, ref .padding[0])
+        else if .buffer == .inlineStorage()
         {
             let oldBuffer = unwrap .buffer
             .buffer = cast([*] u8, Memory.alloc(newCapacity, .allocator))

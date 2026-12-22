@@ -5,6 +5,10 @@
 // Linux has no persistent filesystem-wide change journal.
 func journalNative(_: string)->JournalStamp => {}
 
+func journalChangesNative(_: string, _: *JournalStamp, _: *Array!{JournalChange})->JournalRead => .Unavailable
+
+func directoryReferenceNative(_: string)->u64 => 0
+
 func volumeLocationNative(_: string)->VolumeLocation => {}
 
 func volumeNamesNative(_: string, _: *Array!{VolumeName}, _: *JournalStamp, _: maybe Checkpoint, _: string)->bool => false

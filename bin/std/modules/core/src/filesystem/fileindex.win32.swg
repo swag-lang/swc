@@ -230,9 +230,74 @@ func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *Journ
 
 private const UsnFileCreate = 0x00000100_u32
 private const UsnFileDelete = 0x00000200_u32
+private const UsnRenameOld = 0x00001000_u32
 private const UsnRenameNew = 0x00002000_u32
+private const UsnHardLinkChange = 0x00010000_u32
 private const UsnReparseChange = 0x00100000_u32
 private const UsnNameReasons = UsnFileCreate | UsnFileDelete | UsnRenameNew | UsnReparseChange
+private const UsnNamespaceReasons = UsnNameReasons | UsnRenameOld | UsnHardLinkChange
+
+func directoryReferenceNative(path: string)->u64
+{
+    if Env.isSandboxed()
+    {
+        return 0
+    }
+
+    let handle = catch File.openMetadataHandleNative(path) { return 0 }
+    defer CloseHandle(handle)
+    var identity: FILE_ID_INFO
+    catch GetFileInformationByHandleEx(handle, .FileIdInfo, cast(LPVOID, ref identity), #sizeof(identity))
+    {
+        return 0
+    }
+    var reference: u64
+    Memory.copy(ref reference, identity.FileId.Identifier.buffer, #sizeof(reference))
+    return reference
+}
+
+func journalChangesNative(root: string, stamp: *JournalStamp, changes: *Array!{JournalChange})->JournalRead
+{
+    if not stamp.id
+    {
+        return .Unavailable
+    }
+    let handle = openVolume(volumeMountPath(root))
+    if not handle
+    {
+        return .Unavailable
+    }
+    defer CloseHandle(handle)
+
+    let fence = readJournal(handle)
+    if not fence.UsnJournalID
+    {
+        return .Unavailable
+    }
+    if not journalContains(fence, deref stamp)
+    {
+        return .Gap
+    }
+    if stamp.next == fence.NextUsn
+    {
+        changes.clear()
+        return .CaughtUp
+    }
+
+    var input = READ_USN_JOURNAL_DATA_V0{StartUsn: stamp.next, ReasonMask: Swag.U32.Max, UsnJournalID: stamp.id}
+    var buffer: Array!{u8}
+    buffer.resize(128 * 1024)
+    let bytes = readJournalPacket(handle, ref input, buffer.toSlice())
+    var pending: Array!{JournalChange}
+    if not bytes.count or not appendJournalChanges(bytes, ref pending)
+    {
+        return .Gap
+    }
+
+    deref changes = #move pending
+    stamp.next = input.StartUsn
+    return stamp.next < fence.NextUsn ? .More : .CaughtUp
+}
 
 func volumeChangesNative(root: string, stamp: *JournalStamp, changes: *VolumeChanges, checkpoint: maybe Checkpoint)->bool
 {
@@ -269,23 +334,66 @@ private func readNameChanges(handle: HANDLE, stamp: *JournalStamp, changes: *Vol
         {
             return false
         }
-        var returned: DWORD
-        if not DeviceIoControl(handle, FSCTL_READ_USN_JOURNAL, cast(LPVOID, ref input), #sizeof(input),
-                               buffer.buffer, cast(DWORD, buffer.count), ref returned, null) or
-           returned < 8 or returned > buffer.count
+        let bytes = readJournalPacket(handle, ref input, buffer)
+        if not bytes.count or not appendNameChanges(bytes, changes)
+        {
+            return false
+        }
+    }
+    stamp.next = input.StartUsn
+    return true
+}
+
+private func readJournalPacket(handle: HANDLE, input: *READ_USN_JOURNAL_DATA_V0, buffer: [..] u8)->[..] const u8
+{
+    var returned: DWORD
+    if not DeviceIoControl(handle, FSCTL_READ_USN_JOURNAL, cast(LPVOID, input), #sizeof(READ_USN_JOURNAL_DATA_V0),
+                           buffer.buffer, cast(DWORD, buffer.count), ref returned, null) or
+       returned < 8 or returned > buffer.count
+    {
+        return buffer[until 0]
+    }
+
+    let bytes = buffer[until returned]
+    let next  = usnValue!{s64}(bytes, 0)
+    if next <= input.StartUsn
+    {
+        return buffer[until 0]
+    }
+    input.StartUsn = next
+    return bytes
+}
+
+func appendJournalChanges(bytes: [..] const u8, changes: *Array!{JournalChange})->bool
+{
+    if bytes.count < 8
+    {
+        return false
+    }
+
+    var offset = 8_u64
+    while offset < bytes.count
+    {
+        let length = volumeRecordLength(bytes, offset)
+        if not length
         {
             return false
         }
 
-        let bytes = buffer[until returned]
-        let next  = usnValue!{s64}(bytes, 0)
-        if next <= input.StartUsn or not appendNameChanges(bytes, changes)
+        let id = usnValue!{u64}(bytes, offset + 8)
+        if (id & 0x0000FFFFFFFFFFFF_u64) >= 16
         {
-            return false
+            var name: VolumeName
+            if not readVolumeName(bytes[offset until offset + length], ref name)
+            {
+                return false
+            }
+            let reason = usnValue!{u32}(bytes, offset + 40)
+            changes.add({identity: id, parentIdentity: name.parent, name: #move name.name, attributes: name.attributes,
+                         namespaceChanged: (reason & UsnNamespaceReasons) != 0, linksChanged: (reason & UsnHardLinkChange) != 0})
         }
-        input.StartUsn = next
+        offset += length
     }
-    stamp.next = input.StartUsn
     return true
 }
 
@@ -403,7 +511,8 @@ private func readVolumeName(bytes: [..] const u8, name: *VolumeName)->bool
     let text = Swag.makeSlice(cast([*] const u16, bytes.buffer + nameOffset), nameLength / 2)
     let fileName = Utf8.fromUtf16(text)
     if not fileName.count or fileName == "." or fileName == ".." or
-       Utf8.contains(fileName.toString(), "/") or Utf8.contains(fileName.toString(), "\\")
+       Utf8.contains(fileName.toString(), "/") or Utf8.contains(fileName.toString(), "\\") or
+       Utf8.contains(fileName.toString(), "\0")
     {
         return false
     }

@@ -32,6 +32,9 @@ using Swag
         Memory.copy(bytes + 76, ref majorVersion, #sizeof(u16))
         Memory.copy(bytes + 80, ref deleted, #sizeof(u64))
         Memory.copy(bytes + 112, ref fileDelete, #sizeof(u32))
+        Memory.copy(bytes + 128, ref nameLength, #sizeof(u16))
+        Memory.copy(bytes + 130, ref nameOffset, #sizeof(u16))
+        Memory.copy(bytes + 132, ref name, #sizeof(u16))
 
         var changes: FileIndex.VolumeChanges
         Swag.require(FileIndex.appendNameChanges(buffer, ref changes))
@@ -39,6 +42,18 @@ using Swag
         Swag.require(update and update.value.parent == parent and update.value.name == "x")
         Swag.require(changes.deleted.contains(deleted))
         Swag.require(not FileIndex.appendNameChanges(buffer[until 135], ref changes))
+
+        var journal: Array!{FileIndex.JournalChange}
+        Swag.require(FileIndex.appendJournalChanges(buffer, ref journal))
+        Swag.require(journal.count == 2 and journal[0].namespaceChanged and journal[1].namespaceChanged)
+        Swag.require(journal[0].parentIdentity == parent and journal[0].name == "x")
+        Swag.require(journal[1].identity == deleted and not journal[1].linksChanged)
+        let content = 0x00000001_u32
+        Memory.copy(bytes + 48, ref content, #sizeof(u32))
+        journal.clear()
+        Swag.require(FileIndex.appendJournalChanges(buffer, ref journal))
+        Swag.require(not journal[0].namespaceChanged and journal[0].identity == renamed)
+        Swag.require(not FileIndex.appendJournalChanges(buffer[until 135], ref journal))
     }
 }
 

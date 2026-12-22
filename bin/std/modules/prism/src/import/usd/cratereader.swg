@@ -14,6 +14,7 @@ private struct CrateReader
     nextSibling:   Array!{u32}
     slots:         Array!{u32}     // Path of the child each token names, while its siblings are put in order.
     propertyCount: u64
+    unknownTypes:  Array!{u32}     // Type codes already recorded in `Layer.ignored`.
 }
 
 // A prim or the content of a variant to read.
@@ -224,6 +225,8 @@ private impl CrateReader
                     try .readMetadata(isRoot ? ref .layer.metadata : ref prim.metadata, name, field.rep)
                 }
             }
+
+            try .reportUnknown(item.path, name)
         }
 
         try .readProperties(ref prim, item.path, propertyNames)
@@ -402,6 +405,21 @@ private impl CrateReader
         fields.add(#move field)
     }
 
+    // Records that a value of the field `name` of `path` is of an unknown type, once for each type.
+    mtd reportUnknown(path: u32, name: string) fail
+    {
+        let code = .file.unknownType
+        .file.unknownType = NoValueType
+        if code == NoValueType or .unknownTypes.contains(code)
+        {
+            return
+        }
+
+        .unknownTypes.add(code)
+        let owner = try .file.pathText(path)
+        .layer.ignored.add(Format.toString("values of the unknown type % are left out, as \"%\" of <%>", code, name, owner))
+    }
+
     mtd readProperties(prim: *Prim, path: u32, names: Array!{u32}) fail
     {
         let children = try .childrenOf(path, names, true)
@@ -429,6 +447,7 @@ private impl CrateReader
             {
                 let field = .file.fields[fieldIndex]
                 try .readPropertyField(ref property, .file.tokens[field.token], field.rep)
+                try .reportUnknown(child, .file.tokens[field.token])
             }
 
             prim.properties.add(#move property)

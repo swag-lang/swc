@@ -24,7 +24,6 @@ struct DecimalSlice
 {
     d:      [..] u8     // Digits, most significant first.
     nd, dp: s64         // Number of digits used, and position of the decimal point.
-    neg:    bool        // Whether the number is negative.
 }
 
 struct LeftCheat
@@ -33,7 +32,7 @@ struct LeftCheat
     cutoff: string     // minus one digit if original < a.
 }
 
-var LeftCheats: [?] LeftCheat = [
+const LeftCheats: [?] LeftCheat = [
     LeftCheat{0, ""},
     LeftCheat{1, "5"},                                               // * 2
     LeftCheat{1, "25"},                                              // * 4
@@ -278,7 +277,7 @@ impl Decimal
         {
             let dig = n >> k
             n &= mask
-            if w < (.d).count
+            if w < .d.count
             {
                 .d[w] = cast(u8, (dig + '0'))
                 w     += 1
@@ -333,7 +332,7 @@ impl Decimal
             let quo = n / 10
             let rem = n - (10 * quo)
             w -= 1
-            if w < (.d).count
+            if w < .d.count
             {
                 .d[w] = cast(u8, (rem + '0'))
             }
@@ -352,7 +351,7 @@ impl Decimal
             let quo = n / 10
             let rem = n - (10 * quo)
             w -= 1
-            if w < (.d).count
+            if w < .d.count
             {
                 .d[w] = cast(u8, (rem + '0'))
             }
@@ -365,9 +364,9 @@ impl Decimal
         }
 
         .nd += delta
-        if .nd >= (.d).count
+        if .nd >= .d.count
         {
-            .nd = cast(s32, (.d).count)
+            .nd = cast(s32, .d.count)
         }
 
         .dp += delta
@@ -404,59 +403,52 @@ impl Decimal
 
     mtd readF64(str: [..] const u8)->u32 fail => try .readF64(str, g_CultureInfo.numberFormat)
 
+    const MaxMantissaDigits = 19_s64     // 10^19 fits in u64
+
+    // Reads the number at the start of the non-empty `str`, and returns the number of bytes it takes.
     mtd readF64(str: [..] const u8, numberFormat: NumberFormatInfo)->u32 fail
     {
-        var cpt     = 0_u32
-        let countof = str.count
-        var buffer  = str.buffer
-
-        let negSign  = numberFormat.negativeSign
-        let plusSign = numberFormat.positiveSign
-        let dotSign  = numberFormat.decimalSeparator
-
-        var c = deref buffer
-        if c == negSign
+        // Skips an optional sign at `position`, which something must follow.
+        func skipSign(str: [..] const u8, position: *u64, numberFormat: NumberFormatInfo)->bool fail
         {
-            buffer, cpt += 1
-            .neg        = true
-            if cpt == countof
+            let isNegative = str[deref position] == numberFormat.negativeSign
+            if isNegative or str[deref position] == numberFormat.positiveSign
             {
-                fail ParseIncompleteError{}
+                deref position += 1
+                if deref position == str.count
+                {
+                    fail ParseIncompleteError{}
+                }
             }
+
+            return isNegative
         }
-        else if c == plusSign
-        {
-            buffer, cpt += 1
-            if cpt == countof
-            {
-                fail ParseIncompleteError{}
-            }
-        }
+
+        var position = 0_u64
+        .neg = try skipSign(str, ref position, numberFormat)
 
         // digits
-        let maxMantDigits = 19     // 10^19 fits in u64
-        var sawdot        = false
+        var sawDot        = false
         var sawDigits     = false
-        var ndMant        = 0
         var integerDigits = 0_s64
 
         .nd = 0
         .dp = 0
 
-        while cpt < countof
+        while position < str.count
         {
-            c = deref buffer
-            if c == dotSign
+            let c = str[position]
+            if c == numberFormat.decimalSeparator
             {
-                if sawdot
+                if sawDot
                 {
                     break
                 }
 
-                sawdot = true
+                sawDot = true
                 .dp    = integerDigits
             }
-            else if '0' <= c and c <= '9'
+            else if Latin1.isDigit(c)
             {
                 sawDigits = true
                 if c == '0' and .nd == 0
@@ -465,31 +457,8 @@ impl Decimal
                 }
                 else
                 {
-                    if not sawdot
-                    {
-                        integerDigits += 1
-                    }
-
-                    if .nd < (.d).count
-                    {
-                        .d[.nd] = c
-                        .nd     += 1
-
-                        if ndMant < maxMantDigits
-                        {
-                            .mantissa *= 10
-                            .mantissa += cast(u64, (c - '0'))
-                            ndMant    += 1
-                        }
-                        else if c != '0'
-                        {
-                            .trunc = true
-                        }
-                    }
-                    else if c != '0'
-                    {
-                        .bigtrunc = true
-                    }
+                    integerDigits += sawDot ? 0 : 1
+                    .addDigit(c)
                 }
             }
             else
@@ -497,12 +466,7 @@ impl Decimal
                 break
             }
 
-            if cpt == Swag.U32.Max
-            {
-                fail Errors.OverflowError{"floating-point token exceeds the supported length"}
-            }
-
-            cpt, buffer += 1
+            position += 1
         }
 
         if not sawDigits
@@ -510,217 +474,85 @@ impl Decimal
             fail SyntaxError{}
         }
 
-        if not sawdot
+        if not sawDot
         {
             .dp = integerDigits
         }
 
         // Exponent
-        if cpt < countof
+        if position < str.count and str[position] | 32 == 'e'
         {
-            c = deref buffer
-        }
-
-        if cpt < countof and (c | 32) == 'e'
-        {
-            if cpt == Swag.U32.Max
-            {
-                fail Errors.OverflowError{"floating-point token exceeds the supported length"}
-            }
-
-            cpt, buffer += 1
-            if cpt >= countof
+            position += 1
+            if position == str.count
             {
                 fail ParseIncompleteError{}
             }
 
-            var esign = 1
-            c = deref buffer
-            if c == negSign
-            {
-                if cpt == Swag.U32.Max
-                {
-                    fail Errors.OverflowError{"floating-point token exceeds the supported length"}
-                }
-
-                buffer, cpt += 1
-                if cpt >= countof
-                {
-                    fail ParseIncompleteError{}
-                }
-
-                esign = -1
-                c     = deref buffer
-            }
-            else if c == plusSign
-            {
-                if cpt == Swag.U32.Max
-                {
-                    fail Errors.OverflowError{"floating-point token exceeds the supported length"}
-                }
-
-                buffer, cpt += 1
-                if cpt >= countof
-                {
-                    fail ParseIncompleteError{}
-                }
-
-                c = deref buffer
-            }
-
-            if cpt >= countof or c < '0' or c > '9'
+            let isNegative = try skipSign(str, ref position, numberFormat)
+            if not Latin1.isDigit(str[position])
             {
                 fail SyntaxError{}
             }
 
-            var e = 0
-            while cpt < countof
+            var e = 0_s64
+            while position < str.count and Latin1.isDigit(str[position])
             {
-                c = deref buffer
-                if c < '0' or c > '9'
-                {
-                    break
-                }
-
                 if e < 10000
                 {
-                    e = e * 10 + (c - '0')
+                    e = e * 10 + (str[position] - '0')
                 }
 
-                if cpt == Swag.U32.Max
-                {
-                    fail Errors.OverflowError{"floating-point token exceeds the supported length"}
-                }
-
-                buffer, cpt += 1
+                position += 1
             }
 
-            .dp += e * esign
+            .dp += isNegative ? -e : e
+        }
+
+        if position > Swag.U32.Max
+        {
+            fail OverflowError{"floating-point token exceeds the supported length"}
         }
 
         if .mantissa != 0
         {
-            .exp = .dp - ndMant
+            .exp = .dp - Math.min(.nd, MaxMantissaDigits)
         }
 
-        return cpt
+        return cast(u32, position)
+    }
+
+    // Appends a digit, noting when it no longer fits in `mantissa` or in `d`.
+    mtd addDigit(digit: u8)
+    {
+        if .nd == .d.count
+        {
+            .bigtrunc = .bigtrunc or digit != '0'
+            return
+        }
+
+        if .nd < MaxMantissaDigits
+        {
+            .mantissa = .mantissa * 10 + cast(u64, digit - '0')
+        }
+        else if digit != '0'
+        {
+            .trunc = true
+        }
+
+        .d[.nd] = digit
+        .nd     += 1
     }
 
     mtd floatBits!{T}()->{ b: u64, overflow: bool }
     {
         #assert(T == f32 or T == f64)
-        const MantBits        = T == f32 ? Swag.F32.MantBits : Swag.F64.MantBits
-        const ExpBits         = T == f32 ? Swag.F32.ExpBits : Swag.F64.ExpBits
-        const Bias            = T == f32 ? Swag.F32.Bias : Swag.F64.Bias
-        const MantissaMask    = (1_u64 << MantBits) - 1
-        const ExponentMask    = (1_s64 << ExpBits) - 1
-        const PowTab: [?] s64 = [1, 3, 6, 9, 13, 16, 19, 23, 26]
-        var mant: u64
+        const MantBits     = T == f32 ? Swag.F32.MantBits : Swag.F64.MantBits
+        const ExpBits      = T == f32 ? Swag.F32.ExpBits : Swag.F64.ExpBits
+        const Bias         = T == f32 ? Swag.F32.Bias : Swag.F64.Bias
+        const MantissaMask = (1_u64 << MantBits) - 1
+        const ExponentMask = (1_s64 << ExpBits) - 1
 
-        // Zero is always a special case.
-        var overflow = false
-        for
-        {
-            if .nd == 0
-            {
-                mant = 0
-                .exp = Bias
-                break
-            }
-
-            // These bounds contain the entire f64 range and also cover f32.
-            if .dp > 310
-            {
-                overflow = true
-                break
-            }
-
-            if .dp < -330
-            {
-                // zero
-                mant = 0
-                .exp = Bias
-                break
-            }
-
-            // Scale by powers of two until in range [0.5, 1.0)
-            .exp = 0
-            while .dp > 0
-            {
-                var n: s64
-                if .dp >= PowTab.count
-                {
-                    n = 27
-                }
-                else
-                {
-                    n = PowTab[.dp]
-                }
-
-                .shift(-cast(s32, n))
-                .exp += n
-            }
-
-            while .dp < 0 or .dp == 0 and .d[0] < '5'
-            {
-                var n: s64
-                if -.dp >= PowTab.count
-                {
-                    n = 27
-                }
-                else
-                {
-                    n = PowTab[-.dp]
-                }
-
-                .shift(cast(s32, n))
-                .exp -= n
-            }
-
-            // Our range is [0.5,1) but floating point range is [1,2).
-            .exp -= 1
-
-            // Minimum representable exponent is flt.bias+1.
-            // If the exponent is smaller, #move it up and
-            // adjust d accordingly.
-            if .exp < Bias + 1
-            {
-                let n = Bias + 1 - .exp
-                .shift(-cast(s32, n))
-                .exp += n
-            }
-
-            if .exp - Bias >= ExponentMask
-            {
-                overflow = true
-                break
-            }
-
-            // Extract the mantissa, including its leading bit.
-            .shift(cast(s32, (1 + MantBits)))
-            mant = .roundedInteger()
-
-            // Rounding might have added a bit; shift down.
-            if mant == 2_u64 << MantBits
-            {
-                mant >>= 1
-                .exp += 1
-                if .exp - Bias >= ExponentMask
-                {
-                    overflow = true
-                    break
-                }
-            }
-
-            // Denormalized?
-            if mant & (1_u64 << MantBits) == 0
-            {
-                .exp = Bias
-            }
-
-            break
-        }
-
+        var {mant, overflow} = .toBinary(MantBits, Bias, ExponentMask + Bias)
         if overflow
         {
             mant = 0
@@ -739,6 +571,87 @@ impl Decimal
         result.b        = bits
         result.overflow = overflow
         return result
+    }
+
+    // Rounds the number to a binary mantissa of `mantBits` bits after the leading one, and leaves
+    // its exponent in `exp`. Zero and denormals get the exponent `bias`, and `overflow` is set when
+    // the exponent reaches `maxExp`.
+    mtd toBinary(mantBits, bias, maxExp: s64)->{ mant: u64, overflow: bool }
+    {
+        // Returns how many binary places bring a number with `digits` digits next to 1.
+        func binaryPlaces(digits: s64)->s64
+        {
+            const Places: [?] s64 = [1, 3, 6, 9, 13, 16, 19, 23, 26]
+            return digits < Places.count ? Places[digits] : 27
+        }
+
+        // Zero is always a special case. These bounds contain the entire f64 range and also
+        // cover f32.
+        if .nd == 0 or .dp < -330
+        {
+            .exp = bias
+            return {0, false}
+        }
+
+        if .dp > 310
+        {
+            return {0, true}
+        }
+
+        // Scale by powers of two until in range [0.5, 1.0)
+        .exp = 0
+        while .dp > 0
+        {
+            let places = binaryPlaces(.dp)
+            .shift(-cast(s32, places))
+            .exp += places
+        }
+
+        while .dp < 0 or .dp == 0 and .d[0] < '5'
+        {
+            let places = binaryPlaces(-.dp)
+            .shift(cast(s32, places))
+            .exp -= places
+        }
+
+        // Our range is [0.5,1) but floating point range is [1,2).
+        .exp -= 1
+
+        // The minimum representable exponent is bias+1. If the exponent is smaller, move it up
+        // and adjust d accordingly.
+        if .exp < bias + 1
+        {
+            .shift(cast(s32, .exp - bias - 1))
+            .exp = bias + 1
+        }
+
+        if .exp >= maxExp
+        {
+            return {0, true}
+        }
+
+        // Extract the mantissa, including its leading bit.
+        .shift(cast(s32, 1 + mantBits))
+        var mant = .roundedInteger()
+
+        // Rounding might have added a bit; shift down.
+        if mant == 2_u64 << cast(u32, mantBits)
+        {
+            mant >>= 1
+            .exp += 1
+            if .exp >= maxExp
+            {
+                return {0, true}
+            }
+        }
+
+        // Denormalized?
+        if mant & (1_u64 << cast(u32, mantBits)) == 0
+        {
+            .exp = bias
+        }
+
+        return {mant, false}
     }
 
     mtd roundedInteger()->u64

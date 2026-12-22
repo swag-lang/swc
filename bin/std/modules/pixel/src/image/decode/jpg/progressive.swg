@@ -431,6 +431,12 @@ impl Decoder
             component.nonzeroAc.free()
         }
 
+        // Rendering reads every component, even one that no scan mentions.
+        for i in .compsInFrame where .quant[.compQuant[i]].isEmpty()
+        {
+            fail InvalidFormatError{"undefined quant table"}
+        }
+
         // Match the transposed coefficient layout so dequantization can multiply a vector of
         // coefficients at a time.
         for ref table in .quant where not table.isEmpty()

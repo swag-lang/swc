@@ -384,9 +384,15 @@ impl Decoder
             var count = 0
             huffNumt[0] = 0
             .readMarkerBytes(ref huffNumt[1], 16)
+
+            // Codes that need more prefixes than a length offers would index past the lookup table.
+            var freeCodes  = 1
+            var overflowed = false
             for i in 1 to 16
             {
-                count += huffNumt[i]
+                count      += huffNumt[i]
+                freeCodes  = freeCodes * 2 - huffNumt[i]
+                overflowed = overflowed or freeCodes < 0
             }
 
             if count > 255
@@ -415,6 +421,11 @@ impl Decoder
                 {
                     fail InvalidFormatError{"invalid JPEG DC Huffman symbol"}
                 }
+            }
+
+            if overflowed
+            {
+                fail InvalidFormatError{"bad dht counts"}
             }
 
             index = tableId + tableClass * (MaxHuffTables >> 1)
@@ -555,6 +566,11 @@ impl Decoder
             if .compSampH[i] < 1 or .compSampH[i] > 4 or .compSampV[i] < 1 or .compSampV[i] > 4
             {
                 fail InvalidFormatError{"JPEG component sampling factors accept values from 1 through 4"}
+            }
+
+            if .compQuant[i] >= MaxQuantTables
+            {
+                fail InvalidFormatError{"undefined quant table"}
             }
         }
     }

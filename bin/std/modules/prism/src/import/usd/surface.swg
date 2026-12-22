@@ -175,7 +175,7 @@ impl Surface
 
         // Luminance is in nits, the unit of the emissive strength.
         result.emissiveStrength = cast(f32, graph.inputNumber(prim, "emission_luminance", 0))
-        if result.emissiveStrength > 0
+        if result.emissiveStrength > 0 or graph.varies(prim, "emission_luminance")
         {
             result.emissive = graph.colorInput(prim, "emission_color", {1, 1, 1})
         }
@@ -207,7 +207,8 @@ impl Surface
         let lobe      = AnisotropicLobe{
             roughness.isTextured() ? roughness.scale[0] : roughness.offset[0],
             strength.isTextured() ? strength.scale[0] : strength.offset[0]}
-        if lobe.anisotropy == 0
+        let isLater = graph.varies(prim, "specular_roughness_anisotropy") or (strength.isTextured() and graph.isMoving())
+        if lobe.anisotropy == 0 and not isLater
         {
             return
         }
@@ -252,7 +253,9 @@ impl Surface
         let isAbsorbing = not isThin and depth > 0
         result.transmission = graph.scalarInput(prim, "transmission_weight", 0)
         result.thickness    = graph.evaluate(material, ThicknessAttribute, 0).component(0)
-        if result.transmission.isTextured() or result.transmission.offset[0] > 0
+        if result.transmission.isTextured() or
+           result.transmission.offset[0] > 0 or
+           graph.varies(prim, "transmission_weight")
         {
             if not absorption.isAuthored
             {
@@ -284,7 +287,9 @@ impl Surface
 
         // A thin wall scatters light to both sides, all of it across at an anisotropy of one.
         let scatter = graph.scalarInput(prim, "subsurface_weight", 0)
-        if not scatter.isTextured() and scatter.offset[0] == 0
+        if not scatter.isTextured() and
+           scatter.offset[0] == 0 and
+           not graph.varies(prim, "subsurface_weight")
         {
             return
         }

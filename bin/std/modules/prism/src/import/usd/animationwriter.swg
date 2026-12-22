@@ -58,15 +58,18 @@ impl ClipTracks
 
     mtd const timeCode(seconds: f32)->f64 => cast(f64, seconds) * .codesRate
 
-    // Appends the seconds at which `sampler` must be sampled for USD to reproduce it.
-    mtd const addTimes(times: *Array!{f32}, sampler: *const AnimationSampler)
+    // Appends the seconds at which `sampler` must be sampled for USD to reproduce it. `isBent`
+    // tells that what USD stores is not in proportion to its values.
+    mtd const addTimes(times: *Array!{f32}, sampler: *const AnimationSampler, isBent = false)
     {
-        let keys = sampler.times.toSlice()
+        let isSampled     = isBent and sampler.interpolation == .Linear
+        let interpolation = isSampled ? Interpolation.CubicSpline : sampler.interpolation
+        let keys          = sampler.times.toSlice()
         for time, key in keys
         {
             if key
             {
-                .addSegmentTimes(times, keys[key - 1], time, sampler.interpolation)
+                .addSegmentTimes(times, keys[key - 1], time, interpolation)
             }
 
             times.add(time)

@@ -1227,25 +1227,28 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 ### std.prism.194 — Import the USD features a scene still loses
 
 - Evidence: `Prism.Usd.Importer` leaves these out, and names most of them in
-  `Scene.ignoredExtensions`: animated lights, cameras and shader inputs, animated curves, point
-  clouds and instancers, Hermite curves, NURBS patches and trimmed NURBS curves, tetrahedral meshes
-  and volumes. A variant set that changes more than material bindings stays with its selection. The
-  shear of a moving instanced node is lost. Loop subdivision takes triangles only.
-  Composition does not apply relocates, value clips or variable expressions in asset paths, and 18
-  of 400 dense random scenes without reference cycles differ from OpenUSD, mostly where
-  `specializes` combines with other arcs.
-- Next: apply relocates, then variable expressions and value clips.
+  `Scene.ignoredExtensions`: animated curves, point clouds, instancers and dome lights, Hermite
+  curves, NURBS patches and trimmed NURBS curves, tetrahedral meshes and volumes. Animated shader
+  inputs that would change the texels of an image, turn texture coordinates, move them to other
+  tiles or set a constant occlusion are left out by name, and the size of a light keeps the scale
+  its node has at the start. A variant set that changes more than material bindings stays with its
+  selection. The shear of a moving instanced node is lost. Loop subdivision takes triangles only.
+  Composition does not apply value clips or variable expressions in asset paths, and 18 of 400
+  dense random scenes without reference cycles differ from OpenUSD, mostly where `specializes`
+  combines with other arcs.
+- Next: apply variable expressions, then value clips.
 - Done when: a stage using each feature renders like `usdview`, or names what it lost.
 - Related: std.prism.006
 
 ### std.prism.195 — Keep more of a scene in a USD export
 
-- Evidence: `Prism.Usd.encode` writes the transforms, morph weights and visibility of a clip, not its
-  light, camera and material channels, and does not say so. The instances of a skinned mesh are read
-  back as separate nodes. A normal scale other than one is reported by the `UsdValidation`
-  rule `NonCompliantScaleValues`.
-- Next: write the light, camera and material channels, or name the ones USD cannot hold.
-- Done when: every channel of a clip is written or named.
+- Evidence: `Prism.Usd.encode` writes every channel of a clip, or refuses the clip and names the
+  channel. It refuses two: the range of a light, which has no USD attribute, and the coordinates of
+  a texture in the `Opacity` slot. That texture is left out of a scene at rest too, without a
+  message. The instances of a skinned mesh are read back as separate nodes. A normal scale other
+  than one is reported by the `UsdValidation` rule `NonCompliantScaleValues`.
+- Next: multiply the opacity texture in the OpenPBR network, or into the alpha of the base color.
+- Done when: a scene with an opacity texture keeps it, still or animated, through a round trip.
 - Related: std.prism.194
 
 ### std.prism.196 — Share one mechanism that collects changed objects for batch work

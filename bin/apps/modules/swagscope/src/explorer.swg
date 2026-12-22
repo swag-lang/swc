@@ -1175,22 +1175,7 @@ impl Explorer
 
     mtd sortPublishedEntries()
     {
-        let explorer   = me
-        let column     = .sortColumn
-        let descending = .descending
-        .sortOrder.resize(.entries.count)
-        for position in .sortOrder.count
-        {
-            .sortOrder[position] = position
-        }
-
-        .sortOrder.sort(func|explorer, column, descending|(first, second)->s32
-        {
-            return explorer.entries[first].compareForSort(ref explorer.entries[second],
-                                                          column,
-                                                          descending,
-                                                          ref explorer.listing.archive)
-        })
+        .sortOrder = explorerSortOrder(.entries.toSlice(), .sortColumn, .descending, ref .listing.archive)
     }
 
     mtd updateSortIndicators()
@@ -2843,9 +2828,7 @@ impl Explorer
 
         if held
         {
-            let column     = .sortColumn
-            let descending = .descending
-            listing.entries.sort(func|column, descending|(a, b)->s32 => a.compareForSort(ref b, column, descending))
+            sortExplorerEntries(listing.entries.toSlice(), .sortColumn, .descending)
         }
     }
 

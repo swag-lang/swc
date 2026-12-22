@@ -422,6 +422,62 @@ func compareNatural(src, dst: [..] const u8, ignoreCase = false)->s32
     }
 }
 
+// Returns the bytes that order UTF-8 text as [[Core.Latin1.compareNatural]] does.
+//
+// Comparing two keys made with the same `ignoreCase` by [[Core.Latin1.compare]] gives the result
+// `compareNatural` gives for their texts, so a sort of many names reads each name once. A key is
+// not text, and it stays valid without the source.
+func naturalSortKey(text: [..] const u8, ignoreCase = false)->Array!{u8}
+{
+    var result: #returntype
+    result.reserve(text.count + 4)
+
+    var index = 0_u64
+    for
+    {
+        index += firstNonSpace(text[index to])
+        if index == text.count
+        {
+            return result
+        }
+
+        if not isDigit(text[index])
+        {
+            result.add(ignoreCase ? upperUtf8Byte(text, index) : text[index])
+            index += 1
+            continue
+        }
+
+        let start = index
+        while index < text.count and isDigit(text[index])
+        {
+            index += 1
+        }
+
+        // The key of a run opens with a digit, which keeps its place among the other characters.
+        // A run that starts with zero compares from its first digit and ends below any digit.
+        // Any other run states its length first, in as many bytes as it needs.
+        let digits = text[start until index]
+        if digits[0] == '0'
+        {
+            result.add(digits)
+            result.add(0)
+            continue
+        }
+
+        result.add('1'_u8)
+        var length = digits.count
+        while length >= Swag.U8.Max
+        {
+            result.add(Swag.U8.Max)
+            length -= Swag.U8.Max
+        }
+
+        result.add(cast(u8, length))
+        result.add(digits)
+    }
+}
+
 // Trims ASCII and Latin-1 whitespace from UTF-8 text, returning a borrowed view.
 //
 // Encoded U+0085 and U+00A0 are removed as complete characters. Other Unicode

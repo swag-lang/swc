@@ -192,68 +192,148 @@ impl ExplorerEntry
     // Returns the member of `archive` this entry lists, or null for a folder it does not record.
     mtd const archiveMember(archive: *const Viewers.Archive.Zip)->maybe *const Viewers.Archive.ZipEntry =>
         .archiveIndex < archive.entries.count ? ref archive.entries[.archiveIndex] : null
+}
 
-    // Keeps folders first, then orders by the current field with a natural-name tiebreaker. The
-    // columns of an archive read the members of `archive`; without it they order by name.
-    mtd const compareForSort(other: *const ExplorerEntry,
-                             column: u32,
-                             descending: bool,
-                             archive: maybe *const Viewers.Archive.Zip = null)->s32
+// What a sort reads of one entry, prepared once however often the entry is compared.
+private struct ExplorerSortKey
+{
+    position:  u64
+    directory: bool
+    rank:      u64            // The value of a column that orders by a number.
+    field:     Array!{u8}     // The key of a column that orders by its text.
+    name:      Array!{u8}
+    member:    maybe *const Viewers.Archive.ZipEntry
+}
+
+private impl ExplorerSortKey
+{
+    func create(entry: *const ExplorerEntry, position: u64, column: u32, archive: maybe *const Viewers.Archive.Zip)->ExplorerSortKey
+    {
+        with var result: #returntype
+        {
+            .position  = position
+            .directory = entry.directory
+            .name      = Latin1.naturalSortKey(entry.name, ignoreCase: true)
+
+            switch column
+            {
+            case 1:
+                .field = Latin1.naturalSortKey(Path.extension(entry.name) orelse "", ignoreCase: true)
+
+            case 2:
+                .rank = entry.directory ? entry.folderSize.bytes : entry.size
+
+            case 3:
+                .field = Latin1.naturalSortKey(entry.modified)
+
+            case 5:
+                .field = Latin1.naturalSortKey(entry.created)
+
+            case 6:
+                .field = Latin1.naturalSortKey(entry.accessed)
+
+            case 7:
+                .rank = entry.attributes
+
+            case 8:
+                .rank = cast(u64, entry.width) * cast(u64, entry.height)
+
+            case 9:
+                .rank = entry.lines
+
+            case 10:
+                .field = Latin1.naturalSortKey(entry.location, ignoreCase: true)
+
+            case 11, 12, 13:
+                if archive
+                {
+                    .member = entry.archiveMember(archive)
+                }
+            }
+        }
+
+        return result
+    }
+
+    mtd const compare(other: *const ExplorerSortKey, column: u32, descending: bool)->s32
     {
         if .directory != other.directory
         {
             return .directory ? -1 : 1
         }
 
-        var order: s32
-        switch column
+        var order = .rank <=> other.rank
+        if order == 0
         {
-        case 1:
-            order = Text.compareNames(Path.extension(.name) orelse "", Path.extension(other.name) orelse "")
+            order = Latin1.compare(.field.toSlice(), other.field.toSlice())
+        }
 
-        case 2:
-            let size      = .directory ? .folderSize.bytes : .size
-            let otherSize = other.directory ? other.folderSize.bytes : other.size
-            order = size == otherSize ? 0 : (size < otherSize ? -1 : 1)
-
-        case 3:
-            order = Latin1.compareNatural(.modified, other.modified)
-
-        case 5:
-            order = Latin1.compareNatural(.created, other.created)
-
-        case 6:
-            order = Latin1.compareNatural(.accessed, other.accessed)
-
-        case 7:
-            order = .attributes == other.attributes ? 0 : (.attributes < other.attributes ? -1 : 1)
-
-        case 8:
-            let area      = cast(u64, .width) * cast(u64, .height)
-            let otherArea = cast(u64, other.width) * cast(u64, other.height)
-            order = area == otherArea ? 0 : (area < otherArea ? -1 : 1)
-
-        case 9:
-            order = .lines == other.lines ? 0 : (.lines < other.lines ? -1 : 1)
-
-        case 10:
-            order = Text.compareNames(.location, other.location)
-
-        case 11, 12, 13:
-            if archive
-            {
-                order = Viewers.Archive.compareMembers(.archiveMember(archive),
-                                                       other.archiveMember(archive),
-                                                       SortColumnValues[column])
-            }
+        if order == 0 and (.member or other.member)
+        {
+            order = Viewers.Archive.compareMembers(.member, other.member, SortColumnValues[column])
         }
 
         if order == 0
         {
-            order = Text.compareNames(.name, other.name)
+            order = Latin1.compare(.name.toSlice(), other.name.toSlice())
         }
 
         return descending ? -order : order
+    }
+}
+
+// Returns the positions of `entries` in the order of `column`: folders first, then the field, then
+// the natural order of names. The columns of an archive read the members of `archive`; without it
+// they order by name.
+func explorerSortOrder(entries: [..] const ExplorerEntry,
+                       column: u32,
+                       descending: bool,
+                       archive: maybe *const Viewers.Archive.Zip = null)->Array!{u64}
+{
+    var keys: Array!{ExplorerSortKey}
+    keys.reserve(entries.count)
+    for ref entry, position in entries
+    {
+        keys.add(ExplorerSortKey.create(entry, position, column, archive))
+    }
+
+    keys.sort(func|column, descending|(a, b)->s32 => a.compare(ref b, column, descending))
+
+    var result: #returntype
+    result.reserve(keys.count)
+    for ref key in keys
+    {
+        result.add(key.position)
+    }
+
+    return result
+}
+
+// Puts `entries` themselves in the order [[explorerSortOrder]] returns.
+func sortExplorerEntries(entries: [..] ExplorerEntry,
+                         column: u32,
+                         descending: bool,
+                         archive: maybe *const Viewers.Archive.Zip = null)
+{
+    var order  = explorerSortOrder(entries, column, descending, archive)
+    let buffer = entries.buffer
+
+    // Each cycle of the order moves its entries into place around one lifted out. A position that
+    // already holds its entry names itself.
+    for start in order.count where order[start] != start
+    {
+        var lifted = #relocate buffer[start]
+        var hole   = start
+        while order[hole] != start
+        {
+            let next = order[hole]
+            buffer[hole] = #relocate buffer[next]
+            order[hole]  = hole
+            hole         = next
+        }
+
+        buffer[hole] = #relocate lifted
+        order[hole]  = hole
     }
 }
 

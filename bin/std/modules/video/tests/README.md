@@ -3107,6 +3107,40 @@ the same license as this repository.
 | `ffmpeg-ts-two-programs.ts` | 13,160 | `94f7e215a95c1f0f3d64b01929540fa524059d1d789e60fa35e8794dc1da739a` |
 | `ffmpeg-ts-two-programs.sha256` | 320 | `3cf479e4c0c608f931b3b8c5457e511cc11555b81b1d45ca5fdd98a8a4c16c9a` |
 
+### MP4 fragments with several tracks
+
+FFmpeg 6.1.1 encoded 40 pictures of `testsrc2=size=96x64:rate=25:duration=1.6` beside the mono
+sweep `aevalsrc='0.4*sin(2*PI*(200+900*t)*t)':s=32000:d=1.6` into a classic MP4, with
+`-threads 1 -pix_fmt yuv420p` and bit-exact flags, then copied it with `-c copy -movflags` and the
+flags below. Every movie fragment holds the samples of all its tracks.
+
+`fate-frag-recording-negative-cts.mov` is `mov/frag-recording-negative-cts.mov` of the FFmpeg FATE
+suite, <https://fate-suite.ffmpeg.org/mov/>, unchanged: 20 H.264 pictures of 64x64 as QuickTime
+records them. Ten are in classic sample tables and ten in a fragment that comes after its media data.
+
+Each `.sha256` file holds the digest of the three planes of every picture as FFmpeg decodes them,
+and each `.pcm` file 2,048 samples of FFmpeg's decode of the sound, from sample 30,000 after the
+first picture on.
+
+| Local file | What it holds | Size | SHA-256 |
+| --- | --- | --- | --- |
+| `ffmpeg-fragments-h264-aac-text.mp4` | `-c:v libx264 -preset veryslow -crf 36 -g 12 -bf 2 -c:a aac -aac_pns 0 -b:a 32k -c:s mov_text`, fragmented with `frag_keyframe+delay_moov+default_base_moof+global_sidx` | 19,017 | `b98aa4ad55505e0ff7497c516a5bda36a68ecaf8954440b589be8da9f1b006d8` |
+| `ffmpeg-fragments-h264-aac-text.sha256` | Its pictures | 1,280 | `f8184b60c1136d7fbb8926947238223deaf65f048bd5be4bf234a86f7fb8a8fb` |
+| `ffmpeg-fragments-h264-aac-text.pcm` | Its sound | 4,096 | `86646d056df74864805e33d60b387c84201ca40945181b0be1241f13275df257` |
+| `ffmpeg-fragments-hevc-ac3.mp4` | `-c:v libx265 -preset veryslow -crf 36 -x265-params keyint=12:min-keyint=12 -tag:v hvc1 -c:a ac3 -b:a 48k`, fragmented with `dash+delay_moov -frag_duration 300000`; its groups are open | 18,916 | `58a1d3ddb0951a2adebafe3a66262ece78b52053f65f2255c80a09fb31039793` |
+| `ffmpeg-fragments-hevc-ac3.sha256` | Its pictures | 1,280 | `a30f28a01e990730f9151bc0b388614e210b376216b2cd801c1df16e2305bf94` |
+| `ffmpeg-fragments-hevc-ac3.pcm` | Its sound | 4,096 | `83357ee28d970b8cd74616d163cdb418cb46f8d1bf9adef4f61e97797b975d64` |
+| `ffmpeg-fragments-vp9-mp3.mp4` | `-c:v libvpx-vp9 -deadline good -cpu-used 0 -crf 50 -b:v 0 -g 12 -c:a libmp3lame -b:a 32k`, fragmented with `frag_keyframe+delay_moov+omit_tfhd_offset` | 17,784 | `3e5c390eac3f71a11e1e217febf0072772e330268a2515310c00df5ce1c3ed02` |
+| `ffmpeg-fragments-vp9-mp3.sha256` | Its pictures | 1,280 | `fc19936443cb7dc5ccabf96ffd601ccffd2bb567242007e050ddaea4153f912f` |
+| `ffmpeg-fragments-vp9-mp3.pcm` | Its sound | 4,096 | `a5c61b94354d598dd702d12f88f515457d51114518701e1fd3421fcf9863deff` |
+| `ffmpeg-fragments-mpeg2-mp2.mp4` | `-c:v mpeg2video -qscale:v 20 -g 12 -bf 2 -c:a mp2 -b:a 48k`, fragmented with `frag_keyframe+empty_moov+delay_moov` | 24,684 | `cc559fa555b1c12820a7eca38987ede268dfbd342feca86feed37e68b76bdbe3` |
+| `ffmpeg-fragments-mpeg2-mp2.sha256` | Its pictures | 1,280 | `438d32bc38379059ab455418420fef5b3969fc08911bae85facd58bcd3aaa26a` |
+| `ffmpeg-fragments-mpeg2-mp2.pcm` | Its sound | 4,096 | `7b63136839aed9d85ee62c7e2c0bcf9b8d36d1453e93cbc5849e14ab7c89b5a6` |
+| `fate-frag-recording-negative-cts.mov` | The FATE file | 7,945 | `f984fb26b9345276912b599959e2cba7061e06f2374a1c0aa616ae417dda306e` |
+| `fate-frag-recording-negative-cts.sha256` | Its pictures | 640 | `e62799f93a0c5e7f37095b077ede91861152293d4bc3d592e1eb7bbe5716f791` |
+
+The `ffmpeg-fragments-` files are synthetic and use the license of this repository.
+
 ## MPEG-1 and MPEG-2 video
 
 The `generated-mpeg2-*.m2v` streams come from a random bitstream writer: it draws macroblock types,

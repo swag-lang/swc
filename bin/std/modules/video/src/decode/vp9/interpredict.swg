@@ -82,7 +82,7 @@ private func tapPairs(kernel: [*] const s16)->TapPairs
     #[Swag.Inline]
     func pair(low, high: s16)->Simd.S8x16
     {
-        return cast #bit(Simd.S8x16, Simd.splat(cast(u16, (cast(u32, low) & 0xFF) | ((cast(u32, high) & 0xFF) << 8))))
+        return cast #bit(Simd.S8x16, Simd.splat(cast(u16, (cast #wrap(u32, low) & 0xFF) | ((cast #wrap(u32, high) & 0xFF) << 8))))
     }
 
     return {pair(kernel[0], kernel[1]), pair(kernel[2], kernel[3]), pair(kernel[4], kernel[5]), pair(kernel[6], kernel[7])}

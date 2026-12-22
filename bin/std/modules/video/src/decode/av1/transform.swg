@@ -223,16 +223,39 @@ private func transformLines!{V, Size: u32}(at: [*] V, kind: LineTransform, activ
     }
 }
 
-// Replaces lines by their transform. Only the first `active` ones may differ from zero.
-private func transformSide!{V}(at: [*] V, kind: LineTransform, sizeLog2, active: u32, limits: *const LaneLimits)
+// Replaces lines by their transform. Only the first `active` ones may differ from zero. `Side` is the
+// longest side of the block rounded to 8, 16 or 64, which limits the storage and the code of small ones.
+private func transformSide!{V, Side: u32}(at: [*] V, kind: LineTransform, sizeLog2, active: u32, limits: *const LaneLimits)
 {
-    switch sizeLog2
+    #static if Side == 8
     {
-    case 2:  transformLines!{V, 4}(at, kind, active, limits)
-    case 3:  transformLines!{V, 8}(at, kind, active, limits)
-    case 4:  transformLines!{V, 16}(at, kind, active, limits)
-    case 5:  transformLines!{V, 32}(at, kind, active, limits)
-    default: transformLines!{V, 64}(at, kind, active, limits)
+        if sizeLog2 == 2
+        {
+            transformLines!{V, 4}(at, kind, active, limits)
+        }
+        else
+        {
+            transformLines!{V, 8}(at, kind, active, limits)
+        }
+    }
+    else if Side == 16
+    {
+        switch sizeLog2
+        {
+        case 2:  transformLines!{V, 4}(at, kind, active, limits)
+        case 3:  transformLines!{V, 8}(at, kind, active, limits)
+        default: transformLines!{V, 16}(at, kind, active, limits)
+        }
+    }
+    else
+    {
+        switch sizeLog2
+        {
+        case 3:  transformLines!{V, 8}(at, kind, active, limits)
+        case 4:  transformLines!{V, 16}(at, kind, active, limits)
+        case 5:  transformLines!{V, 32}(at, kind, active, limits)
+        default: transformLines!{V, 64}(at, kind, active, limits)
+        }
     }
 }
 
@@ -291,7 +314,7 @@ private func laneLimits(bits: u32)->LaneLimits
 }
 
 // Transforms the rows of a block, eight at a time as `V`, into the `C` values the columns start with.
-private func transformRows!{V, C}(passed: [*] C, coefficients: [*] s32, job: TransformJob)
+private func transformRows!{V, C, Side: u32}(passed: [*] C, coefficients: [*] s32, job: TransformJob)
 {
     let width      = 1_u32 << job.widthLog2
     let codedWidth = min(width, 32_u32)
@@ -299,7 +322,7 @@ private func transformRows!{V, C}(passed: [*] C, coefficients: [*] s32, job: Tra
     let limits     = laneLimits(job.bitDepth + 8)
     let limits2    = laneLimits(max(job.bitDepth + 6, 16_u32))
     let codedRows  = min(1_u32 << job.heightLog2, 8_u32)
-    var at: [64] V
+    var at: [Side] V
     for group in (job.rows + 7) / 8
     {
         let source = coefficients + group * 8 * codedWidth
@@ -344,7 +367,7 @@ private func transformRows!{V, C}(passed: [*] C, coefficients: [*] s32, job: Tra
             at[index] = splatLanes!{V}(0)
         }
 
-        transformSide!{V}(at.buffer, job.rowKind, job.widthLog2, job.columns, ref limits)
+        transformSide!{V, Side}(at.buffer, job.rowKind, job.widthLog2, job.columns, ref limits)
 
         // A flipped transform stores its results backwards.
         let half = splatLanes!{V}(job.rowShift ? 1_s32 << (job.rowShift - 1) : 0_s32)
@@ -372,7 +395,7 @@ private func transformRows!{V, C}(passed: [*] C, coefficients: [*] s32, job: Tra
             turnLanes!{C}(ref lines)
             for row in codedRows
             {
-                passed[(group * 8 + row) * 8 + start / 8] = lines[row]
+                passed[(group * 8 + row) * (Side / 8) + start / 8] = lines[row]
             }
 
             start += 8
@@ -381,22 +404,22 @@ private func transformRows!{V, C}(passed: [*] C, coefficients: [*] s32, job: Tra
 }
 
 // Transforms the columns of a block, as many as `V` holds at a time, and adds them to the samples.
-private func transformColumns!{T, V}(destination: [*] T, stride: u32, passed: [*] const u8, job: TransformJob)
+private func transformColumns!{T, V, Side: u32}(destination: [*] T, stride: u32, passed: [*] const u8, job: TransformJob)
 {
     const Lanes = V == Simd.S16x16 ? 16_u32 : 8_u32
-    const Line  = V == Simd.S32x8 ? 256_u32 : 128_u32     // Bytes of a row of `passed`.
+    const Bytes = V == Simd.S32x8 ? 4_u32 : 2_u32     // Those of one value of `passed`.
     let width   = 1_u32 << job.widthLog2
     let height  = 1_u32 << job.heightLog2
     let limits  = laneLimits(max(job.bitDepth + 6, 16_u32))
     let maximum = maximumSample!{T}(job.bitDepth)
-    var at: [64] V
+    var at: [Side] V
     var start   = 0_u32
     while start < width
     {
-        let input = passed + start * (Line / 64)
+        let input = passed + start * Bytes
         for row in job.rows
         {
-            at[row] = cast([*] const V, input + row * Line)[0]
+            at[row] = cast([*] const V, input + row * Side * Bytes)[0]
         }
 
         for row in job.rows until min(height, 32_u32)
@@ -404,7 +427,7 @@ private func transformColumns!{T, V}(destination: [*] T, stride: u32, passed: [*
             at[row] = splatLanes!{V}(0)
         }
 
-        transformSide!{V}(at.buffer, job.columnKind, job.heightLog2, job.rows, ref limits)
+        transformSide!{V, Side}(at.buffer, job.columnKind, job.heightLog2, job.rows, ref limits)
         for row in height
         {
             let line  = destination + cast(u64, row) * stride + start
@@ -576,40 +599,56 @@ func addInverseTransform!{T}(destination: [*] T, stride: u32, coefficients: [*] 
         return
     }
 
-    // The rows of a block hold whole vectors for the columns, 64 values a row.
-    #static if T == u8
+    let side = max(widthLog2, heightLog2)
+    if side <= 3
     {
-        var passed: [32 * 8] Simd.S16x8
-        transformRows!{Simd.S16x8, Simd.S16x8}(passed.buffer, coefficients, job)
-        addColumns!{T}(destination, stride, passed.buffer, job)
+        addShapedTransform!{T, 8}(destination, stride, coefficients, job)
+    }
+    else if side == 4
+    {
+        addShapedTransform!{T, 16}(destination, stride, coefficients, job)
     }
     else
     {
-        if bitDepth <= 10
-        {
-            var passed: [32 * 8] Simd.S16x8
-            transformRows!{Simd.S32x8, Simd.S16x8}(passed.buffer, coefficients, job)
-            addColumns!{T}(destination, stride, passed.buffer, job)
-        }
-        else
-        {
-            var passed: [32 * 8] Simd.S32x8
-            transformRows!{Simd.S32x8, Simd.S32x8}(passed.buffer, coefficients, job)
-            transformColumns!{T, Simd.S32x8}(destination, stride, cast([*] const u8, passed.buffer), job)
-        }
+        addShapedTransform!{T, 64}(destination, stride, coefficients, job)
     }
 
     Memory.clear(coefficients, codedRows * codedWidth * #sizeof(s32))
 }
 
-private func addColumns!{T}(destination: [*] T, stride: u32, passed: [*] const Simd.S16x8, job: TransformJob)
+private func addShapedTransform!{T, Side: u32}(destination: [*] T, stride: u32, coefficients: [*] s32, job: TransformJob)
 {
-    if job.widthLog2 <= 3
+    // Between both passes a row holds `Side` values, as whole vectors for the columns.
+    const Vectors = min(Side, 32_u32) * Side / 8
+    #static if T == u16
     {
-        transformColumns!{T, Simd.S16x8}(destination, stride, cast([*] const u8, passed), job)
+        if job.bitDepth > 10
+        {
+            var deep: [Vectors] Simd.S32x8
+            transformRows!{Simd.S32x8, Simd.S32x8, Side}(deep.buffer, coefficients, job)
+            transformColumns!{T, Simd.S32x8, Side}(destination, stride, cast([*] const u8, deep.buffer), job)
+            return
+        }
+    }
+
+    var passed: [Vectors] Simd.S16x8
+    #static if T == u8
+    {
+        transformRows!{Simd.S16x8, Simd.S16x8, Side}(passed.buffer, coefficients, job)
     }
     else
     {
-        transformColumns!{T, Simd.S16x16}(destination, stride, cast([*] const u8, passed), job)
+        transformRows!{Simd.S32x8, Simd.S16x8, Side}(passed.buffer, coefficients, job)
+    }
+
+    if job.widthLog2 <= 3
+    {
+        transformColumns!{T, Simd.S16x8, Side}(destination, stride, cast([*] const u8, passed.buffer), job)
+        return
+    }
+
+    #static if Side > 8
+    {
+        transformColumns!{T, Simd.S16x16, Side}(destination, stride, cast([*] const u8, passed.buffer), job)
     }
 }

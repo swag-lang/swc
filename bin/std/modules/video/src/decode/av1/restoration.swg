@@ -43,6 +43,8 @@ struct RestorationScratch
     scales:  [PaddedStride * (MaxStripe + 2)] s32
     offsets: [PaddedStride * (MaxStripe + 2)] s32
     smooth:  [2, MaxUnitWidth * MaxStripe] s32
+    sums:    [PaddedStride + 16] s32
+    squares: [PaddedStride + 16] s32
 }
 
 // Copies a stripe with three samples on every side. Returns the first sample of the stripe.
@@ -92,39 +94,78 @@ func restoreWiener!{T}(destination: [*] T, stride: u32, stripe: *const Restorati
     let horizontal = complete(ref filter.horizontal)
     let first      = firstRound(bitDepth)
     let second     = 14 - first
-    let lowest     = -(1_s32 << (bitDepth + 6 - first))
-    let highest    = (1_s32 << (bitDepth + 8 - first)) - 1 + lowest
+    let lowest     = Simd.splatWide(cast(s16, -(1_s32 << (bitDepth + 6 - first))))
+    let highest    = Simd.splatWide(cast(s16, (3_s32 << (bitDepth + 6 - first)) - 1))
     let maximum    = maximumSample!{T}(bitDepth)
     let samples    = padStripe!{T}(stripe, scratch)
+
+    // The filter is symmetric, and two samples fit a word.
+    let outer = pairLanes(horizontal[0], horizontal[1])
+    let inner = pairLanes(horizontal[2], horizontal[3])
     for row in stripe.height + 6
     {
         let line   = samples + row * PaddedStride - 3 * PaddedStride - 3
         let output = scratch.rows.buffer + row * MaxUnitWidth
-        for column in stripe.width
+        var column = 0_u32
+        while column < stripe.width
         {
-            var sum = 0_s32
-            for tap in 7_u32
-            {
-                sum += line[column + tap] * horizontal[tap]
-            }
+            #[Swag.Inline]
+            func load(source: [*] const T)->Simd.S16x16 => loadLanes!{T}(source, 16)
 
-            output[column] = cast(s16, clamp(roundShift(sum, first), lowest, highest))
+            let input = line + column
+            let sums  = mulPairs(load(input) + load(input + 6), load(input + 1) + load(input + 5), outer)
+            let rest  = mulPairs(load(input + 2) + load(input + 4), load(input + 3), inner)
+            let value = roundLanes(sums.low + rest.low, sums.high + rest.high, {1_s32 << (first - 1), first})
+            Simd.store(output + column, max(min(value, highest), lowest))
+            column += 16
         }
+    }
+
+    let rounding = Rounding{1_s32 << (second - 1), second}
+    #static if T == u8
+    {
+        let far  = pairLanes(vertical[0], vertical[1])
+        let near = pairLanes(vertical[2], vertical[3])
+    }
+    else
+    {
+        let far    = pairLanes(vertical[0], vertical[1])
+        let near   = pairLanes(vertical[2], vertical[3])
+        let after  = pairLanes(vertical[4], vertical[5])
+        let beyond = pairLanes(vertical[6], 0)
     }
 
     for row in stripe.height
     {
-        let input = scratch.rows.buffer + row * MaxUnitWidth
-        let line  = destination + cast(u64, row) * stride
-        for column in stripe.width
+        let line   = destination + cast(u64, row) * stride
+        var column = 0_u32
+        while column < stripe.width
         {
-            var sum = 0_s32
-            for tap in 7_u32
+            #[Swag.Inline]
+            func load(source: [*] const s16, row: u32)->Simd.S16x16 => Simd.loadWide(source + row * MaxUnitWidth)
+
+            let input = scratch.rows.buffer + row * MaxUnitWidth + column
+            var low, high: Simd.S32x8
+            #static if T == u8
             {
-                sum += input[tap * MaxUnitWidth + column] * vertical[tap]
+                let sums = mulPairs(load(input, 0) + load(input, 6), load(input, 1) + load(input, 5), far)
+                let rest = mulPairs(load(input, 2) + load(input, 4), load(input, 3), near)
+                low  = sums.low + rest.low
+                high = sums.high + rest.high
+            }
+            else
+            {
+                // Two rows of deep samples exceed a word.
+                let one   = mulPairs(load(input, 0), load(input, 1), far)
+                let two   = mulPairs(load(input, 2), load(input, 3), near)
+                let three = mulPairs(load(input, 4), load(input, 5), after)
+                let four  = mulPairs(load(input, 6), Simd.splatWide(0_s16), beyond)
+                low  = one.low + two.low + three.low + four.low
+                high = one.high + two.high + three.high + four.high
             }
 
-            line[column] = cast(T, clamp(roundShift(sum, second), 0, maximum))
+            storeSome!{T}(line + column, limitLanes!{T}(roundLanes(low, high, rounding), maximum), stripe.width - column)
+            column += 16
         }
     }
 }
@@ -136,83 +177,165 @@ private const GuidedSets: [16, 4] u8 = [
     [2, 56, 1, 14], [2, 68, 1, 15], [0, 0, 1, 5], [0, 0, 1, 8],
     [0, 0, 1, 11], [0, 0, 1, 14], [2, 30, 0, 0], [2, 75, 0, 0]]
 
+// How much of a sample stays, out of 256, by the variance of its box over the noise.
+private func buildGuidedShares()->[256] s32
+{
+    var result: [256] s32
+    for level in 256_s32
+    {
+        result[level] = level == 255 ? 256 : (level ? (level * 256 + level / 2) / (level + 1) : 1)
+    }
+
+    return result
+}
+
+private const GuidedShares: [256] s32 = #run buildGuidedShares()
+
 // Smooths a padded stripe by the mean of boxes, where their variance is low. The wide box only serves
 // every other row.
 private func smoothGuided!{T, Wide: bool}(output: [*] s32, samples: [*] const T, width, height, noise, bitDepth: u32, scratch: *RestorationScratch)
 {
-    const Radius = Wide ? 2_s32 : 1_s32
-    const Count  = Wide ? 25_u32 : 9_u32
+    const Radius = Wide ? 2_u32 : 1_u32
+    const Side   = 2 * Radius + 1
+    const Count  = Side * Side
     const Share  = (4096 + Count / 2) / Count
     let weight = Count * Count * noise
     let scale  = ((1_u32 << 20) + weight / 2) / weight
     let shift  = bitDepth - 8
-    for row in 0_u32 until height + 2
+    var row    = 0_u32
+    while row < height + 2
     {
-        if Wide and row & 1
+        // The sums of each column of the boxes of this row, then those of whole boxes.
+        let top    = samples + (cast(s64, row) - 1 - cast(s64, Radius)) * PaddedStride - 1 - Radius
+        var column = 0_u32
+        while column < width + 2 + 2 * Radius
         {
-            continue
-        }
+            #[Swag.Inline]
+            func load(source: [*] const T, row: u32)->Simd.S16x16 => loadLanes!{T}(source + row * PaddedStride, 16)
 
-        for column in width + 2
-        {
-            var squares = 0_u32
-            var sum     = 0_u32
-            for y in -Radius until Radius + 1
+            #[Swag.Inline]
+            func square(first, second: Simd.S16x16)->SumLanes
             {
-                let line = samples + (cast(s64, row) - 1 + y) * PaddedStride + cast(s64, column) - 1
-                for x in -Radius until Radius + 1
-                {
-                    let sample = cast(u32, (line + x)[0])
-                    squares += sample * sample
-                    sum     += sample
-                }
+                let one  = cast #bit(Simd.U16x16, first)
+                let two  = cast #bit(Simd.U16x16, second)
+                let low  = cast #bit(Simd.S16x16, Simd.interleaveLow(one, two))
+                let high = cast #bit(Simd.S16x16, Simd.interleaveHigh(one, two))
+                return {Simd.mulAddPairs(low, low), Simd.mulAddPairs(high, high)}
             }
 
-            let flat     = shift ? (sum + (1_u32 << (shift - 1))) >> shift : sum
-            let energy   = (shift ? (squares + (1_u32 << (2 * shift - 1))) >> (2 * shift) : squares) * Count
-            let variance = energy > flat * flat ? energy - flat * flat : 0_u32
-            let level    = cast(u32, min((cast(u64, variance) * scale + (1_u64 << 19)) >> 20, 255_u64))
-            let detail   = level == 255 ? 256_u32 : (level ? (level * 256 + level / 2) / (level + 1) : 1_u32)
-            let at       = row * PaddedStride + column
-            scratch.scales.buffer[at]  = cast(s32, detail)
-            scratch.offsets.buffer[at] = cast(s32, ((256 - detail) * sum * Share + 2048) >> 12)
+            let zero  = load(top + column, 0)
+            let one   = load(top + column, 1)
+            let two   = load(top + column, 2)
+            let first = square(zero, one)
+            var total = zero + one + two
+            var low, high: Simd.S32x8
+            #static if Wide
+            {
+                let three  = load(top + column, 3)
+                let four   = load(top + column, 4)
+                let second = square(two, three)
+                let third  = square(four, Simd.splatWide(0_s16))
+                total += three + four
+                low   = first.low + second.low + third.low
+                high  = first.high + second.high + third.high
+            }
+            else
+            {
+                let second = square(two, Simd.splatWide(0_s16))
+                low  = first.low + second.low
+                high = first.high + second.high
+            }
+
+            // The halves of both sums hold lanes 0 to 3 with 8 to 11, then 4 to 7 with 12 to 15.
+            let sums    = scratch.sums.buffer + column
+            let squares = scratch.squares.buffer + column
+            Simd.store(sums, Simd.widen(Simd.lowHalf(total)))
+            Simd.store(sums + 8, Simd.widen(Simd.highHalf(total)))
+            Simd.store(squares, Simd.join(Simd.lowHalf(low), Simd.lowHalf(high)))
+            Simd.store(squares + 8, Simd.join(Simd.highHalf(low), Simd.highHalf(high)))
+            column += 16
         }
+
+        column = 0
+        while column < width + 2
+        {
+            #[Swag.Inline]
+            func add(values: [*] const s32)->Simd.U32x8
+            {
+                var sum = Simd.loadWide(values) + Simd.loadWide(values + 1) + Simd.loadWide(values + 2)
+                #static if Wide
+                {
+                    sum += Simd.loadWide(values + 3) + Simd.loadWide(values + 4)
+                }
+
+                return cast #bit(Simd.U32x8, sum)
+            }
+
+            let sum  = add(scratch.sums.buffer + column)
+            var flat = sum
+            var mean = add(scratch.squares.buffer + column)
+            if shift
+            {
+                flat = (flat + (1_u32 << (shift - 1))) >> shift
+                mean = (mean + (1_u32 << (2 * shift - 1))) >> (2 * shift)
+            }
+
+            let energy   = mean * Count
+            let square   = flat * flat
+            let variance = max(energy, square) - square
+            let level    = min((variance * scale + (1_u32 << 19)) >> 20, Simd.splatWide(255_u32))
+            let share    = Simd.gather(GuidedShares.buffer, level)
+            let rest     = cast #bit(Simd.U32x8, Simd.splatWide(256_s32) - share)
+            let at       = row * PaddedStride + column
+            Simd.store(scratch.scales.buffer + at, share)
+            Simd.store(scratch.offsets.buffer + at, cast #bit(Simd.S32x8, (rest * sum * Share + 2048) >> 12))
+            column += 8
+        }
+
+        row += Wide ? 2 : 1
     }
 
     for row in height
     {
-        for column in width
+        var column = 0_u32
+        while column < width
         {
-            let at      = row * PaddedStride + column + PaddedStride + 1
-            let scales  = scratch.scales.buffer + at
-            let offsets = scratch.offsets.buffer + at
+            // Weighs a row of values: the middle one, then those beside it.
+            #[Swag.Inline]
+            func sides(values: [*] const s32)->Simd.S32x8 => Simd.loadWide(values - 1) + Simd.loadWide(values + 1)
 
             #[Swag.Inline]
-            func line(values: [*] const s32, middle, side: s32)->s32 => values[0] * middle + ((values - 1)[0] + values[1]) * side
-
-            var a, b: s32
-            var bits = 9_u32
-            #static if Wide
+            func gather(values: [*] const s32, odd: bool)->Simd.S32x8
             {
-                if row & 1
+                #static if Wide
                 {
-                    a    = line(scales, 6, 5)
-                    b    = line(offsets, 6, 5)
-                    bits = 8
+                    if odd
+                    {
+                        return Simd.loadWide(values) * 6 + sides(values) * 5
+                    }
+
+                    let above = values - PaddedStride
+                    let below = values + PaddedStride
+                    return (Simd.loadWide(above) + Simd.loadWide(below)) * 6 + (sides(above) + sides(below)) * 5
                 }
                 else
                 {
-                    a = line(scales - PaddedStride, 6, 5) + line(scales + PaddedStride, 6, 5)
-                    b = line(offsets - PaddedStride, 6, 5) + line(offsets + PaddedStride, 6, 5)
+                    discard odd
+                    let above   = values - PaddedStride
+                    let below   = values + PaddedStride
+                    let corners = sides(above) + sides(below)
+                    let cross   = sides(values) + Simd.loadWide(values) + Simd.loadWide(above) + Simd.loadWide(below)
+                    return ((corners + cross) << 2) - corners
                 }
             }
-            else
-            {
-                a = line(scales, 4, 4) + line(scales - PaddedStride, 4, 3) + line(scales + PaddedStride, 4, 3)
-                b = line(offsets, 4, 4) + line(offsets - PaddedStride, 4, 3) + line(offsets + PaddedStride, 4, 3)
-            }
 
-            output[row * MaxUnitWidth + column] = roundShift(a * samples[row * PaddedStride + column] + b, bits)
+            let odd    = Wide and (row & 1) != 0
+            let at     = row * PaddedStride + column + PaddedStride + 1
+            let bits   = odd ? 8_u32 : 9_u32
+            let sample = Simd.widen(Simd.lowHalf(loadLanes!{T}(samples + row * PaddedStride + column, 8)))
+            let value  = gather(scratch.scales.buffer + at, odd) * sample + gather(scratch.offsets.buffer + at, odd)
+            Simd.store(output + row * MaxUnitWidth + column, (value + (1_s32 << (bits - 1))) >> bits)
+            column += 8
         }
     }
 }
@@ -238,15 +361,27 @@ func restoreGuided!{T}(destination: [*] T, stride: u32, stripe: *const Restorati
         smoothGuided!{T, false}(narrow, samples, stripe.width, stripe.height, GuidedSets[set, 3], bitDepth, scratch)
     }
 
+    #[Swag.Inline]
+    func weigh(samples: Simd.S32x8, wide, narrow: [*] const s32, hasWide, hasNarrow: bool, firstWeight, secondWeight, lastWeight: s32)->Simd.S32x8
+    {
+        let sample = samples << 4
+        let first  = hasWide ? Simd.loadWide(wide) : sample
+        let last   = hasNarrow ? Simd.loadWide(narrow) : sample
+        return (sample * secondWeight + first * firstWeight + last * lastWeight + 1024) >> 11
+    }
+
     for row in stripe.height
     {
-        let line = destination + cast(u64, row) * stride
-        for column in stripe.width
+        let line   = destination + cast(u64, row) * stride
+        var column = 0_u32
+        while column < stripe.width
         {
-            let at     = row * MaxUnitWidth + column
-            let sample = cast(s32, samples[row * PaddedStride + column]) << 4
-            let sum    = secondWeight * sample + firstWeight * (hasWide ? wide[at] : sample) + lastWeight * (hasNarrow ? narrow[at] : sample)
-            line[column] = cast(T, clamp((sum + 1024) >> 11, 0, maximum))
+            let at    = row * MaxUnitWidth + column
+            let known = loadLanes!{T}(samples + row * PaddedStride + column, 16)
+            let low   = weigh(Simd.widen(Simd.lowHalf(known)), wide + at, narrow + at, hasWide, hasNarrow, firstWeight, secondWeight, lastWeight)
+            let high  = weigh(Simd.widen(Simd.highHalf(known)), wide + at + 8, narrow + at + 8, hasWide, hasNarrow, firstWeight, secondWeight, lastWeight)
+            storeSome!{T}(line + column, limitLanes!{T}(Simd.join(Simd.packSigned(low), Simd.packSigned(high)), maximum), stripe.width - column)
+            column += 16
         }
     }
 }

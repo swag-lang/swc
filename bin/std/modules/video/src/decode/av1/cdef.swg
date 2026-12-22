@@ -25,55 +25,60 @@ enum BlockSides: u8
 // Measures an eight by eight block of luma.
 func findDirection!{T}(samples: [*] const T, stride, bitDepth: u32)->BlockDirection
 {
-    // 840 divided by the number of samples on a line.
-    const Shares: [9] u32 = [0, 840, 420, 280, 210, 168, 140, 120, 105]
-    var sums: [8, 15] s32
+    // The sums of a direction and of the one across it lie in both halves of a vector. Each row adds
+    // itself, or the sums of its pairs, at the place its lines have reached: backwards for those that
+    // rise to the left.
+    const Backwards: Simd.U16x8 = [7, 6, 5, 4, 3, 2, 1, 0]
+    const Swapped:   Simd.U16x8 = [3, 2, 1, 0, 7, 6, 5, 4]
+    var whole: [2, 24] s16
+    var pairs: [4, 16] s16
+    var down  = Simd.splat(0_s16)
+    var costs: [8] u32
+    var level = 0_u32
     for row in 8_u32
     {
-        for column in 8_u32
+        #[Swag.Inline]
+        func add(sums: [*] s16, values: Simd.S16x8)
         {
-            let value = (cast(s32, samples[cast(u64, row) * stride + column]) >> (bitDepth - 8)) - 128
-            sums[0, row + column]         += value
-            sums[1, row + column / 2]     += value
-            sums[2, row]                  += value
-            sums[3, 3 + row - column / 2] += value
-            sums[4, 7 + row - column]     += value
-            sums[5, 3 + column - row / 2] += value
-            sums[6, column]               += value
-            sums[7, row / 2 + column]     += value
+            Simd.store(sums, Simd.load(sums) + values)
         }
+
+        let line     = samples + cast(u64, row) * stride
+        let values   = (Simd.lowHalf(loadLanes!{T}(line, 8)) >> (bitDepth - 8)) - 128
+        let reversed = Simd.permute(values, Backwards)
+        let sums     = Simd.mulAddPairs(values, Simd.splat(1_s16))
+        let two      = Simd.packSigned(sums, Simd.splat(0_s32))
+        let back     = Simd.permute(two, Swapped)
+        down += values
+        add(whole.buffer + row, values)
+        add(whole.buffer + 24 + row, reversed)
+        add(pairs.buffer + row, two)
+        add(pairs.buffer + 16 + row, back)
+        add(pairs.buffer + 32 + 3 - row / 2, values)
+        add(pairs.buffer + 48 + row / 2, values)
+        let total = Simd.sum(sums)
+        level += cast(u32, total * total)
     }
+
+    // 840 divided by the number of samples on each line.
+    const Whole:   [2] Simd.S32x8 = [[840, 420, 280, 210, 168, 140, 120, 105], [120, 140, 168, 210, 280, 420, 840, 0]]
+    const Partial: [2] Simd.S32x8 = [[420, 210, 140, 105, 105, 105, 105, 105], [140, 210, 420, 0, 0, 0, 0, 0]]
 
     #[Swag.Inline]
-    func square(value: s32)->u32 => cast(u32, value * value)
-
-    var costs: [8] u32
-    for index in 8_u32
+    func weigh(sums: [*] const s16, shares: [2] Simd.S32x8)->u32
     {
-        costs[2] += square(sums[2, index]) * Shares[8]
-        costs[6] += square(sums[6, index]) * Shares[8]
+        let low  = Simd.widen(Simd.load(sums))
+        let high = Simd.widen(Simd.load(sums + 8))
+        return cast(u32, Simd.sum(low * low * shares[0] + high * high * shares[1]))
     }
 
-    for index in 7_u32
-    {
-        costs[0] += (square(sums[0, index]) + square(sums[0, 14 - index])) * Shares[index + 1]
-        costs[4] += (square(sums[4, index]) + square(sums[4, 14 - index])) * Shares[index + 1]
-    }
-
-    costs[0] += square(sums[0, 7]) * Shares[8]
-    costs[4] += square(sums[4, 7]) * Shares[8]
+    costs[0] = weigh(whole.buffer, Whole)
+    costs[2] = level * 105
+    costs[4] = weigh(whole.buffer + 24, Whole)
+    costs[6] = cast(u32, Simd.sum(Simd.mulAddPairs(down, down))) * 105
     for half in 4_u32
     {
-        let line = 2 * half + 1
-        for index in 5_u32
-        {
-            costs[line] += square(sums[line, 3 + index]) * Shares[8]
-        }
-
-        for index in 3_u32
-        {
-            costs[line] += (square(sums[line, index]) + square(sums[line, 10 - index])) * Shares[2 * index + 2]
-        }
+        costs[2 * half + 1] = weigh(pairs.buffer + half * 16, Partial)
     }
 
     var best = 0_u32

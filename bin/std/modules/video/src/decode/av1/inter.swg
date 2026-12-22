@@ -580,17 +580,10 @@ private func warpEight(source: [*] const s16, step: u32, position, change: s32)-
         return Simd.mulAddPairs(Simd.join(Simd.load(source + place * step), Simd.load(source + (place + 4) * step)), Simd.widen(cast #bit(Simd.S8x16, taps)))
     }
 
-    #[Swag.Inline]
-    func addTurned(first, second: Simd.S32x8)->Simd.S32x8
-    {
-        let one = cast #bit(Simd.U32x8, first)
-        let two = cast #bit(Simd.U32x8, second)
-        return cast #bit(Simd.S32x8, Simd.interleaveLow(one, two)) + cast #bit(Simd.S32x8, Simd.interleaveHigh(one, two))
-    }
-
-    let even = cast #bit(Simd.U64x4, addTurned(sumPlace(source, step, position, change, 0), sumPlace(source, step, position, change, 1)))
-    let odd  = cast #bit(Simd.U64x4, addTurned(sumPlace(source, step, position, change, 2), sumPlace(source, step, position, change, 3)))
-    return cast #bit(Simd.S32x8, Simd.interleaveLow(even, odd)) + cast #bit(Simd.S32x8, Simd.interleaveHigh(even, odd))
+    return addLaneSums(sumPlace(source, step, position, change, 0),
+                       sumPlace(source, step, position, change, 1),
+                       sumPlace(source, step, position, change, 2),
+                       sumPlace(source, step, position, change, 3))
 }
 
 private func warp!{T, Compound: bool, D}(destination: [*] D, stride: u32, reference: *const ReferencePlane, model: *const WarpModel, column, row, width, height, subsamplingX, subsamplingY, bitDepth: u32)

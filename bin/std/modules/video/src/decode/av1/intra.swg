@@ -47,15 +47,17 @@ struct IntraBlock
     smoothNeighbour: bool     // The block above or the one on the left uses a smooth mode.
 }
 
-// Samples before the corner of an edge and after its end, that wide loads may touch.
+// Samples before the corner of an edge and after its end, that whole vectors may touch.
 private const EdgeMargin = 16_u32
+private const EdgeEnd    = 96_u32
 
 // The two edges of a block, whose entry `EdgeMargin` is the first sample beside the block and the one
 // before it the corner. The storage holds words for deep samples and bytes otherwise.
 struct IntraScratch
 {
-    above: [EdgeMargin + 128 + 48] u16
-    left:  [EdgeMargin + 128 + 48] u16
+    above:  [EdgeMargin + 128 + EdgeEnd] u16
+    left:   [EdgeMargin + 128 + EdgeEnd] u16
+    turned: [64 * 64] u16     // A block whose rows and columns are exchanged.
 }
 
 // Collects both edges of a block. Missing samples repeat the nearest known one, or a neutral value.
@@ -149,47 +151,65 @@ private func predictDc!{T}(destination: [*] T, stride: u32, above, left: [*] con
 
 private func predictPaeth!{T}(destination: [*] T, stride: u32, above, left: [*] const T, width, height: u32)
 {
-    let corner = cast(s32, (above - 1)[0])
-    for row in height
+    let corner = Simd.splatWide(cast(s16, (above - 1)[0]))
+    let count  = min(width, 16_u32)
+    var column = 0_u32
+    while column < width
     {
-        let line = destination + cast(u64, row) * stride
-        let side = cast(s32, left[row])
-        for column in width
+        let tops   = loadLanes!{T}(above + column, count)
+        let toSide = abs(tops - corner)
+        for row in height
         {
-            let top        = cast(s32, above[column])
-            let toSide     = abs(top - corner)
-            let toTop      = abs(side - corner)
-            let toCorner   = abs(top + side - 2 * corner)
-            let fromSide   = toSide <= toTop and toSide <= toCorner
-            let fromBeside = toTop <= toCorner ? top : corner
-            line[column] = cast(T, fromSide ? side : fromBeside)
+            let side     = Simd.splatWide(cast(s16, left[row]))
+            let toTop    = abs(side - corner)
+            let toCorner = abs(tops - corner + side - corner)
+            let beside   = Simd.select(toTop <= toCorner, tops, corner)
+            let value    = Simd.select((toSide <= toTop) & (toSide <= toCorner), side, beside)
+            storeLanes!{T}(destination + cast(u64, row) * stride + column, value, count)
         }
+
+        column += 16
     }
 }
 
 private func predictSmooth!{T}(destination: [*] T, stride: u32, above, left: [*] const T, width, height: u32, mode: IntraMode)
 {
-    let across = cast([*] const u8, SmoothWeights.buffer) + width - 4
-    let down   = cast([*] const u8, SmoothWeights.buffer) + height - 4
-    let right  = cast(s32, above[width - 1])
-    let bottom = cast(s32, left[height - 1])
-    for row in height
+    // Each value weighs a sample of the row above and one of the left column, plus what the opposite
+    // sides add, that only changes from a row to the next.
+    let across     = cast([*] const u8, SmoothWeights.buffer) + width - 4
+    let down       = cast([*] const u8, SmoothWeights.buffer) + height - 4
+    let right      = cast(s32, above[width - 1])
+    let bottom     = cast(s32, left[height - 1])
+    let vertical   = mode != .SmoothHorizontal
+    let horizontal = mode != .SmoothVertical
+    let shift      = vertical and horizontal ? 9_u32 : 8_u32
+    let count      = min(width, 16_u32)
+    var column     = 0_u32
+    while column < width
     {
-        let line = destination + cast(u64, row) * stride
-        for column in width
+        let tops  = cast #bit(Simd.U16x16, loadLanes!{T}(above + column, count))
+        let sides = cast #bit(Simd.U16x16, loadLanes!{u8}(across + column, count))
+        let low   = cast #bit(Simd.S16x16, Simd.interleaveLow(tops, sides))
+        let high  = cast #bit(Simd.S16x16, Simd.interleaveHigh(tops, sides))
+        for row in height
         {
-            let vertical   = down[row] * (cast(s32, above[column]) - bottom) + 256 * bottom
-            let horizontal = across[column] * (cast(s32, left[row]) - right) + 256 * right
-            var value: s32
-            switch mode
+            var addend = 1_s32 << (shift - 1)
+            if vertical
             {
-            case .SmoothVertical:   value = (vertical + 128) >> 8
-            case .SmoothHorizontal: value = (horizontal + 128) >> 8
-            default: value = (vertical + horizontal + 256) >> 9
+                addend += bottom * (256 - cast(s32, down[row]))
             }
 
-            line[column] = cast(T, value)
+            if horizontal
+            {
+                addend += right * 256
+            }
+
+            let weights = pairLanes(vertical ? cast(s32, down[row]) : 0_s32, horizontal ? cast(s32, left[row]) - right : 0_s32)
+            let value   = roundLanes(Simd.mulAddPairs(low, weights), Simd.mulAddPairs(high, weights), {addend, shift})
+            storeLanes!{T}(destination + cast(u64, row) * stride + column, value, count)
         }
+
+        column += 16
     }
 }
 
@@ -198,33 +218,46 @@ private func predictRecursive!{T}(destination: [*] T, stride: u32, above, left: 
 {
     let maximum = maximumSample!{T}(bitDepth)
     let taps    = cast([*] const s8, RecursiveTaps.buffer) + mode * 56
+
+    // The taps of two known samples at a time, for the eight samples of a cell.
+    var weights: [4] Simd.S16x16
+    for pair in 4_u32
+    {
+        var words: [16] s16
+        for sample in 8_u32
+        {
+            words[2 * sample]     = taps[sample * 7 + 2 * pair]
+            words[2 * sample + 1] = pair == 3 ? 0_s16 : cast(s16, taps[sample * 7 + 2 * pair + 1])
+        }
+
+        weights[pair] = Simd.loadWide(words.buffer)
+    }
+
     for cell in height / 2
     {
         let line   = destination + cast(u64, cell) * 2 * stride
         let before = cell ? line - stride : above
+
+        // The corner of the first cell of a line lies on the left edge.
+        var corner = cast(s32, cell ? left[cell * 2 - 1] : (above - 1)[0])
+        var beside = cast(s32, left[cell * 2])
+        var under  = cast(s32, left[cell * 2 + 1])
         for group in width / 4
         {
             let column = group * 4
-            var known: [7] s32
-            for index in 5_u32
-            {
-                // The corner of the first cell of a line lies on the left edge.
-                known[index] = index or group or not cell ? (before + column + index - 1)[0] : left[cell * 2 - 1]
-            }
+            let known  = before + column
+            let sums   = Simd.mulAddPairs(pairLanes(corner, known[0]), weights[0]) + Simd.mulAddPairs(pairLanes(known[1], known[2]), weights[1]) +
+                         Simd.mulAddPairs(pairLanes(known[3], beside), weights[2]) + Simd.mulAddPairs(pairLanes(under, 0), weights[3])
 
-            known[5] = group ? line[column - 1] : left[cell * 2]
-            known[6] = group ? line[stride + column - 1] : left[cell * 2 + 1]
-            for sample in 8_u32
-            {
-                var sum = 0_s32
-                for index in 7_u32
-                {
-                    sum += taps[sample * 7 + index] * known[index]
-                }
-
-                let value = cast(s32, roundShiftSymmetric(sum, 4))
-                line[(sample >> 2) * stride + column + (sample & 3)] = cast(T, clamp(value, 0, maximum))
-            }
+            // Negative values round otherwise in the format, but all of them become 0.
+            let words  = Simd.packSigned((sums + 8) >> 4)
+            let values = limitLanes!{T}(Simd.join(words, words), maximum)
+            corner = known[3]
+            let rows = cast #bit(Simd.U64x4, values)
+            storeLanes!{T}(line + column, values, 4)
+            storeLanes!{T}(line + stride + column, cast #bit(Simd.S16x16, Simd.interleaveHigh(rows, rows)), 4)
+            beside = line[column + 3]
+            under  = line[stride + column + 3]
         }
     }
 }
@@ -319,7 +352,7 @@ private func upsampleEdge!{T}(edge: [*] T, count: u32, maximum: s32)
     }
 }
 
-private func predictDirectional!{T}(destination: [*] T, stride: u32, above, left: [*] T, block: *const IntraBlock)
+private func predictDirectional!{T}(destination: [*] T, stride: u32, above, left: [*] T, block: *const IntraBlock, scratch: *IntraScratch)
 {
     const Angles: [9] u8 = [0, 90, 180, 45, 135, 113, 157, 203, 67]
     let width   = 1_u32 << block.widthLog2
@@ -389,66 +422,129 @@ private func predictDirectional!{T}(destination: [*] T, stride: u32, above, left
         }
     }
 
-    #[Swag.Inline]
-    func between(edge: [*] const T, base, position: s32)->T
-    {
-        let weight = cast(u32, (position >> 1) & 31)
-        let first  = cast(u32, (edge + base)[0])
-        let second = cast(u32, (edge + base + 1)[0])
-        return cast(T, (first * (32 - weight) + second * weight + 16) >> 5)
-    }
-
     if angle < 90
     {
-        let slope = cast(s32, DirectionSlopes[angle])
-        let last  = cast(s32, (sides - 1) << upsampleAbove)
-        for row in height
-        {
-            let line     = destination + cast(u64, row) * stride
-            let position = cast(s32, row + 1) * slope
-            for column in width
-            {
-                let base = (position >> cast(u8, 6 - upsampleAbove)) + cast(s32, column << upsampleAbove)
-                line[column] = base < last ? between(above, base, position << cast(u8, upsampleAbove)) : above[last]
-            }
-        }
+        predictPastEdge!{T}(destination, stride, above, DirectionSlopes[angle], (sides - 1) << upsampleAbove, width, height, upsampleAbove)
+        return
     }
-    else if angle < 180
-    {
-        let slopeX = cast(s32, DirectionSlopes[180 - angle])
-        let slopeY = cast(s32, DirectionSlopes[angle - 90])
-        for row in height
-        {
-            let line = destination + cast(u64, row) * stride
-            for column in width
-            {
-                let position = cast(s32, column << 6) - cast(s32, row + 1) * slopeX
-                let base     = position >> cast(u8, 6 - upsampleAbove)
-                if base >= -(1_s32 << upsampleAbove)
-                {
-                    line[column] = between(above, base, position << cast(u8, upsampleAbove))
-                    continue
-                }
 
-                let side = cast(s32, row << 6) - cast(s32, column + 1) * slopeY
-                line[column] = between(left, side >> cast(u8, 6 - upsampleLeft), side << cast(u8, upsampleLeft))
-            }
+    let turned = cast([*] T, scratch.turned.buffer)
+    if angle > 180
+    {
+        predictPastEdge!{T}(turned, 64, left, DirectionSlopes[270 - angle], (sides - 1) << upsampleLeft, height, width, upsampleLeft)
+        turnBlock!{T}(destination, stride, turned, width, height)
+        return
+    }
+
+    // The columns that follow the left edge first, then what each row takes from the one above.
+    let slopeX  = cast(s32, DirectionSlopes[180 - angle])
+    let slopeY  = cast(s32, DirectionSlopes[angle - 90])
+    let beside  = min(cast(u32, (cast(s32, height) * slopeX + 63) >> 6), width)
+    let lines   = min(height, 16_u32)
+    let columns = min(width, 16_u32)
+    for column in beside
+    {
+        let side  = -cast(s32, column + 1) * slopeY
+        let base  = side >> 6
+        var start = cast(u32, max(-1 - base, 0)) & ~(lines - 1)
+        while start < height
+        {
+            let place = (side >> cast(u8, 6 - upsampleLeft)) + cast(s32, start << upsampleLeft)
+            storeLanes!{T}(turned + column * 64 + start, betweenSamples!{T}(left + place, side << cast(u8, upsampleLeft), upsampleLeft != 0), lines)
+            start += lines
         }
     }
-    else
+
+    turnBlock!{T}(destination, stride, turned, (beside + 3) & ~3_u32, height)
+    const Places: Simd.S16x16 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    for row in height
     {
-        // Past the end of the edge its last sample goes on, like the filler that follows it.
-        let slope = cast(s32, DirectionSlopes[270 - angle])
-        let last  = cast(s32, (sides - 1) << upsampleLeft)
-        for column in width
+        let line     = destination + cast(u64, row) * stride
+        let position = -cast(s32, row + 1) * slopeX
+        let known    = cast(u32, max(-1 - (position >> 6), 0))     // The first column the row above serves.
+        var column   = known & ~(columns - 1)
+        while column < width
         {
-            let position = cast(s32, column + 1) * slope
-            for row in height
+            let base  = (position >> cast(u8, 6 - upsampleAbove)) + cast(s32, column << upsampleAbove)
+            var value = betweenSamples!{T}(above + base, position << cast(u8, upsampleAbove), upsampleAbove != 0)
+            if column < known
             {
-                let base = (position >> cast(u8, 6 - upsampleLeft)) + cast(s32, row << upsampleLeft)
-                destination[cast(u64, row) * stride + column] = base < last ? between(left, base, position << cast(u8, upsampleLeft)) : left[last]
+                value = Simd.select(Places < Simd.splatWide(cast(s16, known - column)), loadLanes!{T}(line + column, columns), value)
+            }
+
+            storeLanes!{T}(line + column, value, columns)
+            column += columns
+        }
+    }
+}
+
+// Up to sixteen values between the samples of an edge from `edge` on and their next ones, by the
+// fraction in the low bits of `position`. An edge of twice the resolution gives eight, two samples apart.
+#[Swag.Inline]
+private func betweenSamples!{T}(edge: [*] const T, position: s32, upsampled: bool)->Simd.S16x16
+{
+    let weight = (position >> 1) & 31
+    let first  = loadLanes!{T}(edge, 16)
+    if upsampled
+    {
+        let words = Simd.packSigned((Simd.mulAddPairs(first, pairLanes(32 - weight, weight)) + 16) >> 5)
+        return Simd.join(words, words)
+    }
+
+    return first + Swag.vecMulRoundQ15(loadLanes!{T}(edge + 1, 16) - first, Simd.splatWide(cast(s16, weight << 10)))
+}
+
+// Predicts the rows of a block that follow one edge, which goes on past its entry `last` with that value.
+private func predictPastEdge!{T}(destination: [*] T, stride: u32, edge: [*] T, slope, last, width, height, upsample: u32)
+{
+    fillSamples!{T}(edge + last + 1, edge[last], 82)
+    let count = min(width, 16_u32)
+    for row in height
+    {
+        let line     = destination + cast(u64, row) * stride
+        let position = (row + 1) * slope
+        let base     = position >> (6 - upsample)
+        if base >= last
+        {
+            fillSamples!{T}(line, edge[last], width)
+            continue
+        }
+
+        var column = 0_u32
+        while column < width
+        {
+            storeLanes!{T}(line + column, betweenSamples!{T}(edge + base + (column << upsample), cast(s32, position << upsample), upsample != 0), count)
+            column += 16
+        }
+    }
+}
+
+// Copies a block of `width` by `height` samples from its rows of 64 columns, exchanging both.
+private func turnBlock!{T}(destination: [*] T, stride: u32, turned: [*] const T, width, height: u32)
+{
+    let across = min(width, 8_u32)
+    let down   = min(height, 8_u32)
+    var column = 0_u32
+    while column < width
+    {
+        let count = min(width - column, across)
+        for group in height / down
+        {
+            var lines: [8] Simd.U16x8
+            for index in count
+            {
+                lines[index] = cast #bit(Simd.U16x8, Simd.lowHalf(loadLanes!{T}(turned + (column + index) * 64 + group * down, down)))
+            }
+
+            Simd.transpose8x8(ref lines)
+            for index in down
+            {
+                let words = cast #bit(Simd.S16x8, lines[index])
+                storeLanes!{T}(destination + cast(u64, group * down + index) * stride + column, Simd.join(words, words), count)
             }
         }
+
+        column += across
     }
 }
 
@@ -475,7 +571,7 @@ func predictIntra!{T}(plane: [*] T, stride: u32, block: *const IntraBlock, scrat
     case .Dc:    predictDc!{T}(destination, stride, above, left, block)
     case .Paeth: predictPaeth!{T}(destination, stride, above, left, width, height)
     case .Smooth, .SmoothVertical, .SmoothHorizontal: predictSmooth!{T}(destination, stride, above, left, width, height, block.mode)
-    default:     predictDirectional!{T}(destination, stride, above, left, block)
+    default:     predictDirectional!{T}(destination, stride, above, left, block, scratch)
     }
 }
 
@@ -488,63 +584,119 @@ struct LumaDetail
 // Gathers the detail of the luma block that covers a chroma block of `width` by `height` samples.
 //
 // `luma` addresses the first luma sample of the block. `knownWidth` and `knownHeight` count the luma
-// samples decoded from there, at least one chroma sample each way; the last ones repeat beyond.
+// samples decoded from there, in whole 4x4 units; the last ones repeat beyond.
 func gatherLumaDetail!{T}(detail: *LumaDetail, luma: [*] const T, lumaStride, knownWidth, knownHeight, width, height, subsamplingX, subsamplingY: u32)
 {
-    let lastColumn = max(knownWidth, 1_u32 << subsamplingX) - (1_u32 << subsamplingX)
-    let lastRow    = max(knownHeight, 1_u32 << subsamplingY) - (1_u32 << subsamplingY)
-    let shift      = 3 - subsamplingX - subsamplingY
-    var sum        = 0_u32
+    let columns = clamp(knownWidth >> subsamplingX, 1_u32, width)
+    let rows    = clamp(knownHeight >> subsamplingY, 1_u32, height)
+    let shift   = 3 - subsamplingX - subsamplingY
+    let count   = min(width, 16_u32)
+    let ones    = Simd.splatWide(1_s16)
+    let share   = Simd.splatWide(cast(s16, 1_s32 << shift))
+    var total   = Simd.splatWide(0_s32)
     for row in height
     {
-        let first  = luma + cast(u64, min(row << subsamplingY, lastRow)) * lumaStride
-        let second = first + (subsamplingY ? lumaStride : 0_u32)
-        for column in width
+        let output = detail.values.buffer + row * 32
+        if row < rows
         {
-            let at    = min(column << subsamplingX, lastColumn)
-            var value = cast(u32, first[at])
-            if subsamplingX
+            let first  = luma + cast(u64, row << subsamplingY) * lumaStride
+            let second = first + lumaStride
+            var column = 0_u32
+            while column < columns
             {
-                value += first[at + 1]
-            }
-
-            if subsamplingY
-            {
-                value += second[at]
-                if subsamplingX
+                if columns - column < 4 or not subsamplingX and columns - column < count
                 {
-                    value += second[at + 1]
+                    // The rest of a block that ends within a vector.
+                    let at    = column << subsamplingX
+                    var value = cast(u32, first[at]) + (subsamplingX ? cast(u32, first[at + 1]) : 0_u32)
+                    if subsamplingY
+                    {
+                        value += cast(u32, second[at]) + (subsamplingX ? cast(u32, second[at + 1]) : 0_u32)
+                    }
+
+                    output[column] = cast(s16, value << shift)
+                    column         += 1
+                    continue
                 }
+
+                if not subsamplingX
+                {
+                    var value = loadLanes!{T}(first + column, count)
+                    if subsamplingY
+                    {
+                        value += loadLanes!{T}(second + column, count)
+                    }
+
+                    storeLanes!{s16}(output + column, value << shift, count)
+                    column += count
+                    continue
+                }
+
+                let part  = columns - column >= 8 ? 8_u32 : 4_u32
+                var value = loadLanes!{T}(first + 2 * column, 2 * part)
+                if subsamplingY
+                {
+                    value += loadLanes!{T}(second + 2 * column, 2 * part)
+                }
+
+                let words = Simd.packSigned(Simd.mulAddPairs(value, share))
+                storeLanes!{s16}(output + column, Simd.join(words, words), part)
+                column += part
             }
 
-            value <<= cast(u8, shift)
-            sum   += value
-            detail.values.buffer[row * 32 + column] = cast(s16, value)
+            for index in columns until width
+            {
+                output[index] = output[columns - 1]
+            }
+        }
+        else
+        {
+            Memory.copy(output, output - 32, width * #sizeof(s16))
+        }
+
+        var column = 0_u32
+        while column < width
+        {
+            let known = count == 4 ? Simd.join(Simd.lowHalf(loadLanes!{s16}(output, 4)) & FirstFour, Simd.splat(0_s16)) : loadLanes!{s16}(output + column, count)
+            total  += Simd.mulAddPairs(known, ones)
+            column += 16
         }
     }
 
-    let count   = width * height
-    let average = cast(s16, (sum + count / 2) / count)
+    let area    = width * height
+    let average = Simd.splatWide(cast(s16, (cast(u32, Simd.sum(total)) + area / 2) / area))
     for row in height
     {
-        for column in width
+        let line = detail.values.buffer + row * 32
+        for half in (width + 15) / 16
         {
-            detail.values.buffer[row * 32 + column] -= average
+            Simd.store(line + half * 16, Simd.loadWide(line + half * 16) - average)
         }
     }
 }
 
+private const FirstFour: Simd.S16x8 = [-1, -1, -1, -1, 0, 0, 0, 0]
+
 // Adds the luma detail, scaled by `alpha` eighths, to a chroma block that holds its `Dc` prediction.
 func addChromaFromLuma!{T}(destination: [*] T, stride: u32, detail: *const LumaDetail, width, height: u32, alpha: s32, bitDepth: u32)
 {
+    // The product rounds away from zero, so the magnitudes go through and the sign comes back.
     let maximum = maximumSample!{T}(bitDepth)
+    let scale   = Simd.splatWide(cast(s16, abs(alpha) << 9))
+    let turned  = Simd.splatWide(alpha < 0 ? -1_s16 : 0_s16)
+    let count   = min(width, 16_u32)
     for row in height
     {
-        let line = destination + cast(u64, row) * stride
-        for column in width
+        let line   = destination + cast(u64, row) * stride
+        let values = detail.values.buffer + row * 32
+        var column = 0_u32
+        while column < width
         {
-            let scaled = cast(s32, roundShiftSymmetric(alpha * cast(s32, detail.values.buffer[row * 32 + column]), 6))
-            line[column] = cast(T, clamp(cast(s32, line[column]) + scaled, 0, maximum))
+            let value  = Simd.loadWide(values + column)
+            let sign   = (value >> 15) ^ turned
+            let scaled = (Swag.vecMulRoundQ15(abs(value), scale) ^ sign) - sign
+            storeLanes!{T}(line + column, limitLanes!{T}(loadLanes!{T}(line + column, count) + scaled, maximum), count)
+            column += 16
         }
     }
 }

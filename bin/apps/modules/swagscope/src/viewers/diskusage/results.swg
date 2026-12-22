@@ -67,6 +67,7 @@ impl Panel
             .filesList.setFocusedIndex(row.value, ensureVisible: .request.query.reveal)
             .filesList.selectLine(row.value)
         }
+
         .filesList.updateFlags(add: .projected.mode == .Tree ? .ReserveExpandMargin : .None,
                                remove: .projected.mode == .Tree ? .None : .ReserveExpandMargin)
         .filesList.listView.invalidate()

@@ -120,18 +120,18 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 - Done when: French framed snapshots show localized page units with the existing strip, stage,
   and reading-line layout.
 
-### app.scope.024 — Search for files below the current Explorer folder
+### app.scope.024 — Extend the search below a folder to the listings it cannot walk
 
-- Evidence: in the extracted libjpeg-turbo 3.1.1 release, querying `jconfig` at the root shows
-  `0 of 17 items` in Scope Release (`f35a4760d0`). Thunar 4.20.2 shows `jconfig.h.in`,
-  `jconfig.txt` and `jconfigint.h.in` with `src` as their location. Scope shows those same
-  three files when the query runs inside `src`. [libjpeg-turbo 3.1.1](https://github.com/libjpeg-turbo/libjpeg-turbo/releases/tag/3.1.1)
-- Next: add an explicit current-folder versus descendants scope and stream local name/path
-  matches into a virtual list with their relative locations. Apply the existing privacy policy
-  and define link and mount traversal.
-- Done when: users can locate and reveal matching files below the folder, abort an unfinished
-  traversal, and see skipped or unreadable locations. Opening or leaving a result keeps the
-  previous folder and scroll position available.
+- Evidence: Search Below walks a folder of the file system off the GUI thread, streams its
+  matches with their relative locations, records the links, mounts, hidden and unreadable places
+  it leaves out, and stops at 10,000 matches or 2,000,000 items. It is withheld inside an archive,
+  in the File Store and in Places. The Linux traversal has functional coverage, including a
+  symbolic link loop and a mount.
+- Next: walk archive members and File Store folders behind the same scope, and qualify junctions,
+  mounted volumes and cloud placeholders on native Windows. Measure a cold walk of a large local
+  folder and of a network share.
+- Done when: the same query works below every kind of folder Scope lists, and Windows reparse
+  points follow the stated traversal rules.
 - Related: app.scope.viewers.004, app.scope.viewers.015, app.scope.files.004
 
 ### app.scope.025 — Explain unresolved files when restoring a saved scene
@@ -166,17 +166,6 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   each supported host, and successful actions remain quiet.
 - Related: platform.portability.015
 
-### app.scope.028 — Compose Explorer filters across file facts
-
-- Evidence: Explorer now supports selecting several file kinds together, alongside its bounded
-  filename query. The same field now accepts `ext:`, `size:` and `modified:` criteria. They
-  compose with each other and the filename and kind filters; the whole query can be cleared from
-  its header chip.
-- Next: expose each active file-fact criterion as its own removable chip while preserving the name
-  query and the other criteria. Keep the recursive search scope as a separate choice.
-- Done when: users can clear each criterion independently, the visible count and empty state
-  reflect the combined result, and changing filters never opens or changes a file.
-- Related: app.scope.024
 ### app.scope.029 — Fill the remaining Explorer specimens from cheap reads
 
 - Evidence: a tile without a picture now draws `FileTile.Specimen`, filled by `probeEntry` in
@@ -243,35 +232,24 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 - Done when: a photo folder reads as a contact sheet, the captions come back on hover and with the
   existing captions option, and other folders are unchanged.
 
-### app.scope.036 — Finish the Explorer view menu and hidden items
-
-- Evidence: the view menu labels now use title case and Ctrl 1 to 5 choose the modes, but hidden
-  files are always listed like the others, and an empty filtered folder only says it is empty.
-- Next: a Hidden Items option, off by default, that lists hidden and dot files faded when on; under
-  an empty filter result, two quiet actions: Search below (app.scope.024) and Clear filter. Check
-  that Refresh and Pin read in the text color, the Arc kept for the chosen row only.
-- Done when: hidden items follow the option in every mode and archive listings, and an empty
-  filter result offers both ways out.
-- Related: app.scope.024, app.scope.028
-
 ### app.scope.039 — Finish file stepping across reader scenes
 
 - Evidence: a reader cell uses one sequence and a separate requested cursor. Linux journeys
   exercise the mixed readers, linked Explorer filtering and keyboard focus, and superseded
   requests across cells. A filtered archive journey opens its members in order and returns to
   the last member. The missing-file and loading-progress states have focused regressions.
-  The descendant-result test supplies rows directly because Explorer has no recursive search.
+  Results found below a folder are stepped through in their order, and closing the reader
+  returns to them.
 - Next: verify the native Windows shortcut routing with a reader, the lens, a focused text
   field and fullscreen, then review the reader and loading goldens on that host. Qualify the
   file-step commands over the MCP transport. Measure controlled cold and warm time from the
   command to first presentable content by format.
-  Rerun the file-order and return-to-listing cases against real recursive results after
-  app.scope.024. Preserve the source listing when a tab suspends a reader opened in its
+  Preserve the source listing when a tab suspends a reader opened in its
   Explorer cell, including an archive member's logical path.
 - Done when: both native hosts show the same order, availability and focus across input
   routes, the reader resumes with its source listing, and first-presentation timings are
   reproducible by format.
-- Related: app.scope.024, app.scope.033
+- Related: app.scope.033
 
 ### app.scope.040 — Install, inspect and remove local models
 

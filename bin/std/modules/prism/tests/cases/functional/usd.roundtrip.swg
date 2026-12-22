@@ -292,7 +292,7 @@ func track(scene: Scene, node: u32, path: AnimationPath)->*const AnimationSample
 {
     Swag.require(scene.animations.count == 1)
     let clip = ref scene.animations[0]
-    for ref channel in clip.channels where channel.node == node and channel.path == path
+    for ref channel in clip.channels where channel.target == node and channel.path == path
     {
         return ref clip.samplers[channel.sampler]
     }

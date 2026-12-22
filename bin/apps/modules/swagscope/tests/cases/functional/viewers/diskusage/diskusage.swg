@@ -459,7 +459,8 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     host.setup(1_100, 760)
     defer host.shutdown()
     registerAppStrings(ref host.app.resources)
-    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    let workspace = ViewerWorkspace.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    let window    = workspace.primary
     Swag.require(window.openLocationViewer("diskusage", [root]))
     let panel  = assume cast(*Panel, window.locationView.view)
     let finish = Time.monotonicMicroseconds() + 10_000_000
@@ -550,10 +551,10 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     {
         if let menu = host.capturedPopupMenu() where not chosen
         {
-            Swag.require(menu.items[0]!.id == ViewerCommands.OpenPlace)
+            Swag.require(menu.items[0]!.id == TabCommands.OpenItem)
             for item in menu.items
             {
-                Swag.require(item!.id != "scope.location.openDiskusage")
+                Swag.require(item!.id != "scope.location.openDiskusage" and item.id != ViewerCommands.OpenPlace)
             }
 
             chosen = true

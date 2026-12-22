@@ -220,10 +220,21 @@ struct SkinEntry
     skeleton: u32 = Missing
 }
 
+struct AnimationPointerEntry
+{
+    pointer: String
+}
+
+struct ChannelTargetExtensions
+{
+    KHR_animation_pointer: AnimationPointerEntry
+}
+
 struct ChannelTargetEntry
 {
-    node: u32 = Missing
-    path: String
+    node:       u32 = Missing
+    path:       String
+    extensions: ChannelTargetExtensions
 }
 
 struct ChannelEntry

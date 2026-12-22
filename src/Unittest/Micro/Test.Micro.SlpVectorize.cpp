@@ -1317,6 +1317,39 @@ SWC_TEST_BEGIN(SlpVectorize_MultipleBlocks_PreservesSnapshotAndFreshRegisters)
 }
 SWC_TEST_END()
 
+// Indexed loads and stores of 32-bit lanes pack together. A load whose address wraps to
+// 32 bits does not name the neighbouring element, and keeps the lanes apart.
+SWC_TEST_BEGIN(SlpVectorize_IndexedLoadsPackDwordLanes)
+{
+    for (const bool wraps : {false, true})
+    {
+        MicroBuilder   builder(ctx);
+        X64Encoder     encoder(ctx);
+        MicroSsaState  ssa;
+        const MicroReg base  = MicroReg::virtualIntReg(1);
+        const MicroReg index = MicroReg::virtualIntReg(2);
+        builder.emitLoadRegReg(base, MicroReg::intReg(1), MicroOpBits::B64);
+        builder.emitLoadRegReg(index, MicroReg::intReg(2), MicroOpBits::B64);
+        for (uint32_t lane = 0; lane < 4; ++lane)
+        {
+            const MicroReg value = MicroReg::virtualIntReg(10 + lane);
+            builder.emitLoadAmcRegMem(value, MicroOpBits::B32, base, index, 4, lane * 4, wraps && lane == 2 ? MicroOpBits::B32 : MicroOpBits::B64);
+            builder.emitOpBinaryRegImm(value, ApInt(5, 32), MicroOp::Add, MicroOpBits::B32);
+            builder.emitLoadAmcMemReg(base, index, 4, lane * 4, MicroOpBits::B64, value, MicroOpBits::B32);
+        }
+        // The compare of the loop the lanes come from replaces the flags of the last sum.
+        builder.emitCmpRegImm(index, ApInt(64, 64), MicroOpBits::B64);
+        builder.emitRet();
+        SWC_RESULT(runSlpPass(builder, ssa, encoder));
+        const uint32_t packed  = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::StoreVecMemReg);
+        const uint32_t scalars = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAmcMemReg);
+        if (packed != (wraps ? 0u : 1u) || scalars != (wraps ? 4u : 0u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(SlpVectorize_IndexedReadModifyWriteProofs)
 {
     for (uint32_t variant = 0; variant < 5; ++variant)

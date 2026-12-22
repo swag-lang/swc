@@ -78,6 +78,12 @@ func requireVector(actual, expected: Vector3)
     Swag.require(actual.isEqualEpsilon(expected, Tolerance))
 }
 
+// Requires `actual` to equal `expected` within the tolerance of the tests.
+func requireNear(actual, expected: f32)
+{
+    Swag.require(Math.isEqualEpsilon(actual, expected, cast(f32, Tolerance)))
+}
+
 // Requires every element of `actual` to equal that of `expected` within `tolerance`.
 func requireMatrix(actual, expected: Matrix4x4, tolerance: f32 = cast(f32, Tolerance))
 {

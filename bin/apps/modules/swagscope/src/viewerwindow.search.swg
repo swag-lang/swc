@@ -144,6 +144,14 @@ impl ViewerWindow
             menu.addSeparator()
         }
 
+        if .isExploring() and .explorer!.canSearchBelow()
+        {
+            let below = .explorer!.search.below
+            menu.addRadioItem(texts.explore_SearchFolder, ViewerCommands.SearchFolder, checked: not below)
+            menu.addRadioItem(texts.explore_SearchBelow, ViewerCommands.SearchBelow, checked: below)
+            menu.addSeparator()
+        }
+
         menu.addItem(texts.ui_SearchMatchCase, ViewerCommands.MatchCase, checked: .searchMatchCaseOption)
         menu.addItem(texts.ui_SearchWholeWord, ViewerCommands.WholeWord, checked: .searchWholeWordOption)
         menu.addItem(texts.ui_SearchRegularExpression, ViewerCommands.RegularExpression, checked: .searchRegexOption)
@@ -321,7 +329,7 @@ impl ViewerWindow
 
             if .explorer!.filter.text() == .searchBox.text()
             {
-                .explorer.fill()
+                .explorer.applyQuery()
             }
             else
             {

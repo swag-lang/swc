@@ -28,6 +28,22 @@ impl Deque
     #[Inline]
     mtd const isEmpty()->bool => .count == 0
 
+    // Returns whether both queues hold equal elements in the same order.
+    mtd const opEquals(other: Deque)->bool
+    {
+        if .count != other.count
+        {
+            return false
+        }
+
+        for index in .count where not Slice.equalValues(me[index], other[index])
+        {
+            return false
+        }
+
+        return true
+    }
+
     // Returns the combined capacity of the two internal segments.
     #[Inline]
     mtd const capacity()->u64 => .frontItems.capacity + .backItems.capacity

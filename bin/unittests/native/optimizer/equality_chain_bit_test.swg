@@ -40,7 +40,7 @@ func hashWords(text: [..] const u8)->u64
             continue
         }
 
-        hash = hash * 31 + cast(u64, c)
+        hash = (hash * 31 + cast(u64, c)) & 0xFFFFFFFF
     }
 
     return result + hash * 3
@@ -140,7 +140,7 @@ func signedKind(v: s32)->s32
         }
         else
         {
-            hash = hash * 31 + cast(u64, i)
+            hash = (hash * 31 + cast(u64, i)) & 0xFFFFFFFF
         }
 
         if i == 34 or i == 36 or i == 92 or i == 96

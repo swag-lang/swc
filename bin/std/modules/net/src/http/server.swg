@@ -15,7 +15,7 @@ struct ServerOptions
     }
 }
 
-// A parsed HTTP/1.0 or HTTP/1.1 request with an owned, bounded body.
+// One request header field, owned by its request.
 struct ServerHeader
 {
     public
@@ -25,7 +25,7 @@ struct ServerHeader
     }
 }
 
-// A parsed request whose headers and bounded body are owned by the value.
+// A parsed HTTP/1.0 or HTTP/1.1 request whose headers and bounded body are owned by the value.
 struct ServerRequest
 {
     public
@@ -54,53 +54,14 @@ struct ServerConnection
     options:          ServerOptions
     responseStarted:  bool
     responseFinished: bool
-    input:            [4096] u8
-    inputOffset:      u64
-    inputCount:       u64
+    reader:           MessageReader
     requestMethod:    String
     requestsServed:   u32
     requestPending:   bool
     requestKeepAlive: bool
 }
 
-private func httpTokenByte(value: u8)->bool
-{
-    return (value >= 'a' and value <= 'z') or
-           (value >= 'A' and value <= 'Z') or
-           (value >= '0' and value <= '9') or
-           Utf8.indexOf("!#$%&'*+-.^_`|~", cast(rune, value)) != Swag.U64.Max
-}
-
-private func httpHeaderNameEquals(name: string, expected: string)->bool
-{
-    return name.count == expected.count and Utf8.indexOf(name, expected, 0, .Latin1NoCase) == 0
-}
-
-private func httpHeaderContainsToken(value: string, token: string)->bool
-{
-    var start = 0_u64
-    while start < value.count
-    {
-        let separator = Utf8.indexOf(value, ",", start)
-        let end       = separator == Swag.U64.Max ? value.count : separator
-        let part      = Latin1.trim(value[start until end])
-        if part.count == token.count and Utf8.indexOf(part, token, 0, .Latin1NoCase) == 0
-        {
-            return true
-        }
-
-        if separator == Swag.U64.Max
-        {
-            break
-        }
-
-        start = separator + 1
-    }
-
-    return false
-}
-
-private func httpReasonPhrase(status: u32)->string
+private func reasonPhrase(status: u32)->string
 {
     switch status
     {
@@ -125,10 +86,57 @@ private func httpReasonPhrase(status: u32)->string
     }
 }
 
-private struct HeaderByteCount
+// What the header fields of a request say about its body and its connection.
+private struct RequestFraming
 {
-    value: u64
+    hasContentLength: bool
+    contentLength:    u64
+    isChunked:        bool
+    hostCount:        u32
+    hasEmptyHost:     bool
+    asksClose:        bool
+    asksKeepAlive:    bool
 }
+
+private impl RequestFraming
+{
+    mtd addField(name, value: string) fail
+    {
+        if isSameName(name, "content-length")
+        {
+            let length = catch StrConv.toU64(value) { fail Errors.InvalidFormatError{"invalid HTTP Content-Length"} }
+            if .hasContentLength and length != .contentLength
+            {
+                fail Errors.InvalidFormatError{"conflicting HTTP Content-Length fields"}
+            }
+
+            .hasContentLength = true
+            .contentLength    = length
+        }
+        else if isSameName(name, "transfer-encoding")
+        {
+            if .isChunked or not isSameName(value, "chunked")
+            {
+                fail Errors.InvalidFormatError{"unsupported HTTP Transfer-Encoding"}
+            }
+
+            .isChunked = true
+        }
+        else if isSameName(name, "host")
+        {
+            .hostCount    += 1
+            .hasEmptyHost = value.count == 0
+        }
+        else if isSameName(name, "connection")
+        {
+            .asksClose     = .asksClose or listContains(value, "close")
+            .asksKeepAlive = .asksKeepAlive or listContains(value, "keep-alive")
+        }
+    }
+}
+
+// Returns whether responses with this status never carry a body.
+private func isBodiless(status: u32)->bool => status == 204 or status == 205 or status == 304
 
 impl Server
 {
@@ -138,7 +146,9 @@ impl Server
     // `idleTimeoutMs`, which bounds each blocking read while parsing requests.
     func listen(endpoint: SocketEndpoint, options: ServerOptions = {})->Server fail
     {
-        if options.maxHeaderBytes < 16 or options.maxRequestsPerConnection == 0 or options.maxRequestsPerConnection > 1 and options.idleTimeoutMs == 0
+        if options.maxHeaderBytes < 16 or
+           options.maxRequestsPerConnection == 0 or
+           (options.maxRequestsPerConnection > 1 and options.idleTimeoutMs == 0)
         {
             fail Errors.BadParameterError{}
         }
@@ -183,87 +193,123 @@ impl ServerConnection
     // Closes the connection when this owner is dropped.
     mtd opDrop() { .close() }
 
-    private mtd readByte()->u8 fail
-    {
-        if .inputOffset == .inputCount
-        {
-            .inputOffset = 0
-            .inputCount  = try .stream.read(.input)
-            if .inputCount == 0
-            {
-                fail Errors.InvalidFormatError{"unexpected end of HTTP request"}
-            }
-        }
-
-        let byte = .input[.inputOffset]
-        .inputOffset += 1
-        return byte
-    }
-
-    private mtd readLine(maxBytes: u64)->String fail
-    {
-        var line: String
-        while line.count <= maxBytes
-        {
-            let value = try .readByte()
-            if value == '\r'
-            {
-                if try .readByte() != '\n'
-                {
-                    fail Errors.InvalidFormatError{"HTTP lines must end with CRLF"}
-                }
-
-                return line
-            }
-
-            if value == '\n' or value < ' ' and value != '\t' or value == 0x7F
-            {
-                fail Errors.InvalidFormatError{"HTTP line contains a control character"}
-            }
-
-            line.append(value)
-        }
-
-        fail Errors.OverflowError{"HTTP request headers exceed the configured limit"}
-    }
-
     private mtd readExact(buffer: [..] u8) fail
     {
-        var offset = 0_u64
-        while offset < buffer.count
+        if not try .reader.readExact(ref .stream, buffer)
         {
-            if .inputOffset < .inputCount
-            {
-                let count = Math.min(buffer.count - offset, .inputCount - .inputOffset)
-                Memory.copy(buffer.buffer + offset, .input.buffer + .inputOffset, count)
-                .inputOffset += count
-                offset       += count
-                continue
-            }
-
-            let count = try .stream.read(buffer[offset to])
-            if count == 0
-            {
-                fail Errors.InvalidFormatError{"HTTP request body ended early"}
-            }
-
-            offset += count
+            fail Errors.InvalidFormatError{"HTTP request body ended early"}
         }
     }
 
-    private mtd readChunkedBody(request: *ServerRequest, headerBytes: *HeaderByteCount) fail
+    // Reads one line that counts against the header limit, of which `headerBytes` is already used.
+    private mtd readHeaderLine(headerBytes: *u64, maxLineBytes = Swag.U64.Max)->String fail
+    {
+        var line: String
+        let remaining = .options.maxHeaderBytes - deref headerBytes
+        if not try .reader.readLine(ref .stream, Math.min(remaining, maxLineBytes), ref line)
+        {
+            fail Errors.InvalidFormatError{"unexpected end of HTTP request"}
+        }
+
+        deref headerBytes += line.count + 2
+        if deref headerBytes > .options.maxHeaderBytes
+        {
+            fail Errors.OverflowError{"HTTP headers exceed the configured limit"}
+        }
+
+        return line
+    }
+
+    private mtd readRequestLine(request: *ServerRequest, headerBytes: *u64) fail
+    {
+        let line        = try .readHeaderLine(headerBytes)
+        let firstSpace  = Utf8.indexOf(line, ' ')
+        let secondSpace = firstSpace == Swag.U64.Max ? firstSpace : Utf8.indexOf(line, ' ', firstSpace + 1)
+        if secondSpace == Swag.U64.Max
+        {
+            fail Errors.InvalidFormatError{"invalid HTTP request line"}
+        }
+
+        let method  = line[until firstSpace]
+        let target  = line[firstSpace + 1 until secondSpace]
+        let version = line[secondSpace + 1 to]
+        if not isToken(method)
+        {
+            fail Errors.InvalidFormatError{"invalid HTTP method"}
+        }
+
+        if not isRequestTarget(target)
+        {
+            fail Errors.InvalidFormatError{"invalid or unsupported HTTP request target"}
+        }
+
+        if version != "HTTP/1.0" and version != "HTTP/1.1"
+        {
+            fail Errors.InvalidFormatError{"unsupported HTTP version"}
+        }
+
+        request.method  = String.from(method)
+        request.target  = String.from(target)
+        request.version = String.from(version)
+    }
+
+    private mtd readHeaders(request: *ServerRequest, headerBytes: *u64)->RequestFraming fail
+    {
+        var framing: RequestFraming
+        for
+        {
+            let line = try .readHeaderLine(headerBytes)
+            if line.isEmpty()
+            {
+                return framing
+            }
+
+            // The name check also refuses obsolete folded lines, which start with a blank.
+            let field = splitField(line.toString())
+            if not isToken(field.name)
+            {
+                fail Errors.InvalidFormatError{"invalid HTTP header field"}
+            }
+
+            try framing.addField(field.name, field.value)
+            request.headers.add({name: String.from(field.name), value: String.from(field.value)})
+        }
+    }
+
+    // Reads the fields that may follow a chunked body, checks them and drops them.
+    private mtd skipTrailers(headerBytes: *u64) fail
     {
         for
         {
-            let line = try .readLine(128)
-            headerBytes.value += line.count + 2
-            if headerBytes.value > .options.maxHeaderBytes
+            let line = try .readHeaderLine(headerBytes)
+            if line.isEmpty()
             {
-                fail Errors.OverflowError{"HTTP request headers exceed the configured limit"}
+                return
             }
 
-            let separator  = Utf8.indexOf(line, ";")
-            let sizeText   = separator == Swag.U64.Max ? line.toString() : line[until separator]
+            let field = splitField(line.toString())
+            if not isToken(field.name)
+            {
+                fail Errors.InvalidFormatError{"invalid HTTP trailer field"}
+            }
+
+            if isSameName(field.name, "content-length") or
+               isSameName(field.name, "transfer-encoding") or
+               isSameName(field.name, "host")
+            {
+                fail Errors.InvalidFormatError{"forbidden HTTP trailer field"}
+            }
+        }
+    }
+
+    private mtd readChunkedBody(request: *ServerRequest, headerBytes: *u64) fail
+    {
+        const MaxChunkLineBytes = 128_u64
+        for
+        {
+            let line       = try .readHeaderLine(headerBytes, MaxChunkLineBytes)
+            let extension  = Utf8.indexOf(line, ';')
+            let sizeText   = extension == Swag.U64.Max ? line.toString() : line[until extension]
             let parsedSize = catch StrConv.parseX64(sizeText) { fail Errors.InvalidFormatError{"invalid HTTP chunk size"} }
             if parsedSize.ovf or parsedSize.eat != sizeText.count
             {
@@ -273,61 +319,22 @@ impl ServerConnection
             let size = parsedSize.value
             if size == 0
             {
-                for
-                {
-                    let trailer = try .readLine(.options.maxHeaderBytes - Math.min(.options.maxHeaderBytes, headerBytes.value))
-                    headerBytes.value += trailer.count + 2
-                    if headerBytes.value > .options.maxHeaderBytes
-                    {
-                        fail Errors.OverflowError{"HTTP request headers exceed the configured limit"}
-                    }
-
-                    if trailer.isEmpty()
-                    {
-                        return
-                    }
-
-                    let colon = Utf8.indexOf(trailer, ":")
-                    if colon == 0 or colon == Swag.U64.Max
-                    {
-                        fail Errors.InvalidFormatError{"invalid HTTP trailer field"}
-                    }
-
-                    let name = trailer[until colon]
-                    for byte in name
-                    {
-                        if not httpTokenByte(byte)
-                        {
-                            fail Errors.InvalidFormatError{"invalid HTTP trailer name"}
-                        }
-                    }
-
-                    if httpHeaderNameEquals(name, "content-length") or
-                       httpHeaderNameEquals(name, "transfer-encoding") or
-                       httpHeaderNameEquals(name, "host")
-                    {
-                        fail Errors.InvalidFormatError{"forbidden HTTP trailer field"}
-                    }
-
-                    for byte in trailer[colon + 1 to]
-                    {
-                        if (byte < ' ' and byte != '\t') or byte == 0x7F
-                        {
-                            fail Errors.InvalidFormatError{"invalid HTTP trailer value"}
-                        }
-                    }
-                }
+                try .skipTrailers(headerBytes)
+                return
             }
 
-            if size > .options.maxBodyBytes - Math.min(.options.maxBodyBytes, request.body.count)
+            let start = request.body.count
+            if size > .options.maxBodyBytes - start
             {
                 fail Errors.OverflowError{"HTTP request body exceeds the configured limit"}
             }
 
-            let start = request.body.count
             request.body.resize(start + size)
             try .readExact(request.body[start to])
-            if try .readByte() != '\r' or try .readByte() != '\n'
+
+            var terminator: [2] u8
+            try .readExact(terminator)
+            if terminator != ['\r', '\n']
             {
                 fail Errors.InvalidFormatError{"HTTP chunk is not followed by CRLF"}
             }
@@ -342,201 +349,33 @@ impl ServerConnection
             fail Errors.BadParameterError{}
         }
 
-        var request: ServerRequest
-        var headerBytes = HeaderByteCount{}
-        let requestLine = try .readLine(.options.maxHeaderBytes)
-        headerBytes.value = requestLine.count + 2
-        let firstSpace  = Utf8.indexOf(requestLine, " ")
-        let secondSpace = firstSpace == Swag.U64.Max ? firstSpace : Utf8.indexOf(requestLine, " ", firstSpace + 1)
-        if firstSpace == 0 or secondSpace == Swag.U64.Max or secondSpace + 1 >= requestLine.count
-        {
-            fail Errors.InvalidFormatError{"invalid HTTP request line"}
-        }
-
-        let method = requestLine[until firstSpace]
-        for value in method
-        {
-            if not httpTokenByte(value)
-            {
-                fail Errors.InvalidFormatError{"invalid HTTP method"}
-            }
-        }
-
-        let target  = requestLine[firstSpace + 1 until secondSpace]
-        let version = requestLine[secondSpace + 1 to]
-        if target.count == 0 or target[0] != '/' or (version != "HTTP/1.0" and version != "HTTP/1.1")
-        {
-            fail Errors.InvalidFormatError{"unsupported HTTP request target or version"}
-        }
-
-        var targetIndex = 0_u64
-        var inQuery     = false
-        while targetIndex < target.count
-        {
-            let value = target[targetIndex]
-            if value == '?'
-            {
-                inQuery     = true
-                targetIndex += 1
-                continue
-            }
-
-            if value == '%'
-            {
-                if target.count - targetIndex < 3
-                {
-                    fail Errors.InvalidFormatError{"invalid escape in HTTP request target"}
-                }
-
-                if not Latin1.isHexDigit(target[targetIndex + 1]) or
-                   not Latin1.isHexDigit(target[targetIndex + 2])
-                {
-                    fail Errors.InvalidFormatError{"invalid escape in HTTP request target"}
-                }
-
-                targetIndex += 3
-                continue
-            }
-
-            let unreserved = (value >= 'a' and value <= 'z') or
-                             (value >= 'A' and value <= 'Z') or
-                             Latin1.isDigit(value) or
-                             Utf8.indexOf("-._~", cast(rune, value)) != Swag.U64.Max
-            let subDelimiter = Utf8.indexOf("!$&'()*+,;=", cast(rune, value)) != Swag.U64.Max
-            if not (unreserved or
-                    subDelimiter or
-                    value == ':' or
-                    value == '@' or
-                    value == '/' or
-                    (inQuery and value == '?'))
-            {
-                fail Errors.InvalidFormatError{"invalid character in HTTP request target"}
-            }
-
-            targetIndex += 1
-        }
-
-        request.method  = String.from(method)
-        request.target  = String.from(target)
-        request.version = String.from(version)
-
-        var hasContentLength    = false
-        var contentLength       = 0_u64
-        var isChunked           = false
-        var hostCount           = 0_u32
-        var emptyHost           = false
-        var connectionClose     = false
-        var connectionKeepAlive = false
-        for
-        {
-            let line = try .readLine(.options.maxHeaderBytes - Math.min(.options.maxHeaderBytes, headerBytes.value))
-            headerBytes.value += line.count + 2
-            if headerBytes.value > .options.maxHeaderBytes
-            {
-                fail Errors.OverflowError{"HTTP request headers exceed the configured limit"}
-            }
-
-            if line.isEmpty()
-            {
-                break
-            }
-
-            if line[0] == ' ' or line[0] == '\t'
-            {
-                fail Errors.InvalidFormatError{"obsolete folded HTTP headers are not accepted"}
-            }
-
-            let colon = Utf8.indexOf(line, ":")
-            if colon == 0 or colon == Swag.U64.Max
-            {
-                fail Errors.InvalidFormatError{"invalid HTTP header field"}
-            }
-
-            let name = line[until colon]
-            for value in name
-            {
-                if not httpTokenByte(value)
-                {
-                    fail Errors.InvalidFormatError{"invalid HTTP header name"}
-                }
-            }
-
-            var value: String
-            if colon + 1 == line.count
-            {
-                value = String{}
-            }
-            else
-            {
-                value = Latin1.trim(line[colon + 1 to])
-            }
-
-            for byte in value
-            {
-                if byte < ' ' and byte != '\t' or byte == 0x7F
-                {
-                    fail Errors.InvalidFormatError{"invalid HTTP header value"}
-                }
-            }
-
-            if httpHeaderNameEquals(name, "content-length")
-            {
-                let parsed = catch StrConv.toU64(value) { fail Errors.InvalidFormatError{"invalid HTTP Content-Length"} }
-                if hasContentLength and parsed != contentLength
-                {
-                    fail Errors.InvalidFormatError{"conflicting HTTP Content-Length fields"}
-                }
-
-                hasContentLength = true
-                contentLength    = parsed
-            }
-            else if httpHeaderNameEquals(name, "host")
-            {
-                hostCount += 1
-                emptyHost = value.count == 0
-            }
-            else if httpHeaderNameEquals(name, "transfer-encoding")
-            {
-                if isChunked or
-                   Utf8.indexOf(value, "chunked", 0, .Latin1NoCase) != 0 or
-                   value.count != 7
-                {
-                    fail Errors.InvalidFormatError{"unsupported HTTP Transfer-Encoding"}
-                }
-
-                isChunked = true
-            }
-            else if httpHeaderNameEquals(name, "connection")
-            {
-                connectionClose     = connectionClose or httpHeaderContainsToken(value, "close")
-                connectionKeepAlive = connectionKeepAlive or httpHeaderContainsToken(value, "keep-alive")
-            }
-
-            request.headers.add({name: String.from(name), value: String.from(value)})
-        }
-
-        if version == "HTTP/1.1" and (hostCount != 1 or emptyHost)
+        var request:     ServerRequest
+        var headerBytes: u64
+        try .readRequestLine(ref request, ref headerBytes)
+        let framing  = try .readHeaders(ref request, ref headerBytes)
+        let isHttp11 = request.version == "HTTP/1.1"
+        if isHttp11 and (framing.hostCount != 1 or framing.hasEmptyHost)
         {
             fail Errors.InvalidFormatError{"HTTP/1.1 request needs exactly one non-empty Host field"}
         }
 
-        if isChunked and hasContentLength
+        if framing.isChunked and framing.hasContentLength
         {
             fail Errors.InvalidFormatError{"HTTP request cannot combine Transfer-Encoding and Content-Length"}
         }
 
-        if isChunked
+        if framing.isChunked
         {
             try .readChunkedBody(ref request, ref headerBytes)
         }
         else
         {
-            if contentLength > .options.maxBodyBytes
+            if framing.contentLength > .options.maxBodyBytes
             {
                 fail Errors.OverflowError{"HTTP request body exceeds the configured limit"}
             }
 
-            request.body.resize(contentLength)
+            request.body.resize(framing.contentLength)
             try .readExact(request.body.toSlice())
         }
 
@@ -544,53 +383,26 @@ impl ServerConnection
         .requestMethod    = request.method
         .requestPending   = true
         .requestKeepAlive = .requestsServed < .options.maxRequestsPerConnection and
-                            not connectionClose and
-                            (version == "HTTP/1.1" or connectionKeepAlive)
+                            not framing.asksClose and
+                            (isHttp11 or framing.asksKeepAlive)
         return request
     }
 
-    private mtd writeAll(bytes: [..] const u8) fail
+    private mtd write(text: string) fail
     {
-        var offset = 0_u64
-        while offset < bytes.count
-        {
-            let count = try .stream.write(bytes[offset to])
-            if count == 0
-            {
-                fail NetworkError{"HTTP connection stopped accepting response bytes", code: 0}
-            }
-
-            offset += count
-        }
+        try .stream.writeAll(cast([..] const u8, text))
     }
 
-    private mtd validateResponseHeaders(headers: [..] const Header) fail
+    private func validateResponseHeaders(headers: [..] const Header) fail
     {
-        for header in headers
+        // The server writes the framing and connection fields itself.
+        for header in headers where not isToken(header.name) or
+                                    hasControlByte(header.value, true) or
+                                    isSameName(header.name, "content-length") or
+                                    isSameName(header.name, "transfer-encoding") or
+                                    isSameName(header.name, "connection")
         {
-            if header.name.count == 0 or
-               httpHeaderNameEquals(header.name, "content-length") or
-               httpHeaderNameEquals(header.name, "transfer-encoding") or
-               httpHeaderNameEquals(header.name, "connection")
-            {
-                fail Errors.BadParameterError{}
-            }
-
-            for value in header.name
-            {
-                if not httpTokenByte(value)
-                {
-                    fail Errors.BadParameterError{}
-                }
-            }
-
-            for value in header.value
-            {
-                if (value < ' ' and value != '\t') or value == 0x7F
-                {
-                    fail Errors.BadParameterError{}
-                }
-            }
+            fail Errors.BadParameterError{}
         }
     }
 
@@ -600,14 +412,13 @@ impl ServerConnection
            .responseStarted or
            status < 200 or
            status > 599 or
-           chunked and
-           (.requestMethod == "HEAD" or status == 204 or status == 205 or status == 304)
+           (chunked and (.requestMethod == "HEAD" or isBodiless(status)))
         {
             fail Errors.BadParameterError{}
         }
 
-        try .validateResponseHeaders(headers)
-        var text = Format.toString("HTTP/1.1 % %\r\n", status, httpReasonPhrase(status))
+        try validateResponseHeaders(headers)
+        var text = Format.toString("HTTP/1.1 % %\r\n", status, reasonPhrase(status))
         for header in headers
         {
             text += Format.toString("%: %\r\n", header.name, header.value)
@@ -623,7 +434,7 @@ impl ServerConnection
         }
 
         text += .requestKeepAlive ? "Connection: keep-alive\r\n\r\n" : "Connection: close\r\n\r\n"
-        try .writeAll(cast([..] const u8, text))
+        try .write(text.toString())
         .responseStarted = true
     }
 
@@ -641,9 +452,9 @@ impl ServerConnection
         }
 
         try .writeResponseHead(status, headers, false, body.count)
-        if .requestMethod != "HEAD" and status != 204 and status != 205 and status != 304
+        if .requestMethod != "HEAD" and not isBodiless(status)
         {
-            try .writeAll(body)
+            try .stream.writeAll(body)
         }
 
         .completeResponse()
@@ -668,13 +479,10 @@ impl ServerConnection
 
         let accept   = try webSocketValidateUpgrade(request)
         let response = Format.toString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %\r\n\r\n", accept)
-        try .writeAll(cast([..] const u8, response))
+        try .write(response.toString())
         .responseStarted = true
         .requestPending  = false
-        var result = WebSocket{stream: #move .stream, side: .Server, options: options,
-                               input: #move .input, inputOffset: .inputOffset, inputCount: .inputCount, open: true}
-        .inputOffset = .inputCount
-        return result
+        return {stream: #move .stream, side: .Server, options: options, reader: #move .reader, open: true}
     }
 
     // Writes one chunk of a response started by [[Net.Http.ServerConnection.beginChunkedResponse]].
@@ -691,9 +499,9 @@ impl ServerConnection
         }
 
         let prefix = Format.toString("%{X}\r\n", bytes.count)
-        try .writeAll(cast([..] const u8, prefix))
-        try .writeAll(bytes)
-        try .writeAll(cast([..] const u8, "\r\n"))
+        try .write(prefix.toString())
+        try .stream.writeAll(bytes)
+        try .write("\r\n")
     }
 
     // Completes the chunked response and applies the connection policy.
@@ -704,7 +512,7 @@ impl ServerConnection
             fail Errors.BadParameterError{}
         }
 
-        try .writeAll(cast([..] const u8, "0\r\n\r\n"))
+        try .write("0\r\n\r\n")
         .completeResponse()
     }
 

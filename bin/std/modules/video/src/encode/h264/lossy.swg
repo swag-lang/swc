@@ -2377,17 +2377,29 @@ impl LossyCoder
             }
         }
 
+        // Shifts are tried from the shortest one up, so that among equal scores the shorter wins, and
+        // no motion over all. At most every other row is compared and the score is scaled to all of
+        // them: twice a partial sum is already a lower bound, and most shifts are dropped on it.
         var bestY     = 0_s64
         var bestScore = Swag.S64.Max
-        for shift in -range to range
+        for step in 2 * range + 1
         {
+            let shift = step & 1 ? -(step + 1) / 2 : step / 2
+
             // Rows the shift takes outside the picture have nothing to be compared with; the
             // others must still be most of the region, and their score is scaled to all of it.
-            var score = 0_s64
+            var score  = 0_s64
             var lanes: Simd.S32x4
-            var valid = 0_s64
+            var valid  = 0_s64
+            var beaten = false
             for pair in rows / 2
             {
+                if pair & 7 == 7 and (score + Simd.sumWide(lanes)) * 2 >= bestScore
+                {
+                    beaten = true
+                    break
+                }
+
                 let row = pair * 2
                 let y   = top + row + shift
                 if y < 0 or y >= height
@@ -2411,15 +2423,14 @@ impl LossyCoder
                 valid += 1
             }
 
-            if valid * 4 < rows
+            if beaten or valid * 4 < rows
             {
                 continue
             }
 
             score = (score + Simd.sumWide(lanes)) * rows / valid
 
-            // Between equal scores the shorter vector wins, and no motion wins over all.
-            if score < bestScore or (score == bestScore and Math.abs(shift) < Math.abs(bestY))
+            if score < bestScore
             {
                 bestScore = score
                 bestY     = shift
@@ -2474,8 +2485,10 @@ impl LossyCoder
         var bestX = 0_s64
         bestScore = Swag.S64.Max
         let mask = Simd.splat(0xFFFF_u32)
-        for shift in -range to range
+        for step in 2 * range + 1
         {
+            let shift = step & 1 ? -(step + 1) / 2 : step / 2
+
             // Keep the even columns whose shifted coordinates are inside the picture.
             let first = Math.max(0, 1 - left - shift) / 2
             let end   = Math.min(width / 2, (total - left - shift + 1) / 2)
@@ -2491,8 +2504,15 @@ impl LossyCoder
             // The eighth word of each load is unused. Leave the last sample for the scalar tail
             // so a vector never reads beyond the final valid column.
             let groups = (valid - 1) / 4
+            var beaten = false
             for cell in cellsY
             {
+                if (score + Simd.sumWide(lanes)) * 2 >= bestScore
+                {
+                    beaten = true
+                    break
+                }
+
                 let here  = workspace.columns.storage() + cast(u64, cell * width + first * 2)
                 let there = workspace.columnsBefore.storage() + cast(u64, cell * beforeWidth + first * 2 + range + shift)
                 for group in groups
@@ -2511,8 +2531,13 @@ impl LossyCoder
                 }
             }
 
+            if beaten
+            {
+                continue
+            }
+
             score = (score + Simd.sumWide(lanes)) * width / valid
-            if score < bestScore or (score == bestScore and Math.abs(shift) < Math.abs(bestX))
+            if score < bestScore
             {
                 bestScore = score
                 bestX     = shift

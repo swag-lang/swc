@@ -2,7 +2,9 @@
 
 ui_Name     Modèle 3D
 ui_Identity % triangles, % maillages, % nœuds
-ui_SkippedPrimitives % primitives de points et de lignes non affichées
+ui_PointCount % points
+ui_LineCount % lignes
+ui_SkippedPrimitives % courbes et surfaces non affichées
 ui_Grid           Grille
 cmd_ShowGrid      Afficher la grille
 cmd_HideGrid      Masquer la grille

@@ -3104,7 +3104,7 @@ impl Explorer
         // The worker has already matched the name and the facts of a result.
         let results = .search.active
         var regex:   ViewerRegexSearch
-        var literal: Text.NameMatcher
+        var literal: Text.NameFilter
         if hasNameQuery
         {
             if options.regularExpression
@@ -3113,7 +3113,7 @@ impl Explorer
             }
             else
             {
-                literal = assume Viewer.createNameMatcher(nameQuery, options)
+                literal = assume Viewer.createNameFilter(nameQuery, options, wildcards: true)
             }
         }
 
@@ -4593,6 +4593,7 @@ impl IWnd for Explorer
 
             .failure.hide()
             .listing = #move listing
+            Viewers.Archive.releaseModelScene(keptPath: .listing.path)
             if not .listing.isArchive and archiveColumnOnly(.sortColumn)
             {
                 // The listing already stands by name, which these columns leave a folder.
@@ -5793,7 +5794,8 @@ impl ExplorerGrid
             }
             else
             {
-                .paintArchiveReading(painter, rect, 2, Format.toString("%", entry.size), mono, colors.faintText, right: true)
+                let size = entry.converted ? String.from("—") : Format.toString("%", entry.size)
+                .paintArchiveReading(painter, rect, 2, size, mono, colors.faintText, right: true)
             }
 
             let member: maybe *const Viewers.Archive.ZipEntry = entry.archiveIndex < explorer.listing.archive.entries.count ?

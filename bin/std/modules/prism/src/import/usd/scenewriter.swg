@@ -255,6 +255,11 @@ impl SceneWriter
                 }
             }
 
+            if node.mesh != NoMesh
+            {
+                .writeMarks(prim, index)
+            }
+
             if node.light != NoLight
             {
                 .writeLight(prim, node.light, worlds[index])
@@ -294,8 +299,11 @@ impl SceneWriter
         for index in .tree.order.reversed()
         {
             let node       = ref .scene.nodes[index]
-            let placesMesh = node.mesh != NoMesh and (.skinOf(index) == NoSkin or not node.instances.isEmpty())
-            let isPlacing  = placesMesh or node.light != NoLight or node.camera != NoCamera
+            let placesMesh = node.mesh != NoMesh and
+                             (.skinOf(index) == NoSkin or
+                              not node.instances.isEmpty() or
+                              not .scene.meshes[node.mesh].marks.isEmpty())
+            let isPlacing = placesMesh or node.light != NoLight or node.camera != NoCamera
             if not result[index]
             {
                 result[index] = isPlacing or not inSkeleton[index]

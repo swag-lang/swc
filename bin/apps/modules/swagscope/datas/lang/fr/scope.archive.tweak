@@ -35,6 +35,9 @@ ui_ColPlainBytes      Taille (o)
 ui_ColMethod          Méthode
 ui_Permissions        Permissions
 ui_NotRecorded        Non renseigné
+ui_ObjectsFolder      Objets
+ui_TexturesFolder     Textures
+ui_ConvertedObject    Cet objet est converti en USDZ à l’ouverture ou à l’extraction. Sa taille n’est connue qu’à ce moment-là.
 ui_StoredShort        Stocké
 ui_OneByte            1 octet
 ui_ByteCount          % octets

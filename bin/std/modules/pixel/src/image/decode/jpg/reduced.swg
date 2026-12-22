@@ -259,7 +259,7 @@ internal func decodeReduced(target: *Image, bytes: [..] const u8, factor: u32, o
 
     var decoder: Decoder
     try decoder.init(bytes, options)
-    if decoder.progressiveFlag or decoder.compsInFrame == 4
+    if decoder.progressiveFlag or decoder.losslessFlag or decoder.compsInFrame == 4
     {
         return false
     }
@@ -270,7 +270,7 @@ internal func decodeReduced(target: *Image, bytes: [..] const u8, factor: u32, o
     let height = (decoder.imageSizeY + scale - 1) / scale
     try options.checkImage(width, height, format)
     try decoder.start()
-    if decoder.compsInScan != decoder.compsInFrame
+    if decoder.progressiveFlag
     {
         return false
     }

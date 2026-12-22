@@ -2389,7 +2389,7 @@ struct PropAlignData
     let count = unwrap findFieldItem(prop, #nameof(PropHeadlessGroupedData.count))
     prop.setFilter("OUN")
     Swag.require(prop.matchCount() == 1)
-    Swag.require(prop.nameMatch(count) == 1)
+    Swag.require(prop.matchesName(count))
     discard host.render()
 
     prop.setFilter("nothing of the kind")

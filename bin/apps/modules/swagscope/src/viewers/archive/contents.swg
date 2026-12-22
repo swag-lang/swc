@@ -11,20 +11,22 @@ const ContentsProbePages = 48_u64
 enum ContentsKind
 {
     None
-    Executable     // Icons, cursors, pictures, manifests and data of a Windows program or library.
-    Chunks         // Payloads of a Swag Chunk Container.
-    Message        // Attachments of a mail message.
-    Compound       // Pictures of an older Office document, or the streams of an installer.
-    Pdf            // Attachments and pictures of a PDF document.
-    Rtf            // Pictures of a rich-text document.
-    Notebook       // Pictures saved in the outputs and attachments of a notebook.
-    Markup         // Pictures written inside a page, a drawing or a style sheet.
-    Audio          // The cover of a recording.
-    Mp4            // The cover of an MP4 recording or film.
-    Matroska       // The files attached to a Matroska film.
-    Gltf           // Pictures of a glTF model.
-    Fbx            // Pictures of an FBX model.
-    Package        // A document that is a ZIP package, listed by the archive reader.
+    Executable       // Icons, cursors, pictures, manifests and data of a Windows program or library.
+    Chunks           // Payloads of a Swag Chunk Container.
+    Message          // Attachments of a mail message.
+    Compound         // Pictures of an older Office document, or the streams of an installer.
+    Pdf              // Attachments and pictures of a PDF document.
+    Rtf              // Pictures of a rich-text document.
+    Notebook         // Pictures saved in the outputs and attachments of a notebook.
+    Markup           // Pictures written inside a page, a drawing or a style sheet.
+    Audio            // The cover of a recording.
+    Mp4              // The cover of an MP4 recording or film.
+    Matroska         // The files attached to a Matroska film.
+    Gltf             // Objects and pictures of a glTF model.
+    Fbx              // Objects and pictures of an FBX model.
+    Scene            // Objects of a model that embeds no picture.
+    Package          // A document that is a ZIP package, listed by the archive reader.
+    ScenePackage     // A model that is a ZIP package: its files, and the objects of its scene.
 }
 
 private struct ContentsFormat
@@ -33,21 +35,29 @@ private struct ContentsFormat
     extensions: string
 }
 
-private const ContentsFormats: [14] ContentsFormat = [
-    {.Executable, ".exe;.dll;.sys;.ocx;.cpl;.scr;.mui;.efi;.drv;.ax;.mun"},
-    {.Chunks,     ".scc"},
-    {.Message,    ".eml;.msg;.tnef"},
-    {.Compound,   ".doc;.dot;.xls;.xlt;.ppt;.pps;.pot;.msi;.msp;.msm;.mst"},
-    {.Pdf,        ".pdf"},
-    {.Rtf,        ".rtf"},
-    {.Notebook,   ".ipynb"},
-    {.Markup,     ".html;.htm;.xhtml;.svg;.css;.md;.markdown"},
-    {.Audio,      ".mp3;.flac;.ogg;.oga;.opus"},
-    {.Mp4,        ".m4a;.m4b;.mp4;.m4v;.mov"},
-    {.Matroska,   ".mkv;.mka;.mk3d;.webm"},
-    {.Gltf,       ".glb;.gltf;.vrm"},
-    {.Fbx,        ".fbx"},
-    {.Package,    ".docx;.docm;.dotx;.xlsx;.xlsm;.xltx;.pptx;.pptm;.ppsx;.potx;.odt;.ods;.odp;.odg;.epub;.cbz;.cbr;.cb7;.usdz;.3mf;.vsdx;.xps;.oxps"}]
+impl ContentsKind
+{
+    // Whether the file is a ZIP package, which always holds files.
+    mtd const isPackage()->bool => me == .Package or me == .ScenePackage
+}
+
+private const ContentsFormats: [16] ContentsFormat = [
+    {.Executable,   ".exe;.dll;.sys;.ocx;.cpl;.scr;.mui;.efi;.drv;.ax;.mun"},
+    {.Chunks,       ".scc"},
+    {.Message,      ".eml;.msg;.tnef"},
+    {.Compound,     ".doc;.dot;.xls;.xlt;.ppt;.pps;.pot;.msi;.msp;.msm;.mst"},
+    {.Pdf,          ".pdf"},
+    {.Rtf,          ".rtf"},
+    {.Notebook,     ".ipynb"},
+    {.Markup,       ".html;.htm;.xhtml;.svg;.css;.md;.markdown"},
+    {.Audio,        ".mp3;.flac;.ogg;.oga;.opus"},
+    {.Mp4,          ".m4a;.m4b;.mp4;.m4v;.mov"},
+    {.Matroska,     ".mkv;.mka;.mk3d;.webm"},
+    {.Gltf,         ".glb;.gltf;.vrm"},
+    {.Fbx,          ".fbx"},
+    {.Scene,        ".obj;.stl;.usd;.usda;.usdc"},
+    {.ScenePackage, ".usdz;.3mf"},
+    {.Package,      ".docx;.docm;.dotx;.xlsx;.xlsm;.xltx;.pptx;.pptm;.ppsx;.potx;.odt;.ods;.odp;.odg;.epub;.cbz;.cbr;.cb7;.vsdx;.xps;.oxps"}]
 
 // Returns what `path` can hold, from its name alone: menus ask before any byte is read.
 func contentsKind(path: string)->ContentsKind
@@ -103,14 +113,16 @@ enum ContentsPass
 // [[ContentsCollector.done]] says so.
 struct ContentsCollector
 {
-    pass:    ContentsPass
-    wanted:  u64     // Position of the member to read.
-    locator: u64     // The locator that member was listed with.
-    count:   u64     // Members met so far.
-    found:   bool
-    entries: Array!{ZipEntry}
-    names:   HashSet!{String}     // Lowercase names already given.
-    bytes:   Array!{u8}
+    pass:      ContentsPass
+    wanted:    u64      // Position of the member to read.
+    locator:   u64      // The locator that member was listed with.
+    converted: bool     // Whether that member is written on demand.
+    count:     u64      // Members met so far.
+    found:     bool
+    folder:    String     // Folder of the next members, ending in `/`, or empty.
+    entries:   Array!{ZipEntry}
+    names:     HashSet!{String}     // Lowercase names already given, with their folder.
+    bytes:     Array!{u8}
 }
 
 impl ContentsCollector
@@ -135,7 +147,7 @@ impl ContentsCollector
 
         case .List:
             var entry: ZipEntry
-            entry.path             = .uniqueName(name)
+            entry.path             = .uniquePath(name)
             entry.container        = .Document
             entry.localOffset      = position
             entry.dataOffset       = locator
@@ -160,18 +172,38 @@ impl ContentsCollector
         }
     }
 
-    // Two members of one name get a number before the extension.
-    private mtd uniqueName(name: string)->String
+    // Declares object `node` of a scene, which a reader writes to a file of its own on demand.
+    // `storage` bounds the size of that file.
+    mtd offerObject(node: u32, name: string, storage: u64)
+    {
+        if .wants(name, storage, node)
+        {
+            return
+        }
+
+        .entries.backPtr().converted = true
+    }
+
+    // Returns the path of a new folder named `name` in the current one.
+    mtd addFolder(name: string)->String
+    {
+        var result: #returntype = .uniquePath(name)
+        result += '/'_u8
+        return result
+    }
+
+    // Two members of one name in one folder get a number before the extension.
+    private mtd uniquePath(name: string)->String
     {
         let clean = Viewers.PdfDocument.safeComponentName(name, "content.bin")
-        var result: #returntype = clean
+        var result: #returntype = contentsName(.folder, clean)
         var copy  = 1_u32
         while .names.contains(result.toLower())
         {
             copy += 1
             let stem = Path.fileNameWithoutExtension(clean) orelse ""
             let tail = Path.extension(clean) orelse ""
-            result = Format.toString("% (%)%", stem, copy, tail)
+            result = contentsName(.folder, Format.toString("% (%)%", stem, copy, tail))
         }
 
         .names.add(result.toLower())
@@ -195,8 +227,7 @@ private func collectContents(path: string, kind: ContentsKind, collector: *Conte
     case .Audio:          collectAudio(path, collector)
     case .Mp4:            try collectMp4(path, collector)
     case .Matroska:       try collectMatroska(path, collector)
-    case .Gltf:           try collectGltf(path, collector)
-    case .Fbx:            try collectFbx(path, collector)
+    case .Gltf, .Fbx, .Scene, .ScenePackage: try collectModel(path, kind, collector)
     case .Package, .None: break
     }
 }
@@ -209,6 +240,23 @@ func loadContents(path: string, pool: maybe *PreviewPool = null)->Zip fail
     if kind == .None or kind == .Package
     {
         return try Zip.loadForPreview(path, pool)
+    }
+
+    // The objects of a packaged scene join the files of the package.
+    if kind == .ScenePackage
+    {
+        var package = try Zip.loadForPreview(path, pool)
+        var objects: ContentsCollector
+        catch collectModel(path, kind, ref objects)
+        try Zip.checkArchiveCancellation()
+        for ref entry in objects.entries
+        {
+            entry.sourceVersion = package.sourceVersion
+            package.entries.add(#move deref entry)
+        }
+
+        package.sortEntries()
+        return package
     }
 
     // A self-extracting program is first of all the archive it carries.
@@ -231,7 +279,7 @@ func loadContents(path: string, pool: maybe *PreviewPool = null)->Zip fail
     for ref entry in collector.entries
     {
         entry.sourceVersion     = version
-        result.uncompressedSize += entry.uncompressedSize
+        result.uncompressedSize += entry.converted ? 0 : entry.uncompressedSize
     }
 
     result.compressedSize = result.uncompressedSize
@@ -255,12 +303,17 @@ func loadContentsMember(path: string, entry: *const ZipEntry, expected: File.Ver
         try Zip.checkArchiveVersion(expected, version)
     }
 
-    var collector: ContentsCollector = {pass: .Read, wanted: entry.localOffset, locator: entry.dataOffset}
+    var collector: ContentsCollector = {pass: .Read, wanted: entry.localOffset, locator: entry.dataOffset, converted: entry.converted}
     try collectContents(path, contentsKind(path), ref collector)
     try Zip.checkArchiveVersion(version, try File.version(path))
     if not collector.found
     {
         fail Errors.InvalidFormatError{texts().err_ArchiveChanged}
+    }
+
+    if entry.converted and collector.bytes.count > Zip.PreviewLimit
+    {
+        fail PreviewLimit.Bytes
     }
 
     return #move collector.bytes
@@ -270,9 +323,9 @@ func loadContentsMember(path: string, entry: *const ZipEntry, expected: File.Ver
 func hasContents(path: string)->bool
 {
     let kind = contentsKind(path)
-    if kind == .None or kind == .Package
+    if kind == .None or kind.isPackage()
     {
-        return kind == .Package
+        return kind != .None
     }
 
     var collector: ContentsCollector = {pass: .Probe}

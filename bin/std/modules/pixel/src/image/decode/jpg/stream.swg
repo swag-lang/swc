@@ -1,6 +1,6 @@
 //! Format: Joint Photographic Experts Group (JPEG) decoder component.
-//! Supported: Baseline and progressive Huffman-coded grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
-//! Not supported: Arithmetic coding, lossless JPEG, and unsupported chroma sampling layouts.
+//! Supported: Sequential, progressive and lossless grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
+//! Not supported: Arithmetic-coded lossless and hierarchical JPEG, and unsupported chroma sampling layouts.
 //! Role: This file owns buffered bit reads, byte stuffing, marker traversal, and marker payload parsing.
 //
 #global namespace Jpg
@@ -268,7 +268,7 @@ impl Decoder
                 fail InvalidFormatError{"unexpected marker"}
 
             case .M_DAC:
-                fail UnsupportedFormatError{"no arithmetic support"}
+                try .readDacMarker()
 
             case .M_DHT:
                 try .readDhtMarker()
@@ -419,7 +419,7 @@ impl Decoder
             .readMarkerBytes(huffValt, cast(u32, count))
             if tableClass == 0
             {
-                for i in count where huffValt[i] >= ExtendTest.count
+                for i in count where huffValt[i] > MaxLosslessCategory
                 {
                     fail InvalidFormatError{"invalid JPEG DC Huffman symbol"}
                 }
@@ -517,9 +517,17 @@ impl Decoder
     mtd readSofMarker() fail
     {
         let left = .getBits1(16)
-        if .getBits1(8) != 8
+        .precision = .getBits1(8)
+        if .losslessFlag ? .precision < 2 or .precision > 16 : .precision != 8 and .precision != 12
         {
             fail InvalidFormatError{"bad precision"}
+        }
+
+        // Only the coefficients of an image hold samples of twelve bits.
+        if .precision == 12 and not .losslessFlag and not .progressiveFlag
+        {
+            .progressiveFlag = true
+            .sequentialFlag  = true
         }
 
         .imageSizeY = .getBits1(16)
@@ -735,10 +743,16 @@ impl Decoder
         .successiveHigh = .getBits1(4)
         .successiveLow  = .getBits1(4)
 
-        if not .progressiveFlag
+        if .losslessFlag
         {
-            .spectralStart = 0
-            .spectralEnd   = 63
+            // The fields hold a predictor and a point transform.
+        }
+        else if not .progressiveFlag or .sequentialFlag
+        {
+            .spectralStart  = 0
+            .spectralEnd    = 63
+            .successiveHigh = 0
+            .successiveLow  = 0
         }
 
         left -= 3
@@ -811,8 +825,16 @@ impl Decoder
         case .M_SOF0, .M_SOF1:
             try .readSofMarker()
 
-        case .M_SOF9:
-            fail UnsupportedFormatError{"no arithmetic support"}
+        case .M_SOF3:
+            .losslessFlag = true
+            try .readSofMarker()
+
+        // Arithmetic scans always fill the coefficients of the image first.
+        case .M_SOF9, .M_SOF10:
+            .progressiveFlag = true
+            .arithmeticFlag  = true
+            .sequentialFlag  = c == .M_SOF9
+            try .readSofMarker()
 
         default:
             fail UnsupportedFormatError{"unsupported marker"}

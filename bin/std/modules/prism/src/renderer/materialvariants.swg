@@ -39,6 +39,7 @@ internal impl Renderer
         }
 
         .variant = variant
+        .marks.applyVariant(scene, variant, .defaultMaterial)
         var changed = false
         var index   = 0_u32
         for mesh in scene.meshes

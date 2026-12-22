@@ -452,8 +452,9 @@ Result AstMemberAccessExpr::codeGenPostNodeChild(CodeGen& codeGen, const AstNode
 
     // Exit the enclosing optional chain on null so the remaining member access
     // runs with a proven non-null receiver.
-    const auto* chainState = codeGen.findEnclosingNodePayload<OptionalChainCodeGenPayload>(AstNodeId::OptionalChainExpr);
+    auto* chainState = codeGen.findEnclosingNodePayload<OptionalChainCodeGenPayload>(AstNodeId::OptionalChainExpr);
     SWC_ASSERT(chainState != nullptr && chainState->falseLabel.isValid());
+    chainState->hasExit = true;
 
     const CodeGenNodePayload& leftPayload = codeGen.payload(resolvedLeftRef);
     const TypeRef             leftTypeRef = CodeGenExprView::payloadTypeRef(codeGen, leftPayload, resolvedLeftRef);

@@ -141,11 +141,22 @@ private impl ScanQueue
             .successiveLow   = source.successiveLow
             .successiveHigh  = source.successiveHigh
             .progressiveFlag = true
-            for index in .compsInScan
+            .sequentialFlag  = source.sequentialFlag
+            .arithmeticFlag  = source.arithmeticFlag
+            .conditioning    = source.conditioning
+            .entropyStart    = source.entropyStart
+            for index in .compsInScan where not .arithmeticFlag
             {
                 let component = .compList[index]
-                let table     = .spectralStart ? .compAcTab[component] : .compDcTab[component]
-                .h[table] = source.h[table]
+                if .spectralStart == 0
+                {
+                    .h[.compDcTab[component]] = source.h[.compDcTab[component]]
+                }
+
+                if .spectralEnd
+                {
+                    .h[.compAcTab[component]] = source.h[.compAcTab[component]]
+                }
             }
 
             .prepareInBuffer()
@@ -157,7 +168,9 @@ private impl ScanQueue
         for ref earlier in .scans.toSlice()[until .scans.count - 1].reversed()
         {
             let previous = ref earlier.decoder
-            let related  = scan.decoder.spectralStart ?
+            let related  = scan.decoder.sequentialFlag ?
+                           scan.decoder.sharesComponent(previous) :
+                           scan.decoder.spectralStart ?
                            previous.spectralStart != 0 and previous.compList[0] == scan.decoder.compList[0] :
                            previous.spectralStart == 0
             if related
@@ -170,6 +183,35 @@ private impl ScanQueue
     }
 }
 
+// Returns the offset of the code of the first marker at or after `start`, or the size of the input.
+internal func markerOffset(bytes: [..] const u8, start: u64)->u64
+{
+    var offset = start
+    while offset < bytes.count
+    {
+        let found = Slice.findLinear(bytes[offset to], 0xFF_u8)
+        if found == U64.Max
+        {
+            break
+        }
+
+        offset += found + 1
+        while offset < bytes.count and bytes[offset] == 0xFF
+        {
+            offset += 1
+        }
+
+        if offset < bytes.count and bytes[offset]
+        {
+            return offset
+        }
+
+        offset += 1
+    }
+
+    return bytes.count
+}
+
 impl Decoder
 {
     // Waits until the previous scan has finished the coefficients of a row.
@@ -178,38 +220,30 @@ impl Decoder
         .previousScan?.waitFor(.previousScanRows ? row + 1 : Swag.S32.Max)
     }
 
+    private mtd const sharesComponent(other: *const Decoder)->bool
+    {
+        for index in .compsInScan
+        {
+            for earlier in other.compsInScan
+            {
+                if .compList[index] == other.compList[earlier]
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
     mtd endScanRow(row: s32) => .scanProgress?.publish(row + 1)
 
     // Moves the input to the marker that ends the current scan.
     private mtd skipScan()
     {
         let bytes  = Swag.makeSlice(unwrap .stream, cast(u64, .streamLen))
-        var offset = cast(u64, .entropyStart)
-        while offset < bytes.count
-        {
-            let found = Slice.findLinear(bytes[offset to], 0xFF_u8)
-            if found == U64.Max
-            {
-                offset = bytes.count
-                break
-            }
-
-            offset += found
-            var next = offset + 1
-            while next < bytes.count and bytes[next] == 0xFF
-            {
-                next += 1
-            }
-
-            if next == bytes.count or bytes[next]
-            {
-                break
-            }
-
-            offset = next + 1
-        }
-
-        .streamSeek = cast(s32, Math.min(offset, bytes.count))
+        let marker = markerOffset(bytes, cast(u64, .entropyStart))
+        .streamSeek = cast(s32, marker < bytes.count ? marker - 1 : bytes.count)
         .eofReached = 0
         .prepareInBuffer()
     }
@@ -249,6 +283,10 @@ impl Decoder
             else
             {
                 try .decodeProgressiveScan()
+                if .arithmeticFlag
+                {
+                    .skipScan()
+                }
             }
 
             .primeMarkerBits()

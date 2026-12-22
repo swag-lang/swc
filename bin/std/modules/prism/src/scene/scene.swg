@@ -35,10 +35,9 @@ struct Scene
         variants:          Array!{String}              // Names of the material variants primitives can switch to.
         ignoredExtensions: Array!{String}              // Extensions the source file uses that the importer did not read.
 
-        // Point and line primitives the source file holds and the importer left out, since a scene
-        // draws triangles only: glTF primitives, the points, lines, curves and surfaces of an
-        // OBJ file, and the lines and curves of an FBX file. Each counts once, however many points or segments it has and however often its
-        // mesh is placed.
+        // Curves and surfaces the source file holds and the importer left out, since a scene draws
+        // triangles, points and segments only: the free-form curves and surfaces of an OBJ file, and
+        // the NURBS curves of an FBX file. Each counts once, however often its mesh is placed.
         skippedPrimitives: u64
     }
 }
@@ -160,6 +159,30 @@ impl Scene
         }
 
         return result
+    }
+
+    // Returns a scene that holds only the mesh that node `node` places, where this scene places it.
+    //
+    // The result owns copies of the geometry, the materials, their textures and the skin of that
+    // mesh, the instances of the node, and the nodes that place them: the ancestors of `node`, and
+    // the joints of the skin. A clip keeps the channels that move these nodes or change these
+    // materials, and one left without channels is dropped. The children of `node`, the other meshes,
+    // the lights, the cameras and the environment stay out.
+    //
+    // The mesh is always shown: neither a hidden node nor an animated visibility is kept. `node`
+    // must place a mesh, and the scene must be valid, as an importer returns it.
+    //
+    // ```swag
+    // let scene = try Prism.Scene.load("kitchen.glb")
+    // for node, index in scene.nodes where node.mesh != Prism.NoMesh
+    // {
+    //     let bytes = try Prism.Usd.encode(scene.isolatedObject(cast(u32, index)), .Package)
+    // }
+    // ```
+    mtd const isolatedObject(node: u32)->Scene
+    {
+        Swag.assert(node < .nodes.count and .nodes[node].mesh != NoMesh, "the node must place a mesh")
+        return ObjectIsolation.run(me, node)
     }
 
     // Returns the number of triangles drawn, counting a mesh once per placement: per node that

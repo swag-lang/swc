@@ -275,8 +275,9 @@ internal impl Renderer
         let rearPane         = ref passes.rearPane
         let paneDepthPass    = ref passes.paneDepthPass
         let outputPass       = ref passes.outputPass
-        deref palettePass               = JointPalettePass{.deformation.palettePipeline, .deformation.captured()}
-        deref clusterPass               = LightClusterPass.of(ref .lightGrid)
+        deref palettePass = JointPalettePass{.deformation.palettePipeline, .deformation.captured()}
+        deref clusterPass = LightClusterPass.of(ref .lightGrid)
+        .marks.cull(d.world, CullPlanes.from(d.frame.viewProjection), ref passes.markDraws)
         deref depthPass                 = DepthPrepass{renderer: me, world: d.world, frame: d.frame}
         deref gbufferPass               = GBufferPass{renderer: me, world: d.world, frame: d.frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
         deref forwardPass               = ForwardPass{renderer: me, world: d.world, frame: d.frame}
@@ -467,6 +468,13 @@ internal impl Renderer
                 deref pickingPass = {renderer: me, world: d.world, frame: d.frame, target: .importTarget("picking", d.picking)}
                 pickingPass.frame.viewProjection = d.outputViewProjection
                 pickingPass.frame.viewport       = {d.outputWidth, d.outputHeight, 0, 0}
+                if not passes.markDraws.isEmpty()
+                {
+                    try me.marks.preparePickingPipeline(me.device)
+                    pickingPass.marks    = passes.markDraws.toSlice()
+                    pickingPass.markView = MarkView.from(d.outputViewProjection, d.eye, d.outputWidth, d.outputHeight)
+                }
+
                 let pass = .addPass("picking")
                 readViewTextures(graph, pass, d.inputs.toSlice())
                 .write(pass, pickingPass.target)
@@ -1618,6 +1626,29 @@ internal impl Renderer
                     transparentPass.frame.fogAmbient  = tail.ambient
                     transparentPass.frame.fogLights   = tail.lights
                 }
+            }
+
+            // The points and lines of the scene, which overlays and transparent surfaces lie over.
+            if not passes.markDraws.isEmpty()
+            {
+                let marksPass = ref passes.marksPass
+                try me.marks.prepareScenePipelines(me.device, {color: d.sceneColorDesc.format, samples: d.sceneColorDesc.samples})
+                with marksPass
+                {
+                    .renderer        = me
+                    .world           = d.world
+                    .draws           = passes.markDraws.toSlice()
+                    .samples         = d.sceneColorDesc.samples
+                    .color           = d.sceneColor
+                    .view            = MarkView.from(d.frame.viewProjection, d.eye, d.width, d.height)
+                    .view.pixelScale = cast(f32, d.height) / d.outputHeight
+                    .view.exposure   = d.frame.exposure.x
+                }
+
+                let pass = graph.addPass("points and lines")
+                graph.read(pass, d.sceneColor)
+                graph.write(pass, d.sceneColor)
+                recorders.add(marksPass)
             }
 
             // Overlays declare their passes over the opaque scene, before anything is recorded.

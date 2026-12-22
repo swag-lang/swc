@@ -3107,6 +3107,28 @@ the same license as this repository.
 | `ffmpeg-ts-two-programs.ts` | 13,160 | `94f7e215a95c1f0f3d64b01929540fa524059d1d789e60fa35e8794dc1da739a` |
 | `ffmpeg-ts-two-programs.sha256` | 320 | `3cf479e4c0c608f931b3b8c5457e511cc11555b81b1d45ca5fdd98a8a4c16c9a` |
 
+`ffmpeg-ts-avc-latm.ts` carries its AAC sound in LATM elements, one out of twenty of which states the
+configuration. FFmpeg 6.1.1 generated it:
+
+```sh
+ffmpeg -f lavfi -i testsrc2=s=96x64:r=25:d=2 \
+  -f lavfi -i "aevalsrc='0.4*sin(2*PI*(200+900*t)*t)':s=32000:d=2" \
+  -c:v libx264 -preset veryslow -crf 38 -g 12 -bf 0 -pix_fmt yuv420p -threads 1 \
+  -c:a aac -aac_pns 0 -b:a 32k -ac 1 -bitexact -mpegts_flags latm -f mpegts ffmpeg-ts-avc-latm.ts
+```
+
+`fate-ts-latm-stereo-to-5.1.ts` is a cut of `aac/latm_stereo_to_51.ts` from the FFmpeg FATE suite,
+<https://fate-suite.ffmpeg.org/aac/>: its first two packets, which hold the tables, and packets
+100 to 378. The broadcast turns from stereo to 5.1 sound after 75 frames. The `.pcm` files hold
+2,048 sample frames of FFmpeg's decode, from frame 30,000 and from frame 74,752.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-ts-avc-latm.ts` | 32,336 | `ef9a6bf100f106d12ced1d4965b1d53d37cb68d41240896666381e5008837ad9` |
+| `ffmpeg-ts-avc-latm.pcm` | 4,096 | `1a893006126a3a2dbaf9760fb38850d49c2849cc679fbdaaf8e09cdc7620e600` |
+| `fate-ts-latm-stereo-to-5.1.ts` | 52,828 | `68aa68a6b53649c2c4e759b87bb3630e6be463071d4b6a77ef4c3551572c5bf3` |
+| `fate-ts-latm-stereo-to-5.1.pcm` | 8,192 | `9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47` |
+
 ### MP4 fragments with several tracks
 
 FFmpeg 6.1.1 encoded 40 pictures of `testsrc2=size=96x64:rate=25:duration=1.6` beside the mono

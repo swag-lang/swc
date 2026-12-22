@@ -15,6 +15,7 @@ private enum SoundFileLoader
     Mp3
     Mp2
     Aac
+    Latm
     Ac3
     Eac3
     Dts
@@ -33,6 +34,7 @@ private impl SoundFileLoader
         case .Mp3:  return Audio.Mp3.matchesFileHeader(bytes)
         case .Mp2:  return Audio.Mp2.matchesFileHeader(bytes)
         case .Aac:  return Audio.Aac.matchesFileHeader(bytes)
+        case .Latm: return Audio.Aac.matchesLatmFileHeader(bytes)
         case .Ac3:  return Dolby.matchesAc3FileHeader(bytes)
         case .Eac3: return Dolby.matchesEac3FileHeader(bytes)
         case .Dts:  return Audio.Dts.matchesFileHeader(bytes)
@@ -47,13 +49,14 @@ private struct SoundFileFormatSpec
     loader:     SoundFileLoader
 }
 
-private const SoundFileFormats: [10] SoundFileFormatSpec = [
+private const SoundFileFormats: [11] SoundFileFormatSpec = [
     SoundFileFormatSpec{[".wav"], .Wav},
     SoundFileFormatSpec{[".aiff", ".aif", ".aifc"], .Aiff},
     SoundFileFormatSpec{[".flac"], .Flac},
     SoundFileFormatSpec{[".mp3"], .Mp3},
     SoundFileFormatSpec{[".mp2", ".m2a", ".mpa"], .Mp2},
     SoundFileFormatSpec{[".aac"], .Aac},
+    SoundFileFormatSpec{[".latm", ".loas"], .Latm},
     SoundFileFormatSpec{[".ac3"], .Ac3},
     SoundFileFormatSpec{[".eac3", ".ec3"], .Eac3},
     SoundFileFormatSpec{[".dts"], .Dts},
@@ -102,8 +105,8 @@ private func maxPacketChannelCount(encoding: SoundFileEncoding)->u32
 {
     switch encoding
     {
-    case .AacLc, .Ac3, .Eac3, .Dts: return 6
-    case .Flac, .Vorbis, .PcmDvd:   return 8
+    case .AacLc, .AacLatm, .Ac3, .Eac3, .Dts:    return 6
+    case .Flac, .Vorbis, .PcmDvd: return 8
     case .AdpcmMs, .AdpcmIma, .Mp3, .Mp2, .Opus: return 2
     default: return 0
     }
@@ -151,6 +154,7 @@ enum SoundFileEncoding
     Pcm16Be      // Signed, uncompressed 16-bit big-endian PCM.
     Pcm24Be      // Signed, uncompressed 24-bit big-endian PCM.
     PcmDvd       // Linear PCM of DVD video, whose deep samples come in groups of four.
+    AacLatm      // AAC Low Complexity access units inside MPEG-4 LATM multiplex elements.
 }
 
 // Configures an indexed compressed sound stream.
@@ -464,6 +468,7 @@ impl SoundFile
         case .Mp3:  return Mp3.openFile(path)
         case .Mp2:  return Mp2.openFile(path)
         case .Aac:  return Aac.openFile(path)
+        case .Latm: return Aac.openLatmFile(path)
         case .Ac3:  return Dolby.openElementaryStream(path, .Ac3)
         case .Eac3: return Dolby.openElementaryStream(path, .Eac3)
         case .Dts:  return Dts.openElementaryStream(path)

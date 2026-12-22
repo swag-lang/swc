@@ -532,7 +532,7 @@ private impl SoundFile
         var decodedBytes: Array!{u8}
         var firstPacket   = 0_u64
         let decodedTarget = .leadingTrim + firstFrame
-        if .encoding == .AacLc or .encoding == .Mp2
+        if .encoding == .AacLc or .encoding == .AacLatm or .encoding == .Mp2
         {
             let containing = .packetAtDecodedFrame(decodedTarget)
             firstPacket = containing ? containing - 1 : 0

@@ -352,18 +352,17 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   track leaves supported sound playable with a clear reason for the picture limitation.
 - Related: std.audio.025, app.scope.video.020
 
-### std.video.048 — Complete MPEG transport stream sound and long-capture opening
+### std.video.048 — Open long MPEG transport streams without a full read
 
 - Evidence: the reader indexes one program in a single pass at open, which costs the reading time
-  of the whole file before the first picture. LATM sound has no decoder in the audio module, so
-  some broadcast programs open silent. TrueHD tracks that interleave AC-3, AAC
+  of the whole file before the first picture. HE-AAC sound plays its AAC-LC core when the
+  stream signals the extension implicitly, and is left out when it does so explicitly. TrueHD tracks that interleave AC-3, AAC
   that FFmpeg stores as private data in `.m2ts`, and DVB or PGS subtitles are not offered. A
   program that changes its sequence parameters or picture track fails to open.
 - Next: decode the first pictures from a bounded prefix and finish the index in the background, as
-  the Matroska reader does. Add LATM framing to the audio module, then its stream type here.
-- Done when: a capture of several gigabytes shows its first picture without a full read, and a DVB
-  broadcast with LATM sound plays in sync.
-- Related: std.video.038, std.video.049, std.video.053
+  the Matroska reader does.
+- Done when: a capture of several gigabytes shows its first picture without a full read.
+- Related: std.video.038, std.video.049, std.video.053, std.audio.022
 
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 

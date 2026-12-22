@@ -13,7 +13,7 @@ using Core, Core.Errors
 private const HeaderBytes = 9_u64
 
 // The sampling frequencies an ADTS header names by index, clause 1.6.2.4.
-private const AdtsRates: [13] u32 = [
+const AdtsRates: [13] u32 = [
     96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8_000, 7_350]
 
 // What one ADTS header says about the frame that follows it.
@@ -113,7 +113,7 @@ internal func elementaryFrame(bytes: [..] const u8)->ElementaryFrame fail
 internal func elementaryConfig(bytes: [..] const u8)->Array!{u8} fail
 {
     let header = try readAdtsHeader(bytes)
-    return audioSpecificConfig(ref header)
+    return lowComplexityConfig(header.rateIndex, header.channelIndex)
 }
 
 internal func matchesFileHeader(bytes: [..] const u8)->bool
@@ -135,15 +135,15 @@ internal func matchesFileHeader(bytes: [..] const u8)->bool
            next.channels == first.channels
 }
 
-// Builds the decoder configuration an ADTS stream implies.
+// Builds the decoder configuration an elementary AAC stream implies.
 //
-// A transport frame states the profile, the sampling frequency, and the channel configuration in
-// every header; a packet codec expects them once, in the two bytes an `AudioSpecificConfig` holds.
-private func audioSpecificConfig(header: *const AdtsHeader)->Array!{u8}
+// The stream states the profile, the sampling frequency, and the channel configuration in its
+// headers; a packet codec expects them once, in the two bytes an `AudioSpecificConfig` holds.
+func lowComplexityConfig(rateIndex, channelIndex: u32)->Array!{u8}
 {
     var result: #returntype
-    let first  = cast(u8, ((2 << 3) | ((header.rateIndex >> 1) & 7)))
-    let second = cast(u8, (((header.rateIndex & 1) << 7) | ((header.channelIndex & 15) << 3)))
+    let first  = cast(u8, ((2 << 3) | ((rateIndex >> 1) & 7)))
+    let second = cast(u8, (((rateIndex & 1) << 7) | ((channelIndex & 15) << 3)))
     result.add(first)
     result.add(second)
     return result
@@ -208,7 +208,7 @@ internal func openFile(path: string)->SoundFile fail
         {
             sampleRate   = header.sampleRate
             channelCount = header.channels
-            config       = audioSpecificConfig(ref header)
+            config       = lowComplexityConfig(header.rateIndex, header.channelIndex)
         }
         else if header.sampleRate != sampleRate or header.channels != channelCount
         {

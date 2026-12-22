@@ -432,6 +432,9 @@ private func describeTrack(kind: u8, descriptors: [..] const u8, isDisc: bool)->
     case 0x0F:
         return soundTrack(.AacLc)
 
+    case 0x11:
+        return soundTrack(.AacLatm)
+
     case 0x81:
         return soundTrack(.Ac3)
 

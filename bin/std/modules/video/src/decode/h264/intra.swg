@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Frames with a single field, interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns intra luma and chroma prediction.
 //
 

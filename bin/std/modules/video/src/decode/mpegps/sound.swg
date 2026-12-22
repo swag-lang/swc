@@ -1,6 +1,6 @@
 //! Format: Sound streams inside an MPEG program stream.
-//! Supported: AC-3, DTS Core, MPEG Layer III and ADTS AAC streams, aligned with the pictures across clock breaks and gaps.
-//! Not supported: MPEG Layer I and II and the linear PCM of DVD video, which the audio module does not decode.
+//! Supported: AC-3, DTS Core, MPEG Layer II and III, and ADTS AAC streams, aligned with the pictures across clock breaks and gaps.
+//! Not supported: MPEG Layer I and the linear PCM of DVD video, which the audio module does not decode.
 //! Role: This file turns one elementary sound stream into an indexed sound track.
 //
 #global namespace MpegPs
@@ -38,7 +38,7 @@ private func candidateEncodings(streamId: u8)->[..] const SoundFileEncoding
 {
     const Dolby: [1] SoundFileEncoding = [.Ac3]
     const Dts:   [1] SoundFileEncoding = [.Dts]
-    const Mpeg:  [2] SoundFileEncoding = [.Mp3, .AacLc]
+    const Mpeg:  [3] SoundFileEncoding = [.Mp2, .Mp3, .AacLc]
     if streamId >= CodeFirstAudio and streamId <= CodeLastAudio
     {
         return Mpeg

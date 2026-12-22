@@ -119,14 +119,6 @@ private func tagBinUnknownFieldsField(type: *const Swag.TypeInfoStruct)->maybe *
     return null
 }
 
-// Returns whether a record field travels on the wire under its own ID.
-private func tagBinIsSerialized(field: *const Swag.TypeField)->bool
-{
-    return not Reflection.hasAttribute(field, Serialization.TagBinUnknownFields) and
-           not Reflection.hasAttribute(field, Serialization.NoSerialize) and
-           not Reflection.hasAttribute(field.pointedType(), Serialization.NoSerialize)
-}
-
 private func tagBinCheckEnum(type: maybe typeinfo, data: [*] const u8) fail
 {
     if Reflection.isEnum(type) and
@@ -214,7 +206,7 @@ private func tagBinDirectTypedCompatible(dataType: maybe typeinfo, depth: u64)->
     }
 
     let structType = assume cast(*const Swag.TypeInfoStruct, type)
-    for field in structType.fields where tagBinIsSerialized(field)
+    for field in structType.fields where isTagBinField(field)
     {
         if not tagBinDirectTypedCompatible(field.pointedType(), depth + 1)
         {
@@ -407,7 +399,7 @@ private func encodeTypedTuple(data: [*] const u8, type: *const Swag.TypeInfoStru
 private func encodeTypedRecord(data: [*] const u8, type: *const Swag.TypeInfoStruct, depth: u64)->Value fail
 {
     var result = try Value.record(try validateTagBinSchema(type), tagBinSchemaVersion(type))
-    for field in type.fields where tagBinIsSerialized(field)
+    for field in type.fields where isTagBinField(field)
     {
         let fieldId    = try tagBinFieldId(field)
         var fieldValue = try encodeTypedValue(data + field.offset, field.pointedType(), depth + 1)
@@ -660,7 +652,7 @@ private func decodeTypedRecord(destination: [*] u8, type: *const Swag.TypeInfoSt
     }
 
     var knownIds: HashSet!{u32}
-    for field in type.fields where tagBinIsSerialized(field)
+    for field in type.fields where isTagBinField(field)
     {
         let fieldId = try tagBinFieldId(field)
         knownIds.add(fieldId)

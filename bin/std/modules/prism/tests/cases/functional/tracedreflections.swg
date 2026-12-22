@@ -271,31 +271,31 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     Swag.require(cacheWriters.contains("probe radiance cache"))
     Swag.require(cacheWriters.contains("traced reflection trace"))
 
-    // The probes write the cache on the compute queue. An unbroken chain of barriers hands it back
-    // to the graphics queue, then makes it writable for the reflections.
-    var written      = false
-    var handedBack   = false
-    var cacheOrdered = false
+    // The probes may write on the compute queue. The cache then reaches the reflections through a
+    // handoff to the graphics queue: each barrier continues from the state the previous one left.
     var state        = ResourceState.ShaderWrite
+    var queue        = QueueKind.Graphics
+    var written      = false
+    var cacheOrdered = false
     let cacheBuffer  = renderer.globalIllumination.cache.buffer
     for pass, i in renderer.graph.passes where pass.live
     {
-        if written
+        for barrier in renderer.graph.barriersBefore({cast(u32, i + 1)}) where written and barrier.resource == .Buffer and barrier.buffer.id == cacheBuffer.id
         {
-            for barrier in renderer.graph.barriersBefore({cast(u32, i + 1)}) where barrier.resource == .Buffer and barrier.buffer.id == cacheBuffer.id
-            {
-                Swag.require(barrier.before == state, "each cache barrier starts from the state the previous one left")
-                state        = barrier.after
-                handedBack   = handedBack or barrier.fromQueue == .Compute and barrier.toQueue == .Graphics
-                cacheOrdered = pass.name == "traced reflection trace" and state == .ShaderWrite
-            }
+            Swag.require(barrier.before == state and barrier.fromQueue == queue, "a barrier of the cache skips a state")
+            state        = barrier.after
+            queue        = barrier.toQueue
+            cacheOrdered = pass.name == "traced reflection trace" and state == .ShaderWrite
         }
 
-        written = written or pass.name == "probe radiance cache"
+        if pass.name == "probe radiance cache"
+        {
+            written = true
+            queue   = pass.queue
+        }
     }
 
-    Swag.require(handedBack, "the probes hand the cache back to the graphics queue")
-    Swag.require(cacheOrdered, "the graph orders probe and reflection writes to the cache")
+    Swag.require(cacheOrdered, "no barrier orders the probe and reflection writes to the cache")
 }
 
 // Global illumination still builds and traces the software BVH when ray queries are unavailable.

@@ -65,8 +65,13 @@ namespace ViewerCommands
     const Refresh           = "scope.explore.refresh"
     const ClearCaches       = "scope.explore.clearCaches"
     const PinFolder         = "scope.explore.pinFolder"
+    const MovePinUp         = "scope.explore.pinFolder.moveUp"
+    const MovePinDown       = "scope.explore.pinFolder.moveDown"
+    const MovePinTo         = "scope.explore.pinFolder.moveTo"
     const FolderTree        = "scope.explore.folderTree"
     const FolderTreeRead    = "scope.explore.folderTree.get"
+    const CollapseAll       = "scope.explore.folderTree.collapseAll"
+    const ToggleSection     = "scope.explore.folderTree.toggleSection"
     const EditLocation      = "scope.explore.location"
     const ChooseFolder      = "scope.explore.chooseFolder"
     const OpenPlace         = "scope.explore.openPlace"
@@ -121,6 +126,9 @@ namespace ViewerCommands
     const ModeAuto = "scope.explore.mode.auto"
     const ModeRead = "scope.explore.mode.get"
     const TreeMode = "scope.explore.mode.toggleTree"
+
+    const GroupsRead = "scope.explore.groups.get"
+    const JumpToName = "scope.explore.jumpToName"
 
     // Each family is ordered like its matching Explorer enum.
     const Modes = ["scope.explore.mode.0", "scope.explore.mode.1", "scope.explore.mode.2",
@@ -278,7 +286,7 @@ impl ViewerWindow
                                                fail BadParameterError{"Pinning needs a folder"}
                                            }
                                        }}
-            try catalog.add("scope.explorer", strings.explore_View, [read, tree, search, pin])
+            try catalog.add("scope.explorer", strings.explore_View, [read, tree, search, explorerGroupsCommand(explorer), explorerJumpCommand(explorer), pin])
         }
 
         let workspace = .workspace
@@ -414,6 +422,9 @@ impl ViewerWindow
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.OpenPlace, inMenu: false)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.Places, inMenu: false)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.FolderTree, inMenu: false)
+            .addCommands(func()->string => appStrings().lens_Folder,
+                         [ViewerCommands.CollapseAll, ViewerCommands.ToggleSection, ViewerCommands.MovePinUp, ViewerCommands.MovePinDown, ViewerCommands.MovePinTo],
+                         inMenu: false)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.PinFolder, menuSection: 1)
             .addCommands(func()->string => appStrings().lens_Folder,
                          [ViewerCommands.SearchBelow, ViewerCommands.SearchFolder, ViewerCommands.StopSearch,
@@ -1781,6 +1792,14 @@ impl ViewerWindow
             checked = pinned
             toggle  = true
 
+        case ViewerCommands.MovePinUp, ViewerCommands.MovePinDown:
+            let up = evt.id == ViewerCommands.MovePinUp
+            name                 = up ? texts.explore_MovePinUp : texts.explore_MovePinDown
+            icon                 = .commandGlyph(up ? .ChevronUp : .ChevronDown)
+            disabled             = .historyWindow().pinnedFolders.count < 2
+            evt.argumentHelp     = "Use --path with a pinned folder."
+            evt.argumentRequired = true
+
         case ViewerCommands.EditLocation:
             name   = texts.cmd_EditLocation
             icon   = .commandGlyph(.Edit)
@@ -1804,6 +1823,27 @@ impl ViewerWindow
             checked  = not hidden and .workspace!.folderTreeWindow() != null
             toggle   = true
             evt.help = texts.help_FolderTree
+
+        case ViewerCommands.CollapseAll:
+            let tree = .placesTree()
+            name     = texts.explore_CollapseAll
+            icon     = .commandGlyph(.ChevronRight)
+            hidden   = not tree
+            disabled = not tree or not tree.hasOpenBranch()
+
+        case ViewerCommands.MovePinTo:
+            name                 = texts.explore_MovePinTo
+            icon                 = .commandGlyph(.ChevronRight)
+            disabled             = .historyWindow().pinnedFolders.count < 2
+            evt.argumentHelp     = "Use --path with a pinned folder and --position with its new place, from 1."
+            evt.argumentRequired = true
+
+        case ViewerCommands.ToggleSection:
+            name                 = texts.explore_ToggleSection
+            icon                 = .commandGlyph(.ChevronDown)
+            hidden               = not .placesTree()
+            evt.argumentHelp     = "Use --section with Pinned, Folders, Drives or Recent."
+            evt.argumentRequired = true
 
         case ViewerCommands.TreeMode:
             let tree = browsing and .explorer!.treeMode
@@ -2238,6 +2278,15 @@ impl ViewerWindow
 
             .togglePinnedFolder(path)
 
+        case ViewerCommands.MovePinUp, ViewerCommands.MovePinDown:
+            let index = .pinnedFolderIndex(argument)
+            if index == Swag.U64.Max or (index == 0 and id == ViewerCommands.MovePinUp)
+            {
+                return false
+            }
+
+            return .movePinnedFolder(argument, id == ViewerCommands.MovePinUp ? index - 1 : index + 1)
+
         case ViewerCommands.Places:
             discard .endPdfPresentation()
             if .isExploring()
@@ -2514,6 +2563,18 @@ impl ViewerWindow
         toggle.sigCheckedChanged.call(toggle)
     }
 
+    // The tree a command of the folders reaches: the one of this Explorer, or the one beside it.
+    private mtd placesTree()->maybe *ExplorerFolderTree
+    {
+        if .isExploring() and .explorer!.treeMode
+        {
+            return .explorer!.folderTree
+        }
+
+        let explorer = .workspace?.folderTreeWindow()?.explorer
+        return explorer and explorer.treeMode ? explorer.folderTree : null
+    }
+
     // Runs one command of the explored folder, and reports whether it was one.
     private mtd runExplorerCommand(id: WndId)->bool
     {
@@ -2539,6 +2600,15 @@ impl ViewerWindow
 
         case ViewerCommands.FolderTree:
             return .workspace?.toggleFolderTree(me) orelse false
+
+        case ViewerCommands.CollapseAll:
+            let tree = .placesTree()
+            if not tree
+            {
+                return false
+            }
+
+            tree.collapseAll()
 
         case ViewerCommands.TreeMode:
             if not .isExploring()
@@ -2893,6 +2963,8 @@ func sortCommandName(column: u32)->string
 }
 
 private struct PathOptions { path: String }
+private struct PlaceSectionOptions { section: ViewerHomePlaceGroup }
+private struct PinPlaceOptions { path: String, position: u64 }
 private struct QueryOptions { query: String }
 private struct CriterionOptions { criterion: String }
 private struct LinkOptions { url: String }
@@ -2937,6 +3009,8 @@ impl ViewerWindow
 
         if id == ViewerCommands.OpenPlace or
            id == ViewerCommands.PinFolder or
+           id == ViewerCommands.MovePinUp or
+           id == ViewerCommands.MovePinDown or
            id == ViewerCommands.ShowInItsFolder
         {
             var options: PathOptions
@@ -2959,6 +3033,19 @@ impl ViewerWindow
 
         switch id
         {
+        case ViewerCommands.ToggleSection:
+            var options: PlaceSectionOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            .togglePlaceSection(options.section)
+
+        case ViewerCommands.MovePinTo:
+            var options: PinPlaceOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            if options.position
+            {
+                discard .movePinnedFolder(options.path, options.position - 1)
+            }
+
         case ViewerCommands.OpenLink:
             var options: LinkOptions
             discard catch CommandLine.parse(ref options, arguments) { return true; }

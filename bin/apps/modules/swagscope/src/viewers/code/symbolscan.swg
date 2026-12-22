@@ -65,7 +65,7 @@ private func familyOf(language: SourceLanguage, swag: bool)->SymbolFamily
 {
     if swag
     {
-        return .SwagSource
+        return .Swag
     }
 
     switch language
@@ -630,7 +630,7 @@ private impl SymbolScan
         const Continuations = ["extends", "implements", "where", "and", "or", "orelse", "in", "is", "as",
                                "instanceof", "of", "satisfies", "to", "until", "else", "fail"]
         let current = .scopes.backPtr()
-        let lines   = .family == .SwagSource or .family == .JavaScript or .family == .Go
+        let lines   = .family == .Swag or .family == .JavaScript or .family == .Go
         if not token.leads or not lines or current.groups or current.head.isEmpty()
         {
             return false
@@ -814,7 +814,7 @@ private impl SymbolScan
 
         switch .family
         {
-        case .SwagSource:
+        case .Swag:
             return previous.isPunctuation('!') or
                    previous.isPunctuation(ArrowOperator) or
                    previous.isPunctuation(FatArrowOperator)

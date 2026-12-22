@@ -264,11 +264,11 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
 
     // Install a prepared job with an explicit barrier before it enters the compiler.
     device.waitForShaderCooks()
-    Swag.require(not device.preparedQueued)
-    device.preparedQueued = true
+    let lanes = device.pipelineLaneLimit
+    device.pipelineLaneLimit = 0
     let job = unwrap device.queueComputePipeline(desc)
     job.started = true
-    device.preparedQueued = false
+    device.pipelineLaneLimit = lanes
     var gate = Sync.Event.create()
     var timedOut: Swag.AtomicFlag
     job.work.submit(func|job, ref gate, ref timedOut|()
@@ -336,45 +336,45 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(device.stats().blockingCompiles == before)
 }
 
-// Exact material cooks can enter the worker pool while another background task is running.
+// Material cooks go on while the shared pool admits no background work, as it does under memory
+// pressure, and a long one does not hold the others back.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu:  IDevice = device
-    var gate          = Sync.Event.create()
-    var entered       = Sync.Event.create()
-    var held: Swag.Work
-    held.submit(func|ref gate, ref entered|()
-    {
-        entered.signal()
-        discard expect gate.waitFor(5_000_ms)
-    },
-                .Background)
+    let gpu: IDevice = device
+    device.waitForShaderCooks()
+    let scheduler = Swag.schedulerInstance()
+    scheduler.mutex.lock()
+    let budget   = scheduler.backgroundBudget
+    let sampleAt = scheduler.pressureAt
+    scheduler.backgroundBudget.limit = 0
+    scheduler.pressureAt             = Swag.U64.Max
+    scheduler.mutex.unlock()
     defer
     {
-        gate.signal()
-        held.wait()
+        scheduler.mutex.lock()
+        scheduler.backgroundBudget = budget
+        scheduler.pressureAt       = sampleAt
+        scheduler.mutex.unlock()
     }
 
-    Swag.require(expect entered.waitFor(5_000_ms))
+    // One lane holds a pipeline that never ends.
+    var endless: VulkanPreparedPipeline
+    device.pipelineLanes[0].prepared = ref endless
+    defer device.pipelineLanes[0].prepared = null
 
     let desc = PipelineDesc{shaders: {CoverVertex, CoverFragment, name: "test.MaterialCookAdmission"},
                             pushConstantBytes: 16, cullMode: .None, depthTest: false, attachments: {samples: 1}}
     let material = expect device.queueMaterialPipeline(desc)
     defer gpu.destroyPipeline(material)
-    let work = ref device.cookJobs[0].compile
-    for 500 where not (work.isPending() or work.isDone())
+    for 5_000 where not (expect device.materialPipelineReady(material))
     {
         Threading.Thread.sleep(1_ms)
+        device.swapCooked()
     }
 
-    Swag.require(held.isPending())
-    Swag.require(work.isPending() or work.isDone())
-    gate.signal()
-    device.waitForShaderCooks()
-    device.swapCooked()
     let before = device.stats()
     Swag.require(expect device.materialPipelineReady(material))
     Swag.require((expect drawCover(gpu, material)).g > 250)
@@ -384,8 +384,8 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
                  after.variantMisses == before.variantMisses)
 }
 
-// Block the exact material dispatcher before uploading. The neutral worker
-// must make the scene drawable without running any shader cook on the frame.
+// Hold the pipeline lanes before uploading. The base material alone must make the scene
+// drawable, without running any shader cook on the frame.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -397,23 +397,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     defer closeTestDevice(gpu)
     var renderer = expect Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
     gpu.waitForShaderCooks()
-    var gate = Sync.Event.create()
-    var timedOut:   Swag.AtomicFlag
-    var exactQueue: Swag.Work
-    exactQueue.submit(func|ref gate, ref timedOut|()
-    {
-        if not (expect gate.waitFor(15_000_ms))
-        {
-            discard timedOut.raise()
-        }
-    },
-                      .Background,
-                      ref gpu.cookDispatcher)
-    defer
-    {
-        gate.signal()
-        exactQueue.wait()
-    }
+    gpu.pipelineLaneLimit = 0
 
     var scene = screenCube()
     scene.materials[0].alphaMode   = .Mask
@@ -428,9 +412,11 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     defer device.destroyTarget(target)
     let before = gpu.stats()
     expect renderer.render(ref world, camera, target, {0, 0, 1, 1})
-    var baseQueue: Swag.Work
-    baseQueue.submit(func||() {}, .Background, ref gpu.baseCookThread)
-    baseQueue.wait()
+    for job in gpu.cookJobs where job.essential
+    {
+        job.wait()
+    }
+
     gpu.swapCooked()
     expect renderer.render(ref world, camera, target, {0, 0, 1, 1})
     let image  = expect device.readTarget(target)
@@ -447,7 +433,6 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(textured == base)
     Swag.require(expect renderer.materialPipelineReady(textured, ref renderer.pipelines))
 
-    Swag.require(not timedOut.isRaised() and exactQueue.isPending())
     let after = gpu.stats()
     Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
 }

@@ -15,6 +15,7 @@ const CMP_WE_HAVE_A_SCALE       = 0x0008_u16
 const CMP_MORE_COMPONENTS       = 0x0020_u16
 const CMP_WE_HAVE_AN_XY_SCALE   = 0x0040_u16
 const CMP_WE_HAVE_A_2X2         = 0x0080_u16
+const CMP_WE_HAVE_INSTRUCTIONS  = 0x0100_u16
 
 private struct GlyphAxisChunk
 {

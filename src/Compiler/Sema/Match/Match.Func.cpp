@@ -1434,6 +1434,21 @@ namespace
         return Result::Continue;
     }
 
+    // '.Value' can already name a value of an enum scope around the call. An overload taking that
+    // enum is the better match, and one naming a value of another enum stays available after it.
+    ConvRank contextualAutoEnumRank(Sema& sema, AstNodeRef argRef, const AutoEnumArgProbe& probe, ConvRank rank)
+    {
+        if (!probe.matched || rank != ConvRank::Exact)
+            return rank;
+
+        const TypeRef scopeTypeRef = sema.viewType(Match::resolveCallArgumentValueRef(sema, argRef)).typeRef();
+        if (scopeTypeRef.isInvalid())
+            return rank;
+
+        const bool sameEnum = SemaHelpers::enumSymbolFromTypeRef(sema, scopeTypeRef) == SemaHelpers::enumSymbolFromTypeRef(sema, probe.typeRef);
+        return sameEnum ? rank : ConvRank::Standard;
+    }
+
     Result resolveAutoEnumArgFinal(Sema& sema, AstNodeRef argRef, TypeRef paramTy)
     {
         const AstNodeRef finalArgRef = autoEnumArgRef(sema, argRef);
@@ -1581,6 +1596,7 @@ namespace
             return Result::Continue;
         }
 
+        r = contextualAutoEnumRank(sema, entry.argRef, probe, r);
         outCandidate.perArg.push_back(r);
         return Result::Continue;
     }
@@ -2077,6 +2093,8 @@ namespace
                 refuseArgument();
                 return Result::Continue;
             }
+
+            r = contextualAutoEnumRank(sema, argRef, probe, r);
 
             // An explicit '#move' argument consumed by a by-value parameter ranks below
             // copy-to-move: an overload with a real '#move' parameter stays preferred.
@@ -2575,13 +2593,18 @@ namespace
         }
 
         // Arguments in a typed variadic tail all share the element type of the last parameter.
-        if (numParams > 0 && !mapping.variadicArgs.empty())
+        // The first one sits in the slot of that parameter.
+        if (numParams > 0)
         {
             const TypeInfo& declaredType      = params.back()->type(sema.ctx());
             const TypeInfo& variadicParamType = declaredType.unwrapAliasEnumTypeOrSelf(sema.ctx());
             if (variadicParamType.isTypedVariadic())
             {
-                const TypeRef variadicTy = variadicParamType.payloadTypeRef();
+                const TypeRef    variadicTy  = variadicParamType.payloadTypeRef();
+                const AstNodeRef firstArgRef = mapping.paramArgs[numParams - 1].argRef;
+                if (firstArgRef.isValid())
+                    SWC_RESULT(resolveAutoEnumArgFinal(sema, firstArgRef, variadicTy));
+
                 for (const CallArgEntry& entry : mapping.variadicArgs)
                 {
                     if (entry.argRef.isValid())
@@ -3264,6 +3287,23 @@ AstNodeRef Match::resolveCallArgumentRef(Sema& sema, AstNodeRef argRef)
     if (finalRef.isInvalid())
         finalRef = argRef;
     return finalRef;
+}
+
+// Returns the form of an argument that overload matching reads.
+//
+// An enum scope around the call, such as the subject of a switch, gives '.Value' a meaning before
+// the overload is known. The parameters have the last word, so the source form is kept: they can
+// then name a value of their own enum. Any other argument is matched as it was resolved.
+AstNodeRef Match::resolveCandidateArgumentRef(Sema& sema, AstNodeRef argRef)
+{
+    if (argRef.isValid() && sema.node(argRef).is(AstNodeId::AutoMemberAccessExpr))
+    {
+        const Symbol* symbol = sema.viewSymbol(argRef).sym();
+        if (symbol && symbol->isEnumValue())
+            return argRef;
+    }
+
+    return resolveCallArgumentRef(sema, argRef);
 }
 
 AstNodeRef Match::resolveCallArgumentValueRef(Sema& sema, AstNodeRef argRef)

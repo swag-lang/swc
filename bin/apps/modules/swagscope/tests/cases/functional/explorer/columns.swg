@@ -3,13 +3,14 @@
 using Core, Gui
 
 // Writes a folder of three text files whose size and line count tell them apart, and opens it as
-// Details in `host`. The files are `one` (1 line), `three` (3 lines) and `five` (5 lines, the shortest).
-func openColumnsExplorer(host: *Testing.HeadlessHost, root: string)->*ViewerWindow
+// Details in `host`, wide enough for every column unless told otherwise. The files are `one`
+// (1 line), `three` (3 lines) and `five` (5 lines, the shortest).
+func openColumnsExplorer(host: *Testing.HeadlessHost, root: string, width = 1500.0_f32)->*ViewerWindow
 {
     discard expect File.writeAllText(Path.combine(root, "one.txt"), "a\n")
     discard expect File.writeAllText(Path.combine(root, "three.txt"), "aaaaaaaaaaaaaaaaaaaa\nb\nc\n")
     discard expect File.writeAllText(Path.combine(root, "five.txt"), "1\n2\n3\n4\n5\n")
-    host.setup(900, 560)
+    host.setup(width, 560)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = false
     window.openExplorer(root)
@@ -144,16 +145,22 @@ func shownNames(explorer: *Explorer)->Array!{String}
     expect Directory.create(root)
     defer catch Directory.delete(root, recurse: true)
     var host: Testing.HeadlessHost
-    let window = openColumnsExplorer(ref host, root)
+    let window = openColumnsExplorer(ref host, root, width: 900)
     defer host.shutdown()
     let explorer = unwrap window.explorer
     let header   = explorer.list.header
     explorer.showColumn(.Created, true)
     explorer.showColumn(.Accessed, true)
+    Swag.require(header.items.count < 7)
     explorer.fitColumns()
+    Swag.require(header.items.count == 7)
     let room = explorer.list.listView.paddedClientRect().width
     Swag.require(header.itemWidthAt(0) >= Explorer.MinimumNameWidth)
     Swag.require(Math.abs(header.contentWidth() - room) < 1)
+
+    // What was fitted stays when the columns are built again.
+    explorer.refitDetailColumns()
+    Swag.require(header.items.count == 7 and Math.abs(header.contentWidth() - room) < 1)
 }
 
 // Every column that can be sorted orders the listing, and the order does not change when the

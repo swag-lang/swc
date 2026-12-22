@@ -66,6 +66,16 @@ public:
     SemaScope* lookupParent() const { return lookupParent_ ? lookupParent_ : parent_; }
     void       setLookupParent(SemaScope* parent) { lookupParent_ = parent; }
 
+    // An expansion owner is a scope the expanded function is declared in, reopened around its body.
+    // The outermost one leads to the call site.
+    bool isExpansionOwner() const { return expansionOwner_; }
+    bool entersCallSite() const { return entersCallSite_; }
+    void setExpansionOwner(bool entersCallSite)
+    {
+        expansionOwner_ = true;
+        entersCallSite_ = entersCallSite;
+    }
+
     SemaScopeFlags flags() const { return flags_; }
     bool           hasFlag(SemaScopeFlags flag) const { return flags_.has(flag); }
     bool           isTopLevel() const { return hasFlag(SemaScopeFlagsE::TopLevel); }
@@ -134,8 +144,10 @@ private:
     SemaScope* parent_       = nullptr;
     SemaScope* lookupParent_ = nullptr;
 
-    SemaScopeFlags flags_ = SemaScopeFlagsE::Zero;
-    uint32_t       depth_ = 1;
+    SemaScopeFlags flags_          = SemaScopeFlagsE::Zero;
+    bool           expansionOwner_ = false;
+    bool           entersCallSite_ = false;
+    uint32_t       depth_          = 1;
 
     SymbolMap*               symMap_ = nullptr;
     SmallVector8<SymbolMap*> usingSymMaps_;

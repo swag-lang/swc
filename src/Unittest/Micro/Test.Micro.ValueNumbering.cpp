@@ -582,8 +582,10 @@ SWC_TEST_BEGIN(ValueNumbering_MemoryCompareSharesItsCell)
         OtherWidth,
         OnePathOnly,
     };
-    for (const bool indexed : {true, false})
+    for (uint32_t form = 0; form < 4; ++form)
     {
+        const bool indexed      = form & 1;
+        const bool withRegister = form & 2;
         for (const Second second : {Second::Compare, Second::Load, Second::LoadFirst, Second::AfterStore, Second::OtherWidth, Second::OnePathOnly})
         {
             const MicroReg vBase = MicroReg::virtualIntReg(10);
@@ -596,19 +598,31 @@ SWC_TEST_BEGIN(ValueNumbering_MemoryCompareSharesItsCell)
                 if (indexed)
                 {
                     std::array<MicroInstrOperand, 7> ops;
-                    ops[0].reg      = vBase;
-                    ops[1].reg      = vIdx;
-                    ops[2].opBits   = bits;
-                    ops[3].opBits   = MicroOpBits::B64;
-                    ops[4].valueU64 = 1;
-                    ops[5].valueU64 = 0;
-                    ops[6].setImmediateValue(ApInt(value, getNumBits(bits)));
+                    ops[0].reg    = vBase;
+                    ops[1].reg    = vIdx;
+                    ops[3].opBits = MicroOpBits::B64;
+                    if (withRegister)
+                    {
+                        ops[2].reg      = v2;
+                        ops[4].opBits   = bits;
+                        ops[5].valueU64 = 1;
+                        ops[6].valueU64 = 0;
+                    }
+                    else
+                    {
+                        ops[2].opBits   = bits;
+                        ops[4].valueU64 = 1;
+                        ops[5].valueU64 = 0;
+                        ops[6].setImmediateValue(ApInt(value, getNumBits(bits)));
+                    }
                     // The builder has no emitter for the form passes fold into.
                     builder.emitCmpRegImm(v2, ApInt(value, getNumBits(bits)), bits);
                     const MicroInstrRef ref = builder.instructions().lastInstructionRef();
-                    builder.instructions().insertDerivedBefore(builder.operands(), ref, MicroInstrOpcode::CmpAmcImm, ops);
+                    builder.instructions().insertDerivedBefore(builder.operands(), ref, withRegister ? MicroInstrOpcode::CmpAmcReg : MicroInstrOpcode::CmpAmcImm, ops);
                     builder.instructions().erase(ref);
                 }
+                else if (withRegister)
+                    builder.emitCmpMemReg(vBase, 8, v2, bits);
                 else
                     builder.emitCmpMemImm(vBase, 8, ApInt(value, getNumBits(bits)), bits);
             };

@@ -202,7 +202,7 @@ impl Explorer
         }
 
         // Then the history buttons leave, then the pin, the linked pane and the search glyph, which
-        // the View menu, the lens and typing still reach: the name of the folder is the last thing
+        // the View menu, the lens and the keyboard still reach: the name of the folder is the last thing
         // the line keeps.
         var navCount = historyCount
         while navCount > 1 and space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth < wanted
@@ -461,9 +461,10 @@ impl Explorer
         .upButton.toolTip = path.count and Path.rootLength(path) == path.count ? text.home_Places : text.explore_Up
     }
 
-    // Reports whether a typed character starts a query: a printable one that no shortcut of the
-    // cell already uses. `i` belongs to the information sheet, and `p` plays an album or a cover.
-    mtd typesQuery(evt: *KeyEvent)->bool
+    // Reports whether a typed character belongs to a name: a printable one that no shortcut of the
+    // cell already uses. `i` belongs to the information sheet, and `p` plays an album or a cover,
+    // unless they come inside a word.
+    mtd typesName(evt: *KeyEvent, now: u64)->bool
     {
         if not .isLocallyVisible() or
            .treeMode or
@@ -477,6 +478,11 @@ impl Explorer
         }
 
         let character = evt.character
+        if .jump.isLive(now)
+        {
+            return character >= 0x20_rune and character != 0x7F_rune
+        }
+
         if character <= 0x20_rune or character == 0x2F_rune or character == 0x7F_rune
         {
             return false

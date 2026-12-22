@@ -68,3 +68,28 @@ func near(value, expected: f32)->bool => Math.abs(value - expected) < 1e-3 * exp
     cutter.cut(star)
     Swag.require(cutter.triangles.count <= 9 and cutter.triangles.count % 3 == 0)
 }
+
+// Triangles and quads are cut in the order of their corners, along every axis and in both windings.
+#test
+{
+    var cutter:  PolygonCutter
+    let corners: [?] Vector2 = [{0, 0}, {2, 0}, {2, 1}, {0, 1}]
+    for axis in 3_u64
+    {
+        for isBack in [false, true]
+        {
+            var outline: [4] Vector3
+            for corner, index in corners
+            {
+                let place  = isBack ? 3 - index : index
+                let values = [corner.x, corner.y, 5_f32]
+                outline[place] = {values[(3 - axis) % 3], values[(4 - axis) % 3], values[(5 - axis) % 3]}
+            }
+
+            cutter.cut(outline[until 3])
+            Swag.require(cutter.triangles.toSlice() == [0_u32, 1, 2])
+            cutter.cut(outline)
+            Swag.require(cutter.triangles.toSlice() == [0_u32, 1, 2, 0, 2, 3])
+        }
+    }
+}

@@ -129,7 +129,7 @@
 {
     let presets        = [RenderQuality.Low, .Medium, .High, .UltraHigh]
     let widths         = [960_u32, 1280, 1920, 2560]
-    let floors         = [0.5_f32, 0.6, 0.75, 0.85]
+    let floors         = [0.5_f32, 0.6, 0.5, 0.6]
     let fogTiles       = [16_u32, 16, 16, 8]
     let fogSlices      = [32_u32, 48, 64, 128]
     let fogLights      = [0_u32, 4, 8, 16]

@@ -142,12 +142,13 @@ using Core.Math
     scope
     {
         // Leave the completed build queued while the frame adopts other prepared work.
-        pending.started       = false
-        device.preparedQueued = true
+        let lanes = device.pipelineLaneLimit
+        device.pipelineLaneLimit = 0
+        pending.started          = false
         defer
         {
-            device.preparedQueued = false
-            pending.started       = true
+            pending.started          = true
+            device.pipelineLaneLimit = lanes
         }
 
         expect renderer.render(ref world, camera, first, {})

@@ -355,3 +355,17 @@ of simplicity when every useful helper needs an unchecked contract.
   faster or stay level as workers are added, and a thread waiting for a graph helps run it.
 - Related: language.parallelism.001, language.parallelism.003, language.parallelism.006,
   std.core.064
+
+### language.parallelism.018 — Admit background work by the memory Windows can still commit
+
+- Evidence: `BackgroundBudget` (`bin/runtime/workpressure.swg`) admits one background body when the
+  available commit falls below an eighth of the commit limit. Under a Windows-managed page file that
+  limit grows on demand. A 32 GB machine opening the Bistro exterior had 10 GB of physical memory
+  free and 0.6 to 1.4 GB of commit left, below the reserve of about 4.7 GB, so the pool ran
+  its background work one body at a time. Prism now compiles pipelines on its own threads, but
+  every other background job is still held back.
+- Next: tell a page file of fixed size from one the system grows, and count the room left for
+  growth on its volume. Keep the reserve on physical memory.
+- Done when: the same load keeps several background bodies with free physical memory, and a fixed
+  page file near its limit still brings the budget down to one.
+- Related: language.parallelism.006

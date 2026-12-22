@@ -164,6 +164,9 @@ internal func reportViewCook(log: maybe *ViewActivityLog, kind: ViewCook, event:
 
     case .Cancelled:
         count.cooking -= Math.min(count.cooking, 1)
+
+    case .Dropped:
+        count.queued -= Math.min(count.queued, 1)
     }
 
     log.showCooks()

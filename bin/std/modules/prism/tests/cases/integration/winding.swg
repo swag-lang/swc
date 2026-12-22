@@ -65,19 +65,13 @@ using Core, Core.Math
         device.waitForShaderCooks()
         device.swapCooked()
         let before = device.stats()
-        var gate   = Sync.Event.create()
-        var blocked: Swag.Work
-        blocked.submit(func|ref gate|() { discard expect gate.waitFor(15_000_ms) }, .Background, ref device.cookDispatcher)
-        defer
-        {
-            gate.signal()
-            blocked.wait()
-        }
+        let lanes  = device.pipelineLaneLimit
+        device.pipelineLaneLimit = 0
+        defer device.pipelineLaneLimit = lanes
 
         world.setTransform(instance, reflected)
         expect renderer.render(ref world, camera, target, {})
         let image = expect gpu.readTarget(target)
-        Swag.require(blocked.isPending())
         Swag.require(renderer.gpuCulling.instanced == culls)
         Swag.require(image.pixelColor(64, 32).r > 80, "the reflected instance disappeared while the pipeline worker was busy")
         Swag.require(image.pixels.toSlice() == baseline.pixels.toSlice(), "reflection changes the silhouette or the tangent frame")

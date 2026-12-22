@@ -10,7 +10,7 @@ enum ListSelectionMode
     Multi      // Allows multiple selected rows.
 }
 
-// Configures list presentation and pointer behavior.
+// Configures list presentation, pointer and keyboard behavior.
 #[Swag.EnumFlags]
 enum ListFlags
 {
@@ -24,7 +24,36 @@ enum ListFlags
     HotTrack                // Highlights the row under the pointer.
     Ellipsis                // Ends overflowing cell text with an ellipsis.
     StretchFirstColumn      // Gives the first column whatever width the other columns leave, until the user resizes one.
+
+    // Makes Left and Right walk the branches of a hierarchy as well as fold them.
+    //
+    // Left collapses an open branch and otherwise moves to the parent row. Right expands a closed
+    // branch and otherwise moves to its first child row, once there is one. Neither key is read
+    // while Control or Alt is held. A virtual list keeps no parent row, so there the keys only fold.
+    BranchKeys
+
+    // Makes typed text move to the next visible row whose first cell starts with it.
+    //
+    // Letters typed in quick succession add up to one prefix, and a pause starts another. The
+    // search ignores case, starts after the focused row, wraps around, and skips separators and
+    // section headings. Repeating one letter walks through the rows it starts. A space belongs to
+    // the prefix only while one is being typed.
+    //
+    // The list then claims the letter and digit keys, so they no longer reach the shortcuts of the
+    // windows around it unless Control or Alt is held. Accepting a key in
+    // [[Gui.ListCtrl.sigKeyPressed]] does not stop the text it types. A virtual list ignores this option.
+    TypeAhead
+
+    // Keeps the selection where it is while the keyboard moves through the rows.
+    //
+    // The focused row then shows the focus ring. Collapsing a branch around the focused row moves
+    // the focus to that branch and leaves the selection alone too. Shift still extends the
+    // selection in a [[Gui.ListSelectionMode.Multi]] list.
+    DetachedFocus
 }
+
+// How long typed letters keep adding up to one prefix, in milliseconds.
+internal const TypeAheadDelay = 1000_u64
 
 // Says where a drop hovering a list would land.
 //
@@ -37,6 +66,16 @@ enum ListDropMark
     Before     // The gap above the row, where an insertion would go.
     After      // The gap below the row.
     On         // The row itself, for a payload the row takes.
+}
+
+// Says whether a section of a [[Gui.ListCtrl]] shows its rows.
+//
+// The section of a heading is the root rows after it, up to the next heading.
+enum ListSectionFold
+{
+    Fixed      // The section always shows its rows, and its heading does nothing.
+    Open       // The section shows its rows, and its heading offers to fold them.
+    Folded     // The section hides its rows, and its heading offers to show them.
 }
 
 // Weight of the rule and of the outline a drop mark is drawn with, in logical units.
@@ -86,9 +125,23 @@ struct ListLine
         index:    u32                     // Stable row identity assigned by the owning list.
         level:    u32                     // Zero-based hierarchy depth.
         expanded: bool                    // Whether direct child rows are visible.
+
+        // Whether the section below this heading shows its rows. The rows follow a change at the
+        // next [[Gui.ListCtrl.updateRootLines]]; a row that is not a heading ignores it.
+        sectionFold = ListSectionFold.Fixed
     }
 
     private sectionHeading: bool
+}
+
+// Names the run of virtual rows that starts at one row. See [[Gui.ListCtrl.setVirtualSections]].
+struct ListSection
+{
+    public
+    {
+        firstRow: u32        // First row of the run, which goes on until the next section.
+        title:    String     // Words of the label standing above it.
+    }
 }
 
 // Displays selectable flat, multi-column, hierarchical, or virtual rows.
@@ -125,8 +178,12 @@ struct ListCtrl
         sigLeftDoubleClicked: SigArray!{func||(*Wnd, Math.Point)}     // Emitted for a left double click, with the local position.
         // Emitted after a row expands or collapses. A virtual list owns no child row: it passes the
         // transient row, whose `index` is the row clicked, and its source answers with other rows.
-        sigExpanded:       SigArray!{func||(*Wnd, *ListLine)}
-        sigCollapsed:      SigArray!{func||(*Wnd, *ListLine)}
+        sigExpanded:  SigArray!{func||(*Wnd, *ListLine)}
+        sigCollapsed: SigArray!{func||(*Wnd, *ListLine)}
+
+        // Emitted when the reader presses a section heading whose [[Gui.ListLine.sectionFold]] is not
+        // `Fixed`. The list folds nothing itself: the receiver changes the state and lays out the roots.
+        sigSectionPressed: SigArray!{func||(*Wnd, *ListLine)}
         sigKeyPressed:     SigArray!{func||(*Wnd, *KeyEvent)}     // Emitted for a key press before the list reads it; accept the event to claim the key.
         onFillVirtualLine: maybe func(*ListCtrl, maybe *ListLine, u32)     // Fills a transient row before a virtual row is painted.
         compareLines:      maybe func(maybe *ListLine, maybe *ListLine, u32, bool)->s32     // Compares two rows for custom sorting.
@@ -141,6 +198,7 @@ struct ListCtrl
     turningLine:      maybe *ListLine             // Row whose disclosure mark is turning, if any.
     turn:             f32                         // Quarter turn of that mark, from right (0) to down (1).
     emptyText:        String                      // Sentence shown, faint, in a list with no row.
+    sections:         Array!{ListSection}         // Labels of the virtual rows, in ascending row order.
     columnsChosen:    bool                        // Whether the user resized a column, which ends the stretching of the first.
 
     // The ground of the row under the pointer comes in, and the one of the row it left goes out,
@@ -175,6 +233,9 @@ struct ListView
     // Set when a press was consumed by something else, so the matching release is ignored.
     discardMouseRelease: bool
     keyRangeAnchor = Swag.U32.Max
+
+    typed:   String     // Prefix typed so far under [[Gui.ListFlags.TypeAhead]].
+    typedAt: u64        // Monotonic milliseconds of its last character.
 }
 
 impl ListLine
@@ -258,9 +319,20 @@ impl IWnd for ListView
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
         evt.accepted = false
+        if evt.kind == .Character
+        {
+            evt.accepted = .typeCharacter(evt)
+            return
+        }
+
         if evt.kind != .Pressed
         {
             return
+        }
+
+        if endsTyping(evt.key)
+        {
+            .typed.clear()
         }
 
         .list.sigKeyPressed.call(.list, evt)
@@ -272,6 +344,12 @@ impl IWnd for ListView
         let lineCount = .list.lineCount()
         if not lineCount
         {
+            return
+        }
+
+        if .claimsTypedKey(evt)
+        {
+            evt.accepted = true
             return
         }
 
@@ -295,6 +373,7 @@ impl IWnd for ListView
             return
         }
 
+        let branchKeys = .list.listFlags.has(.BranchKeys)
         var selChanged = false
         var endSelIdx: u32
 
@@ -401,13 +480,37 @@ impl IWnd for ListView
             endSelIdx  = .list.focusIndex == Swag.U32.Max ? 0 : Math.min(.list.focusIndex + 1, lineCount - 1)
             selChanged = true
 
+        case .Left, .Right where branchKeys and (ctrl or evt.modifiers.has(.Alt)):
+            return
+
         case .Left where focusLine:
             evt.accepted = true
-            .list.collapse(unwrap focusLine)
+            let line   = unwrap focusLine
+            let isOpen = line.canExpand() and line.expanded
+            if let parent = line.parent where branchKeys and not isOpen
+            {
+                .moveToLine(parent)
+            }
+            else
+            {
+                .list.collapse(line)
+            }
 
         case .Right where focusLine:
             evt.accepted = true
-            .list.expand(unwrap focusLine)
+            let line = unwrap focusLine
+            if branchKeys and line.expanded
+            {
+                for child in line.lines where child!.acceptsSelection()
+                {
+                    .moveToLine(child)
+                    break
+                }
+            }
+            else
+            {
+                .list.expand(line)
+            }
 
         case .PageDown:
             let first = .list.firstVisibleLineIndex()
@@ -441,26 +544,21 @@ impl IWnd for ListView
                 return
             }
 
-            endSelIdx = target
-            var first = endSelIdx
-            if shift and .list.selectionMode == .Multi
+            if not shift or .list.selectionMode != .Multi
             {
-                if .keyRangeAnchor >= lineCount
-                {
-                    .keyRangeAnchor = .list.focusIndex < lineCount ? .list.focusIndex : endSelIdx
-                }
-
-                first = .keyRangeAnchor
+                .moveToRow(target)
+                return
             }
-            else
+
+            if .keyRangeAnchor >= lineCount
             {
-                .keyRangeAnchor = Swag.U32.Max
+                .keyRangeAnchor = .list.focusIndex < lineCount ? .list.focusIndex : target
             }
 
             .list.selModel.clear()
-            .list.focusIndex = endSelIdx
-            .list.selectLines(first, endSelIdx)
-            .list.ensureVisibleLine(.list.focusIndex)
+            .list.focusIndex = target
+            .list.selectLines(.keyRangeAnchor, target)
+            .list.ensureVisibleLine(target)
         }
     }
 
@@ -474,11 +572,22 @@ impl IWnd for ListView
         }
 
         let row     = .hitTest(evt.surfacePos, includeSectionHeadings: true)
-        let heading = row != Swag.U32.Max and not .list.isVirtual and .list.lines[row]!.sectionHeading
-        let idx     = heading ? Swag.U32.Max : row
+        let heading = .list.isVirtual ? .isOverSection(evt.surfacePos) :
+                      (row != Swag.U32.Max and .list.lines[row]!.sectionHeading)
+        let idx = heading ? Swag.U32.Max : row
         if idx != .list.hotIndex and .list.listFlags.has(.HotTrack)
         {
             .list.moveHot(idx)
+        }
+
+        if heading and
+           not .list.isVirtual and
+           evt.button == .Left and
+           (evt.kind == .Pressed or evt.kind == .DoubleClick) and
+           .list.lines[row]!.sectionFold != .Fixed
+        {
+            .list.sigSectionPressed.call(.list, unwrap .list.lines[row])
+            return
         }
 
         if heading or (evt.kind != .Pressed and evt.kind != .Released and evt.kind != .DoubleClick)
@@ -490,6 +599,7 @@ impl IWnd for ListView
         if evt.kind == .Pressed
         {
             .keyRangeAnchor = Swag.U32.Max
+            .typed.clear()
         }
 
         let metrics = .themeMetrics()
@@ -754,9 +864,28 @@ impl IWnd for ListView
 
         if .list.isVirtual
         {
+            // The rows pass under the pinned label, which owns no ground of its own.
+            let sectioned = not .list.sections.isEmpty()
+            if sectioned
+            {
+                .paintSections(painter, rect)
+                let top = .list.pinnedSection().bottom
+                painter.pushClippingRect({0, top, rect.width, Math.max(.clientRect().height - top, 0)})
+            }
+
+            defer if sectioned
+            {
+                painter.popClippingRect()
+            }
+
             let fillVirtualLine = unwrap .list.onFillVirtualLine
             for i in firstIdx to lastIdx
             {
+                if sectioned
+                {
+                    rect.y = cast(f32, cast(f64, .list.rowSlot(i)) * rect.height - .scrollPos.y)
+                }
+
                 var line: ListLine
                 fillVirtualLine(.list, ref line, i)
                 .paintLine(bc, i, ref line, rect, line.canCheck)
@@ -802,6 +931,52 @@ impl IWnd for ListView
     }
 }
 
+private impl ListView
+{
+    // Paints the labels of the visible sections: the pinned one, then those whose rows follow.
+    mtd paintSections(painter: *Painter, line: Math.Rectangle)
+    {
+        let pinned = .list.pinnedSection()
+        let height = .clientRect().height
+        var rect   = line
+        rect.moveLeft(.themeMetrics().list_Padding)
+        if pinned.index != Swag.U32.Max
+        {
+            rect.y = pinned.bottom - rect.height
+            SectionLabel.paint(me, painter, rect, .list.sections[pinned.index].title)
+        }
+
+        for index in (pinned.index == Swag.U32.Max ? 0 : pinned.index + 1) until cast(u32, .list.sections.count)
+        {
+            rect.y = cast(f32, cast(f64, .list.sections[index].firstRow + index) * rect.height - .scrollPos.y)
+            if rect.y >= height
+            {
+                break
+            }
+
+            SectionLabel.paint(me, painter, rect, .list.sections[index].title)
+        }
+    }
+
+    // Reports whether `surfacePos` stands on the label of a virtual section, pinned or not.
+    mtd isOverSection(surfacePos: Math.Point)->bool
+    {
+        let local = .surfaceToLocal(surfacePos)
+        if .list.sections.isEmpty() or local.x < 0 or local.y < 0
+        {
+            return false
+        }
+
+        if local.y < .list.pinnedSection().bottom
+        {
+            return true
+        }
+
+        let slot = cast(u32, (local.y + .scrollPos.y) / .list.lineHeight())
+        return slot < .list.slotCount() and .list.rowAtSlot(slot).label
+    }
+}
+
 // Where the parts of one cell land, in the coordinates of the list's view.
 //
 // A row is drawn by taking shares off one rectangle's leading edge: the column gives its extent,
@@ -819,6 +994,133 @@ private struct ListCellLayout
 
 private impl ListView
 {
+    // Moves the keyboard to `row`, taking the selection along unless the list detaches the two.
+    mtd moveToRow(row: u32)
+    {
+        if .list.listFlags.has(.DetachedFocus)
+        {
+            .list.setFocusedIndex(row, ensureVisible: false)
+            .app().setFocusVisible(true)
+        }
+        else
+        {
+            .keyRangeAnchor = Swag.U32.Max
+            .list.selModel.clear()
+            .list.focusIndex = row
+            .list.selectLines(row, row)
+        }
+
+        .list.ensureVisibleLine(row)
+    }
+
+    mtd moveToLine(line: *ListLine)
+    {
+        let row = .list.visibleRowForIdentity(line.index)
+        if row != Swag.U32.Max
+        {
+            .moveToRow(row)
+        }
+    }
+
+    // Reports whether a character typed now continues the current prefix.
+    mtd const isTyping()->bool
+    {
+        return not .typed.isEmpty() and Time.monotonicMilliseconds() - .typedAt < TypeAheadDelay
+    }
+
+    // Returns whether `key` leaves the row the typed prefix found, which ends that prefix.
+    func endsTyping(key: Input.Key)->bool
+    {
+        switch key
+        {
+        case .Up, .Down, .Left, .Right, .Home, .End, .PageUp, .PageDown, .Enter, .Escape, .Tab: return true
+        default: return false
+        }
+    }
+
+    // Reports whether a pressed key belongs to the text being typed rather than to a shortcut.
+    //
+    // The character arrives as its own event, before or after the key depending on the platform.
+    // Punctuation is typed as well but keeps its shortcuts.
+    mtd const claimsTypedKey(evt: *KeyEvent)->bool
+    {
+        if not .list.listFlags.has(.TypeAhead) or
+           .list.isVirtual or
+           evt.modifiers.has(.Control) or
+           evt.modifiers.has(.Alt)
+        {
+            return false
+        }
+
+        switch evt.key
+        {
+        case .Space: return .isTyping()
+
+        case .A, .B, .C, .D, .E, .F, .G, .H, .I, .J, .K, .L, .M, .N, .O, .P, .Q, .R, .S, .T, .U, .V,
+             .W, .X, .Y, .Z, .D0, .D1, .D2, .D3, .D4, .D5, .D6, .D7, .D8, .D9, .NumPad0, .NumPad1,
+             .NumPad2, .NumPad3, .NumPad4, .NumPad5, .NumPad6, .NumPad7, .NumPad8, .NumPad9:
+            return true
+
+        default: return false
+        }
+    }
+
+    // Adds one typed character to the prefix, moves to the row it finds, and reports whether the
+    // list used the character.
+    mtd typeCharacter(evt: *KeyEvent)->bool
+    {
+        // AltGr reads as Control and Alt together, and it types text; either one alone is a shortcut.
+        if not .list.listFlags.has(.TypeAhead) or
+           .list.isVirtual or
+           .list.lines.isEmpty() or
+           evt.modifiers.has(.Control) != evt.modifiers.has(.Alt) or
+           evt.character < ' '_rune or
+           evt.character == 0x7F_rune
+        {
+            return false
+        }
+
+        if not .isTyping()
+        {
+            .typed.clear()
+            if evt.character == ' '_rune
+            {
+                return false
+            }
+        }
+
+        .typed   += evt.character
+        .typedAt = Time.monotonicMilliseconds()
+
+        let runes    = Unicode.fromUtf8(.typed.toSlice())
+        let first    = Unicode.toLower(runes[0])
+        var repeated = true
+        for r in runes where Unicode.toLower(r) != first
+        {
+            repeated = false
+            break
+        }
+
+        // One letter, typed once or again, goes on to the next row it starts. A longer prefix may
+        // still name the row the previous letters found.
+        var prefix = .typed
+        var start  = .list.focusIndex < .list.lines.count ? .list.focusIndex : 0
+        if repeated
+        {
+            prefix.clear()
+            prefix += first
+            start  = .list.focusIndex < .list.lines.count ? .list.focusIndex + 1 : 0
+        }
+
+        let row = .list.rowStartingWith(prefix, start)
+        if row != Swag.U32.Max
+        {
+            .moveToRow(row)
+        }
+
+        return true
+    }
+
     // Walks one cell's rectangle inward and reports where each of its parts lands.
     //
     // Painting and every caller that has to point at a cell — a search marker above all — read
@@ -940,7 +1242,7 @@ private impl ListView
         let height  = .list.lineHeight()
         let width   = .displayWidth()
 
-        var y = cast(f64, .list.dropMarkIndex) * height
+        var y = cast(f64, .list.dropMarkIndex == Swag.U32.Max ? 0 : .list.rowSlot(.list.dropMarkIndex)) * height
         y -= .scrollPos.y
         if .list.dropMark == .After
         {
@@ -996,7 +1298,13 @@ private impl ListView
         {
             var label = rect
             label.moveLeft(metrics.list_Padding)
-            SectionLabel.paint(me, painter, label, line.itemAt(0).name.text)
+            let width = SectionLabel.paint(me, painter, label, line.itemAt(0).name.text)
+            if line.sectionFold != .Fixed
+            {
+                let mark = theme.icon(line.sectionFold == .Folded ? .ChevronRight : .ChevronDown, metrics.chevron_Size)
+                mark.paint(painter, label.x + width + metrics.iconText_Margin, label.vertCenter() - mark.sizeY * 0.5, colors.faintText)
+            }
+
             return
         }
 
@@ -1194,6 +1502,17 @@ private impl ListView
 
             Theme.drawIconText(painter, layout.content, layout.icon, ref item.name, format, metrics.iconText_Margin)
         }
+
+        // The ring stands outside the rectangle it is given, so the row gives up that much.
+        if idx == .list.focusIndex and
+           .list.listFlags.has(.DetachedFocus) and
+           .hasVisibleFocus() and
+           not bc.isDisabled
+        {
+            var ring = rect
+            ring.inflate(-(metrics.focusRing_Offset + metrics.focusRing_Size))
+            theme.drawFocusRing(painter, ring)
+        }
     }
 
     // Returns the trailing edge of the frozen columns in this view, or zero when none is held.
@@ -1217,8 +1536,13 @@ private impl ListView
             return Swag.U32.Max
         }
 
+        if .isOverSection(surfacePos)
+        {
+            return Swag.U32.Max
+        }
+
         res.y += .scrollPos.y
-        let idx = cast(u32, (res.y / .list.lineHeight()))
+        let idx = .list.rowAtSlot(cast(u32, (res.y / .list.lineHeight()))).row
         if idx >= lc
         {
             return Swag.U32.Max
@@ -1319,7 +1643,8 @@ impl ListCtrl
         local.y += .listView.scrollPos.y
 
         let height = .lineHeight()
-        let row    = cast(u32, (local.y / height))
+        let slot   = .rowAtSlot(cast(u32, (local.y / height)))
+        let row    = slot.row
         if row >= count
         {
             result.index = count - 1
@@ -1328,8 +1653,13 @@ impl ListCtrl
         }
 
         result.index = row
+        if slot.label
+        {
+            result.mark = .Before
+            return result
+        }
 
-        let inside = local.y - cast(f32, row) * height
+        let inside = local.y - cast(f32, .rowSlot(row)) * height
         if inside < height * 0.25
         {
             result.mark = .Before
@@ -1794,7 +2124,7 @@ impl ListCtrl
             scrollWidth = clientRect.width
         }
 
-        let scrollHeight = .lineCount() * .lineHeight()
+        let scrollHeight = .slotCount() * .lineHeight()
         .scrollWnd.setScrollSize(scrollWidth, scrollHeight)
         .invalidate()
     }
@@ -1844,7 +2174,7 @@ impl ListCtrl
         var row: Math.Rectangle
         row.width  = .listView.displayWidth()
         row.height = .lineHeight()
-        row.y      = cast(f32, index) * .lineHeight() - .listView.scrollPos.y
+        row.y      = cast(f32, .rowSlot(index)) * .lineHeight() - .listView.scrollPos.y
 
         let reserveCheckMargin = .isVirtual ? line.canCheck : .hasVisibleCheckBoxes()
         for itemIt, itemIndex in line.items where itemIt!.column == column
@@ -1944,6 +2274,10 @@ impl ListCtrl
     // rows keep their identities, expansion, selection, checks and focus. The viewport stays
     // anchored to its top row or, if that row disappears, the next surviving row or the last
     // surviving row above it. The final scroll position is clamped to the available content.
+    //
+    // The roots of a section whose heading is [[Gui.ListSectionFold.Folded]] are retained with
+    // their branches but not shown. A hidden row keeps its selection and loses the keyboard focus.
+    // Supply it again at each call, as any other root.
     mtd updateRootLines(roots: [..] const maybe *ListLine)
     {
         Swag.assert(not .isVirtual, "virtual lists do not retain root rows")
@@ -1951,8 +2285,7 @@ impl ListCtrl
         for item in roots
         {
             let line = unwrap item
-            let row  = .visibleRowForIdentity(line.index)
-            Swag.assert(not line.parent and row < .lines.count and .lines[row] == line, "root row must belong to this list")
+            Swag.assert(not line.parent and .toFreeLines.contains(line), "root row must belong to this list")
             Swag.assert(not retained.contains(line.index), "root rows must be unique")
             discard retained.add(line.index)
         }
@@ -2020,6 +2353,7 @@ impl ListCtrl
         .dropMark      = .None
         .virtualCount  = 0
         .isVirtual     = false
+        .sections.clear()
         .idxLineToIdxList.clear()
         .nextLineIndex = 0
         .focusIndex    = Swag.U32.Max
@@ -2076,6 +2410,37 @@ impl ListCtrl
         .computeLayout()
     }
 
+    // Names runs of the virtual rows, each by a label of one line above its first row.
+    //
+    // The label of the run in view stays at the top of the viewport until the next one reaches it.
+    // Labels are not rows: every row keeps its index, and the keyboard and the pointer pass over
+    // them. Give the sections in ascending row order, or none to show the rows undivided.
+    // [[Gui.ListCtrl.setVirtualCount]] removes them.
+    mtd setVirtualSections(sections: [..] const ListSection)
+    {
+        Swag.assert(.isVirtual)
+        var same = sections.count == .sections.count
+        for ref section, index in sections
+        {
+            Swag.assert(section.firstRow < .virtualCount, "section row is out of range")
+            Swag.assert(index == 0 or sections[index - 1].firstRow < section.firstRow, "sections must be in ascending row order")
+            same = same and
+                   .sections[index].firstRow == section.firstRow and
+                   .sections[index].title == section.title
+        }
+
+        if same
+        {
+            return
+        }
+
+        .sections = sections
+        .computeLayout()
+    }
+
+    // Returns the sections of the virtual rows, borrowed until the rows or the sections change.
+    mtd const virtualSections()->[..] const ListSection => .sections.toSlice()
+
     // Adds virtual rows after the existing rows, keeping their focus, selection and scroll position.
     mtd extendVirtualCount(count: u32)
     {
@@ -2124,6 +2489,11 @@ impl ListCtrl
             {
                 .listView.keyRangeAnchor = Swag.U32.Max
             }
+
+            while not .sections.isEmpty() and .sections.backPtr().firstRow >= count
+            {
+                .sections.removeBack()
+            }
         }
 
         .virtualCount = count
@@ -2134,7 +2504,7 @@ impl ListCtrl
     mtd firstVisibleLineIndex()->u32
     {
         let lc  = .lineCount()
-        let idx = cast(u32, (.listView.scrollPos.y / .lineHeight()))
+        let idx = .rowAtSlot(cast(u32, (.listView.scrollPos.y / .lineHeight()))).row
         if idx >= lc
         {
             return Swag.U32.Max
@@ -2156,11 +2526,12 @@ impl ListCtrl
         var y        = .listView.scrollPos.y + viewRect.height
         if y <= 0
         {
-            return cast(u32, (.listView.scrollPos.y / .lineHeight()))
+            return .rowAtSlot(cast(u32, (.listView.scrollPos.y / .lineHeight()))).row
         }
 
         y = Math.max(y - Math.ConstF32.Epsilon, 0)
-        let idx = cast(u32, (y / .lineHeight()))
+        let slot = .rowAtSlot(cast(u32, (y / .lineHeight())))
+        let idx  = slot.label and slot.row > 0 ? slot.row - 1 : slot.row
         if idx >= lc
         {
             return cast(u32, lc) - 1
@@ -2176,17 +2547,20 @@ impl ListCtrl
 
         let lineHeight    = .lineHeight()
         let viewHeight    = .listView.paddedClientRect().height
-        let lineTop       = idx * lineHeight
+        let lineTop       = .rowSlot(idx) * lineHeight
         let lineBottom    = lineTop + lineHeight
         let sc            = .scrollWnd.scrollPosition()
         let visibleBottom = sc.y + viewHeight
 
-        if lineTop >= sc.y and lineBottom <= visibleBottom
+        // The pinned label covers the first line of the viewport.
+        let covered = .sectionsUpTo(idx) ? lineHeight : 0
+
+        if lineTop >= sc.y + covered and lineBottom <= visibleBottom
         {
             return
         }
 
-        var y = lineTop
+        var y = lineTop - covered
         if lineBottom > visibleBottom
         {
             y = lineBottom - viewHeight
@@ -2399,10 +2773,20 @@ impl ListCtrl
 
     private mtd collectVisibleLines(result: *Array!{maybe *ListLine}, lines: [..] const maybe *ListLine)
     {
+        var folded = false
         for lIt in lines
         {
-            result.add(lIt)
             let l = unwrap lIt
+            if l.sectionHeading
+            {
+                folded = l.sectionFold == .Folded
+            }
+            else if folded
+            {
+                continue
+            }
+
+            result.add(l)
             if l.expanded
             {
                 .collectVisibleLines(result, l.lines.toSlice())
@@ -2575,7 +2959,8 @@ impl ListCtrl
 
     // Collapses `line`, hiding its descendant rows, and emits [[Gui.ListCtrl.sigCollapsed]].
     //
-    // A keyboard focus inside the hidden rows moves to `line`, which becomes the only selected row.
+    // A keyboard focus inside the hidden rows moves to `line`, which becomes the only selected row
+    // unless the list has [[Gui.ListFlags.DetachedFocus]].
     mtd collapse(line: *ListLine)
     {
         if not line.canExpand() or not line.expanded
@@ -2627,9 +3012,16 @@ impl ListCtrl
         // Update selection
         if .focusIndex >= idxInsert + 1 and .focusIndex < idxInsert + 1 + removeCount
         {
-            .unselectAll()
-            .focusIndex = idxInsert
-            .selectLine(.focusIndex)
+            if .listFlags.has(.DetachedFocus)
+            {
+                .focusIndex = idxInsert
+            }
+            else
+            {
+                .unselectAll()
+                .focusIndex = idxInsert
+                .selectLine(.focusIndex)
+            }
         }
         else if .focusIndex != Swag.U32.Max and .focusIndex >= idxInsert + 1 + removeCount
         {
@@ -2639,7 +3031,7 @@ impl ListCtrl
         .computeLayout()
     }
 
-    // Collapses every row of the hierarchy.
+    // Collapses every row of the hierarchy, those of a folded section included.
     mtd collapseAll()
     {
         func collapseRec(sl: [..] maybe *ListLine)
@@ -2664,7 +3056,7 @@ impl ListCtrl
             index += 1
         }
 
-        collapseRec(.lines.toSlice())
+        collapseRec(.toFreeLines.toSlice())
         .computeLayout()
     }
 
@@ -2679,6 +3071,90 @@ impl ListCtrl
         {
             .expand(line)
         }
+    }
+}
+
+internal impl ListCtrl
+{
+    // Rows and section labels share one column of equal lines. The slot of a row is its place
+    // among them; the label of section `n` stands `n` slots after the index of its first row.
+    mtd const slotCount()->u32       => .lineCount() + cast(u32, .sections.count)
+    mtd const rowSlot(row: u32)->u32 => row + .sectionsUpTo(row)
+
+    // Counts the sections that start at `row` or before it.
+    mtd const sectionsUpTo(row: u32)->u32
+    {
+        var low  = 0_u32
+        var high = cast(u32, .sections.count)
+        while low < high
+        {
+            let middle = (low + high) / 2
+            if .sections[middle].firstRow <= row
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        return low
+    }
+
+    // Counts the sections whose label stands at `slot` or before it.
+    mtd const sectionsUpToSlot(slot: u32)->u32
+    {
+        var low  = 0_u32
+        var high = cast(u32, .sections.count)
+        while low < high
+        {
+            let middle = (low + high) / 2
+            if .sections[middle].firstRow + middle <= slot
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        return low
+    }
+
+    // Returns the row at `slot`, or for a label the first row it names.
+    mtd const rowAtSlot(slot: u32)->{row: u32, label: bool}
+    {
+        let passed = .sectionsUpToSlot(slot)
+        if passed and .sections[passed - 1].firstRow + passed - 1 == slot
+        {
+            return {row: slot + 1 - passed, label: true}
+        }
+
+        return {row: slot - passed, label: false}
+    }
+
+    // Returns the section pinned at the top of the viewport and where its label ends there: the
+    // label that follows pushes it out. The index is `Swag.U32.Max` when none is pinned.
+    mtd pinnedSection()->{index: u32, bottom: f32}
+    {
+        let height = .lineHeight()
+        let scroll = Math.max(.listView.scrollPos.y, 0)
+        let passed = .sectionsUpToSlot(cast(u32, scroll / height))
+        if not passed
+        {
+            return {index: Swag.U32.Max, bottom: 0}
+        }
+
+        var bottom = height
+        if passed < .sections.count
+        {
+            let next = cast(f32, .sections[passed].firstRow + passed) * height - scroll
+            bottom = Math.min(bottom, next)
+        }
+
+        return {index: passed - 1, bottom: bottom}
     }
 }
 
@@ -2704,15 +3180,40 @@ private impl ListCtrl
             return index
         }
 
-        var row = cast(s64, index)
+        // A detached focus is drawn on its row, so it stops only where a row can be chosen.
+        let detached = .listFlags.has(.DetachedFocus)
+        var row      = cast(s64, index)
         while row >= 0 and row < cast(s64, .lines.count)
         {
-            if not .lines[row]!.sectionHeading
+            let line = unwrap .lines[row]
+            if not line.sectionHeading and not (detached and line.separator)
             {
                 return cast(u32, row)
             }
 
             row += forward ? 1 : -1
+        }
+
+        return Swag.U32.Max
+    }
+
+    // Returns the first row from `start`, wrapping around, whose first cell starts with `prefix`, or
+    // `Swag.U32.Max` when no selectable row does. Case does not matter.
+    mtd const rowStartingWith(prefix: string, start: u32)->u32
+    {
+        for step in .lines.count
+        {
+            let row  = (start + step) % .lines.count
+            let line = unwrap .lines[row]
+            if not line.acceptsSelection()
+            {
+                continue
+            }
+
+            for item in line.items where item!.column == 0 and Utf8.startsWith(item.name.text.toSlice(), prefix, .UnicodeNoCase)
+            {
+                return cast(u32, row)
+            }
         }
 
         return Swag.U32.Max

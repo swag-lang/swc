@@ -322,7 +322,7 @@ internal impl Renderer
     mtd const tracesEmissive()->bool => .settings.emissiveLights and .rayScene.uploaded and .rayScene.hasLights()
 
     // While streamed acceleration structures come online, leave GPU time for the base view
-    // and its uploads. The software probes still supply the preview's indirect lighting.
+    // and its uploads.
     mtd const awaitsStreamedAcceleration()->bool
     {
         return .deferredPipelines and
@@ -330,6 +330,10 @@ internal impl Renderer
                .rayStructures.isBuilt() and
                not .rayScene.frame.hasTop()
     }
+
+    // Whether the frame has no top level yet while the device prepares one. The passes that
+    // trace whole materials wait for it: their software variants take longer to compile.
+    mtd const awaitsTopLevel()->bool => .topPending or .awaitsStreamedAcceleration()
 
     // Sends the constants of the probe volume of the frame seen through `frame`, and prepares the
     // traced scene for its trace unless the emissive lighting, when `prepared`, already did.
@@ -359,7 +363,7 @@ internal impl Renderer
             try .prepareTracedFrame(world, traced, toLight)
         }
 
-        if not try .globalIllumination.prepareTrace(.device, ref .rayScene, .probeRayQueries, prepared, .activity, .meshStreaming or .deferredPipelines, .deferredPipelines)
+        if not try .globalIllumination.prepareTrace(.device, ref .rayScene, .probeRayQueries, prepared, .activity, .meshStreaming != null, .awaitsTopLevel(), .deferredPipelines)
         {
             try .globalIllumination.writeConstants(.device)
             return false
@@ -407,7 +411,7 @@ internal impl Renderer
             try .prepareTracedFrame(world, traced, toLight)
         }
 
-        if .awaitsStreamedAcceleration()
+        if .awaitsTopLevel()
         {
             return false
         }
@@ -596,6 +600,7 @@ private impl Renderer
     // Selects the top level, or the software hierarchy while native structures are preparing.
     mtd prepareTracedStructures()->u64 fail
     {
+        .topPending = .rayStructures.isBuilt()
         if not .rayStructures.isBuilt()
         {
             return 0
@@ -636,6 +641,7 @@ private impl Renderer
                 if restored
                 {
                     reportViewAccelerationRestore(.activity)
+                    .topPending = false
                     return .rayStructures.frameTopAddress()
                 }
 
@@ -666,6 +672,7 @@ private impl Renderer
             }
         }
 
+        .topPending = false
         try .rayStructures.prepareFrame(.device, ref .rayScene)
         return .rayStructures.frameTopAddress()
     }

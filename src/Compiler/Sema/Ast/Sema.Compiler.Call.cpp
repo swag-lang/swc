@@ -440,8 +440,7 @@ namespace
             auto&      frame      = sema.frame();
             while (!frame.bindingVars().empty())
                 frame.popBindingVar();
-            while (!frame.bindingTypes().empty())
-                frame.popBindingType();
+            frame.resetBindingTypes();
 
             frame.setCurrentInlinePayload(inlinePayload.parentInlinePayload);
             frame.setInlineContextRootRef(AstNodeRef::invalid());
@@ -451,8 +450,7 @@ namespace
 
             for (SymbolVariable* bindingVar : inlinePayload.callerBindingVars)
                 frame.pushBindingVar(bindingVar);
-            for (const TypeRef bindingType : inlinePayload.callerBindingTypes)
-                frame.pushBindingType(bindingType);
+            frame.rebaseBindingTypes(inlinePayload.callerBindingTypes, inlinePayload.callerScopeBindingCount);
 
             const IdentifierRef idRef       = SemaHelpers::resolveIdentifier(sema, sema.node(nodeRef).codeRef());
             const Result        matchResult = Match::match(sema, lookUpCxt, idRef);
@@ -715,8 +713,7 @@ namespace
 
             for (SymbolVariable* bindingVar : inlinePayload->callerBindingVars)
                 frame.pushBindingVar(bindingVar);
-            for (const TypeRef bindingType : inlinePayload->callerBindingTypes)
-                frame.pushBindingType(bindingType);
+            frame.rebaseBindingTypes(inlinePayload->callerBindingTypes, inlinePayload->callerScopeBindingCount);
 
             // Key both frames on the substitute root so its context frame and this
             // frame unwind together in LIFO order after the substituted node.

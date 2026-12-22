@@ -238,6 +238,50 @@ func volumeSpace(dirName: string)->VolumeSpace fail
     return {capacity, free, available}
 }
 
+// Returns the name the user gave to the volume whose root is `root`, or an empty string when it has
+// none.
+//
+// `root` must be the root of a drive or of a share, with or without its final separator. Fails when
+// the volume can't be read, such as a card reader without a card, and never asks for a disk. A
+// share that no longer answers can hold the caller for seconds.
+func volumeLabel(root: string)->String fail
+{
+    if not root.count
+    {
+        fail Errors.BadParameterError{}
+    }
+
+    var directory = String.from(root)
+    if not Path.isDirectorySeparator(directory.back())
+    {
+        directory += Path.DirectorySeparator
+    }
+
+    // Without this mode an empty drive opens a system message box.
+    var formerMode: DWORD
+    let quiet = SetThreadErrorMode(SEM_FAILCRITICALERRORS, ref formerMode)
+    defer if quiet
+    {
+        discard SetThreadErrorMode(formerMode, null)
+    }
+
+    var label: [MAX_PATH + 1] u16
+    let winPath = Utf16.toZeroTerminated(directory)
+    if not GetVolumeInformationW(winPath.buffer, label, label.count, null, null, null, null, 0)
+    {
+        let errorID = GetLastError()
+        catch failWinError(errorID) as error { try Errors.transformWinErrors(error, root) }
+    }
+
+    var length: u64
+    while length < label.count and label[length]
+    {
+        length += 1
+    }
+
+    return Utf8.fromUtf16(label[until length])
+}
+
 // Returns the first mount point of every mounted volume, with normalized separators.
 //
 // A volume without a mount point is skipped.

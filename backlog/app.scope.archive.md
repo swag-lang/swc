@@ -227,6 +227,8 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
   capture image chunks, and reports PE resources. These contents have no shared navigation
   or viewer handoff. An archive member opened in Scope also needs a source identity that
   survives opening it in a separate tab and returning to its parent.
+  The [format inventory and navigation contract](../docs/design/scope-containers.md) cover
+  the rest of the viewer registry, including package parts, mail, PDF, media and model assets.
 - Next: define a read-only Explorer source with a revisioned source identity, stable child
   identifiers, display names, content type, and capabilities. Move the archive adapter to
   that boundary first. Use the same entry actions for listing, opening, copying and exporting

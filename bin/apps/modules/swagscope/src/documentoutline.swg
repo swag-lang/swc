@@ -5,7 +5,7 @@ using Core, Gui, Pixel
 // Visible strings of the document outline.
 struct DocumentOutlineStrings
 {
-    title:   string = "Outline"     // Title of the panel and tooltip of its toggle.
+    title:   string = "Outline"                          // Title of the panel and tooltip of its toggle.
     empty:   string = "No outline in this document."     // Status of a document without headings.
     loading: string = "Reading outline"                  // Status while the headings are read.
     filter:  string = "Filter headings by name"          // Placeholder of the heading filter.

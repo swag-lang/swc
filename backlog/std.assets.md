@@ -145,7 +145,7 @@ acting on an entry that proposes a boundary change.
 ### std.assets.002 — Batch OS reads on every platform
 
 - Evidence: `Prism.Streaming.FileSource` submits batches to an `io_uring` ring on Linux
-  (`src/streaming/filesource.linux.swg`) and to I/O threads of its own elsewhere; the loader and
+  (`src/assets/streaming/filesource.linux.swg`) and to I/O threads of its own elsewhere; the loader and
   the pack source above it do not change with the backend (std.prism.streaming.001, Stage 6). What
   remains, measured or designed there:
   - Windows: the Windows 11 I/O ring (`ioringapi.h`) behind the same `FileRing` contract in

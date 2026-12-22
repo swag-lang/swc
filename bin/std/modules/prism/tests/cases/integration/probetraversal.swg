@@ -83,7 +83,9 @@ using Core, Core.Math
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    if not gpu.features().rayQuery or not GlobalIllumination.isSupported(gpu) or not TracedReflections.supports(gpu.features())
+    if not gpu.features().rayQuery or
+       not GlobalIllumination.isSupported(gpu) or
+       not TracedReflections.supports(gpu.features())
     {
         Console.println("top-level instance limit: hardware tracing unavailable")
         return
@@ -107,15 +109,15 @@ using Core, Core.Math
 
     let target = expect gpu.createTarget({width: 32, height: 32})
     defer gpu.destroyTarget(target)
-    let camera = OrbitCamera{distance: 2, sceneRadius: 4, pitch: Angle.fromDegrees(75)}
+    let camera   = OrbitCamera{distance: 2, sceneRadius: 4, pitch: Angle.fromDegrees(75)}
     var renderer = expect Renderer.create(gpu, {quality: .Reference})
     with ref renderer.settings
     {
-        .globalIllumination.enabled       = true
-        .globalIllumination.probeCounts   = [6, 6, 6]
-        .globalIllumination.raysPerProbe  = 64
-        .tracedReflections.enabled        = true
-        .screenSpace.enabled              = true
+        .globalIllumination.enabled      = true
+        .globalIllumination.probeCounts  = [6, 6, 6]
+        .globalIllumination.raysPerProbe = 64
+        .tracedReflections.enabled       = true
+        .screenSpace.enabled             = true
     }
 
     expect renderer.upload(ref scene)

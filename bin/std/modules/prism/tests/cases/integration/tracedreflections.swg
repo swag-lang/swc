@@ -300,7 +300,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     }
 
     var previous: [9] f32
-    const TurnFrames = 40
+    const TurnFrames    = 40
     const AdvanceFrames = 24
     var turn, advance, turnLight, advanceLight: f32
     for frame in TurnFrames + AdvanceFrames + 1
@@ -314,6 +314,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
         {
             camera.target.z -= 0.035
         }
+
         expect renderer.render(ref world, camera, target, {})
         let image = expect gpu.readTarget(target)
         for i in 9
@@ -621,6 +622,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     }
 
     Console.printf("grazing reflectance of a rough sheet, direct % through mirror %\n", radiance[0], radiance[1])
+
     // At this roughness the integrated dielectric response is small. An
     // absolute tolerance of 0.08 would accept a completely black mirror.
     // Check both views against the signal above the 8-bit readback floor.

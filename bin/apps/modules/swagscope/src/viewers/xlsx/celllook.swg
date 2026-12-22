@@ -321,10 +321,13 @@ impl CellLook
 // A left-aligned text cell can use empty, unstyled cells to its right.
 func canSpillRight(cell: *const Cell, look: *const CellLook)->bool
 {
-    return not cell.numeric and cell.text.count and
-           not look.alignment.wrap and not look.alignment.rotation and
+    return not cell.numeric and
+           cell.text.count and
+           not look.alignment.wrap and
+           not look.alignment.rotation and
            (look.alignment.horizontal == .General or look.alignment.horizontal == .Left) and
-           not look.fill and not look.hasBorder()
+           not look.fill and
+           not look.hasBorder()
 }
 
 func spillStop(sheet: *const Sheet, styles: *const CellStyles, row: u32, neighbors: [..] const Cell)->u32

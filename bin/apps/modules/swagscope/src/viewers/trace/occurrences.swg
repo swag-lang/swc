@@ -6,25 +6,25 @@ using Core, Gui, Pixel
 struct OccurrenceFilters
 {
     selectedTracks, measuredRange: bool
-    minDurationUs: f64
-    maxDurationUs: f64 = Swag.F64.Max
-    argumentKey, argumentValue: String
-    replacePredicates: bool
+    minDurationUs:                 f64
+    maxDurationUs:                 f64 = Swag.F64.Max
+    argumentKey, argumentValue:    String
+    replacePredicates:             bool
 }
 
 struct Occurrence
 {
     location: Location
     startUs, durationUs: f64
-    hidden: bool
+    hidden:   bool
 }
 
 struct OccurrenceState
 {
-    query: String
+    query:   String
     filters: OccurrenceFilters
     complete, capped, cancelled: bool
-    rows: Array!{Occurrence}
+    rows:    Array!{Occurrence}
 }
 
 #[Swag.ReflectPublic]
@@ -34,15 +34,15 @@ struct OccurrencePane
 
     late
     {
-        panel: *Panel
-        list: *ListCtrl
-        status: *Label
+        panel:       *Panel
+        list:        *ListCtrl
+        status:      *Label
         selectedTracks, measuredRange: *CheckButton
         filtersEdit: *EditBox
     }
 
-    state: OccurrenceState
-    sortColumn: u32 = 3
+    state:      OccurrenceState
+    sortColumn: u32  = 3
     descending: bool = true
 }
 
@@ -50,40 +50,40 @@ impl OccurrencePane
 {
     func create(parent: *Wnd, panel: *Panel)->*OccurrencePane
     {
-        let size = parent.themeMetrics()
+        let size  = parent.themeMetrics()
         let words = texts()
-        let pane = Wnd.create!{OccurrencePane}(parent, "scope.trace.occurrences", {0, 0, 0, 8 * size.list_LineHeight})
-        pane.panel = panel
+        let pane  = Wnd.create!{OccurrencePane}(parent, "scope.trace.occurrences", {0, 0, 0, 8 * size.list_LineHeight})
+        pane.panel     = panel
         pane.dockStyle = .Bottom
         pane.margin.y  = size.action_Gap
         let header = Wnd.create!{Wnd}(pane, "scope.trace.occurrences.controls", {0, 0, 0, size.control_InspectorHeight})
         header.dockStyle = .Top
         with let close = Viewer.createReadingButton(header, .WndClose)
         {
-            .dockStyle = .Right
-            .toolTip = words.cmd_ToggleOccurrences
+            .dockStyle  = .Right
+            .toolTip    = words.cmd_ToggleOccurrences
             .sigPressed += func|pane|(_) { pane.sendCommandEvent(TraceCommands.ToggleOccurrences) }
         }
 
         with pane.selectedTracks = CheckButton.create(header, words.ui_OccurrenceSelected)
         {
-            .dockStyle = .Left
-            .margin.z  = size.action_Gap
+            .dockStyle  = .Left
+            .margin.z   = size.action_Gap
             .sigChanged += func|pane|(_)
             {
                 pane.sendCommandEvent(TraceCommands.OccurrenceFilters, [pane.selectedTracks.isChecked() ?
-                                      "--selected-tracks=true" : "--selected-tracks=false"])
+                                                                        "--selected-tracks=true" : "--selected-tracks=false"])
             }
         }
 
         with pane.measuredRange = CheckButton.create(header, words.ui_OccurrenceMeasured)
         {
-            .dockStyle = .Left
-            .margin.z  = size.action_Gap
+            .dockStyle  = .Left
+            .margin.z   = size.action_Gap
             .sigChanged += func|pane|(_)
             {
                 pane.sendCommandEvent(TraceCommands.OccurrenceFilters, [pane.measuredRange.isChecked() ?
-                                      "--measured-range=true" : "--measured-range=false"])
+                                                                        "--measured-range=true" : "--measured-range=false"])
             }
         }
 
@@ -91,7 +91,7 @@ impl OccurrencePane
         {
             .dockStyle = .Center
             .setPlaceholder(words.ui_OccurrenceFilters)
-            .toolTip = words.args_OccurrencePredicates
+            .toolTip     = words.args_OccurrencePredicates
             .hookOnEvent = func|pane|(_, event)
             {
                 switch event
@@ -109,7 +109,7 @@ impl OccurrencePane
         with pane.status = Label.create(pane, words.ui_OccurrencePrompt, {0, 0, 0, size.control_InspectorHeight}, flags: .Ellipsis)
         {
             .dockStyle = .Top
-            .margin.x = size.list_Padding
+            .margin.x  = size.list_Padding
             .setTextAlignment(.Left, .OpticalCenter)
         }
 
@@ -136,12 +136,20 @@ impl OccurrencePane
             .header.sigColumnClicked += func|pane|(_, column)
             {
                 let reverse = pane.sortColumn == column ? not pane.descending : column == 3
-                let arg = Format.toString("--column=%", column)
+                let arg     = Format.toString("--column=%", column)
                 pane.sendCommandEvent(TraceCommands.SortOccurrences, [arg.toString(), reverse ? "--descending=true" : "--descending=false"])
             }
 
-            .sigSelectionChanged += func|pane|(_) { pane.jump(false) }
-            .sigLeftDoubleClicked += func|pane|(_, _) { pane.jump(true) }
+            .sigSelectionChanged += func|pane|(_)
+            {
+                pane.jump(false)
+            }
+
+            .sigLeftDoubleClicked += func|pane|(_, _)
+            {
+                pane.jump(true)
+            }
+
             .sigKeyPressed += func|pane|(_, evt)
             {
                 if evt.key == .Return
@@ -198,9 +206,9 @@ impl OccurrencePane
             return
         }
 
-        let row = ref .state.rows[index]
+        let row      = ref .state.rows[index]
         let timeline = unwrap .panel.timeline
-        let track = ref timeline.document.tracks[row.location.track]
+        let track    = ref timeline.document.tracks[row.location.track]
         line.setItem(0, timeline.document.eventName(row.location))
         let hidden = not timeline.tracks[row.location.track].shown
         let label  = hidden ? Format.toString(texts().ui_OccurrenceHidden, track.label) : track.label
@@ -242,7 +250,10 @@ impl OccurrencePane
             return
         }
 
-        if .state.query == query and .state.complete == complete and .state.capped == capped and .state.cancelled == cancelled
+        if .state.query == query and
+           .state.complete == complete and
+           .state.capped == capped and
+           .state.cancelled == cancelled
         {
             return
         }
@@ -255,7 +266,7 @@ impl OccurrencePane
             for ref match in matches
             {
                 let location = Location{cast(u32, match.major), cast(u32, match.minor)}
-                let event = timeline.document.event(location)
+                let event    = timeline.document.event(location)
                 .state.rows.add({location, event.start, event.end - event.start, not timeline.tracks[location.track].shown})
             }
 
@@ -292,14 +303,14 @@ impl OccurrencePane
             return
         }
 
-        let timeline = unwrap .panel.timeline
+        let timeline   = unwrap .panel.timeline
         let needsRange = .panel.occurrenceFilters.measuredRange and not timeline.measurement.hasDuration()
-        let status = needsRange ? String.from(words.ui_AnalysisNeedsRange) :
-                     .state.cancelled ? Format.toString(words.ui_OccurrenceCancelled, .state.rows.count) :
-                     not .state.complete ? String.from(words.ui_AnalysisPending) :
-                     .state.capped ? Format.toString(words.ui_OccurrenceCapped, .state.rows.count) :
-                     .state.rows.count == 1 ? String.from(words.ui_OccurrenceOne) :
-                     Format.toString(words.ui_OccurrenceCount, .state.rows.count)
+        let status     = needsRange ? String.from(words.ui_AnalysisNeedsRange) :
+                         .state.cancelled ? Format.toString(words.ui_OccurrenceCancelled, .state.rows.count) :
+                         not .state.complete ? String.from(words.ui_AnalysisPending) :
+                         .state.capped ? Format.toString(words.ui_OccurrenceCapped, .state.rows.count) :
+                         .state.rows.count == 1 ? String.from(words.ui_OccurrenceOne) :
+                         Format.toString(words.ui_OccurrenceCount, .state.rows.count)
         .status.setText(status)
     }
 

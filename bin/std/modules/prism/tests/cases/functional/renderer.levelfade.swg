@@ -826,8 +826,8 @@ const RigOffsets: [6] f32 = [0, 1.5, 4, 9, 20, 45]
     let levels = fadeLevels()
     let slice  = levels[0 until 4]
     var fades: LevelFades
-    fades.duration = 4
-    fades.unit     = .Frames
+    fades.duration   = 4
+    fades.unit       = .Frames
     fades.hysteresis = 0.25
     fades.beginFrame()
     discard fades.advance(1, slice, 0, 10, 1, 1)

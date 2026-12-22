@@ -44,8 +44,8 @@ using Core, Gui, Pixel, Video
 
     let target = Path.combine(Env.sandboxRoot(), "twohours-trim.mp4")
     main.doSaveAsImage(target)
-    Swag.require(main.videoTrimJob != null)
-    workspace.waitFor("two-hour cut exported", func|main|()->bool => main.videoTrimJob == null)
+    Swag.require(main.mediaExportJob != null)
+    workspace.waitFor("two-hour cut exported", func|main|()->bool => main.mediaExportJob == null)
     var cut = expect Reader.open(target)
     Swag.require(cut.frameCount() == 215_938 and cut.audioTrackCount() == 1)
     Swag.require(cut.audioTrack(0)!.sampleFrameCount() == 215_938_u64 * 1_600)

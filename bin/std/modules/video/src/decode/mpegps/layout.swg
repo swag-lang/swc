@@ -23,6 +23,7 @@ struct StreamLayout
     marks:    Array!{Mpeg2.TimeMark}     // Times stated along the stream, in stream order.
     extents:  Array!{Extent}
     count:    u64     // Bytes of the elementary stream.
+    samples:  u8      // Description of linear PCM samples, from the first packet.
 }
 
 impl StreamLayout
@@ -30,6 +31,16 @@ impl StreamLayout
     // Takes the next packet of the stream.
     mtd append(packet: Packet)
     {
+        if not .count
+        {
+            .samples = packet.samples
+        }
+        else if packet.samples != .samples
+        {
+            // A track plays samples of one kind. The others leave a gap.
+            return
+        }
+
         if packet.hasTime
         {
             // Nanoseconds, from ticks of a ninetieth of a millisecond.

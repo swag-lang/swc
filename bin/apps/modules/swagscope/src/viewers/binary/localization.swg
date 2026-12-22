@@ -12,15 +12,15 @@ using Core, Gui
 // are proper names, not sentences.
 struct Texts
 {
-    ui_Filter:                 string = "Filter report"               // Placeholder of the structure filter.
+    ui_Filter:                 string = "Filter report"             // Placeholder of the structure filter.
     ui_FilterTip:              string = "Show matching rows and the parent structures that contain them"     // Tooltip explaining hierarchical filtering.
-    ui_ColField:               string = "Field"                       // Header of the structure column.
-    ui_ColValue:               string = "Value"                       // Header of the decoded value column.
-    ui_ColOffset:              string = "Offset"                      // Header of the file offset column.
-    ui_ColDetail:              string = "Meaning"                     // Header of the explanation column.
-    ui_MenuCopyAll:            string = "Copy the Whole Report"       // Menu entry copying every row.
+    ui_ColField:               string = "Field"                     // Header of the structure column.
+    ui_ColValue:               string = "Value"                     // Header of the decoded value column.
+    ui_ColOffset:              string = "Offset"                    // Header of the file offset column.
+    ui_ColDetail:              string = "Meaning"                   // Header of the explanation column.
+    ui_MenuCopyAll:            string = "Copy the Whole Report"     // Menu entry copying every row.
     ui_ExploreContents:        string = "Explore Contents"
-    ui_ContainerChanged:      string = "The container changed while it was being read."
+    ui_ContainerChanged:       string = "The container changed while it was being read."
     ui_MenuExtractAttachments: string = "Extract Attachments…"        // Menu entry writing the attachments of a mail message into a folder.
     ui_AttachmentsExtracted:   string = "% attachments extracted"     // Toast after extracting several attachments.
     ui_AttachmentExtracted:    string = "1 attachment extracted"      // Toast after extracting one attachment.

@@ -35,7 +35,7 @@ using Core, Gui, Pixel
     var linked = Path.combine(journey.root, "linked.png")
     main.doSaveAsImage(linked, linked: true)
     journey.waitFor("library image linked", func|main, ref linked|()->bool =>
-                    main.exportJob == null and File.exists(linked))
+                    main.exportJob == null and main.imageWriteJob == null and File.exists(linked))
     let capture = expect Capture.load(source)
     defer Memory.delete(capture)
     Swag.require(capture.linkedImage == linked and capture.linkedUpToDate)

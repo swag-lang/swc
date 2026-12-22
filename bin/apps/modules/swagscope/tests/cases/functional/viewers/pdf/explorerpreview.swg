@@ -20,10 +20,10 @@ internal func makeExplorerPreviewPdf(fileName: string, pageCount: u32)
 // A tall page keeps its opening at thumbnail resolution and remains whole in the page preview.
 #test
 {
-    let file = scopeTestFixturePath("pdf/document-outline.pdf")
+    let file   = scopeTestFixturePath("pdf/document-outline.pdf")
     var reader = expect Pdf.Reader.open(file)
-    let tile  = expect PdfDocument.renderPreviewPage(ref reader, 0, 320, tile: true)
-    let whole = expect PdfDocument.renderPreviewPage(ref reader, 0, 320)
+    let tile   = expect PdfDocument.renderPreviewPage(ref reader, 0, 320, tile: true)
+    let whole  = expect PdfDocument.renderPreviewPage(ref reader, 0, 320)
     Swag.require(tile.isValid() and tile.width == 320 and tile.height == 320)
     Swag.require(whole.isValid() and whole.width == 86 and whole.height == 320)
 }

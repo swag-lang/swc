@@ -49,8 +49,10 @@ impl Explorer
             {
                 return ordinal
             }
+
             ordinal += 1
         }
+
         return Swag.U64.Max
     }
 
@@ -63,8 +65,10 @@ impl Explorer
             {
                 return index
             }
+
             position += 1
         }
+
         return Swag.U64.Max
     }
 }
@@ -99,21 +103,12 @@ impl ViewerWindow
             return result
         }
 
-        let linked = .workspace?.fileSequenceExplorer(me)
         if not .committedMember.isEmpty()
         {
-            let source = linked orelse .explorer
-            if source and source.listingMatchesRequest and not source.load.started
-            {
-                result.files     = source.visibleFiles.toSlice()
-                result.container = source
-                result.displayed = source.memberPosition(.committedMember, .committedMemberRecord)
-                result.cursor    = .pendingMember.isEmpty() ? result.displayed :
-                                   source.memberPosition(.pendingMember, .pendingMemberRecord)
-            }
-            return result
+            return .memberSequence()
         }
 
+        let linked = .workspace?.fileSequenceExplorer(me)
         if let source = linked
         {
             if source.listingMatchesRequest and not source.load.started
@@ -139,6 +134,24 @@ impl ViewerWindow
         let desired   = .desiredFile()
         result.displayed = FileSequence.position(result.files, displayed)
         result.cursor    = desired.count ? FileSequence.position(result.files, desired) : result.displayed
+        return result
+    }
+
+    // Returns the files listed beside the displayed one in the container it was read from. Reading
+    // on uses it in a workspace that is not on screen, where [[fileSequence]] offers no step.
+    mtd memberSequence()->FileSequence
+    {
+        var result: FileSequence
+        let source = .workspace?.fileSequenceExplorer(me) orelse .explorer
+        if source and source.listingMatchesRequest and not source.load.started
+        {
+            result.files     = source.visibleFiles.toSlice()
+            result.container = source
+            result.displayed = source.memberPosition(.committedMember, .committedMemberRecord)
+            result.cursor    = .pendingMember.isEmpty() ? result.displayed :
+                               source.memberPosition(.pendingMember, .pendingMemberRecord)
+        }
+
         return result
     }
 
@@ -175,11 +188,16 @@ impl ViewerWindow
     {
         let sequence = .fileSequence()
         let index    = sequence.neighbor(delta)
-        if index == Swag.U64.Max
+        if index != Swag.U64.Max
         {
-            return
+            .openStep(sequence, index)
         }
+    }
 
+    // Opens the file at `index` of `sequence`, from its folder or from the container that lists it.
+    // `playback` tells a play mode reading on from a step the reader asked for.
+    mtd openStep(sequence: FileSequence, index: u64, playback = false, autoplayScene = false)
+    {
         if let source = sequence.container
         {
             let entry = source.memberAt(index)
@@ -190,11 +208,11 @@ impl ViewerWindow
 
             if source.window == me
             {
-                source.openArchiveReader(entry, fileStep: true)
+                source.openArchiveReader(entry, fileStep: not playback, playback: playback, autoplayScene: autoplayScene)
             }
             else
             {
-                discard (.workspace?.openLinkedContainerEntry(source, entry) orelse false)
+                discard (.workspace?.openLinkedContainerEntry(source, entry, playback, autoplayScene) orelse false)
             }
         }
         else

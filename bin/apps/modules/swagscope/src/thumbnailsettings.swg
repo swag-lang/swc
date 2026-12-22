@@ -38,7 +38,8 @@ impl ThumbnailSettings
     func capture(window: *ViewerWindow,
                  entry: maybe *const ExplorerEntry = null,
                  localArtworkOnly = false,
-                 previewEpoch: u64 = 0, includeTheme = true)->String
+                 previewEpoch: u64 = 0,
+                 includeTheme = true)->String
     {
         var settings: ThumbnailSettings
         settings.onlineMovies     = window.onlineMovies

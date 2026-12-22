@@ -76,14 +76,6 @@ impl Capture
                                                 .height == .frames.height and
                                                 .backImagePos == {}
 
-    mtd const canExportVideoOnWorker()->bool => .media == .Video and not .mediaMissing and .hasOriginalVideoPixels()
-
-    internal mtd videoExportSnapshot()->CaptureVideoExportSnapshot
-    {
-        return CaptureVideoExportSnapshot{.file, .linkedImage, .timeline, .width, .height,
-                                          .privateSource, .isPrivate()}
-    }
-
     mtd const canCopyOriginalVideo()->bool
     {
         if .media != .Video or .mediaMissing or not .frames
@@ -94,37 +86,13 @@ impl Capture
         return not .isTrimmed() and .hasOriginalVideoPixels()
     }
 
-    // Places a standalone MP4 on the clipboard with the kept span and annotations.
-    mtd copyVideo() fail
-    {
-        let folder = Path.combine(Env.getSpecialDirectory(.Temp).toString(), "Swag Capture")
-        try Directory.create(folder, recurse: true)
-
-        let name = Format.toString("%-%.mp4",
-                                   Path.fileNameWithoutExtension(.file) orelse "video",
-                                   Guid128.random())
-        let path = Path.combine(folder, name)
-        try .exportVideo(path)
-
-        var files: Array!{String}
-        files.add(path)
-        Clipboard.setFiles(files.toSlice())
-    }
-
     // Writes the kept video span with its visible annotations and separate sound tracks.
     // The MP4 beside the capture document remains the unmodified recording. Conversion uses `quality`;
     // copies and source-preserving trims keep the source's encoded quality.
-    mtd exportVideo(path: string, quality: VideoQuality = .Balanced) fail
-    {
-        try .exportVideoImpl(path, quality)
-    }
-
-    internal mtd exportVideoOnWorker(path: string, quality: VideoQuality, progress: *CaptureVideoExportProgress) fail
-    {
-        try .exportVideoImpl(path, quality, progress)
-    }
-
-    private mtd exportVideoImpl(path: string, quality: VideoQuality, progress: maybe *CaptureVideoExportProgress = null) fail
+    //
+    // The interface thread can export a capture it shows. Another thread exports a copy of its
+    // own, and gives the `exchange` that composes its annotated frames.
+    mtd exportVideo(path: string, quality: VideoQuality = .Balanced, progress: maybe *CaptureVideoExportProgress = null, exchange: maybe *CaptureFrameExchange = null) fail
     {
         if .media != .Video or .mediaMissing or not .frames
         {
@@ -203,16 +171,14 @@ impl Capture
                     }
                 }
 
-                let renderer: Mp4.SoftwareFrameRenderer = func|capture = me|(frameIndex: u64, image: *Image) fail
+                let renderer: Mp4.SoftwareFrameRenderer = func|capture = me, exchange|(frameIndex: u64, image: *Image) fail
                 {
                     try capture.showFrame(frameIndex)
-                    var edited = capture.toImage()
-                    if not edited.isValid()
+                    let picture = try capture.exportedFrame(image, exchange)
+                    if picture != image
                     {
-                        fail InvalidFormatError{"the video frame could not be rendered"}
+                        deref image = deref picture
                     }
-
-                    deref image = #move edited
                 }
 
                 let playhead = .playhead
@@ -313,18 +279,8 @@ impl Capture
             }
 
             try .showFrame(frame)
-            var edited: Image
-            var picture = ref .backImg
-            if not .hasOriginalVideoPixels()
-            {
-                edited  = .toImage()
-                picture = ref edited
-            }
-
-            if not picture.isValid()
-            {
-                fail InvalidFormatError{"the video frame could not be rendered"}
-            }
+            var composed: Image
+            var picture = try .exportedFrame(ref composed, exchange)
 
             if picture.width != width or picture.height != height
             {

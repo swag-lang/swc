@@ -196,8 +196,8 @@ private func packStylePresets(source: string, index: [..] StylePreset, bytes: [.
     var scan = Package.Scanner.create(source)
     var token: Package.Token
     var depth, start, count: u64
-    var name: string = ""
-    var end = offset
+    var name:  string = ""
+    var end  = offset
     while scan.next(ref token)
     {
         if token.kind == .Start and not token.empty
@@ -221,8 +221,8 @@ private func packStylePresets(source: string, index: [..] StylePreset, bytes: [.
                 Swag.require(token.name == name and count < index.count and next <= bytes.count)
                 Memory.copy(bytes.buffer + end, packed.storage(), packed.count)
                 index[count] = {name: name, start: end, end: next, size: xml.count}
-                count += 1
-                end    = next
+                count        += 1
+                end          = next
             }
         }
     }
@@ -233,9 +233,9 @@ private func packStylePresets(source: string, index: [..] StylePreset, bytes: [.
 
 private const StylePresets = #run
 {
-    var pivots: [84] StylePreset
-    var tables: [60] StylePreset
-    var bytes:  [PivotPresets.count + TablePresets.count] u8
+    var pivots:  [84] StylePreset
+    var tables:  [60] StylePreset
+    var bytes:   [PivotPresets.count + TablePresets.count] u8
     let pivotEnd = packStylePresets(cast(string, PivotPresets), pivots, bytes, 0)
     let end      = packStylePresets(cast(string, TablePresets), tables, bytes, pivotEnd)
     var maxSize: u64

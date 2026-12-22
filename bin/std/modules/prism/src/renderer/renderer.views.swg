@@ -89,9 +89,9 @@ impl Renderer
             .viewDescriptors.clear()
         }
 
-        let renderer = me
-        let jobs     = ref .frameJobs
-        let profiler = ref (unwrap .stateOf(views[0].view)).frameProfiler
+        let renderer    = me
+        let jobs        = ref .frameJobs
+        let profiler    = ref (unwrap .stateOf(views[0].view)).frameProfiler
         var cullPending = false
         for ref view in views where .awaitsInstanceCulling(ref view.settings)
         {
@@ -155,7 +155,7 @@ impl Renderer
             let frame = ref .cameraFrames[index]
             frame.follow(state)
             let filter = .cullFilter(ref input.settings, false, worldSlots, seeding)
-            let cull = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count, filter)
+            let cull   = scheduleCamera(jobs, world, input, state, frame, ref state.drawItems, ref features, .lighting, views.count, filter)
             if needsDemand
             {
                 .frameJobs.precede(cull, prepare)

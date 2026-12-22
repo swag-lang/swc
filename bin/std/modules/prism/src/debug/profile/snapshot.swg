@@ -142,10 +142,10 @@ struct StreamingSpan
 // A worker holds only the recording it started in. An old operation cannot publish into a later capture.
 struct ProfileWork
 {
-    capture: maybe *ProfileSnapshot
-    session: u64
-    start:   u64
-    name:    string = ""
+    capture:  maybe *ProfileSnapshot
+    session:  u64
+    start:    u64
+    name:     string = ""
     pipeline: bool
 }
 
@@ -414,7 +414,9 @@ impl ProfileSnapshot
         }
 
         Sync.scopedLock(ref .mutex)
-        if .isRecording() and frameStart >= .startNs and frameStart < .startNs + cast(u64, .durationMs) * 1_000_000 and
+        if .isRecording() and
+           frameStart >= .startNs and
+           frameStart < .startNs + cast(u64, .durationMs) * 1_000_000 and
            .shadowFrames.count < MaxStreamingFrames
         {
             .shadowFrames[frameIndex] = stats
@@ -488,8 +490,8 @@ impl ProfileSnapshot
         }
 
         Sync.scopedLock(ref .mutex)
-        .timings   = {}
-        .frameRows = {}
+        .timings      = {}
+        .frameRows    = {}
         .shadowFrames = {}
         .hud?.remove(.BottomRight, HudKey)
         if error.count
@@ -590,7 +592,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
         end = snapshot.stopNs ? Math.min(snapshot.stopNs, deadline) : deadline
         snapshot.status.phase = .Writing
         snapshot.show("Writing profile")
-        origin  = snapshot.timings.count ? Math.min(snapshot.startNs, snapshot.timings[0].startNs) : snapshot.startNs
+        origin = snapshot.timings.count ? Math.min(snapshot.startNs, snapshot.timings[0].startNs) : snapshot.startNs
         let settled = snapshot.opening[cast(u64, OpeningStage.StreamingSettled)]
         if not settled or settled >= snapshot.startNs
         {
@@ -602,6 +604,7 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
                 startupWork.add(deref span)
             }
         }
+
         for time in opening where time and time <= end
         {
             origin = Math.min(origin, time)
@@ -620,8 +623,8 @@ private func runSnapshot(snapshot: *ProfileSnapshot) fail
                                    snapshot.frameRows.count,
                                    streaming.count,
                                    skippedStreaming)
-        timings = #move snapshot.timings
-        frames  = #move snapshot.frameRows
+        timings      = #move snapshot.timings
+        frames       = #move snapshot.frameRows
         shadowFrames = #move snapshot.shadowFrames
     }
 

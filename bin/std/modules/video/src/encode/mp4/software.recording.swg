@@ -18,7 +18,8 @@ struct SoftwareAudioConfig
 // Configures adaptive H.264 quantization against a target video bitrate.
 //
 // The controller adjusts the base QP from completed packet sizes and durations; it smooths
-// average rate but cannot guarantee a bitrate or file size for individual pictures.
+// average rate but cannot guarantee a bitrate or file size for individual pictures. A picture
+// that shares nothing with the one before starts a new key frame, whatever the key interval.
 struct SoftwareVideoRateControl
 {
     public targetBitsPerSecond: u64          // Average compressed video rate in bits per second.
@@ -69,8 +70,12 @@ struct SoftwareRecording
         nextVideoTime:    u64
         frameCount:       u64
         repeatedFrames:   u64
+        droppedFrames:    u64
+        encodeMicros:     u64     // Microseconds the last accepted slot took.
+        encodePeakMicros: u64
         videoPacketBytes: u64
         rateControl:      H264.RateControl
+        scenes:           H264.SceneCutDetector
         hasRateControl:   bool
         videoQp:          u32
         ended:            bool
@@ -205,6 +210,21 @@ impl SoftwareRecording
     // Returns the number of frame slots filled by repeating the previous picture.
     mtd const repeatedFrameCount()->u64 => .repeatedFrames
 
+    // Returns the number of frame slots missed by the capture.
+    //
+    // It adds up [[Video.FrameSlot.skippedFrames]] over the accepted pictures. The caller fills
+    // those slots with [[Video.Mp4.SoftwareRecording.repeatLastFrame]], which also counts the
+    // pictures held on purpose.
+    mtd const droppedFrameCount()->u64 => .droppedFrames
+
+    // Returns the time the most recent accepted slot took to convert, encode, and write.
+    //
+    // A recording keeps up with its source while this stays under the duration of a slot.
+    mtd const videoEncodeLatency()->Time.Duration => Time.Duration.fromSeconds(cast(f64, .encodeMicros) / 1_000_000)
+
+    // Returns the longest [[Video.Mp4.SoftwareRecording.videoEncodeLatency]] since the start.
+    mtd const peakVideoEncodeLatency()->Time.Duration => Time.Duration.fromSeconds(cast(f64, .encodePeakMicros) / 1_000_000)
+
     // Returns the total accepted H.264 access-unit bytes, excluding MP4 and audio overhead.
     mtd const videoPacketByteCount()->u64 => .videoPacketBytes
 
@@ -283,11 +303,24 @@ impl SoftwareRecording
             try .rateControl.validateDuration(slot.duration)
         }
 
+        if slot.skippedFrames > Swag.U64.Max - .droppedFrames
+        {
+            fail OverflowError{"software recording dropped frame count overflows"}
+        }
+
+        var watch: Time.Stopwatch
+        watch.start()
         try .nv12.convertFrom(image)
         var packet: EncodedPacket
         if .hasRateControl
         {
-            .videoQp = .rateControl.chooseQp(.video.willEncodeKeyFrame(), false)
+            let sceneCut = .scenes.isCut(ref .nv12)
+            if sceneCut
+            {
+                .video.startGroup()
+            }
+
+            .videoQp = .rateControl.chooseQp(.video.willEncodeKeyFrame(), sceneCut)
             packet   = try .video.encodeAtQp(ref .nv12, slot.decodeTime + .videoOffset, slot.duration, .videoQp)
         }
         else
@@ -312,15 +345,18 @@ impl SoftwareRecording
 
         if .hasRateControl
         {
-            catch .rateControl.observe(packet.bytes.count, slot.duration, .videoQp) into failure
+            catch .rateControl.observe(packet.bytes.count, slot.duration, .videoQp, packet.isKeyFrame) into failure
             if not failure.isEmpty()
             {
                 try .rememberFailure(failure)
             }
         }
 
+        .encodeMicros     = watch.elapsedMicroseconds()
+        .encodePeakMicros = Math.max(.encodePeakMicros, .encodeMicros)
         .videoPacketBytes += packet.bytes.count
         .frameCount       += 1
+        .droppedFrames    += slot.skippedFrames
         .nextVideoTime    = slot.decodeTime + slot.duration
     }
 
@@ -352,6 +388,8 @@ impl SoftwareRecording
             try .rateControl.validateDuration(slot.duration)
         }
 
+        var watch: Time.Stopwatch
+        watch.start()
         var packet: EncodedPacket
         if .hasRateControl and .video.willEncodeKeyFrame()
         {
@@ -380,13 +418,15 @@ impl SoftwareRecording
 
         if .hasRateControl
         {
-            catch .rateControl.observe(packet.bytes.count, slot.duration, .videoQp) into failure
+            catch .rateControl.observe(packet.bytes.count, slot.duration, .videoQp, packet.isKeyFrame) into failure
             if not failure.isEmpty()
             {
                 try .rememberFailure(failure)
             }
         }
 
+        .encodeMicros     = watch.elapsedMicroseconds()
+        .encodePeakMicros = Math.max(.encodePeakMicros, .encodeMicros)
         .videoPacketBytes += packet.bytes.count
         .frameCount       += 1
         .repeatedFrames   += 1

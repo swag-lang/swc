@@ -5,49 +5,49 @@ using Core, Core.Errors, Gui, Pixel
 
 namespace TraceCommands
 {
-    const Fit               = "scope.trace.fit"
-    const ZoomIn            = "scope.trace.zoomIn"
-    const ZoomOut           = "scope.trace.zoomOut"
-    const ZoomMenu          = "scope.trace.zoomMenu"
-    const Frame             = "scope.trace.frameSelection"
-    const Clear             = "scope.trace.clearSelection"
-    const Select            = "scope.trace.selectEvent"
-    const Inspect           = "scope.trace.getView"
-    const Range             = "scope.trace.setRange"
-    const Measure           = "scope.trace.measureRange"
-    const ClearMeasurement  = "scope.trace.clearMeasurement"
-    const Analyze          = "scope.trace.analyzeRange"
-    const CloseAnalysis    = "scope.trace.closeRangeAnalysis"
-    const InspectAnalysis  = "scope.trace.getRangeAnalysis"
-    const SortAnalysis     = "scope.trace.sortRangeAnalysis"
-    const ToggleOccurrences   = "scope.trace.toggleOccurrences"
-    const SortOccurrences     = "scope.trace.sortOccurrences"
-    const InspectOccurrences  = "scope.trace.getOccurrences"
-    const OccurrenceFilters   = "scope.trace.setOccurrenceFilters"
-    const PreviousSlice       = "scope.trace.previousSlice"
-    const NextSlice           = "scope.trace.nextSlice"
-    const PinTracks         = "scope.trace.pinTracks"
-    const UnpinTracks       = "scope.trace.unpinTracks"
-    const SetGroupCollapsed = "scope.trace.setGroupCollapsed"
-    const FindTracks        = "scope.trace.toggleTrackFinder"
-    const FilterTracks      = "scope.trace.filterTracks"
-    const SelectTrack       = "scope.trace.selectTrack"
-    const PreviousTrack     = "scope.trace.previousTrack"
-    const NextTrack         = "scope.trace.nextTrack"
-    const ToggleFrameAnalysis = "scope.trace.toggleFrameAnalysis"
-    const SetFrameBudget      = "scope.trace.setFrameBudget"
+    const Fit                  = "scope.trace.fit"
+    const ZoomIn               = "scope.trace.zoomIn"
+    const ZoomOut              = "scope.trace.zoomOut"
+    const ZoomMenu             = "scope.trace.zoomMenu"
+    const Frame                = "scope.trace.frameSelection"
+    const Clear                = "scope.trace.clearSelection"
+    const Select               = "scope.trace.selectEvent"
+    const Inspect              = "scope.trace.getView"
+    const Range                = "scope.trace.setRange"
+    const Measure              = "scope.trace.measureRange"
+    const ClearMeasurement     = "scope.trace.clearMeasurement"
+    const Analyze              = "scope.trace.analyzeRange"
+    const CloseAnalysis        = "scope.trace.closeRangeAnalysis"
+    const InspectAnalysis      = "scope.trace.getRangeAnalysis"
+    const SortAnalysis         = "scope.trace.sortRangeAnalysis"
+    const ToggleOccurrences    = "scope.trace.toggleOccurrences"
+    const SortOccurrences      = "scope.trace.sortOccurrences"
+    const InspectOccurrences   = "scope.trace.getOccurrences"
+    const OccurrenceFilters    = "scope.trace.setOccurrenceFilters"
+    const PreviousSlice        = "scope.trace.previousSlice"
+    const NextSlice            = "scope.trace.nextSlice"
+    const PinTracks            = "scope.trace.pinTracks"
+    const UnpinTracks          = "scope.trace.unpinTracks"
+    const SetGroupCollapsed    = "scope.trace.setGroupCollapsed"
+    const FindTracks           = "scope.trace.toggleTrackFinder"
+    const FilterTracks         = "scope.trace.filterTracks"
+    const SelectTrack          = "scope.trace.selectTrack"
+    const PreviousTrack        = "scope.trace.previousTrack"
+    const NextTrack            = "scope.trace.nextTrack"
+    const ToggleFrameAnalysis  = "scope.trace.toggleFrameAnalysis"
+    const SetFrameBudget       = "scope.trace.setFrameBudget"
     const InspectFrameAnalysis = "scope.trace.getFrameAnalysis"
-    const ListCounters      = "scope.trace.listCounterSeries"
-    const InspectCounter    = "scope.trace.getCounterRange"
-    const InspectFlows      = "scope.trace.getDependencies"
-    const FollowFlow        = "scope.trace.followDependency"
-    const InspectTrackLayout = "scope.trace.getTrackLayout"
-    const HideTracks        = "scope.trace.hideTracks"
-    const ShowTracks        = "scope.trace.showAllTracks"
-    const ExpandTracks      = "scope.trace.expandTracks"
-    const CollapseTracks    = "scope.trace.collapseTracks"
-    const ExpandAllTracks   = "scope.trace.expandAllTracks"
-    const CollapseAllTracks = "scope.trace.collapseAllTracks"
+    const ListCounters         = "scope.trace.listCounterSeries"
+    const InspectCounter       = "scope.trace.getCounterRange"
+    const InspectFlows         = "scope.trace.getDependencies"
+    const FollowFlow           = "scope.trace.followDependency"
+    const InspectTrackLayout   = "scope.trace.getTrackLayout"
+    const HideTracks           = "scope.trace.hideTracks"
+    const ShowTracks           = "scope.trace.showAllTracks"
+    const ExpandTracks         = "scope.trace.expandTracks"
+    const CollapseTracks       = "scope.trace.collapseTracks"
+    const ExpandAllTracks      = "scope.trace.expandAllTracks"
+    const CollapseAllTracks    = "scope.trace.collapseAllTracks"
 }
 
 const TrackCommands = [TraceCommands.HideTracks, TraceCommands.ShowTracks,
@@ -85,7 +85,7 @@ private struct CounterRangeRequest
 
 private struct GroupCollapseRequest
 {
-    group: u32
+    group:     u32
     collapsed: bool
 }
 
@@ -134,48 +134,48 @@ func commandInfo(id: string)->CommandInfo
     let words = texts()
     switch id
     {
-    case TraceCommands.Fit:               return {words.cmd_Fit, words.desc_Fit, .FitView}
-    case TraceCommands.ZoomIn:            return {words.cmd_ZoomIn, words.desc_ZoomIn, .ZoomIn}
-    case TraceCommands.ZoomOut:           return {words.cmd_ZoomOut, words.desc_ZoomOut, .ZoomOut}
-    case TraceCommands.ZoomMenu:          return {words.cmd_ZoomMenu, words.desc_ZoomMenu, .ZoomLevels}
-    case TraceCommands.Frame:             return {words.cmd_Frame, words.desc_Frame, .FitWidth}
-    case TraceCommands.Clear:             return {words.cmd_Clear, words.desc_Clear, .WndClose}
-    case TraceCommands.Select:            return {words.cmd_Select, words.desc_Select, .GoTo}
-    case TraceCommands.Range:             return {words.cmd_Range, words.desc_Range, .FitWidth}
-    case TraceCommands.Measure:           return {words.cmd_Measure, words.desc_Measure, .FitWidth}
-    case TraceCommands.ClearMeasurement:  return {words.cmd_ClearMeasurement, words.desc_ClearMeasurement, .WndClose}
-    case TraceCommands.Analyze:           return {words.cmd_Analyze, words.desc_Analyze, .Information}
-    case TraceCommands.CloseAnalysis:     return {words.cmd_CloseAnalysis, words.desc_CloseAnalysis, .WndClose}
-    case TraceCommands.InspectAnalysis:   return {words.cmd_InspectAnalysis, words.desc_InspectAnalysis, .Information}
-    case TraceCommands.SortAnalysis:      return {words.cmd_SortAnalysis, words.desc_SortAnalysis, .Information}
-    case TraceCommands.ToggleOccurrences:   return {words.cmd_ToggleOccurrences, words.desc_ToggleOccurrences, .Rows}
-    case TraceCommands.SortOccurrences:     return {words.cmd_SortOccurrences, words.desc_SortOccurrences, .Rows}
-    case TraceCommands.InspectOccurrences:  return {words.cmd_InspectOccurrences, words.desc_InspectOccurrences, .Information}
-    case TraceCommands.OccurrenceFilters:   return {words.cmd_OccurrenceFilters, words.desc_OccurrenceFilters, .Options}
-    case TraceCommands.PreviousSlice:       return {words.cmd_PreviousSlice, words.desc_PreviousSlice, .ChevronLeft}
-    case TraceCommands.NextSlice:           return {words.cmd_NextSlice, words.desc_NextSlice, .ChevronRight}
-    case TraceCommands.PinTracks:          return {words.cmd_PinTracks, words.desc_PinTracks, .PlacePin}
-    case TraceCommands.UnpinTracks:        return {words.cmd_UnpinTracks, words.desc_UnpinTracks, .PlacePin}
-    case TraceCommands.SetGroupCollapsed: return {words.cmd_SetGroupCollapsed, words.desc_SetGroupCollapsed, .ChevronRight}
-    case TraceCommands.FindTracks:         return {words.cmd_FindTracks, words.desc_FindTracks, .Filter}
-    case TraceCommands.FilterTracks:       return {words.cmd_FilterTracks, words.desc_FilterTracks, .Filter}
-    case TraceCommands.SelectTrack:        return {words.cmd_SelectTrack, words.desc_SelectTrack, .GoTo}
-    case TraceCommands.PreviousTrack:      return {words.cmd_PreviousTrack, words.desc_PreviousTrack, .ChevronUp}
-    case TraceCommands.NextTrack:          return {words.cmd_NextTrack, words.desc_NextTrack, .ChevronDown}
+    case TraceCommands.Fit:                  return {words.cmd_Fit, words.desc_Fit, .FitView}
+    case TraceCommands.ZoomIn:               return {words.cmd_ZoomIn, words.desc_ZoomIn, .ZoomIn}
+    case TraceCommands.ZoomOut:              return {words.cmd_ZoomOut, words.desc_ZoomOut, .ZoomOut}
+    case TraceCommands.ZoomMenu:             return {words.cmd_ZoomMenu, words.desc_ZoomMenu, .ZoomLevels}
+    case TraceCommands.Frame:                return {words.cmd_Frame, words.desc_Frame, .FitWidth}
+    case TraceCommands.Clear:                return {words.cmd_Clear, words.desc_Clear, .WndClose}
+    case TraceCommands.Select:               return {words.cmd_Select, words.desc_Select, .GoTo}
+    case TraceCommands.Range:                return {words.cmd_Range, words.desc_Range, .FitWidth}
+    case TraceCommands.Measure:              return {words.cmd_Measure, words.desc_Measure, .FitWidth}
+    case TraceCommands.ClearMeasurement:     return {words.cmd_ClearMeasurement, words.desc_ClearMeasurement, .WndClose}
+    case TraceCommands.Analyze:              return {words.cmd_Analyze, words.desc_Analyze, .Information}
+    case TraceCommands.CloseAnalysis:        return {words.cmd_CloseAnalysis, words.desc_CloseAnalysis, .WndClose}
+    case TraceCommands.InspectAnalysis:      return {words.cmd_InspectAnalysis, words.desc_InspectAnalysis, .Information}
+    case TraceCommands.SortAnalysis:         return {words.cmd_SortAnalysis, words.desc_SortAnalysis, .Information}
+    case TraceCommands.ToggleOccurrences:    return {words.cmd_ToggleOccurrences, words.desc_ToggleOccurrences, .Rows}
+    case TraceCommands.SortOccurrences:      return {words.cmd_SortOccurrences, words.desc_SortOccurrences, .Rows}
+    case TraceCommands.InspectOccurrences:   return {words.cmd_InspectOccurrences, words.desc_InspectOccurrences, .Information}
+    case TraceCommands.OccurrenceFilters:    return {words.cmd_OccurrenceFilters, words.desc_OccurrenceFilters, .Options}
+    case TraceCommands.PreviousSlice:        return {words.cmd_PreviousSlice, words.desc_PreviousSlice, .ChevronLeft}
+    case TraceCommands.NextSlice:            return {words.cmd_NextSlice, words.desc_NextSlice, .ChevronRight}
+    case TraceCommands.PinTracks:            return {words.cmd_PinTracks, words.desc_PinTracks, .PlacePin}
+    case TraceCommands.UnpinTracks:          return {words.cmd_UnpinTracks, words.desc_UnpinTracks, .PlacePin}
+    case TraceCommands.SetGroupCollapsed:    return {words.cmd_SetGroupCollapsed, words.desc_SetGroupCollapsed, .ChevronRight}
+    case TraceCommands.FindTracks:           return {words.cmd_FindTracks, words.desc_FindTracks, .Filter}
+    case TraceCommands.FilterTracks:         return {words.cmd_FilterTracks, words.desc_FilterTracks, .Filter}
+    case TraceCommands.SelectTrack:          return {words.cmd_SelectTrack, words.desc_SelectTrack, .GoTo}
+    case TraceCommands.PreviousTrack:        return {words.cmd_PreviousTrack, words.desc_PreviousTrack, .ChevronUp}
+    case TraceCommands.NextTrack:            return {words.cmd_NextTrack, words.desc_NextTrack, .ChevronDown}
     case TraceCommands.ToggleFrameAnalysis:  return {words.cmd_ToggleFrameAnalysis, words.desc_ToggleFrameAnalysis, .Histogram}
     case TraceCommands.SetFrameBudget:       return {words.cmd_SetFrameBudget, words.desc_SetFrameBudget, .Options}
     case TraceCommands.InspectFrameAnalysis: return {words.cmd_InspectFrameAnalysis, words.desc_InspectFrameAnalysis, .Information}
-    case TraceCommands.ListCounters:        return {words.cmd_ListCounters, words.desc_ListCounters, .Histogram}
-    case TraceCommands.InspectCounter:      return {words.cmd_InspectCounter, words.desc_InspectCounter, .Histogram}
-    case TraceCommands.InspectFlows:        return {words.cmd_InspectFlows, words.desc_InspectFlows, .Link}
-    case TraceCommands.FollowFlow:          return {words.cmd_FollowFlow, words.desc_FollowFlow, .GoTo}
-    case TraceCommands.InspectTrackLayout: return {words.cmd_InspectTrackLayout, words.desc_InspectTrackLayout, .Information}
-    case TraceCommands.HideTracks:        return {words.cmd_HideTracks, words.desc_HideTracks, .Remove}
-    case TraceCommands.ShowTracks:        return {words.cmd_ShowTracks, words.desc_ShowTracks, .Eye}
-    case TraceCommands.ExpandTracks:      return {words.cmd_ExpandTracks, words.desc_ExpandTracks, .ChevronDown}
-    case TraceCommands.CollapseTracks:    return {words.cmd_CollapseTracks, words.desc_CollapseTracks, .ChevronRight}
-    case TraceCommands.ExpandAllTracks:   return {words.cmd_ExpandAllTracks, words.desc_ExpandAllTracks, .ChevronDown}
-    case TraceCommands.CollapseAllTracks: return {words.cmd_CollapseAllTracks, words.desc_CollapseAllTracks, .ChevronRight}
+    case TraceCommands.ListCounters:         return {words.cmd_ListCounters, words.desc_ListCounters, .Histogram}
+    case TraceCommands.InspectCounter:       return {words.cmd_InspectCounter, words.desc_InspectCounter, .Histogram}
+    case TraceCommands.InspectFlows:         return {words.cmd_InspectFlows, words.desc_InspectFlows, .Link}
+    case TraceCommands.FollowFlow:           return {words.cmd_FollowFlow, words.desc_FollowFlow, .GoTo}
+    case TraceCommands.InspectTrackLayout:   return {words.cmd_InspectTrackLayout, words.desc_InspectTrackLayout, .Information}
+    case TraceCommands.HideTracks:           return {words.cmd_HideTracks, words.desc_HideTracks, .Remove}
+    case TraceCommands.ShowTracks:           return {words.cmd_ShowTracks, words.desc_ShowTracks, .Eye}
+    case TraceCommands.ExpandTracks:         return {words.cmd_ExpandTracks, words.desc_ExpandTracks, .ChevronDown}
+    case TraceCommands.CollapseTracks:       return {words.cmd_CollapseTracks, words.desc_CollapseTracks, .ChevronRight}
+    case TraceCommands.ExpandAllTracks:      return {words.cmd_ExpandAllTracks, words.desc_ExpandAllTracks, .ChevronDown}
+    case TraceCommands.CollapseAllTracks:    return {words.cmd_CollapseAllTracks, words.desc_CollapseAllTracks, .ChevronRight}
     default: return {words.cmd_Inspect, words.desc_Inspect, .Information}
     }
 }
@@ -272,7 +272,9 @@ impl Panel
                 spec.argumentType     = OccurrenceFilters
             }
 
-            else if id == TraceCommands.SetGroupCollapsed or id == TraceCommands.FilterTracks or id == TraceCommands.SelectTrack
+            else if id == TraceCommands.SetGroupCollapsed or
+                    id == TraceCommands.FilterTracks or
+                    id == TraceCommands.SelectTrack
             {
                 spec.argumentHelp     = traceArgumentHelp(id)
                 spec.argumentRequired = true
@@ -341,7 +343,9 @@ impl Panel
             return not timeline.document.contains(timeline.selection)
         }
 
-        if id == TraceCommands.CloseAnalysis or id == TraceCommands.InspectAnalysis or id == TraceCommands.SortAnalysis
+        if id == TraceCommands.CloseAnalysis or
+           id == TraceCommands.InspectAnalysis or
+           id == TraceCommands.SortAnalysis
         {
             return not .analysis or not .analysis.isLocallyVisible()
         }
@@ -424,10 +428,9 @@ impl Panel
         case TraceCommands.Clear:
             view.select({})
 
-        case TraceCommands.HideTracks, TraceCommands.ShowTracks,
-             TraceCommands.ExpandTracks, TraceCommands.CollapseTracks,
-             TraceCommands.ExpandAllTracks, TraceCommands.CollapseAllTracks,
-             TraceCommands.PinTracks, TraceCommands.UnpinTracks:
+        case TraceCommands.HideTracks, TraceCommands.ShowTracks, TraceCommands.ExpandTracks,
+             TraceCommands.CollapseTracks, TraceCommands.ExpandAllTracks,
+             TraceCommands.CollapseAllTracks, TraceCommands.PinTracks, TraceCommands.UnpinTracks:
             view.runTrackCommand(id)
 
         case TraceCommands.FindTracks:
@@ -447,8 +450,10 @@ impl Panel
         case TraceCommands.SetGroupCollapsed:
             var request: GroupCollapseRequest
             let parsed = try CommandLine.parse(ref request, arguments)
-            if not parsed.isSet(ref request.group) or not parsed.isSet(ref request.collapsed) or
-               request.group >= view.groups.count or not view.groupHasHeading(ref view.groups[request.group])
+            if not parsed.isSet(ref request.group) or
+               not parsed.isSet(ref request.collapsed) or
+               request.group >= view.groups.count or
+               not view.groupHasHeading(ref view.groups[request.group])
             {
                 fail BadParameterError{texts().err_SetGroupCollapsed}
             }
@@ -458,7 +463,9 @@ impl Panel
         case TraceCommands.SelectTrack:
             var request: TrackSelectionRequest
             let parsed = try CommandLine.parse(ref request, arguments)
-            if not parsed.isSet(ref request.track) or request.track >= view.tracks.count or not view.tracks[request.track].shown
+            if not parsed.isSet(ref request.track) or
+               request.track >= view.tracks.count or
+               not view.tracks[request.track].shown
             {
                 fail BadParameterError{texts().args_SelectTrack}
             }
@@ -506,26 +513,31 @@ impl Panel
         case TraceCommands.InspectCounter:
             var request: CounterRangeRequest
             let parsed = try CommandLine.parse(ref request, arguments)
-            if not parsed.isSet(ref request.track) or request.track >= view.document.tracks.count or
+            if not parsed.isSet(ref request.track) or
+               request.track >= view.document.tracks.count or
                view.document.tracks[request.track].role != .Counter
             {
                 fail BadParameterError{texts().err_CounterTrack}
             }
 
             let hasStart = parsed.isSet(ref request.startUs)
-            let hasEnd = parsed.isSet(ref request.endUs)
+            let hasEnd   = parsed.isSet(ref request.endUs)
             let interval = hasStart and hasEnd ? TraceInterval{request.startUs, request.endUs} :
                            view.measurement.hasDuration() ? view.measurement :
                            TraceInterval{view.start, Math.min(view.document.duration, view.start + view.span)}
-            if hasStart != hasEnd or not Math.isFinite(interval.startUs) or not Math.isFinite(interval.endUs) or
-               interval.startUs < 0 or not interval.hasDuration() or interval.endUs > view.document.duration
+            if hasStart != hasEnd or
+               not Math.isFinite(interval.startUs) or
+               not Math.isFinite(interval.endUs) or
+               interval.startUs < 0 or
+               not interval.hasDuration() or
+               interval.endUs > view.document.duration
             {
                 fail BadParameterError{texts().err_Range}
             }
 
             if receive
             {
-                let track = ref view.document.tracks[request.track]
+                let track  = ref view.document.tracks[request.track]
                 let bounds = track.counterBounds(track.counterIndex(interval.startUs), track.counterIndex(interval.endUs, after: true))
                 try receive(CounterRangeReport{series: track.inspectCounter(request.track), interval: interval,
                                                samples: bounds.count, minimum: bounds.count ? bounds.minimum : 0,
@@ -536,7 +548,7 @@ impl Panel
             .toggleFrameAnalysis()
 
         case TraceCommands.SetFrameBudget:
-            let pane = unwrap .frameAnalysis
+            let pane    = unwrap .frameAnalysis
             var request = pane.options
             discard try CommandLine.parse(ref request, arguments)
             if request.budgetMs <= 0 or not Math.isFinite(request.budgetMs * 1000)
@@ -675,11 +687,11 @@ private func traceArgumentHelp(id: string)->string
     {
     case TraceCommands.SortAnalysis:      return texts().args_AnalysisSort
     case TraceCommands.SortOccurrences:   return texts().args_OccurrenceSort
-    case TraceCommands.OccurrenceFilters:  return texts().args_OccurrenceFilters
+    case TraceCommands.OccurrenceFilters: return texts().args_OccurrenceFilters
     case TraceCommands.SetGroupCollapsed: return texts().args_SetGroupCollapsed
-    case TraceCommands.FilterTracks:       return texts().args_FilterTracks
-    case TraceCommands.SelectTrack:        return texts().args_SelectTrack
-    case TraceCommands.SetFrameBudget:     return texts().args_SetFrameBudget
+    case TraceCommands.FilterTracks:      return texts().args_FilterTracks
+    case TraceCommands.SelectTrack:       return texts().args_SelectTrack
+    case TraceCommands.SetFrameBudget:    return texts().args_SetFrameBudget
     default: return texts().args_Range
     }
 }
@@ -706,7 +718,7 @@ impl Panel
     private mtd setOccurrenceFilters(arguments: [..] const string) fail
     {
         var request: OccurrenceFilters
-        let parsed = try CommandLine.parse(ref request, arguments)
+        let parsed  = try CommandLine.parse(ref request, arguments)
         let current = ref .occurrenceFilters
         if not parsed.isSet(ref request.selectedTracks)
         {
@@ -720,21 +732,38 @@ impl Panel
 
         if not request.replacePredicates
         {
-            if not parsed.isSet(ref request.minDurationUs) { request.minDurationUs = current.minDurationUs }
-            if not parsed.isSet(ref request.maxDurationUs) { request.maxDurationUs = current.maxDurationUs }
-            if not parsed.isSet(ref request.argumentKey)   { request.argumentKey = current.argumentKey }
-            if not parsed.isSet(ref request.argumentValue) { request.argumentValue = current.argumentValue }
+            if not parsed.isSet(ref request.minDurationUs)
+            {
+                request.minDurationUs = current.minDurationUs
+            }
+
+            if not parsed.isSet(ref request.maxDurationUs)
+            {
+                request.maxDurationUs = current.maxDurationUs
+            }
+
+            if not parsed.isSet(ref request.argumentKey)
+            {
+                request.argumentKey = current.argumentKey
+            }
+
+            if not parsed.isSet(ref request.argumentValue)
+            {
+                request.argumentValue = current.argumentValue
+            }
         }
 
-        if not Math.isFinite(request.minDurationUs) or not Math.isFinite(request.maxDurationUs) or
-           request.minDurationUs < 0 or request.maxDurationUs < request.minDurationUs or
+        if not Math.isFinite(request.minDurationUs) or
+           not Math.isFinite(request.maxDurationUs) or
+           request.minDurationUs < 0 or
+           request.maxDurationUs < request.minDurationUs or
            (request.argumentKey.isEmpty() and not request.argumentValue.isEmpty())
         {
             fail BadParameterError{texts().err_OccurrenceFilters}
         }
 
         request.replacePredicates = false
-        .occurrenceFilters = #move request
+        .occurrenceFilters        = #move request
         .occurrences?.updateScope()
         .services.searchChanged(me)
     }

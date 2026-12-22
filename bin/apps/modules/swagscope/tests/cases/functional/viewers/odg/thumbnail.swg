@@ -56,7 +56,9 @@ using Core, Gui, Viewers
         let drawing = expect Odg.loadPreviewDrawing(path)
         Swag.require(drawing.slides.count == 1)
         let shapes = drawing.slides[0].shapes
-        Swag.require(shapes.count == 1 and shapes[0].picture and Utf8.contains(shapes[0].html, "data:image/png;base64,"))
+        Swag.require(shapes.count == 1 and
+                     shapes[0].picture and
+                     Utf8.contains(shapes[0].html, "data:image/png;base64,"))
 
         let image = expect thumbnail(path, 96)
         Swag.require(image.isValid() and Math.max(image.width, image.height) == 96)

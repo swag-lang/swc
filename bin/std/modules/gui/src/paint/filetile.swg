@@ -304,11 +304,11 @@ private func paintFolder(host: *Wnd, painter: *Painter, rect: Math.Rectangle, co
         pictures += 1
     }
 
-    let ground = Color.lerpRgb(colors.fileTile_FolderBk, colors.ground, FolderContentsOpacity)
-    let gap    = metrics.fileTile_FolderGap
-    let halfW  = Math.round((body.width - gap) * 0.5)
-    let halfH  = Math.round((body.height - gap) * 0.5)
-    let fit: Fit = pictures == 1 ? .Contain : .Cover
+    let ground       = Color.lerpRgb(colors.fileTile_FolderBk, colors.ground, FolderContentsOpacity)
+    let gap          = metrics.fileTile_FolderGap
+    let halfW        = Math.round((body.width - gap) * 0.5)
+    let halfH        = Math.round((body.height - gap) * 0.5)
+    let fit: Fit     = pictures == 1 ? .Contain : .Cover
     let pictureInset = slots == 1 ? metrics.fileTile_Inset : gap
     for slot in slots
     {
@@ -345,7 +345,10 @@ private func paintFolder(host: *Wnd, painter: *Painter, rect: Math.Rectangle, co
             let width = Painter.measureStringSnapped(label, mono, deviceScale: host.deviceScale())
             let ink   = colors.softText.withAlphaF32(FolderContentsOpacity)
             painter.drawString(Math.round(cell.horzCenter() - width * 0.5),
-                               mono.opticalLineTop(cell.vertCenter()), label, mono, ink)
+                               mono.opticalLineTop(cell.vertCenter()),
+                               label,
+                               mono,
+                               ink)
             continue
         }
 
@@ -354,16 +357,14 @@ private func paintFolder(host: *Wnd, painter: *Painter, rect: Math.Rectangle, co
 }
 
 // Paints one item a folder holds in its slot.
-private func paintFolderItem(host: *Wnd, painter: *Painter, cell: Math.Rectangle,
-                             item: FolderItem, fit: Fit, pictureInset: f32)
+private func paintFolderItem(host: *Wnd, painter: *Painter, cell: Math.Rectangle, item: FolderItem, fit: Fit, pictureInset: f32)
 {
     let colors  = host.themeColors()
     let metrics = host.themeMetrics()
     let radius  = metrics.corner_Chip
     if item.texture.isValid() and not item.folder
     {
-        paintImage(host, painter, cell, item.texture, fit, radius, item.source,
-                   FolderContentsOpacity, inset: pictureInset)
+        paintImage(host, painter, cell, item.texture, fit, radius, item.source, FolderContentsOpacity, inset: pictureInset)
         return
     }
 
@@ -387,14 +388,12 @@ private func paintFolderItem(host: *Wnd, painter: *Painter, cell: Math.Rectangle
     if item.icon.isValid() and item.icon.sizeX <= cell.width and item.icon.sizeY <= cell.height
     {
         let glyph = item.icon
-        let ink = colors.faintText.withAlphaF32(FolderContentsOpacity)
-        glyph.paint(painter, Math.round(cell.horzCenter() - glyph.sizeX * 0.5),
-                    Math.round(cell.vertCenter() - glyph.sizeY * 0.5), ink)
+        let ink   = colors.faintText.withAlphaF32(FolderContentsOpacity)
+        glyph.paint(painter, Math.round(cell.horzCenter() - glyph.sizeX * 0.5), Math.round(cell.vertCenter() - glyph.sizeY * 0.5), ink)
     }
 }
 
-private func paintImage(host: *Wnd, painter: *Painter, rect: Math.Rectangle, texture: Texture,
-                        fit: Fit, corner = -1.0, source: Math.Rectangle = {}, opacity = 1.0, inset = -1.0)
+private func paintImage(host: *Wnd, painter: *Painter, rect: Math.Rectangle, texture: Texture, fit: Fit, corner = -1.0, source: Math.Rectangle = {}, opacity = 1.0, inset = -1.0)
 {
     let radius = corner < 0 ? host.themeMetrics().corner_Control : corner
     let whole  = source.width <= 0 or source.height <= 0
@@ -426,7 +425,7 @@ private func paintImage(host: *Wnd, painter: *Painter, rect: Math.Rectangle, tex
     }
     else if fit == .Contain
     {
-        var room = rect
+        var room    = rect
         let padding = inset < 0 ? host.themeMetrics().fileTile_Inset : inset
         room.inflate(-Math.min(padding, Math.min(rect.width, rect.height) * 0.5))
         let zoom   = Math.min(room.width / tw, room.height / th)

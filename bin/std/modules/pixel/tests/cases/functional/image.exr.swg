@@ -420,8 +420,73 @@ func exrUnalignedFloatFixture(names: [..] const string, width = 1_u32)->ConcatBu
     discard catch Image.decode("truncated-b44a.exr", nnBytes(truncated.toSlice())) into outcome
     Swag.require(outcome.value() is Errors.InvalidFormatError)
     let perceptual = exrZipFixture(5, Packed, rowsPerBlock: 32, compressionMode: Exr.B44ACompression, height: 5, pLinear: true)
-    discard catch Image.decode("perceptual-b44a.exr", nnBytes(perceptual.toSlice())) into outcome
-    Swag.require(outcome.value() is Errors.UnsupportedFormatError)
+
+    // A perceptually linear channel stores exponentials, and negative codes have no logarithm.
+    const Logarithms: [25] u16 = [0x458C, 0x458C, 0x458C, 0x458C, 0xC58C,
+                                  0x25FE, 0x28FD, 0x2AFA, 0x2C7B, 0x0000,
+                                  0x23FE, 0x27FC, 0x29FC, 0x2BF8, 0x0000,
+                                  0x1FFF, 0x25FE, 0x28FD, 0x2AFA, 0x0000,
+                                  0x0000, 0x23FE, 0x27FC, 0x29FC, 0x0000]
+    let linear = expect Image.decode("perceptual-b44a.exr", nnBytes(perceptual.toSlice()))
+    assertImage(linear, 5, 5, .GrayF16)
+    Swag.require(Memory.compare(ref Logarithms[0], linear.pixels.storage(), Logarithms.count * 2) == 0)
+}
+
+// libOpenEXR wrote these DWA images and decoded each one into a lossless ZIP image. The transform
+// works in single precision, so a sample may land on the neighboring perceptual half value.
+#test
+{
+    const Names: [4] string = ["exr-dwaa-scanlines", "exr-dwaa-luminance", "exr-dwab-tiles", "exr-dwab-mixed"]
+    for name in Names
+    {
+        let image     = expect Image.load(getTestFixturePath(Format.toString("%.exr", name)))
+        let reference = expect Image.load(getTestFixturePath(Format.toString("%-reference.exr", name)))
+        Swag.require(image.pixelFormat == reference.pixelFormat)
+        Swag.require(image.width == reference.width and image.height == reference.height)
+        for y in image.height
+        {
+            for x in image.width
+            {
+                let offset   = cast(u64, y) * cast(u64, image.rowStride) + cast(u64, x) * image.bytesPerPixel
+                let actual   = readPixelValue(image.pixels.storage() + offset, image.pixelFormat)
+                let expected = readPixelValue(reference.pixels.storage() + offset, image.pixelFormat)
+                for pair in [[actual.r, expected.r], [actual.g, expected.g], [actual.b, expected.b]]
+                {
+                    Swag.require(Math.abs(pair[0] - pair[1]) <= Math.abs(pair[1]) * 0.01 + 0.0001)
+                }
+
+                Swag.require(actual.a == expected.a)
+            }
+        }
+    }
+}
+
+// Error: a DWA chunk checks its header, channel rules and coefficient counts against the image.
+#test
+{
+    let original = expect File.readAllBytes(getTestFixturePath("exr-dwaa-luminance.exr"))
+    let scanline = 8 * ((41_u64 + 31) / 32)
+
+    // The first chunk follows the header and the offset table. Its DWA header follows eight more bytes.
+    var chunk: u64
+    for offset in original.count - 16
+    {
+        if Exr.readU64(original.storage() + offset) == offset + scanline
+        {
+            chunk = offset + scanline + 8
+            break
+        }
+    }
+
+    Swag.require(chunk != 0)
+    for field in [0_u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    {
+        var bytes = original
+        bytes[chunk + field * 8 + 5] = 1
+        var outcome: Swag.Error
+        discard catch Image.decode("invalid-dwa.exr", bytes.toSlice()) into outcome
+        Swag.require(outcome.value() is (field ? Errors.InvalidFormatError : Errors.UnsupportedFormatError))
+    }
 }
 
 // B44 stores full float planes verbatim while half channels reconstruct into interleaved scanlines.
@@ -432,7 +497,7 @@ func exrUnalignedFloatFixture(names: [..] const string, width = 1_u32)->ConcatBu
                                 0, 0x4040, 0, 0x4080, 0x3C00, 0x3C00]
     const Channels: [2] Exr.Channel = [{name: "G", pixelType: 2}, {name: "R", pixelType: 1}]
     var output: Array!{u8}
-    expect Exr.decodeB44(Packed, 24, 2, 2, Channels, ref output)
+    expect Exr.decodeB44(Packed, 24, 2, 2, Channels, [], ref output)
     Swag.require(Memory.compare(ref Expected[0], output.storage(), Expected.count * 2) == 0)
 }
 

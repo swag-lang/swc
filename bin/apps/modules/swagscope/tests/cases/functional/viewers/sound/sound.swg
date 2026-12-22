@@ -307,7 +307,8 @@ func reduceWaveform(samples: [..] const s16, channels: u32, pointCount: u64)->Ar
     Swag.require(Sound.encodingText(.Ac3) == "AC-3" and Sound.encodingText(.Eac3) == "E-AC-3")
     Swag.require(Sound.encodingText(.Dts) == "DTS" and
                  Sound.encodingText(.Flac) == "FLAC" and
-                 Sound.encodingText(.Mp3) == "MP3")
+                 Sound.encodingText(.Mp3) == "MP3" and
+                 Sound.encodingText(.Mp2) == "MP2")
     Swag.require(Sound.encodingText(.Vorbis) == "Vorbis" and
                  Sound.encodingText(.Opus) == "Opus" and
                  Sound.encodingText(.AdpcmIma) == "IMA ADPCM")

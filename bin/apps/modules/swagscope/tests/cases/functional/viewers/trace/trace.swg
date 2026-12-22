@@ -221,7 +221,7 @@ using Core, Gui, Gui.Testing, Viewers.Trace
 
     let navigation = unwrap view.navigation
     Swag.require(window.searchGroup.isVisible() and not window.searchBar.isLocallyVisible())
-    let search = window.searchGroup.surfaceRect()
+    let search      = window.searchGroup.surfaceRect()
     let occurrences = navigation.occurrences.surfaceRect()
     Swag.require(navigation.surfaceRect().contains(search.center()))
     Swag.require(search.right() <= occurrences.x and Math.abs(search.vertCenter() - occurrences.vertCenter()) <= 1)
@@ -458,7 +458,10 @@ func trackPoint(timeline: *Timeline, track: u32)->Math.Point
     Swag.require(trace.count == 2 and trace.duration == 2400)
     let parsedFrame = unwrap trace.timing(7)
     Swag.require(trace.eventName(parsedFrame.location) == "frame 7")
-    Swag.require(parsedFrame.durationUs == 1500 and parsedFrame.submissionEnd and parsedFrame.periodUs == 0 and parsedFrame.gpuBusyUs == 500)
+    Swag.require(parsedFrame.durationUs == 1500 and
+                 parsedFrame.submissionEnd and
+                 parsedFrame.periodUs == 0 and
+                 parsedFrame.gpuBusyUs == 500)
     Swag.require(parsedFrame.clock.kind == .Calibrated and parsedFrame.clock.deviationNs == 50)
 }
 
@@ -469,13 +472,13 @@ func trackPoint(timeline: *Timeline, track: u32)->Math.Point
     defer host.shutdown()
     completeQueuedViewerFile(ref host, window)
 
-    let view = assume cast(*Panel, window.currentView)
+    let view     = assume cast(*Panel, window.currentView)
     let timeline = unwrap view.timeline
     var catalog: Commands.Catalog
     expect view.registerCommands(ref catalog, "Trace")
     expect catalog.run(view.commandTarget, TraceCommands.Measure, ["--start-us=4", "--end-us=16"])
     let analyze = unwrap timeline.analyzeButton
-    let gap = timeline.themeMetrics().action_Gap
+    let gap     = timeline.themeMetrics().action_Gap
     Swag.require(analyze.isLocallyVisible() and analyze.position.bottom() + gap == timeline.plot().y)
     host.click(analyze.surfaceRect().center())
     let pane = unwrap view.analysis
@@ -491,7 +494,7 @@ func trackPoint(timeline: *Timeline, track: u32)->Math.Point
     let commands = expect window.lens.listMcpCommands(#raw """{"query":"scope.trace.getRangeAnalysis"}""")
     Swag.require(Utf8.contains(commands, view.commandTarget.toString()))
     let response = expect window.lens.runMcpCommand(#raw """{"name":"scope.trace.getRangeAnalysis"}""")
-    let decoded = expect Mcp.decode!{RangeAnalysisReport}(response, ["ready", "rows", "tracks"])
+    let decoded  = expect Mcp.decode!{RangeAnalysisReport}(response, ["ready", "rows", "tracks"])
     defer Memory.delete(decoded)
     Swag.require(decoded.ready and decoded.rows.count == 5 and decoded.tracks.count == 2 and decoded.selfUs == 28)
     Swag.require(report.rows[0].name == "Upload" and report.rows[0].selfUs == 10)
@@ -500,10 +503,8 @@ func trackPoint(timeline: *Timeline, track: u32)->Math.Point
         switch row.name.toString()
         {
         case "Frame work": Swag.require(row.inclusiveUs == 12 and row.selfUs == 1)
-        case "Decode" where row.first.track == 0:
-            Swag.require(row.occurrences == 2 and row.inclusiveUs == 7 and row.selfUs == 7)
-        case "Marker":
-            Swag.require(row.occurrences == 1 and row.inclusiveUs == 0 and row.selfUs == 0)
+        case "Decode" where row.first.track == 0: Swag.require(row.occurrences == 2 and row.inclusiveUs == 7 and row.selfUs == 7)
+        case "Marker":     Swag.require(row.occurrences == 1 and row.inclusiveUs == 0 and row.selfUs == 0)
         }
     }
 
@@ -540,8 +541,8 @@ func trackPoint(timeline: *Timeline, track: u32)->Math.Point
 
     expect view.runCommand(TraceCommands.Clear, [])
     expect view.runCommand(TraceCommands.Fit, [])
-    let full = timeline.plot()
-    let y    = full.y - gap * 0.5
+    let full   = timeline.plot()
+    let y      = full.y - gap * 0.5
     let start  = timeline.localToSurface(Math.Point{full.x + full.width * 0.2, y})
     let finish = timeline.localToSurface(Math.Point{full.x + full.width * 0.8, y})
     host.drag(start, start + {full.width * 0.05, 0})
@@ -556,7 +557,7 @@ func trackPoint(timeline: *Timeline, track: u32)->Math.Point
     // A compact measure still exposes its grips just below the action button.
     expect view.runCommand(TraceCommands.Measure, ["--start-us=10", "--end-us=11"])
     let narrowEnd = timeline.localToSurface(Math.Point{full.x + full.width * 0.55, y})
-    let button = analyze.surfaceRect()
+    let button    = analyze.surfaceRect()
     Swag.require(narrowEnd.x >= button.x and narrowEnd.x < button.right() and narrowEnd.y >= button.bottom())
     host.drag(narrowEnd, narrowEnd + {full.width * 0.10, 0})
     Swag.require(timeline.measurement.startUs == 10 and Math.abs(timeline.measurement.endUs - 13) < 0.001)
@@ -582,9 +583,10 @@ func finishAnalysis(host: *Testing.HeadlessHost, pane: *RangeAnalysisPane)
 func readAnalysis(view: *Panel)->RangeAnalysisReport
 {
     var catalog: Commands.Catalog
-    var report: RangeAnalysisReport
+    var report:  RangeAnalysisReport
     expect view.registerCommands(ref catalog, "Trace")
-    expect catalog.run(view.commandTarget, TraceCommands.InspectAnalysis,
+    expect catalog.run(view.commandTarget,
+                       TraceCommands.InspectAnalysis,
                        receive: func|result = ref report|(value) fail
                        {
                            deref result = try cast(RangeAnalysisReport, value)
@@ -599,7 +601,7 @@ func readAnalysis(view: *Panel)->RangeAnalysisReport
     defer host.shutdown()
     completeQueuedViewerFile(ref host, window)
 
-    let view = assume cast(*Panel, window.currentView)
+    let view     = assume cast(*Panel, window.currentView)
     let timeline = unwrap view.timeline
     host.click(view.navigation!.occurrences.surfaceRect().center())
     let pane = unwrap view.occurrences
@@ -623,7 +625,7 @@ func readAnalysis(view: *Panel)->RangeAnalysisReport
     host.keyPress(.Return)
     Swag.require(pane.state.rows.count == 1 and pane.state.rows[0].durationUs == 8)
     let result = expect window.lens.runMcpCommand(#raw """{"name":"scope.trace.getOccurrences"}""")
-    let state = expect Mcp.decode!{OccurrenceState}(result, ["query", "rows", "filters"])
+    let state  = expect Mcp.decode!{OccurrenceState}(result, ["query", "rows", "filters"])
     defer Memory.delete(state)
     Swag.require(state.query == "Decode" and state.rows.count == 1 and state.filters.argumentKey == "asset")
 
@@ -632,7 +634,9 @@ func readAnalysis(view: *Panel)->RangeAnalysisReport
     pane.list.listView.setFocus()
     host.keyPress(.Return)
     Swag.require(timeline.document.contains(timeline.selection))
-    Swag.require(timeline.document.event(timeline.selection).start == 2 and timeline.span == 8 and timeline.start < 10)
+    Swag.require(timeline.document.event(timeline.selection).start == 2 and
+                 timeline.span == 8 and
+                 timeline.start < 10)
     expect view.runCommand(TraceCommands.NextSlice, [])
     Swag.require(timeline.document.event(timeline.selection).start == 4 and timeline.span == 8)
     expect view.runCommand(TraceCommands.PreviousSlice, [])
@@ -658,14 +662,14 @@ func readAnalysis(view: *Panel)->RangeAnalysisReport
     defer host.shutdown()
     completeQueuedViewerFile(ref host, window)
 
-    let view = assume cast(*Panel, window.currentView)
+    let view     = assume cast(*Panel, window.currentView)
     let timeline = unwrap view.timeline
-    let frames  = fixtureTrack(timeline, "Frames")
-    let compute = fixtureTrack(timeline, "Compute")
-    let copy    = fixtureTrack(timeline, "Copy")
-    let device  = fixtureTrack(timeline, "Prism Device")
-    let jobs    = fixtureTrack(timeline, "Scene jobs")
-    let cpu     = timeline.tracks[device].group
+    let frames   = fixtureTrack(timeline, "Frames")
+    let compute  = fixtureTrack(timeline, "Compute")
+    let copy     = fixtureTrack(timeline, "Copy")
+    let device   = fixtureTrack(timeline, "Prism Device")
+    let jobs     = fixtureTrack(timeline, "Scene jobs")
+    let cpu      = timeline.tracks[device].group
     timeline.selectTrack(copy, .None)
     expect view.runCommand(TraceCommands.HideTracks, [])
     timeline.selectTrack(frames, .None)
@@ -689,24 +693,30 @@ func readAnalysis(view: *Panel)->RangeAnalysisReport
         break
     }
 
-    Swag.require(timeline.groups[cpu].collapsed and not timeline.tracks[jobs].shown and timeline.tracks[device].shown)
+    Swag.require(timeline.groups[cpu].collapsed and
+                 not timeline.tracks[jobs].shown and
+                 timeline.tracks[device].shown)
     let plot = timeline.plot()
     host.click(timeline.localToSurface(Math.Point{plot.x - 12, 12}))
     let finder = unwrap view.trackFilterBox
     Swag.require(finder.isVisible())
     finder.setText("gPu QuEuEs")
-    Swag.require(timeline.visibleTracks == 2 and timeline.tracks[compute].shown and not timeline.tracks[copy].shown)
+    Swag.require(timeline.visibleTracks == 2 and
+                 timeline.tracks[compute].shown and
+                 not timeline.tracks[copy].shown)
     host.keyPress(.Return)
     Swag.require(timeline.trackAnchor == compute and timeline.hasFocus())
     host.keyPress(.Down, .Control)
     Swag.require(timeline.trackAnchor == fixtureTrack(timeline, "Graphics"))
 
     finder.setText("")
-    Swag.require(timeline.trackFilter.isEmpty() and timeline.tracks[frames].shown and timeline.tracks[copy].hidden)
+    Swag.require(timeline.trackFilter.isEmpty() and
+                 timeline.tracks[frames].shown and
+                 timeline.tracks[copy].hidden)
     Swag.require(timeline.groups[cpu].collapsed and not timeline.tracks[jobs].shown)
     finder.setText("GPU")
     let response = expect window.lens.runMcpCommand(#raw """{"name":"scope.trace.getTrackLayout"}""")
-    let layout = expect Mcp.decode!{TrackLayoutReport}(response, ["filter", "tracks", "groups"])
+    let layout   = expect Mcp.decode!{TrackLayoutReport}(response, ["filter", "tracks", "groups"])
     defer Memory.delete(layout)
     Swag.require(layout.filter == "GPU" and layout.tracks[frames].pinned and layout.groups[cpu].collapsed)
 
@@ -715,10 +725,14 @@ func readAnalysis(view: *Panel)->RangeAnalysisReport
     host.pump()
     let reloaded = assume cast(*Panel, window.currentView)
     let restored = unwrap reloaded.timeline
-    Swag.require(restored.trackFilter == "GPU" and restored.tracks[frames].pinned and restored.tracks[copy].hidden)
+    Swag.require(restored.trackFilter == "GPU" and
+                 restored.tracks[frames].pinned and
+                 restored.tracks[copy].hidden)
     Swag.require(restored.groups[cpu].collapsed and restored.tracks[compute].firstRow == 0)
     expect reloaded.runCommand(TraceCommands.FilterTracks, ["--query="])
-    Swag.require(restored.tracks[frames].shown and restored.tracks[device].shown and not restored.tracks[jobs].shown)
+    Swag.require(restored.tracks[frames].shown and
+                 restored.tracks[device].shown and
+                 not restored.tracks[jobs].shown)
 }
 
 func fixtureTrack(timeline: *Timeline, label: string)->u32
@@ -739,9 +753,9 @@ func fixtureTrack(timeline: *Timeline, label: string)->u32
     defer host.shutdown()
     completeQueuedViewerFile(ref host, window)
 
-    let view = assume cast(*Panel, window.currentView)
+    let view     = assume cast(*Panel, window.currentView)
     let timeline = unwrap view.timeline
-    let stats = ref timeline.document.frameStats
+    let stats    = ref timeline.document.frameStats
     Swag.require(stats.samples.count == 6 and stats.periodCount == 4)
     let slow = unwrap timeline.document.timing(11)
     Swag.require(slow.periodUs == 30_000 and slow.durationUs == 9_000 and slow.submissionEnd)
@@ -757,14 +771,18 @@ func fixtureTrack(timeline: *Timeline, label: string)->u32
     let pane = unwrap view.frameAnalysis
     Swag.require(pane.isLocallyVisible() and pane.list.lineCount() == 6)
     let response = expect window.lens.runMcpCommand(#raw """{"name":"scope.trace.getFrameAnalysis"}""")
-    let report = expect Mcp.decode!{FrameAnalysisReport}(response, ["median", "p95", "worst", "frames"])
+    let report   = expect Mcp.decode!{FrameAnalysisReport}(response, ["median", "p95", "worst", "frames"])
     defer Memory.delete(report)
     Swag.require(report.overBudgetCount == 1 and report.periodCount == 4)
-    Swag.require(report.median.periodUs == 12_000 and report.p95.frameIndex == 11 and report.worst.frameIndex == 11)
-    Swag.require(report.frames[0].frameIndex == 11 and report.frames[0].gpuExtentUs == 10_000 and report.frames[5].periodUs == 0)
+    Swag.require(report.median.periodUs == 12_000 and
+                 report.p95.frameIndex == 11 and
+                 report.worst.frameIndex == 11)
+    Swag.require(report.frames[0].frameIndex == 11 and
+                 report.frames[0].gpuExtentUs == 10_000 and
+                 report.frames[5].periodUs == 0)
 
     let chart = pane.chart.graph()
-    let x = chart.x + chart.width * cast(f32, slow.startUs / timeline.document.duration)
+    let x     = chart.x + chart.width * cast(f32, slow.startUs / timeline.document.duration)
     host.click(pane.chart.localToSurface(Math.Point{x, chart.vertCenter()}))
     Swag.require(timeline.document.contains(timeline.selection) and timeline.document.event(timeline.selection).frame == 11)
     Swag.require(timeline.start <= 10_000 and timeline.start + timeline.span >= 29_000)
@@ -823,9 +841,9 @@ func fixtureTrack(timeline: *Timeline, label: string)->u32
     defer host.shutdown()
     completeQueuedViewerFile(ref host, window)
 
-    let view = assume cast(*Panel, window.currentView)
+    let view     = assume cast(*Panel, window.currentView)
     let timeline = unwrap view.timeline
-    let stats = ref timeline.document.frameStats
+    let stats    = ref timeline.document.frameStats
     Swag.require(stats.samples.count == 6 and stats.periodCount == 3)
     Swag.require(not timeline.document.timing(1))
     var found = false
@@ -857,40 +875,49 @@ func fixtureTrack(timeline: *Timeline, label: string)->u32
     defer host.shutdown()
     completeQueuedViewerFile(ref host, window)
 
-    let view = assume cast(*Panel, window.currentView)
-    let timeline = unwrap view.timeline
+    let view       = assume cast(*Panel, window.currentView)
+    let timeline   = unwrap view.timeline
     let speedIndex = fixtureTrack(timeline, "Airflow · speed")
-    let loadIndex = fixtureTrack(timeline, "Airflow · load")
-    let stepIndex = fixtureTrack(timeline, "Queue depth")
-    let speed = ref timeline.document.tracks[speedIndex]
-    let load = ref timeline.document.tracks[loadIndex]
+    let loadIndex  = fixtureTrack(timeline, "Airflow · load")
+    let stepIndex  = fixtureTrack(timeline, "Queue depth")
+    let speed      = ref timeline.document.tracks[speedIndex]
+    let load       = ref timeline.document.tracks[loadIndex]
     Swag.require(speed.role == .Counter and load.role == .Counter)
-    Swag.require(speed.counter.unit == "m/s" and load.counter.unit == "%" and speed.counter.interpolation == .Linear)
-    Swag.require(speed.events.count == 7 and load.events.count == 7 and timeline.document.tracks[stepIndex].counter.interpolation == .Step)
+    Swag.require(speed.counter.unit == "m/s" and
+                 load.counter.unit == "%" and
+                 speed.counter.interpolation == .Linear)
+    Swag.require(speed.events.count == 7 and
+                 load.events.count == 7 and
+                 timeline.document.tracks[stepIndex].counter.interpolation == .Step)
     Swag.require(not Math.isFinite(speed.events[4].value) and speed.events[5].value == -2)
 
     let response = expect window.lens.runMcpCommand(#raw """{"name":"scope.trace.listCounterSeries"}""")
-    let list = expect Mcp.decode!{CounterSeriesList}(response, ["series"])
+    let list     = expect Mcp.decode!{CounterSeriesList}(response, ["series"])
     defer Memory.delete(list)
     Swag.require(list.series.count == 3)
     expect view.runCommand(TraceCommands.Measure, ["--start-us=9000", "--end-us=39000"])
-    let call = Format.toString(#raw """{"name":"scope.trace.getCounterRange","arguments":["--track=%"]}""", speedIndex)
+    let call    = Format.toString(#raw """{"name":"scope.trace.getCounterRange","arguments":["--track=%"]}""", speedIndex)
     let encoded = expect window.lens.runMcpCommand(call)
-    let range = expect Mcp.decode!{CounterRangeReport}(encoded, ["series", "samples", "minimum", "maximum"])
+    let range   = expect Mcp.decode!{CounterRangeReport}(encoded, ["series", "samples", "minimum", "maximum"])
     defer Memory.delete(range)
-    Swag.require(range.series.track == speedIndex and range.samples == 4 and range.minimum == -2 and range.maximum == 4)
+    Swag.require(range.series.track == speedIndex and
+                 range.samples == 4 and
+                 range.minimum == -2 and
+                 range.maximum == 4)
     Swag.require(range.interval.startUs == 9000 and range.interval.endUs == 39000)
 
-    let emptyCall = Format.toString(#raw """{"name":"scope.trace.getCounterRange","arguments":["--track=%","--start-us=21000","--end-us=38000"]}""", speedIndex)
-    let empty = expect window.lens.runMcpCommand(emptyCall)
+    let emptyCall  = Format.toString(#raw """{"name":"scope.trace.getCounterRange","arguments":["--track=%","--start-us=21000","--end-us=38000"]}""", speedIndex)
+    let empty      = expect window.lens.runMcpCommand(emptyCall)
     let emptyRange = expect Mcp.decode!{CounterRangeReport}(empty, ["samples", "interval"])
     defer Memory.delete(emptyRange)
-    Swag.require(emptyRange.samples == 0 and emptyRange.interval.startUs == 21000 and emptyRange.interval.endUs == 38000)
+    Swag.require(emptyRange.samples == 0 and
+                 emptyRange.interval.startUs == 21000 and
+                 emptyRange.interval.endUs == 38000)
 
-    let plot = timeline.plot()
-    let row = speedIndex < timeline.tracks.count ? timeline.tracks[speedIndex].firstRow : NoIndex
+    let plot  = timeline.plot()
+    let row   = speedIndex < timeline.tracks.count ? timeline.tracks[speedIndex].firstRow : NoIndex
     let point = Math.Point{plot.x + plot.width * (15000.0 / 57000.0), timeline.rowTop(plot, row) + 10}
-    let hit = timeline.localToSurface(point)
+    let hit   = timeline.localToSurface(point)
     host.moveMouse(hit)
     Swag.require(timeline.hovered.track == speedIndex and timeline.document.event(timeline.hovered).value == 4)
     let tip = timeline.eventTip(timeline.hovered)
@@ -898,13 +925,13 @@ func fixtureTrack(timeline: *Timeline, label: string)->u32
     let gap = timeline.counterHit(speedIndex, 22000, 50)
     Swag.require(not timeline.document.contains(gap))
 
-    let sliceIndex = fixtureTrack(timeline, "Acquisition")
+    let sliceIndex   = fixtureTrack(timeline, "Acquisition")
     let normalHeight = timeline.rows[timeline.tracks[sliceIndex].firstRow].height
-    let tallHeight = timeline.rows[row].height
+    let tallHeight   = timeline.rows[row].height
     Swag.require(tallHeight > normalHeight and timeline.tracks[speedIndex].expanded)
-    let top = timeline.rowTop(plot, row)
+    let top        = timeline.rowTop(plot, row)
     let disclosure = timeline.trackDisclosure(speedIndex, top, tallHeight)
-    let chevron = timeline.localToSurface(Math.Point{disclosure.horzCenter(), disclosure.vertCenter()})
+    let chevron    = timeline.localToSurface(Math.Point{disclosure.horzCenter(), disclosure.vertCenter()})
     host.click(chevron)
     Swag.require(not timeline.tracks[speedIndex].expanded and timeline.rows[timeline.tracks[speedIndex].firstRow].height == normalHeight)
     expect view.runCommand(TraceCommands.ExpandTracks, [])
@@ -918,12 +945,12 @@ func fixtureTrack(timeline: *Timeline, label: string)->u32
     for ref event, index in track.events
     {
         event.start = cast(f64, index)
-        event.end = event.start
+        event.end   = event.start
         event.value = 2
     }
 
-    track.events[64].value = Swag.F64.NaN
-    track.events[128].value = -100
+    track.events[64].value   = Swag.F64.NaN
+    track.events[128].value  = -100
     track.events[8191].value = 990
     expect track.indexCounter()
     let envelope = track.counterBounds(track.counterIndex(64), track.counterIndex(8191, after: true))
@@ -968,16 +995,16 @@ func fixtureFlowEvent(document: *const Document, track, name: string, time: f64 
     defer host.shutdown()
     completeQueuedViewerFile(ref host, window)
 
-    let view = assume cast(*Panel, window.currentView)
+    let view     = assume cast(*Panel, window.currentView)
     let timeline = unwrap view.timeline
     let document = ref timeline.document
-    let step = fixtureFlowEvent(document, "Worker", "Batch")
+    let step     = fixtureFlowEvent(document, "Worker", "Batch")
     Swag.require(document.contains(step))
     sendSelection(view, step, true, frame: false)
 
     let commands = expect window.lens.listMcpCommands(#raw """{"query":"scope.trace.followDependency"}""")
     Swag.require(Utf8.contains(commands, "--link") and Utf8.contains(commands, view.commandTarget.toString()))
-    let json = expect window.lens.runMcpCommand(#raw """{"name":"scope.trace.getDependencies"}""")
+    let json   = expect window.lens.runMcpCommand(#raw """{"name":"scope.trace.getDependencies"}""")
     let report = expect Mcp.decode!{FlowReport}(json, ["incoming", "outgoing", "selection"])
     defer Memory.delete(report)
     Swag.require(report.incoming.count == 1 and report.outgoing.count == 1)
@@ -985,12 +1012,12 @@ func fixtureFlowEvent(document: *const Document, track, name: string, time: f64 
     Swag.require(document.event(report.incoming[0].location).start == 11000)
 
     let destination = report.outgoing[0].location
-    let group = timeline.tracks[destination.track].group
-    let groupArg = Format.toString("--group=%", group)
+    let group       = timeline.tracks[destination.track].group
+    let groupArg    = Format.toString("--group=%", group)
     expect view.runCommand(TraceCommands.SetGroupCollapsed, [groupArg.toString(), "--collapsed=true"])
     Swag.require(not timeline.tracks[destination.track].shown)
     let inspector = unwrap view.inspector
-    var clicked = false
+    var clicked   = false
     for ref row, index in inspector.rows where row.flow == report.outgoing[0].link
     {
         let y = (cast(f32, index) + 0.5) * inspector.themeMetrics().control_InspectorHeight
@@ -1009,7 +1036,7 @@ func fixtureFlowEvent(document: *const Document, track, name: string, time: f64 
     let localTwo = document.inspectFlows(fixtureFlowEvent(document, "Index", "Local batch"))
     Swag.require(localOne.outgoing.count == 1 and localOne.outgoing[0].track == "Worker")
     Swag.require(localTwo.outgoing.count == 1 and localTwo.outgoing[0].track == "Writer")
-    let dangling = document.inspectFlows(fixtureFlowEvent(document, "Dispatch", "Batch", 16000))
+    let dangling  = document.inspectFlows(fixtureFlowEvent(document, "Dispatch", "Batch", 16000))
     let preceding = document.inspectFlows(fixtureFlowEvent(document, "Writer", "Previous capture"))
     Swag.require(dangling.outgoing.count == 1 and not dangling.outgoing[0].available)
     Swag.require(preceding.incoming.count == 1 and not preceding.incoming[0].available)
@@ -1018,7 +1045,9 @@ func fixtureFlowEvent(document: *const Document, track, name: string, time: f64 
     let unrelated = Format.toString("--link=%", binding.outgoing[0].link)
     var invalid: Swag.Error
     discard catch view.runCommand(TraceCommands.FollowFlow, [unrelated.toString()]) into invalid
-    Swag.require(invalid.value() is BadParameterError and timeline.selection.track == step.track and timeline.selection.event == step.event)
+    Swag.require(invalid.value() is BadParameterError and
+                 timeline.selection.track == step.track and
+                 timeline.selection.event == step.event)
 }
 
 #test
@@ -1048,23 +1077,23 @@ func fixtureFlowEvent(document: *const Document, track, name: string, time: f64 
     defer host.shutdown()
     completeQueuedViewerFile(ref host, window)
 
-    let view = assume cast(*Panel, window.currentView)
+    let view     = assume cast(*Panel, window.currentView)
     let timeline = unwrap view.timeline
     expect view.runCommand(TraceCommands.Measure, ["--start-us=9000", "--end-us=45000"])
     let ink = timeline.themeColors().arc
     for height in [660.0_f32, 365.0_f32]
     {
         window.resize(1100, height)
-        let image = host.render(window)
-        let plot = timeline.plot()
-        let last = ref timeline.rows[timeline.rows.count - 1]
+        let image      = host.render(window)
+        let plot       = timeline.plot()
+        let last       = ref timeline.rows[timeline.rows.count - 1]
         let lastBottom = timeline.rowTop(plot, timeline.rows.count - 1) + last.height
         Swag.require(height == 660 ? lastBottom < plot.bottom() : lastBottom > plot.bottom())
 
         let bottom = Math.min(lastBottom, plot.bottom() - 1)
         let sample = timeline.localToSurface(Math.Point{plot.horzCenter(), bottom - 1})
-        let x = cast(s32, sample.x)
-        let y = cast(s32, sample.y)
+        let x      = cast(s32, sample.x)
+        let y      = cast(s32, sample.y)
         Swag.require(image.pixelColor(x, y) == ink, "the selection's lower edge must be visible")
         Swag.require(image.pixelColor(x, y + 1) != ink, "the selection must stop at the tracks or panel edge")
     }

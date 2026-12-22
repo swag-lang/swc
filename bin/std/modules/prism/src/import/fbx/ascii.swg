@@ -175,10 +175,10 @@ private impl AsciiReader
     }
 
     // Reads the values after a name, up to the end of the line or the brace that opens a block.
-    // A comma continues the list on the next line.
+    // A comma continues the list on the next line. Some old exporters also start it there.
     mtd readValues(element: u32) fail
     {
-        .skip(lines: false)
+        discard .skipToNext(func(c) => c == '"' or c == '-' or Latin1.isDigit(c))
         while .offset < .bytes.count
         {
             let c = .peek()
@@ -190,8 +190,7 @@ private impl AsciiReader
             if c != ','
             {
                 try .readValue(element)
-                .skip(lines: false)
-                if .peek() != ','
+                if not .skipToNext(func(c) => c == ',')
                 {
                     return
                 }
@@ -200,6 +199,28 @@ private impl AsciiReader
             .offset += 1
             .skip(lines: true)
         }
+    }
+
+    // Moves to the next character when it goes on with the current list, which old files can do
+    // on another line. Else stops at the end of the line.
+    mtd skipToNext(continues: func(u8)->bool)->bool
+    {
+        .skip(lines: false)
+        let offset = .offset
+        let line   = .line
+        if .peek() == '\n'
+        {
+            .skip(lines: true)
+        }
+
+        if .offset < .bytes.count and continues(.peek())
+        {
+            return true
+        }
+
+        .offset = offset
+        .line   = line
+        return false
     }
 
     mtd readValue(element: u32) fail

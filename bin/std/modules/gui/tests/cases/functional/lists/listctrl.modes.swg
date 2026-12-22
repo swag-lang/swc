@@ -16,6 +16,7 @@ using Swag, Core, Pixel
             discard line.setItem(0, Format.toString("row %", index).toString())
         }
     }
+
     list.setVirtualCount(4)
     host.root.applyLayout()
     host.moveMouse({40, list.lineHeight() * 1.5})

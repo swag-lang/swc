@@ -1,7 +1,7 @@
 //! Format: ETC2 and EAC block decompression for KTX2.
 //! Supported: ETC2 RGB8 blocks, with the ETC1 individual and differential modes and the ETC2 T, H, and
-//!            planar modes, and ETC2 RGBA8 blocks whose 8-bit EAC alpha block precedes the color block.
-//! Not supported: Punch-through alpha blocks and the EAC R11 and RG11 formats.
+//!            planar modes, their punch-through alpha variant, and ETC2 RGBA8 blocks whose 8-bit EAC alpha
+//!            block precedes the color block.
 //! Role: This file reconstructs the sixteen texels of one ETC2 color block and its EAC alpha block.
 //
 #global namespace TextureBlocks
@@ -23,7 +23,7 @@ private const Etc1Modifiers: [8, 4] s32 = [
 private const Etc2Distances: [8] s32 = [3, 6, 11, 16, 23, 32, 41, 64]
 
 // Alpha modifiers of the sixteen EAC tables, indexed by the three-bit texel selector.
-private const EacModifiers: [16, 8] s32 = [
+const EacModifiers: [16, 8] s32 = [
     [-3, -6, -9, -15, 2, 5, 8, 14],
     [-3, -7, -10, -13, 2, 6, 9, 12],
     [-2, -5, -8, -13, 1, 4, 7, 12],
@@ -81,7 +81,8 @@ private func etcSelector(selectors, x, y: u32)->u32
 }
 
 // Paints the two ETC1 sub-blocks, side by side or stacked when the flip bit is set.
-private func paintEtc1(pixels: *[16] u32, selectors: u32, firstBase, secondBase: u32, control: u32)
+// A punched block uses its base colors for the first selector.
+private func paintEtc1(pixels: *[16] u32, selectors: u32, firstBase, secondBase: u32, control: u32, punched: bool)
 {
     let stacked     = (control & 1) != 0
     let firstTable  = (control >> 5) & 7
@@ -92,7 +93,8 @@ private func paintEtc1(pixels: *[16] u32, selectors: u32, firstBase, secondBase:
         {
             let second   = stacked ? y >= 2 : x >= 2
             let base     = second ? secondBase : firstBase
-            let modifier = Etc1Modifiers[second ? secondTable : firstTable, etcSelector(selectors, x, y)]
+            let selector = etcSelector(selectors, x, y)
+            let modifier = punched and not selector ? 0 : Etc1Modifiers[second ? secondTable : firstTable, selector]
             (deref pixels)[y * 4 + x] = offsetEtcColor(base, modifier)
         }
     }
@@ -154,7 +156,7 @@ private func decodeEtc2HMode(b: [8] u32, selectors: u32, pixels: *[16] u32)
 private func decodeEtc2Planar(b: [8] u32, pixels: *[16] u32)
 {
     let originRed       = extendEtc6((b[0] >> 1) & 0x3F)
-    let originGreen     = extendEtc7(((b[0] & 1) << 6) | (b[1] >> 1))
+    let originGreen     = extendEtc7(((b[0] & 1) << 6) | ((b[1] >> 1) & 0x3F))
     let originBlue      = extendEtc6(((b[1] & 1) << 5) | (b[2] & 0x18) | ((b[2] & 3) << 1) | (b[3] >> 7))
     let horizontalRed   = extendEtc6(((b[3] >> 1) & 0x3E) | (b[3] & 1))
     let horizontalGreen = extendEtc7(b[4] >> 1)
@@ -184,17 +186,21 @@ private func decodeEtc2Planar(b: [8] u32, pixels: *[16] u32)
 //
 // A differential block whose second base color leaves the 5-bit range selects the T mode for red,
 // the H mode for green, or the planar mode for blue.
+//
+// With `PunchThrough`, every block is differential, and its mode bit tells instead whether the
+// block is opaque. The third selector of any other block is transparent black.
 #[Swag.NoInline]
-func decodeEtc2Block(source: [*] const u8, pixels: *[16] u32)
+func decodeEtc2Block!{PunchThrough: bool = false}(source: [*] const u8, pixels: *[16] u32)
 {
     let b         = etcBytes(source)
     let selectors = Math.make32(source[4], source[5], source[6], source[7])
-    if (b[3] & 2) == 0
+    let marked    = (b[3] & 2) != 0
+    if not PunchThrough and not marked
     {
         // Individual mode: two 4-bit base colors.
         let first  = packEtcColor(extendEtc4(b[0] >> 4), extendEtc4(b[1] >> 4), extendEtc4(b[2] >> 4))
         let second = packEtcColor(extendEtc4(b[0] & 15), extendEtc4(b[1] & 15), extendEtc4(b[2] & 15))
-        paintEtc1(pixels, selectors, first, second, b[3])
+        paintEtc1(pixels, selectors, first, second, b[3], false)
         return
     }
 
@@ -216,12 +222,29 @@ func decodeEtc2Block(source: [*] const u8, pixels: *[16] u32)
     else if blue2 < 0 or blue2 > 31
     {
         decodeEtc2Planar(b, pixels)
+        return
     }
     else
     {
         let first  = packEtcColor(extendEtc5(red), extendEtc5(green), extendEtc5(blue))
         let second = packEtcColor(extendEtc5(cast(u32, red2)), extendEtc5(cast(u32, green2)), extendEtc5(cast(u32, blue2)))
-        paintEtc1(pixels, selectors, first, second, b[3])
+        paintEtc1(pixels, selectors, first, second, b[3], PunchThrough and not marked)
+    }
+
+    #static if PunchThrough
+    {
+        if marked
+        {
+            return
+        }
+
+        for y in 4_u32
+        {
+            for x in 4_u32 where etcSelector(selectors, x, y) == 2
+            {
+                (deref pixels)[y * 4 + x] = 0
+            }
+        }
     }
 }
 

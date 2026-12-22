@@ -212,9 +212,15 @@ impl ModelView
         let target = .hudTargetAt(position)
         switch target.kind
         {
-        case .None:        return false
-        case .Badge:       .sendCommandEvent(ModelTuning, [Format.toString("--restore=%", target.key)])
-        case .ResetBadges: .sendCommandEvent(ModelTuning, [Format.toString("--restore=%", RestoreAll)])
+        case .None:
+            return false
+
+        case .Badge:
+            .sendCommandEvent(ModelTuning, [Format.toString("--restore=%", target.key)])
+
+        case .ResetBadges:
+            .sendCommandEvent(ModelTuning, [Format.toString("--restore=%", RestoreAll)])
+
         case .Message:
             if target.key == ModelCommands.ToggleProfile
             {

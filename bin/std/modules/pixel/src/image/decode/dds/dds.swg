@@ -1,22 +1,25 @@
 //! Format: DirectDraw Surface decoder.
 //! Supported: Mip levels, array layers, cube faces, and volume slices of legacy or DX10 DDS files; RGB/luminance integer pixels,
-//!            RGBA 8/16-bit and half/full-float D3D9 or DXGI pixels, and BC1 through BC7 compression.
+//!            RGBA 8/16-bit, packed, signed, and half/full-float D3D9 or DXGI pixels, and BC1 through BC7 compression.
 //!            Original BC1/BC2/BC3 extraction includes DXGI sRGB labels, the legacy DXT1 alpha
 //!            flag, and straight/premultiplied alpha metadata. Unsigned BC4/BC5 and BC7 payload
 //!            extraction is also supported, and so is BC6H, unsigned and signed.
-//! Not supported: Signed BC4/BC5 blocks, or palette data.
+//! Not supported: Palette data, integer formats without normalization, or packed chroma. Signed BC4/BC5
+//!                payloads are decoded, not extracted.
 //! Role: This file validates DDS headers and exposes their base texture as a Pixel image.
 //
 #global namespace Dds
 
 using Core, Core.Errors
 
-const Magic      = 0x20534444_u32
-const HeaderSize = 128_u64
-const FourCcFlag = 0x00000004_u32
-const RgbFlag    = 0x00000040_u32
-const AlphaFlag  = 0x00000001_u32
-const LumaFlag   = 0x00020000_u32
+const Magic         = 0x20534444_u32
+const HeaderSize    = 128_u64
+const FourCcFlag    = 0x00000004_u32
+const RgbFlag       = 0x00000040_u32
+const AlphaFlag     = 0x00000001_u32
+const AlphaOnlyFlag = 0x00000002_u32
+const LumaFlag      = 0x00020000_u32
+const SignedFlag    = 0x00080000_u32
 
 internal struct Decoder
 {
@@ -45,16 +48,25 @@ func blockFormat(fourCc: u32)->TextureBlocks.Format
 
     case 0x32495441, 0x55354342:
         return .BC5     // ATI2, BC5U
+
+    case 0x53344342:
+        return .BC4Signed     // BC4S
+
+    case 0x53354342:
+        return .BC5Signed     // BC5S
     }
 
     return .None
 }
 
 // D3D9 used numeric FourCC fields for these uncompressed pixel formats.
-private func legacyPackedFormat(fourCc: u32, format: *PixelFormat)->bool
+private func legacyPackedFormat(fourCc: u32, format: *PixelFormat, packed: *PackedTexels.Layout)->bool
 {
     switch fourCc
     {
+    case 110:
+        deref packed = .Signed16x4     // Q16W16V16U16
+
     case 36:
         deref format = .RGBA16     // A16B16G16R16
 
@@ -83,11 +95,37 @@ private func legacyPackedFormat(fourCc: u32, format: *PixelFormat)->bool
     return true
 }
 
-func dxgiFormat(dxgi: u32, pixelFormat: *PixelFormat, blocks: *TextureBlocks.Format)->bool
+// Bump maps of D3D9 store two or four signed channels.
+private func legacySignedLayout(bits, redMask, greenMask, blueMask, alphaMask: u32)->PackedTexels.Layout
+{
+    if bits == 16 and redMask == 0xFF and greenMask == 0xFF00 and not blueMask
+    {
+        return .Signed8x2     // V8U8
+    }
+
+    if bits == 32 and redMask == 0xFFFF and greenMask == 0xFFFF_0000 and not blueMask
+    {
+        return .Signed16x2     // V16U16
+    }
+
+    if bits == 32 and
+       redMask == 0xFF and
+       greenMask == 0xFF00 and
+       blueMask == 0xFF_0000 and
+       alphaMask == 0xFF00_0000
+    {
+        return .Signed8x4     // Q8W8V8U8
+    }
+
+    return .None
+}
+
+func dxgiFormat(dxgi: u32, pixelFormat: *PixelFormat, blocks: *TextureBlocks.Format, packed: *PackedTexels.Layout)->bool
 {
     switch dxgi
     {
     case 2:      deref pixelFormat = .RGBAF32
+    case 6:      deref pixelFormat = .RGBF32
     case 10:     deref pixelFormat = .RGBAF16
     case 11:     deref pixelFormat = .RGBA16
     case 16:     deref pixelFormat = .GrayAlphaF32
@@ -109,6 +147,22 @@ func dxgiFormat(dxgi: u32, pixelFormat: *PixelFormat, blocks: *TextureBlocks.For
     case 98, 99: deref blocks = .BC7
     case 87, 91: deref pixelFormat = .BGRA8
     case 88, 93: deref pixelFormat = .BGRA8
+    case 81:     deref blocks = .BC4Signed
+    case 84:     deref blocks = .BC5Signed
+    case 13:     deref packed = .Signed16x4
+    case 24:     deref packed = .R10G10B10A2
+    case 26:     deref packed = .R11G11B10Float
+    case 31:     deref packed = .Signed8x4
+    case 37:     deref packed = .Signed16x2
+    case 51:     deref packed = .Signed8x2
+    case 58:     deref packed = .Signed16
+    case 63:     deref packed = .Signed8
+    case 65:     deref packed = .Alpha8
+    case 67:     deref packed = .R9G9B9E5
+    case 85:     deref packed = .B5G6R5
+    case 86:     deref packed = .B5G5R5A1
+    case 115:    deref packed = .B4G4R4A4
+    case 191:    deref packed = .A4B4G4R4
     default:     return false
     }
 
@@ -404,6 +458,7 @@ impl Decoder
         var offset    = HeaderSize
         var format    = PixelFormat.RGBA8
         var blocks:           TextureBlocks.Format
+        var packed:           PackedTexels.Layout
         var isSrgb:           bool
         var hasAlpha:         bool
         var directCopy:       bool
@@ -477,7 +532,7 @@ impl Decoder
                     faces.add(0)
                 }
 
-                if not dxgiFormat(dxgi, ref format, ref blocks)
+                if not dxgiFormat(dxgi, ref format, ref blocks, ref packed)
                 {
                     fail UnsupportedFormatError{"DDS DXGI pixel format is not supported"}
                 }
@@ -501,7 +556,7 @@ impl Decoder
                 hasAlpha = blocks == .BC2 or blocks == .BC3 or (blocks == .BC1 and (pfFlags & AlphaFlag) != 0)
                 if blocks == .None
                 {
-                    if not legacyPackedFormat(fourCc, ref format)
+                    if not legacyPackedFormat(fourCc, ref format, ref packed)
                     {
                         fail UnsupportedFormatError{"DDS FourCC pixel format is not supported"}
                     }
@@ -514,6 +569,20 @@ impl Decoder
                     alphaMode = .Premultiplied
                 }
             }
+        }
+        else if pfFlags & SignedFlag
+        {
+            packed     = legacySignedLayout(bits, redMask, greenMask, blueMask, readU32(buffer.buffer + 104))
+            directCopy = true
+            if packed == .None
+            {
+                fail UnsupportedFormatError{"DDS signed pixel layout is not supported"}
+            }
+        }
+        else if (pfFlags & (AlphaOnlyFlag | RgbFlag | LumaFlag)) == AlphaOnlyFlag and bits == 8
+        {
+            packed     = .Alpha8
+            directCopy = true
         }
         else if pfFlags & LumaFlag
         {
@@ -541,6 +610,10 @@ impl Decoder
         if blocks != .None
         {
             format = TextureBlocks.decodedFormat(blocks)
+        }
+        else if packed != .None
+        {
+            format = PackedTexels.decodedFormat(packed)
         }
 
         if not depth or (depth > 1 and faces.count != 1)
@@ -578,10 +651,10 @@ impl Decoder
                     let slices      = Math.max(depth >> level, 1_u32)
                     try options.checkFrameCount(current + slices)
                     try options.checkImage(cast(s32, frameWidth), cast(s32, frameHeight), format)
-                    let rowBytes      = directCopy ? cast(u64, frameWidth) * format.bitsPerPixel() / 8 : (cast(u64, frameWidth) * bits + 7) / 8
+                    let rowBytes      = packed != .None ? cast(u64, frameWidth) * PackedTexels.texelBytes(packed) : directCopy ? cast(u64, frameWidth) * format.bitsPerPixel() / 8 : (cast(u64, frameWidth) * bits + 7) / 8
                     let declaredPitch = level == 0 ? cast(u64, readU32(buffer.buffer + 20)) : 0
                     let pitch         = Math.max(rowBytes, declaredPitch)
-                    let length        = blocks != .None ? cast(u64, ((frameWidth + 3) / 4)) * ((frameHeight + 3) / 4) * TextureBlocks.blockBytes(blocks) : pitch * frameHeight
+                    let length        = blocks != .None ? TextureBlocks.encodedBytes(blocks, frameWidth, frameHeight) : pitch * frameHeight
                     for slice in slices
                     {
                         if cursor > buffer.count or length > buffer.count - cursor
@@ -633,7 +706,11 @@ impl Decoder
                 var compressedFormat: CompressedTextureFormat
                 switch #complete blocks
                 {
-                case .None, .UASTC, .ASTC4x4, .ETC2RGB, .ETC2RGBA: unreachable
+                case .None, .UASTC, .ASTC4x4, .ETC2RGB, .ETC2RGBA,
+                     .BC4Signed, .BC5Signed, .ETC2PunchThrough, .EacR11,
+                     .EacR11Signed, .EacRg11, .EacRg11Signed, .ASTC, .AstcHdr:
+                    unreachable
+
                 case .BC6HUnsigned: compressedFormat = .BC6HUnsigned
                 case .BC6HSigned:   compressedFormat = .BC6HSigned
                 case .BC1:          compressedFormat = .BC1
@@ -667,6 +744,15 @@ impl Decoder
         if blocks != .None
         {
             try TextureBlocks.decode(ref result, buffer[offset until offset + selectedLength], blocks)
+        }
+        else if packed != .None
+        {
+            if selectedPitch * height > buffer.count - offset
+            {
+                fail InvalidFormatError{"DDS pixel rows are truncated"}
+            }
+
+            PackedTexels.unpack(ref result, buffer.buffer + offset, selectedPitch, packed, true)
         }
         else if directCopy
         {

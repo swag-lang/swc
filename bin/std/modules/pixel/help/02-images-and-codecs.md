@@ -401,6 +401,12 @@ retained. Multichannel documents are rejected; layer effects and masks are not r
 
 ## Encoding options
 
+[[Pixel.Png.EncodeOptions]] can store a PNG with a palette of up to 256 colors.
+[[Pixel.Png.PaletteMode]] selects the policy. `Exact` keeps every color and falls back
+to true color when the image has too many. `Quantized` approximates the image with the
+requested number of colors, including translucent ones, and spreads the error unless
+dithering is off. The encoder picks indexes of 1, 2, 4, or 8 bits.
+
 Save with the `.jng` extension to write eight-bit JPEG color or grayscale with
 lossless Deflate alpha when present. [[Pixel.Jng.EncodeOptions]] controls color
 quality and sampling independently from alpha compression.

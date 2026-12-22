@@ -17,7 +17,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   measuring the decoder thread and caller.
 - Done when: serial decode is at most four-thirds of single-threaded FFmpeg on the same fixtures,
   with exact Baseline, Main, High and 4:4:4 planes and unchanged truncated-input handling.
-- Related: std.video.013, compiler.codegen.005, std.video.018
+- Related: std.video.013, compiler.codegen.005
 
 ### std.video.002 — Refreshing a bounded sound window interrupts playback
 
@@ -44,38 +44,29 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 - Evidence: a one-worker comparison with equal packed output gives Swag/FFmpeg 9.1 CPU times
   of 40.29/31.43 ms for camera Main10 4K and 48.49/28.45 ms for synthetic 3840 × 2076.
-  Significance contexts, 16-bit plane traffic and per-block entry overhead remain candidates.
-  Callgrind's cache simulation of a 1080p extract decoded on one worker counts 53.6 million
-  first-level data misses over 48 pictures, half of them writes, which is eleven passes over
-  the 6.2 MB of 16-bit planes a picture: the offset pass that swaps each plane with a scratch
-  one and rewrites it whole takes 10.6 million, reference reads 8.5, the reduction to eight bits
-  for output 7.0, deblocking 6.2, and block and motion state 5.5, a third of it the clears
-  that open a picture. Strides are an odd number of cache lines at 1280, 1920 and 3840 wide.
-  Filtering row by row on a lone worker, as overlapped lanes do, gave the same pictures 5 percent
-  slower over thirty runs, with 60.3 million misses and a simulated 2 MB second level barely
-  relieved (38.8 against 39.8 million): the row copy to the scratch plane costs more than the
-  whole-picture swap.
-- Next: apply offsets in place from two rolling line copies, so the pass reads and writes each
-  line once and needs no scratch plane; the kernels now take one source with a stride and would
-  take three row pointers. Measure significance context selection on motion, all-intra and WPP
-  clips. Out-of-line
-  significance runs used fewer instructions but took more time. Keep interpolation at 128 bits
+  Those times predate in-place sample offsets, row-by-row filtering on a lone worker, inline
+  significance runs and packed small transforms, which together take 14.7 percent of the
+  instructions off a 1080p extract. What remains is spread over luma and chroma interpolation,
+  luma edge filtering and neighbour availability.
+- Next: remeasure the camera and synthetic 4K streams on a quiet host. Measure significance
+  context selection on motion, all-intra and WPP clips. Keep interpolation at 128 bits
   unless a wider version beats the observed pack, unpack and shuffle bottleneck. Compare warmed
   forward runs and measure the threads doing decode work.
 - Done when: serial Main10 decode costs at most four-thirds of FFmpeg on identical output and
   fixtures, with exact conformance and reference planes.
 - Related: std.video.001, std.video.009, compiler.codegen.005
 
-### std.video.006 — Interlaced H.264 is not decoded
+### std.video.006 — H.264 field pairs split over container samples are refused
 
-- Evidence: `decode/h264/sets.swg` refuses a sequence set with a cleared `frame_mbs_only_flag`.
-  Field-coded and MBAFF content need a separate reconstruction path.
-  [FFmpeg H.264 picture decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/h264_slice.c)
-- Next: implement field coding — `field_pic_flag`, pictures built from two fields with their
-  own reference lists and picture order counts, and field deblocking and prediction rules —
-  starting from a redistributable interlaced fixture.
-- Done when: an interlaced fixture decodes byte-exact against FFmpeg and progressive fixtures
-  keep their output.
+- Evidence: `decode/h264/interlaced.swg` decodes a frame from the access units of one sample, and
+  `annexb.swg` joins both fields before decoding. FFmpeg writes each field of a raw field-coded
+  stream as an MP4 or Matroska sample of its own, which fails with "does not support H.264 access
+  units with a single field". A frame that really has one field fails the same way.
+- Next: pair the samples of two complementary fields when a container track is indexed, keeping
+  timestamps and seek points per frame, then define what a lone field displays.
+- Done when: a field-coded stream remuxed by FFmpeg into MP4 and Matroska gives the frames and
+  timestamps of the Annex B stream, and a lone field matches FFmpeg's output.
+- Related: std.video.049
 
 ### std.video.009 — Extend H.265 range extensions beyond jointly coded planes
 
@@ -185,24 +176,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   sample-exact audible joins while keeping bounded memory and publishing only complete output.
 - Related: std.video.016, app.capture.037
 
-### std.video.018 — H.264 strong chroma deblocking remains scalar vertically
-
-- Evidence: weak luma/chroma in both orientations, strong luma in both orientations and
-  strong horizontal chroma are packed in `h264/deblock.swg`. `filterChromaStrongVertical`
-  still filters two-line scalar segments through `filterChroma`. A transposed-tile
-  vertical strong-chroma kernel, built the way `filterLumaVertical` is, was slower than
-  the scalar segments on the Release microkernel. A later direct two-row SIMD prototype
-  avoided the tile but added unconditional stack traffic and saved-register work on weak
-  and zero-strength segments; isolating the helper still spilled values across its call.
-- Next: find a vertical strong-chroma layout cheaper than the rejected transpose and scalar
-  `bs=4` specialization. The scalar specialization matches the generic filter and FFmpeg but
-  five 4K A/B/A triplets do not show a reliable gain. Confirm retained packed deblocking kernels
-  in a complete 1080p decode profile.
-- Done when: decoded frames remain byte-exact, a profitable strong vertical chroma kernel is
-  retained or ruled out with an end-to-end profile, and the 1080p profile confirms the
-  other gains.
-- Related: compiler.codegen.022, std.video.001
-
 ### std.video.019 — Irregular H.264 directional intra prediction still needs a measured packed strategy
 
 - Evidence: `intra.swg` already packs the 16x16 simple stores and plane predictor, selected
@@ -294,9 +267,8 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   dequantized coefficients match; an independent IDCT matches Swag. FFmpeg post-IDCT samples are
   still needed to locate the gap.
 - Next: time the last two passes on whole streams on a quiet host. A predicted block that codes
-  nothing still pays a call that saves five registers. Storing two reconstructed rows at a time
-  needs a store of the high half of a 128-bit vector and was estimated at one percent. Measure
-  the fixtures' actual error against FFmpeg and tighten the stream test tolerances to it.
+  nothing still pays a call that saves five registers. Measure the fixtures' actual error
+  against FFmpeg and tighten the stream test tolerances to it.
   Capture FFmpeg's actual post-IDCT QPEL samples before changing motion compensation, and add a
   B-picture QPEL fixture.
 - Done when: the same inputs approach single-worker FFmpeg while maintaining conformance and

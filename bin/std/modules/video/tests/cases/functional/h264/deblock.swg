@@ -153,8 +153,13 @@ func assertDeblockVerticalCase(seed: u64, indexA: s32, strengths: *const H264.Ed
     if strengths.bs[0] < 4 and strengths.bs[1] < 4 and strengths.bs[2] < 4 and strengths.bs[3] < 4
     {
         H264.filterChromaWeakVertical(actual.buffer + 8, Stride, strengths, indexA, alpha, beta)
-        Swag.require(Slice.equals(expected, actual))
     }
+    else
+    {
+        H264.filterChromaStrongVertical(actual.buffer + 8, Stride, strengths, indexA, alpha, beta)
+    }
+
+    Swag.require(Slice.equals(expected, actual))
 }
 
 #test

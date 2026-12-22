@@ -384,16 +384,6 @@ ships; history lives in Git, not here.
   and BC6H uploads agree with the half-float CPU fallback at the same face and mip level.
 - Related: std.pixel.002, std.pixel.image.042
 
-### std.pixel.image.074 — Write indexed PNG with an explicit palette policy
-
-- Evidence: the PNG reader expands palette files, and the still encoder writes grayscale and
-  true color with optional alpha. Palette decisions are currently private to other encoders.
-  [PNG reference writer](https://github.com/pnggroup/libpng/blob/libpng18/pngwrite.c)
-- Next: accept a caller palette or select an exact palette when colors fit, then add a separate
-  opt-in quantization mode with explicit alpha handling.
-- Done when: low-color fixtures write compact indexed PNGs with exact decoded RGBA, palette
-  bit depths are selected correctly, and quantized output meets a declared distortion limit.
-
 ### std.pixel.image.075 — Read deep OpenEXR data with bounded sample counts
 
 - Evidence: the OpenEXR parser rejects deep parts. OpenEXR exposes separate deep input with

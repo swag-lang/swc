@@ -33,6 +33,7 @@ struct SceneWriter
     clip:             ClipTracks
     layer:            Layer
     textures:         Array!{PackageFile}         // Encoded texture files, named relative to the layer.
+    encodings:        Array!{TextureEncoding}     // Images still to encode in `textures`.
     texturePaths:     Array!{String}              // File of each scene image, empty until a material reads it.
     names:            HashTable!{String, u32}     // Names taken under each prim, and the last suffix given to each.
     root:             u32                         // `/Scene`.
@@ -70,6 +71,7 @@ impl SceneWriter
         try .writeMaterials(MaterialsPrimName)
         try .writeNodes()
         try .writeSkins()
+        try .encodeTextures()
     }
 
     private mtd validate() fail

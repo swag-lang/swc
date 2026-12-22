@@ -490,6 +490,38 @@ and encoding settings as the 10-bit fixture. Its input code values are
 luma in dav1d and libaom. Its normalized 16-bit little-endian Pixel buffer
 has CRC32 `7a1706f1`. The fixture uses this repository's license.
 
+### AV1 transform-coded stills in AVIF
+
+Seven stills of a synthetic picture of waves, a checkered pattern and a disc. Pillow 13.0.0 encoded
+its files with libavif 1.4.2 and libaom at `speed=3` with one thread.
+
+| Local file | Content and encoder | Bytes | SHA-256 |
+| --- | --- | --- | --- |
+| `avif-libaom-lossless-rgb.avif` | 80×48 RGB with the identity matrix. FFmpeg 6.1.1, `-pix_fmt gbrp -c:v libaom-av1 -still-picture 1 -cpu-used 2 -aom-params lossless=1 -colorspace rgb -color_range pc` | 4,431 | `2fdbd9301a4555a0a8c3e4f7292bea080015983a9f0c5bf97fcfea422f3914ef` |
+| `avif-libaom-444-photo.avif` | 200×150 YUV 4:4:4 in the High profile. Pillow, `quality=70, subsampling="4:4:4"` | 6,284 | `afbd3fd11ddfa37e829ca3e3a99716a665269013cd9ca22109251318ba857794` |
+| `avif-libaom-420-odd.avif` | 131×77 YUV 4:2:0. Pillow, `quality=60, subsampling="4:2:0"` | 1,910 | `ad2fb6391034495cf9689bf0e6ddd2c5dbcb4faca861c1028ae2e522c8630368` |
+| `avif-libaom-transposed.avif` | 96×48 YUV 4:2:0 with EXIF orientation 7, which libavif writes as rotation and mirror properties. Pillow, `quality=60, subsampling="4:2:0"` | 1,083 | `bca08f58db93c569f94c457f1045c30fa0b0da6af6022e721ec380bb3f7ad89f` |
+| `avif-libaom-alpha.avif` | 96×64 YUV 4:2:2 with a monochrome alpha item. Pillow, `quality=75, subsampling="4:2:2"` | 2,134 | `f3672796e1b8615f5ffe01b03d1fc601c6194782c969b6231e0c3e0665465a26` |
+| `avif-libaom-422-10bit.avif` | 160×120 ten-bit YUV 4:2:2 in the Professional profile, limited range, BT.709. FFmpeg 6.1.1, `-vf format=yuv422p10le -c:v libaom-av1 -still-picture 1 -cpu-used 2 -crf 28` | 2,247 | `c8db0f3d2aa198e16d8f568e76abdb2cb5d47b1074668680e14cc8ab67c7834e` |
+| `avif-aomenc-grid.avif` | 116×100 grid of four 64×64 items from `aomenc --obu --passes=1 --end-usage=q --cq-level=20 --cpu-used=2 --limit=1`, laid out by a small deterministic box writer | 3,068 | `ebefb8626d0caf86f53e0dc369fd10c46ce4daa8bb2c49fd708f1890b0b351d2` |
+
+`stills.swg` compares five of them with the PNG of the same name in `fixtures/png`, the upright
+picture libavif 1.4.2 returns. Its chroma filter differs near odd edges and for ten-bit samples, so the
+two others are compared with the planes dav1d 1.4.1 decodes, in `fixtures/yuv`; ten-bit samples are
+rounded to eight.
+
+| Reference | Bytes | SHA-256 |
+| --- | --- | --- |
+| `avif-libaom-lossless-rgb.png` | 3,737 | `6ae78e2e57f36008ee322c510e57f1e80dc810da3f1ef587f0a48166c8df4400` |
+| `avif-libaom-444-photo.png` | 41,583 | `4e3fe28b12dac1cd42510fbdba14f4cda4e7a7769a0ac6f6cd9ed5c0e81b1ac9` |
+| `avif-libaom-420-odd.yuv` | 15,235 | `15259cbfcc0d868bc98fae2dafd469941b155131d139242d05ff64e8be37d126` |
+| `avif-libaom-transposed.png` | 7,481 | `784527174e038a79e51df85240416b1e89ad7276d42b1a1df32ef122fe8cee49` |
+| `avif-libaom-alpha.png` | 11,921 | `70622e7f7b89a87ffe72532b15b5432415f83c0eeda0caa2fb9e631c4f2e2ef3` |
+| `avif-libaom-422-10bit.yuv` | 38,400 | `90eea99d382a319a284243f49045e7c99d2fcd9588d781f9e05ceeba4ed22182` |
+| `avif-aomenc-grid.png` | 15,008 | `be9118e230a8c5e1efe6f50d7ba146072edb5d1713fc88b759bba128b5c3b654` |
+
+The files are covered by this repository's licence.
+
 ## Written by ffmpeg, then edited
 
 `edited-two-pcm-record-group.avi` uses two frames of synthetic grey video and two synthetic tones.
@@ -2165,6 +2197,21 @@ orientation. The files are synthetic and contain no third-party media.
 | `swag-candidate-progressive-mjpeg.avi` | 9698 | `8d8009b9eae36ca788001146ecf83c1bf46df27e2244a8e50f946cdcb9620a10` |
 | `swag-candidate-progressive-mjpeg.rgb` | 23040 | `156118cbb653e4302ea5719b692e12e22ded189c9a7f2cc6230f6232d157e364` |
 
+### AV1 pixel kernels
+
+The tests of `cases/functional/av1` that check transforms, predictions, blends, loop filters,
+restoration, super-resolution and film grain read no file. `helpers/av1.pixels.swg` draws their
+input with a fixed generator, and each table of expected values holds CRC-32 sums of what libaom
+3.8.2 gives for the same draws at 8, 10 and 12 bits. The sums come from its portable C functions,
+built without assembly from the release archive (SHA-256
+`08be381e014c3cf508293f9127c8e24cc35262c6e9c805b0a8313cebf99cbcda`) and called one by one. No libaom
+source is part of this repository.
+
+Transform input stays where conforming streams keep the sums between two steps: 11-bit coefficients
+at 8 and 10 bits per sample, 16-bit ones at 12. Beyond it decoders may differ, so `av1.limits.swg`
+only requires valid samples and untouched neighbours there. The grain of a picture of odd width has
+no reference sum either: it has to match that of the even picture that repeats the last column.
+
 ## Expected values
 
 The colours the tests assert were read by decoding the same file with ffmpeg, not with this
@@ -2210,6 +2257,89 @@ The Video and Audio test suites each carry copies of the reference decodes
 - `ffmpeg-h264-opus.mkv` SHA-256: `25ebe972d6bdf54aedb315c408775b78bade1f20f181c9aab552f4549202960e`
 - `ffmpeg-h264-vorbis.mkv` SHA-256: `c2c591838668e4aab3376c2f2890887c68b90fd33606105a143893cd5d8224e5`
 - License: same as this repository.
+
+## AV1 pictures
+
+`fixtures/md5/<file>.md5` holds one MD5 per displayed picture of each AV1 file below: the packed
+planes in their native depth, 16-bit little-endian above eight bits. A monochrome picture gets the
+constant chroma its reference decoder writes. `av1.decoder.swg` compares every picture with them.
+
+The libaom project publishes these streams for testing decoders, each with its own digests. They
+are part of its BSD 2-Clause test data, copyright (c) 2016, Alliance for Open Media.
+
+| Local file | Name in the libaom test vectors | Bytes | SHA-256 |
+| --- | --- | --- | --- |
+| `av1-aom-size-16x18.ivf` | `av1-1-b8-01-size-16x18.ivf` | 350 | `b857b0a4b0d54bb0df6b237164217beb6027d6ec685b12f6f88cf5fd5d544394` |
+| `av1-aom-size-34x64.ivf` | `av1-1-b8-01-size-34x64.ivf` | 441 | `fc90ac981bd0909dd516dae592853373084e0eb63865c8634d2f2e422cb25d3e` |
+| `av1-aom-size-66x66.ivf` | `av1-1-b8-01-size-66x66.ivf` | 466 | `5f9285cbc417b0457c806df9154a1898f0f9ca09066abfdfd828cb3b2ba0371b` |
+| `av1-aom-cdf-update.ivf` | `av1-1-b8-04-cdfupdate.ivf` | 36,088 | `14a3dbf537b6bf15efc003182d9916d61438c93624a8bd26e6e3ae7eaf33ea82` |
+| `av1-aom-motion-field.ivf` | `av1-1-b8-06-mfmv.ivf` | 44,964 | `b59bf9586d8546dfda81dfec4ee4e32ceb502c9d22412ab0b63a2abb534a1f14` |
+| `av1-aom-spatial-layers.ivf` | `av1-1-b8-22-svc-L2T1.ivf`, its first two packets | 78,837 | `790538d9fa57484c33a0de566264b5aac9aa30274f959bfba3c4001c1cb60a01` |
+| `av1-aom-temporal-layers.ivf` | `av1-1-b8-22-svc-L1T2.ivf` | 48,883 | `eade696ab60415d476e1d2a489ec2cccd24d5eaaadfa4559c6488b7932274c5e` |
+| `av1-aom-film-grain-8bit.ivf` | `av1-1-b8-23-film_grain-50.ivf` | 28,634 | `ba3edd82a58414f009e1c821b947ec8de4e0420f33803ca7bfea39af6aeea155` |
+| `av1-aom-film-grain-10bit.ivf` | `av1-1-b10-23-film_grain-50.ivf` | 28,906 | `c36cf5ab6a2e9e27c212c06863759b60791e3fa681a0800b5d57fd4192ef29cb` |
+| `av1-aom-monochrome-10bit.ivf` | `av1-1-b10-24-monochrome.ivf` | 16,044 | `6a1b0729305a167f10737a5375f0570139f055bcd7916df260b653ab2210adc1` |
+| `av1-aom-sizeup.mkv` | `av1-1-b8-03-sizeup.mkv` | 35,794 | `919bc6e93d1127a6bd98d413dd6c3a227bd2f4f6149ea32a2b455eec380b2b9f` |
+
+The next files are 176×144 and were encoded for this repository by aomenc 3.8.2 with `--ivf
+--cpu-used=2 --threads=1 --passes=1 --end-usage=q` and the arguments listed. FFmpeg 6.1.1 made their
+source from its `mandelbrot` and `testsrc2` generators, moved, turned and with light noise. aomdec
+3.8.2 gives the digests and dav1d 1.4.1 decodes the same samples, except for `av1-resize.ivf`, whose
+changing size its Y4M output does not hold.
+
+| Local file | Source | aomenc arguments | Bytes | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `av1-screen-444.ivf` | yuv444p, 6 pictures | `--profile=1 --tune-content=screen --cq-level=44` | 5,204 | `b161bf822ff08a43946a8ca9d929d9a5c10ba8b909c08265551a2f22de735895` |
+| `av1-422-12bit.ivf` | yuv422p12le, 6 pictures | `--profile=2 --bit-depth=12 --cq-level=40 --film-grain-test=7` | 5,000 | `4098eb53bf278f917563af89b45723f52c9e5ca7fd7eb436d7b94f877d865b91` |
+| `av1-444-10bit.ivf` | yuv444p10le, 6 pictures | `--profile=1 --bit-depth=10 --cq-level=40 --enable-qm=1 --qm-min=0 --qm-max=8` | 5,744 | `4e54b47721052bd809f5dfbf8704296068b6403d6594acd1e3cda6fbef0fc11f` |
+| `av1-lossless.ivf` | yuv420p, 3 pictures | `--lossless=1` | 61,126 | `0805ffaed28bb0cc7298bb2accde12bcc8656eda2d90e299d7271529709e0491` |
+| `av1-superres.ivf` | yuv420p, 8 pictures | `--cq-level=40 --superres-mode=1 --superres-denominator=13 --superres-kf-denominator=11` | 6,811 | `fae9c6deda27e0509a40435a8f94fcf89878e97b1100370550d181c3a2a52d14` |
+| `av1-resize.ivf` | yuv420p10le, 10 pictures | `--bit-depth=10 --cq-level=40 --resize-mode=2` | 6,359 | `92308c8ac0f6c6cd5c663a0609b3b1fa021ad38cde29d66ae7b7737914c982e5` |
+| `av1-tiles.ivf` | yuv420p, 6 pictures | `--cq-level=40 --tile-columns=1 --tile-rows=1 --num-tile-groups=2 --sb-size=64 --error-resilient=1` | 6,525 | `5b972c51703cb0e11f24b9c96193421103b8abd1bb121096636e83bcdee7ae3d` |
+| `av1-segments.ivf` | yuv420p, 8 pictures | `--cq-level=40 --aq-mode=1 --deltaq-mode=0` | 6,770 | `df4c106dcad9a29b6f5df806c9f06221a26aea3a9b0ceee92dba706762d102e8` |
+| `av1-cyclic.ivf` | yuv420p, 4 (without noise) pictures | `--rt --cpu-used=7 --lag-in-frames=0 --end-usage=cbr --target-bitrate=60 --aq-mode=3` | 11,317 | `3bdf8eb17628575b5769522db5fbc1098398241601740aa070d374d47dc2b9ac` |
+| `av1-deltas.ivf` | yuv420p, 8 pictures | `--cq-level=40 --deltaq-mode=1 --delta-lf-mode=1` | 6,459 | `5b00a627eefb452f6fc215bb64f0f84d2c542053002b2fab11b6945094dcbd8f` |
+
+`av1-screen-420.ivf` holds six pictures of synthetic glyphs with a moving rectangle, encoded with
+`--cpu-used=1 --cq-level=30 --tune-content=screen --enable-intrabc=1`; its key picture copies blocks
+within itself. Its 3,617 bytes have SHA-256
+`8e127bc74eeb5bd7e2a57797a383e33e19cdf3764c29d91ec4c2b7233ddc668e`.
+
+`av1-switch.ivf` holds 24 pictures with two switch frames. SVT-AV1 1.7.0 encoded them through FFmpeg
+6.1.1 with `-preset 8 -crf 40 -svtav1-params
+sframe-dist=8:sframe-mode=2:hierarchical-levels=3:pred-struct=1`. aomdec 3.8.2 refuses the stream, so
+its digests are those of dav1d. Its 35,299 bytes have SHA-256
+`f35dd6f254f85055c5653ac1bffc8b995f1712f6fc3e9b83dd7b4bfbdeb80ffa`.
+
+Four files test containers, with the same synthetic source at 25 fps. Their digests are those of
+8-bit planes FFmpeg 6.1.1 decodes through dav1d, ten-bit samples being rounded.
+
+- `av1-libaom-hidden.webm`: 48 pictures in groups of 16 with hidden references, `libaom-av1
+  -cpu-used 4 -crf 38 -b:v 0 -g 16 -lag-in-frames 16`, and 1.92 seconds of a mono 660 Hz sine in Opus.
+  Its 54,970 bytes have SHA-256
+  `929a85fd40329495cb0ce2f81df167f478b7bcce1c4efcdf79900d4c7468007a`.
+- `av1-svt-main10.mp4`: 36 ten-bit pictures in groups of 13, `libsvtav1 -preset 5 -crf 38 -g 13`.
+  Its 39,845 bytes have SHA-256
+  `f6d96e640df13cff45c9f6b84eecd2217b5d9f56a5a47706b3f69c7159fe90fe`.
+- `av1-rav1e-fragments.mp4`: 40 pictures in groups of 12, `librav1e -speed 6 -qp 120 -g 12`, with
+  one movie fragment per group from `-movflags frag_keyframe+empty_moov+default_base_moof`.
+  Its 53,815 bytes have SHA-256
+  `fb04b3a2e1929799be07e9ae23324b05afed87642d9c890de70dd8f65f961fb5`.
+- `av1-libaom-fragments-sound.mp4`: the packets of `av1-libaom-hidden.webm` at exact 25 fps times and 0.5
+  seconds of a mono 733 Hz sine in AAC-LC at 64 kbps, in 12 fragments from `-movflags
+  frag_keyframe+delay_moov+default_base_moof -frag_duration 200000`. The first ones hold both tracks.
+  Its 53,208 bytes have SHA-256
+  `665a2412a8eca967888471e48dddddac89a1c27b109431892d4396e10e2556b8`.
+
+Two files hold six RGB pictures of 98×66 from FFmpeg 6.1.1 `testsrc2` through `libaom-av1 -crf 20 -b:v 0
+-cpu-used 4 -threads 1 -bitexact`. `rgb.swg` holds the digest that both dav1d and libaom give.
+
+- `av1-rgb.ivf`, `gbrp`: its 3,406 bytes have SHA-256
+  `3458dad16a88bc1b015c30a43897f8121141072231494aa589f629eebe822d71`.
+- `av1-rgb-10bit.ivf`, `gbrp10le`: its 3,498 bytes have SHA-256
+  `29998174d831bc6c939bfe3dd4c00104aa44748370249c01e4bb74401f6d0635`.
+
+The encoded files are covered by this repository's licence.
 
 ## Synthetic RealVideo 4 sequences
 

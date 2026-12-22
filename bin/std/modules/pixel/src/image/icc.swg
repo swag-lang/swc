@@ -22,7 +22,7 @@ internal struct Profile
     gamma:  [3] f32
 }
 
-private const XyzD50ToSrgb = Math.Matrix3x3{m: [
+internal const XyzD50ToSrgb = Math.Matrix3x3{m: [
     [3.13385618, -0.97876835, 0.07194526],
     [-1.61686665, 1.91614144, -0.22899141],
     [-0.49061463, 0.03345396, 1.40524272]]}
@@ -229,7 +229,7 @@ internal func readProfile(bytes: [..] const u8)->Profile fail
     return {ProfileSpace.Rgb, matrix.multiplied(XyzD50ToSrgb), gamma}
 }
 
-private func linearToSrgb(value: f32)->f32
+internal func linearToSrgb(value: f32)->f32
 {
     if value <= 0.0031308
     {

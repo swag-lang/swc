@@ -28,6 +28,13 @@ and keeps its VP8 stream only when the complete file is smaller. It can take sev
 times as long to encode, and the selected stream can decode to different pixels than
 default VP8 encoding.
 
+The TIFF decoder reads strips, tiles and separate planes in classic TIFF and BigTIFF. It accepts
+bilevel to 16-bit unsigned integers and 16-, 32- and 64-bit floating point samples, in grayscale,
+palette, RGB, CMYK, YCbCr and Lab. Blocks can use CCITT fax, LZW, PackBits, Deflate, LZMA,
+Zstandard, JPEG, JPEG 2000 or WebP compression. Signed and 32-bit integer samples are not supported.
+The TIFF encoder writes every packed [[Pixel.PixelFormat]] at its own depth, with the first `ICC`
+metadata record. [[Pixel.Tiff.EncodeOptions]] selects no compression, PackBits, LZW or Deflate.
+
 The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.jpe`,
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file
 loads as one stored JPEG image with its stereo layout intact. The TGA decoder also
@@ -288,7 +295,7 @@ for index in reader.info.frames.count
 | GIF | Animation frames, with palettes, transparency, delays, disposal, and loops |
 | PNG/APNG | Animation frames, including partial rectangles, alpha blending, and restore-previous disposal |
 | WebP | VP8 and VP8L animation frames, alpha, frame rectangles, durations, and loops |
-| TIFF | Pages in the linked directory chain, using the supported strip encodings |
+| TIFF | Pages in the linked directory chain of classic TIFF and BigTIFF files |
 | ICO/CUR | Every PNG or supported DIB entry; the largest entry is the representative |
 | DDS/KTX2 | Mip levels, array layers, cube faces, and volume slices in supported pixel/block formats |
 | OpenEXR | Scanline parts with supported RGB(A)/Y half/float channels and compression |

@@ -286,32 +286,16 @@ ships; history lives in Git, not here.
   payloads, and an ordinary JXL image reports that no original JPEG is present.
 - Related: std.pixel.image.027
 
-### std.pixel.image.065 — Read BigTIFF, separate planes and tiled regions
+### std.pixel.image.066 — Read TIFF integer and scientific sample encodings
 
-- Evidence: `Tiff.Decoder.decodePage` reads 8-bit chunky strips and tiles in classic TIFF,
-  including the older strip-offset aliases in the published `cramps-tile.tif`. Its pixels
-  match libtiff. Regional reads still require uncompressed upright strips. Libtiff also
-  handles 64-bit directories and separate planes.
-  [Published tiled artwork](https://raw.githubusercontent.com/OpenImageIO/oiio-images/d13e98f92b4e75ae7cd949cc5aa1df219560fb93/libtiffpic/cramps-tile.tif)
-  [Libtiff directory reader](https://github.com/vadz/libtiff/blob/master/libtiff/tif_dirread.c)
-- Next: add 64-bit offset and count parsing, decode separate planes, and extend the
-  region reader to request only the intersecting tiles.
-- Done when: independently generated classic and BigTIFF tiled fixtures expose the correct
-  dimensions and tile/plane pixels, including 64-bit offsets, short edge tiles and a cropped read.
-- Related: std.pixel.image.038, std.pixel.image.039
-
-### std.pixel.image.066 — Support TIFF sample depths and compression beyond baseline strips
-
-- Evidence: the TIFF decoder accepts 8-bit samples with raw, PackBits or LZW compression.
-  Libtiff accepts Deflate and JPEG compression and higher bit depths used by scanned
-  documents and scientific images.
-  [Libtiff directory reader](https://github.com/vadz/libtiff/blob/master/libtiff/tif_dirread.c)
-- Next: reuse the existing Deflate and JPEG decoders for supported strip or tile layouts, and
-  add 16-bit Gray, RGB and alpha with the correct predictor and byte order. For bilevel fax
-  compression, share the portable CCITT decoder with PDF from a common lower-level module.
-- Done when: independent Deflate, JPEG, 16-bit predictor and bilevel fixtures decode within
-  codec tolerance and the reader reports the unsupported layouts explicitly.
-- Related: std.pixel.image.044, std.pixel.image.065
+- Evidence: `sampleStorage` in the TIFF decoder rejects signed integers and samples above 16 bits,
+  which GeoTIFF elevation models use. It also rejects LogLuv, ThunderScan, NeXT and LERC
+  compression, and old-style JPEG whose tables sit outside the JPEG stream.
+- Next: decide how signed and 32-bit integers map to a `PixelFormat`, since normalizing an elevation
+  range hides it. Then rebuild the JPEG tables of old-style files from their TIFF fields.
+- Done when: signed 16-bit and 32-bit integer fixtures follow one documented mapping, and an
+  old-style JPEG file with separate tables decodes.
+- Related: std.pixel.image.044
 
 ### std.pixel.image.067 — Read PSB and ZIP-compressed Photoshop data
 

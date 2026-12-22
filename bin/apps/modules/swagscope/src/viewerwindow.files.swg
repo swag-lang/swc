@@ -504,14 +504,9 @@ impl ViewerWindow
         .addPathAction(menu, texts.ui_MenuCopyPath, ViewerCommands.CopyLocation)
     }
 
-    mtd createLocationMenu(path: string, directory: bool, archive: string = "", place = false, canPin = true, analyze = true)->*MenuCtrl
+    mtd createLocationMenu(path: string, directory: bool, archive: string = "", canPin = true, analyze = true)->*MenuCtrl
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
-        if place
-        {
-            .addPathAction(menu, appStrings().home_Open, ViewerCommands.OpenPlace)
-        }
-
         .addLocationActions(menu, directory, archive.count != 0)
         if directory and canPin
         {
@@ -528,9 +523,9 @@ impl ViewerWindow
         return menu
     }
 
-    mtd showLocationMenu(path: string, position: Math.Point, directory: bool, archive: string = "", place = false, canPin = true, analyze = true)
+    mtd showLocationMenu(path: string, position: Math.Point, directory: bool, archive: string = "", canPin = true, analyze = true)
     {
-        let menu = .createLocationMenu(path, directory, archive, place, canPin, analyze)
+        let menu = .createLocationMenu(path, directory, archive, canPin, analyze)
         discard menu.doModal(position, autoDestroy: true)
     }
 

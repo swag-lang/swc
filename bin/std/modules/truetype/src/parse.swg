@@ -449,11 +449,10 @@ func selectCMap(cmapTable: [..] const u8, glyphCount: u32)->CMapSelection fail
             if not segCountX2 or (segCountX2 & 1) != 0
             {
                 try fault(0x03)
-
-                // Four parallel arrays each contain segCount 16-bit entries, with
-                // the fixed header and reservedPad taking 16 bytes in total.
             }
 
+            // Four parallel arrays each contain segCount 16-bit entries, with
+            // the fixed header and reservedPad taking 16 bytes in total.
             let requiredLength = 16_u64 + cast(u64, segCountX2) * 4
             if subTable.count < requiredLength
             {
@@ -893,10 +892,9 @@ private func storeKernPairs(faceData: *FaceImpl, pairs: [..] const u8)
     if not faceData.kernData and faceData.kernPairs.isEmpty() and keepOrderedKernPairs(faceData, pairs)
     {
         return
-
-        // Preserve the last nonzero value when several records state the same pair.
     }
 
+    // Preserve the last nonzero value when several records state the same pair.
     if let previous = faceData.kernData
     {
         addKernPairs(faceData, previous)
@@ -1388,11 +1386,10 @@ func parseProgramFace(faceData: *FaceImpl, fallbackFamilyName: string) fail
     if not faceData.face.glyphCount
     {
         try fault(0xBA)
-
-        // The design bounding box is the only vertical information such a program states, and
-        // it is what a renderer needs a line height for.
     }
 
+    // The design bounding box is the only vertical information such a program states, and
+    // it is what a renderer needs a line height for.
     let ascender  = cast(s16, faceData.face.bbox.yMax)
     let descender = cast(s16, faceData.face.bbox.yMin)
     faceData.face.setHorizontalMetrics(ascender, descender, 0, cast(s16, faceData.face.bbox.xMax))

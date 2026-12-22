@@ -4,82 +4,73 @@
 alias LzMatchFinder      = LzBlockMatchFinder!{32, true}
 alias Lz4FastMatchFinder = LzBlockMatchFinder!{32, true, 8192}
 
-// The multiplicative hash wraps by design.
+// Returns whether a word occurs twice in a sample spread evenly over `buffer`, whose size must fit
+// 32 bits.
 func hasRepeatedWordSample(buffer: [..] const u8)->bool
 {
-    const SampleCount = 512
-    const TableSlots  = 1024
-    const TableMask   = TableSlots - 1
+    const SampleCount = 512_u64
     if buffer.count < SampleCount * 4
     {
         return false
     }
 
     let stride = buffer.count / SampleCount
-    var seen: [TableSlots] u32
-    Memory.clear(ref seen[0], #sizeof(seen))
+    var seen: [1024] u32
     for sample in SampleCount
     {
-        let at   = cast(u64, sample) * stride
-        let word = cast([*] const u32, buffer.buffer + at)[0]
-        var slot = (word * #wrap 0x9E3779B1_u32) >> (32 - 10)
-        while seen[slot]
+        if isRepeatedWord(seen, buffer, sample * stride)
         {
-            let previousAt = cast(u64, seen[slot] - 1) * stride
-            if cast([*] const u32, buffer.buffer + previousAt)[0] == word
-            {
-                return true
-            }
-
-            slot = (slot + 1) & TableMask
+            return true
         }
-
-        seen[slot] = sample + 1
     }
 
     return false
 }
 
+// Like [[hasRepeatedWordSample]], with groups of consecutive words from a few regions.
 func hasRepeatedSparseWordSample(buffer: [..] const u8)->bool
 {
-    const SampleRegions        = 16
-    const SampleWordsPerRegion = 8
-    const SampleCount          = SampleRegions * SampleWordsPerRegion
-    const TableSlots           = 256
-    const TableMask            = TableSlots - 1
-    if buffer.count < SampleCount * 4
+    const SampleRegions        = 16_u64
+    const SampleWordsPerRegion = 8_u64
+    if buffer.count < SampleRegions * SampleWordsPerRegion * 4
     {
         return false
     }
 
-    let regionStride = buffer.count / SampleRegions
-    var seen: [TableSlots] u32
-    Memory.clear(ref seen[0], #sizeof(seen))
-    for sample in SampleCount
+    let stride = buffer.count / SampleRegions
+    var seen: [256] u32
+    for region in SampleRegions
     {
-        let region       = sample / SampleWordsPerRegion
-        let wordInRegion = sample % SampleWordsPerRegion
-        let at           = cast(u64, region) * regionStride + cast(u64, wordInRegion) * 4
-        let word         = cast([*] const u32, buffer.buffer + at)[0]
-        var slot         = (word * #wrap 0x9E3779B1_u32) >> (32 - 8)
-        while seen[slot]
+        for word in SampleWordsPerRegion
         {
-            let previous             = seen[slot] - 1
-            let previousRegion       = previous / SampleWordsPerRegion
-            let previousWordInRegion = previous % SampleWordsPerRegion
-            let previousAt           = cast(u64, previousRegion) * regionStride +
-                                       cast(u64, previousWordInRegion) * 4
-            if cast([*] const u32, buffer.buffer + previousAt)[0] == word
+            if isRepeatedWord(seen, buffer, region * stride + word * 4)
             {
                 return true
             }
-
-            slot = (slot + 1) & TableMask
         }
-
-        seen[slot] = sample + 1
     }
 
+    return false
+}
+
+// Returns whether the word at `at` equals one seen before, and remembers it otherwise. `seen` is a
+// hash table of positions, plus one, whose power-of-two size exceeds the number of words.
+private func isRepeatedWord(seen: [..] u32, buffer: [..] const u8, at: u64)->bool
+{
+    let mask = cast(u32, seen.count - 1)
+    let word = cast([*] const u32, buffer.buffer + at)[0]
+    var slot = (word * #wrap 0x9E3779B1_u32) >> (Math.leadingZeros(mask))
+    while seen[slot]
+    {
+        if cast([*] const u32, buffer.buffer + seen[slot] - 1)[0] == word
+        {
+            return true
+        }
+
+        slot = (slot + 1) & mask
+    }
+
+    seen[slot] = cast(u32, at + 1)
     return false
 }
 
@@ -348,6 +339,19 @@ func copyLzMatch!{BulkLongMatches: bool = false}(output: [*] u8, distance, lengt
         copied += amount
     }
 }
+
+// Returns whether `input` shares bytes with the storage of `result`, spare capacity included.
+#[Swag.Inline]
+func overlapsStorage(result: *const Array!{u8}, input: [..] const u8)->bool
+{
+    let storage = result.buffer
+    return storage != null and
+           result.capacity != 0 and
+           lzBuffersOverlap(Swag.makeSlice(storage, result.capacity), input)
+}
+
+// Returns whether tasks on the runtime workers can share the current allocator and are worth starting.
+func canUseWorkers()->bool => Swag.workerCount() > 1 and Memory.workerAllocator() != null
 
 #[Swag.Inline]
 func lzBuffersOverlap(output: [..] u8, input: [..] const u8)->bool

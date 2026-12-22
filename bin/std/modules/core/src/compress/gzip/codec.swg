@@ -74,15 +74,14 @@ impl Gzip
     // Inputs above `Swag.U32.Max` bytes fail with [[Core.Errors.UnsupportedFormatError]].
     mtd compressParallel(buffer: [..] const u8, level = Deflate.CompressionLevel.Default)->Array!{u8} fail
     {
-        let allocator = Swag.getContext().allocator
-        let count     = deflateFragmentCount(buffer.count, level, allocator)
+        let count = deflateFragmentCount(buffer.count, level)
         if count == 1
         {
             return try .compress(buffer, level)
         }
 
         var parts: [MaxDeflateFragments] Array!{u8}
-        try encodeDeflateFragments(ref parts, buffer, level, .Default, count, unwrap allocator)
+        try encodeDeflateFragments(ref parts, buffer, level, .Default, count)
 
         var total: u64 = GzipHeader.count + 8
         for index in count
@@ -136,7 +135,10 @@ impl Gzip
     // bytes and count are preserved. A growth can invalidate borrowed views even on failure.
     mtd decompress(result: *Array!{u8}, buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
     {
-        try checkGzipBuffers(result, buffer)
+        if overlapsStorage(result, buffer)
+        {
+            fail BadParameterError{}
+        }
 
         if not buffer.count
         {
@@ -186,7 +188,11 @@ impl Gzip
     // but growth can invalidate borrowed views even when the call fails.
     mtd decompressMember(result: *Array!{u8}, buffer: [..] const u8, maxOutputSize: u64 = Swag.U64.Max, maxHeaderSize: u64 = Swag.U64.Max)->GzipMember fail
     {
-        try checkGzipBuffers(result, buffer)
+        if overlapsStorage(result, buffer)
+        {
+            fail BadParameterError{}
+        }
+
         return try .readMember(result, buffer, maxOutputSize, maxHeaderSize)
     }
 
@@ -207,14 +213,14 @@ impl Gzip
             fail InvalidFormatError{"truncated gzip trailer"}
         }
 
-        let fields  = cast([*] const u32, buffer.buffer + trailer)
+        let fields  = buffer.buffer + trailer
         let decoded = result.toSlice()[start to]
-        if Math.littleEndianToNative(fields[1]) != cast #wrap (u32, decoded.count)
+        if readLe32(fields + 4) != cast #wrap (u32, decoded.count)
         {
             fail InvalidFormatError{"gzip size does not match the trailer"}
         }
 
-        let crc = Math.littleEndianToNative(fields[0])
+        let crc = readLe32(fields)
         if crc != Hash.Crc32.compute(decoded)
         {
             fail InvalidFormatError{"gzip CRC-32 does not match the trailer"}
@@ -228,18 +234,6 @@ impl Gzip
     }
 }
 
-private func checkGzipBuffers(result: *const Array!{u8}, buffer: [..] const u8) fail
-{
-    if buffer.count and
-       result.buffer and
-       result.capacity and
-       buffer.buffer < result.buffer + result.capacity and
-       result.buffer < buffer.buffer + buffer.count
-    {
-        fail BadParameterError{}
-    }
-}
-
 private func appendGzipTrailer(result: *Array!{u8}, buffer: [..] const u8)
 {
     let trailer = cast([*] u32, result.emplaceAddress(8))
@@ -249,28 +243,27 @@ private func appendGzipTrailer(result: *Array!{u8}, buffer: [..] const u8)
 
 private func readGzipHeader(buffer: [..] const u8, member: *GzipMember)->u64 fail
 {
-    const HeaderSize = 10_u64
+    const HeaderSize     = 10_u64
+    const HeaderChecksum = 2_u8
+    const ExtraField     = 4_u8
+    const FileName       = 8_u8
+    const Comment        = 16_u8
+    const Reserved       = 0xE0_u8
     if buffer.count < HeaderSize or buffer[0] != 0x1F or buffer[1] != 0x8B or buffer[2] != 8
     {
         fail InvalidFormatError{"invalid gzip member header"}
     }
 
     let flags = buffer[3]
-    if flags & 0xE0
+    if flags & Reserved
     {
         fail InvalidFormatError{"gzip header has reserved flags set"}
     }
 
     var offset = HeaderSize
-    if flags & 4
+    if flags & ExtraField
     {
-        if buffer.count - offset < 2
-        {
-            fail InvalidFormatError{"truncated gzip extra field size"}
-        }
-
-        let size = Math.littleEndianToNative(cast([*] const u16, buffer.buffer + offset)[0])
-        offset += 2
+        let size = try readGzipU16(buffer, ref offset, "truncated gzip extra field size")
         if size > buffer.count - offset
         {
             fail InvalidFormatError{"truncated gzip extra field"}
@@ -280,46 +273,48 @@ private func readGzipHeader(buffer: [..] const u8, member: *GzipMember)->u64 fai
     }
 
     // The optional filename and comment each end in a zero byte.
-    for flag in [8_u8, 16]
+    for flag in [FileName, Comment] where flags & flag
     {
-        if flags & flag
+        let start = offset
+        while offset < buffer.count and buffer[offset] != 0
         {
-            let start = offset
-            while offset < buffer.count and buffer[offset] != 0
-            {
-                offset += 1
-            }
-
-            if offset == buffer.count
-            {
-                fail InvalidFormatError{"unterminated gzip header field"}
-            }
-
-            if flag == 8
-            {
-                member.nameOffset = start
-                member.nameSize   = offset - start
-            }
-
             offset += 1
         }
-    }
 
-    if flags & 2
-    {
-        if buffer.count - offset < 2
+        if offset == buffer.count
         {
-            fail InvalidFormatError{"truncated gzip header checksum"}
+            fail InvalidFormatError{"unterminated gzip header field"}
         }
 
-        let checksum = Math.littleEndianToNative(cast([*] const u16, buffer.buffer + offset)[0])
-        if checksum != cast #wrap (u16, Hash.Crc32.compute(buffer[until offset]))
+        if flag == FileName
+        {
+            member.nameOffset = start
+            member.nameSize   = offset - start
+        }
+
+        offset += 1
+    }
+
+    if flags & HeaderChecksum
+    {
+        let expected = cast #wrap (u16, Hash.Crc32.compute(buffer[until offset]))
+        if (try readGzipU16(buffer, ref offset, "truncated gzip header checksum")) != expected
         {
             fail InvalidFormatError{"gzip header checksum mismatch"}
         }
-
-        offset += 2
     }
 
     return offset
+}
+
+private func readGzipU16(buffer: [..] const u8, offset: *u64, truncated: string)->u16 fail
+{
+    if buffer.count - deref offset < 2
+    {
+        fail InvalidFormatError{truncated}
+    }
+
+    let value = Math.littleEndianToNative(cast([*] const u16, buffer.buffer + deref offset)[0])
+    deref offset += 2
+    return value
 }

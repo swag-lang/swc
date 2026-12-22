@@ -108,6 +108,7 @@ impl Renderer
         .lodEye    = eye
         .lodDepth  = cameraLodDepth(projection)
         .lodPixels = viewPixels(camera, height)
+        .applyWorldMaterials(world)
         try .prepareDraws(world,
                           eye,
                           (camera.target - eye).normalized(),

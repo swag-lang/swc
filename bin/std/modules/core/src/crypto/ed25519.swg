@@ -481,7 +481,7 @@ private func ed25519EncodePoint(point: Ed25519Point)->[32] u8
 
 private func ed25519HashFinalize(hash: *Hash.Sha512)->[64] u8
 {
-    let words = (deref hash).finalize()
+    let words = hash.finalize()
     var result: #returntype
     for word in 8
     {
@@ -492,7 +492,7 @@ private func ed25519HashFinalize(hash: *Hash.Sha512)->[64] u8
         }
     }
 
-    (deref hash).clear()
+    hash.clear()
     return result
 }
 
@@ -547,11 +547,10 @@ private func ed25519Reduce(digest: [..] const u8)->[32] u8
     for index in 8
     {
         scratch.input[index] = Math.littleEndianToNative(words[index])
-
-        // Barrett's quotient estimate uses the high five input words and the
-        // reciprocal. The resulting remainder is in [0, 3*Ed25519Order).
     }
 
+    // Barrett's quotient estimate uses the high five input words and the
+    // reciprocal. The resulting remainder is in [0, 3*Ed25519Order).
     ed25519MultiplyWords(scratch.input[3 until 8], Ed25519Reciprocal, scratch.reciprocalProduct)
     ed25519MultiplyWords(scratch.reciprocalProduct[5 until 10], Ed25519Order[until 4], scratch.product)
     discard ed25519SubtractWords(deref cast(*[5] u64, scratch.input.buffer), scratch.product, ref scratch.remainder)

@@ -206,8 +206,8 @@ func updateTagBinDocumentLengthAndChecksum(document: *Array!{u8})
 {
     var stream = ByteStream.openWrite(document)
     stream.setPosition(36)
-    stream.writeLittleEndian((deref document).count - Serialization.TagBin.HeaderSize)
-    stream.writeLittleEndian(Hash.crc32c((deref document).toSlice()[Serialization.TagBin.HeaderSize to]))
+    stream.writeLittleEndian(document.count - Serialization.TagBin.HeaderSize)
+    stream.writeLittleEndian(Hash.crc32c(document.toSlice()[Serialization.TagBin.HeaderSize to]))
 }
 
 #test

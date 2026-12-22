@@ -1,5 +1,5 @@
 //! Format: GPU block-compression reconstruction shared by texture containers.
-//! Supported: BC1 through BC7, UASTC LDR, two-dimensional ASTC, ETC2, and EAC blocks.
+//! Supported: BC1 through BC7, UASTC LDR, two-dimensional ASTC, ETC2, EAC, and first-generation PVRTC blocks.
 //! Not supported: Three-dimensional ASTC, or encoder-side compression.
 //! Role: This file turns independently stored GPU blocks into packed raster samples.
 //
@@ -31,6 +31,10 @@ internal enum Format
     EacRg11Signed
     ASTC        // Any footprint, in the LDR profile.
     AstcHdr     // Any footprint, in the HDR profile.
+    PVRTC2RGB
+    PVRTC2RGBA
+    PVRTC4RGB
+    PVRTC4RGBA
 }
 
 internal func blockBytes(format: Format)->u64
@@ -38,7 +42,10 @@ internal func blockBytes(format: Format)->u64
     switch #complete format
     {
     case .None: unreachable
-    case .BC1, .BC4, .BC4Signed, .ETC2RGB, .ETC2PunchThrough, .EacR11, .EacR11Signed: return 8
+
+    case .BC1, .BC4, .BC4Signed, .ETC2RGB, .ETC2PunchThrough, .EacR11,
+         .EacR11Signed, .PVRTC2RGB, .PVRTC2RGBA, .PVRTC4RGB, .PVRTC4RGBA:
+        return 8
 
     case .BC2, .BC3, .BC5, .BC5Signed, .BC6HUnsigned, .BC6HSigned, .BC7,
          .UASTC, .ASTC4x4, .ETC2RGBA, .EacRg11, .EacRg11Signed, .ASTC, .AstcHdr:
@@ -62,6 +69,11 @@ internal func decodedFormat(format: Format)->PixelFormat
 // Returns the encoded size of an image, whose partial edge blocks are stored whole.
 internal func encodedBytes(format: Format, width, height: u32, footprint: Footprint = {})->u64
 {
+    if isPvrtc(format)
+    {
+        return pvrtcEncodedBytes(format, width, height)
+    }
+
     let columns = (cast(u64, width) + footprint.width - 1) / footprint.width
     let rows    = (cast(u64, height) + footprint.height - 1) / footprint.height
     return columns * rows * blockBytes(format)
@@ -403,6 +415,18 @@ private func decodeRgbaBlockRange!{FMT: Format}(image: *Image, source: [*] const
 
 private const ParallelOutputBytes = 64_u64 * 1024 * 1024
 
+// Smallest texture worth splitting between workers. Interpolated color blocks cost a few cycles
+// per texel, whereas the formats with many modes spend an order of magnitude longer on each block.
+#[Swag.ConstExpr]
+private func parallelBlocks(format: Format)->u64
+{
+    switch format
+    {
+    case .BC1, .BC2, .BC3, .BC4, .BC5: return 65_536
+    default: return 4_096
+    }
+}
+
 private func repeatedTextureBlock(source: [*] const u8, blockCount, blockSize: u64)->bool
 {
     let size    = blockCount * blockSize
@@ -521,13 +545,14 @@ private func decodeBlocks!{FMT: Format}(image: *Image, source: [*] const u8, col
         }
     }
 
-    if image.byteCount >= ParallelOutputBytes and rows >= 8
+    if columns * rows >= parallelBlocks(FMT) and rows >= 8
     {
         let workers = cast(u64, Swag.workerCount())
         if workers > 1
         {
-            // Each batch writes separate rows in either storage orientation.
-            let rowsPerBatch = (rows + workers - 1) / workers
+            // Each batch writes separate rows in either storage orientation. The calling thread
+            // takes part, and smaller batches balance the uneven cost of the block modes.
+            let rowsPerBatch = Math.max(1_u64, rows / (4 * (workers + 1)))
             let batches      = (rows + rowsPerBatch - 1) / rowsPerBatch
             parallel for |image, source, columns, rows, oneBlock, sourceTopDown, footprint, rowsPerBatch| batch in batches
             {
@@ -545,6 +570,12 @@ private func decodeBlocks!{FMT: Format}(image: *Image, source: [*] const u8, col
 
 internal func decode(image: *Image, source: [..] const u8, format: Format, sourceTopDown = true, footprint: Footprint = {}) fail
 {
+    if isPvrtc(format)
+    {
+        try decodePvrtc(image, source, format, sourceTopDown)
+        return
+    }
+
     let columns  = (cast(u64, image.width) + footprint.width - 1) / footprint.width
     let rows     = (cast(u64, image.height) + footprint.height - 1) / footprint.height
     let oneBlock = blockBytes(format)
@@ -564,7 +595,7 @@ internal func decode(image: *Image, source: [..] const u8, format: Format, sourc
 
     switch #complete format
     {
-    case .None:             unreachable
+    case .None, .PVRTC2RGB, .PVRTC2RGBA, .PVRTC4RGB, .PVRTC4RGBA: unreachable
     case .BC1:              decodeBlocks!{.BC1}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
     case .BC2:              decodeBlocks!{.BC2}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
     case .BC3:              decodeBlocks!{.BC3}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)

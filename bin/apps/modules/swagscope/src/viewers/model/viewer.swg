@@ -209,6 +209,7 @@ enum OptionsPage: u8
     Light
     Inspect
     Camera
+    Variant
     Animation
     Quality
 }
@@ -283,6 +284,7 @@ func pageWording(option: OptionsPage)->PageWording
     case .Light:     return {strings.ui_Light, .Appearance}
     case .Inspect:   return {strings.ui_Inspect, .Eye}
     case .Camera:    return {strings.ui_Camera, .FitView}
+    case .Variant:   return {strings.ui_Variant, .Picker}
     case .Animation: return {strings.ui_Animation, .Play}
     case .Quality:   return {strings.ui_RenderQuality, .PlaybackSpeed}
     }
@@ -760,6 +762,9 @@ impl ModelView
             }, summary: ref .summary, players: ref .commandPlayers, acceptPlayers: func|owner = result|(players) fail
             {
                 try owner.adoptCommandPlayers(players)
+            }, variantChanged: func|owner = result|()->Prism.CameraChange
+            {
+                return owner.submitCommandFrame()
             }}
             .registerAction!{ModelCommands}()
             for option in ModelCommands.Switches
@@ -1365,7 +1370,7 @@ impl ModelView
 
     private mtd unitsPerPixel(depth: f32)->f32
     {
-        return depth * 2 * Math.tan(.camera.verticalFov.radians * 0.5) / Math.max(.clientRect().height, 1)
+        return .camera.halfHeightAt(depth) * 2 / Math.max(.clientRect().height, 1)
     }
 
     mtd pickPresentedFrame(x, y: u32, expected: u64 = 0)->Prism.ViewPick
@@ -1400,21 +1405,30 @@ impl ModelView
             return hit.position
         }
 
-        let rect      = .clientRect()
-        let units     = .unitsPerPixel(1)
-        let direction = -axes.back + axes.right * ((position.x - rect.horzCenter()) * units) +
-                        axes.up * ((rect.vertCenter() - position.y) * units)
+        let rect  = .clientRect()
         let depth = Math.max((eye - .orbitPivot).dot(axes.back), .sceneRadius * 0.05)
-        return eye + direction * depth
+        let units = .unitsPerPixel(depth)
+        return eye - axes.back * depth + axes.right * ((position.x - rect.horzCenter()) * units) +
+               axes.up * ((rect.vertCenter() - position.y) * units)
     }
 
-    private mtd zoomCamera(pivot: Math.Vector3, delta: f32)
+    mtd zoomCamera(pivot: Math.Vector3, delta: f32)
     {
         .orbitPivot = pivot
         let eye      = .camera.position()
+        let depth    = (eye - pivot).dot(.camera.axes().back)
         let distance = .camera.distance
+        let height   = .camera.halfHeight
         .camera.dolly(Math.pow(WheelDolly, delta))
-        let zoomedEye = .orbitPivot + (eye - .orbitPivot) * (.camera.distance / distance)
+        var zoomedEye = pivot + (eye - pivot) * (.camera.distance / distance)
+        if .camera.isOrthographic()
+        {
+            // The view narrows around the pivot, at the same depth.
+            let back = .camera.axes().back
+            let side = eye - pivot - back * depth
+            zoomedEye = pivot + back * depth + side * (.camera.halfHeight / height)
+        }
+
         .camera.target += zoomedEye - .camera.position()
         .invalidateCamera()
     }
@@ -1570,6 +1584,11 @@ impl ModelView
             .addPageLink(page, .Camera)
         }
 
+        if not .summary.variants.isEmpty()
+        {
+            .addPageLink(page, .Variant)
+        }
+
         if not .clipNames.isEmpty()
         {
             .addPageLink(page, .Animation)
@@ -1606,6 +1625,7 @@ impl ModelView
         case .Light:     .describeLightOptions(page)
         case .Inspect:   .describeInspectOptions(page)
         case .Camera:    .describeCameraOptions(page)
+        case .Variant:   .describeVariantOptions(page)
         case .Animation: .describeAnimationOptions(page)
         case .Quality:   .describeQualityOptions(page)
         }
@@ -1649,6 +1669,9 @@ impl ModelView
 
         case .Camera:
             return .cameraLabel(.selectedCamera)
+
+        case .Variant:
+            return .variantLabel(.selectedVariant())
 
         case .Quality:
             return String.from(.qualityLabel(.prism.quality))
@@ -2060,6 +2083,21 @@ impl ModelView
             }
         }
 
+        if not .summary.variants.isEmpty()
+        {
+            for index in .summary.variants.count + 1
+            {
+                let id = cast(u32, index)
+                entries.addOptionInvocation(ModelCommands.SelectVariant,
+                                            "variant",
+                                            Format.toString("%", id),
+                                            Format.toString("% · %", strings.ui_Variant, .variantLabel(id)),
+                                            .Picker,
+                                            checked: .selectedVariant() == id,
+                                            disabled: .paintedFrames == 0)
+            }
+        }
+
         if .player.clip != Prism.NoAnimation
         {
             entries.addCommand(ModelCommands.ReplayAnimation, me)
@@ -2392,6 +2430,38 @@ impl ModelView
         {
             let id = cast(u32, index)
             page.addChoice(.cameraLabel(id), id == .selectedCamera, func|view = me, id|() { view.sendCommandEvent(ModelCommands.SelectCamera, [Format.toString("--camera=%", id).toString()]) })
+        }
+    }
+
+    // Returns the one-based material variant the view shows, or zero for the scene's own materials.
+    mtd selectedVariant()->u32
+    {
+        if not .view
+        {
+            return 0
+        }
+
+        let shown = .view.currentVariant()
+        return shown == Prism.NoVariant ? 0_u32 : shown + 1
+    }
+
+    mtd variantLabel(index: u32)->String
+    {
+        if index == 0
+        {
+            return String.from(texts().ui_OwnMaterials)
+        }
+
+        let name = ref .summary.variants[index - 1]
+        return name.isEmpty() ? Format.toString(texts().ui_VariantNumber, index) : name
+    }
+
+    mtd describeVariantOptions(page: *OptionSheet.Page)
+    {
+        for index in .summary.variants.count + 1
+        {
+            let id = cast(u32, index)
+            page.addChoice(.variantLabel(id), id == .selectedVariant(), func|view = me, id|() { view.sendCommandEvent(ModelCommands.SelectVariant, [Format.toString("--variant=%", id).toString()]) })
         }
     }
 

@@ -41,6 +41,7 @@ struct CameraFrame
     projection:        Matrix4x4
     outputProjection:  Matrix4x4
     viewProjection:    Matrix4x4
+    lens:              Vector2     // Near plane and depth range of an orthographic projection, zero in perspective.
     planes:            CullPlanes
     resolution:        DynamicResolution     // The render scale, from the frames before, then the frame's own.
     measuredFrame:     u64
@@ -99,7 +100,14 @@ impl CameraFrame
         .view             = camera.viewMatrix()
         .projection       = camera.projectionMatrix(cast(f32, .outputWidth) / .outputHeight)
         .outputProjection = .view.multiplied(.projection)
-        .viewProjection   = .outputProjection
+        .lens             = {}
+        if camera.isOrthographic()
+        {
+            let range = camera.depthRange()
+            .lens = {range.nearPlane, range.farPlane - range.nearPlane}
+        }
+
+        .viewProjection = .outputProjection
 
         // The probe diagnostics show current measurements. The temporal upscaler resolves
         // jitter in place of anti-aliasing and uses the same scene projection as culling.

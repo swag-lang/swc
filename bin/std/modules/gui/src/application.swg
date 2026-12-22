@@ -997,6 +997,14 @@ private impl Application
 
         for surface in .surfaces
         {
+            // Nobody sees a hidden window, and showing it paints it: it keeps its pending
+            // repaint and only settles its layout.
+            if .renderer.needsNativeWindow() and surface.isOffDesktop()
+            {
+                surface.wnd.flushLayout()
+                continue
+            }
+
             surface.paint()
         }
     }
@@ -2264,10 +2272,8 @@ impl Application
         // Remove from parent
         if wnd.parent and not wnd.parent.isPendingDestroy
         {
-            let oldParent = wnd.parent
-            let detached  = oldParent.detachChild(wnd)
+            let detached = wnd.parent.detachChild(wnd)
             Swag.assert(detached)
-            oldParent.invalidate()
         }
 
         if wnd.isAllocated
@@ -2344,7 +2350,11 @@ impl Application
             .notifyPressedElsewhere()
         }
 
-        .invalidate()
+        // No window looks different while another application is active.
+        for s in .surfaces
+        {
+            s.invalidatePresentation()
+        }
     }
 
     // Tells the global hooks that a press went where no window of the application hears it, so

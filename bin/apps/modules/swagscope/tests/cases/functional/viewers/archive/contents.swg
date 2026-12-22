@@ -8,7 +8,8 @@ func number(result: *Array!{u8}, value, size: u64, bigEndian = false)
 {
     for index in size
     {
-        result.add(cast(u8, (value >> (8 * (bigEndian ? size - 1 - index : index))) & 0xFF))
+        let place = bigEndian ? size - 1 - index : index
+        result.add(place < 8 ? cast(u8, (value >> (8 * place)) & 0xFF) : 0)
     }
 }
 
@@ -175,7 +176,11 @@ func programFixture(png: *const Array!{u8})->Array!{u8}
     defer discard catch File.delete(path)
     let members = requireContents(path, ["icon-7.ico", "manifest-1.xml"])
     let icon    = ref members[0]
-    Swag.require(icon.count == 6 + 2 * 16 + 2 * png.count and icon[2] == 1 and icon[4] == 2 and icon[6] == 48 and icon[23] == 16)
+    Swag.require(icon.count == 6 + 2 * 16 + 2 * png.count and
+                 icon[2] == 1 and
+                 icon[4] == 2 and
+                 icon[6] == 48 and
+                 icon[23] == 16)
     Swag.require(Slice.equals(icon.toSlice()[6 + 32 until 6 + 32 + png.count], png.toSlice()))
     Swag.require(cast(string, members[1].toSlice()) == "<?xml version='1.0'?><assembly/>")
 }
@@ -183,8 +188,8 @@ func programFixture(png: *const Array!{u8})->Array!{u8}
 // Attachments, pages and notebooks give back the files they carry.
 #test
 {
-    let mail    = scopeTestFixturePath("eml/sample.eml")
-    let listed  = expect Archive.loadContents(mail)
+    let mail   = scopeTestFixturePath("eml/sample.eml")
+    let listed = expect Archive.loadContents(mail)
     Swag.require(listed.contents == .Message and listed.entries.count > 0)
 
     let pdf   = expect Archive.loadContents(scopeTestFixturePath("pdf/jpeg.pdf"))
@@ -232,8 +237,8 @@ func programFixture(png: *const Array!{u8})->Array!{u8}
 // A picture written twice in a page is listed twice, under two names.
 #test
 {
-    let png  = pngFixture()
-    let uri  = Format.toString("data:image/png;base64,%", Base64.encode(png.toSlice()))
+    let png = pngFixture()
+    let uri = Format.toString("data:image/png;base64,%", Base64.encode(png.toSlice()))
     var page: Array!{u8}
     text(ref page, Format.toString("<img src=\"%\"><i style=\"background:url(%)\">", uri, uri))
     let path = writeFixture(".html", page)
@@ -355,7 +360,7 @@ func fbxRecord(at: u64, name: string, kind: string, property, children: *const A
     let png = pngFixture()
     var name: Array!{u8}
     text(ref name, "textures\\wood.png")
-    let start = 27 + 13 + 7 + 13 + 5_u64
+    let start  = 27 + 13 + 7 + 13 + 5_u64
     var fields = fbxRecord(start, "RelativeFilename", "S", name, NoBytes)
     fields.add(fbxRecord(start + fields.count, "Content", "R", png, NoBytes).toSlice())
     let video = fbxRecord(27 + 13 + 7, "Video", "", NoBytes, fields)

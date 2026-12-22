@@ -520,3 +520,132 @@ func declaring(count: u32, content: [..] const u8)->Array!{u8} fail
     task.cancel()
     Swag.require(expect task.take())
 }
+
+// Writes `count` triangles that share no point, with numbers of the types `real` and `integer`.
+// `checksumAt` receives where the packed coordinates end.
+func separateTriangles(writer: *BinaryWriter, count: u32, real, integer: u8, checksumAt: *u64) fail
+{
+    // Lists the bytes of numbers of a type, low byte first.
+    func addAs(bytes: *Array!{u8}, value: s64, letter: u8)
+    {
+        let bits: u64 = letter == 'd' ? cast #bit(u64, cast(f64, value)) :
+                        letter == 'f' ? cast #bit(u32, cast(f32, value)) :
+                        cast #bit(u64, value)
+        for index in letter == 'd' or letter == 'l' ? 8 : 4
+        {
+            bytes.add(cast(u8, (bits >> cast(u32, index * 8)) & 0xFF))
+        }
+    }
+
+    var points, corners: Array!{u8}
+    for index in cast(s64, count) * 9
+    {
+        let place = index % 9
+        addAs(ref points, place == 3 or place == 7 ? 1 : place % 3 == 2 ? index / 9 : 0, real)
+    }
+
+    for index in cast(s64, count) * 3
+    {
+        addAs(ref corners, index % 3 == 2 ? -index - 1 : index, integer)
+    }
+
+    let objects = writer.begin("Objects")
+    writer.endValues(objects, 0)
+    let geometry = writer.addObject("Geometry", 10, "Mesh")
+    let vertices = writer.begin("Vertices")
+    try writer.addArray(real, count * 9, points.toSlice())
+    deref checksumAt = writer.bytes.count
+    writer.endValues(vertices, 1)
+    writer.end(vertices, hasChildren: false)
+    let polygons = writer.begin("PolygonVertexIndex")
+    try writer.addArray(integer, count * 3, corners.toSlice())
+    writer.endValues(polygons, 1)
+    writer.end(polygons, hasChildren: false)
+    writer.end(geometry)
+    let model = writer.addObject("Model", 20, "Mesh")
+    writer.end(model)
+    writer.end(objects)
+    let connections = writer.begin("Connections")
+    writer.endValues(connections, 0)
+    writer.addConnection(20, 0)
+    writer.addConnection(10, 20)
+    writer.end(connections)
+    writer.addEmpty()
+}
+
+#test
+{
+    // Arrays of every type, order and encoding read the same, from a few numbers up to those that
+    // are inflated in chunks, whose ends cut numbers in two.
+    for count in [1_u32, 5, 12_000]
+    {
+        for layout in 16
+        {
+            var writer = BinaryWriter.create(NarrowVersion, compress: layout % 2 == 1, big: layout % 4 >= 2)
+            var end: u64
+            expect separateTriangles(ref writer, count, layout % 8 >= 4 ? 'f'_u8 : 'd'_u8, layout >= 8 ? 'l'_u8 : 'i'_u8, ref end)
+            let scene     = expect Scene.decode(writer.bytes.toSlice(), "part.fbx")
+            let primitive = ref scene.meshes[0].primitives[0]
+            Swag.require(primitive.positions.count == cast(u64, count) * 3 and primitive.indices.count == primitive.positions.count)
+            for position, index in primitive.positions
+            {
+                Swag.require(deref position == Vector3{index % 3 == 1 ? 1 : 0, index % 3 == 2 ? 1 : 0, cast(f32, index / 3)})
+                Swag.require(primitive.indices[index] == index)
+            }
+        }
+    }
+}
+
+#test
+{
+    // A large array is refused when its checksum or its last bytes are wrong.
+    var writer = BinaryWriter.create(NarrowVersion, true)
+    var end: u64
+    expect separateTriangles(ref writer, 12_000, 'd', 'i', ref end)
+    for offset in 1_u64 to 12
+    {
+        var bytes = writer.bytes
+        bytes[end - offset] ^= 0x55
+        requireInvalid(bytes.toSlice())
+    }
+}
+
+#test
+{
+    // Integers that no double holds are read exactly, in both byte orders.
+    const Far = 9007199254740993_s64
+    let indices = [0_s64, Far, -3]
+    let points  = [0_f64, 0, 0, 1, 0, 0, 0, 1, 0]
+    for big in [false, true]
+    {
+        var writer  = BinaryWriter.create(big: big)
+        let objects = writer.begin("Objects")
+        writer.endValues(objects, 0)
+        let geometry = writer.addObject("Geometry", 10, "Mesh")
+        let vertices = writer.begin("Vertices")
+        expect writer.addArray('d', 9, Swag.makeSlice(cast(*const u8, ref points[0]), #sizeof(points)))
+        writer.endValues(vertices, 1)
+        writer.end(vertices, hasChildren: false)
+        let polygons = writer.begin("PolygonVertexIndex")
+        expect writer.addArray('l', 3, Swag.makeSlice(cast(*const u8, ref indices[0]), #sizeof(indices)))
+        writer.endValues(polygons, 1)
+        writer.end(polygons, hasChildren: false)
+        writer.end(geometry)
+        let model = writer.addObject("Model", 20, "Mesh")
+        writer.end(model)
+        writer.end(objects)
+        let connections = writer.begin("Connections")
+        writer.endValues(connections, 0)
+        writer.addConnection(20, 0)
+        writer.addConnection(10, 20)
+        writer.end(connections)
+        writer.addEmpty()
+        discard catch Scene.decode(writer.bytes.toSlice(), "far.fbx") as error
+        {
+            Swag.require(Utf8.contains(Errors.message(error), "9007199254740993"))
+            continue
+        }
+
+        Swag.require(false)
+    }
+}

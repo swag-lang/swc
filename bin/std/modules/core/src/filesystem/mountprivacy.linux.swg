@@ -11,13 +11,7 @@ internal func mountPrivacyProtectedRootNative(path: string)->String
     for line in Tokenize.splitLines(mounts)
     {
         let fields = Tokenize.split(line, ' '_u8)
-        var vault  = false
-        for index in 6_u64 until fields.count where fields[index] == "-" and index + 1 < fields.count
-        {
-            vault = fields[index + 1] == "fuse.swagvault"
-        }
-
-        if not vault
+        if fields.count < 10 or Directory.mountKindNative(fields) != "fuse.swagvault"
         {
             continue
         }

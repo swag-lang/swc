@@ -1350,6 +1350,27 @@ their individual sources, licences, and hashes in the sections above.
 - License: same as this repository.
 
 
+## Shortcut fixtures
+
+The shortcuts below are original fictional content covered by this repository's licence. A script
+writes the shell links field by field from the MS-SHLLINK layout and the property lists with
+Python's `plistlib`; no link was made on a real computer. `lnk/field-notes.lnk` holds every
+structure the viewer reads, `lnk/items.lnk` only shell items and ANSI text, `lnk/share.lnk` a network
+location followed by 32 foreign bytes, `lnk/environment.lnk` only a path with variables, and
+`lnk/control-panel.lnk` a target that is no file. `url/tide-tables.url` is written in Windows-1252.
+
+| Fixture | SHA-256 |
+| --- | --- |
+| `lnk/field-notes.lnk` | `b664a7e7c9cd5a9c22c74498155dc16434454493b98f30016fe0eab3ad521d56` |
+| `lnk/items.lnk` | `94639a091220da79c9f02a184cc781cf233a52bb31b18f84a205945150a13dbe` |
+| `lnk/share.lnk` | `f3b444e487ed9d639752b018be234527093f31456a6c7c905cfac3b443851f4b` |
+| `lnk/control-panel.lnk` | `64bd2251aa3be965148818116a1e06a8c2f8a75b31c28c8133faf0e7d74d0c68` |
+| `lnk/environment.lnk` | `1ca5c3cb221755ae38c099b2b4d567c0f8751aaaa00ab4c3f728e6cb31235511` |
+| `url/tide-tables.url` | `8ad62c1c500b8b2e1f2dd3c49de04b83ae334e66deb06b8782ed4cf925eee3c4` |
+| `desktop/survey-reader.desktop` | `0e88bb0533b130a1620d3ea32aee5a7ebfcc8dd2d960b26a68a7cb73393ff965` |
+| `webloc/tide-tables.webloc` | `cf182931c204947923edc7be48360f51a4271fcf4d7ba72b3d5f8be87c13dd50` |
+| `webloc/binary.webloc` | `de5ff57fcaf1ac26c53bdb30884b7e0690c51f32df615e12ad2d4be2ff3147ab` |
+
 ## Additional repository-authored navigation and style fixtures
 
 The source-level EPUB, workbook, style, and geometry cases below are written for Swag Scope tests and

@@ -85,7 +85,7 @@ void main()
     ivec2      p      = signalPixel(view, cell, parameters.scale, offset);
     float      depth  = surface.depth;
     vec3       position = worldFromLinearDepth(view, texelCenter(p, size), depth);
-    vec3       v      = normalize(view.camera.xyz - position);
+    vec3       v      = normalize(towardCamera(view, position));
     vec3       n      = surface.normal;
     float      nv     = max(dot(n, v), 1e-4);
     float      alpha  = max(surface.roughness * surface.roughness, TracedMinAlpha);
@@ -141,7 +141,7 @@ void main()
             continue;
 
         // This texel's BRDF times the cosine, over the density of the ray where it was drawn.
-        vec3  sourceV     = normalize(view.camera.xyz - sourcePosition);
+        vec3  sourceV     = normalize(towardCamera(view, sourcePosition));
         float sourceAlpha = max(source.roughness * source.roughness, TracedMinAlpha);
         float sourceNv    = max(dot(source.normal, sourceV), 1e-4);
         float sourceNh    = max(dot(source.normal, normalize(sourceV + sourceL)), 0.0);

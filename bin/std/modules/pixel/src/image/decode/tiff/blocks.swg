@@ -1,5 +1,5 @@
 //! Format: Tagged Image File Format (TIFF) decoder component.
-//! Supported: Strips and tiles, interleaved or separate planes, and raw, CCITT, LZW, PackBits, Deflate, LZMA, Zstandard, JPEG, JPEG 2000 and WebP blocks.
+//! Supported: Strips and tiles, interleaved or separate planes, and raw, CCITT, LZW, PackBits, Deflate, LZMA, Zstandard, LERC, ThunderScan, NeXT, LogLuv, JPEG, JPEG 2000 and WebP blocks.
 //! Role: This file locates and decompresses blocks, then writes their visible rows or a requested region.
 //
 #global namespace Tiff
@@ -18,6 +18,7 @@ const COMPRESSION_ADOBE_DEFLATE = 8
 const COMPRESSION_PACKBITS      = 32773
 const COMPRESSION_DEFLATE       = 32946
 const COMPRESSION_JPEG2000      = 34712
+const COMPRESSION_LERC          = 34887
 const COMPRESSION_LZMA          = 34925
 const COMPRESSION_ZSTD          = 50000
 const COMPRESSION_WEBP          = 50001
@@ -115,6 +116,7 @@ struct BlockReader
     offsets:      Values
     counts:       Values
     embedded:     [..] const u8  = []     // Complete stream of a page stored outside its strips.
+    rebuilt:      Array!{u8}     // Storage of an old-style JPEG stream assembled from its parts.
     jpegTables:   [..] const u8  = []
     palette:      [..] const u32 = []
     samples:      SampleLayout
@@ -128,6 +130,7 @@ struct BlockReader
     rows:         u64
     compression:  u32
     faxOptions:   u32
+    lercWrapping: u32     // Compression applied over LERC blobs.
     tiled:        bool
     planar:       bool     // Each channel has its own blocks.
     fillReversed: bool     // The first pixel is in the least significant bit.
@@ -368,6 +371,101 @@ private impl BlockReader
         return complete.toSlice()
     }
 
+    // Expands a LERC blob to the sample layout of the page. The mask of the blob replaces an alpha
+    // channel it leaves out, and marks missing floating-point samples as not a number.
+    mtd const unpackLerc(source: [..] const u8, limit, rows: u64, target: *Array!{u8}, scratch: *BlockScratch) fail
+    {
+        const WrapNone    = 0
+        const WrapDeflate = 1
+        const WrapZstd    = 2
+        var blob = source
+        var unwrapped: Array!{u8}
+        switch .lercWrapping
+        {
+        case WrapNone:
+            break
+
+        case WrapDeflate:
+            const HeaderMargin = 1024_u64
+            try scratch.zlib.decompress(ref unwrapped, source, maxOutputSize: limit * 2 + HeaderMargin)
+            blob = unwrapped.toSlice()
+
+        case WrapZstd:
+            const HeaderMargin = 1024_u64
+            unwrapped = try Compress.Zstd.decompress(source, limit * 2 + HeaderMargin)
+            blob      = unwrapped.toSlice()
+
+        default:
+            fail UnsupportedFormatError{"TIFF LERC blocks use an unknown compression"}
+        }
+
+        let samples  = ref .samples
+        let stored   = .samplesPerBlockPixel()
+        let floating = not samples.integers and samples.storage == .F32
+        var type     = Lerc.SampleType.U8
+        switch samples.bits
+        {
+        case 8:  type = samples.signed ? .S8 : .U8
+        case 16: type = samples.signed ? .S16 : .U16
+        case 32: type = floating ? .F32 : (samples.signed ? .S32 : .U32)
+        case 64: type = .F64
+        }
+
+        var raster      = try Lerc.decode(blob, .blockWidth, rows, stored, type)
+        let missing     = raster.valid.count != 0
+        let sampleBytes = cast(u64, samples.bits) / 8
+        if raster.depth == stored
+        {
+            if missing and floating
+            {
+                let quiet32 = Swag.F32.NaN
+                let quiet64 = Swag.F64.NaN
+                let nan     = samples.bits == 32 ? cast(*const void, ref quiet32) : cast(*const void, ref quiet64)
+                for i in raster.samples.count / sampleBytes where not raster.valid[i / stored]
+                {
+                    Memory.copy(raster.samples.storage() + i * sampleBytes, nan, sampleBytes)
+                }
+            }
+
+            deref target = #move raster.samples
+            return
+        }
+
+        if raster.depth + 1 != stored or
+           samples.channels != samples.samples or
+           samples.photometric > PHOTO_RGB
+        {
+            fail InvalidFormatError{"TIFF LERC block does not match its samples"}
+        }
+
+        // Signed and floating-point samples have their own largest value.
+        let ones   = Swag.U32.Max
+        let one32  = 1.0_f32
+        let one64  = 1.0_f64
+        var opaque = cast(*const void, ref ones)
+        if floating
+        {
+            opaque = samples.bits == 32 ? cast(*const void, ref one32) : cast(*const void, ref one64)
+        }
+        else if samples.signed
+        {
+            fail UnsupportedFormatError{"TIFF LERC mask cannot be signed samples"}
+        }
+
+        let colorBytes = raster.depth * sampleBytes
+        let pixelBytes = stored * sampleBytes
+        target.resize(.blockWidth * rows * pixelBytes)
+        for i in .blockWidth * rows
+        {
+            let pixel = target.storage() + i * pixelBytes
+            Memory.copy(pixel, raster.samples.storage() + i * colorBytes, colorBytes)
+            if not missing or raster.valid[i]
+            {
+                Memory.copy(pixel + colorBytes, opaque, sampleBytes)
+            }
+        }
+    }
+
     // Decompresses `expected` bytes. The result borrows raw input or `target`.
     mtd const unpackBlock(index, expected, limit: u64, area: BlockArea, target: *Array!{u8}, scratch: *BlockScratch)->[*] const u8 fail
     {
@@ -418,6 +516,24 @@ private impl BlockReader
 
         case COMPRESSION_LZMA:
             deref target = try Compress.Xz.decompress(source, limit)
+
+        case COMPRESSION_LERC:
+            try .unpackLerc(source, limit, area.storedRows, target, scratch)
+
+        case COMPRESSION_THUNDERSCAN:
+            target.reserve(expected)
+            try unpackThunderScan(target.storage(), source, .blockWidth, area.storedRows)
+            return target.storage()
+
+        case COMPRESSION_NEXT:
+            target.reserve(expected)
+            try unpackNext(target.storage(), source, .blockWidth, area.storedRows)
+            return target.storage()
+
+        case COMPRESSION_LOG_RLE, COMPRESSION_LOG_LUV:
+            let packed = .compression == COMPRESSION_LOG_LUV
+            try unpackLogBlock(source, .blockWidth, area.storedRows, .samples.samples, packed, target)
+            return target.storage()
 
         case COMPRESSION_CCITT_RLE, COMPRESSION_CCITT_GROUP3, COMPRESSION_CCITT_GROUP4:
             var fax: Ccitt.Parameters

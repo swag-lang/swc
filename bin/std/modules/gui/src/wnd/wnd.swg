@@ -275,6 +275,7 @@ enum WndFlags
     ActivatesOnKey
     NoPointerFocus     // Keeps pointer presses from assigning focus; explicit keyboard focus still works.
     FocusRing          // Draws the automatic outer ring for a keyboard-focusable widget; views and panels leave it off.
+    NoFocusPaint       // Keeps the painted content when the focus arrives or leaves, for a view that looks the same either way.
 }
 
 // Forms one node in a retained GUI tree and provides layout, event, and painting services.
@@ -370,6 +371,7 @@ struct Wnd
     tabSequence:          u64      // Attachment order among siblings, independent of paint order.
     nextTabSequence:      u64      // Attachment order to assign to the next child.
     releasingFocus:       bool     // Excludes this subtree while it hands the keyboard off.
+    hiddenAtPaint:        u32      // Value of 'Surface.completePaints' when destruction hid the window.
     isAllocated:          bool     // Whether destruction must release this allocation.
     paintsWhenHidden:     bool     // Whether a transition keeps this logically hidden subtree in the paint order.
     paintsBehindSiblings: bool     // Whether the hidden subtree is the outgoing page behind its replacement.
@@ -764,6 +766,7 @@ impl Wnd
 
         if .parent and not .parent.isPendingDestroy
         {
+            .parent.invalidateLayout()
             .parent.applyLayout()
         }
     }
@@ -786,6 +789,7 @@ impl Wnd
         .releaseFocus()
         .wndFlags.add(.Hidden)
         .isPendingDestroy = true
+        .hiddenAtPaint    = srfn.completePaints
 
         // A streaming view can still own a short-period timer while it is replaced; retire those
         // timers now, while leaving posted commands and routing registration alive until the end
@@ -1018,6 +1022,31 @@ impl Wnd
         {
             .style.compute(me, ref srf.app.style)
         }
+    }
+
+    // Resolves the pending styles of this window and of its visible descendants.
+    //
+    // A style resolved by the paint pass itself resizes and invalidates windows that are being
+    // painted, and the surface then paints a second time.
+    internal mtd settleStyles()
+    {
+        .computeStyle()
+        for i in .children.count
+        {
+            // A theme event may destroy or add children.
+            if i >= .children.count
+            {
+                break
+            }
+
+            let child = .children[i]
+            if not child.isPendingDestroy and not child.wndFlags.has(.Hidden)
+            {
+                child.settleStyles()
+            }
+        }
+
+        .style.dirty = false
     }
 
     // Paints this window and its visible descendants into `bc` in z-order.
@@ -1362,7 +1391,11 @@ impl Wnd
     // A containing editor frame can draw the indicator beyond the recipient's own paint extent.
     internal mtd invalidateFocusDecoration()
     {
-        .invalidate()
+        if not .wndFlags.has(.NoFocusPaint)
+        {
+            .invalidate()
+        }
+
         var ancestor = .parent
         while ancestor
         {
@@ -1987,11 +2020,19 @@ impl Wnd
             child.surface?.app.clearWndInputState(child)
         }
 
+        // A surface laid out and painted whole since the child started to go keeps nothing of it.
+        let srfn    = .surface
+        let cleared = child.isPendingDestroy and srfn and srfn.completePaints != child.hiddenAtPaint
+
         .children.removeAtOrdered(idx)
         child.parent = null
         child.assignSurface(null)
-        .invalidateLayout()
-        .invalidate()
+        if not cleared
+        {
+            .invalidateLayout()
+            .invalidate()
+        }
+
         return true
     }
 

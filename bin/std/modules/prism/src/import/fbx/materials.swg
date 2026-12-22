@@ -176,6 +176,25 @@ impl MaterialLibrary
         return source.texCoordSet(entry.sets[cast(u32, TextureSlot.Normal)])
     }
 
+    // Guesses whether `object` turns a texture along tangents, without reading any image.
+    mtd const mayReadTangents(object: u32)->bool
+    {
+        if let known = .lookup.tryFind(object)
+        {
+            return .entries[known.value].textured.readsTangentFrame()
+        }
+
+        for link in .graph.childrenOf(object) where .graph.objects[link.object].kind == .Texture
+        {
+            if Utf8.contains(link.property, "ormal") or Utf8.contains(link.property, "ump")
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     // Returns the scene material for `object` on a mesh of `source`.
     mtd resolve(object: u32, source: *const GeometrySource)->u32
     {

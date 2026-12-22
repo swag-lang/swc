@@ -334,3 +334,108 @@ func testPopulate(capture: *Capture)
     f.editView.endTextEdit(keep: false)
     Swag.require(textCache.dirty and not shape.dirty)
 }
+
+// Drawing a large mark bakes its shadow at a small size on every move. The release brings the full
+// mask back, and a mark whose full mask is already small has it from the start.
+#test
+{
+    var f: HeadlessFixture
+    f.setup(1300, 900)
+    defer f.shutdown()
+    f.capture.width, f.capture.widthOrg   = 1000
+    f.capture.height, f.capture.heightOrg = 600
+    f.capture.backImg = Image.create(1000, 600, .BGRA8)
+    f.capture.backImg.fill(Argb.White)
+    f.capture.dirtyBackImg = true
+    f.main.mdlFormShape.paintShadow = true
+    f.main.editMode        = .Shape
+    f.editView.setZoom(1)
+    f.gui.fireTimer(f.editView.zoomTimer)
+
+    for large in [false, true]
+    {
+        let start = f.imagePoint({40, large ? 260.0 : 30.0})
+        let end   = f.imagePoint(large ? Math.Point{940, 560} : {200, 150})
+        f.gui.moveMouse(start)
+        f.gui.mouseDown(start)
+        f.gui.moveMouse(end)
+        Swag.require(f.capture.mouseMode == .Creating)
+        var drawn = f.gui.render(f.main)
+
+        let cache  = unwrap f.capture.findFormCache(f.capture.forms.back())
+        let moving = cache.shadow.contentTarget!.colorBuffer.handle
+        Swag.require(cache.shadow.contentTarget.colorBuffer.width <= GestureFormShadowDim)
+        Swag.require(cache.shadowDraft == large)
+        f.gui.paint(f.main)
+        Swag.require(cache.shadow.contentTarget.colorBuffer.handle == moving)
+
+        f.gui.mouseUp(end)
+        f.capture.selection.clear()
+        f.gui.moveMouse({2, 2})
+        var rest = f.gui.render(f.main)
+        Swag.require(not cache.shadowDraft)
+        Swag.require(not large or cache.shadow.contentTarget.colorBuffer.width > 900)
+
+        f.capture.invalidateAllFormCaches()
+        var fresh = f.gui.render(f.main)
+        Pixel.Testing.assertImagesNear(ref fresh, ref rest, "paintcache.gesture.rest", CrossBakeTolerance)
+
+        // The smaller mask of the gesture stays close to the one at rest. A gesture that ends
+        // without a last change of the form still brings the full mask back.
+        f.capture.interactiveMove = true
+        f.capture.invalidateAllFormCaches()
+        drawn = f.gui.render(f.main)
+        Pixel.Testing.assertImagesNear(ref fresh, ref drawn, "paintcache.gesture.moving", {maxChannelDelta: 20})
+        f.capture.endInteractiveMove()
+        rest = f.gui.render(f.main)
+        Pixel.Testing.assertImagesNear(ref fresh, ref rest, "paintcache.gesture.ended", CrossBakeTolerance)
+    }
+}
+
+// Turning a mark, undoing the turn and resetting it all draw the retained layers at another angle.
+#test
+{
+    var f: HeadlessFixture
+    f.setup(520, 380)
+    defer f.shutdown()
+    testPopulate(f.capture)
+    f.gui.paint(f.main)
+
+    let text   = f.capture.forms[4]
+    let cache  = unwrap f.capture.findFormCache(text)
+    let layer  = cache.layer.contentTarget!.colorBuffer.handle
+    let shadow = cache.shadow.contentTarget!.colorBuffer.handle
+    f.capture.selection.add(4)
+
+    let turn = f.capture.newUndo(.SetTypedValue)
+    turn.valU32 = cast #bit (u32, 30.0_f32)
+    turn.valRef = unwrap Reflection.findField(BaseForm, #nameof(BaseForm.rotate))
+    f.capture.pushUndo(turn)
+
+    for step in 4
+    {
+        switch step
+        {
+        case 1:  f.capture.undo()
+        case 2:  f.capture.redo()
+        case 3:  f.capture.pushUndo(f.capture.newUndo(.ResetRotation))
+        default: break
+        }
+
+        let base: *BaseForm = text
+        Swag.require(base.rotate == (step == 0 or step == 2 ? 30.0 : 0.0))
+        var turned = f.gui.render(f.main)
+        Swag.require(cache.layer.contentTarget.colorBuffer.handle == layer and
+                     cache.shadow.contentTarget.colorBuffer.handle == shadow)
+
+        // The comparison bakes new layers, so it ends the scenario of the retained ones.
+        if step == 3
+        {
+            f.capture.undo()
+            turned = f.gui.render(f.main)
+            f.capture.invalidateAllFormCaches()
+            var fresh = f.gui.render(f.main)
+            Pixel.Testing.assertImagesNear(ref fresh, ref turned, "paintcache.turned", CrossBakeTolerance)
+        }
+    }
+}

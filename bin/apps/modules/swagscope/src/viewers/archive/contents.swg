@@ -3,9 +3,6 @@
 
 using Core
 
-// The container number of a member that a reader takes out of a document rather than an archive.
-const ContentsContainer = 6_u8
-
 // Pages searched for a picture before deciding whether a document offers its contents.
 const ContentsProbePages = 48_u64
 
@@ -38,24 +35,29 @@ private struct ContentsFormat
 
 private const ContentsFormats: [14] ContentsFormat = [
     {.Executable, ".exe;.dll;.sys;.ocx;.cpl;.scr;.mui;.efi;.drv;.ax;.mun"},
-    {.Chunks, ".scc"},
-    {.Message, ".eml;.msg;.tnef"},
-    {.Compound, ".doc;.dot;.xls;.xlt;.ppt;.pps;.pot;.msi;.msp;.msm;.mst"},
-    {.Pdf, ".pdf"},
-    {.Rtf, ".rtf"},
-    {.Notebook, ".ipynb"},
-    {.Markup, ".html;.htm;.xhtml;.svg;.css;.md;.markdown"},
-    {.Audio, ".mp3;.flac;.ogg;.oga;.opus"},
-    {.Mp4, ".m4a;.m4b;.mp4;.m4v;.mov"},
-    {.Matroska, ".mkv;.mka;.mk3d;.webm"},
-    {.Gltf, ".glb;.gltf;.vrm"},
-    {.Fbx, ".fbx"},
-    {.Package, ".docx;.docm;.dotx;.xlsx;.xlsm;.xltx;.pptx;.pptm;.ppsx;.potx;.odt;.ods;.odp;.odg;.epub;.cbz;.cbr;.cb7;.usdz;.3mf;.vsdx;.xps;.oxps"},
-]
+    {.Chunks,     ".scc"},
+    {.Message,    ".eml;.msg;.tnef"},
+    {.Compound,   ".doc;.dot;.xls;.xlt;.ppt;.pps;.pot;.msi;.msp;.msm;.mst"},
+    {.Pdf,        ".pdf"},
+    {.Rtf,        ".rtf"},
+    {.Notebook,   ".ipynb"},
+    {.Markup,     ".html;.htm;.xhtml;.svg;.css;.md;.markdown"},
+    {.Audio,      ".mp3;.flac;.ogg;.oga;.opus"},
+    {.Mp4,        ".m4a;.m4b;.mp4;.m4v;.mov"},
+    {.Matroska,   ".mkv;.mka;.mk3d;.webm"},
+    {.Gltf,       ".glb;.gltf;.vrm"},
+    {.Fbx,        ".fbx"},
+    {.Package,    ".docx;.docm;.dotx;.xlsx;.xlsm;.xltx;.pptx;.pptm;.ppsx;.potx;.odt;.ods;.odp;.odg;.epub;.cbz;.cbr;.cb7;.usdz;.3mf;.vsdx;.xps;.oxps"}]
 
 // Returns what `path` can hold, from its name alone: menus ask before any byte is read.
 func contentsKind(path: string)->ContentsKind
 {
+    // A window without a file asks too.
+    if not path.count
+    {
+        return .None
+    }
+
     let name = Path.fileName(path) orelse path
     if Utf8.compare(name, "winmail.dat", .Latin1NoCase) == 0
     {
@@ -102,12 +104,12 @@ enum ContentsPass
 struct ContentsCollector
 {
     pass:    ContentsPass
-    wanted:  u64                   // Position of the member to read.
-    locator: u64                   // The locator that member was listed with.
-    count:   u64                   // Members met so far.
+    wanted:  u64     // Position of the member to read.
+    locator: u64     // The locator that member was listed with.
+    count:   u64     // Members met so far.
     found:   bool
     entries: Array!{ZipEntry}
-    names:   HashSet!{String}      // Lowercase names already given.
+    names:   HashSet!{String}     // Lowercase names already given.
     bytes:   Array!{u8}
 }
 
@@ -134,7 +136,7 @@ impl ContentsCollector
         case .List:
             var entry: ZipEntry
             entry.path             = .uniqueName(name)
-            entry.container        = ContentsContainer
+            entry.container        = .Document
             entry.localOffset      = position
             entry.dataOffset       = locator
             entry.uncompressedSize = size
@@ -163,7 +165,7 @@ impl ContentsCollector
     {
         let clean = Viewers.PdfDocument.safeComponentName(name, "content.bin")
         var result: #returntype = clean
-        var copy = 1_u32
+        var copy  = 1_u32
         while .names.contains(result.toLower())
         {
             copy += 1
@@ -182,19 +184,19 @@ private func collectContents(path: string, kind: ContentsKind, collector: *Conte
 {
     switch kind
     {
-    case .Executable: try collectExecutable(path, collector)
-    case .Chunks:     try collectChunks(path, collector)
-    case .Message:    try collectMessage(path, collector)
-    case .Compound:   try collectCompound(path, collector)
-    case .Pdf:        try collectPdf(path, collector)
-    case .Rtf:        try collectRtf(path, collector)
-    case .Notebook:   try collectNotebook(path, collector)
-    case .Markup:     try collectMarkup(path, collector)
-    case .Audio:      collectAudio(path, collector)
-    case .Mp4:        try collectMp4(path, collector)
-    case .Matroska:   try collectMatroska(path, collector)
-    case .Gltf:       try collectGltf(path, collector)
-    case .Fbx:        try collectFbx(path, collector)
+    case .Executable:     try collectExecutable(path, collector)
+    case .Chunks:         try collectChunks(path, collector)
+    case .Message:        try collectMessage(path, collector)
+    case .Compound:       try collectCompound(path, collector)
+    case .Pdf:            try collectPdf(path, collector)
+    case .Rtf:            try collectRtf(path, collector)
+    case .Notebook:       try collectNotebook(path, collector)
+    case .Markup:         try collectMarkup(path, collector)
+    case .Audio:          collectAudio(path, collector)
+    case .Mp4:            try collectMp4(path, collector)
+    case .Matroska:       try collectMatroska(path, collector)
+    case .Gltf:           try collectGltf(path, collector)
+    case .Fbx:            try collectFbx(path, collector)
     case .Package, .None: break
     }
 }
@@ -327,7 +329,9 @@ func readContentsNumber(bytes: [..] const u8, at, count: u64, bigEndian = false)
 
 // Returns whether `text` stands at `at`.
 func contentsMatch(bytes: [..] const u8, at: u64, text: string)->bool =>
-    at <= bytes.count and text.count <= bytes.count - at and Slice.equals(bytes[at until at + text.count], cast([..] const u8, text))
+    at <= bytes.count and
+    text.count <= bytes.count - at and
+    Slice.equals(bytes[at until at + text.count], cast([..] const u8, text))
 
 // The extension a text calls for: a signature, or a media type.
 struct ContentsLabel
@@ -337,25 +341,24 @@ struct ContentsLabel
 }
 
 private const ContentsSignatures: [18] ContentsLabel = [
-    {"GIF8", ".gif"},
-    {"%PDF-", ".pdf"},
-    {"PK\x03\x04", ".zip"},
-    {"MSCF", ".cab"},
-    {"Rar!", ".rar"},
-    {"OggS", ".ogg"},
-    {"ID3", ".mp3"},
-    {"fLaC", ".flac"},
-    {"OTTO", ".otf"},
-    {"<?xml", ".xml"},
-    {"<svg", ".svg"},
+    {"GIF8",           ".gif"},
+    {"%PDF-",          ".pdf"},
+    {"PK\x03\x04",     ".zip"},
+    {"MSCF",           ".cab"},
+    {"Rar!",           ".rar"},
+    {"OggS",           ".ogg"},
+    {"ID3",            ".mp3"},
+    {"fLaC",           ".flac"},
+    {"OTTO",           ".otf"},
+    {"<?xml",          ".xml"},
+    {"<svg",           ".svg"},
     {"<!DOCTYPE html", ".html"},
-    {"<html", ".html"},
-    {"II*\0", ".tif"},
-    {"MM\0*", ".tif"},
-    {"wOFF", ".woff"},
-    {"\0asm", ".wasm"},
-    {"glTF", ".glb"},
-]
+    {"<html",          ".html"},
+    {"II*\0",          ".tif"},
+    {"MM\0*",          ".tif"},
+    {"wOFF",           ".woff"},
+    {"\0asm",          ".wasm"},
+    {"glTF",           ".glb"}]
 
 // Returns the extension the first bytes of a member call for, or `fallback` when they do not tell.
 func contentsExtension(bytes: [..] const u8, fallback = ".bin")->string
@@ -391,7 +394,9 @@ func contentsExtension(bytes: [..] const u8, fallback = ".bin")->string
         }
     }
 
-    if contentsMatch(bytes, 0, "BM") and readContentsNumber(bytes, 2, 4) >= bytes.count and readContentsNumber(bytes, 6, 4) == 0
+    if contentsMatch(bytes, 0, "BM") and
+       readContentsNumber(bytes, 2, 4) >= bytes.count and
+       readContentsNumber(bytes, 6, 4) == 0
     {
         return ".bmp"
     }
@@ -409,7 +414,11 @@ func contentsExtension(bytes: [..] const u8, fallback = ".bin")->string
     }
 
     let icon = readContentsNumber(bytes, 0, 4)
-    if (icon == 0x10000 or icon == 0x20000) and bytes.count > 22 and bytes[4] > 0 and bytes[5] == 0 and readContentsNumber(bytes, 9, 1) == 0
+    if (icon == 0x10000 or icon == 0x20000) and
+       bytes.count > 22 and
+       bytes[4] > 0 and
+       bytes[5] == 0 and
+       readContentsNumber(bytes, 9, 1) == 0
     {
         return icon == 0x10000 ? ".ico" : ".cur"
     }

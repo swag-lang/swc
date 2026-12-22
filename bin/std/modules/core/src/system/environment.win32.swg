@@ -31,55 +31,38 @@ public func getSpecialDirectory(what: SpecialDirectory)->String
 // Returns an empty string when the directory cannot be resolved.
 public func realSpecialDirectory(what: SpecialDirectory)->String
 {
-    if what == SpecialDirectory.Downloads
-    {
-        return downloadsDirectory()
-    }
+    var path:   [MAX_PATH] u8
+    var folder: s32
 
-    if what == SpecialDirectory.Temp
+    switch #complete what
     {
-        var a: [MAX_PATH] u8
-        let len = catch GetTempPathA(MAX_PATH, ref a[0]) { return "" }
-        if len >= MAX_PATH
+    case .Temp: let count = catch GetTempPathA(MAX_PATH, path.buffer) { return "" }
+        if count >= MAX_PATH
         {
             return ""
         }
 
-        var result: #returntype = cast(string, a[until len])
+        var result: #returntype = cast(string, path[until count])
         Path.normalize(ref result)
         return result
+
+    case .Downloads:      return downloadsDirectory()
+    case .Font:           folder = CSIDL_FONTS
+    case .Desktop:        folder = CSIDL_DESKTOP
+    case .CommonAppData:  folder = CSIDL_COMMON_APPDATA
+    case .CommonPictures: folder = CSIDL_COMMON_PICTURES
+    case .CommonVideos:   folder = CSIDL_COMMON_VIDEO
+    case .CommonMusic:    folder = CSIDL_COMMON_MUSIC
+    case .UserAppData:    folder = CSIDL_APPDATA
+    case .UserDocuments:  folder = CSIDL_MYDOCUMENTS
+    case .UserPictures:   folder = CSIDL_MYPICTURES
+    case .UserVideos:     folder = CSIDL_MYVIDEO
+    case .UserMusic:      folder = CSIDL_MYMUSIC
     }
 
-    var a: [MAX_PATH] u8
-    var v: s32
-
-    switch #complete what
-    {
-    case .Temp:           unreachable
-    case .Font:           v = CSIDL_FONTS
-    case .Desktop:        v = CSIDL_DESKTOP
-    case .Downloads:      unreachable
-    case .CommonAppData:  v = CSIDL_COMMON_APPDATA
-    case .CommonPictures: v = CSIDL_COMMON_PICTURES
-    case .CommonVideos:   v = CSIDL_COMMON_VIDEO
-    case .CommonMusic:    v = CSIDL_COMMON_MUSIC
-    case .UserAppData:    v = CSIDL_APPDATA
-    case .UserDocuments:  v = CSIDL_MYDOCUMENTS
-    case .UserPictures:   v = CSIDL_MYPICTURES
-    case .UserVideos:     v = CSIDL_MYVIDEO
-    case .UserMusic:      v = CSIDL_MYMUSIC
-    }
-
-    var result:     #returntype
-    var errOutcome: Swag.Error
-    catch Win32.SHGetSpecialFolderPathA(null, ref a[0], v, FALSE) into errOutcome
-    let err = errOutcome.value()
-    if err == null
-    {
-        result = cast(string, Swag.makeSlice(ref a[0], cast(cstring, ref a[0]).count))
-        Path.normalize(ref result)
-    }
-
+    catch Win32.SHGetSpecialFolderPathA(null, path.buffer, folder, FALSE) { return "" }
+    var result: #returntype = cast(string, Swag.makeSlice(path.buffer, cast(cstring, path.buffer).count))
+    Path.normalize(ref result)
     return result
 }
 
@@ -92,34 +75,32 @@ private func downloadsDirectory()->String
         return ""
     }
 
-    if initResult >= 0
+    defer
     {
-        defer Win32.CoUninitialize()
+        if initResult >= 0
+        {
+            Win32.CoUninitialize()
+        }
     }
 
+    // The shell may allocate the path even when it reports a failure.
     var nativePath: maybe LPWSTR
     var folderId = Win32.FOLDERID_Downloads
-    let result   = Win32.SHGetKnownFolderPath(ref folderId, 0, null, ref nativePath)
-    if nativePath
-    {
-        defer Win32.CoTaskMemFree(cast(maybe *void, nativePath))
-    }
-
-    if result != Win32.S_OK or not nativePath
+    let status   = Win32.SHGetKnownFolderPath(ref folderId, 0, null, ref nativePath)
+    defer Win32.CoTaskMemFree(cast(maybe *void, nativePath))
+    if status != Win32.S_OK or not nativePath
     {
         return ""
     }
 
-    let pathBuffer = nativePath
-    var pathLength = 0_u64
-    while pathBuffer[pathLength] != 0
-    {
-        pathLength += 1
-    }
+    var result = Utf8.fromUtf16(Swag.makeSlice(nativePath, Utf16.lengthZeroTerminated(nativePath)))
+    Path.normalize(ref result)
+    return result
+}
 
-    var path = Utf8.fromUtf16(Swag.makeSlice(pathBuffer, pathLength))
-    Path.normalize(ref path)
-    return path
+private func rectangleOf(rect: RECT)->Math.Rectangle
+{
+    return {rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top}
 }
 
 // Returns snapshots of all active display monitors, ordered from left to right.
@@ -148,31 +129,18 @@ public func getMonitors()->Array!{Monitor}
         var m: Monitor
         let ptr = cast(*Array!{Monitor}, cast #bit (u64, lParam))
 
-        m.bounds.x      = mi.rcMonitor.left
-        m.bounds.y      = mi.rcMonitor.top
-        m.bounds.width  = mi.rcMonitor.right - mi.rcMonitor.left
-        m.bounds.height = mi.rcMonitor.bottom - mi.rcMonitor.top
+        m.bounds = rectangleOf(mi.rcMonitor)
 
-        m.workArea.x      = mi.rcWork.left
-        m.workArea.y      = mi.rcWork.top
-        m.workArea.width  = mi.rcWork.right - mi.rcWork.left
-        m.workArea.height = mi.rcWork.bottom - mi.rcWork.top
+        m.workArea = rectangleOf(mi.rcWork)
 
         let last = Win32.SetThreadDpiAwarenessContext(Win32.DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE)
         defer discard Win32.SetThreadDpiAwarenessContext(last)
         catch GetMonitorInfoA(hMonitor, ref mi)
 
-        m.scaleFactor = cast(f32, mi.rcMonitor.right - mi.rcMonitor.left) / cast(f32, m.bounds.width)
+        m.physicalBounds = rectangleOf(mi.rcMonitor)
 
-        m.physicalBounds.x      = mi.rcMonitor.left
-        m.physicalBounds.y      = mi.rcMonitor.top
-        m.physicalBounds.width  = mi.rcMonitor.right - mi.rcMonitor.left
-        m.physicalBounds.height = mi.rcMonitor.bottom - mi.rcMonitor.top
-
-        m.physicalWorkArea.x      = mi.rcWork.left
-        m.physicalWorkArea.y      = mi.rcWork.top
-        m.physicalWorkArea.width  = mi.rcWork.right - mi.rcWork.left
-        m.physicalWorkArea.height = mi.rcWork.bottom - mi.rcWork.top
+        m.physicalWorkArea = rectangleOf(mi.rcWork)
+        m.scaleFactor      = m.physicalBounds.width / m.bounds.width
 
         ptr.add(m)
         return TRUE
@@ -184,27 +152,25 @@ public func getMonitors()->Array!{Monitor}
     return result
 }
 
+// Asks the shell to open `target` with `parameters` and returns whether it accepted the request.
+//
+// The wide call keeps text outside ASCII intact.
+private func shellExecute(target: string, parameters = "")->bool
+{
+    let nativeTarget     = Utf16.toZeroTerminated(target)
+    let nativeParameters = Utf16.toZeroTerminated(parameters)
+    discard catch ShellExecuteW(null, null, nativeTarget.buffer, nativeParameters.buffer, null, SW_SHOW) { return false }
+    return true
+}
+
 // Opens the platform file explorer with `path` selected and returns whether the shell accepted the request.
 //
 // Paths containing a zero byte are refused because Windows paths are zero-terminated.
 #[Swag.Discardable]
 public func showInFileExplorer(path: string)->bool
 {
-    if Utf8.contains(cast([..] const u8, path), 0_u8)
-    {
-        return false
-    }
-
-    var x: String = path
-    x.replace("/", "\\")
-    x = Format.toString("/select,\"%\"", x)
-
-    let explorer = Utf16.toZeroTerminated("explorer.exe")
-    let params   = Utf16.toZeroTerminated(x)
-    var errOutcome: Swag.Error
-    discard catch ShellExecuteW(null, null, explorer.buffer, params.buffer, null, SW_SHOW) into errOutcome
-    let err = errOutcome.value()
-    return err == null
+    return not hasZeroByte(path) and
+           shellExecute("explorer.exe", Format.toString("/select,\"%\"", nativePath(path)))
 }
 
 // Asks the platform to let the user pick which application opens `path`.
@@ -217,25 +183,11 @@ public func showInFileExplorer(path: string)->bool
 #[Swag.Discardable]
 public func openFileWith(path: string)->bool
 {
-    if Utf8.contains(cast([..] const u8, path), 0_u8)
-    {
-        return false
-    }
-
-    var x: String = path
-    x.replace("/", "\\")
-
     // The chooser is a shell entry point rather than an executable, and everything after the
     // entry-point name is one single argument: the path needs no quoting, and quoting it would
     // become part of the name the chooser looks for.
-    x = Format.toString("shell32.dll,OpenAs_RunDLL %", x)
-
-    let host   = Utf16.toZeroTerminated("rundll32.exe")
-    let params = Utf16.toZeroTerminated(x)
-    var errOutcome: Swag.Error
-    discard catch ShellExecuteW(null, null, host.buffer, params.buffer, null, SW_SHOW) into errOutcome
-    let err = errOutcome.value()
-    return err == null
+    return not hasZeroByte(path) and
+           shellExecute("rundll32.exe", Format.toString("shell32.dll,OpenAs_RunDLL %", nativePath(path)))
 }
 
 // Opens `path` with its system-default application.
@@ -247,19 +199,7 @@ public func openFileWith(path: string)->bool
 #[Swag.Discardable]
 public func openFile(path: string)->bool
 {
-    if Utf8.contains(cast([..] const u8, path), 0_u8)
-    {
-        return false
-    }
-
-    var normalized = String.from(path)
-    normalized.replace("/", "\\")
-
-    let file = Utf16.toZeroTerminated(normalized.toString())
-    var errOutcome: Swag.Error
-    discard catch ShellExecuteW(null, null, file.buffer, null, null, SW_SHOW) into errOutcome
-    let err = errOutcome.value()
-    return err == null
+    return not hasZeroByte(path) and shellExecute(nativePath(path))
 }
 
 // Opens `url` with the system's default handler and returns whether the system accepted it.
@@ -270,17 +210,7 @@ public func openFile(path: string)->bool
 #[Swag.Discardable]
 public func openUrl(url: string)->bool
 {
-    if not isWebUrl(url)
-    {
-        return false
-    }
-
-    // A 'string' view has no terminator of its own, and the wide call keeps non-ASCII URLs intact.
-    let wideUrl = Utf16.toZeroTerminated(url)
-    var errOutcome: Swag.Error
-    discard catch ShellExecuteW(null, null, wideUrl.buffer, null, null, SW_SHOW) into errOutcome
-    let err = errOutcome.value()
-    return err == null
+    return isWebUrl(url) and shellExecute(url)
 }
 
 // Returns one virtual-desktop metric in physical pixels.
@@ -328,57 +258,12 @@ public func registerApplication(appName, appFriendly: string)
         return
     }
 
-    // The registry reads zero-terminated text, which a 'string' view does not guarantee.
-    let friendly = String.from(appFriendly)
-    var hKey: HKEY
-
-    let commandKey = Format.toString("Software\\Classes\\Applications\\%", appName)
-    if RegCreateKeyExA(HKEY_CURRENT_USER,
-                       commandKey.buffer,
-                       0,
-                       null,
-                       0,
-                       KEY_SET_VALUE,
-                       null,
-                       ref hKey,
-                       null) == ERROR_SUCCESS
-    {
-        RegSetValueExA(hKey, null, 0, REG_SZ, friendly.buffer, cast(u32, (friendly.length + 1)))
-        RegSetValueExA(hKey, ("FriendlyAppName").buffer, 0, REG_SZ, friendly.buffer, cast(u32, (friendly.length + 1)))
-        RegCloseKey(hKey)
-    }
-
-    // Register the application properly
-    if RegCreateKeyExA(HKEY_CURRENT_USER,
-                       ("Software\\RegisteredApplications").buffer,
-                       0,
-                       null,
-                       0,
-                       KEY_SET_VALUE,
-                       null,
-                       ref hKey,
-                       null) == ERROR_SUCCESS
-    {
-        let capabilitiesPath = Format.toString("Software\\Classes\\Applications\\%\\Capabilities", appName)
-        RegSetValueExA(hKey, friendly.buffer, 0, REG_SZ, capabilitiesPath.buffer, cast(u32, (capabilitiesPath.length + 1)))
-        RegCloseKey(hKey)
-    }
-
-    // Create capabilities key
-    let capKey = Format.toString("Software\\Classes\\Applications\\%\\Capabilities", appName)
-    if RegCreateKeyExA(HKEY_CURRENT_USER,
-                       capKey.buffer,
-                       0,
-                       null,
-                       0,
-                       KEY_SET_VALUE,
-                       null,
-                       ref hKey,
-                       null) == ERROR_SUCCESS
-    {
-        RegSetValueExA(hKey, ("ApplicationName").buffer, 0, REG_SZ, friendly.buffer, cast(u32, (friendly.length + 1)))
-        RegCloseKey(hKey)
-    }
+    let classKey        = Format.toString("Software\\Classes\\Applications\\%", appName)
+    let capabilitiesKey = Format.toString("%\\Capabilities", classKey)
+    writeUserString(classKey, "", appFriendly)
+    writeUserString(classKey, "FriendlyAppName", appFriendly)
+    writeUserString("Software\\RegisteredApplications", appFriendly, capabilitiesKey)
+    writeUserString(capabilitiesKey, "ApplicationName", appFriendly)
 }
 
 // Offers `appName` in the shell's *Open with* list for `extension`, for the current user, and returns whether every registry write succeeded.
@@ -395,78 +280,11 @@ public func associateFileExtension(extension, appName, appPath: string)->bool
         return false
     }
 
-    var hKey: HKEY
-
-    let extKey = Format.toString("Software\\Classes\\%\\OpenWithProgids", extension)
-    if RegCreateKeyExA(HKEY_CURRENT_USER,
-                       extKey.buffer,
-                       0,
-                       null,
-                       0,
-                       KEY_SET_VALUE,
-                       null,
-                       ref hKey,
-                       null) != ERROR_SUCCESS
-    {
-        return false
-    }
-
-    let valApp = Format.toString("%", appName)
-    if RegSetValueExA(hKey, null, 0, REG_SZ, valApp.buffer, cast(u32, (valApp.length + 1))) != ERROR_SUCCESS
-    {
-        RegCloseKey(hKey)
-        return false
-    }
-
-    RegCloseKey(hKey)
-
-    let supportedTypes = Format.toString("Software\\Classes\\Applications\\%\\SupportedTypes", appName)
-    if RegCreateKeyExA(HKEY_CURRENT_USER,
-                       supportedTypes.buffer,
-                       0,
-                       null,
-                       0,
-                       KEY_SET_VALUE,
-                       null,
-                       ref hKey,
-                       null) != ERROR_SUCCESS
-    {
-        return false
-    }
-
-    let extensionName = String.from(extension)
-    if RegSetValueExA(hKey, extensionName.buffer, 0, REG_SZ, null, 0) != ERROR_SUCCESS
-    {
-        RegCloseKey(hKey)
-        return false
-    }
-
-    RegCloseKey(hKey)
-
-    let commandKey = Format.toString("Software\\Classes\\Applications\\%\\shell\\open\\command", appName)
-    if RegCreateKeyExA(HKEY_CURRENT_USER,
-                       commandKey.buffer,
-                       0,
-                       null,
-                       0,
-                       KEY_SET_VALUE,
-                       null,
-                       ref hKey,
-                       null) != ERROR_SUCCESS
-    {
-        return false
-    }
-
-    var command = Format.toString("\"%\" \"%%1\"", appPath)
-    command.replace("/", "\\")
-    if RegSetValueExA(hKey, null, 0, REG_SZ, command.buffer, cast(u32, (command.length + 1))) != ERROR_SUCCESS
-    {
-        RegCloseKey(hKey)
-        return false
-    }
-
-    RegCloseKey(hKey)
-    return true
+    let classKey = Format.toString("Software\\Classes\\Applications\\%", appName)
+    let command  = Format.toString("\"%\" \"%%1\"", nativePath(appPath))
+    return writeUserString(Format.toString("Software\\Classes\\%\\OpenWithProgids", extension), "", appName) and
+           writeUserString(Format.toString("%\\SupportedTypes", classKey), extension, "") and
+           writeUserString(Format.toString("%\\shell\\open\\command", classKey), "", command)
 }
 
 // Makes `appPath` the program the shell runs for `extension`, for the current user.
@@ -495,37 +313,18 @@ public func claimFileExtension(extension, progId, description, appPath: string)-
         return false
     }
 
-    var native = String.from(appPath)
-    native.replace("/", "\\")
-
-    let progIdKey = Format.toString("Software\\Classes\\%", progId)
-    if not writeUserClassString(progIdKey, "", description)
+    let native   = nativePath(appPath)
+    let classKey = Format.toString("Software\\Classes\\%", progId)
+    let claimed  = writeUserString(classKey, "", description) and
+                   writeUserString(Format.toString("%\\DefaultIcon", classKey), "", Format.toString("%,0", native)) and
+                   writeUserString(Format.toString("%\\shell\\open\\command", classKey), "", Format.toString("\"%\" \"%%1\" %%*", native)) and
+                   writeUserString(Format.toString("Software\\Classes\\%", extension), "", progId)
+    if claimed
     {
-        return false
+        SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, null, null)
     }
 
-    let iconKey  = Format.toString("Software\\Classes\\%\\DefaultIcon", progId)
-    let iconPath = Format.toString("%,0", native)
-    if not writeUserClassString(iconKey, "", iconPath)
-    {
-        return false
-    }
-
-    let commandKey = Format.toString("Software\\Classes\\%\\shell\\open\\command", progId)
-    let command    = Format.toString("\"%\" \"%%1\" %%*", native)
-    if not writeUserClassString(commandKey, "", command)
-    {
-        return false
-    }
-
-    let extensionKey = Format.toString("Software\\Classes\\%", extension)
-    if not writeUserClassString(extensionKey, "", progId)
-    {
-        return false
-    }
-
-    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, null, null)
-    return true
+    return claimed
 }
 
 // Writes one string under `HKEY_CURRENT_USER\<keyPath>`, creating the key when it is missing.
@@ -533,7 +332,8 @@ public func claimFileExtension(extension, progId, description, appPath: string)-
 // An empty `valueName` writes the key's default value, which is where the shell reads a class
 // name, an icon and a command line. The value is written as UTF-16, so a path that leaves the
 // ASCII range survives the round trip.
-private func writeUserClassString(keyPath: string, valueName: string, value: string)->bool
+#[Swag.Discardable]
+private func writeUserString(keyPath, valueName, value: string)->bool
 {
     let nativeKey = Utf16.toZeroTerminated(keyPath)
 
@@ -716,7 +516,6 @@ private func envWindowProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM
     let window = getWindowFromHandle(hWnd)
     if window
     {
-        let safeWindow = window
         switch msg
         {
         case WM_CLOSE:
@@ -724,7 +523,7 @@ private func envWindowProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM
             let onCloseRequest = window.callbacks.onCloseRequest
             if onCloseRequest
             {
-                onCloseRequest(safeWindow)
+                onCloseRequest(window)
             }
 
             // The callback may move or destroy its owner. Only the captured policy remains.
@@ -741,7 +540,7 @@ private func envWindowProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM
             let onPaint = window.callbacks.onPaint
             if onPaint
             {
-                onPaint(safeWindow)
+                onPaint(window)
             }
 
             EndPaint(hWnd, ref ps)
@@ -752,7 +551,7 @@ private func envWindowProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM
              WM_XBUTTONUP, WM_MOUSEWHEEL, WM_MOUSEHWHEEL:
             if window.callbacks.onPointer
             {
-                dispatchPointer(safeWindow, hWnd, msg, wParam, lParam)
+                dispatchPointer(window, hWnd, msg, wParam, lParam)
                 return msg == WM_XBUTTONDOWN or msg == WM_XBUTTONUP ? 1 : 0
             }
 
@@ -760,7 +559,7 @@ private func envWindowProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM
             let onFocus = window.callbacks.onFocus
             if onFocus
             {
-                onFocus(safeWindow, msg == WM_SETFOCUS)
+                onFocus(window, msg == WM_SETFOCUS)
             }
 
             return 0
@@ -769,7 +568,7 @@ private func envWindowProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM
             let onResize = window.callbacks.onResize
             if onResize
             {
-                onResize(safeWindow, LOWORD(lParam), HIWORD(lParam))
+                onResize(window, LOWORD(lParam), HIWORD(lParam))
             }
 
             return 0
@@ -818,8 +617,7 @@ impl Window
 
 internal func createWindowNative(result: *Window, options: WindowOptions) fail
 {
-    if Utf8.contains(cast([..] const u8, options.identifier), 0_u8) or
-       Utf8.contains(cast([..] const u8, options.title), 0_u8)
+    if hasZeroByte(options.identifier) or hasZeroByte(options.title)
     {
         fail Errors.BadParameterError{"window identifier and title cannot contain a zero byte"}
     }

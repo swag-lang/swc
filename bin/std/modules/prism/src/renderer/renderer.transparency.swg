@@ -20,7 +20,7 @@ internal impl Renderer
             let index   = key & DrawIndexMask
             let shader  = .pipelines.key(.drawPipelines[index].shading)
             let gpu     = ref .primitives[.drawItems[index].primitive]
-            let capture = try .pipelineFor(gpu, .AlphaCapture, shader.has(ShaderKey.MirroredBit), shader.has(ShaderKey.DeformedBit))
+            let capture = try .pipelineFor(gpu, .AlphaCapture, shader.has(ShaderKey.MirroredBit), shader.has(ShaderKey.DeformedBit), shader.has(ShaderKey.LevelFadeBit))
             if not try .materialPipelineReady(capture, ref .pipelines)
             {
                 ready = false
@@ -79,7 +79,7 @@ internal impl Renderer
             let state  = ref .drawPipelines[index]
             let shader = .pipelines.key(state.shading)
             let gpu    = ref .primitives[.drawItems[index].primitive]
-            state.depth = try .pipelineFor(gpu, .TransmissionDepth, shader.has(ShaderKey.MirroredBit), shader.has(ShaderKey.DeformedBit))
+            state.depth = try .pipelineFor(gpu, .TransmissionDepth, shader.has(ShaderKey.MirroredBit), shader.has(ShaderKey.DeformedBit), shader.has(ShaderKey.LevelFadeBit))
             if not try .materialPipelineReady(state.depth, ref .pipelines)
             {
                 ready = false

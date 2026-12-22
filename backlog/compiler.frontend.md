@@ -160,17 +160,6 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: the three forms return the same struct through the JIT and in native executables of
   both configurations.
 
-### compiler.frontend.020 — Compare slice elements through their own `opEquals`
-
-- Evidence: with a struct whose `opEquals` ignores one field, `a[0] == b[0]` and `==` between two
-  `[1] Cell` arrays are true while `==` between slices of the same arrays is false: a slice
-  compares raw bytes. Slices of `String` differ although their texts are equal, and slices of
-  `f32` tell `0.0` from `-0.0`. `Slice.equals` compares element by element.
-- Next: make `==` on a slice call the element comparison unless the element compares as bytes, the
-  way `typeComparesAsBytesRec` decides it for struct members.
-- Done when: a slice, an array and their elements give one answer, for an element with its own
-  `opEquals`, a float and a nested slice, through the JIT and in native executables.
-
 ### compiler.frontend.021 — A macro local captures a name of the caller through a nested macro
 
 - Evidence: an `outer` macro that takes `stmt: #code(value: s32)`, declares `let hidden = "macro local"`

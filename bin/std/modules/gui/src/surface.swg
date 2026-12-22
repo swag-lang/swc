@@ -117,12 +117,15 @@ struct Surface
     directPresentation:  bool     // Native back buffer instead of per-pixel desktop transparency.
     presentationTarget:  Pixel.RenderTarget
     presentedFrame:      bool
+    needsPresent:        bool     // The desktop lost the pixels of a frame that is still complete.
     modalTintSuppressed: bool
 
     // What the last pass did with the window tree. A repaint covers one region, so most of a
     // tree is normally rejected before it records anything; these say how much.
     paintedWnds: u32     // Windows the last pass painted.
     skippedWnds: u32     // Windows the last pass rejected as unable to reach the repainted region.
+
+    completePaints: u32     // Passes that covered the whole surface.
 
     focusWnd:         maybe *Wnd      // Last window that held the keyboard on this surface.
     savedFocusReason: FocusReason     // How the recipient was chosen before reactivation.
@@ -504,6 +507,14 @@ impl Surface
         }
 
         .app.renderer.deleteContext(ref .rc)
+
+        // Textures are created and released between frames, through whichever drawable is current:
+        // without one, OpenGL drops the request. Hand over to the surface that stays.
+        let main = .app.mainSurface
+        if main and main != me and main.rc.data
+        {
+            .app.renderer.setCurrentContext(main.rc)
+        }
     }
 
     // Schedules the surface and its complete window tree for destruction.
@@ -604,18 +615,14 @@ impl Surface
         .dirtyRect.setBottom(Math.max(b, rect.bottom()))
     }
 
-    // Adds a physical client-pixel rectangle to the logical repaint region.
+    // Schedules the last frame for presentation without painting it again.
     //
-    // Native paint regions use device pixels while the window tree uses logical units. Both
-    // edges are rounded out so a fractional-scale monitor never leaves the last device pixel of
-    // an exposed strip stale.
-    internal mtd invalidatePhysicalRect(rect: Math.Rectangle)
+    // The desktop asks for it when a window appears or comes out from under another one. The
+    // render target keeps the frame, so its content does not have to be drawn a second time.
+    // Pending repaints are presented as usual.
+    internal mtd invalidatePresentation()
     {
-        let left   = Math.floor(rect.x / .dpiScale)
-        let top    = Math.floor(rect.y / .dpiScale)
-        let right  = Math.ceil(rect.right() / .dpiScale)
-        let bottom = Math.ceil(rect.bottom() / .dpiScale)
-        .invalidateRect(Math.Rectangle{left, top, right - left, bottom - top})
+        .needsPresent = true
     }
 
     // Centers this surface over `from` without changing its size.
@@ -730,7 +737,15 @@ impl Surface
 
         if .paintToRenderTarget(root)
         {
-            discard .presentRenderTarget()
+            .needsPresent = not .presentRenderTarget()
+        }
+        else if .needsPresent and not .isDirty
+        {
+            // The render target still holds the whole frame: only its copy on the desktop is gone.
+            .paintRecordUs, .paintTargetUs = 0
+            .paintArea, .paintVertices, .paintBatches = 0
+            .app.renderer.begin(.rc)
+            .needsPresent = not .presentRenderTarget()
         }
     }
 
@@ -761,6 +776,15 @@ impl Surface
         }
 
         clipRect.round()
+        let room = .size()
+        if clipRect.x <= 0 and
+           clipRect.y <= 0 and
+           clipRect.right() >= room.x and
+           clipRect.bottom() >= room.y
+        {
+            .completePaints += 1
+        }
+
         .paintedWnds = 0
         .skippedWnds = 0
         .dirtyRect   = {Swag.F32.Max, Swag.F32.Max, 0, 0}

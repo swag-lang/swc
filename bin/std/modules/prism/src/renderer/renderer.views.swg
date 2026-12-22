@@ -171,7 +171,7 @@ impl Renderer
                 try renderer.beginView(world, frame)
             })
             let prepared = .scheduleViewPreparation(viewJobs, world, input, frame, false, filter.active)
-            let uploads  = .scheduleViewUploads(viewJobs, world, frame, prepared, false)
+            let uploads  = .scheduleViewUploads(viewJobs, world, frame, prepared, false, sharedPoses: index != 0)
             let draw     = .addDeviceJob(jobs, func|renderer, world, input, frame|(job) fail
             {
                 try renderer.drawView(job, world, input, frame, {})

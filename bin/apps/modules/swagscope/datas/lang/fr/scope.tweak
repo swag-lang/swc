@@ -708,6 +708,15 @@ help_ImageNextPage  Afficher la page ou l’image suivante.
 help_ImageZoomMenu  Ouvrir le menu des niveaux de zoom.
 help_ImagePlayPause  Lancer ou mettre en pause l’animation.
 help_ImagePlayMode  Choisir comment l’animation se répète.
+help_ImageHistogram  Afficher ou fermer la répartition des tons à côté de l’image.
+help_ImageShowClipping  Marquer les pixels qui atteignent le seuil des ombres ou des hautes lumières.
+help_ImageSetChannel  Afficher un seul canal de l’image, ou ses couleurs sans la transparence.
+help_ImageConfigureInspection  Choisir les pixels comptés, les seuils d’écrêtage et le zoom de la grille de pixels.
+help_ImageFitWidth  Faire correspondre la largeur de l’image à la fenêtre.
+help_ImageFitHeight  Faire correspondre la hauteur de l’image à la fenêtre.
+help_ImageSetZoom  Afficher l’image à un pourcentage quelconque de sa taille.
+help_ImageSmoothScaling  Fondre les pixels voisins quand l’image change d’échelle, ou garder des bords nets.
+help_ImagePixelGrid  Dessiner le bord des pixels quand l’image est assez agrandie.
 help_MidiConfigure  Choisir comment les notes sont dessinées.
 help_MidiZoom25  Afficher la partition à 25 %.
 help_MidiZoom50  Afficher la partition à 50 %.

@@ -666,3 +666,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a native case holds the count of a narrow handle through every return source and every
   use of a call result, and the module suites pass.
 - Related: compiler.codegen.037.
+
+### compiler.codegen.039 — Constant enum argument fails to materialize in an `Array.add` call
+
+- Evidence: building Swag Scope in Release stopped in codegen of a method returning
+  `Array!{ImageChannel}`, on `result.add(.Red)` inside `switch #complete`. `ImageChannel` is
+  declared by the Pixel module. `CodeGenCallHelpers.Call.cpp:989` fails on
+  `materializeTypedConstantPayload(codeGen, argPayload, constantTypeRef, argView.cstRef())`.
+  Writing `ImageChannel.Red` compiles. The crash is not reduced outside the application.
+- Next: reduce it with an imported enum and the `#fwd T` and slice overloads of `Array.add`.
+- Done when: the inferred literal compiles and a compiler test covers it.

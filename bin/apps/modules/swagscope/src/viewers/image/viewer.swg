@@ -725,6 +725,7 @@ struct Panel
         info:            *Wnd
         previousButton:  *IconButton
         nextButton:      *IconButton
+        histogramPanel:  *HistogramPanel
         imageView:       *ImageView
         zoomLabel:       *IconButton
         probeLabel:      *Label
@@ -737,6 +738,9 @@ struct Panel
         frameLabel:      *IconButton
     }
 
+    analysis:                    PictureAnalysis
+    embedded:                    bool     // Whether another document hosts the picture, which leaves no room for its panel.
+    retired:                     bool     // Whether the view is closing and starts no more work.
     services:                    Viewer.HostServices
     information:                 MediaInfoData
     regionalTransparencyPending: bool
@@ -883,13 +887,20 @@ impl Panel
     // Independent pages report the dimensions of the displayed image. An animated frame can add its delay.
     mtd shownDetails()->String
     {
-        let item = .itemText()
-        if item.isEmpty()
+        let item   = .itemText()
+        var result = String.from(.details)
+        if not item.isEmpty()
         {
-            return String.from(.details)
+            result = .imageView.movie.isAnimated() ? Format.toString("% · %", .details, item) : item
         }
 
-        return .imageView.movie.isAnimated() ? Format.toString("% · %", .details, item) : item
+        // An isolated channel looks like a gray picture, so the summary names it.
+        if .analysis.rendition != .Composite
+        {
+            result += Format.toString(" · %", renditionName(.analysis.rendition))
+        }
+
+        return result
     }
 
     // Updates the frame controls of an animation, and ends the cycle the first time the movie
@@ -1381,6 +1392,7 @@ impl Panel
         entries.add(lens.cmd_ZoomOut, .ZoomOut, func|view = me|() { view.imageView.zoomOut() }, disabled: not .imageView.canZoomOut(), defaultKey: {modifiers: .Control, key: .OemMinus}, bindId: "scope.image.zoomOut")
         entries.addZoom(.Reset, .zoomPercent(), func|view = me|() { view.imageView.actualSize() })
         .describePanActions(entries)
+        .describeInspection(entries)
         if .imageView.movie.frameCount > 1
         {
             // An animation steps by frames, an image set by pages.
@@ -1424,8 +1436,12 @@ impl Panel
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
         menu.addItems(PictureCommands.ZoomPresets)
+        menu.addItem(PictureCommands.SetZoom)
         menu.addSeparator()
         menu.addItem(PictureCommands.Fit)
+        menu.addItems(PictureCommands.Fits)
+        menu.addSeparator()
+        menu.addItems(PictureCommands.Scaling)
         discard menu.doModal(.zoomLabel, autoDestroy: true)
     }
 }
@@ -1450,6 +1466,7 @@ private impl IWnd for Panel
             .playButton.toolTip                = texts().ui_TipPlay
             .optionsButton.toolTip             = appStrings().ui_Options
             .zoomLabel.toolTip                 = texts().ui_ZoomMenu
+            .histogramPanel.retranslate()
             .refreshZoom()
             if not .facts.width.isEmpty()
             {
@@ -1497,6 +1514,11 @@ private impl IWnd for Panel
             return
         }
 
+        if .claimAnalysis(evt)
+        {
+            return
+        }
+
         if not .load.claim(evt)
         {
             evt.accepted = false
@@ -1512,6 +1534,8 @@ private impl IWnd for Panel
             return
         }
 
+        // The picture is about to change under the count that reads it.
+        .drainAnalysis()
         .measureProbeExtent(ref content)
         .regionalTransparencyPending = content.regional.isOpen() and content.regional.info.frames[0].pixelFormat.hasAlpha()
         if content.movie.isValid()
@@ -1566,6 +1590,7 @@ private impl IWnd for Panel
         .fitProbeSlot()
         .services.showDetails(me, .shownDetails())
         .services.loadingChanged(me)
+        .pictureReplaced()
 
         // A still picture has no end of its own; the host's slideshow gives it one.
         let still = not .imageView.movie.isValid() or .imageView.movie.frameCount <= 1
@@ -1643,6 +1668,12 @@ private impl IWnd for Panel
 
         case .H where evt.modifiers == .None:
             .sendCommandEvent(PictureCommands.MirrorHorizontal)
+
+        case .H where evt.modifiers == .Shift:
+            .sendCommandEvent(PictureCommands.Histogram)
+
+        case .W where evt.modifiers == .None:
+            .sendCommandEvent(PictureCommands.FitWidth)
 
         case .V where evt.modifiers == .None:
             .sendCommandEvent(PictureCommands.MirrorVertical)
@@ -1724,8 +1755,12 @@ private impl Panel
             {
                 if view.load.isPending() and not view.load.retiring
                 {
+                    view.drainAnalysis()
+                    view.probeWidth  = ready.image.width
+                    view.probeHeight = ready.image.height
                     view.imageView.takeImage(ref ready.image)
                     view.waitingForPicture = false
+                    view.pictureReplaced()
                     view.services.loadingChanged(view)
                 }
 
@@ -1816,7 +1851,9 @@ private impl Panel
             .thumbnailList.release(.app().renderer)
         }
 
-        return .load.retire()
+        // Both workers are asked to stop before either is waited for.
+        let counted = .retireAnalysis()
+        return .load.retire() and counted
     }
 
     // Builds the image panel: commands, information group and media details, frame and zoom
@@ -1829,6 +1866,7 @@ private impl Panel
             .backgroundStyle = .View
             .focusPolicy     = .Tab
             .services        = services
+            .embedded        = host.isEmbedded()
         }
 
         if host.isEmbedded()
@@ -1849,6 +1887,8 @@ private impl Panel
         result.registerKeyShortcut(.Control, .R, PictureCommands.Reset)
         result.registerKeyShortcut(.Control, .C, PictureCommands.Copy)
         result.registerKeyShortcut(.None, .F, PictureCommands.Fit)
+        result.registerKeyShortcut(.None, .W, PictureCommands.FitWidth)
+        result.registerKeyShortcut(.Shift, .H, PictureCommands.Histogram)
 
         result.info = host.createInfoGroup(InfoWidth)
 
@@ -1857,7 +1897,9 @@ private impl Panel
         result.createZoomControl()
         result.probeLabel = host.createYieldingReading("scope.image.probe")
         result.probeLabel.setPresentationOpacity(0)
+        result.histogramPanel = HistogramPanel.create(result)
         result.createImageView()
+        result.applySampling()
         result.actions.hookOnEvent = func|view = result|(_, evt)->bool
         {
             if evt is ResizeEvent
@@ -2208,11 +2250,18 @@ private impl Panel
             .sigZoomChanged += func|view = me|(_)
             {
                 view.refreshZoom()
+                view.followViewport()
+            }
+
+            .sigPanChanged += func|view = me|(_)
+            {
+                view.followViewport()
             }
 
             .sigFrameChanged += func|view = me|(_)
             {
                 view.refreshFrame()
+                view.requestAnalysis()
             }
 
             .sigDecodeFailed += func|view = me|(imageView)
@@ -2231,6 +2280,7 @@ func createViewer(host: Viewer.Host)
     host.attachView(view)
     host.setInformation(func|view|(sheet) { view.describeInformation(sheet) })
     host.setLensSource(func|view|(entries) { view.describeLens(entries) })
+    host.setCommandSource(func|view|(catalog, label) fail { try view.registerViewCommands(catalog, label) })
 
     var lifecycle = Viewer.loadLifecycle(view)
     lifecycle.needsLoadingOverlay = func|view|()->bool => view.load.isPending() and view.waitingForPicture

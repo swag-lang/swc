@@ -38,7 +38,10 @@ struct ViewerReadingState
     contentSettingsApplied: bool
     imageZoom:              f32  = 1
     imageFitted:            bool = true
+    imageFit:               ImageViewFit
     imagePan:               Math.Point
+    imageRendition:         Pixel.ImageRendition
+    imageClipping:          bool
     imageRotation:          u32
     imageMirrored:          bool
     pdfZoom:                f32  = 1
@@ -303,11 +306,14 @@ impl ViewerReadingState
             .traceLayout  = view.timeline!.captureTrackLayout()
 
         case Viewers.Picture.Panel as view:
-            .imageZoom     = view.imageView.zoom
-            .imageFitted   = view.imageView.isFitted
-            .imagePan      = view.imageView.panOffset
-            .imageRotation = view.imageView.rotationQuarterTurns
-            .imageMirrored = view.imageView.isMirrored
+            .imageZoom      = view.imageView.zoom
+            .imageFitted    = view.imageView.isFitted
+            .imageFit       = view.imageView.fit
+            .imagePan       = view.imageView.panOffset
+            .imageRendition = view.analysis.rendition
+            .imageClipping  = view.analysis.markClipping
+            .imageRotation  = view.imageView.rotationQuarterTurns
+            .imageMirrored  = view.imageView.isMirrored
 
         case Viewers.Hex.Panel as view:
             .fileIdentity    = viewerFileIdentity(view.fileVersion)
@@ -567,7 +573,7 @@ impl ViewerReadingState
 
             if .imageFitted
             {
-                view.imageView.zoomToFit()
+                view.imageView.zoomToFit(.imageFit)
             }
             else
             {
@@ -575,6 +581,7 @@ impl ViewerReadingState
             }
 
             view.imageView.setPanOffset(.imagePan)
+            view.setInspection(.imageRendition, .imageClipping)
 
         case Viewers.Hex.Panel as view:
             .restoreHex(view)

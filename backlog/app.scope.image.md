@@ -21,18 +21,15 @@ Reference product: [XnView MP](https://www.xnview.com/en/image-viewer/) and [Gwe
   are explicit, keyboard movement reaches individual pixels at high zoom, and distance/size can be
   reported in pixels and physical units when resolution metadata exists.
 
-### app.scope.image.002 — Image analysis has no histogram, channel, clipping, or transparency views
+### app.scope.image.002 — Image analysis lacks advanced scopes and palette inspection
 
-- Evidence: the viewer renders the composite only. For a still picture with 8-bit alpha, the
-  information sheet says whether the alpha hides anything: none of it, or the share of pixels it
-  makes wholly transparent and the share it lets show through. It cannot isolate R/G/B/A or
-  luminance, show per-channel histograms, mark clipped shadows/highlights, visualize alpha, or
-  inspect indexed palettes. [darktable's scopes](https://github.com/darktable-org/dtdocs/blob/master/content/module-reference/utility-modules/shared/scopes.md)
-  include per-channel histograms, waveform, RGB parade and vectorscope.
-- Next: compute cancellable bounded histograms and add temporary channel/transparency overlays.
-- Done when: histogram scope states whole image or selection, high-bit-depth data is binned
-  without forced 8-bit loss, channels and alpha can be inspected independently, clipping thresholds
-  are configurable, and palette entries link to image pixels.
+- Evidence: the histogram panel counts the whole picture or its visible area at stored precision,
+  isolates each channel, and marks clipping at chosen thresholds. Decoders expand indexed colors,
+  so a palette and the pixels using an entry are lost. [darktable's scopes](https://github.com/darktable-org/dtdocs/blob/master/content/module-reference/utility-modules/shared/scopes.md)
+  also include waveform, RGB parade and vectorscope.
+- Next: keep the palette and indices of a PNG or GIF beside its decoded pixels.
+- Done when: palette entries link to image pixels, and a waveform, parade and vectorscope read the
+  same pixels as the histogram.
 
 ### app.scope.image.003 — Expose source and display color management in the Image viewer
 
@@ -62,12 +59,11 @@ Reference product: [XnView MP](https://www.xnview.com/en/image-viewer/) and [Gwe
   with temporary rotation/mirror, and rendered export declares the applied orientation.
 - Related: app.scope.image.009
 
-### app.scope.image.005 — Zoom lacks navigator, numeric entry, interpolation choice, and comparison scale
+### app.scope.image.005 — Zoom lacks a navigator and a comparison scale across pictures
 
-- Next: extend the zoom control with arbitrary percentages, fit-width and fit-height, a viewport
-  navigator, nearest/smooth sampling and a pixel-grid threshold.
-- Done when: the navigator can locate and move the viewport, sampling and the pixel grid are
-  explicit, and next/previous can preserve zoom and the image-center coordinates when requested.
+- Next: add a viewport navigator, and an option to keep the zoom and centre from one picture to the next.
+- Done when: the navigator can locate and move the viewport, and next/previous can preserve zoom
+  and the image-center coordinates when requested.
 
 ### app.scope.image.006 — Extend image comparison with diagnostics and per-pixel deltas
 

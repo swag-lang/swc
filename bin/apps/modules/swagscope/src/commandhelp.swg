@@ -171,6 +171,15 @@ func commandHelp(id: string)->string
     case "scope.image.zoomMenu":                    return appStrings().help_ImageZoomMenu
     case "scope.image.playPause":                   return appStrings().help_ImagePlayPause
     case "scope.image.playMode":                    return appStrings().help_ImagePlayMode
+    case "scope.image.histogram":                   return appStrings().help_ImageHistogram
+    case "scope.image.showClipping":                return appStrings().help_ImageShowClipping
+    case "scope.image.setChannel":                  return appStrings().help_ImageSetChannel
+    case "scope.image.configureInspection":         return appStrings().help_ImageConfigureInspection
+    case "scope.image.fitWidth":                    return appStrings().help_ImageFitWidth
+    case "scope.image.fitHeight":                   return appStrings().help_ImageFitHeight
+    case "scope.image.setZoom":                     return appStrings().help_ImageSetZoom
+    case "scope.image.smoothScaling":               return appStrings().help_ImageSmoothScaling
+    case "scope.image.pixelGrid":                   return appStrings().help_ImagePixelGrid
     case "scope.midi.configure":                    return appStrings().help_MidiConfigure
     case "scope.midi.zoom25":                       return appStrings().help_MidiZoom25
     case "scope.midi.zoom50":                       return appStrings().help_MidiZoom50

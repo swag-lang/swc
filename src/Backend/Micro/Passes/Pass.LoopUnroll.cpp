@@ -3024,8 +3024,10 @@ namespace
             };
             if (select && ((!loadedConstant(read[0].reg) && !dataInfo(read[0].reg, keptInfo)) || (!loadedConstant(read[1].reg) && !dataInfo(read[1].reg, takenInfo))))
                 return Taken::None;
-            // The move copies whole registers: the lanes stand for the bits it moves only in their own width.
-            if ((select && read[3].opBits != width) || !setBits(width))
+            // The lanes stand for the bits the move copies only in their own width. A byte or a word moves
+            // with its whole register, whose other bits no lane vouches for.
+            const bool narrow = width == MicroOpBits::B8 || width == MicroOpBits::B16;
+            if ((select && read[3].opBits != width && !(narrow && read[3].opBits == MicroOpBits::B32)) || !setBits(width))
                 return Taken::None;
 
             Operand lhs, rhs;
@@ -3240,8 +3242,14 @@ namespace
         {
             if (position < resume)
                 continue;
-            const Copy& inst  = body[position];
-            const auto* ops   = inst.ops;
+            const Copy& inst = body[position];
+            const auto* ops  = inst.ops;
+            // A clamp to the range of the element saturates, which is more than a minimum or a maximum.
+            if (inst.op == MicroInstrOpcode::CmpRegImm && position + 1 < body.size() && clampExact(inst, body[position + 1], position))
+            {
+                resume = position + 2;
+                continue;
+            }
             const Taken taken = takeCompare(position, resume);
             if (taken == Taken::Failed)
                 return false;
@@ -3264,11 +3272,6 @@ namespace
             }
             if ((inst.op == MicroInstrOpcode::OpBinaryRegReg || inst.op == MicroInstrOpcode::OpBinaryRegImm || inst.op == MicroInstrOpcode::LoadAddrRegMem) && combineExact(inst, position))
                 continue;
-            if (inst.op == MicroInstrOpcode::CmpRegImm && position + 1 < body.size() && clampExact(inst, body[position + 1], position))
-            {
-                resume = position + 2;
-                continue;
-            }
             if (inst.op == MicroInstrOpcode::LoadRegReg && ops[0].reg.isVirtualInt() && ops[0].reg != counter && !relocsBySlot.contains(inst.ref.get()) &&
                 (ops[2].opBits == MicroOpBits::B32 || ops[2].opBits == MicroOpBits::B64))
             {

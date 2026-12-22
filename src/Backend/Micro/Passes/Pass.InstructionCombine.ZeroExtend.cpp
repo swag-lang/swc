@@ -1204,7 +1204,9 @@ namespace InstructionCombine
     {
         // Whether the value holds nothing above its low `bits` bits: a load that zero-extends a
         // byte or a word of at most that width, reached through plain copies of the register.
-        bool valueIsZeroAbove(const Context& ctx, const uint32_t valueId, const uint32_t bits, const uint32_t depth)
+        // `outProof` receives the definitions that make it so: a rewrite that relies on the clear
+        // bits claims them, or another rule of the same sweep narrows the extension to a copy.
+        bool valueIsZeroAbove(const Context& ctx, const uint32_t valueId, const uint32_t bits, SmallVector<MicroInstrRef, 8>& outProof, const uint32_t depth)
         {
             if (depth >= 4)
                 return false;
@@ -1217,6 +1219,7 @@ namespace InstructionCombine
             const MicroInstrOperand* ops = inst->ops(*ctx.operands);
             if (!ops)
                 return false;
+            outProof.push_back(value->instRef);
             const auto widensTo32 = [bits](const MicroOpBits dstBits, const MicroOpBits srcBits) {
                 return (dstBits == MicroOpBits::B32 || dstBits == MicroOpBits::B64) && getNumBits(srcBits) <= bits;
             };
@@ -1232,7 +1235,7 @@ namespace InstructionCombine
                     if (ops[2].opBits != MicroOpBits::B64 || !ops[1].reg.isVirtualInt())
                         return false;
                     const auto source = ctx.ssa->reachingDef(ops[1].reg, value->instRef);
-                    return source.valid() && valueIsZeroAbove(ctx, source.valueId, bits, depth + 1);
+                    return source.valid() && valueIsZeroAbove(ctx, source.valueId, bits, outProof, depth + 1);
                 }
                 default:
                     return false;
@@ -1251,9 +1254,14 @@ namespace InstructionCombine
                 shiftOps[2].microOp != MicroOp::ShiftRight || shiftOps[3].hasWideImmediateValue() || shiftOps[3].valueU64 >= getNumBits(srcBits))
                 return false;
             const MicroSsaState::ReachingDef input = ctx.ssa->reachingDef(src, reaching.instRef);
-            if (!input.valid() || !valueIsZeroAbove(ctx, input.valueId, getNumBits(srcBits), 0))
+            SmallVector<MicroInstrRef, 8>    claims;
+            if (!input.valid() || !valueIsZeroAbove(ctx, input.valueId, getNumBits(srcBits), claims, 0))
                 return false;
-            if (!ctx.areCpuFlagsDeadAfter(reaching.instRef) || !ctx.claimAll({ref, reaching.instRef}))
+            claims.push_back(ref);
+            claims.push_back(reaching.instRef);
+            // The loads that prove the clear bits are only pinned, so one that a relocation
+            // patches is as good as any other.
+            if (!ctx.areCpuFlagsDeadAfter(reaching.instRef) || !ctx.claimAll(std::span<const MicroInstrRef>(claims.data(), claims.size()), true))
                 return false;
 
             MicroInstrOperand wideOps[4];

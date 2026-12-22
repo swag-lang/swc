@@ -48,16 +48,35 @@ namespace
         return typeInfo.unwrapAliasEnumTypeOrSelf(codeGen.ctx()).isFloat();
     }
 
-    TypeRef intrinsicLifecycleTargetTypeRef(CodeGen& codeGen, TypeRef whatTypeRef, const bool hasExplicitCount)
+    // An explicit count covers whole pointees, even when they are arrays. Only 'ref array' written in
+    // the call counts the elements of that array: its type is the one a pointer to several arrays has.
+    bool countsWholePointees(CodeGen& codeGen, AstNodeRef whatRef, const TypeInfo& whatType)
     {
-        whatTypeRef = normalizeIntrinsicLifecycleTypeRef(codeGen, whatTypeRef);
+        if (!whatType.isBlockPointer())
+            return false;
+
+        while (const auto* paren = codeGen.node(whatRef).safeCast<AstParenExpr>())
+            whatRef = paren->nodeExprRef;
+
+        const AstNode& what = codeGen.node(whatRef);
+        return what.isNot(AstNodeId::UnaryExpr) || codeGen.token(what.codeRef()).id != TokenId::KwdRef;
+    }
+
+    TypeRef intrinsicLifecycleTargetTypeRef(CodeGen& codeGen, AstNodeRef whatRef, const bool hasExplicitCount)
+    {
+        TypeRef whatTypeRef = codeGen.viewType(whatRef).typeRef();
+        whatTypeRef         = normalizeIntrinsicLifecycleTypeRef(codeGen, whatTypeRef);
         if (!whatTypeRef.isValid())
             return TypeRef::invalid();
 
         const TypeInfo* currentType = &codeGen.typeMgr().get(whatTypeRef);
         if (currentType->isPointerOrReference())
         {
-            whatTypeRef = normalizeIntrinsicLifecycleTypeRef(codeGen, currentType->payloadTypeRef());
+            const bool wholePointees = countsWholePointees(codeGen, whatRef, *currentType);
+            whatTypeRef              = normalizeIntrinsicLifecycleTypeRef(codeGen, currentType->payloadTypeRef());
+            if (wholePointees)
+                return whatTypeRef;
+
             if (hasExplicitCount && whatTypeRef.isValid())
                 currentType = &codeGen.typeMgr().get(whatTypeRef);
         }
@@ -107,16 +126,20 @@ namespace
     {
         TypeRef  fillTypeRef   = TypeRef::invalid();
         uint32_t implicitCount = 1;
+
+        // How many values of the fill type one unit of an explicit count covers.
+        uint32_t valuesPerCount = 1;
     };
 
-    IntrinsicInitTarget resolveIntrinsicInitTarget(CodeGen& codeGen, TypeRef whatTypeRef)
+    IntrinsicInitTarget resolveIntrinsicInitTarget(CodeGen& codeGen, AstNodeRef whatRef)
     {
         IntrinsicInitTarget result;
-        result.fillTypeRef = IntrinsicInitType::normalizeTypeRef(codeGen.ctx(), whatTypeRef);
+        result.fillTypeRef = IntrinsicInitType::normalizeTypeRef(codeGen.ctx(), codeGen.viewType(whatRef).typeRef());
         if (!result.fillTypeRef.isValid())
             return result;
 
-        const TypeInfo& whatType = codeGen.typeMgr().get(result.fillTypeRef);
+        const TypeInfo& whatType      = codeGen.typeMgr().get(result.fillTypeRef);
+        const bool      wholePointees = countsWholePointees(codeGen, whatRef, whatType);
         if (whatType.isPointerOrReference())
             result.fillTypeRef = IntrinsicInitType::normalizeTypeRef(codeGen.ctx(), whatType.payloadTypeRef());
 
@@ -137,6 +160,8 @@ namespace
         }
 
         result.implicitCount = static_cast<uint32_t>(totalCount);
+        if (wholePointees)
+            result.valuesPerCount = result.implicitCount;
         return result;
     }
 
@@ -192,7 +217,7 @@ namespace
         return Result::Continue;
     }
 
-    bool tryIntrinsicInitConstantCount(CodeGen& codeGen, AstNodeRef countRef, uint32_t& outCount)
+    bool tryIntrinsicInitConstantCount(CodeGen& codeGen, AstNodeRef countRef, const uint32_t valuesPerCount, uint32_t& outCount)
     {
         outCount = 0;
         if (!countRef.isValid())
@@ -205,8 +230,19 @@ namespace
         const ConstantValue& countCst = *countView.cst();
         const uint64_t       count    = countCst.getIntLike().as64();
         SWC_ASSERT(count <= std::numeric_limits<uint32_t>::max());
-        outCount = static_cast<uint32_t>(count);
+        const uint64_t valueCount = count * valuesPerCount;
+        if (valueCount > std::numeric_limits<uint32_t>::max())
+            return false;
+        outCount = static_cast<uint32_t>(valueCount);
         return true;
+    }
+
+    MicroReg materializeIntrinsicInitCountReg(CodeGen& codeGen, AstNodeRef countRef, const uint32_t valuesPerCount)
+    {
+        const MicroReg countReg = materializeIntrinsicLifecycleCountReg(codeGen, countRef);
+        if (valuesPerCount != 1)
+            codeGen.builder().emitOpBinaryRegImm(countReg, ApInt(valuesPerCount, 64), MicroOp::MultiplyUnsigned, MicroOpBits::B64);
+        return countReg;
     }
 
     Result emitIntrinsicInitRepeatRuntime(CodeGen& codeGen, const TypeInfo& fillType, const CodeGenNodePayload& srcPayload, MicroReg dstAddressReg, MicroReg countReg);
@@ -277,7 +313,7 @@ namespace
         if ((!whatPayload || !whatPayload->reg.isValid()) && node.nodeWhatRef.isValid())
             SWC_RESULT(codeGen.emitNodeNow(node.nodeWhatRef));
 
-        const IntrinsicInitTarget targetInfo = resolveIntrinsicInitTarget(codeGen, codeGen.viewType(node.nodeWhatRef).typeRef());
+        const IntrinsicInitTarget targetInfo = resolveIntrinsicInitTarget(codeGen, node.nodeWhatRef);
         SWC_ASSERT(targetInfo.fillTypeRef.isValid());
         if (targetInfo.fillTypeRef.isInvalid())
             return Result::Continue;
@@ -288,12 +324,12 @@ namespace
             return Result::Continue;
 
         uint32_t       constantCount    = 0;
-        const bool     hasConstantCount = tryIntrinsicInitConstantCount(codeGen, node.nodeCountRef, constantCount);
+        const bool     hasConstantCount = tryIntrinsicInitConstantCount(codeGen, node.nodeCountRef, targetInfo.valuesPerCount, constantCount);
         const uint64_t elementSize      = codeGen.typeMgr().get(targetInfo.fillTypeRef).sizeOf(codeGen.ctx());
         if (hasConstantCount || node.nodeCountRef.isInvalid())
             SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, dstAddressReg, elementSize * (hasConstantCount ? constantCount : targetInfo.implicitCount), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
         else
-            SWC_RESULT(CodeGenSafety::emitValueBorrowWriteElements(codeGen, dstAddressReg, materializeIntrinsicLifecycleCountReg(codeGen, node.nodeCountRef), elementSize, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
+            SWC_RESULT(CodeGenSafety::emitValueBorrowWriteElements(codeGen, dstAddressReg, materializeIntrinsicInitCountReg(codeGen, node.nodeCountRef, targetInfo.valuesPerCount), elementSize, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
 
         if (args.empty())
         {
@@ -302,7 +338,7 @@ namespace
 
             if (node.nodeCountRef.isValid())
             {
-                const MicroReg countReg = materializeIntrinsicLifecycleCountReg(codeGen, node.nodeCountRef);
+                const MicroReg countReg = materializeIntrinsicInitCountReg(codeGen, node.nodeCountRef, targetInfo.valuesPerCount);
                 return CodeGenFunctionHelpers::emitTypeDefaultValue(codeGen, targetInfo.fillTypeRef, dstAddressReg, countReg);
             }
 
@@ -324,7 +360,7 @@ namespace
 
         if (node.nodeCountRef.isValid())
         {
-            const MicroReg countReg = materializeIntrinsicLifecycleCountReg(codeGen, node.nodeCountRef);
+            const MicroReg countReg = materializeIntrinsicInitCountReg(codeGen, node.nodeCountRef, targetInfo.valuesPerCount);
             return emitIntrinsicInitRepeatRuntime(codeGen, codeGen.typeMgr().get(targetInfo.fillTypeRef), srcPayload, dstAddressReg, countReg);
         }
 
@@ -333,7 +369,7 @@ namespace
 
     Result emitIntrinsicLifecycleStmt(CodeGen& codeGen, AstNodeRef whatRef, AstNodeRef countRef, const CodeGen::LifecycleKind lifecycleKind)
     {
-        const TypeRef targetTypeRef = intrinsicLifecycleTargetTypeRef(codeGen, codeGen.viewType(whatRef).typeRef(), countRef.isValid());
+        const TypeRef targetTypeRef = intrinsicLifecycleTargetTypeRef(codeGen, whatRef, countRef.isValid());
         const bool    hasLifecycle  = codeGen.hasLifecycle(targetTypeRef, lifecycleKind);
         const bool    checksDrop    = lifecycleKind == CodeGen::LifecycleKind::Drop && CodeGenSafety::hasValueBorrowSafety(codeGen);
         if (!hasLifecycle && !checksDrop)

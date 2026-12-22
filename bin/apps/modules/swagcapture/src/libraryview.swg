@@ -62,6 +62,10 @@ const LibraryCellRing = 10.0
 // Smallest useful first page when the window has not received its first layout yet.
 const LibraryInitialVisibleItems = 32
 
+// Items ranked by similarity without a worker: it takes a few milliseconds, and the page does not
+// show another order first.
+const SimilarInlineLimit = 256
+
 // How often the visible set is rebuilt while the previews are still streaming in. Each
 // loaded capture marks the list dirty, so without a cadence the rebuild runs on every
 // frame of the load, and each rebuild is proportional to the whole library.
@@ -170,6 +174,10 @@ struct LibraryView
     filterYear:    u64
     filterMonth:   u64
     filterDay:     u64
+    rankThread:    Thread                   // Orders the library by similarity.
+    rankDone:      Swag.AtomicFlag          // `rankThread` wrote `rankOrder` and no longer reads the items.
+    rankItems:     Array!{*LibraryItem}     // The items being ranked, in the order they are compared.
+    rankOrder:     Array!{u64}              // Their places in `rankItems`, by similarity.
     listRefresh:   Time.Stopwatch
     nameTimer:     maybe *Gui.Timer
     nameTick:      u64
@@ -197,8 +205,8 @@ impl IWnd for LibraryView
 
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
-        // The loader borrows this view and its items, and can still post repaint events.
-        // Join it before the window is unregistered or any of its storage is released.
+        // The loader and the ranking borrow this view and its items, and can still post repaint
+        // events. Join them before the window is unregistered or any of its storage is released.
         .stopLoading()
     }
 
@@ -469,7 +477,7 @@ impl IWnd for LibraryView
 
     mtd impl onPaint(evt: *PaintEvent)
     {
-        if not g_UpdatingLib
+        if not .isBusy()
         {
             .imgSpin.hide()
         }
@@ -653,8 +661,13 @@ impl LibraryView
         return true
     }
 
+    // Whether a worker is still reading the previews or ordering them by similarity.
+    mtd const isBusy()->bool => g_UpdatingLib or .rankThread.isValid()
+
+    // Joins the workers that read the items: the loader, and the ranking by similarity.
     mtd stopLoading()
     {
+        .stopRanking()
         if not .thread.isValid()
         {
             return
@@ -689,6 +702,7 @@ impl LibraryView
             return
         }
 
+        .stopRanking()
         g_UpdatingLib = true
         .imgSpin.show()
 
@@ -1183,56 +1197,108 @@ impl LibraryView
     // Every item is compared with all those left, so the whole library is ranked once, and the
     // items a search or a filter shows follow those ranks. An item loaded or added since has no
     // rank, which is when the library is ranked again.
+    //
+    // A small library is ranked at once. The time grows with the square of the library, so a
+    // larger one is ranked on a worker: the items keep the order they have until the refresh that
+    // follows its end.
     mtd sortSimilar()
     {
+        if .rankThread.isValid()
+        {
+            if not .rankDone.isRaised()
+            {
+                return
+            }
+
+            .rankThread.wait()
+            .applyRanks()
+        }
+
+        var isRanked = true
         for it in .allItems where it!.similarRank == Swag.U64.Max
         {
-            .rankBySimilarity()
+            isRanked = false
             break
+        }
+
+        if not isRanked
+        {
+            // The shown items come first in their order, so a capture with nothing to compare
+            // stays where the previous order put it.
+            .rankItems = .items
+            .rankItems.reserve(.allItems.count)
+            for it in .allItems where it!.filtered
+            {
+                .rankItems.add(it)
+            }
+
+            if .rankItems.count > SimilarInlineLimit and (catch .startRanking() orelse false)
+            {
+                return
+            }
+
+            .computeRanks(null)
+            .applyRanks()
         }
 
         .items.sort(func(a, b) => a.similarRank <=> b.similarRank)
     }
 
-    // Gives every item of the library its place in the order of similarity.
-    mtd rankBySimilarity()
+    // Starts ranking `rankItems` on a worker, and returns true once it runs.
+    private mtd startRanking()->bool fail
     {
-        // The shown items keep their order in `remaining`, so a capture with nothing to compare
-        // stays where the previous order put it.
-        var remaining = .items
-        remaining.reserve(.allItems.count)
-        for it in .allItems where it!.filtered
+        .rankDone.reset()
+        try .rankThread.init(func|view = me|(th: *const Thread)
         {
-            remaining.add(it)
+            view.computeRanks(th)
+            view.rankDone.raise()
+            g_DirtyList = true
+            view.postInvalidateEvent()
+        })
+
+        try .rankThread.start()
+        .imgSpin.show()
+        return true
+    }
+
+    // Drops the ranking under way. The items it was ranking keep no rank.
+    mtd stopRanking()
+    {
+        if not .rankThread.isValid()
+        {
+            return
         }
 
-        var rank:      u64
-        var toCompare: maybe *LibraryItem
-        while not remaining.isEmpty()
-        {
-            // A capture with no Haar features (no preview) can't anchor a similarity
-            // comparison; the item after it stands where the previous order put it.
-            var best:  f32
-            var bestI: u64
-            if toCompare and toCompare.haar.size != 0
-            {
-                for it, index in remaining where toCompare.haar.size == it.haar.size
-                {
-                    let similarity = ImageStatistics.quickCompareHaarCoefficients(toCompare.haar, it.haar)
-                    if similarity > best
-                    {
-                        best  = similarity
-                        bestI = index
-                    }
-                }
-            }
+        .rankThread.safeForceEnd()
+        .rankThread.wait()
+        .rankItems.clear()
+        .rankOrder.clear()
+    }
 
-            let next = remaining[bestI]
-            next.similarRank = rank
-            rank             += 1
-            toCompare        = next
-            remaining.removeAtOrdered(bestI)
+    // Finds the order of `rankItems` by similarity. Runs on the ranking thread when there is one:
+    // the loader is over, and the UI joins the thread before it deletes an item.
+    private mtd computeRanks(thread: maybe *const Thread)
+    {
+        var features: Array!{*const ImageStatistics.HaarFeatures}
+        features.reserve(.rankItems.count)
+        for it in .rankItems
+        {
+            features.add(ref it.haar)
         }
+
+        .rankOrder = orderBySimilarity(features.toSlice(), thread)
+    }
+
+    // Gives the ranked items their place in the order of similarity.
+    private mtd applyRanks()
+    {
+        for place, rank in .rankOrder
+        {
+            .rankItems[place].similarRank = rank
+        }
+
+        .rankItems.clear()
+        .rankOrder.clear()
     }
 
     // Sorts the items by the criterion the library window selected.
@@ -1327,6 +1393,11 @@ impl LibraryView
     // changes. The refresh that follows the last preview sorts once.
     private mtd orderItems()
     {
+        if .libWnd.sortMethod != .Similar
+        {
+            .stopRanking()
+        }
+
         if .items.isEmpty()
         {
             return

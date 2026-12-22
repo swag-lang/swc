@@ -26,16 +26,9 @@ impl Configuration
     // Without a declaration the first picture carries the same answer in its header.
     mtd const checkSupported() fail
     {
-        const RgbMatrix = 0_u16
         if .profile > 3
         {
             fail UnsupportedFormatError{Errors.mkString(Format.toString("video decoder does not support VP9 profile %", .profile))}
-        }
-
-        // The even profiles cannot code RGB, so their pictures correct a container that claims it.
-        if .matrixCoefficients == RgbMatrix and (.profile & 1) != 0
-        {
-            fail UnsupportedFormatError{"video decoder does not support VP9 RGB pictures"}
         }
     }
 }
@@ -255,6 +248,7 @@ impl Stream
         case 1:     return .Bt709
         case 5, 6:  return .Bt601
         case 9, 10: return .Bt2020
+        case 0:     return surface.format.shiftX ? .Bt601 : .Identity
         default:    return .width >= 1280 or .height > 576 ? .Bt709 : .Bt601
         }
     }

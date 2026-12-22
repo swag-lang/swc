@@ -41,6 +41,7 @@ struct RenderViewState
     transparentVisibilityFrame: u64                        // Last temporal frame that wrote transparent visibility.
     glassHistoryFrame:          u64                        // Last temporal frame that wrote reflected radiance for glass.
     glassHistoryOrigin:         u32                        // Packed origin of that frame's cropped glass grid.
+    glassHistoryGrid:           u32                        // Packed cells of that frame's whole glass grid.
     screenSpace:                ScreenSpaceLighting        // Screen-space lighting, where the device runs it.
     contactShadows:             ScreenContactShadows       // Screen-space contact shadows of one scene directional light.
     tracedReflections:          TracedReflections          // Reflections traced through `rayStructures`, beside the screen-space ones.
@@ -70,6 +71,7 @@ impl RenderViewState
     mtd resetScene(device: IDevice)
     {
         .restart()
+        .screenSpace.forgetSurfaces(device)
         .shadows.release(device)
         .globalIllumination.release(device)
         .occlusion.release(device)

@@ -95,7 +95,8 @@ using Core, Pixel, Video, Gui, Viewers
         let texture = host.app.renderer.addImage(ref image)
         explorer.entries.add({name: name, path: name, texture: texture,
                               framing: ThumbnailFraming.analyze(ref image),
-                              movie: MovieSummary.fromImage(ref image), attempted: true})
+                              attempted: true})
+        explorer.entries[index].media.setMovie(MovieSummary.fromImage(ref image))
     }
 
     explorer.forceBoard(true, .Grid)

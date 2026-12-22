@@ -146,6 +146,7 @@ private func appendQuoted(commandLine: *String, argument: string)
     for c in argument where c == ' ' or c == '\t' or c == '"'
     {
         mustQuote = true
+        break
     }
 
     if not mustQuote
@@ -202,7 +203,7 @@ private func appendQuoted(commandLine: *String, argument: string)
 // The path helpers of the library produce the portable separator, and the system itself takes
 // either one, but a started program reads its own path back from the command line and some
 // refuse it there. Translating at the boundary keeps that from being every caller's problem.
-private func nativePath(path: string)->String
+internal func nativePath(path: string)->String
 {
     var result = String.from(path)
     result.replace("/", "\\")
@@ -231,14 +232,22 @@ private func releaseHandle(handle: *ProcessHandle)
 // stream left out of it would reach the child as no stream at all.
 private func prepareChildStream(redirection: StreamRedirection, parentEnd, ownedChildEnd: *ProcessHandle, standardHandle: DWORD, anyRedirection: bool, childWrites: bool)->ProcessHandle fail
 {
+    func inheritableAttributes()->SECURITY_ATTRIBUTES
+    {
+        with var result: #returntype
+        {
+            .nLength        = #sizeof(SECURITY_ATTRIBUTES)
+            .bInheritHandle = TRUE
+        }
+
+        return result
+    }
+
     // Creates one redirection pipe and hands each end to its side. Both ends are stored before
     // anything else can fail, so the caller releases them even when this reports an error.
     func createRedirectionPipe(parentEnd, childEnd: *ProcessHandle, childWrites: bool) fail
     {
-        var attributes: SECURITY_ATTRIBUTES
-        attributes.nLength        = #sizeof(SECURITY_ATTRIBUTES)
-        attributes.bInheritHandle = TRUE
-
+        var attributes = inheritableAttributes()
         var readEnd, writeEnd: HANDLE
         try CreatePipe(ref readEnd, ref writeEnd, ref attributes, 0)
 
@@ -254,22 +263,14 @@ private func prepareChildStream(redirection: StreamRedirection, parentEnd, owned
     func inheritableStandardHandle(which: DWORD)->HANDLE
     {
         let handle = GetStdHandle(which)
-        if handle == INVALID_HANDLE_VALUE
-        {
-            return null
-        }
-
-        return handle
+        return handle == INVALID_HANDLE_VALUE ? null : handle
     }
 
     // Opens the null device, which throws writes away and reads as an empty stream.
     func openNullDevice()->HANDLE fail
     {
-        var attributes: SECURITY_ATTRIBUTES
-        attributes.nLength        = #sizeof(SECURITY_ATTRIBUTES)
-        attributes.bInheritHandle = TRUE
-
-        let name = Utf16.toZeroTerminated("NUL")
+        var attributes = inheritableAttributes()
+        let name       = Utf16.toZeroTerminated("NUL")
         return try CreateFileW(name.buffer,
                                GENERIC_READ | GENERIC_WRITE,
                                FILE_SHARE_READ | FILE_SHARE_WRITE,
@@ -448,20 +449,15 @@ internal func startProcessNative(info: StartInfo)->Process fail
 
     result.adoptStarted(information.hProcess, information.dwProcessId)
 
+    defer CloseHandle(information.hThread)
     if placeBeforeStart
     {
         // A failed placement has no Process owner to return, so terminate the still-suspended
         // child instead of resuming it into an unobserved run.
-        var started = false
-        defer
+        defer #fail
         {
-            if not started
-            {
-                discard catch TerminateProcess(cast(HANDLE, result.handle), 1)
-                discard catch WaitForSingleObject(cast(HANDLE, result.handle), INFINITE)
-            }
-
-            CloseHandle(information.hThread)
+            discard catch TerminateProcess(cast(HANDLE, result.handle), 1)
+            discard catch WaitForSingleObject(cast(HANDLE, result.handle), INFINITE)
         }
 
         try result.placeStartedProcess(info)
@@ -470,12 +466,8 @@ internal func startProcessNative(info: StartInfo)->Process fail
         {
             try failWinError(GetLastError())
         }
-
-        started = true
-        return result
     }
 
-    CloseHandle(information.hThread)
     return result
 }
 
@@ -717,13 +709,7 @@ impl Process
         }
 
         defer discard LocalFree(cast(HLOCAL, buffer))
-        var length: u64
-        while buffer[length]
-        {
-            length += 1
-        }
-
-        return Utf8.fromUtf16(Swag.makeSlice(buffer, length))
+        return Utf8.fromUtf16(Swag.makeSlice(buffer, Utf16.lengthZeroTerminated(buffer)))
     }
 }
 

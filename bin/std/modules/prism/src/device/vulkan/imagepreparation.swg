@@ -20,7 +20,7 @@ struct VulkanImagePreparation
     images:       [3] VulkanImage
     requirements: [3] VkMemoryRequirements
     viewTypes:    [3] VkImageViewType
-    error:        String
+    error:        Swag.Error     // Preserves the failure type and message across the worker.
     stage:        VulkanImagePreparationStage
     cancelled:    bool
 }
@@ -97,7 +97,7 @@ impl VulkanDevice
         {
             catch job.createImages() as error
             {
-                job.error = Errors.message(error)
+                job.error.capture(error)
             }
         },
                         .Normal,
@@ -105,8 +105,20 @@ impl VulkanDevice
         return job
     }
 
+    // Reports whether the driver refused memory, which may be free again at a later frame.
+    private func isOutOfMemory(error: any)->bool
+    {
+        if error is ResultError as native
+        {
+            return native.result == .VK_ERROR_OUT_OF_HOST_MEMORY or native.result == .VK_ERROR_OUT_OF_DEVICE_MEMORY
+        }
+
+        return false
+    }
+
     // Polls without waiting. Allocation belongs to the device thread so all prepared images,
-    // resident images and objects pending retirement share the same memory ceiling.
+    // resident images and objects pending retirement share the same memory ceiling. A driver that
+    // has no memory left counts as that ceiling: the caller keeps what is resident and retries.
     mtd advanceStreamedImage(job: *VulkanImagePreparation)->bool fail
     {
         if job.work.isPending()
@@ -116,7 +128,12 @@ impl VulkanDevice
 
         if not job.error.isEmpty()
         {
-            fail Swag.SystemError{Errors.mkString(job.error)}
+            if isOutOfMemory(unwrap job.error.value())
+            {
+                fail GpuMemoryBudgetError{"the Vulkan driver has no memory for a streamed image"}
+            }
+
+            try job.error.raise()
         }
 
         if job.stage == .Views
@@ -126,7 +143,15 @@ impl VulkanDevice
 
         for ref image, index in job.images where image.image != cast(VkImage, 0)
         {
-            image.allocation = try .memory.allocate(job.requirements[index], .Device, false)
+            image.allocation = catch .memory.allocate(job.requirements[index], .Device, false) as error
+            {
+                if isOutOfMemory(error)
+                {
+                    fail GpuMemoryBudgetError{"the Vulkan driver has no memory for a streamed image"}
+                }
+
+                fail error
+            }
         }
 
         job.stage = .Views
@@ -134,7 +159,7 @@ impl VulkanDevice
         {
             catch job.createViews() as error
             {
-                job.error = Errors.message(error)
+                job.error.capture(error)
             }
         },
                         .Normal,

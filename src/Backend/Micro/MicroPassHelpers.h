@@ -566,6 +566,10 @@ namespace MicroPassHelpers
     bool areCpuFlagsDeadAfterInCfg(const MicroControlFlowGraph& cfg, const MicroStorage& storage, const MicroOperandStorage& operands, uint32_t index);
     bool areCpuFlagsDeadAfterInCfg(MicroBuilder& builder, MicroInstrRef afterRef);
 
+    // Every reader of the flags `ref` sets tests an unsigned order or equality,
+    // up to the next flag write in the same block.
+    bool areCpuFlagsReadOnlyUnsigned(MicroStorage& storage, const MicroOperandStorage& operands, MicroInstrRef ref, MicroBuilder* builder);
+
     // Flow-insensitive closure of frame-derived addresses through copies,
     // address computations and additions. Consumers use the same conservative
     // set when coordinating memory forwarding with scalar stack promotion.

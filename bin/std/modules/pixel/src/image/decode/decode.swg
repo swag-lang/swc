@@ -64,6 +64,10 @@ private const BuiltinImageSignatures = [
     ImageSignature{#typeof(Psd.Decoder), {0, 4, 0x38425053, 0, 0, 0}},
     ImageSignature{#typeof(Dds.Decoder), {0, 4, 0x44445320, 0, 0, 0}},
     ImageSignature{#typeof(Ktx2.Decoder), {0, 8, 0xAB4B5458203230BB, 0, 0, 0}},
+    ImageSignature{#typeof(Ktx.Decoder), {0, 8, 0xAB4B5458203131BB, 0, 0, 0}},
+    ImageSignature{#typeof(Pvr.Decoder), {0, 4, 0x50565203, 0, 0, 0}},
+    ImageSignature{#typeof(Pvr.Decoder), {44, 4, 0x50565221, 0, 0, 0}},
+    ImageSignature{#typeof(Astc.Decoder), {0, 4, 0x13ABA15C, 0, 0, 0}},
     ImageSignature{#typeof(Exr.Decoder), {0, 4, 0x762F3101, 0, 0, 0}},
     ImageSignature{#typeof(Dpx.Decoder), {0, 4, 0x53445058, 0, 0, 0}},
     ImageSignature{#typeof(Dpx.Decoder), {0, 4, 0x58504453, 0, 0, 0}},
@@ -361,6 +365,9 @@ private const BuiltinDecoders = [
     builtinDecoder!{Psd.Decoder}(),
     builtinDecoder!{Dds.Decoder}(),
     builtinDecoder!{Ktx2.Decoder}(),
+    builtinDecoder!{Ktx.Decoder}(),
+    builtinDecoder!{Pvr.Decoder}(),
+    builtinDecoder!{Astc.Decoder}(),
     builtinDecoder!{Exr.Decoder}(),
     builtinDecoder!{Raw.Decoder}()]
 

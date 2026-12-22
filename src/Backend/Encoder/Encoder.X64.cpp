@@ -849,6 +849,7 @@ namespace
             case MicroOp::VecSqrtF64: return {VEX_MAP_0F, 0x66, 0x51};
 
             case MicroOp::VecTruncF32ToS32: return {VEX_MAP_0F, 0xF3, 0x5B};
+            case MicroOp::VecConvertS32ToF32: return {VEX_MAP_0F, 0x00, 0x5B};
 
             case MicroOp::VecMoveMaskB: return {VEX_MAP_0F, 0x66, 0xD7};
             case MicroOp::VecMoveMaskF32: return {VEX_MAP_0F, 0x00, 0x50};

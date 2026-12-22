@@ -16,7 +16,7 @@ impl ViewerContentsProbe
     mtd request(path: string, owner: *Wnd)
     {
         .fileName = path
-        .found    = Viewers.Archive.contentsKind(path) == .Package
+        .found    = Viewers.Archive.contentsKind(path).isPackage()
         if .found or Viewers.Archive.contentsKind(path) == .None
         {
             .load.task.cancel()

@@ -23,21 +23,6 @@ func isDelimiter(c: u8)->bool => isWhite(c) or
 func isDigit(c: u8)->bool => c >= '0' and c <= '9'
 func isHex(c: u8)->bool   => isDigit(c) or (c >= 'A' and c <= 'F') or (c >= 'a' and c <= 'f')
 
-func hexValue(c: u8)->u8
-{
-    if isDigit(c)
-    {
-        return c - '0'
-    }
-
-    if c >= 'A' and c <= 'F'
-    {
-        return c - 'A' + 10
-    }
-
-    return c - 'a' + 10
-}
-
 #[Swag.Inline]
 private func asciiHexNibbles!{Spaced: bool}(source: [*] const u8, result: *Math.Simd.U8x16)->bool
 {
@@ -114,7 +99,7 @@ private func decodeAsciiHexPacked!{Spaced: bool}(data: [..] const u8)->Array!{u8
             fail InvalidFormatError{"ASCIIHexDecode stream contains a non-hexadecimal byte"}
         }
 
-        let value = hexValue(c)
+        let value = Latin1.hexValue(c)
         if high == Swag.U8.Max
         {
             high = value
@@ -158,7 +143,7 @@ private func decodeAsciiHexScalar(data: [..] const u8)->Array!{u8} fail
             fail InvalidFormatError{"ASCIIHexDecode stream contains a non-hexadecimal byte"}
         }
 
-        let value = hexValue(c)
+        let value = Latin1.hexValue(c)
         if high == Swag.U8.Max
         {
             high = value

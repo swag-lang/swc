@@ -82,9 +82,9 @@ private func photographFilm(light: bool, golden: string)
     pinVideoFrame(assume cast(*Viewers.Film.Panel, window.currentView), 0)
     let poster = filmPoster()
     let entry  = ref window.information.entry
-    entry.movie = {title: "Northbound", date: "2024", imdbRating: "8.1/10", genre: "Adventure, Drama",
-                   overview: "After the last ferry leaves, a retired cartographer and her grandson follow an unfinished map along the northern coast, looking for a lighthouse nobody remembers building.",
-                   director: "Avery Morgan", actors: "Alex Rivera, Robin Blake, Sam Okafor, Noor Lindqvist", sources: "Apple, Wikidata, IMDb"}
+    entry.media.setMovie({title: "Northbound", date: "2024", imdbRating: "8.1/10", genre: "Adventure, Drama",
+                          overview: "After the last ferry leaves, a retired cartographer and her grandson follow an unfinished map along the northern coast, looking for a lighthouse nobody remembers building.",
+                          director: "Avery Morgan", actors: "Alex Rivera, Robin Blake, Sam Okafor, Noor Lindqvist", sources: "Apple, Wikidata, IMDb"})
     entry.texture = host.app.renderer.addImage(ref poster)
     pinInformationDates(window)
     window.information.describe(window.infoSheet)
@@ -109,7 +109,7 @@ private func photographTrack(light: bool, golden: string)
     completeInformation(ref host, window)
     let cover = recordCover()
     let entry = ref window.information.entry
-    entry.music   = {title: "Tidal Hours", track: "Slow Lanterns", artist: "The Harbour Lights", albumArtist: "The Harbour Lights", date: "2019", source: "musicbrainz"}
+    entry.media.setMusic({title: "Tidal Hours", track: "Slow Lanterns", artist: "The Harbour Lights", albumArtist: "The Harbour Lights", date: "2019", source: "musicbrainz"})
     entry.texture = host.app.renderer.addImage(ref cover)
     pinInformationDates(window)
     window.information.describe(window.infoSheet)
@@ -145,9 +145,9 @@ private func photographTrack(light: bool, golden: string)
     completeInformation(ref host, window)
     let view = assume cast(*Viewers.Film.Panel, window.currentView)
     pinVideoFrame(view, 0)
-    window.information.entry.movie = {title: "Northbound", date: "2024", imdbRating: "8.1/10",
-                                      overview: "A quiet journey through the northern coast.",
-                                      director: "Avery Morgan", actors: "Alex Rivera, Robin Blake", sources: "Apple"}
+    window.information.entry.media.setMovie({title: "Northbound", date: "2024", imdbRating: "8.1/10",
+                                             overview: "A quiet journey through the northern coast.",
+                                             director: "Avery Morgan", actors: "Alex Rivera, Robin Blake", sources: "Apple"})
     pinInformationDates(window)
     window.information.describe(window.infoSheet)
     window.layoutFloatingParts()
@@ -196,7 +196,7 @@ private func photographTrack(light: bool, golden: string)
     window.toggleInformation()
     completeInformation(ref host, window)
     pinVideoFrame(assume cast(*Viewers.Film.Panel, window.currentView), 0)
-    window.information.entry.movie = {title: "Northbound", date: "2024"}
+    window.information.entry.media.setMovie({title: "Northbound", date: "2024"})
     pinInformationDates(window)
     window.information.describe(window.infoSheet)
     window.infoSheet.selectPage(1)

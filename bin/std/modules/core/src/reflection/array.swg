@@ -171,7 +171,7 @@ func removeDynamicArrayElement(arrayPointer: maybe *void, elementType: maybe typ
 // has a post-move hook are fixed up after their bytes are relocated.
 func swapRuntimeValues(basePointer: maybe *void, valueType: maybe typeinfo, indexA, indexB: u64)
 {
-    if not basePointer or not valueType or indexA == indexB
+    if not basePointer or not valueType or valueType.sizeof == 0 or indexA == indexB
     {
         return
     }

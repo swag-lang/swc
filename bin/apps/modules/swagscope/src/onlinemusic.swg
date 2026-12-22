@@ -278,6 +278,14 @@ func coverRedirect(location: string, current: CoverTarget, source: MusicSource)-
 
 impl MusicSummary
 {
+    mtd const isEmpty()->bool =>
+        .title.isEmpty() and
+        .track.isEmpty() and
+        .artist.isEmpty() and
+        .albumArtist.isEmpty() and
+        .date.isEmpty() and
+        .source.isEmpty()
+
     func fromImage(image: *const Image)->MusicSummary
     {
         var result: #returntype

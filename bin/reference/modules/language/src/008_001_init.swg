@@ -31,6 +31,10 @@ Reinitialize a variable with a custom value instead of its default.
 /**
 # Arrays - Count-Based Default Initialization
 Reinitialize a specified number of elements in an array or memory block.
+
+'ref array' written in the call counts the elements of that array. Any other pointer counts whole
+values of the type it points to, even when that type is itself an array. 'Swag.drop',
+'Swag.postCopy' and 'Swag.postMove' count the same way.
 */
 #test
 {

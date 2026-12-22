@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns sample adaptive offset parameters and their application.
 //
 #global namespace Hevc
@@ -617,9 +617,38 @@ impl Decoder
                     run.restoreLine(destination, centre, y == top, y + 1 == bottom)
                 }
             }
+
+            if .hasExactBlocks()
+            {
+                .restoreExactBlocks(destination, centre, plane, y)
+            }
         }
 
         return true
+    }
+
+    // Reports whether the picture can hold blocks that no in-loop filter changes.
+    private mtd const hasExactBlocks()->bool
+    {
+        let sps = unwrap .activeSps
+        return .activePps!.transquantBypassEnabled or (sps.pcmEnabled and sps.pcmLoopFilterDisabled)
+    }
+
+    // Gives the exact blocks of one line the samples they had before the offsets.
+    private mtd const restoreExactBlocks(destination: [*] u16, centre: [*] const u16, plane: *const SaoPlane, y: u32)
+    {
+        let sps        = unwrap .activeSps
+        let blockWidth = plane.component ? 4 / sps.subWidthC : 4_u32
+        let lumaY      = plane.component ? y * sps.subHeightC : y
+        let flags      = .edgeFlags.storage() + cast(u64, lumaY >> MinBlockLog2) * .gridWidth
+        for block in cast(u64, .gridWidth) where flags[block] & BlockIsExact
+        {
+            for column in cast(u64, blockWidth)
+            {
+                let x = block * blockWidth + column
+                destination[x] = centre[x]
+            }
+        }
     }
 
     // Describes the blocks of one row that carry offsets, joining neighbours that share them, and

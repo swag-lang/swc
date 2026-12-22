@@ -15,11 +15,7 @@ internal impl SessionInstance
         try Directory.create(root, recurse: true)
         let session    = Format.toString("%:%", variable("XDG_SESSION_ID"), variable("DISPLAY"))
         let path       = Path.combine(root, Format.toString("%.%.lock", id, Hash.hash64(session)))
-        let descriptor = Linux.openat(Linux.AT_FDCWD, path.storage(), Linux.O_RDWR | Linux.O_CREAT | Linux.O_CLOEXEC | Linux.O_NOFOLLOW, 0x180)
-        if descriptor < 0
-        {
-            try Errors.failLinuxError(Linux.errno())
-        }
+        let descriptor = cast(s32, try Errors.callLinux(path, Linux.openat(Linux.AT_FDCWD, path.storage(), Linux.O_RDWR | Linux.O_CREAT | Linux.O_CLOEXEC | Linux.O_NOFOLLOW, 0x180)))
 
         defer if not .handle
         {
@@ -27,11 +23,7 @@ internal impl SessionInstance
         }
 
         var info: Linux.stat
-        if Linux.fstat(descriptor, ref info) != 0
-        {
-            try Errors.failLinuxError(Linux.errno())
-        }
-
+        try Errors.callLinux(path, Linux.fstat(descriptor, ref info))
         if info.st_uid != Linux.getuid() or (info.st_mode & Linux.S_IFMT) != Linux.S_IFREG
         {
             fail Errors.BadParameterError{}

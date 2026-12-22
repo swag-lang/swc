@@ -18,7 +18,7 @@ func renderThumbnail(path: string, side: u32, colors: *const ThemeColors)->Image
 
     var listing = ExplorerListing{archive: #move archive, isArchive: true}
     var entries = listing.children("")
-    entries.sort(func(a, b)->s32 => a.compareForSort(ref b, cast(u32, ExplorerColumn.Name), false))
+    sortExplorerEntries(entries.toSlice(), cast(u32, ExplorerColumn.Name), false)
 
     const Width  = 480
     const Height = 360

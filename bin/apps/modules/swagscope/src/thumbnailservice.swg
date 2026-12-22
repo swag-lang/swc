@@ -101,9 +101,9 @@ func thumbnailKindUsesTheme(key: string)->bool
 {
     switch key
     {
-    case "code", "text", "hex", "binary", "json", "xml", "ini", "toml", "docx",
-         "rtf", "html", "epub", "markdown", "notebook", "subtitle", "midi", "archive",
-         "pptx", "odp", "odg", "xlsx", "ods", "table", "sound", "font", "trace":
+    case "code", "text", "hex", "binary", "json", "xml", "ini", "toml", "docx", "rtf",
+         "html", "epub", "markdown", "notebook", "subtitle", "midi", "archive", "pptx",
+         "odp", "odg", "xlsx", "ods", "table", "sound", "font", "trace", "shortcut":
         return true
 
     default: return false
@@ -127,6 +127,7 @@ private func renderThemedThumbnail(key, path: string, side: u32, colors: *const 
     case "subtitle": return try Captions.renderThumbnail(path, side, colors)
     case "midi":     return try Midi.renderThumbnail(path, side, colors)
     case "trace":    return try Trace.renderThumbnail(path, side, colors)
+    case "shortcut": return try Shortcut.renderThumbnail(path, side, colors)
     case "archive":  return try Archive.renderThumbnail(path, side, colors)
     case "pptx":     return try Pptx.renderThumbnail(path, side, colors)
     case "odp":      return try Odp.renderThumbnail(path, side, colors)

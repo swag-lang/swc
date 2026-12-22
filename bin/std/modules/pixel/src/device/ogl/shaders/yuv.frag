@@ -7,7 +7,7 @@
 uniform sampler2D inChromaB;
 uniform sampler2D inChromaR;
 uniform vec4 yuvLumaRed; // Luma offset, luma scale, red-from-Cr, blue-from-Cb.
-uniform vec2 yuvGreen;   // Green-from-Cb and green-from-Cr.
+uniform vec4 yuvGreen;   // Green-from-Cb, green-from-Cr, then the luma share and the bias of red and blue.
 
 in vec4 vcolor;
 in vec2 vuv0;
@@ -28,9 +28,10 @@ void main()
     float e    = texture(inChromaR, uv).r * 255.0 - 128.0;
     float c    = max(luma - yuvLumaRed.x, 0.0) * yuvLumaRed.y;
 
-    vec3 rgb = vec3(c + yuvLumaRed.z * e + 128.0,
+    float side = c * yuvGreen.z + yuvGreen.w;
+    vec3 rgb = vec3(side + yuvLumaRed.z * e,
                     c + yuvGreen.x * d + yuvGreen.y * e + 128.0,
-                    c + yuvLumaRed.w * d + 128.0);
+                    side + yuvLumaRed.w * d);
 
     color = vcolor * vec4(clamp(rgb / 256.0, 0.0, 255.0) / 255.0, 1.0);
     applyBlendingMode(color);

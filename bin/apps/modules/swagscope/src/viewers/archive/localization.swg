@@ -41,6 +41,9 @@ struct Texts
     ui_ColMethod:              string = "Method"
     ui_Permissions:            string = "Permissions"
     ui_NotRecorded:            string = "Not recorded"
+    ui_ObjectsFolder:          string = "Objects"      // Folder of the objects of a 3D scene.
+    ui_TexturesFolder:         string = "Textures"     // Folder of the pictures of a 3D scene.
+    ui_ConvertedObject:        string = "This object is converted to USDZ when it is opened or extracted. Its size is known only then."
     ui_StoredShort:            string = "Stored"
     ui_OneByte:                string = "1 byte"
     ui_ByteCount:              string = "% bytes"

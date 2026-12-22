@@ -50,7 +50,7 @@ struct MeshBuilder
 
 impl MeshBuilder
 {
-    // Adds one mesh and one node per named mesh with a triangle to `scene`.
+    // Adds one mesh and one node per named mesh with a triangle, a point or a line to `scene`.
     mtd build(scene: *Scene) fail
     {
         if .document.needsSmoothing
@@ -95,13 +95,56 @@ impl MeshBuilder
             }
         }
 
-        for ref mesh, index in meshes where not mesh.primitives.isEmpty()
+        for marks in .document.marks
+        {
+            let part = ref parts[marks.part]
+            meshes[part.mesh].marks.add(try .buildMarks(marks, part.material))
+        }
+
+        for ref mesh, index in meshes where not mesh.primitives.isEmpty() or not mesh.marks.isEmpty()
         {
             mesh.name = .document.meshNames[index]
             scene.roots.add(cast(u32, scene.nodes.count))
             scene.nodes.add(Node{name: mesh.name, mesh: cast(u32, scene.meshes.count)})
             scene.meshes.add(#move deref mesh)
         }
+    }
+
+    // Gathers the positions that `marks` reads, each once.
+    private mtd buildMarks(marks: PartMarks, material: u32)->MarkSet fail
+    {
+        try checkImportCancellation("OBJ")
+        let document = .document
+        var sources:     Array!{u32}
+        with var result: #returntype
+        {
+            .kind     = marks.kind
+            .material = material
+            .indices.reserve(marks.vertices.count)
+        }
+
+        for position in marks.vertices
+        {
+            if .keyHeads[position] == NoIndex
+            {
+                .keyHeads[position] = cast(u32, sources.count)
+                sources.add(position)
+                result.positions.add(document.positions[position])
+                if not document.colors.isEmpty()
+                {
+                    result.colors.add(document.colors[position])
+                }
+            }
+
+            result.indices.add(.keyHeads[position])
+        }
+
+        for position in sources
+        {
+            .keyHeads[position] = NoIndex
+        }
+
+        return result
     }
 
     private mtd buildPrimitive(part: Part, faces: [..] const u32)->Primitive fail

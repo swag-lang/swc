@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns picture storage, edge extension, collocated motion, and planar export.
 //
 #global namespace Hevc
@@ -120,6 +120,7 @@ impl Frame
         case 1:     .matrix = .Bt709
         case 9, 10: .matrix = .Bt2020
         case 5, 6:  .matrix = .Bt601
+        case 0:     .matrix = sps.chromaFormatIdc == 3 ? .Identity : .Bt601
         default:    .matrix = sps.width >= 1280 or sps.height > 576 ? .Bt709 : .Bt601
         }
 

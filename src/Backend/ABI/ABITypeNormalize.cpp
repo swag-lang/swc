@@ -1,7 +1,8 @@
 #include "pch.h"
 #include "Backend/ABI/ABITypeNormalize.h"
 #include "Backend/ABI/CallConv.h"
-#include "Compiler/Sema/Type/TypeInfo.h"
+#include "Compiler/Sema/Symbol/Symbol.Struct.h"
+#include "Compiler/Sema/Type/TypeManager.h"
 #include "Main/TaskContext.h"
 #include "Support/Report/Assert.h"
 
@@ -22,6 +23,14 @@ namespace
         outType.indirectSize                     = copySize;
         outType.indirectAlign                    = copyAlign;
         return outType;
+    }
+
+    bool hasLifecycleHook(const TaskContext& ctx, const TypeInfo& type)
+    {
+        const TypeManager& types = ctx.typeMgr();
+        return types.hasLifecycleOperator(ctx, type.typeRef(), &SymbolStruct::opDrop) ||
+               types.hasLifecycleOperator(ctx, type.typeRef(), &SymbolStruct::opPostCopy) ||
+               types.hasLifecycleOperator(ctx, type.typeRef(), &SymbolStruct::opPostMove);
     }
 }
 
@@ -114,7 +123,11 @@ ABITypeNormalize::NormalizedType ABITypeNormalize::normalize(TaskContext& ctx, c
 
         auto passingKind = StructArgPassingKind::ByReference;
         if (usage == Usage::Return)
+        {
             passingKind = conv.classifyStructReturnPassing(size);
+            if (passingKind == StructArgPassingKind::ByValue && conv.structReturnPassing.passLifecycleByReference && hasLifecycleHook(ctx, ty))
+                passingKind = StructArgPassingKind::ByReference;
+        }
         else if (hasValueSemantics)
             passingKind = conv.classifyStructArgPassing(size);
 

@@ -5,13 +5,26 @@ using Core, Core.Math
 // Points drawn between two checks for cancellation.
 private const CancellationPoints = 65536_u64
 
-// Replaces the points of a cloud, which a scene cannot draw, with one small tetrahedron each,
-// centred on the point and sized from the spacing the cloud has, so it reads as a cloud at any
-// distance. A point keeps its color; the normal of a corner points away from the centre.
+// Adds the points of `cloud` to `mesh`: as points of a [[Prism.MarkSet]] with their colors, or as
+// lit shapes when they have none, since points of one color would only show a silhouette.
 //
 // `cloud` holds at least one position, and one color per position or none. `format` names the file
 // format in a failure.
-func markPoints(cloud: *const Primitive, format: string, options: ImportOptions)->Primitive fail
+func addCloud(mesh: *Mesh, cloud: #move Primitive, format: string, options: ImportOptions) fail
+{
+    if cloud.colors.isEmpty()
+    {
+        mesh.primitives.add(try shapePoints(ref cloud, format, options))
+        return
+    }
+
+    mesh.marks.add(MarkSet{kind: .Points, positions: #move cloud.positions, colors: #move cloud.colors, material: cloud.material})
+}
+
+// Replaces each point of `cloud`, which has no color, with one small tetrahedron centred on it and
+// sized from the spacing the cloud has, so it reads as a cloud at any distance. The normal of a
+// corner points away from the centre.
+private func shapePoints(cloud: *const Primitive, format: string, options: ImportOptions)->Primitive fail
 {
     let count = cloud.positions.count
     if count * 4 > options.maxVertices or count * 12 > options.maxIndices or count * 4 > Swag.U32.Max
@@ -34,7 +47,6 @@ func markPoints(cloud: *const Primitive, format: string, options: ImportOptions)
     result.material = cloud.material
     result.positions.reserve(count * 4)
     result.normals.reserve(count * 4)
-    result.colors.reserve(cloud.colors.count * 4)
     result.indices.reserve(count * 12)
     for point, index in cloud.positions
     {
@@ -44,10 +56,6 @@ func markPoints(cloud: *const Primitive, format: string, options: ImportOptions)
             let direction = corner.normalized()
             result.positions.add(point + direction * radius)
             result.normals.add(direction)
-            if not cloud.colors.isEmpty()
-            {
-                result.colors.add(cloud.colors[index])
-            }
         }
 
         for face in faces

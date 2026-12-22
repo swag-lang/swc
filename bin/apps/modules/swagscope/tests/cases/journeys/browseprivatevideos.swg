@@ -43,7 +43,7 @@ using Core, Gui, Pixel, Video
             return entry.texture.isValid() and
                    entry.duration == 1 and
                    not entry.onlinePending and
-                   entry.movie.title.isEmpty()
+                   entry.movie().title.isEmpty()
         }
 
         return false

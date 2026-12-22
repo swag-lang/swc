@@ -1,6 +1,6 @@
 //! Format: MPEG-4 Part 2 (Simple and Advanced Simple Profile) decoder component.
-//! Supported: Rectangular 8-bit 4:2:0 video object layers: I, P and B video object planes, half-sample motion, four motion vectors a macroblock, unrestricted vectors, intra AC/DC prediction, and both the H.263 and MPEG quantisers.
-//! Not supported: Quarter-sample motion, global motion compensation, interlacing, data partitioning, reversible codes, sprites, and arbitrary object shapes.
+//! Supported: Rectangular 8-bit 4:2:0 video object layers: I, P, B and GMC planes, half- and quarter-sample motion, four motion vectors a macroblock, unrestricted vectors, interlaced pictures, intra AC/DC prediction, data partitioning with reversible codes, and both the H.263 and MPEG quantisers.
+//! Not supported: Static sprites, sprite brightness, scalability, reduced resolution, new prediction, complexity estimation, and arbitrary object shapes.
 //! Role: This file owns picture storage, edge extension, and planar export.
 //
 #global namespace Mpeg4
@@ -62,6 +62,29 @@ impl Frame
     // The first sample of the picture inside its padded plane.
     mtd const lumaOrigin()->u64   => cast(u64, FramePadding) * .strideLuma + cast(u64, FramePadding)
     mtd const chromaOrigin()->u64 => cast(u64, FramePadding) * .strideChroma + cast(u64, FramePadding)
+
+    // One plane as motion compensation reads it: zero is luminance.
+    mtd const reference(plane: u64)->Reference
+    {
+        switch plane
+        {
+        case 0:  return {samples: .luma.storage(), origin: .lumaOrigin(), stride: .strideLuma, width: .width, height: .height}
+        case 1:  return {samples: .chromaB.storage(), origin: .chromaOrigin(), stride: .strideChroma, width: .width / 2, height: .height / 2}
+        default: return {samples: .chromaR.storage(), origin: .chromaOrigin(), stride: .strideChroma, width: .width / 2, height: .height / 2}
+        }
+    }
+
+    // Where one sample of a plane is stored.
+    mtd sampleAt(plane: u64, x, y: s32)->[*] u8
+    {
+        if not plane
+        {
+            return .luma.storage() + .lumaOrigin() + cast(u64, y) * .strideLuma + cast(u64, x)
+        }
+
+        let samples = plane == 1 ? .chromaB.storage() : .chromaR.storage()
+        return samples + .chromaOrigin() + cast(u64, y) * .strideChroma + cast(u64, x)
+    }
 
     // Replicates the border of every plane into the padding.
     //

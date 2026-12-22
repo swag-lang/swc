@@ -44,6 +44,14 @@ struct Part
     hasNormals:   bool     // Whether a face has normals or a smoothing group.
 }
 
+// The points or the segments that one part draws, as positions: one per point, two per segment.
+struct PartMarks
+{
+    part:     u32
+    kind:     MarkKind
+    vertices: Array!{u32}
+}
+
 // The statements of a file as flat arrays, before they become meshes.
 struct Document
 {
@@ -57,10 +65,9 @@ struct Document
     faces:          Array!{Face}
     parts:          Array!{Part}
     meshNames:      Array!{String}
-    points:         Array!{u32}     // Positions that `p` statements draw.
-    pointCount:     u64             // Number of `p` statements.
-    curveCount:     u64             // Number of lines, curves and surfaces, which are not drawn.
-    needsSmoothing: bool            // Whether a corner takes its normal from a smoothing group.
+    marks:          Array!{PartMarks}     // What the `p` and `l` statements draw, by part and kind.
+    curveCount:     u64      // Number of curves and surfaces, which are not drawn.
+    needsSmoothing: bool     // Whether a corner takes its normal from a smoothing group.
 
     private
     {
@@ -75,6 +82,8 @@ struct Document
         isMerged:        bool     // Whether the names were too many, and one mesh holds every face.
         maxColor:        f32
         triangleIndices: u64     // Indices the faces read so far take when none is degenerate.
+        markIndices:     u64     // Positions in `marks`.
+        partMarks:       HashTable!{u64, u32}     // Entry of `marks` of each part and kind.
     }
 }
 
@@ -136,10 +145,12 @@ impl Document
             try .readFace(line, offset, lineNumber)
 
         case "p":
-            .pointCount += 1
             try .readPoints(line, offset, lineNumber)
 
-        case "l", "curv", "curv2", "surf":
+        case "l":
+            try .readLines(line, offset, lineNumber)
+
+        case "curv", "curv2", "surf":
             .curveCount += 1
 
         case "s":
@@ -274,10 +285,51 @@ impl Document
         var token = nextToken(line, offset)
         while token.value.count > 0
         {
-            try .checkCount(.points.count, "points")
-            .points.add((try .parseCorner(token.value, lineNumber)).position)
+            let position = (try .parseCorner(token.value, lineNumber)).position
+            try .addMark(.Points, [position])
             token = nextToken(line, token.next)
         }
+    }
+
+    // Reads a polyline as segments. One vertex alone draws nothing.
+    private mtd readLines(line: string, offset, lineNumber: u64) fail
+    {
+        var previous = NoIndex
+        var token    = nextToken(line, offset)
+        while token.value.count > 0
+        {
+            let position = (try .parseCorner(token.value, lineNumber)).position
+            if previous != NoIndex
+            {
+                try .addMark(.Lines, [previous, position])
+            }
+
+            previous = position
+            token    = nextToken(line, token.next)
+        }
+    }
+
+    // Adds a point or a segment to the part of the current mesh and material.
+    private mtd addMark(kind: MarkKind, vertices: [..] const u32) fail
+    {
+        .markIndices += vertices.count
+        if .markIndices > .options.maxIndices
+        {
+            fail limitError("OBJ scene exceeds the limit of % point and line indices", .options.maxIndices)
+        }
+
+        let part  = .currentPart(false)
+        let key   = (cast(u64, part) << 1) | cast(u64, kind)
+        let found = .partMarks.tryFind(key)
+        if found
+        {
+            .marks[found.value].vertices.add(vertices)
+            return
+        }
+
+        .partMarks.add(key, cast(u32, .marks.count))
+        .marks.add({part: part, kind: kind})
+        .marks.backPtr().vertices.add(vertices)
     }
 
     // Reads a face. One with fewer than three corners draws nothing and is dropped.
@@ -361,7 +413,7 @@ impl Document
         return {position, texCoord, isUsable ? normal : NoIndex}
     }
 
-    // Returns the part of the next face, and creates its mesh when it is the first face there.
+    // Returns the part of the next face, point or line, and creates its mesh when it is the first there.
     private mtd currentPart(hasTexCoords: bool)->u32
     {
         let slot = hasTexCoords ? 1 : 0
@@ -484,6 +536,11 @@ impl Document
         for ref face in .faces
         {
             face.part = remap[face.part]
+        }
+
+        for ref marks in .marks
+        {
+            marks.part = remap[marks.part]
         }
 
         .parts = #move joined

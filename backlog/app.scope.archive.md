@@ -229,7 +229,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
   The linked reader can step through the source listing and accept drops from it. One Explore
   Contents command, in the caption, the file menus and Lens, lists what a document holds as
   archive members: PE resources with whole icon groups, installer streams, Office pictures, mail
-  and PDF attachments, embedded pictures, cover art, model textures and SCC chunks.
+  and PDF attachments, embedded pictures, cover art, model objects and textures, and SCC chunks.
   The [format inventory and navigation contract](../docs/design/scope-containers.md) cover
   the rest of the viewer registry, including package parts, mail, PDF, media and model assets.
 - Next: resolve sibling resources of individual archive members and persist the source

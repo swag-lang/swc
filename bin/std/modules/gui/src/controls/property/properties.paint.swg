@@ -158,23 +158,16 @@ internal impl Properties
         }
     }
 
-    // Returns the byte offset of the text filter in the name of `item`, or `Swag.U64.Max`.
-    mtd nameMatch(item: *PropertiesItem)->u64
+    // Returns whether the name of `item` answers the text filter.
+    mtd matchesName(item: *PropertiesItem)->bool
     {
-        if item.label == null
-        {
-            return Swag.U64.Max
-        }
-
-        let spans = .stringFilterMatcher.findAll(item.label.text())
-        return spans.isEmpty() ? Swag.U64.Max : spans[0].start
+        return item.label != null and .stringFilterMatcher.isMatch(item.label.text())
     }
 
     // Lays the highlight ground under the characters of the name of `item` the text filter found.
     mtd paintNameMatch(painter: *Painter, item: *PropertiesItem)
     {
-        let start = .nameMatch(item)
-        if start == Swag.U64.Max
+        if not .matchesName(item)
         {
             return
         }
@@ -188,12 +181,9 @@ internal impl Properties
 
         // The first line of the name, as the marks after it: a list name wraps from the top, a
         // grid name is centred.
-        let plain  = label.text()
-        let count  = Math.min(.stringFilter.length, plain.count - start)
-        let before = Painter.measureString(Swag.makeString(plain.buffer, start), font).width
-        let after  = Painter.measureString(Swag.makeString(plain.buffer, start + count), font).width
-        let left   = label.position.x + label.textPadding.x
-        var top    = label.position.vertCenter() - font.height * 0.5
+        let plain = label.text()
+        let left  = label.position.x + label.textPadding.x
+        var top   = label.position.vertCenter() - font.height * 0.5
         switch label.textVerticalAlignment
         {
         case .Top: top = label.position.y + label.textPadding.y
@@ -202,13 +192,18 @@ internal impl Properties
         }
 
         let textRight = label.position.right() - label.textPadding.z
-        if left + before >= textRight
+        for span in .stringFilterMatcher.findAll(plain)
         {
-            return
-        }
+            let before = Painter.measureString(plain[until span.start], font).width
+            let after  = Painter.measureString(plain[until span.start + span.length], font).width
+            if left + before >= textRight
+            {
+                break
+            }
 
-        let right = Math.min(left + after, textRight)
-        painter.fillRect(Math.Rectangle{Math.round(left + before), Math.round(top), Math.round(right - left - before), font.height}, .themeColors().highlight)
+            let right = Math.min(left + after, textRight)
+            painter.fillRect(Math.Rectangle{Math.round(left + before), Math.round(top), Math.round(right - left - before), font.height}, .themeColors().highlight)
+        }
     }
 
     // Draws a mark right after the name of `item`: the Arc dot of a value changed from its default

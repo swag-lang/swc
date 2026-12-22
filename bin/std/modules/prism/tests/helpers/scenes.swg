@@ -41,6 +41,15 @@ func primitiveOf(material: u32)->Primitive
     return result
 }
 
+// Returns the segments that `indices` name by pairs among `positions`.
+func linesOf(positions: [..] const Vector3, indices: [..] const u32, material: u32)->MarkSet
+{
+    var result = MarkSet{kind: .Lines, material: material}
+    result.positions.add(positions)
+    result.indices.add(indices)
+    return result
+}
+
 // Adds a sphere of radius `radius` around the origin, `rings` by `2 * rings` quads, to `primitive`.
 func addSphere(primitive: *Primitive, radius: f32, rings: u32)
 {

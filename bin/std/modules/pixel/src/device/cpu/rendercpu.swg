@@ -1785,9 +1785,10 @@ private impl RenderCpu
         let e       = RenderCpu.samplePlanarPlane(ref texture.chromaR, texture.chromaWidth, texture.chromaHeight, u, v, repeat) - 128.0
         let factors = yuvConversionFactors(texture.matrix, texture.studioRange)
         let c       = Math.max(y - cast(f32, factors.lumaOffset), 0.0) * cast(f32, factors.lumaScale)
-        let r       = (c + cast(f32, factors.redCr) * e + 128.0) / 256.0
+        let side    = c * cast(f32, factors.sideLuma) + cast(f32, factors.sideBias)
+        let r       = (side + cast(f32, factors.redCr) * e) / 256.0
         let g       = (c + cast(f32, factors.greenCb) * d + cast(f32, factors.greenCr) * e + 128.0) / 256.0
-        let b       = (c + cast(f32, factors.blueCb) * d + 128.0) / 256.0
+        let b       = (side + cast(f32, factors.blueCb) * d) / 256.0
         return Color{a: 255,
                      r: cast(u8, Math.round(Math.clamp(r, 0.0, 255.0))),
                      g: cast(u8, Math.round(Math.clamp(g, 0.0, 255.0))),

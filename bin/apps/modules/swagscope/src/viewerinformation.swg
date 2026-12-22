@@ -218,9 +218,9 @@ impl ViewerInformation
         }
         else if not .picture.isValid() and
                 (entry.path.isEmpty() or
-                 not entry.movie.title.isEmpty() or
-                 not entry.music.title.isEmpty() or
-                 not entry.music.track.isEmpty())
+                 not entry.movie().title.isEmpty() or
+                 not entry.music().title.isEmpty() or
+                 not entry.music().track.isEmpty())
         {
             // Reuse already published artwork, without taking its texture ownership.
             .entry = deref entry
@@ -350,12 +350,12 @@ impl ViewerInformation
             let current  = catch ThumbnailSettings.decode(settings) orelse {}
             if previous.onlineMovies and not current.onlineMovies
             {
-                .entry.movie = {}
+                .entry.media.setMovie({})
             }
 
             if previous.onlineMusic and not current.onlineMusic
             {
-                .entry.music = {}
+                .entry.media.setMusic({})
             }
         }
 
@@ -549,19 +549,19 @@ impl ViewerInformation
         // A film is headed by its poster, its title, its year and length, and its rating, the
         // figure a reader of a film comes for, with its source as its unit; then the action, what
         // it tells, who made it and played in it, and at its foot who said so.
-        if not entry.movie.title.isEmpty()
+        if not entry.movie().title.isEmpty()
         {
             sheet.setPictureBeside(true)
-            if not entry.movie.imdbRating.isEmpty()
+            if not entry.movie().imdbRating.isEmpty()
             {
-                var rating = safeMediaText(entry.movie.imdbRating)
+                var rating = safeMediaText(entry.movie().imdbRating)
                 let slash  = Utf8.indexOf(rating, "/")
                 if slash != Swag.U64.Max
                 {
                     rating = String.from(rating.toString()[0 until slash])
                 }
 
-                sheet.addFact(rating, entry.movie.ratingSource == "TMDB" ? "TMDB" : "IMDb")
+                sheet.addFact(rating, entry.movie().ratingSource == "TMDB" ? "TMDB" : "IMDb")
             }
 
             .addMediaFigures(sheet)
@@ -570,7 +570,7 @@ impl ViewerInformation
                 sheet.setAction(.openActionName(), ViewerCommands.OpenChosen)
             }
 
-            for genre in Tokenize.split(entry.movie.genre, ",")
+            for genre in Tokenize.split(entry.movie().genre, ",")
             {
                 let name = Latin1.trim(genre)
                 if name.count
@@ -579,21 +579,21 @@ impl ViewerInformation
                 }
             }
 
-            if entry.movie.overview.length
+            if entry.movie().overview.length
             {
-                sheet.addText(safeMediaText(entry.movie.overview))
+                sheet.addText(safeMediaText(entry.movie().overview))
             }
 
-            addSheetReading(sheet, strings.explore_Director, entry.movie.director)
-            addSheetReading(sheet, strings.explore_Cast, entry.movie.actors)
+            addSheetReading(sheet, strings.explore_Director, entry.movie().director)
+            addSheetReading(sheet, strings.explore_Cast, entry.movie().actors)
             if includeTechnical
             {
                 .describeSelectedTechnical(sheet, includeFile: includeFile)
             }
 
-            if not entry.movie.sources.isEmpty()
+            if not entry.movie().sources.isEmpty()
             {
-                sheet.addFootnote(Format.toString("% %", strings.explore_Sources, safeMediaText(entry.movie.sources)))
+                sheet.addFootnote(Format.toString("% %", strings.explore_Sources, safeMediaText(entry.movie().sources)))
             }
 
             return
@@ -601,7 +601,7 @@ impl ViewerInformation
 
         // A recording, or an album, is headed by its cover and its length; then what it is part
         // of, and at its foot where these readings came from.
-        if not entry.music.track.isEmpty() or not entry.music.title.isEmpty()
+        if not entry.music().track.isEmpty() or not entry.music().title.isEmpty()
         {
             if entry.texture.isValid() and entry.texture.width > 1
             {
@@ -621,28 +621,28 @@ impl ViewerInformation
                 sheet.setAction(.openActionName(), ViewerCommands.OpenChosen, quiet: .album)
             }
 
-            if not entry.directory and not entry.music.track.isEmpty()
+            if not entry.directory and not entry.music().track.isEmpty()
             {
-                addSheetReading(sheet, strings.explore_Album, entry.music.title)
+                addSheetReading(sheet, strings.explore_Album, entry.music().title)
             }
 
-            addSheetReading(sheet, strings.explore_Artist, entry.music.artist)
-            if entry.music.albumArtist != entry.music.artist
+            addSheetReading(sheet, strings.explore_Artist, entry.music().artist)
+            if entry.music().albumArtist != entry.music().artist
             {
-                addSheetReading(sheet, strings.explore_AlbumArtist, entry.music.albumArtist)
+                addSheetReading(sheet, strings.explore_AlbumArtist, entry.music().albumArtist)
             }
 
-            addSheetReading(sheet, strings.explore_FirstRelease, entry.music.date)
+            addSheetReading(sheet, strings.explore_FirstRelease, entry.music().date)
             if includeTechnical
             {
                 .describeSelectedTechnical(sheet, includeFile: includeFile)
             }
 
-            if entry.music.source == "tags"
+            if entry.music().source == "tags"
             {
                 sheet.addFootnote(Format.toString("% %", strings.explore_Source, strings.explore_FileTags))
             }
-            else if not entry.music.source.isEmpty()
+            else if not entry.music().source.isEmpty()
             {
                 sheet.addFootnote(Format.toString("% %", strings.explore_Source, "MusicBrainz"))
             }
@@ -651,9 +651,9 @@ impl ViewerInformation
         }
 
         // A rating is the figure a reader of a film comes for, with its source as its unit.
-        if not entry.movie.imdbRating.isEmpty()
+        if not entry.movie().imdbRating.isEmpty()
         {
-            sheet.addFact(safeMediaText(entry.movie.imdbRating), entry.movie.ratingSource == "TMDB" ? "TMDB" : "IMDb")
+            sheet.addFact(safeMediaText(entry.movie().imdbRating), entry.movie().ratingSource == "TMDB" ? "TMDB" : "IMDb")
         }
 
         if entry.duration
@@ -742,19 +742,19 @@ impl ViewerInformation
     // a film's own file name gives, or its name.
     private mtd selectionTitle(entry: *const ExplorerEntry)->String
     {
-        if not entry.movie.title.isEmpty()
+        if not entry.movie().title.isEmpty()
         {
-            return String.from(entry.movie.title)
+            return String.from(entry.movie().title)
         }
 
-        if not entry.directory and not entry.music.track.isEmpty()
+        if not entry.directory and not entry.music().track.isEmpty()
         {
-            return String.from(entry.music.track)
+            return String.from(entry.music().track)
         }
 
-        if not entry.music.title.isEmpty()
+        if not entry.music().title.isEmpty()
         {
-            return String.from(entry.music.title)
+            return String.from(entry.music().title)
         }
 
         if isFilmFile(entry)
@@ -774,12 +774,12 @@ impl ViewerInformation
     private mtd selectionIdentity(entry: *const ExplorerEntry)->String
     {
         let strings = appStrings()
-        if not entry.movie.title.isEmpty()
+        if not entry.movie().title.isEmpty()
         {
             var parts: Array!{String}
-            if entry.movie.date.length >= 4
+            if entry.movie().date.length >= 4
             {
-                parts.add(String.from(entry.movie.date.toString()[0 until 4]))
+                parts.add(String.from(entry.movie().date.toString()[0 until 4]))
             }
 
             if entry.duration >= 60
@@ -791,17 +791,17 @@ impl ViewerInformation
             return parts.isEmpty() ? String.from(entry.name) : joinMeasures(parts.toSlice())
         }
 
-        if not entry.music.track.isEmpty() or not entry.music.title.isEmpty()
+        if not entry.music().track.isEmpty() or not entry.music().title.isEmpty()
         {
             var parts: Array!{String}
-            parts.add(safeMediaText(entry.music.artist))
-            if not entry.directory and not entry.music.track.isEmpty()
+            parts.add(safeMediaText(entry.music().artist))
+            if not entry.directory and not entry.music().track.isEmpty()
             {
-                parts.add(safeMediaText(entry.music.title))
+                parts.add(safeMediaText(entry.music().title))
             }
-            else if entry.music.date.length
+            else if entry.music().date.length
             {
-                parts.add(safeMediaText(entry.music.date))
+                parts.add(safeMediaText(entry.music().date))
             }
 
             let identity = joinMeasures(parts.toSlice())
@@ -948,9 +948,9 @@ impl ViewerInformation
     mtd hasMediaSelection()->bool => .hasSubject and
                                      (.selectedChoice.key == "video" or
                                       .selectedChoice.key == "sound" or
-                                      not .entry.movie.title.isEmpty() or
-                                      not .entry.music.title.isEmpty() or
-                                      not .entry.music.track.isEmpty())
+                                      not .entry.movie().title.isEmpty() or
+                                      not .entry.music().title.isEmpty() or
+                                      not .entry.music().track.isEmpty())
 
     // Adds the technical page of the chosen item: what its thumbnail measured, then its file.
     //
@@ -998,7 +998,7 @@ impl ViewerInformation
         {
             addFigure(sheet, entry.children == 1 ? appStrings().explore_OneItem : Format.toString(appStrings().explore_Count, entry.children))
         }
-        else if not entry.directory
+        else if not entry.directory and not entry.converted
         {
             addFigure(sheet, displaySize(entry.size), .displayedFileFacts().sizeText())
         }
@@ -1116,12 +1116,12 @@ impl IWnd for ViewerInformation
                     let music = MusicSummary.fromImage(ref .preview.image)
                     if not movie.title.isEmpty()
                     {
-                        .entry.movie = movie
+                        .entry.media.setMovie(movie)
                     }
 
                     if not music.title.isEmpty() or not music.track.isEmpty()
                     {
-                        .entry.music = music
+                        .entry.media.setMusic(music)
                     }
                 }
 

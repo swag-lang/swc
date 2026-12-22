@@ -5,7 +5,11 @@ using Core, Core.Math
 // An absent index in the document. It equals `NoMesh`, `NoMaterial` and `NoTexture`.
 const Missing = Swag.U32.Max
 
-// Topologies of a primitive, the values of its `mode`. The lower ones are points and lines.
+// Topologies of a primitive, the values of its `mode`.
+const PointsMode        = 0_u32
+const LinesMode         = 1_u32
+const LineLoopMode      = 2_u32
+const LineStripMode     = 3_u32
 const TrianglesMode     = 4_u32
 const TriangleStripMode = 5_u32
 const TriangleFanMode   = 6_u32

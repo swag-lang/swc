@@ -228,8 +228,8 @@ private func loadDwaBlock(source: [*] const u8, plane: *const ChunkPlane, x, y: 
             let line = source + plane.offset + (y + row) * plane.stride + x * 2
             for column in 4_u64
             {
-                lanes[row * 4 + column]      = toNonlinear[readU16(line + column * 2)]
-                lanes[row * 4 + column + 32] = toNonlinear[readU16(line + column * 2 + 8)]
+                lanes[row * 4 + column]      = toNonlinear[Math.readLittleEndian!{u16}(line + column * 2)]
+                lanes[row * 4 + column + 32] = toNonlinear[Math.readLittleEndian!{u16}(line + column * 2 + 8)]
             }
         }
 
@@ -245,7 +245,7 @@ private func loadDwaBlock(source: [*] const u8, plane: *const ChunkPlane, x, y: 
             var code: u16
             if plane.sampleBytes == 2
             {
-                code = readU16(sample)
+                code = Math.readLittleEndian!{u16}(sample)
             }
             else
             {

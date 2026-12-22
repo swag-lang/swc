@@ -70,9 +70,9 @@ func readSample(source: [*] const u8, pixelType: u32)->f32
 {
     switch pixelType
     {
-    case HalfSamples:  return halfToFloat(readU16(source))
+    case HalfSamples:  return halfToFloat(Math.readLittleEndian!{u16}(source))
     case FloatSamples: return readF32(source)
-    default: return cast(f32, readU32(source))
+    default: return cast(f32, Math.readLittleEndian!{u32}(source))
     }
 }
 
@@ -89,7 +89,7 @@ private func writePlane(image: *Image, source: [..] const u8, plane: ChunkPlane,
             let target = cast([*] u16, output)
             for x in plane.width
             {
-                target[(firstX + x) * step + component] = canonicalHalf(readU16(input + x * 2))
+                target[(firstX + x) * step + component] = canonicalHalf(Math.readLittleEndian!{u16}(input + x * 2))
             }
 
             continue

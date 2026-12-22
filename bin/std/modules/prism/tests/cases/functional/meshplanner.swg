@@ -10,7 +10,7 @@ using Core
     scheduler.executor.start()
     defer scheduler.executor.close()
     let streaming = MeshStreaming.create(null, false, ref scheduler)
-    defer Memory.delete(streaming)
+    defer MeshStreaming.close(streaming)
     let planner = unwrap streaming.planner
     streaming.meshes.resize(1024)
 
@@ -100,7 +100,7 @@ using Core
 #test
 {
     let streaming = MeshStreaming.create(null, false)
-    defer Memory.delete(streaming)
+    defer MeshStreaming.close(streaming)
     streaming.meshes.resize(1)
     streaming.active.add(0)
     streaming.clusterRevision = 1
@@ -141,7 +141,7 @@ using Core
     renderer.setMeshMemoryBudget(eager + 2 * baseBytes)
 
     let streaming = MeshStreaming.create(null, false)
-    defer Memory.delete(streaming)
+    defer MeshStreaming.close(streaming)
     streaming.meshes.resize(1)
     streaming.active.add(0)
     let mesh = ref streaming.meshes[0]
@@ -191,9 +191,9 @@ using Core
     scheduler.files = Streaming.FileSource.create({backend: .Threads})
     scheduler.executor.start()
     let meshes = MeshStreaming.create(null, false, ref scheduler)
-    defer Memory.delete(meshes)
+    defer MeshStreaming.close(meshes)
     let images = ImageStreaming.create({}, null, false, scheduler: ref scheduler)
-    defer Memory.delete(images)
+    defer ImageStreaming.close(images)
 
     images.add(0, {path: path, size: bytes.count}, {color: true})
     images.loader.waitFor(images.images[0].whole)

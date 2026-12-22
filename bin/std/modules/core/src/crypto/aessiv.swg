@@ -72,9 +72,7 @@ private func aesSivComputeTag(macKey: [..] const u8, hasAssociatedData: bool, as
         return try cmac.finalize()
     }
 
-    let result = try cmac.appendAndFinishKeepingKey(finalBlock)
-    cmac.clear()
-    return result
+    return try cmac.appendAndFinishKeepingKey(finalBlock)
 }
 
 private func aesSivCrypt(key, associatedData: [..] const u8, hasAssociatedData: bool, input: [..] const u8, output: [..] u8, inputTag: [..] const u8, outputTag: [..] u8, decrypt: bool) fail

@@ -54,3 +54,20 @@ using Swag, Core
     catch { discard try Ktx2Levels.parse(cube.toSlice()); } into rejected
     Swag.require(not rejected.isEmpty())
 }
+
+// A header whose global data or level range ends past the last file offset is refused.
+#test
+{
+    const GlobalRange = 64_u64
+    const FirstLevel  = Ktx2Levels.HeaderSize
+    for field in [GlobalRange, FirstLevel]
+    {
+        var file = expect File.readAllBytes(getTestFixturePath("bc7-srgb-clipped.ktx2"))
+        Math.writeLittleEndian!{u64}(file.storage() + field, Swag.U64.Max - 8)
+        Math.writeLittleEndian!{u64}(file.storage() + field + 8, 64)
+
+        var rejected: Swag.Error
+        catch { discard try Ktx2Levels.parse(file.toSlice()); } into rejected
+        Swag.require(rejected.value() is Errors.InvalidFormatError)
+    }
+}

@@ -21,19 +21,22 @@
 
 SWC_BEGIN_NAMESPACE();
 
-bool SemaSwitch::isDynamicType(Sema& sema, const TypeInfo& originalType)
+namespace
 {
-    const TypeInfo& type = originalType.unwrapAliasTypeOrSelf(sema.ctx());
-    if (type.isInterface() || type.isAny())
-        return true;
+    bool isDynamicType(Sema& sema, const TypeInfo& originalType)
+    {
+        const TypeInfo& type = originalType.unwrapAliasTypeOrSelf(sema.ctx());
+        if (type.isInterface() || type.isAny())
+            return true;
 
-    if (!type.isValuePointer())
-        return false;
+        if (!type.isValuePointer())
+            return false;
 
-    const TypeInfo& originalPointee = sema.typeMgr().get(type.payloadTypeRef());
-    const TypeInfo& pointee         = originalPointee.unwrapAliasTypeOrSelf(sema.ctx());
+        const TypeInfo& originalPointee = sema.typeMgr().get(type.payloadTypeRef());
+        const TypeInfo& pointee         = originalPointee.unwrapAliasTypeOrSelf(sema.ctx());
 
-    return pointee.isStruct() && pointee.payloadSymStruct().isDynamic();
+        return pointee.isStruct() && pointee.payloadSymStruct().isDynamic();
+    }
 }
 
 const TypeInfo* SemaSwitch::enumType(Sema& sema, const TypeInfo& originalType)
@@ -118,7 +121,7 @@ namespace
     bool isDynamicStructSwitchCase(Sema& sema, AstNodeRef switchRef)
     {
         const TypeRef typeRef = dynamicStructSwitchExprTypeRef(sema, switchRef);
-        return typeRef.isValid() && SemaSwitch::isDynamicType(sema, sema.typeMgr().get(typeRef));
+        return typeRef.isValid() && isDynamicType(sema, sema.typeMgr().get(typeRef));
     }
 
     void markDynamicStructSwitchAsCaseExpr(Sema& sema, AstNodeRef nodeRef)
@@ -420,7 +423,7 @@ Result SemaSwitch::validateExprType(Sema& sema, AstNodeRef exprRef, TypeRef expr
             SWC_RESULT(sema.waitSemaCompleted(&pointee, exprRef));
     }
 
-    if (SemaSwitch::isDynamicType(sema, originalType) || finalType.isScalarNumeric() || finalType.isBool() || finalType.isString() || finalType.isAnyPointer() || finalType.isAnyTypeInfo(sema.ctx()))
+    if (isDynamicType(sema, originalType) || finalType.isScalarNumeric() || finalType.isBool() || finalType.isString() || finalType.isAnyPointer() || finalType.isAnyTypeInfo(sema.ctx()))
         return Result::Continue;
 
     return SemaError::raise(sema, DiagnosticId::sema_err_switch_invalid_type, exprRef);

@@ -31,7 +31,7 @@ using Swag, Core
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, [0x00_u8])
 
-    requireError(try SoundFile.openPacketStream(path, .Opus, 48_000, 3, 960, OpusPacket, OpusConfig), Errors.UnsupportedFormatError)
+    requireError(try SoundFile.openPacketStream(path, .Opus, 48_000, 9, 960, OpusPacket, OpusConfig), Errors.UnsupportedFormatError)
     requireError(try SoundFile.openPacketStream(path, .Mp3, 44_100, 3, 1_152, Mp3Packet, mp3Config.toSlice()), Errors.UnsupportedFormatError)
     requireError(try SoundFile.openPacketStream(path, .AacLc, 48_000, 7, 1_024, AacPacket, AacConfig), Errors.UnsupportedFormatError)
 }

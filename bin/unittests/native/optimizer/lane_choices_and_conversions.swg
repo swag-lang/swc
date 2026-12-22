@@ -238,10 +238,10 @@ func toInteger(target: [..] s32, values: [..] const f32)
 func check(ints, others: [..] const s32, words: [..] const u32, longs: [..] const s64, bytes, otherBytes: [..] const u8, floats: [..] const f32, doubles: [..] const f64)
 {
     let count = ints.count
-    var target: [Longest] s32
-    var wordTarget: [Longest] u32
-    var byteTarget: [Longest] u8
-    var floatTarget: [Longest] f32
+    var target:       [Longest] s32
+    var wordTarget:   [Longest] u32
+    var byteTarget:   [Longest] u8
+    var floatTarget:  [Longest] f32
     var doubleTarget: [Longest] f64
 
     for limit in [-2147483648, -1, 0, 5, 2147483647]
@@ -367,7 +367,7 @@ func check(ints, others: [..] const s32, words: [..] const u32, longs: [..] cons
     }
 
     // Roots, conversions and opposites stay in the range the language defines.
-    var small: [Longest] s32
+    var small:       [Longest] s32
     var smallFloats: [Longest] f32
     for i in count
     {
@@ -408,12 +408,12 @@ func sameBits(a, b: f32)->bool
 
 #test
 {
-    var ints, others: [Longest] s32
-    var words: [Longest] u32
-    var longs: [Longest] s64
+    var ints, others:      [Longest] s32
+    var words:             [Longest] u32
+    var longs:             [Longest] s64
     var bytes, otherBytes: [Longest] u8
-    var floats: [Longest] f32
-    var doubles: [Longest] f64
+    var floats:            [Longest] f32
+    var doubles:           [Longest] f64
 
     let intEdges   = [0_s32, -1, 5, 2147483647, -2147483648, 4, 6]
     let wordEdges  = [0_u32, 1, 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF, 0x80000001]

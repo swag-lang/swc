@@ -26,7 +26,6 @@ namespace CodeGenCallHelpers
     Result emitFallibleCastFailure(CodeGen& codeGen);
     Result emitFallibleFailureJumpIfHasError(CodeGen& codeGen);
     bool   isReturnedTryWithPlainFailure(CodeGen& codeGen, const SymbolFunction& calledFunction, bool resultInCallerStorage);
-    bool   canReadErrorFlagInline(const CodeGen& codeGen);
     bool   canReadContextThreadSlot(const CodeGen& codeGen);
     void   emitLoadContextFromThreadSlot(CodeGen& codeGen, MicroReg contextReg, MicroLabelRef slowLabel);
 

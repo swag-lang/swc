@@ -171,7 +171,7 @@ func firstFrame(media: [..] const u8)->u64
 
 func requireFrameFailure(decoder: *ProRes.Decoder, bytes: [..] const u8)
 {
-    requireError(try decoder.decode(bytes, Vp9.UnspecifiedMatrix, wantsAlpha: true))
+    requireError(try decoder.decode(bytes, UnspecifiedMatrix, wantsAlpha: true))
 }
 
 // Every truncation fails, and so does every reserved value of a header.
@@ -184,7 +184,7 @@ func requireFrameFailure(decoder: *ProRes.Decoder, bytes: [..] const u8)
         let size  = cast(u64, Math.make32(media[at - 8], media[at - 7], media[at - 6], media[at - 5])) - 8
         let frame = media.toSlice()[at until at + size]
         var decoder: ProRes.Decoder
-        expect decoder.decode(frame, Vp9.UnspecifiedMatrix, wantsAlpha: true)
+        expect decoder.decode(frame, UnspecifiedMatrix, wantsAlpha: true)
         for length in size
         {
             requireFrameFailure(ref decoder, frame[until length])

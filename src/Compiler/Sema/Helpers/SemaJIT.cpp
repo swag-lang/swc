@@ -1251,6 +1251,14 @@ namespace
         return sema.typeMgr().unwrapAlias(sema.ctx(), param->typeRef());
     }
 
+    Result appendResolvedConstArgument(Sema& sema, bool& outAppended, SmallVector<SmallVector<std::byte>>& outArgStorage, SmallVector<JITArgument>& outJitArgs, AstNodeRef callRef, const ResolvedCallArgument& resolvedArg, TypeRef argValueTypeRef)
+    {
+        ConstantRef argCstRef = ConstantRef::invalid();
+        SWC_RESULT(constCallArgumentConstantRef(sema, argCstRef, callRef, resolvedArg));
+        outAppended = argCstRef.isValid() && appendConstCallArgument(sema, outArgStorage, outJitArgs, argValueTypeRef, argCstRef);
+        return Result::Continue;
+    }
+
     Result buildConstCallArguments(Sema& sema, bool& outBuilt, const SymbolFunction& calledFn, AstNodeRef callRef, std::span<const ResolvedCallArgument> resolvedArgs, SmallVector<SmallVector<std::byte>>& outArgStorage, SmallVector<JITArgument>& outJitArgs)
     {
         outBuilt = false;
@@ -1269,11 +1277,9 @@ namespace
             if (!argValueTypeRef.isValid())
                 return Result::Continue;
 
-            ConstantRef argCstRef = ConstantRef::invalid();
-            SWC_RESULT(constCallArgumentConstantRef(sema, argCstRef, callRef, resolvedArg));
-            if (!argCstRef.isValid())
-                return Result::Continue;
-            if (!appendConstCallArgument(sema, outArgStorage, outJitArgs, argValueTypeRef, argCstRef))
+            bool appended = false;
+            SWC_RESULT(appendResolvedConstArgument(sema, appended, outArgStorage, outJitArgs, callRef, resolvedArg, argValueTypeRef));
+            if (!appended)
                 return Result::Continue;
         }
 
@@ -1356,11 +1362,9 @@ namespace
                 continue;
             }
 
-            ConstantRef argCstRef = ConstantRef::invalid();
-            SWC_RESULT(constCallArgumentConstantRef(sema, argCstRef, callRef, resolvedArg));
-            if (!argCstRef.isValid())
-                return Result::Continue;
-            if (!appendConstCallArgument(sema, outArgStorage, outJitArgs, argValueTypeRef, argCstRef))
+            bool appended = false;
+            SWC_RESULT(appendResolvedConstArgument(sema, appended, outArgStorage, outJitArgs, callRef, resolvedArg, argValueTypeRef));
+            if (!appended)
                 return Result::Continue;
         }
 

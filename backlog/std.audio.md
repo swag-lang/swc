@@ -253,14 +253,14 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 
 ### std.audio.025 — Read ALAC in indexed audio-only MP4
 
-- Evidence: `SoundFile` cannot load `.m4a` files directly and the MP4 packet path does not expose
-  ALAC. FFmpeg reads and decodes ALAC configuration, channel layouts and sample widths in MP4.
-  [FFmpeg ALAC decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/alac.c)
-- Next: agree on a shared audio-only ISO BMFF opening path and add native ALAC packet decoding
-  and configuration handling alongside existing AAC-LC tracks.
+- Evidence: the audio module decodes ALAC packets, but `SoundFile` cannot load `.m4a` files directly and
+  the MP4 reader does not offer their tracks (std.video.059). The committed packets come from FFmpeg's
+  encoder and match its decoder exactly at 16 and 24 bits. Files written by Apple encoders
+  (`01snd09.mov`, `alac.mov` of the FATE suite) and the second-order predictor mode are untested.
+- Next: agree on a shared audio-only ISO BMFF opening path for the existing AAC-LC and ALAC decoders.
 - Done when: AAC-LC and ALAC `.m4a` files open through the sound entry point with bounded indexed
-  reads, ALAC output is sample-exact at 16 and 24 bits, and seek respects the container edits.
-- Related: app.scope.audio.008
+  reads, Apple-encoded ALAC is sample-exact, and seek respects the container edits.
+- Related: app.scope.audio.008, std.video.059
 
 ### std.audio.026 — Expose cue markers and authored loop ranges
 

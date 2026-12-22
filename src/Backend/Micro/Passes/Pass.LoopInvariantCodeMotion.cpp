@@ -195,7 +195,7 @@ namespace
         MicroOperandStorage& operands = *context.operands;
 
         const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-        if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+        if (!cfg.hasLoop() || !cfg.hasExactFlow())
             return false;
 
         const uint32_t n = cfg.instructionCount();

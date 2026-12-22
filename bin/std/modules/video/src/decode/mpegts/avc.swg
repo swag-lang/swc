@@ -8,11 +8,12 @@
 
 using Core, Core.Errors
 
-private const AvcNalSlice    = 1_u32
-private const AvcNalIdr      = 5_u32
-private const AvcNalSei      = 6_u32
-private const AvcNalSequence = 7_u32
-private const AvcNalPicture  = 8_u32
+private const AvcNalSlice            = 1_u32
+private const AvcNalPartitionedSlice = 2_u32     // Its residual follows in units of its own.
+private const AvcNalIdr              = 5_u32
+private const AvcNalSei              = 6_u32
+private const AvcNalSequence         = 7_u32
+private const AvcNalPicture          = 8_u32
 
 private const RecoveryPointMessage = 6_u32
 
@@ -62,7 +63,7 @@ impl AvcParser
 
         if try .sets.define(isPicture ? .Picture : .Sequence, id, sequence, unit, sample)
         {
-            try .probe.readParameterSet(unit.head, readVuiTiming: true)
+            discard try .probe.readParameterSet(unit.head, readVuiTiming: true)
         }
     }
 
@@ -210,7 +211,7 @@ impl IPictureParser for AvcParser
         let kind = cast(u32, unit.head[0]) & 31
         switch kind
         {
-        case AvcNalSlice, AvcNalIdr:
+        case AvcNalSlice, AvcNalPartitionedSlice, AvcNalIdr:
             return try .readSlice(unit, kind == AvcNalIdr, current, next)
 
         case AvcNalSequence, AvcNalPicture:
@@ -227,9 +228,6 @@ impl IPictureParser for AvcParser
         case 9, 14, 15, 16, 17, 18:
             .isStarted = false
             return .prefixRole()
-
-        case 2, 3, 4:
-            fail UnsupportedFormatError{"video decoder does not support H.264 data partitioning"}
 
         default:
             return .Part

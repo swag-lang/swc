@@ -890,6 +890,16 @@ namespace
         view       = sema.viewNodeTypeConstant(castRef);
     }
 
+    // A signature can name an enum before its storage type is known. The comparison depends on it:
+    // the size of the operands, and the helper that compares the text of a string enum.
+    Result waitEnumStorage(Sema& sema, const SemaNodeView& view)
+    {
+        if (!view.type())
+            return Result::Continue;
+        const TypeInfo& type = SemaHelpers::aliasType(sema, view);
+        return type.isEnum() ? sema.waitTyped(&type.payloadSymEnum(), view.node()->codeRef()) : Result::Continue;
+    }
+
     Result promote(Sema& sema, TokenId op, AstRelationalExpr& node, SemaNodeView& nodeLeftView, SemaNodeView& nodeRightView)
     {
         SWC_RESULT(widenNullableCompareOperand(sema, nodeLeftView, nodeRightView));
@@ -1010,6 +1020,8 @@ Result AstRelationalExpr::semaPostNode(Sema& sema)
     SemaHelpers::normalizeTypeOperandToConstant(sema, nodeRightView);
     SWC_RESULT(SemaCheck::isValueOrType(sema, nodeLeftView));
     SWC_RESULT(SemaCheck::isValueOrType(sema, nodeRightView));
+    SWC_RESULT(waitEnumStorage(sema, nodeLeftView));
+    SWC_RESULT(waitEnumStorage(sema, nodeRightView));
     SemaHelpers::normalizeTypeOperandToConstant(sema, nodeLeftView);
     SemaHelpers::normalizeTypeOperandToConstant(sema, nodeRightView);
     sema.setIsValue(*this);

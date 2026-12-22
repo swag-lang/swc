@@ -1869,7 +1869,7 @@ void MicroRegisterAllocationPass::assignGlobalRegisters()
     // needed. The local allocator tolerates that imprecision — every boundary
     // flush re-homes values in memory — so only this mechanism has to stand down.
     SWC_ASSERT(controlFlowGraph_ != nullptr);
-    if (controlFlowGraph_->hasUnsupportedControlFlowForCfgLiveness() || !controlFlowGraph_->supportsDeadCodeLiveness())
+    if (!controlFlowGraph_->hasExactFlow())
         return;
 
     // Only the sweep that allocates the whole function may reserve a register
@@ -4445,7 +4445,7 @@ void MicroRegisterAllocationPass::rewriteInstructions()
     boundarySnapshotSlots_.clear();
     boundarySnapshotCount_ = 0;
     fallThroughStateValid_ = true;
-    keepAcrossBoundaries_  = hasControlFlow_ && controlFlowGraph_ != nullptr && !controlFlowGraph_->hasUnsupportedControlFlowForCfgLiveness() && controlFlowGraph_->supportsDeadCodeLiveness();
+    keepAcrossBoundaries_  = hasControlFlow_ && controlFlowGraph_ != nullptr && controlFlowGraph_->hasExactFlow();
     // Only boundary snapshots produce these hints. Linear and unsupported
     // functions need no per-virtual-register initialization.
     if (keepAcrossBoundaries_)

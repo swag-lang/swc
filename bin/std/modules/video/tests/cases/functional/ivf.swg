@@ -12,6 +12,7 @@ struct IvfCase
 }
 
 const Cases = [
+    IvfCase{"av1-aom-motion-field.ivf", 352, 288, 4, "A61843F9D9D5ED0BD8100044B34D6169"},
     IvfCase{"ffmpeg-vp8-sign-bias.ivf", 854, 480, 9, "D6ADDB622433D3BA6D399448110C6E41"},
     IvfCase{"ffmpeg-vp9-hidden.ivf", 96, 64, 14, "7051E81173764E972F4905AE58DDFDE6"},
     IvfCase{"vp80-00-comprehensive-001.ivf", 176, 144, 29, "FAD126074E1BD5363D43B9D1CADDDB71"},
@@ -49,7 +50,7 @@ func hashPicture(digest: *Hash.Md5, picture: *const PlanarFrame)
     hashPlane(digest, picture.chromaR.toSlice(), picture.strideChroma, (width + 1) / 2, (height + 1) / 2)
 }
 
-// The WebM Project's VP8 test vectors and two streams with pictures that are never shown decode
+// The WebM Project's VP8 test vectors and three streams with pictures that are never shown decode
 // to the pictures the reference decoder writes.
 #test
 {
@@ -76,7 +77,7 @@ func hashPicture(digest: *Hash.Md5, picture: *const PlanarFrame)
 // that playing the stream shows.
 #test
 {
-    for name in ["ffmpeg-vp8-sign-bias.ivf", "ffmpeg-vp9-hidden.ivf"]
+    for name in ["av1-aom-motion-field.ivf", "ffmpeg-vp8-sign-bias.ivf", "ffmpeg-vp9-hidden.ivf"]
     {
         var reader = expect Reader.open(videoFixturePath(name))
         var pictures: Array!{PlanarFrame}

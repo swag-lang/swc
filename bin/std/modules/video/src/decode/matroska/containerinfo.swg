@@ -377,7 +377,7 @@ impl Layout
             result.pictureSubtitleTracks.add(cast(u32, index))
         }
 
-        var cursor = Cursor.open(bytes)
+        var cursor = .openCursor(bytes)
         var lists: ContainerLists
         discard catch lists.find(ref cursor, .segment)
         if lists.chapters.id

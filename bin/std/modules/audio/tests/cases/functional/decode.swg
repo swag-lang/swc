@@ -180,3 +180,90 @@ func audioPcmPacketSound()->SoundFile fail
     })
     Swag.require(decodedSamples == ChannelCount)
 }
+
+private struct PcmOrderCase
+{
+    encoding: SoundFileEncoding
+    bytes:    [..] const u8
+    samples:  [..] const s16
+}
+
+// Big-endian and signed 8-bit chunks give the samples of their little-endian counterparts.
+#test
+{
+    let path = audioTempPath("pcm-orders", "bin")
+    defer discard catch File.delete(path)
+    const Words:   [8] u8  = [0x12, 0x34, 0x56, 0x78, 0x89, 0xAB, 0xCD, 0xEF]
+    const Floats:  [12] u8 = [0x3F, 0, 0, 0, 0xBE, 0x80, 0, 0, 0x7F, 0xC0, 0, 0]           // 0.5, -0.25, NaN
+    const Doubles: [16] u8 = [0x3F, 0xE0, 0, 0, 0, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0, 0]     // 0.5, -2
+    let cases: [5] PcmOrderCase = [{.Pcm8Signed, Words, [0x1200_s16, 0x3400, 0x5600, 0x7800, -0x7700, -0x5500, -0x3300, -0x1100]},
+                                   {.Pcm16Be, Words, [0x1234_s16, 0x5678, -0x7655, -0x3211]},
+                                   {.Pcm32Be, Words, [0x1234_s16, -0x7655]},
+                                   {.Float32Be, Floats, [16_384_s16, -8_192, 0]},
+                                   {.Float64Be, Doubles, [16_384_s16, -32_768]}]
+    for item in cases
+    {
+        expect File.writeAllBytes(path, item.bytes)
+        let bytes   = cast(u32, item.bytes.count)
+        let sound   = expect SoundFile.openPcmPacketStream(path, item.encoding, 8_000, 1, [SoundPacket{0, bytes, cast(u32, item.samples.count)}])
+        let decoded = expect audioDecodeSoundPcm16(ref sound)
+        Swag.require(Slice.equals(decoded.toSlice(), item.samples))
+        Swag.require(sound.sampleStorageBits() * item.samples.count == item.bytes.count * 8)
+    }
+}
+
+// A chunk without payload is silence, in the code of its encoding, wherever the sound is read.
+#test
+{
+    discard expect createNoSoundEngine()
+    defer destroyEngine()
+    let path = audioTempPath("pcm-silence", "bin")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, [0xAA_u8, 0xAA, 0xAA, 0xAA])
+    let packets:   [3] SoundPacket       = [SoundPacket{0, 2, 2}, SoundPacket{0, 0, 3}, SoundPacket{2, 2, 2}]
+    let encodings: [4] SoundFileEncoding = [.Pcm8, .ALaw, .MuLaw, .Pcm8Signed]
+    for encoding in encodings
+    {
+        let code  = pcmSilence(encoding)
+        let sound = expect SoundFile.openPcmPacketStream(path, encoding, 8_000, 1, packets, {timelineStartSeconds: 1.5, language: "fra", speakerMask: 0x0008})
+        Swag.require(sound.sampleFrameCount() == 7 and sound.payloadSize() == 7)
+        Swag.require(sound.timelineStartSeconds() == 1.5 and
+                     sound.language() == "fra" and
+                     sound.speakerChannelMask() == 0x0008)
+        let payload = expect sound.readPayload(1, 5)
+        Swag.require(Slice.equals(payload.toSlice(), [0xAA_u8, code, code, code, 0xAA]))
+
+        let decoded = expect audioDecodeSoundPcm16(ref sound)
+        Swag.require(decoded[0] != 0 and decoded[6] == decoded[0] and Math.abs(decoded[3]) <= 8)
+        let voice = expect Voice.create(ref sound)
+        defer voice.destroy()
+        discard expect voice.seekSampleFrame(1)
+        let block   = expect voice.readBuffer()
+        let samples = decoded.toSlice()[1 until]
+        if encoding != .Pcm8
+        {
+            audioAssertBufferBytes(block.buffer, block.size, Swag.makeSlice(cast([*] const u8, samples.buffer), samples.count * #sizeof(s16)))
+        }
+    }
+}
+
+// A PCM chunk is cut by its container, so nothing is left to trim, and the options are checked.
+#test
+{
+    var path   = audioGetTestFixturePath("pcm16-stereo.wav")
+    let refuse = func|ref path|(packet: SoundPacket, options: PacketStreamOptions)->bool
+    {
+        var outcome: Swag.Error
+        discard catch SoundFile.openPcmPacketStream(path, .Pcm16, 44_100, 2, [packet], options) into outcome
+        return outcome.value() is Errors.BadParameterError
+    }
+
+    let packet = SoundPacket{44, 4, 1}
+    Swag.require(not refuse(packet, {}))
+    Swag.require(refuse(packet, {leadingTrimFrames: 1}))
+    Swag.require(refuse(packet, {trailingTrimFrames: 1}))
+    Swag.require(refuse(packet, {speakerMask: 1}))
+    Swag.require(refuse(packet, {timelineStartSeconds: -1}))
+    Swag.require(refuse({44, 4, 1, 1}, {}))
+    Swag.require(refuse({44, 0, 0}, {}))
+}

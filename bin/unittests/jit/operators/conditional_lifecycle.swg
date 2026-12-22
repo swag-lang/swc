@@ -167,3 +167,30 @@ func makeTracked(v: s32)->Tracked
         Swag.require(DropCount == 2 and DropTrace == original * 101 + 10)
     }
 }
+
+#[Swag.NoInline]
+func pickPointed(pointer: *const Tracked, fresh: bool)->Tracked => fresh ? makeTracked(2) : pointer
+
+// An arm that reads through a pointer copies the pointed value, which stays with its owner.
+#test
+{
+    resetHooks()
+    g_pick = false
+    scope
+    {
+        var source = makeTracked(1)
+        scope
+        {
+            let returned = pickPointed(ref source, false)
+            Swag.require(returned.value == 11 and source.value == 1)
+            Swag.require(PostCopyCount == 1)
+
+            let pointer        = ref source
+            let bound: Tracked = g_pick ? makeTracked(2) : pointer
+            Swag.require(bound.value == 11 and source.value == 1)
+            Swag.require(PostCopyCount == 2)
+        }
+        Swag.require(DropCount == 2)
+    }
+    Swag.require(DropCount == 3)
+}

@@ -60,8 +60,8 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 - Evidence: every JCT-VC conformance stream up to twelve bits that FFmpeg decodes gives the same
   pictures here. Refused: luma and chroma of different depths (`TSUNEQBD_A`), separate colour
-  planes, GBR video, extended precision and sixteen-bit samples,
-  field pictures, and the screen content extension.
+  planes, extended precision and sixteen-bit samples, field pictures, and the screen content
+  extension.
 - Next: unequal depths need a second depth through prediction, both filters and the planar export;
   a field needs its own display pairing, as H.264 fields have. Settle the output contract of
   std.video.046 before adding sixteen-bit planes.
@@ -71,14 +71,12 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 ### std.video.010 — Decode the remaining VP9 profiles and track layouts
 
 - Evidence: every profile matches libvpx on its conformance vectors and plays from Matroska, WebM
-  and MP4, classic or fragmented. RGB pictures are refused, because planar pictures only name YUV
-  matrices. A movie fragment that holds more than one track, as FFmpeg writes video with sound, is
+  and MP4, classic or fragmented, RGB included. A movie fragment that holds more than one track, as FFmpeg writes video with sound, is
   refused for H.264 and VP9 alike. Reading coefficients takes about half of the instructions of a
   noisy 1080p clip.
   [FFmpeg VP9 decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/vp9.c)
-- Next: read every track of a movie fragment, then choose how planar output names RGB samples.
-- Done when: the RGB fixtures match reference planes, and a fragmented MP4 with sound seeks against
-  the classic one.
+- Next: read every track of a movie fragment.
+- Done when: a fragmented MP4 with sound seeks against the classic one.
 - Related: std.video.011, std.video.046, app.scope.binary.011
 
 ### std.video.011 — Decode timed AV1 in Matroska, WebM and MP4

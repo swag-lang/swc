@@ -69,7 +69,8 @@ ui_AnalysisSelection    Sélection @% · %
 ui_AnalysisProgress     Analyse · %{f1}%%
 ui_AnalysisCancelled    Arrêt après %
 ui_AnalysisMetrics      Entropie %{f2}/8 · zéro %{f1}%% · imprimable %{f1}%%
-ui_AnalysisEntropyBlocks Entropie par bloc · sélectionner un bloc pour examiner ses octets
+ui_AnalysisEntropyBlocks Entropie par bloc
+ui_AnalysisEntropyHint Sélectionner un bloc pour examiner ses octets
 ui_AnalysisEntropy      Bits/octet
 ui_AnalysisFindings       Chaînes · répétitions de 64 Kio
 ui_AnalysisRepeatedBlockKind Bloc

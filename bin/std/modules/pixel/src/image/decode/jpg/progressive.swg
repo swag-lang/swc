@@ -37,9 +37,9 @@ impl Decoder
             s = extendSign(.readEntropyBits(s), s)
         }
 
-        s    += .lastDcVal[cmpId]
+        s    += #wrap .lastDcVal[cmpId]
         .lastDcVal[cmpId] = s
-        p[0] = cast(s16, (s << .successiveLow))
+        p[0] = cast #wrap(s16, s << .successiveLow)
     }
 
     mtd decodeBlockDcRefine(cmpId: u32, blkX, blkY: s32)
@@ -89,7 +89,7 @@ impl Decoder
                 }
 
                 let amplitude   = symbol >= 1 << 24 ? (symbol << 8) >> 24 : extendSign(.readEntropyBits(s), s)
-                let coefficient = cast(s16, (amplitude << .successiveLow))
+                let coefficient = cast #wrap(s16, amplitude << .successiveLow)
                 p[ZigzagToTransposed[k]] = coefficient
                 let bit = 1_u64 << k
                 mask = (mask & ~bit) | (coefficient != 0 ? bit : 0)
@@ -129,7 +129,7 @@ impl Decoder
         if .readEntropyBits(1) and (value & bit) == 0
         {
             let sign = value >> 15
-            deref coeff = value + ((bit ^ sign) - sign)
+            deref coeff = value + #wrap ((bit ^ sign) - #wrap sign)
         }
     }
 

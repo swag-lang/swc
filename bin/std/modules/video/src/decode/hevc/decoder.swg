@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: GBR video, luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns decoder state, the decoded picture buffer, reference picture sets, and reference lists.
 //
 #global namespace Hevc
@@ -144,7 +144,6 @@ struct Decoder
     offsetRowActive:     [3] bool     // Whether the last row applied offsets to each component.
     monochromeStillOnly: bool         // HEIF items accept monochrome as an independently coded still.
     lumaOnly:            bool         // An independently coded opacity item only needs its luma samples.
-    allowIdentityMatrix: bool         // The HEIF output can interpret GBR planes without YCbCr conversion.
 
     // Private reconstruction scratch and wake events kept by this frame owner.
     wavefrontWorkers:  maybe [*] Decoder
@@ -339,7 +338,7 @@ impl Decoder
             }
 
             var parsed: Sps
-            try parsed.read(ref reader, allowIdentityMatrix: .allowIdentityMatrix)
+            try parsed.read(ref reader)
             .sps[identifier] = parsed
             .activeSps       = null
             .spsBytes[identifier].clear()

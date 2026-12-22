@@ -32,15 +32,19 @@ struct KeyFixture
     }
 }
 
-// RGB has no place in planar YUV, so it is refused at every depth.
+// The planes of an RGB picture hold green, blue and red at every depth, in the full range.
 #test
 {
-    for name in ["vp9-profile1-rgb.ivf", "vp9-profile3-rgb-10.ivf", "vp9-profile3-rgb-12.ivf"]
+    const Fixtures = [
+        KeyFixture{"vp9-profile1-rgb.ivf", "8EF2EC3D3C780AD6B54F97E9CB727876"},
+        KeyFixture{"vp9-profile3-rgb-10.ivf", "45BAB972F228805BF2DCAEFA0225B84A"},
+        KeyFixture{"vp9-profile3-rgb-12.ivf", "EB8E0F619E5BA4C5A7265A241CC0B1CF"}]
+    for fixture in Fixtures
     {
-        let source = expect File.readAllBytes(videoFixturePath(name))
-        var outcome: Swag.Error
-        discard catch decodeVp9Picture(expect ivfPacket(source.toSlice(), 0)) into outcome
-        Swag.require(outcome.value() is UnsupportedFormatError)
+        let source = expect File.readAllBytes(videoFixturePath(fixture.name))
+        let frame  = expect decodeVp9Picture(expect ivfPacket(source.toSlice(), 0))
+        Swag.require(vp9Digest(ref frame) == fixture.digest, fixture.name)
+        Swag.require(frame.format.matrix == .Identity and not frame.format.studioRange)
     }
 }
 

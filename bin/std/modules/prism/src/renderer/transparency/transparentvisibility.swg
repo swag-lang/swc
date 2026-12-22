@@ -13,6 +13,7 @@ struct TransparentVisibilityFilterConstants
     depthScale:         f32
     depthOffset:        f32
     reach:              f32
+    lens:               Vector4     // Near plane and depth range of an orthographic view, then those of the previous one.
 }
 
 // Shares a bounded grid of indirect visibility samples among the alpha-blended draws.

@@ -110,11 +110,6 @@ impl Document
         }
 
         var bytes = try File.readAllBytes(fileName)
-        return try decode(#move bytes)
-    }
-
-    func decode(bytes: #move Array!{u8})->Document fail
-    {
         if bytes.count > 8 * 1024 * 1024
         {
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}

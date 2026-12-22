@@ -132,7 +132,7 @@ The built-in formats cover these streams.
   and no pictures. VP8 supports undisplayed key and prediction pictures. VP8 seeks rebuild prediction
   from the preceding key picture, including the undisplayed references on the way. VP9 is read the
   same way here and from the classic sample tables of ISO-BMFF: 4:2:0, 4:2:2, 4:4:0, and 4:4:4
-  pictures of 8, 10, or 12 bits, but not RGB. A picture whose coded size differs from the size its
+  pictures of 8, 10, or 12 bits, RGB included. A picture whose coded size differs from the size its
   track declares is returned at its own. Deeper samples are rounded to eight bits, and 4:4:0 chroma
   is interpolated to 4:4:4. Packets and superframes may hold undisplayed pictures or show a stored
   picture again; only displayed pictures are counted. A picture that names no color matrix takes the

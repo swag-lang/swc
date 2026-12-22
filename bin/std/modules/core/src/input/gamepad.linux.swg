@@ -14,20 +14,7 @@ internal func evdevHasBit(bits: [..] const u8, bit: u32)->bool
 
 internal func evdevIoctl(fd: s32, request: u64, destination: *void)->s32 fail
 {
-    for
-    {
-        let result = Linux.ioctl(fd, request, destination)
-        if result >= 0
-        {
-            return result
-        }
-
-        let error = Linux.errno()
-        if error != Linux.EINTR
-        {
-            try Errors.failLinuxError(error)
-        }
-    }
+    return cast(s32, try Errors.callLinux(null, Linux.ioctl(fd, request, destination)))
 }
 
 // Enumeration always uses read permission. Asking for rumble must not renumber read-only pads.

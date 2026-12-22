@@ -2589,6 +2589,29 @@ The digests in `cases/functional/ivf.swg` are those `vpxdec --i420 --md5` of lib
 | `vp80-00-comprehensive-016.ivf` | VP8 | 176x144 | 29 | 4,952 | `f1864da217b83dda5d31cf6bce15b0e1ec58138825f461c0d5aa2b66b2c53320` |
 | `vp80-00-comprehensive-017.ivf` | VP8 | 176x144 | 29 | 2,582 | `1377f7be0851664f227d362b4aa09a05aff7320eda09cac75b4f1e8f573c1b53` |
 
+### Video coded in RGB
+
+FFmpeg 6.1 wrote these 98 by 66 streams, which are under the terms of the repository. Their planes
+hold green, blue and red, matrix coefficients zero of H.273.
+
+```sh
+SOURCE='-f lavfi -i testsrc2=size=98x66:rate=24'
+ffmpeg $SOURCE -frames:v 6 -vf format=gbrp -c:v libx264rgb -bsf:v filter_units=remove_types=6 \
+    -crf 18 -bf 2 -threads 1 x264-rgb.mp4
+X265='crf=16:bframes=2:info=0:pools=1:frame-threads=1'
+ffmpeg $SOURCE -frames:v 6 -vf format=gbrp -c:v libx265 -x265-params $X265 -tag:v hvc1 x265-gbr.mp4
+ffmpeg $SOURCE -frames:v 4 -vf format=gbrp10 -c:v libx265 -x265-params $X265 -tag:v hvc1 x265-gbr-10.mp4
+```
+
+The digests in `cases/functional/rgb.swg` cover the pictures FFmpeg decodes to `gbrp`, interleaved
+as RGB. Deeper samples are first rounded to eight bits.
+
+| Local file | Stream | Size | SHA-256 |
+| --- | --- | ---: | --- |
+| `x264-rgb.mp4` | H.264 High 4:4:4 Predictive, 8-bit, six pictures | 9,108 | `a0549b4ad9241127c01cbd78ad28e960ccf813428534682e85f46b9f950d0506` |
+| `x265-gbr.mp4` | H.265 Main 4:4:4, six pictures | 7,803 | `eee9d6a644c4014e1c5e9f149bcc069d40c4f69abc1fbf9e2d6fa7554aa57c3c` |
+| `x265-gbr-10.mp4` | H.265 Main 4:4:4 10, four pictures | 6,172 | `d11456fa441380fa6a8ce6f483662d1d89055cdeaa2a963c8744c7fba98461bc` |
+
 ### HEVC lossless coding units
 
 FFmpeg 6.1 and libx265 encode eight 96x64 pictures of `testsrc2=size=96x64:rate=24` in 4:2:0. The

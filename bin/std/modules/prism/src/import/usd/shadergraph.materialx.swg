@@ -84,8 +84,10 @@ impl ShaderGraph
     // Returns `color` multiplied by the scalar `weight`.
     mtd weighted(weight, color: Signal)->Signal
     {
-        // A constant weight of zero hides whatever texture the color reads.
-        if not weight.isTextured() and weight.offset[0] == 0
+        // A constant weight of zero hides whatever texture the color reads. An animated one shows
+        // it later.
+        let isHidden = not weight.isTextured() and weight.offset[0] == 0
+        if isHidden and not (color.isTextured() and .isMoving())
         {
             return {}
         }
@@ -146,7 +148,7 @@ impl ShaderGraph
     }
 
     // Returns the component of its input that an extraction node gives.
-    private mtd const extractedComponent(prim: u32, node, output: string)->u32
+    private mtd extractedComponent(prim: u32, node, output: string)->u32
     {
         var name = output
         if Utf8.startsWith(node, "extract")

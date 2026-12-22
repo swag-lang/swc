@@ -153,7 +153,11 @@ impl Writer
     }
 
     // Returns the bytes of the pack file.
-    mtd finish()->Array!{u8}
+    mtd finish()->Array!{u8} => .finishReserved(null)
+
+    // The compressed size is exact only after laying out the chunks. Let a bounded
+    // destination charge that size before allocating the final contiguous file.
+    internal mtd finishReserved(reserve: maybe func||(u64)->bool)->Array!{u8}
     {
         // Sections follow their kinds in increasing order, and resources the order they were
         // added within a section.
@@ -277,8 +281,14 @@ impl Writer
             position         = alignUp(position + chunk.storedSize)
         }
 
+        let fileSize = chunks.count ? chunks.backPtr().fileOffset + chunks.backPtr().storedSize : indexSize
+        if reserve and not reserve(fileSize)
+        {
+            return {}
+        }
+
         var result: #returntype
-        result.reserve(chunks.count ? chunks.backPtr().fileOffset + chunks.backPtr().storedSize : indexSize)
+        result.reserve(fileSize)
         result.resize(HeaderSize)
         result.add(sectionBytes)
         result.add(resourceBytes)

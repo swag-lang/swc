@@ -85,7 +85,7 @@ struct PackWrite
     publication: Publication
 }
 
-// In-flight writes are charged with queued writes. An oversized pack can run alone.
+// Assembly, queued packs and the write in flight share one budget. An oversized pack runs alone.
 func canQueuePack(count: u64, bytes, size: u64)->bool
 {
     const ByteLimit = 128 * 1024 * 1024_u64
@@ -103,36 +103,85 @@ struct PackWrites
     executor: Executor
     pending:  u64
     bytes:    u64
+    next:     u64     // FIFO admission prevents small packs from starving a large one.
+    turn:     u64
     closing:  bool
 }
 
 impl PackWrites
 {
-    mtd enqueue(cache: *Cache, name: String, bytes: #move Array!{u8})->Publication
+    private mtd reserve(size: u64, context: maybe *Streaming.DecodeContext)->bool
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        if .closing or (context and context.isCancelled())
+        {
+            return false
+        }
+
+        let ticket = .next
+        .next += 1
+        while ticket != .turn or not canQueuePack(.pending, .bytes, size)
+        {
+            .changed.wait(ref .mutex)
+        }
+
+        .turn += 1
+        .changed.wakeAll()
+        if context and context.isCancelled()
+        {
+            return false
+        }
+
+        .pending += 1
+        .bytes   += size
+        return true
+    }
+
+    private mtd release(size: u64)
+    {
+        .pending -= 1
+        .bytes   -= size
+        .changed.wakeAll()
+    }
+
+    mtd enqueue(cache: *Cache, name: String, writer: *Streaming.Pack.Writer, context: maybe *Streaming.DecodeContext)->Publication
     {
         if Swag.jit()
         {
+            let bytes = writer.finish()
+            if context and context.isCancelled()
+            {
+                return {}
+            }
+
             let publication = Publication.create()
             publication.finish(cache.put(name.toString(), bytes.toSlice()))
             return publication
         }
 
+        let writes = me
+        var bytes  = writer.finishReserved(func|writes, context|(size: u64)->bool => writes.reserve(size, context))
+        if bytes.isEmpty()
+        {
+            return {}
+        }
+
         .mutex.lock()
         defer .mutex.unlock()
-        let size = bytes.capacity
-        if not canQueuePack(.pending, .bytes, size)
+        if context and context.isCancelled()
         {
+            let size = bytes.capacity
+            bytes.free()
+            .release(size)
             return {}
         }
 
         let publication = Publication.create()
         .jobs.pushBack(PackWrite{name: name, bytes: #move bytes, publication: publication})
-        .pending += 1
-        .bytes   += size
         if not .executor.isStarted()
         {
             .executor.start("Prism Cache Writer", .Background)
-            let writes = me
             .work.submit(func|writes, cache|() { writes.drain(cache) }, executor: ref .executor)
         }
 
@@ -144,7 +193,12 @@ impl PackWrites
     {
         .mutex.lock()
         defer .mutex.unlock()
-        while .pending
+        .waitIdle()
+    }
+
+    private mtd waitIdle()
+    {
+        while .pending or .turn != .next
         {
             .changed.wait(ref .mutex)
         }
@@ -153,6 +207,7 @@ impl PackWrites
     mtd close()
     {
         .mutex.lock()
+        .waitIdle()
         .closing = true
         .changed.wakeAll()
         .mutex.unlock()
@@ -182,14 +237,13 @@ impl PackWrites
                 job = .jobs.popFront()
             }
 
-            let committed = cache.put(job.name.toString(), job.bytes.toSlice(), boundedShared: true)
-            job.publication.finish(committed)
+            // A paged mesh can reopen its local pack even if a shared tier is busy.
+            job.publication.finish(cache.putLocal(job.name.toString(), job.bytes.toSlice()))
+            cache.putShared(job.name.toString(), job.bytes.toSlice(), true)
             let size = job.bytes.capacity
             job.bytes.free()
             .mutex.lock()
-            .pending -= 1
-            .bytes   -= size
-            .changed.wakeAll()
+            .release(size)
             .mutex.unlock()
         }
     }

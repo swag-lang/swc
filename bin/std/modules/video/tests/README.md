@@ -2969,6 +2969,55 @@ otherwise identical stream at slice QP zero decodes that sample to 128.
 - `h264-pcm-deblock-qp.h264`, 1190 bytes, SHA-256 `16b1aa9117caf525e66f27273ced631471c756ca24ceb7acf6e164194c646cbd`.
 - `h264-pcm-deblock-qp.yuv`, 1536 bytes, SHA-256 `dd4fa30f75903e3f9a2463992ac2a3aadeb32b0cb7150fa6b6a5dac806fc9187`.
 
+### H.264 conformance streams
+
+The `jvt-*.h264` files are H.264 conformance bitstreams of the Joint Video Team, published for
+testing decoders against Rec. ITU-T H.264 and redistributed unmodified, except that those named
+`-start` stop after their first NAL units. They were fetched from the
+copy ChromiumOS keeps under `chromiumos-test-assets-public/tast/cros/video/test_vectors/h264/`.
+`conformance.swg` states the SHA-256 of all pictures of each stream, in display order, as planar
+eight-bit samples written by FFmpeg 6.1.1 (`ffmpeg -i <stream> -f rawvideo -`).
+
+| Local file | Conformance name | What it exercises | Size | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `jvt-sl1-sva-b.h264` | `SL1_SVA_B` | Direct quadrants beside smaller B partitions, 33 pictures | 11 373 | `47cdb0ded4dab7f41d8fdda4e76d7d01d38a5b58d8ac57e44e93b389bf107158` |
+| `jvt-hcafr1-hhi.h264` | `HCAFR1_HHI` | High profile intra with fall-back scaling lists, 10 pictures | 19 672 | `bc6b6fe1d3860c88eb6564125c20c3cd272240bf6a22b4fb93876c64cb1b6e83` |
+| `jvt-hcaff1-hhi.h264` | `HCAFF1_HHI` | Field pairs among frame-coded pictures with CABAC, 10 frames | 19 850 | `752efafeb176bbf622565e5b3853c82e35bb50143e7175239802576b18e9f22c` |
+| `jvt-hcamff1-hhi.h264` | `HCAMFF1_HHI` | Macroblock-adaptive frames with CABAC, 10 frames | 19 978 | `329608bd31d8f56a8250e69b17d2add59faeff86815d135761e227d491d774fc` |
+| `jvt-hpcvfl-brcm-a-start.h264` | `HPCVFL_BRCM_A` | Field pairs with CAVLC, first 3 frames | 29 319 | `a4e81e345d6f39e04006678c09da55fca76f01ba8c867d0692b2eaa49b56de8c` |
+| `jvt-capama3-sand-f-start.h264` | `CAPAMA3_Sand_F` | A field pair among adaptive frames, first 3 frames | 42 016 | `2374b2e61633ae10876b08990bebc6dd93b8d50394a3be55f2e4f3fe7eb30471` |
+
+`conformance.swg` checks one generated stream the same way. `ffmpeg-h264-default-scaling.h264` (1 692
+bytes, SHA-256 `c5f7f21fe93d8d7137444a48b1d976ccd51d007f2c7785fbf15fbeaa68db4565`) states its
+matrices in the picture set alone, whose absent lists then stand for the default ones:
+
+```bash
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=10 -frames:v 4 -pix_fmt yuv420p -c:v libx264 \
+    -x264-params threads=1:cqm=jvt:bframes=0 ffmpeg-h264-default-scaling.h264
+```
+
+Four more are the adaptive interlaced frames x264 writes, in the formats and with the tools the
+conformance streams above leave out. The last one codes noise as raw macroblocks:
+
+| Local file | Size | SHA-256 |
+| --- | --- | --- |
+| `ffmpeg-h264-mbaff-cavlc.h264` | 10 386 | `43c5bba8b60b87bf19e6df9afb9fa0ea88462b0ff9c36588ae7d1321ca11a06c` |
+| `ffmpeg-h264-mbaff-cabac-422.h264` | 12 178 | `a12adfde8cde5b9cc0b36099e69beb867cc14afae46c9419cc6a4facbf1e77c2` |
+| `ffmpeg-h264-mbaff-cabac-444.h264` | 8 602 | `2a725d444c8a651e71480648c6f138d0f1de9ba384d0755e8b7990a6fa0d2171` |
+| `ffmpeg-h264-mbaff-cabac-pcm.h264` | 5 399 | `9c2d088bb2c51a19b5e06883b78b8056e15ef68d92b7c5c758ee4fd87746cd61` |
+
+```bash
+encode() {
+    ffmpeg -f lavfi -i "$4" -frames:v $3 -pix_fmt $2 -c:v libx264 -x264-params "threads=1:$5" ffmpeg-h264-mbaff-$1.h264
+}
+moving="testsrc2=s=80x64:r=50,rotate=0.05*n:c=gray,tinterlace=interleave_top"
+noise="nullsrc=s=48x32:r=25,geq=lum='if(gt(X,15),random(1)*255,X+Y+N)':cb='if(gt(X,7),random(2)*255,128)':cr='if(gt(X,7),random(3)*255,128)'"
+encode cavlc yuv420p 8 "$moving" interlaced=1:cabac=0:direct=temporal:bframes=4:b-adapt=0:b-pyramid=normal:ref=4:slices=2:qp=28
+encode cabac-422 yuv422p 8 "$moving" interlaced=1:direct=spatial:bframes=3:b-adapt=0:ref=4:weightp=2:qp=28:constrained-intra=1
+encode cabac-444 yuv444p 6 "$moving" bff=1:direct=temporal:bframes=2:b-adapt=0:ref=3:qp=28
+encode cabac-pcm yuv420p 3 "$noise" interlaced=1:qp=1:subme=7:psy=0:bframes=0
+```
+
 ### MPEG transport streams
 
 FFmpeg 6.1.1 generated the `ffmpeg-ts-*` streams from its own synthetic sources. The `.sha256`

@@ -1,0 +1,125 @@
+//! Format: Elementary streams inside an MPEG-2 transport stream.
+//! Supported: Random access to the bytes of one packet identifier as a contiguous stream.
+//! Not supported: This file does not interpret elementary stream bytes.
+//! Role: This file maps elementary stream offsets onto stored packets with a sparse table.
+//
+#global namespace MpegTs
+#global internal
+
+using Core, Core.Errors
+
+// Elementary stream bytes between two entries of the table: the most a read walks over in vain.
+private const CheckpointBytes = 16 * 1024_u64
+
+// A packet from which the elementary stream can be read again.
+private struct Checkpoint
+{
+    offset:    u64     // Elementary stream offset of the first byte the walk delivers.
+    packet:    u64     // Offset of the packet in the stored bytes.
+    remaining: u32     // Bytes left in the PES packet it continues.
+}
+
+// Presents the elementary stream of one packet identifier as contiguous bytes.
+//
+// The first walk over the file records one entry every few packets. Reading a range then walks
+// from the entry before it with the same code, so both walks agree on every byte.
+#[Swag.NoCopy]
+struct ElementaryLayout
+{
+    pid:         u32
+    framing:     Framing
+    storedSize:  u64
+    count:       u64     // Elementary stream bytes delivered so far.
+    checkpoints: Array!{Checkpoint}
+}
+
+impl ElementaryLayout
+{
+    // Records bytes delivered by the first walk.
+    mtd append(span: PayloadSpan)
+    {
+        if .checkpoints.isEmpty() or .count - .checkpoints.backPtr().offset >= CheckpointBytes
+        {
+            .checkpoints.add({.count, span.resumeAt, span.remaining})
+        }
+
+        .count += span.bytes.count
+    }
+
+    // Returns the number of entries at or before `offset`.
+    private mtd const checkpointsUntil(offset: u64)->u64
+    {
+        var low  = 0_u64
+        var high = .checkpoints.count
+        while low < high
+        {
+            let middle = low + (high - low) / 2
+            if .checkpoints[middle].offset <= offset
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        return low
+    }
+}
+
+impl IByteLayout for ElementaryLayout
+{
+    mtd const impl size()->u64 => .count
+
+    mtd const impl read(stored: *ByteSource, offset: u64, buffer: [..] u8) fail
+    {
+        if not buffer.count
+        {
+            return
+        }
+
+        const MinChunkBytes = 4 * 1024_u64
+        const MaxChunkBytes = 1024 * 1024_u64
+
+        Swag.assert(offset + buffer.count <= .count)
+        let first = .checkpoints[.checkpointsUntil(offset) - 1]
+        let after = .checkpointsUntil(offset + buffer.count - 1)
+        let limit = after < .checkpoints.count ? .checkpoints[after].packet + .framing.stride + 1 : .storedSize
+
+        // The packets of a sound stream lie far apart: read no further than the range needs.
+        var packets = PacketReader{framing: .framing, storedSize: .storedSize, position: first.packet}
+        packets.chunkBytes = Math.clamp(limit - Math.min(first.packet, limit), MinChunkBytes, MaxChunkBytes)
+
+        var payload: PayloadReader
+        payload.resume(first.remaining)
+
+        var position = first.offset
+        var done     = 0_u64
+        var packet: Packet
+        var span:   PayloadSpan
+        while done < buffer.count
+        {
+            if not try packets.next(stored, ref packet)
+            {
+                fail InvalidFormatError{"MPEG transport stream changed after it was indexed"}
+            }
+
+            if packet.pid != .pid or not payload.accept(ref packet, packets.resyncs, ref span)
+            {
+                continue
+            }
+
+            let end = position + span.bytes.count
+            if end > offset
+            {
+                let skipped = offset + done - position
+                let count   = Math.min(span.bytes.count - skipped, buffer.count - done)
+                Memory.copy(buffer.buffer + done, span.bytes.buffer + skipped, count)
+                done += count
+            }
+
+            position = end
+        }
+    }
+}

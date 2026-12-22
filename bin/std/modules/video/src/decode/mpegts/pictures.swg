@@ -1,0 +1,438 @@
+//! Format: Coded pictures of an elementary stream inside an MPEG-2 transport stream.
+//! Supported: Access units found by their content, PES presentation times, times derived from the picture order when the stream omits them, and random access points that are not the first picture of a closed group.
+//! Not supported: Concealment. A damaged picture is left out with everything up to the next random access point.
+//! Role: This file builds the picture index of a transport stream for every start-code-delimited codec.
+//
+#global namespace MpegTs
+#global internal
+
+using Core, Core.Errors
+
+// What one coded unit does to the access unit being collected.
+enum UnitRole
+{
+    Part        // It belongs to the access unit in progress, or to nothing.
+    Prefix      // It belongs to the access unit whose picture is still to come.
+    Picture     // It is the first unit of another picture, which the parser described.
+    Unknown     // It codes a picture that needs a parameter set not yet received.
+}
+
+// What the index needs to know about one picture, in terms every codec shares.
+struct PictureHeader
+{
+    order:          s64      // Display order within its group.
+    startsGroup:    bool     // The order of this picture and the next ones starts over.
+    isSync:         bool     // It decodes without any other picture, and so does what follows it on screen.
+    isClosed:       bool     // No picture after this sync picture refers to one before it.
+    startsSequence: bool     // What precedes this sync picture belongs to another sequence.
+    crossesSync:    bool     // Its references can precede the last sync picture when it is shown before it.
+    isHidden:       bool     // It is decoded and never shown.
+    isWhole:        bool     // The unit that described it holds its first block.
+}
+
+// Recognizes the pictures of one codec in its coded units.
+interface IPictureParser
+{
+    // Reads one unit. It can complete `current`, the picture in progress, and fills `next` when
+    // it returns `UnitRole.Picture`. `sample` is the index the next picture will get.
+    mtd readUnit(unit: *const CodedUnit, sample: u32, current, next: *PictureHeader)->UnitRole fail
+
+    // Records that the picture described by `picture` enters the index.
+    mtd acceptPicture(picture: *const PictureHeader) fail
+
+    // Forgets the pictures read so far: the next one does not continue them.
+    mtd restart()
+
+    // Returns the cadence the stream declares, or an invalid rate.
+    mtd const frameRate()->FrameRate
+
+    // Returns how far the display order advances between two consecutive pictures.
+    mtd const orderStep()->s64
+
+    // Configures the decoder with the indexed pictures.
+    mtd openStream(stream: *PictureStream, frames: #move Array!{SampleEntry}) fail
+}
+
+// The presentation time stated by the PES packet that starts at an elementary stream offset.
+struct UnitTime
+{
+    offset: u64
+    time:   ProgramTime
+}
+
+// Timing of one indexed picture until the whole stream is known.
+private struct PictureTiming
+{
+    order:    s64
+    group:    u32
+    epoch:    u32
+    hasTime:  bool
+    isHidden: bool
+}
+
+#[Swag.NoCopy]
+struct PictureIndex
+{
+    parser:   maybe IPictureParser
+    frames:   Array!{SampleEntry}       // The presentation time counts on the clock of its epoch until the end.
+    timings:  Array!{PictureTiming}     // One per frame.
+    splitter: CodedUnitSplitter
+    times:    Array!{UnitTime}     // Times that no picture has taken yet.
+
+    start:      u64     // First byte of the access unit in progress.
+    code:       u64     // Start code of its first unit.
+    hasUnits:   bool
+    hasPicture: bool
+    header:     PictureHeader
+
+    needsSync: bool = true     // Pictures cannot be decoded before the next sync picture.
+    lastSync:  PictureHeader
+    group:     u32
+    dropped:   u64     // Pictures left out because they could not be decoded.
+}
+
+impl PictureIndex
+{
+    // Takes the next elementary stream bytes.
+    mtd accept(bytes: [..] const u8) fail
+    {
+        var input = bytes
+        var unit: CodedUnit
+        while .splitter.next(ref input, ref unit)
+        {
+            try .readUnit(ref unit)
+        }
+    }
+
+    mtd addTime(time: ProgramTime) { .times.add({.splitter.position, time}) }
+
+    // Ends the access unit in progress at the current position. When bytes were lost there, it is
+    // incomplete, and the pictures after it miss a reference.
+    mtd interrupt(isDamaged: bool) fail
+    {
+        var unit: CodedUnit
+        let hasUnit = .splitter.finish(ref unit)
+        if hasUnit and not isDamaged
+        {
+            try .readUnit(ref unit)
+        }
+
+        if .hasPicture
+        {
+            if isDamaged
+            {
+                .dropped += 1
+            }
+            else
+            {
+                try .finishPicture(unit.payload + unit.size)
+            }
+        }
+
+        .hasUnits   = false
+        .hasPicture = false
+        .needsSync  = true
+        discard .takeTimes(.splitter.position)
+        .parser!.restart()
+    }
+
+    private mtd readUnit(unit: *const CodedUnit) fail
+    {
+        var next: PictureHeader
+        let role = try .parser!.readUnit(unit, cast(u32, .frames.count), ref .header, ref next)
+        if role != .Part and .hasPicture
+        {
+            try .finishPicture(unit.start)
+        }
+
+        if not .hasUnits
+        {
+            .hasUnits = true
+            .start    = unit.start
+            .code     = unit.code()
+        }
+
+        if unit.payload + unit.size - .start > MaxAnnexAccessUnit
+        {
+            fail UnsupportedFormatError{"MPEG transport stream picture exceeds the size limit"}
+        }
+
+        switch role
+        {
+        case .Picture:
+            .header     = next
+            .hasPicture = true
+
+        case .Unknown:
+            if not .needsSync
+            {
+                fail InvalidFormatError{"MPEG transport stream picture lacks its first slice or a parameter set"}
+            }
+
+            .dropped  += 1
+            .hasUnits = false
+
+        default:
+            break
+        }
+    }
+
+    // Returns the last time stated up to the start code of a picture, and forgets those before.
+    private mtd takeTimes(limit: u64)->{ isStated: bool, time: ProgramTime }
+    {
+        var count = 0_u64
+        while count < .times.count and .times[count].offset <= limit
+        {
+            count += 1
+        }
+
+        if not count
+        {
+            return {false, {}}
+        }
+
+        let last = .times[count - 1]
+        .times.removeAtOrdered(0, count)
+        return {true, last.time}
+    }
+
+    private mtd finishPicture(end: u64) fail
+    {
+        let size    = end - .start
+        let timing  = .takeTimes(.code)
+        let picture = .header
+        let start   = .start
+        .hasPicture = false
+        .hasUnits   = false
+
+        if .needsSync and not (picture.isSync and picture.isWhole)
+        {
+            .dropped += 1
+            return
+        }
+
+        if .frames.count == MaxAnnexFrames
+        {
+            fail UnsupportedFormatError{"MPEG transport stream exceeds 1048576 pictures"}
+        }
+
+        let startsSequence = .needsSync or picture.startsSequence
+        if picture.startsGroup or (.needsSync and .frames.count)
+        {
+            .group += 1
+        }
+
+        var crosses = false
+        if picture.isSync
+        {
+            .lastSync = picture
+            .lastSync.startsSequence = startsSequence
+        }
+        else if picture.crossesSync and not .lastSync.isClosed and picture.order < .lastSync.order
+        {
+            // Its references went with whatever preceded the sync picture.
+            if .lastSync.startsSequence
+            {
+                .dropped += 1
+                return
+            }
+
+            crosses = true
+        }
+
+        try .parser!.acceptPicture(ref picture)
+        .needsSync = false
+        .frames.add({
+            offset: start,
+            size: size,
+            presentationTime: timing.time.ticks,
+            isSync: picture.isSync,
+            startsSequence: picture.isSync and startsSequence and .frames.count != 0,
+            needsBeforeSync: crosses})
+        .timings.add({picture.order, .group, timing.time.epoch, timing.isStated, picture.isHidden})
+    }
+
+    // Completes the times on their own clocks and tells the program clock what they cover.
+    mtd settleTimes(clock: *ProgramClock) fail
+    {
+        try .deriveTimes()
+
+        // The last picture of a part lasts as long as the pictures before it do on average.
+        var first = 0_u64
+        while first < .frames.count
+        {
+            let epoch = .timings[first].epoch
+            var end   = first
+            var low   = Swag.S64.Max
+            var high  = Swag.S64.Min
+            var shown = 0_s64
+            while end < .frames.count and .timings[end].epoch == epoch
+            {
+                if not .timings[end].isHidden
+                {
+                    low   = Math.min(low, .frames[end].presentationTime)
+                    high  = Math.max(high, .frames[end].presentationTime)
+                    shown += 1
+                }
+
+                end += 1
+            }
+
+            if shown
+            {
+                let duration = shown > 1 ? (high - low) / (shown - 1) : .nominalDuration()
+                clock.coverPictures({epoch, low}, 0)
+                clock.coverPictures({epoch, high}, duration)
+            }
+
+            first = end
+        }
+    }
+
+    private mtd const nominalDuration()->s64
+    {
+        let rate = .parser!.frameRate()
+        return rate.isValid() ? cast(s64, ClockRate) * rate.denominator() / rate.numerator() : cast(s64, ClockRate) / 25
+    }
+
+    // Moves every picture to the timeline all tracks share.
+    mtd resolveTimes(clock: *const ProgramClock)
+    {
+        for ref frame, index in .frames
+        {
+            let timing = .timings[index]
+            frame.presentationTime = timing.isHidden ? NoDisplaySampleTime : clock.resolve({timing.epoch, frame.presentationTime})
+        }
+
+        .timings.free()
+    }
+
+    // Gives a time to the pictures whose PES packets state none.
+    //
+    // Within a group, the distance between two pictures on screen is proportional to the
+    // distance between their orders. The scale is the one the stated times show.
+    private mtd deriveTimes() fail
+    {
+        var isComplete = true
+        for ref timing in .timings where not timing.hasTime
+        {
+            isComplete = false
+            break
+        }
+
+        if isComplete
+        {
+            return
+        }
+
+        let scale = try .orderScale()
+        var first = 0_u64
+        while first < .timings.count
+        {
+            var end    = first + 1
+            var lowest = .timings[first].order
+            while end < .timings.count and .timings[end].group == .timings[first].group
+            {
+                lowest = Math.min(lowest, .timings[end].order)
+                end    += 1
+            }
+
+            var anchor = first
+            while anchor < end and not .timings[anchor].hasTime
+            {
+                anchor += 1
+            }
+
+            var origin = ProgramTime{}
+            var order  = lowest
+            if anchor < end
+            {
+                origin = {.timings[anchor].epoch, .frames[anchor].presentationTime}
+                order  = .timings[anchor].order
+            }
+            else if first
+            {
+                // Nothing in this group has a time: it follows the last picture shown before it.
+                let last = .latestBefore(first)
+                origin = {last.epoch, last.ticks + cast(s64, Math.round(scale * cast(f64, .parser!.orderStep())))}
+            }
+            else
+            {
+                fail UnsupportedFormatError{"MPEG transport stream starts with pictures without a presentation time"}
+            }
+
+            for index in first until end
+            {
+                let timing = ref .timings[index]
+                if timing.hasTime
+                {
+                    origin = {timing.epoch, .frames[index].presentationTime}
+                    order  = timing.order
+                    continue
+                }
+
+                timing.epoch   = origin.epoch
+                timing.hasTime = true
+                .frames[index].presentationTime = origin.ticks + cast(s64, Math.round(scale * cast(f64, timing.order - order)))
+            }
+
+            first = end
+        }
+    }
+
+    // Returns the latest time of the group that ends before picture `end`.
+    private mtd const latestBefore(end: u64)->ProgramTime
+    {
+        var index  = end - 1
+        var result = ProgramTime{.timings[index].epoch, .frames[index].presentationTime}
+        let group  = .timings[index].group
+        while index and .timings[index - 1].group == group
+        {
+            index -= 1
+            if .timings[index].epoch == result.epoch
+            {
+                result.ticks = Math.max(result.ticks, .frames[index].presentationTime)
+            }
+        }
+
+        return result
+    }
+
+    // Returns the clock ticks one step of the display order stands for.
+    private mtd const orderScale()->f64 fail
+    {
+        var ticks, orders = 0_s64
+        var previous      = Swag.U64.Max
+        for ref timing, index in .timings where timing.hasTime
+        {
+            if previous != Swag.U64.Max
+            {
+                let before = ref .timings[previous]
+                if before.group == timing.group and
+                   before.epoch == timing.epoch and
+                   timing.order != before.order
+                {
+                    let isLater = timing.order > before.order
+                    let step    = .frames[index].presentationTime - .frames[previous].presentationTime
+                    ticks  += isLater ? step : -step
+                    orders += Math.abs(timing.order - before.order)
+                }
+            }
+
+            previous = index
+        }
+
+        if ticks > 0 and orders
+        {
+            return cast(f64, ticks) / cast(f64, orders)
+        }
+
+        let rate = .parser!.frameRate()
+        if not rate.isValid()
+        {
+            fail UnsupportedFormatError{"MPEG transport stream omits presentation times and declares no frame rate"}
+        }
+
+        return cast(f64, ClockRate) / rate.framesPerSecond() / cast(f64, .parser.orderStep())
+    }
+}

@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns normative in-loop edge filtering.
 //
 #global namespace Hevc
@@ -76,7 +76,7 @@ func filterChromaVerticalPair(line: [*] u16, stride: s64, tc, maximum: s32)
 #[Swag.Inline]
 private func holdNear(original, value, limit: Simd.S16x8)->Simd.S16x8 => Math.max(Math.min(value, original + limit), original - limit)
 
-// What the loop filters need of one slice, long after the slice that carried it was parsed.
+// What the loop filters and later pictures need of one slice, long after the slice that carried it was parsed.
 struct SliceDeblock
 {
     disabled:               bool
@@ -84,8 +84,12 @@ struct SliceDeblock
     betaOffsetDiv2:         s8
     tcOffsetDiv2:           s8
 
+    // The slices of a picture can use different picture parameter sets.
+    chromaQpOffset: [2] s32
+
     // Order count of each reference. The same index can name another picture in the next slice.
-    refPoc: [ListCount, MaxRefPics] s32
+    refPoc:      [ListCount, MaxRefPics] s32
+    refLongTerm: [ListCount, MaxRefPics] bool     // Which of them were long-term pictures.
 }
 
 // The bits of the per-block edge grid: which of a block's two leading edges start a transform or
@@ -95,12 +99,50 @@ const EdgeTransformTop   = 2_u8
 const EdgePredictionLeft = 4_u8
 const EdgePredictionTop  = 8_u8
 
+// Marks the blocks both in-loop filters leave as decoded: lossless ones, and raw ones when the
+// sequence asks for it.
+const BlockIsExact = 16_u8
+
+// The samples of an exact block, held while the edge it shares with another block is filtered.
+private struct ExactBlock
+{
+    planes: [3, 4, 4] u16
+}
+
+impl ExactBlock
+{
+    // Copies a block of four luma samples a side, and its chroma, from the frame or back to it.
+    mtd transfer!{Restore: bool}(frame: *Frame, sps: *const Sps, x, y: s32)
+    {
+        for component in frame.chromaWidth ? 3_u32 : 1_u32
+        {
+            let scaleX  = component ? cast(s32, sps.subWidthC) : 1_s32
+            let scaleY  = component ? cast(s32, sps.subHeightC) : 1_s32
+            let samples = component ? frame.chromaAtMutable(component - 1, x / scaleX, y / scaleY) : frame.lumaAtMutable(x, y)
+            let stride  = component ? frame.strideChroma : frame.strideLuma
+            for row in cast(u64, 4 / scaleY)
+            {
+                for column in cast(u64, 4 / scaleX)
+                {
+                    #static if Restore
+                    {
+                        samples[row * stride + column] = .planes[component, row, column]
+                    }
+                    else
+                    {
+                        .planes[component, row, column] = samples[row * stride + column]
+                    }
+                }
+            }
+        }
+    }
+}
+
 // The chroma threshold is shared by both edge directions.
 #[Swag.Inline]
-private func chromaDeblockTc(sps: *const Sps, pps: *const Pps, slice: *const SliceDeblock, averageQp: s32, component, bitDepth: u32)->s32
+private func chromaDeblockTc(sps: *const Sps, slice: *const SliceDeblock, averageQp: s32, component, bitDepth: u32)->s32
 {
-    let offset  = component == 1 ? pps.cbQpOffset : pps.crQpOffset
-    let average = averageQp + offset
+    let average = averageQp + slice.chromaQpOffset[component - 1]
 
     var chromaQp = average
     if sps.chromaArrayType == 1
@@ -288,6 +330,31 @@ impl Decoder
             return
         }
 
+        if (flags | .edgeFlags[indexP]) & BlockIsExact
+        {
+            if flags & .edgeFlags[indexP] & BlockIsExact
+            {
+                return
+            }
+
+            let isLeading = (flags & BlockIsExact) == 0
+            let blockX    = isLeading and vertical ? x - 4 : x
+            let blockY    = isLeading and not vertical ? y - 4 : y
+            var block: ExactBlock
+            block.transfer!{false}(unwrap .current, sps, blockX, blockY)
+            .filterEdgeSamples(x, y, vertical, strength, index, indexP)
+            block.transfer!{true}(.current, sps, blockX, blockY)
+            return
+        }
+
+        .filterEdgeSamples(x, y, vertical, strength, index, indexP)
+    }
+
+    // Filters the samples of every component on both sides of an edge.
+    #[Swag.Inline]
+    private mtd filterEdgeSamples(x, y: s32, vertical: bool, strength: u32, index, indexP: u64)
+    {
+        let sps       = unwrap .activeSps
         let qpP       = cast(s32, .qpY[indexP])
         let qpQ       = cast(s32, .qpY[index])
         let averageQp = (qpP + qpQ + 1) >> 1
@@ -369,7 +436,7 @@ impl Decoder
     }
 
     // Returns which entry of `sliceParams` covers a four-sample block.
-    private mtd const sliceOfBlock(index: u64)->u64
+    mtd const sliceOfBlock(index: u64)->u64
     {
         if .sliceParams.count == 1
         {
@@ -678,12 +745,11 @@ impl Decoder
         }
 
         let sps      = unwrap .activeSps
-        let pps      = unwrap .activePps
         let frame    = unwrap .current
         let bitDepth = sps.bitDepthChroma
         let maximum  = cast(s32, ((1_u32 << bitDepth) - 1))
 
-        let tc = chromaDeblockTc(sps, pps, slice, averageQp, component, bitDepth)
+        let tc = chromaDeblockTc(sps, slice, averageQp, component, bitDepth)
         if not tc
         {
             return
@@ -711,12 +777,11 @@ impl Decoder
         }
 
         let sps      = unwrap .activeSps
-        let pps      = unwrap .activePps
         let frame    = unwrap .current
         let bitDepth = sps.bitDepthChroma
         let maximum  = cast(s32, ((1_u32 << bitDepth) - 1))
 
-        let tc = chromaDeblockTc(sps, pps, slice, averageQp, component, bitDepth)
+        let tc = chromaDeblockTc(sps, slice, averageQp, component, bitDepth)
         if not tc
         {
             return

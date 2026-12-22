@@ -72,12 +72,14 @@ private func buildScene(graph: *const ObjectGraph, baseDirectory: maybe string, 
     limits.maxVertices = Math.min(options.maxVertices, cast(u64, Swag.U32.Max - 1))
     limits.maxIndices  = Math.min(options.maxIndices, cast(u64, Swag.U32.Max - 1))
 
-    var scene: Scene
+    var scene:   Scene
+    var decodes: ImageDecodes
     let images = ImageStore{graph: graph,
                             scene: ref scene,
                             baseDirectory: baseDirectory,
                             options: limits,
-                            loadedBytes: loadedBytes}
+                            loadedBytes: loadedBytes,
+                            decodes: ref decodes}
     var builder = SceneBuilder{graph: graph,
                                options: limits,
                                scene: ref scene,

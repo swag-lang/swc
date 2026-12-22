@@ -162,7 +162,7 @@ struct AppStrings
     explore_FilterArchives:        string = "Archives"                           // Explorer file-kind filter.
     explore_FilterFolders:         string = "Folders"                            // Explorer file-kind filter.
     explore_FilterCount:           string = "% filters"                          // Count of active file-kind filters.
-    explore_FilterSyntax:          string = "Add ext:pdf, size:>=1MB, or modified:>=2024-01-01. Sizes use binary KB, MB, GB, and TB."     // File facts accepted by the Explorer filter field.
+    explore_FilterSyntax:          string = "Combine words, a|b, !excluded, \"exact phrase\", or *.pdf. Add ext:pdf, size:>=1MB, or modified:>=2024-01-01. Sizes use binary KB, MB, GB, and TB."     // File facts accepted by the Explorer filter field.
     explore_FilterSyntaxError:     string = "Use ext:pdf, size:>=1MB, or modified:>=2024-01-01."     // Invalid file-fact filter syntax.
     explore_ActionFailed:          string = "Could not complete: %."             // A delegated desktop action failed.
     explore_PinFolder:             string = "Pin this folder"                    // Pins the current folder on the Scope home page.
@@ -900,6 +900,8 @@ struct AppStrings
     help_DocxNextChange:               string = "Go to the next tracked change."
     help_DocxPreviousChange:           string = "Go to the previous tracked change."
     help_DocxGoToChange:               string = "Go to a tracked change by its number."
+    help_ShortcutOpenTarget:           string = "Show where the shortcut leads: a file or a folder in Swag Scope, an address in the browser."
+    help_ShortcutCopyTarget:           string = "Copy the path or the address the shortcut leads to."
     help_ExploreUp:                    string = "Go up to the parent folder."
     help_ExploreRefresh:               string = "Read the folder again."
     help_ExploreLocation:              string = "Type the path of the folder to show."

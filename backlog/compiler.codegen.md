@@ -667,7 +667,19 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   use of a call result, and the module suites pass.
 - Related: compiler.codegen.037.
 
-### compiler.codegen.039 — Constant enum argument fails to materialize in an `Array.add` call
+### compiler.codegen.039 — Release the storage a caught result leaves when it is assigned
+
+- Evidence: with a fallible `make` that returns a struct owning an `Array!{u64}` of 100,000 elements,
+  1,000 runs of `items[0] = catch make() { continue; }` keep about 900 MB, and so does
+  `items[0] = catch make() orelse {}`. `catch { items[0] = try make() }`, the same assignment to a
+  local array or through a pointer, and `items[0] = expect make()` keep nothing. Release, through the JIT.
+  `items` is an `Array`, so the target goes through `opIndexSet`.
+- Next: find whether the temporary the caught result is stored in misses its drop once
+  `opIndexSet` has copied it, then count allocations in a native test of each form.
+- Done when: every form releases what it allocated, through the JIT and in native executables.
+- Related: compiler.codegen.037.
+
+### compiler.codegen.040 — Constant enum argument fails to materialize in an `Array.add` call
 
 - Evidence: building Swag Scope in Release stopped in codegen of a method returning
   `Array!{ImageChannel}`, on `result.add(.Red)` inside `switch #complete`. `ImageChannel` is

@@ -140,12 +140,12 @@ func settle(host: *HeadlessHost, view: *Markdown.View)
     Swag.require(outline.markedTarget() == offsets[5])
     Swag.require(chosen == 0)
 
-    // A filter that hides the heading being read marks the nearest one listed before it.
-    outline.setFilter("Section 1")
+    // A quoted phrase filters literally. Hiding the heading being read marks the nearest one listed before it.
+    outline.setFilter("\"Section 1\"")
     Swag.require(outline.rows.count == 11 and outline.markedTarget() == offsets[1])
-    outline.setFilter("Section 2")
+    outline.setFilter("\"Section 2\"")
     Swag.require(outline.markedTarget() == offsets[2])
-    outline.setFilter("Section 9")
+    outline.setFilter("\"Section 9\"")
     Swag.require(outline.rows.count == 1 and outline.markedTarget() == Swag.U64.Max)
     outline.setFilter("")
     Swag.require(outline.markedTarget() == offsets[5] and chosen == 0)

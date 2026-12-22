@@ -65,6 +65,11 @@ def test_files(module, *, windows, goldens=False):
     return files
 
 
+def foreign_module(module, *, windows):
+    """Tell whether a module holds the native declarations of the other host."""
+    return module == ('linux' if windows else 'win32')
+
+
 def batches(files, workers):
     """Split the files. Events name a test by its base name, so a batch never repeats one."""
     size = max(1, min(MAXIMUM_BATCH, len(files) // (workers * 4) + 1))
@@ -182,7 +187,7 @@ def select_modules(bin_root, names):
     known = [(workspace, path.name) for workspace in WORKSPACES
              for path in sorted((bin_root / workspace / 'modules').iterdir()) if path.is_dir()]
     if not names:
-        return known
+        return [entry for entry in known if not foreign_module(entry[1], windows=sys.platform == 'win32')]
     selected = [tuple(name.split('/', 1)) for name in names]
     for name, module in zip(names, selected):
         if module not in known:

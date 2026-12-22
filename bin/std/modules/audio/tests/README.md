@@ -45,6 +45,20 @@ The `.pcm` file is the matching FFmpeg 9.1 decode to interleaved little-endian P
 - `aac-lc-stereo-44100-intensity.pcm` SHA-256: `9b0f40f4edc4db74b2f07fba3fb2ae2ebe6ae621e1170590a9ab9e1c215a9227`
 - License: same as this repository.
 
+`ffmpeg-latm-stereo-32000.latm` is one second of two synthetic sweeps in LATM elements, whose
+configuration comes once every eight. FFmpeg 6.1.1 generated it with
+`-f lavfi -i "aevalsrc='0.4*sin(2*PI*(200+4000*t)*t)|0.3*sin(2*PI*(3000-900*t)*t)':s=32000:d=1"
+-c:a aac -aac_pns 0 -b:a 48k -flags +bitexact -fflags +bitexact -f latm -smc-interval 8`.
+`fate-latm-stereo-48000.latm` holds the first 30 elements of the sound of
+`aac/latm_stereo_to_51.ts` in the FFmpeg FATE suite, <https://fate-suite.ffmpeg.org/aac/>, a
+broadcast that states its configuration in every element and carries data stream elements. The
+`.pcm` files hold sample frames 8,192 to 12,287 of FFmpeg's decode, interleaved.
+
+- `ffmpeg-latm-stereo-32000.latm` (6,761 bytes) SHA-256: `6bc1b8fdcdaf550b4a7da5f5235da0d1c8cf6e6d2701fc42a21c21abcac8c1c6`; same license as this repository.
+- `ffmpeg-latm-stereo-32000.pcm` (16,384 bytes) SHA-256: `cccfcd83c096f8a019e34889e483d5fb724faa821c0e5898a75e3d92751f57b1`
+- `fate-latm-stereo-48000.latm` (10,405 bytes) SHA-256: `3e8df17fde77ddc20102b3375000c2b10c875efde83ca3c14b82ae3d372ef970`
+- `fate-latm-stereo-48000.pcm` (16,384 bytes) SHA-256: `d7fd7234be4e5b3a755eb73b08cd3f2293059a095309eb670622f98eedbfa286`
+
 `dts-5.1-48000.dts` is a half-second 1,509 kbit/s DTS Core stream generated for this repository
 with dcaenc commit `68ed0d6d370268f04c22cadc9c8fc54a479958ab`. Its six synthetic inputs are
 300, 400, 500, 60, 700, and 800 Hz sine waves at amplitude 12,000 in signed 16-bit PCM, assigned

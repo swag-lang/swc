@@ -174,6 +174,12 @@ struct FolderMosaic
     wholePicture: bool
 }
 
+impl FolderMosaic
+{
+    // Whether the image it was read from is no picture of a folder.
+    mtd const isEmpty()->bool => .held == Swag.U64.Max and .count == 0 and not .wholePicture
+}
+
 enum FolderMosaicKind
 {
     Image
@@ -414,7 +420,7 @@ impl ExplorerPreview
         .archiveRange = {}
         .linkTarget.clear()
         .error.clear()
-        .failure       = .None
+        .failure = .None
         .clearTemporary()
         .archivePool    = null
         .service.models = null

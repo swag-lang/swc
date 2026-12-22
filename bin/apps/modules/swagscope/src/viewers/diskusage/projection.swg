@@ -40,10 +40,10 @@ impl Query
 {
     mtd const hasFilter()->bool => .hasTypeFilter or not .text.isEmpty()
 
-    mtd const matches(entry: *const Entry)->bool
+    // Reports whether `entry` is shown; `filter` is the prepared form of `text`.
+    mtd const matches(entry: *const Entry, filter: *Text.NameFilter)->bool
     {
-        return (not .hasTypeFilter or entry.extension == .typeFilter) and
-               (.text.isEmpty() or Utf8.indexOf(entry.path, .text, 0, .Latin1NoCase) != Swag.U64.Max)
+        return (not .hasTypeFilter or entry.extension == .typeFilter) and filter.isMatch(entry.path)
     }
 }
 
@@ -167,6 +167,7 @@ struct ProjectionBuilder
 {
     model:            *const Model
     query:            *const Query
+    filter:           *Text.NameFilter
     result:           *Projection
     expanded:         *const HashSet!{u32}
     collapsedMatches: *const HashSet!{u32}
@@ -296,7 +297,7 @@ impl ProjectionBuilder
 
     private mtd matches(id: u32)->bool
     {
-        return .query.matches(ref .model.entries[id])
+        return .query.matches(ref .model.entries[id], .filter)
     }
 
     private mtd includeAncestors(id, root: u32)

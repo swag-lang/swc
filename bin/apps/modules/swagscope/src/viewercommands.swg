@@ -1167,10 +1167,9 @@ impl ViewerWindow
         search.request(me, results.query)
 
         // Filter the previous answer against the current input while the full search runs.
-        let query     = FileSearchQuery.create(results.query)
-        let nameQuery = Lens.Query.create(query.name())
-        let current   = search.resultsQuery == results.query
-        let count     = current ? cast(u32, Math.min(search.results.count, Swag.U32.Max)) : 0_u32
+        let query   = FileSearchQuery.create(results.query)
+        let current = search.resultsQuery == results.query
+        let count   = current ? cast(u32, Math.min(search.results.count, Swag.U32.Max)) : 0_u32
         if denied.count
         {
             results.setNotice(Format.toString(texts.lens_FileIndexDenied, denied), texts.lens_RestartForIndex, IndexRestartCommand)
@@ -1185,7 +1184,7 @@ impl ViewerWindow
             }
 
             let name  = Path.fileName(item.path) orelse item.path.toString()
-            let entry = matches.addEntry(name, Lens.match(nameQuery, name))
+            let entry = matches.addEntry(name, query.describe(name))
             entry.id         = item.directory ? ViewerCommands.Explore : ViewerCommands.Open
             entry.pathDetail = true
             .describeFileResult(entry, item.path, item.directory)

@@ -142,7 +142,7 @@ The built-in formats cover these streams.
   [[Video.Reader.requestCancel]]. Media payloads stay in the file.
 
 - MPEG program streams (`.mpg`, `.mpeg`, `.vob`, and `.m2p`) read the first MPEG-1 or MPEG-2 video
-  stream and expose its AC-3, DTS Core, MPEG Layer II and III, and ADTS AAC-LC sound tracks. Bare video
+  stream and expose its DVD linear PCM, AC-3, DTS Core, MPEG Layer II and III, and ADTS AAC-LC sound tracks. Bare video
   streams (`.m2v`, `.m1v`, and `.mpv`) read the same way, and both forms are recognized from their
   content. Opening reads the file once and keeps a compact index; the media stays in the file.
   Pictures keep the times the program states, and otherwise follow from the frame rate and the

@@ -375,14 +375,12 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 - Evidence: MPEG-1 and MPEG-2 pictures decode from program and transport streams, elementary
   streams, Matroska and ISO-BMFF, checked against FFmpeg on generated streams only: no ISO/IEC 13818-4 conformance
-  stream has been decoded. The linear PCM of DVD video has no decoder in the audio module, so
-  such programs open silent. Opening reads the whole file before the first
+  stream has been decoded. Opening reads the whole file before the first
   picture. AVI does not accept its MPEG-2 FourCCs, and a stream that changes its picture
   dimensions fails. The interlaced frames state no field order to a consumer.
-- Next: run the conformance streams, then add DVD linear PCM to the audio module and offer it
-  here. Publish the field order with the frame, and finish the index in the background.
-- Done when: the conformance streams match their references, and a DVD title with
-  linear PCM sound plays in sync and shows its first picture without a full read.
+- Next: run the conformance streams, then publish the field order with the frame, and finish the index in the background.
+- Done when: the conformance streams match their references, and a DVD title
+  shows its first picture without a full read.
 - Related: std.video.048, std.video.006
 
 ### std.video.050 — Decode ProRes picture tracks in QuickTime files

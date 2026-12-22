@@ -262,6 +262,27 @@ impl PictureIndex
         .timings.add({picture.order, .group, timing.time.epoch, timing.isStated, picture.isHidden})
     }
 
+    // Leaves out the last group of a stream that goes on, whose pictures are not all there.
+    //
+    // The pictures stored before a sync picture are shown before the ones stored after it, so what
+    // is left keeps its rank. Returns false when nothing is left.
+    mtd keepWholeGroups()->bool
+    {
+        var count = .frames.count
+        while count
+        {
+            count -= 1
+            if .frames[count].isSync
+            {
+                break
+            }
+        }
+
+        .frames.resize(count)
+        .timings.resize(count)
+        return count != 0
+    }
+
     // Completes the times on their own clocks and tells the program clock what they cover.
     mtd settleTimes(clock: *ProgramClock) fail
     {

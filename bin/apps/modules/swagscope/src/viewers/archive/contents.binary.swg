@@ -150,7 +150,7 @@ func collectExecutable(path: string, collector: *ContentsCollector) fail
             continue
         }
 
-        let own  = one.name.isEmpty() ? Format.toString("%", one.id) : one.name
+        let own = one.name.isEmpty() ? Format.toString("%", one.id) : one.name
         switch one.kind
         {
         // Pictures belong to the groups below; the others are parts of the program's interface.
@@ -201,7 +201,11 @@ private func collectOfficePictures(bytes: [..] const u8, collector: *ContentsCol
         let size = readContentsNumber(bytes, at + 4, 4)
         let head = readContentsNumber(bytes, at, 1) & 0x10 ? 33_u64 : 17
         if bytes[at + 3] != 0xF0 or
-           (kind != 0xF01D and kind != 0xF01E and kind != 0xF01F and kind != 0xF029 and kind != 0xF02A) or
+           (kind != 0xF01D and
+            kind != 0xF01E and
+            kind != 0xF01F and
+            kind != 0xF029 and
+            kind != 0xF02A) or
            size <= head or
            size > bytes.count - at - 8
         {
@@ -241,7 +245,7 @@ private func workbookDrawings(bytes: [..] const u8)->Array!{u8}
 {
     const Drawing  = 0x00EB_u64
     const Continue = 0x003C_u64
-    var result:  #returntype
+    var result: #returntype
     var drawing = false
     var at      = 0_u64
     while at + 4 <= bytes.count

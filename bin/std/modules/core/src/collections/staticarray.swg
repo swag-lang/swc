@@ -236,7 +236,7 @@ impl StaticArray
                 Swag.drop(ref .buffer[index])
             }
 
-            Swag.init(ref .buffer[0], oldCount)
+            Swag.init(cast([*] T, ref .buffer[0]), oldCount)
         }
 
         .count = 0
@@ -551,7 +551,7 @@ impl StaticArray
 
         #static if Reflection.hasDrop(T)
         {
-            Swag.drop(ref .buffer[index], numValues)
+            Swag.drop(cast([*] T, ref .buffer[0]) + index, numValues)
         }
 
         if index >= .count

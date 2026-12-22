@@ -3238,9 +3238,11 @@ impl RenderOgl
                             cast(GLfloat, factors.lumaScale),
                             cast(GLfloat, factors.redCr),
                             cast(GLfloat, factors.blueCb))
-                glUniform2f(cast(GLint, .shaderYuv.green),
+                glUniform4f(cast(GLint, .shaderYuv.green),
                             cast(GLfloat, factors.greenCb),
-                            cast(GLfloat, factors.greenCr))
+                            cast(GLfloat, factors.greenCr),
+                            cast(GLfloat, factors.sideLuma),
+                            cast(GLfloat, factors.sideBias))
             }
             else if .planarPrevShader
             {

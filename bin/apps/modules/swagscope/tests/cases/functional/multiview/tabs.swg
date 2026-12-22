@@ -102,6 +102,59 @@ using Core, Gui, Pixel
     Swag.require(resumed.mode == .Names and resumed.filter.text() == "another filter")
 }
 
+// A Places view survives a restart both on its own and as the source of a linked pane.
+#test
+{
+    for paired in [false, true]
+    {
+        let settings = Testing.tempFilePath("scope-places-session-", ".scc")
+        defer catch File.delete(settings)
+        scope
+        {
+            var host: Testing.HeadlessHost
+            let workspace = testWorkspace(ref host)
+            defer host.shutdown()
+            host.app.setStatePath(settings)
+            let window = workspace.primary
+            if paired
+            {
+                window.openExplorer(scopeTestFixturePath("txt"))
+                completeExplorer(ref host, unwrap window.explorer)
+                Swag.require(window.runCommand(SceneCommands.ExplorerPane))
+            }
+
+            Swag.require(window.runCommand(ViewerCommands.Places))
+            Swag.require(window.explorer!.showingPlaces())
+            workspace.destroy()
+            host.pump()
+        }
+
+        var host: Testing.HeadlessHost
+        let workspace = testWorkspace(ref host)
+        defer host.shutdown()
+        host.app.setStatePath(settings)
+        expect host.app.loadState()
+        Swag.require(workspace.restored.count == 1 and workspace.restored[0].views[0].places)
+        Swag.require(workspace.restored[0].views[0].path.isEmpty())
+        workspace.scanSavedScenes()
+        Swag.require(not workspace.restoreScan.started)
+        workspace.restoreScenes()
+
+        let document = workspace.activeDocument()
+        let explorer = unwrap document.explorer
+        Swag.require(document.isExploring() and explorer.showingPlaces() and not explorer.load.started)
+        Swag.require(workspace.tabs.label(0) == appStrings().home_Places)
+        if not paired
+        {
+            Swag.require(document.runCommand(SceneCommands.ExplorerPane))
+        }
+
+        let scene  = unwrap workspace.scene()
+        let reader = unwrap scene.views[scene.viewInCell(1)].document
+        Swag.require(scene.links.explorer and workspace.explorerPaneOpen(document) and reader.home.isVacant())
+    }
+}
+
 #test
 {
     var host: Testing.HeadlessHost

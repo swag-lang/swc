@@ -294,8 +294,8 @@ impl Tile
             context = matches == 3 ? 2 : min(matches, 1_u32)
         }
 
-        let count   = .state.header.segmentation.lastActive + 1
-        let value   = .reader.read(ref .symbols.modes.segment[context, 0], 8)
+        let count = .state.header.segmentation.lastActive + 1
+        let value = .reader.read(ref .symbols.modes.segment[context, 0], 8)
         if value >= count
         {
             fail InvalidFormatError{"AV1 block has a segment out of range"}

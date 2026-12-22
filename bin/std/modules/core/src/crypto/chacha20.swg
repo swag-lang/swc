@@ -29,15 +29,6 @@ internal func chacha20HasPartialOverlap(input: [..] const u8, output: [..] u8)->
     return chacha20BuffersOverlap(input, output) and input.buffer != output.buffer
 }
 
-// Reads a little-endian word without assuming byte-buffer alignment.
-#[Swag.Inline]
-private func load32(data: [*] const u8)->u32
-{
-    var value: u32
-    Memory.copy(cast([*] void, ref value), cast([*] const void, data), #sizeof(value))
-    return Math.littleEndianToNative(value)
-}
-
 private const ChaChaConstants = cast(Simd.U32x4, [0x61707865_u32, 0x3320646E, 0x79622D32, 0x6B206574])
 
 #[Swag.Inline]
@@ -112,6 +103,16 @@ private func roundRows(rows: *[4] Simd.U32x4)
     (deref rows)[3] = d
 }
 
+// Builds the last state row, the block counter followed by the 12-byte nonce.
+#[Swag.Inline]
+private func loadChaChaCounterRow(counter: u32, nonce: [*] const u8)->Simd.U32x4
+{
+    let first  = Math.readLittleEndian!{u32}(nonce)
+    let second = Math.readLittleEndian!{u32}(nonce + 4)
+    let third  = Math.readLittleEndian!{u32}(nonce + 8)
+    return [counter, first, second, third]
+}
+
 #[Swag.Inline]
 private func loadChaChaKeyRows(key: [*] const u8, rows: *[4] Simd.U32x4)
 {
@@ -137,8 +138,7 @@ func chacha20Block(key: [..] const u8, counter: u32, nonce: [..] const u8)->[Cha
 
     var initial: [4] Simd.U32x4
     loadChaChaKeyRows(key.buffer, ref initial)
-    initial[3] = cast(Simd.U32x4,
-                      [counter, load32(nonce.buffer), load32(nonce.buffer + 4), load32(nonce.buffer + 8)])
+    initial[3] = loadChaChaCounterRow(counter, nonce.buffer)
 
     var state = initial
     roundRows(ref state)
@@ -273,7 +273,7 @@ internal func chacha20SealShort(key, nonce, plaintext: [..] const u8, ciphertext
     with scratch
     {
         loadChaChaKeyRows(key.buffer, ref .initial)
-        .initial[3] = cast(Simd.U32x4, [0_u32, load32(nonce.buffer), load32(nonce.buffer + 4), load32(nonce.buffer + 8)])
+        .initial[3] = loadChaChaCounterRow(0, nonce.buffer)
         let counterStep = cast(Simd.U32x4, [1_u32, 0, 0, 0])
         .zero     = .initial
         .first    = .initial
@@ -308,7 +308,7 @@ internal func chacha20SealShort(key, nonce, plaintext: [..] const u8, ciphertext
         }
     }
 
-    secureClear(Swag.makeSlice(ref scratch, 1))
+    secureClear(ref scratch)
 }
 
 #[Swag.Inline]
@@ -346,13 +346,13 @@ private func chacha20XorTail(key, nonce, source: [*] const u8, destination: [*] 
     with scratch
     {
         loadChaChaKeyRows(key, ref .initial)
-        .initial[3] = cast(Simd.U32x4, [counter, load32(nonce), load32(nonce + 4), load32(nonce + 8)])
+        .initial[3] = loadChaChaCounterRow(counter, nonce)
         .state      = .initial
         roundRows(ref .state)
         xorRows(ref .initial, ref .state, source, destination, length, ref .tail)
     }
 
-    secureClear(Swag.makeSlice(ref scratch, 1))
+    secureClear(ref scratch)
 }
 
 private func chacha20XorTailPairs(key, nonce, source: [*] const u8, destination: [*] u8, length: u64, counter: u32)
@@ -367,7 +367,7 @@ private func chacha20XorTailPairs(key, nonce, source: [*] const u8, destination:
     {
         loadChaChaKeyRows(key, ref .initial)
         const CounterStep = cast(Simd.U32x4, [1_u32, 0, 0, 0])
-        var lastRow: [4] u32 = [counter, load32(nonce), load32(nonce + 4), load32(nonce + 8)]
+        var lastRow: [4] u32 = cast #bit ([4] u32, loadChaChaCounterRow(counter, nonce))
         var offset = 0_u64
         while length - offset > ChaCha20BlockSize
         {
@@ -398,7 +398,7 @@ private func chacha20XorTailPairs(key, nonce, source: [*] const u8, destination:
         }
     }
 
-    secureClear(Swag.makeSlice(ref scratch, 1))
+    secureClear(ref scratch)
 }
 
 private alias ChaChaWide = #simd [8] u32
@@ -602,12 +602,12 @@ internal func chacha20XorWideBatches(key, nonce, source: [*] const u8, destinati
 
     for word in 8
     {
-        scratch.seed[4 + word] = Zero + load32(key + word * 4)
+        scratch.seed[4 + word] = Zero + Math.readLittleEndian!{u32}(key + word * 4)
     }
 
     for word in 3
     {
-        scratch.seed[13 + word] = Zero + load32(nonce + word * 4)
+        scratch.seed[13 + word] = Zero + Math.readLittleEndian!{u32}(nonce + word * 4)
     }
 
     if packedRotate
@@ -621,7 +621,7 @@ internal func chacha20XorWideBatches(key, nonce, source: [*] const u8, destinati
                                        source, destination, firstCounter, batches)
     }
 
-    secureClear(Swag.makeSlice(ref scratch, 1))
+    secureClear(ref scratch)
 }
 
 private func chacha20XorBatches!{Seal: bool}(key, nonce: [..] const u8, counter: u32, source: [*] const u8, destination: [*] u8, count: u64, payloadSize = 0_u64, authKey: maybe [*] u8 = null)
@@ -678,12 +678,13 @@ private func chacha20XorBatches!{Seal: bool}(key, nonce: [..] const u8, counter:
     initial[3] = Simd.splat(0x6B206574_u32)
     for i in 8
     {
-        initial[4 + i] = Simd.splat(load32(key.buffer + i * 4))
+        initial[4 + i] = Simd.splat(Math.readLittleEndian!{u32}(key.buffer + i * 4))
     }
 
-    initial[13] = Simd.splat(load32(nonce.buffer))
-    initial[14] = Simd.splat(load32(nonce.buffer + 4))
-    initial[15] = Simd.splat(load32(nonce.buffer + 8))
+    for i in 3
+    {
+        initial[13 + i] = Simd.splat(Math.readLittleEndian!{u32}(nonce.buffer + i * 4))
+    }
 
     const counterOffsets = cast(Simd.U32x4, [0_u32, 1, 2, 3])
     var state: [16] Simd.U32x4

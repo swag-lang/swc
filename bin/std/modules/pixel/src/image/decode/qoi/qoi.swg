@@ -15,15 +15,6 @@ const EndMarkerSize = 8_u64
 internal struct Decoder {}
 
 #[Swag.Inline]
-func readU32BigEndian(source: [*] const u8)->u32
-{
-    return (cast(u32, source[0]) << 24) |
-           (cast(u32, source[1]) << 16) |
-           (cast(u32, source[2]) << 8) |
-           cast(u32, source[3])
-}
-
-#[Swag.Inline]
 func hashWord(pixel: u32)->u8
 {
     // Separate the channels into 16-bit lanes so the weighted sum fits in the high lane.
@@ -262,8 +253,8 @@ internal impl IImageDecoder for Decoder
             fail InvalidFormatError{"QOI signature is invalid"}
         }
 
-        let width      = readU32BigEndian(source + 4)
-        let height     = readU32BigEndian(source + 8)
+        let width      = Math.readBigEndian!{u32}(source + 4)
+        let height     = Math.readBigEndian!{u32}(source + 8)
         let channels   = source[12]
         let colorSpace = source[13]
         if width == 0 or height == 0

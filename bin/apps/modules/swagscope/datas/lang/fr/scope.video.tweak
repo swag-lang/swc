@@ -53,6 +53,19 @@ ui_LoopRangeEndHelp Le point B doit suivre A et se trouver dans la vidéo.
 ui_LoopRangeDuration Durée
 ui_LoopRangeSeconds %{f6} s
 cmd_UndoSeek      Revenir avant le dernier saut
+ui_PreviewExact   Image exacte
+ui_PreviewNearby  Image proche
+cmd_RedoSeek      Revenir après le dernier saut
+cmd_Chapters      Chapitres…
+cmd_PreviousChapter Chapitre précédent
+cmd_NextChapter   Chapitre suivant
+ui_OptionChapters Chapitres
+ui_OptionEdition  Édition
+ui_ChapterNumber  Chapitre %
+ui_EditionNumber  Édition %
+ui_ChapterCount   Nombre
+ui_ChaptersSkipped Chapitres hors du film écartés.
+ui_ChaptersOverlap Des chapitres se chevauchent.
 cmd_PlaybackHelp  Afficher les raccourcis de lecture
 ui_Go            Aller
 ui_TimeHelp      Saisissez mm:ss ou hh:mm:ss, ou +30 / -10 secondes.

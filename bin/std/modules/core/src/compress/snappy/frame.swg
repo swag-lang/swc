@@ -238,7 +238,7 @@ private func readChunk(buffer: [..] const u8, offset: *u64)->Chunk fail
             fail InvalidFormatError{"truncated Snappy chunk header"}
         }
 
-        let header = readLe32(buffer.buffer + deref offset)
+        let header = Math.readLittleEndian!{u32}(buffer.buffer + deref offset)
         let kind   = header & 255
         let size   = cast(u64, header >> 8)
         let start  = deref offset + 4
@@ -286,7 +286,7 @@ private func readChunk(buffer: [..] const u8, offset: *u64)->Chunk fail
         }
 
         return {start: body, end: end, size: decoded, preamble: preamble,
-                checksum: readLe32(buffer.buffer + start), stored: kind == 1}
+                checksum: Math.readLittleEndian!{u32}(buffer.buffer + start), stored: kind == 1}
     }
 
     return {}

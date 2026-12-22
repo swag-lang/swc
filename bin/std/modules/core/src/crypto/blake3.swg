@@ -824,7 +824,7 @@ private func blake3HashCompleteSubtree!{Root: bool = false}(input: [*] const u8,
         // The fold has consumed the leaves and their temporary keyed state.
         if Root or flags
         {
-            Crypto.secureClear(Swag.makeSlice(ref scratch, 1))
+            Crypto.secureClear(ref scratch)
         }
 
         return result
@@ -1175,7 +1175,7 @@ public impl Blake3
         {
             var output = blake3ChunkOutput(data, 0, key, flags)
             writeRootOutput(ref output, destination)
-            Crypto.secureClear(Swag.makeSlice(ref output, 1))
+            Crypto.secureClear(ref output)
             return
         }
 

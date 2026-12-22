@@ -35,8 +35,8 @@ struct Scene
         ignoredExtensions: Array!{String}              // Extensions the source file uses that the importer did not read.
 
         // Point and line primitives the source file holds and the importer left out, since a scene
-        // draws triangles only: glTF primitives, and the points, lines, curves and surfaces of an
-        // OBJ file. Each counts once, however many points or segments it has and however often its
+        // draws triangles only: glTF primitives, the points, lines, curves and surfaces of an
+        // OBJ file, and the lines and curves of an FBX file. Each counts once, however many points or segments it has and however often its
         // mesh is placed.
         skippedPrimitives: u64
     }

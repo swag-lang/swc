@@ -6,16 +6,23 @@ using Core, Core.Math
 /*
 Imports Autodesk FBX scenes, the built-in [[Prism.ISceneImporter]] for `.fbx` files.
 
-Binary and ASCII files of versions 7.0 to 7.7 are read; an older version reports
-`UnsupportedFormatError`. The two containers are told apart by content.
+Binary files, of either byte order, and ASCII files of versions 6.0 to 7.7 are read; an older
+version reports `UnsupportedFormatError`. The two containers are told apart by content.
 
 The importer reads the model hierarchy, with the pivots, offsets, extra rotations and rotation
-orders of its transforms; polygon meshes with normals, colors and up to eight texture coordinate
-sets; Lambert, Phong and common physically based materials; textures embedded in the file or
-stored next to it; skins with up to sixteen joints per vertex; blend shapes; cameras; and point,
-directional and spot lights. Meshes stored as NURBS or patches are left out, and a blend shape
-channel keeps only its last shape. Each animation stack becomes one clip that blends its layers by
-their fixed weights, with curves sampled where they are not straight.
+orders of its transforms; polygon meshes with normals, tangents, colors and up to eight texture
+coordinate sets; Lambert, Phong and common physically based materials; textures embedded in the
+file or stored next to it; skins with up to sixteen joints per vertex; blend shapes, with their
+shapes in between; cameras; and point, directional and spot lights. A mesh without normals takes
+those of its smoothing groups or smooth edges. Of the levels of detail of a group, those the file
+shows stay visible, or the first one.
+
+A blend shape channel gives one morph target per shape, and its percentage weighs the two shapes
+around it. Each animation stack becomes one clip that blends its layers by their weights, with curves
+sampled where they are not straight and repeated outside their keys as the file says. Animated
+materials, visibility, cameras and lights are left out, as are area lights, whose size no file states,
+and meshes stored as NURBS or patches. [[Prism.Scene.skippedPrimitives]] counts the lines and NURBS
+curves left out.
 
 The scene is converted to meters and to a right-handed space with Y up by a root node, present
 when the file uses another unit or other axes.
@@ -23,7 +30,8 @@ when the file uses another unit or other axes.
 A cycle between models, an identifier used twice, or an index out of range reports
 `InvalidFormatError`; a file beyond an [[Prism.ImportOptions]] limit reports `OverflowError`. A
 connection to an object the file does not hold is ignored. A texture that is missing, unreadable or
-outside the directory of the document leaves the material its scalar values.
+outside the directory of the document leaves the material its scalar values. Curves whose
+repetitions add more than four million keys to a scene report `OverflowError` too.
 */
 struct Importer {}
 

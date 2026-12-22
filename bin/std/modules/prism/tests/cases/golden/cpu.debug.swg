@@ -16,7 +16,8 @@ func overlaid(rig: *GoldenRig, world: *const Prism.RenderWorld, camera: Prism.Or
 func record(image, plain: *Pixel.Image, least: u32, name: string)
 {
     requireDifferent(deref image, deref plain, least, name)
-    goldenCheck(image, Format.toString("cpu/debug/%", name))
+    let golden = Format.toString("cpu/debug/%", name)
+    goldenCheck(image, name == "text" ? windowsGoldenName(golden) : golden)
 }
 
 // The debug overlay over the cube: lines and points, solid and wire shapes, the depth modes, text,

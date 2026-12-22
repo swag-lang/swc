@@ -144,10 +144,10 @@ using Core.Math
         // Leave the completed build queued while the frame adopts other prepared work.
         let lanes = device.pipelineLaneLimit
         device.pipelineLaneLimit = 0
-        pending.started          = false
+        pending.started = false
         defer
         {
-            pending.started          = true
+            pending.started = true
             device.pipelineLaneLimit = lanes
         }
 

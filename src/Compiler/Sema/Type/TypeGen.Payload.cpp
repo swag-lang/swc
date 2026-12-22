@@ -314,6 +314,65 @@ namespace
         return TypeRef::invalid();
     }
 
+    // The signature of a conditional method is analyzed only once its branch is selected, and the
+    // method is ignored once the branch is discarded. Before either, it is still undecided.
+    const SymbolFunction* undecidedPostCopyRec(TaskContext& ctx, TypeRef typeRef, RefSet<TypeRef>& visited)
+    {
+        if (typeRef.isInvalid())
+            return nullptr;
+
+        const TypeInfo& type = ctx.typeMgr().get(typeRef);
+        switch (type.kind())
+        {
+            case TypeInfoKind::Alias:
+            case TypeInfoKind::Array:
+            case TypeInfoKind::AggregateStruct:
+            case TypeInfoKind::AggregateArray:
+            case TypeInfoKind::Struct:
+                break;
+            default:
+                return nullptr;
+        }
+
+        if (!visited.insert(typeRef))
+            return nullptr;
+
+        if (type.isAlias())
+            return undecidedPostCopyRec(ctx, type.payloadSymAlias().underlyingTypeRef(), visited);
+
+        if (type.isArray())
+            return undecidedPostCopyRec(ctx, type.payloadArrayElemTypeRef(), visited);
+
+        if (type.isAggregate())
+        {
+            for (const TypeRef fieldTypeRef : type.payloadAggregate().types)
+            {
+                if (const SymbolFunction* undecided = undecidedPostCopyRec(ctx, fieldTypeRef, visited))
+                    return undecided;
+            }
+
+            return nullptr;
+        }
+
+        const SymbolStruct&   symStruct = type.payloadSymStruct();
+        const SymbolFunction* postCopy  = symStruct.opPostCopy();
+        if (postCopy && !postCopy->isTyped())
+            return postCopy;
+
+        if (!symStruct.isSemaCompleted())
+            return nullptr;
+
+        for (const SymbolVariable* field : symStruct.fields())
+        {
+            if (!field)
+                continue;
+            if (const SymbolFunction* undecided = undecidedPostCopyRec(ctx, field->typeRef(), visited))
+                return undecided;
+        }
+
+        return nullptr;
+    }
+
     TypeGen::LifecycleFlags lifecycleFlagsOfTypeRec(TaskContext& ctx, const TypeInfo& type, WalkPath<TypeRef>& visiting)
     {
         if (type.isVoid() || type.isNull())
@@ -1214,6 +1273,12 @@ TypeRef TypeGen::copyDenialTypeRef(TaskContext& ctx, const TypeRef typeRef, cons
 {
     RefSet<TypeRef> visited;
     return copyDenialTypeRefRec(ctx, typeRef, denial, visited);
+}
+
+const SymbolFunction* TypeGen::undecidedPostCopy(TaskContext& ctx, const TypeRef typeRef)
+{
+    RefSet<TypeRef> visited;
+    return undecidedPostCopyRec(ctx, typeRef, visited);
 }
 
 void TypeGen::initTypeInfoPayload(Sema& sema, DataSegment& storage, Runtime::TypeInfo& rtType, uint32_t offset, LayoutKind kind, const TypeRef typeRef, const TypeInfo& type, TypeGenCache::Entry& entry)

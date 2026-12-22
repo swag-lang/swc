@@ -1,12 +1,12 @@
 #global private
 
-var g_Live: s32 // Owners built and not dropped yet
+var g_Live: s32     // Owners built and not dropped yet
 
 struct Owner
 {
     value: u32
     text:  string
-    pad:   [2] u64 // Returned through caller storage
+    pad:   [2] u64     // Returned through caller storage
 }
 
 impl Owner
@@ -270,7 +270,7 @@ impl Slot
         {
             var slot = Slot{build(1)}
             slot[0] = catch buildFallible(3, succeed) orelse build(7)
-            value = slot.owner.value
+            value   = slot.owner.value
             slot[0] = catch buildFallible(4, succeed)
             {
                 continue

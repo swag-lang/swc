@@ -2011,6 +2011,7 @@ namespace
                 if (fwdType.isStruct())
                 {
                     SWC_RESULT(sema.waitSemaCompleted(&fwdType, argRef));
+                    SWC_RESULT(sema.waitPostCopyDecided(fwdTypeRef, sema.node(argRef).codeRef()));
                     if (!TypeGen::lifecycleFlagsOfTypeRef(ctx, fwdTypeRef).canCopy)
                     {
                         CastFailure cf{};

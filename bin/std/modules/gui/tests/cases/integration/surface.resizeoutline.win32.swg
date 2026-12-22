@@ -8,6 +8,36 @@ func mousePosition(x, y: s32)->LPARAM
     return cast(LPARAM, Math.make32(cast #bit (u16, cast(s16, y)), cast #bit (u16, cast(s16, x))))
 }
 
+// Moves the pointer to a client position of the captured window. The desktop also reports the real
+// pointer whenever a strip passes below it, so the real one has to be at the simulated place.
+func dragTo(window: HWND, x, y: s32)
+{
+    var place: POINT = {x, y}
+    Swag.require(ClientToScreen(window, ref place))
+    SetCursorPos(place.x, place.y)
+    discard SendMessageW(window, WM_MOUSEMOVE, MK_LBUTTON, mousePosition(x, y))
+}
+
+// Drags until the outline ends at `right`. A frame can still deliver the previous place of the
+// pointer after the new one, and the next move corrects it.
+func settleDrag(app: *Application, surface: *Surface, x, y, right: s32)
+{
+    for 20
+    {
+        dragTo(surface.win32Handle(), x, y)
+        app.runFrame()
+        var outline: RECT
+        let trailingEdge = surface.borderResize.strips[3]
+        Swag.require(IsWindowVisible(trailingEdge) and GetWindowRect(trailingEdge, ref outline))
+        if outline.right == right
+        {
+            return
+        }
+    }
+
+    Swag.require(false, "the outline does not follow the pointer")
+}
+
 func requireOutlineColor(surface: *Surface, x, y: s32)
 {
     discard DwmFlush()
@@ -28,6 +58,10 @@ func requireOutlineColor(surface: *Surface, x, y: s32)
     surface.show()
     app.runFrame()
     let window = surface.win32Handle()
+
+    var pointer: POINT
+    Swag.require(GetCursorPos(ref pointer))
+    defer SetCursorPos(pointer.x, pointer.y)
     var initial: RECT
     Swag.require(GetWindowRect(window, ref initial))
     let width  = initial.right - initial.left
@@ -40,23 +74,17 @@ func requireOutlineColor(surface: *Surface, x, y: s32)
     Swag.require(surface.isSizing and GetCapture() == window)
     for advance in [25, 50, 75]
     {
-        discard SendMessageW(window, WM_MOUSEMOVE, MK_LBUTTON, mousePosition(width - 2 + advance, height + 27))
-        app.runFrame()
+        settleDrag(ref app, surface, width - 2 + advance, height + 27, initial.right + advance)
         var current: RECT
         Swag.require(GetWindowRect(window, ref current))
         Swag.require(current.right == initial.right and current.bottom == initial.bottom)
         Swag.require(surface.rc.width == width and surface.rc.height == height)
-
-        var outline: RECT
-        let trailingEdge = surface.borderResize.strips[3]
-        Swag.require(IsWindowVisible(trailingEdge) and GetWindowRect(trailingEdge, ref outline))
-        Swag.require(outline.right == initial.right + advance)
     }
 
     requireOutlineColor(surface, initial.right + 74, initial.top + height / 2)
     let darkAccent = surface.wnd.themeColors().signature
     app.setAppearance(.Light)
-    app.runFrame()
+    settleDrag(ref app, surface, width - 2 + 75, height + 27, initial.right + 75)
     Swag.require(surface.wnd.themeColors().signature != darkAccent)
     Swag.require(surface.isSizing and surface.rc.width == width and surface.rc.height == height)
     requireOutlineColor(surface, initial.right + 74, initial.top + height / 2)
@@ -69,13 +97,13 @@ func requireOutlineColor(surface: *Surface, x, y: s32)
     let secondPress = mousePosition(initial.right + 73, initial.bottom + 27)
     discard SendMessageW(window, WM_NCLBUTTONDOWN, cast(WPARAM, corner), secondPress)
     Swag.require(surface.isSizing)
-    discard SendMessageW(window, WM_MOUSEMOVE, MK_LBUTTON, mousePosition(width + 150, height + 100))
+    dragTo(window, width + 150, height + 100)
     discard SendMessageW(window, WM_CANCELMODE, 0, 0)
     Swag.require(not surface.isSizing and not surface.borderResize.strips[3])
     Swag.require(surface.rc.width == width + 75 and surface.rc.height == height + 29)
 
     discard SendMessageW(window, WM_NCLBUTTONDOWN, cast(WPARAM, corner), secondPress)
-    discard SendMessageW(window, WM_MOUSEMOVE, MK_LBUTTON, mousePosition(width + 150, height + 100))
+    dragTo(window, width + 150, height + 100)
     expect PostMessageW(window, WM_KEYDOWN, VK_ESCAPE, 0)
     app.runFrame()
     Swag.require(not surface.isSizing and GetCapture() != window)

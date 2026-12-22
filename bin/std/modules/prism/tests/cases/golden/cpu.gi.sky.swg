@@ -3,8 +3,8 @@
 using Core, Core.Math
 
 // Rooms lit by the sky above them: probes and the screen darken what the roof hides, the
-// reflectors show the room, and the image is the same on every host, since the CPU device opens no
-// GPU. Each image is exact and differs from the one without probes and screen-space lighting.
+// reflectors show the room, and the CPU device opens no GPU. Each image is exact and
+// differs from the one without probes and screen-space lighting.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -12,12 +12,12 @@ using Core, Core.Math
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
 
-    let forge    = checkGiCase(gpu, {fixture: "forge-mirror", golden: "forge-mirror"})
-    let cove     = checkGiCase(gpu, {fixture: "salon-cove", golden: "salon-cove"})
-    let blackout = checkGiCase(gpu, {fixture: "light-well-blackout", golden: "light-well-blackout"})
-    let oculus   = checkGiCase(gpu, {fixture: "light-well-oculus", golden: "light-well-oculus"})
-    let black    = checkGiCase(gpu, {fixture: "periscope-black", golden: "periscope-black"})
-    let silver   = checkGiCase(gpu, {fixture: "periscope-silver", golden: "periscope-silver"})
+    let forge    = checkGiCase(gpu, {fixture: "forge-mirror", golden: "forge-mirror", hostImage: true})
+    let cove     = checkGiCase(gpu, {fixture: "salon-cove", golden: "salon-cove", hostImage: true})
+    let blackout = checkGiCase(gpu, {fixture: "light-well-blackout", golden: "light-well-blackout", hostImage: true})
+    let oculus   = checkGiCase(gpu, {fixture: "light-well-oculus", golden: "light-well-oculus", hostImage: true})
+    let black    = checkGiCase(gpu, {fixture: "periscope-black", golden: "periscope-black", hostImage: true})
+    let silver   = checkGiCase(gpu, {fixture: "periscope-silver", golden: "periscope-silver", hostImage: true})
 
     // The probes of a second renderer, traced by the same rays, give the same bytes.
     let item   = GiCase{fixture: "forge-mirror", golden: "forge-mirror"}

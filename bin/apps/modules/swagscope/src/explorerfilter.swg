@@ -47,7 +47,7 @@ impl ExplorerFilterCriteria
 
         if .extensions.count
         {
-            let extension        = Path.extension(entry.name) orelse ""
+            let extension        = entryExtension(entry.name) orelse ""
             var matchesExtension = false
             for candidate in .extensions where Utf8.compare(extension, deref candidate, .Latin1NoCase) == 0
             {

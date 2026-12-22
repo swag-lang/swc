@@ -17,6 +17,7 @@
 #include "Compiler/Sema/Helpers/SemaRuntime.h"
 #include "Compiler/Sema/Symbol/Symbol.Impl.h"
 #include "Compiler/Sema/Symbol/Symbols.h"
+#include "Compiler/Sema/Type/TypeGen.h"
 #include "Compiler/Verify.h"
 #include "Main/Command/CommandLine.h"
 #include "Main/CompilerInstance.h"
@@ -1477,6 +1478,30 @@ Result Sema::waitSemaCompletedOptional(const Symbol* symbol, const SourceCodeRef
     }
 
     const Result result = waitSemaCompletedNoLazy(symbol, codeRef);
+    if (result == Result::Pause)
+        ctx().state().optionalWait = true;
+    return result;
+}
+
+// Waits until the '#static if' around each 'opPostCopy' that 'typeRef' reaches is decided, so that
+// whether the type can be copied does not depend on the order of the jobs.
+//
+// A type that holds a container of itself waits for its own answer. That wait is released once
+// nothing else can progress, and the copy then stands: a member that refuses it has already
+// answered, since a refusal never waits.
+Result Sema::waitPostCopyDecided(TypeRef typeRef, const SourceCodeRef& codeRef)
+{
+    const SymbolFunction* undecided = nullptr;
+    if (!optionalWaitReleased_ && TypeGen::lifecycleFlagsOfTypeRef(ctx(), typeRef).canCopy)
+        undecided = TypeGen::undecidedPostCopy(ctx(), typeRef);
+
+    if (!undecided)
+    {
+        optionalWaitReleased_ = false;
+        return Result::Continue;
+    }
+
+    const Result result = waitTyped(undecided, codeRef);
     if (result == Result::Pause)
         ctx().state().optionalWait = true;
     return result;

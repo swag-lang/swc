@@ -173,7 +173,7 @@ impl Coverage
             end += 1
         }
 
-        return .aliases[first until end]
+        return .aliases.toSlice()[first until end]
     }
 }
 

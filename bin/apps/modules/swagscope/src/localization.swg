@@ -152,12 +152,12 @@ struct AppStrings
     explore_ListingOptions:        string = "Folder options"
     explore_View:                  string = "Choose View"     // Tooltip of the view choice in the window title bar.
     explore_FolderTree:            string = "Left Pane"
-    explore_CollapseAll:           string = "Collapse All"     // Command closing every open folder of the tree.
+    explore_CollapseAll:           string = "Collapse All"                 // Command closing every open folder of the tree.
     explore_ToggleSection:         string = "Fold or Unfold a Section"     // Command hiding or showing the rows of one section of the tree.
-    explore_MovePinUp:             string = "Move Up"          // Moves a pinned folder before the one above it.
-    explore_MovePinDown:           string = "Move Down"        // Moves a pinned folder after the one below it.
-    explore_MovePinTo:             string = "Move a Pinned Folder"     // Command giving a pinned folder another place among the pins.
-    explore_DriveSpace:            string = "% free of %"      // Tooltip of a drive: its free space, then its size.
+    explore_MovePinUp:             string = "Move Up"                      // Moves a pinned folder before the one above it.
+    explore_MovePinDown:           string = "Move Down"                    // Moves a pinned folder after the one below it.
+    explore_MovePinTo:             string = "Move a Pinned Folder"         // Command giving a pinned folder another place among the pins.
+    explore_DriveSpace:            string = "% free of %"                  // Tooltip of a drive: its free space, then its size.
     explore_ReadFolderTree:        string = "Read Left Pane State"
     explore_FolderUnreadable:      string = "Can't be read. Retry?"     // Row under a folder of the tree; choosing it reads the folder again.
     explore_TreeMode:              string = "Tree View"

@@ -39,7 +39,7 @@ private impl ExplorerGroupKey
 
         switch column
         {
-        case .Type:     return {extension: Path.extension(entry.name) orelse ""}
+        case .Type:     return {extension: entryExtension(entry.name) orelse ""}
         case .Size:     return {rank: sizeRank(entry.size)}
         case .Created:  return {rank: dateRank(entry.createdWhen, today)}
         case .Accessed: return {rank: dateRank(entry.accessedWhen, today)}

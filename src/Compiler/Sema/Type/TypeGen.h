@@ -148,6 +148,9 @@ public:
     static LifecycleFlags lifecycleFlagsOfTypeRef(TaskContext& ctx, TypeRef typeRef);
     static TypeRef        copyDenialTypeRef(TaskContext& ctx, TypeRef typeRef, CopyDenial denial);
 
+    // The first 'opPostCopy' reached from 'typeRef' that a '#static if' can still discard.
+    static const SymbolFunction* undecidedPostCopy(TaskContext& ctx, TypeRef typeRef);
+
     // Return a reflected method's function type, or invalid for compiler-only methods
     // and signatures containing types runtime reflection cannot describe.
     static TypeRef reflectedMethodTypeRef(TaskContext& ctx, const SymbolFunction& symFunc);

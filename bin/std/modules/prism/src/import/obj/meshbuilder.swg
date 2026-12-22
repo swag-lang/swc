@@ -86,7 +86,7 @@ impl MeshBuilder
         .keyHeads.fill(NoIndex)
         var meshes: Array!{Mesh}
         meshes.resize(.document.meshNames.count)
-        for part, index in parts
+        for part, index in parts where starts[index] != starts[index + 1]
         {
             var primitive = try .buildPrimitive(part, order[starts[index] until starts[index + 1]])
             if not primitive.indices.isEmpty()

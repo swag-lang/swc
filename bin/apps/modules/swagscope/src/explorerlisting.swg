@@ -228,7 +228,7 @@ private impl ExplorerSortKey
             switch column
             {
             case 1:
-                .field = Latin1.naturalSortKey(Path.extension(entry.name) orelse "", ignoreCase: true)
+                .field = Latin1.naturalSortKey(entryExtension(entry.name) orelse "", ignoreCase: true)
 
             case 2:
                 .rank = entry.directory ? entry.folderSize.bytes : entry.size
@@ -363,6 +363,24 @@ private const ProbeWholeLimit = 8 * 1024 * 1024_u64
 
 // The names an archive's specimen shows, folders first.
 
+// Returns the extension of an entry name with its '.', or null when the name has none.
+//
+// A name read from an archive or another system can be one that no local path accepts, so this
+// takes any text where [[Core.Path.extension]] requires a valid path.
+func entryExtension(name: string)->maybe string
+{
+    for index in reversed(name.count)
+    {
+        switch name[index]
+        {
+        case '.': return name[index to]
+        case '/', '\\', ':': return null
+        }
+    }
+
+    return null
+}
+
 // Reports whether `extension` matches one of `list`, ignoring ASCII case.
 private func probeKind(extension: string, list: [..] const string)->bool
 {
@@ -400,7 +418,7 @@ private func readHead(path: string, limit: u64)->Array!{u8} fail
 func probeEntry(entry: *ExplorerEntry)->bool
 {
     let name         = entry.name.toString()
-    let rawExtension = Path.extension(name) orelse ""
+    let rawExtension = entryExtension(name) orelse ""
     let audio        = Utf8.compare(rawExtension, ".mp3", .Latin1NoCase) == 0 or
                        Utf8.compare(rawExtension, ".flac", .Latin1NoCase) == 0
     if audio
@@ -510,7 +528,7 @@ func probeEntry(entry: *ExplorerEntry)->bool
         catch
         {
             let zip = try Viewers.Archive.Zip.load(entry.path)
-            for ref member in zip.entries where not member.isDirectory and probeImageExtension(Path.extension(member.path) orelse "")
+            for ref member in zip.entries where not member.isDirectory and probeImageExtension(entryExtension(member.path) orelse "")
             {
                 entry.pages += 1
             }

@@ -3466,7 +3466,7 @@ impl Explorer
             var text: String
             switch id
             {
-            case .Type:       text = entry.directory ? appStrings().ui_Folder : (Path.extension(entry.name) orelse "")
+            case .Type:       text = entry.directory ? appStrings().ui_Folder : (entryExtension(entry.name) orelse "")
             case .Size:       text = entry.sizeText()
             case .Modified:   text = explorerDetailTime(entry.when, language)
             case .Created:    text = explorerDetailTime(entry.createdWhen, language)
@@ -6427,7 +6427,7 @@ impl IWnd for ExplorerGrid
         var result  = safeMediaText(.tileName(entry))
         let members = ref .explorer.listing.archive.entries
         let kind    = entry.archiveLink and entry.archiveIndex < members.count ? Viewers.Archive.linkKindText(members[entry.archiveIndex].linkKind) :
-                      entry.directory ? text.ui_Folder : (Path.extension(entry.name) orelse text.explore_File)
+                      entry.directory ? text.ui_Folder : (entryExtension(entry.name) orelse text.explore_File)
         result += Format.toString("\n%: %", text.explore_Type, kind)
         if .explorer.search.active
         {

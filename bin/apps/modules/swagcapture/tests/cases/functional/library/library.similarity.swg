@@ -164,7 +164,12 @@ func addShades(view: *LibraryView, count: u64)
     Swag.require(view.items.count == 11 and view.items[0] == before[7])
     lib.setSearch("")
     view.selModel.clear()
-    view.selModel.select(7)
+
+    // The worker can already be done, and the list refreshed in its new order.
+    for item, rank in view.items where item == selected
+    {
+        view.selModel.select(cast(u32, rank))
+    }
 
     var watch: Time.Stopwatch
     watch.start()

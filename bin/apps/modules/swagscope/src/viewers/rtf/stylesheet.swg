@@ -88,7 +88,7 @@ impl StyleSheet
                     entry.outline = control.number
 
                 case "u":
-                    entry.name.append(cast(rune, cast(u32, control.number) & 0xFFFF))
+                    entry.name.append(cast(rune, cast(u32, control.number & 0xFFFF)))
                     scan.skipFallback(1)
                 }
             }

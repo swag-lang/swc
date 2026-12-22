@@ -807,10 +807,11 @@ func createFolders(root: string, folders: [..] const string)
 }
 
 // Folders created, deleted and renamed by another program show without any action here, and the
-// reader's place in the tree does not move. One watch by drive, as on Windows, reports the same.
+// reader's place in the tree does not move. One watch by drive, as on Windows, reports the same. The
+// watches of single folders stay out of Windows, where they keep the folders above from being renamed.
 #test
 {
-    for wholeDrive in [false, true]
+    for wholeDrive in [false, true] where wholeDrive or #os != Swag.TargetOs.Windows
     {
         let root = Testing.tempFilePath("scope-tree-live-", "")
         createFolders(root, ["Folder 1", "Folder 10/Deep/Deeper", "Folder 12", "Here", "Zone/Last"])

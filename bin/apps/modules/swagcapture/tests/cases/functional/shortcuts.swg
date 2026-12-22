@@ -69,7 +69,7 @@ func pickCaptureShortcut(host: *Testing.HeadlessHost, root: *Wnd, key: Input.Key
             let retry  = step == .EditAvailable
             let filter = assume cast(*EditBox, unwrap root.childById("gui.shortcuts.filter"))
             let list   = assume cast(*ListCtrl, unwrap root.childById("gui.shortcuts.list"))
-            filter.setText(appStrings().act_CaptureArea)
+            filter.setText(Format.toString("\"%\"", appStrings().act_CaptureArea))
             Swag.require(list.lineCount() == 1)
             let row      = unwrap list.selectedLine()
             let expected = retry ? Input.formatKeyShortcut(.Control, .F9) : Input.formatKeyShortcut(.None, .PrintScreen)

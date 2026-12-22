@@ -27,7 +27,7 @@ func buildGlyphUses(face: *Face)->Array!{GlyphUse}
         {
             // A glyph drawn twice by the same composite is one use.
             var repeated = false
-            for earlier in record.components[until index] where earlier.glyphIndex == component.glyphIndex
+            for earlier in record.components.toSlice()[until index] where earlier.glyphIndex == component.glyphIndex
             {
                 repeated = true
                 break

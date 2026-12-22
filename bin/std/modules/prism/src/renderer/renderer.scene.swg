@@ -203,9 +203,9 @@ impl Renderer
         var hardware   = false
         var probesUsed = false
         var proxyBound = -1_f32
-        .probeSceneBounds      = {}
-        .probeRayQueries       = false
-        .topPending            = false
+        .probeSceneBounds = {}
+        .probeRayQueries  = false
+        .topPending       = false
         if RayScene.isSupported(.device)
         {
             // Every traced view measures its proxies against the same scene, whatever their order.

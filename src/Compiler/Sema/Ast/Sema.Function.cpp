@@ -1532,6 +1532,7 @@ namespace
                 const TypeInfo& checkType    = typeInfo.unwrapAliasEnumTypeOrSelf(ctx);
                 const TypeRef   checkTypeRef = checkType.typeRef();
                 SWC_RESULT(sema.waitSemaCompleted(&checkType, captureArg.nodeIdentifierRef));
+                SWC_RESULT(sema.waitPostCopyDecided(checkTypeRef, sema.node(captureArg.nodeIdentifierRef).codeRef()));
 
                 const TypeGen::LifecycleFlags lifecycle = TypeGen::lifecycleFlagsOfTypeRef(ctx, checkTypeRef);
                 if (lifecycle.hasDrop || lifecycle.hasPostCopy || lifecycle.hasPostMove || !lifecycle.canCopy)

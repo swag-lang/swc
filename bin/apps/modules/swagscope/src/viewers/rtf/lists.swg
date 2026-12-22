@@ -166,7 +166,7 @@ impl ListCatalog
                 {
                     if control.word == "u"
                     {
-                        add(ref level, ref room, cast(rune, cast(u32, number) & 0xFFFF))
+                        add(ref level, ref room, cast(rune, cast(u32, number & 0xFFFF)))
                         scan.skipFallback(1)
                     }
                     else if control.symbol == '\\' or control.symbol == '{' or control.symbol == '}'

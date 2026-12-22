@@ -486,6 +486,7 @@ Result ConstantIntrinsic::tryConstantFoldCallBeforeParameterCasts(Sema& sema, co
         return Result::Continue;
 
     SWC_RESULT(sema.waitSemaCompleted(&type, args[0]));
+    SWC_RESULT(sema.waitPostCopyDecided(typeRef, sema.node(args[0]).codeRef()));
 
     const TypeGen::LifecycleFlags flags = TypeGen::lifecycleFlagsOfTypeRef(sema.ctx(), typeRef);
     setBoolCallConstant(sema, lifecycleFoldResult(sema.ctx(), type, flags, op));

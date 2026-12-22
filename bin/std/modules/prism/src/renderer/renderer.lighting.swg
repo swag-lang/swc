@@ -304,6 +304,7 @@ internal impl Renderer
             traced.inverseViewProjection  = frame.inverseViewProjection
             traced.previousViewProjection = frame.viewProjection
             traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
+            traced.lens = frame.lens
             try .prepareTracedFrame(world, traced, toLight)
         }
 
@@ -351,6 +352,7 @@ internal impl Renderer
             traced.inverseViewProjection  = frame.inverseViewProjection
             traced.previousViewProjection = frame.viewProjection
             traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
+            traced.lens = frame.lens
             try .prepareTracedFrame(world, traced, toLight)
         }
 
@@ -387,6 +389,7 @@ internal impl Renderer
         traced.jitterStep             = .emissiveLighting.jitterStep(jitter)
         traced.counts[3]              = TraceFrameData.EmittersLitFlag
         traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
+        traced.lens                   = frame.lens
         try .prepareTracedFrame(world, traced, toLight)
         if .awaitsStreamedAcceleration()
         {

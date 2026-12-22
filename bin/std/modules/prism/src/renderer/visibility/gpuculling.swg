@@ -1085,8 +1085,8 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
 // The instance culling of the camera's opaque draws on the GPU ([[GpuCulling]]).
 impl Renderer
 {
-    private const InstanceCullSource            = #include("shaders/instancecull.comp")
-    private const OcclusionPyramidSource        = #include("shaders/hzb.comp")
+    private const InstanceCullSource            = #run shaderText(#include("shaders/instancecull.comp"))
+    private const OcclusionPyramidSource        = #run shaderText(#include("shaders/hzb.comp"))
     private const InstanceCullModes: [2] string = ["INSTANCE_CULL_RESET", "INSTANCE_CULL_TEST"]
 
     func supportsInstanceCulling(features: DeviceFeatures)->bool
@@ -1102,14 +1102,14 @@ impl Renderer
         var source = String.from("#version 450\n#define ")
         source += mode
         source += "\n"
-        source += cast(string, #include("shaders/lod.glsl"))
-        source += cast(string, InstanceCullSource)
+        source += #run shaderText(#include("shaders/lod.glsl"))
+        source += InstanceCullSource
         return source
     }
 
     func occlusionPyramidSource()->String
     {
-        return ScreenSpaceLighting.source(cast(string, OcclusionPyramidSource), "#define HZB_OCCLUSION\n")
+        return ScreenSpaceLighting.source(OcclusionPyramidSource, "#define HZB_OCCLUSION\n")
     }
 
     func prepareVisibilityPipelines(device: *VulkanDevice)

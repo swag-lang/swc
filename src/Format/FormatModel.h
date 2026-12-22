@@ -247,7 +247,6 @@ public:
     void computeBrackets();
 
     const FormatBlock* blockOfOpen(uint32_t pieceIndex) const;
-    const FormatBlock* blockOfClose(uint32_t pieceIndex) const;
 
     static uint32_t textColumns(std::string_view text, uint32_t tabWidth, uint32_t startColumn = 0);
 

@@ -122,7 +122,7 @@ struct MediaInfoStrings
     sensorPreview:     string = "Sensor preview"
     halfResolution:    string = "Half resolution"
     sourceOrientation: string = "Source orientation"
-    fitsDisplayRange:  string = "Linear display range"
+    displayRange:      string = "Linear display range"
     codec:             string = "Video codec"
     dimensions:        string = "Dimensions"
     displaySize:       string = "Display size"
@@ -375,22 +375,6 @@ impl MediaInfoRow
         case .Track:             return .name.toString()
         case .Empty:             return s.empty
         case .Unavailable:       return s.unavailable
-        }
-    }
-
-    // Reports whether the reading is a measure, set in the fixed-width face, rather than a name.
-    mtd const isMeasure()->bool
-    {
-        switch .field
-        {
-        case .Dimensions, .DisplaySize, .AspectRatio, .PixelAspectRatio, .Depth, .Frames, .Pages,
-             .Lines, .ByteCount, .CountExtent, .Sections, .Members, .Duration, .FrameRate,
-             .AverageFrameRate, .FrameRateRatio, .Cadence, .Bitrate, .SampleRate, .Channels,
-             .SampleSize, .SamplePeak, .RmsLevel, .FullScale, .Bookmarks, .UnitsPerEm,
-             .Faces, .Meter, .LineEnds, .LongestLine, .ControlCharacters, .Replacements:
-            return true
-
-        default: return false
         }
     }
 }
@@ -1174,7 +1158,7 @@ impl MediaInfoData
         .addFigure(.Lines, statistics.lines == 1 ? String.from(s.oneLine) : Format.toString(s.lineCount, statistics.lines))
         if statistics.extent != .Unknown
         {
-            .addFigure(.ByteCount, Format.toString("%", statistics.bytes))
+            .add(.ByteCount, Format.toString("%", statistics.bytes))
         }
 
         if statistics.extent == .Exact
@@ -1305,7 +1289,7 @@ impl MediaInfoData
         {
             // The picture viewer presents this derived range in its own format.
             var rangeMin, rangeMax: f32
-            if Fits.readDisplayRange(Swag.makeSlice(record, 1), ref rangeMin, ref rangeMax)
+            if readDisplayRange(Swag.makeSlice(record, 1), ref rangeMin, ref rangeMax)
             {
                 continue
             }
@@ -1434,7 +1418,7 @@ impl MediaInfoData
             case row.field == .Unavailable: sheet.addNote(row.value.isEmpty() ? row.label() : row.value.toString())
             case row.field == .Track:       sheet.addTrack(row.number, row.name, row.value)
             case row.value.isEmpty():       sheet.addText(row.label())
-            default: sheet.addReading(row.label(), row.value, mono: row.isMeasure(), copyValue: row.copyValue)
+            default: sheet.addReading(row.label(), row.value, copyValue: row.copyValue)
             }
         }
     }

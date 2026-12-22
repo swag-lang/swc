@@ -54,7 +54,7 @@ impl Timeline
         let track  = ref .document.tracks[row.track]
         let size   = .themeMetrics()
         let colors = .themeColors()
-        let gap    = size.action_Gap
+        let gap    = TraceSpacing
         var chart  = Math.Rectangle{plot.x, y + gap, plot.width, Math.max(0, row.height - 2 * gap)}
         if chart.isEmpty()
         {
@@ -155,7 +155,7 @@ impl Timeline
     {
         let size   = .themeMetrics()
         let colors = .themeColors()
-        let gap    = size.action_Gap
+        let gap    = TraceSpacing
         let width  = Painter.measureString(text, .monoFont).width
         let left   = Math.round(right - width)
         painter.fillRoundRect({left - gap, y, width + 2 * gap, .monoFont.height},

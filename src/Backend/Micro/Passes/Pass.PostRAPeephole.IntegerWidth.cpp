@@ -2,6 +2,7 @@
 #include "Backend/ABI/CallConv.h"
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.DemandAnalysis.h"
@@ -476,10 +477,7 @@ namespace PostRaPeephole
             else
                 return false;
 
-            MicroInstrOperand load[3] = {};
-            load[0].reg               = reg;
-            load[1].opBits            = MicroOpBits::B32;
-            load[2].setImmediateValue(ApInt(value, 64));
+            const auto load = MicroOperands::regImm(reg, MicroOpBits::B32, ApInt(value, 64));
 
             if (tryPlaceConstantAboveCompare(ctx, analysis, setIndex, load))
                 return true;
@@ -689,11 +687,7 @@ namespace PostRaPeephole
                     demand.of(ops[0].reg) <= getNumBits(ops[2].opBits) &&
                     !ctx.isPrivateFrameBase(ops[0].reg))
                 {
-                    MicroInstrOperand extend[4] = {};
-                    extend[0].reg               = ops[0].reg;
-                    extend[1].reg               = ops[1].reg;
-                    extend[2].opBits            = MicroOpBits::B32;
-                    extend[3].opBits            = ops[2].opBits;
+                    const auto extend = MicroOperands::regRegExtend(ops[0].reg, ops[1].reg, MicroOpBits::B32, ops[2].opBits);
 
                     if (!hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtRegReg, extend) && ctx.claimAll({ref}))
                         ctx.emitRewrite(ref, MicroInstrOpcode::LoadZeroExtRegReg, extend, true);

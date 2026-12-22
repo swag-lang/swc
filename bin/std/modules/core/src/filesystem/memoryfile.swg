@@ -28,7 +28,7 @@ impl MemoryFile
     // supplied bytes must support every thread using them and outlive their readers.
     func create(fileName: string, bytes: #move Array!{u8})->MemoryFile fail
     {
-        if not Path.isValidFileName(fileName) or fileName == "." or fileName == ".."
+        if not Path.isValidFileName(fileName)
         {
             fail Errors.BadParameterError{"memory file requires a valid basename"}
         }

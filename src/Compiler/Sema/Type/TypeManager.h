@@ -73,12 +73,10 @@ public:
     TypeRef typeVoid() const { return typeVoid_; }
     TypeRef typeNull() const { return typeNull_; }
     TypeRef typeRune() const { return typeRune_; }
-    TypeRef typeCString() const { return typeCString_; }
     TypeRef typeVariadic() const { return typeVariadic_; }
     TypeRef typeTypeInfo() const { return typeTypeInfo_; }
 
     TypeRef typeBlockPtrVoid() const { return typeBlockPtrVoid_; }
-    TypeRef typeConstBlockPtrVoid() const { return typeConstBlockPtrVoid_; }
     TypeRef typeBlockPtrU8() const { return typeBlockPtrU8_; }
     TypeRef typeConstBlockPtrU8() const { return typeConstBlockPtrU8_; }
 
@@ -177,7 +175,6 @@ public:
     TypeRef runtimeType(IdentifierManager::PredefinedName name) const;
 
     TypeRef structTypeInfo() const { return runtimeType(RuntimeTypeKind::TypeInfo); }
-    TypeRef structTypeInfoNative() const { return runtimeType(RuntimeTypeKind::TypeInfoNative); }
     TypeRef structTypeInfoPointer() const { return runtimeType(RuntimeTypeKind::TypeInfoPointer); }
     TypeRef structTypeInfoStruct() const { return runtimeType(RuntimeTypeKind::TypeInfoStruct); }
     TypeRef structTypeInfoFunc() const { return runtimeType(RuntimeTypeKind::TypeInfoFunc); }
@@ -186,35 +183,9 @@ public:
     TypeRef structTypeInfoSlice() const { return runtimeType(RuntimeTypeKind::TypeInfoSlice); }
     TypeRef structTypeInfoAlias() const { return runtimeType(RuntimeTypeKind::TypeInfoAlias); }
     TypeRef structTypeInfoVariadic() const { return runtimeType(RuntimeTypeKind::TypeInfoVariadic); }
-    TypeRef structTypeInfoGeneric() const { return runtimeType(RuntimeTypeKind::TypeInfoGeneric); }
-    TypeRef structTypeInfoNamespace() const { return runtimeType(RuntimeTypeKind::TypeInfoNamespace); }
     TypeRef structTypeInfoCodeBlock() const { return runtimeType(RuntimeTypeKind::TypeInfoCodeBlock); }
 
-    TypeRef structTypeValue() const { return runtimeType(RuntimeTypeKind::TypeValue); }
-
-    TypeRef structAttribute() const { return runtimeType(RuntimeTypeKind::Attribute); }
-    TypeRef structAttributeParam() const { return runtimeType(RuntimeTypeKind::AttributeParam); }
     TypeRef structInterface() const { return runtimeType(RuntimeTypeKind::Interface); }
-
-    TypeRef structSourceCodeLocation() const { return runtimeType(RuntimeTypeKind::SourceCodeLocation); }
-    TypeRef structErrorValue() const { return runtimeType(RuntimeTypeKind::ErrorValue); }
-    TypeRef structScratchAllocator() const { return runtimeType(RuntimeTypeKind::ScratchAllocator); }
-    TypeRef structContext() const { return runtimeType(RuntimeTypeKind::Context); }
-    TypeRef structModule() const { return runtimeType(RuntimeTypeKind::Module); }
-    TypeRef structProcessInfo() const { return runtimeType(RuntimeTypeKind::ProcessInfo); }
-    TypeRef structGlobalToDrop() const { return runtimeType(RuntimeTypeKind::GlobalToDrop); }
-    TypeRef structBuildCfg() const { return runtimeType(RuntimeTypeKind::BuildCfg); }
-
-    TypeRef enumContextFlags() const { return runtimeType(RuntimeTypeKind::ContextFlags); }
-    TypeRef enumTargetOs() const { return runtimeType(RuntimeTypeKind::TargetOs); }
-    TypeRef enumTargetArch() const { return runtimeType(RuntimeTypeKind::TargetArch); }
-    TypeRef enumCompilerCommand() const { return runtimeType(RuntimeTypeKind::CompilerCommand); }
-    TypeRef enumOperator() const { return runtimeType(RuntimeTypeKind::Operator); }
-
-    TypeRef enumTypeInfoKind() const { return runtimeType(RuntimeTypeKind::TypeInfoKind); }
-    TypeRef enumTypeInfoNativeKind() const { return runtimeType(RuntimeTypeKind::TypeInfoNativeKind); }
-    TypeRef enumTypeInfoFlags() const { return runtimeType(RuntimeTypeKind::TypeInfoFlags); }
-    TypeRef enumTypeValueFlags() const { return runtimeType(RuntimeTypeKind::TypeValueFlags); }
 
 private:
     static constexpr uint32_t INTERN_STRIPE_BITS  = 4;

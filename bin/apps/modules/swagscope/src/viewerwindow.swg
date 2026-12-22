@@ -93,6 +93,7 @@ struct ViewerWindow
         fullScreenCaptionButton:     *CaptionButton
         informationCaptionButton:    *CaptionButton
         viewerCaptionButton:         *CaptionButton
+        contentsCaptionButton:       *CaptionButton
         recentCaptionButton:         *CaptionButton
         explorerPaneCaptionButton:   *CaptionButton
         lens:                        *Lens.View
@@ -105,6 +106,7 @@ struct ViewerWindow
         mainSplitter:                *SplitterCtrl
         outlinePanelPlaceholder:     *Wnd
         sidePanelPlaceholder:        *Wnd
+        informationHost:             *Wnd
         readingCover:                *Wnd
         loadingOverlay:              *ViewerLoadingOverlay
         searchOverlay:               *ViewerSearchOverlay
@@ -153,6 +155,7 @@ struct ViewerWindow
     loadingWantedSince:      u64     // Monotonic microseconds at which the current wait began asking for the mark; zero outside a wait.
     loadingShownSince:       u64     // Monotonic microseconds at which the mark was shown; zero while it is hidden.
     choiceLoad:              ViewerChoiceLoad
+    contentsProbe:           ViewerContentsProbe
     smokeTimer:              maybe *Timer
     searchEncoding:          Text.Encoding
     searchStream:            File.FileStream
@@ -189,10 +192,7 @@ struct ViewerWindow
     openingFile:             ViewerClassifiedFile
     pendingMember:           String
     pendingMemberRecord:     u64  = Swag.U64.Max
-    pendingContent:          Array!{u8}
-    hasPendingContent:       bool
-    currentContent:          Array!{u8}
-    hasCurrentContent:       bool
+    pendingDocumentItem:     bool     // Whether `pendingMember` is an item a document holds.
     pendingFailure:          String
     pendingFile:             String
     pendingFileStep:         bool
@@ -276,6 +276,8 @@ struct ViewerWindow
     showHiddenItems:           bool     // Whether Explorers list hidden files and folders.
     leftPanelWidth:            f32
     rightPanelWidth:           f32
+    informationWidth:          f32      // Width the reader gave the docked information; zero for the one of the chart.
+    informationKept:           bool     // Whether the reader left the information open; the first document answers for all.
     fileDlgState:              FileDlgState
     themeIndex:                u32  = cast(u32, AppearanceTheme.Document)
     language:                  String
@@ -538,6 +540,7 @@ impl IWnd for ViewerWindow
         }
 
         ViewerWindow.fitDocumentPanes(.mainSplitter, .clientRect().width)
+        .placeInformation()
         .updateDocumentInsets()
         .layoutFloatingParts()
     }
@@ -783,6 +786,13 @@ impl IWnd for ViewerWindow
             return
         }
 
+        if .contentsProbe.load.claim(evt)
+        {
+            .contentsProbe.finish(me)
+            .refreshExplorerCaption()
+            return
+        }
+
         if not .choiceLoad.claim(evt)
         {
             evt.accepted = false
@@ -902,6 +912,7 @@ impl IWnd for ViewerWindow
 
         if not evt.serializer.isReading()
         {
+            .rememberInformationWidth()
             .rememberTextBookmarkSessions()
             .textTabWidth  = Viewers.PlainText.defaultTabWidth()
             .textMonospace = Viewers.PlainText.defaultMonospace()
@@ -932,6 +943,8 @@ impl IWnd for ViewerWindow
         catch evt.serializer.serialize("ViewerWindow.showHiddenItems", ref me.showHiddenItems)
         catch evt.serializer.serialize("ViewerWindow.leftPanelWidth", ref me.leftPanelWidth)
         catch evt.serializer.serialize("ViewerWindow.rightPanelWidth", ref me.rightPanelWidth)
+        catch evt.serializer.serialize("ViewerWindow.informationWidth", ref me.informationWidth)
+        catch evt.serializer.serialize("ViewerWindow.informationKept", ref me.informationKept)
         catch evt.serializer.serialize("ViewerWindow.folderSameKind", ref me.folderSameKind)
         catch evt.serializer.serialize("ViewerWindow.playMode", ref me.playMode)
         catch evt.serializer.serialize("ViewerWindow.slideSeconds", ref me.slideSeconds)
@@ -974,7 +987,7 @@ impl IWnd for ViewerWindow
 
             if .mainSplitter.items.count > 2
             {
-                if .rightPanelWidth > 0
+                if .rightPanelWidth > 0 and not .informationDocked()
                 {
                     let rightWidth = .rightPanelWidth + .themeMetrics().floating_Inset
                     if .mainSplitter.items[2]!.view.isLocallyVisible()
@@ -1311,6 +1324,7 @@ impl ViewerWindow
         .outlineCaptionButton.enable(selected)
         .returnExplorerCaptionButton.enable(selected)
         .viewerCaptionButton.enable(selected)
+        .contentsCaptionButton.enable(selected)
         .informationCaptionButton.enable(selected or (.workspace?.wantsComparisonSheet() orelse false))
         let exploring = .isExploring() and not .fullScreen
         let folder    = exploring and not .explorer!.showingPlaces()
@@ -1321,6 +1335,14 @@ impl ViewerWindow
         let archiveFile = folder and .explorer and .explorer.listing.isArchive and .explorer.listingMatchesRequest
         let openFile    = not .isExploring() and not .currentFile.isEmpty()
         .viewerCaptionButton.show((openFile or archiveFile) and not .fullScreen)
+
+        // One place goes into a document and comes back out of it.
+        let inContents = .exploredDocument().count != 0
+        .contentsCaptionButton.show((inContents or .holdsContents()) and not .fullScreen)
+        .contentsCaptionButton.setChecked(inContents)
+        .contentsCaptionButton.toolTip = Format.toString("% (%)",
+                                                         .captionFileAction(inContents ? text.cmd_ReadDocument : text.cmd_ExploreContents),
+                                                         Input.formatKeyShortcut(.Alt, .Down))
         .refreshRecentCaption()
         let linkedPane = .workspace?.canToggleExplorerPane(me) orelse false
         .explorerPaneCaptionButton.toolTip = text.scene_LinkedExplorer
@@ -1630,15 +1652,19 @@ impl ViewerWindow
     // Aligns the query with the active viewer's header or the document's right edge.
     mtd layoutSearchBar()
     {
-        let sheetMetrics  = .themeMetrics()
-        let sheetArea     = .documentArea()
-        let strip         = .stripInset()
-        let sheetTop      = Math.max(sheetArea.y, strip) + sheetMetrics.floating_Inset
-        let workBottom    = visibleViewerCommands(.currentCommands) ? Math.min(sheetArea.bottom(), .viewerBar.position.y) : sheetArea.bottom()
-        let sheetBottom   = Math.max(.clientRect().bottom() - workBottom, 0)
-        let sheetBase     = sheetTop - Math.max(sheetMetrics.floating_Inset, .stripInset())
-        let bottomChanged = .infoSheet.margin.w != sheetBottom
-        .infoSheet.margin.w = sheetBottom
+        if .infoSheet.docked
+        {
+            .setInformationMargins(.fullScreen ? 0 : .stripInset(), 0)
+        }
+
+        let floats       = not .infoSheet.docked
+        let sheetMetrics = .themeMetrics()
+        let sheetArea    = .documentArea()
+        let strip        = .stripInset()
+        let sheetTop     = Math.max(sheetArea.y, strip) + sheetMetrics.floating_Inset
+        let workBottom   = visibleViewerCommands(.currentCommands) ? Math.min(sheetArea.bottom(), .viewerBar.position.y) : sheetArea.bottom()
+        let sheetBottom  = Math.max(.clientRect().bottom() - workBottom, 0)
+        let sheetBase    = sheetTop - Math.max(sheetMetrics.floating_Inset, .stripInset())
         if .isExploring()
         {
             .searchBar.hide()
@@ -1646,10 +1672,9 @@ impl ViewerWindow
             let header      = .explorer.header.surfaceRect()
             let toolsBottom = .surfaceToLocal(Math.Point{header.x, header.bottom()}).y
             let sheetInset  = Math.max(sheetBase, toolsBottom + sheetMetrics.floating_Inset - Math.max(sheetMetrics.floating_Inset, .stripInset()))
-            if .infoSheet.margin.y != sheetInset or bottomChanged
+            if floats
             {
-                .infoSheet.margin.y = sheetInset
-                .infoSheet.itf.onLayout()
+                .setInformationMargins(sheetInset, sheetBottom)
             }
 
             return
@@ -1666,10 +1691,9 @@ impl ViewerWindow
         if let traceSearch = .traceSearchNavigation() where not comparison
         {
             .searchBar.hide()
-            if .infoSheet.margin.y != sheetBase or bottomChanged
+            if floats
             {
-                .infoSheet.margin.y = sheetBase
-                .infoSheet.itf.onLayout()
+                .setInformationMargins(sheetBase, sheetBottom)
             }
 
             // The window owns the shared controls across viewer reloads and transitions.
@@ -1694,7 +1718,7 @@ impl ViewerWindow
         let fullWidth        = Math.min(720_f32, Math.max(area.width - 2 * inset, 0))
         let compact          = fullWidth - pad.x - pad.z < 400
         var sheetBelowSearch = false
-        if not comparison and .infoSheet.isLocallyVisible()
+        if not comparison and floats and .infoSheet.isLocallyVisible()
         {
             let beside = Math.max(Math.min(area.right(), .infoSheet.position.x - inset) - area.x, 0)
             sheetBelowSearch = beside < 320
@@ -1716,10 +1740,9 @@ impl ViewerWindow
         let totalHeight   = contentHeight + resultGap + resultHeight + pad.y + pad.w
         let resized       = .searchBar.position.height != totalHeight
         let sheetInset    = Math.max(sheetBase, sheetBelowSearch and .searchBar.isLocallyVisible() ? totalHeight + inset : 0)
-        if .infoSheet.margin.y != sheetInset or bottomChanged
+        if floats
         {
-            .infoSheet.margin.y = sheetInset
-            .infoSheet.itf.onLayout()
+            .setInformationMargins(sheetInset, sheetBottom)
         }
 
         .searchBar.setPosition({area.right() - inset - width, top, width, totalHeight}, computeLayout: false)
@@ -1985,18 +2008,20 @@ impl ViewerWindow
             .readingLine.fileSteps.hide()
             .readingLine.show(.hasCellFooter())
             .mainSplitter.setPaneVisible(LeftPanelIndex, false)
-            .mainSplitter.setPaneVisible(RightPanelIndex, false)
+            .placeInformation()
         }
         else
         {
             .refreshFileSteps()
             .readingLine.show(.hasCellFooter() or .readingLine.fileSteps.isLocallyVisible() or .readingLine.hasContent() and .canShowReadingLine() and not .isEdgeToEdge())
-            let left        = .currentSidePanelButton and .currentSidePanelButton.id == OutlineToggleId
-            let index       = left ? LeftPanelIndex : RightPanelIndex
-            let placeholder = left ? .outlinePanelPlaceholder : .sidePanelPlaceholder
-            .mainSplitter.items[index]!.view = .currentSidePanelHost orelse placeholder
-            .mainSplitter.items[index]!.view.show(.currentSidePanelButton?.isChecked orelse false)
-            .mainSplitter.setPaneVisible(index, .currentSidePanelButton?.isChecked orelse false)
+            if .currentSidePanelButton and .currentSidePanelButton.id == OutlineToggleId
+            {
+                .mainSplitter.items[LeftPanelIndex]!.view = .currentSidePanelHost orelse .outlinePanelPlaceholder
+                .mainSplitter.items[LeftPanelIndex]!.view.show(.currentSidePanelButton.isChecked)
+                .mainSplitter.setPaneVisible(LeftPanelIndex, .currentSidePanelButton.isChecked)
+            }
+
+            .placeInformation()
         }
 
         .updateDocumentInsets()
@@ -2112,6 +2137,14 @@ impl ViewerWindow
                 .hide()
             }
 
+            with result.contentsCaptionButton = CaptionButton.create(result.surface, .ExploreFolder, ViewerCommands.ExploreContents)
+            {
+                .updateFlags(.Toggle)
+                .setCheckIndicator(.Frame)
+                .sigPressed += func|window = result|(_) { window.captionDocument().postCommandEvent(ViewerCommands.ExploreContents) }
+                .hide()
+            }
+
             with result.recentCaptionButton = CaptionButton.create(result.surface, .History)
             {
                 .updateFlags(.Toggle)
@@ -2133,6 +2166,7 @@ impl ViewerWindow
             result.fullScreenCaptionButton     = primary.fullScreenCaptionButton
             result.informationCaptionButton    = primary.informationCaptionButton
             result.viewerCaptionButton         = primary.viewerCaptionButton
+            result.contentsCaptionButton       = primary.contentsCaptionButton
             result.explorerPaneCaptionButton   = primary.explorerPaneCaptionButton
         }
 
@@ -2629,5 +2663,6 @@ impl ViewerWindow
 
         .refreshTitle()
         .applyLayout()
+        .restoreInformation()
     }
 }

@@ -1,9 +1,9 @@
 //! Format: Tagged Image File Format (TIFF) decoder component.
 //! Supported: Classic and BigTIFF pages in either byte order, stored in strips or tiles with interleaved or separate planes.
 //! Supported colors: Bilevel, grayscale, palette, RGB, CMYK, YCbCr, CIE L*a*b* and ICC L*a*b*, with an optional alpha channel.
-//! Supported samples: Unsigned integers from 1 to 16 bits and 16-, 32- or 64-bit floating point.
-//! Supported compression: None, CCITT RLE, Group 3 and Group 4, LZW, PackBits, Deflate, LZMA, Zstandard, JPEG, JPEG 2000 and WebP.
-//! Not supported: Signed or 32-bit integer samples, LogLuv, ThunderScan, NeXT, LERC, and JPEG tables split across old-style JPEG tags.
+//! Supported samples: Integers up to 64 bits, signed or not, and 16-, 24-, 32- or 64-bit floating point.
+//! Supported compression: None, CCITT RLE, Group 3 and Group 4, LZW, PackBits, Deflate, LZMA, Zstandard, LERC, JPEG, JPEG 2000 and WebP.
+//! Not supported: Complex samples, LogLuv, ThunderScan and NeXT.
 //! Role: This file selects the layout of a page and owns top-level decoding.
 //
 #global namespace Tiff
@@ -25,6 +25,36 @@ private struct Page
     reader:      BlockReader
     alphaMode:   AlphaMode
     orientation: u32
+}
+
+private impl Page
+{
+    // Grayscale integers and geographic rasters hold measurements rather than light.
+    mtd const usesDisplayRange(directory: *const Directory, options: DecodeOptions)->bool
+    {
+        let measured = .reader.samples.integers or directory.geographic or directory.noData
+        return options.useDisplayRange and .reader.format == .GrayF32 and measured
+    }
+}
+
+// Reads the value of missing samples, or NaN when the page does not declare one.
+private func readMissingValue(file: FileLayout, directory: *const Directory)->f32 fail
+{
+    let field = directory.noData
+    if not field
+    {
+        return Swag.F32.NaN
+    }
+
+    // A value that is not a number leaves every finite sample visible.
+    let text   = cast(string, try file.fieldBytes(file.readEntry(field), 1))
+    var result = Swag.F32.NaN
+    catch
+    {
+        result = cast(f32, (try StrConv.parseF64Invariant(Latin1.trim(text))).value)
+    }
+
+    return result
 }
 
 private func parseOrientation(file: FileLayout, directory: *const Directory)->u32 fail
@@ -78,6 +108,7 @@ private func readSampleField(file: FileLayout, directory: *const Directory, tag,
 private func sampleStorage(bits, sampleFormat, photometric: u32)->SampleStorage fail
 {
     const FormatUnsigned = 1
+    const FormatSigned   = 2
     const FormatFloat    = 3
     const FormatUnknown  = 4
 
@@ -94,13 +125,24 @@ private func sampleStorage(bits, sampleFormat, photometric: u32)->SampleStorage 
             return .U16
         }
 
+        if (bits == 24 or bits == 32 or bits == 64) and (photometric == PHOTO_BLACK_IS_ZERO or photometric == PHOTO_RGB)
+        {
+            return .F32
+        }
+
+    case FormatSigned where photometric == PHOTO_BLACK_IS_ZERO or photometric == PHOTO_RGB:
+        if bits == 8 or bits == 16 or bits == 24 or bits == 32 or bits == 64
+        {
+            return .F32
+        }
+
     case FormatFloat where photometric <= PHOTO_RGB:
         if bits == 16 and photometric != PHOTO_WHITE_IS_ZERO
         {
             return .F16
         }
 
-        if bits == 32 or bits == 64
+        if bits == 24 or bits == 32 or bits == 64
         {
             return .F32
         }
@@ -158,7 +200,7 @@ private func colorChannels(photometric: u32)->u32 fail
     }
 }
 
-private func parseChroma(file: FileLayout, directory: *const Directory)->ChromaLayout fail
+func parseChroma(file: FileLayout, directory: *const Directory)->ChromaLayout fail
 {
     var result: ChromaLayout
     result.horizontal = 2
@@ -230,6 +272,15 @@ private func checkCompression(reader: *const BlockReader) fail
             return
         }
 
+    case COMPRESSION_LERC:
+        let integers = samples.storage == .U8 or samples.storage == .U16 or samples.integers
+        let bytes    = samples.bits == 8 or samples.bits == 16 or samples.bits == 32
+        let floats   = samples.storage == .F32 and (samples.bits == 32 or samples.bits == 64)
+        if (integers ? bytes : floats) and samples.predictor == 1 and photometric != PHOTO_YCBCR
+        {
+            return
+        }
+
     case COMPRESSION_WEBP:
         if byteSamples and photometric == PHOTO_RGB and not reader.planar
         {
@@ -237,7 +288,11 @@ private func checkCompression(reader: *const BlockReader) fail
         }
 
     case COMPRESSION_JPEG2000:
-        if photometric <= PHOTO_RGB and samples.samples == samples.channels and not reader.planar
+        let words = samples.storage == .U8 or samples.storage == .U16
+        if words and
+           photometric <= PHOTO_RGB and
+           samples.samples == samples.channels and
+           not reader.planar
         {
             return
         }
@@ -314,15 +369,30 @@ private func parsePage(file: FileLayout, directory: *const Directory, options: D
         .compression  = try directory.readScalar(file, TAG_COMPRESSION, COMPRESSION_NONE)
         .faxOptions   = try directory.readScalar(file, TAG_T4_OPTIONS, 0)
         .fillReversed = try directory.readScalar(file, TAG_FILL_ORDER, 1) == 2
-        .samples      = {storage, bits, samples, channels, predictor, photometric, file.littleEndian}
+        .samples      = {storage, bits, samples, channels, predictor, photometric, file.littleEndian,
+                         integers: storage == .F32 and sampleFormat != 3, signed: sampleFormat == 2}
     }
 
     try checkCompression(reader)
+    if reader.compression == COMPRESSION_LERC
+    {
+        // Blobs hold typed values instead of file bytes.
+        reader.samples.littleEndian = not BIG_ENDIAN
+        if let field = directory.lerc
+        {
+            let parameters = try file.readValues(field)
+            if parameters.count >= 2
+            {
+                reader.lercWrapping = cast(u32, Math.min(parameters.read(1), 255_u64))
+            }
+        }
+    }
+
     switch predictor
     {
     case 1:  break
     case 2 where bits == 8 or bits == 16 or bits == 32 or bits == 64: break
-    case 3 where storage == .F16 or storage == .F32: break
+    case 3 where (storage == .F16 or storage == .F32) and not reader.samples.integers: break
     default: fail UnsupportedFormatError{"unsupported predictor"}
     }
 
@@ -439,13 +509,11 @@ private func parseBlocks(reader: *BlockReader, directory: *const Directory) fail
         // The byte count can cover only the headers, with the scan stored right after them.
         let offset = try directory.readScalar(reader.file, TAG_JPEG_OFFSET, 0)
         let bytes  = try reader.file.view(offset, 4)
-        if bytes[0] != 0xFF or bytes[1] != 0xD8
+        if bytes[0] == 0xFF and bytes[1] == 0xD8
         {
-            fail UnsupportedFormatError{"TIFF page uses separate old-style JPEG tables"}
+            reader.embedded = reader.file.bytes[offset until]
+            return
         }
-
-        reader.embedded = reader.file.bytes[offset until]
-        return
     }
 
     // Early tiled TIFFs carry both tile dimensions and the older strip offset tag pair.
@@ -475,7 +543,8 @@ private func parseBlocks(reader: *BlockReader, directory: *const Directory) fail
         let stream = try reader.file.view(reader.offsets.read(0), reader.counts.read(0))
         if reader.offsets.count != 1 or stream.count < 4 or stream[0] != 0xFF or stream[1] != 0xD8
         {
-            fail UnsupportedFormatError{"TIFF page uses separate old-style JPEG tables"}
+            let rowsPerStrip = try directory.readScalar(reader.file, TAG_ROWS_PER_STRIP, cast(u32, reader.height))
+            try reader.rebuildOldJpeg(directory, Math.clamp(rowsPerStrip, 1_u32, cast(u32, reader.height)))
         }
     }
 }
@@ -601,6 +670,11 @@ impl Decoder
         }
 
         try decodePageBlocks(reader, result.pixels.storage(), cast(u64, result.rowStride), result.byteCount)
+        if page.usesDisplayRange(ref directory, options)
+        {
+            applyDisplayRange(ref result, options.decodeMetadata, try readMissingValue(file, ref directory))
+        }
+
         if applyOrientation
         {
             result.orient(page.orientation)
@@ -621,7 +695,10 @@ private impl Decoder
         let reader  = ref page.reader
         let raw     = reader.compression == COMPRESSION_NONE
         let upright = page.orientation == 1
-        .regions.add(upright and (raw or reader.blockCount() > 1))
+
+        // The display range depends on every sample of the page.
+        let whole = page.usesDisplayRange(ref directory, options)
+        .regions.add(upright and not whole and (raw or reader.blockCount() > 1))
         .previews.add(upright and
                       raw and
                       not reader.tiled and
@@ -692,6 +769,9 @@ impl IImageSetDecoder for Decoder
 
             let probe = try .decodePage(file, probeOptions, offset)
             result.frames.add({kind: ImageFrameKind.Page, width: probe.width, height: probe.height, pixelFormat: probe.pixelFormat})
+            var directory: Directory
+            try directory.init(file, offset)
+            result.frames[result.frames.count - 1].name = try directory.readText(file, TAG_PAGE_NAME)
             .directories.add(offset)
             try .addCapabilities(file, offset, options)
             offset = try file.nextDirectory(offset)

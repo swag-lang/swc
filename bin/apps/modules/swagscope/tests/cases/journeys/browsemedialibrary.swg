@@ -46,7 +46,7 @@ using Core, Gui, Pixel
     }
 
     expect library.waitFor(window, "film technical sheet", technicalReady)
-    window.closeInformation()
+    window.toggleInformation()
     expect library.waitForLibrary(window, "close film information", films)
 
     for 2

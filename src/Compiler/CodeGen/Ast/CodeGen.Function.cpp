@@ -111,33 +111,6 @@ namespace
         codeGen.setGlobalsToDropScratchLayout(static_cast<uint32_t>(scratchBase), static_cast<uint32_t>(scratchSize), entries.span());
     }
 
-    bool tryGetSizedTypeLayout(uint32_t& outSize, uint32_t& outAlignment, CodeGen& codeGen, const TypeInfo& typeInfo)
-    {
-        const uint64_t rawSize = typeInfo.sizeOf(codeGen.ctx());
-        if (!rawSize)
-            return false;
-
-        SWC_ASSERT(rawSize <= std::numeric_limits<uint32_t>::max());
-        outSize      = static_cast<uint32_t>(rawSize);
-        outAlignment = typeInfo.alignOf(codeGen.ctx());
-        if (!outAlignment)
-            outAlignment = 1;
-
-        return true;
-    }
-
-    void assignLocalStackSlot(SymbolVariable& symVar, uint64_t& frameSize, uint32_t size, uint32_t alignment)
-    {
-        SWC_ASSERT(size != 0);
-        SWC_ASSERT(alignment != 0);
-        frameSize = Math::alignUpU64(frameSize, alignment);
-        SWC_ASSERT(frameSize <= std::numeric_limits<uint32_t>::max());
-        symVar.setOffset(static_cast<uint32_t>(frameSize));
-        symVar.setCodeGenLocalSize(size);
-        symVar.addExtraFlag(SymbolVariableFlagsE::CodeGenLocalStack);
-        frameSize += size;
-    }
-
     void appendDebugParameterSlots(CodeGen& codeGen, uint64_t& frameSize)
     {
         if (!codeGen.isDebugInfoEnabled())
@@ -155,7 +128,7 @@ namespace
             const TypeInfo& typeInfo      = codeGen.typeMgr().get(typeRef);
             uint32_t        slotSize      = 0;
             uint32_t        slotAlignment = 0;
-            if (!tryGetSizedTypeLayout(slotSize, slotAlignment, codeGen, typeInfo))
+            if (!CodeGenFunctionHelpers::tryGetSizedTypeLayout(slotSize, slotAlignment, codeGen, typeInfo))
                 continue;
 
             const CallConv&                        callConv        = CallConv::get(codeGen.function().callConvKind());
@@ -184,42 +157,14 @@ namespace
 
     void buildLocalStackLayout(CodeGen& codeGen, const CallConv& callConv, bool hasIndirectReturnArg, std::span<const CodeGenFunctionHelpers::FunctionParameterInfo> paramInfos)
     {
-        const std::vector<SymbolVariable*>& localSymbols = codeGen.function().localVariables();
-        const std::vector<SymbolVariable*>& params       = codeGen.function().parameters();
+        const std::vector<SymbolVariable*>& params = codeGen.function().parameters();
         SWC_ASSERT(paramInfos.size() == params.size());
 
         uint64_t frameSize      = 0;
         uint32_t frameAlignment = 1;
         codeGen.clearCurrentFunctionIndirectReturnStackOffset();
 
-        for (SymbolVariable* symVar : localSymbols)
-        {
-            SWC_ASSERT(symVar != nullptr);
-            const TypeRef typeRef = symVar->typeRef();
-            SWC_ASSERT(typeRef.isValid());
-
-            if (CodeGenFunctionHelpers::usesCallerReturnStorage(codeGen, *symVar))
-            {
-                symVar->setOffset(0);
-                symVar->setCodeGenLocalSize(0);
-                continue;
-            }
-
-            const TypeInfo& typeInfo  = codeGen.typeMgr().get(typeRef);
-            uint32_t        size      = 0;
-            uint32_t        alignment = 0;
-            if (!tryGetSizedTypeLayout(size, alignment, codeGen, typeInfo))
-            {
-                symVar->setOffset(0);
-                symVar->setCodeGenLocalSize(0);
-                continue;
-            }
-
-            // Recompute local offsets from the finalized runtime sizes. Sema-time offsets can become stale
-            // when expression-backed locals (notably closures) expand to larger runtime payloads later on.
-            assignLocalStackSlot(*symVar, frameSize, size, alignment);
-            frameAlignment = std::max(frameAlignment, alignment);
-        }
+        CodeGenFunctionHelpers::assignLocalStackSlots(codeGen, frameSize, frameAlignment);
 
         for (size_t i = 0; i < params.size(); ++i)
         {
@@ -237,10 +182,10 @@ namespace
             const TypeInfo& typeInfo  = codeGen.typeMgr().get(typeRef);
             uint32_t        size      = 0;
             uint32_t        alignment = 0;
-            if (!tryGetSizedTypeLayout(size, alignment, codeGen, typeInfo))
+            if (!CodeGenFunctionHelpers::tryGetSizedTypeLayout(size, alignment, codeGen, typeInfo))
                 continue;
 
-            assignLocalStackSlot(*symVar, frameSize, size, alignment);
+            CodeGenFunctionHelpers::assignLocalStackSlot(*symVar, frameSize, size, alignment);
             frameAlignment = std::max(frameAlignment, alignment);
         }
 
@@ -314,7 +259,7 @@ namespace
             const TypeInfo& typeInfo        = codeGen.typeMgr().get(symVar->typeRef());
             uint32_t        copySize        = 0;
             uint32_t        unusedAlignment = 0;
-            if (!tryGetSizedTypeLayout(copySize, unusedAlignment, codeGen, typeInfo))
+            if (!CodeGenFunctionHelpers::tryGetSizedTypeLayout(copySize, unusedAlignment, codeGen, typeInfo))
                 continue;
 
             if (symbolPayload->isAddress())

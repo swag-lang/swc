@@ -29,28 +29,12 @@ private const AesSoftwareShiftRows = cast(U8x16, [0_u8, 5, 10, 15, 4, 9, 14, 3, 
 #[Swag.NoInline]
 internal func aesDoubleBigEndianBlock(value: *[AesBlockSize] u8)
 {
-    #static if #safety(Swag.SafetyWhat.ValueBorrow)
-    {
-        var carry = 0_u8
-        for index in AesBlockSize
-        {
-            let byteIndex = AesBlockSize - 1 - index
-            let next      = (deref value)[byteIndex] >> 7
-            (deref value)[byteIndex] = cast(u8, ((deref value)[byteIndex] << 1) | carry)
-            carry = next
-        }
-
-        (deref value)[AesBlockSize - 1] ^= 0x87_u8 & cast(u8, 0_u8 - carry)
-    }
-    else
-    {
-        let words     = cast([*] u64, ref (deref value)[0])
-        let high      = Math.bigEndianToNative(words[0])
-        let low       = Math.bigEndianToNative(words[1])
-        let reduction = 0x87_u64 & (0_u64 - (high >> 63))
-        words[0] = Math.nativeToBigEndian((high << 1) | (low >> 63))
-        words[1] = Math.nativeToBigEndian((low << 1) ^ reduction)
-    }
+    let words     = cast([*] u64, (deref value).buffer)
+    let high      = Math.bigEndianToNative(words[0])
+    let low       = Math.bigEndianToNative(words[1])
+    let reduction = 0x87_u64 & (0_u64 - (high >> 63))
+    words[0] = Math.nativeToBigEndian((high << 1) | (low >> 63))
+    words[1] = Math.nativeToBigEndian((low << 1) ^ reduction)
 }
 
 #[Swag.Inline]
@@ -285,21 +269,8 @@ public impl Aes
     mtd encryptBlock(source: [..] const u8, destination: [..] u8) fail
     {
         try .validateBlockRanges(source, destination)
-        if .useHardware
-        {
-            store(destination.buffer, .encryptBlockHardware(load(source.buffer)))
-            return
-        }
-
-        var state: [1] U8x16
-        state[0] = aesTowerEncode(load(source.buffer)) ^ .roundKey(0)
-        for round in 1 until .rounds
-        {
-            state[0] = .encryptSoftwareRound(state[0], .roundKey(round))
-        }
-
-        store(destination.buffer, aesTowerDecode(shuffle(aesTowerSubstitute(state[0]), AesSoftwareShiftRows) ^ .roundKey(.rounds)))
-        Crypto.secureClear(state)
+        let block = load(source.buffer)
+        store(destination.buffer, .useHardware ? .encryptBlockHardware(block) : .encryptBlockSoftware(block))
     }
 
     // Decrypts exactly one 16-byte block. Source and destination may be the same range.
@@ -308,23 +279,8 @@ public impl Aes
     mtd decryptBlock(source: [..] const u8, destination: [..] u8) fail
     {
         try .validateBlockRanges(source, destination)
-        if .useHardware
-        {
-            store(destination.buffer, .decryptBlockHardware!{false}(load(source.buffer)))
-            return
-        }
-
-        const ShiftRows = cast(U8x16, [0_u8, 13, 10, 7, 4, 1, 14, 11, 8, 5, 2, 15, 12, 9, 6, 3])
-        var state: [1] U8x16
-        state[0] = aesTowerEncode(load(source.buffer)) ^ .roundKey(.rounds)
-        for round in 1 until .rounds
-        {
-            let substituted = aesTowerInverseSubstitute(shuffle(state[0], ShiftRows))
-            state[0] = .inverseMixColumns(substituted ^ .roundKey(.rounds - round))
-        }
-
-        store(destination.buffer, aesTowerDecode(aesTowerInverseSubstitute(shuffle(state[0], ShiftRows)) ^ .roundKey(0)))
-        Crypto.secureClear(state)
+        let block = load(source.buffer)
+        store(destination.buffer, .useHardware ? .decryptBlockHardware!{false}(block) : .decryptBlockSoftware(block))
     }
 
     // Clears the expanded key schedule.
@@ -588,12 +544,45 @@ public impl Aes
         return .mixColumns(shuffle(aesTowerSubstitute(state), AesSoftwareShiftRows)) ^ key
     }
 
+    #[Swag.Inline]
+    private mtd encryptLastSoftwareRound(state: U8x16)->U8x16
+    {
+        return aesTowerDecode(shuffle(aesTowerSubstitute(state), AesSoftwareShiftRows) ^ .roundKey(.rounds))
+    }
+
+    internal mtd encryptBlockSoftware(value: U8x16)->U8x16
+    {
+        var state = [aesTowerEncode(value) ^ .roundKey(0)]
+        defer Crypto.secureClear(state)
+        for round in 1 until .rounds
+        {
+            state[0] = .encryptSoftwareRound(state[0], .roundKey(round))
+        }
+
+        return .encryptLastSoftwareRound(state[0])
+    }
+
+    internal mtd decryptBlockSoftware(value: U8x16)->U8x16
+    {
+        const ShiftRows = cast(U8x16, [0_u8, 13, 10, 7, 4, 1, 14, 11, 8, 5, 2, 15, 12, 9, 6, 3])
+        var state = [aesTowerEncode(value) ^ .roundKey(.rounds)]
+        defer Crypto.secureClear(state)
+        for round in 1 until .rounds
+        {
+            let substituted = aesTowerInverseSubstitute(shuffle(state[0], ShiftRows))
+            state[0] = .inverseMixColumns(substituted ^ .roundKey(.rounds - round))
+        }
+
+        return aesTowerDecode(aesTowerInverseSubstitute(shuffle(state[0], ShiftRows)) ^ .roundKey(0))
+    }
+
     // Encrypts two complete counters with the software key schedule.
     #[Swag.Inline]
     internal mtd xorTwoCountersSoftware(first, second: U8x16, source: [*] const u8, destination: [*] u8)
     {
         let initial = .roundKey(0)
-        var state: [2] U8x16 = [aesTowerEncode(first) ^ initial, aesTowerEncode(second) ^ initial]
+        var state   = [aesTowerEncode(first) ^ initial, aesTowerEncode(second) ^ initial]
+        defer Crypto.secureClear(state)
         for round in 1 until .rounds
         {
             let key = .roundKey(round)
@@ -601,12 +590,8 @@ public impl Aes
             state[1] = .encryptSoftwareRound(state[1], key)
         }
 
-        let key          = .roundKey(.rounds)
-        let firstStream  = aesTowerDecode(shuffle(aesTowerSubstitute(state[0]), AesSoftwareShiftRows) ^ key)
-        let secondStream = aesTowerDecode(shuffle(aesTowerSubstitute(state[1]), AesSoftwareShiftRows) ^ key)
-        store(destination, firstStream ^ load(source))
-        store(destination + AesBlockSize, secondStream ^ load(source + AesBlockSize))
-        Crypto.secureClear(state)
+        store(destination, .encryptLastSoftwareRound(state[0]) ^ load(source))
+        store(destination + AesBlockSize, .encryptLastSoftwareRound(state[1]) ^ load(source + AesBlockSize))
     }
 
     #[Swag.Inline]

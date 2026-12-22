@@ -29,29 +29,23 @@ namespace
 
         AstNodeRef defaultBodyRef = AstNodeRef::invalid();
         const Ast& ast            = codeGen.ast();
-        const auto cases          = ast.nodeSpan(node.spanCasesRef);
-        for (auto chunk = cases.chunksBegin(); chunk != cases.chunksEnd(); ++chunk)
+        const auto cases          = ast.nodeRefs(node.spanCasesRef);
+        for (const AstNodeRef caseRef : cases)
         {
-            for (const AstNodeRef caseRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
+            const auto& caseNode = codeGen.node(caseRef).cast<AstCompilerSwitchCase>();
+            if (caseNode.spanExprRef.isInvalid())
             {
-                const auto& caseNode = codeGen.node(caseRef).cast<AstCompilerSwitchCase>();
-                if (caseNode.spanExprRef.isInvalid())
-                {
-                    defaultBodyRef = caseNode.nodeBodyRef;
-                    continue;
-                }
+                defaultBodyRef = caseNode.nodeBodyRef;
+                continue;
+            }
 
-                const auto expressions = ast.nodeSpan(caseNode.spanExprRef);
-                for (auto expressionChunk = expressions.chunksBegin(); expressionChunk != expressions.chunksEnd(); ++expressionChunk)
-                {
-                    for (const AstNodeRef exprRef : std::span(static_cast<const AstNodeRef*>(expressionChunk->ptr), expressionChunk->count))
-                    {
-                        const ConstantRef caseCstRef = codeGen.viewConstant(exprRef).cstRef();
-                        SWC_ASSERT(caseCstRef.isValid());
-                        if (caseCstRef == switchCstRef)
-                            return caseNode.nodeBodyRef;
-                    }
-                }
+            const auto expressions = ast.nodeRefs(caseNode.spanExprRef);
+            for (const AstNodeRef exprRef : expressions)
+            {
+                const ConstantRef caseCstRef = codeGen.viewConstant(exprRef).cstRef();
+                SWC_ASSERT(caseCstRef.isValid());
+                if (caseCstRef == switchCstRef)
+                    return caseNode.nodeBodyRef;
             }
         }
 
@@ -107,48 +101,11 @@ namespace
     {
         CodeGenMoveElision::selectReturnStorageLocals(codeGen);
 
-        const std::vector<SymbolVariable*>& localSymbols = codeGen.function().localVariables();
-        const CallConv&                     callConv     = CallConv::get(codeGen.function().callConvKind());
+        const CallConv& callConv = CallConv::get(codeGen.function().callConvKind());
 
         uint64_t frameSize      = 0;
         uint32_t frameAlignment = 1;
-        for (SymbolVariable* symVar : localSymbols)
-        {
-            SWC_ASSERT(symVar != nullptr);
-            const TypeRef typeRef = symVar->typeRef();
-            SWC_ASSERT(typeRef.isValid());
-
-            if (CodeGenFunctionHelpers::usesCallerReturnStorage(codeGen, *symVar))
-            {
-                symVar->setOffset(0);
-                symVar->setCodeGenLocalSize(0);
-                continue;
-            }
-
-            const TypeInfo& typeInfo  = codeGen.typeMgr().get(typeRef);
-            const auto      size      = static_cast<uint32_t>(typeInfo.sizeOf(codeGen.ctx()));
-            uint32_t        alignment = typeInfo.alignOf(codeGen.ctx());
-            if (!alignment)
-                alignment = 1;
-
-            if (!size)
-            {
-                symVar->setOffset(0);
-                symVar->setCodeGenLocalSize(0);
-                continue;
-            }
-
-            // Compiler-run functions share the same runtime payload locals as normal codegen, so rebuild
-            // offsets from the final lowered sizes here as well.
-            frameAlignment = std::max(frameAlignment, alignment);
-            frameSize      = Math::alignUpU64(frameSize, alignment);
-            SWC_ASSERT(frameSize <= std::numeric_limits<uint32_t>::max());
-            symVar->setOffset(static_cast<uint32_t>(frameSize));
-            symVar->setCodeGenLocalSize(size);
-            symVar->addExtraFlag(SymbolVariableFlagsE::CodeGenLocalStack);
-            frameSize += size;
-        }
-
+        CodeGenFunctionHelpers::assignLocalStackSlots(codeGen, frameSize, frameAlignment);
         CodeGenSafety::configureValueBorrowSites(codeGen, bodyRef, frameSize);
 
         const uint32_t stackAlignment = callConv.stackAlignment ? callConv.stackAlignment : 16;

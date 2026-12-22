@@ -50,7 +50,7 @@ struct ZipEntry
     isZstdTar:        bool              // Payload belongs to a Zstandard-compressed TAR stream.
     isDebian:         bool              // Stored member of a read-only Debian package.
     codec:            u8                // Whole-stream codec of a non-GZIP compressed file: 0 Zstandard, 1 bzip2, 2 xz.
-    container:        u8                // Foreign container: 0 none, 1 7z, 2 RAR, 3 CAB, 4 ISO 9660.
+    container:        u8                // Foreign container: 0 none, 1 7z, 2 RAR, 3 CAB, 4 ISO 9660, 5 cpio, 6 contents of a document.
     rarWindowBits:    u8                // Dictionary exponent for independently compressed RAR5 members.
     sourceVersion:    File.Version      // Source revision for compressed TAR, GZIP and Debian member offsets.
     modified:         Time.DateTime     // Recorded modification as local wall time; zero if unavailable.
@@ -67,6 +67,7 @@ struct Zip
 {
     entries:          Array!{ZipEntry}
     sourceVersion:    File.Version
+    contents:         ContentsKind     // The document these members were taken out of, or `None` for an archive.
     compressedSize:   u64     // Sum over the file entries; directories do not count
     uncompressedSize: u64     // Sum over the file entries; directories do not count
     comment:          String
@@ -513,6 +514,11 @@ impl Zip
             }
 
             return try loadDebianMember(archiveFileName, entry, sourceRange, expectedVersion)
+        }
+
+        if entry.container == ContentsContainer
+        {
+            return try loadContentsMember(archiveFileName, entry, expectedVersion)
         }
 
         if entry.container
@@ -1280,7 +1286,7 @@ private impl Zip
         return result
     }
 
-    func checkArchiveCancellation() fail
+    internal func checkArchiveCancellation() fail
     {
         if Swag.isCancelled()
         {
@@ -1296,7 +1302,7 @@ private impl Zip
         }
     }
 
-    func checkArchiveVersion(expected, current: File.Version) fail
+    internal func checkArchiveVersion(expected, current: File.Version) fail
     {
         if expected.sameFile(expected) and not expected.sameVersion(current)
         {

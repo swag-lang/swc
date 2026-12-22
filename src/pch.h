@@ -100,12 +100,10 @@ namespace fs = std::filesystem;
 #if SWC_DEBUG_MODE
 #define SWC_HAS_REF_DEBUG_INFO   1
 #define SWC_HAS_VISIT_DEBUG_INFO 1
-#define SWC_HAS_SEMA_DEBUG_INFO  1
 #define SWC_HAS_TOKEN_DEBUG_INFO 1
 #else
 #define SWC_HAS_REF_DEBUG_INFO   0
 #define SWC_HAS_VISIT_DEBUG_INFO 0
-#define SWC_HAS_SEMA_DEBUG_INFO  0
 #define SWC_HAS_TOKEN_DEBUG_INFO 0
 #endif
 

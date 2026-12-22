@@ -236,34 +236,31 @@ Result AstNamespaceDecl::semaPostNode(Sema& sema) const
 
 Result AstUsingDecl::semaPostNode(Sema& sema) const
 {
-    const auto nodes = sema.ast().nodeSpan(spanChildrenRef);
-    for (auto chunk = nodes.chunksBegin(); chunk != nodes.chunksEnd(); ++chunk)
+    const auto nodes = sema.ast().nodeRefs(spanChildrenRef);
+    for (const AstNodeRef nodeRef : nodes)
     {
-        for (const AstNodeRef& nodeRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
+        SymbolMap* usingSymMap = usingDeclChildSymMap(sema, nodeRef);
+        if (!usingSymMap)
+            return Result::Error;
+
+        SemaScope::addUsingSymMapIfMissing(sema.curScope(), usingSymMap);
+
+        // Qualified lookups (for example `Enum.Value`) do not walk transient lexical scopes,
+        // so persist `using` imports on the owning symbol map as well.
+        SymbolMap* ownerSymMap = SemaFrame::currentSymMap(sema);
+
+        // Runtime top-level usings form each module's prelude, including its
+        // generated imported APIs. Unqualified lookup skips persisted usings
+        // on the import root, so retain them on the module namespace instead.
+        if (ownerSymMap && ownerSymMap == sema.compiler().importRootNamespace())
         {
-            SymbolMap* usingSymMap = usingDeclChildSymMap(sema, nodeRef);
-            if (!usingSymMap)
-                return Result::Error;
-
-            SemaScope::addUsingSymMapIfMissing(sema.curScope(), usingSymMap);
-
-            // Qualified lookups (for example `Enum.Value`) do not walk transient lexical scopes,
-            // so persist `using` imports on the owning symbol map as well.
-            SymbolMap* ownerSymMap = SemaFrame::currentSymMap(sema);
-
-            // Runtime top-level usings form each module's prelude, including its
-            // generated imported APIs. Unqualified lookup skips persisted usings
-            // on the import root, so retain them on the module namespace instead.
-            if (ownerSymMap && ownerSymMap == sema.compiler().importRootNamespace())
-            {
-                const SourceFile* file = sema.file();
-                if (file && file->isRuntime())
-                    ownerSymMap = &sema.moduleNamespace();
-            }
-
-            if (ownerSymMap)
-                ownerSymMap->addUsingSymMap(sema.ctx(), usingSymMap);
+            const SourceFile* file = sema.file();
+            if (file && file->isRuntime())
+                ownerSymMap = &sema.moduleNamespace();
         }
+
+        if (ownerSymMap)
+            ownerSymMap->addUsingSymMap(sema.ctx(), usingSymMap);
     }
 
     return Result::Continue;

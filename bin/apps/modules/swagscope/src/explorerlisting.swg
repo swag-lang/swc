@@ -40,7 +40,6 @@ struct ExplorerEntry
     archiveLink:    bool
     albumTrack:     String     // First direct audio file when this folder is an album.
     archiveIndex:   u64 = Swag.U64.Max
-    chunkId:        Guid128
     texture:        Texture
     framing:        ThumbnailFraming
     previewReader:  String
@@ -550,17 +549,14 @@ struct ExplorerListing
     entries:        Array!{ExplorerEntry}
     archive:        Viewers.Archive.Zip
     isArchive:      bool
-    chunkContainer: bool
-    chunkRevision:  File.Version
     isFileStore:    bool
     fileStorePath:  Array!{ExplorerFileStoreBreadcrumb}
 }
 
 impl ExplorerListing
 {
-    mtd const isContainer()->bool => .isArchive or .chunkContainer
-
-    mtd const sourceRevision()->File.Version => .chunkContainer ? .chunkRevision : .archive.sourceVersion
+    // Whether the page shows what a document holds, rather than an archive or a folder.
+    mtd const showsContents()->bool => .isArchive and .archive.contents != .None
 
     func load(path: string,
               pool: maybe *Viewers.Archive.PreviewPool = null,
@@ -591,13 +587,9 @@ impl ExplorerListing
                 result.entries.add(explorerFileEntry(file))
             }
         }
-        else if Path.hasExtension(path, ".scc")
-        {
-            try loadSccEntries(path, ref result)
-        }
         else
         {
-            result.archive   = try Viewers.Archive.Zip.loadForPreview(path, pool)
+            result.archive   = try Viewers.Archive.loadContents(path, pool)
             result.isArchive = true
         }
 

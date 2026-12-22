@@ -68,7 +68,7 @@ struct ThemeMetrics
         wnd_BorderSize:            f32 = 1       // Thickness of the outline of a surface.
         wnd_StripHeight:           f32 = 40      // Height of the top strip of an application window, floating over its content.
         wnd_SmallCaptionCY:        f32 = 36      // Height of the top strip of a dialog or a tool window, kept above its content.
-        wnd_CaptionButtonHeight:   f32 = 32      // Tallest a window button gets; it is centred in the strip.
+        wnd_CaptionButtonHeight:   f32 = 28      // Tallest a window button gets; it is centred in the strip.
         wnd_CaptionPathGap:        f32 = 20      // Air between leading caption actions and a path hosted in the strip.
         wnd_CaptionPathWidth:      f32 = 420     // Maximum width of a path hosted in the caption strip.
         wnd_CaptionMarginTitle:    f32 = 18      // Air between the leading edge of a window and its glyph.
@@ -77,7 +77,7 @@ struct ThemeMetrics
         wnd_TitleFontSize:         u32 = 12      // Size of the title centred in the top strip.
         wnd_CaptionButtonMargin:   f32 = 4       // Air around a window button, inside the top strip.
         wnd_CaptionButtonGap:      f32 = 2       // Air between neighboring window buttons.
-        wnd_CaptionActionGap:      f32 = 4       // Air between an application action in the top strip and its neighbors.
+        wnd_CaptionActionGap:      f32 = 2       // Air between an application action in the top strip and its neighbors.
         wnd_CaptionButtonGlyph:    f32 = 16      // Side of an application action glyph in the top strip, at the row size of the chart.
         wnd_WindowButtonGlyph:     f32 = 12      // Side of a minimize, maximize or close glyph: lighter than the application actions.
         wnd_CaptionControlsGap:    f32 = 16      // Air between the application actions and the window buttons; a rule stands in its middle.
@@ -88,7 +88,8 @@ struct ThemeMetrics
         wnd_TopSizingBorderSize:   f32 = 7       // Reach of the resizing border along the top edge, capped by the side reach.
 
         action_IconSize: f32 = 20     // Side of a primary action glyph in an application or viewer bar.
-        action_Gap:      f32 = 4      // Air between two neighboring icon actions of a bar or a line of readings: the rhythm of the top strip.
+        action_Padding:  f32 = 6      // Air around that glyph inside its cell.
+        action_Gap:      f32 = 2      // Air between two neighboring icon actions of a bar or a line of readings: the rhythm of the top strip.
 
         tabBar_FlatHeight:   f32 = 40     // Height of a flat tab bar.
         tabBar_RoundHeight:  f32 = 32     // Height of a round tab bar: a segment group.
@@ -225,15 +226,22 @@ struct ThemeMetrics
         lens_SegmentHeight:  f32 = 28       // Height of the ground of the segment the keys chose.
 
         // The information sheet a key opens: a title, an identity line, facts and readings.
-        infoSheet_Width:         f32 = 340     // Width of an information sheet.
-        infoSheet_Padding:       f32 = 28      // Air between the edge of an information sheet and what it holds.
-        infoSheet_TitleFontSize: u32 = 21      // Size of the title of an information sheet.
-        infoSheet_FactFontSize:  u32 = 28      // Size of a fact the reader came for.
-        infoSheet_LabelWidth:    f32 = 108     // Width of the label column of the readings.
-        infoSheet_LineHeight:    f32 = 24      // Pitch of a reading.
-        infoSheet_BlockGap:      f32 = 16      // Air between two blocks of an information sheet.
+        infoSheet_Width:         f32 = 320     // Width of an information sheet, floating or docked until the reader resizes it.
+        infoSheet_Padding:       f32 = 20      // Air between the edge of an information sheet and what it holds.
+        infoSheet_TitleFontSize: u32 = 17      // Size of the title of an information sheet.
+        infoSheet_FactFontSize:  u32 = 20      // Size of a fact the reader came for.
+        infoSheet_LabelWidth:    f32 = 100     // Width of the label column of the readings.
+        infoSheet_LineHeight:    f32 = 22      // Pitch of a reading.
+        infoSheet_BlockGap:      f32 = 12      // Air between two blocks of an information sheet.
         infoSheet_LineGap:       f32 = 4       // Air under the title, and under a paragraph.
         infoSheet_PictureHeight: f32 = 160     // Tallest the picture heading an information sheet gets.
+        infoSheet_TileSize:      f32 = 40      // Side of the tinted tile holding the glyph of the subject, where no picture does.
+        infoSheet_TileGlyph:     f32 = 22      // Side of the glyph in that tile.
+        infoSheet_ChipPaddingX:  f32 = 8       // Air between the side of a figure or a tag and its tinted ground.
+        infoSheet_ChipPaddingY:  f32 = 3       // Air between the top of a figure or a tag and its tinted ground.
+        infoSheet_ChipGap:       f32 = 6       // Air between two figures or two tags.
+        infoSheet_TintHeight:    f32 = 160     // Depth of the wash of the subject's hue at the top of an information sheet.
+        infoSheet_MarkWidth:     f32 = 3       // Width of the mark of hue standing before a section label.
 
         // The inspector: the sheet's shape docked at the trailing edge, holding the properties of a selection.
         inspector_Width:         f32 = 304     // Width of an inspector.
@@ -412,7 +420,7 @@ func themeActionIconSize(metrics: *const ThemeMetrics)->f32 => metrics.action_Ic
 func themeRowIconSize(metrics: *const ThemeMetrics)->f32 => metrics.menuPopup_IconSize
 
 // Returns the side of an ordinary icon-button cell in an application or viewer bar.
-func themeActionButtonSize(metrics: *const ThemeMetrics)->f32 => themeActionIconSize(metrics) + 2 * metrics.btnIcon_Padding
+func themeActionButtonSize(metrics: *const ThemeMetrics)->f32 => themeActionIconSize(metrics) + 2 * metrics.action_Padding
 
 // Returns the side of a compact icon-button cell in a panel or list header.
 func themeCompactButtonSize(metrics: *const ThemeMetrics)->f32 => metrics.editBox_Height

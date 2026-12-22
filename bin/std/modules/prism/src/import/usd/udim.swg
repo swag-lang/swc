@@ -492,10 +492,10 @@ impl SceneReader
 
             for ref part in parts
             {
-                part.primitive.material = .materials.materialIn(part.primitive.material, spaces.toSlice(), part.tiles)
+                part.primitive.material = try .materials.materialIn(part.primitive.material, spaces.toSlice(), part.tiles)
                 for ref mapping in part.primitive.variants
                 {
-                    mapping.material = .materials.materialIn(mapping.material, spaces.toSlice(), part.tiles)
+                    mapping.material = try .materials.materialIn(mapping.material, spaces.toSlice(), part.tiles)
                 }
 
                 try .checkBudget(prim, part.primitive.positions.count, part.primitive.indices.count)
@@ -591,7 +591,7 @@ impl SceneReader
 impl MaterialReader
 {
     // Returns what `material` becomes where the spaces `spaces` are in the tiles `tiles`.
-    mtd materialIn(material: u32, spaces: [..] const TileSpace, tiles: [MaxCutSpaces] u8)->u32
+    mtd materialIn(material: u32, spaces: [..] const TileSpace, tiles: [MaxCutSpaces] u8)->u32 fail
     {
         let known = .tiled.tryFind(material)
         if known == null
@@ -608,12 +608,12 @@ impl MaterialReader
             }
         }
 
-        return .tileMaterial(material, key)
+        return try .tileMaterial(material, key)
     }
 
     // Returns the material of the scene that `material` becomes in the tiles of `key`, created on
     // its first use.
-    mtd tileMaterial(material: u32, key: TileKey)->u32
+    mtd tileMaterial(material: u32, key: TileKey)->u32 fail
     {
         let tiled  = ref .tiled.find(material).value
         let packed = deref cast(*const u32, ref key)
@@ -623,12 +623,15 @@ impl MaterialReader
         }
 
         let scene    = ref .builder.scene
-        var assembly = MaterialAssembly{reader: me, graph: {builder: .builder}}
+        var assembly = MaterialAssembly{reader: me, graph: {builder: .builder, code: .builder.timeStart}}
         assembly.spaces        = tiled.spaces
         assembly.tiles         = key
         assembly.texCoordNames = tiled.texCoordNames
         assembly.assemble(tiled.source)
         assembly.material.doubleSided = scene.materials[material].doubleSided
+
+        // A tile without a file has other factors than its neighbors, so each has its channels.
+        let channels = try assembly.animate()
 
         // The first tile takes the place that the material holds in the scene.
         var result = material
@@ -643,6 +646,7 @@ impl MaterialReader
             scene.materials[material] = #move assembly.material
         }
 
+        .builder.attach(result, channels)
         tiled.materials.add(packed, result)
         return result
     }

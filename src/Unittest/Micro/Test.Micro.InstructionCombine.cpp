@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Micro/MicroOperands.h"
 
 #if SWC_HAS_UNITTEST
 
@@ -545,7 +546,7 @@ SWC_TEST_END()
 // Every reader of one general-register copy of a lane takes the lane from the vector register in
 // a single sweep. The rewrites share the pin on the vector register's definition, so a copy that
 // debug information keeps alive for many readers is not forwarded one reader per sweep, which
-// ran the pre-register-allocation loop out of sweeps in the `pixel` module.
+// ran the pre-register-allocation loop out of sweeps.
 SWC_TEST_BEGIN(InstCombine_LaneCopyReadByManyUsers_ForwardsEveryReaderInOneSweep)
 {
     constexpr MicroReg base       = MicroReg::virtualIntReg(1);
@@ -4174,12 +4175,9 @@ SWC_TEST_BEGIN(InstCombine_LowBitTestReusesShiftCarry)
             builder.emitSetCondReg(flag, MicroCond::Equal);
         else
             builder.emitLoadCondRegReg(odd, half, selectCond, MicroOpBits::B64);
-        const MicroInstrRef readerRef  = builder.instructions().lastInstructionRef();
-        MicroInstrOperand   testOps[3] = {};
-        testOps[0].reg                 = value;
-        testOps[1].opBits              = MicroOpBits::B32;
-        testOps[2].setImmediateValue(ApInt(1, 64));
-        builder.instructions().insertDerivedBefore(builder.operands(), readerRef, MicroInstrOpcode::TestRegImm, std::span(testOps, 3));
+        const MicroInstrRef readerRef = builder.instructions().lastInstructionRef();
+        const auto          testOps   = MicroOperands::regImm(value, MicroOpBits::B32, ApInt(1, 64));
+        builder.instructions().insertDerivedBefore(builder.operands(), readerRef, MicroInstrOpcode::TestRegImm, testOps);
         builder.emitLoadMemReg(base, 8, variant == Case::SetccReader ? flag : odd, variant == Case::SetccReader ? MicroOpBits::B8 : MicroOpBits::B64);
         builder.emitRet();
 
@@ -4729,15 +4727,8 @@ namespace
         builder.emitLoadRegReg(fallback, MicroReg::intReg(3), bits);
         builder.emitLoadRegReg(result, fallback, bits);
         builder.emitJumpToLabel(MicroCond::AboveOrEqual, MicroOpBits::B32, done);
-        const MicroInstrRef jumpRef       = builder.instructions().lastInstructionRef();
-        MicroInstrOperand   compareOps[7] = {};
-        compareOps[0].reg                 = base;
-        compareOps[1].reg                 = index;
-        compareOps[2].reg                 = fallback;
-        compareOps[3].opBits              = MicroOpBits::B64;
-        compareOps[4].opBits              = bits;
-        compareOps[5].valueU64            = 8;
-        compareOps[6].valueU64            = 0;
+        const MicroInstrRef jumpRef    = builder.instructions().lastInstructionRef();
+        const auto          compareOps = MicroOperands::regAmc(base, index, fallback, MicroOpBits::B64, bits, 8, 0);
         builder.instructions().insertDerivedBefore(builder.operands(), jumpRef, MicroInstrOpcode::CmpAmcReg, compareOps);
         builder.emitLoadAmcRegMem(temp, bits, base, index, 8, differentCell ? 8 : 0, MicroOpBits::B64);
         builder.emitLoadRegReg(result, temp, bits);
@@ -4790,15 +4781,8 @@ namespace
         builder.emitLoadRegReg(index, MicroReg::intReg(2), MicroOpBits::B64);
         builder.emitLoadRegReg(other, MicroReg::intReg(3), bits);
         builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, done);
-        const MicroInstrRef jumpRef       = builder.instructions().lastInstructionRef();
-        MicroInstrOperand   compareOps[7] = {};
-        compareOps[0].reg                 = base;
-        compareOps[1].reg                 = index;
-        compareOps[2].reg                 = other;
-        compareOps[3].opBits              = MicroOpBits::B64;
-        compareOps[4].opBits              = bits;
-        compareOps[5].valueU64            = 8;
-        compareOps[6].valueU64            = 0;
+        const MicroInstrRef jumpRef    = builder.instructions().lastInstructionRef();
+        const auto          compareOps = MicroOperands::regAmc(base, index, other, MicroOpBits::B64, bits, 8, 0);
         builder.instructions().insertDerivedBefore(builder.operands(), jumpRef, MicroInstrOpcode::CmpAmcReg, compareOps);
         builder.emitLoadAmcRegMem(value, bits, base, index, 8, differentCell ? 8 : 0, MicroOpBits::B64);
         builder.emitLoadMemReg(base, 16, value, bits);
@@ -4869,13 +4853,7 @@ SWC_TEST_BEGIN(InstCombine_ComparedIndexedReloadAcrossScans_ProvesEveryPath)
             }
             builder.placeLabel(scan);
             builder.emitJumpToLabel(MicroCond::AboveOrEqual, MicroOpBits::B32, exit);
-            MicroInstrOperand compare[7] = {};
-            compare[0].reg               = base;
-            compare[1].reg               = index;
-            compare[2].reg               = other;
-            compare[3].opBits            = MicroOpBits::B64;
-            compare[4].opBits            = bits;
-            compare[5].valueU64          = 8;
+            const auto compare = MicroOperands::regAmc(base, index, other, MicroOpBits::B64, bits, 8, 0);
             builder.instructions().insertDerivedBefore(builder.operands(), builder.instructions().lastInstructionRef(), MicroInstrOpcode::CmpAmcReg, compare);
             if (mode == 7)
                 builder.emitLoadMemReg(base, 0, other, bits);
@@ -5085,14 +5063,7 @@ namespace
             builder.emitLoadRegReg(source, MicroReg::intReg(4), MicroOpBits::B64);
         builder.emitSetCondReg(flag, MicroCond::Equal);
         const MicroInstrRef setRef = builder.instructions().lastInstructionRef();
-        MicroInstrOperand   ops[7] = {};
-        ops[0].reg                 = copyIsBase ? copied : base;
-        ops[1].reg                 = index;
-        ops[2].reg                 = copied;
-        ops[3].opBits              = MicroOpBits::B64;
-        ops[4].opBits              = MicroOpBits::B8;
-        ops[5].valueU64            = 1;
-        ops[6].valueU64            = 0;
+        const auto          ops    = MicroOperands::regAmc(copyIsBase ? copied : base, index, copied, MicroOpBits::B64, MicroOpBits::B8, 1, 0);
         builder.instructions().insertDerivedBefore(builder.operands(), setRef, MicroInstrOpcode::CmpAmcReg, ops);
         builder.emitLoadMemReg(base, 16, flag, MicroOpBits::B8);
         builder.emitRet();
@@ -5951,14 +5922,7 @@ SWC_TEST_BEGIN(InstCombine_ByteCopyReadByIndexedCompare_Widened)
     const MicroInstrRef setRef = builder.instructions().lastInstructionRef();
 
     // No builder emits the indexed compare: [base, index, value, address bits, value bits, scale, offset].
-    MicroInstrOperand compareOps[7];
-    compareOps[0].reg      = base;
-    compareOps[1].reg      = index;
-    compareOps[2].reg      = copy;
-    compareOps[3].opBits   = MicroOpBits::B64;
-    compareOps[4].opBits   = MicroOpBits::B8;
-    compareOps[5].valueU64 = 1;
-    compareOps[6].valueU64 = 16;
+    const auto compareOps = MicroOperands::regAmc(base, index, copy, MicroOpBits::B64, MicroOpBits::B8, 1, 16);
     builder.instructions().insertDerivedBefore(builder.operands(), setRef, MicroInstrOpcode::CmpAmcReg, compareOps);
     builder.emitLoadMemReg(base, 24, flag, MicroOpBits::B8);
     builder.emitRet();
@@ -7003,15 +6967,7 @@ SWC_TEST_BEGIN(InstCombine_FoldsLeaOffsetIntoIndexedMemoryUpdate)
             builder.emitLoadRegReg(index, MicroReg::intReg(4), MicroOpBits::B64);
         builder.emitRet();
 
-        MicroInstrOperand updateOps[8] = {};
-        updateOps[0].reg               = base;
-        updateOps[1].reg               = adjusted;
-        updateOps[2].reg               = value;
-        updateOps[3].opBits            = MicroOpBits::B64;
-        updateOps[4].opBits            = MicroOpBits::B32;
-        updateOps[5].valueU64          = 4;
-        updateOps[6].valueU64          = 8;
-        updateOps[7].microOp           = MicroOp::Xor;
+        const auto updateOps = MicroOperands::regAmcOp(base, adjusted, value, MicroOpBits::B64, MicroOpBits::B32, 4, 8, MicroOp::Xor);
         builder.instructions().insertDerivedBefore(builder.operands(), builder.instructions().lastInstructionRef(), MicroInstrOpcode::OpBinaryAmcMemReg, updateOps);
 
         SWC_RESULT(runInstCombinePass(builder));

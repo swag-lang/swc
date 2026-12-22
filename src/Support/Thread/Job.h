@@ -10,7 +10,6 @@ SWC_BEGIN_NAMESPACE();
 class JobManager;
 class Diagnostic;
 class Job;
-class CompilerContext;
 
 using JobClientId = uint32_t;
 

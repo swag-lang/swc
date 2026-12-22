@@ -148,15 +148,11 @@ namespace SemaGeneric
         if (!ast)
             return;
 
-        const auto params = ast->nodeSpan(spanRef);
-        auto       chunk  = params.chunksBegin();
-        outParams.reserve(outParams.size() + chunk.total);
+        const auto params = ast->nodeRefs(spanRef);
+        outParams.reserve(outParams.size() + params.size());
 
-        for (; chunk != params.chunksEnd(); ++chunk)
-        {
-            for (const AstNodeRef paramRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-                appendCollectedGenericParam(sema, ast->node(paramRef), paramRef, outParams);
-        }
+        for (const AstNodeRef paramRef : params)
+            appendCollectedGenericParam(sema, ast->node(paramRef), paramRef, outParams);
     }
 
     void prepareGenericInstantiationContext(Sema& sema, SymbolMap* startSymMap, const SymbolImpl* impl, const SymbolInterface* itf, const AttributeList& attrs)
@@ -287,15 +283,11 @@ namespace SemaGeneric
         if (spanRef.isInvalid())
             return;
 
-        const auto params = sema.ast().nodeSpan(spanRef);
-        auto       chunk  = params.chunksBegin();
-        outParams.reserve(outParams.size() + chunk.total);
+        const auto params = sema.ast().nodeRefs(spanRef);
+        outParams.reserve(outParams.size() + params.size());
 
-        for (; chunk != params.chunksEnd(); ++chunk)
-        {
-            for (const AstNodeRef paramRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-                appendCollectedGenericParam(sema, sema.node(paramRef), paramRef, outParams);
-        }
+        for (const AstNodeRef paramRef : params)
+            appendCollectedGenericParam(sema, sema.node(paramRef), paramRef, outParams);
     }
 
     void appendResolvedGenericBinding(const GenericParamDesc& param, const GenericResolvedArg& arg, SmallVector<SemaClone::ParamBinding>& outBindings)

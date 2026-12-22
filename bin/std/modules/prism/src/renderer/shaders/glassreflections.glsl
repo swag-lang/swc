@@ -6,9 +6,10 @@ bool filteredGlassReflection(vec2 cell, ivec2 origin, ivec2 size, vec2 slope, ou
     vec2 uv = (cell - vec2(origin) + 0.5) / vec2(size);
     vec4 inverseDepth = textureGather(prismTexture2D(none, transparentLayers.w, transmissionDepth.y), uv).wzxy;
     vec2 fraction = fract(cell);
-    vec4 expected = vec4(gl_FragCoord.w - dot(slope, fraction)) +
+    float nearness = inverseFragmentDepth;
+    vec4 expected = vec4(nearness - dot(slope, fraction)) +
                     slope.x * vec4(0.0, 1.0, 0.0, 1.0) + slope.y * vec4(0.0, 0.0, 1.0, 1.0);
-    if (!all(lessThanEqual(abs(inverseDepth - expected), vec4(0.0015 * gl_FragCoord.w))))
+    if (!all(lessThanEqual(abs(inverseDepth - expected), vec4(0.0015 * nearness))))
         return false;
 
     result = textureLod(prismTexture2D(none, transparentLayers.z, screenTextures.w), uv, 0.0);
@@ -30,11 +31,12 @@ vec4 glassReflection(float roughness)
     vec2 cell = gl_FragCoord.xy / viewport.xy * vec2(gridSize) - 0.5;
     ivec2 base = ivec2(floor(cell));
     vec2 fraction = fract(cell);
-    float depth = 1.0 / gl_FragCoord.w;
+    float nearness = inverseFragmentDepth;
+    float depth = 1.0 / nearness;
     float tolerance = 0.02 * depth;
     vec4 result = vec4(0.0);
     vec2 gridStep = viewport.xy / vec2(gridSize);
-    vec2 inverseDepthSlope = vec2(dFdx(gl_FragCoord.w), dFdy(gl_FragCoord.w)) * gridStep;
+    vec2 inverseDepthSlope = vec2(dFdx(nearness), dFdy(nearness)) * gridStep;
     if (roughness > 0.1)
     {
         if (roughness >= limit)
@@ -62,7 +64,7 @@ vec4 glassReflection(float roughness)
 
                 vec2 delta = vec2(offset) - fraction;
                 vec2 weight = max(vec2(1.0) - 0.5 * abs(delta), vec2(0.0));
-                float inverseDepth = gl_FragCoord.w + dot(inverseDepthSlope, delta);
+                float inverseDepth = nearness + dot(inverseDepthSlope, delta);
                 vec2 guide = temporal ? unpackHalf2x16(floatBitsToUint(tap.w)) : vec2(-tap.w, -2.0);
                 float compatible = clamp(1.0 - abs(decodeGuideDepth(guide.x) * inverseDepth - 1.0) / 0.02, 0.0, 1.0);
                 result += vec4(tap.rgb, -1.0 - guide.y) * (0.25 * weight.x * weight.y * compatible);

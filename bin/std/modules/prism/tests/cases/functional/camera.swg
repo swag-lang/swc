@@ -169,3 +169,41 @@ func project(camera: OrbitCamera, aspect: f32, point: Vector3)->Vector3
     Swag.require(Math.isEqualEpsilon(wide.x, square.x * 0.5, Tolerance))
     Swag.require(Math.isEqualEpsilon(wide.y, square.y, Tolerance))
 }
+
+// An orthographic view keeps sizes at every depth, frames a box by its height and zooms in place.
+#test
+{
+    let bounds = Bounds{min: {-3, -1, -2}, max: {3, 1, 2}}
+    var camera = OrbitCamera{yaw: Angle.fromDegrees(25), pitch: Angle.fromDegrees(15), halfHeight: 1}
+    for aspect in [0.5_f32, 1, 2]
+    {
+        Swag.require(camera.tryFit(bounds, aspect, 0.9) and camera.isOrthographic())
+        var widest = 0_f32
+        for index in 8
+        {
+            let seen = project(camera, aspect, bounds.corner(index))
+            Swag.require(Math.abs(seen.z) < 1, "a corner lies outside the depth range")
+            widest = Math.max(widest, Math.max(Math.abs(seen.x), Math.abs(seen.y)))
+        }
+
+        Swag.require(Math.isEqualEpsilon(widest, 0.9, 1e-3))
+    }
+
+    // One unit up the screen covers as much near the eye as far from it.
+    let axes = camera.axes()
+    let near = camera.target + axes.back * camera.sceneRadius
+    let far  = camera.target - axes.back * camera.sceneRadius
+    let unit = 1 / camera.halfHeight
+    requireVector(project(camera, 1, near + axes.up) - project(camera, 1, near), {0, unit, 0})
+    requireVector(project(camera, 1, far + axes.up) - project(camera, 1, far), {0, unit, 0})
+    Swag.require(camera.halfHeightAt(1) == camera.halfHeight and camera.halfHeightAt(50) == camera.halfHeight)
+
+    let eye    = camera.position()
+    let height = camera.halfHeight
+    camera.dolly(0.5)
+    requireVector(camera.position(), eye)
+    Swag.require(Math.isEqualEpsilon(camera.halfHeight, height * 0.5, Tolerance))
+
+    camera.fit(bounds)
+    Swag.require(camera.depthRange().nearPlane > 0 and camera.halfHeight > bounds.radius())
+}

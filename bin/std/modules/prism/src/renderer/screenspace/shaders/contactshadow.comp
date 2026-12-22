@@ -42,14 +42,16 @@ void main()
     vec3 towardLight = normalize(mat3(view.view) * vec3(pc.directionX, pc.directionY, pc.directionZ));
 
     // Project the ray relative to its starting pixel. The numerator is
-    // constant along the ray and the perspective divide uses its new depth.
+    // constant along the ray and the perspective divide uses its new depth. An orthographic
+    // view has no divide, and the depth of the ray does not displace it.
     vec2 center = vec2(p) + 0.5;
     vec2 ndc = center * (2.0 / view.viewport.xy) - 1.0 - view.jitter.xy;
-    vec2 travel = (towardLight.xy * view.projection.xy + ndc * towardLight.z) * (0.5 * view.viewport.xy);
+    vec2 drift = isOrthographic(view) ? vec2(0.0) : ndc * towardLight.z;
+    vec2 travel = (towardLight.xy * view.projection.xy + drift) * (0.5 * view.viewport.xy);
     // Rounding the ray to a depth texel costs about one pixel of precision. Limit
     // both edges of the hit interval to that scale: a fixed world-space back edge
     // would turn a thin foreground leaf into a thick blocker in close views.
-    float footprint = 2.0 * receiverDepth / (view.viewport.y * view.projection.y);
+    float footprint = 2.0 * viewSpread(view, receiverDepth) / (view.viewport.y * view.projection.y);
     float tolerance = min(pc.thickness, footprint);
     float visibility = 1.0;
     for (uint step = 0u; step < pc.samples; ++step)
@@ -64,7 +66,7 @@ void main()
         if (rayDepth <= 0.0)
             break;
 
-        vec2 pixel = center + travel * (distance / rayDepth);
+        vec2 pixel = center + travel * (distance / viewSpread(view, rayDepth));
         if (any(lessThan(pixel, vec2(0.0))) || any(greaterThanEqual(pixel, view.viewport.xy)))
             break;
 

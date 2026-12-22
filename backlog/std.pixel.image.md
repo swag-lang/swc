@@ -271,15 +271,12 @@ ships; history lives in Git, not here.
   payloads, and an ordinary JXL image reports that no original JPEG is present.
 - Related: std.pixel.image.027
 
-### std.pixel.image.066 — Read TIFF integer and scientific sample encodings
+### std.pixel.image.066 — Read the remaining TIFF compressions
 
-- Evidence: `sampleStorage` in the TIFF decoder rejects signed integers and samples above 16 bits,
-  which GeoTIFF elevation models use. It also rejects LogLuv, ThunderScan, NeXT and LERC
-  compression, and old-style JPEG whose tables sit outside the JPEG stream.
-- Next: decide how signed and 32-bit integers map to a `PixelFormat`, since normalizing an elevation
-  range hides it. Then rebuild the JPEG tables of old-style files from their TIFF fields.
-- Done when: signed 16-bit and 32-bit integer fixtures follow one documented mapping, and an
-  old-style JPEG file with separate tables decodes.
+- Evidence: the TIFF decoder rejects LogLuv, ThunderScan and NeXT compression, and old-style JPEG pages
+  with separate planes or several complete streams.
+- Next: read LogLuv pages as RGB floats, which high dynamic range writers of the 2000s produced.
+- Done when: LogLuv fixtures match libtiff.
 - Related: std.pixel.image.044
 
 ### std.pixel.image.068 — Preserve Photoshop layer masks and blend state
@@ -296,19 +293,6 @@ ships; history lives in Git, not here.
   state, a tagged CMYK preview matches the reference conversion within tolerance, and
   unsupported effects remain visible as unsupported descriptors.
 - Related: std.pixel.image.019
-
-### std.pixel.image.070 — Decode OpenEXR HTJ2K chunks
-
-- Evidence: the OpenEXR decoder reads every lossless and lossy method up to DWAB for flat parts, with
-  every sample type, subsampling and tiled level. OpenEXR 3.4 added HTJ2K256 and
-  HTJ2K32, which store each chunk as a high-throughput JPEG 2000 codestream. The Pixel JPEG 2000
-  decoder reads Part 1 code blocks and has no high-throughput block decoder.
-  [OpenEXR header API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfHeader.h)
-- Next: map EXR chunks and their channel header to the high-throughput JPEG 2000 decoder, which already
-  reads `.jph` files. It needs more than five components, 32-bit samples and the type 3 nonlinearity.
-- Done when: HTJ2K scanline and tiled parts match libOpenEXR's samples exactly, and `.jph` files
-  decode through the same block decoder.
-- Related: std.pixel.image.036
 
 ### std.pixel.image.071 — Develop Fujifilm X-Trans RAF sensor data
 

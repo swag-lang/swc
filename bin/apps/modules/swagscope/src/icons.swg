@@ -36,6 +36,7 @@ enum ViewerIcons
     Odg          // OpenDocument drawing canvas.
     Model        // 3D scene viewer.
     Trace        // Performance timeline viewer.
+    Shortcut     // Reader of a shortcut and where it leads.
 
     // Scope-specific document, layout and listing commands.
     SingleView
@@ -56,9 +57,9 @@ enum ViewerIcons
     Desktop     // The desktop folder in Places.
 }
 
-const ViewerIconValues: [28] ViewerIcons = [
+const ViewerIconValues: [29] ViewerIcons = [
     .Html, .Code, .Markdown, .Image, .Video, .Pdf, .Sound, .Font, .Binary, .Hex, .Text, .Table,
-    .Midi, .Subtitle, .Archive, .Comic, .Epub, .Docx, .Xlsx, .Pptx, .Rtf, .Odt, .Ods, .Odp, .Notebook, .Odg, .Model, .Trace]
+    .Midi, .Subtitle, .Archive, .Comic, .Epub, .Docx, .Xlsx, .Pptx, .Rtf, .Odt, .Ods, .Odp, .Notebook, .Odg, .Model, .Trace, .Shortcut]
 
 private const IconsSvg = #include("../datas/icons.svg")
 

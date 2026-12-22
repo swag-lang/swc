@@ -198,12 +198,9 @@ impl Quaternion
             {
                 basis = Vector3.UnitX
             }
-            else
+            else if absolute.y <= absolute.z
             {
-                if absolute.y <= absolute.z
-                {
-                    basis = Vector3.UnitY
-                }
+                basis = Vector3.UnitY
             }
 
             return fromAxisAngle(start.cross(basis), ConstF32.Pi)

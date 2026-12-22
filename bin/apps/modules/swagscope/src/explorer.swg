@@ -3065,11 +3065,11 @@ impl Explorer
 
         switch
         {
-        case .search.running:     return texts.explore_Searching
-        case .search.active:      return texts.explore_NoMatchesBelow
+        case .search.running:                                 return texts.explore_Searching
+        case .search.active:                                  return texts.explore_NoMatchesBelow
         case .listing.showsContents() and .entries.isEmpty(): return texts.explore_NoContents
-        case .filter.text().count != 0 or .hasKindFilter(): return texts.explore_NoMatches
-        case .entries.count != 0: return texts.explore_OnlyHidden
+        case .filter.text().count != 0 or .hasKindFilter():   return texts.explore_NoMatches
+        case .entries.count != 0:                             return texts.explore_OnlyHidden
         default: return texts.explore_Empty
         }
     }
@@ -3237,7 +3237,10 @@ impl Explorer
 
         // A folder says what its files weigh; an archive what it weighs packed and what it will
         // weigh once extracted.
-        if not results and (not .listing.isArchive or .listing.showsContents()) and .shown.count and summary.weight
+        if not results and
+           (not .listing.isArchive or .listing.showsContents()) and
+           .shown.count and
+           summary.weight
         {
             count = Format.toString("% · %", count, displaySize(summary.weight))
         }
@@ -5137,14 +5140,15 @@ impl ExplorerGrid
 
         // Keep the name and unpacked length first as the listing narrows. Information exposes
         // the member's complete metadata at any width.
-        let raw:         f32     = room >= 176 ? Math.clamp(Math.floor(room * 0.20), 88.0, 164.0) : 0
+        let raw: f32 = room >= 176 ? Math.clamp(Math.floor(room * 0.20), 88.0, 164.0) : 0
+
         // What a document holds has no date, packed size, method or permissions of its own.
-        let archive = not .explorer.listing.showsContents()
+        let archive              = not .explorer.listing.showsContents()
         let date:        f32     = archive and room >= 320 ? Math.clamp(Math.floor(room * 0.22), 112.0, 136.0) : 0
         let packed:      f32     = archive and room >= 480 ? Math.clamp(Math.floor(room * 0.23), 110.0, 164.0) : 0
         let method:      f32     = archive and room >= 712 ? 108.0 : 0
         let permissions: f32     = archive and room >= 832 ? 114.0 : 0
-        let name = room - packed - raw - date - method - permissions
+        let name                 = room - packed - raw - date - method - permissions
         let shares:      [6] f32 = [name, packed, raw, date, method, permissions]
 
         .fittingColumns = true
@@ -5503,7 +5507,7 @@ impl ExplorerGrid
         case "archive", "binary", "hex", "subtitle":       return .Whole
 
         case "pdf", "docx", "odt", "rtf", "html", "markdown", "notebook", "epub", "comic",
-             "xlsx", "ods", "table", "pptx", "odp", "odg", "sound", "font", "midi":
+             "xlsx", "ods", "table", "pptx", "odp", "odg", "sound", "font", "midi", "shortcut":
             return .Whole
 
         default: return .Fill

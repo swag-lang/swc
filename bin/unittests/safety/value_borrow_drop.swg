@@ -10,9 +10,7 @@ struct OwnedValue
 
 impl OwnedValue
 {
-    mtd opDrop()
-    {
-    }
+    mtd opDrop() {}
 }
 
 // A destructor that leaves its own value borrowed ends storage a call still reads.

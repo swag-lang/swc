@@ -57,6 +57,7 @@ uvec4 probeRays()         { return probeVolumeTexel(1u); }
 uvec4 probeAtlases()      { return probeVolumeTexel(2u); }
 vec4  probeAtlasScale()   { return uintBitsToFloat(probeVolumeTexel(3u)); }
 vec4  probeParams()       { return uintBitsToFloat(probeVolumeTexel(4u)); }
+uint  probeLightingEdit() { return probeVolumeTexel(4u).w; }
 ivec3 probeCascadeOrigin(uint cascade) { return ivec3(probeVolumeTexel(8u + cascade * 2u).xyz); }
 vec2  probeCascadeSpacing(uint cascade) { return uintBitsToFloat(probeVolumeTexel(9u + cascade * 2u).xy); }
 
@@ -224,7 +225,7 @@ vec4 sheetRadiance(vec3 position, vec3 normal, vec3 origin)
     vec2 uv = sheetCoordinates(position, normal, origin, plane) - 0.5;
     vec2 f = fract(uv);
     uint frame = probeRays().w;
-    uint first = max(probeVolumeTexel(16u).y, uint(probeParams().w));
+    uint first = max(probeVolumeTexel(16u).y, probeLightingEdit());
     vec4 sum = vec4(0.0);
     for (int i = 0; i < 4; ++i)
     {

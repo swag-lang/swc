@@ -834,7 +834,7 @@ func shaderNamed(layer: *const Usd.Layer, name: string)->*const Usd.Prim
     scene.meshes.add(square(0))
     let part = ref scene.meshes[0].primitives[0]
     part.colors.clear()
-    part.texCoordSets.add(part.texCoordSets[0])
+    part.texCoordSets.addBorrowed(ref part.texCoordSets[0])
     part.variants.add(VariantMaterial{0, 1})
     place(ref scene, Node{mesh: 0})
 

@@ -1206,8 +1206,8 @@ impl LibraryView
     // Gives every item of the library its place in the order of similarity.
     mtd rankBySimilarity()
     {
-        // The shown items keep their order in `remaining`, so a capture with nothing to compare
-        // stays where the previous order put it.
+        // The shown items come first in their order, so a capture with nothing to compare stays
+        // where the previous order put it.
         var remaining = .items
         remaining.reserve(.allItems.count)
         for it in .allItems where it!.filtered
@@ -1215,32 +1215,16 @@ impl LibraryView
             remaining.add(it)
         }
 
-        var rank:      u64
-        var toCompare: maybe *LibraryItem
-        while not remaining.isEmpty()
+        var features: Array!{*const ImageStatistics.HaarFeatures}
+        features.reserve(remaining.count)
+        for it in remaining
         {
-            // A capture with no Haar features (no preview) can't anchor a similarity
-            // comparison; the item after it stands where the previous order put it.
-            var best:  f32
-            var bestI: u64
-            if toCompare and toCompare.haar.size != 0
-            {
-                for it, index in remaining where toCompare.haar.size == it.haar.size
-                {
-                    let similarity = ImageStatistics.quickCompareHaarCoefficients(toCompare.haar, it.haar)
-                    if similarity > best
-                    {
-                        best  = similarity
-                        bestI = index
-                    }
-                }
-            }
+            features.add(ref it.haar)
+        }
 
-            let next = remaining[bestI]
-            next.similarRank = rank
-            rank             += 1
-            toCompare        = next
-            remaining.removeAtOrdered(bestI)
+        for place, rank in orderBySimilarity(features.toSlice())
+        {
+            remaining[place].similarRank = rank
         }
     }
 

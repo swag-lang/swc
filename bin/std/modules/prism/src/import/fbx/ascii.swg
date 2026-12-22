@@ -113,6 +113,38 @@ private impl AsciiReader
         }
     }
 
+    // Moves to the next `stop`, or to the end of the file, and counts the lines on the way.
+    mtd skipTo(stop: u8)
+    {
+        const BlockBytes = 32_u64
+        while .bytes.count - .offset >= BlockBytes
+        {
+            let block = Simd.loadWide(.bytes.buffer + .offset)
+            let stops = Simd.bitmask(block == Simd.splatWide(stop))
+            let lines = Simd.bitmask(block == Simd.splatWide('\n'_u8))
+            if stops
+            {
+                let distance = Math.trailingZeros(stops)
+                .line   += Math.countOnes(lines & ((1_u32 << distance) - 1))
+                .offset += distance
+                return
+            }
+
+            .line   += Math.countOnes(lines)
+            .offset += BlockBytes
+        }
+
+        while .offset < .bytes.count and .bytes[.offset] != stop
+        {
+            if .bytes[.offset] == '\n'
+            {
+                .line += 1
+            }
+
+            .offset += 1
+        }
+    }
+
     // Reads elements up to the end of the file, or the brace that closes `parent`.
     mtd readChildren(parent, depth: u32) fail
     {
@@ -230,15 +262,7 @@ private impl AsciiReader
         {
             .offset += 1
             let start = .offset
-            while .offset < .bytes.count and .bytes[.offset] != '"'
-            {
-                if .bytes[.offset] == '\n'
-                {
-                    .line += 1
-                }
-
-                .offset += 1
-            }
+            .skipTo('"')
 
             if .offset == .bytes.count
             {
@@ -311,15 +335,7 @@ private impl AsciiReader
         }
 
         let first = .offset
-        while .offset < .bytes.count and .bytes[.offset] != '}'
-        {
-            if .bytes[.offset] == '\n'
-            {
-                .line += 1
-            }
-
-            .offset += 1
-        }
+        .skipTo('}')
 
         if .offset == .bytes.count
         {

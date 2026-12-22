@@ -33,75 +33,151 @@ func buildInverseFactors()->[254] f32
 const InverseFactors: [254] f32 = #run buildInverseFactors()
 const Root2 = 1.41421356237_f32
 
-// Transforms four columns at a time. `N` is a power of two up to 256.
-func inverseColumns!{N: u32}(source: [*] const f32, sourceStride: u32, target: [*] f32, targetStride: u32)
+// Transforms four or eight columns at a time. `N` is a power of two up to 256.
+func inverseColumns!{N: u32, V}(source: [*] const f32, sourceStride: u32, target: [*] f32, targetStride: u32)
 {
+    const Lanes = cast(u32, #sizeof(V) / #sizeof(f32))
+
+    #[Swag.Inline]
+    func load(from: [*] const f32)->V => cast([*] const V, from)[0]
+
+    #[Swag.Inline]
+    func store(into: [*] f32, value: V) { cast([*] V, into)[0] = value; }
+
     #static switch N
     {
     case 1:
-        Simd.store(target, Simd.load(source))
+        store(target, load(source))
 
     case 2:
-        let a = Simd.load(source)
-        let b = Simd.load(source + sourceStride)
-        Simd.store(target, a + b)
-        Simd.store(target + targetStride, a - b)
+        let a = load(source)
+        let b = load(source + sourceStride)
+        store(target, a + b)
+        store(target + targetStride, a - b)
+
+    case 4:
+
+        // The two halves of length two are expanded in place, which keeps them in registers.
+        let first  = load(source)
+        let second = load(source + sourceStride)
+        let third  = load(source + 2 * sourceStride)
+        let fourth = load(source + 3 * sourceStride)
+        let start  = second * Root2
+        let rest   = fourth + second
+        let a      = first + third
+        let b      = first - third
+        let c      = (start + rest) * InverseFactors[0]
+        let d      = (start - rest) * InverseFactors[1]
+        store(target, a + c)
+        store(target + targetStride, b + d)
+        store(target + 2 * targetStride, b - d)
+        store(target + 3 * targetStride, a - c)
 
     default:
         const Half = N / 2
-        var work: [N * 4] f32
+        var work: [N * Lanes] f32
         let even = work.buffer
-        let odd  = even + Half * 4
+        let odd  = even + Half * Lanes
         for i in Half
         {
-            Simd.store(even + i * 4, Simd.load(source + 2 * i * sourceStride))
+            store(even + i * Lanes, load(source + 2 * i * sourceStride))
         }
 
-        var previous = Simd.load(source + sourceStride)
-        Simd.store(odd, previous * Simd.splat(Root2))
+        var previous = load(source + sourceStride)
+        store(odd, previous * Root2)
         for i in 1 until Half
         {
-            let value = Simd.load(source + (2 * i + 1) * sourceStride)
-            Simd.store(odd + i * 4, value + previous)
+            let value = load(source + (2 * i + 1) * sourceStride)
+            store(odd + i * Lanes, value + previous)
             previous = value
         }
 
-        inverseColumns!{Half}(even, 4, even, 4)
-        inverseColumns!{Half}(odd, 4, odd, 4)
+        inverseColumns!{Half, V}(even, Lanes, even, Lanes)
+        inverseColumns!{Half, V}(odd, Lanes, odd, Lanes)
         for i in Half
         {
-            let a = Simd.load(even + i * 4)
-            let b = Simd.load(odd + i * 4) * Simd.splat(InverseFactors[Half - 2 + i])
-            Simd.store(target + i * targetStride, a + b)
-            Simd.store(target + (N - 1 - i) * targetStride, a - b)
+            let a = load(even + i * Lanes)
+            let b = load(odd + i * Lanes) * InverseFactors[Half - 2 + i]
+            store(target + i * targetStride, a + b)
+            store(target + (N - 1 - i) * targetStride, a - b)
         }
     }
 }
 
+// Every width is a power of two from four to 256.
 func inverseLines(length, width: u32, source: [*] const f32, sourceStride: u32, target: [*] f32, targetStride: u32)
 {
-    var x: u32
-    while x < width
+    func run!{V}(length, width: u32, source: [*] const f32, sourceStride: u32, target: [*] f32, targetStride: u32)
     {
-        let from   = source + x
-        let output = target + x
-        switch length
+        const Lanes = cast(u32, #sizeof(V) / #sizeof(f32))
+        var x: u32
+        while x < width
         {
-        case 4:   inverseColumns!{4}(from, sourceStride, output, targetStride)
-        case 8:   inverseColumns!{8}(from, sourceStride, output, targetStride)
-        case 16:  inverseColumns!{16}(from, sourceStride, output, targetStride)
-        case 32:  inverseColumns!{32}(from, sourceStride, output, targetStride)
-        case 64:  inverseColumns!{64}(from, sourceStride, output, targetStride)
-        case 128: inverseColumns!{128}(from, sourceStride, output, targetStride)
-        default:  inverseColumns!{256}(from, sourceStride, output, targetStride)
-        }
+            let from   = source + x
+            let output = target + x
+            switch length
+            {
+            case 4:   inverseColumns!{4, V}(from, sourceStride, output, targetStride)
+            case 8:   inverseColumns!{8, V}(from, sourceStride, output, targetStride)
+            case 16:  inverseColumns!{16, V}(from, sourceStride, output, targetStride)
+            case 32:  inverseColumns!{32, V}(from, sourceStride, output, targetStride)
+            case 64:  inverseColumns!{64, V}(from, sourceStride, output, targetStride)
+            case 128: inverseColumns!{128, V}(from, sourceStride, output, targetStride)
+            default:  inverseColumns!{256, V}(from, sourceStride, output, targetStride)
+            }
 
-        x += 4
+            x += Lanes
+        }
+    }
+
+    if width >= 8
+    {
+        run!{F32x8}(length, width, source, sourceStride, target, targetStride)
+    }
+    else
+    {
+        run!{F32x4}(length, width, source, sourceStride, target, targetStride)
     }
 }
 
 // Transposes a dense matrix whose sides are multiples of four.
 func transpose(source: [*] const f32, rows, columns: u32, target: [*] f32)
+{
+    if rows & 7 or columns & 7
+    {
+        transposeSmall(source, rows, columns, target)
+        return
+    }
+
+    let words  = cast([*] const u32, source)
+    let output = cast([*] u32, target)
+    for blockY in rows / 8
+    {
+        for column in columns / 4
+        {
+            // Each half of a vector transposes four rows of four columns.
+            let x     = column * 4
+            let y     = blockY * 8
+            let first = words + y * columns + x
+            let last  = first + 4 * columns
+            let row0  = join(Simd.load(first), Simd.load(last))
+            let row1  = join(Simd.load(first + columns), Simd.load(last + columns))
+            let row2  = join(Simd.load(first + 2 * columns), Simd.load(last + 2 * columns))
+            let row3  = join(Simd.load(first + 3 * columns), Simd.load(last + 3 * columns))
+            let pair0 = cast #bit(U64x4, interleaveLow(row0, row1))
+            let pair1 = cast #bit(U64x4, interleaveLow(row2, row3))
+            let pair2 = cast #bit(U64x4, interleaveHigh(row0, row1))
+            let pair3 = cast #bit(U64x4, interleaveHigh(row2, row3))
+            let into  = output + x * rows + y
+            Simd.store(into, cast #bit(U32x8, interleaveLow(pair0, pair1)))
+            Simd.store(into + rows, cast #bit(U32x8, interleaveHigh(pair0, pair1)))
+            Simd.store(into + 2 * rows, cast #bit(U32x8, interleaveLow(pair2, pair3)))
+            Simd.store(into + 3 * rows, cast #bit(U32x8, interleaveHigh(pair2, pair3)))
+        }
+    }
+}
+
+func transposeSmall(source: [*] const f32, rows, columns: u32, target: [*] f32)
 {
     var y: u32
     while y < rows

@@ -80,6 +80,11 @@ constexpr bool microRegSpanContains(const MicroRegSpan regs, const MicroReg reg)
     return false;
 }
 
+// Physical registers a direct call writes, one MicroPassHelpers::MicroPhysLiveness bit each.
+// Every bit set stands for the convention's whole transient set, which is what a call writes
+// unless its target's final code proved less (see SymbolFunction::resolveCallClobbers).
+inline constexpr uint64_t K_CALL_CLOBBERS_ALL = ~0ull;
+
 SWC_END_NAMESPACE();
 
 template<>

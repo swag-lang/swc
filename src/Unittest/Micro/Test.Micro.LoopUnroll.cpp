@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Micro/MicroOperands.h"
 
 #if SWC_HAS_UNITTEST
 
@@ -1214,15 +1215,8 @@ SWC_TEST_BEGIN(LoopUnroll_NewlineScanVectorizesExactShapeAndKeepsScalarFallback)
         builder.emitCmpRegReg(counter, bound, MicroOpBits::B64);
         builder.emitJumpToLabel(boundCond, MicroOpBits::B32, exit);
         builder.emitCmpRegImm(temp, ApInt(0, 8), MicroOpBits::B8);
-        const MicroInstrRef oldCompare        = builder.instructions().lastInstructionRef();
-        MicroInstrOperand   indexedCompare[7] = {};
-        indexedCompare[0].reg                 = byteBase;
-        indexedCompare[1].reg                 = byteIndex;
-        indexedCompare[2].opBits              = MicroOpBits::B8;
-        indexedCompare[3].opBits              = MicroOpBits::B64;
-        indexedCompare[4].valueU64            = scale;
-        indexedCompare[5].valueU64            = 0;
-        indexedCompare[6].setImmediateValue(ApInt(byteValue, 8));
+        const MicroInstrRef oldCompare     = builder.instructions().lastInstructionRef();
+        const auto          indexedCompare = MicroOperands::amcImm(byteBase, byteIndex, MicroOpBits::B8, MicroOpBits::B64, scale, 0, ApInt(byteValue, 8));
         builder.instructions().insertDerivedBefore(builder.operands(), oldCompare, MicroInstrOpcode::CmpAmcImm, indexedCompare);
         builder.instructions().erase(oldCompare);
         builder.emitJumpToLabel(byteCond, MicroOpBits::B32, exit);

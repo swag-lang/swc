@@ -3,6 +3,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
@@ -429,10 +430,7 @@ namespace PostRaPeephole
                 if (redundantReload ? !ctx.claimAll({refs[sourceIndex], candidateRef, reloadRef}) : !ctx.claimAll({refs[sourceIndex], candidateRef}))
                     continue;
 
-                MicroInstrOperand copy[3] = {};
-                copy[0].reg               = load[0].reg;
-                copy[1].reg               = sourceOps[0].reg;
-                copy[2].opBits            = MicroOpBits::B64;
+                const auto copy = MicroOperands::regReg(load[0].reg, sourceOps[0].reg, MicroOpBits::B64);
                 ctx.emitRewrite(candidateRef, MicroInstrOpcode::LoadRegReg, copy);
                 if (redundantReload)
                     ctx.emitErase(reloadRef);
@@ -805,7 +803,7 @@ namespace PostRaPeephole
             return false;
         const auto*    ops    = call->ops(*ctx.operands);
         const uint32_t narrow = ops[2].valueU32 >> MicroInstr::K_CALL_SYSTEM_V_NARROW_INT_ARG_SHIFT;
-        if (!narrow || ops[3].valueU64 != MicroInstr::K_CALL_CLOBBERS_ALL)
+        if (!narrow || ops[3].valueU64 != K_CALL_CLOBBERS_ALL)
             return false;
         const auto args = CallConv::get(ops[0].callConv).intArgRegs;
         for (uint32_t lane = 0; lane < args.size(); ++lane)
@@ -1220,11 +1218,7 @@ namespace PostRaPeephole
             if (ops[2][2].opBits != bits || ops[3][0].cpuCond != MicroCond::BelowOrEqual || (!isMin && !isMax))
                 return false;
 
-            std::array<MicroInstrOperand, 4> minMax = {};
-            minMax[0].reg                           = ctx.floatReturn;
-            minMax[1].reg                           = falseSrc;
-            minMax[2].opBits                        = bits;
-            minMax[3].microOp                       = isMin ? MicroOp::FloatMin : MicroOp::FloatMax;
+            const auto minMax = MicroOperands::regRegOp(ctx.floatReturn, falseSrc, bits, isMin ? MicroOp::FloatMin : MicroOp::FloatMax);
             if (!ctx.claimAll({refs[0], refs[1], refs[2], refs[3], refs[4], refs[6], refs[8]}))
                 return false;
             ctx.emitRewrite(refs[0], MicroInstrOpcode::OpBinaryRegReg, minMax);

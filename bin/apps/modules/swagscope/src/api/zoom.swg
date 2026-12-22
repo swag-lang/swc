@@ -14,7 +14,7 @@ const ZoomStep = 25_u32
 // The button stands flush against the end of the line, like the last cell of any row.
 const ZoomButtonWidth   = 52.0
 const ZoomButtonPadding = 4.0
-const ZoomSlotWidth     = ZoomButtonWidth + 4.0
+const ZoomSlotWidth     = ZoomButtonWidth + 2.0
 
 // Returns the label of a zoom level, as the information bar shows it.
 func zoomText(percent: u32)->String => Format.toString("% %", percent, "%")
@@ -32,7 +32,7 @@ func zoomOut(percent: u32)->u32 => percent > MinZoom + ZoomStep ? percent - Zoom
 // the level in use, `100 %` until the viewer sets one. The caller connects what pressing it does.
 func createZoomButton(info: *Wnd, id, toolTip: string, width = ZoomButtonWidth)->*IconButton
 {
-    let button = IconButton.create(info, {}, Math.Rectangle{0, 0, width, 32}, id)
+    let button = IconButton.create(info, {}, Math.Rectangle{0, 0, width, ReadingCellSize}, id)
     configureZoomButton(button, toolTip)
     return button
 }
@@ -45,7 +45,7 @@ func configureZoomButton(button: *IconButton, toolTip: string, percent = 100_u32
         .dockStyle   = .Right
         .maxSize.y   = ReadingCellSize
         .margin      = {button.themeMetrics().action_Gap, 0, 0, 0}
-        .padding     = {ZoomButtonPadding, .themeMetrics().btnIcon_Padding, ZoomButtonPadding, .themeMetrics().btnIcon_Padding}
+        .padding     = {ZoomButtonPadding, .themeMetrics().action_Padding, ZoomButtonPadding, .themeMetrics().action_Padding}
         .focusPolicy = .Tab
         .wndFlags    |= .ActivatesOnKey | .FocusRing
         .toolTip     = toolTip

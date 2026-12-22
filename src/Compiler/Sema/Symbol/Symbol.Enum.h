@@ -1,5 +1,6 @@
 #pragma once
 #include "Compiler/Sema/Constant/ConstantValue.h"
+#include "Compiler/Sema/Core/AttributeList.h"
 #include "Compiler/Sema/Symbol/SymbolMap.h"
 #include "Compiler/Sema/Type/TypeManager.h"
 #include "Support/Core/Flags.h"

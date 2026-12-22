@@ -130,14 +130,13 @@ impl BitInput
 
 internal func groupLanes(pixels, groups: u64)->u32
 {
-    let allocator = Swag.getContext().allocator
-    let standard: typeinfo = Swag.Allocator
-    if pixels < 256 * 256 or not allocator or Swag.kindOf(allocator) != standard
+    if pixels < 256 * 256 or not Memory.workerAllocator()
     {
         return 1
     }
 
-    return Math.max(1_u32, Math.min(Swag.workerCount(), 4_u32, cast(u32, groups)))
+    // The calling thread runs the first lane. The limit bounds the scratch buffers of the lanes.
+    return Math.max(1_u32, Math.min(Swag.workerCount() + 1, 16_u32, cast(u32, groups)))
 }
 
 // Runs a step once per lane. Lanes must write to disjoint memory.

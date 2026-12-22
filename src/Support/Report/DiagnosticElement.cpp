@@ -1,8 +1,8 @@
 #include "pch.h"
-#include "DiagnosticElement.h"
+#include "Support/Report/DiagnosticElement.h"
 #include "Compiler/Lexer/SourceView.h"
-#include "Diagnostic.h"
 #include "Support/Core/Utf8Helper.h"
+#include "Support/Report/Diagnostic.h"
 
 SWC_BEGIN_NAMESPACE();
 

@@ -207,6 +207,19 @@ impl Renderer
         .prepareHardwareProbes = false
         if RayScene.isSupported(.device)
         {
+            // Every traced view measures its proxies against the same scene, whatever their order.
+            // Auto may be selected after upload. Keep the scene fit even when
+            // the uploaded view starts with a fixed spacing.
+            for index in viewSettings.count + 1 where probesSupported
+            {
+                let settings = index == viewSettings.count ? .settings : viewSettings[index]
+                if settings.globalIllumination.enabled
+                {
+                    .probeSceneBounds = scene.placedBounds(meshBoxes.toSlice())
+                    break
+                }
+            }
+
             for index in viewSettings.count + 1
             {
                 let settings   = index == viewSettings.count ? .settings : viewSettings[index]
@@ -223,15 +236,7 @@ impl Renderer
                 if tracedLighting or usesProbes
                 {
                     let probes = settings.globalIllumination
-
-                    // Auto may be selected after upload. Keep the scene fit even when
-                    // the uploaded view starts with a fixed spacing.
-                    if usesProbes and .probeSceneBounds.isEmpty()
-                    {
-                        .probeSceneBounds = scene.placedBounds(meshBoxes.toSlice())
-                    }
-
-                    let bound = Math.max(probes.proxyError, 0) * sceneProbeSpacing(probes, .probeSceneBounds)
+                    let bound  = Math.max(probes.proxyError, 0) * sceneProbeSpacing(probes, .probeSceneBounds)
                     proxyBound = proxyBound < 0 ? bound : Math.min(proxyBound, bound)
                 }
             }
@@ -316,17 +321,7 @@ impl Renderer
         // Resident geometry already has its final vertex layout.
         for index in .primitives.count where .primitives[index].indexCount
         {
-            let gpu      = ref .primitives[index]
-            let deformed = .deformation.deforms(cast(u32, index))
-            if .materials[gpu.material].transparent
-            {
-                discard try .pipelineFor(gpu, .Transparent, false, deformed)
-            }
-            else
-            {
-                discard try .pipelineFor(gpu, .Depth, false, deformed)
-                discard try .pipelineFor(gpu, .Opaque, false, deformed)
-            }
+            try .prepareMaterialPipeline(cast(u32, index))
         }
 
         // An animated surface can cast an opaque shadow at one time and filter light at another.
@@ -734,6 +729,7 @@ internal impl Renderer
 
         // Only the default material remains: a world draws nothing it does not know.
         .animatedMaterials.clear()
+        .variant = NoVariant
         .materialRevision = 0
         .materials.clear()
         .materialTable.clear()
@@ -882,7 +878,7 @@ private impl Renderer
 
                 // Only the textures that were uploaded are read: the shader key lists them.
                 mask |= 1 << cast(u32, slot)
-                result.maps[slot].texture = color ? .colorEntries[image].index : .dataEntries[image].index
+                result.maps[slot].texture = .slotEntry(color ? .colorEntries[image] : .dataEntries[image], slot)
                 result.maps[slot].sampler = .defaultEntry.index
                 let sampler = scene.textures[reference.texture].sampler
                 if sampler < scene.samplers.count

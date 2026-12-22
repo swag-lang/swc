@@ -37,12 +37,12 @@ internal struct Neighbors
 }
 
 #[Swag.Inline]
-func gradient(n: Neighbors)->s32
+func gradient(n: *const Neighbors)->s32
 {
     return Math.clamp(n.left + n.top - n.diagonal, Math.min(n.left, n.top), Math.max(n.left, n.top))
 }
 
-internal func predict(n: Neighbors, mode: u32)->s32
+internal func predict(n: *const Neighbors, mode: u32)->s32
 {
     switch mode
     {
@@ -188,7 +188,7 @@ func readWeightedContexts(input: *BitInput, plan: *const ResidualPlan, run: *Res
             let ahead  = y and x + 1 < width ? previous[x + 1] : top
             let above  = useAbove and y > 1 ? (previous - width)[x] : top
             let nearby = Neighbors{left: left, top: top, diagonal: y ? diagonal : left, ahead: ahead, above: above}
-            let guess  = try state.predict(weights, nearby, x, width, ref error)
+            let guess  = try state.predict(weights, ref nearby, x, width, ref error)
             var context: u32
             if error >= Low and error < Low + cast(s32, Size)
             {
@@ -223,27 +223,30 @@ internal func readPlane(input: *BitInput, plan: *const ResidualPlan, run: *Resid
     var properties: [PropertyCount] s32
     properties[0] = cast(s32, channel)
     properties[1] = cast(s32, groupIndex)
-    if plan.simpleGradient and
-       not plan.coding.lzSymbol and
-       (plan.propertyMask & ~3_u64) == (1_u64 << 9) and
-       width * height >= 4096
-    {
-        try readGradientContexts(input, plan, run, samples, width, height, ref properties)
-        return
-    }
 
-    if plan.simpleWeighted and
-       not plan.coding.lzSymbol and
-       (plan.propertyMask & ~3_u64) == (1_u64 << 15) and
-       width * height >= 4096
+    // A small plane may see a large shared tree. Preparing it must not cost more than reading the samples.
+    let area     = cast(u64, width) * height
+    let flattens = plan.nodes.count <= area
+    let tree     = flattens ? plan.flatten(properties[0], properties[1]) :
+                   PlaneTree{spatial: plan.spatial, weighted: plan.weighted, references: plan.references}
+    if tree.spatial and not plan.coding.lzSymbol and area >= 4096
     {
-        try readWeightedContexts(input, plan, run, samples, width, height, weights, ref properties)
-        return
+        if tree.simpleGradient
+        {
+            try readGradientContexts(input, plan, run, samples, width, height, ref properties)
+            return
+        }
+
+        if tree.simpleWeighted
+        {
+            try readWeightedContexts(input, plan, run, samples, width, height, weights, ref properties)
+            return
+        }
     }
 
     let defaultNode = predictionFor(plan, ref properties)
-    if not plan.spatial and
-       not plan.weighted and
+    if not tree.spatial and
+       not tree.weighted and
        defaultNode.predictor == 5 and
        not defaultNode.offset and
        defaultNode.multiplier == 1
@@ -263,19 +266,36 @@ internal func readPlane(input: *BitInput, plan: *const ResidualPlan, run: *Resid
         return
     }
 
+    if tree.weighted
+    {
+        try readTreePlane!{true}(input, plan, ref tree, run, samples, width, height, capacity, weights, references, ref properties)
+    }
+    else
+    {
+        try readTreePlane!{false}(input, plan, ref tree, run, samples, width, height, capacity, weights, references, ref properties)
+    }
+}
+
+// Reads a plane whose prediction depends on the neighborhood of each sample.
+func readTreePlane!{Weighted: bool}(input: *BitInput, plan: *const ResidualPlan, tree: *const PlaneTree, run: *ResidualRun, samples: [..] s32, width, height, capacity: u32, weights: *const Weights, references: *const ReferencePlanes, properties: *[PropertyCount] s32) fail
+{
     var state: WeightedRows
-    if plan.weighted
+    #static if Weighted
     {
         state.reset(width)
     }
 
+    let nodes  = plan.nodes.storage()
+    let flat   = tree.nodes.storage()
+    let single = predictionFor(plan, properties)
     let pixels = samples.buffer
+    let values = (deref properties).buffer
     for y in height
     {
         let row      = pixels + y * width
         let previous = y ? row - width : row
-        properties[2] = cast(s32, y)
-        properties[9] = 0
+        values[2] = cast(s32, y)
+        values[9] = 0
         for x in width
         {
             let left         = x ? row[x - 1] : (y ? previous[x] : 0_s32)
@@ -286,23 +306,28 @@ internal func readPlane(input: *BitInput, plan: *const ResidualPlan, run: *Resid
             let nextAhead    = x + 2 < width and y ? previous[x + 2] : ahead
             let above        = y > 1 ? (previous - width)[x] : top
             let neighborhood = Neighbors{left, top, diagonal, ahead, behind, nextAhead, above}
-            let weighted     = plan.weighted ? try state.predict(weights, neighborhood, x, width, ref properties[15]) : 0_s32
-            var node         = defaultNode
-            if plan.spatial
+            var weighted: s32
+            #static if Weighted
             {
-                properties[3]  = cast(s32, x)
-                properties[4]  = Math.abs(top)
-                properties[5]  = Math.abs(left)
-                properties[6]  = top
-                properties[7]  = left
-                properties[8]  = left - properties[9]
-                properties[9]  = left + top - diagonal
-                properties[10] = left - diagonal
-                properties[11] = diagonal - top
-                properties[12] = top - ahead
-                properties[13] = top - above
-                properties[14] = left - behind
-                for c in plan.references
+                weighted = try state.predict(weights, ref neighborhood, x, width, ref values[15])
+            }
+
+            var node: *const PredictionNode = single
+            if tree.spatial
+            {
+                values[3]  = cast(s32, x)
+                values[4]  = Math.abs(top)
+                values[5]  = Math.abs(left)
+                values[6]  = top
+                values[7]  = left
+                values[8]  = left - values[9]
+                values[9]  = left + top - diagonal
+                values[10] = left - diagonal
+                values[11] = diagonal - top
+                values[12] = top - ahead
+                values[13] = top - above
+                values[14] = left - behind
+                for c in tree.references
                 {
                     let reference = (deref references)[c]
                     if reference
@@ -314,18 +339,18 @@ internal func readPlane(input: *BitInput, plan: *const ResidualPlan, run: *Resid
                         let north     = y ? reference[position - width] : west
                         let northWest = x and y ? reference[position - width - 1] : west
                         let delta     = residual(value, west, north, northWest)
-                        properties[offset]     = Math.abs(value)
-                        properties[offset + 1] = value
-                        properties[offset + 2] = Math.abs(delta)
-                        properties[offset + 3] = delta
+                        values[offset]     = Math.abs(value)
+                        values[offset + 1] = value
+                        values[offset + 2] = Math.abs(delta)
+                        values[offset + 3] = delta
                     }
                 }
 
-                node = predictionFor(plan, ref properties)
+                node = tree.nodes.count ? nodes + predictionIn(flat, properties) : predictionFor(plan, properties)
             }
 
             let delta  = try run.read(input, ref plan.coding, node.context, capacity)
-            let guess  = node.predictor == 6 ? weighted : predict(neighborhood, node.predictor)
+            let guess  = node.predictor == 6 ? weighted : predict(ref neighborhood, node.predictor)
             let sample = cast(s64, guess) + node.offset + cast(s64, delta) * node.multiplier
             if sample < -0x100000 or sample > 0x100000
             {
@@ -333,13 +358,13 @@ internal func readPlane(input: *BitInput, plan: *const ResidualPlan, run: *Resid
             }
 
             row[x] = cast(s32, sample)
-            if plan.weighted
+            #static if Weighted
             {
                 state.accept(x, row[x])
             }
         }
 
-        if plan.weighted
+        #static if Weighted
         {
             state.next()
         }

@@ -14,9 +14,23 @@ private struct EntropyFragment
 
 impl Encoder
 {
-    private mtd writeEntropyFragment!{HalfHeight: bool}(first, end: u32, result: *EntropyFragment)
+    #[Swag.Inline]
+    private mtd writeFragmentRows!{Units: ScanUnits}(first, end, left: u32, dcy, dccb, dccr: *s16)
     {
-        const McuHeight = HalfHeight ? 16_u32 : 8_u32
+        #static if Units == .Gray or Units == .Full
+        {
+            .encodeUnitRows!{Units, true}(first, end, left, dcy, dccb, dccr)
+        }
+        else
+        {
+            .encodeSubsampledRows!{Units == .Quarter, false, true}(first, end, left, dcy, dccb, dccr)
+        }
+    }
+
+    private mtd writeEntropyFragment!{Units: ScanUnits}(first, end: u32, result: *EntropyFragment)
+    {
+        const UnitWidth  = Units == .Gray or Units == .Full ? 8_u32 : 16_u32
+        const UnitHeight = Units == .Quarter ? 16_u32 : 8_u32
         .stream    = ref result.bytes
         .outCount  = 0
         .bitBuffer = 0
@@ -24,42 +38,31 @@ impl Encoder
         var dcy, dccb, dccr: s16
         if first
         {
-            // Recreate the three DC predictors at the end of the preceding MCU row.
-            let width   = cast(u32, .imageX)
-            let x       = (width - 1) & ~15_u32
-            let y       = first - McuHeight
-            let pixels  = unwrap .pixels
-            let source  = pixels + (cast(u32, .imageY) - 1 - y) * .stride + cast(u64, x) * .pixelSize
-            let columns = width - x
-            var cb, cr: [64] s16
-            if columns == 16
-            {
-                .writeMcu!{HalfHeight, true, false, true}(source, 16, McuHeight, cb, cr, ref dcy, ref dccb, ref dccr)
-            }
-            else
-            {
-                .writeMcu!{HalfHeight, false, false, true}(source, columns, McuHeight, cb, cr, ref dcy, ref dccb, ref dccr)
-            }
+            // Recreate the DC predictors at the end of the preceding row of units.
+            let last = (cast(u32, .imageX) - 1) & ~(UnitWidth - 1)
+            .writeFragmentRows!{Units}(first - UnitHeight, first, last, ref dcy, ref dccb, ref dccr)
 
-            // One MCU emits less than the staging buffer size, so no bytes have escaped.
+            // One unit emits less than the staging buffer size, so no bytes have escaped.
             .outCount  = 0
             .bitBuffer = 0
             .bitCount  = 0
         }
 
-        .encodeSubsampledRows!{HalfHeight, false, true}(first, end, ref dcy, ref dccb, ref dccr)
+        .writeFragmentRows!{Units}(first, end, 0, ref dcy, ref dccb, ref dccr)
         .flushEntropyBytes!{true}()
         .flushStaged()
         result.tailBits = .bitCount
         result.tail     = cast(u32, (.bitBuffer & ((1_u64 << .bitCount) - 1)))
     }
 
-    mtd tryEncodeSubsampledFragments!{HalfHeight: bool}()->bool
+    // Encodes the scan on several workers, or returns false without writing anything.
+    mtd tryEncodeFragments!{Units: ScanUnits}()->bool
     {
-        const McuHeight    = HalfHeight ? 16_u32 : 8_u32
-        const BlocksPerMcu = HalfHeight ? 6_u64 : 4_u64
-        const MaxWorkers   = 4_u32
-        const ScratchBytes = 8_u64 * 1024 * 1024
+        const UnitWidth     = Units == .Gray or Units == .Full ? 8_u64 : 16_u64
+        const UnitHeight    = Units == .Quarter ? 16_u32 : 8_u32
+        const BlocksPerUnit = Units == .Gray ? 1_u64 : Units == .Full ? 3_u64 : Units == .Half ? 4_u64 : 6_u64
+        const MaxWorkers    = 4_u32
+        const ScratchBytes  = 8_u64 * 1024 * 1024
 
         let allocator = Memory.workerAllocator()
         if not allocator or Swag.jit()
@@ -73,13 +76,13 @@ impl Encoder
             return false
         }
 
-        let columns = (cast(u64, .imageX) + 15) / 16
+        let columns = (cast(u64, .imageX) + UnitWidth - 1) / UnitWidth
         let height  = cast(u32, .imageY)
-        let rows    = (height + McuHeight - 1) / McuHeight
+        let rows    = (height + UnitHeight - 1) / UnitHeight
 
         // The bound includes one code plus amplitude per coefficient, each up to 27 bits.
         const BytesPerBlock = 64 * 27 / 8
-        let rowsPerBatch = cast(u32, ScratchBytes / (columns * BlocksPerMcu * BytesPerBlock))
+        let rowsPerBatch = cast(u32, ScratchBytes / (columns * BlocksPerUnit * BytesPerBlock))
         if Math.min(rows, rowsPerBatch) < workers
         {
             return false
@@ -104,10 +107,10 @@ impl Encoder
                 let output = parts + index
                 output.bytes.allocator   = allocator
                 output.bytes.granularity = 65_536
-                let first        = (start + cast(u32, (index * count / fragmentCount))) * McuHeight
-                let end          = Math.min(height, (start + cast(u32, ((index + 1) * count / fragmentCount))) * McuHeight)
+                let first        = (start + cast(u32, (index * count / fragmentCount))) * UnitHeight
+                let end          = Math.min(height, (start + cast(u32, ((index + 1) * count / fragmentCount))) * UnitHeight)
                 var localEncoder = deref encoder
-                localEncoder.writeEntropyFragment!{HalfHeight}(first, end, output)
+                localEncoder.writeEntropyFragment!{Units}(first, end, output)
             }
 
             for i in fragmentCount

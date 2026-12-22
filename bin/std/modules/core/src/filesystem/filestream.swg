@@ -448,7 +448,7 @@ impl FileStream
         // A high surrogate at the very end spells a character whose second half is in the next
         // segment. Leaving it there costs two bytes and keeps every segment self-contained. When
         // the file ends in a partial unit, that high surrogate is malformed instead.
-        if unit == 2 and not (count != completeCount) and bytes.count >= 2
+        if unit == 2 and count == completeCount and bytes.count >= 2
         {
             let littleEndian = Math.make16(bytes[bytes.count - 1], bytes[bytes.count - 2])
             let lastUnit     = cast(u32, encoding == .Utf16Le ? littleEndian : Math.byteSwap(littleEndian))

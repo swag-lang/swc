@@ -5,6 +5,7 @@
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstrInfo.h"
 #include "Backend/Micro/MicroLabelHelpers.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -303,14 +304,8 @@ namespace
             lowerWrite[0].reg                             = s[0].reg;
             lowerWrite[1].reg                             = s[2].reg;
             lowerWrite[2].opBits                          = s[4].opBits;
-            MicroInstrOperand test[3]                     = {};
-            test[0].reg                                   = right;
-            test[1].opBits                                = MicroOpBits::B64;
-            test[2].setImmediateValue(ApInt(*seed, 64));
-            MicroInstrOperand stop[3] = {};
-            stop[0].cpuCond           = leaveCond;
-            stop[1].opBits            = MicroOpBits::B32;
-            stop[2].valueU64          = exitId;
+            auto test                                     = MicroOperands::regImm(right, MicroOpBits::B64, ApInt(*seed, 64));
+            auto stop                                     = MicroOperands::jump(leaveCond, MicroOpBits::B32, exitId);
             storage.insertDerivedBefore(operands, before, MicroInstrOpcode::CmpRegImm, test);
             storage.insertDerivedBefore(operands, before, MicroInstrOpcode::JumpCond, stop);
             for (uint64_t lane = 0; lane < factor; ++lane)
@@ -328,16 +323,12 @@ namespace
                 storage.insertDerivedBefore(operands, before, MicroInstrOpcode::CmpRegImm, test);
                 storage.insertDerivedBefore(operands, before, MicroInstrOpcode::JumpCond, stop);
             }
-            MicroInstrOperand resume[3] = {};
-            resume[0].reg               = left;
-            resume[1].opBits            = MicroOpBits::B64;
-            resume[2].setImmediateValue(ApInt(*seed + factor, 64));
+            const auto resume = MicroOperands::regImm(left, MicroOpBits::B64, ApInt(*seed + factor, 64));
             storage.insertDerivedBefore(operands, before, MicroInstrOpcode::LoadRegImm, resume);
             stop[0].cpuCond  = MicroCond::Unconditional;
             stop[2].valueU64 = bodyId;
             storage.insertDerivedBefore(operands, before, MicroInstrOpcode::JumpCond, stop);
-            MicroInstrOperand label[1] = {};
-            label[0].valueU64          = bodyId;
+            const auto label = MicroOperands::value(bodyId);
             storage.insertDerivedBefore(operands, order[at + 3], MicroInstrOpcode::Label, label);
             storage.insertDerivedBefore(operands, order[at + 9], MicroInstrOpcode::CmpRegReg, scalarBounds);
             auto* backOps       = storage.ptr(order[at + 9])->ops(operands);
@@ -492,27 +483,16 @@ namespace
                 std::copy_n(a, 7, byteLoad.begin());
             storage.insertDerivedBefore(operands, before, MicroInstrOpcode::CmpRegReg, bounds);
             storage.insertDerivedBefore(operands, before, MicroInstrOpcode::JumpCond, boundsExit);
-            MicroInstrOperand label[1] = {};
-            label[0].valueU64          = fastId;
+            auto label = MicroOperands::value(fastId);
             if (reuseLoad)
                 storage.insertDerivedBefore(operands, before, MicroInstrOpcode::Label, label);
-            MicroInstrOperand copy[3] = {};
-            copy[0].reg               = scratch;
-            copy[1].reg               = limit;
-            copy[2].opBits            = MicroOpBits::B64;
+            const auto copy = MicroOperands::regReg(scratch, limit, MicroOpBits::B64);
             storage.insertDerivedBefore(operands, before, MicroInstrOpcode::LoadRegReg, copy);
             // With index < limit, the unsigned distance is exact even when signed
             // endpoints straddle zero. A complete group cannot wrap the index.
-            MicroInstrOperand distance[4] = {};
-            distance[0].reg               = scratch;
-            distance[1].reg               = index;
-            distance[2].opBits            = MicroOpBits::B64;
-            distance[3].microOp           = MicroOp::Subtract;
+            const auto distance = MicroOperands::regRegOp(scratch, index, MicroOpBits::B64, MicroOp::Subtract);
             storage.insertDerivedBefore(operands, before, MicroInstrOpcode::OpBinaryRegReg, distance);
-            MicroInstrOperand minimum[3] = {};
-            minimum[0].reg               = scratch;
-            minimum[1].opBits            = MicroOpBits::B64;
-            minimum[2].setImmediateValue(ApInt(factor, 64));
+            const auto minimum = MicroOperands::regImm(scratch, MicroOpBits::B64, ApInt(factor, 64));
             storage.insertDerivedBefore(operands, before, MicroInstrOpcode::CmpRegImm, minimum);
             MicroInstrOperand tail[3] = {boundsExit[0], boundsExit[1], boundsExit[2]};
             tail[0].cpuCond           = MicroCond::Below;
@@ -521,11 +501,7 @@ namespace
             if (!reuseLoad)
             {
                 storage.insertDerivedBefore(operands, before, MicroInstrOpcode::LoadRegReg, copy);
-                MicroInstrOperand limitAdjust[4] = {};
-                limitAdjust[0].reg               = scratch;
-                limitAdjust[1].opBits            = MicroOpBits::B64;
-                limitAdjust[2].microOp           = MicroOp::Subtract;
-                limitAdjust[3].setImmediateValue(ApInt(factor - 1, 64));
+                const auto limitAdjust = MicroOperands::regOpImm(scratch, MicroOpBits::B64, MicroOp::Subtract, ApInt(factor - 1, 64));
                 storage.insertDerivedBefore(operands, before, MicroInstrOpcode::OpBinaryRegImm, limitAdjust);
                 storage.insertDerivedBefore(operands, before, MicroInstrOpcode::Label, label);
                 bounds[1].reg = scratch;
@@ -545,11 +521,7 @@ namespace
                 storage.insertDerivedBefore(operands, before, paired ? MicroInstrOpcode::CmpAmcReg : MicroInstrOpcode::CmpAmcImm, byteCompare);
                 storage.insertDerivedBefore(operands, before, MicroInstrOpcode::JumpCond, byteExit);
             }
-            MicroInstrOperand advance[4] = {};
-            advance[0].reg               = index;
-            advance[1].reg               = index;
-            advance[2].opBits            = MicroOpBits::B64;
-            advance[3].valueU64          = factor;
+            auto advance = MicroOperands::regMem(index, index, MicroOpBits::B64, factor);
             storage.insertDerivedBefore(operands, before, MicroInstrOpcode::LoadAddrRegMem, advance);
             tail[0].cpuCond  = MicroCond::Unconditional;
             tail[2].valueU64 = fastId;
@@ -654,9 +626,8 @@ namespace
                     const auto* past = storage.ptr(pastRef);
                     if (!tryGetLabelId(targetId, *past, past->ops(operands)))
                     {
-                        targetId = builder.createLabel().get();
-                        MicroInstrOperand label[1];
-                        label[0].valueU64 = targetId;
+                        targetId         = builder.createLabel().get();
+                        const auto label = MicroOperands::value(targetId);
                         storage.insertDerivedBefore(operands, pastRef, MicroInstrOpcode::Label, label);
                     }
                     continuations.emplace(pastRef.get(), targetId);
@@ -877,8 +848,7 @@ namespace
             }
             if (needsLabel)
             {
-                MicroInstrOperand labelOps[1];
-                labelOps[0].valueU64 = fallthrough;
+                const auto labelOps = MicroOperands::value(fallthrough);
                 storage.insertDerivedBefore(operands, order[at + 2], MicroInstrOpcode::Label, labelOps);
             }
             if (zeroTarget != fallthrough)
@@ -974,8 +944,7 @@ namespace
             const MicroInstrRef bodyRef     = order[*bodyOrdinal];
             const uint64_t      prepId      = context.builder->createLabel().get();
             MicroInstrOperand   entryOps[3] = {backOps[0], backOps[1], backOps[2]};
-            MicroInstrOperand   prepOps[1];
-            prepOps[0].valueU64 = prepId;
+            const auto          prepOps     = MicroOperands::value(prepId);
             storage.insertDerivedBefore(operands, bodyRef, MicroInstrOpcode::JumpCond, entryOps);
             storage.insertDerivedBefore(operands, bodyRef, MicroInstrOpcode::Label, prepOps);
             for (uint32_t connectorIndex = i + 2; connectorIndex < backIndex; ++connectorIndex)
@@ -1320,13 +1289,12 @@ namespace
                     updateOps[1].opBits != MicroOpBits::B64 || updateOps[3].valueU64 != 1)
                     continue;
 
-                const uint64_t    mismatchLabelId = context.builder->createLabel().get();
-                MicroInstrOperand entryJump[3]    = {backOps[0], backOps[1], backOps[2]};
-                MicroInstrOperand mismatchLabelOps[1];
-                mismatchLabelOps[0].valueU64      = mismatchLabelId;
-                MicroInstrOperand exitJump[3]     = {lessOps[0], lessOps[1], lessOps[2]};
-                MicroInstrOperand stepLabelOps[1] = {stepOps[0]};
-                MicroInstrOperand updateCopy[4]   = {updateOps[0], updateOps[1], updateOps[2], updateOps[3]};
+                const uint64_t    mismatchLabelId  = context.builder->createLabel().get();
+                MicroInstrOperand entryJump[3]     = {backOps[0], backOps[1], backOps[2]};
+                const auto        mismatchLabelOps = MicroOperands::value(mismatchLabelId);
+                MicroInstrOperand exitJump[3]      = {lessOps[0], lessOps[1], lessOps[2]};
+                MicroInstrOperand stepLabelOps[1]  = {stepOps[0]};
+                MicroInstrOperand updateCopy[4]    = {updateOps[0], updateOps[1], updateOps[2], updateOps[3]};
 
                 storage.insertDerivedBefore(operands, order[header], MicroInstrOpcode::JumpCond, entryJump);
                 storage.insertDerivedBefore(operands, order[header], MicroInstrOpcode::Label, mismatchLabelOps);
@@ -1854,8 +1822,7 @@ namespace
             const uint64_t freshLabelId = context.builder->createLabel().get();
             const uint64_t bodyLabelId  = rotation.entersBody ? rotation.bodyLabelId : freshLabelId;
 
-            MicroInstrOperand bodyLabelOps[1];
-            bodyLabelOps[0].valueU64 = freshLabelId;
+            const auto bodyLabelOps = MicroOperands::value(freshLabelId);
             storage.insertDerivedBefore(operands, rotation.bodyFirstRef, MicroInstrOpcode::Label, bodyLabelOps);
 
             // The test run is copied in order; each instruction is captured
@@ -1918,10 +1885,7 @@ namespace
             }
             else if (rotation.entersBody)
             {
-                MicroInstrOperand leave[3] = {};
-                leave[0].cpuCond           = MicroCond::Unconditional;
-                leave[1].opBits            = MicroOpBits::B32;
-                leave[2].valueU64          = freshLabelId;
+                const auto leave = MicroOperands::jump(MicroCond::Unconditional, MicroOpBits::B32, freshLabelId);
                 // The back edge can close the listing: the exit jump goes in front, then the
                 // back edge moves before it.
                 const MicroInstrRef leaveRef = storage.insertDerivedBefore(operands, rotation.backRef, MicroInstrOpcode::JumpCond, leave);
@@ -1929,10 +1893,7 @@ namespace
             }
             else if (rotation.leavesToExit)
             {
-                MicroInstrOperand leave[3]   = {};
-                leave[0].cpuCond             = MicroCond::Unconditional;
-                leave[1].opBits              = MicroOpBits::B32;
-                leave[2].valueU64            = rotation.exitLabelId;
+                const auto          leave    = MicroOperands::jump(MicroCond::Unconditional, MicroOpBits::B32, rotation.exitLabelId);
                 const MicroInstrRef leaveRef = storage.insertDerivedBefore(operands, rotation.backRef, MicroInstrOpcode::JumpCond, leave);
                 storage.moveBefore(rotation.backRef, leaveRef);
             }

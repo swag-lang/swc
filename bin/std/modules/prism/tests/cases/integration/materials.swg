@@ -489,7 +489,7 @@ func fold(flat: bool)->Prism.Scene
     }
 
     var code = String.from("#version 450\n")
-    code += cast(string, RayScene.ShaderSource)
+    code += RayScene.ShaderSource
     code += """
         layout(local_size_x = 4) in;
         PRISM_IMAGE(rgba32f, image2D, outputImage);
@@ -576,9 +576,9 @@ func fold(flat: bool)->Prism.Scene
     }
 
     var code = String.from("#version 450\n#define TRACE_PASS_EXTRA\n#define TRACE_RESTIR_HISTORY\n")
-    code += cast(string, RayScene.ShaderSource)
+    code += RayScene.ShaderSource
     code += "\n#define main restirMain\n"
-    code += cast(string, EmissiveLighting.Shader)
+    code += EmissiveLighting.Shader
     code += """
 
         #undef main

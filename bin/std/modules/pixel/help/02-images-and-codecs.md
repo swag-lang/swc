@@ -29,9 +29,19 @@ times as long to encode, and the selected stream can decode to different pixels 
 default VP8 encoding.
 
 The TIFF decoder reads strips, tiles and separate planes in classic TIFF and BigTIFF. It accepts
-bilevel to 16-bit unsigned integers and 16-, 32- and 64-bit floating point samples, in grayscale,
+bilevel to 16-bit unsigned integers and 16-, 24-, 32- and 64-bit floating point samples, in grayscale,
 palette, RGB, CMYK, YCbCr and Lab. Blocks can use CCITT fax, LZW, PackBits, Deflate, LZMA,
-Zstandard, JPEG, JPEG 2000 or WebP compression. Signed and 32-bit integer samples are not supported.
+Zstandard, LERC, JPEG, JPEG 2000 or WebP compression. Missing samples of a LERC block become
+transparent, or not a number in a floating-point image without alpha. Signed integers and unsigned integers of 24, 32 or
+64 bits become full floats: grayscale samples, such as elevations, keep their value, and RGB and alpha
+samples are divided by their largest value.
+
+SGI LogLuv pages become linear RGB floats with Rec. 709 primaries, and LogL pages become luminance
+floats. The 4-bit ThunderScan and 2-bit NeXT grayscale compressions are read as well.
+
+FITS images and grayscale TIFF measurements often lie far outside the displayable range.
+[[Pixel.DecodeOptions.useDisplayRange]] maps them to it, leaving aside the missing value that a TIFF
+page declares, and [[Pixel.readDisplayRange]] returns the original bounds.
 The TIFF encoder writes every packed [[Pixel.PixelFormat]] at its own depth, with the first `ICC`
 metadata record. [[Pixel.Tiff.EncodeOptions]] selects no compression, PackBits, LZW or Deflate.
 
@@ -306,7 +316,7 @@ for index in reader.info.frames.count
 | TIFF | Pages in the linked directory chain of classic TIFF and BigTIFF files |
 | ICO/CUR | Every PNG or supported DIB entry; the largest entry is the representative |
 | DDS/KTX2 | Mip levels, array layers, cube faces, and volume slices in supported pixel/block formats |
-| OpenEXR | Each part's layers, views, remaining channels, and mipmap or ripmap levels, in every compression except HTJ2K |
+| OpenEXR | Each part's layers, views, remaining channels, and mipmap or ripmap levels |
 | PSD | The composite followed by nonempty raster layers; layer effects and masks are not rendered |
 | Other registered codecs | One representative image, without an additional interface requirement |
 
@@ -357,6 +367,10 @@ PNG frames. Supply one canvas image and a positive duration in milliseconds per 
 [[Pixel.Mng.AnimationOptions]] sets the loop count and PNG encoding options. Call
 [[Pixel.Mng.AnimationWriter.end]] after the final frame. To write a still MNG image,
 save with the `.mng` extension and optional [[Pixel.Png.EncodeOptions]].
+
+Use [[Pixel.Tiff.PageWriter]] to write several images to one TIFF file. Pages can differ in size,
+format and compression, and each can carry the name that [[Pixel.ImageReader]] lists. Call
+[[Pixel.Tiff.PageWriter.end]] to close the file.
 
 Use [[Pixel.Webp.AnimationWriter]] to stream full-canvas VP8L or VP8 frames
 to an animated WebP file. Supply one canvas image and a duration in milliseconds

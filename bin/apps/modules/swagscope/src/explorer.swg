@@ -335,11 +335,11 @@ impl Explorer
     const TitleFontSize    = 36_u32
     const MinTitleFontSize = 28_u32
 
-    // The header is one line: its controls are 26 high and its field 28, centred in 36. The foot
+    // The header is one line: its controls and its field are 28 high, centred in 36. The foot
     // under the listing is one quiet line, the row the reading line of a viewer cell is.
     const HeaderHeight = 36.0
-    const ControlSize  = 26.0
-    const ControlGap   = 4.0     // Air between two controls of the header line: `action_Gap`, the one gap of the chart.
+    const ControlSize  = 28.0
+    const ControlGap   = 2.0     // Air between two controls of the header line: `action_Gap`, the one gap of the chart.
     const FieldHeight  = 28.0
     const FootHeight   = ViewerReadingLine.Height
     const HeaderGap    = 8.0      // Air between two groups of the header line.
@@ -1436,9 +1436,8 @@ impl Explorer
     // Opens the window's sheet on the chosen item.
     mtd showInformation()
     {
-        .window.refreshInformation()
-        .window.infoSheet.open()
-        .window.sheetToggled(true)
+        .window.keepInformation(true)
+        .window.openInformation()
     }
 
     // Returns whether the selected filesystem item is the file now shown by the window.
@@ -1684,7 +1683,7 @@ impl Explorer
 
         for column, position in ArchiveColumnValues
         {
-            .archiveHeader.itemAt(cast(u32, position)).name = archiveColumnTitle(column)
+            .archiveHeader.itemAt(cast(u32, position)).name = archiveColumnTitle(column, .listing.showsContents())
         }
 
         .archiveHeader.invalidate()
@@ -2055,7 +2054,7 @@ impl Explorer
            not .load.started and
            not .details.started and
            .listingMatchesRequest and
-           not .listing.isContainer() and
+           not .listing.isArchive and
            not .listing.isFileStore and
            .entries.count
         {
@@ -2121,7 +2120,7 @@ impl Explorer
         return Format.toString("%/%", path, .folder)
     }
 
-    mtd nativeArchivePath()->string => .listing.isContainer() ? .sourceArchivePath(.listing.path) : ""
+    mtd nativeArchivePath()->string => .listing.isArchive ? .sourceArchivePath(.listing.path) : ""
 
     mtd sourceArchivePath(path: string)->string
     {
@@ -2410,7 +2409,7 @@ impl Explorer
             .requestPreview()
         }
 
-        if .listing.isContainer()
+        if .listing.isArchive
         {
             let menu = .createArchiveEntryMenu(index)
             discard menu.doModal(position, autoDestroy: true)
@@ -2920,7 +2919,7 @@ impl Explorer
 
             namedFiles        += 1
             result.boardFiles += 1
-            if not .listing.isArchive
+            if not .listing.isArchive or .listing.showsContents()
             {
                 result.weight += entry.size
             }
@@ -3087,6 +3086,7 @@ impl Explorer
         {
         case .search.running:     return texts.explore_Searching
         case .search.active:      return texts.explore_NoMatchesBelow
+        case .listing.showsContents() and .entries.isEmpty(): return texts.explore_NoContents
         case .filter.text().count != 0 or .hasKindFilter(): return texts.explore_NoMatches
         case .entries.count != 0: return texts.explore_OnlyHidden
         default: return texts.explore_Empty
@@ -3256,12 +3256,12 @@ impl Explorer
 
         // A folder says what its files weigh; an archive what it weighs packed and what it will
         // weigh once extracted.
-        if not results and not .listing.isArchive and .shown.count and summary.weight
+        if not results and (not .listing.isArchive or .listing.showsContents()) and .shown.count and summary.weight
         {
             count = Format.toString("% · %", count, displaySize(summary.weight))
         }
 
-        if .listing.isArchive and .shown.count
+        if .listing.isArchive and not .listing.showsContents() and .shown.count
         {
             let zip = ref .listing.archive
             count = Format.toString(appStrings().explore_ArchiveSummary, count, displaySize(zip.compressedSize), displaySize(zip.uncompressedSize))
@@ -3712,7 +3712,7 @@ impl Explorer
         var data:    DragData
         let index    = .dragEntry
         let revision = .dragListing
-        if .listing.isContainer()
+        if .listing.isArchive
         {
             if not .hasArchiveEntry(index) or revision != .listingRevision
             {
@@ -3722,20 +3722,10 @@ impl Explorer
 
             let entry = ref .entries[index]
             archive = .listing.path
-            version = .listing.sourceRevision()
-            if .listing.isArchive
+            version = .listing.archive.sourceVersion
+            member  = .listing.archive.entries[entry.archiveIndex]
+            data.addContent(entry.name, func|ref archive, ref version, ref member|()->Array!{u8}
             {
-                member = .listing.archive.entries[entry.archiveIndex]
-            }
-
-            let chunk = entry.chunkId
-            data.addContent(entry.name, func|ref archive, ref version, ref member, chunk|()->Array!{u8}
-            {
-                if not chunk.isNull()
-                {
-                    return catch readSccEntry(archive, chunk, version) orelse {}
-                }
-
                 return catch Viewers.Archive.Zip.loadEntry(archive, ref member, expectedVersion: version) orelse {}
             })
         }
@@ -3960,7 +3950,7 @@ impl Explorer
     mtd selectedEntries()->Array!{u64}
     {
         var result: #returntype
-        if .showingPlaces() or .listing.isContainer() or not .window.workspace
+        if .showingPlaces() or .listing.isArchive or not .window.workspace
         {
             return result
         }
@@ -3989,7 +3979,7 @@ impl Explorer
             return
         }
 
-        if .listing.isContainer()
+        if .listing.isArchive
         {
             .openArchiveEntryTab(index)
             return
@@ -4022,7 +4012,7 @@ impl Explorer
     mtd const readerEntryPath(index: u64)->String
     {
         let path = .entries[index].path
-        if .listing.isContainer()
+        if .listing.isArchive
         {
             return Format.toString("%/%", .logicalPath(.listing.path), path)
         }
@@ -4035,7 +4025,7 @@ impl Explorer
         for index, row in .shown where .isReaderEntry(index)
         {
             let entry = .readerEntryPath(index)
-            if .listing.isContainer() ? entry == path and (record == Swag.U64.Max or .entries[index].archiveIndex == record) : Path.equals(entry, path)
+            if .listing.isArchive ? entry == path and (record == Swag.U64.Max or .entries[index].archiveIndex == record) : Path.equals(entry, path)
             {
                 .revealRow(row)
                 return
@@ -4048,6 +4038,7 @@ impl Explorer
         .selected = index
         .window.explorerFiles = .visibleFiles
         .window.queueArchiveMember(.readerEntryPath(index), .entries[index].archiveIndex, fileStep, playback, autoplayScene)
+        .window.pendingDocumentItem = .listing.showsContents()
         .pendingOpen       = index
         .pendingOpenAction = null
         .requestPreview()
@@ -4087,7 +4078,7 @@ impl Explorer
                 .navigate(entry.path)
             }
         }
-        else if .listing.isContainer()
+        else if .listing.isArchive
         {
             if not (.window.workspace?.openLinkedContainerEntry(me, index) orelse false)
             {
@@ -4282,11 +4273,6 @@ impl Explorer
         var wanted  = .pendingOpen
         var online  = false
         let opening = wanted != Swag.U64.Max
-        if .listing.chunkContainer and not opening
-        {
-            return false
-        }
-
         if not opening
         {
             if .mode == .Names or .mode == .Details
@@ -4412,10 +4398,9 @@ impl Explorer
         preview.generation     = .generation
         preview.opening        = opening
         preview.settings       = ThumbnailSettings.capture(.window, entry, localArtworkOnly: .artworkSource == .Local, previewEpoch: .previewEpoch)
-        preview.archivePath    = .listing.isContainer() ? .listing.path : {}
-        preview.privacy        = .listing.isContainer() ? .window.privacy.policy(.listing.path) : {}
-        preview.chunkId        = entry.chunkId
-        preview.archiveVersion = .listing.sourceRevision()
+        preview.archivePath    = .listing.isArchive ? .listing.path : {}
+        preview.privacy        = .listing.isArchive ? .window.privacy.policy(.listing.path) : {}
+        preview.archiveVersion = .listing.archive.sourceVersion
         if .listing.isArchive
         {
             preview.entry         = .listing.archive.entries[entry.archiveIndex]
@@ -4761,11 +4746,6 @@ impl IWnd for Explorer
                         else if preview.error.isEmpty() and extracted
                         {
                             .window.finishArchiveMember(.temporaryFiles.back().file)
-                        }
-                        else if preview.openedContent and preview.error.isEmpty()
-                        {
-                            .window.privacy.inherit(.window.pendingMember, preview.archivePath)
-                            .window.finishEmbeddedContent(#move preview.content)
                         }
                         else
                         {
@@ -5177,10 +5157,12 @@ impl ExplorerGrid
         // Keep the name and unpacked length first as the listing narrows. Information exposes
         // the member's complete metadata at any width.
         let raw:         f32     = room >= 176 ? Math.clamp(Math.floor(room * 0.20), 88.0, 164.0) : 0
-        let date:        f32     = room >= 320 ? Math.clamp(Math.floor(room * 0.22), 112.0, 136.0) : 0
-        let packed:      f32     = room >= 480 ? Math.clamp(Math.floor(room * 0.23), 110.0, 164.0) : 0
-        let method:      f32     = room >= 712 ? 108.0 : 0
-        let permissions: f32     = room >= 832 ? 114.0 : 0
+        // What a document holds has no date, packed size, method or permissions of its own.
+        let archive = not .explorer.listing.showsContents()
+        let date:        f32     = archive and room >= 320 ? Math.clamp(Math.floor(room * 0.22), 112.0, 136.0) : 0
+        let packed:      f32     = archive and room >= 480 ? Math.clamp(Math.floor(room * 0.23), 110.0, 164.0) : 0
+        let method:      f32     = archive and room >= 712 ? 108.0 : 0
+        let permissions: f32     = archive and room >= 832 ? 114.0 : 0
         let name = room - packed - raw - date - method - permissions
         let shares:      [6] f32 = [name, packed, raw, date, method, permissions]
 
@@ -5189,7 +5171,7 @@ impl ExplorerGrid
         for share, index in shares
         {
             let position = cast(u32, index)
-            let chosen   = .explorer.archiveColumnWidths[index]
+            let chosen   = share > 0 or archive ? .explorer.archiveColumnWidths[index] : 0
             let width    = chosen > 0 ? chosen : share
             let minimum  = index == 0 ? ArchiveNameMinimum : ArchiveColumnMinimum
             header.setItemWidthLimits(position, minimum: Math.min(width, minimum))
@@ -5197,6 +5179,7 @@ impl ExplorerGrid
 
             // A column the page has no room for leaves no separator behind.
             header.itemAt(position).isResizable = width > 0
+            header.itemAt(position).name        = archiveColumnTitle(ArchiveColumnValues[index], not archive)
         }
     }
 
@@ -5518,6 +5501,11 @@ impl ExplorerGrid
 
         let kind = entry.previewReader.isEmpty() ? .explorer.window.index.plugins[index].key.toString() :
                    entry.previewReader.toString()
+        if kind == "image" and (Path.hasExtension(entry.viewerFileName(), ".ico") or Path.hasExtension(entry.viewerFileName(), ".cur"))
+        {
+            return .Icon
+        }
+
         if kind == "image" or kind == "video"
         {
             return .Cover

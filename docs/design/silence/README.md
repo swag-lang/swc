@@ -134,7 +134,7 @@ checked in both.
 | Icon | 16 logical, outline, 1.4 stroke, round caps, in a dock too |
 | Dialog status glyph | 24 logical |
 | Dock cell | 30 |
-| Icon cell on the line of readings | 32, glyph 16 |
+| Icon cell in a row of icons | 28, glyph 16 |
 | Gap between two neighboring icon actions | 4 (`action_Gap`, `wnd_CaptionActionGap`) |
 | Spacing | 4 · 8 · 12 · 16 · 20 · 24 · 32 · 48 |
 | Reading column | ~900 for code, ~640 for prose |
@@ -205,16 +205,16 @@ duplicating screenshots.
   keep a named lens entrance in the existing strip.
 - **One gap between icons.** Wherever icon actions stand in a row — the top strip, the line of
   readings at the foot of a document, a viewer's floating bar of commands — two neighboring cells
-  are `action_Gap` (4) apart, never more and never less, and a row ends flush against the edge it
-  belongs to. The Explorer's header line and the search bar follow it too. The line of readings keeps 32 cells with 16 glyphs, the same for every viewer, the
-  zoom included: it parts from the cell before it by the same gap, and two rows that meet on the
+  are `action_Gap` (2) apart, never more and never less, and a row ends flush against the edge it
+  belongs to. The Explorer's header line and the search bar follow it too. The line of readings
+  keeps 28 cells with 16 glyphs, the same for every viewer, the zoom included: it parts from the cell before it by the same gap, and two rows that meet on the
   line are parted by it as well, not by the 16 that parts two groups of words. A viewer does not
   choose any of these: the host spaces the cells of every row it hosts each time the row is laid
   out (`Viewer.spaceIconRow`), and a test checks every viewer against the measure. A new row of
   icons is built from the shared factories (`Viewer.createReadingButton`,
   `Viewer.createActionButton`) and carries no margin of its own.
-  In Scope, the application actions in the caption also use 32 px cells with 16 px glyphs,
-  so their centres are 36 px apart, the same as the reading line's icon actions.
+  In Scope, the application actions in the caption also use 28 px cells with 16 px glyphs,
+  so their centres are 30 px apart, the same as the reading line's icon actions.
 - The window buttons are faint glyphs at the top right, lighter than the application actions:
   a 12 px glyph, where an action carries a 16 px glyph in Soft. A 1 px rule in
   Line, 16 px tall, stands in the middle of a 24 px gap between the last action and the window
@@ -521,9 +521,27 @@ switching, focus return, keyboard traversal and settings changed without reopeni
 
 ### Sheet (`I`)
 
-A floating panel 300–360 wide, inset 24 from the window edges, surface, corner 12. Title
-21/800, a mono line of identity, large light figures for facts, a single primary action at
-most, links in Arc, sources at the bottom.
+The information about what the window shows. It stands **beside** the work, never over it: docked
+at the right, 320 wide until the reader drags its edge, on the window ground behind a hairline,
+with no card, corner or shadow. The document gives it the room and takes it back. It stays open
+until its own key closes it: Escape belongs to the work, not to a panel beside it. One lane holds
+one panel: the sheet and the panel of a viewer, such as the byte analysis, replace each other.
+
+Where both cannot stand — in full screen, or in a window or cell too narrow — the same sheet
+floats, inset 24 from the edges, surface, corner 12, and Escape closes it.
+
+It reads as a presentation before a report. A picture (poster, cover, preview) or a 40 px tile
+with the glyph of the kind of file, the title at 17/800, one line of identity in Inter; the
+figures as chips; the genres as pills; then the story, the readings, and the sources at the
+bottom. One primary action at most, links in Arc. Mono is kept for what is read character by
+character: a checksum, a byte range, permissions.
+
+Its color is **the hue of the kind of file**, the one its glyph already has in the Explorer, and
+Arc for a kind that has none. It appears as a wash that fades out over the first 160 px, on the
+ground of the tile, chips and pills, and as a small mark before each section label. Words keep the
+inks of the palette. Every panel of information — the sheet, the comparison of two files, the
+panel of a viewer — draws its ground and its sections with `InfoSheet.paintGround` and
+`InfoSheet.paintSection`, so none has a look of its own.
 
 ![Explorer with a sheet](imgs/scope.explorer.png)
 

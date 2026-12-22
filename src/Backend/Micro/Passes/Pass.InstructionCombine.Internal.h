@@ -1,5 +1,6 @@
 #pragma once
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroSsaState.h"
@@ -79,9 +80,7 @@ namespace InstructionCombine
         {
             if (!claimAll({ref}))
                 return false;
-            MicroInstrOperand clearOps[2];
-            clearOps[0].reg    = dst;
-            clearOps[1].opBits = opBits;
+            const auto clearOps = MicroOperands::reg(dst, opBits);
             emitRewrite(ref, MicroInstrOpcode::ClearReg, clearOps);
             return true;
         }

@@ -11,6 +11,7 @@
 #include "Support/Report/Diagnostic.h"
 #include "Support/Report/HardwareException.h"
 #include "Support/Report/Logger.h"
+#include "Support/Thread/ThreadIndex.h"
 
 SWC_BEGIN_NAMESPACE();
 
@@ -38,7 +39,7 @@ struct JobManager::RecordPool
     static constexpr std::size_t                                K_TLS_MAX = 1024; // cap per thread to avoid unbounded growth
 };
 
-thread_local size_t                                  JobManager::threadIndex_   = 0;
+thread_local size_t                                  ThreadIndex::current_      = 0;
 thread_local const JobManager*                       JobManager::threadManager_ = nullptr;
 thread_local std::vector<std::unique_ptr<JobRecord>> JobManager::RecordPool::tls;
 
@@ -118,9 +119,9 @@ void JobManager::setup(const CommandLine& cmdLine)
 
     // Reserve a dedicated index for the setup/main thread when workers exist.
     // Worker threads keep [0..configuredWorkerCount_-1], main thread gets the last slot.
-    threadIndex_   = singleThreaded_ ? 0 : configuredWorkerCount_;
-    threadManager_ = this;
-    setupThreadId_ = std::this_thread::get_id();
+    ThreadIndex::current_ = singleThreaded_ ? 0 : configuredWorkerCount_;
+    threadManager_        = this;
+    setupThreadId_        = std::this_thread::get_id();
 
     accepting_ = true;
     joined_    = false;
@@ -348,7 +349,7 @@ void JobManager::printStats(const TaskContext& ctx) const
 std::optional<size_t> JobManager::currentThreadIndex() const noexcept
 {
     if (threadManager_ == this)
-        return threadIndex_;
+        return ThreadIndex::current_;
 
     // A nested/local pool can change TLS on the setup thread. Its slot in this
     // pool is still distinct from every worker's slot.
@@ -875,7 +876,7 @@ void JobManager::shutdown() noexcept
 void JobManager::retireWorkers()
 {
     // A worker cannot join itself.
-    SWC_ASSERT(threadManager_ != this || threadIndex_ >= configuredWorkerCount_);
+    SWC_ASSERT(threadManager_ != this || ThreadIndex::current_ >= configuredWorkerCount_);
     std::vector<std::thread> retired;
     {
         const std::unique_lock lk(mtx_);
@@ -925,8 +926,8 @@ void JobManager::growWorkersForLoadLocked()
     {
         const size_t threadIndex = workers_.size();
         workers_.emplace_back([this, threadIndex] {
-            threadIndex_   = threadIndex;
-            threadManager_ = this;
+            ThreadIndex::current_ = threadIndex;
+            threadManager_        = this;
             Os::reserveFaultHandlerStack();
             workerLoop();
         });

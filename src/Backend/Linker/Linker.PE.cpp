@@ -1572,7 +1572,10 @@ Result PELinker::resolveSymbols(LinkImage& image, LinkDebugInfo& debugInfo, std:
 
     Diagnostic diag;
     dropFoldedFunctions(debugInfo, ioSymbols, foldedFunctionSymbols);
-    if (!mergeCoffObjectsIntoImage(image, diag, std::move(pulledObjects)))
+
+    // Debug records name the functions they describe, so a debug image keeps every function.
+    const CoffLinkRoots roots{.forcedSymbols = forcedSymbols, .aliases = &aliasMap};
+    if (!mergeCoffObjectsIntoImage(image, diag, std::move(pulledObjects), debugInfo.enabled ? nullptr : &roots))
         return builder_->reportError(diag);
 
     addLinkSymbolAliases(image, aliases);
@@ -1974,12 +1977,6 @@ bool PELinker::canPrepareLinkInParallel() const
 {
     SWC_ASSERT(builder_ != nullptr);
     return builder_->ctx().global().jobMgr().numWorkers() != 0;
-}
-
-bool PELinker::shouldCollectDebugInfo() const
-{
-    SWC_ASSERT(builder_ != nullptr);
-    return shouldCollectLinkDebugInfo(*builder_);
 }
 
 Result PELinker::collectArchiveMembers(std::vector<LinkArchiveMember>& outMembers) const

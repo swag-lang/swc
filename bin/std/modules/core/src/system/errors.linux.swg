@@ -16,3 +16,27 @@ public func failLinuxError(error: s32, path: maybe string = null) fail
     default: fail Swag.SystemError{message, errorID: cast(u64, error)}
     }
 }
+
+// Repeats `call` while a signal interrupts it and returns its result.
+//
+// `call` follows the C library convention: a negative result leaves the cause in `errno`, which is
+// reported through [[Core.Errors.failLinuxError]] with `path`. Do not use it to close a descriptor,
+// which Linux releases even when the call is interrupted.
+#[Swag.Macro, Swag.Discardable]
+public func callLinux(path: maybe string, call: #code->s64)->s64 fail
+{
+    for
+    {
+        let result = #inject(call)
+        if result >= 0
+        {
+            return result
+        }
+
+        let error = Linux.errno()
+        if error != Linux.EINTR
+        {
+            try failLinuxError(error, path)
+        }
+    }
+}

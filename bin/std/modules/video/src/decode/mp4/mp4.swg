@@ -299,6 +299,7 @@ struct Track
     sampleRate:        u32
     sampleBits:        u32
     hasDescription:    bool
+    isCut:             bool     // The source ends before the samples the chunk table describes.
     isJpeg:            bool
     isAvc:             bool
     isHevc:            bool
@@ -353,6 +354,24 @@ private struct CtsEntry
 {
     sampleCount: u32
     offset:      s64
+}
+
+// Shortens a table of runs to its first `count` samples.
+private func trimRuns!{T}(runs: *Array!{T}, count: u64)
+{
+    var left = count
+    for index in runs.count
+    {
+        let samples = cast(u64, runs[index].sampleCount)
+        if samples >= left
+        {
+            runs[index].sampleCount = cast(u32, left)
+            runs.resize(left ? index + 1 : index)
+            return
+        }
+
+        left -= samples
+    }
 }
 
 // What walking the movie metadata found.
@@ -491,6 +510,21 @@ func readBox(source: *ByteSource, parentEnd: u64)->Box fail
     }
 
     return Box{kind, source.position(), start + size}
+}
+
+// Whether the box at the current position is media data that runs past the end of the source.
+private func isCutMediaData(source: *ByteSource)->bool fail
+{
+    let start = source.position()
+    defer catch source.seek(start) {}
+    let compactSize = try source.readBigEndian!{u32}()
+    if (try source.readBigEndian!{u32}()) != MediaDataId
+    {
+        return false
+    }
+
+    let size = compactSize == 1 and source.remaining() >= 8 ? try source.readBigEndian!{u64}() : cast(u64, compactSize)
+    return size > source.size() - start
 }
 
 // Returns a four-character identifier as printable text.
@@ -668,6 +702,14 @@ impl Layout
                 }
             }
 
+            // A download that stopped, or a copy, can end inside the media data its tables describe.
+            if .hasMovie and not .hasFragments and (try isCutMediaData(source))
+            {
+                try .trimToSource(source.size())
+                interrupted = true
+                break
+            }
+
             let box = try readBox(source, source.size())
             if hasPending and
                box.kind != MediaDataId and
@@ -798,6 +840,31 @@ impl Layout
         }
 
         fail InvalidFormatError{"MP4 video track has no sample description"}
+    }
+
+    // Leaves out the samples that a source cut short does not hold any more.
+    private mtd trimToSource(sourceSize: u64) fail
+    {
+        try .track.trimToSource(sourceSize)
+        for ref track in .audioTracks
+        {
+            try track.trimToSource(sourceSize)
+        }
+
+        for ref track in .textTracks
+        {
+            try track.trimToSource(sourceSize)
+        }
+
+        for index in reversed(.audioTracks.count) where .audioTracks[index].sizes.isEmpty()
+        {
+            .audioTracks.removeAtOrdered(index)
+        }
+
+        for index in reversed(.textTracks.count) where .textTracks[index].sizes.isEmpty()
+        {
+            .textTracks.removeAtOrdered(index)
+        }
     }
 
     // Takes the samples of one movie fragment, all stored in `mediaData`.
@@ -2355,6 +2422,54 @@ impl Track
         return result
     }
 
+    // Shortens the sample tables to what comes before the first sample `sourceSize` cuts.
+    mtd trimToSource(sourceSize: u64) fail
+    {
+        var kept       = 0_u64
+        var tableIndex = 0_u64
+        for start, chunkIndex in .offsets
+        {
+            while tableIndex + 1 < .chunks.count and cast(u64, .chunks[tableIndex + 1].firstChunk) <= chunkIndex + 1
+            {
+                tableIndex += 1
+            }
+
+            var offset = start
+            let count  = tableIndex < .chunks.count ? cast(u64, .chunks[tableIndex].samplesPerChunk) : 0
+            for Math.min(count, .sizes.count - kept)
+            {
+                let size = cast(u64, .sizes[kept])
+                if offset > sourceSize or size > sourceSize - offset
+                {
+                    .isCut = true
+                    break
+                }
+
+                offset += size
+                kept   += 1
+            }
+
+            if .isCut
+            {
+                break
+            }
+        }
+
+        if not .isCut
+        {
+            return
+        }
+
+        .sizes.resize(kept)
+        while .syncSamples.count and .syncSamples.back() >= kept
+        {
+            .syncSamples.removeBack()
+        }
+
+        trimRuns(ref .times, kept)
+        trimRuns(ref .ctsEntries, kept)
+    }
+
     // Expands the chunk tables into one direct frame table.
     mtd buildFrames(sourceSize: u64)->Array!{FrameEntry} fail
     {
@@ -2416,6 +2531,11 @@ impl Track
             {
                 if sampleIndex >= .sizes.count
                 {
+                    if .isCut
+                    {
+                        return result
+                    }
+
                     fail InvalidFormatError{"MP4 chunk table describes more samples than the sample-size table"}
                 }
 

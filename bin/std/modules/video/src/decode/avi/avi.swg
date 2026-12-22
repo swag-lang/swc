@@ -284,6 +284,46 @@ private func readChunk(source: *ByteSource, end: u64)->Chunk fail
     return result
 }
 
+// Reads the chunk that a stream cut short ends in. A frame list is bounded to the chunks it holds
+// complete; any other chunk comes back without a list.
+//
+// Leaves the stream where it was.
+private func readCutChunk(source: *ByteSource)->{ isCut: bool, list: MovieList } fail
+{
+    let start = source.position()
+    defer catch source.seek(start) {}
+    let id   = try source.readLittleEndian!{u32}()
+    let size = cast(u64, try source.readLittleEndian!{u32}())
+    let data = source.position()
+    if size <= source.size() - data
+    {
+        return {false, {}}
+    }
+
+    if id != ListId or
+       source.size() - data < FourCcSize or
+       (try source.readLittleEndian!{u32}()) != FrameListId
+    {
+        return {true, {}}
+    }
+
+    var result = MovieList{data + FourCcSize, data + FourCcSize}
+    while ChunkHeaderSize <= source.size() - result.end
+    {
+        try source.seek(result.end + FourCcSize)
+        let length = cast(u64, try source.readLittleEndian!{u32}())
+        let next   = result.end + ChunkHeaderSize + length + (length & 1)
+        if next > source.size()
+        {
+            break
+        }
+
+        result.end = next
+    }
+
+    return {true, result}
+}
+
 // Returns `id` as the four characters a file stores, for an error message.
 //
 // A byte that is not printable becomes a question mark: the identifier of a stream this decoder
@@ -362,6 +402,24 @@ private impl Layout
     {
         while source.position() <= end and ChunkHeaderSize <= end - source.position()
         {
+            if initial
+            {
+                let last = try readCutChunk(source)
+                if last.isCut
+                {
+                    // Only the index can be missing after the frames, and the frames replace it.
+                    if last.list.start
+                    {
+                        .movieLists.add(last.list)
+                    }
+
+                    if .movieLists.count
+                    {
+                        return
+                    }
+                }
+            }
+
             let chunk = try readChunk(source, chunkBound)
             if initial and chunk.id == IndexId
             {

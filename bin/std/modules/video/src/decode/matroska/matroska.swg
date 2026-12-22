@@ -713,7 +713,8 @@ internal struct Layout
     tracks:                  Array!{Track}
     clusters:                Array!{Element}
     clusterOffsets:          Array!{u64}
-    clusterScanPosition:     u64     // End of the verified Segment-level element walk.
+    isCut:                   bool     // The stream can end inside an element.
+    clusterScanPosition:     u64      // End of the verified Segment-level element walk.
     audioTracks:             Array!{u64}
     subtitleTracks:          Array!{u64}
     pictureSubtitleTracks:   Array!{u64}
@@ -946,7 +947,7 @@ private impl Layout
             return true
         }
 
-        var cursor = Cursor.open(bytes)
+        var cursor = .openCursor(bytes)
         try cursor.seek(.scanPosition)
         while not cursor.atEnd(.segment.end) and .tracks[.selectedVideo].videoSamples.count < sampleCount
         {
@@ -1050,7 +1051,7 @@ private impl Layout
             return true
         }
 
-        var cursor = Cursor.open(bytes)
+        var cursor = .openCursor(bytes)
         try cursor.seek(.scanPosition)
         while not cursor.atEnd(.segment.end) and not .hasMediaThrough(timestampNanoseconds)
         {
@@ -1234,7 +1235,7 @@ private impl Layout
 
         if offset >= .clusterScanPosition
         {
-            var cursor = Cursor.open(bytes)
+            var cursor = .openCursor(bytes)
             try cursor.seek(Math.max(.clusterScanPosition, .segment.data))
             while cursor.position <= offset and not cursor.atEnd(.segment.end)
             {
@@ -1288,7 +1289,7 @@ private impl Layout
         while index
         {
             index -= 1
-            var cursor = Cursor.open(bytes)
+            var cursor = .openCursor(bytes)
             let time   = try .clusterTimestamp(ref cursor, .clusters[index])
             if time <= target
             {
@@ -1347,7 +1348,7 @@ private impl Layout
     // Reads the timestamp of the cluster at `offset`, failing when the bytes there are not one.
     mtd clusterTimestampAt(bytes: [..] const u8, offset: u64)->u64 fail
     {
-        var cursor = Cursor.open(bytes)
+        var cursor = .openCursor(bytes)
         try cursor.seek(offset)
         let cluster = try cursor.readElement(.segment.end)
         if cluster.id != ClusterId
@@ -1434,6 +1435,9 @@ private impl Layout
         return .tracks[.selectedVideo].videoSamples.count
     }
 
+    // Reads elements of the segment, whose last one may be incomplete.
+    mtd const openCursor(bytes: [..] const u8)->Cursor => Cursor{bytes: bytes, isCut: .isCut}
+
     mtd openContainer(bytes: [..] const u8, prefix = false)->Container fail
     {
         var result: #returntype = Container{Cursor.open(bytes), {}}
@@ -1454,11 +1458,14 @@ private impl Layout
         var hasSegment: bool
         while result.cursor.position < bytes.count
         {
-            let element = try result.cursor.readElement(bytes.count, allowSegmentPrefix: prefix)
+            let element = try result.cursor.readElement(bytes.count, allowCutSegment: true)
             if element.id == SegmentId
             {
-                result.segment = element
-                hasSegment     = true
+                // A recording that stopped, or a download, can end before its segment does.
+                .isCut              = not prefix and element.isUnknown
+                result.cursor.isCut = .isCut
+                result.segment      = element
+                hasSegment          = true
                 break
             }
 
@@ -1506,6 +1513,13 @@ private impl Layout
                 {
                     if relative > segment.end - segment.data
                     {
+                        // What a cut stream lost cannot be read, and is not needed to play the rest.
+                        if .isCut
+                        {
+                            try cursor.seek(element.end)
+                            continue
+                        }
+
                         fail InvalidFormatError{"Matroska seek position exceeds the segment"}
                     }
 

@@ -29,27 +29,28 @@ func quadraticFlatEnough(p0x, p0y, p1x, p1y, p2x, p2y: f64, tolerance: f64)->boo
     return dx * dx + dy * dy <= tolerance * tolerance
 }
 
+func isDegenerateSegment(x0, y0, x1, y1: f64)->bool => Math.isEqualEpsilon(x0, x1, 0.000001) and Math.isEqualEpsilon(y0, y1, 0.000001)
+
 func addEdge(edges: *Array!{Edge}, x0, y0, x1, y1: f64)
 {
-    if Math.isEqualEpsilon(x0, x1, 0.000001) and Math.isEqualEpsilon(y0, y1, 0.000001)
+    if isDegenerateSegment(x0, y0, x1, y1)
     {
         return
     }
 
-    var edge: Edge
-    edge.x0       = x0
-    edge.y0       = y0
-    edge.x1       = x1
-    edge.y1       = y1
-    edge.minY     = Math.min(y0, y1)
-    edge.maxY     = Math.max(y0, y1)
-    edge.firstRow = 0
-    edge.lastRow  = 0
-    edge.inverseY = y1 != y0 ? 1.0 / (y1 - y0) : 0.0
-    edges.add(edge)
+    edges.add(Edge{
+        x0: x0,
+        y0: y0,
+        x1: x1,
+        y1: y1,
+        minY: Math.min(y0, y1),
+        maxY: Math.max(y0, y1),
+        inverseY: y1 != y0 ? 1.0 / (y1 - y0) : 0.0})
 }
 
-func flattenQuadratic(edges: *Array!{Edge}, x0, y0, x1, y1, x2, y2, tolerance: f64, depth: u32 = 0)
+// The grayscale and distance rasterizers keep different facts about a segment, so each one
+// supplies the `addEdge` that appends to its own list.
+func flattenQuadratic!{T}(edges: *Array!{T}, x0, y0, x1, y1, x2, y2, tolerance: f64, depth: u32 = 0)
 {
     if depth >= 12 or quadraticFlatEnough(x0, y0, x1, y1, x2, y2, tolerance)
     {
@@ -82,7 +83,7 @@ func cubicFlatEnough(p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y: f64, tolerance: f64
     return dx + dy <= 16.0 * tolerance * tolerance
 }
 
-func flattenCubic(edges: *Array!{Edge}, x0, y0, x1, y1, x2, y2, x3, y3, tolerance: f64, depth: u32 = 0)
+func flattenCubic!{T}(edges: *Array!{T}, x0, y0, x1, y1, x2, y2, x3, y3, tolerance: f64, depth: u32 = 0)
 {
     if depth >= 16 or cubicFlatEnough(x0, y0, x1, y1, x2, y2, x3, y3, tolerance)
     {
@@ -187,27 +188,8 @@ func accumulateSpan(cells: [*] RasterCell, width: s32, xa, ya, xb, yb, s: f64)
     // Vertical sub-segment: a single column.
     if Math.abs(xb - xa) < 1e-9
     {
-        var cx = Math.floorS32(xa)
-        if cx < 0
-        {
-            cx = 0
-        }
-
-        if cx > width - 1
-        {
-            cx = width - 1
-        }
-
-        var xf = xa - cast(f64, cx)
-        if xf < 0.0
-        {
-            xf = 0.0
-        }
-        else if xf > 1.0
-        {
-            xf = 1.0
-        }
-
+        let cx = Math.clamp(Math.floorS32(xa), 0, width - 1)
+        let xf = Math.clamp(xa - cx, 0.0, 1.0)
         cells[cx].cover += s * dyTotal
         cells[cx].area  += s * dyTotal * xf
         return
@@ -215,27 +197,13 @@ func accumulateSpan(cells: [*] RasterCell, width: s32, xa, ya, xb, yb, s: f64)
 
     let xL      = Math.min(xa, xb)
     let xR      = Math.max(xa, xb)
-    var cxStart = Math.floorS32(xL)
-    var cxEnd   = Math.floorS32(xR)
-    if cxEnd < 0 or cxStart > width - 1
-    {
-        return
-    }
-
-    if cxStart < 0
-    {
-        cxStart = 0
-    }
-
-    if cxEnd > width - 1
-    {
-        cxEnd = width - 1
-    }
+    let cxStart = Math.max(Math.floorS32(xL), 0)
+    let cxEnd   = Math.min(Math.floorS32(xR), width - 1)
 
     // x varies linearly with y along the segment, so y at a given x is exact.
     let invDx = 1.0 / (xb - xa)
 
-    for cx in cxStart until cxEnd + 1
+    for cx in cxStart to cxEnd
     {
         let cxf = cast(f64, cx)
         let sx0 = Math.max(xL, cxf)
@@ -245,72 +213,85 @@ func accumulateSpan(cells: [*] RasterCell, width: s32, xa, ya, xb, yb, s: f64)
             continue
         }
 
-        let ys0 = ya + (yb - ya) * (sx0 - xa) * invDx
-        let ys1 = ya + (yb - ya) * (sx1 - xa) * invDx
+        let ys0 = ya + dyTotal * (sx0 - xa) * invDx
+        let ys1 = ya + dyTotal * (sx1 - xa) * invDx
         let dh  = Math.abs(ys1 - ys0)
         if dh <= 0.0
         {
             continue
         }
 
-        var xf = (sx0 + sx1) * 0.5 - cxf
-        if xf < 0.0
-        {
-            xf = 0.0
-        }
-        else if xf > 1.0
-        {
-            xf = 1.0
-        }
-
+        let xf = Math.clamp((sx0 + sx1) * 0.5 - cxf, 0.0, 1.0)
         cells[cx].cover += s * dh
         cells[cx].area  += s * dh * xf
     }
 }
 
-func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
+// The pixel rectangle a rendering covers, whose rows run down from `top`.
+struct PixelFrame
 {
-    let faceData = try getSlotImpl(slot)
-    let safeSlot = slot
-    clearBitmap(safeSlot)
+    left:  s32
+    top:   s32
+    width: s32
+    rows:  s32
+}
 
-    if safeSlot.format != .Outline
+impl PixelFrame
+{
+    mtd const isEmpty()->bool   => .width <= 0 or .rows <= 0
+    mtd const pixelCount()->u64 => cast(u64, .width) * cast(u64, .rows)
+}
+
+// Clears the bitmap of a slot and frames its outline, with `padding` pixels on every side.
+//
+// The frame is empty when the glyph has nothing to draw.
+func beginOutlineRender(slot: *GlyphSlot, padding: s32)->PixelFrame fail
+{
+    slot.resetBitmap()
+    if slot.format != .Outline
     {
-        try fault(0x13)
+        try fault(.CannotRender)
     }
 
-    if safeSlot.outline.pointCount <= 0
+    if slot.outline.pointCount <= 0
     {
-        if allowEmbeddedBitmap and
+        return {}
+    }
+
+    let bounds = computeOutlineBounds(ref slot.outline)
+    let left   = Math.floorS32(bounds.minX / 64.0) - padding
+    let right  = Math.ceilS32(bounds.maxX / 64.0) + padding
+    let bottom = Math.floorS32(bounds.minY / 64.0) - padding
+    let top    = Math.ceilS32(bounds.maxY / 64.0) + padding
+    return {left: left, top: top, width: right - left, rows: top - bottom}
+}
+
+func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
+{
+    let faceData = faceImpl(slot.face)
+    let frame    = try beginOutlineRender(slot, 0)
+    if frame.isEmpty()
+    {
+        let acceptsBitmap = allowEmbeddedBitmap and slot.outline.pointCount <= 0
+        if acceptsBitmap and
            not faceData.embeddedBitmapTables.disabled and
            faceData.outlineSource == .Glyf
         {
-            renderEmbeddedBitmap(faceData, safeSlot)
+            renderEmbeddedBitmap(faceData, slot)
         }
 
         return
     }
 
-    let bounds = computeOutlineBounds(ref safeSlot.outline)
-    let left   = Math.floorS32(bounds.minX / 64.0)
-    let right  = Math.ceilS32(bounds.maxX / 64.0)
-    let bottom = Math.floorS32(bounds.minY / 64.0)
-    let top    = Math.ceilS32(bounds.maxY / 64.0)
-    let width  = Math.max(0, right - left)
-    let rows   = Math.max(0, top - bottom)
-    if not width or not rows
-    {
-        return
-    }
-
-    buildEdgesInto(ref safeSlot.outline, ref faceData.rasterCommands, ref faceData.rasterEdges)
+    let {left, top, width, rows} = frame
+    buildEdgesInto(ref slot.outline, ref faceData.rasterCommands, ref faceData.rasterEdges)
     let edges = faceData.rasterEdges.toSlice()
     if not edges.count
     {
         return
     }
 
-    faceData.bitmapPixels.resize(cast(u64, width) * cast(u64, rows))
+    faceData.bitmapPixels.resize(frame.pixelCount())
     let bitmapBuffer = faceData.bitmapPixels.storage()
     var dst = bitmapBuffer
 
@@ -329,19 +310,11 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
     let rowCursors = faceData.rasterRowCursors.storage()
     Memory.clear(rowOffsets, faceData.rasterRowOffsets.count * #sizeof(u64))
 
-    for edgeIndex in edges.count
+    for ref edge in faceData.rasterEdges where edge.y0 != edge.y1
     {
-        let edge = edges[edgeIndex]
-        if edge.y0 == edge.y1
-        {
-            continue
-        }
-
-        let firstRow = Math.max(0, Math.floorS32(topF - edge.maxY))
-        let lastRow  = Math.min(rows, Math.ceilS32(topF - edge.minY))
-        faceData.rasterEdges[edgeIndex].firstRow = firstRow
-        faceData.rasterEdges[edgeIndex].lastRow  = lastRow
-        for py in firstRow until lastRow
+        edge.firstRow = Math.max(0, Math.floorS32(topF - edge.maxY))
+        edge.lastRow  = Math.min(rows, Math.ceilS32(topF - edge.minY))
+        for py in edge.firstRow until edge.lastRow
         {
             rowOffsets[py + 1] += 1
         }
@@ -355,14 +328,8 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
 
     faceData.rasterRowEdgeIndices.resize(rowOffsets[rows])
     let rowEdgeIndices = faceData.rasterRowEdgeIndices.storage()
-    for edgeIndex in edges.count
+    for ref edge, edgeIndex in edges where edge.y0 != edge.y1
     {
-        let edge = edges[edgeIndex]
-        if edge.y0 == edge.y1
-        {
-            continue
-        }
-
         for py in edge.firstRow until edge.lastRow
         {
             rowEdgeIndices[rowCursors[py]] = edgeIndex
@@ -376,14 +343,13 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
 
         for spanIndex in rowOffsets[py] until rowOffsets[py + 1]
         {
-            let edge   = edges[rowEdgeIndices[spanIndex]]
+            let edge   = ref edges[rowEdgeIndices[spanIndex]]
             let bandHi = topF - cast(f64, py)
             let bandLo = bandHi - 1.0
             let elo    = Math.max(edge.minY, bandLo)
             let ehi    = Math.min(edge.maxY, bandHi)
-            let inv    = edge.inverseY
-            let xAtLo  = edge.x0 + (edge.x1 - edge.x0) * (elo - edge.y0) * inv
-            let xAtHi  = edge.x0 + (edge.x1 - edge.x0) * (ehi - edge.y0) * inv
+            let xAtLo  = edge.x0 + (edge.x1 - edge.x0) * (elo - edge.y0) * edge.inverseY
+            let xAtHi  = edge.x0 + (edge.x1 - edge.x0) * (ehi - edge.y0) * edge.inverseY
             let s      = edge.inverseY > 0.0 ? 1.0 : -1.0
 
             // The cached row interval guarantees ehi > elo.
@@ -393,15 +359,12 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
         var running: f64 = 0.0
         for px in width
         {
-            let val = running + cellBuffer[px].cover - cellBuffer[px].area
             running += cellBuffer[px].cover
-
-            let c = Math.min(1.0, Math.abs(val))
-
-            deref dst = cast(u8, (c * 255.0 + 0.5))
+            let coverage = Math.min(1.0, Math.abs(running - cellBuffer[px].area))
+            deref dst = cast(u8, coverage * 255.0 + 0.5)
             dst       += 1
         }
     }
 
-    safeSlot.setBitmap(rows, width, cast(s32, width), bitmapBuffer, .Gray, left, top)
+    slot.setBitmap(rows, width, cast(s32, width), bitmapBuffer, .Gray, left, top)
 }

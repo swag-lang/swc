@@ -8,7 +8,7 @@ const SoloTrack = "scope.midi.soloTrack"
 
 private
 {
-    const CommandWidth = 400.0
+    const CommandWidth = 480.0     // Holds every part, the slider and the tempo included.
     const TimeWidth    = 116.0
     const TempoWidth   = 76.0
     const SeekStep     = 10.0_f64
@@ -30,7 +30,7 @@ struct Transport
         stopButton:     *IconButton
         timeLabel:      *Label
         tempoLabel:     *Label
-        muteButton:     *IconButton
+        volumeControl:  *Viewer.VolumeControl
         playModeButton: *Viewer.PlaybackButton
     }
 
@@ -117,14 +117,20 @@ impl Panel
     }
 
     mtd canGoToBeginning()->bool => .canPlay() and .playback.position() > 0
-    mtd canStepVolume(direction: s32)->bool => .canPlay() and (direction > 0 ? .playback.volume < 1 : .playback.volume > 0)
 
     mtd stepVolume(direction: s32)
     {
-        if .canStepVolume(direction)
+        if .transport.volumeControl.canStep(direction)
         {
-            .playback.setVolume(.playback.volume + cast(f32, direction) * Viewer.VolumeStep)
+            .setVolume(.playback.volume + cast(f32, direction) * Viewer.VolumeStep)
         }
+    }
+
+    // Sets the playback volume, from 0 to 1.
+    mtd setVolume(volume: f32)
+    {
+        .playback.setVolume(volume)
+        .transport.volumeControl.showVolume(.playback.volume)
     }
 
     mtd setMuted(muted: bool)
@@ -195,10 +201,8 @@ impl Panel
 
             .stopButton.enable(isPlaying or me.canGoToBeginning())
             .stopButton.toolTip = strings.cmd_Stop
-            .muteButton.enable(me.canPlay())
-            .muteButton.setChecked(me.playback.isMuted)
-            .muteButton.setIcon(me.theme().icon(me.playback.isMuted ? .VolumeMute : .Volume, iconSize))
-            .muteButton.toolTip = strings.cmd_Mute
+            .volumeControl.setReady(me.canPlay())
+            .volumeControl.showMuted(me.playback.isMuted)
 
             if isPlaying and not .timer
             {
@@ -248,15 +252,15 @@ impl Panel
     {
         with .transport
         {
-            .commands                 = host.createCommandGroup(CommandWidth)
+            .commands      = host.createCommandGroup(CommandWidth)
+            .volumeControl = Viewer.VolumeControl.create(.commands,
+                                                         func|view = me|() { view.sendCommandEvent("scope.midi.mute") },
+                                                         func|view = me|(volume) { view.setVolume(volume) },
+                                                         func|view = me|(step) { view.sendCommandEvent(step > 0 ? "scope.midi.volumeUp" : "scope.midi.volumeDown") })
+            .volumeControl.dockStyle  = .Right
+            .volumeControl.margin.x   = me.themeMetrics().action_Gap
             .playModeButton           = Viewer.PlaybackButton.create(.commands, me, me.services.playback)
             .playModeButton.dockStyle = .Right
-            .playModeButton.margin.x  = 8
-
-            .muteButton = Viewer.createActionButton(.commands, .Volume, .Toggle)
-            .muteButton.dockStyle = .Right
-            .muteButton.setCheckIndicator(.Ink)
-            .muteButton.sigCheckedChanged += func|view = me|(_) { view.sendCommandEvent("scope.midi.mute") }
 
             .playButton = Viewer.createActionButton(.commands, .Play)
             .playButton.dockStyle  = .Left
@@ -295,14 +299,18 @@ impl Panel
         return result
     }
 
-    // Gives up the tempo, then the clock, in a bar too narrow for them.
+    // Gives up the tempo, then the volume slider, then the clock, in a bar too narrow for them.
     private mtd fitTransport()
     {
+        let metrics = .themeMetrics()
         let width   = .transport.commands.position.width
-        let buttons = 4 * themeActionButtonSize(.themeMetrics()) + .transport.playModeButton.margin.x
+        let action  = themeActionButtonSize(metrics)
+        let buttons = 4 * action + 2 * metrics.action_Gap
         let clock   = buttons + TimeWidth + .transport.timeLabel.margin.x
+        let slider  = clock + Viewer.VolumeControl.fullWidth(metrics) - action
         .transport.timeLabel.show(width >= clock)
-        .transport.tempoLabel.show(width >= clock + TempoWidth + .transport.tempoLabel.margin.x)
+        .transport.tempoLabel.show(width >= slider + TempoWidth + .transport.tempoLabel.margin.x)
+        .transport.volumeControl.fitRow()
     }
 
     // Opens the prompt for a time, without a change to whether the score plays.
@@ -365,8 +373,8 @@ impl Panel
         entries.add(strings.cmd_SeekForward, .SeekForward, func|view = me|() { view.jumpTo(view.playback.position() + SeekStep) }, disabled: not ready, defaultKey: {.Control, .Right}, bindId: "scope.midi.seekForward")
         entries.add(sounds.cmd_GoToBeginning, .GoTo, func|view = me|() { view.jumpTo(0) }, disabled: not .canGoToBeginning(), defaultKey: {.Control, .Home}, bindId: "scope.midi.goToBeginning")
         entries.add(strings.cmd_Mute, .VolumeMute, func|view = me|() { view.setMuted(not view.playback.isMuted) }, checked: .playback.isMuted, disabled: not ready, defaultKey: {.None, .M}, bindId: "scope.midi.mute")
-        entries.add(sounds.cmd_VolumeUp, .Volume, func|view = me|() { view.stepVolume(1) }, disabled: not .canStepVolume(1), defaultKey: {.Control, .Up}, bindId: "scope.midi.volumeUp")
-        entries.add(sounds.cmd_VolumeDown, .Volume, func|view = me|() { view.stepVolume(-1) }, disabled: not .canStepVolume(-1), defaultKey: {.Control, .Down}, bindId: "scope.midi.volumeDown")
+        entries.add(sounds.cmd_VolumeUp, .Volume, func|view = me|() { view.stepVolume(1) }, disabled: not .transport.volumeControl.canStep(1), defaultKey: {.Control, .Up}, bindId: "scope.midi.volumeUp")
+        entries.add(sounds.cmd_VolumeDown, .Volume, func|view = me|() { view.stepVolume(-1) }, disabled: not .transport.volumeControl.canStep(-1), defaultKey: {.Control, .Down}, bindId: "scope.midi.volumeDown")
         entries.add(texts().cmd_FollowPlayback, .GoTo, func|view = me|() { view.setFollowed(not g_ViewerSettings.followPlayback) }, checked: g_ViewerSettings.followPlayback, bindId: "scope.midi.follow")
         entries.add(strings.cmd_PlayMode, .RepeatAll, func|view = me|() { view.transport.playModeButton.showOptions() }, bindId: "scope.midi.playMode")
         .describeMixCommands(entries)
@@ -442,11 +450,7 @@ impl Panel
                      trackStateText(.roll.mix.soloed.toSlice()),
                      func|view = me|(tracks) { view.describeMix(tracks, isSolo: true) },
                      icon: .theme().icon(.Volume, size))
-        page.addStepper(Sound.texts().ui_TipVolume,
-                        Viewer.zoomText(cast(u32, Math.round(.playback.volume * 100))),
-                        func|view = me|(step) { view.sendCommandEvent(step > 0 ? "scope.midi.volumeUp" : "scope.midi.volumeDown") },
-                        .canStepVolume(-1),
-                        .canStepVolume(1))
+        .transport.volumeControl.addOptionRows(page)
         page.addToggle(strings.cmd_FollowPlayback,
                        g_ViewerSettings.followPlayback,
                        func|view = me|(_) { view.sendCommandEvent("scope.midi.follow") },

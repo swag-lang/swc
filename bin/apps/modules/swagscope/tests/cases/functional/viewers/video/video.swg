@@ -1008,7 +1008,7 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     // Playback options open the speed choices, with the current rate checked.
     Swag.require(view.optionsButton.isEnabled() and
                  view.tracksButton.isEnabled() and
-                 not view.volumeSlider.isEnabled())
+                 not view.volumeControl.slider.isEnabled())
     var speeds: OptionSheet.Page
     view.describeSpeeds(ref speeds)
     host.activateOptionRowWhenShown(Film.texts().ui_OptionSpeed)
@@ -1040,8 +1040,8 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
         Swag.require(row.label != Film.texts().ui_OptionAudio)
     }
 
-    Swag.require(not view.muteButton.isEnabled() and
-                 not view.volumeSlider.isEnabled() and
+    Swag.require(not view.volumeControl.muteButton.isEnabled() and
+                 not view.volumeControl.slider.isEnabled() and
                  view.tracksButton.isEnabled())
 
     host.setReducedMotion(false)
@@ -1127,24 +1127,24 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     Swag.require(result.view != null)
     let view = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
-    Swag.require(view.muteButton.icon.isValid() and
-                 view.muteButton.flags.has(.Toggle) and
-                 view.muteButton.isEnabled())
-    Swag.require(view.volumeSlider.isEnabled() and view.volumeSlider.toolTip == Film.texts().ui_TipVolume)
+    Swag.require(view.volumeControl.muteButton.icon.isValid() and
+                 view.volumeControl.muteButton.flags.has(.Toggle) and
+                 view.volumeControl.muteButton.isEnabled())
+    Swag.require(view.volumeControl.slider.isEnabled() and view.volumeControl.slider.toolTip == appStrings().ui_Volume)
     Swag.require(view.audio != null and view.voice != null and view.video.audioTrackCount() == 1)
     Swag.require(view.playing and view.voice.isPlaying())
     view.setVolume(0.35)
     Swag.require(Math.isEqualEpsilon(expect view.voice.volume(), 0.35, 0.001))
-    Swag.require(view.volume == 0.35 and Math.isEqualEpsilon(view.volumeSlider.value(), 0.35, 0.001))
-    view.volumeSlider.setValue(0.6)
+    Swag.require(view.volume == 0.35 and Math.isEqualEpsilon(view.volumeControl.slider.value(), 0.35, 0.001))
+    view.volumeControl.slider.setValue(0.6)
     Swag.require(Math.isEqualEpsilon(view.volume, 0.6, 0.001) and
                  Math.isEqualEpsilon(expect view.voice.volume(), 0.6, 0.001))
     view.setVolume(0.35)
     view.setMuted(true)
-    Swag.require(view.muted and view.muteButton.isChecked and not view.volumeSlider.isEnabled())
+    Swag.require(view.muted and view.volumeControl.muteButton.isChecked and view.volumeControl.slider.isEnabled())
     Swag.require(Math.isEqualEpsilon(expect view.voice.volume(), 0, 0.001))
     view.setMuted(false)
-    Swag.require(view.volumeSlider.isEnabled() and Math.isEqualEpsilon(expect view.voice.volume(), 0.35, 0.001))
+    Swag.require(view.volumeControl.slider.isEnabled() and Math.isEqualEpsilon(expect view.voice.volume(), 0.35, 0.001))
 
     holdVideoProducer(view)
     view.timeline.setValue(cast(f32, view.frameSeconds(5)))
@@ -1566,10 +1566,12 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     Swag.require(Film.audioTrackName(1, unwrap view.video.audioTrack(1)) == "Alternate")
     Swag.require(Film.audioDetailsText(unwrap view.video.audioTrack(1)) == "AAC-LC · 2 ch · 44.1 kHz")
     Swag.require(Format.toString(Film.texts().ui_AudioTrackLang, "fre") == "(fre)")
-    Swag.require(view.muteButton.isEnabled() and view.volumeSlider.isEnabled() and view.tracksButton.isEnabled())
+    Swag.require(view.volumeControl.muteButton.isEnabled() and
+                 view.volumeControl.slider.isEnabled() and
+                 view.tracksButton.isEnabled())
     view.setVolume(0.4)
     view.setMuted(true)
-    Swag.require(not view.volumeSlider.isEnabled())
+    Swag.require(view.muted and view.volumeControl.slider.isEnabled())
 
     // This fixture lasts only 800 ms. Inspect the popup while paused, then exercise the same
     // handoff while playing at an explicitly held position, independent of menu/render latency.
@@ -1592,7 +1594,7 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     Swag.require(switchedSample >= seekSample and sampleDrift < 4_410)
 
     view.setMuted(false)
-    Swag.require(view.volumeSlider.isEnabled() and Math.isEqualEpsilon(expect view.voice.volume(), 0.4, 0.001))
+    Swag.require(view.volumeControl.slider.isEnabled() and Math.isEqualEpsilon(expect view.voice.volume(), 0.4, 0.001))
     view.togglePlayback()
     Swag.require(view.playing and view.voice.isPlaying())
     view.clock.reset()
@@ -1615,7 +1617,7 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
 
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
-    Swag.require(view.volumeSlider.toolTip == "Volume")
+    Swag.require(view.volumeControl.slider.toolTip == "Volume")
     Swag.require(view.tracksButton.toolTip == "Audio et sous-titres")
     Swag.require(view.optionsButton.toolTip == "Options de lecture")
     Swag.require(Film.texts().ui_OptionAudio == "Piste audio")

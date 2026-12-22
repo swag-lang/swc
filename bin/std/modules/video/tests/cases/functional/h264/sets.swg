@@ -39,10 +39,8 @@ using Core
 
 private func assertInvalidFrameNumberSize(payload: [..] const u8)
 {
-    var sps:      H264.Sps
-    var rejected: Swag.Error
-    discard catch sps.parse(payload) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    var sps: H264.Sps
+    requireError(try sps.parse(payload), InvalidFormatError)
 }
 
 // Cropping is stated in chroma samples, so the same visible picture is written with a different
@@ -93,10 +91,8 @@ private func assertInvalidFrameNumberSize(payload: [..] const u8)
     const OverflowCrop = [0xF4_u8, 0x00, 0x0A, 0x91, 0x97, 0x7C, 0x00, 0x00,
                           0x00, 0x04, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00,
                           0x00, 0x08, 0x00, 0x00, 0x00, 0x1D]
-    var sps:      H264.Sps
-    var rejected: Swag.Error
-    discard catch sps.parse(OverflowCrop) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    var sps: H264.Sps
+    requireError(try sps.parse(OverflowCrop), InvalidFormatError)
 }
 
 // Only the low byte of a scaling-list difference counts, and a damaged set can state any of them.

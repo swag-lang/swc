@@ -59,7 +59,123 @@ private const Windows1253: [128] rune = [
     0x03C0, 0x03C1, 0x03C2, 0x03C3, 0x03C4, 0x03C5, 0x03C6, 0x03C7,
     0x03C8, 0x03C9, 0x03CA, 0x03CB, 0x03CC, 0x03CD, 0x03CE, 0xFFFD]
 
-func supportedCodePage(page: u32)->bool => page == 1250 or page == 1251 or page == 1252 or page == 1253
+// Little-endian UTF-16 units of the other pages, zero where a page leaves a byte unassigned: the upper half of each page
+// of `SingleBytePages`, the 256 characters of the Symbol and Wingdings fonts, then one table per page of
+// `DoubleBytePages` with a unit for each lead byte from 0x81 to 0xFE and each trail byte from 0x40 to 0xFE.
+private const PackedPages = #include("../../../datas/codepages.bin")
+
+private const SingleBytePages: [?] u32 = [437, 850, 852, 855, 857, 860, 861, 863, 865, 866, 874, 1254, 1255, 1256, 1257, 1258,
+                                          10000, 10006, 10007, 10029, 10081]
+
+// Shift JIS, GBK, Unified Hangul and Big5, as Windows extends them.
+private const DoubleBytePages: [?] u32 = [932, 936, 949, 950]
+
+private const SymbolUnits     = SingleBytePages.count * 128
+private const DoubleByteUnits = SymbolUnits + 512
+private const LeadBytes       = 0xFF - 0x81
+private const TrailBytes      = 0xFF - 0x40
+
+// The code page of a font whose bytes name glyphs of the Symbol font, and the one Scope gives to the Wingdings fonts.
+const SymbolPage    = 42_u32
+const WingdingsPage = 43_u32
+
+private func packedRune(unit: u64)->rune
+{
+    let bytes = cast([..] const u8, PackedPages)
+    return cast(rune, cast(u32, bytes[unit * 2]) | (cast(u32, bytes[unit * 2 + 1]) << 8))
+}
+
+private func pageIndex(pages: [..] const u32, page: u32)->u64
+{
+    for value, index in pages where value == page
+    {
+        return index
+    }
+
+    return Swag.U64.Max
+}
+
+// The character that a symbol font draws for `code`, or zero.
+func symbolRune(code: u32, wingdings: bool)->rune => code < 256 ? packedRune(SymbolUnits + (wingdings ? 256 : 0) + code) : 0
+
+// Turns the bytes of one or more RTF runs into text. A double-byte character can be split between runs, which is how
+// writers escape it, so its first byte waits for the second.
+struct Decoder
+{
+    lead:        u8
+    leadPage:    u32
+    unsupported: u32     // The first page met that has no table.
+}
+
+impl Decoder
+{
+    // Reports whether `value` opens a double-byte character of `page`.
+    func isLead(value: u8, page: u32)->bool
+    {
+        switch page
+        {
+        case 932: return (value >= 0x81 and value <= 0x9F) or (value >= 0xE0 and value <= 0xFC)
+        case 936, 949, 950: return value >= 0x81 and value <= 0xFE
+        default:  return false
+        }
+    }
+
+    // Writes a lead byte that never met its second byte as an unknown character.
+    mtd flush(output: *String)
+    {
+        if .lead
+        {
+            .lead = 0
+            output.append(cast(rune, 0xFFFD))
+        }
+    }
+
+    mtd append(output: *String, bytes: [..] const u8, page: u32)
+    {
+        for byte in bytes
+        {
+            if .lead
+            {
+                let row  = pageIndex(DoubleBytePages, .leadPage)
+                var unit = cast(rune, 0)
+                if byte >= 0x40 and byte < 0xFF
+                {
+                    unit = packedRune(DoubleByteUnits + (row * LeadBytes + (.lead - 0x81)) * TrailBytes + (byte - 0x40))
+                }
+
+                .lead = 0
+                output.append(unit ? unit : cast(rune, 0xFFFD))
+                if unit or byte >= 0x40
+                {
+                    continue
+                }
+            }
+
+            if isLead(byte, page)
+            {
+                .lead     = byte
+                .leadPage = page
+                continue
+            }
+
+            if byte >= 128 and not .unsupported and not supportedCodePage(page)
+            {
+                .unsupported = page
+            }
+
+            output.append(codePageRune(byte, page))
+        }
+    }
+}
+
+func supportedCodePage(page: u32)->bool
+{
+    return (page >= 1250 and page <= 1253) or
+           page == SymbolPage or
+           page == WingdingsPage or
+           pageIndex(SingleBytePages, page) != Swag.U64.Max or
+           pageIndex(DoubleBytePages, page) != Swag.U64.Max
+}
 
 // An ANSI/default font follows the document encoding. An explicit font code page takes priority.
 func charsetCodePage(charset: s32)->u32
@@ -68,6 +184,7 @@ func charsetCodePage(charset: s32)->u32
     {
     case 2:   return 42
     case 77:  return 10000
+    case 78:  return 932
     case 128: return 932
     case 129: return 949
     case 130: return 1361
@@ -83,12 +200,19 @@ func charsetCodePage(charset: s32)->u32
     case 222: return 874
     case 238: return 1250
     case 254: return 437
+    case 255: return 437
     default:  return 0
     }
 }
 
 func codePageRune(value: u8, page: u32)->rune
 {
+    if page == SymbolPage or page == WingdingsPage
+    {
+        let glyph = symbolRune(value, page == WingdingsPage)
+        return glyph ? glyph : value < 128 ? cast(rune, value) : 0xFFFD
+    }
+
     if value < 128
     {
         return cast(rune, value)
@@ -101,6 +225,17 @@ func codePageRune(value: u8, page: u32)->rune
     case 1251: return Windows1251[index]
     case 1252: return Text.windows1252Rune(value)
     case 1253: return Windows1253[index]
-    default:   return 0xFFFD
+
+    // Shift JIS keeps its half-width katakana in single bytes.
+    case 932 where value >= 0xA1 and value <= 0xDF: return cast(rune, 0xFF61 + cast(u32, value - 0xA1))
     }
+
+    let row = pageIndex(SingleBytePages, page)
+    if row == Swag.U64.Max
+    {
+        return 0xFFFD
+    }
+
+    let unit = packedRune(row * 128 + index)
+    return unit ? unit : 0xFFFD
 }

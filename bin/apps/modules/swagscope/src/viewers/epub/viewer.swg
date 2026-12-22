@@ -923,7 +923,7 @@ private impl Panel
     }
 
     // Plain searches read one chapter per callback. Regex queries publish only after their
-    // worker retires. Both keep offsets in source XHTML for HtmlView.
+    // worker retires. Both name passages of the chapter's text as it reads, markup left out.
     internal mtd collectSearchMatches(query: string, options: Viewer.SearchOptions, progress: *u64, matches: *Array!{Viewer.SearchMatch})->bool
     {
         if .load.isPending()
@@ -972,9 +972,10 @@ private impl Panel
 
     mtd collectChapterMatches(path: string, index: u64, query: string, options: Viewer.SearchOptions, matches: *Array!{Viewer.SearchMatch})
     {
-        let bytes  = catch File.readAllBytes(path, SearchChapterLimit) { .searchSkipped = true; return; }
-        let source = catch chapterSearchText(bytes.toSlice()) { .searchSkipped = true; return; }
-        Viewer.collectTextMatches(source, query, options, index, 0, 0, matches)
+        let bytes   = catch File.readAllBytes(path, SearchChapterLimit) { .searchSkipped = true; return; }
+        let source  = catch chapterSearchText(bytes.toSlice()) { .searchSkipped = true; return; }
+        let content = HtmlDocumentText.parse(source)
+        Html.collectPageMatches(ref content, query, options, index, matches)
     }
 
     internal mtd revealSearchMatch(match: Viewer.SearchMatch, _: string)->bool
@@ -991,20 +992,12 @@ private impl Panel
 
         let sameChapter = match.major == .chapter and .resource.isEmpty()
         let previous    = sameChapter ? .currentVisit() : ReadingVisit{}
-        let path        = Path.combine(.book.root, .book.chapters[match.major].path)
-        let bytes       = catch File.readAllBytes(path, SearchChapterLimit) { return false }
-        let source      = catch chapterSearchText(bytes.toSlice()) { return false }
-        if not Viewer.isByteRangeInBounds(source.count, match.offset, match.length)
-        {
-            return false
-        }
-
         if not sameChapter
         {
             .showChapter(match.major)
         }
 
-        let revealed = .view.revealFileOffset(match.offset, source[match.offset until match.offset + match.length])
+        let revealed = .view.revealText(match.offset, match.length)
         if revealed and sameChapter
         {
             .history.visit(previous)

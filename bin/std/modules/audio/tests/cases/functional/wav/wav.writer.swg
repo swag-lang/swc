@@ -63,24 +63,18 @@ using Swag, Core, Core.Errors
 {
     let path = audioTempPath("writer-invalid", "wav")
     defer discard catch File.delete(path)
-    var rejected: Swag.Error
-    discard catch Wav.Writer.create(path.toString(), 0, 44_100) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try Wav.Writer.create(path.toString(), 0, 44_100), BadParameterError)
     Swag.require(not File.exists(path))
-    discard catch Wav.Writer.create(path.toString(), 2, 0) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try Wav.Writer.create(path.toString(), 2, 0), BadParameterError)
     Swag.require(not File.exists(path))
-    discard catch Wav.Writer.create(path.toString(), 2, 1_073_741_824) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try Wav.Writer.create(path.toString(), 2, 1_073_741_824), BadParameterError)
     Swag.require(not File.exists(path))
     var writer = expect Wav.Writer.create(path.toString(), 2, 48_000)
     const Partial: [3] s16 = [1, 2, 3]
-    discard catch writer.addFrames(Swag.makeSlice(ref Partial[0], 3)) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try writer.addFrames(Swag.makeSlice(ref Partial[0], 3)), BadParameterError)
     Swag.require(writer.sampleFrameCount() == 0 and writer.writtenByteCount() == 44)
     expect writer.end()
-    discard catch writer.addFrames(Swag.makeSlice(ref Partial[0], 2)) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try writer.addFrames(Swag.makeSlice(ref Partial[0], 2)), BadParameterError)
 }
 
 // The largest stereo sample rate whose PCM16 byte rate fits the RIFF header remains valid.
@@ -146,9 +140,7 @@ using Swag, Core, Core.Errors
     expect writer.end()
     let complete = expect File.readAllBytes(path)
     discard expect File.writeAllBytes(path, complete.toSlice()[until complete.count - 1])
-    var rejected: Swag.Error
-    discard catch Wav.Writer.resume(path.toString()) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Wav.Writer.resume(path.toString()), InvalidFormatError)
     Swag.require((expect File.info(path)).size == complete.count - 1)
 }
 
@@ -158,9 +150,7 @@ using Swag, Core, Core.Errors
     let path = audioTempPath("writer-silence", "wav")
     defer discard catch File.delete(path)
     var writer = expect Wav.Writer.create(path.toString(), 2, 48_000)
-    var rejected: Swag.Error
-    discard catch writer.addSilence(Swag.U64.Max) into rejected
-    Swag.require(rejected.value() is OverflowError)
+    requireError(try writer.addSilence(Swag.U64.Max), OverflowError)
     Swag.require(writer.sampleFrameCount() == 0 and writer.writtenByteCount() == 44)
     const First: [2] s16 = [123, -123]
     const Last:  [2] s16 = [456, -456]
@@ -181,8 +171,7 @@ using Swag, Core, Core.Errors
 
     let end = expect sound.readPayload(80_004, 4)
     Swag.require(Slice.equals(end.toSlice(), [200_u8, 1, 56, 254]))
-    discard catch writer.addSilence(0) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try writer.addSilence(0), BadParameterError)
 }
 
 // A stop between the two header patches rolls back to the last committed data size.

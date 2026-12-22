@@ -24,7 +24,7 @@ using Core, Gui, Pixel, Audio, Viewers
     player.seekSeconds(player.duration * 0.5)
     Swag.require(player.elapsed > 0)
     player.setMuted(true)
-    Swag.require(player.muted and player.muteButton.isChecked)
+    Swag.require(player.muted and player.volumeControl.muteButton.isChecked)
     player.togglePlayback()
     journey.waitFor("sound playing", func|player|()->bool => player.playing)
     player.stopPlayback()

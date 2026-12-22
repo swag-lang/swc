@@ -81,18 +81,14 @@ func assertDeepSamples(samples: Exr.DeepSamples, names: [..] const string, first
     let counts = expect reader.readDeep(0, [])
     Swag.require(counts.channels.isEmpty() and counts.offsets[29 * 23] > 600)
 
-    var outcome: Swag.Error
-    discard catch reader.read(0, Names) into outcome
-    Swag.require(outcome.value() is BadParameterError)
+    requireError(try reader.read(0, Names), BadParameterError)
     let flat = expect Exr.ChannelReader.load(getTestFixturePath("exr-layers-piz.exr"))
-    discard catch flat.readDeep(0, ["Z"]) into outcome
-    Swag.require(outcome.value() is BadParameterError)
+    requireError(try flat.readDeep(0, ["Z"]), BadParameterError)
 
     // The byte limit applies to the selection before its allocation.
     let bytes  = expect File.readAllBytes(getTestFixturePath("exr-deep-scanlines.exr"))
     let strict = expect Exr.ChannelReader.decode(bytes.toSlice(), {maxDecodedBytes: 12000})
-    discard catch strict.readDeep(0, Names) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try strict.readDeep(0, Names), UnsupportedFormatError)
 }
 
 // Deep tiles keep their own counts at every ripmap level, including clipped tiles.
@@ -178,8 +174,6 @@ func assertDeepSamples(samples: Exr.DeepSamples, names: [..] const string, first
     {
         var damaged = bytes
         damaged[chunk + edit] ^= 0x41
-        var outcome: Swag.Error
-        discard catch Image.decode("damaged.exr", damaged.toSlice()) into outcome
-        Swag.require(outcome.value() is InvalidFormatError)
+        requireError(try Image.decode("damaged.exr", damaged.toSlice()), InvalidFormatError)
     }
 }

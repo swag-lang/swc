@@ -10,12 +10,9 @@ const Jp2Gray16 = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABDwEB/
 #test
 {
     Swag.require(Image.canLoad("photo.JP2") and Image.canLoad("raw.J2C"))
-    var error: Swag.Error
-    discard catch Image.decode("invalid.jp2", "invalid") into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("invalid.jp2", "invalid"), InvalidFormatError)
     let bytes = expect Base64.decode(Jp2Rgb8)
-    discard catch Image.decode("limited.jp2", bytes.toSlice(), {maxInputBytes: 32}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Image.decode("limited.jp2", bytes.toSlice(), {maxInputBytes: 32}), UnsupportedFormatError)
 }
 
 #test
@@ -37,11 +34,8 @@ const Jp2Gray16 = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABDwEB/
         }
     }
 
-    var error: Swag.Error
-    discard catch Image.decode("limited.jp2", bytes.toSlice(), {maxPixels: 56}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Image.decode("truncated.jp2", bytes.toSlice()[until 40]) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("limited.jp2", bytes.toSlice(), {maxPixels: 56}), UnsupportedFormatError)
+    requireError(try Image.decode("truncated.jp2", bytes.toSlice()[until 40]), InvalidFormatError)
 }
 
 #test
@@ -88,9 +82,7 @@ const Jp2Gray16 = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABDwEB/
     Swag.require(preview.pixels.count == 60)
     let probe = expect Jp2.loadPreview(path, 12, {decodePixels: false})
     Swag.require(probe.width == 10 and probe.height == 2 and probe.pixels.isEmpty())
-    var error: Swag.Error
-    discard catch Jp2.loadPreview(path, 19) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Jp2.loadPreview(path, 19), UnsupportedFormatError)
 }
 
 #test
@@ -144,9 +136,7 @@ const Jp2Gray16 = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABDwEB/
     let finalOpen = expect Image.decode("multipart.j2k", bytes.toSlice())
     Swag.require(Slice.equals(image.pixels.toSlice(), finalOpen.pixels.toSlice()))
     bytes[FinalPartOffset + 10] = 0
-    var error: Swag.Error
-    discard catch Image.decode("duplicate-part.j2k", bytes.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("duplicate-part.j2k", bytes.toSlice()), InvalidFormatError)
 }
 
 #test

@@ -94,12 +94,9 @@ func serveWebSocket(thread: *const Threading.Thread)
 #test
 {
     Swag.require(expect webSocketAccept("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
-    var error: Swag.Error
-    discard catch webSocketAccept("dGhlIHNhbXBsZSBub25jZQ") into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try webSocketAccept("dGhlIHNhbXBsZSBub25jZQ"), Errors.InvalidFormatError)
     var request: Http.ServerRequest
-    discard catch webSocketValidateUpgrade(request) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try webSocketValidateUpgrade(request), Errors.InvalidFormatError)
 }
 
 // The WebSocket client validates the 101 status code without requiring a fixed reason phrase.
@@ -128,14 +125,10 @@ func serveWebSocket(thread: *const Threading.Thread)
     expect thread.start()
 
     var client = expect WebSocket.connect("localhost", endpoint.port, "/socket")
-    var invalidText: Swag.Error
     let invalidUtf8: [1] u8 = [0xFF]
-    discard catch client.sendFrame(.Text, invalidUtf8) into invalidText
-    Swag.require(invalidText.value() is Errors.InvalidFormatError)
-    var invalidClose:      Swag.Error
+    requireError(try client.sendFrame(.Text, invalidUtf8), Errors.InvalidFormatError)
     let reservedCloseCode: [2] u8 = [3, 237]
-    discard catch client.sendFrame(.Close, reservedCloseCode) into invalidClose
-    Swag.require(invalidClose.value() is Errors.BadParameterError)
+    requireError(try client.sendFrame(.Close, reservedCloseCode), Errors.BadParameterError)
     expect client.sendFrame(.Text, cast([..] const u8, "hel"), false)
     expect client.sendFrame(.Continuation, cast([..] const u8, "lo"))
     let utf8First: [1] u8 = [0xC3]

@@ -20,10 +20,7 @@ using Swag, Core, Core.Errors
     expect Raw.decodeCanonSmallLossless(Frame, ref layout, samples.buffer)
     Swag.require(Memory.compare(samples.buffer, Expected.buffer, #sizeof(Expected)) == 0)
 
-    var error: Swag.Error
-    discard catch Raw.inspectCanonLossless(Frame, ref layout) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Raw.inspectCanonLossless(Frame, ref layout), UnsupportedFormatError)
     let invalid = Raw.CanonSliceLayout{4, 2, 1, 1, 3}
-    discard catch Raw.decodeCanonSmallLossless(Frame, ref invalid, samples.buffer) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodeCanonSmallLossless(Frame, ref invalid, samples.buffer), InvalidFormatError)
 }

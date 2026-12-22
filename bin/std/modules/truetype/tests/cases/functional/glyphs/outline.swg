@@ -9,9 +9,7 @@ using Swag, Core
         0x00, 0x00, 0x00, 0x00, 0x09, 0x01])
 
     var faceData: FaceImpl
-    var rejected: Swag.Error
-    discard catch appendSimpleGlyph(ref faceData, glyphData.toSlice(), 1, 1) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try appendSimpleGlyph(ref faceData, glyphData.toSlice(), 1, 1))
 }
 
 #test
@@ -24,9 +22,7 @@ using Swag, Core
         0x00, 0x01, 0x00, 0x00])
 
     var faceData: FaceImpl
-    var rejected: Swag.Error
-    discard catch appendSimpleGlyph(ref faceData, glyphData.toSlice(), 1, 1) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try appendSimpleGlyph(ref faceData, glyphData.toSlice(), 1, 1))
 }
 
 #test
@@ -256,4 +252,28 @@ using Swag, Core
 
     Swag.require(points[0].x < -1200000000)
     Swag.require(points[0].y < -1200000000)
+}
+
+// The ink of a curve stops at its extremum, short of the control points that shape it.
+#test
+{
+    var conicPoints:   [3] Vector = [Vector{0, 0}, Vector{64, 128}, Vector{128, 0}]
+    var conicTags:     [3] u8     = [CURVE_TAG_ON, 0, CURVE_TAG_ON]
+    var conicContours: [1] s16    = [2]
+    let conic                     = Outline.borrowed(ref conicPoints[0], ref conicTags[0], ref conicContours[0], 3, 1)
+    let arch                      = conic.inkBounds()
+    Swag.require(arch.xMin == 0 and arch.yMin == 0 and arch.xMax == 128 and arch.yMax == 64)
+    Swag.require(conic.bounds().yMax == 128)
+
+    var cubicPoints:   [4] Vector = [Vector{0, 0}, Vector{0, -128}, Vector{192, 128}, Vector{192, 0}]
+    var cubicTags:     [4] u8     = [CURVE_TAG_ON, CURVE_TAG_CUBIC, CURVE_TAG_CUBIC, CURVE_TAG_ON]
+    var cubicContours: [1] s16    = [3]
+    let cubic                     = Outline.borrowed(ref cubicPoints[0], ref cubicTags[0], ref cubicContours[0], 4, 1)
+    let wave                      = cubic.inkBounds()
+
+    // The wave peaks at 128 / (2 * sqrt(3)), rounded outward.
+    Swag.require(wave.xMin == 0 and wave.xMax == 192 and wave.yMin == -37 and wave.yMax == 37)
+
+    let empty = (Outline{}).inkBounds()
+    Swag.require(empty.xMin == 0 and empty.yMin == 0 and empty.xMax == 0 and empty.yMax == 0)
 }

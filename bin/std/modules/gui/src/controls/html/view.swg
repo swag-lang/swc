@@ -284,15 +284,19 @@ struct HtmlView
         virtualPendingOffset: u64
         virtualPendingY:      f32
 
-        pendingSearch:      String
-        pendingFragment:    String
-        revealOffset:       u64
-        hasReveal:          bool
-        hasPendingFragment: bool
+        pendingSearch:        String
+        pendingFragment:      String
+        revealOffset:         u64
+        pendingPosition:      HtmlReadingPosition
+        pendingPassage:       u64
+        pendingPassageLength: u64
+        hasReveal:            bool
+        hasPendingFragment:   bool
         fragmentTarget = HtmlNoNode
-        searchNode     = HtmlNoNode
-        searchStart:        u64
-        searchEnd:          u64
+        searchNode     = HtmlNoNode     // The text node the marked passage begins in.
+        searchEndNode  = HtmlNoNode     // The text node it ends in, the same one for a passage without markup.
+        searchStart:          u64
+        searchEnd:            u64
         hovered        = HtmlNoNode
         focusedLink    = HtmlNoNode
 
@@ -388,6 +392,12 @@ internal impl HtmlView
 
     // Reports whether source remains to be read.
     public mtd const isLoading()->bool => not .sourceDone
+
+    // Reports whether the file is a generated source too large to lay out whole.
+    //
+    // Such a view holds the text and the layout of one window around the scroll position, so
+    // [[Gui.HtmlView.documentText]] does not describe the whole file.
+    public mtd const isWindowed()->bool => .virtualSource
 
     mtd viewportSize()->Math.Point
     {
@@ -1101,6 +1111,7 @@ internal impl HtmlView
         .images.clear()
         .images.basePath = Path.directoryName(.fileName.toString()) orelse ""
         .searchNode      = HtmlNoNode
+        .searchEndNode   = HtmlNoNode
         .hovered         = HtmlNoNode
         .focusedLink     = HtmlNoNode
         .fragmentTarget  = HtmlNoNode
@@ -1331,6 +1342,20 @@ internal impl HtmlView
         {
             .pendingSearch.clear()
         }
+
+        if .pendingPosition.isValid() and (.sourceDone or .pendingPosition.sourceByteOffset() < .bytesRead)
+        {
+            let position = .pendingPosition
+            .pendingPosition = {}
+            discard .restoreReadingPosition(position)
+        }
+
+        if .sourceDone and .pendingPassageLength
+        {
+            let length = .pendingPassageLength
+            .pendingPassageLength = 0
+            discard .revealText(.pendingPassage, length)
+        }
     }
 
     // Returns the node the given byte offset of the source belongs to.
@@ -1384,13 +1409,20 @@ internal impl HtmlView
             return false
         }
 
-        .searchNode  = nodeIndex
-        .searchStart = start
-        .searchEnd   = start + text.count
-        discard .scrollToNode(nodeIndex)
-        .revealSearchAcrossViewport()
+        return .markSearch({nodeIndex, start}, {nodeIndex, start + text.count})
+    }
+
+    // Marks a passage and brings its first line into view.
+    private mtd markSearch(first, last: HtmlTextPlace)->bool
+    {
+        .searchNode    = first.node
+        .searchStart   = first.offset
+        .searchEndNode = last.node
+        .searchEnd     = last.offset
+        let shown = .scrollToNode(first.node)
+        .revealSearchInViewport()
         .canvas.invalidate()
-        return true
+        return shown
     }
 
     // Returns the element carrying an identifier, or `HtmlNoNode` when the document has none.
@@ -1431,9 +1463,16 @@ internal impl HtmlView
             return false
         }
 
-        let fragment = url[1 to]
-        let target   = .elementById(fragment)
-        let top      = not fragment.count
+        // An identifier outside ASCII is written with escapes in a link. An exact match still wins.
+        var fragment = String.from(url[1 to])
+        var target   = .elementById(fragment.toString())
+        if target == HtmlNoNode and Utf8.contains(fragment, '%'_rune)
+        {
+            fragment = htmlDecodePercent(url[1 to])
+            target   = .elementById(fragment.toString())
+        }
+
+        let top = fragment.isEmpty()
         .hasPendingFragment = not top and target == HtmlNoNode and not .sourceDone
         if .hasPendingFragment
         {
@@ -1701,38 +1740,74 @@ internal impl HtmlView
             return false
         }
 
-        if Utf8.contains(url, "://") or Utf8.startsWith(url, "//") or Utf8.startsWith(url, "data:")
-        {
-            return false
-        }
-
-        let hash     = Utf8.indexOf(url, '#'_rune)
-        let path     = hash == Swag.U64.Max ? url : url[0 until hash]
-        let fragment = hash == Swag.U64.Max ? "" : url[hash + 1 to]
-        if not path.count
-        {
-            return false
-        }
-
-        var fileName = htmlLocalResourcePath(.images.basePath.toString(), path, .localResourceRoot.toString())
-        if fileName.isEmpty()
-        {
-            return false
-        }
-
-        Path.normalize(ref fileName)
+        let fileName = .localLinkFile(url)
         if not File.exists(fileName.toString())
         {
             return false
         }
 
+        let hash     = Utf8.indexOf(url, '#'_rune)
+        let fragment = hash == Swag.U64.Max ? "" : url[hash + 1 to]
         if Path.equals(fileName.toString(), .fileName.toString())
         {
             return hash == Swag.U64.Max ? true : .navigateToFragment(Format.toString("#%", fragment).toString())
         }
 
-        .loadFile(fileName.toString(), fragment, .localResourceRoot.toString())
+        // Both strings are owned: the reset releases the document the link was read from.
+        let target = htmlDecodePercent(fragment)
+        let root   = String.from(.localResourceRoot)
+        .loadFile(fileName.toString(), target.toString(), root.toString())
         return true
+    }
+
+    // Returns the file a link of this document names, whether it exists or not.
+    //
+    // A link to a folder names its `index.html`. The result is empty for a fragment of the page
+    // itself, for a web address, for in-memory content, and for a path outside the resource root.
+    public mtd const localLinkFile(url: string)->String
+    {
+        if .images.basePath.isEmpty() or
+           Utf8.contains(url, "://") or
+           Utf8.startsWith(url, "//") or
+           Utf8.startsWith(url, "data:")
+        {
+            return {}
+        }
+
+        let path = url[0 until Math.min(url.count, Utf8.indexOf(url, '#'_rune))]
+        if not path.count
+        {
+            return {}
+        }
+
+        var fileName = htmlLocalResourceFile(.images.basePath.toString(), path, .localResourceRoot.toString())
+        if fileName.isEmpty()
+        {
+            return {}
+        }
+
+        Path.normalize(ref fileName)
+        return Directory.exists(fileName.toString()) ? Path.combine(fileName, "index.html") : fileName
+    }
+
+    // Follows a fragment or a link to a local page, as activating it in the page does.
+    //
+    // [[Gui.HtmlView.linkHandler]] is not consulted, so a handler can call this. Returns false when
+    // this view cannot show the destination, and emits no signal for it.
+    public mtd followLink(url: string)->bool => not .embedded and (.navigateToFragment(url) or .navigateToLocalDocument(url))
+
+    // Replaces the page with another local file and returns to a passage captured in it.
+    //
+    // The style, the resource root and the signals stay. `position` comes from
+    // [[Gui.HtmlView.readingPosition]] while the same file was shown; without one, the page opens at
+    // its top. The passage is restored once a page still loading has reached it.
+    public mtd openFile(fileName: string, position: HtmlReadingPosition = {})
+    {
+        let path = String.from(fileName)
+        let root = String.from(.localResourceRoot)
+        .loadFile(path.toString(), resourceRoot: root.toString())
+        .pendingPosition = position
+        .resolvePending()
     }
 
     private mtd activateLink(url: string)->bool
@@ -1755,53 +1830,94 @@ internal impl HtmlView
         return .navigateToLocalDocument(url)
     }
 
-    // Scrolls to the next node whose text contains `text`, wrapping once at the end.
+    // Returns the text of the displayed page, for finding words in it.
+    //
+    // Text the page hides is blanked with line feeds, which leaves every other offset where
+    // [[Gui.HtmlDocumentText.parse]] puts it for the same source. While
+    // [[Gui.HtmlView.isLoading]] remains true, the text ends where reading has reached. A very large
+    // generated source shows one window at a time, and only that window has text.
+    public mtd documentText()->HtmlDocumentText
+    {
+        var result = HtmlDocumentText.read(ref .document)
+        if .layout.root == HtmlNoNode
+        {
+            return result
+        }
+
+        var node   = HtmlNoNode
+        var hidden = false
+        for run in result.runs
+        {
+            if run.node != node
+            {
+                node   = run.node
+                hidden = not .isSearchableText(node)
+            }
+
+            if hidden
+            {
+                result.blank(run)
+            }
+        }
+
+        return result
+    }
+
+    // Marks one passage of [[Gui.HtmlView.documentText]] and scrolls to it.
+    //
+    // `offset` and `length` count bytes. A page still loading marks the passage once it is complete.
+    // Returns false when the passage is outside the text or nothing of it is drawn.
+    public mtd revealText(offset, length: u64)->bool
+    {
+        if not .sourceDone
+        {
+            .pendingPassage       = offset
+            .pendingPassageLength = length
+            return length != 0
+        }
+
+        let places = HtmlDocumentText.read(ref .document).locate(offset, length)
+        return places.first.node != HtmlNoNode and .markSearch(places.first, places.last)
+    }
+
+    // Finds `text` after the current match without regard to letter case, wrapping once at the end.
+    //
+    // The words are looked for in [[Gui.HtmlView.documentText]], so a phrase may cross inline markup.
     public mtd findText(text: string)->bool
     {
-        if not text.count
+        let content = .documentText()
+        let matches = HtmlView.matchesOf(ref content, text)
+        if matches.isEmpty()
         {
             return false
         }
 
-        let count = .document.nodes.count
-        if not count
-        {
-            return false
-        }
-
-        var start = 0_u64
+        var chosen = 0_u64
         if .searchNode != HtmlNoNode
         {
-            start = cast(u64, .searchNode) + 1
-        }
-
-        for offset in count
-        {
-            let index = cast(u32, ((start + offset) % count))
-            let node  = .document.constNode(index)
-            if node.kind != .Text or not node.text.count or not .isSearchableText(index)
+            // A revealed place marks no text: the search goes on after the node it names.
+            let marked = .searchNode != .searchEndNode or .searchEnd > .searchStart
+            let from   = content.offsetAfter({.searchEndNode, marked ? .searchEnd : Swag.U64.Max})
+            for match, index in matches where match.start >= from
             {
-                continue
-            }
-
-            let match = Utf8.indexOf(.document.textOf(index), text, 0, .Latin1NoCase)
-            if match == Swag.U64.Max
-            {
-                continue
-            }
-
-            if .scrollToNode(index)
-            {
-                .searchNode  = index
-                .searchStart = match
-                .searchEnd   = match + text.count
-                .revealSearchAcrossViewport()
-                .canvas.invalidate()
-                return true
+                chosen = index
+                break
             }
         }
 
-        return false
+        return .revealMatch(ref content, matches[chosen])
+    }
+
+    private func matchesOf(content: *const HtmlDocumentText, text: string)->Array!{Text.NameSpan}
+    {
+        var matcher = catch Text.NameMatcher.create(text, {comparisonType: .UnicodeNoCase}) { return {} }
+        return matcher.findAll(content.text.toString())
+    }
+
+    private mtd revealMatch(content: *const HtmlDocumentText, match: Text.NameSpan)->bool
+    {
+        let places = content.locate(match.start, match.length)
+        return places.first.node != HtmlNoNode and .markSearch(places.first, places.last)
     }
 
     mtd searchMatchCount(text: string)->u64
@@ -1811,85 +1927,44 @@ internal impl HtmlView
             return 0
         }
 
-        var result: u64
-        for index in .document.nodes.count where .document.constNode(cast(u32, index)).kind == .Text and
-                                                 .isSearchableText(cast(u32, index))
-        {
-            let content = .document.textOf(cast(u32, index))
-            var from: u64
-            while true
-            {
-                let match = Utf8.indexOf(content, text, from, .Latin1NoCase)
-                if match == Swag.U64.Max
-                {
-                    break
-                }
-
-                result += 1
-                from   = match + text.count
-            }
-        }
-
-        return result
+        let content = .documentText()
+        return HtmlView.matchesOf(ref content, text).count
     }
 
     mtd findTextOccurrence(text: string, occurrence: u64)->bool
     {
-        if not text.count
-        {
-            return false
-        }
-
         .clearSearchHighlight()
-        var remaining = occurrence
-        for index in .document.nodes.count
-        {
-            let node = .document.constNode(cast(u32, index))
-            if node.kind != .Text or not node.text.count or not .isSearchableText(cast(u32, index))
-            {
-                continue
-            }
-
-            var from: u64
-            while true
-            {
-                let match = Utf8.indexOf(.document.textOf(cast(u32, index)), text, from, .Latin1NoCase)
-                if match == Swag.U64.Max
-                {
-                    break
-                }
-
-                if remaining
-                {
-                    remaining -= 1
-                    from      = match + text.count
-                    continue
-                }
-
-                if not .scrollToNode(cast(u32, index))
-                {
-                    return false
-                }
-
-                .searchNode  = cast(u32, index)
-                .searchStart = match
-                .searchEnd   = match + text.count
-                .revealSearchAcrossViewport()
-                .canvas.invalidate()
-                return true
-            }
-        }
-
-        return false
+        let content = .documentText()
+        let matches = HtmlView.matchesOf(ref content, text)
+        return occurrence < matches.count and .revealMatch(ref content, matches[occurrence])
     }
 
-    private mtd revealSearchAcrossViewport()
+    // Moves the viewport from the paragraph that was scrolled to onto the marked words, which can
+    // stand many lines below its first one, or beside a wide page's left edge.
+    private mtd revealSearchInViewport()
     {
-        let viewport = .viewportSize()
-        if .embedded or
-           .hasFixedViewport or
-           .horizontalPagination or
-           .layout.documentWidth <= viewport.x
+        if .embedded or .hasFixedViewport
+        {
+            return
+        }
+
+        if .horizontalPagination
+        {
+            for box in .layout.boxes
+            {
+                for item in box.items where item.visible and item.node == .searchNode and item.sourceEnd > .searchStart
+                {
+                    discard .showPage(.layout.pageAt(item.y))
+                    return
+                }
+            }
+
+            return
+        }
+
+        // A passage inside a scrolling region is placed by the region.
+        let box = .boxOfNode(.searchNode)
+        if box == HtmlNoNode or not .isRootReadingBox(box)
         {
             return
         }
@@ -1900,23 +1975,41 @@ internal impl HtmlView
             return
         }
 
+        let viewport = .viewportSize()
         let position = .scroll.scrollPosition()
-        if bounds.x < 0 or bounds.width >= viewport.x
+        var x        = position.x
+        var y        = position.y
+        if .layout.documentWidth > viewport.x
         {
-            .scroll.setScrollPos(position.x + bounds.x, position.y)
+            if bounds.x < 0 or bounds.width >= viewport.x
+            {
+                x += bounds.x
+            }
+            else if bounds.right() > viewport.x
+            {
+                x += bounds.right() - viewport.x
+            }
         }
-        else if bounds.right() > viewport.x
+
+        // A view too short to show a line has nothing to gain from being moved onto it.
+        if viewport.y >= HtmlRevealClearance and (bounds.y < 0 or bounds.bottom() > viewport.y)
         {
-            .scroll.setScrollPos(position.x + bounds.right() - viewport.x, position.y)
+            y += bounds.y - Math.min(HtmlRevealClearance, viewport.y / 4)
+        }
+
+        if x != position.x or y != position.y
+        {
+            .scroll.setScrollPos(x, Math.max(y, 0))
         }
     }
 
     // Clears the current match when an embedding document starts another search.
     mtd clearSearchHighlight()
     {
-        .searchNode  = HtmlNoNode
-        .searchStart = 0
-        .searchEnd   = 0
+        .searchNode    = HtmlNoNode
+        .searchEndNode = HtmlNoNode
+        .searchStart   = 0
+        .searchEnd     = 0
         .canvas.invalidate()
     }
 
@@ -2225,14 +2318,15 @@ internal impl HtmlView
             result.visible.height = Math.min(result.visible.height, Math.max(result.pageBottom - result.scrollY - result.visible.y, 0))
         }
 
-        result.hotLink     = .themeColors().url_HotText
-        result.hoverLink   = .linkElementAt(.hovered)
-        result.focusedLink = .hasVisibleFocus() ? .focusedLink : HtmlNoNode
-        result.hoverStyle  = ref .resolver
-        result.searchNode  = .searchNode
-        result.searchStart = .searchStart
-        result.searchEnd   = .searchEnd
-        result.selection   = .styleDefaults().selection
+        result.hotLink       = .themeColors().url_HotText
+        result.hoverLink     = .linkElementAt(.hovered)
+        result.focusedLink   = .hasVisibleFocus() ? .focusedLink : HtmlNoNode
+        result.hoverStyle    = ref .resolver
+        result.searchNode    = .searchNode
+        result.searchEndNode = .searchEndNode
+        result.searchStart   = .searchStart
+        result.searchEnd     = .searchEnd
+        result.selection     = .styleDefaults().selection
         let range = .selectionRange()
         if range.has
         {
@@ -2289,9 +2383,10 @@ internal impl HtmlView
             }
 
             let node = .nodeAtSourceOffset(Math.min(offset, .bytesRead))
-            .searchNode  = node == 0 ? HtmlNoNode : node - 1
-            .searchStart = 0
-            .searchEnd   = 0
+            .searchNode    = node == 0 ? HtmlNoNode : node - 1
+            .searchEndNode = .searchNode
+            .searchStart   = 0
+            .searchEnd     = 0
             discard .scrollToNode(node)
             .resolvePending()
             return true
@@ -2334,6 +2429,7 @@ internal impl HtmlView
             .hasReveal = false
         }
 
+        .pendingPassageLength = 0
         .clearSearchHighlight()
     }
 
@@ -2614,11 +2710,14 @@ internal impl HtmlView
         .sourceDone           = false
         .nextRefresh          = HtmlFirstRefreshSize
         .revealOffset         = 0
+        .pendingPassageLength = 0
+        .pendingPosition      = {}
         .hasReveal            = false
         .hasPendingFragment   = not fragmentCopy.isEmpty()
         .pendingFragment      = fragmentCopy
         .fragmentTarget       = HtmlNoNode
         .searchNode           = HtmlNoNode
+        .searchEndNode        = HtmlNoNode
         .searchStart          = 0
         .searchEnd            = 0
         .hovered              = HtmlNoNode

@@ -82,9 +82,7 @@ using Swag, Core.Errors
 
     Memory.copy(ref invalidOrigin, invalidBytes.buffer, invalidBytes.count)
 
-    var error: Swag.Error
-    discard catch stream.seek(invalidOrigin, 0) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try stream.seek(invalidOrigin, 0), Errors.BadParameterError)
     Swag.require(expect stream.position() == 2)
     Swag.require(expect stream.size() == original.count)
 

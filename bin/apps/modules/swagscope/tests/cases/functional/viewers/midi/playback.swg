@@ -164,7 +164,9 @@ func renderedHertz(player: *Audio.Midi.SequencePlayer, seconds: f64)->f64
     let view   = opened.view
     let roll   = view.roll
     let bar    = ref view.transport
-    Swag.require(bar.playButton.isEnabled() and not bar.stopButton.isEnabled() and bar.muteButton.isEnabled())
+    Swag.require(bar.playButton.isEnabled() and
+                 not bar.stopButton.isEnabled() and
+                 bar.volumeControl.muteButton.isEnabled())
     Swag.require(bar.timeLabel.text() == "0:00 / 0:03" and bar.tempoLabel.text() == "120 BPM", bar.timeLabel.text())
     Swag.require(roll.playheadRect().isEmpty())
 
@@ -204,13 +206,13 @@ func renderedHertz(player: *Audio.Midi.SequencePlayer, seconds: f64)->f64
 
     opened.window.viewerFocusTarget()?.setFocus()
     host.keyPress(.M)
-    Swag.require(view.playback.isMuted and bar.muteButton.isChecked)
-    host.clickWnd(bar.muteButton)
-    Swag.require(not view.playback.isMuted and not bar.muteButton.isChecked)
+    Swag.require(view.playback.isMuted and bar.volumeControl.muteButton.isChecked)
+    host.clickWnd(bar.volumeControl.muteButton)
+    Swag.require(not view.playback.isMuted and not bar.volumeControl.muteButton.isChecked)
     host.keyPress(.Down, .Control)
     Swag.require(Math.isEqualEpsilon(view.playback.volume, 1 - Viewer.VolumeStep, 0.001))
     host.keyPress(.Up, .Control)
-    Swag.require(view.playback.volume == 1 and not view.canStepVolume(1))
+    Swag.require(view.playback.volume == 1 and not bar.volumeControl.canStep(1))
 
     host.clickWnd(bar.playButton)
     Swag.require(view.playback.isPlaying)
@@ -377,7 +379,7 @@ func renderedHertz(player: *Audio.Midi.SequencePlayer, seconds: f64)->f64
     defer discard catch File.delete(fileName)
     var host: Testing.HeadlessHost
     let view = openScore(ref host, fileName).view
-    Swag.require(not view.transport.playButton.isEnabled() and not view.transport.muteButton.isEnabled())
+    Swag.require(not view.transport.playButton.isEnabled() and not view.transport.volumeControl.muteButton.isEnabled())
     Swag.require(view.transport.playButton.toolTip == Midi.texts().ui_NotPlayable)
     view.togglePlayback()
     Swag.require(not view.playback.isPlaying)

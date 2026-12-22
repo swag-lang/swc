@@ -130,6 +130,29 @@ private func anchoredShapeSource(scan: *Package.Scanner, first: u64)->string
     return ""
 }
 
+// Decodes a package-local bitmap within the drawing budget, or returns an invalid image.
+func decodeWorksheetImage(parts: *const Package.PartReader, path: string, budget: *u64)->Image
+{
+    const MaxEncodedBytes = 8 * 1024 * 1024_u64
+    let entry = parts.tryFindEntry(path)
+    if not entry or entry.uncompressedSize > MaxEncodedBytes or not deref budget
+    {
+        return {}
+    }
+
+    let bytes   = catch Archive.Zip.loadEntry(parts.fileName, entry) { return {} }
+    let options = DecodeOptions{maxInputBytes: MaxEncodedBytes, maxPixels: 4 * 1024 * 1024,
+                                maxDecodedBytes: Math.min(deref budget, 16 * 1024 * 1024)}
+    var image = catch Image.decode(path, bytes.toSlice(), options) { return {} }
+    if not image.isValid() or image.byteCount > deref budget
+    {
+        return {}
+    }
+
+    deref budget -= image.byteCount
+    return image
+}
+
 private func readWorksheetPicture(scan: *Package.Scanner,
                                   element,
                                   editAs: string,
@@ -300,23 +323,12 @@ private func readWorksheetPicture(scan: *Package.Scanner,
 
     for ref link in links where link.id == imageId and Utf8.endsWith(link.kind, "/image")
     {
-        let entry = parts.tryFindEntry(link.path)
-        const MaxEncodedBytes = 8 * 1024 * 1024_u64
-        if not entry or entry.uncompressedSize > MaxEncodedBytes or not deref budget
+        var image = decodeWorksheetImage(parts, link.path, budget)
+        if not image.isValid()
         {
             return {}
         }
 
-        let bytes   = catch Archive.Zip.loadEntry(parts.fileName, entry) { return {} }
-        let options = DecodeOptions{maxInputBytes: MaxEncodedBytes, maxPixels: 4 * 1024 * 1024,
-                                    maxDecodedBytes: Math.min(deref budget, 16 * 1024 * 1024)}
-        var image = catch Image.decode(link.path, bytes.toSlice(), options) { return {} }
-        if not image.isValid() or image.byteCount > deref budget
-        {
-            return {}
-        }
-
-        deref budget -= image.byteCount
         return WorksheetPicture{anchor: anchor, image: #move image}
     }
 
@@ -344,9 +356,7 @@ func readWorksheetPictures(parts: *const Package.PartReader, worksheetPath, draw
             for name in ["twoCellAnchor", "oneCellAnchor", "absoluteAnchor"] where token.isElement(name)
             {
                 var picture = readWorksheetPicture(ref scan, name, token.attribute("editAs") orelse "", parts, links.toSlice(), sheets, sheetIndex, theme, budget)
-                if picture.image.isValid() or
-                   not picture.chart.series.isEmpty() or
-                   picture.shape.present
+                if picture.present()
                 {
                     result.add(#move picture)
                 }
@@ -363,27 +373,28 @@ func readWorksheetPictures(parts: *const Package.PartReader, worksheetPath, draw
 
 impl WorksheetPicture
 {
-    // Projects a stored chart frame from its worksheet cell and physical offsets.
-    func anchoredChart(cell: Address, offset, size: Math.Vector2, chart: #move WorksheetChart)->WorksheetPicture
+    // Places the drawing in a worksheet cell at a physical offset.
+    mtd placeInCell(cell: Address, offset, size: Math.Vector2)
     {
-        return WorksheetPicture{anchor: {kind: .OneCell, first: {column: cell.column, row: cell.row, offset: offset}, size: size},
-                                chart: #move chart}
+        .anchor = {kind: .OneCell, first: {column: cell.column, row: cell.row, offset: offset}, size: size}
     }
 
-    // Projects a chart frame Calc anchors to the sheet: its position counts from the sheet's corner.
-    func absoluteChart(position, size: Math.Vector2, chart: #move WorksheetChart)->WorksheetPicture
+    // Places a drawing Calc anchors to the sheet: its position counts from the sheet's corner.
+    mtd placeOnSheet(position, size: Math.Vector2)
     {
-        return WorksheetPicture{anchor: {kind: .Absolute, position: position, size: size}, chart: #move chart}
+        .anchor = {kind: .Absolute, position: position, size: size}
     }
 
-    // Projects a stored chart frame that ends at another cell, so it follows their authored sizes.
-    func spanningChart(cell: Address, offset: Math.Vector2, last: Address, lastOffset: Math.Vector2, chart: #move WorksheetChart)->WorksheetPicture
+    // Places a drawing that ends at another cell, so it follows their authored sizes.
+    mtd placeAcross(cell: Address, offset: Math.Vector2, last: Address, lastOffset: Math.Vector2)
     {
-        return WorksheetPicture{anchor: {kind: .TwoCell,
-                                         first: {column: cell.column, row: cell.row, offset: offset},
-                                         last: {column: last.column, row: last.row, offset: lastOffset}},
-                                chart: #move chart}
+        .anchor = {kind: .TwoCell,
+                   first: {column: cell.column, row: cell.row, offset: offset},
+                   last: {column: last.column, row: last.row, offset: lastOffset}}
     }
+
+    // Tells whether the drawing has anything to paint.
+    mtd const present()->bool => .image.isValid() or not .chart.series.isEmpty() or .shape.present
 
     // The column holding the end of a two-cell anchor, or the start column of any other anchor.
     mtd const lastColumn()->u32 => .anchor.kind == .TwoCell ? .anchor.last.column : .anchor.first.column
@@ -512,7 +523,7 @@ impl WorksheetPictureLayer
         for ref picture, index in sheet.pictures
         {
             let bounds = picture.bounds(grid)
-            if bounds.isEmpty()
+            if bounds.isEmpty() and not picture.shape.segment
             {
                 continue
             }

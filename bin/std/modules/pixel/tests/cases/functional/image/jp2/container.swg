@@ -16,9 +16,6 @@ const NativeJp2Gray = "/0//UQApAAAAAAAFAAAAAwAAAAAAAAAAAAAABQAAAAMAAAAAAAAAAAABD
     Swag.require(tile.index == 0 and tile.data.count != 0)
     Swag.require((expect input.marker()) == 0xFFD9 and not input.remaining())
 
-    var error: Swag.Error
-    discard catch Jp2.readStream(bytes.toSlice(), {maxInputBytes: 32}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Jp2.readStream(bytes.toSlice()[until bytes.count / 2], {}) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Jp2.readStream(bytes.toSlice(), {maxInputBytes: 32}), UnsupportedFormatError)
+    requireError(try Jp2.readStream(bytes.toSlice()[until bytes.count / 2], {}), InvalidFormatError)
 }

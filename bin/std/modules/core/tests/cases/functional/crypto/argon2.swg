@@ -14,10 +14,7 @@ func filledBytes(count: u64, value: u8)->Array!{u8}
 
 func expectLengthRejected(password, salt, associatedData: [..] const u8, destination: [..] u8)
 {
-    var errorOutcome: Swag.Error
-    discard catch Crypto.argon2id(password, salt, "", associatedData, {memoryKib: 8, iterations: 1, parallelism: 1}, destination) into errorOutcome
-    let error = errorOutcome.value()
-    Swag.require(error is Errors.BadParameterError)
+    requireError(try Crypto.argon2id(password, salt, "", associatedData, {memoryKib: 8, iterations: 1, parallelism: 1}, destination), Errors.BadParameterError)
 }
 
 #test
@@ -115,32 +112,17 @@ func expectLengthRejected(password, salt, associatedData: [..] const u8, destina
     let salt = filledBytes(16, 0x11)
     var tag: [32] u8
 
-    var noPassOutcome: Swag.Error
-    discard catch Crypto.argon2id("password", salt.toSlice(), {memoryKib: 32, iterations: 0, parallelism: 1}, tag) into noPassOutcome
-    let noPass = noPassOutcome.value()
-    Swag.require(noPass != null)
+    requireError(try Crypto.argon2id("password", salt.toSlice(), {memoryKib: 32, iterations: 0, parallelism: 1}, tag))
 
-    var noLaneOutcome: Swag.Error
-    discard catch Crypto.argon2id("password", salt.toSlice(), {memoryKib: 32, iterations: 1, parallelism: 0}, tag) into noLaneOutcome
-    let noLane = noLaneOutcome.value()
-    Swag.require(noLane != null)
+    requireError(try Crypto.argon2id("password", salt.toSlice(), {memoryKib: 32, iterations: 1, parallelism: 0}, tag))
 
-    var tooLittleMemoryOutcome: Swag.Error
-    discard catch Crypto.argon2id("password", salt.toSlice(), {memoryKib: 4, iterations: 1, parallelism: 1}, tag) into tooLittleMemoryOutcome
-    let tooLittleMemory = tooLittleMemoryOutcome.value()
-    Swag.require(tooLittleMemory != null)
+    requireError(try Crypto.argon2id("password", salt.toSlice(), {memoryKib: 4, iterations: 1, parallelism: 1}, tag))
 
     let shortSalt = filledBytes(Crypto.Argon2MinSaltSize - 1, 0x11)
-    var shortSaltErrorOutcome: Swag.Error
-    discard catch Crypto.argon2id("password", shortSalt.toSlice(), {memoryKib: 32, iterations: 1, parallelism: 1}, tag) into shortSaltErrorOutcome
-    let shortSaltError = shortSaltErrorOutcome.value()
-    Swag.require(shortSaltError != null)
+    requireError(try Crypto.argon2id("password", shortSalt.toSlice(), {memoryKib: 32, iterations: 1, parallelism: 1}, tag))
 
     var shortTag: [Crypto.Argon2MinTagSize - 1] u8
-    var shortTagErrorOutcome: Swag.Error
-    discard catch Crypto.argon2id("password", salt.toSlice(), {memoryKib: 32, iterations: 1, parallelism: 1}, shortTag) into shortTagErrorOutcome
-    let shortTagError = shortTagErrorOutcome.value()
-    Swag.require(shortTagError != null)
+    requireError(try Crypto.argon2id("password", salt.toSlice(), {memoryKib: 32, iterations: 1, parallelism: 1}, shortTag))
 }
 
 #test

@@ -149,9 +149,7 @@ func countLevelEdges(geometry: GeometryView, vertices: *HashTable!{[3] u32, u32}
 
     let parts:  [2] [..] const u8 = [dag.parts[0].toSlice(), other.toSlice()]
     var output: Array!{u8}
-    var error:  Swag.Error
-    catch ClusterLevel.merge(ref output, parts) into error
-    Swag.require(not error.isEmpty())
+    requireError(try ClusterLevel.merge(ref output, parts))
 }
 
 // Cooks the hierarchy of `shape` in memory and requires that its levels are cuts of it, finest

@@ -159,9 +159,7 @@ func aviAssertProbes(fileName: string, probes: [..] const AviProbe, tolerance: s
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, bytes.toSlice())
 
-    var rejected: Swag.Error
-    discard catch Reader.open(path) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Reader.open(path), InvalidFormatError)
 
     var reader    = expect Reader.open(path, pictureOnly: true)
     var reference = expect Reader.open(original)
@@ -408,9 +406,7 @@ func aviAssertProbes(fileName: string, probes: [..] const AviProbe, tolerance: s
     aviWriteU32(bytes.toSlice(), masks, 0x001F)
     aviWriteU32(bytes.toSlice(), masks + 4, 0x03E0)
     aviWriteU32(bytes.toSlice(), masks + 8, 0x7C00)
-    var wrongMasks: Swag.Error
-    discard catch Reader.openMemory("rgb555-bitfields.avi", bytes.toSlice()) into wrongMasks
-    Swag.require(wrongMasks.value() is UnsupportedFormatError)
+    requireError(try Reader.openMemory("rgb555-bitfields.avi", bytes.toSlice()), UnsupportedFormatError)
 
     aviWriteU32(bytes.toSlice(), masks, 0xF800)
     aviWriteU32(bytes.toSlice(), masks + 4, 0x07E0)
@@ -418,9 +414,7 @@ func aviAssertProbes(fileName: string, probes: [..] const AviProbe, tolerance: s
     let formatSize = aviReadU32(bytes.toSlice(), format + 4)
     Swag.require(formatSize == 52_u32)
     aviWriteU32(bytes.toSlice(), format + 4, formatSize - 4)
-    var truncatedMasks: Swag.Error
-    discard catch Reader.openMemory("truncated-bitfields.avi", bytes.toSlice()) into truncatedMasks
-    Swag.require(truncatedMasks.value() is UnsupportedFormatError)
+    requireError(try Reader.openMemory("truncated-bitfields.avi", bytes.toSlice()), UnsupportedFormatError)
 }
 
 // The container shapes a writer other than ffmpeg produces, injected into a file ffmpeg wrote so
@@ -521,9 +515,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     let form  = Slice.findSubslice(bytes.toSlice(), "AVIX")
     Swag.require(form >= 8 and form < bytes.count and aviHasId(bytes.toSlice(), form - 8, "RIFF"))
     aviWriteU32(bytes.toSlice(), form - 4, Swag.U32.Max)
-    var invalid: Swag.Error
-    discard catch Reader.openMemory("truncated-avix.avi", bytes.toSlice()) into invalid
-    Swag.require(invalid.value() is InvalidFormatError)
+    requireError(try Reader.openMemory("truncated-avix.avi", bytes.toSlice()), InvalidFormatError)
 }
 
 // A child chunk must stay inside its `rec ` list even when later records remain inside `movi`.
@@ -560,9 +552,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     bytes[sizeOffset + 2] = cast(u8, (crossingSize >> 16) & 0xFF)
     bytes[sizeOffset + 3] = cast(u8, (crossingSize >> 24) & 0xFF)
 
-    var rejected: Swag.Error
-    discard catch Reader.openMemory("crossing-record.avi", bytes.toSlice()) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Reader.openMemory("crossing-record.avi", bytes.toSlice()), InvalidFormatError)
 }
 
 // A frame chunk cannot claim payload bytes beyond the `movi` list that contains it.
@@ -584,9 +574,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     bytes[chunkSize + 2] = 0xFF
     bytes[chunkSize + 3] = 0xFF
 
-    var rejected: Swag.Error
-    discard catch Reader.openMemory("oversized-frame.avi", bytes.toSlice()) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Reader.openMemory("oversized-frame.avi", bytes.toSlice()), InvalidFormatError)
 }
 
 // An unusable `idx1` entry falls back to walking the frame list, preserving playable frames.
@@ -1152,13 +1140,11 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
         }
 
         let before = buffer.toArray()
-        var rejected: Swag.Error
-        discard catch writer.addFrame(picture) into rejected
-        Swag.require(rejected.value() is UnsupportedFormatError and writer.frameCount() == 1)
+        requireError(try writer.addFrame(picture), UnsupportedFormatError)
+        Swag.require(writer.frameCount() == 1)
         let after = buffer.toArray()
         Swag.require(Slice.equals(after.toSlice(), before.toSlice()))
-        discard catch writer.end() into rejected
-        Swag.require(rejected.value() is UnsupportedFormatError)
+        requireError(try writer.end(), UnsupportedFormatError)
     }
 }
 
@@ -1194,9 +1180,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     var writer = expect Writer.createMemory("empty.avi", ref buffer, 2, 2, rate)
     let opened = buffer.toArray()
 
-    var rejected: Swag.Error
-    discard catch writer.end() into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try writer.end(), BadParameterError)
     let finalized = buffer.toArray()
     Swag.require(Slice.equals(finalized.toSlice(), opened.toSlice()))
 }
@@ -1210,15 +1194,11 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
     expect writer.sink.close()
 
     let frame = videoGrayImage(2, 2, 96)
-    var rejected: Swag.Error
-    discard catch writer.addFrame(frame) into rejected
-    Swag.require(rejected.value() is BadParameterError and writer.frameCount() == 0)
+    requireError(try writer.addFrame(frame), BadParameterError)
+    Swag.require(writer.frameCount() == 0)
 
-    var repeated: Swag.Error
-    discard catch writer.end() into repeated
-    Swag.require(repeated.value() is BadParameterError)
-    discard catch writer.addFrame(frame) into repeated
-    Swag.require(repeated.value() is BadParameterError)
+    requireError(try writer.end(), BadParameterError)
+    requireError(try writer.addFrame(frame), BadParameterError)
 }
 
 // A stream written to a file reads back through the file-backed sink, which is the path where
@@ -1266,10 +1246,7 @@ const OpenDmlPictureCrcs = [0x33269741_u32, 0x84AAC5C6, 0xE9D10BBB, 0x30C36689, 
 
     // A container this module reads, truncated to its headers, has no frame to decode.
     var whole = expect File.readAllBytes(videoFixturePath("ffmpeg-rawvideo-bgr24.avi"))
-    var truncatedOutcome: Swag.Error
-    discard catch Reader.openMemory("short.avi", whole.toSlice()[0 until 2048]) into truncatedOutcome
-    let truncated = truncatedOutcome.value()
-    Swag.require(truncated != null)
+    requireError(try Reader.openMemory("short.avi", whole.toSlice()[0 until 2048]))
 }
 
 // Returns the little-endian 32-bit value the container stores at `offset`.

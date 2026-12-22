@@ -18,9 +18,7 @@ using Core, Core.Errors
 
     // First CMAP entry uses palette column zero. The fourth column is absent.
     source[114] = 3
-    var error: Swag.Error
-    discard catch Image.decode("indexed.jp2", source.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("indexed.jp2", source.toSlice()), InvalidFormatError)
 }
 
 // A signed 12-bit palette column and two unsigned palette columns are reordered

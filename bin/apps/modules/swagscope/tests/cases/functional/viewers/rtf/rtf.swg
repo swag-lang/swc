@@ -44,7 +44,7 @@ func loadRtfBytes(source: string)->Rtf.Document fail
     Swag.require(Utf8.contains(document.html, "text-align:center;") and Utf8.contains(document.html, "<b>Rich text reading</b>"))
     Swag.require(Utf8.contains(document.html, "This is ") and Utf8.contains(document.html, "<i>formatted</i>"))
     Swag.require(Utf8.contains(document.html, "<u>searchable</u>") and Utf8.contains(document.html, " text."))
-    Swag.require(Utf8.contains(document.html, "First&emsp;second<br>next line."))
+    Swag.require(Utf8.contains(document.html, "tab-size:36pt;") and Utf8.contains(document.html, "First\tsecond<br>next line."))
     Swag.require(Utf8.contains(document.html, "font-family:'Arial';") and not Utf8.contains(document.html, "Arial;"))
 }
 
@@ -93,17 +93,54 @@ func loadRtfBytes(source: string)->Rtf.Document fail
     Swag.require(not document.unsupportedFontCodePage and not Utf8.contains(document.html, "hidden."))
 }
 
+// Each charset of the font table reads its own page: East Asian, Windows and OEM bytes alike.
+#test
+{
+    const Source = """{\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0 A;}{\\f1\\fcharset128 MS Mincho;}{\\f2\\fcharset134 SimSun;}{\\f3\\fcharset129 Batang;}{\\f4\\fcharset136 MingLiU;}{\\f5\\fcharset177 David;}{\\f6\\fcharset178 Arabic;}{\\f7\\fcharset186 Baltic;}{\\f8\\fcharset222 Thai;}{\\f9\\cpg437 OEM;}}
+        \\f1 \\'93\\'fa\\'96\\'7b\\'8c\\'ea\\'82\\'cc\\'95\\'5c\\'8e\\'a6 \\f2 \\'bc\\'f2\\'cc\\'e5\\'d6\\'d0\\'ce\\'c4 \\f3 \\'c7\\'d1\\'b1\\'b9\\'be\\'ee \\f4 \\'c1\\'63\\'c5\\'e9\\'a4\\'a4\\'a4\\'e5\\'a5\\'5c\\'af\\'e0 \\f5 \\'f9\\'ec\\'e5\\'ed \\f6 \\'d3\\'e1\\'c7\\'e3 \\f7 \\'e0\\'fe\\'75\\'6f\\'6c\\'61\\'73 \\f8 \\'e4\\'b7\\'c2 \\f9 \\'c9\\'cd\\'bb\\par}"""
+    let document = expect loadRtfBytes(Source)
+    for text in ["日本語の表示", "简体中文", "한국어", "繁體中文功能", "שלום", "سلام", "ąžuolas", "ไทย", "╔═╗"]
+    {
+        Swag.require(Utf8.contains(document.html, text), Format.toString("% is missing from %", text, document.html))
+    }
+
+    Swag.require(not document.unsupportedFontCodePage)
+}
+
+// A character of two bytes survives any mix of raw, escaped and wrapped bytes, and a broken one is replaced alone.
+#test
+{
+    var source: Array!{u8}
+    source.add(cast([..] const u8, "{\\rtf1\\ansi\\ansicpg932 "))
+    source.add([0x93_u8, 0xFA, 0x96, 0x7B])     // 日本, both bytes raw.
+    source.add(cast([..] const u8, "\\'8c\r\n\\'ea"))     // 語, across a line of the file.
+    source.add(0x95)
+    source.add(cast([..] const u8, "\\'5c \\'95\\\\ \\uc2\\u26085\\'93\\'fa. \\'93{\\b x} \\'93\\par y}"))
+    let document = expect loadRtfBytes(cast(string, source.toSlice()))
+    Swag.require(Utf8.contains(document.html, "日本語表 表 日. "), document.html)
+    Swag.require(Utf8.contains(document.html, "�<b>x</b> �"), document.html)
+}
+
+// A byte of a symbol font names a picture, not a letter.
+#test
+{
+    let document = expect loadRtfBytes("""{\\rtf1\\ansi{\\fonttbl{\\f0 A;}{\\f1\\fcharset2 Symbol;}{\\f2\\fcharset2 Wingdings;}}\\f1 abp\\'b7 \\f2\\'fc\\par}""")
+    Swag.require(Utf8.contains(document.html, "αβπ•") and Utf8.contains(document.html, "✓"), document.html)
+}
+
 // Unsupported font bytes disclose their code page while saved Unicode and surrounding prose remain readable.
 #test
 {
-    const Source = """{\\rtf1\\ansi{\\fonttbl{\\f0\\fcharset128 Japanese;}}\\f0 Read \\uc1\\u26085\\'82 \\u26412\\'82 \\'82.}"""
+    const Source = """{\\rtf1\\ansi{\\fonttbl{\\f0\\fcharset130 Johab;}}\\f0 Read \\uc1\\u26085\\'82 \\u26412\\'82 \\'82.}"""
     let document = expect loadRtfBytes(Source)
-    Swag.require(document.unsupportedFontCodePage == 932 and Utf8.contains(document.details(), "932"))
+    Swag.require(document.unsupportedFontCodePage == 1361 and Utf8.contains(document.details(), "1361"))
     Swag.require(Utf8.contains(document.html, "Read 日 本 �."), document.html)
 
-    var error: Swag.Error
-    discard catch loadRtfBytes("""{\\rtf1\\ansi\\ansicpg932 Read this.}""") into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    // The page of a whole document is named the same way, and only once a byte depends on it.
+    let plain = expect loadRtfBytes("""{\\rtf1\\ansi\\ansicpg1361 Read this.}""")
+    Swag.require(not plain.unsupportedFontCodePage and Utf8.contains(plain.html, "Read this."))
+    let foreign = expect loadRtfBytes("""{\\rtf1\\ansi\\ansicpg1361 Read \\'c5.}""")
+    Swag.require(foreign.unsupportedFontCodePage == 1361 and Utf8.contains(foreign.html, "Read �."))
 }
 
 // Cells retain reading order and prose resumes after a simple row.

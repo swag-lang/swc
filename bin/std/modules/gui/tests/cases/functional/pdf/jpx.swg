@@ -104,9 +104,7 @@ private func jpxPage(properties: string, samples: [..] const u8, mask: [..] cons
     let encoded = expect Base64.decode(Jp2Rgb8)
     const Source = "/Type /XObject /Subtype /Image /Width 20 /Height 3 /Filter /JPXDecode"
     let bytes = jpxPage(Source, encoded.toSlice())
-    var error: Swag.Error
-    discard catch Document.decode(bytes.toSlice()) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try Document.decode(bytes.toSlice()), Errors.InvalidFormatError)
 }
 
 // JPEG 2000 mode 2 restores straight colors against the declared matte or black.
@@ -188,9 +186,7 @@ private func jpxPage(properties: string, samples: [..] const u8, mask: [..] cons
         let bytes = singlePagePdf("/XObject << /Im 5 0 R >>", cast([..] const u8, "q 8 0 0 6 0 0 cm /Im Do Q"), objects.toSlice(), "[0 0 8 6]")
         if not valid
         {
-            var error: Swag.Error
-            discard catch Document.decode(bytes.toSlice()) into error
-            Swag.require(error.value() is Errors.UnsupportedFormatError)
+            requireError(try Document.decode(bytes.toSlice()), Errors.UnsupportedFormatError)
             continue
         }
 

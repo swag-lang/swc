@@ -213,12 +213,8 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
     let absent = expect face.getColorLayers(face.glyphIndex('B'))
     Swag.require(absent.isEmpty())
 
-    var invalidGlyph: Swag.Error
-    discard catch face.getColorLayers(face.glyphCount) into invalidGlyph
-    Swag.require(invalidGlyph.value() != null)
-    var invalidPalette: Swag.Error
-    discard catch face.getColorLayers(base, 2) into invalidPalette
-    Swag.require(invalidPalette.value() != null)
+    requireError(try face.getColorLayers(face.glyphCount))
+    requireError(try face.getColorLayers(base, 2))
 }
 
 #test
@@ -252,9 +248,7 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
     let noLayers = expect face.getColorLayers(paintOnly)
     Swag.require(noLayers.isEmpty())
 
-    var invalidPalette: Swag.Error
-    discard catch face.getColorLayers(base, 3) into invalidPalette
-    Swag.require(invalidPalette.value() != null)
+    requireError(try face.getColorLayers(base, 3))
 
     expect face.setPixelSize(0, 48)
     expect face.loadColorGlyph(base, 2)
@@ -275,9 +269,7 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
         defer face.destroy()
 
         let base = face.glyphIndex(cast(rune, 0xF0E00))
-        var malformed: Swag.Error
-        discard catch face.getColorLayers(base) into malformed
-        Swag.require(malformed.value() != null)
+        requireError(try face.getColorLayers(base))
     }
 
     var bytes  = loadFontBytes("google-colrv1-test-glyphs.ttf")
@@ -290,9 +282,7 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
     defer face.destroy()
 
     let base = face.glyphIndex(cast(rune, 0xF0E00))
-    var malformed: Swag.Error
-    discard catch face.getColorLayers(base) into malformed
-    Swag.require(malformed.value() != null)
+    requireError(try face.getColorLayers(base))
 }
 
 #test
@@ -304,9 +294,7 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
     let layers = expect face.getColorLayers(face.glyphIndex('A'))
     Swag.require(layers.isEmpty())
 
-    var noColorGlyph: Swag.Error
-    discard catch face.loadColorGlyph(face.glyphIndex('A')) into noColorGlyph
-    Swag.require(noColorGlyph.value() != null)
+    requireError(try face.loadColorGlyph(face.glyphIndex('A')))
 }
 
 #test
@@ -319,9 +307,7 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
 
     let face = expect Face.load(bytes.toSlice())
     defer face.destroy()
-    var malformed: Swag.Error
-    discard catch face.getColorLayers(36) into malformed
-    Swag.require(malformed.value() != null)
+    requireError(try face.getColorLayers(36))
 
     var offsetBytes  = buildColorFont()
     let offsetRecord = colorTableRecord(ref offsetBytes, TAG_COLR)
@@ -329,9 +315,7 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
     writeBigU32(ref offsetBytes, offsetTable + 8, 0xFFFF_FFF0)
     let offsetFace = expect Face.load(offsetBytes.toSlice())
     defer offsetFace.destroy()
-    var badLayerOffset: Swag.Error
-    discard catch offsetFace.getColorLayers(36) into badLayerOffset
-    Swag.require(badLayerOffset.value() != null)
+    requireError(try offsetFace.getColorLayers(36))
 
     var paletteBytes = buildColorFont()
     let cpalRecord   = colorTableRecord(ref paletteBytes, TAG_CPAL)
@@ -339,9 +323,7 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
     writeColorU16(ref paletteBytes, cpalOffset + 12, 3)
     let paletteFace = expect Face.load(paletteBytes.toSlice())
     defer paletteFace.destroy()
-    var badPaletteRange: Swag.Error
-    discard catch paletteFace.getColorLayers(36) into badPaletteRange
-    Swag.require(badPaletteRange.value() != null)
+    requireError(try paletteFace.getColorLayers(36))
 
     var emptyPaletteBytes = buildColorFont()
     let emptyColrRecord   = colorTableRecord(ref emptyPaletteBytes, TAG_COLR)
@@ -356,9 +338,7 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
     writeColorU16(ref emptyPaletteBytes, emptyCpalOffset + 12, 3)
     let emptyPaletteFace = expect Face.load(emptyPaletteBytes.toSlice())
     defer emptyPaletteFace.destroy()
-    var invalidEmptyPalette: Swag.Error
-    discard catch emptyPaletteFace.getColorLayers(36) into invalidEmptyPalette
-    Swag.require(invalidEmptyPalette.value() != null)
+    requireError(try emptyPaletteFace.getColorLayers(36))
 }
 
 #test
@@ -366,16 +346,12 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
     var duplicateBytes = buildTwoBaseColorFont(36, 36)
     let duplicateFace  = expect Face.load(duplicateBytes.toSlice())
     defer duplicateFace.destroy()
-    var duplicate: Swag.Error
-    discard catch duplicateFace.getColorLayers(36) into duplicate
-    Swag.require(duplicate.value() != null)
+    requireError(try duplicateFace.getColorLayers(36))
 
     var unsortedBytes = buildTwoBaseColorFont(37, 36)
     let unsortedFace  = expect Face.load(unsortedBytes.toSlice())
     defer unsortedFace.destroy()
-    var unsorted: Swag.Error
-    discard catch unsortedFace.getColorLayers(36) into unsorted
-    Swag.require(unsorted.value() != null)
+    requireError(try unsortedFace.getColorLayers(36))
 }
 
 #test
@@ -434,9 +410,7 @@ func blendExpectedColor(destination, source: u32, coverage: u8)->u32
         defer face.destroy()
 
         let first = readBigU16(ref bytes, bases)
-        var malformed: Swag.Error
-        discard catch face.getColorLayers(first) into malformed
-        Swag.require(malformed.value() != null)
+        requireError(try face.getColorLayers(first))
     }
 }
 

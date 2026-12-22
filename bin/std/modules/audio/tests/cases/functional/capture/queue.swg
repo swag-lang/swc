@@ -145,9 +145,7 @@ func produceCaptureBlocks(thread: *const Threading.Thread)
     expect queue.markLost(2)
     expect queue.markLost(5)
     Swag.require(queue.sourceIsLost() and queue.sampleEnd() == 5)
-    var rejected: Swag.Error
-    discard catch queue.push(Swag.makeSlice(ref Second[0], Second.count), 5) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try queue.push(Swag.makeSlice(ref Second[0], Second.count), 5), BadParameterError)
     expect queue.markRestored(10)
     Swag.require(not queue.sourceIsLost())
     discard expect queue.push(Swag.makeSlice(ref Second[0], Second.count), 10)
@@ -169,25 +167,17 @@ func produceCaptureBlocks(thread: *const Threading.Thread)
 // Invalid layouts, blocks, and clocks leave queued audio intact.
 #test
 {
-    var rejected: Swag.Error
-    discard catch CaptureQueue.create(1_000, 0, 0, 1_000) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch CaptureQueue.create(1_000, 1, 0, 1_000, blockFrames: 4_097) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch CaptureQueue.create(1_000, 1, 0, 1_000, slots: 257) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch CaptureQueue.create(0, 1, 0, 1_000) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch CaptureQueue.create(1_000, 1, 0, 0) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try CaptureQueue.create(1_000, 0, 0, 1_000), BadParameterError)
+    requireError(try CaptureQueue.create(1_000, 1, 0, 1_000, blockFrames: 4_097), BadParameterError)
+    requireError(try CaptureQueue.create(1_000, 1, 0, 1_000, slots: 257), BadParameterError)
+    requireError(try CaptureQueue.create(0, 1, 0, 1_000), BadParameterError)
+    requireError(try CaptureQueue.create(1_000, 1, 0, 0), BadParameterError)
 
     var queue = expect CaptureQueue.create(1_000, 2, 100, 1_000, blockFrames: 2, tolerance: 0)
     const Stereo: [4] s16 = [1, 10, 2, 20]
     discard expect queue.push(Swag.makeSlice(ref Stereo[0], Stereo.count), 100)
-    discard catch queue.push(Swag.makeSlice(ref Stereo[0], 3), 102) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch queue.push(Swag.makeSlice(ref Stereo[0], Stereo.count), 99) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try queue.push(Swag.makeSlice(ref Stereo[0], 3), 102), BadParameterError)
+    requireError(try queue.push(Swag.makeSlice(ref Stereo[0], Stereo.count), 99), BadParameterError)
     Swag.require(queue.pendingBlocks() == 1 and queue.sampleEnd() == 2)
     var samples: Array!{s16}
     var info:    CaptureBlock

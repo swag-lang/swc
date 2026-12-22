@@ -83,26 +83,21 @@ using Swag, Core, Core.Errors
     let path = makeTempImagePath(".mng", prefix: "animation-")
     defer discard catch File.delete(path)
 
-    var error: Swag.Error
-    discard catch Mng.AnimationWriter.create(path, 3, 5, {loopCount: 0x7FFF_FFFF}) into error
-    Swag.require(error.value() is BadParameterError and not File.exists(path))
+    requireError(try Mng.AnimationWriter.create(path, 3, 5, {loopCount: 0x7FFF_FFFF}), BadParameterError)
+    Swag.require(not File.exists(path))
 
     var writer = expect Mng.AnimationWriter.create(path, 3, 5)
-    catch writer.end() into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try writer.end(), InvalidFormatError)
     var source = Image.create(3, 5, .RGB8)
     source.fill(Color.fromRgb(32, 64, 128))
-    catch writer.addFrame(source, 0) into error
-    Swag.require(error.value() is BadParameterError)
+    requireError(try writer.addFrame(source, 0), BadParameterError)
     let wrongSize = Image.create(3, 4, .RGB8)
-    catch writer.addFrame(wrongSize, 25) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try writer.addFrame(wrongSize, 25), InvalidFormatError)
 
     expect writer.addFrame(source, 21)
     expect writer.addFrame(source, 32)
     expect writer.end()
-    catch writer.addFrame(source, 25) into error
-    Swag.require(error.value() is BadParameterError)
+    requireError(try writer.addFrame(source, 25), BadParameterError)
 
     var reader = expect ImageReader.load(path)
     Swag.require(reader.info.loopCount == 0 and reader.info.frames.count == 2)

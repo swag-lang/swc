@@ -20,7 +20,9 @@ struct Properties
     placeUp:     String           // Where a frame sits vertically: `style:vertical-pos`.
     placeUpFrom: String           // What its vertical offset measures from: `style:vertical-rel`.
     section:     PageGeometry     // The columns a text section declares: `style:section-properties`.
-    padTop:      f64              // Cell padding in points, which a row of the column flow estimate adds.
+    listStyle:   String           // The list style that a paragraph style names, which can be empty: `style:list-style-name`.
+    listNamed:   bool
+    padTop:      f64     // Cell padding in points, which a row of the column flow estimate adds.
     padBottom:   f64
     padLeft:     f64
     padRight:    f64
@@ -85,6 +87,12 @@ impl Properties
         .placeFrom   = other.placeFrom.isEmpty() ? .placeFrom : other.placeFrom
         .placeUp     = other.placeUp.isEmpty() ? .placeUp : other.placeUp
         .placeUpFrom = other.placeUpFrom.isEmpty() ? .placeUpFrom : other.placeUpFrom
+        if other.listNamed
+        {
+            .listStyle = other.listStyle
+            .listNamed = true
+        }
+
         .section     = other.section.valid ? other.section : .section
         .tableWidth  = other.tableWidth > 0 ? other.tableWidth : .tableWidth
         .tableShare  = other.tableShare > 0 ? other.tableShare : .tableShare

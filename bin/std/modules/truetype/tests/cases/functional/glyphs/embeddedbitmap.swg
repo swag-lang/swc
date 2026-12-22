@@ -91,8 +91,8 @@ func buildEmbeddedBitmapFont(indexFormat: u16, fixture = FixtureBitmap.Ink, glyp
     }
 
     var font = loadFontBytes("arial-regular.ttf")
-    replaceBitmapTable(ref font, imageTag('f'_u32, 'p'_u32, 'g'_u32, 'm'_u32), imageTag('E'_u32, 'B'_u32, 'L'_u32, 'C'_u32), locations.toSlice())
-    replaceBitmapTable(ref font, imageTag('p'_u32, 'r'_u32, 'e'_u32, 'p'_u32), imageTag('E'_u32, 'B'_u32, 'D'_u32, 'T'_u32), images.toSlice())
+    replaceBitmapTable(ref font, tableTag("fpgm"), tableTag("EBLC"), locations.toSlice())
+    replaceBitmapTable(ref font, tableTag("prep"), tableTag("EBDT"), images.toSlice())
     return font
 }
 

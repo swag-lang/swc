@@ -19,8 +19,9 @@ public func printImage(from: *Surface, image: Image, name: string, dpi = 96.0_f3
 // Opens the standard print workflow for a PDF file.
 //
 // The preview uses the document's page boxes and rotation. The modal call reads the source
-// file as needed, so it must remain available until the workflow ends.
-public func printPdf(from: *Surface, fileName: string)
+// file as needed, so it must remain available until the workflow ends. `quarterTurns` turns every
+// page clockwise from there, as [[Gui.Pdf.Reader.setRotation]] does.
+public func printPdf(from: *Surface, fileName: string, quarterTurns = 0_u32)
 {
     let name   = Path.fileName(fileName) orelse ""
     var reader = #move catch runWork(from, strings().print_Preparing, func|fileName|()->Pdf.Reader fail
@@ -32,6 +33,7 @@ public func printPdf(from: *Surface, fileName: string)
         return
     }
 
+    reader.setRotation(quarterTurns)
     var pages = Print.PdfPages{reader: ref reader}
     printPages(from, ref pages, name, fileName)
 }

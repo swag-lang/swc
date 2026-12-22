@@ -178,10 +178,8 @@ func makeOrfSensorFixture(thumb: [..] const u8, malformedSensor = false)->Array!
     Swag.require(top.r == 188 and top.g == 137 and top.b == 0)
     Swag.require(bottom.r == 137 and bottom.g == 137 and bottom.b == 188)
 
-    var outcome: Swag.Error
     let truncated = bytes.toSlice()[0 until bytes.count - 1]
-    discard catch Image.decode("truncated.orf", truncated) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("truncated.orf", truncated), InvalidFormatError)
 }
 
 #test
@@ -212,12 +210,10 @@ func makeOrfSensorFixture(thumb: [..] const u8, malformedSensor = false)->Array!
         Swag.require(sample == 0)
     }
 
-    var error: Swag.Error
     let badPath = makeTempImagePath(".orf", prefix: "swag-om1-short-")
     defer discard catch File.delete(badPath)
     expect File.writeAllBytes(badPath, bytes.toSlice()[0 until bytes.count - 1])
-    discard catch Raw.loadOlympusSensor(badPath) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.loadOlympusSensor(badPath), InvalidFormatError)
 }
 
 #test

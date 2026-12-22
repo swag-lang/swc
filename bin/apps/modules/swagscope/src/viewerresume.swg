@@ -54,6 +54,18 @@ impl ViewerResumePoint
                 .progress = cast(f32, .seconds / .length)
             }
 
+        case Viewers.Midi.Panel as view:
+            if view.playback.position() > 0
+            {
+                .length   = view.playback.duration
+                .seconds  = view.playback.position()
+                .progress = cast(f32, .seconds / .length)
+            }
+            else
+            {
+                .progress = ViewerResumePoint.scrolledShare(view)
+            }
+
         case Viewers.PdfDocument.Panel as view:
             .pages = view.pdfView.pageCount()
             .page  = view.pdfView.pageIndex

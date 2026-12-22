@@ -319,9 +319,8 @@ func checkRoundTripF32Limit!{S}(token: string, finite: bool, expected: u32)
         var decoder: Serialization.Decoder!{S}
         var scalar = -8.25_f32
         expect decoder.start(Invalid)
-        var outcome: Swag.Error
-        catch decoder.readTypedContent(ref scalar, f32) into outcome
-        Swag.require(outcome.value() is Errors.SyntaxError and scalar == -8.25)
+        requireError(try decoder.readTypedContent(ref scalar, f32), Errors.SyntaxError)
+        Swag.require(scalar == -8.25)
 
         for sample in Cases
         {

@@ -17,9 +17,6 @@ using Core
         }
     }
 
-    var error: Swag.Error
-    discard catch Jp2.decodeSubsampledComponents(encoded.toSlice(), 7, 6, 1) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
-    discard catch Jp2.decodeSubsampledComponents(encoded.toSlice(), 8, 6, 2) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try Jp2.decodeSubsampledComponents(encoded.toSlice(), 7, 6, 1), Errors.InvalidFormatError)
+    requireError(try Jp2.decodeSubsampledComponents(encoded.toSlice(), 8, 6, 2), Errors.UnsupportedFormatError)
 }

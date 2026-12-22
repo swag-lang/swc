@@ -390,6 +390,7 @@ public:
     const SemaScope& curScope() const { return *(curScope_); }
 
     SemaScope*       lookupScope();
+    bool             isInjectedExpressionLookup() const { return frame().lookupScopeOverrideNodes() && hasActiveLookupScopeOverride(); }
     SemaScope*       upLookupScope() { return frame().upLookupScope(); }
     const SemaScope* upLookupScope() const { return frame().upLookupScope(); }
     SemaScope*       resolvedUpLookupScope();

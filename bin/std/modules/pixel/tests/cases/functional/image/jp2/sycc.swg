@@ -83,13 +83,10 @@ using Core, Core.Errors
     Swag.require(second.r == 0 and second.g == 199 and second.b == 0)
 
     planes[1].x0 = 5
-    var outcome: Swag.Error
-    discard catch Jp2.writeSyccImage(ref image, planes, 11, 6) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Jp2.writeSyccImage(ref image, planes, 11, 6), InvalidFormatError)
     planes[1].x0 = 6
     planes[0].plane.samples53 = Y[until 1]
-    discard catch Jp2.writeSyccImage(ref image, planes, 11, 6) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Jp2.writeSyccImage(ref image, planes, 11, 6), InvalidFormatError)
 }
 
 #test

@@ -480,9 +480,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
     defer discard catch File.delete(path.toString())
     expect File.writeAllBytes(path.toString(), broken.toSlice())
 
-    var rejected: Swag.Error
-    discard catch SoundFile.load(path.toString()) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try SoundFile.load(path.toString()), InvalidFormatError)
 }
 
 // Header pages of one Ogg stream must have consecutive sequence numbers too.
@@ -494,9 +492,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
     defer discard catch File.delete(path.toString())
     expect File.writeAllBytes(path.toString(), broken.toSlice())
 
-    var rejected: Swag.Error
-    discard catch SoundFile.load(path.toString()) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try SoundFile.load(path.toString()), InvalidFormatError)
 }
 
 // Header pages must carry the continuation flag only when the previous page ends mid-packet.
@@ -508,9 +504,7 @@ private func oggAssertMatchesPcm(decoded: [..] const s16, expected: [..] const u
     defer discard catch File.delete(path.toString())
     expect File.writeAllBytes(path.toString(), broken.toSlice())
 
-    var rejected: Swag.Error
-    discard catch SoundFile.load(path.toString()) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try SoundFile.load(path.toString()), InvalidFormatError)
 }
 
 // SIMD folding masks the stored checksum even at the first complete vector group.

@@ -565,13 +565,16 @@ namespace
                (ops[3].microOp == MicroOp::MultiplyHighUnsigned || ops[3].microOp == MicroOp::MultiplyHighSigned);
     }
 
-    // A compare of memory with an immediate, by operand slot.
+    // A compare of memory with an immediate or a register, by operand slot.
     struct MemoryCompare
     {
         uint8_t memoryFamily = 0;
         uint8_t bitsSlot     = 0;
-        uint8_t immSlot      = 0;
+        uint8_t valueSlot    = 0; // the immediate or the register
+        uint8_t offsetSlot   = 0; // the displacement, or the scale followed by the displacement
+        uint8_t addressSlot  = 0; // the width of an indexed address
         bool    indexed      = false;
+        bool    immediate    = true;
     };
 
     bool memoryCompareFor(const MicroInstrOpcode op, MemoryCompare& out)
@@ -580,12 +583,22 @@ namespace
         {
             case MicroInstrOpcode::CmpMemImm:
                 // ops: [0] base, [1] opBits, [2] offset, [3] imm
-                out = {.memoryFamily = 0, .bitsSlot = 1, .immSlot = 3, .indexed = false};
+                out = {.memoryFamily = 0, .bitsSlot = 1, .valueSlot = 3, .offsetSlot = 2};
+                return true;
+
+            case MicroInstrOpcode::CmpMemReg:
+                // ops: [0] base, [1] reg, [2] opBits, [3] offset
+                out = {.memoryFamily = 0, .bitsSlot = 2, .valueSlot = 1, .offsetSlot = 3, .immediate = false};
                 return true;
 
             case MicroInstrOpcode::CmpAmcImm:
                 // ops: [0] base, [1] index, [2] opBits, [3] addrBits, [4] mul, [5] add, [6] imm
-                out = {.memoryFamily = 1, .bitsSlot = 2, .immSlot = 6, .indexed = true};
+                out = {.memoryFamily = 1, .bitsSlot = 2, .valueSlot = 6, .offsetSlot = 4, .addressSlot = 3, .indexed = true};
+                return true;
+
+            case MicroInstrOpcode::CmpAmcReg:
+                // ops: [0] base, [1] index, [2] reg, [3] addrBits, [4] opBits, [5] mul, [6] add
+                out = {.memoryFamily = 1, .bitsSlot = 4, .valueSlot = 2, .offsetSlot = 5, .addressSlot = 3, .indexed = true, .immediate = false};
                 return true;
 
             default:
@@ -762,7 +775,7 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
     if (!context.builder)
         return Result::Continue;
     const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-    if (cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+    if (!cfg.hasExactFlow())
         return Result::Continue;
 
     const uint32_t n = cfg.instructionCount();
@@ -876,9 +889,9 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
     // and is numbered under the key of the plain load otherwise.
     const auto visitMemoryCompare = [&](const uint32_t i, const MicroInstrOpcode op, const MicroInstrOperand* ops, const MemoryCompare& shape) {
         const MicroInstrRef instRef = instrRefs[i];
-        if (!ops || ops[shape.immSlot].hasWideImmediateValue() || !isNumberableReg(ops[0].reg) || relocationOf(instRef) || isFrameDerived(ops[0].reg))
+        if (!ops || (shape.immediate && ops[shape.valueSlot].hasWideImmediateValue()) || !isNumberableReg(ops[0].reg) || relocationOf(instRef) || isFrameDerived(ops[0].reg))
             return;
-        if (shape.indexed && (!isNumberableReg(ops[1].reg) || ops[3].opBits != MicroOpBits::B64 || isFrameDerived(ops[1].reg)))
+        if (shape.indexed && (!isNumberableReg(ops[1].reg) || ops[shape.addressSlot].opBits != MicroOpBits::B64 || isFrameDerived(ops[1].reg)))
             return;
 
         SmallVector<uint64_t, 8> key;
@@ -893,13 +906,9 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
         }
 
         const MicroOpBits bits = ops[shape.bitsSlot].opBits;
+        key.push_back(ops[shape.offsetSlot].valueU64);
         if (shape.indexed)
-        {
-            key.push_back(ops[4].valueU64);
-            key.push_back(ops[5].valueU64);
-        }
-        else
-            key.push_back(ops[2].valueU64);
+            key.push_back(ops[shape.offsetSlot + 1].valueU64);
         key.push_back(static_cast<uint64_t>(bits));
 
         NumberingTable::Bucket& bucket = table.bucket(hashKey(key));
@@ -916,7 +925,7 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
                 source = preloadCompare(cand);
             else if (ssaState->reachingValueId(cand.defReg, instRef) != cand.defValueId)
                 continue;
-            else if ((cand.op == MicroInstrOpcode::LoadZeroExtRegMem || cand.op == MicroInstrOpcode::LoadZeroExtAmcRegMem) &&
+            else if (shape.immediate && (cand.op == MicroInstrOpcode::LoadZeroExtRegMem || cand.op == MicroInstrOpcode::LoadZeroExtAmcRegMem) &&
                      MicroPassHelpers::areCpuFlagsReadOnlyUnsigned(storage, operands, instRef, context.builder))
             {
                 // A zero extension orders like its bytes: at its own width, the compare is one
@@ -1353,24 +1362,27 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
     // The cells read again go to a register right before the compare that reads them first.
     for (const PlannedPreload& preload : preloads)
     {
-        const MicroInstr*                compare = storage.ptr(preload.compareRef);
-        const MicroInstrOperand*         ops     = compare->ops(operands);
+        const MicroInstr* compare = storage.ptr(preload.compareRef);
+        MemoryCompare     shape;
+        const bool        known = memoryCompareFor(compare->op, shape);
+        SWC_ASSERT(known);
+        const MicroInstrOperand*         ops = compare->ops(operands);
         std::array<MicroInstrOperand, 7> load;
         load[0].reg = preload.reg;
         load[1]     = ops[0];
-        if (compare->op == MicroInstrOpcode::CmpAmcImm)
+        if (shape.indexed)
         {
             load[2] = ops[1];
-            load[3] = ops[2];
-            load[4] = ops[3];
-            load[5] = ops[4];
-            load[6] = ops[5];
+            load[3] = ops[shape.bitsSlot];
+            load[4] = ops[shape.addressSlot];
+            load[5] = ops[shape.offsetSlot];
+            load[6] = ops[shape.offsetSlot + 1];
             storage.insertDerivedBefore(operands, preload.compareRef, MicroInstrOpcode::LoadAmcRegMem, load);
         }
         else
         {
-            load[2] = ops[1];
-            load[3] = ops[2];
+            load[2] = ops[shape.bitsSlot];
+            load[3] = ops[shape.offsetSlot];
             storage.insertDerivedBefore(operands, preload.compareRef, MicroInstrOpcode::LoadRegMem, std::span<const MicroInstrOperand>(load.data(), 4));
         }
     }
@@ -1395,7 +1407,18 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
             MemoryCompare compare;
             const bool    known = memoryCompareFor(inst->op, compare);
             SWC_ASSERT(known);
-            const uint64_t value = ops[compare.immSlot].valueU64 & getBitsMask(ops[compare.bitsSlot].opBits);
+            if (!compare.immediate)
+            {
+                const MicroReg value = ops[compare.valueSlot].reg;
+                inst->op             = MicroInstrOpcode::CmpRegReg;
+                inst->numOperands    = 3;
+                ops[0].reg           = rewrite.srcReg;
+                ops[1].reg           = value;
+                ops[2].opBits        = rewrite.srcBits;
+                continue;
+            }
+
+            const uint64_t value = ops[compare.valueSlot].valueU64 & getBitsMask(ops[compare.bitsSlot].opBits);
             inst->op             = MicroInstrOpcode::CmpRegImm;
             inst->numOperands    = 3;
             ops[0].reg           = rewrite.srcReg;

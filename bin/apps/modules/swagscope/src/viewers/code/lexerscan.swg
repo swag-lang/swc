@@ -513,6 +513,87 @@ private impl GenericLexer
         return seek
     }
 
+    // Returns the end of the regular expression opening at `first`, or `first` when the slash
+    // divides. A pattern can hold quotes and braces, which mean nothing outside it.
+    mtd regexEnd(line: *RichEditLine, first: u64)->u64
+    {
+        if .language != .JavaScript and .language != .TypeScript
+        {
+            return first
+        }
+
+        var before = first
+        while before and Unicode.isSpace(line.runeAt(before - 1))
+        {
+            before -= 1
+        }
+
+        let previous = before ? line.runeAt(before - 1) : 0
+        if previous == '<' or
+           previous == ')' or
+           previous == ']' or
+           previous == '}' or
+           previous == '"' or
+           previous == '\'' or
+           previous == '`'
+        {
+            return first
+        }
+
+        // Only an operator word lets a pattern follow a name.
+        if isNameRune(previous)
+        {
+            var word: String
+            var start = before
+            while start and isNameRune(line.runeAt(start - 1))
+            {
+                start -= 1
+            }
+
+            for index in start until before
+            {
+                word += line.runeAt(index)
+            }
+
+            if word != "return" and
+               word != "typeof" and
+               word != "case" and
+               word != "in" and
+               word != "of" and
+               word != "await"
+            {
+                return first
+            }
+        }
+
+        var bracket: bool
+        var seek = first + 1
+        while seek < line.length()
+        {
+            let value = line.runeAt(seek)
+            seek += 1
+            if value == '\\'
+            {
+                seek += 1
+            }
+            else if value == '[' or value == ']'
+            {
+                bracket = value == '['
+            }
+            else if value == '/' and not bracket
+            {
+                while isNameRune(runeAt(line, seek))
+                {
+                    seek += 1
+                }
+
+                return seek
+            }
+        }
+
+        return first
+    }
+
     mtd quotedEnd(line: *RichEditLine, first: u64, quote: rune)->u64
     {
         let doubled = .language == .Sql or
@@ -695,6 +776,11 @@ private impl GenericLexer
                 paint(line, seek, length, .String)
                 break
             }
+            else if value == '/' and .regexEnd(line, seek) != seek
+            {
+                seek = .regexEnd(line, seek)
+                paint(line, first, seek, .String)
+            }
             else if value == '"' or (value == '\'' and .language != .Clojure and .language != .Nix)
             {
                 seek = .quotedEnd(line, seek, value)
@@ -716,7 +802,10 @@ private impl GenericLexer
                     let exponentSign = (c == '+' or c == '-') and
                                        (prior == 'e' or prior == 'E') and
                                        Unicode.isNumber(runeAt(line, seek + 1))
-                    if not (Unicode.isLetterOrDigit(c) or c == '.' or c == '_' or exponentSign)
+                    let separator = c == '\'' and
+                                    (.language == .C or .language == .Cpp) and
+                                    Unicode.isLetterOrDigit(runeAt(line, seek + 1))
+                    if not (Unicode.isLetterOrDigit(c) or c == '.' or c == '_' or exponentSign or separator)
                     {
                         break
                     }

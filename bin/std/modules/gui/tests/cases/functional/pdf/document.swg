@@ -421,33 +421,18 @@ private func checkEncryptedPdfInfo(handler, info, author: string)
     let transparent = expect first.render({scale: 1, background: Color.fromArgb(Argb.Zero)})
     Swag.require(transparent.pixelColor(0, 0).a == 0)
 
-    var deferredErrorOutcome: Swag.Error
-    discard catch reader.loadPage(1) into deferredErrorOutcome
-    let deferredError = deferredErrorOutcome.value()
-    Swag.require(deferredError != null)
-    var rangeErrorOutcome: Swag.Error
-    discard catch reader.loadPage(2) into rangeErrorOutcome
-    let rangeError = rangeErrorOutcome.value()
-    Swag.require(rangeError != null)
+    requireError(try reader.loadPage(1))
+    requireError(try reader.loadPage(2))
 
-    var eagerErrorOutcome: Swag.Error
-    discard catch Document.load(fileName) into eagerErrorOutcome
-    let eagerError = eagerErrorOutcome.value()
-    Swag.require(eagerError != null)
+    requireError(try Document.load(fileName))
 }
 
 #test
 {
-    var errorOutcome: Swag.Error
-    discard catch Document.decode("not a PDF") into errorOutcome
-    let error = errorOutcome.value()
-    Swag.require(error != null)
+    requireError(try Document.decode("not a PDF"))
 
     var empty = Document.create()
-    var emptyErrorOutcome: Swag.Error
-    discard catch empty.encode() into emptyErrorOutcome
-    let emptyError = emptyErrorOutcome.value()
-    Swag.require(emptyError != null)
+    requireError(try empty.encode())
 }
 
 #test
@@ -569,9 +554,7 @@ private func checkEncryptedPdfInfo(handler, info, author: string)
     let malformed = expect reader.pageGeometry(2)
     Swag.require(not malformed.hasCropBox and malformed.displaySize == Math.Point{100, 200})
     Swag.require(malformed.bleedBox.isEmpty() and malformed.trimBox.isEmpty() and malformed.artBox.isEmpty())
-    var error: Swag.Error
-    discard catch reader.pageGeometry(3) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try reader.pageGeometry(3), Errors.BadParameterError)
 }
 
 // A preamble before the header does not cost the document: every reader accepts a file whose

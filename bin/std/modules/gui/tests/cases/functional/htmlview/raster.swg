@@ -50,9 +50,6 @@ using Core, Pixel
 
 #test
 {
-    var failure: Swag.Error
-    catch { discard try HtmlView.renderFixedImage("", {120, 80}, {121, 0, 1, 1}, 1) } into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
-    catch { discard try HtmlView.renderFixedImage("", {8192, 8192}, {0, 0, 8192, 8192}, 1) } into failure
-    Swag.require(failure.value() is Errors.OverflowError)
+    requireError(try HtmlView.renderFixedImage("", {120, 80}, {121, 0, 1, 1}, 1), Errors.BadParameterError)
+    requireError(try HtmlView.renderFixedImage("", {8192, 8192}, {0, 0, 8192, 8192}, 1), Errors.OverflowError)
 }

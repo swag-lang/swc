@@ -2,7 +2,7 @@ using Swag, Core
 
 // Larger fonts can contain megabytes of tables outside the selected face or instance.
 const MinFontCompactionSize = 1024_u64 * 1024
-private const TagGvar       = imageTag('g'_u32, 'v'_u32, 'a'_u32, 'r'_u32)
+private const TagGvar       = tableTag("gvar")
 
 private func isTrueTypeSfnt(signature: u32)->bool => signature == TAG_SFNT or signature == TAG_TRUE
 
@@ -26,14 +26,14 @@ impl FontInput
     {
         if offset > .length or buffer.count > .length - offset
         {
-            try fault(0x03)
+            try fault(.BrokenFile)
         }
 
         if let stream = .stream
         {
             if (try readFontRange(stream, offset, buffer)) != buffer.count
             {
-                try fault(0x03)
+                try fault(.BrokenFile)
             }
         }
         else
@@ -71,7 +71,7 @@ private func compactSfnt(source: *FontInput, memberOffset: u64, header: [..] con
         var length = try readU32(result.toSlice(), record + 12)
         if offset > source.length or length > source.length - offset
         {
-            try fault(0x03)
+            try fault(.BrokenFile)
         }
 
         // The default instance reads its outlines from glyf. Preserve the directory
@@ -128,7 +128,7 @@ private func readCollectionMember(source: *FontInput, faceIndex, faceCount: u32)
 {
     if faceIndex >= faceCount
     {
-        try fault(0x0F)
+        try fault(.FaceIndex)
     }
 
     var memberAddress: [4] u8

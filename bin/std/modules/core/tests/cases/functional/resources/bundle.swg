@@ -144,10 +144,7 @@ const EmbeddedOther = [111_u8, 107]
     expect Directory.create(root)
     discard expect File.writeAllBytes(Path.combine(root.toString(), "keep.bin"), [1_u8])
 
-    var errOutcome: Swag.Error
-    discard catch Directory.delete(root) into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    requireError(try Directory.delete(root))
     Swag.require(Directory.exists(root))
 
     expect Directory.delete(root, recurse: true)
@@ -207,7 +204,5 @@ const EmbeddedOther = [111_u8, 107]
         Swag.require(not bundle.isOverridden(invalidName))
     }
 
-    var errorOutcome: Swag.Error
-    discard catch bundle.load(name.toString()) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.FileNotFoundError)
+    requireError(try bundle.load(name.toString()), Errors.FileNotFoundError)
 }

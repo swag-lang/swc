@@ -101,20 +101,13 @@ func epsonSensorFixture(cfa: u32 = 0x0201_0100, stripBytes: u32 = 32)->Array!{u8
 #test
 {
     let bytes = epsonSensorFixture()
-    var outcome: Swag.Error
-    discard catch Raw.decodeEpsonSensor(bytes.toSlice(), {maxDecodedBytes: 119}) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
-    discard catch Raw.decodeEpsonSensor(bytes.toSlice(), {maxPixels: 59}) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
-    discard catch Raw.decodeEpsonSensor(bytes.toSlice(), {maxInputBytes: bytes.count - 1}) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
-    discard catch Raw.decodeEpsonSensor(bytes.toSlice()[until bytes.count - 1], {decodePixels: false}) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Raw.decodeEpsonSensor(bytes.toSlice(), {maxDecodedBytes: 119}), UnsupportedFormatError)
+    requireError(try Raw.decodeEpsonSensor(bytes.toSlice(), {maxPixels: 59}), UnsupportedFormatError)
+    requireError(try Raw.decodeEpsonSensor(bytes.toSlice(), {maxInputBytes: bytes.count - 1}), UnsupportedFormatError)
+    requireError(try Raw.decodeEpsonSensor(bytes.toSlice()[until bytes.count - 1], {decodePixels: false}), InvalidFormatError)
 
     let badLength = epsonSensorFixture(stripBytes: 31)
-    discard catch Raw.decodeEpsonSensor(badLength.toSlice(), {}) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Raw.decodeEpsonSensor(badLength.toSlice(), {}), InvalidFormatError)
     let badBayer = epsonSensorFixture(cfa: 0x0001_0201)
-    discard catch Raw.decodeEpsonSensor(badBayer.toSlice(), {}) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try Raw.decodeEpsonSensor(badBayer.toSlice(), {}), UnsupportedFormatError)
 }

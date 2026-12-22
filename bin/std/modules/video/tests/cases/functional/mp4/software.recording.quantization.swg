@@ -140,12 +140,8 @@ private func quantizedRecordingPicture(shift: u64)->Image
 {
     let path = videoTempPath("mp4-software-qp-invalid", "mp4")
     defer discard catch File.delete(path)
-    var rejected: Swag.Error
-    discard catch Mp4.SoftwareRecording.createVideoOnly(path, 16, 16, 90_000, quantizationQp: 52) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch Mp4.SoftwareRecording.create(path, 16, 16, 90_000, 48_000, 1, quantizationQp: 52) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch Mp4.SoftwareRecording.createWithAudioTracks(path, 16, 16, 90_000, [], quantizationQp: 52) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try Mp4.SoftwareRecording.createVideoOnly(path, 16, 16, 90_000, quantizationQp: 52), BadParameterError)
+    requireError(try Mp4.SoftwareRecording.create(path, 16, 16, 90_000, 48_000, 1, quantizationQp: 52), BadParameterError)
+    requireError(try Mp4.SoftwareRecording.createWithAudioTracks(path, 16, 16, 90_000, [], quantizationQp: 52), BadParameterError)
     Swag.require(not File.exists(path))
 }

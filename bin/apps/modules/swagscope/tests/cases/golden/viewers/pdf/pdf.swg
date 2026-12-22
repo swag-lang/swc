@@ -116,3 +116,64 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     let image = host.renderSettled(ref host.surfaceWnd)
     assertScopeImageGolden(ref image, "viewer.pdf.bookmarks.paper")
 }
+
+// A booklet read as spreads: the cover stands alone on the right, and its pages stand turned.
+#[Swag.TestTag("golden")]
+#test
+{
+    let fileName = goldenTempFile("scope-pdf-booklet.pdf")
+    defer discardIsolatedScopeFixture(fileName)
+    var document = Pdf.Document.create()
+    for title in ["Field Notes", "Spring", "Summer", "Autumn"]
+    {
+        var page = Pdf.Page.create(420, 300)
+        page.addText(title, 40, 40, 30, Color.fromArgb(Argb.Black))
+        document.addPage(#move page)
+    }
+
+    expect document.save(fileName)
+
+    var host: HeadlessHost
+    host.setup(900, 640)
+    shipFrame(ref host)
+    host.theme.metrics.surfaceWnd_ShadowSize   = 0
+    host.theme.metrics.surfaceWnd_CornerRadius = 0
+    host.notify(.ThemeChanged)
+
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.resize(900, 640)
+    window.openFile(fileName)
+    completeQueuedViewerFile(ref host, window)
+    let view = assume cast(*PdfDocument.Panel, window.currentView)
+    completeViewerBackgroundLoad(ref host, ref view.load)
+    window.applyLayout()
+    view.pdfView.setPageLayout(.ContinuousFacing)
+    view.pdfView.setCoverPage(true)
+    view.setRotation(1)
+    view.pdfView.setZoom(0.7)
+
+    // A page answers a selection once it is decoded, and every page of the picture has to be.
+    for index in 4_u64
+    {
+        view.pdfView.showPage(index)
+        for 4000
+        {
+            discard host.render(window)
+            view.pdfView.selectAll()
+            if view.pdfView.hasSelection()
+            {
+                break
+            }
+
+            Threading.Thread.sleep(1_ms)
+        }
+
+        Swag.require(view.pdfView.hasSelection())
+        view.pdfView.clearSelection()
+    }
+
+    view.pdfView.showPage(0)
+    host.settleAnimations(window, 4)
+    var image = host.render(window)
+    assertScopeImageGolden(ref image, "viewer.pdf.booklet.encre")
+}

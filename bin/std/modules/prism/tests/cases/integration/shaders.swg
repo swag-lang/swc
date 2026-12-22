@@ -118,9 +118,7 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
     Swag.require(compilerless.stats().shaderCompiles == 0)
     closeTestDevice(compilerless)
 
-    var error: Swag.Error
-    discard catch VulkanDevice.open({cacheDirectory: shipped, bakedShaders: empty, compileShaders: false}) into error
-    Swag.require(error.value() != null)
+    requireError(try VulkanDevice.open({cacheDirectory: shipped, bakedShaders: empty, compileShaders: false}))
 
     let writer = expect VulkanDevice.open({validation: true, cacheDirectory: first, bakedShaders: empty, sharedShaders: shared})
     Swag.require((expect coverColor(writer)).argb == Pixel.Argb.Lime)

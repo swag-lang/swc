@@ -54,11 +54,7 @@ func lookupProbePlan()->*const Serialization.Plan fail
 
 #test
 {
-    var errorOutcome: Swag.Error
-    catch buildSerializationPlan(EmptyPlanKey) into errorOutcome
-    let error = errorOutcome.value()
-    Swag.require(error is Errors.SerializationError)
-    Swag.require(Errors.message(error) == "serialized field needs a non-empty key")
+    requireError(try buildSerializationPlan(EmptyPlanKey), Errors.SerializationError, "serialized field needs a non-empty key")
 }
 
 #test

@@ -119,23 +119,18 @@ func rootMeanSquare(samples: [..] const f32, startIndex, endIndex: u64)->f64
 // Rejected configurations and partial frames leave a stream usable.
 #test
 {
-    var rejected: Swag.Error
-    discard catch Resampler.create(0, 48_000, 1) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch Resampler.create(48_000, 48_000, 9) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try Resampler.create(0, 48_000, 1), BadParameterError)
+    requireError(try Resampler.create(48_000, 48_000, 9), BadParameterError)
 
     var resampler = expect Resampler.create(48_000, 48_000, 2)
-    discard catch resampler.setInputClockDriftPpm(1_001) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try resampler.setInputClockDriftPpm(1_001), BadParameterError)
     const Odd: [1] f32 = [1]
     var output: Array!{f32}
-    discard catch resampler.addFrames(Swag.makeSlice(ref Odd[0], 1), ref output) into rejected
-    Swag.require(rejected.value() is BadParameterError and output.isEmpty())
+    requireError(try resampler.addFrames(Swag.makeSlice(ref Odd[0], 1), ref output), BadParameterError)
+    Swag.require(output.isEmpty())
     const Pair: [2] f32 = [1, 0]
     expect resampler.addFrames(Swag.makeSlice(ref Pair[0], 2), ref output)
     expect resampler.end(ref output)
     Swag.require(output.count == 2)
-    discard catch resampler.addFrames(Swag.makeSlice(ref Pair[0], 2), ref output) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try resampler.addFrames(Swag.makeSlice(ref Pair[0], 2), ref output), BadParameterError)
 }

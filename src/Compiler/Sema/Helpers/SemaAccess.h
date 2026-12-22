@@ -20,7 +20,6 @@ namespace SemaAccess
 
     // Silent checks let callers provide their own diagnostic context.
     bool canAccessMember(Sema& sema, const SymbolVariable& field, SourceViewRef siteViewRef);
-    bool canAccessSymbol(Sema& sema, const Symbol& sym, SourceViewRef siteViewRef);
 
     // Remove the overloads a site cannot call when others remain, so a public overload is chosen
     // over a private one instead of the whole set being refused.

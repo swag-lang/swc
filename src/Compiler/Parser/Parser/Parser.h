@@ -173,6 +173,7 @@ private:
     SpanRef    parseCompoundContentUntil(AstNodeId blockNodeId, std::span<const TokenId> tokenEndIds);
 
     AstNodeRef parseGeneratedValue(ParserGeneratedMode mode);
+    void       resetStatementContext();
     AstNodeRef parseGeneratedContent(ParserGeneratedMode mode);
 
     AstNodeRef parseInitializerList(AstNodeRef nodeWhat);
@@ -346,6 +347,8 @@ private:
     AstNodeRef parseSubType(bool allowNullableSuffix);
     AstNodeRef parseSubTypeNoQualifiers();
     AstNodeRef parseTypeOperand(TokenRef& outConstRef);
+    template<AstNodeId ID>
+    AstNodeRef parsePointeeType(TokenRef startTok, std::span<const AstNodeRef> dimensions = {});
     AstNodeRef wrapConstType(AstNodeRef typeRef, TokenRef constRef);
     bool       isTypeConstructorStart() const;
     TokenRef   lastConsumedRef() const;

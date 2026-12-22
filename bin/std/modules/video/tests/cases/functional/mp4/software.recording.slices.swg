@@ -106,12 +106,8 @@ private func slicedRecordingPicture(shift: u64)->Image
 {
     let path = videoTempPath("mp4-software-slice-invalid", "mp4")
     defer discard catch File.delete(path)
-    var rejected: Swag.Error
-    discard catch Mp4.SoftwareRecording.createVideoOnly(path, 64, 64, 90_000, sliceCount: 0) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch Mp4.SoftwareRecording.create(path, 64, 64, 90_000, 48_000, 1, sliceCount: 5) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch Mp4.SoftwareRecording.createWithAudioTracks(path, 64, 64, 90_000, [], sliceCount: 9) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try Mp4.SoftwareRecording.createVideoOnly(path, 64, 64, 90_000, sliceCount: 0), BadParameterError)
+    requireError(try Mp4.SoftwareRecording.create(path, 64, 64, 90_000, 48_000, 1, sliceCount: 5), BadParameterError)
+    requireError(try Mp4.SoftwareRecording.createWithAudioTracks(path, 64, 64, 90_000, [], sliceCount: 9), BadParameterError)
     Swag.require(not File.exists(path))
 }

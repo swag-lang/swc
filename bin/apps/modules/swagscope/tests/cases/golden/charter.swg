@@ -140,6 +140,13 @@ func charterArchive(light: bool, name: string)
         let explorer = unwrap scene.views[index].document!.explorer
         completeExplorer(ref host, explorer)
         explorer.listing.path = index == 0 ? "/Projects" : "/Projects/Design"
+
+        // The files were just written: their dates are not those of the picture.
+        for ref entry in explorer.entries
+        {
+            entry.when = {2026, 10, 12, 14, 26, 0, 0}
+        }
+
         explorer.updateBreadcrumb()
         explorer.setMode(.Details)
     }

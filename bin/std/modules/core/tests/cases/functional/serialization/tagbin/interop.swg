@@ -691,9 +691,7 @@ func updateTagBinDocumentLengthAndChecksum(document: *Array!{u8})
     stream.writeLittleEndian(Hash.crc32c(malformed.toSlice()[48 until malformed.count]))
 
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
-    var error:   Swag.Error
-    discard catch decoder.readAll!{TagBinBulkScores}(malformed.toSlice()) into error
-    Swag.require(error.value() is Errors.SerializationError)
+    requireError(try decoder.readAll!{TagBinBulkScores}(malformed.toSlice()), Errors.SerializationError)
 }
 
 #test
@@ -742,9 +740,7 @@ func updateTagBinDocumentLengthAndChecksum(document: *Array!{u8})
     header.writeLittleEndian(Hash.crc32c(malformed.toSlice()[48 until malformed.count]))
 
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
-    var error:   Swag.Error
-    discard catch decoder.readAll!{TagBinBulkScores}(malformed.toSlice()) into error
-    Swag.require(error.value() is Errors.SerializationError)
+    requireError(try decoder.readAll!{TagBinBulkScores}(malformed.toSlice()), Errors.SerializationError)
 }
 
 #test
@@ -762,9 +758,7 @@ func updateTagBinDocumentLengthAndChecksum(document: *Array!{u8})
     header.writeLittleEndian(Hash.crc32c(malformed.toSlice()[48 until malformed.count]))
 
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
-    var error:   Swag.Error
-    discard catch decoder.readAll!{TagBinBulkScores}(malformed.toSlice()) into error
-    Swag.require(error.value() is Errors.SerializationError)
+    requireError(try decoder.readAll!{TagBinBulkScores}(malformed.toSlice()), Errors.SerializationError)
 }
 
 #test
@@ -777,18 +771,14 @@ func updateTagBinDocumentLengthAndChecksum(document: *Array!{u8})
     header.setPosition(44)
     header.writeLittleEndian(Hash.crc32c(malformed.toSlice()[48 until malformed.count]))
     var decoder: Serialization.Decoder!{Serialization.Read.TagBin}
-    var error:   Swag.Error
-    discard catch decoder.readAll!{TagBinPackedEnumOnly}(malformed.toSlice()) into error
-    Swag.require(error.value() is Errors.SerializationError)
+    requireError(try decoder.readAll!{TagBinPackedEnumOnly}(malformed.toSlice()), Errors.SerializationError)
 }
 
 #test
 {
     // The typed Value fallback must not silently bypass custom serializer behavior.
     let source = TagBinCustomSerialize{value: 42}
-    var error: Swag.Error
-    discard catch Serialization.TagBin.encodeTyped(ref source, #typeof(TagBinCustomSerialize)) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try Serialization.TagBin.encodeTyped(ref source, #typeof(TagBinCustomSerialize)), Errors.UnsupportedFormatError)
 
     let typeId       = expect Guid128.parse("31010203-0405-0607-0809-0a0b0c0d0e0f")
     let parentTypeId = expect Guid128.parse("32010203-0405-0607-0809-0a0b0c0d0e0f")
@@ -796,12 +786,10 @@ func updateTagBinDocumentLengthAndChecksum(document: *Array!{u8})
     expect wire.addField(1, Serialization.Value.fromS64(42))
     let bytes       = expect Serialization.TagBin.encode(ref wire)
     var destination = TagBinCustomSerialize{value: 0}
-    discard catch Serialization.TagBin.decodeTyped(bytes.toSlice(), ref destination, #typeof(TagBinCustomSerialize)) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try Serialization.TagBin.decodeTyped(bytes.toSlice(), ref destination, #typeof(TagBinCustomSerialize)), Errors.UnsupportedFormatError)
 
     let parent = TagBinCustomSerializeParent{child: source}
-    discard catch Serialization.TagBin.encodeTyped(ref parent, #typeof(TagBinCustomSerializeParent)) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try Serialization.TagBin.encodeTyped(ref parent, #typeof(TagBinCustomSerializeParent)), Errors.UnsupportedFormatError)
 
     // The direct writer's plan must classify custom serializers correctly. A serializer
     // returning false still hands the value back to reflected field writing.
@@ -829,6 +817,5 @@ func updateTagBinDocumentLengthAndChecksum(document: *Array!{u8})
     expect parentWire.addField(1, wire)
     let parentBytes       = expect Serialization.TagBin.encode(ref parentWire)
     var parentDestination = TagBinCustomSerializeParent{child: TagBinCustomSerialize{value: 0}}
-    discard catch Serialization.TagBin.decodeTyped(parentBytes.toSlice(), ref parentDestination, #typeof(TagBinCustomSerializeParent)) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try Serialization.TagBin.decodeTyped(parentBytes.toSlice(), ref parentDestination, #typeof(TagBinCustomSerializeParent)), Errors.UnsupportedFormatError)
 }

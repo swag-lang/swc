@@ -49,7 +49,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   those marks. Solid rectangular link borders with an explicit RGB color now render when `/AP`
   and `/BS` are absent. Appearance streams retain precedence and link destinations stay intact.
   [Artifex Ghostscript color manual](https://raw.githubusercontent.com/ArtifexSoftware/ghostpdl/45f5dd5660d4ceabdc51171dde95daabd376e6c9/doc/GS9_Color_Management.pdf)
-- Next: add fixtures for view and print flags and non-axis-aligned appearance clips, then retain
+- A highlight annotation without `/AP`, as ReportLab writes it, paints nothing in Scope where
+  Poppler draws the yellow band.
+- Next: paint text markup annotations that carry no appearance from their `/QuadPoints` and `/C`.
+  Add fixtures for view and print flags and non-axis-aligned appearance clips, then retain
   annotation objects and their original appearance states on save. Cover `/BS`, dashed and
   rounded borders, and the remaining annotation color forms.
 - Done when: flags, transformed clipping and layer visibility affect output, supported appearance
@@ -74,7 +77,10 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   2,048 pixels per side. The fitted view, tiles and PNG export reuse that raster with the original
   shaped clip. Saving retains the masked result as an image. An unreadable mask stays diagnosable
   without showing the shading at full strength.
-- Next: add nonconcentric radial shadings, antialias hard stitch steps, apply shading patterns to
+- Type 4 meshes (Matplotlib's Gouraud triangles) and nonconcentric circles (Cairo's radial
+  gradients) are reported as omissions, and a stroke selected with a shading pattern paints
+  nothing, where Poppler draws all three.
+- Next: add nonconcentric radial, function-based and mesh shadings, antialias hard stitch steps, apply shading patterns to
   strokes and other text modes, honor a shading pattern's own `/ExtGState`, and retain vector
   shading and original function objects on save.
 - Done when: supported axial and radial cases honor clips and masks at full output resolution,
@@ -326,17 +332,6 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   eviction respects it outside pinned pages, and a corpus comparison states the remaining error.
 - Related: std.pixel.027, std.gui.pdf.036
 
-### std.gui.pdf.038 — PdfView has no facing-page layout
-
-- Evidence: `PdfPageLayout` exposes Single and Continuous. `PdfView` already shares navigation,
-  search, selection, and bounded page residency between them. PDF.js supports odd and even spread
-  alignment alongside page and vertical scroll. [PDF.js viewer](https://github.com/mozilla/pdf.js/blob/master/web/pdf_viewer.js).
-- Next: add Facing and Continuous Facing through the existing layout and visible-range machinery,
-  with an explicit cover-page rule that does not infer reading intent from page dimensions alone.
-- Done when: both facing layouts preserve navigation, search, cross-page selection, and cache
-  bounds; cover handling, unequal page sizes, gaps, and viewport resizing have regression coverage.
-- Related: std.gui.pdf.039, app.scope.pdf.010
-
 ### std.gui.pdf.039 — PdfView cannot fit a selected region to the viewport
 
 - Evidence: `PdfZoomMode` (`controls/pdf/view.swg`) exposes FitPage, FitWidth, and Free; no
@@ -345,7 +340,6 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   implement it using the same page-to-viewport transforms as selection and search highlighting.
 - Done when: fitting a nonempty region keeps it visible with defined padding, empty selection
   has a defined result, and selection spanning pages works in every supported layout.
-- Related: std.gui.pdf.038
 
 ### std.gui.pdf.040 — PdfView cannot move a text caret or extend selection from the keyboard
 
@@ -558,3 +552,22 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Done when: the first page can render without a full upfront copy on supported storage, and
   replacement, truncation or modification cannot mix revisions across page workers or printing.
 - Related: std.gui.pdf.029, std.gui.pdf.031, std.gui.pdf.050, app.scope.viewers.009
+
+### std.gui.pdf.057 — Map non-embedded Symbol and ZapfDingbats text to its characters
+
+- Evidence: text set in a non-embedded ZapfDingbats or Symbol font, as in ReportLab check boxes,
+  shows the Latin letters of its codes (`nnnnnnn`) instead of the symbols they select.
+- Next: decode both standard fonts through their built-in encodings to Unicode, then draw the
+  characters with a fallback face that has them.
+- Done when: such text shows, copies and searches as its symbols, and a character without a glyph
+  is reported instead of shown as another one.
+
+### std.gui.pdf.058 — Explain a wrong fill inside an isolated PDF group
+
+- Evidence: on a Cairo-generated page, a path of short lines and circle curves filled inside an
+  isolated group at half opacity covers a large trapezoid reaching the corner of the path's bounds.
+  Poppler fills a thin sliver there. The cause is unknown.
+- Next: reduce the path to a one-page fixture outside and inside the group, to tell a Pixel fill
+  defect from a group raster one.
+- Done when: the reduced page matches Poppler and a test covers the cause.
+- Related: std.gui.pdf.051

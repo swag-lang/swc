@@ -131,6 +131,7 @@ struct Paint
     centered:       Docx.FormatSwitch
     bottomed:       Docx.FormatSwitch
     textAlign:      String
+    wrap:           Docx.FormatSwitch     // Whether the text of the shape breaks at its sides (`fo:wrap-option`).
     showMaster:     Docx.FormatSwitch
     showBackground: Docx.FormatSwitch
     showPageNumber: Docx.FormatSwitch
@@ -210,6 +211,11 @@ private impl Paint
         if other.bottomed != .Inherit
         {
             .bottomed = other.bottomed
+        }
+
+        if other.wrap != .Inherit
+        {
+            .wrap = other.wrap
         }
 
         if other.textAlign.count
@@ -606,6 +612,11 @@ private impl Paint
             {
                 .limited = true
             }
+        }
+
+        if let value = token.attribute("wrap-option")
+        {
+            .wrap = value == "wrap" ? .On : .Off
         }
 
         for name, index in ["padding-left", "padding-top", "padding-right", "padding-bottom"]

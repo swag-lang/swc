@@ -68,11 +68,7 @@ func assertOnlyFileAttribute(value: u32, expected: File.FileAttributes)
 {
     let path = CoreTests.makeFilesystemTestPath("core_file_info_missing")
 
-    var infoErrorOutcome: Swag.Error
-    discard catch File.info(path.toString()) into infoErrorOutcome
-    Swag.require(infoErrorOutcome.value() is Errors.FileNotFoundError)
+    requireError(try File.info(path.toString()), Errors.FileNotFoundError)
 
-    var attributesErrorOutcome: Swag.Error
-    discard catch File.attributes(path.toString()) into attributesErrorOutcome
-    Swag.require(attributesErrorOutcome.value() is Errors.FileNotFoundError)
+    requireError(try File.attributes(path.toString()), Errors.FileNotFoundError)
 }

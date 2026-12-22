@@ -6,7 +6,8 @@ using Core, Pixel, Gui
 private var g_ZoomPercent: u32 = 100
 
 // Whether source code marks its spaces and tabulations. The choice follows the reader from file to file.
-private var g_Blanks: bool
+private var g_Blanks:         bool
+private var g_DelimiterMarks: bool = true
 
 // Whether source code wraps long lines. The choice follows the reader from file to file.
 internal var g_Wrapping: bool
@@ -149,6 +150,20 @@ private func writeLanguageOverride(fileName: string, language: SourceLanguage, s
     }
 }
 
+// What the search for the partner of a delimiter found.
+enum DelimiterOutcome
+{
+    Matched
+    Unmatched     // The file holds no partner.
+    Beyond        // The partner can only lie outside the text read so far.
+}
+
+struct DelimiterMatch
+{
+    outcome: DelimiterOutcome
+    cursor:  RichEditCursor     // The partner, or the delimiter itself without one.
+}
+
 // Reports whether `c` opens or closes a pair the source viewer matches: (), [] or {}.
 func isDelimiter(c: rune)->bool => c == '(' or c == ')' or c == '[' or c == ']' or c == '{' or c == '}'
 
@@ -230,6 +245,15 @@ struct Panel
     // pairing brackets needs and a jump between brackets would otherwise redo every time.
     lexed: bool
 
+    // The last delimiter searched for a partner, in lines the author wrote.
+    delimiterMarks:   bool     // Whether the delimiter at the caret and its partner are framed.
+    delimiterKnown:   bool
+    delimiterOutcome: DelimiterOutcome
+    delimiterLine:    u64
+    delimiterChar:    u64
+    partnerLine:      u64
+    partnerChar:      u64
+
     info:              maybe *Wnd
     jsonStructure:     maybe *JsonTree.Panel
     xmlStructure:      maybe *XmlTree.Panel
@@ -237,11 +261,21 @@ struct Panel
     iniStructure:      maybe *IniTree.Panel
     patchOutline:      maybe *DocumentOutline
     patchIdentity:     String
+    symbolOutline:     maybe *DocumentOutline
+    symbolLoad:        Viewer.BackgroundLoad!{SourceSymbols}
+    symbols:           SourceSymbols
+    symbolIdentity:    String      // Version of the file the symbols describe.
+    symbolsStale:      bool        // Whether the language or the decoder changed during the scan.
+    tracksSymbols:     bool        // Whether this view reads the symbols of its file.
+    readingSymbol:     u64 = Swag.U64.Max     // Innermost symbol at the reading position.
+    firstLine:         u64 = 1     // Number of the first resident line in the gutter.
     optionsButton:     maybe *IconButton
     zoomLabel:         maybe *IconButton
     zoomPercent:       u32 = 100
     swagLexer:         RichEditLexerSwag
     codeLexer:         GenericLexer
+    language:          SourceLanguage
+    swag:              bool
     languageName:      String
     languageEvidence:  String
     stream:            File.FileStream
@@ -411,6 +445,7 @@ impl Panel
         .residentText += chunk
         .editor.addText(chunk)
         .lexed = false
+        .delimiterKnown = false
         var positionErrorOutcome: Swag.Error
         var position: #decltype(expect .stream.position())
         catch { position = try .stream.position() } into positionErrorOutcome
@@ -484,16 +519,17 @@ impl Panel
                 .lines.reset()
             }
 
-            .encoding      = encoding
-            .contentStart  = contentStart
-            .residentStart = actual
-            .bytesRead     = position
-            .residentEnd   = position
-            .stream        = #move stream
-            .hasText       = not chunk.isEmpty()
-            .lexed         = false
-            .virtualHeight = previousHeight
-            .residentText  = chunk
+            .encoding       = encoding
+            .contentStart   = contentStart
+            .residentStart  = actual
+            .bytesRead      = position
+            .residentEnd    = position
+            .stream         = #move stream
+            .hasText        = not chunk.isEmpty()
+            .lexed          = false
+            .delimiterKnown = false
+            .virtualHeight  = previousHeight
+            .residentText   = chunk
             .editor.setText(chunk)
             .numberWindow()
             .updateEstimatedHeight()
@@ -531,6 +567,7 @@ impl Panel
         if line
         {
             .editor.setFirstLineNumber(line)
+            .firstLine = line
         }
 
         var flags = RichEditFlags.ReadOnly
@@ -549,7 +586,12 @@ impl Panel
             flags.add(.DrawBlanks | .DrawLineEndings)
         }
 
-        if .jsonStructure or .xmlStructure or .tomlStructure or .iniStructure or .patchOutline
+        if .jsonStructure or
+           .xmlStructure or
+           .tomlStructure or
+           .iniStructure or
+           .patchOutline or
+           .symbolOutline
         {
             flags.add(.ShowFocusSel)
         }
@@ -662,6 +704,7 @@ impl Panel
             .startStatistics()
         }
 
+        .startSymbols()
         .showLanguageDetails()
         .services.informationChanged(me)
     }
@@ -690,12 +733,14 @@ impl Panel
         let tomlStopped      = .tomlStructure?.retire() orelse true
         let iniStopped       = .iniStructure?.retire() orelse true
         let patchStopped     = .patchOutline?.retire() orelse true
+        let symbolsStopped   = .symbolLoad.retire()
         return lineCountStopped and
                jsonStopped and
                xmlStopped and
                tomlStopped and
                iniStopped and
                patchStopped and
+               symbolsStopped and
                not .statisticsTask.isPending()
     }
 
@@ -721,17 +766,11 @@ impl Panel
         return {Swag.U64.Max, 0}
     }
 
-    // Moves the caret to the delimiter that pairs with the one at the caret, within the text read
-    // so far. Only delimiters drawn in the same style count, so one inside a string or a comment
-    // pairs with neither code nor another string. Returns false when there is no pair to reach.
-    mtd goToMatchingDelimiter()->bool
+    // Looks for the delimiter that pairs with the one at `start`, within the text read so far. Only
+    // delimiters drawn in the same style count, so one inside a string or a comment pairs with
+    // neither code nor another string.
+    mtd matchDelimiter(start: RichEditCursor)->DelimiterMatch
     {
-        let start = .delimiterAtCaret()
-        if start.lineIndex == Swag.U64.Max
-        {
-            return false
-        }
-
         // Lines are colored as they are painted; the pair may lie on lines never shown.
         if not .lexed
         {
@@ -745,14 +784,8 @@ impl Panel
 
         var cp    = start
         var depth = 0_u64
-        while true
+        while forward ? .stepForward(ref cp) : .stepBackward(ref cp)
         {
-            if not (forward ? .stepForward(ref cp) : .stepBackward(ref cp))
-            {
-                .services.showDetails(me, Format.toString(texts().ui_DelimiterUnavailable, .languageName))
-                return false
-            }
-
             let at = .editor.runeAt(cp)
             if at.style != first.style
             {
@@ -767,27 +800,315 @@ impl Panel
             {
                 if not depth
                 {
-                    .editor.setCursorPos(cp)
-                    .editor.ensureCaretIsVisible(center: true)
-                    .editor.invalidate()
-                    .showLanguageDetails()
-                    return true
+                    return {.Matched, cp}
                 }
 
                 depth -= 1
             }
         }
 
-        return false
+        let whole = forward ? .bytesRead >= .fileSize : .residentStart <= .contentStart
+        return {whole ? .Unmatched : .Beyond, start}
+    }
+
+    // Moves the caret to the delimiter that pairs with the one at the caret. Returns false when
+    // there is no pair to reach.
+    mtd goToMatchingDelimiter()->bool
+    {
+        let start = .delimiterAtCaret()
+        if start.lineIndex == Swag.U64.Max
+        {
+            return false
+        }
+
+        let match = .matchDelimiter(start)
+        if match.outcome != .Matched
+        {
+            .services.showDetails(me, Format.toString(texts().ui_DelimiterUnavailable, .languageName))
+            return false
+        }
+
+        .editor.setCursorPos(match.cursor)
+        .editor.ensureCaretIsVisible(center: true)
+        .editor.invalidate()
+        .showLanguageDetails()
+        return true
+    }
+
+    // Frames the delimiter at the caret and its partner. A frame of its own color marks one that
+    // pairs with nothing, and a faint one a partner outside the text read so far.
+    mtd markDelimiters(marks: *Array!{RichEditTextMark})
+    {
+        if not .delimiterMarks
+        {
+            return
+        }
+
+        let start = .delimiterAtCaret()
+        if start.lineIndex == Swag.U64.Max
+        {
+            return
+        }
+
+        // The editor paints at every blink of the caret, while a pair changes only with the caret
+        // and the text. Lines the author wrote outlive a reflow.
+        let place = .editor.logicalPositionFromCursor(start)
+        if not .delimiterKnown or
+           place.lineIndex != .delimiterLine or
+           place.charPosInLine != .delimiterChar
+        {
+            let match   = .matchDelimiter(start)
+            let partner = .editor.logicalPositionFromCursor(match.cursor)
+            .delimiterKnown   = true
+            .delimiterLine    = place.lineIndex
+            .delimiterChar    = place.charPosInLine
+            .delimiterOutcome = match.outcome
+            .partnerLine      = partner.lineIndex
+            .partnerChar      = partner.charPosInLine
+        }
+
+        let colors = .themeColors()
+        switch #complete .delimiterOutcome
+        {
+        case .Matched:
+            marks.add({start, colors.richEdit_Text})
+            marks.add({.editor.cursorFromLogicalPosition(.partnerLine, .partnerChar), colors.richEdit_Text})
+
+        case .Unmatched:
+            marks.add({start, colors.edit_ErrorBorder})
+
+        case .Beyond:
+            marks.add({start, colors.label_TextFaint})
+        }
+    }
+
+    mtd toggleDelimiterMarks()
+    {
+        .delimiterMarks  = not .delimiterMarks
+        g_DelimiterMarks = .delimiterMarks
+        .editor.invalidate()
     }
 
     // Restores the language summary after a delimiter search temporarily reports its result.
     private mtd showLanguageDetails()
     {
-        .services.showDetails(me, .languageDetails())
+        .services.showDetails(me, .readingDetails())
     }
 
     mtd languageDetails()->String => Format.toString(texts().ui_Details, .languageName, Viewer.encodingName(.encoding))
+
+    // Returns the reading line: the language, the encoding, then the symbols being read.
+    mtd readingDetails()->String
+    {
+        let details = .languageDetails()
+        if .readingSymbol >= .symbols.items.count
+        {
+            return details
+        }
+
+        return Format.toString(texts().ui_Details, details, .symbols.path(.readingSymbol))
+    }
+
+    // Reads the symbols of the file again, for the language and the decoder in force.
+    mtd startSymbols()
+    {
+        if not .tracksSymbols
+        {
+            return
+        }
+
+        if .symbolLoad.started
+        {
+            .symbolsStale = true
+            .symbolLoad.task.cancel()
+            return
+        }
+
+        if not hasSymbols(.language, .swag)
+        {
+            if .symbolOutline
+            {
+                .symbolOutline.preparing = false
+            }
+
+            .publishSymbols({})
+            return
+        }
+
+        if .symbolOutline
+        {
+            .symbolOutline.failure.clear()
+            .symbolOutline.preparing = true
+            .symbolOutline.refresh()
+        }
+
+        .symbolIdentity = viewerFileIdentity(.fileName)
+
+        // `highlightAs` and `applyEncoding` change these while the scan runs.
+        let language = .language
+        let swag     = .swag
+        let encoding = .encoding
+        let start    = .contentStart
+        .symbolLoad.start(func|view = me, language, swag, encoding, start|()->SourceSymbols fail
+        {
+            return try loadSourceSymbols(view.fileName, language, swag, encoding, start)
+        },
+                          me)
+    }
+
+    // Collects the finished scan, or starts it again when its language or decoder changed since.
+    private mtd finishSymbols()
+    {
+        var symbols: SourceSymbols
+        let failure = .symbolLoad.finish(ref symbols)
+        if .symbolsStale
+        {
+            .symbolsStale = false
+            .startSymbols()
+            return
+        }
+
+        if .symbolOutline
+        {
+            .symbolOutline.preparing = false
+            .symbolOutline.failure   = failure.isEmpty() and symbols.partial ? texts().ui_SymbolsPartial : failure.toString()
+        }
+
+        .publishSymbols(#move symbols)
+    }
+
+    private mtd publishSymbols(symbols: #move SourceSymbols)
+    {
+        .symbols       = #move symbols
+        .readingSymbol = Swag.U64.Max
+        if .symbolOutline
+        {
+            let headings = .symbols.headings()
+            .symbolOutline.publish(headings.toSlice())
+        }
+
+        .followSymbols()
+        .showLanguageDetails()
+    }
+
+    // Returns the file offset of the rune at `character` of the resident `line`, both zero-based.
+    // A position past the end of the line stops there.
+    mtd logicalOffset(line, character: u64)->u64
+    {
+        let text = .residentText.toString()
+        var scan = 0_u64
+        for line
+        {
+            let feed = Utf8.indexOf(text, '\n'_rune, scan)
+            if feed == Swag.U64.Max
+            {
+                break
+            }
+
+            scan = feed + 1
+        }
+
+        var column = 0_u64
+        while column < character and scan < text.count and text[scan] != '\n' and text[scan] != '\r'
+        {
+            scan   += Utf8.countBytesAt(text[scan to])
+            column += 1
+        }
+
+        return .residentStart + Viewer.sourceByteCount(text[until scan], .encoding)
+    }
+
+    // Returns the position being read: the caret while it is on screen, or else the top of the view.
+    mtd readingPlace()->{line, character: u64}
+    {
+        let caret = .editor.cursorLogicalLineIndex()
+        let top   = .editor.topLogicalLineNumber()
+        if top < .firstLine
+        {
+            return {caret, .editor.cursorLogicalCharPos()}
+        }
+
+        let first = top - .firstLine
+        let lines = cast(u64, .editor.paddedClientRect().height / Math.max(.editor.lineHeight(), 1))
+        return caret >= first and caret <= first + lines ? {caret, .editor.cursorLogicalCharPos()} : {first, 0_u64}
+    }
+
+    // Shows the symbol that holds the reading position when it changes.
+    mtd followSymbols()
+    {
+        if .symbols.items.isEmpty() or .repositioning
+        {
+            return
+        }
+
+        // The whole line counts, so the line of a declaration belongs to it whatever its indentation.
+        let place  = .readingPlace()
+        let symbol = .symbols.enclosing(.logicalOffset(place.line, Swag.U64.Max))
+        if symbol == .readingSymbol
+        {
+            return
+        }
+
+        .readingSymbol = symbol
+        .symbolOutline?.followOpenReading()
+        .showLanguageDetails()
+    }
+
+    // Marks the symbol being read in the outline, or the last one before the reading position
+    // between two declarations.
+    mtd markSymbol()
+    {
+        let place  = .readingPlace()
+        let offset = .logicalOffset(place.line, Swag.U64.Max)
+        let symbol = .symbols.enclosing(offset)
+        .symbolOutline?.markReading(symbol == Swag.U64.Max ? offset : .symbols.items[symbol].offset)
+    }
+
+    // Returns the symbol a step of `direction` reaches from the reading position, or `U64.Max`.
+    mtd adjacentSymbol(direction: s32)->u64
+    {
+        if .symbols.items.isEmpty()
+        {
+            return Swag.U64.Max
+        }
+
+        let place  = .readingPlace()
+        let offset = .logicalOffset(place.line, place.character)
+        return direction > 0 ? .symbols.next(offset) : .symbols.previous(offset)
+    }
+
+    mtd stepSymbol(direction: s32)
+    {
+        let symbol = .adjacentSymbol(direction)
+        if symbol != Swag.U64.Max
+        {
+            .revealSymbol(.symbols.items[symbol].offset)
+        }
+    }
+
+    // Selects the name of the symbol named at `offset` of the file, wherever it lies.
+    mtd revealSymbol(offset: u64)
+    {
+        // The offsets describe the version that was scanned.
+        if .symbolIdentity.isEmpty() or viewerFileIdentity(.fileName) != .symbolIdentity
+        {
+            if .symbolOutline
+            {
+                .symbolOutline.failure = texts().ui_SymbolsChanged
+                .symbolOutline.refresh()
+            }
+
+            .services.showDetails(me, texts().ui_SymbolsChanged)
+            return
+        }
+
+        for symbol in .symbols.items where symbol.offset == offset
+        {
+            discard .revealOffset(offset, "", caret: true, matchLength: symbol.length)
+            .followSymbols()
+            return
+        }
+    }
 
     // Moves `cp` to the next rune of the text; the end of a line reads as a line feed.
     private mtd stepForward(cp: *RichEditCursor)->bool
@@ -856,9 +1177,26 @@ impl Panel
             entries.add(texts().ui_MatchingDelimiter, .GoTo, func|view = me|() { discard view.goToMatchingDelimiter() }, defaultKey: {modifiers: .Control, key: .Oem6}, bindId: "scope.code.matchingDelimiter")
         }
 
+        if .tracksSymbols and hasSymbols(.language, .swag)
+        {
+            entries.add(texts().ui_NextSymbol,
+                        .ChevronDown,
+                        func|view = me|() { view.stepSymbol(1) },
+                        disabled: .adjacentSymbol(1) == Swag.U64.Max,
+                        defaultKey: {modifiers: .Control, key: .PageDown},
+                        bindId: "scope.code.nextSymbol")
+            entries.add(texts().ui_PreviousSymbol,
+                        .ChevronUp,
+                        func|view = me|() { view.stepSymbol(-1) },
+                        disabled: .adjacentSymbol(-1) == Swag.U64.Max,
+                        defaultKey: {modifiers: .Control, key: .PageUp},
+                        bindId: "scope.code.previousSymbol")
+        }
+
         entries.add(texts().ui_Wrap, .Wrap, func|view = me|() { view.toggleWrap() }, checked: .wrapping, defaultKey: {modifiers: .CtrlShift, key: .W}, bindId: "scope.code.wrap")
         entries.add(texts().ui_Numbers, .LineNumbers, func|view = me|() { view.toggleLineNumbers() }, checked: .lineNumbers, bindId: "scope.code.numbers")
         entries.add(texts().ui_Blanks, .Whitespace, func|view = me|() { view.toggleBlanks() }, checked: .blanks, bindId: "scope.code.blanks")
+        entries.add(texts().ui_DelimiterMarks, .FileCode, func|view = me|() { view.toggleDelimiterMarks() }, checked: .delimiterMarks, bindId: "scope.code.delimiterMarks")
 
         // The tab stops answer a query, as the languages do, rather than fill the empty lens.
         for width in Viewer.TabWidths where entries.query.count or entries.collectingShortcuts or entries.collectingCommands
@@ -912,6 +1250,7 @@ impl Panel
             .wrapping        = g_Wrapping
             .lineNumbers     = g_LineNumbers
             .blanks          = g_Blanks
+            .delimiterMarks  = g_DelimiterMarks
             .tabWidth        = g_TabWidth
         }
 
@@ -1002,6 +1341,11 @@ impl Panel
             .marginLeft  = Viewer.ColumnInset
             .marginRight = Viewer.ColumnInset
             .style.setFont(me.theme().createDefaultFontFs(me.themeMetrics().defaultFixedFontSize), .Regular)
+            .queryTextMarks = func|view = me|(marks)
+            {
+                view.markDelimiters(marks)
+            }
+
             .querySelectionScope = func|view = me|()->RichEditSelectionScope
             {
                 return Viewer.loadedTextSelection(view.residentStart,
@@ -1050,6 +1394,7 @@ impl Panel
             .languageEvidence = "manual selection"
             if savedName == "Swag"
             {
+                .swag         = true
                 .languageName = "Swag"
                 .editor.setLexer(ref .swagLexer)
                 return
@@ -1057,6 +1402,7 @@ impl Panel
 
             if savedName == "PlainText"
             {
+                .language     = .PlainText
                 .languageName = displayName(.PlainText)
                 .codeLexer.configure(.PlainText)
                 .editor.setLexer(ref .codeLexer)
@@ -1065,6 +1411,7 @@ impl Panel
 
             for language in SourceLanguage where displayName(language) == savedName
             {
+                .language     = language
                 .languageName = displayName(language)
                 .codeLexer.configure(language)
                 .editor.setLexer(ref .codeLexer)
@@ -1075,6 +1422,7 @@ impl Panel
         let extension = Path.lowercaseExtension(.fileName)
         if extension == ".swg" or extension == ".swgs"
         {
+            .swag             = true
             .languageName     = "Swag"
             .languageEvidence = Format.toString(texts().ui_ExtensionEvidence, extension)
             .editor.setLexer(ref .swagLexer)
@@ -1082,6 +1430,7 @@ impl Panel
         else
         {
             let language = detectLanguage(.fileName)
+            .language         = language
             .languageName     = displayName(language)
             .languageEvidence = detectionEvidence(.fileName)
             .codeLexer.configure(language)
@@ -1093,6 +1442,8 @@ impl Panel
     // the lines already shown again. The choice holds for this file only.
     internal mtd highlightAs(language: SourceLanguage, swag = false)
     {
+        .language = language
+        .swag     = swag
         if swag
         {
             .languageName     = "Swag"
@@ -1109,8 +1460,10 @@ impl Panel
 
         .editor.lexAll()
         .lexed = true
+        .delimiterKnown = false
         .editor.invalidate()
         writeLanguageOverride(.fileName, language, swag)
+        .startSymbols()
         .showLanguageDetails()
     }
 
@@ -1121,6 +1474,12 @@ impl Panel
         .editor.sigScrollPositionChanged += func|view = me|(_, oldPosition, newPosition)
         {
             view.followScroll(oldPosition, newPosition)
+            view.followSymbols()
+        }
+
+        .editor.sigCaretMoved += func|view = me|(_)
+        {
+            view.followSymbols()
         }
 
         .hookOnChildEvent = func|view = me|(_, evt)
@@ -1172,6 +1531,14 @@ impl Panel
 
             case KeyEvent as keyEvt where keyEvt.kind == .Pressed and keyEvt.key == .Oem6 and keyEvt.modifiers == .Control:
                 view.sendCommandEvent("scope.code.matchingDelimiter")
+                return true
+
+            case KeyEvent as keyEvt where keyEvt.kind == .Pressed and
+                                          (keyEvt.key == .PageDown or keyEvt.key == .PageUp) and
+                                          keyEvt.modifiers == .Control and
+                                          view.tracksSymbols and
+                                          hasSymbols(view.language, view.swag):
+                view.sendCommandEvent(keyEvt.key == .PageDown ? "scope.code.nextSymbol" : "scope.code.previousSymbol")
                 return true
 
             case KeyEvent as keyEvt where keyEvt.kind == .Pressed and (keyEvt.key == .Down or keyEvt.key == .PageDown or keyEvt.key == .Space):
@@ -1261,6 +1628,12 @@ impl IWnd for Panel
                 .setWindowLine(line)
             }
 
+            return
+        }
+
+        if .symbolLoad.claim(evt)
+        {
+            .finishSymbols()
             return
         }
 
@@ -1450,6 +1823,14 @@ func createViewer(host: Viewer.Host)
 
         view.numberWindow()
     }
+    else if hasSymbols(view.language, view.swag)
+    {
+        let outline = DocumentOutline.create(host)
+        outline.follow      = func|view|() { view.markSymbol() }
+        outline.sigSelected += func|view|(_, offset) { view.revealSymbol(offset) }
+        view.symbolOutline  = outline
+        view.numberWindow()
+    }
 
     with var search: Viewer.SearchApi
     {
@@ -1464,6 +1845,8 @@ func createViewer(host: Viewer.Host)
     host.setInformation(func|view|(sheet) { view.describeInformation(sheet) })
 
     view.startStatistics()
+    view.tracksSymbols = true
+    view.startSymbols()
     host.setLifecycle({isLoading: func|view|()->bool => view.loadTimer != null,
                        retire: func|view|()->bool => view.retire()})
 }

@@ -97,11 +97,10 @@ using Swag, Core, Core.Errors
     var queue  = expect CaptureQueue.create(48_000, 2, 0, 10_000_000)
     var feeder = CapturePcmFeeder.create(ref queue)
     const Odd: [3] s16 = [1, 2, 3]
-    var rejected: Swag.Error
-    discard catch feeder.pushPcm16(Swag.makeSlice(ref Odd[0], Odd.count), 0) into rejected
-    Swag.require(rejected.value() is BadParameterError and queue.pendingBlocks() == 0)
-    discard catch feeder.pushSilence(0, 0) into rejected
-    Swag.require(rejected.value() is BadParameterError and queue.sampleEnd() == 0)
+    requireError(try feeder.pushPcm16(Swag.makeSlice(ref Odd[0], Odd.count), 0), BadParameterError)
+    Swag.require(queue.pendingBlocks() == 0)
+    requireError(try feeder.pushSilence(0, 0), BadParameterError)
+    Swag.require(queue.sampleEnd() == 0)
 }
 
 // A timestamp overflow in a later split rejects the packet before queue mutation.
@@ -125,10 +124,8 @@ using Swag, Core, Core.Errors
 {
     var queue  = expect CaptureQueue.create(8_000, 1, 0, 8_000, blockFrames: 4_096, slots: 8, tolerance: 0)
     var feeder = CapturePcmFeeder.create(ref queue)
-    var input:    [8_192] s16
-    var rejected: Swag.Error
-    discard catch feeder.pushPcm16(Swag.makeSlice(ref input[0], input.count), Swag.U64.Max - 5_000) into rejected
-    Swag.require(rejected.value() is OverflowError)
+    var input: [8_192] s16
+    requireError(try feeder.pushPcm16(Swag.makeSlice(ref input[0], input.count), Swag.U64.Max - 5_000), OverflowError)
     Swag.require(queue.pendingBlocks() == 0 and queue.sampleEnd() == 0)
 }
 

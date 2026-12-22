@@ -116,31 +116,22 @@ func webpAnimationPath()->String => makeTempImagePath(".webp", prefix: "webp-ani
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, [41_u8, 92, 83])
 
-    var failure: Swag.Error
-    discard catch Webp.AnimationWriter.create(path, 0, 1) into failure
-    Swag.require(failure.value() is InvalidFormatError)
-    discard catch Webp.AnimationWriter.create(path, 16384, 1, {webp: {compression: .Lossy}}) into failure
-    Swag.require(failure.value() is UnsupportedFormatError)
-    discard catch Webp.AnimationWriter.create(path, 1, 1, {webp: {compression: .Lossy, quality: 101}}) into failure
-    Swag.require(failure.value() is BadParameterError)
+    requireError(try Webp.AnimationWriter.create(path, 0, 1), InvalidFormatError)
+    requireError(try Webp.AnimationWriter.create(path, 16384, 1, {webp: {compression: .Lossy}}), UnsupportedFormatError)
+    requireError(try Webp.AnimationWriter.create(path, 1, 1, {webp: {compression: .Lossy, quality: 101}}), BadParameterError)
     let untouched = expect File.readAllBytes(path)
     Swag.require(Slice.equals(untouched.toSlice(), [41_u8, 92, 83]))
 
     var writer = expect Webp.AnimationWriter.create(path, 1, 1, {loopCount: 3})
     let image  = Image.create(1, 1, .RGB8, [219_u8, 41, 79])
-    discard catch writer.end() into failure
-    Swag.require(failure.value() is InvalidFormatError)
-    discard catch writer.addFrame(image, 0x100_0000) into failure
-    Swag.require(failure.value() is BadParameterError)
-    discard catch writer.addFrame(Image.create(2, 1, .RGB8), 30) into failure
-    Swag.require(failure.value() is InvalidFormatError)
-    discard catch writer.addFrame(Image.create(1, 1, .Gray16), 30) into failure
-    Swag.require(failure.value() is UnsupportedFormatError)
+    requireError(try writer.end(), InvalidFormatError)
+    requireError(try writer.addFrame(image, 0x100_0000), BadParameterError)
+    requireError(try writer.addFrame(Image.create(2, 1, .RGB8), 30), InvalidFormatError)
+    requireError(try writer.addFrame(Image.create(1, 1, .Gray16), 30), UnsupportedFormatError)
 
     expect writer.addFrame(image, 67)
     expect writer.end()
-    discard catch writer.addFrame(image, 68) into failure
-    Swag.require(failure.value() is BadParameterError)
+    requireError(try writer.addFrame(image, 68), BadParameterError)
     let bytes     = expect File.readAllBytes(path)
     let container = expect Webp.parseContainer(bytes.toSlice())
     Swag.require(container.frames.count == 1 and not container.expectsAlpha and container.loopCount == 3)

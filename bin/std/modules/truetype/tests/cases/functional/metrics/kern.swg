@@ -112,7 +112,7 @@ func makeGposKernFixture()->Array!{u8}
     writeBigU16(ref table, 22, 0)
     writeBigU16(ref table, 24, Swag.U16.Max)
 
-    let selected = expect collectKernLookups(table.toSlice(), 10)
+    let selected = collectKernLookups(table.toSlice(), 10)
     Swag.require(selected.count == GPOS_LOOKUP_BITMAP_WORDS)
     Swag.require(hasKernLookup(selected.toSlice(), 0))
     Swag.require(hasKernLookup(selected.toSlice(), Swag.U16.Max))

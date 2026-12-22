@@ -118,3 +118,43 @@ func pollUntilLogReload(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(refreshed.followLog and not refreshed.followsLogTail())
     Swag.require(refreshed.editor.scrollPosition().y == 0)
 }
+
+// Logs that open at their end still keep the place of a reader when their file changes.
+#test
+{
+    let previous = PlainText.opensLogsAtEnd()
+    defer PlainText.setOpensLogsAtEnd(previous)
+    PlainText.setOpensLogsAtEnd(true)
+    let file = Testing.tempFilePath("scope-log-reload-", ".log")
+    defer discard catch File.delete(file)
+    var original: String
+    for 4000
+    {
+        original += "2025-06-02 08:00:00 INFO sample collected\n"
+    }
+
+    writeReloadFile(file, original)
+    var host: Testing.HeadlessHost
+    let window = createFramedViewerWindow(ref host, false)
+    defer host.shutdown()
+    window.openFile(file, remember: false)
+    completeQueuedViewerFile(ref host, window)
+    let initial = assume cast(*PlainText.Panel, window.currentView)
+    completeTextReads(ref host, initial)
+    Swag.require(initial.residentStart > 0 and initial.editor.scrollPosition().y > 0)
+
+    initial.goToPosition("1")
+    completeTextReads(ref host, initial)
+    discard host.render(ref host.surfaceWnd)
+    Swag.require(initial.residentStart == 0 and initial.editor.scrollPosition().y == 0)
+    for 8 where window.fileWatch.current.prefixSize != original.count
+    {
+        pollFileWatch(ref host, window)
+    }
+
+    appendLog(file, "INFO another record arrived\n")
+    pollUntilLogReload(ref host, window)
+    let updated = assume cast(*PlainText.Panel, window.currentView)
+    completeTextReads(ref host, updated)
+    Swag.require(updated != initial and updated.residentStart == 0 and updated.editor.scrollPosition().y == 0)
+}

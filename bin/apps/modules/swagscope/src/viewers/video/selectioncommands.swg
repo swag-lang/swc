@@ -221,7 +221,7 @@ impl Panel
                                    disabled: not ready,
                                    list: false,
                                    argumentHelp: "Use --source=Off, Embedded, or Sidecar and supply a one-based --track for Embedded or Sidecar.")
-        entries.addArgumentCommand(FilmCommands.Volume, local.ui_TipVolume, .Volume, func|view = me|(args) { view.setNamedVolume(args) }, disabled: not ready, list: false, argumentHelp: "Use --percent with a volume from 0 to 100, or --step=1 or --step=-1 to raise or lower it.")
+        entries.addArgumentCommand(FilmCommands.Volume, appStrings().ui_Volume, .Volume, func|view = me|(args) { view.setNamedVolume(args) }, disabled: not ready, list: false, argumentHelp: "Use --percent with a volume from 0 to 100, or --step=1 or --step=-1 to raise or lower it.")
         if not ready or entries.prefix == .Line or (entries.prefix == .None and entries.query.isEmpty())
         {
             return
@@ -235,7 +235,7 @@ impl Panel
 
         for percent in [0_u32, 25, 50, 75, 100]
         {
-            let title = Format.toString("% · %", local.ui_TipVolume, Viewer.zoomText(percent))
+            let title = Format.toString("% · %", appStrings().ui_Volume, Viewer.zoomText(percent))
             entries.addOptionInvocation(FilmCommands.Volume,
                                         "percent",
                                         Format.toString("%", percent),

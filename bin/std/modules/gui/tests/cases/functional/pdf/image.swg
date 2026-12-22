@@ -975,10 +975,7 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
 
     let content = "q 10 0 0 10 0 0 cm /Im0 Do Q"
     let bytes   = singlePagePdf("/XObject << /Im0 5 0 R >>", cast([..] const u8, content), extra.toSlice())
-    var codecErrorOutcome: Swag.Error
-    discard catch Document.decode(bytes.toSlice()) into codecErrorOutcome
-    let codecError = codecErrorOutcome.value()
-    Swag.require(codecError != null)
+    requireError(try Document.decode(bytes.toSlice()))
 }
 
 // The writer stores a gray picture with one component and keeps transparency as a soft mask.
@@ -1520,9 +1517,7 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
     var later = Page.create(32, 32)
     later.addText("\u0416", 2, 2, 8)
     document.addPage(#move later)
-    var outcome: Swag.Error
-    catch { try document.save(path) } into outcome
-    Swag.require(outcome.value() is Core.Errors.UnsupportedFormatError)
+    requireError(try document.save(path), Core.Errors.UnsupportedFormatError)
     let surviving = expect File.readAllBytes(path)
     Swag.require(Slice.equals(encoded.toSlice(), surviving.toSlice()))
 }

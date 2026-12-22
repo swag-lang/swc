@@ -29,19 +29,14 @@ using Swag, Core, Core.Errors
     const Expected: [18] u8 = [0, 255, 255, 255, 255, 255, 255, 255, 255,
                                255, 0, 255, 255, 255, 255, 255, 255, 0]
     Swag.require(Slice.equals(image.pixels.toSlice(), Expected))
-    var rejected: Swag.Error
-    discard catch Image.decode("old.xbm", bytes, {maxPixels: 17}) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
-    discard catch Image.decode("old.xbm", bytes[0 until bytes.count - 3]) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Image.decode("old.xbm", bytes, {maxPixels: 17}), UnsupportedFormatError)
+    requireError(try Image.decode("old.xbm", bytes[0 until bytes.count - 3]), InvalidFormatError)
 }
 
 #test
 {
     const Source = "#define first_width 8\n#define other_height 1\nstatic char first_bits[] = {0};"
-    var rejected: Swag.Error
-    discard catch Image.decode("conflict.xbm", cast([..] const u8, Source)) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Image.decode("conflict.xbm", cast([..] const u8, Source)), InvalidFormatError)
 }
 
 // XBM bit one is black; bytes are LSB-first and each row starts on a byte boundary.

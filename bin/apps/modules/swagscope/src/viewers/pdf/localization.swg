@@ -45,6 +45,11 @@ struct Texts
     ui_Forward:                string = "Forward in Document"             // Lens action that undoes the last return.
     ui_Continuous:             string = "Continuous"                      // Layout action that scrolls every page in one column.
     ui_SinglePage:             string = "Single Page"                     // Layout action that shows one page at a time.
+    ui_Facing:                 string = "Two Pages"                       // Layout action that shows two pages side by side at a time.
+    ui_ContinuousFacing:       string = "Two Pages, Continuous"           // Layout action that scrolls pairs of pages.
+    ui_CoverPage:              string = "Cover Page Alone"                // Layout option that keeps the first page out of the pairs.
+    ui_RotateClockwise:        string = "Rotate Clockwise"                // Turns every page to the right, in the view only.
+    ui_RotateCounterClockwise: string = "Rotate Counter-Clockwise"        // Turns every page to the left, in the view only.
     ui_Presentation:           string = "PDF Presentation"                // Opens one fitted page at a time in full screen.
     ui_LeavePresentation:      string = "Leave PDF Presentation"          // Restores the layout and reading position of the document.
     ui_OnePage:                string = "1 page"                          // Length of a one-page document.

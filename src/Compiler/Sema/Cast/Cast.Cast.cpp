@@ -1572,18 +1572,17 @@ Result Cast::castToReference(Sema& sema, CastRequest& castRequest, TypeRef srcTy
         if (!castRequest.flags.has(CastFlagsE::AllowCopyToMoveRef))
             return castRequest.fail(DiagnosticId::sema_err_cannot_cast, srcTypeRef, dstTypeRef);
 
-        const TypeInfo& srcCheckType        = srcType.unwrapAliasEnumTypeOrSelf(sema.ctx());
-        const TypeInfo* resolvedPointeeType = dstPointeeType.unwrapAliasEnumType(sema.ctx());
-        const TypeRef   srcToCheck          = srcCheckType.typeRef();
-        const TypeRef   pointeeToCheck      = resolvedPointeeType ? resolvedPointeeType->typeRef() : dstPointeeTypeRef;
-        if (srcToCheck != pointeeToCheck)
+        // The copy keeps the type of the value. An enum is a type of its own, so neither another
+        // enum nor the integer that stores it can take its place, as for a by-value parameter.
+        if (typeMgr.unwrapAlias(sema.ctx(), srcTypeRef) != typeMgr.unwrapAlias(sema.ctx(), dstPointeeTypeRef))
             return castRequest.fail(DiagnosticId::sema_err_cannot_cast, srcTypeRef, dstTypeRef);
 
+        const TypeInfo& srcCheckType = srcType.unwrapAliasEnumTypeOrSelf(sema.ctx());
         if (!srcCheckType.isStruct() && !srcCheckType.isScalarNumeric() && !srcCheckType.isBool() && !srcCheckType.isRune())
             return castRequest.fail(DiagnosticId::sema_err_cannot_cast, srcTypeRef, dstTypeRef);
 
         // A temporary nobody else owns is handed over as it is, so it needs no copy.
-        if (!castRequest.flags.has(CastFlagsE::FreshTemporary) && !TypeGen::lifecycleFlagsOfTypeRef(sema.ctx(), srcToCheck).canCopy)
+        if (!castRequest.flags.has(CastFlagsE::FreshTemporary) && !TypeGen::lifecycleFlagsOfTypeRef(sema.ctx(), srcCheckType.typeRef()).canCopy)
             return castRequest.fail(DiagnosticId::sema_err_move_arg_not_copyable, srcTypeRef, dstTypeRef);
 
         castRequest.usedCopyToMoveRef = true;
@@ -2017,8 +2016,11 @@ Result Cast::cast(Sema& sema, SemaNodeView& view, TypeRef dstTypeRef, CastKind c
         }
     }
 
+    // A bare literal has no runtime type to fall back on, so its range error always stands.
+    const bool typedConstant = effectiveFlags.has(CastFlagsE::FromExplicitNode) || !sema.typeMgr().get(srcTypeRef).isIntUnsized();
+
     Result result = castAllowed(sema, castRequest, view.typeRef(), dstTypeRef);
-    if (result == Result::Error && srcCstRef.isValid() && effectiveFlags.has(CastFlagsE::FromExplicitNode) &&
+    if (result == Result::Error && srcCstRef.isValid() && typedConstant &&
         (castRequest.failure.diagId == DiagnosticId::sema_err_literal_overflow || castRequest.failure.diagId == DiagnosticId::sema_err_signed_unsigned))
     {
         const auto* inlinePayload = sema.frame().currentInlinePayload();
@@ -2029,9 +2031,18 @@ Result Cast::cast(Sema& sema, SemaNodeView& view, TypeRef dstTypeRef, CastKind c
             // runtime cast and its safety guard instead of rejecting the inline expansion.
             castRequest.setConstantFoldingSrc(ConstantRef::invalid());
             castRequest.failure = {};
-            sema.clearConstant(view.nodeRef());
-            sema.setType(view.nodeRef(), srcTypeRef);
-            view.recompute(sema);
+
+            // An explicit cast holds the folded constant itself. An implicit one wraps its
+            // source, which keeps the constant and materializes it as the runtime operand.
+            if (effectiveFlags.has(CastFlagsE::FromExplicitNode))
+            {
+                sema.clearConstant(view.nodeRef());
+                sema.setType(view.nodeRef(), srcTypeRef);
+                view.recompute(sema);
+            }
+            else
+                sema.setFoldedTypedConst(view.nodeRef());
+
             result = castAllowed(sema, castRequest, srcTypeRef, dstTypeRef);
         }
     }

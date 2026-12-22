@@ -53,9 +53,6 @@ func scryptHexBytes(text: string)->Array!{u8}
 #test
 {
     var output: [32] u8
-    var error:  Swag.Error
-    discard catch Crypto.scrypt("password", "salt", 3, 1, 1, 8192, output) into error
-    Swag.require(error.value() is Errors.BadParameterError)
-    discard catch Crypto.scrypt("password", "salt", 16, 1, 1, 1024, output) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try Crypto.scrypt("password", "salt", 3, 1, 1, 8192, output), Errors.BadParameterError)
+    requireError(try Crypto.scrypt("password", "salt", 16, 1, 1, 1024, output), Errors.BadParameterError)
 }

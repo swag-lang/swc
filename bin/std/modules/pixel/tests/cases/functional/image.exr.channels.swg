@@ -176,20 +176,14 @@ func assertPatternSamples(samples: Exr.Samples, channel: Exr.ChannelInfo, left, 
     const Unknown: [1] string = ["light"]
     const Known:   [1] string = ["Z"]
     let outside: Exr.Window = {-5, 9, 0, 9}
-    var outcome: Swag.Error
-    discard catch reader.read(0, Unknown) into outcome
-    Swag.require(outcome.value() is BadParameterError)
-    discard catch reader.read(1, Known) into outcome
-    Swag.require(outcome.value() is BadParameterError)
-    discard catch reader.read(0, Known, 1) into outcome
-    Swag.require(outcome.value() is BadParameterError)
-    discard catch reader.read(0, Known, 0, ref outside) into outcome
-    Swag.require(outcome.value() is BadParameterError)
+    requireError(try reader.read(0, Unknown), BadParameterError)
+    requireError(try reader.read(1, Known), BadParameterError)
+    requireError(try reader.read(0, Known, 1), BadParameterError)
+    requireError(try reader.read(0, Known, 0, ref outside), BadParameterError)
 
     // The decoded byte limit covers all requested channels together.
     let bytes  = expect File.readAllBytes(getTestFixturePath("exr-layers-piz.exr"))
     let strict = expect Exr.ChannelReader.decode(bytes.toSlice(), {maxDecodedBytes: 30000})
     const Several: [6] string = ["Z", "id", "light.key.R", "light.key.G", "Z", "id"]
-    discard catch strict.read(0, Several) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try strict.read(0, Several), UnsupportedFormatError)
 }

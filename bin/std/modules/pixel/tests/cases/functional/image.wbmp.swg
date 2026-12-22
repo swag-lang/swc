@@ -28,14 +28,10 @@ using Swag, Core, Core.Errors
     let image = expect Image.decode("wide.wbmp", data)
     Swag.require(image.width == 129 and image.height == 1 and image.pixels[128] == 255)
 
-    var rejected: Swag.Error
-    discard catch Image.decode("wide.wbmp", data, {maxPixels: 128}) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
-    discard catch Image.decode("truncated.wbmp", data[0 until 21]) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Image.decode("wide.wbmp", data, {maxPixels: 128}), UnsupportedFormatError)
+    requireError(try Image.decode("truncated.wbmp", data[0 until 21]), InvalidFormatError)
     const TooLarge: [8] u8 = [0, 0, 0x90, 0x80, 0x80, 0x80, 0, 1]
-    discard catch Image.decode("overflow.wbmp", TooLarge) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Image.decode("overflow.wbmp", TooLarge), InvalidFormatError)
 }
 
 #test
@@ -103,12 +99,9 @@ using Swag, Core, Core.Errors
 #test
 {
     let unsupported = Image.create(1, 1, .RGB8)
-    var rejected: Swag.Error
-    discard catch unsupported.encodeToBytes("unsupported.wbmp") into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    requireError(try unsupported.encodeToBytes("unsupported.wbmp"), UnsupportedFormatError)
 
     var invalid = Image.create(1, 1, .Gray8)
     invalid.pixels.free()
-    discard catch invalid.encodeToBytes("invalid.wbmp") into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try invalid.encodeToBytes("invalid.wbmp"), InvalidFormatError)
 }

@@ -96,9 +96,7 @@ func scenePicture(width, height, scene, shift: s32)->Image
     Swag.require(recorder.droppedFrameCount() == 2)
 
     // A refused slot changes no counter.
-    var rejected: Swag.Error
-    discard catch recorder.addFrame(ref picture, slot) into rejected
-    Swag.require(not rejected.isEmpty())
+    requireError(try recorder.addFrame(ref picture, slot))
     Swag.require(recorder.droppedFrameCount() == 2 and recorder.videoFrameCount() == 6)
     expect recorder.end()
 }

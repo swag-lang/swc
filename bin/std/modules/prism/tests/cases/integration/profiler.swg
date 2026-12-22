@@ -149,9 +149,8 @@ func profiledCube()->Prism.Scene
     expect provider.register(ref catalog, "main", "Headless View")
     expect catalog.run("main", Prism.ViewCommands.SetPipelineStatistics.name, ["--enabled=true"])
 
-    var invalid: Swag.Error
-    catch catalog.run("main", Prism.ViewCommands.Camera.name, ["--yaw-degrees=20", "--pitch-degrees=-90", "--distance=1", "--x=0", "--y=0", "--z=0"]) into invalid
-    Swag.require(invalid.value() != null and camera.position() == previous.position())
+    requireError(try catalog.run("main", Prism.ViewCommands.Camera.name, ["--yaw-degrees=20", "--pitch-degrees=-90", "--distance=1", "--x=0", "--y=0", "--z=0"]))
+    Swag.require(camera.position() == previous.position())
 
     var change: Prism.CameraChange
     expect catalog.run("main", Prism.ViewCommands.Camera.name, ["--yaw-degrees=20", "--pitch-degrees=-15", "--distance=4", "--x=1", "--y=2", "--z=3"], func|ref change|(value) fail
@@ -203,9 +202,7 @@ func profiledCube()->Prism.Scene
     var loading = provider
     loading.cameraReady = false
     expect loading.register(ref catalog, "loading", "Loading View")
-    var invalid: Swag.Error
-    catch catalog.run("loading", Prism.ViewCommands.ReadCamera.name) into invalid
-    Swag.require(invalid.value() != null)
+    requireError(try catalog.run("loading", Prism.ViewCommands.ReadCamera.name))
     expect catalog.run("loading", Prism.ViewCommands.Status.name)
     expect catalog.run("loading", Prism.ViewCommands.CookStats.name)
 
@@ -290,10 +287,9 @@ func profiledCube()->Prism.Scene
     Swag.require(Utf8.contains(cooks, "textures") and Utf8.contains(cooks, "bc1") and Utf8.contains(cooks, "bc5"))
     Swag.require(view.takeActivity().has(.Upload))
 
-    catch catalog.run("main", Prism.ViewCommands.Pick.name, ["--x=32"]) into invalid
-    Swag.require(invalid.value() != null)
-    catch catalog.run("main", Prism.ViewCommands.MoveCamera.name, ["--dolly-factor=0"]) into invalid
-    Swag.require(invalid.value() != null and view.status().requestedFrame == moved.frameRequest)
+    requireError(try catalog.run("main", Prism.ViewCommands.Pick.name, ["--x=32"]))
+    requireError(try catalog.run("main", Prism.ViewCommands.MoveCamera.name, ["--dolly-factor=0"]))
+    Swag.require(view.status().requestedFrame == moved.frameRequest)
 
     view.setPresentedFrame(moved.frameRequest)
     camera.target.x += 100

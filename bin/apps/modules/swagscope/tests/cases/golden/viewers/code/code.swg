@@ -117,3 +117,42 @@ func swagSampleSource()->String
     window.lens.close()
     host.finishAnimations()
 }
+
+// The caret beside a brace frames it with its partner.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("cpp/field-station.cpp"), light: false)
+    defer host.shutdown()
+
+    let view  = assume cast(*Code.Panel, window.currentView)
+    let brace = view.editor.cursorFromLogicalPosition(7, 0)
+    view.editor.setSelection(brace, brace)
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.code.brackets.encre")
+}
+
+// The open outline of a source file marks the function being read, and the reading line names it.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("cpp/field-station.cpp"), light: true)
+    defer host.shutdown()
+
+    let view    = assume cast(*Code.Panel, window.currentView)
+    let outline = unwrap view.symbolOutline
+    outline.toggle.setChecked(true)
+    outline.toggle.sigCheckedChanged.call(outline.toggle)
+    window.applyLayout()
+    for 3
+    {
+        view.sendCommandEvent("scope.code.nextSymbol")
+        host.pumpPostedEvents()
+    }
+
+    Swag.require(view.editor.selectedText() == "needsReview")
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.code.outline.paper")
+}

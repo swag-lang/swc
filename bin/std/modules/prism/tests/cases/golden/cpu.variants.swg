@@ -114,9 +114,7 @@ func checkVariant(rig: *GoldenRig, scene: *const Scene, world: *const RenderWorl
     requireDifferent(night, neon, 200, "two variants show the same image")
     Swag.require(countDifferent(own, checkVariant(ref rig, ref scene, ref world, NoVariant, 0)) == 0)
 
-    var failure: Swag.Error
-    catch rig.renderer.setVariant(ref scene, 2) into failure
-    Swag.require(failure.value() != null)
+    requireError(try rig.renderer.setVariant(ref scene, 2))
 }
 
 // The rays see the materials of the variant too: the ball that glows lights the floor.

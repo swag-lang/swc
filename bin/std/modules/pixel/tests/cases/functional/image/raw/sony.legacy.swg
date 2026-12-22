@@ -31,7 +31,5 @@ using Swag, Core, Core.Errors
     Swag.require(profile.white == 15_360)
 
     bytes[68 + 10] ^= 110
-    var error: Swag.Error
-    discard catch Raw.readSonyPrivateCalibration(ref reader, ref root, false) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.readSonyPrivateCalibration(ref reader, ref root, false), InvalidFormatError)
 }

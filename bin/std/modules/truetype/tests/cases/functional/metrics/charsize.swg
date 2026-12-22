@@ -41,23 +41,13 @@ using Swag, Core
     let face  = expect Face.load(bytes.toSlice())
     defer face.destroy()
 
-    var outcome: Swag.Error
-    discard catch face.setCharSize(0, 0, 72, 72) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try face.setCharSize(0, 0, 72, 72))
 
-    outcome = {}
-    discard catch face.setCharSize(-64, 12 * 64, 72, 72) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try face.setCharSize(-64, 12 * 64, 72, 72))
 
-    outcome = {}
-    discard catch face.setCharSize(12 * 64, 12 * 64, 0, 72) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try face.setCharSize(12 * 64, 12 * 64, 0, 72))
 
-    outcome = {}
-    discard catch face.setCharSize(1, 1, 1, 1) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try face.setCharSize(1, 1, 1, 1))
 
-    outcome = {}
-    discard catch face.setCharSize(12 * 64, 12 * 64, 1000000, 72) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try face.setCharSize(12 * 64, 12 * 64, 1000000, 72))
 }

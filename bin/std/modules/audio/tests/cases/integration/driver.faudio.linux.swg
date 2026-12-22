@@ -207,9 +207,7 @@ func audioRenderDisk(path: string, routing: u32, pitch: f32)->AudioDiskMeasureme
     Swag.require(Env.variable("SDL_AUDIODRIVER") == "swag-unavailable")
     for 3
     {
-        var error: Swag.Error
-        catch g_Driver.create(.FAudio) into error
-        Swag.require(error.value() is Swag.SystemError)
+        requireError(try g_Driver.create(.FAudio), Swag.SystemError)
         Swag.require(not isEngineCreated())
         Swag.require(activeDriverKind() == .Default)
         discard expect createNoSoundEngine()

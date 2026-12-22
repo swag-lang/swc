@@ -98,9 +98,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
     faceData.face.setGlyphCount(8)
 
-    var rejected: Swag.Error
-    discard catch parseCMap(ref faceData, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref faceData, false))
 }
 
 #test
@@ -117,9 +115,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
     faceData.face.setGlyphCount(8)
 
-    var rejected: Swag.Error
-    discard catch parseCMap(ref faceData, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref faceData, false))
 }
 
 #test
@@ -145,9 +141,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.fontData.add(cmap.toSlice())
     faceData.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
 
-    var rejected: Swag.Error
-    discard catch parseCMap(ref faceData, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref faceData, false))
 }
 
 #test
@@ -173,9 +167,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.fontData.add(cmap.toSlice())
     faceData.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
 
-    var rejected: Swag.Error
-    discard catch parseCMap(ref faceData, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref faceData, false))
 }
 
 #test
@@ -214,10 +206,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.fontData.add(Cmap)
     faceData.tables.add({tag: TAG_CMAP, length: Cmap.count})
 
-    var rejected: Swag.Error
-    discard catch parseCMap(ref faceData, false) into rejected
-    let error = rejected.value()
-    Swag.require(error != null)
+    requireError(try parseCMap(ref faceData, false))
 }
 
 // A truncated format-12 subtable must not consume a valid-looking group that
@@ -238,9 +227,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
     faceData.face.setGlyphCount(8)
 
-    var rejected: Swag.Error
-    discard catch parseCMap(ref faceData, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref faceData, false))
 }
 
 // A format-12 subtable shorter than its fixed header is rejected.
@@ -255,9 +242,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.fontData.add(Cmap)
     faceData.tables.add({tag: TAG_CMAP, length: Cmap.count})
 
-    var rejected: Swag.Error
-    discard catch parseCMap(ref faceData, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref faceData, false))
 }
 
 // Format 8 groups BMP codes and packed UTF-16 surrogate pairs for supplementary scalars.
@@ -290,9 +275,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     malformed.fontData.add(malformedCmap.toSlice())
     malformed.tables.add({tag: TAG_CMAP, length: cast(u32, malformedCmap.count)})
     malformed.face.setGlyphCount(22)
-    var rejected: Swag.Error
-    discard catch parseCMap(ref malformed, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref malformed, false))
 }
 
 // Format-8 groups must be ordered, encode valid BMP values or surrogate pairs,
@@ -309,9 +292,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.fontData.add(cmap.toSlice())
     faceData.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
     faceData.face.setGlyphCount(22)
-    var rejected: Swag.Error
-    discard catch parseCMap(ref faceData, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref faceData, false))
 
     cmap = makeCmap8Fixture(true)
     writeBigU32(ref cmap, groupOffset + 4, 0xD83D_D800)
@@ -319,9 +300,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     invalidPair.fontData.add(cmap.toSlice())
     invalidPair.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
     invalidPair.face.setGlyphCount(22)
-    rejected = {}
-    discard catch parseCMap(ref invalidPair, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref invalidPair, false))
 
     cmap = makeCmap8Fixture(true)
     writeBigU32(ref cmap, groupOffset + 8, 21)
@@ -329,9 +308,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     missingGlyph.fontData.add(cmap.toSlice())
     missingGlyph.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
     missingGlyph.face.setGlyphCount(22)
-    rejected = {}
-    discard catch parseCMap(ref missingGlyph, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref missingGlyph, false))
 }
 
 // A declared format-12 extent may not run past the containing cmap table.
@@ -346,9 +323,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     faceData.fontData.add(Cmap)
     faceData.tables.add({tag: TAG_CMAP, length: Cmap.count})
 
-    var rejected: Swag.Error
-    discard catch parseCMap(ref faceData, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref faceData, false))
 }
 
 #test
@@ -454,10 +429,8 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
         {
             var malformed = cmap
             writeBigU32(ref malformed, change.offset, change.value)
-            var face:     FaceImpl
-            var rejected: Swag.Error
-            catch parseTestCmap(ref face, malformed) into rejected
-            Swag.require(rejected.value() != null)
+            var face: FaceImpl
+            requireError(try parseTestCmap(ref face, malformed))
         }
 
         writeBigU32(ref cmap, Records + 5 * RecordSize + 8, 31)
@@ -498,9 +471,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     writeBigU32(ref malformed, 72 + 12, 4)
     faceData.fontData.add(malformed.toSlice())
     faceData.tables.add({tag: TAG_CMAP, length: cast(u32, malformed.count)})
-    var rejected: Swag.Error
-    discard catch parseCMap(ref faceData, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref faceData, false))
 
     malformed         = makeCmap13Fixture()
     malformed[72 + 3] = 1
@@ -508,9 +479,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     reserved.face.setGlyphCount(32)
     reserved.fontData.add(malformed.toSlice())
     reserved.tables.add({tag: TAG_CMAP, length: cast(u32, malformed.count)})
-    rejected = {}
-    discard catch parseCMap(ref reserved, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref reserved, false))
 
     malformed = makeCmap13Fixture()
     writeBigU32(ref malformed, 72 + 28, 0x43)
@@ -518,9 +487,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     overlapping.face.setGlyphCount(32)
     overlapping.fontData.add(malformed.toSlice())
     overlapping.tables.add({tag: TAG_CMAP, length: cast(u32, malformed.count)})
-    rejected = {}
-    discard catch parseCMap(ref overlapping, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref overlapping, false))
 
     malformed = makeCmap13Fixture()
     writeBigU32(ref malformed, 72 + 32, 0x110000)
@@ -528,9 +495,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     invalidUnicode.face.setGlyphCount(32)
     invalidUnicode.fontData.add(malformed.toSlice())
     invalidUnicode.tables.add({tag: TAG_CMAP, length: cast(u32, malformed.count)})
-    rejected = {}
-    discard catch parseCMap(ref invalidUnicode, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref invalidUnicode, false))
 
     malformed = makeCmap13Fixture()
     writeBigU32(ref malformed, 72 + 36, 32)
@@ -538,9 +503,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     invalidGlyph.face.setGlyphCount(32)
     invalidGlyph.fontData.add(malformed.toSlice())
     invalidGlyph.tables.add({tag: TAG_CMAP, length: cast(u32, malformed.count)})
-    rejected = {}
-    discard catch parseCMap(ref invalidGlyph, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref invalidGlyph, false))
 
     malformed = makeCmap13Fixture()
     writeBigU32(ref malformed, 72 + 4, 56)
@@ -548,9 +511,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     truncated.face.setGlyphCount(32)
     truncated.fontData.add(malformed.toSlice())
     truncated.tables.add({tag: TAG_CMAP, length: cast(u32, malformed.count)})
-    rejected = {}
-    discard catch parseCMap(ref truncated, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref truncated, false))
 }
 
 // Format 10 maps a trimmed range in the supplementary planes through a glyph array.
@@ -582,9 +543,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     var malformed: FaceImpl
     malformed.fontData.add(cmap.toSlice())
     malformed.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
-    var rejected: Swag.Error
-    discard catch parseCMap(ref malformed, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref malformed, false))
 
     // A mapped index outside the face resolves to the conventional missing glyph.
     writeBigU32(ref cmap, 28, 3)
@@ -632,22 +591,22 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     Swag.require(faceData.variationCMap != null)
 
     // U+FE0F names a distinct glyph for U+0042 and nothing for U+0041.
-    let variant = expect lookupVariationGlyph(ref faceData, 0x42, 0xFE0F)
+    let variant = lookupVariationGlyph(ref faceData, 0x42, 0xFE0F)
     Swag.require(variant == 42)
 
-    let unregistered = expect lookupVariationGlyph(ref faceData, 0x41, 0xFE0F)
+    let unregistered = lookupVariationGlyph(ref faceData, 0x41, 0xFE0F)
     Swag.require(unregistered == 0)
 
     // U+FE0E declares U+0041 through U+0043 to keep their default glyph, so the
     // sequence exists but resolves through the ordinary map.
-    let byDefault = expect lookupVariationGlyph(ref faceData, 0x41, 0xFE0E)
+    let byDefault = lookupVariationGlyph(ref faceData, 0x41, 0xFE0E)
     Swag.require(byDefault == 0)
 
-    Swag.require(expect hasVariationSequence(ref faceData, 0x41, 0xFE0E))
-    Swag.require(expect hasVariationSequence(ref faceData, 0x43, 0xFE0E))
-    Swag.require(not expect hasVariationSequence(ref faceData, 0x44, 0xFE0E))
-    Swag.require(expect hasVariationSequence(ref faceData, 0x42, 0xFE0F))
-    Swag.require(not expect hasVariationSequence(ref faceData, 0x41, 0xFF01))
+    Swag.require(hasVariationSequence(ref faceData, 0x41, 0xFE0E))
+    Swag.require(hasVariationSequence(ref faceData, 0x43, 0xFE0E))
+    Swag.require(not hasVariationSequence(ref faceData, 0x44, 0xFE0E))
+    Swag.require(hasVariationSequence(ref faceData, 0x42, 0xFE0F))
+    Swag.require(not hasVariationSequence(ref faceData, 0x41, 0xFF01))
 }
 
 // Format-14 selector records and their nested lists stay within the declared extent.
@@ -660,9 +619,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     var shortRecords: FaceImpl
     shortRecords.fontData.add(malformed.toSlice())
     shortRecords.tables.add({tag: TAG_CMAP, length: cast(u32, malformed.count)})
-    var rejected: Swag.Error
-    discard catch parseCMap(ref shortRecords, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref shortRecords, false))
 
     malformed = {}
     malformed.add(CmapVariationFixture)
@@ -671,9 +628,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     var shortList: FaceImpl
     shortList.fontData.add(malformed.toSlice())
     shortList.tables.add({tag: TAG_CMAP, length: cast(u32, malformed.count)})
-    rejected = {}
-    discard catch parseCMap(ref shortList, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref shortList, false))
 }
 
 // A face declaring no variation sequence ignores the selector rather than losing
@@ -711,9 +666,7 @@ func parseTestCmap(faceData: *FaceImpl, cmap: Array!{u8}) fail
     second.fontSource = source
     second.tables.add({tag: TAG_CMAP, length: cast(u32, cmap.count)})
     second.face.setGlyphCount(7)
-    var rejected: Swag.Error
-    discard catch parseCMap(ref second, false) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCMap(ref second, false))
 
     second.face.setGlyphCount(8)
     expect parseCMap(ref second, false)

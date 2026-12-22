@@ -137,9 +137,7 @@ func submitQueueBarrier(gpu: IDevice, barrier: Barrier, queue: QueueKind, waits:
     let gpu: IDevice = device
     if not gpu.features().compute
     {
-        var error: Swag.Error
-        discard catch gpu.createComputePipeline({shaders: {glslCompute: FillCompute, name: "test.FillCompute"}}) into error
-        Swag.require(error.value() != null)
+        requireError(try gpu.createComputePipeline({shaders: {glslCompute: FillCompute, name: "test.FillCompute"}}))
         return
     }
 

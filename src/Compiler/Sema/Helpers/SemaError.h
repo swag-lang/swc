@@ -50,9 +50,8 @@ namespace SemaError
     // returns whether it did. Otherwise the caller reports the name as unknown.
     bool reportForeignPrivate(Sema& sema, TaskContext& ctx, const SourceCodeRef& codeRef, IdentifierRef idRef, const SymbolMap* memberScope);
 
-    SymbolDiagnosticOrigin symbolDiagnosticOrigin(const Sema& sema, const Symbol& symbol);
-    bool                   isCurrentModuleSymbol(const Sema& sema, const Symbol& symbol);
-    DiagnosticElement*     addCurrentModuleHelp(Sema& sema, Diagnostic& diag, const Symbol& symbol, DiagnosticId id);
+    bool               isCurrentModuleSymbol(const Sema& sema, const Symbol& symbol);
+    DiagnosticElement* addCurrentModuleHelp(Sema& sema, Diagnostic& diag, const Symbol& symbol, DiagnosticId id);
 
     void setReportArguments(Sema& sema, Diagnostic& diag, const SourceCodeRef& codeRange);
     void setReportArguments(Sema& sema, Diagnostic& diag, const Symbol* sym);
@@ -78,8 +77,7 @@ namespace SemaError
     Diagnostic report(Sema& sema, DiagnosticId id, const Symbol& atSymbol);
     Result     raise(Sema& sema, DiagnosticId id, const Symbol& atSymbol);
 
-    Diagnostic reportCannotCast(Sema& sema, AstNodeRef atNodeRef, TypeRef srcTypeRef, TypeRef targetTypeRef);
-    Result     raiseCannotCast(Sema& sema, AstNodeRef atNodeRef, TypeRef srcTypeRef, TypeRef targetTypeRef);
+    Result raiseCannotCast(Sema& sema, AstNodeRef atNodeRef, TypeRef srcTypeRef, TypeRef targetTypeRef);
 
     Result raiseInvalidType(Sema& sema, AstNodeRef atNodeRef, TypeRef srcTypeRef, TypeRef targetTypeRef);
     Result raiseInvalidRangeType(Sema& sema, AstNodeRef atNodeRef, TypeRef srcTypeRef);

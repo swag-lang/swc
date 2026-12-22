@@ -90,7 +90,7 @@ void X64UnwindLinux::prepare(MicroBuilder& builder, const CallConvKind callConv,
     encoder_  = encoder;
 
     const auto& graph = builder.controlFlowGraph();
-    SWC_FORCE_ASSERT(!graph.hasUnsupportedControlFlowForCfgLiveness() && graph.supportsDeadCodeLiveness());
+    SWC_FORCE_ASSERT(graph.hasExactFlow());
     instructions_.clear();
     blocks_.clear();
     blockOf_.resize(graph.instructionCount());

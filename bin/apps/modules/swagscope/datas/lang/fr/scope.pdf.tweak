@@ -37,6 +37,11 @@ ui_PreviewPageLimit % premières pages sur %
 ui_Bookmarks Signets
 ui_Continuous Continu
 ui_SinglePage Page par page
+ui_Facing Deux pages
+ui_ContinuousFacing Deux pages en continu
+ui_CoverPage Couverture seule
+ui_RotateClockwise Pivoter à droite
+ui_RotateCounterClockwise Pivoter à gauche
 ui_Presentation Présentation PDF
 ui_LeavePresentation Quitter la présentation PDF
 ui_OnePage    1 page

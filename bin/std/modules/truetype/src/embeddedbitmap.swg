@@ -1,7 +1,7 @@
 using Swag, Core
 
-private const TagEblc                = imageTag('E'_u32, 'B'_u32, 'L'_u32, 'C'_u32)
-private const TagEbdt                = imageTag('E'_u32, 'B'_u32, 'D'_u32, 'T'_u32)
+private const TagEblc                = tableTag("EBLC")
+private const TagEbdt                = tableTag("EBDT")
 private const BitmapVersion          = 0x00020000_u32
 private const BitmapSizeRecordBytes  = 48_u64
 private const BitmapIndexRecordBytes = 8_u64
@@ -81,7 +81,7 @@ private impl EmbeddedBitmapTables
             let offset = cast(u64, peekU32(strikes, record))
             if offset < strikes.count + 8
             {
-                try fault(0x09)
+                try fault(.BrokenOffset)
             }
 
             let indices = try getSlice(locations, offset, peekU32(strikes, record + 4))
@@ -106,7 +106,7 @@ private func readEmbeddedBitmapImage(indices, images: [..] const u8, offset, gly
     let imageBase   = cast(u64, try readU32(indices, offset + 4))
     if imageBase < 4
     {
-        try fault(0x09)
+        try fault(.BrokenOffset)
     }
 
     // Format 7 stores metrics with each image. The two offsets delimit this glyph.
@@ -117,7 +117,7 @@ private func readEmbeddedBitmapImage(indices, images: [..] const u8, offset, gly
         let end   = try readU32(indices, entry + 4)
         if end < start
         {
-            try fault(0x09)
+            try fault(.BrokenOffset)
         }
 
         if end == start
@@ -168,7 +168,7 @@ private func findEmbeddedBitmapInStrike(indices, images: [..] const u8, count: u
             let offset = cast(u64, peekU32(indices, record + 4))
             if offset < records
             {
-                try fault(0x09)
+                try fault(.BrokenOffset)
             }
 
             return try readEmbeddedBitmapImage(indices, images, offset, glyph - startGlyph)

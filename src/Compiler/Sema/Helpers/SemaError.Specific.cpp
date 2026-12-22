@@ -185,12 +185,15 @@ Result SemaError::raiseGhosting(Sema& sema, const Symbol* symbol, const Symbol* 
     return raiseSymbolConflict(sema, DiagnosticId::sema_err_ghosting, symbol, otherSymbol);
 }
 
-Diagnostic SemaError::reportCannotCast(Sema& sema, AstNodeRef atNodeRef, TypeRef srcTypeRef, TypeRef targetTypeRef)
+namespace
 {
-    auto diag = report(sema, DiagnosticId::sema_err_cannot_cast, atNodeRef, ReportLocation::Children);
-    diag.addArgument(Diagnostic::ARG_TYPE, srcTypeRef);
-    diag.addArgument(Diagnostic::ARG_REQUESTED_TYPE, targetTypeRef);
-    return diag;
+    Diagnostic reportCannotCast(Sema& sema, AstNodeRef atNodeRef, TypeRef srcTypeRef, TypeRef targetTypeRef)
+    {
+        auto diag = SemaError::report(sema, DiagnosticId::sema_err_cannot_cast, atNodeRef, SemaError::ReportLocation::Children);
+        diag.addArgument(Diagnostic::ARG_TYPE, srcTypeRef);
+        diag.addArgument(Diagnostic::ARG_REQUESTED_TYPE, targetTypeRef);
+        return diag;
+    }
 }
 
 Result SemaError::raiseCannotCast(Sema& sema, AstNodeRef atNodeRef, TypeRef srcTypeRef, TypeRef targetTypeRef)

@@ -97,9 +97,7 @@ private func netpbmFixture(header: string, raster: maybe [..] const u8 = null)->
     let image = expect Image.decode("header.ppm", bytes.toSlice(), {decodePixels: false})
     Swag.require(image.width == 2 and image.height == 2 and image.pixelFormat == .RGB8 and image.pixels.isEmpty())
 
-    var error: Swag.Error
-    catch { discard try Image.decode("header.ppm", bytes.toSlice(), {maxDecodedBytes: 11}) } into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Image.decode("header.ppm", bytes.toSlice(), {maxDecodedBytes: 11}), UnsupportedFormatError)
 }
 
 // Invalid tokens, samples, and truncated rasters fail through the public decoder.
@@ -110,9 +108,7 @@ private func netpbmFixture(header: string, raster: maybe [..] const u8 = null)->
                    "P6\n0 1\n255\n", "P4\n9 1\n!"]
     {
         let bytes = netpbmFixture(source)
-        var error: Swag.Error
-        catch { discard try Image.decode("invalid.pnm", bytes.toSlice()) } into error
-        Swag.require(error.value() is InvalidFormatError)
+        requireError(try Image.decode("invalid.pnm", bytes.toSlice()), InvalidFormatError)
     }
 }
 
@@ -144,15 +140,11 @@ private func netpbmFixture(header: string, raster: maybe [..] const u8 = null)->
                    "P7\nWIDTH 2\nHEIGHT 1\nDEPTH 1\nMAXVAL 255\nENDHDR\nA"]
     {
         let bytes = netpbmFixture(source)
-        var error: Swag.Error
-        catch { discard try Image.decode("invalid.pam", bytes.toSlice()) } into error
-        Swag.require(error.value() is InvalidFormatError)
+        requireError(try Image.decode("invalid.pam", bytes.toSlice()), InvalidFormatError)
     }
 
     let cmyk = netpbmFixture("P7\nWIDTH 1\nHEIGHT 1\nDEPTH 4\nMAXVAL 255\nTUPLTYPE CMYK\nENDHDR\nABCD")
-    var error: Swag.Error
-    catch { discard try Image.decode("cmyk.pam", cmyk.toSlice()) } into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Image.decode("cmyk.pam", cmyk.toSlice()), UnsupportedFormatError)
 }
 
 // PFM keeps bottom-first ordering, switches endian order, and preserves signed HDR samples.

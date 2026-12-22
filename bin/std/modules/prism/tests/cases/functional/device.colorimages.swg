@@ -102,10 +102,7 @@ struct SampleConstants
     var device: RecordingDevice
     device.featureSet.maxColorImages = 1
     device.featureSet.sampledDepth   = false
-    let gpu:   IDevice = ref device
-    var error: Swag.Error
-    discard catch gpu.createTarget({width: 4, height: 4, colorCount: 2}) into error
-    Swag.require(Errors.message(error.value()) == "the recording device lacks a feature of the target")
-    discard catch gpu.createTarget({width: 4, height: 4, sampledDepth: true}) into error
-    Swag.require(error.value() != null)
+    let gpu: IDevice = ref device
+    requireError(try gpu.createTarget({width: 4, height: 4, colorCount: 2}), message: "the recording device lacks a feature of the target")
+    requireError(try gpu.createTarget({width: 4, height: 4, sampledDepth: true}))
 }

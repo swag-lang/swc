@@ -398,12 +398,10 @@ const FacetText = "facet normal 0 0 1 outer loop vertex 0 0 0 vertex 1 0 0 verte
 
     var binary = BinaryStl.create("solid s\nfacet normal 0 0 1\n")
     binary.addTriangle()
-    var error:    Swag.Error
     let contents: [4] [..] const u8 = ["solid ground\nfaces 1\n", "solids facet normal", "solid", binary.bytes.toSlice()]
     for content in contents
     {
-        discard catch Scene.decode(content, "part.dat") into error
-        Swag.require(error.value() is Errors.UnsupportedFormatError)
+        requireError(try Scene.decode(content, "part.dat"), Errors.UnsupportedFormatError)
     }
 
     Swag.require(binary.load().triangleCount() == 1)

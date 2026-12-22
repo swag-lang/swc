@@ -6,10 +6,7 @@ private func checkTypeFaceCreation(name: string, bytes: [..] const u8) fail { di
 #test
 {
     const truncated: [4] u8 = [0, 1, 0, 0]
-    var loadErrorOutcome: Swag.Error
-    catch checkTypeFaceCreation("pixel-test-truncated-font", truncated) into loadErrorOutcome
-    let loadError = loadErrorOutcome.value()
-    Swag.require(loadError != null)
+    requireError(try checkTypeFaceCreation("pixel-test-truncated-font", truncated))
 }
 
 // A typeface remains usable after its caller releases the source bytes: TrueType.Face owns the

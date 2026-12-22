@@ -142,17 +142,13 @@ func aiffFixture(bits: u16, compression: string = "")->Array!{u8}
         writer.setPosition(fieldOffset)
         writer.writeBigEndian(0x7FFF_FFFF_u32)
         expect File.writeAllBytes(path, bytes.toSlice())
-        var rejected: Swag.Error
-        discard catch SoundFile.load(path, preloadData: false) into rejected
-        Swag.require(rejected.value() is Errors.InvalidFormatError)
+        requireError(try SoundFile.load(path, preloadData: false), Errors.InvalidFormatError)
     }
 
     for compression in ["fl32", "twos"]
     {
         let bytes = aiffFixture(compression == "twos" ? 24 : 16, compression)
         expect File.writeAllBytes(path, bytes.toSlice())
-        var rejected: Swag.Error
-        discard catch SoundFile.load(path, preloadData: false) into rejected
-        Swag.require(rejected.value() is Errors.UnsupportedFormatError)
+        requireError(try SoundFile.load(path, preloadData: false), Errors.UnsupportedFormatError)
     }
 }

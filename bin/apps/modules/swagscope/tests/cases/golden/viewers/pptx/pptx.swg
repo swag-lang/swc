@@ -345,3 +345,39 @@ func assertWholeSlideReadout(view: *Pptx.Panel)
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.pptx.connectors.dashes.elbow.encre")
 }
+
+// Adjusted preset outlines carry their gradients, dashes, shades and text areas in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/drawing/shapes.pptx"), true, 1100, 700)
+    var image  = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.pptx.shapes.presets.paper")
+}
+
+// Custom outlines and curved connectors keep their curves and arrowheads in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/drawing/shapes.pptx"), false, 1100, 700)
+    let view   = assume cast(*Pptx.Panel, window.currentView)
+    view.showSlide(1)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.pptx.shapes.curves.encre")
+}
+
+// A saved diagram drawing, a diagram known by its texts and a named omission share one slide in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("pptx/drawing/shapes.pptx"), true, 1100, 700)
+    let view   = assume cast(*Pptx.Panel, window.currentView)
+    view.showSlide(2)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.pptx.shapes.diagram.paper")
+}

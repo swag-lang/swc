@@ -42,3 +42,15 @@ func roundShiftSymmetric(value: s64, shift: u32)->s64
     let half = 1_s64 << (shift - 1)
     return value < 0 ? -((half - value) >> shift) : (value + half) >> shift
 }
+
+// The bits the horizontal pass of an interpolation or restoration filter drops, out of 14.
+#[Swag.Inline]
+func firstRound(bitDepth: u32)->u32 => bitDepth == 12 ? 5 : 3
+
+// Compound parts of deep samples exceed 15 bits, so they are stored below their value by this much.
+#[Swag.Inline]
+func compoundBias!{T}()->s32 => T == u8 ? 0 : 8192
+
+// The bits of precision a compound part has over samples.
+#[Swag.Inline]
+func compoundExtra(bitDepth: u32)->u32 => bitDepth == 12 ? 2 : 4

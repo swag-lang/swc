@@ -568,7 +568,7 @@ func addInverseTransform!{T}(destination: [*] T, stride: u32, coefficients: [*] 
 
     // Four rows go through the lines at a time, a lane each. The block keeps them turned, so that
     // four consecutive values are a column of the group.
-    var lines:  Lines = undefined
+    var lines:  Lines
     var passed: [16, 64] Simd.S32x4
     lines.setRange(bitDepth + 8)
     let columnLow  = Simd.splat(-(1_s32 << (columnBits - 1)))

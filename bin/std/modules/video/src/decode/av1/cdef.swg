@@ -152,7 +152,7 @@ func filterDirectional!{T}(destination: [*] T, stride: u32, source: [*] const T,
     {
         for column in cast(s32, width)
         {
-            let center  = cast(s32, source[cast(u64, row) * sourceStride + column])
+            let center  = cast(s32, source[cast(u32, row) * sourceStride + cast(u32, column)])
             var sum     = 0_s32
             var lowest  = center
             var highest = center
@@ -179,7 +179,7 @@ func filterDirectional!{T}(destination: [*] T, stride: u32, source: [*] const T,
             }
 
             let value = center + ((8 + sum - (sum < 0 ? 1 : 0)) >> 4)
-            destination[cast(u64, row) * stride + column] = cast(T, clamp(value, lowest, highest))
+            destination[cast(u32, row) * stride + cast(u32, column)] = cast(T, clamp(value, lowest, highest))
         }
     }
 }

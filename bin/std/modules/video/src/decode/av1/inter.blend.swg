@@ -130,11 +130,11 @@ func blendInterIntra!{T}(destination: [*] T, stride: u32, inter: [*] const T, in
     }
 }
 
-// Blends the prediction of a neighbour into the side of a block next to it, of 2 to 64 samples: its
+// Blends the prediction of a neighbour into the side of a block next to it, 2 to 32 samples deep: its
 // first rows for the neighbour above, its first columns for the one on the left.
 func blendOverlap!{T}(destination: [*] T, stride: u32, neighbour: [*] const T, neighbourStride, width, height: u32, above: bool)
 {
-    let weights = cast([*] const u8, OverlapWeights.buffer) + min(above ? height : width, 32_u32) - 2
+    let weights = cast([*] const u8, OverlapWeights.buffer) + (above ? height : width) - 2
     for row in height
     {
         let line  = destination + cast(u64, row) * stride

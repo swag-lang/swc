@@ -139,6 +139,12 @@ private func correlateNoise(template, luma: [*] s16, chroma: bool, grain: *const
 
 private func fillCurve(curve: [*] u8, points: [*] const GrainPoint, count: u32)
 {
+    if not count
+    {
+        Memory.clear(curve, 256)
+        return
+    }
+
     for value in points[0].value
     {
         curve[value] = points[0].scaling
@@ -285,8 +291,8 @@ func applyFilmGrain!{T}(picture: *const GrainPicture, grain: *const FilmGrain, s
             let chroma   = ref grain.chroma[plane]
             let template = templates + (plane + 1) * TemplateWidth * TemplateHeight
             let points   = grain.chromaFromLuma ? grain.lumaPointCount : chroma.pointCount
-            active[plane + 1] = points != 0
-            if points
+            active[plane + 1] = grain.chromaFromLuma or points != 0
+            if active[plane + 1]
             {
                 fillNoise(template, width, height, grain.seed ^ Seeds[plane], noise)
                 correlateNoise(template, templates, true, grain, chroma.coefficients.buffer, width, height, picture.subsamplingX, picture.subsamplingY, bitDepth)
@@ -315,18 +321,15 @@ func applyFilmGrain!{T}(picture: *const GrainPicture, grain: *const FilmGrain, s
     // Chroma goes first in each block, as it follows the luma samples without noise.
     for stripe in (picture.height + 31) / 32
     {
-        var block: GrainBlock = undefined
         var random = startStripe(grain.seed, stripe)
         var before = startStripe(grain.seed, stripe ? stripe - 1 : 0_u32)
-        block.lowest  = -128 * unit
-        block.overTop = grain.overlap and stripe > 0
+        var current, left, above, corner: GrainOffsets
         for group in (picture.width + 31) / 32
         {
-            block.left     = block.current
-            block.corner   = block.above
-            block.current  = nextOffsets(ref random)
-            block.above    = nextOffsets(ref before)
-            block.overLeft = grain.overlap and group > 0
+            left    = current
+            corner  = above
+            current = nextOffsets(ref random)
+            above   = nextOffsets(ref before)
             for order in 3_u32
             {
                 let plane = 2 - order
@@ -337,17 +340,17 @@ func applyFilmGrain!{T}(picture: *const GrainPicture, grain: *const FilmGrain, s
 
                 let subX   = plane ? picture.subsamplingX : 0_u32
                 let subY   = plane ? picture.subsamplingY : 0_u32
-                let left   = (group * 32) >> subX
+                let start  = (group * 32) >> subX
                 let top    = (stripe * 32) >> subY
-                let width  = min(32 >> subX, ((picture.width + subX) >> subX) - left)
+                let width  = min(32 >> subX, ((picture.width + subX) >> subX) - start)
                 let height = min(32 >> subY, ((picture.height + subY) >> subY) - top)
                 let curve  = curves + plane * 256
-                block.template = templates + plane * TemplateWidth * TemplateHeight
-                block.halfX    = subX != 0
-                block.halfY    = subY != 0
+                let block  = GrainBlock{
+                    template: templates + plane * TemplateWidth * TemplateHeight, current: current, left: left, above: above, corner: corner,
+                    overLeft: grain.overlap and group > 0, overTop: grain.overlap and stripe > 0, halfX: subX != 0, halfY: subY != 0, lowest: -128 * unit}
                 for row in height
                 {
-                    let line = cast([*] T, unwrap picture.planes[plane]) + cast(u64, top + row) * picture.strides[plane] + left
+                    let line = cast([*] T, unwrap picture.planes[plane]) + cast(u64, top + row) * picture.strides[plane] + start
                     let luma = cast([*] const T, unwrap picture.planes[0]) + (cast(u64, top + row) << subY) * picture.strides[0]
                     for column in width
                     {
@@ -355,7 +358,7 @@ func applyFilmGrain!{T}(picture: *const GrainPicture, grain: *const FilmGrain, s
                         var place  = cast(u32, sample)
                         if plane
                         {
-                            let at    = (left + column) << subX
+                            let at    = (start + column) << subX
                             let other = subX ? (cast(u32, luma[at]) + luma[min(at + 1, picture.width - 1)] + 1) >> 1 : cast(u32, luma[at])
                             place = other
                             if not grain.chromaFromLuma

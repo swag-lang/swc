@@ -81,18 +81,6 @@ func referencePosition(scale: ReferenceScale, column, row: u32, vectorRow, vecto
             stepX: (scale.x + 8) >> 4, stepY: (scale.y + 8) >> 4}
 }
 
-// Bits both passes drop: the first one, then the second one for samples and for a compound part.
-#[Swag.Inline]
-private func firstRound(bitDepth: u32)->u32 => bitDepth == 12 ? 5 : 3
-
-// Compound parts of deep samples exceed 15 bits, so they are stored below their value by this much.
-#[Swag.Inline]
-private func compoundBias!{T}()->s32 => T == u8 ? 0 : 8192
-
-// The bits of precision a compound part has over samples.
-#[Swag.Inline]
-private func compoundExtra(bitDepth: u32)->u32 => bitDepth == 12 ? 2 : 4
-
 private func subpixelKernel(filter: Interpolation, side: u32, position: s32)->[*] const s16
 {
     var index = cast(u32, filter)
@@ -208,7 +196,7 @@ private func warp!{T, Compound: bool, D}(destination: [*] D, stride: u32, refere
 
             for y in 8_s32
             {
-                let output = destination + (cast(u64, blockRow) * 8 + y) * stride + blockColumn * 8
+                let output = destination + (blockRow * 8 + cast(u32, y)) * stride + blockColumn * 8
                 for x in 8_s32
                 {
                     let shift  = startY + model.gamma * (x - 4) + model.delta * (y - 4)

@@ -47,6 +47,21 @@ using Core, Core.Math
     Swag.require(countDifferent(image, plainImage) == 0)
 }
 
+// OBJ, PLY and STL: concave polygons, smoothing groups, MTL materials and stored colors all show.
+#[Swag.TestTag("golden")]
+#test
+{
+    var rig = expect GoldenRig.open()
+    defer rig.close()
+
+    for name in ["star.obj", "torus.ply", "steps.stl"]
+    {
+        var scene = expect Prism.Scene.load(testFixturePath(name))
+        var image = expect rig.shoot(ref scene, 96)
+        goldenCheck(ref image, Format.toString("cpu/importers/%", Path.fileNameWithoutExtension(name)))
+    }
+}
+
 // A scene written as a USDZ package and read back renders the same image: geometry, node
 // transforms, texture maps and a skin keep what the renderer reads.
 #[Swag.TestTag("golden")]

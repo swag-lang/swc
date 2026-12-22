@@ -140,8 +140,6 @@ impl SceneComparison
         }
     }
 
-    mtd overlaysPicture()->bool => .isPicture() and .mode != .SideBySide
-
     mtd refresh()
     {
         let visible = .kind != .None

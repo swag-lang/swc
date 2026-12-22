@@ -24,6 +24,11 @@ struct ViewerPluginRegistry
 {
     plugins:   Array!{Viewer.Plugin}
     locations: Array!{LocationViewerEntry}
+
+    // The first plugin registered for each selector, and the selectors made of several
+    // extensions, such as `.tar.gz`, which only the end of a name tells.
+    firstBySelector:   HashTable!{String, u64}
+    compoundSelectors: Array!{String}
 }
 
 // The parts of a file name that select a viewer, lowered once: selectors are written in lower case.
@@ -39,9 +44,17 @@ private struct FileViewerKind
     plugins:   Array!{u64}
 }
 
+// Whether `selector` names several extensions at once, such as `.tar.gz`.
+private func isCompoundSelector(selector: string)->bool => selector[0] == '.' and Utf8.contains(selector[1 to], ".")
+
 private impl NameKey
 {
     func from(fileName: string)->NameKey => NameKey{String.toLower(Path.fileName(fileName)), String.toLower(Path.extension(fileName))}
+
+    // Whether the name ends with the compound selector `suffix`, with something before it.
+    mtd const hasCompoundExtension(suffix: string)->bool => suffix.count > .extension.count and
+                                                            .name.count > suffix.count and
+                                                            Utf8.endsWith(.name, suffix)
 
     // Returns matching name evidence, or `*` for the wildcard pass, or empty for a miss.
     mtd const matchingSelector(plugin: *const Viewer.Plugin, wildcard: bool)->string
@@ -56,10 +69,7 @@ private impl NameKey
             else if (deref selector)[0] == '.'
             {
                 let suffix = (deref selector).toString()
-                if suffix.count > .extension.count and
-                   .name.count > suffix.count and
-                   Utf8.contains(suffix[1 to], ".") and
-                   Utf8.endsWith(.name, suffix)
+                if isCompoundSelector(suffix) and .hasCompoundExtension(suffix)
                 {
                     return suffix
                 }
@@ -204,6 +214,15 @@ impl ViewerPluginRegistry
             fail InvalidFormatError{Errors.mkString(Format.toString("viewer plugin key '%' is already registered", plugin.key))}
         }
 
+        for selector in plugin.selectors where not .firstBySelector.contains(selector)
+        {
+            .firstBySelector.add(selector, .plugins.count)
+            if isCompoundSelector(selector.toString())
+            {
+                .compoundSelectors.add(selector)
+            }
+        }
+
         .plugins.add(#move plugin)
     }
 
@@ -232,22 +251,43 @@ impl ViewerPluginRegistry
     // twenty seconds of it before anything else in the window moves. A row therefore reads its
     // glyph from the name, which is what names are for; only the file a reader actually opens
     // is worth looking inside.
+    //
+    // The listing asks this of each of its files at every key of its filter, so the selectors are
+    // looked up rather than compared one by one. The answer is that of [[NameKey.matchingSelector]]
+    // over the plugins in order: a selector that names the file first, then the wildcard.
     mtd const namePlugin(fileName: string, pluginIndex: *u64)->bool
     {
-        let key = NameKey.from(fileName)
-        for plugin, index in .plugins where key.matchingSelector(plugin, wildcard: false).count
+        let key   = NameKey.from(fileName)
+        var first = .firstPluginOf(key.extension)
+        if key.name.count and key.name[0] != '.'
         {
-            deref pluginIndex = index
-            return true
+            first = Math.min(first, .firstPluginOf(key.name))
         }
 
-        for plugin, index in .plugins where key.matchingSelector(plugin, wildcard: true).count
+        for selector in .compoundSelectors where key.hasCompoundExtension(selector.toString())
         {
-            deref pluginIndex = index
-            return true
+            first = Math.min(first, .firstPluginOf(selector))
         }
 
-        return false
+        if first == Swag.U64.Max
+        {
+            first = .firstPluginOf("*")
+        }
+
+        if first == Swag.U64.Max
+        {
+            return false
+        }
+
+        deref pluginIndex = first
+        return true
+    }
+
+    // Returns the first plugin registered for `selector`, or `U64.Max`.
+    private mtd const firstPluginOf(selector: String)->u64
+    {
+        let found = .firstBySelector.tryFind(selector)
+        return found ? found.value : Swag.U64.Max
     }
 
     // Returns every viewer available for `fileName` in selection order.
@@ -264,14 +304,15 @@ impl ViewerPluginRegistry
         let key  = NameKey.from(name)
 
         let traceName = Viewers.Trace.canTryFile(name)
-        let size = traceName ? Viewers.Trace.ProbeLimit : Viewer.ProbeHeadSize
+        let size      = traceName ? Viewers.Trace.ProbeLimit : Viewer.ProbeHeadSize
         var fileHead: Array!{u8}
         if bytes == null
         {
             fileHead = readProbeHead(fileName, size)
         }
-        let source = bytes orelse fileHead.toSlice()
-        let head = source[until Math.min(source.count, size)]
+
+        let source  = bytes orelse fileHead.toSlice()
+        let head    = source[until Math.min(source.count, size)]
         var content = Viewer.ProbeContent{fileName: fileName, head: head[until Math.min(head.count, Viewer.ProbeHeadSize)], claimedText: true}
 
         if bytes == null and Viewers.Sound.hasMatroskaSound(fileName, content.head, readLateMatroskaTracks)
@@ -311,7 +352,10 @@ impl ViewerPluginRegistry
             content.claimedText = content.claimedText and plugin.textual
         }
 
-        for plugin, index in .plugins where not matched[index] and plugin.key != Viewers.Trace.ViewerKey and plugin.probe and plugin.probe(content)
+        for plugin, index in .plugins where not matched[index] and
+                                            plugin.key != Viewers.Trace.ViewerKey and
+                                            plugin.probe and
+                                            plugin.probe(content)
         {
             result.add(ViewerPluginChoice{index, plugin.key, .Content})
             matched[index]      = true
@@ -340,6 +384,7 @@ impl ViewerPluginRegistry
                 result.removeAtOrdered(index)
             }
         }
+
         return result
     }
 
@@ -347,8 +392,10 @@ impl ViewerPluginRegistry
     // container may actually be audio, a JSON file may be a trace, or a reader was chosen explicitly.
     mtd const previewReader(path, logicalName, preferred: string)->string
     {
-        if not preferred.count and not Path.hasExtension(logicalName, ".mkv") and
-           not Path.hasExtension(logicalName, ".webm") and not Viewers.Trace.canTryFile(logicalName)
+        if not preferred.count and
+           not Path.hasExtension(logicalName, ".mkv") and
+           not Path.hasExtension(logicalName, ".webm") and
+           not Viewers.Trace.canTryFile(logicalName)
         {
             let name = NameKey.from(logicalName)
             for ref plugin in .plugins where plugin.matchNames and name.matchingSelector(plugin, wildcard: false).count

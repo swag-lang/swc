@@ -29,7 +29,7 @@ impl ChannelList
     mtd add(value: #fwd T)
     {
         .items[.count] = #fwd value
-        .count += 1
+        .count         += 1
     }
 
     mtd add(values: [..] const T)
@@ -37,7 +37,7 @@ impl ChannelList
         for value in values
         {
             .items[.count] = value
-            .count += 1
+            .count         += 1
         }
     }
 }
@@ -64,9 +64,9 @@ func channelOrText(channel: Channel, extra: Channel = .Green)->s32
 func channelOrText(text: string)->s32 => 100 + cast(s32, text.count)
 
 func lastChannel(channels: Channel...)->s32 => cast(s32, channels[channels.count - 1])
-func lastChannel(text: string)->s32 => 100 + cast(s32, text.count)
+func lastChannel(text: string)->s32         => 100 + cast(s32, text.count)
 
-func eitherEnum(channel: Channel)->s32 => cast(s32, channel)
+func eitherEnum(channel: Channel)->s32     => cast(s32, channel)
 func eitherEnum(rendition: Rendition)->s32 => 100 + cast(s32, rendition)
 
 func genericOrText!{T}(value: T)->s32 => cast(s32, value)
@@ -86,7 +86,7 @@ func forwarded(channel: #fwd Channel)->s32 => cast(s32, channel)
 
 #test
 {
-    var visited = 0
+    var visited   = 0
     let rendition = Rendition.Red
     switch rendition
     {

@@ -1,6 +1,6 @@
 using Swag, Core
 
-const TAG_GDEF = imageTag('G'_u32, 'D'_u32, 'E'_u32, 'F'_u32)
+const TAG_GDEF = tableTag("GDEF")
 
 // Names the role a face's `GDEF` table assigns to a glyph.
 public enum GlyphClass
@@ -160,7 +160,7 @@ public impl Face
     {
         if glyphIndex >= .glyphCount
         {
-            try fault(0x10)
+            try fault(.GlyphIndex)
         }
 
         let faceData = cast(*const FaceImpl, cast(*const void, me))

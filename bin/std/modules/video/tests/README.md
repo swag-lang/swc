@@ -2890,3 +2890,16 @@ otherwise identical stream at slice QP zero decodes that sample to 128.
 
 - `h264-pcm-deblock-qp.h264`, 1190 bytes, SHA-256 `16b1aa9117caf525e66f27273ced631471c756ca24ceb7acf6e164194c646cbd`.
 - `h264-pcm-deblock-qp.yuv`, 1536 bytes, SHA-256 `dd4fa30f75903e3f9a2463992ac2a3aadeb32b0cb7150fa6b6a5dac806fc9187`.
+
+### H.264 conformance streams
+
+The `jvt-*.h264` files are H.264 conformance bitstreams of the Joint Video Team, published for
+testing decoders against Rec. ITU-T H.264 and redistributed unmodified. They were fetched from the
+copy ChromiumOS keeps under `chromiumos-test-assets-public/tast/cros/video/test_vectors/h264/`.
+`conformance.swg` states the SHA-256 of all pictures of each stream, in display order, as planar
+eight-bit samples written by FFmpeg 6.1.1 (`ffmpeg -i <stream> -f rawvideo -`).
+
+| Local file | Conformance name | What it exercises | Size | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `jvt-sl1-sva-b.h264` | `SL1_SVA_B` | Direct quadrants beside smaller B partitions, 33 pictures | 11 373 | `47cdb0ded4dab7f41d8fdda4e76d7d01d38a5b58d8ac57e44e93b389bf107158` |
+| `jvt-hcafr1-hhi.h264` | `HCAFR1_HHI` | High profile intra with fall-back scaling lists, 10 pictures | 19 672 | `bc6b6fe1d3860c88eb6564125c20c3cd272240bf6a22b4fb93876c64cb1b6e83` |

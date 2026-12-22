@@ -2224,6 +2224,22 @@ impl Slice
             .deriveDirect(mb, quad)
         }
 
+        // Decoding order still hides a direct quadrant from the quadrant before it: the block above
+        // and to the right of a sub-partition in the left half has to read as not decoded yet, or
+        // it would replace the top-left neighbor in the prediction.
+        for list in 2_u64
+        {
+            if mb.subDirect[1]
+            {
+                mb.motionMask[list] &= ~(1_u32 << 2)
+            }
+
+            if mb.subDirect[3]
+            {
+                mb.motionMask[list] &= ~(1_u32 << 10)
+            }
+        }
+
         // A quadrant that does not use a list writes its absence in the same pass, so a later
         // quadrant's contexts and prediction see it exactly as decoded order dictates.
         for list in 2_u32

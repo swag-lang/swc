@@ -803,6 +803,12 @@ func assertionHolds(kind: AssertKind, hay: [..] const u8, pos: u64)->bool
     case .WordBoundary, .NotWordBoundary: break
     }
 
+    // Neither of the two holds inside the encoding of a scalar value.
+    if isInsideEncoding(hay, pos)
+    {
+        return false
+    }
+
     var beforeIsWord = false
     if pos > 0
     {
@@ -823,6 +829,25 @@ func assertionHolds(kind: AssertKind, hay: [..] const u8, pos: u64)->bool
     }
 
     return beforeIsWord == afterIsWord
+}
+
+// Whether an offset falls between two bytes that encode one scalar value.
+func isInsideEncoding(hay: [..] const u8, pos: u64)->bool
+{
+    const LongestEncoding = 4_u64
+
+    var back = 0_u64
+    while back < LongestEncoding and back <= pos and pos - back < hay.count
+    {
+        if (hay[pos - back] & 0xC0) != 0x80
+        {
+            return back != 0 and Utf8.decodeRune(hay[pos - back to]).eat > back
+        }
+
+        back += 1
+    }
+
+    return false
 }
 
 // One UTF-8 encoding shape: up to four byte intervals, read in order.

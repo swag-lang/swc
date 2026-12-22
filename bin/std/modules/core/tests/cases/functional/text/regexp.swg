@@ -2006,6 +2006,16 @@ func buildSubject(rng: *Rng)->String
     Swag.require(expression.grep("..............bA..............") == "bA")
 }
 
+// An empty occurrence never sits inside the encoding of a scalar value.
+#test
+{
+    var expression = expect Parser.RegExp.create("\\B")
+    Swag.require(not expression.find("é").found)
+
+    let between = expression.find("éa")
+    Swag.require(between.found and between.span.start == 2 and between.span.end == 2)
+}
+
 // A subject full of refused candidates is still read a bounded number of times. Restarting at
 // every candidate would take minutes here.
 #test

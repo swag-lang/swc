@@ -598,6 +598,9 @@ help_TextLogNextWarning  Aller à l’avertissement suivant du journal.
 help_TextLogPreviousWarning  Aller à l’avertissement précédent du journal.
 help_TextLogShow  Lister les événements du journal à côté du texte, tous ou d’une seule gravité.
 help_TextLogGoToEvent  Sélectionner un événement du journal dans son texte.
+help_TextLogGoToTime  Sélectionner le premier événement listé du journal à une heure donnée.
+help_TextLogZoomTime  Lister seulement les événements de la période choisie du journal et la diviser en périodes plus courtes.
+help_TextLogAllTimes  Lister à nouveau les événements du journal à toutes les heures.
 help_TextWrap  Renvoyer les longues lignes à la largeur de la fenêtre au lieu de défiler latéralement.
 help_TextNumbers  Afficher les numéros de ligne à côté du texte.
 help_TextBlanks  Afficher les espaces et les tabulations sous forme de marques visibles.

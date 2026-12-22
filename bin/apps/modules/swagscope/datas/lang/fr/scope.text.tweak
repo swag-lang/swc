@@ -46,6 +46,15 @@ ui_LogUnlabelled Sans gravité
 ui_LogTime Heure
 ui_LogSeverity Niveau
 ui_LogMessage Message
+ui_GoToLogTime Aller à une heure du journal
+ui_LogZoomTime Zoomer sur la période choisie
+ui_LogAllTimes Afficher toutes les heures
+ui_LogPeriod % par barre
+ui_LogUnplaced % sans heure
+ui_LogOthers Autres
+ui_LogEmptyPeriod Aucun événement
+ui_LogNoTime Aucun événement listé à cette heure.
+ui_LogDays % j
 ui_LogReading Lecture des événements du journal
 ui_LogNoEvents Aucun événement de journal reconnu. Le texte reste interrogeable.
 ui_LogNoneInGroup Aucun événement de cette gravité.

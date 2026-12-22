@@ -17,6 +17,10 @@ const LogEventLimit = 1024 * 1024_u64
 const LogEventsCommand = "scope.text.log.show"
 const LogEventCommand  = "scope.text.log.goToEvent"
 
+const LogTimeCommand     = "scope.text.log.goToTime"
+const LogZoomCommand     = "scope.text.log.zoomTime"
+const LogAllTimesCommand = "scope.text.log.allTimes"
+
 private struct LogEventsOptions
 {
     severity: LogGroup
@@ -25,6 +29,11 @@ private struct LogEventsOptions
 private struct LogEventOptions
 {
     offset: u64
+}
+
+private struct LogTimeOptions
+{
+    time: String
 }
 
 private struct LogJump
@@ -280,6 +289,28 @@ impl Panel
                                    disabled: unavailable or .logNavigation.index.events.isEmpty(),
                                    list: false,
                                    argumentHelp: "Use --offset with the byte offset of an event read by the Log Events list.")
+        entries.addArgumentCommand(LogTimeCommand,
+                                   text.ui_GoToLogTime,
+                                   .GoTo,
+                                   func|view = me|(arguments)
+                                   {
+                                       var options: LogTimeOptions
+                                       discard catch CommandLine.parse(ref options, arguments) { return; }
+                                       view.goToLogTime(options.time)
+                                   },
+                                   disabled: unavailable or list.histogram.timeline.buckets.isEmpty(),
+                                   list: false,
+                                   argumentHelp: "Use --time with a date and time as the log writes them, such as 2024-05-01 10:00:00, inside the times listed by Log Events.")
+        entries.add(text.ui_LogZoomTime,
+                    .ZoomIn,
+                    func|list|() { list.zoomTime() },
+                    disabled: not list.canZoom(),
+                    bindId: LogZoomCommand)
+        entries.add(text.ui_LogAllTimes,
+                    .ZoomOut,
+                    func|list|() { list.setRange({}) },
+                    disabled: list.range.isEmpty(),
+                    bindId: LogAllTimesCommand)
         for group in LogGroup
         {
             let option = Viewer.enumOption("severity", group)
@@ -334,6 +365,17 @@ impl Panel
         if found != Swag.U64.Max and index.events[found].startOffset == offset and .verifyLogSource()
         {
             .revealLogEvent(ref index.events[found])
+        }
+    }
+
+    // Chooses a period of the timeline and selects its first listed event in the source.
+    private mtd goToLogTime(argument: string)
+    {
+        let list = unwrap .logNavigation.events
+        let time = list.parseTime(argument)
+        if time == NoLogTime or not list.goToTime(time)
+        {
+            .showLogNotice(texts().ui_LogNoTime, .None)
         }
     }
 

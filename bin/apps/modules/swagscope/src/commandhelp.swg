@@ -57,6 +57,9 @@ func commandHelp(id: string)->string
     case "scope.text.log.previousWarning":          return appStrings().help_TextLogPreviousWarning
     case "scope.text.log.show":                     return appStrings().help_TextLogShow
     case "scope.text.log.goToEvent":                return appStrings().help_TextLogGoToEvent
+    case "scope.text.log.goToTime":                 return appStrings().help_TextLogGoToTime
+    case "scope.text.log.zoomTime":                 return appStrings().help_TextLogZoomTime
+    case "scope.text.log.allTimes":                 return appStrings().help_TextLogAllTimes
     case "scope.text.wrap":                         return appStrings().help_TextWrap
     case "scope.text.numbers":                      return appStrings().help_TextNumbers
     case "scope.text.blanks":                       return appStrings().help_TextBlanks

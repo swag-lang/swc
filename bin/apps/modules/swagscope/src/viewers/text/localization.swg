@@ -28,6 +28,15 @@ struct Texts
     ui_LogTime:                 string = "Time"     // Columns of the event list.
     ui_LogSeverity:             string = "Level"
     ui_LogMessage:              string = "Message"
+    ui_GoToLogTime:             string = "Go to Log Time"
+    ui_LogZoomTime:             string = "Zoom to Chosen Period"     // Narrows the list and its timeline to one bar.
+    ui_LogAllTimes:             string = "Show All Times"
+    ui_LogPeriod:               string = "% per bar"            // Duration of one bar of the timeline.
+    ui_LogUnplaced:             string = "% without a time"     // Events the timeline cannot place.
+    ui_LogOthers:               string = "Other"                // Events of a bar that are neither errors nor warnings.
+    ui_LogEmptyPeriod:          string = "No events"
+    ui_LogNoTime:               string = "No listed event at that time."
+    ui_LogDays:                 string = "% d"     // Duration in days.
     ui_LogReading:              string = "Reading log events"     // Status while events are read; a percentage may follow.
     ui_LogNoEvents:             string = "No recognized log events. The text stays searchable."
     ui_LogNoneInGroup:          string = "No event of this severity."

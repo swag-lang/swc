@@ -33,7 +33,8 @@ private struct LogHeading
     message:  String
 }
 
-// The recognized events of a log, listed beside its text and narrowed to one severity group.
+// The recognized events of a log, listed beside its text and narrowed to one severity group, and
+// to one period of their distribution over time.
 //
 // The list keeps the positions of its events, never their words: only the rows on screen read
 // their first line, on a worker, from the exact version the index describes.
@@ -50,13 +51,18 @@ struct LogEvents
         groups: *ComboBox
         status: *Label
         list:   *ListCtrl
+
+        histogram: *LogHistogram
+        period:    *Label          // What the histogram shows at the pointer, at the chosen period, or overall.
+        allTimes:  *IconButton     // Leaves the narrowed time range; hidden without one.
     }
 
     group:   LogGroup
+    range:   LogTimeRange     // Times listed, or empty for every event.
     counts:  [LogGroups.count] u64     // Events read so far in each group.
-    rows:    Array!{u32}     // Index of each listed event.
-    taken:   u64             // Events of the index already counted and filtered.
-    marking: bool            // Whether the selection follows the text instead of moving it.
+    rows:    Array!{u32}      // Index of each listed event.
+    taken:   u64              // Events of the index already counted and filtered.
+    marking: bool             // Whether the selection follows the text instead of moving it.
 
     headings:     Array!{LogHeading}
     headingFirst: u32     // Row of the first heading kept.
@@ -122,10 +128,49 @@ impl LogEvents
             .margin.y  = 8
         }
 
+        result.createTimeline()
         result.createList()
         result.hookPointer()
         result.retranslate()
         return result
+    }
+
+    private mtd createTimeline()
+    {
+        with .histogram = LogHistogram.create(me)
+        {
+            .sigHovered += func|panel = me|(_)
+            {
+                panel.refreshPeriod()
+            }
+
+            .sigZoom += func|panel = me|(_)
+            {
+                panel.view.sendCommandEvent(LogZoomCommand)
+            }
+
+            .sigChoose += func|panel = me|(_, time)
+            {
+                let option = Format.toString("--time=%", logTimeText(time))
+                panel.view.sendCommandEvent(LogTimeCommand, [option.toString()])
+            }
+        }
+
+        with .period = Label.create(me, "", {}, "scope.text.log.period", .WordWrap | .AutoHeight | .SecondaryText)
+        {
+            .dockStyle = .Top
+            .margin.y  = 4
+            .setTextAlignment(.Left, .Top)
+            .hide()
+        }
+
+        with .allTimes = IconButton.createQuiet(me, "scope.text.log.leaveRange", menu: false)
+        {
+            .dockStyle  = .Top
+            .margin.y   = 4
+            .sigPressed += func|panel = me|(_) { panel.view.sendCommandEvent(LogAllTimesCommand) }
+            .hide()
+        }
     }
 
     private mtd createList()
@@ -201,18 +246,16 @@ impl LogEvents
         .list.header.itemAt(1).name.set(text.ui_LogSeverity)
         .list.header.itemAt(2).name.set(text.ui_LogMessage)
         .list.header.invalidate()
+        .allTimes.setQuietText(text.ui_LogAllTimes)
         .refresh()
+        .refreshPeriod()
     }
 
     // Forgets every row: the index starts again.
     mtd restart()
     {
-        for ref count in .counts
-        {
-            deref count = 0
-        }
-
-        .taken = 0
+        .range = {}
+        .histogram.select({})
         .rebuildRows()
     }
 
@@ -240,7 +283,11 @@ impl LogEvents
     // Shows what the index gained, how far it goes, and why it stops.
     mtd refresh()
     {
-        .takeEvents()
+        if .takeEvents()
+        {
+            .refreshTimeline()
+        }
+
         .refreshGroups()
         let status = .statusText()
         .status.setText(status)
@@ -249,10 +296,16 @@ impl LogEvents
         .readHeadings()
     }
 
-    private mtd takeEvents()
+    // Counts and lists the events read since the last call, and returns whether there were any.
+    private mtd takeEvents()->bool
     {
         let events = .view.logNavigation.index.events.toSlice()
-        for index in .taken until events.count
+        if .taken == events.count
+        {
+            return false
+        }
+
+        for index in .taken until events.count where .range.isEmpty() or .range.contains(events[index].time)
         {
             let event = ref events[index]
             for group in LogGroup where event.isIn(group)
@@ -268,22 +321,207 @@ impl LogEvents
 
         .taken = events.count
         .list.updateVirtualCount(cast(u32, .rows.count))
+        return true
     }
 
     private mtd rebuildRows()
     {
-        let events = .view.logNavigation.index.events.toSlice()
-        .rows.clear()
-        for ref event, index in events[until .taken] where event.isIn(.group)
+        for ref count in .counts
         {
-            .rows.add(cast(u32, index))
+            deref count = 0
         }
 
+        .taken = 0
+        .rows.clear()
         .headings.clear()
         .loadStale = .load.isPending()
         .marking   = true
         defer .marking = false
-        .list.setVirtualCount(cast(u32, .rows.count))
+        .list.setVirtualCount(0)
+        if not .takeEvents()
+        {
+            .histogram.setTimeline({})
+        }
+        else
+        {
+            .refreshTimeline()
+        }
+    }
+
+    // Counts the listed events over time. A period whose bounds moved is no longer the chosen one.
+    private mtd refreshTimeline()
+    {
+        let log      = ref .view.logNavigation.index
+        let timeline = LogTimeline.build(log.events.toSlice(), .group, .range, .shortestPeriod())
+        let index    = timeline.indexAt(.histogram.selected.start)
+        if index == Swag.U64.Max or timeline.rangeOf(index) != .histogram.selected
+        {
+            .histogram.select({})
+        }
+
+        .histogram.setTimeline(timeline)
+        .refreshPeriod()
+    }
+
+    // Dates without a year come with whole seconds, which nothing shorter can divide.
+    private mtd const shortestPeriod()->u64 => .view.logNavigation.index.cursor.calendar == .Yearless ? 1000_u64 : 1_u64
+
+    // Says what the period under the pointer holds, else the chosen one, else what a bar stands for.
+    private mtd refreshPeriod()
+    {
+        let text     = texts()
+        let timeline = ref .histogram.timeline
+        let placed   = not timeline.buckets.isEmpty()
+        .histogram.show(placed)
+        .period.show(placed or timeline.unplaced != 0)
+        .allTimes.show(not .range.isEmpty())
+
+        var parts: Array!{String}
+        let index = .histogram.hovered < timeline.buckets.count ? .histogram.hovered : timeline.indexAt(.histogram.selected.start)
+        if index < timeline.buckets.count
+        {
+            let bucket = timeline.buckets[index]
+            parts.add(.periodStartText(timeline.rangeOf(index).start))
+            if bucket.errors
+            {
+                parts.add(Format.toString("% %", text.ui_LogErrors, bucket.errors))
+            }
+
+            if bucket.warnings
+            {
+                parts.add(Format.toString("% %", text.ui_LogWarnings, bucket.warnings))
+            }
+
+            if bucket.others
+            {
+                parts.add(Format.toString("% %", text.ui_LogOthers, bucket.others))
+            }
+
+            if not bucket.total()
+            {
+                parts.add(text.ui_LogEmptyPeriod)
+            }
+        }
+        else
+        {
+            if placed
+            {
+                parts.add(Format.toString(text.ui_LogPeriod, periodText(timeline.width)))
+            }
+
+            if timeline.unplaced
+            {
+                parts.add(Format.toString(text.ui_LogUnplaced, timeline.unplaced))
+            }
+        }
+
+        var words: String
+        for part, at in parts
+        {
+            if at
+            {
+                words += " · "
+            }
+
+            words += deref part
+        }
+
+        .period.setText(words)
+        .applyLayout()
+    }
+
+    // Names the start of a period as precisely as its width and the length of the log call for.
+    private mtd periodStartText(time: u64)->String
+    {
+        const Second = 1000_u64
+        const Day    = 24 * 60 * 60 * Second
+        let timeline = ref .histogram.timeline
+        let date     = Time.Timestamp.fromTicks(time * Time.TicksPerMillisecond).toDateTime()
+        if timeline.start / Day == (timeline.start + timeline.buckets.count * timeline.width - 1) / Day
+        {
+            return date.toString(timeline.width < Second ? .TimeIsoMs : .TimeIso)
+        }
+
+        let text      = date.toString(timeline.width < Day ? .DateTimeIsoHm : .DateIso)
+        let yearStart = .view.logNavigation.index.cursor.calendar == .Yearless ? "2000-".count : 0_u64
+        return String.from(cast(string, text.toSlice()[yearStart to]))
+    }
+
+    mtd const canZoom()->bool
+    {
+        return not .histogram.selected.isEmpty() and .histogram.timeline.width > .shortestPeriod()
+    }
+
+    // Lists only the events of the chosen period, and divides it into shorter ones.
+    mtd zoomTime()
+    {
+        if .canZoom()
+        {
+            .setRange(.histogram.selected)
+        }
+    }
+
+    mtd setRange(range: LogTimeRange)
+    {
+        .range = range
+        .histogram.select({})
+        .rebuildRows()
+        .refresh()
+        .markReading()
+    }
+
+    // Chooses the period that holds `time` and goes to its first listed event from there on.
+    // Returns false when that period has none.
+    mtd goToTime(time: u64)->bool
+    {
+        let timeline = ref .histogram.timeline
+        let index    = timeline.indexAt(time)
+        if index == Swag.U64.Max
+        {
+            return false
+        }
+
+        let period = timeline.rangeOf(index)
+        .histogram.select(period)
+        .refreshPeriod()
+        for row in .rows
+        {
+            let event = ref .view.logNavigation.index.events[row]
+            if event.time >= time and event.time < period.end
+            {
+                .view.goToLogEvent(event.startOffset)
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Reads a time as this log writes its own, or returns [[NoLogTime]].
+    mtd parseTime(argument: string)->u64
+    {
+        let prefix = LogPrefix.parse(argument)
+        if prefix.calendar == .None
+        {
+            return NoLogTime
+        }
+
+        var date = prefix.date
+        if prefix.calendar == .Yearless
+        {
+            // The nominal year is the first one that reaches the listed times.
+            let timeline = ref .histogram.timeline
+            date.year = Time.Timestamp.fromTicks(timeline.start * Time.TicksPerMillisecond).toDateTime().year
+            let time = logTime(date)
+            if time != NoLogTime and time + timeline.width > timeline.start
+            {
+                return time
+            }
+
+            date.year += 1
+        }
+
+        return logTime(date)
     }
 
     private mtd refreshGroups()
@@ -457,6 +695,26 @@ impl LogEvents
     }
 
     mtd retire()->bool => .load.retire()
+}
+
+// Spells a time for the command that goes to it.
+func logTimeText(time: u64)->String
+{
+    return Time.Timestamp.fromTicks(time * Time.TicksPerMillisecond).toDateTime().toString(.DateTimeIsoMs)
+}
+
+// Names the duration of a period in its largest whole unit.
+private func periodText(width: u64)->String
+{
+    const Second = 1000_u64
+    const Minute = 60 * Second
+    const Hour   = 60 * Minute
+    const Day    = 24 * Hour
+    return width >= Day ? Format.toString(texts().ui_LogDays, width / Day) :
+           width >= Hour ? Format.toString("% h", width / Hour) :
+           width >= Minute ? Format.toString("% min", width / Minute) :
+           width >= Second ? Format.toString("% s", width / Second) :
+           Format.toString("% ms", width)
 }
 
 // Returns the time of day of an event, or nothing when its record states none.

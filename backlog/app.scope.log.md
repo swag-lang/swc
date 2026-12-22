@@ -26,7 +26,8 @@ structured fields, and timelines across local logs.
   highlight rules, exclusion, and before/after context.
 - Done when: literal and regular-expression clauses compose with AND, OR, and NOT; colors remain
   legible in every theme; filtered events retain source offsets and multiline boundaries; counts
-  distinguish scanned versus pending input; query sets can be saved without file content; and
+  distinguish scanned versus pending input; the event list and its timeline count only the projected
+  events; query sets can be saved without file content; and
   disabling the projection restores source order immediately.
 
 ### app.scope.log.004 — Structured logs collapse into undifferentiated lines
@@ -52,16 +53,3 @@ structured fields, and timelines across local logs.
 - Done when: source identity is always visible, timestamp assumptions and unplaced events are
   separated from ordered facts, equal timestamps have deterministic order, filters span sources,
   following remains bounded, and no source file is opened or discovered implicitly.
-
-### app.scope.log.006 — Show the distribution of events over time
-
-- Evidence: the Log Events list of Basic Text indexes recognized events in the background with their
-  time and severity, and counts them by severity group. It does not show when they happened.
-  [lnav](https://github.com/tstack/lnav#readme), with a local format definition for the public
-  BlueGene/L log, renders five-minute buckets and separate normal, error, and warning counts.
-  [Dataset](https://github.com/logpai/loghub/tree/master/BGL)
-- Next: aggregate timestamped events into progressively populated buckets over the current filter,
-  with separate counts for unplaced events and incomplete scanning.
-- Done when: selecting a bucket navigates to its source events, counts honor filters and severity,
-  sparse and empty periods are distinguishable, and zooming the time range stays bounded.
-- Related: app.scope.log.003, app.scope.log.005

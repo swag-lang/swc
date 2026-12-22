@@ -188,6 +188,7 @@ func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
         let target = expect gpu.createTarget({width: 64, height: 64})
         defer gpu.destroyTarget(target)
         var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+        var burst: CookWriteBurst
         defer gate.release()
         let cache = unwrap renderer.cookCache
         cache.beforeLocalWrite = func|ref gate|(name: string) { gate.hold(name) }
@@ -200,6 +201,7 @@ func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
         streaming.loader.waitFor(mesh.request)
         let pack = cache.localPath(MeshCook.cooker(), mesh.cook.key)
 
+        burst.saturate(cache, ref gate)
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         let stats = renderer.meshStreamingStats()
         Swag.require(stats.drawnTriangles == reference.infos.back().indexCount / 3 and stats.pendingPacks == 1)
@@ -212,6 +214,7 @@ func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
         }
 
         gate.release()
+        burst.finish()
         cache.waitPublications()
         if failWrite
         {

@@ -492,6 +492,13 @@ impl ViewerWorkspace
             return null
         }
 
+        let local = document.explorer
+        if not document.committedMember.isEmpty() and
+           (not explorer.listing.isContainer() or not local or local.locationText() != explorer.locationText())
+        {
+            return null
+        }
+
         if source != document.linkedFileSource
         {
             if FileSequence.position(explorer.visibleFiles.toSlice(), document.logicalFile()) == Swag.U64.Max

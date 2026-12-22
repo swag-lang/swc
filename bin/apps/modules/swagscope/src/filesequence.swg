@@ -6,6 +6,7 @@ struct FileSequence
     files:     [..] const String = []
     displayed: u64 = Swag.U64.Max
     cursor:    u64 = Swag.U64.Max
+    container: maybe *Explorer
 }
 
 impl FileSequence
@@ -35,6 +36,37 @@ impl FileSequence
     }
 
     mtd const canStep(delta: s32)->bool => .neighbor(delta) != Swag.U64.Max
+}
+
+impl Explorer
+{
+    mtd const memberPosition(path: string, record: u64)->u64
+    {
+        var ordinal: u64
+        for index in .shown where .isReaderEntry(index)
+        {
+            if .entries[index].archiveIndex == record and .readerEntryPath(index) == path
+            {
+                return ordinal
+            }
+            ordinal += 1
+        }
+        return Swag.U64.Max
+    }
+
+    mtd const memberAt(ordinal: u64)->u64
+    {
+        var position: u64
+        for index in .shown where .isReaderEntry(index)
+        {
+            if position == ordinal
+            {
+                return index
+            }
+            position += 1
+        }
+        return Swag.U64.Max
+    }
 }
 
 impl ViewerWindow
@@ -67,7 +99,22 @@ impl ViewerWindow
             return result
         }
 
-        if let source = .workspace?.fileSequenceExplorer(me)
+        let linked = .workspace?.fileSequenceExplorer(me)
+        if not .committedMember.isEmpty()
+        {
+            let source = linked orelse .explorer
+            if source and source.listingMatchesRequest and not source.load.started
+            {
+                result.files     = source.visibleFiles.toSlice()
+                result.container = source
+                result.displayed = source.memberPosition(.committedMember, .committedMemberRecord)
+                result.cursor    = .pendingMember.isEmpty() ? result.displayed :
+                                   source.memberPosition(.pendingMember, .pendingMemberRecord)
+            }
+            return result
+        }
+
+        if let source = linked
         {
             if source.listingMatchesRequest and not source.load.started
             {
@@ -90,9 +137,8 @@ impl ViewerWindow
 
         let displayed = .logicalFile()
         let desired   = .desiredFile()
-        let archive   = not .committedMember.isEmpty()
-        result.displayed = FileSequence.position(result.files, displayed, archive)
-        result.cursor    = desired.count ? FileSequence.position(result.files, desired, archive) : result.displayed
+        result.displayed = FileSequence.position(result.files, displayed)
+        result.cursor    = desired.count ? FileSequence.position(result.files, desired) : result.displayed
         return result
     }
 
@@ -134,30 +180,26 @@ impl ViewerWindow
             return
         }
 
-        let path = String.from(sequence.files[index])
-        if not .committedMember.isEmpty()
+        if let source = sequence.container
         {
-            if let source = .workspace?.fileSequenceExplorer(me)
+            let entry = source.memberAt(index)
+            if entry == Swag.U64.Max
             {
-                for entry in source.shown where source.isReaderEntry(entry) and source.readerEntryPath(entry) == path
-                {
-                    if .workspace!.openLinkedContainerEntry(source, entry)
-                    {
-                        return
-                    }
-                    break
-                }
+                return
             }
 
-            let explorer = unwrap .explorer
-            for entry in explorer.shown where explorer.isReaderEntry(entry) and explorer.readerEntryPath(entry) == path
+            if source.window == me
             {
-                explorer.openArchiveReader(entry, fileStep: true)
-                return
+                source.openArchiveReader(entry, fileStep: true)
+            }
+            else
+            {
+                discard (.workspace?.openLinkedContainerEntry(source, entry) orelse false)
             }
         }
         else
         {
+            let path = String.from(sequence.files[index])
             .queueFile(path, keepSequence: true, fileStep: true, restoreResume: true)
         }
     }
@@ -167,12 +209,12 @@ impl ViewerWindow
         let path = .logicalFile()
         if let linked = .workspace?.fileSequenceExplorer(me)
         {
-            linked.revealReader(path)
+            linked.revealReader(path, .committedMemberRecord)
             .workspace?.refreshLinkedMarks()
         }
         else if not .explorerFiles.isEmpty()
         {
-            .explorer?.revealReader(path)
+            .explorer?.revealReader(path, .committedMemberRecord)
         }
     }
 }

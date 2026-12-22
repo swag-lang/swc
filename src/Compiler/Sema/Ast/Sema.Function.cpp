@@ -1287,11 +1287,11 @@ namespace
         return Result::Continue;
     }
 
+    // Runs once the signature is prepared: inside the body frame, the innermost binding is the
+    // literal's own return type, no longer the function type the literal is bound to.
     template<typename T>
     Result finalizeFunctionExprSignature(Sema& sema, const T& node, SymbolFunction& sym)
     {
-        SWC_RESULT(prepareFunctionExprSignature(sema, node, sym));
-
         if (!sym.returnTypeRef().isValid())
         {
             if (node.nodeBodyRef.isValid())
@@ -1305,6 +1305,11 @@ namespace
             else
                 sym.setReturnTypeRef(sema.typeMgr().typeVoid());
         }
+
+        // An expression body is the returned value: it converts to the declared or bound
+        // return type exactly as the operand of a 'return' statement does.
+        if (lambdaHasExpressionBody(sema, node.nodeBodyRef))
+            SWC_RESULT(validateReturnStatementValue(sema, node.nodeBodyRef, node.nodeBodyRef, sym.returnTypeRef()));
 
         sym.setVariadicParamFlag(sema.ctx());
 
@@ -1705,7 +1710,9 @@ namespace
         if (SymbolVariable* receiver = resolveBodyBindingReceiver(sema, sym))
             frame.pushBindingVar(receiver);
 
+        // The binding a function literal takes its signature from says nothing about its body.
         // The return type binds a short body; a block body clears it at its first statement.
+        frame.clearBindingTypes();
         frame.pushBindingType(sym.returnTypeRef());
         sema.pushFramePopOnPostNode(std::move(frame));
 
@@ -1918,6 +1925,12 @@ Result AstFunctionDecl::semaPostNodeChild(Sema& sema, const AstNodeRef& childRef
         registerRuntimeFunctionSymbol(sema, sym);
     }
 
+    // The body that gives the function its return type is a returned value too. It is checked once
+    // the signature is published: checking the transfer can wait for the owner of a method, which
+    // waits for this signature. A macro or mixin body is checked where it expands.
+    if (childRef == nodeBodyRef && functionSignatureNeedsBody(*this) && !sym.attributes().hasMacroOrMixin())
+        SWC_RESULT(validateReturnStatementValue(sema, nodeBodyRef, nodeBodyRef, sym.returnTypeRef()));
+
     return Result::Continue;
 }
 
@@ -2119,7 +2132,10 @@ Result AstFunctionExpr::semaPostNode(Sema& sema) const
     if (isInheritedFunctionExpr(sema, sym))
         return Result::Continue;
     if (!sym.isTyped())
+    {
+        SWC_RESULT(prepareFunctionExprSignature(sema, *this, sym));
         SWC_RESULT(finalizeFunctionExprSignature(sema, *this, sym));
+    }
 
     SWC_RESULT(checkCompletedFunctionBody(sema, sym, nodeBodyRef, false));
     publishCompletedFunction(sema, sym);
@@ -2133,7 +2149,10 @@ Result AstClosureExpr::semaPostNode(Sema& sema) const
     if (isInheritedFunctionExpr(sema, sym))
         return attachClosureExprRuntimeStorageIfNeeded(sema, *this, sym);
     if (!sym.isTyped())
+    {
+        SWC_RESULT(prepareFunctionExprSignature(sema, *this, sym));
         SWC_RESULT(finalizeFunctionExprSignature(sema, *this, sym));
+    }
 
     SWC_RESULT(attachClosureExprRuntimeStorageIfNeeded(sema, *this, sym));
     SWC_RESULT(checkCompletedFunctionBody(sema, sym, nodeBodyRef, false));

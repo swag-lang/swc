@@ -148,18 +148,6 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   and a stale file is refused.
 - Related: compiler.query.003, compiler.query.004, compiler.command.002.
 
-### compiler.frontend.019 — A local lambda with an expression body returns a wrong struct
-
-- Evidence: with `struct P { a, b: u32, c: [3] u64 }`, the local
-  `let make = func(enc: u32)->P => {a: 7, b: enc}` compiles without a diagnostic, and the fields of
-  `make(9)` hold other values than 7 and 9. The same lambda written with a block and `return`, and a
-  named function with the same expression body, return the right struct. Seen through the JIT in
-  the devmode configuration.
-- Next: find where the expression body of a local lambda loses the hidden return pointer, or the
-  type of its struct literal, that the other two forms keep. Add a runtime test for each form.
-- Done when: the three forms return the same struct through the JIT and in native executables of
-  both configurations.
-
 ### compiler.frontend.021 — A macro local captures a name of the caller through a nested macro
 
 - Evidence: an `outer` macro that takes `stmt: #code(value: s32)`, declares `let hidden = "macro local"`
@@ -180,3 +168,15 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: treat a failed constraint as a rejected candidate when the generic arguments are written,
   as inference does, and report it only when no candidate is left.
 - Done when: explicit and inferred arguments select the same overload.
+
+### compiler.frontend.023 — A value given as a generic type argument stops without a diagnostic
+
+- Evidence: with `func apply!{T}(value: T)->T => value`, the call `apply!(4_s32, 5)` ends on
+  `cmd_err_job_failed_silently` ("job 'Sema' returned an error without a diagnostic"), placed on the
+  callee, on every run. The same call without `!` is accepted or diagnosed normally. A function
+  literal among the arguments gives the same report.
+- Next: find where resolving explicit generic arguments returns `Result::Error` for a value in the
+  place of a type, and report the argument, the generic parameter it stands for, and the form that
+  passes values. Add a fixture under `bin/unittests/errors/sema`.
+- Done when: the call has one located diagnostic and no internal compiler error.
+- Related: compiler.frontend.015.

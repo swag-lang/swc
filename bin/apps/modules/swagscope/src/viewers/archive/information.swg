@@ -4,7 +4,10 @@
 using Core, Gui
 
 // A compressed TAR stores one stream; the listed lengths are decoded TAR member bytes.
-func memberHasPackedSize(member: *const ZipEntry)->bool => not member.isCompressedTar() and member.container != 1 and member.container != 3 and member.container != ContentsContainer
+func memberHasPackedSize(member: *const ZipEntry)->bool => not member.isCompressedTar() and
+                                                           member.container != .SevenZip and
+                                                           member.container != .Cab and
+                                                           member.container != .Document
 
 func memberCompression(member: *const ZipEntry, compact = false)->String
 {
@@ -28,12 +31,12 @@ func memberCompression(member: *const ZipEntry, compact = false)->String
         return String.from(compact ? "ZSTD" : texts().ui_ZstdContainer)
     }
 
-    if member.container == ContentsContainer
+    if member.container == .Document
     {
         return {}
     }
 
-    if member.container
+    if member.container != .None
     {
         return foreignCompression(member, compact)
     }
@@ -178,7 +181,7 @@ func describeMember(sheet: *InfoSheet, member: *const ZipEntry, range: MemberRan
 
     let packed = memberHasPackedSize(member) ? memberByteCount(member.compressedSize) : String.from(archiveStrings.ui_NotRecorded)
     sheet.addReading(strings.explore_Compressed, packed)
-    sheet.addReading(member.container == ContentsContainer ? strings.explore_Size : archiveStrings.ui_Unpacked, memberByteCount(member.uncompressedSize))
+    sheet.addReading(member.container == .Document ? strings.explore_Size : archiveStrings.ui_Unpacked, memberByteCount(member.uncompressedSize))
     let permissions = memberPermissions(member)
     sheet.addReading(archiveStrings.ui_Permissions, permissions.count ? permissions.toString() : archiveStrings.ui_NotRecorded, mono: permissions.count != 0)
     if member.isDebian

@@ -46,7 +46,7 @@ impl DrawSlotTable
         if table.capacity < count
         {
             table.release(device)
-            let capacity = Math.max(count + count / 2, 1024)
+            let capacity = GpuCullBuffer.grownWords(device, count)
             table.buffer     = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage, memory: .Upload}, [])
             table.descriptor = try device.createBufferDescriptor(table.buffer, 0, 0)
             var bytes = try device.mapBuffer(table.buffer)

@@ -139,9 +139,9 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     Swag.require(renderer.rayScene.frame.hasTop())
 
     var code = String.from("#version 450\n")
-    code += cast(string, RayScene.ShaderSource)
-    code += cast(string, TransparentVisibilityPass.RaySource)
-    code += cast(string, TransparentVisibilityPass.EmissionSource)
+    code += RayScene.ShaderSource
+    code += TransparentVisibilityPass.RaySource
+    code += TransparentVisibilityPass.EmissionSource
     code += """
         layout(local_size_x = 13) in;
         PRISM_IMAGE(rgba32f, image2D, outputImage);

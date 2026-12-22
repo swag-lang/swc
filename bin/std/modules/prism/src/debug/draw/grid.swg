@@ -3,8 +3,8 @@
 
 using Core, Core.Math
 
-private const GridVertexShader   = #include("shaders/grid.vert")
-private const GridFragmentShader = #include("shaders/grid.frag")
+private const GridVertexShader   = #run shaderText(#include("shaders/grid.vert"))
+private const GridFragmentShader = #run shaderText(#include("shaders/grid.frag"))
 
 /*
 How the reference grid of a viewer looks.
@@ -167,7 +167,7 @@ impl IRenderOverlay for Grid
 
         if not .pipeline.isValid()
         {
-            .pipeline = try device.createPipeline({shaders: {cast(string, GridVertexShader), cast(string, GridFragmentShader), name: "grid.frag"},
+            .pipeline = try device.createPipeline({shaders: {GridVertexShader, GridFragmentShader, name: "grid.frag"},
                                                    cullMode: .None,
                                                    depthTest: true,
                                                    depthWrite: false,

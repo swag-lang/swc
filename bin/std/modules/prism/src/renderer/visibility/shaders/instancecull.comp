@@ -59,7 +59,9 @@
 // std.prism.135) from the top down, one dispatch per level, `step` naming the level of the nodes
 // whose children it tests: one workgroup per node the level above kept, one invocation per child.
 // The first dispatch takes the root, once per shadow view in its rows; each later one is indirect,
-// over the list of the nodes the one before kept, two words each, the node and the view. A node
+// over the list of the nodes the one before kept, two words each, the node and the view. A level
+// that may keep more nodes than a dispatch takes groups on X has its count folded into rows of
+// `GroupRow` groups first, by the reset with `step` at `FoldLevel` plus the level. A node
 // out of the frustum, or in the second phase hidden by the pyramid, leaves its subtree out; the
 // children of each kept leaf are its slots, which take the test below. A node's box holds those of
 // the live undeformed slots below it, so each test of a node keeps whatever its slots' tests would
@@ -134,10 +136,28 @@ const uint NoCounter = 0xFFFFFFFFu;
 const uint MaxLevels    = 8u;
 const uint ScratchCount = 2u;
 
+// Groups of a row of a level's dispatch, the least Vulkan allows for a dimension, and the `step`
+// from which the reset folds the count of a level into rows, keeping it in the fourth word.
+const uint GroupRow  = 65535u;
+const uint FoldLevel = 2u;
+
 #if defined(INSTANCE_CULL_RESET)
 void main()
 {
     uint word = gl_GlobalInvocationID.x;
+    if (push.step >= FoldLevel)
+    {
+        if (word != 0u)
+            return;
+
+        uint level = push.scratch + ScratchCount + (push.step - FoldLevel) * 4u;
+        uint count = WORD(push.outputs, level);
+        WORD(push.outputs, level)      = min(count, GroupRow);
+        WORD(push.outputs, level + 1u) = (count + GroupRow - 1u) / GroupRow;
+        WORD(push.outputs, level + 3u) = count;
+        return;
+    }
+
     if (word < push.slotCount)
         WORD(push.outputs, push.base + word) = WORD(push.inputs, word);
     else if (push.demand != NoDemand && word < push.slotCount + push.demandWords)
@@ -555,7 +575,11 @@ void main()
     if (level + 1u < levels)
     {
         uint list  = arguments + MaxLevels * 4u + WORD(push.tree, 4u + level) * max(push.viewCount, 1u) * 2u;
-        uint entry = list + gl_WorkGroupID.x * 2u;
+        uint index = gl_WorkGroupID.y * GroupRow + gl_WorkGroupID.x;
+        if (gl_WorkGroupID.y != 0u && index >= WORD(push.outputs, arguments + level * 4u + 3u))
+            return;
+
+        uint entry = list + index * 2u;
         parent     = WORD(push.outputs, entry) & ~HiddenMark;
         hiddenLast = (WORD(push.outputs, entry) & HiddenMark) != 0u;
         viewIndex  = WORD(push.outputs, entry + 1u);

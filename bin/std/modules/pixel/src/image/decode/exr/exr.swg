@@ -5,7 +5,6 @@
 //!            Luminance and subsampled chroma channels become RGB.
 //!            Retains both header windows and can project onto the display window.
 //!            Deep parts are flattened from the nearest sample to the farthest.
-//! Not supported: HTJ2K data.
 //! Role: This file reconstructs high-dynamic-range channels into half/full-float Pixel images.
 //
 #global namespace Exr
@@ -26,8 +25,8 @@ func scanlinesPerChunk(compression: u8)->u64
     switch compression
     {
     case 3, Pxr24Compression: return 16
-    case PizCompression, B44Compression, B44ACompression, DwaaCompression: return 32
-    case DwabCompression:     return 256
+    case PizCompression, B44Compression, B44ACompression, DwaaCompression, Htj2k32Compression: return 32
+    case DwabCompression, Htj2k256Compression, Lj2kCompression: return 256
     default: return 1
     }
 }
@@ -1061,9 +1060,9 @@ impl Part
             fail InvalidFormatError{"OpenEXR scanline image has a tile description"}
         }
 
-        if result.compression > DwabCompression and result.compression != ZstdCompression
+        if result.compression > ZstdCompression
         {
-            fail UnsupportedFormatError{"OpenEXR compression is not NONE, RLE, ZIPS, ZIP, PIZ, PXR24, B44, B44A, DWAA, DWAB, or ZSTD"}
+            fail UnsupportedFormatError{"OpenEXR compression is not NONE, RLE, ZIPS, ZIP, PIZ, PXR24, B44, B44A, DWAA, DWAB, HTJ2K, LJ2K, or ZSTD"}
         }
 
         if result.deep and result.compression > 3 and result.compression != ZstdCompression
@@ -1400,6 +1399,12 @@ impl Part
                 return scratch.reordered.toSlice()
             }
 
+            if isJ2k(.compression)
+            {
+                try decodeJ2k(pixels, chunk.expected, .compression, chunk.width, chunk.rows, planes, ref scratch.reordered)
+                return scratch.reordered.toSlice()
+            }
+
             if .compression == ZstdCompression
             {
                 listSampleRuns(planes, firstRow, rows, ref scratch.runs)
@@ -1537,8 +1542,8 @@ impl Part
             return 192 * 1024
         }
 
-        // DWA spends its time on transforms, so few compressed bytes already hold many samples.
-        if isDwa(.compression)
+        // Transform coding takes more time per byte than ZIP, so fewer bytes are worth distributing.
+        if isDwa(.compression) or isJ2k(.compression)
         {
             return 128 * 1024
         }
@@ -1932,7 +1937,7 @@ impl Part
 
         // Only index the smaller ZIPS files when workers can split their scanlines.
         let parallelCompression = compressed and (buffer.count >= ParallelZipBytes or Swag.workerCount() > 1)
-        let minimumChunks       = .compression == DwabCompression ? 2_u64 : 8_u64
+        let minimumChunks       = scanlinesPerChunk(.compression) == 256 ? 2_u64 : 8_u64
         if .chunkCount >= minimumChunks and (largePacking or parallelCompression)
         {
             try .decodeBatches(buffer, level, index, multipart, linesPerChunk, largePacking, options, image, layout, seenRows)

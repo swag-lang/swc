@@ -715,3 +715,17 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     pairs.replace("a", "")
     Swag.require(assertString(pairs, "!") and pairs.storage()[1] == 0)
 }
+
+#test
+{
+    // Replacing the replacement character leaves an invalid byte alone, and a surrogate matches nothing.
+    let source:   [6] u8 = ['a', 0x80, 0xEF, 0xBF, 0xBD, 'c']
+    let expected: [4] u8 = ['a', 0x80, '-', 'c']
+    var value = String.from(cast(string, source))
+    value.replace(0xFFFD_rune, "-")
+    Swag.require(value == cast(string, expected))
+
+    value = "a\uFFFDb"
+    value.replace(0xD800_rune, "-")
+    Swag.require(value == "a\uFFFDb")
+}

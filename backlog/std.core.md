@@ -459,13 +459,3 @@ acting on an entry that proposes a boundary change.
   their observable behavior, and append, growth and teardown timings show no
   regression across trivial and managed element types.
 - Related: compiler.optimization.119
-
-### std.core.072 — Compare priority queues and concat buffers by their content
-
-- Evidence: the other owning collections define `opEquals`, but `==` on a `PriorityQueue` still
-  compares its private heap order and its comparator, so two queues filled in a different order
-  differ. `ConcatBuffer` compares its bucket pointers, so two buffers holding the same bytes differ.
-  `ArrayPtr` inherits the comparison of its pointers, not of the objects it owns.
-- Next: compare the written bytes of `ConcatBuffer` across bucket boundaries, and decide whether
-  `PriorityQueue` answers `==` or refuses it, since its content has no public order.
-- Done when: `==` on a collection either compares its content or does not compile.

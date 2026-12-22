@@ -490,7 +490,8 @@ private func reconstructIntegerRows!{Fast: bool}(matrix: [*] s32, stride, width,
 
 private func reconstructRows!{T, Scratch, Fast: bool}(matrix: [*] T, stride, width, height, phase: u64, line: [*] Scratch) fail
 {
-    if width >= 16
+    // Wide coefficients use only the scalar lifting below.
+    if width >= 16 and T != s64
     {
         #static if T == s32
         {
@@ -498,7 +499,10 @@ private func reconstructRows!{T, Scratch, Fast: bool}(matrix: [*] T, stride, wid
         }
         else
         {
-            reconstructFloatRows(matrix, stride, width, height, phase, line - 1)
+            #static if T == f32
+            {
+                reconstructFloatRows(matrix, stride, width, height, phase, line - 1)
+            }
         }
 
         return
@@ -692,7 +696,7 @@ private func reconstructColumns!{T, Scratch, Fast: bool}(matrix: [*] T, stride, 
         return
     }
 
-    let blocks = width / 4
+    let blocks = T == s64 ? 0_u64 : width / 4
     if blocks
     {
         let storage = scratch - 1
@@ -702,7 +706,10 @@ private func reconstructColumns!{T, Scratch, Fast: bool}(matrix: [*] T, stride, 
         }
         else
         {
-            reconstructFloatColumns(matrix, stride, blocks, height, phase, pitch, cast([*] Math.Simd.F32x4, storage) + 1)
+            #static if T == f32
+            {
+                reconstructFloatColumns(matrix, stride, blocks, height, phase, pitch, cast([*] Math.Simd.F32x4, storage) + 1)
+            }
         }
     }
 
@@ -880,6 +887,12 @@ internal func inverse53(coefficients: [..] s32, width, height, x0, y0, levels: u
     {
         try synthesize!{s32, s64, false}(coefficients, width, height, x0, y0, levels, useWorkers)
     }
+}
+
+// Coefficients of samples above 16 bits can exceed 32 bits between the lifting steps.
+internal func inverse53Wide(coefficients: [..] s64, width, height, x0, y0, levels: u32, useWorkers = false) fail
+{
+    try synthesize!{s64, s64, false}(coefficients, width, height, x0, y0, levels, useWorkers)
 }
 
 // Input coefficients are dequantized with the nominal subband gains 0/1/1/2.

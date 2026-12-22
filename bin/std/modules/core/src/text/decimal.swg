@@ -182,30 +182,10 @@ impl Decimal
 
     mtd assign(mant: u64)
     {
-        var buf: [24] u8
-
-        // Write reversed decimal in buf.
-        var v = mant
-        var n = 0
-        while v > 0
-        {
-            let v1 = v / 10
-            v      -= 10 * v1
-            buf[n] = cast(u8, (v + '0'))
-            n      += 1
-            v      = v1
-        }
-
-        // Reverse again to produce forward decimal in a.d.
-        .nd = 0
-        n   -= 1
-        while n >= 0
-        {
-            .d[.nd] = buf[n]
-            .nd     += 1
-            n       -= 1
-        }
-
+        let end   = cast([*] u8, ref .d[0]) + 24
+        let start = writeAsciiDecimal(end, mant, false)
+        .nd = end - start
+        Memory.copyOverlapping(ref .d[0], start, cast(u64, .nd))
         .dp = .nd
         .trim()
     }

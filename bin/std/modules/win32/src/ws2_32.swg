@@ -32,6 +32,7 @@ const AI_NUMERICHOST     = 4
 const AI_NUMERICSERV     = 8
 const WSAVERNOTSUPPORTED = 10092
 const WSAEMSGSIZE        = 10040
+const WSAEAFNOSUPPORT    = 10047
 
 struct WSADATA
 {

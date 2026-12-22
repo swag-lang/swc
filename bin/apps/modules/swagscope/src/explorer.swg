@@ -3104,7 +3104,7 @@ impl Explorer
         // The worker has already matched the name and the facts of a result.
         let results = .search.active
         var regex:   ViewerRegexSearch
-        var literal: Text.NameMatcher
+        var literal: Text.NameFilter
         if hasNameQuery
         {
             if options.regularExpression
@@ -3113,7 +3113,7 @@ impl Explorer
             }
             else
             {
-                literal = assume Viewer.createNameMatcher(nameQuery, options)
+                literal = assume Viewer.createNameFilter(nameQuery, options, wildcards: true)
             }
         }
 

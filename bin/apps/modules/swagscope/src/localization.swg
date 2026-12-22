@@ -162,7 +162,7 @@ struct AppStrings
     explore_FilterArchives:        string = "Archives"                           // Explorer file-kind filter.
     explore_FilterFolders:         string = "Folders"                            // Explorer file-kind filter.
     explore_FilterCount:           string = "% filters"                          // Count of active file-kind filters.
-    explore_FilterSyntax:          string = "Add ext:pdf, size:>=1MB, or modified:>=2024-01-01. Sizes use binary KB, MB, GB, and TB."     // File facts accepted by the Explorer filter field.
+    explore_FilterSyntax:          string = "Combine words, a|b, !excluded, \"exact phrase\", or *.pdf. Add ext:pdf, size:>=1MB, or modified:>=2024-01-01. Sizes use binary KB, MB, GB, and TB."     // File facts accepted by the Explorer filter field.
     explore_FilterSyntaxError:     string = "Use ext:pdf, size:>=1MB, or modified:>=2024-01-01."     // Invalid file-fact filter syntax.
     explore_ActionFailed:          string = "Could not complete: %."             // A delegated desktop action failed.
     explore_PinFolder:             string = "Pin this folder"                    // Pins the current folder on the Scope home page.

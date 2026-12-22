@@ -134,7 +134,8 @@ impl Worker
             return result
         }
 
-        var query = request.query
+        var query  = request.query
+        var filter = assume Text.NameFilter.create(query.text)
         if .replaced or
            query.visibleRoot >= .model.entries.count or
            .model.entries[query.visibleRoot].removed
@@ -164,7 +165,7 @@ impl Worker
 
         case .Largest:
             let before = .largest.cursor
-            .largest.advance(ref .model, ref query)
+            .largest.advance(ref .model, ref query, ref filter)
             result.resultsPending = .largest.cursor < .model.entries.count
             resultsChanged        = before != .largest.cursor
         }
@@ -225,6 +226,7 @@ impl Worker
         {
             var builder = ProjectionBuilder{model: ref .model,
                                             query: ref query,
+                                            filter: ref filter,
                                             result: ref result.projection,
                                             expanded: ref .expanded,
                                             collapsedMatches: ref .collapsedMatches}

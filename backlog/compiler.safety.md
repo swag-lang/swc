@@ -269,3 +269,28 @@ is the current scorecard.
 - Done when: neither form of the example compiles, the message suggests `#copy`, the correct loops of
   `bin/` still compile, and the reference states the rule beside the growing collections.
 - Related: compiler.safety.037, compiler.safety.038.
+
+### compiler.safety.043 — A reference to a field of a temporary outlives the temporary undiagnosed
+
+- Evidence: the borrow rules say a view of a temporary is dead at the end of its statement
+  ([013_004_borrowing.swg](../bin/reference/modules/language/src/013_004_borrowing.swg)), and
+  `let whole = ref make()` is rejected by `sema_err_take_address_not_lvalue`. Selecting a field
+  bypasses both. With `struct Outer { items: Array!{String}; }` and `func make()->Outer`,
+  `let items = ref make().items` compiles without a diagnostic and `items.count` then reads zero
+  instead of one. `let items = ref outers.back().items` followed by `items[0]` stops on an
+  out-of-range index in `devmode` and on an access violation in `release`.
+- Evidence: `make().items.toSlice()` bound to a local is also accepted. Its count is copied with
+  the slice, so the stale storage only shows when an element is read.
+- Impact: found in the Swag Scope file search, where `Array.back`, which returns a copy, was
+  written for `backPtr`. The dropped copy released strings the original still used, and an
+  unrelated Lens row title was overwritten. Nothing pointed at the faulty line.
+- Evidence: in that module, `back()` was also accepted on an `Array` whose element is not copyable.
+  A script with the same nesting is rejected by `sema_err_cannot_copy_owning`, as it should be.
+  The condition that lets the module through is not known.
+- Next: treat a field selected from a call result as part of the temporary when it is addressed,
+  then report a stored view derived from it with a note naming the temporary. Suggest a named owner.
+  Reduce the accepted owning copy from a module that imports Core before changing that check.
+- Done when: the field reference and the slice above are rejected at compile time in every
+  configuration, a view consumed inside the same statement stays legal, and an owning element
+  cannot be copied through `Array.back` from a module or a script.
+- Related: compiler.codegen.037.

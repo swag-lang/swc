@@ -159,7 +159,7 @@ impl TextChoicePopover
                 filterText = .filter.text()
             }
 
-            let matcher   = assume Text.NameMatcher.create(filterText, {comparisonType: .UnicodeNoCase})
+            let matcher   = assume Text.NameFilter.create(filterText, {comparisonType: .UnicodeNoCase})
             let hasFilter = filterText.count > 0
 
             let defaultFace = .theme().res.defaultTypeFaceR.familyName()

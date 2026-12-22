@@ -111,7 +111,7 @@ impl Part
 {
     mtd const readDeepChunk(buffer: [..] const u8, level: Level, chunkIndex: u64, index: u32, multipart: bool, seen: *Array!{bool})->DeepChunk fail
     {
-        var offset     = readU64(buffer.buffer + .tableOffset + (level.firstChunk + chunkIndex) * 8)
+        var offset     = Math.readLittleEndian!{u64}(buffer.buffer + .tableOffset + (level.firstChunk + chunkIndex) * 8)
         let position   = .tiled ? 16_u64 : 4_u64
         let headerSize = position + 24 + (multipart ? 4 : 0)
         if offset > buffer.count or headerSize > buffer.count - offset
@@ -121,7 +121,7 @@ impl Part
 
         if multipart
         {
-            if readU32(buffer.buffer + offset) != index
+            if Math.readLittleEndian!{u32}(buffer.buffer + offset) != index
             {
                 fail InvalidFormatError{"OpenEXR deep chunk belongs to another part"}
             }
@@ -134,12 +134,12 @@ impl Part
         var slot:   u64
         if .tiled
         {
-            let tileX = cast(u64, readU32(header))
-            let tileY = cast(u64, readU32(header + 4))
+            let tileX = cast(u64, Math.readLittleEndian!{u32}(header))
+            let tileY = cast(u64, Math.readLittleEndian!{u32}(header + 4))
             if tileX >= level.tilesX or
                tileY >= level.tilesY or
-               readU32(header + 8) != level.x or
-               readU32(header + 12) != level.y
+               Math.readLittleEndian!{u32}(header + 8) != level.x or
+               Math.readLittleEndian!{u32}(header + 12) != level.y
             {
                 fail InvalidFormatError{"OpenEXR deep tile lies outside its level"}
             }
@@ -153,7 +153,7 @@ impl Part
         else
         {
             let linesPerChunk = scanlinesPerChunk(.compression)
-            let top = cast(s64, cast #bit(s32, readU32(header))) - .windows.data.yMin
+            let top = cast(s64, cast #bit(s32, Math.readLittleEndian!{u32}(header))) - .windows.data.yMin
             if top < 0 or top >= .height or cast(u64, top) % linesPerChunk
             {
                 fail InvalidFormatError{"OpenEXR deep chunk starts outside its scanline block"}
@@ -172,9 +172,9 @@ impl Part
         }
 
         (deref seen)[slot] = true
-        let tableBytes  = readU64(header + position)
-        let sampleBytes = readU64(header + position + 8)
-        result.expected = readU64(header + position + 16)
+        let tableBytes  = Math.readLittleEndian!{u64}(header + position)
+        let sampleBytes = Math.readLittleEndian!{u64}(header + position + 8)
+        result.expected = Math.readLittleEndian!{u64}(header + position + 16)
         let start     = offset + position + 24
         let remaining = buffer.count - start
         if tableBytes > remaining or sampleBytes > remaining - tableBytes
@@ -223,7 +223,7 @@ impl Part
             for x in chunk.width
             {
                 let index = row * chunk.width + x
-                let end   = readU32(table.buffer + index * 4)
+                let end   = Math.readLittleEndian!{u32}(table.buffer + index * 4)
                 if end < previous
                 {
                     fail InvalidFormatError{"OpenEXR deep sample counts decrease"}

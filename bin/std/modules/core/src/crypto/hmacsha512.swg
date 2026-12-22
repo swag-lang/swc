@@ -112,7 +112,7 @@ public impl HmacSha512
     // Clears all keyed state held by this value.
     mtd clear()
     {
-        secureClear(Swag.makeSlice(cast([*] u8, me), #sizeof(HmacSha512)))
+        secureClear(me)
     }
 
     // Computes HMAC-SHA-512 for `data` in one operation.
@@ -207,7 +207,7 @@ public impl HmacSha384
     // Clears all keyed state held by this value.
     mtd clear()
     {
-        secureClear(Swag.makeSlice(cast([*] u8, me), #sizeof(HmacSha384)))
+        secureClear(me)
     }
 
     // Computes HMAC-SHA-384 for `data` in one operation.

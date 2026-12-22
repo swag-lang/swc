@@ -341,11 +341,14 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     let post = ref renderer.post
     Swag.require(post.levels.count == 6 and post.levels.back().width == 1)
     let summed = readFloats(gpu, graph.buffer(post.bloomPass.chain), cast(u64, post.bloomOffset) * #sizeof(Vector4), 33 * 33 * 4)
+
+    // The half-resolution source rounds to 16-bit floats, up to one step below the painted level.
+    const Rounding = 1.0_f32 / 2048
     for i in 33 * 33
     {
-        Swag.require(Math.abs(summed[i * 4] / 4096 - 6) < 0.001)
-        Swag.require(Math.abs(summed[i * 4 + 1] - 1.5) < 0.001)
-        Swag.require(Math.abs(summed[i * 4 + 2] - 3) < 0.001)
+        Swag.require(Math.abs(summed[i * 4] / 4096 - 6) < 6 * Rounding)
+        Swag.require(Math.abs(summed[i * 4 + 1] - 1.5) < 1.5 * Rounding)
+        Swag.require(Math.abs(summed[i * 4 + 2] - 3) < 3 * Rounding)
     }
 }
 

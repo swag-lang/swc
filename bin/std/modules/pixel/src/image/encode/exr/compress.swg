@@ -181,9 +181,27 @@ func applyPxr24(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64,
                 continue
             }
 
+            // Integers keep their four bytes, and floats lose the lowest one.
+            if plane.pixelType != FloatSamples
+            {
+                for x in width
+                {
+                    let value = Math.readLittleEndian!{u32}(input + x * 4)
+                    let delta = value - #wrap previous
+                    previous = value
+                    for byte in 4_u64
+                    {
+                        target[width * byte + x] = cast(u8, (delta >> cast(u32, 24 - byte * 8)) & 0xFF)
+                    }
+                }
+
+                target += width * 4
+                continue
+            }
+
             for x in width
             {
-                let value = roundPxr24(readU32(input + x * 4))
+                let value = roundPxr24(Math.readLittleEndian!{u32}(input + x * 4))
                 let delta = cast #wrap(u32, cast(s64, value) - previous)
                 previous              = value
                 target[x]             = cast(u8, (delta >> 16) & 0xFF)

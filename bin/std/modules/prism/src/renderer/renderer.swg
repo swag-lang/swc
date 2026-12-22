@@ -495,14 +495,14 @@ impl Renderer
             Memory.delete(cached.environment)
         }
 
-        if .imageStreaming
+        if let streaming = .imageStreaming
         {
-            Memory.delete(.imageStreaming)
+            ImageStreaming.close(streaming)
         }
 
-        if .meshStreaming
+        if let streaming = .meshStreaming
         {
-            Memory.delete(.meshStreaming)
+            MeshStreaming.close(streaming)
         }
 
         if let scheduler = .streamScheduler

@@ -30,10 +30,7 @@ private struct Raster
     rowsOffset:    u64
 }
 
-#[Swag.Inline]
-private func readU16(source: [*] const u8)->u16 => (cast(u16, source[0]) << 8) | source[1]
-
-private func readCoordinate(source: [*] const u8)->s32 => cast(s32, cast #bit(s16, readU16(source)))
+private func readCoordinate(source: [*] const u8)->s32 => cast(s32, cast #bit(s16, Math.readBigEndian!{u16}(source)))
 
 private impl Rect
 {
@@ -73,7 +70,7 @@ private impl Cursor
         return result
     }
 
-    mtd readWord()->u16 fail => readU16(try .take(2))
+    mtd readWord()->u16 fail => Math.readBigEndian!{u16}(try .take(2))
 
     mtd alignWord() fail
     {
@@ -83,7 +80,7 @@ private impl Cursor
     mtd takeRow(prefixBytes: u64)->[..] const u8 fail
     {
         let prefix = try .take(prefixBytes)
-        let size   = prefixBytes == 1 ? cast(u64, prefix[0]) : cast(u64, readU16(prefix))
+        let size   = prefixBytes == 1 ? cast(u64, prefix[0]) : cast(u64, Math.readBigEndian!{u16}(prefix))
         if not size
         {
             fail InvalidFormatError{"PICT PackBits row is empty"}
@@ -96,8 +93,8 @@ private impl Cursor
 private func hasVersion2(bytes: [..] const u8, offset: u64)->bool
 {
     return bytes.count >= offset + 14 and
-           readU16(bytes.buffer + offset + 10) == 0x0011 and
-           readU16(bytes.buffer + offset + 12) == 0x02FF
+           Math.readBigEndian!{u16}(bytes.buffer + offset + 10) == 0x0011 and
+           Math.readBigEndian!{u16}(bytes.buffer + offset + 12) == 0x02FF
 }
 
 private func hasCompleteRaster(bytes: [..] const u8, offset: u64, height: s32, prefixBytes: u64)->bool
@@ -111,7 +108,7 @@ private func hasCompleteRaster(bytes: [..] const u8, offset: u64, height: s32, p
         }
 
         let prefix = bytes.buffer + pos
-        let size   = prefixBytes == 1 ? cast(u64, prefix[0]) : cast(u64, readU16(prefix))
+        let size   = prefixBytes == 1 ? cast(u64, prefix[0]) : cast(u64, Math.readBigEndian!{u16}(prefix))
         pos += prefixBytes
         if not size or size > bytes.count - pos
         {
@@ -122,7 +119,9 @@ private func hasCompleteRaster(bytes: [..] const u8, offset: u64, height: s32, p
     }
 
     pos += pos & 1
-    return pos <= bytes.count and bytes.count - pos >= 2 and readU16(bytes.buffer + pos) == 0x00FF
+    return pos <= bytes.count and
+           bytes.count - pos >= 2 and
+           Math.readBigEndian!{u16}(bytes.buffer + pos) == 0x00FF
 }
 
 private impl Raster
@@ -186,16 +185,16 @@ private impl Raster
         }
 
         let pixmap   = try cursor.take(PixMapSize)
-        let rowBytes = readU16(pixmap + 4)
+        let rowBytes = Math.readBigEndian!{u16}(pixmap + 4)
         let bounds   = Rect.read(pixmap + 6)
-        let channels = cast(u64, readU16(pixmap + 34))
-        let mode     = readU16(pixmap + 66)
+        let channels = cast(u64, Math.readBigEndian!{u16}(pixmap + 34))
+        let mode     = Math.readBigEndian!{u16}(pixmap + 66)
         if (rowBytes & 0xC000) != 0x8000 or
-           readU16(pixmap + 16) != 4 or
-           readU16(pixmap + 30) != 16 or
-           readU16(pixmap + 32) != 32 or
+           Math.readBigEndian!{u16}(pixmap + 16) != 4 or
+           Math.readBigEndian!{u16}(pixmap + 30) != 16 or
+           Math.readBigEndian!{u16}(pixmap + 32) != 32 or
            (channels != 3 and channels != 4) or
-           readU16(pixmap + 36) != 8
+           Math.readBigEndian!{u16}(pixmap + 36) != 8
         {
             fail UnsupportedFormatError{"PICT raster requires an 8-bit RGB or RGBA component PackBits pixmap"}
         }

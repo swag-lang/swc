@@ -40,6 +40,36 @@ private struct CoefficientJob
     roiShift: u32
 }
 
+// Counts the lanes of a step that covers the given pixels.
+internal func laneCount(pixels: u64)->u32
+{
+    let allocator = Swag.getContext().allocator
+    let standard: typeinfo = Swag.Allocator
+    if pixels < 65_536 or not allocator or Swag.kindOf(allocator) != standard
+    {
+        return 1
+    }
+
+    // The calling thread runs the first lane. The limit bounds the scratch buffers of the lanes.
+    return Math.min(Swag.workerCount() + 1, 16_u32)
+}
+
+// Runs a step once per lane. Lanes must write to disjoint memory.
+internal func runLanes!{T}(work: *T, lanes: u32, step: func(*T, u32, u32) fail) fail
+{
+    var jobs: Swag.TaskGroup
+    for lane in 1 until lanes
+    {
+        jobs.spawn(func|work, lane, lanes, step|() fail
+        {
+            try step(work, lane, lanes)
+        })
+    }
+
+    try step(work, 0, lanes)
+    try jobs.join()
+}
+
 private struct CoefficientScratch
 {
     buffer:   [MaximumBlockArea] s32
@@ -105,13 +135,10 @@ private struct CoefficientWork!{Sample}
 private func reconstructBlocks!{Sample}(target: [..] Sample, component: *const PacketComponent, width, height, levels: u32, style: u8, useWorkers: bool) fail
 {
     const MaxJobs = 16_384_u64
-    let enoughPixels = cast(u64, width) * height >= 128_000
-    let workers      = useWorkers and enoughPixels ? Math.min(Swag.workerCount(), 4_u32) : 1_u32
-    let allocator    = workers > 1 ? Swag.getContext().allocator : null
-    let allocatorType: typeinfo = Swag.Allocator
-    let distribute   = allocator and Swag.kindOf(allocator) == allocatorType
-    var jobs:          Array!{CoefficientJob}
-    var scratch:       CoefficientScratch
+    let lanes      = useWorkers ? laneCount(cast(u64, width) * height) : 1_u32
+    let distribute = lanes > 1
+    var jobs:    Array!{CoefficientJob}
+    var scratch: CoefficientScratch
     for ref res, index in component.resolutions where index <= levels
     {
         for ref band in res.bands
@@ -134,7 +161,7 @@ private func reconstructBlocks!{Sample}(target: [..] Sample, component: *const P
         }
     }
 
-    if not distribute or jobs.count < cast(u64, workers) * 4
+    if not distribute or jobs.count < cast(u64, lanes) * 4
     {
         for job in jobs
         {
@@ -145,27 +172,19 @@ private func reconstructBlocks!{Sample}(target: [..] Sample, component: *const P
     }
 
     // Code blocks are independently entropy coded and occupy disjoint rectangles in their bands.
-    let work  = CoefficientWork!{Sample}{target, jobs.toSlice(), width, height, style}
-    let input = ref work
-    var tasks: Swag.TaskGroup
-    for lane in workers
-    {
-        tasks.spawn(func|input, lane, workers, allocator|() fail
-        {
-            Memory.withAllocator(allocator)
-            {
-                var local: CoefficientScratch
-                var index = cast(u64, lane)
-                while index < input.jobs.count
-                {
-                    try reconstructBlock!{Sample}(input.target, input.width, input.height, input.style, input.jobs[index], ref local)
-                    index += workers
-                }
-            }
-        })
-    }
+    var work = CoefficientWork!{Sample}{target, jobs.toSlice(), width, height, style}
+    try runLanes(ref work, lanes, func(input, lane, lanes) fail => try reconstructLane!{Sample}(input, lane, lanes))
+}
 
-    try tasks.join()
+private func reconstructLane!{Sample}(work: *CoefficientWork!{Sample}, lane, lanes: u32) fail
+{
+    var scratch: CoefficientScratch
+    var index = cast(u64, lane)
+    while index < work.jobs.count
+    {
+        try reconstructBlock!{Sample}(work.target, work.width, work.height, work.style, work.jobs[index], ref scratch)
+        index += lanes
+    }
 }
 
 private func reconstructComponent!{Sample}(target: [..] Sample, component: *const PacketComponent, bounds: Rect, coding: *const Coding, levels: u32, useWorkers = false) fail
@@ -176,11 +195,11 @@ private func reconstructComponent!{Sample}(target: [..] Sample, component: *cons
 
     #static if Sample == s32
     {
-        try inverse53(target, width, height, bounds.x0, bounds.y0, levels)
+        try inverse53(target, width, height, bounds.x0, bounds.y0, levels, useWorkers)
     }
     else
     {
-        try inverse97(target, width, height, bounds.x0, bounds.y0, levels)
+        try inverse97(target, width, height, bounds.x0, bounds.y0, levels, useWorkers)
     }
 }
 
@@ -259,7 +278,7 @@ private func reconstructTile!{Sample, Alternate}(image: *Image, stream: *const S
         let reversible = stream.coding.reversible != ((stream.waveletOverrides & 1) != 0)
         let transform: OutputTransform = not stream.coding.multipleComponent ? .None :
                                          (reversible ? .Reversible : .Irreversible)
-        try writeReconstructedTile(image, planes[until count], transform, left, top, width, height)
+        try writeReconstructedTile(image, planes[until count], transform, left, top, width, height, useWorkers)
     }
 }
 

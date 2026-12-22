@@ -2385,6 +2385,73 @@ SWC_TEST_BEGIN(LoopUnroll_TopTestedTriangularNest_CopiesOuterLoop)
 }
 SWC_TEST_END()
 
+// The same nest written with both loops tested at the top. The outer step is an
+// in-place add, or the copy of the next counter the body computed for the inner
+// start. The outer loop is copied only when the whole nest then flattens: an
+// inner loop that stops at a register keeps it, and so does a next counter that
+// is written again before the latch or computed under a condition.
+SWC_TEST_BEGIN(LoopUnroll_TopTestedNest_CopiesTopTestedOuterLoop)
+{
+    for (uint32_t variant = 0; variant < 5; ++variant)
+    {
+        constexpr MicroReg  outer = MicroReg::virtualIntReg(1);
+        constexpr MicroReg  next  = MicroReg::virtualIntReg(2);
+        constexpr MicroReg  inner = MicroReg::virtualIntReg(3);
+        constexpr MicroReg  sum   = MicroReg::virtualIntReg(4);
+        constexpr MicroReg  limit = MicroReg::virtualIntReg(5);
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef outerHeader = builder.createLabel();
+        const MicroLabelRef innerHeader = builder.createLabel();
+        const MicroLabelRef innerExit   = builder.createLabel();
+        const MicroLabelRef outerExit   = builder.createLabel();
+        const MicroLabelRef skip        = builder.createLabel();
+        builder.emitLoadRegReg(limit, MicroReg::intReg(1), MicroOpBits::B32);
+        builder.emitLoadRegImm(sum, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitLoadRegImm(outer, ApInt(0, 32), MicroOpBits::B32);
+        builder.placeLabel(outerHeader);
+        builder.emitCmpRegImm(outer, ApInt(4, 32), MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::GreaterOrEqual, MicroOpBits::B32, outerExit);
+        if (variant == 4)
+        {
+            builder.emitCmpRegImm(outer, ApInt(2, 32), MicroOpBits::B32);
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, skip);
+        }
+        builder.emitLoadAddressRegMem(next, outer, 1, MicroOpBits::B32);
+        if (variant == 4)
+            builder.placeLabel(skip);
+        builder.emitLoadRegReg(inner, next, MicroOpBits::B32);
+        builder.placeLabel(innerHeader);
+        if (variant == 2)
+            builder.emitCmpRegReg(inner, limit, MicroOpBits::B32);
+        else
+            builder.emitCmpRegImm(inner, ApInt(4, 32), MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::GreaterOrEqual, MicroOpBits::B32, innerExit);
+        for (uint32_t i = 0; i < 24; ++i)
+            builder.emitOpBinaryRegReg(sum, inner, MicroOp::Add, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(inner, ApInt(1, 32), MicroOp::Add, MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, innerHeader);
+        builder.placeLabel(innerExit);
+        if (variant == 3)
+            builder.emitOpBinaryRegImm(next, ApInt(1, 32), MicroOp::Add, MicroOpBits::B32);
+        if (variant == 0)
+            builder.emitOpBinaryRegImm(outer, ApInt(1, 32), MicroOp::Add, MicroOpBits::B32);
+        else
+            builder.emitLoadRegReg(outer, next, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, outerHeader);
+        builder.placeLabel(outerExit);
+        builder.emitLoadRegReg(MicroReg::intReg(0), sum, MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+        const uint32_t bodies = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegReg);
+        if (bodies != (variant <= 1 ? 96u : 24u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

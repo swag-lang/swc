@@ -9159,6 +9159,43 @@ SWC_TEST_BEGIN(InstCombine_MaskBoundsTheBitsItsOperandNeeds)
 }
 SWC_TEST_END()
 
+// The byte shift of a register that a zero extension cleared runs at 32 bits, and relies on
+// that extension: the same sweep does not narrow it to a byte copy, whose upper bits are
+// whatever the register held.
+SWC_TEST_BEGIN(InstCombine_WidenedByteShiftKeepsTheExtensionItReads)
+{
+    constexpr MicroReg base     = MicroReg::intReg(8);
+    constexpr MicroReg loaded   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg byte     = MicroReg::virtualIntReg(2);
+    constexpr MicroReg extended = MicroReg::virtualIntReg(3);
+
+    MicroBuilder builder(ctx);
+    builder.emitLoadRegMem(loaded, base, 0, MicroOpBits::B64);
+    builder.emitLoadZeroExtendRegReg(byte, loaded, MicroOpBits::B32, MicroOpBits::B8);
+    const MicroInstrRef zextRef = builder.instructions().lastInstructionRef();
+    builder.emitOpBinaryRegImm(byte, ApInt(3, 8), MicroOp::ShiftRight, MicroOpBits::B8);
+    const MicroInstrRef shiftRef = builder.instructions().lastInstructionRef();
+    builder.emitLoadZeroExtendRegReg(extended, byte, MicroOpBits::B64, MicroOpBits::B8);
+    builder.emitLoadMemReg(base, 16, extended, MicroOpBits::B64);
+    builder.emitLoadMemReg(base, 24, loaded, MicroOpBits::B64);
+    builder.emitRet();
+
+    for (uint32_t sweep = 0; sweep < 3; ++sweep)
+    {
+        SWC_RESULT(runInstCombinePass(builder));
+        const MicroInstr* zext  = builder.instructions().ptr(zextRef);
+        const MicroInstr* shift = builder.instructions().ptr(shiftRef);
+        if (!zext || !shift)
+            return Result::Error;
+        const bool wideShift = shift->ops(builder.operands())[1].opBits == MicroOpBits::B32;
+        if (wideShift && zext->op != MicroInstrOpcode::LoadZeroExtRegReg)
+            return Result::Error;
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

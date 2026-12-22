@@ -138,7 +138,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
         var device: RecordingDevice
         device.featureSet.rayQuery = hardware
         let gpu: IDevice = ref device
-        var renderer = expect Renderer.create(gpu, {quality: .Reference})
+        var renderer     = expect Renderer.create(gpu, {quality: .Reference})
         renderer.settings.screenSpace.enabled       = true
         renderer.settings.tracedReflections.enabled = true
         renderTracedCube(ref device, ref renderer, 2, checkFrameUpload: true)
@@ -150,21 +150,19 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.screenSpace.enabled       = true
     renderer.settings.tracedReflections.enabled = true
     renderTracedCube(ref device, ref renderer, 1)
 
-    func punctualUploadBytes(device: *RecordingDevice, renderer: *Renderer, world: *const RenderWorld,
-                            headlight: TracedLight, sun: RenderLight)->u64
+    func punctualUploadBytes(device: *RecordingDevice, renderer: *Renderer, world: *const RenderWorld, headlight: TracedLight, sun: RenderLight)->u64
     {
         let gpu: IDevice = device
-        let first = device.bufferWrites.count
-        expect renderer.rayScene.prepareFrame(gpu, world, {}, unwrap renderer.frameEnvironment,
-                                              renderer.clampSampler, renderer.baker.brdfTable, headlight, sun)
+        let first        = device.bufferWrites.count
+        expect renderer.rayScene.prepareFrame(gpu, world, {}, unwrap renderer.frameEnvironment, renderer.clampSampler, renderer.baker.brdfTable, headlight, sun)
         let buffer = renderer.rayScene.punctualArray.buffer.id
-        var bytes = 0_u64
+        var bytes  = 0_u64
         for write in device.bufferWrites[first until device.bufferWrites.count] where write.buffer == buffer
         {
             bytes += write.size
@@ -175,7 +173,7 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
 
     const Count = 1024
     var world: RenderWorld
-    var last: LightHandle
+    var last:  LightHandle
     for index in Count
     {
         last = world.addLight({kind: .Point, color: {1, 1, 1}, intensity: 1},
@@ -273,17 +271,31 @@ func renderTracedCube(device: *RecordingDevice, renderer: *Renderer, frames: u32
     Swag.require(cacheWriters.contains("probe radiance cache"))
     Swag.require(cacheWriters.contains("traced reflection trace"))
 
+    // The probes may write on the compute queue. The cache then reaches the reflections through a
+    // handoff to the graphics queue: each barrier continues from the state the previous one left.
+    var state        = ResourceState.ShaderWrite
+    var queue        = QueueKind.Graphics
+    var written      = false
     var cacheOrdered = false
     let cacheBuffer  = renderer.globalIllumination.cache.buffer
-    for pass, i in renderer.graph.passes where pass.live and pass.name == "traced reflection trace"
+    for pass, i in renderer.graph.passes where pass.live
     {
-        for barrier in renderer.graph.barriersBefore({cast(u32, i + 1)}) where barrier.resource == .Buffer and barrier.buffer.id == cacheBuffer.id
+        for barrier in renderer.graph.barriersBefore({cast(u32, i + 1)}) where written and barrier.resource == .Buffer and barrier.buffer.id == cacheBuffer.id
         {
-            cacheOrdered = barrier.before == .ShaderWrite and barrier.after == .ShaderWrite
+            Swag.require(barrier.before == state and barrier.fromQueue == queue, "a barrier of the cache skips a state")
+            state        = barrier.after
+            queue        = barrier.toQueue
+            cacheOrdered = pass.name == "traced reflection trace" and state == .ShaderWrite
+        }
+
+        if pass.name == "probe radiance cache"
+        {
+            written = true
+            queue   = pass.queue
         }
     }
 
-    Swag.require(cacheOrdered, "the graph orders probe and reflection writes to the cache")
+    Swag.require(cacheOrdered, "no barrier orders the probe and reflection writes to the cache")
 }
 
 // Global illumination still builds and traces the software BVH when ray queries are unavailable.

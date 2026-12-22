@@ -11,27 +11,20 @@ using Core
     var decoder: Hevc.Decoder
     decoder.activeSps = ref sps
     decoder.activePps = ref pps
-    for basis in 32_u32
-    {
-        for sample in 32_u32
-        {
-            decoder.transformMatrix[basis * 32 + sample] = Hevc.TransMatrix32[basis, sample]
-        }
-    }
 
     for bitDepth in [8_u32, 10, 12]
     {
         sps.bitDepthLuma = bitDepth
         let shift    = 20 - bitDepth
         let rounding = 1_s32 << (shift - 1)
-        for index in 8_u32
+        for index in 16_u32
         {
-            let log2Size = 4 + (index & 1)
+            let log2Size = 2 + (index & 3)
             let size     = 1_u32 << log2Size
             let last     = 1_u32 << (size - 1)
             let all      = cast(u32, ((1_u64 << size) - 1))
             let basis    = 32 / size
-            let shape    = index >> 1
+            let shape    = index >> 2
 
             decoder.coefficientColumns = shape == 1 ? last : shape == 3 ? last | 2 : all
             for x in size

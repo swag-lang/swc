@@ -1369,18 +1369,28 @@ impl Decoder
     mtd writeBlock(mbX, mbY: s32, block: u64, samples: *const ([64] s16), intra: bool)
     {
         let destination = .blockDestination(mbX, mbY, block)
-        for row in 8_u64
+        let stride      = destination.stride
+        let rows        = (deref samples).buffer
+
+        // Two rows fill one register once the unsigned pack has clamped them to the byte range.
+        if intra
         {
-            let line   = destination.pixels + row * destination.stride
-            var values = Math.Simd.load(ref (deref samples)[row * 8])
-            if not intra
+            for pair in 4_u64
             {
-                let prediction = Math.Simd.widenLow(loadPixels(line))
-                values += cast #bit(Math.Simd.S16x8, prediction)
+                let first  = Math.Simd.load(rows + pair * 16)
+                let second = Math.Simd.load(rows + pair * 16 + 8)
+                storePixelPair(destination.pixels + pair * 2 * stride, stride, Math.Simd.packUnsigned(first, second))
             }
 
-            // The unsigned pack clamps the reconstructed samples to the byte range.
-            Math.Simd.storeLow8(line, Math.Simd.packUnsigned(values, values))
+            return
+        }
+
+        for pair in 4_u64
+        {
+            let line   = destination.pixels + pair * 2 * stride
+            let first  = Math.Simd.load(rows + pair * 16) + cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(loadPixels(line)))
+            let second = Math.Simd.load(rows + pair * 16 + 8) + cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(loadPixels(line + stride)))
+            storePixelPair(line, stride, Math.Simd.packUnsigned(first, second))
         }
     }
 }

@@ -4,7 +4,7 @@ using Core, Gui
 
 // A column of the Details listing. The value is the identity of the column: `sortColumn` and the
 // saved set hold it, whatever the columns that are shown. The first four keep the numbers the
-// sort commands have always used.
+// sort commands have always used. The last three belong to the listing of an archive alone.
 enum ExplorerColumn
 {
     Name
@@ -17,10 +17,20 @@ enum ExplorerColumn
     Attributes
     Dimensions
     Lines
+    Packed
+    Method
+    Permissions
 }
 
 const ExplorerColumnValues: [10] ExplorerColumn = [.Name, .Type, .Size, .Modified, .Duration,
                                                    .Created, .Accessed, .Attributes, .Dimensions, .Lines]
+
+// The columns of the listing of an archive, in the order of its header.
+const ArchiveColumnValues: [6] ExplorerColumn = [.Name, .Packed, .Size, .Modified, .Method, .Permissions]
+
+// Every column a listing can be ordered by, at the index `sortColumn` holds.
+const SortColumnValues: [13] ExplorerColumn = [.Name, .Type, .Size, .Modified, .Duration, .Created, .Accessed,
+                                               .Attributes, .Dimensions, .Lines, .Packed, .Method, .Permissions]
 
 // The columns of the Details listing a reader chose to see. The name is always there.
 struct ExplorerColumns
@@ -85,6 +95,9 @@ func explorerColumnTitle(column: ExplorerColumn)->string
     case .Attributes: return text.explore_Attributes
     case .Dimensions: return text.explore_Dimensions
     case .Lines:      return text.explore_LinesColumn
+    case .Packed:      return Viewers.Archive.texts().ui_ColPackedBytes
+    case .Method:      return Viewers.Archive.texts().ui_ColMethod
+    case .Permissions: return Viewers.Archive.texts().ui_Permissions
     default:          return text.explore_Name
     }
 }
@@ -125,3 +138,14 @@ func explorerDetailTime(time: Time.DateTime, language: string)->String
 // Reports whether the listing can be ordered by `column`. A duration is read from the previews
 // after the listing is shown, so an order on it would not hold.
 func explorerColumnSortable(column: ExplorerColumn)->bool => column != .Duration
+
+// Reports whether only the listing of an archive can be ordered by `column`.
+func archiveColumnOnly(column: u32)->bool => column >= ExplorerColumnValues.count
+
+// Returns `column` when a saved order can use it, or the name.
+func validSortColumn(column: u32)->u32 =>
+    column < SortColumnValues.count and explorerColumnSortable(SortColumnValues[column]) ? column : 0
+
+// Returns the title of an archive column, which writes sizes as exact byte counts.
+func archiveColumnTitle(column: ExplorerColumn)->string =>
+    column == .Size ? Viewers.Archive.texts().ui_ColRawBytes : explorerColumnTitle(column)

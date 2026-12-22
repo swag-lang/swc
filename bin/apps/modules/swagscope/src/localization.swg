@@ -515,6 +515,9 @@ struct AppStrings
     cmd_SortType:         string = "Sort by Type"              // Command ordering the explored folder by type.
     cmd_SortSize:         string = "Sort by Size"              // Command ordering the explored folder by size.
     cmd_SortModified:     string = "Sort by Date Modified"     // Command ordering the explored folder by modification date.
+    cmd_SortPacked:       string = "Sort by Packed Size"       // Command ordering an archive by the size its files take in it.
+    cmd_SortMethod:       string = "Sort by Method"            // Command ordering an archive by compression method.
+    cmd_SortPermissions:  string = "Sort by Permissions"       // Command ordering an archive by recorded permissions.
     cmd_SortAscending:    string = "Ascending Order"           // Command ordering the explored folder from its first item to its last.
     cmd_SortDescending:   string = "Descending Order"          // Command reversing the order of the explored folder.
     cmd_Options:          string = "Options…"                  // Command opening the options sheet of the viewer.
@@ -866,6 +869,11 @@ struct AppStrings
     help_ExploreSortType:              string = "Sort the files by type."
     help_ExploreSortSize:              string = "Sort the files by size."
     help_ExploreSortModified:          string = "Sort the files by date of change."
+    help_ExploreColumnsFit:            string = "Fit the visible columns to the width of the window."
+    help_ExploreColumnsReset:          string = "Give the columns their original widths back."
+    help_ExploreSortPacked:            string = "Sort the files of the archive by compressed size."
+    help_ExploreSortMethod:            string = "Sort the files of the archive by compression method."
+    help_ExploreSortPermissions:       string = "Sort the files of the archive by permissions."
     help_ExploreSortAscending:         string = "Sort in ascending order."
     help_ExploreSortDescending:        string = "Sort in descending order."
     help_ExploreFilterAll:             string = "Show every kind of file."

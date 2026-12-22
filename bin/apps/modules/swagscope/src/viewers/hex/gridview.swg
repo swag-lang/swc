@@ -241,11 +241,13 @@ struct GridView
     late scroll: *ScrollWnd
 
     doc:            Document
+    windowLoad:     Viewer.BackgroundLoad!{WindowContent}     // Reads the next window of `doc`, which it borrows until it ends.
     baseAddress:    u64
     bookmarkOffset: u64 = Swag.U64.Max
 
     sigCaretChanged: SigArray!{func||(*Wnd)}          // Emitted after the caret or the selection moves.
     sigGoToOffset:   SigArray!{func||(*Wnd, u64)}     // Emitted when Go To accepts an explicit destination.
+    sigBytesArrived: SigArray!{func||(*Wnd)}          // Emitted when the viewport stops waiting for bytes.
 
     topRow: u64     // First row the viewport shows.
     caret:  u64     // Byte the caret stands on.
@@ -314,6 +316,48 @@ impl GridView
         }
 
         return Math.max(cast(u64, Math.floor(height / .rowHeight)), 1)
+    }
+
+    // Bytes the viewport shows.
+    mtd visibleRange()->{first, count: u64}
+    {
+        let first = Math.min(.topRow * .bytesPerRow, .lastOffset())
+        return {first, Math.min(.visibleRows() * .bytesPerRow, .doc.fileSize - first)}
+    }
+
+    // Returns whether the caret stands on a visible byte that is still being read.
+    mtd awaitsCaret()->bool
+    {
+        let {first, count} = .visibleRange()
+        return .windowLoad.isPending() and
+               .caret >= first and
+               .caret < first + count and
+               not .doc.isResident(.caret)
+    }
+
+    // Reads the window around the visible bytes on a worker, before they reach the edge of the
+    // resident one.
+    //
+    // One read runs at a time. A viewport that has moved away meanwhile is served by the next read,
+    // once the current one has ended.
+    mtd followViewport()
+    {
+        if .windowLoad.started or
+           .doc.readFailed or
+           not .doc.windowStream.isOpen() or
+           not .doc.fileSize
+        {
+            return
+        }
+
+        let {first, count} = .visibleRange()
+        let start = .doc.windowStartFor(first, count)
+        if .doc.coversWithMargin(first, count) or (start == .doc.windowStart and .doc.window.count)
+        {
+            return
+        }
+
+        .windowLoad.start(func|document = ref .doc, start|()->WindowContent fail => try document.readWindow(start), me)
     }
 
     mtd maxTopRow()->u64
@@ -523,6 +567,7 @@ impl GridView
             }
         }
 
+        .followViewport()
         .invalidate()
     }
 
@@ -579,6 +624,7 @@ impl GridView
         }
 
         .topRow = row
+        .followViewport()
         .invalidate()
     }
 
@@ -592,6 +638,7 @@ impl GridView
 
         .topRow = clamped
         .syncScrollBar()
+        .followViewport()
         .invalidate()
     }
 
@@ -1262,6 +1309,45 @@ impl IWnd for GridView
         .updateDragSelection(.selectionPoint)
     }
 
+    mtd impl onTaskEvent(evt: *TaskEvent)
+    {
+        if not .windowLoad.claim(evt)
+        {
+            evt.accepted = false
+            return
+        }
+
+        var content: WindowContent
+        let failure = .windowLoad.finish(ref content)
+        if not failure.isEmpty()
+        {
+            .doc.failRead(failure)
+            .invalidate()
+            return
+        }
+
+        // A read the viewport has jumped away from is dropped, and the place it now shows is read.
+        let {first, count} = .visibleRange()
+        if first < content.start or first + count > content.start + content.bytes.count
+        {
+            .followViewport()
+            if not .windowLoad.started
+            {
+                .sigBytesArrived.call(me)
+            }
+
+            return
+        }
+
+        let awaited = not .doc.covers(first, count)
+        .doc.adoptWindow(ref content)
+        if awaited
+        {
+            .sigBytesArrived.call(me)
+            .invalidate()
+        }
+    }
+
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
         .refreshLayout()
@@ -1291,6 +1377,8 @@ impl IWnd for GridView
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
         .stopSelection()
+        discard .windowLoad.retire()
+        .windowLoad.task.wait()
         .doc.close()
     }
 
@@ -1475,9 +1563,6 @@ impl IWnd for GridView
         painter.setParams(.Antialiased)
 
         let visible = .visibleRows()
-        let first   = Math.min(.topRow * .bytesPerRow, .lastOffset())
-        let count   = Math.min(visible * .bytesPerRow, .doc.fileSize - first)
-        discard .doc.ensure(first, count)
 
         let selectFirst = .selectionStart()
         let selectLast  = .selectionEnd()
@@ -1521,6 +1606,13 @@ impl IWnd for GridView
 
             .buildRow(rowOffset)
             .drawBuffer(painter, ref .rowOffsetText, originX + ViewInset, textTop, font, offsetInk)
+
+            // A row still being read keeps its address and leaves its bytes blank: a zero would read
+            // as the content of the file.
+            if not .doc.covers(rowOffset, rowLast - rowOffset + 1)
+            {
+                continue
+            }
 
             // One cell per value, each at its own place in the row.
             let size   = .valueSize()

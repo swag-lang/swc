@@ -75,7 +75,7 @@ impl ExplorerFolderState
             explorer.additionalKindFilters &= ~explorer.kindFilterBit(explorer.kindFilter)
         }
 
-        explorer.sortColumn      = .sortColumn < ExplorerColumnValues.count and explorerColumnSortable(ExplorerColumnValues[.sortColumn]) ? .sortColumn : 0
+        explorer.sortColumn      = validSortColumn(.sortColumn)
         explorer.descending      = .descending
         explorer.showTileCaption = .showTileCaption
         explorer.setColumns(.columns.normalized(), remember: false)

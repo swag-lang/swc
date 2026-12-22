@@ -287,20 +287,20 @@ internal func isAsciiBlank(value: u8)->bool => value == ' ' or value == '\t' or 
 
 private func skipLongAsciiBlanks(start, end: [*] const u8)->[*] const u8
 {
-    const VectorSize = #sizeof(Math.Simd.U8x16)
-    let spaces   = Math.Simd.splat(' '_u8)
-    let tabs     = Math.Simd.splat('\t'_u8)
-    let newlines = Math.Simd.splat('\n'_u8)
-    let returns  = Math.Simd.splat('\r'_u8)
+    const VectorSize = #sizeof(Simd.U8x16)
+    let spaces   = Simd.splat(' '_u8)
+    let tabs     = Simd.splat('\t'_u8)
+    let newlines = Simd.splat('\n'_u8)
+    let returns  = Simd.splat('\r'_u8)
+
     var blankCursor: [*] const u8 = start
     while end - blankCursor >= VectorSize
     {
-        let blankVector = Math.Simd.load(blankCursor)
-        let mask        = Math.Simd.bitmask((blankVector == spaces) | (blankVector == tabs) |
-                                            (blankVector == newlines) | (blankVector == returns))
+        let block = Simd.load(blankCursor)
+        let mask  = Simd.bitmask((block == spaces) | (block == tabs) | (block == newlines) | (block == returns))
         if mask != 0xFFFF
         {
-            return blankCursor + Swag.trailingZeros(~mask)
+            return blankCursor + Math.trailingZeros(~mask)
         }
 
         blankCursor += VectorSize
@@ -318,14 +318,8 @@ private func skipLongAsciiBlanks(start, end: [*] const u8)->[*] const u8
 internal func skipAsciiBlanks(start, end: [*] const u8)->[*] const u8
 {
     var blankEnd = start
-    while blankEnd < end
+    while blankEnd < end and isAsciiBlank(deref blankEnd)
     {
-        let blank = deref blankEnd
-        if blank != ' ' and blank != '\t' and blank != '\n' and blank != '\r'
-        {
-            break
-        }
-
         blankEnd += 1
         if blankEnd - start == 8 and end - blankEnd >= 16
         {
@@ -448,6 +442,21 @@ internal func scanDecimalFloat(start, end: [*] const u8)->DecimalFloatSpan
 
     let scaled = StrConv.Atod.eiselLemire64(negative, mantissa, exponent)
     return scaled.ok ? {end: cursor, value: scaled.f} : {}
+}
+
+// Moves `values` into `destination`, reusing the storage of the destination when it is large enough.
+internal func replaceArray!{T}(destination, values: *Array!{T})
+{
+    if values.count <= destination.capacity
+    {
+        destination.clear()
+        destination.add(values.toSlice())
+    }
+    else
+    {
+        destination.free()
+        deref destination = #nodrop #move deref values
+    }
 }
 
 internal struct DecimalIntegerSpan
@@ -587,22 +596,94 @@ internal func signedDecimalValue(magnitude: u64, negative: bool)->s64
     return negative and magnitude ? -cast(s64, magnitude - 1) - 1 : cast(s64, magnitude)
 }
 
-// Returns the encoded width of an unsigned LEB128 value.
-#[Swag.Inline]
-internal func leb128Length(value: u64)->u64 => value < 128 ? 1_u64 : (70 - Math.leadingZeros(value)) / 7
-
-// Writes a complete unsigned LEB128 value into a span of its known length.
-#[Swag.Inline]
-internal func writeLeb128(destination: [*] u8, value, length: u64)
+internal struct TypedInteger!{NT}
 {
-    var bits = value
-    for byteIndex in length - 1
+    end:   maybe [*] const u8     // Null when no integer that fits `NT` starts there.
+    value: NT
+}
+
+// Scans a decimal integer that fits `NT`, under the rules of [[scanDecimalInteger]].
+#[Swag.Inline]
+internal func scanTypedInteger!{NT}(start, end: [*] const u8, jsonSyntax: bool)->TypedInteger!{NT}
+{
+    const Signed      = NT == s8 or NT == s16 or NT == s32 or NT == s64
+    const Bits        = #sizeof(NT) * 8
+    const PositiveMax = Swag.U64.Max >> (64 - Bits + (Signed ? 1 : 0))
+    const NegativeMax = Signed ? 1_u64 << (Bits - 1) : 0_u64
+    let span = scanDecimalInteger(start, end, PositiveMax, NegativeMax, jsonSyntax)
+    #static if Signed
     {
-        destination[byteIndex] = cast(u8, (bits & 0x7F) | 0x80)
-        bits >>= 7
+        return {span.end, cast(NT, signedDecimalValue(span.value, span.negative))}
+    }
+    else
+    {
+        return {span.end, cast(NT, span.value)}
+    }
+}
+
+// Describes a syntax error at byte `seek` of `data`, with its line and column.
+internal func textSyntaxError(message: string, data: [*] const u8, seek: u64)->SyntaxError
+{
+    var line, column = 1_u64
+    for index in seek
+    {
+        if data[index] == '\n'
+        {
+            line   += 1
+            column = 1
+        }
+        else
+        {
+            column += 1
+        }
     }
 
-    destination[length - 1] = cast(u8, bits)
+    var result: #returntype
+    result.message = Errors.mkString(message)
+    result.seek    = seek
+    result.line    = line
+    result.col     = column
+    return result
+}
+
+// Returns the number of bytes `value` takes as a varint.
+#[Swag.Inline]
+internal func varintWidth(value: u64)->u64
+{
+    var width     = 1_u64
+    var remaining = value >> 7
+    while remaining
+    {
+        width     += 1
+        remaining >>= 7
+    }
+
+    return width
+}
+
+// Writes `value` as a varint, an unsigned LEB128 integer, and returns the number of bytes written.
+#[Swag.Inline]
+internal func putVarint(destination: [*] u8, value: u64)->u64
+{
+    var current = value
+    var width: u64
+    while current >= 0x80
+    {
+        destination[width] = cast(u8, (current & 0x7F) | 0x80)
+        width   += 1
+        current >>= 7
+    }
+
+    destination[width] = cast(u8, current)
+    return width + 1
+}
+
+// Returns whether a field, or its type, opts out of serialization.
+#[Swag.NoDoc]
+public func isExcludedField(field: *const Swag.TypeField)->bool
+{
+    return Reflection.hasAttribute(field, NoSerialize) or
+           Reflection.hasAttribute(field.pointedType(), NoSerialize)
 }
 
 // Returns the canonical wire key of a field. Explicit keys survive source renames;

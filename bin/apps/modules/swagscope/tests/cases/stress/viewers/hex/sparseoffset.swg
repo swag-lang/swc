@@ -38,6 +38,7 @@ using Core, Pixel, Gui, Viewers
     let grid = view.grid
     Swag.require(grid.doc.fileSize == FarOffset + 4 and grid.offsetDigits == 16)
     Swag.require(grid.goToTypedOffset("0x100000100") and grid.caret == FarOffset)
+    settleHexWindow(ref host, grid)
     var image = host.render(view)
     Swag.require(image.isValid())
     Swag.require(grid.doc.byteAt(grid.caret) == 0xDE)
@@ -47,6 +48,7 @@ using Core, Pixel, Gui, Viewers
 
     host.focus(grid)
     host.keyPress(.End, .Control)
+    settleHexWindow(ref host, grid)
     Swag.require(grid.caret == FarOffset + 3 and grid.doc.byteAt(grid.caret) == 0xEF)
     image = host.render(view)
     Swag.require(image.isValid())

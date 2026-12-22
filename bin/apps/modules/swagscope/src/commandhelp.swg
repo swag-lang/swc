@@ -323,6 +323,11 @@ func commandHelp(id: string)->string
     case "scope.explore.sort.type":                 return appStrings().help_ExploreSortType
     case "scope.explore.sort.size":                 return appStrings().help_ExploreSortSize
     case "scope.explore.sort.modified":             return appStrings().help_ExploreSortModified
+    case "scope.explore.columns.fit":               return appStrings().help_ExploreColumnsFit
+    case "scope.explore.columns.reset":             return appStrings().help_ExploreColumnsReset
+    case "scope.explore.sort.packed":               return appStrings().help_ExploreSortPacked
+    case "scope.explore.sort.method":               return appStrings().help_ExploreSortMethod
+    case "scope.explore.sort.permissions":          return appStrings().help_ExploreSortPermissions
     case "scope.explore.sort.ascending":            return appStrings().help_ExploreSortAscending
     case "scope.explore.sort.descending":           return appStrings().help_ExploreSortDescending
     case "scope.explore.filter.all":                return appStrings().help_ExploreFilterAll

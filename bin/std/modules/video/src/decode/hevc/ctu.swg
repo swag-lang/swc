@@ -673,17 +673,7 @@ impl Decoder
     // Records the quantization parameter of a finished coding unit over the blocks it covers.
     private mtd finishCodingUnit(x0, y0, nCbS: s32)
     {
-        let blocks = cast(u32, nCbS) >> MinBlockLog2
-        let origin = .blockIndex(x0, y0)
-        for row in blocks
-        {
-            let line = origin + cast(u64, row) * cast(u64, .gridWidth)
-            for column in blocks
-            {
-                .qpY[line + cast(u64, column)] = cast(s8, .currentQp)
-            }
-        }
-
+        .fillBlocks(cast([*] u8, .qpY.storage()), x0, y0, nCbS, cast #bit(u8, cast(s8, .currentQp)))
         .qpYPrev = .currentQp
     }
 

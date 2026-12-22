@@ -424,14 +424,3 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: independently maintained readers open the encoded HEIF still with the requested
   dimensions and color information, and native decode meets a declared quality and size target.
 - Related: std.video.046, app.scope.viewers.009
-
-### std.video.057 — Place chroma samples of odd-sized pictures on their luma pairs
-
-- Evidence: converting planes to RGB spreads the chroma plane over the whole picture. A 131-pixel row
-  has 66 chroma samples, so they drift by up to half a sample towards the right edge. On a 131×77 AVIF
-  the result differs from libavif by up to 86 levels; placing each sample on its two luma columns
-  leaves 4. Even sizes agree.
-- Next: use a step of exactly two luma samples in the packed conversion, in the renderer and in the
-  reference helper of the tests, which share the current rule.
-- Done when: odd-sized 4:2:0 and 4:2:2 pictures match libavif as closely as even ones, on both paths.
-- Related: std.video.046

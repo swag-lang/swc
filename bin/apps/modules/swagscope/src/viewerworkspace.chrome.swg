@@ -1294,7 +1294,7 @@ impl ViewerWorkspace
             return true
         }
 
-        if (document.informationOpen() or (.scene()?.maximized orelse false)) and
+        if (document.informationFloats() or (.scene()?.maximized orelse false)) and
            shortcut == ViewerCommands.Dismiss
         {
             return document.runCommand(ViewerCommands.Dismiss)

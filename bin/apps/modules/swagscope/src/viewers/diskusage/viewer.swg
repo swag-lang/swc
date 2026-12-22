@@ -948,10 +948,11 @@ private func stripFor(parent: *Wnd, height: f32, dock = DockStyle.Top)->*Wnd
 private func addHeaderAction(parent: *Wnd, icon: ThemeIcons, title: string, command: WndId)->*IconButton
 {
     let size        = themeRowIconSize(parent.themeMetrics())
-    with let button = IconButton.create(parent, parent.theme().icon(icon, size), {0, 0, 32, 32}, command, flags: .IconOnly | .CenterContent)
+    with let button = IconButton.create(parent, parent.theme().icon(icon, size), {0, 0, Viewer.ReadingCellSize, Viewer.ReadingCellSize}, command, flags: .IconOnly | .CenterContent)
     {
         .dockStyle = .Right
-        .maxSize.y = 32
+        .maxSize.y = Viewer.ReadingCellSize
+        .padding   = parent.themeMetrics().action_Padding
         .toolTip   = title
         .setForm(.Rectangle)
     }

@@ -328,11 +328,11 @@ impl Explorer
     const TitleFontSize    = 36_u32
     const MinTitleFontSize = 28_u32
 
-    // The header is one line: its controls are 26 high and its field 28, centred in 36. The foot
+    // The header is one line: its controls and its field are 28 high, centred in 36. The foot
     // under the listing is one quiet line, the row the reading line of a viewer cell is.
     const HeaderHeight = 36.0
-    const ControlSize  = 26.0
-    const ControlGap   = 4.0     // Air between two controls of the header line: `action_Gap`, the one gap of the chart.
+    const ControlSize  = 28.0
+    const ControlGap   = 2.0     // Air between two controls of the header line: `action_Gap`, the one gap of the chart.
     const FieldHeight  = 28.0
     const FootHeight   = ViewerReadingLine.Height
     const HeaderGap    = 8.0      // Air between two groups of the header line.
@@ -1408,9 +1408,8 @@ impl Explorer
     // Opens the window's sheet on the chosen item.
     mtd showInformation()
     {
-        .window.refreshInformation()
-        .window.infoSheet.open()
-        .window.sheetToggled(true)
+        .window.keepInformation(true)
+        .window.openInformation()
     }
 
     // Returns whether the selected filesystem item is the file now shown by the window.

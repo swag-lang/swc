@@ -793,12 +793,14 @@ impl ViewerWindow
     {
         if .currentSidePanelButton
         {
-            let oldLeft        = .currentSidePanelButton.id == OutlineToggleId
-            let oldIndex       = oldLeft ? LeftPanelIndex : RightPanelIndex
-            let oldPlaceholder = oldLeft ? .outlinePanelPlaceholder : .sidePanelPlaceholder
-            .mainSplitter.items[oldIndex]!.view.hide()
-            .mainSplitter.items[oldIndex]!.view = oldPlaceholder
-            .mainSplitter.setPaneVisible(oldIndex, false)
+            let left    = .currentSidePanelButton.id == OutlineToggleId
+            let oldItem = unwrap .mainSplitter.items[left ? LeftPanelIndex : RightPanelIndex]
+            if oldItem.view == .currentSidePanelHost
+            {
+                oldItem.view.hide()
+                oldItem.view = left ? .outlinePanelPlaceholder : .sidePanelPlaceholder
+                .mainSplitter.setPaneVisible(left ? LeftPanelIndex : RightPanelIndex, false)
+            }
         }
 
         .currentSidePanelHost?.hide()
@@ -808,18 +810,20 @@ impl ViewerWindow
         .refreshExplorerCaption()
         .updateDocumentInsets()
 
-        let visible     = button and button.isChecked and not .fullScreen
-        let left        = button and button.id == OutlineToggleId
-        let index       = left ? LeftPanelIndex : RightPanelIndex
-        let placeholder = left ? .outlinePanelPlaceholder : .sidePanelPlaceholder
-        .mainSplitter.items[index]!.view = panel orelse placeholder
-        .mainSplitter.items[index]!.view.show(visible)
-        .mainSplitter.setPaneVisible(index, visible)
-        if visible
+        if button and button.id == OutlineToggleId
         {
-            .mainSplitter.setPaneSize(index, .mainSplitter.items[index]!.size)
+            let visible = button.isChecked and not .fullScreen
+            let item    = unwrap .mainSplitter.items[LeftPanelIndex]
+            item.view = panel orelse .outlinePanelPlaceholder
+            item.view.show(visible)
+            .mainSplitter.setPaneVisible(LeftPanelIndex, visible)
+            if visible
+            {
+                .mainSplitter.setPaneSize(LeftPanelIndex, item.size)
+            }
         }
 
+        .placeInformation()
         .mainSplitter.applyLayout()
         .layoutFileInfo()
     }
@@ -959,6 +963,7 @@ impl ViewerWindow
         .updateFileInfo(.instances[.activeChoiceIndex].details)
         .updateSearchAvailability()
         .applyLayout()
+        .restoreInformation()
         .invalidate()
         .workspace?.refreshComparison()
         .workspace?.registerReadingLinks(me)

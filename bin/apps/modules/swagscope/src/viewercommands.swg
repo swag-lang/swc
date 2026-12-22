@@ -1363,7 +1363,7 @@ impl ViewerWindow
 
         case ViewerCommands.Dismiss:
             name     = Gui.strings().dlg_Close
-            disabled = not .informationOpen() and
+            disabled = not .informationFloats() and
                        not (.searchShown and not .isExploring()) and
                        not (.workspace?.scene()?.maximized orelse false) and
                        not .fullScreen
@@ -2142,12 +2142,13 @@ impl ViewerWindow
             }
 
         case ViewerCommands.Dismiss:
-            if .workspace?.comparisonSheet?.panel.isLocallyVisible() orelse false
+            if .informationFloats() and not .infoSheet.isLocallyVisible()
             {
                 .workspace!.closeComparisonSheet()
             }
-            else if .infoSheet.isLocallyVisible()
+            else if .infoSheet.isLocallyVisible() and not .infoSheet.docked
             {
+                .keepInformation(false)
                 .closeInformation()
             }
             else if .searchShown and not .isExploring()
@@ -2505,6 +2506,20 @@ impl ViewerWindow
     mtd informationOpen()->bool => .infoSheet.isLocallyVisible() or
                                    (.workspace?.comparisonSheet?.panel.isLocallyVisible() orelse false)
 
+    // Reports whether information covers the document, so that Escape puts it away. Docked, it is a
+    // pane beside the work, and stays until its own key closes it.
+    mtd informationFloats()->bool
+    {
+        if .infoSheet.isLocallyVisible() and not .infoSheet.docked
+        {
+            return true
+        }
+
+        return .workspace and
+               .workspace.comparisonLane() == 0 and
+               (.workspace.comparisonSheet?.panel.isLocallyVisible() orelse false)
+    }
+
     // Shows the sheet of readings about the open file or the explored folder, or hides it.
     mtd toggleInformation()
     {
@@ -2520,14 +2535,56 @@ impl ViewerWindow
             return
         }
 
-        .refreshInformation()
-        .infoSheet.toggle()
-        .sheetToggled(.infoSheet.isLocallyVisible())
+        if .infoSheet.isLocallyVisible()
+        {
+            .keepInformation(false)
+            .closeInformation()
+            return
+        }
+
+        .keepInformation(true)
+        .openInformation()
     }
 
-    // Closes the sheet of readings, and gives its room back to the page under it.
+    // Remembers whether the reader wants the information beside whatever the window shows.
+    mtd keepInformation(kept: bool)
+    {
+        .historyWindow().informationKept = kept
+    }
+
+    // Puts the information the reader left open beside the document that takes the window. It never
+    // comes back over a document: without the room to dock, it waits for its key.
+    mtd restoreInformation()
+    {
+        if .thumbnailMode or
+           not .historyWindow().informationKept or
+           not .isWorkspaceActive() or
+           .infoSheet.isLocallyVisible() or
+           not .docksInformation() or
+           .currentFile.isEmpty() and
+           not .isExploring() or
+           (.workspace?.focusOnGrid orelse false) or
+           (.workspace?.wantsComparisonSheet() orelse false)
+        {
+            return
+        }
+
+        .openInformation()
+    }
+
+    // Opens the sheet of readings on what the window shows.
+    mtd openInformation()
+    {
+        .placeInformation()
+        .refreshInformation()
+        .infoSheet.open()
+        .sheetToggled(true)
+    }
+
+    // Closes the sheet of readings, and gives its room back to the document.
     mtd closeInformation()
     {
+        .rememberInformationWidth()
         .infoSheet.close()
         .sheetToggled(false)
     }
@@ -2535,6 +2592,15 @@ impl ViewerWindow
     // Refreshes the sheet and its caption action while leaving the document in place.
     mtd sheetToggled(open: bool)
     {
+        // The lane takes one panel: the information closes the one of the viewer.
+        let side = .currentSidePanelButton
+        if open and .infoSheet.docked and side and side.id != OutlineToggleId and side.isChecked
+        {
+            side.setChecked(false)
+            side.sigCheckedChanged.call(side)
+        }
+
+        .placeInformation()
         .refreshExplorerCaption()
         if open
         {

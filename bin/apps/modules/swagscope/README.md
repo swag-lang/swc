@@ -596,6 +596,11 @@ the viewer's controls share a persistent, centered panel in a reserved area abov
 Search (`Ctrl+F`) opens a padded floating card above the content. Its subtle surface ground
 groups a generous query field with the result count, previous/next, options and Close (`Esc`).
 At narrow widths, navigation moves below the query while Close stays beside it.
+The information sheet stands to the right of the document, which keeps the rest of the width. Its
+edge can be dragged, and the sheet stays open from one document to the next until `I` closes it. It
+takes a light tint from the kind of file. In full screen, or in a window too narrow for it, the
+sheet floats over the document and `Esc` closes it. The analysis of the hexadecimal viewer uses the
+same place, so opening either one closes the other.
 The viewer's outline or inspector can stand beside the document when requested. Recent files,
 neighboring files and folder history are available in the lens (`Ctrl+Space`, then `/`);
 the home keeps recent files and explored folders at hand.

@@ -13,7 +13,7 @@ impl Timeline
         }
 
         let ink       = .themeColors().arc
-        let tipLength = 1.75 * .themeMetrics().action_Gap
+        let tipLength = 1.75 * TraceSpacing
         for outgoing in [false, true]
         {
             var id = .document.firstFlow(.selection, outgoing)

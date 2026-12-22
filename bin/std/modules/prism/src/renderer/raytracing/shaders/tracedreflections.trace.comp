@@ -42,7 +42,7 @@ void traceReflection()
         return;
     }
 
-    vec3 v = normalize(view.camera.xyz - position);
+    vec3 v = normalize(towardCamera(view, position));
     vec3 l = miss.direction;
     float alpha = max(surface.roughness * surface.roughness, TracedMinAlpha);
     uint frame = uint(view.camera.w);
@@ -50,7 +50,7 @@ void traceReflection()
     // applying the surface offset used by the rest of the world-space rays.
     float depth = linearDepth(view, d);
     float nextDepth = linearDepth(view, uintBitsToFloat(floatBitsToUint(d) + 1u));
-    float positionError = max(nextDepth - depth, 0.0) * (length(view.camera.xyz - position) / depth);
+    float positionError = max(nextDepth - depth, 0.0) * viewStretch(view, position, depth);
     vec3 origin = traceOffset(position + v * (4.0 * positionError), n, l);
     traceGuard    = vec4(n, 1.0);
     traceBeginThinGlass(parameters.distance);

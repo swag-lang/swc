@@ -69,6 +69,48 @@ using Core, Core.Math
     requireVector(cameras.frame(0, ref pose).position(), {3, 4, 2})
 }
 
+// The optics of the cameras play too: the magnification of an orthographic camera and the field of
+// view of another, whose nodes stay in place. Another camera of the scene keeps its own.
+#test
+{
+    var scene: Scene
+    scene.cameras.add(Camera{verticalFov: Angle.fromDegrees(20)})
+    scene.cameras.add(Camera{kind: .Orthographic, xMagnify: 4, yMagnify: 2, farPlane: 10})
+    scene.cameras.add(Camera{verticalFov: Angle.fromDegrees(30)})
+    for index in 3_u32
+    {
+        scene.nodes.add(Node{camera: index, translation: {0, 0, 5}})
+        scene.roots.add(index)
+    }
+
+    var clip: Animation
+    var magnify = AnimationSampler{components: 1}
+    magnify.times.add([0_f32, 1])
+    magnify.values.add([2_f32, 6])
+    var fov = AnimationSampler{components: 1}
+    fov.times.add([0_f32, 1])
+    fov.values.add([Angle.fromDegrees(30).radians, Angle.fromDegrees(60).radians])
+    clip.channels.add(AnimationChannel{1, .YMagnify, 0})
+    clip.channels.add(AnimationChannel{2, .VerticalFov, 1})
+    clip.samplers.add(#move magnify)
+    clip.samplers.add(#move fov)
+    scene.animations.add(#move clip)
+
+    let summary = SceneSummary.of(ref scene)
+    let cameras = ref summary.cameras
+    Swag.require(cameras.items.count == 3 and cameras.items[0].clips.isEmpty())
+    Swag.require(cameras.items[1].clips.count == 1 and cameras.items[2].clips.count == 1)
+    Swag.require(not cameras.items[0].rest.isOrthographic() and cameras.items[1].rest.halfHeight == 2)
+
+    var pose = cameras.createPose()
+    pose.players.add(AnimationPlayer{clip: 0, time: 0.5, paused: true})
+    pose.evaluateNodes()
+    Swag.require(Math.isEqualEpsilon(cameras.frame(0, ref pose).verticalFov.toDegrees(), 20, Tolerance))
+    Swag.require(Math.isEqualEpsilon(cameras.frame(1, ref pose).halfHeight, 4, Tolerance))
+    Swag.require(Math.isEqualEpsilon(cameras.frame(2, ref pose).verticalFov.toDegrees(), 45, 1e-3))
+    requireVector(cameras.frame(1, ref pose).position(), {0, 0, 5})
+}
+
 // A minimal document with one node, a one-triangle mesh, and the buffer of `cube.gltf`'s style:
 // accessor 0 is three positions, accessor 1 two times, accessor 2 two translations.
 const AnimatedTriangle = #raw """

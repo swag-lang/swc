@@ -122,15 +122,16 @@ struct VirtualLightInput
 // depth may ask for.
 struct VirtualCamera
 {
-    eye:        Vector3
-    forward:    Vector3
-    pixelScale: f32     // Size of a pixel per meter of distance from the eye.
-    nearPlane:  f32
-    farPlane:   f32
-    toWorld:    Matrix4x4     // From view space, looking down minus Z, to the world.
-    tanX:       f32           // Half the field of view across and down, as tangents; zero bounds nothing.
-    tanY:       f32
-    gridScale:  f32     // Finest display footprint for a stable clipmap origin, zero for the current footprint.
+    eye:          Vector3     // Center of the windows of the levels: the camera, or the middle of an orthographic view.
+    forward:      Vector3
+    pixelScale:   f32     // Size of a pixel per meter of distance from the eye, anywhere in an orthographic view.
+    nearPlane:    f32
+    farPlane:     f32
+    toWorld:      Matrix4x4     // From view space, looking down minus Z, to the world.
+    tanX:         f32           // Half the field of view across and down, as tangents; zero bounds nothing.
+    tanY:         f32
+    gridScale:    f32      // Finest display footprint for a stable clipmap origin, zero for the current footprint.
+    orthographic: bool     // Whether the view and its pixels keep their size at every depth.
 }
 
 // What a streamed primitive held on the GPU when the virtual shadow maps last looked at it.
@@ -311,7 +312,7 @@ struct VirtualShadowMaps
     uncaptured:    bool                   // Whether no frame took the input of the last update.
     outsideGroups: u32                    // Light and level pairs that asked for a page outside their caster region.
     current:       VirtualShadowStats     // What the CPU knows of the counters of the current frame.
-    pixelScale:    f32                    // Size of a pixel per meter of distance, as the last update placed the levels.
+    pixelScale:    f32                    // Size of a pixel per meter of distance, as the last update placed the levels; negated, that of every pixel of an orthographic view.
     levelBias:     f32                    // Level bias of the last update.
     levelBlend:    f32 = LevelBlend       // Share of a level, toward its end, that the shading blends with the next level.
     reach:         u32 = 2                // Coarser levels than a pixel's the marks of the frame may ask for pages of.
@@ -1040,7 +1041,7 @@ impl VirtualShadowMaps
         }
 
         .eye        = camera.eye
-        .pixelScale = camera.pixelScale
+        .pixelScale = camera.orthographic ? -camera.pixelScale : camera.pixelScale
         .levelBias  = settings.virtual.levelBias
         .reach      = Math.max(2_u32, wideLevels(settings) + 1) + .lateReach
         for ref light in .lights
@@ -1369,6 +1370,12 @@ internal impl VirtualShadowMaps
             return window
         }
 
+        if camera.orthographic
+        {
+            // Every pixel asks for the finest level, or for the first one whose window holds it.
+            return regionBetween(light, level, camera, camera.nearPlane, camera.farPlane).intersection(window)
+        }
+
         let scale  = Math.pow(2_f32, cast(f32, light.exponent) - .levelBias) / camera.pixelScale
         let corner = 1 / Math.sqrt(1 + camera.tanX * camera.tanX + camera.tanY * camera.tanY)
         let direct = .reach - .lateReach
@@ -1386,23 +1393,30 @@ internal impl VirtualShadowMaps
             return {}
         }
 
+        return regionBetween(light, level, camera, near, far).intersection(window)
+    }
+
+    // Returns the pages of level `level` that hold the light-space bounds of the frustum of
+    // `camera` between two depths.
+    private func regionBetween(light: *const VirtualLight, level: u32, camera: VirtualCamera, near, far: f32)->VirtualRect
+    {
         var box: Bounds
         for depth in [near, far]
         {
+            let spread = camera.orthographic ? 1 : depth
             for corners in 4
             {
                 let x = (corners & 1) != 0 ? camera.tanX : -camera.tanX
                 let y = (corners & 2) != 0 ? camera.tanY : -camera.tanY
-                box.add(light.rotation.transformPoint(camera.toWorld.transformPoint({x * depth, y * depth, -depth})))
+                box.add(light.rotation.transformPoint(camera.toWorld.transformPoint({x * spread, y * spread, -depth})))
             }
         }
 
         let texel = levelTexel(light, level)
         let size  = texel * PageInterior
         let guard = 2 * texel
-        let pages = VirtualRect{Math.floorS32((box.min.x - guard) / size), Math.floorS32((box.min.y - guard) / size),
-                                Math.floorS32((box.max.x + guard) / size), Math.floorS32((box.max.y + guard) / size)}
-        return pages.intersection(window)
+        return {Math.floorS32((box.min.x - guard) / size), Math.floorS32((box.min.y - guard) / size),
+                Math.floorS32((box.max.x + guard) / size), Math.floorS32((box.max.y + guard) / size)}
     }
 }
 
@@ -1442,11 +1456,21 @@ private impl VirtualShadowMaps
 
         // Keep level numbers stable as dynamic resolution crosses powers of two. Sampling
         // still uses the rendered pixel size. Reserve finer levels only when the far plane fits.
-        let coarsest = Math.floorS32(Math.log2(Math.max(camera.farPlane * camera.pixelScale, 1e-30)) + settings.levelBias)
-        var finest   = Math.floorS32(Math.log2(Math.max(camera.nearPlane * camera.pixelScale, 1e-30)) + settings.levelBias)
+        let nearest  = camera.orthographic ? 1 : camera.nearPlane
+        var coarsest = Math.floorS32(Math.log2(Math.max(camera.farPlane * camera.pixelScale, 1e-30)) + settings.levelBias)
+        var finest   = Math.floorS32(Math.log2(Math.max(nearest * camera.pixelScale, 1e-30)) + settings.levelBias)
+        if camera.orthographic
+        {
+            // The coarsest window surrounds the whole view.
+            let halfDepth = (camera.farPlane - camera.nearPlane) * 0.5
+            let reach     = Math.sqrt(camera.tanX * camera.tanX + camera.tanY * camera.tanY + halfDepth * halfDepth)
+            let across    = cast(f32, (PagesAcross - 2) * PageInterior)
+            coarsest = Math.max(finest, Math.floorS32(Math.log2(Math.max(2 * reach / across, 1e-30))) + 1)
+        }
+
         if camera.gridScale > 0 and camera.gridScale < camera.pixelScale
         {
-            let display = Math.floorS32(Math.log2(Math.max(camera.nearPlane * camera.gridScale, 1e-30)) + settings.levelBias)
+            let display = Math.floorS32(Math.log2(Math.max(nearest * camera.gridScale, 1e-30)) + settings.levelBias)
             if coarsest - display < cast(s32, MaxLevels)
             {
                 finest = display

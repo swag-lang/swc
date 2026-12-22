@@ -150,6 +150,12 @@ let players: [1] Prism.AnimationPlayer = [player]
 view.setAnimation(players)
 ```
 
+[[Prism.SceneCameras]] keeps the cameras of a scene, perspective and orthographic, with the clips
+that move them or change their optics. An [[Prism.OrbitCamera]] whose `halfHeight` is positive shows
+an orthographic view.
+
+[[Prism.View.setVariant]] shows the scene with the materials of one of its [[Prism.Scene.variants]].
+
 To pose many copies of a scene in one [[Prism.RenderWorld]], build one [[Prism.AnimationRig]] from
 it, one [[Prism.AnimationInstance]] per copy, and evaluate them with an [[Prism.Animator]], which
 splits the work into task-graph jobs. A posed node moves everything it places, its mesh

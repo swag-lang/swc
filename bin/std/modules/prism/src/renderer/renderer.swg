@@ -117,6 +117,7 @@ struct Renderer
     materials:                           Array!{GpuMaterial}          // Each scene material, then the default material.
     materialTable:                       Array!{MaterialRecord}       // Shader parameters of each material, indexed like `materials`.
     animatedMaterials:                   Array!{AnimatedMaterial}     // Materials the clips of the uploaded scene change.
+    variant:                             u32  = NoVariant             // Material variant `primitives` show.
     materialRevision:                    u64                          // Values of the world `animatedMaterials` hold, zero for the authored ones.
     samplers:                            Array!{SamplerHandle}        // Device sampler of each scene sampler.
     colorTextures:                       Array!{TextureHandle}        // sRGB copy of each scene image a material reads as a color.

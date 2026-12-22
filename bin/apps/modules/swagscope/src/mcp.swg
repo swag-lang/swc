@@ -53,6 +53,7 @@ private struct ModelState
     yawDegrees:        f32
     pitchDegrees:      f32
     verticalFov:       f32
+    halfHeight:        f32     // Half the height an orthographic view shows, 0 in perspective.
     distance:          f32
     sceneRadius:       f32
     frame:             u64
@@ -279,6 +280,7 @@ private func cameraState(model: *Viewers.Model.ModelView)->ModelState
         yawDegrees: camera.yaw.toDegrees(),
         pitchDegrees: camera.pitch.toDegrees(),
         verticalFov: camera.verticalFov.toDegrees(),
+        halfHeight: camera.halfHeight,
         distance: camera.distance,
         sceneRadius: camera.sceneRadius,
         frame: model.paintedFrames,

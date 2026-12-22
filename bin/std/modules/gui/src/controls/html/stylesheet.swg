@@ -97,6 +97,19 @@ struct HtmlDeclaration
     important: bool
 }
 
+impl HtmlDeclaration
+{
+    // Reports whether the declaration can name a picture by its `url()`.
+    mtd const namesResource()->bool
+    {
+        switch .property
+        {
+        case .Background, .BackgroundImage, .Mask, .MaskImage, .WebkitMask, .WebkitMaskImage: return true
+        default: return false
+        }
+    }
+}
+
 // The declarations one `{ ... }` block holds, shared by every selector of its group.
 struct HtmlDeclarationBlock
 {
@@ -145,6 +158,7 @@ struct HtmlStyleSheet
     classIndex:         HashTable!{String, Array!{u32}}
     tagIndex:           HashTable!{String, Array!{u32}}
     universal:          Array!{u32}
+    fonts:              HtmlFontFaces
     order:              u32
     hasHoverVisibility: bool
     hasTargetSelectors: bool
@@ -332,7 +346,8 @@ impl HtmlStyleSheet
         .classIndex.clear()
         .tagIndex.clear()
         .universal.clear()
-        .order = 0
+        .fonts              = {}
+        .order              = 0
         .hasHoverVisibility = false
         .hasTargetSelectors = false
     }
@@ -875,7 +890,7 @@ impl HtmlStyleSheet
 
         files.active.add(resource.version)
         defer discard files.active.popBack()
-        .parseSource(resource.text.toString(), query, parent, HtmlStyleSource{files, resource.directory.toString(), origin.root})
+        .parseSource(resource.text.toString(), query, parent, HtmlStyleSource{files, resource.directory.toString(), origin.root, linked: true})
     }
 
     private mtd parseSource(source, mediaQuery: string, parent: u32, origin: HtmlStyleSource)
@@ -938,7 +953,7 @@ impl HtmlStyleSheet
 
             var scan = brace
             let body = htmlReadBalancedBrace(source, ref scan)
-            .addRules(source[index until brace], body, media)
+            .addRules(source[index until brace], body, media, origin)
             index = scan
         }
     }
@@ -1000,7 +1015,7 @@ impl HtmlStyleSheet
             if keyword == "import" and source[end] == ';' and deref importsAllowed and origin.files
             {
                 let prelude = htmlImportPrelude(source[nameEnd until end])
-                if not prelude.location.isEmpty()
+                if not prelude.location.isEmpty() and (prelude.supports.isEmpty() or .supports(prelude.supports.toString()))
                 {
                     .appendStyleResource(prelude.location.toString(), prelude.media, origin, media)
                 }
@@ -1020,22 +1035,177 @@ impl HtmlStyleSheet
         {
         case "media":
             let query = .addMediaCondition(Latin1.trim(source[nameEnd until end]), media)
-            .parseRules(body, query)
+            .parseRules(body, query, origin: origin)
 
-        case "supports", "layer", "scope", "container":
-            .parseRules(body, media)
+        case "layer":
+            .parseRules(body, media, origin: origin)
+
+        case "supports":
+            if .supports(source[nameEnd until end])
+            {
+                .parseRules(body, media, origin: origin)
+            }
+
+        case "font-face":
+            .fonts.add(body, media, origin)
+
+        // The rules of a container or a scope hold only where its condition does. Neither condition
+        // is evaluated, so its rules must not override the ones that hold everywhere.
+        case "scope", "container":
+            break
         }
 
         return scan
     }
 
-    // Parses one `selectors { declarations }` rule into as many rules as it lists selectors.
-    private mtd addRules(prelude: string, body: string, media: u32)
+    // Evaluates the condition of an `@supports` rule against what this engine lays out and paints.
+    //
+    // A sheet uses one to replace a fallback it wrote first, so answering yes to a feature that is
+    // then ignored would lose the layout the author prepared for engines without it.
+    mtd supports(condition: string, depth: u32 = 0)->bool
     {
-        let declarations = HtmlStyleSheet.parseDeclarations(body)
+        const DepthLimit = 16_u32
+        var text = Latin1.trim(condition)
+        if not text.count or depth >= DepthLimit
+        {
+            return false
+        }
+
+        if text.count > 3 and
+           Utf8.startsWith(text, "not", .Latin1NoCase) and
+           (Latin1.isSpace(text[3]) or text[3] == '(')
+        {
+            return not .supports(text[3 to], depth + 1)
+        }
+
+        // `and` and `or` cannot be mixed without parentheses, so one operator decides the list.
+        var result: bool
+        var anyOf:  bool
+        var first = true
+        var index:  u64
+        while index < text.count
+        {
+            while index < text.count and Latin1.isSpace(text[index])
+            {
+                index += 1
+            }
+
+            let wordStart = index
+            while index < text.count and text[index] != '(' and not Latin1.isSpace(text[index])
+            {
+                index += 1
+            }
+
+            let word = String.from(text[wordStart until index]).toLower()
+            if word == "and" or word == "or"
+            {
+                anyOf = word == "or"
+                continue
+            }
+
+            if index >= text.count or text[index] != '('
+            {
+                return false
+            }
+
+            let inner = htmlReadBalanced(text, ref index)
+            let holds = word.isEmpty() ? .supportsTest(inner, depth) :
+                        word == "selector" ? .supportsSelector(inner) : false
+            result = first ? holds : (anyOf ? result or holds : result and holds)
+            first  = false
+        }
+
+        return result
+    }
+
+    // Answers one parenthesized test: a nested condition or a `property: value` declaration.
+    private mtd supportsTest(test: string, depth: u32)->bool
+    {
+        let text = Latin1.trim(test)
+        if text.count and
+           (text[0] == '(' or
+            Utf8.startsWith(text, "not", .Latin1NoCase) or
+            Utf8.startsWith(text, "selector(", .Latin1NoCase))
+        {
+            return .supports(text, depth + 1)
+        }
+
+        let block = HtmlStyleSheet.parseDeclarations(text)
+        if block.declarations.count != 1
+        {
+            return false
+        }
+
+        let declaration = ref block.declarations[0]
+        let value       = String.from(declaration.value.toString()).toLower()
+        switch declaration.property
+        {
+        case .Display:
+            switch value.toString()
+            {
+            case "none", "contents", "block", "flow-root", "inline", "inline-block",
+                 "list-item", "flex", "inline-flex", "grid", "inline-grid", "table",
+                 "table-caption", "table-row-group", "table-header-group", "table-footer-group",
+                 "table-row", "table-cell", "table-column", "table-column-group":
+                return true
+
+            default: return false
+            }
+
+        case .Position:
+            switch value.toString()
+            {
+            case "static", "relative", "absolute", "fixed", "sticky": return true
+            default: return false
+            }
+
+        case .Color, .BackgroundColor:
+            return htmlParseColor(value.toString()).matched
+
+        case .Width, .Height, .MinWidth, .MinHeight, .MaxWidth, .MaxHeight:
+            var pool: HtmlValuePool
+            return htmlParseLength(ref pool, value.toString(), {}).matched
+
+        // A subgrid needs the tracks of its parent, which `layoutGrid` never sees.
+        case .GridTemplateColumns, .GridTemplateRows:
+            return not Utf8.contains(value.toString(), "subgrid") and not Utf8.contains(value.toString(), "masonry")
+
+        default:
+            return true
+        }
+    }
+
+    private mtd supportsSelector(selector: string)->bool
+    {
+        let rule = .parseSelector(selector)
+        if rule.parts.isEmpty()
+        {
+            return false
+        }
+
+        for part in rule.parts where part.pseudoElement == .Unsupported or part.pseudo.has(.Never)
+        {
+            return false
+        }
+
+        return true
+    }
+
+    // Parses one `selectors { declarations }` rule into as many rules as it lists selectors.
+    private mtd addRules(prelude: string, body: string, media: u32, origin: HtmlStyleSource)
+    {
+        var declarations = HtmlStyleSheet.parseDeclarations(body)
         if declarations.declarations.isEmpty()
         {
             return
+        }
+
+        if origin.linked
+        {
+            for ref declaration in declarations.declarations where declaration.namesResource()
+            {
+                declaration.value = htmlResolveCssUrls(declaration.value.toString(), origin)
+            }
         }
 
         let block     = cast(u32, .blocks.count)

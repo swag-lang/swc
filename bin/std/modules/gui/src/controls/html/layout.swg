@@ -310,7 +310,12 @@ impl HtmlLayout
         }
 
         var result: maybe *Font = null
-        if style.fontFamily == .Serif and FontFamily.hasSystemFontAccess()
+        if let authorFace = style.authorFace.typeFace
+        {
+            result = .theme.fonts.createFont(authorFace, size, forceBold: style.authorFace.bold, forceItalic: style.authorFace.italic)
+        }
+
+        if result == null and style.fontFamily == .Serif and FontFamily.hasSystemFontAccess()
         {
             // HTML's generic serif face should use an installed serif when the host permits
             // system-font access. Tests keep this access disabled and retain a deterministic
@@ -1023,39 +1028,63 @@ impl HtmlLayout
 // Inline item generation.
 private impl HtmlLayout
 {
-    // Stores one rendered run in the build arena and applies `text-transform` in place.
-    mtd storeText(text: string, kind = HtmlTextTransform.None)->HtmlRange
+    // Stores one rendered run in the build arena with its `text-transform` applied.
+    //
+    // `remapped` reports that a letter changed its length, so an offset inside the stored text no
+    // longer is the offset of the same character in the source.
+    mtd storeText(text: string, kind = HtmlTextTransform.None)->{ start: u64, count: u64, remapped: bool }
     {
         var result: #returntype
-        result.start = cast(u32, .textPool.length)
-        result.count = cast(u32, text.count)
-        .textPool    += text
-
-        let buffer = .textPool.storage()
-        switch kind
+        result.start = .textPool.length
+        if kind == .None
         {
-        case .Uppercase:
-            for index in result.count
-            {
-                buffer[result.start + index] = Latin1.toUpper(buffer[result.start + index])
-            }
-
-        case .Lowercase:
-            for index in result.count
-            {
-                buffer[result.start + index] = Latin1.toLower(buffer[result.start + index])
-            }
-
-        case .Capitalize:
-            if result.count
-            {
-                buffer[result.start] = Latin1.toUpper(buffer[result.start])
-            }
-
-        case .None:
-            break
+            .textPool    += text
+            result.count = text.count
+            return result
         }
 
+        var index: u64
+        var pending = kind == .Capitalize
+        while index < text.count
+        {
+            let {c, eat} = Utf8.decodeRune(text[index to])
+            var shown    = c
+            switch kind
+            {
+            case .Uppercase:
+                shown = Unicode.toUpper(c)
+
+            case .Lowercase:
+                shown = Unicode.toLower(c)
+
+            // The first letter of the word, past an opening quote or bracket.
+            case .Capitalize:
+                if pending and Unicode.isLetterOrDigit(c)
+                {
+                    shown   = Unicode.toTitle(c)
+                    pending = false
+                }
+
+            case .None:
+                break
+            }
+
+            if shown == c
+            {
+                .textPool += text[index until index + eat]
+            }
+            else
+            {
+                var bytes: [4] u8
+                let count = Utf8.encodeRune(bytes, shown)
+                .textPool       += cast(string, bytes[until count])
+                result.remapped = result.remapped or count != eat
+            }
+
+            index += eat
+        }
+
+        result.count = .textPool.length - result.start
         return result
     }
 
@@ -1260,7 +1289,10 @@ private impl HtmlLayout
                 }
 
                 var item: HtmlInlineItem
-                let stored = .storeText(text[fragStart until fragEnd], style.textTransform)
+
+                // A word is capitalized once, however many fragments its break opportunities make.
+                let transform = style.textTransform == .Capitalize and fragStart != index ? HtmlTextTransform.None : style.textTransform
+                let stored    = .storeText(text[fragStart until fragEnd], transform)
                 item.kind        = .Text
                 item.style       = styleIndex
                 item.node        = node
@@ -1272,6 +1304,7 @@ private impl HtmlLayout
                 item.ascent      = font.ascent
                 item.descent     = -font.descent
                 item.softHyphen  = shyEat != 0
+                item.remapped    = stored.remapped
                 pending.add(#move item)
                 fragStart = fragEnd + shyEat
             }
@@ -3055,12 +3088,12 @@ private impl HtmlLayout
         tail.textStart    += fit
         tail.textCount    -= fit
         tail.width        = .measure(styleIndex, .inlineText(ref tail))
-        tail.sourceStart  = tail.sourceStart + fit
+        tail.sourceStart  = Math.min(tail.sourceStart + fit, tail.sourceEnd)
         tail.continuation = true
 
         .boxes[box].items[index].textCount  = fit
         .boxes[box].items[index].width      = .measure(styleIndex, text[0 until fit])
-        .boxes[box].items[index].sourceEnd  = .boxes[box].items[index].sourceStart + fit
+        .boxes[box].items[index].sourceEnd  = tail.sourceStart
         .boxes[box].items[index].softHyphen = false
         .boxes[box].items.insertAt(index + 1, tail)
         return true

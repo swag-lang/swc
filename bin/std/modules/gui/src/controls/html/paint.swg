@@ -273,7 +273,8 @@ impl HtmlPainter
         discard .images.paintImage(.painter, source, fitted, .layout.deviceScale, HtmlPainter.withAlpha(style.background, alpha))
     }
 
-    // Draws one local CSS background image. Explicit raster repetition uses the intrinsic size.
+    // Draws the local CSS background picture over the border box, placed and sized against the
+    // padding box. The canvas of the page places it against the whole document instead.
     private mtd paintBackgroundImage(rect: Math.Rectangle, style: *const HtmlComputedStyle, alpha: f32, canvas = false)
     {
         if style.backgroundImage == HtmlNoNode or not .images or not .renderer
@@ -288,32 +289,116 @@ impl HtmlPainter
             return
         }
 
-        let tint = HtmlPainter.withAlpha(Color.fromArgb(Argb.White), alpha)
-        if style.backgroundRepeat != .None and not entry.isVector
+        var area = Math.Rectangle{rect.x + style.borderLeft.width, rect.y + style.borderTop.width,
+                                  rect.width - style.borderWidthX(), rect.height - style.borderWidthY()}
+        if canvas
         {
-            let origin = canvas ? Math.Point{.offsetX, -.scrollY} :
-                         Math.Point{rect.x + style.borderLeft.width, rect.y + style.borderTop.width}
-            var area = rect
-            if style.backgroundRepeat == .Horizontal
-            {
-                area.intersect({rect.x, origin.y, rect.width, entry.naturalSize.y})
-            }
-            else if style.backgroundRepeat == .Vertical
-            {
-                area.intersect({origin.x, rect.y, entry.naturalSize.x, rect.height})
-            }
+            area = {.offsetX, -.scrollY, .layout.viewport.x, Math.max(.layout.documentHeight, .layout.viewport.y)}
+        }
 
-            .images.paintRepeatedRaster(.painter, entry, area, origin, tint)
+        let size = .backgroundTile(style, entry.naturalSize, area)
+        if area.width <= 0 or area.height <= 0 or size.x <= 0 or size.y <= 0
+        {
             return
         }
 
-        let scale  = Math.min(rect.width / entry.naturalSize.x, rect.height / entry.naturalSize.y)
-        var fitted = rect
-        fitted.width  = entry.naturalSize.x * scale
-        fitted.height = entry.naturalSize.y * scale
-        fitted.x      = rect.x + (rect.width - fitted.width) * 0.5
-        fitted.y      = rect.y + (rect.height - fitted.height) * 0.5
-        discard .images.paintImage(.painter, source, fitted, .layout.deviceScale, tint)
+        let tile = Math.Rectangle{area.x + .backgroundOffset(style, style.backgroundX, area.width - size.x),
+                                  area.y + .backgroundOffset(style, style.backgroundY, area.height - size.y),
+                                  size.x, size.y}
+
+        let tint   = HtmlPainter.withAlpha(Color.fromArgb(Argb.White), alpha)
+        let across = style.backgroundRepeat == .Both or style.backgroundRepeat == .Horizontal
+        let down   = style.backgroundRepeat == .Both or style.backgroundRepeat == .Vertical
+        var frame  = rect
+        if not across
+        {
+            frame.intersect({tile.x, frame.y, tile.width, frame.height})
+        }
+
+        if not down
+        {
+            frame.intersect({frame.x, tile.y, frame.width, tile.height})
+        }
+
+        if frame.isEmpty()
+        {
+            return
+        }
+
+        // One copy that reaches every side of the box is a plain picture, tiled or not.
+        if frame.x >= tile.x and
+           frame.y >= tile.y and
+           frame.right() <= tile.right() and
+           frame.bottom() <= tile.bottom()
+        {
+            let clipped = frame.width < tile.width or frame.height < tile.height
+            if clipped
+            {
+                .painter.pushClippingRect(frame)
+            }
+
+            discard .images.paintEntry(.painter, entry, tile, .layout.deviceScale, tint)
+            if clipped
+            {
+                .painter.popClippingRect()
+            }
+
+            return
+        }
+
+        .images.paintRepeated(.painter, entry, frame, tile, .layout.deviceScale, tint)
+    }
+
+    // Returns where a background picture starts along one axis, given the room left beside it.
+    private mtd const backgroundOffset(style: *const HtmlComputedStyle, position: HtmlBackgroundOffset, room: f32)->f32
+    {
+        var context: HtmlLengthContext
+        context.fontSize       = style.fontSize
+        context.viewportWidth  = .layout.viewport.x
+        context.viewportHeight = .layout.viewport.y
+        context.hasBasis       = true
+        context.basis          = room
+        let distance = position.offset.resolve(.layout.pool, context)
+        return position.fromEnd ? room - distance : distance
+    }
+
+    // Returns the drawn size of one copy of a background picture. An axis left automatic follows
+    // the other one, so the picture keeps its proportions.
+    private mtd const backgroundTile(style: *const HtmlComputedStyle, natural: Math.Vector2, area: Math.Rectangle)->Math.Vector2
+    {
+        let scaleX = area.width / natural.x
+        let scaleY = area.height / natural.y
+        switch style.backgroundFit
+        {
+        case .Cover:
+            let scale = Math.max(scaleX, scaleY)
+            return {natural.x * scale, natural.y * scale}
+
+        case .Contain:
+            let scale = Math.min(scaleX, scaleY)
+            return {natural.x * scale, natural.y * scale}
+
+        case .Lengths:
+            break
+        }
+
+        let autoWidth  = style.backgroundWidth.isAuto()
+        let autoHeight = style.backgroundHeight.isAuto()
+        if autoWidth and autoHeight
+        {
+            return natural
+        }
+
+        var context: HtmlLengthContext
+        context.fontSize       = style.fontSize
+        context.viewportWidth  = .layout.viewport.x
+        context.viewportHeight = .layout.viewport.y
+        context.hasBasis       = true
+        context.basis          = area.width
+        let width = style.backgroundWidth.resolve(.layout.pool, context)
+        context.basis = area.height
+        let height = style.backgroundHeight.resolve(.layout.pool, context)
+        return {autoWidth ? height * natural.x / natural.y : width, autoHeight ? width * natural.y / natural.x : height}
     }
 
     // Draws only the shadow ink outside the caster, including when its background is transparent.
@@ -394,12 +479,20 @@ impl HtmlPainter
 
         if not skipBackground
         {
-            .paintBackgroundImage(rect, style, alpha)
-        }
+            if not style.gradientBehind
+            {
+                .paintBackgroundImage(rect, style, alpha)
+            }
 
-        if style.gradient != HtmlNoNode and not skipBackground
-        {
-            .paintGradient(rect, style, alpha, tl)
+            if style.gradient != HtmlNoNode
+            {
+                .paintGradient(rect, style, alpha, tl)
+            }
+
+            if style.gradientBehind
+            {
+                .paintBackgroundImage(rect, style, alpha)
+            }
         }
 
         // One stroke can trace a rounded ring only while the four sides agree on what to draw.
@@ -1311,8 +1404,7 @@ impl HtmlPainter
         result.left  = x
         result.width = item.width
 
-        let sourceLength = item.sourceEnd - item.sourceStart
-        if sourceLength == item.textCount and sourceLength
+        if item.mapsSource()
         {
             let text  = .layout.inlineText(item)
             let start = Math.max(rangeStart, item.sourceStart) - item.sourceStart
@@ -2470,8 +2562,7 @@ impl HtmlPainter
     // boundary the midpoint rule selects.
     private mtd offsetAtRun(item: *const HtmlInlineItem, localX: f32)->u64
     {
-        let sourceLength = item.sourceEnd - item.sourceStart
-        if sourceLength != item.textCount or not sourceLength
+        if not item.mapsSource()
         {
             return localX < item.width * 0.5 ? item.sourceStart : item.sourceEnd
         }
@@ -2551,9 +2642,8 @@ impl HtmlPainter
                 }
             }
 
-            let sourceLength = item.sourceEnd - item.sourceStart
-            let text         = .layout.inlineText(item)
-            if sourceLength == item.textCount and sourceLength
+            let text = .layout.inlineText(item)
+            if item.mapsSource()
             {
                 let start = Math.max(range.start, item.sourceStart) - item.sourceStart
                 let end   = Math.min(range.end, item.sourceEnd) - item.sourceStart

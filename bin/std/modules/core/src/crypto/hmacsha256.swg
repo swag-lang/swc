@@ -13,48 +13,6 @@ struct HmacSha256
     initialized: bool
 }
 
-#[Swag.Inline]
-internal func writeSha2Digest!{Words: u64}(digest: [*] const u32, output: [*] u8)
-{
-    let destination = cast([*] u32, output)
-    Math.Simd.store(destination, Math.nativeToBigEndian(Math.Simd.load(digest)))
-    #static if Words == 8
-    {
-        Math.Simd.store(destination + 4, Math.nativeToBigEndian(Math.Simd.load(digest + 4)))
-    }
-    else
-    {
-        for index in 4 until Words
-        {
-            destination[index] = Math.nativeToBigEndian(digest[index])
-        }
-    }
-}
-
-#[Swag.Inline]
-internal func sha2DigestBytes!{Words: u64}(digest: [Words] u32)->[Words * #sizeof(u32)] u8
-{
-    var result: #returntype
-    writeSha2Digest!{Words}(digest.buffer, result.buffer)
-    return result
-}
-
-// Hashes `data` with SHA-256 and returns the digest in network order.
-#[Swag.Inline]
-internal func sha256Bytes(data: [..] const u8)->[32] u8 => sha2DigestBytes!{8}(Hash.Sha256.compute(data))
-
-#[Swag.Inline]
-internal func xorSha2HmacPad!{Mask: u8}(pad: [*] u8)
-{
-    let mask = Math.Simd.splat(Mask)
-    const Width = #sizeof(Math.Simd.U8x16)
-    for group in 64 / Width
-    {
-        let block = pad + group * Width
-        Math.Simd.store(block, Math.Simd.load(block) ^ mask)
-    }
-}
-
 impl HmacSha256
 {
     // Creates an initialized HMAC-SHA-256 sequence for `key`.
@@ -73,30 +31,7 @@ impl HmacSha256
             .clear()
         }
 
-        var pad: [64] u8
-        if key.count > 64
-        {
-            var hashed = sha256Bytes(key)
-            Swag.memcpy(ref pad[0], ref hashed[0], #sizeof(hashed))
-            secureClear(hashed)
-        }
-        else if key.count
-        {
-            Swag.memcpy(ref pad[0], key.buffer, key.count)
-        }
-
-        .inner.reset()
-        xorSha2HmacPad!{0x36}(pad.buffer)
-        .inner.update(pad)
-
-        .outer.reset()
-
-        // Convert the inner pad into the outer pad in the same buffer.
-        xorSha2HmacPad!{0x36 ^ 0x5C}(pad.buffer)
-        .outer.update(pad)
-        .initialized = true
-
-        secureClear(pad)
+        keySha2Hmac!{#typeof(deref me), Hash.ShaBlockSize}(me, key)
     }
 
     // Includes `data` in the running authentication code.
@@ -115,7 +50,7 @@ impl HmacSha256
         let innerDigest = .inner.finishHmacInner()
         let outerDigest = .outer.finishHmacOuter!{8}(innerDigest)
         var result: #returntype
-        writeSha2Digest!{8}(outerDigest, result.buffer)
+        writeSha2Digest!{u32, 8}(outerDigest, result.buffer)
         .clear()
         return result
     }

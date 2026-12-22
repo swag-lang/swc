@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Backend/Micro/MicroBuilder.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/Passes/Pass.InstructionCombine.Internal.h"
@@ -163,10 +164,7 @@ namespace InstructionCombine
                 if (!ctx.claimAll({loadRef}))
                     return Forward::None;
 
-                MicroInstrOperand moveOps[3];
-                moveOps[0].reg    = dst;
-                moveOps[1].reg    = e.src;
-                moveOps[2].opBits = shift ? copyBits : (bits == MicroOpBits::B32 ? MicroOpBits::B32 : copyBits);
+                const auto moveOps = MicroOperands::regReg(dst, e.src, shift ? copyBits : (bits == MicroOpBits::B32 ? MicroOpBits::B32 : copyBits));
                 if (!shift)
                 {
                     ctx.emitRewrite(loadRef, MicroInstrOpcode::LoadRegReg, moveOps);
@@ -175,11 +173,7 @@ namespace InstructionCombine
 
                 if (dst != e.src)
                     ctx.emitInsertBefore(loadRef, MicroInstrOpcode::LoadRegReg, moveOps);
-                MicroInstrOperand shiftOps[4];
-                shiftOps[0].reg      = dst;
-                shiftOps[1].opBits   = copyBits;
-                shiftOps[2].microOp  = MicroOp::ShiftRight;
-                shiftOps[3].valueU64 = shift;
+                const auto shiftOps = MicroOperands::regOpImm(dst, copyBits, MicroOp::ShiftRight, shift);
                 ctx.emitRewrite(loadRef, MicroInstrOpcode::OpBinaryRegImm, shiftOps);
                 return Forward::Copied;
             }
@@ -218,10 +212,7 @@ namespace InstructionCombine
                     return Forward::Erased;
                 }
 
-                MicroInstrOperand moveOps[3];
-                moveOps[0].reg    = dst;
-                moveOps[1].reg    = e.src;
-                moveOps[2].opBits = bits;
+                const auto moveOps = MicroOperands::regReg(dst, e.src, bits);
                 ctx.emitRewrite(loadRef, MicroInstrOpcode::LoadRegReg, moveOps);
                 return Forward::Copied;
             }
@@ -323,11 +314,7 @@ namespace InstructionCombine
             const uint32_t bytes  = getNumBytes(laneBits);
             for (uint32_t lane = laneCount; lane-- > 0;)
             {
-                MicroInstrOperand laneOps[4];
-                laneOps[0].reg      = dstBase;
-                laneOps[1].reg      = lanes[lane]->src;
-                laneOps[2].opBits   = laneBits;
-                laneOps[3].valueU64 = dstOff + static_cast<uint64_t>(lane) * bytes;
+                const auto laneOps = MicroOperands::regMem(dstBase, lanes[lane]->src, laneBits, dstOff + static_cast<uint64_t>(lane) * bytes);
                 if (lane)
                     ctx.emitInsertBefore(storeRef, MicroInstrOpcode::LoadMemReg, laneOps);
                 else
@@ -826,10 +813,7 @@ namespace InstructionCombine
                     return false;
                 if (!ctx.claimAll({ref}))
                     return false;
-                MicroInstrOperand copyOps[3];
-                copyOps[0].reg    = dst;
-                copyOps[1].reg    = value;
-                copyOps[2].opBits = MicroOpBits::B32;
+                const auto copyOps = MicroOperands::regReg(dst, value, MicroOpBits::B32);
                 ctx.emitRewrite(ref, MicroInstrOpcode::LoadRegReg, copyOps);
                 return true;
             }

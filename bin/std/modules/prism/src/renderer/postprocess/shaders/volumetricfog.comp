@@ -60,6 +60,8 @@ float fogColumnReach(uint tiles, ivec2 first, ivec2 last)
 // Returns the view-space ray toward texture coordinates `uv`, of unit depth.
 vec3 fogViewRay(ScreenView view, vec2 uv)
 {
+    if (isOrthographic(view))
+        return vec3(0.0, 0.0, -1.0);
     return vec3((uv * 2.0 - 1.0) / view.projection.xy, -1.0);
 }
 
@@ -472,7 +474,7 @@ float cascadeVisibility(ScreenView view, FogLight light, vec3 position, float de
 // depth over the rows of the grid.
 float virtualCellLevel(ScreenView view, uint record, float depth)
 {
-    float cell = depth * 2.0 / (abs(view.projection.y) * float(gridSize().y));
+    float cell = viewSpread(view, depth) * 2.0 / (abs(view.projection.y) * float(gridSize().y));
     return lightVirtualLevelOf(record, cell);
 }
 
@@ -573,7 +575,7 @@ uint lightCluster(ScreenView view, vec3 inView)
     float depth = max(-inView.z, 1e-6);
     vec4  scale = uintBitsToFloat(lightTexel(1u));
     uvec4 counts = lightTexel(2u);
-    vec2  ndc = inView.xy / depth * abs(view.projection.xy);
+    vec2  ndc = inView.xy / viewSpread(view, depth) * abs(view.projection.xy);
     vec2  tile = clamp(floor((ndc * 0.5 + 0.5) * vec2(counts.xy)), vec2(0.0), vec2(counts.xy) - 1.0);
     float slice = clamp(floor(log(depth) * scale.z + scale.w), 0.0, float(counts.z) - 1.0);
     return uint(tile.x) + uint(tile.y) * counts.x + uint(slice) * counts.x * counts.y;
@@ -669,8 +671,11 @@ vec3 ambientLight(vec4 probes)
 // Returns the world position of slice coordinate `s` seen at cell coordinates `p` of the grid.
 vec3 cellPosition(ScreenView view, vec2 p, float s, float near, float far)
 {
-    vec3 viewRay = fogViewRay(view, p / vec2(gridSize()));
+    vec2 uv = p / vec2(gridSize());
+    vec3 viewRay = fogViewRay(view, uv);
     float depth = fogSliceDepth(s, float(fogSlices()), near, far);
+    if (isOrthographic(view))
+        return (view.inverseView * vec4((uv * 2.0 - 1.0) / view.projection.xy, -depth, 1.0)).xyz;
     return (view.inverseView * vec4(viewRay * depth, 1.0)).xyz;
 }
 
@@ -760,7 +765,7 @@ void main()
         ? texelFetch(prismTextures3D[nonuniformEXT(pc.volumes)], ivec3(cell), 0).x
         : extinctionAt(position);
 #endif
-    vec3 ray = normalize(position - view.camera.xyz);
+    vec3 ray = normalize(-towardCamera(view, position));
 
     // A cell whose medium is too thin to show, such as one high above the fog layer, needs no light.
     float thickness = fogSliceDepth(float(cell.z + 1u), float(fogSlices()), near, far) - fogSliceDepth(float(cell.z), float(fogSlices()), near, far);
@@ -796,11 +801,12 @@ void main()
         vec3 center = cellPosition(view, vec2(cell.xy) + 0.5, float(cell.z) + 0.5, near, far);
         vec4 clip = view.previousViewProjection * vec4(center, 1.0);
         vec2 bounds = uintBitsToFloat(view.samplers.zw);
-        if (clip.w >= bounds.x && clip.w < bounds.y && all(lessThanEqual(abs(clip.xy), vec2(clip.w))))
+        float then = previousClipDepth(view, clip);
+        if (then >= bounds.x && then < bounds.y && all(lessThanEqual(abs(clip.xy), vec2(clip.w))))
         {
             vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
             float slices = float(fogSlices());
-            float previous = fogSliceOf(clip.w, slices, bounds.x, bounds.y) / slices;
+            float previous = fogSliceOf(then, slices, bounds.x, bounds.y) / slices;
             // Do not interpolate the negative sentinel with lit neighbors.
             // Reconstruct trilinear weights using only valid taps.
             ivec3 last = textureSize(prismTexture3D(pc.history, view.samplers.y), 0) - 1;
@@ -923,7 +929,7 @@ void main()
         float end = surface < 1.0 ? depth * stretch : pc.extra.w;
         if (end > start)
         {
-            vec3 origin = view.camera.xyz + ray * start;
+            vec3 origin = isOrthographic(view) ? worldFromLinearDepth(view, uv + 0.5 * view.jitter.xy, pc.far) : view.camera.xyz + ray * start;
             vec4 extended = extendFog(vec4(light, transmittance), origin, ray, end - start, pc.far,
                                       pc.medium, pc.extra, pc.extraRadiance.rgb, pc.ambient, pc.lights, view.samplers.y);
             light = extended.rgb;

@@ -22,7 +22,8 @@ struct ExplorerListingLoad
 
 impl ExplorerListingLoad
 {
-    mtd start(path, folder: string, sortColumn: u32, descending: bool, owner: *Wnd, pool: maybe *Viewers.Archive.PreviewPool = null)
+    // `plugins` lets the worker read what each name says of its file, which the page needs of every row.
+    mtd start(path, folder: string, sortColumn: u32, descending: bool, owner: *Wnd, pool: maybe *Viewers.Archive.PreviewPool = null, plugins: maybe *const ViewerPluginRegistry = null)
     {
         let replaceWatch = .restartWatch or .path != path or not .watcher.isOpen()
         .path         = path
@@ -32,7 +33,7 @@ impl ExplorerListingLoad
         .restartWatch = false
         .error.clear()
         let operation = me
-        .submit(func|operation, replaceWatch, pool|()
+        .submit(func|operation, replaceWatch, pool, plugins|()
         {
             let storeRoot = catch findFileStoreRoot(operation.path) orelse ""
 
@@ -71,6 +72,14 @@ impl ExplorerListingLoad
                 if operation.result.isArchive
                 {
                     operation.result.entries = operation.result.children(operation.folder)
+                }
+
+                if plugins
+                {
+                    for ref entry in operation.result.entries where not entry.directory
+                    {
+                        discard entry.readName(plugins)
+                    }
                 }
 
                 operation.sortEntries()

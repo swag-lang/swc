@@ -40,6 +40,15 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(test_batches.test_files(self.root, windows=False),
                          ['src/a.swg', 'src/f.linux.swg', 'tests/cases/functional/b.swg'])
 
+    def test_only_files_that_hold_goldens_are_selected_for_goldens(self):
+        self.write('tests/a.swg')
+        self.write('tests/b.swg', '#[Swag.TestTag("golden")]\n#test\n{\n}\n')
+        self.assertEqual(test_batches.test_files(self.root, windows=True, goldens=True), ['tests/b.swg'])
+
+    def test_goldens_refuse_the_devmode_configuration(self):
+        with self.assertRaises(ValueError):
+            test_batches.main(['--goldens', '-bc', 'devmode'])
+
     def test_batches_cover_every_file_and_never_repeat_a_base_name(self):
         files = [f'{folder}/{index}.swg' for index in range(20) for folder in ('x', 'y')]
         result = test_batches.batches(files, 1)

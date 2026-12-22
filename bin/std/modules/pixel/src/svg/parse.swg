@@ -1450,25 +1450,8 @@ private func appendNormalizedText(value: string, result: *String, pendingSpace: 
 
 // Colors ///////////////////////////////////////////////////////////////////////
 
-private func hexNibble(c: u8)->u8
-{
-    if c >= '0' and c <= '9'
-    {
-        return c - '0'
-    }
-
-    if c >= 'a' and c <= 'f'
-    {
-        return c - 'a' + 10
-    }
-
-    if c >= 'A' and c <= 'F'
-    {
-        return c - 'A' + 10
-    }
-
-    return 0
-}
+// An invalid digit counts as zero.
+private func hexNibble(c: u8)->u8 => Latin1.isHexDigit(c) ? Latin1.hexValue(c) : 0
 
 private func scanCssComponent(value: string, pos: *u64, scale: f32)->f32
 {

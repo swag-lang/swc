@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Backend/Micro/Passes/Pass.StackAdjustNormalize.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroStorage.h"
 #include "Support/Core/PointerSet.h"
@@ -333,11 +334,7 @@ namespace
 
             // Keep the frame base a single definition. A compensating add would
             // invalidate the sanitizer's local extents and clobber live flags.
-            MicroInstrOperand addressOps[4];
-            addressOps[0].reg      = copiedStackReg;
-            addressOps[1].reg      = conv.stackPointer;
-            addressOps[2].opBits   = MicroOpBits::B64;
-            addressOps[3].valueU64 = delta;
+            const auto  addressOps = MicroOperands::regMem(copiedStackReg, conv.stackPointer, MicroOpBits::B64, delta);
             MicroInstr* rewritten  = context.instructions->ptr(entry.instRef);
             rewritten->op          = MicroInstrOpcode::LoadAddrRegMem;
             rewritten->opsRef      = context.operands->append(addressOps);
@@ -388,11 +385,7 @@ Result MicroStackAdjustNormalizePass::run(MicroPassContext& context)
     if (beginIt == endIt)
         return Result::Continue;
 
-    MicroInstrOperand stackAdjustOps[4];
-    stackAdjustOps[0].reg      = conv.stackPointer;
-    stackAdjustOps[1].opBits   = MicroOpBits::B64;
-    stackAdjustOps[2].microOp  = MicroOp::Subtract;
-    stackAdjustOps[3].valueU64 = analysisResult.frameSize;
+    auto stackAdjustOps = MicroOperands::regOpImm(conv.stackPointer, MicroOpBits::B64, MicroOp::Subtract, analysisResult.frameSize);
     context.instructions->insertSyntheticBefore(*context.operands, beginIt.current, MicroInstrOpcode::OpBinaryRegImm, stackAdjustOps);
 
     stackAdjustOps[2].microOp = MicroOp::Add;

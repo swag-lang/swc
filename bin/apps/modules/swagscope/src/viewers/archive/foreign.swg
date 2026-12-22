@@ -3,14 +3,10 @@
 
 using Core
 
-private const ForeignContainerSevenZip = 1_u8
-private const ForeignContainerRar      = 2_u8
-private const ForeignContainerCab      = 3_u8
-private const ForeignContainerIso      = 4_u8
-private const ForeignHeaderLimit       = 64_u64 * 1024 * 1024
-private const IsoBlock                 = 2048_u64
-private const IsoDepthLimit            = 64_u32
-private const UnsupportedMethod        = 0xFF_u16
+private const ForeignHeaderLimit = 64_u64 * 1024 * 1024
+private const IsoBlock           = 2048_u64
+private const IsoDepthLimit      = 64_u32
+private const UnsupportedMethod  = 0xFF_u16
 
 private const RarSplit    = 2_u16
 private const RarSolid    = 4_u16
@@ -22,7 +18,7 @@ func foreignCompression(member: *const ZipEntry, compact: bool)->String
     let strings = appStrings()
     switch member.container
     {
-    case 1:
+    case .SevenZip:
         switch member.method
         {
         case 0:  return String.from(compact ? texts().ui_StoredShort : strings.explore_Stored)
@@ -40,7 +36,7 @@ func foreignCompression(member: *const ZipEntry, compact: bool)->String
         default: return String.from("7z")
         }
 
-    case 2:
+    case .Rar:
         if member.method == 0
         {
             return String.from(compact ? texts().ui_StoredShort : strings.explore_Stored)
@@ -48,7 +44,7 @@ func foreignCompression(member: *const ZipEntry, compact: bool)->String
 
         return String.from("RAR")
 
-    case 3:
+    case .Cab:
         switch member.method
         {
         case 0:  return String.from(compact ? texts().ui_StoredShort : strings.explore_Stored)
@@ -321,7 +317,7 @@ impl Zip
         return result
     }
 
-    private func foreignEntry(path: String, container: u8, version: File.Version)->ZipEntry
+    private func foreignEntry(path: String, container: MemberContainer, version: File.Version)->ZipEntry
     {
         var entry: ZipEntry
         entry.path          = path
@@ -395,10 +391,10 @@ impl Zip
     {
         if entry.uncompressedSize > PreviewLimit
         {
-            fail Errors.UnsupportedFormatError{entry.container == ForeignContainerRar ? texts().err_RarTooLarge : texts().err_EntryTooLarge}
+            fail Errors.UnsupportedFormatError{entry.container == MemberContainer.Rar ? texts().err_RarTooLarge : texts().err_EntryTooLarge}
         }
 
-        if entry.container == ForeignContainerRar
+        if entry.container == MemberContainer.Rar
         {
             if entry.flags & FlagEncrypted
             {
@@ -432,13 +428,13 @@ impl Zip
         var result: #returntype
         switch entry.container
         {
-        case 1:
+        case .SevenZip:
             result = #move try readSevenZipMember(ref file, entry, sourceRange)
 
-        case 3:
+        case .Cab:
             result = #move try readCabMember(ref file, entry)
 
-        case ForeignContainerRar:
+        case .Rar:
             result = #move try readRarMember(ref file, entry, sourceRange)
 
         default:
@@ -552,7 +548,7 @@ impl Zip
                 fail Errors.InvalidFormatError{texts().err_ForeignHeader}
             }
 
-            var entry = foreignEntry(cleanPath(name.toString()), 5, version)
+            var entry = foreignEntry(cleanPath(name.toString()), MemberContainer.Cpio, version)
             let kind  = mode & 0xF000
             entry.unixMode      = cast(u16, mode & 0xFFFF)
             entry.unixModeKnown = true
@@ -789,7 +785,7 @@ impl Zip
                 }
 
                 path += shown.toString()
-                var entry  = foreignEntry(cleanPath(path.toString()), ForeignContainerIso, version)
+                var entry  = foreignEntry(cleanPath(path.toString()), MemberContainer.Iso, version)
                 let extent = cast(u64, try readU32(data, at + 2))
                 let size   = cast(u64, try readU32(data, at + 10))
                 entry.isDirectory = (data[at + 25] & 2) != 0
@@ -899,7 +895,7 @@ impl Zip
                 fail Errors.InvalidFormatError{texts().err_ForeignHeader}
             }
 
-            var entry = foreignEntry(cleanPath(text(rest.toSlice()[cursor + 16 until end], (attrs & 0x80) != 0).toString()), ForeignContainerCab, version)
+            var entry = foreignEntry(cleanPath(text(rest.toSlice()[cursor + 16 until end], (attrs & 0x80) != 0).toString()), MemberContainer.Cab, version)
             entry.uncompressedSize = size
             entry.dataOffset       = offset
             entry.localOffset      = folder
@@ -1205,7 +1201,7 @@ impl Zip
                         fail Errors.InvalidFormatError{texts().err_ForeignHeader}
                     }
 
-                    var entry = foreignEntry(cleanPath(text(view[cursor until cursor + length], true).toString()), ForeignContainerRar, version)
+                    var entry = foreignEntry(cleanPath(text(view[cursor until cursor + length], true).toString()), MemberContainer.Rar, version)
                     entry.isDirectory      = (fileFlags & 1) != 0
                     entry.uncompressedSize = entry.isDirectory ? 0 : unpacked
                     entry.compressedSize   = packed
@@ -1318,7 +1314,7 @@ impl Zip
                         }
                     }
 
-                    var entry = foreignEntry(cleanPath(text(name, true).toString()), ForeignContainerRar, version)
+                    var entry = foreignEntry(cleanPath(text(name, true).toString()), MemberContainer.Rar, version)
                     entry.isDirectory      = (flags & 0xE0) == 0xE0
                     entry.uncompressedSize = entry.isDirectory ? 0 : unpacked | ((flags & 0x100) != 0 ? high : 0)
                     entry.compressedSize   = packed
@@ -2038,7 +2034,7 @@ impl Zip
         var archive = try openSevenZip(file, fileSize)
         for item, index in archive.files
         {
-            var entry = foreignEntry(cleanPath(item.name.toString()), ForeignContainerSevenZip, version)
+            var entry = foreignEntry(cleanPath(item.name.toString()), MemberContainer.SevenZip, version)
             entry.isDirectory      = item.isDir
             entry.uncompressedSize = item.isDir ? 0 : item.size
             entry.dataOffset       = index

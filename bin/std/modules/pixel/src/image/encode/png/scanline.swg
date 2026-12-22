@@ -162,22 +162,30 @@ impl Encoder
     mtd finishIDat(deferHeader: bool) fail
     {
         var zlib: Compress.ZLib
-        let cmp = try zlib.compress(.bufferToCompress.toSlice(), .userOptions.compressionLevel)
+        var packed    = #move try zlib.compressParallelChunks(.bufferToCompress.toSlice(), .userOptions.compressionLevel)
+        let byteCount = packed.byteCount()
 
         if deferHeader
         {
             // Signature, 13-byte IHDR, and the framing of IHDR, IDAT, and IEND.
             const PngOverhead = #sizeof(PngSignature) + 13 + 3 * 12
-            if cmp.count <= MaxPngChunkLength
+            if byteCount <= MaxPngChunkLength
             {
-                .stream!.grow(cmp.count + PngOverhead)
+                .stream!.grow(byteCount + PngOverhead)
             }
 
             try .writeChunksBeforeIDat()
         }
 
-        .writePtr = try .writeHeader(TypeIDat, cmp.count)
-        Memory.copy(.writePtr, cmp.storage(), cmp.count)
+        .writePtr = try .writeHeader(TypeIDat, byteCount)
+        var target = .writePtr
+        for index in packed.count()
+        {
+            let part = #move packed.movePart(index)
+            Memory.copy(target, part.storage(), part.count)
+            target += part.count
+        }
+
         .bufferToCompress.count = 0
 
         .finishChunk()

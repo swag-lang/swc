@@ -2613,21 +2613,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   promptly without reacting to isolated dark samples.
 - Related: std.prism.gi.023, std.prism.gi.044
 
-### std.prism.gi.103 — Include decoded pixel format in the renderer's environment identity
-
-- Evidence: the renderer's in-memory environment key uses raw
-  bytes, dimensions and bake options. RGBA8 and BGRA8 images
-  with the same bytes and dimensions can decode to different
-  skies but reach the same cached environment and probe content
-  identity. The baker's disk key already includes pixel format.
-- Next: set two constant panoramas with identical bytes and
-  distinct channel order on the same renderer. Derive reuse
-  and probe invalidation from the same decoded-input identity
-  the baker uses, including a consecutive identical-input control.
-- Done when: the second panorama switches the sky color and
-  restarts probe lighting while the control reuses its bake.
-- Related: std.prism.gi.030, std.prism.gi.037
-
 ### std.prism.gi.104 — Sample thin receivers across reduced ReSTIR grid phases
 
 - Evidence: a grid at half width and height selects the same
@@ -2659,23 +2644,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   to what fits, including with another view's banks resident.
 - Related: std.prism.gi.023, std.prism.gi.045
 
-### std.prism.gi.106 — Keep glossy-glass history for stationary emissive targets
-
-- Evidence: glossy glass builds reprojection data only when
-  the reflected instance's combined light and pose word is
-  zero. Its upper bits store the emitter's table index,
-  so a stationary, undeformed emissive target can produce
-  no valid history key and miss the guided spatial filter.
-- Next: compare a stationary emissive panel and a stationary
-  unlit panel of matching radiance through the same rough
-  glass. Use the deformation flag alone when deciding
-  whether target reprojection can use its geometry and retain
-  a deforming-target control.
-- Done when: the static emitter accumulates and filters like
-  other stationary targets and the deformation control still
-  rejects invalid history.
-- Related: std.prism.gi.006, std.prism.gi.024
-
 ### std.prism.gi.107 — Validate transmitted targets in glossy-glass history
 
 - Evidence: a reflected blend film supplies the history
@@ -2690,7 +2658,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   contribution as well as the film.
 - Done when: reflected movement discards stale transmitted
   light while stable layers retain compatible history.
-- Related: std.prism.gi.024, std.prism.gi.106
+- Related: std.prism.gi.024
 
 ### std.prism.gi.108 — Keep directional gather capacity for distinct faces in one cell
 
@@ -2724,22 +2692,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   comparable latency to the bright transition and the
   static control retains normal denoising.
 - Related: std.prism.gi.006, std.prism.gi.024
-
-### std.prism.gi.110 — Reproject glossy-glass history when its full grid changes size
-
-- Evidence: glass history keeps the previous crop and checks
-  its bounds, but reprojection combines only the crop origins
-  and a motion vector in current grid units. Changing reflection
-  resolution at a fixed 1920 × 1080 viewport can replace a
-  960 × 540 grid with 853 × 480. The old history then interprets
-  the new center coordinates without scaling them.
-- Next: keep a named camera fixed on a broad glossy pane with
-  an asymmetric reflected pattern and change only reflection
-  resolution. Convert through the previous grid's coordinates
-  or invalidate only on a full grid change.
-- Done when: the resolution edit cannot import shifted light
-  from the old grid and crop-only changes still reuse overlap.
-- Related: std.prism.gi.006, std.prism.gi.107
 
 ### std.prism.gi.111 — Carry colored sky transmission into smooth probe reflections
 
@@ -2865,87 +2817,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   in one cell and nearby samples on each sheet still reuse it.
 - Related: std.prism.gi.034, std.prism.gi.099
 
-### std.prism.gi.122 — Preserve exact probe lighting edit counters on the GPU
-
-- Evidence: the lighting frame is converted from an integer
-  to float before upload. An edit at frame 16,777,217 becomes
-  16,777,216. The schedule clears cached probes outside the
-  active grid only when the current frame equals the edit,
-  so it can miss that invalidation altogether.
-- Next: seed the counter at the float precision boundary,
-  leave a cached probe outside the grid and edit only the sun.
-  Preserve the integer frame across the shader interface and
-  check the neighboring counter values and wrap.
-- Done when: returning to a cached volume after such an edit
-  cannot use probes with the old lighting, and the sheet and
-  gather histories observe the same edit.
-- Related: std.prism.gi.030, std.prism.gi.033
-
-### std.prism.gi.123 — Trace punctual shadows to the light in reflections and final gather
-
-- Evidence: the final gather and traced reflection shaders
-  shorten punctual shadow rays by 0.1 percent and keep the
-  direction from the unshifted receiver. At 20 meters the ray
-  can miss a blocker one centimeter in front of a point light.
-- Next: compare a blocker immediately before and immediately
-  after the light in the final gather, opaque world reflections
-  and glass reflections. Recompute the finite segment from
-  its biased origin, as the probe path does.
-- Done when: every secondary path sees the near blocker before
-  the light, ignores the one behind it and preserves the
-  directional-light result.
-- Related: std.prism.gi.037
-
-### std.prism.gi.124 — Make shared ray proxy detail independent of view order
-
-- Evidence: scene upload computes auto spacing for each traced
-  view as it walks the view settings. The scene bounds are
-  populated only when the first GI-enabled view is reached.
-  A reflection-only view preceding it therefore uses the
-  one-unit empty-bounds default when contributing its error
-  limit to the shared proxy.
-- Next: upload a compact scene that fits at spacing 0.1 with
-  two views, one with traced reflections and proxy error 0.1,
-  the other with probes and proxy error 0.5. Reverse their
-  order and compare cuts between error limits 0.01 and 0.05.
-  Resolve scene bounds before aggregating proxy requirements.
-- Done when: permuting equivalent view settings preserves the
-  selected proxy, its ray hits and its storage requirements.
-- Related: std.prism.gi.037
-
-### std.prism.gi.125 — Discard final gather surface cells when replacing a scene
-
-- Evidence: replacing a scene keeps the surface cache buffer
-  on a named view while resetting its image histories. The
-  cache can serve a matching world position and normal once
-  the new scene has valid previous depth. A surface skipped on
-  the first new frame can reuse old irradiance before a refresh
-  checks its lighting stamps.
-- Next: settle a named view with a red-lit receiver, replace
-  the scene with a blue-lit receiver at the same position,
-  draw one frame away from it and reveal it. Clear or tag the
-  surface cache at scene replacement and check the first hit.
-- Done when: a reused view cannot return incident light from
-  its previous scene, and frames within one scene still reuse
-  valid cells.
-- Related: std.prism.gi.034, std.prism.gi.121
-
-### std.prism.gi.126 — Date traced reflection history when its probe input changes
-
-- Evidence: changing the GI setting replaces the probe term
-  of traced reflection lighting with its alternate input
-  while the reflection history keeps the same name and
-  previous depth. The lighting age includes scene lights, sun
-  and environment, so a mode switch can retain old reflected
-  indirect light even with all those inputs unchanged.
-- Next: settle a static rough reflection of an indirectly
-  lit wall under a black environment, then turn probes off
-  and back on without changing the trace settings. Compare
-  raw reflection light with the denoised result.
-- Done when: history responds promptly on both transitions
-  and settled frames in the same mode keep their accumulation.
-- Related: std.prism.gi.034, std.prism.gi.114
-
 ### std.prism.gi.127 — Keep zero-coverage emissive triangles out of light proposals
 
 - Evidence: the proposal table scores emissive triangles
@@ -2992,7 +2863,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: motion follows the sampled reflection without
   sliding along a stationary pane, and matching history
   still accumulates for both smooth and glossy finishes.
-- Related: std.prism.gi.106, std.prism.gi.110
 
 ### std.prism.gi.130 — Age screen reflection history when a hit gains a streamed texture
 
@@ -3011,7 +2881,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: the affected reflection follows the new source
   as it reaches the reflection input, while unrelated glossy
   history keeps accumulating.
-- Related: std.prism.gi.109, std.prism.gi.126
+- Related: std.prism.gi.109
 
 ### std.prism.gi.131 — Measure probe focus from the geometry snapshot used for tracing
 
@@ -3026,7 +2896,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   focus hit with the geometry published for that frame.
 - Done when: focus and tracing agree during the transfer and
   the new geometry affects focus once it is published.
-- Related: std.prism.gi.050, std.prism.gi.124
+- Related: std.prism.gi.050
 
 ### std.prism.gi.132 — Preserve transparent metal visibility when emissive geometry is present
 
@@ -3057,7 +2927,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   the raw and filtered signals with a proxy outside the lobe.
 - Done when: the history responds to a changed traced target
   and still accumulates on reflectors unaffected by the upload.
-- Related: std.prism.gi.126, std.prism.gi.130
+- Related: std.prism.gi.130
 
 ### std.prism.gi.135 — Evaluate clearcoat occlusion for the coat's own lobe
 
@@ -3112,7 +2982,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   receiver identity and disocclusion tests.
 - Done when: valid history survives a size change and newly
   exposed or incompatible receivers still start from current data.
-- Related: std.prism.gi.110, std.prism.shaders.079
+- Related: std.prism.shaders.079
 
 ### std.prism.gi.139 — Use the reconstructed hit when composing traced and screen reflections
 
@@ -3130,21 +3000,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   an incompatible screen result.
 - Related: std.prism.gi.133, std.prism.gi.138
 
-### std.prism.gi.140 — Use the previous focal length when filtering previous lit color
-
-- Evidence: SSR and SSGI reproject hits into the previous lit image
-  and read its height, but derive the lookup footprint from the
-  current projection. When history survives a field-of-view edit
-  from 60 to 30 degrees, the focal length alone adds about 1.1 mip
-  levels of blur to those historical samples.
-- Next: change only the field of view of a stationary camera and
-  measure the raw resolve of a reflected high-frequency pattern.
-  Use the previous projection for the historical lookup and include
-  a resolution-only change as a control.
-- Done when: prior color is filtered in the projection that wrote
-  it and the same footprint rule works for SSR and diffuse resolve.
-- Related: std.prism.gi.130, std.prism.gi.138
-
 ### std.prism.gi.141 — Refresh glossy glass reflection history after a lighting edit
 
 - Evidence: glossy glass history is gated by temporal continuity,
@@ -3156,21 +3011,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   history. Pass the effective lighting edit to the glass resolve.
 - Done when: glass follows the new illumination promptly while
   unchanged illumination retains temporal convergence.
-- Related: std.prism.gi.126, std.prism.gi.129
-
-### std.prism.gi.142 — Include the effective headlight in the opaque reflection edit age
-
-- Evidence: with no scene lights, raster shading and world rays use
-  the configured headlight. The opaque reflection edit age tracks
-  world lights, sky and sun but omits the fallback headlight.
-  Its intensity can change without reducing history confidence.
-- Next: settle a broad reflection of a panel lit only by the
-  headlight, then reduce the headlight
-  intensity. Check both traced reflections and SSR after the new
-  lit image arrives. Include a scene light that disables the fallback.
-- Done when: a change to the effective headlight shortens history
-  in both paths and changing an inactive headlight leaves it intact.
-- Related: std.prism.gi.126, std.prism.gi.141
+- Related: std.prism.gi.129
 
 ### std.prism.gi.143 — Reduce transparent metal reflection history when the view changes
 
@@ -3187,35 +3028,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   diffuse visibility keeps valid receiver-space history.
 - Related: std.prism.gi.132, std.prism.gi.138
 
-### std.prism.gi.144 — Refresh opaque traced reflections after changing their ray reach
-
-- Evidence: lowering the reflection trace distance changes the
-  raw hits, but the history remains compatible at the same size
-  and depth. A stationary broad lobe can keep showing an old
-  target outside the new trace reach after its rays see only sky.
-- Next: settle a rough conductor reflecting a distant white card
-  against a dark sky. Reduce the reach so the card cannot be hit and
-  compare the raw signal, filtered result and a fresh trace. Keep an
-  unchanged SSR control.
-- Done when: an edit to trace reach invalidates the affected traced
-  contribution and preserves independent screen-space history.
-- Related: std.prism.gi.133, std.prism.shadows.008
-
-### std.prism.gi.145 — Preserve dim samples in the radiance cache
-
-- Evidence: `radianceCachePublish` rounds each channel to an
-  integer at scale 256 before it accumulates samples. A cell
-  receiving only the positive value 0.001 keeps a zero sum
-  with a positive count. The probe trace treats that as a cache
-  hit and skips probe irradiance and any uncovered sky lighting.
-- Next: exercise repeated dim samples and a low-light diffuse
-  bounce with exposure raised after shading. Choose an
-  accumulation representation or fallback that preserves
-  the dim signal and retains enough headroom for bright samples.
-- Done when: repeatable sub-step radiance is preserved or the
-  probe falls back to a valid estimate, and bright samples still
-  accumulate within the declared bounds.
-
 ### std.prism.gi.146 — Cache probe hits before filtering the ray through glass
 
 - Evidence: `probetrace.comp` applies thin-glass transmission
@@ -3231,23 +3043,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: the clear ray keeps the patch's local color and
   the ray through glass applies its path's tint once.
 - Related: std.prism.gi.099
-
-### std.prism.gi.147 — Keep screen-space lighting reach until probes can take over
-
-- Evidence: the allocated probe volume is marked active even
-  while its trace pipeline is pending and its textures have
-  no usable probes. The frame imports the volume and shortens
-  GTAO and screen-space diffuse reach to half a probe spacing
-  based on that active flag. Middle-distance lighting can
-  disappear while the old screen-space stages could still
-  shade it.
-- Next: keep a nearby wall or lit patch within the original
-  reach but outside half the probe spacing, then enable GI
-  with only its trace pipeline held pending. Switch ranges
-  when corresponding probe coverage is usable, including a
-  control with populated probes and paused updates.
-- Done when: screen-space lighting keeps its useful range
-  through startup and hands it off once the probes contribute.
 
 ### std.prism.gi.148 — Use live view textures at traced material hits
 

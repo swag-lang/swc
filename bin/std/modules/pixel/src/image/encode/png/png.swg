@@ -419,7 +419,8 @@ impl Encoder
                                interlaceMethod: options.interlace ? 1 : 0}
         encoder.swapRB = image.pixelFormat == .BGRA8
         try encoder.encodeScanlines(image, area.x, area.y)
-        return try compressor.compress(encoder.bufferToCompress.toSlice(), options.compressionLevel)
+        var packed = #move try compressor.compressParallelChunks(encoder.bufferToCompress.toSlice(), options.compressionLevel)
+        return packed.moveToArray()
     }
 }
 
@@ -434,7 +435,8 @@ internal impl Encoder
         try encoder.encodeScanlines(image)
 
         var compressor: Compress.ZLib
-        let payload = try compressor.compress(encoder.bufferToCompress.toSlice(), options.compressionLevel)
+        var packed  = #move try compressor.compressParallelChunks(encoder.bufferToCompress.toSlice(), options.compressionLevel)
+        let payload = #move packed.moveToArray()
         try writeFramedChunk(sink, TypeIDat, payload.toSlice())
     }
 }

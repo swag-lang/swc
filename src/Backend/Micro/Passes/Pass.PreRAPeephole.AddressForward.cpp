@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Backend/Encoder/Immediate.X64.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/Passes/Pass.PreRAPeephole.Internal.h"
 
@@ -562,11 +563,8 @@ namespace PreRaPeephole
         if (!ctx.claimAll({defRef}))
             return false;
 
-        MicroInstrOperand ops[3];
-        ops[0].reg    = defOps[0].reg;
-        ops[1].reg    = defOps[1].reg;
-        ops[2].opBits = MicroOpBits::B64;
-        ctx.emitRewrite(defRef, MicroInstrOpcode::LoadRegReg, std::span<const MicroInstrOperand>(ops, 3), true);
+        const auto ops = MicroOperands::regReg(defOps[0].reg, defOps[1].reg, MicroOpBits::B64);
+        ctx.emitRewrite(defRef, MicroInstrOpcode::LoadRegReg, ops, true);
         return true;
     }
 

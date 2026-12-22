@@ -8,6 +8,9 @@ internal struct LinuxProcessState
     next: maybe *LinuxProcessState
 }
 
+// Returns whether a status that `waitpid` reported ends the process rather than stopping it.
+internal func hasProcessEnded(status: s32)->bool => Linux.WIFEXITED(status) or Linux.WIFSIGNALED(status)
+
 private var g_ProcessReaperMutex:    Swag.Mutex
 private var g_ProcessReaperChanged:  Swag.Condition
 private var g_ProcessReaperThread:   Linux.pthread_t
@@ -44,7 +47,7 @@ private func processReaperEntry(_: maybe *void)->maybe *void
 
             var status: s32
             let reaped = Linux.waitpid(state.pid, ref status, Linux.WNOHANG)
-            if (reaped > 0 and (Linux.WIFEXITED(status) or Linux.WIFSIGNALED(status))) or
+            if (reaped > 0 and hasProcessEnded(status)) or
                (reaped < 0 and Linux.errno() == Linux.ECHILD)
             {
                 deref link = state.next
@@ -118,7 +121,7 @@ internal func releaseProcessNative(state: *LinuxProcessState)
         {
             var status: s32
             let result = Linux.waitpid(state.pid, ref status, 0)
-            if result > 0 and (Linux.WIFEXITED(status) or Linux.WIFSIGNALED(status))
+            if result > 0 and hasProcessEnded(status)
             {
                 break
             }

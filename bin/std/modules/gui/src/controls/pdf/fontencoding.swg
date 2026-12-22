@@ -185,7 +185,7 @@ private func parseGlyphHex(digits: string)->rune
             return 0
         }
 
-        result = result * 16 + hexValue(c)
+        result = result * 16 + Latin1.hexValue(c)
     }
 
     return cast(rune, result)

@@ -8,8 +8,13 @@ using Core, Gui, Pixel, Viewers
     g_ExplorerReadsFreeSpace = false
 }
 
-// Locates the fixtures for categorized viewer tests.
-func scopeTestFixtureDirectory(loc: Swag.SourceCodeLocation = #callerlocation)->String => Path.combine(testSourceRoot(loc), "fixtures")
+// Locates the fixtures for categorized viewer tests, with the separators of the paths Scope remembers.
+func scopeTestFixtureDirectory(loc: Swag.SourceCodeLocation = #callerlocation)->String
+{
+    var result = Path.combine(testSourceRoot(loc), "fixtures")
+    Path.normalize(ref result)
+    return result
+}
 
 // Resolves a fixture by its extension folder and descriptive filename.
 func scopeTestFixturePath(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->String => Path.combine(scopeTestFixtureDirectory(loc), name)
@@ -110,7 +115,6 @@ func openTestViewer(plugin: Viewer.Plugin, contentParent: *Wnd, fileName: string
 
     with var pluginHost: ViewerPluginHost
     {
-        .sourceContent   = null
         .thumbnail       = false
         .embedded        = false
         .session         = ref result
@@ -296,8 +300,19 @@ func viewerLoadTimeout(window: *ViewerWindow)->String
 }
 
 // Completes file classification, then the selected viewer's own loading, and lets the activity mark go.
+// Waits for the check behind the caption's contents button, so an image never depends on its timing.
+func completeContentsProbe(host: *Testing.HeadlessHost, window: *ViewerWindow)
+{
+    for 4 where window.contentsProbe.load.started
+    {
+        window.contentsProbe.load.task.wait()
+        host.pump()
+    }
+}
+
 func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
+    defer completeContentsProbe(host, window)
     completeViewerWindowClassification(host, window)
 
     var steps = 0_u32
@@ -461,6 +476,15 @@ func openFramedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light
     return window
 }
 
+// Gives the information dates that do not follow the checkout: a fixed change, and no creation or
+// access time.
+func pinInformationDates(window: *ViewerWindow)
+{
+    window.information.entry.modified = "2026-01-01 12:00"
+    window.fileWatch.current.info.creationTime   = {}
+    window.fileWatch.current.info.lastAccessTime = {}
+}
+
 // Lets the model viewer apply the pointer actions waiting for a pick.
 func finishModelNavigation(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView)
 {
@@ -597,4 +621,23 @@ func clickScopeContextRadiusWhenShown(host: *Testing.HeadlessHost, radius: u64)
             }
         }
     }
+}
+
+// Waits for the render thread of `view` to present at least `frames` images.
+func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *Viewers.Model.ModelView, frames = 1_u64)->Pixel.Image
+{
+    discard host.render(window)
+    for 500
+    {
+        if view.framesShown >= frames
+        {
+            break
+        }
+
+        Threading.Thread.sleep(10_ms)
+        host.runFrames(1)
+    }
+
+    Swag.require(view.framesShown >= frames and view.texture.isValid())
+    return host.render(window)
 }

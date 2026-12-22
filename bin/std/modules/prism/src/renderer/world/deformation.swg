@@ -259,7 +259,7 @@ struct DeformUniforms
     range:   [4] s32     // The instance's range for a single draw. For an instanced draw, only the primitive's skin flag and morph count.
     layout:  [4] s32     // Vertex count, elements per vertex and target, normal and tangent element or -1.
     buffers: [4] u32     // Buffer table entries of the frame's array, of the morph offsets, of the previous frame's array, and of the further influences.
-    skin:    [4] s32     // Influence sets past the first, then unused.
+    skin:    [4] s32     // Influence sets past the first, the elements the previous frame's array holds, then unused.
 }
 
 // One skinned instance of a frame whose joint poses the palette pass completes, as
@@ -334,6 +334,7 @@ struct DeformationArray
     elements: ElementArray     // Every instance's joint matrices and weights.
     palettes: ElementArray     // The records of the palette pass.
     count:    u64              // Elements the last upload wrote.
+    origin:   u64              // Change log of the world the last upload read.
     pending:  u32              // Records the palette pass completes after the last upload.
 }
 
@@ -344,6 +345,7 @@ struct DeformationFrame
     buffer:   BufferHandle     // The joint matrices and weights of the frame.
     frame:    u32     // Buffer table entry of `buffer`.
     previous: u32     // Buffer table entry of the previous frame's array, or `frame` when its layout differs.
+    shared:   u32     // Elements whose ranges `previous` also holds: those past them are new in the frame.
     palettes: u32     // Buffer table entry of the records of the palette pass.
     binds:    u32     // Buffer table entry of the inverse bind matrices.
     pending:  u32     // Records the palette pass completes in `buffer`.
@@ -389,13 +391,13 @@ impl DeformationResources
 {
     // GLSL declarations and `deformVertex`, inserted before the forward vertex shader of a
     // pipeline whose key has `ShaderKey.DeformedBit`.
-    const VertexSource = #include("shaders/forward.deformed.vert")
+    const VertexSource = #run shaderText(#include("shaders/forward.deformed.vert"))
 
     // Vertex buffer slot of the joint influences, after the plain and extra streams.
     const SkinSlot = 2_u32
 
     // Source of the palette pass.
-    const PaletteSource = #include("shaders/jointpalette.comp")
+    const PaletteSource = #run shaderText(#include("shaders/jointpalette.comp"))
 
     // Most workgroups, one per instance, in one row of the palette pass's dispatch, as
     // `shaders/jointpalette.comp` counts them.
@@ -514,7 +516,7 @@ impl DeformationResources
         let features = device.features()
         if features.compute and features.storageBuffers and not .palettePipeline.isValid()
         {
-            .palettePipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, PaletteSource), name: "jointpalette.comp"},
+            .palettePipeline = try device.createComputePipeline({shaders: {glslCompute: PaletteSource, name: "jointpalette.comp"},
                                                                  pushConstantBytes: cast(u32, #sizeof(PaletteConstants))})
         }
 
@@ -546,6 +548,7 @@ impl DeformationResources
         let data  = world.deformationData()
         let array = ref .arrays[next]
         array.count   = data.count
+        array.origin  = world.changeCursor().origin
         array.pending = 0
         .listPalettes(world)
         if .palettes.isEmpty()
@@ -565,6 +568,13 @@ impl DeformationResources
         array.pending = cast(u32, .palettes.count)
     }
 
+    // Keeps the arrays of the last upload for another view of the same frame, whose passes read
+    // the joints that the first view completed.
+    mtd shareFrame()
+    {
+        .arrays[.current].pending = 0
+    }
+
     // Returns the array of the last upload.
     mtd const frameArray()->*const DeformationArray => ref .arrays[.current]
 
@@ -574,10 +584,15 @@ impl DeformationResources
         let frame    = ref .arrays[.current]
         let previous = ref .arrays[.previous]
         let entry    = frame.elements.descriptor.index
+
+        // A world only appends ranges until it is cleared, which starts another change log.
+        let grown = previous.origin == frame.origin and previous.count < frame.count
+        let kept  = previous.elements.descriptor.isValid() and (previous.count == frame.count or grown)
         var result: #returntype
         result.buffer   = frame.elements.buffer
         result.frame    = entry
-        result.previous = previous.count == frame.count and previous.elements.descriptor.isValid() ? previous.elements.descriptor.index : entry
+        result.previous = kept ? previous.elements.descriptor.index : entry
+        result.shared   = cast(u32, kept ? previous.count : frame.count)
         result.palettes = frame.palettes.descriptor.index
         result.binds    = .inverseBinds.descriptor.index
         result.pending  = frame.pending
@@ -658,7 +673,7 @@ impl DeformationResources
 
         uniforms.layout  = gpu.layout
         uniforms.buffers = [frame.frame, gpu.offsets.descriptor.index, frame.previous, gpu.influences.descriptor.index]
-        uniforms.skin    = [skinned ? gpu.extraSets : 0, 0, 0, 0]
+        uniforms.skin    = [skinned ? gpu.extraSets : 0, cast(s32, frame.shared), 0, 0]
         return uniforms
     }
 

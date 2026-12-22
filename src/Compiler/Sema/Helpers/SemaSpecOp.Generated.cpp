@@ -618,14 +618,11 @@ namespace
         if (!declAst->hasSpan(paramsRef))
             return false;
 
-        const auto params = declAst->nodeSpan(paramsRef).chunksBegin();
-        if (!params.total)
+        const auto params = declAst->nodeRefs(paramsRef);
+        if (params.empty())
             return false;
 
-        const AstNode* paramNode = &declAst->node(static_cast<const AstNodeRef*>(params->ptr)[0]);
-        while (const auto* attrList = paramNode->safeCast<AstAttributeList>())
-            paramNode = &declAst->node(attrList->nodeBodyRef);
-        const auto* param = paramNode->safeCast<AstSingleVarDecl>();
+        const auto* param = declAst->node(SemaHelpers::skipAttributeLists(*declAst, params[0])).safeCast<AstSingleVarDecl>();
         if (!param || param->nodeTypeRef.isInvalid())
             return false;
 
@@ -797,8 +794,14 @@ namespace
             return Result::Continue;
 
         bool result = false;
-        if (type.isString() || type.isSlice())
+        if (type.isString())
             result = true;
+        else if (type.isSlice())
+        {
+            // Lowering compares the elements in place, so their type has to be complete as well.
+            SWC_RESULT(typeCompareNeedsContentHelperRec(sema, result, type.payloadTypeRef(), visiting));
+            result = true;
+        }
         else if (type.isArray())
             SWC_RESULT(typeCompareNeedsContentHelperRec(sema, result, type.payloadArrayElemTypeRef(), visiting));
         else if (type.isStruct())
@@ -811,9 +814,9 @@ namespace
                 {
                     if (!field)
                         continue;
-                    SWC_RESULT(typeCompareNeedsContentHelperRec(sema, result, field->typeRef(), visiting));
-                    if (result)
-                        break;
+                    bool fieldNeedsHelper = false;
+                    SWC_RESULT(typeCompareNeedsContentHelperRec(sema, fieldNeedsHelper, field->typeRef(), visiting));
+                    result = result || fieldNeedsHelper;
                 }
             }
         }
@@ -821,9 +824,9 @@ namespace
         {
             for (const TypeRef memberTypeRef : type.payloadAggregate().types)
             {
-                SWC_RESULT(typeCompareNeedsContentHelperRec(sema, result, memberTypeRef, visiting));
-                if (result)
-                    break;
+                bool memberNeedsHelper = false;
+                SWC_RESULT(typeCompareNeedsContentHelperRec(sema, memberNeedsHelper, memberTypeRef, visiting));
+                result = result || memberNeedsHelper;
             }
         }
 

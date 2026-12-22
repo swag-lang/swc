@@ -27,6 +27,18 @@ struct ZipFraming
     sizes64:         bool
 }
 
+// The reader a member goes back to when its bytes are asked for.
+enum MemberContainer: u8
+{
+    None     // A ZIP, TAR, compressed stream or Debian member.
+    SevenZip
+    Rar
+    Cab
+    Iso     // ISO 9660, with or without Rock Ridge names.
+    Cpio
+    Document     // Taken out of a document that is not an archive.
+}
+
 // One browsable member of an archive.
 struct ZipEntry
 {
@@ -43,17 +55,17 @@ struct ZipEntry
     unixModeKnown:    bool
     isDirectory:      bool
     linkKind:         LinkKind
-    tarLinkTarget:    String            // Target already read from the validated TAR header or PAX record.
-    isTar:            bool              // Payload is a TAR member addressed by its decoded dataOffset.
-    isGzip:           bool              // Payload must first be decoded from a GZIP stream.
-    gzipMembers:      u64               // Number of GZIP members in a standalone stream.
-    isZstdTar:        bool              // Payload belongs to a Zstandard-compressed TAR stream.
-    isDebian:         bool              // Stored member of a read-only Debian package.
-    codec:            u8                // Whole-stream codec of a non-GZIP compressed file: 0 Zstandard, 1 bzip2, 2 xz.
-    container:        u8                // Foreign container: 0 none, 1 7z, 2 RAR, 3 CAB, 4 ISO 9660.
-    rarWindowBits:    u8                // Dictionary exponent for independently compressed RAR5 members.
-    sourceVersion:    File.Version      // Source revision for compressed TAR, GZIP and Debian member offsets.
-    modified:         Time.DateTime     // Recorded modification as local wall time; zero if unavailable.
+    tarLinkTarget:    String              // Target already read from the validated TAR header or PAX record.
+    isTar:            bool                // Payload is a TAR member addressed by its decoded dataOffset.
+    isGzip:           bool                // Payload must first be decoded from a GZIP stream.
+    gzipMembers:      u64                 // Number of GZIP members in a standalone stream.
+    isZstdTar:        bool                // Payload belongs to a Zstandard-compressed TAR stream.
+    isDebian:         bool                // Stored member of a read-only Debian package.
+    codec:            u8                  // Whole-stream codec of a non-GZIP compressed file: 0 Zstandard, 1 bzip2, 2 xz.
+    container:        MemberContainer     // Reader of a member that is neither ZIP nor TAR.
+    rarWindowBits:    u8                  // Dictionary exponent for independently compressed RAR5 members.
+    sourceVersion:    File.Version        // Source revision for compressed TAR, GZIP and Debian member offsets.
+    modified:         Time.DateTime       // Recorded modification as local wall time; zero if unavailable.
 }
 
 impl ZipEntry
@@ -67,6 +79,7 @@ struct Zip
 {
     entries:          Array!{ZipEntry}
     sourceVersion:    File.Version
+    contents:         ContentsKind     // The document these members were taken out of, or `None` for an archive.
     compressedSize:   u64     // Sum over the file entries; directories do not count
     uncompressedSize: u64     // Sum over the file entries; directories do not count
     comment:          String
@@ -481,7 +494,7 @@ impl Zip
                         expectedVersion: File.Version = {})->String fail
     {
         Swag.assert(entry.isLink())
-        if entry.isTar or entry.container >= 4
+        if entry.isTar or entry.container == .Iso or entry.container == .Cpio
         {
             if sourceRange
             {
@@ -515,7 +528,12 @@ impl Zip
             return try loadDebianMember(archiveFileName, entry, sourceRange, expectedVersion)
         }
 
-        if entry.container
+        if entry.container == .Document
+        {
+            return try loadContentsMember(archiveFileName, entry, expectedVersion)
+        }
+
+        if entry.container != .None
         {
             return try loadForeignMember(archiveFileName, entry, sourceRange, expectedVersion)
         }
@@ -1280,7 +1298,7 @@ private impl Zip
         return result
     }
 
-    func checkArchiveCancellation() fail
+    internal func checkArchiveCancellation() fail
     {
         if Swag.isCancelled()
         {
@@ -1296,7 +1314,7 @@ private impl Zip
         }
     }
 
-    func checkArchiveVersion(expected, current: File.Version) fail
+    internal func checkArchiveVersion(expected, current: File.Version) fail
     {
         if expected.sameFile(expected) and not expected.sameVersion(current)
         {

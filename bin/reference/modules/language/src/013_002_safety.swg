@@ -77,6 +77,10 @@ compare-exchange that only reads is allowed. Disjoint fields and writes after th
 returns remain allowed. Swag calls through callbacks use the same checks without user
 annotations or a static proof of the callback's effects.
 
+Dropping a value checks its storage once 'opDrop' and the drop of its fields have run: a
+destructor may stop the threads still working in the value, which ends their own borrows.
+The writes the destructor makes itself are checked as they happen.
+
 The guard is enabled in 'devmode' and 'release-safe', and disabled in 'release'. Keep it in a release module
 with 'buildCfg.safetyGuards |= .ValueBorrow', or select it with
 '#[Swag.Safety(.ValueBorrow, true)]'. Disabling the guard removes the checks; the stability

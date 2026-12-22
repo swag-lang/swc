@@ -495,7 +495,7 @@ impl ViewerWorkspace
 
         let local = document.explorer
         if not document.committedMember.isEmpty() and
-           (not explorer.listing.isContainer() or
+           (not explorer.listing.isArchive or
             not local or
             local.locationText() != explorer.locationText())
         {
@@ -830,7 +830,7 @@ impl ViewerWorkspace
             }
 
             let explorer = unwrap source.explorer
-            if not explorer.listing.isContainer() and
+            if not explorer.listing.isArchive and
                (explorer.draggingFile or FileSequence.position(explorer.visibleFiles.toSlice(), path) != Swag.U64.Max)
             {
                 return .openLinkedExplorerFile(source, path)
@@ -851,7 +851,7 @@ impl ViewerWorkspace
         for ref view, index in scene.views
         {
             let explorer = view.document?.explorer
-            if not explorer or not explorer.draggingFile or not explorer.listing.isContainer()
+            if not explorer or not explorer.draggingFile or not explorer.listing.isArchive
             {
                 continue
             }

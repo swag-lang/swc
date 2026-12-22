@@ -190,8 +190,9 @@ namespace
         builder.emitLoadZeroExtendRegReg(resultPayload.reg, resultPayload.reg, MicroOpBits::B32, MicroOpBits::B8);
     }
 
-    // Compare slice elements and lengths. A scalar pointer comparison would
-    // confuse equal content in different storage with different views of one buffer.
+    // Compare the lengths and the bytes of slices whose elements compare as
+    // bytes. A scalar pointer comparison would confuse equal
+    // content in different storage with different views of one buffer.
     Result emitSliceCompareBool(CodeGen& codeGen, const SymbolFunction& sliceCmpFunction, TypeRef resultTypeRef, TokenId tokId, const CodeGenNodePayload& leftPayload, const CodeGenNodePayload& rightPayload, const TypeInfo& sliceType)
     {
         const uint64_t elementSize = codeGen.typeMgr().get(sliceType.payloadTypeRef()).sizeOf(codeGen.ctx());
@@ -475,6 +476,7 @@ namespace
             SpecOp,  // a struct, compared through the 'opEquals' it owns
             Fields,  // corresponding record fields at independent offsets
             Array,   // 'count' elements 'size' bytes apart, each compared through 'elemParts'
+            Slice,   // a view of elements 'size' bytes apart, each compared through 'elemParts'
         };
 
         Kind            kind        = Kind::Bytes;
@@ -509,6 +511,14 @@ namespace
         out.push_back({.kind = ComparePart::Kind::Bytes, .offset = offset, .size = size});
     }
 
+    // A byte-only element with no padding makes any sequence of them one byte run.
+    bool elementComparesAsBytes(std::span<const ComparePart> elemParts, uint64_t elemSize)
+    {
+        if (!elemSize)
+            return true;
+        return elemParts.size() == 1 && elemParts[0].kind == ComparePart::Kind::Bytes && elemParts[0].offset == 0 && elemParts[0].size == elemSize;
+    }
+
     // Ignore struct padding: equal members must compare equal even if padding
     // bytes differ. Unions share their storage, so compare the whole region.
     void appendCompareParts(CodeGen& codeGen, SmallVector<ComparePart>& out, const TypeInfo& declaredType, uint64_t base)
@@ -531,7 +541,21 @@ namespace
 
         if (type.isSlice())
         {
-            out.push_back({.kind = ComparePart::Kind::Content, .offset = base, .size = ctx.typeMgr().get(type.payloadTypeRef()).sizeOf(ctx)});
+            const TypeInfo&          elemType = ctx.typeMgr().get(type.payloadTypeRef());
+            const uint64_t           elemSize = elemType.sizeOf(ctx);
+            SmallVector<ComparePart> elemParts;
+            appendCompareParts(codeGen, elemParts, elemType, 0);
+            if (elementComparesAsBytes(elemParts.span(), elemSize))
+            {
+                out.push_back({.kind = ComparePart::Kind::Content, .offset = base, .size = elemSize});
+                return;
+            }
+
+            ComparePart& slicePart = out.emplace_back();
+            slicePart.kind         = ComparePart::Kind::Slice;
+            slicePart.offset       = base;
+            slicePart.size         = elemSize;
+            slicePart.elemParts.assign(std::make_move_iterator(elemParts.begin()), std::make_move_iterator(elemParts.end()));
             return;
         }
 
@@ -580,8 +604,7 @@ namespace
             SmallVector<ComparePart> elemParts;
             appendCompareParts(codeGen, elemParts, elemType, 0);
 
-            // A byte-only element with no padding makes the entire array one run.
-            if (elemParts.size() == 1 && elemParts[0].kind == ComparePart::Kind::Bytes && elemParts[0].offset == 0 && elemParts[0].size == elemSize)
+            if (elementComparesAsBytes(elemParts.span(), elemSize))
             {
                 appendCompareBytes(out, base, size);
                 return;
@@ -823,8 +846,53 @@ namespace
 
     Result emitComparePart(CodeGen& codeGen, const CodeGenNodePayload& leftPayload, const CodeGenNodePayload& rightPayload, const ComparePart& part, MicroLabelRef notEqualLabel);
 
-    // Walk both arrays together; comparing parts at each cursor keeps code
-    // size independent of the element count.
+    // Walk both sequences together; comparing parts at each cursor keeps code
+    // size independent of the element count, which 'counterReg' holds and is never zero.
+    Result emitCompareElementLoop(CodeGen& codeGen, const CodeGenNodePayload& leftCursor, const CodeGenNodePayload& rightCursor, MicroReg counterReg, const ComparePart& part, MicroLabelRef notEqualLabel)
+    {
+        MicroBuilder&       builder   = codeGen.builder();
+        const MicroLabelRef loopLabel = builder.createLabel();
+        builder.placeLabel(loopLabel);
+
+        for (const ComparePart& elemPart : part.elemParts)
+            SWC_RESULT(emitComparePart(codeGen, leftCursor, rightCursor, elemPart, notEqualLabel));
+
+        builder.emitOpBinaryRegImm(leftCursor.reg, ApInt(part.size, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(rightCursor.reg, ApInt(part.size, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(counterReg, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitCmpRegImm(counterReg, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, loopLabel);
+        return Result::Continue;
+    }
+
+    Result emitCompareSlicePart(CodeGen& codeGen, const CodeGenNodePayload& leftPayload, const CodeGenNodePayload& rightPayload, const ComparePart& part, MicroLabelRef notEqualLabel)
+    {
+        MicroBuilder&      builder     = codeGen.builder();
+        CodeGenNodePayload leftCursor  = leftPayload;
+        CodeGenNodePayload rightCursor = rightPayload;
+        leftCursor.reg                 = codeGen.nextVirtualIntRegister();
+        rightCursor.reg                = codeGen.nextVirtualIntRegister();
+
+        const MicroReg      counterReg    = codeGen.nextVirtualIntRegister();
+        const MicroReg      rightCountReg = codeGen.nextVirtualIntRegister();
+        const MicroLabelRef doneLabel     = builder.createLabel();
+        const uint64_t      dataOffset    = part.offset + offsetof(Runtime::Slice<std::byte>, ptr);
+        const uint64_t      countOffset   = part.offset + offsetof(Runtime::Slice<std::byte>, count);
+
+        builder.emitLoadRegMem(counterReg, leftPayload.reg, countOffset, MicroOpBits::B64);
+        builder.emitLoadRegMem(rightCountReg, rightPayload.reg, countOffset, MicroOpBits::B64);
+        builder.emitCmpRegReg(counterReg, rightCountReg, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, notEqualLabel);
+        builder.emitCmpRegImm(counterReg, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, doneLabel);
+
+        builder.emitLoadRegMem(leftCursor.reg, leftPayload.reg, dataOffset, MicroOpBits::B64);
+        builder.emitLoadRegMem(rightCursor.reg, rightPayload.reg, dataOffset, MicroOpBits::B64);
+        SWC_RESULT(emitCompareElementLoop(codeGen, leftCursor, rightCursor, counterReg, part, notEqualLabel));
+        builder.placeLabel(doneLabel);
+        return Result::Continue;
+    }
+
     Result emitCompareArrayPart(CodeGen& codeGen, const CodeGenNodePayload& leftPayload, const CodeGenNodePayload& rightPayload, const ComparePart& part, MicroLabelRef notEqualLabel)
     {
         MicroBuilder&      builder     = codeGen.builder();
@@ -838,19 +906,7 @@ namespace
         builder.emitLoadAddressRegMem(leftCursor.reg, leftPayload.reg, part.offset, MicroOpBits::B64);
         builder.emitLoadAddressRegMem(rightCursor.reg, rightPayload.reg, part.offset, MicroOpBits::B64);
         builder.emitLoadRegImm(counterReg, ApInt(part.count, 64), MicroOpBits::B64);
-
-        const MicroLabelRef loopLabel = builder.createLabel();
-        builder.placeLabel(loopLabel);
-
-        for (const ComparePart& elemPart : part.elemParts)
-            SWC_RESULT(emitComparePart(codeGen, leftCursor, rightCursor, elemPart, notEqualLabel));
-
-        builder.emitOpBinaryRegImm(leftCursor.reg, ApInt(part.size, 64), MicroOp::Add, MicroOpBits::B64);
-        builder.emitOpBinaryRegImm(rightCursor.reg, ApInt(part.size, 64), MicroOp::Add, MicroOpBits::B64);
-        builder.emitOpBinaryRegImm(counterReg, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
-        builder.emitCmpRegImm(counterReg, ApInt(0, 64), MicroOpBits::B64);
-        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, loopLabel);
-        return Result::Continue;
+        return emitCompareElementLoop(codeGen, leftCursor, rightCursor, counterReg, part, notEqualLabel);
     }
 
     Result emitComparePart(CodeGen& codeGen, const CodeGenNodePayload& leftPayload, const CodeGenNodePayload& rightPayload, const ComparePart& part, MicroLabelRef notEqualLabel)
@@ -888,6 +944,8 @@ namespace
                 return emitCompareSpecOpPart(codeGen, leftPayload, rightPayload, part, notEqualLabel);
             case ComparePart::Kind::Array:
                 return emitCompareArrayPart(codeGen, leftPayload, rightPayload, part, notEqualLabel);
+            case ComparePart::Kind::Slice:
+                return emitCompareSlicePart(codeGen, leftPayload, rightPayload, part, notEqualLabel);
             default:
                 emitCompareBytesPart(codeGen, leftPayload, rightPayload, part, notEqualLabel);
                 return Result::Continue;
@@ -965,7 +1023,13 @@ namespace
         if ((tokId == TokenId::SymEqualEqual || tokId == TokenId::SymBangEqual) && compareType.isSlice())
         {
             if (const SymbolFunction* compareFunction = preparedRuntimeContentCompare(codeGen))
+            {
+                SmallVector<ComparePart> parts;
+                appendCompareParts(codeGen, parts, compareType, 0);
+                if (parts.front().kind == ComparePart::Kind::Slice)
+                    return emitAggregateEqualsBool(codeGen, resultTypeRef, tokId, left.payload, right.payload, parts.span());
                 return emitSliceCompareBool(codeGen, *compareFunction, resultTypeRef, tokId, left.payload, right.payload, compareType);
+            }
         }
 
         if ((tokId == TokenId::SymEqualEqual || tokId == TokenId::SymBangEqual) && compareType.isAnyTypeInfo(codeGen.ctx()))

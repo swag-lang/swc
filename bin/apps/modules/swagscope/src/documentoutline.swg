@@ -93,7 +93,7 @@ impl DocumentOutline
         let side  = host.createSidePanel(276,
                                          theme.icon(.Outline, themeActionIconSize(ref theme.metrics)),
                                          g_DocumentOutlineStrings.title,
-                                         floatingSurface: false,
+                                         ground: false,
                                          placement: .Left)
         side.toggle.id = OutlineToggleId
 

@@ -1,5 +1,6 @@
 # French strings of Swag Scope. A key omitted here keeps its English value.
 cmd_FilterFiles Filtrer les fichiers
+explore_NoContents Ce fichier ne contient rien à explorer.
 explore_NoMatches Aucun fichier ne correspond à ce filtre.
 
 ui_OpenDefault  Ouvrir avec l'application par défaut
@@ -274,6 +275,8 @@ lens_NoFileIndex Aucun index de fichiers disponible
 menu_ThisFile Ce fichier
 cmd_Open Ouvrir…
 cmd_Explore Explorer le dossier
+cmd_ExploreContents Explorer le contenu
+cmd_ReadDocument Revenir au document
 cmd_ReturnToExplorer Retour à l’explorateur
 cmd_Reload Recharger
 cmd_PreviousFile Fichier précédent
@@ -995,4 +998,6 @@ help_SoundWaveformChannels  Choisir les canaux audio que montre la forme d’ond
 
 location_Volume Volume
 location_PathHint Saisissez le chemin d’un dossier ou d’un volume.
+help_ExploreContents Montrer ce que le fichier contient, comme des icônes, des images ou des pièces jointes, sous forme de fichiers à ouvrir.
+help_ReadDocument Reprendre la lecture du document dont le contenu est affiché.
 help_ReturnToExplorer Afficher à nouveau le dossier et rétablir la liste précédente quand elle est disponible.

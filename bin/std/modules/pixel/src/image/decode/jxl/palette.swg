@@ -93,7 +93,7 @@ internal func restorePalettePlane(output: [..] s32, indices, colors: [*] const s
                 let above     = y > 1 ? (previous - width)[x] : top
                 let nearby    = Neighbors{left, top, diagonal, ahead, behind, nextAhead, above}
                 var unusedProperty: s32
-                sample += weighted ? (try state.predict(weights, nearby, x, width, ref unusedProperty)) : predict(nearby, mode)
+                sample += weighted ? (try state.predict(weights, ref nearby, x, width, ref unusedProperty)) : predict(ref nearby, mode)
             }
 
             if Math.abs(sample) > 0x100000

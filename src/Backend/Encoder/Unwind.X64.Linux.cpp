@@ -2,6 +2,7 @@
 #include "Backend/Encoder/Unwind.X64.Linux.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Support/Memory/Arena.h"
 #include "Support/Report/Assert.h"
 
 SWC_BEGIN_NAMESPACE();

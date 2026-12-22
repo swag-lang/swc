@@ -320,12 +320,13 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   or each lead is explained.
 - Related: std.prism.shadows.006
 
-### std.prism.validation.011 — Record the Windows CPU goldens again
+### std.prism.validation.011 — Settle the CPU goldens that differ between the two hosts
 
-- Evidence: the CPU goldens date from before the lighting changes of the last days, among them the
-  grazing Fresnel that `ibl.glsl` no longer applies twice. The unsuffixed references were recorded
-  again on Linux. The `.windows.png` variants of the materials and temporal cases need a Windows
-  host and still hold the previous lighting.
-- Next: run the Prism goldens on Windows in Release, inspect the captures against the Linux ones,
-  which should differ by one channel value in a few pixels, and record those variants.
+- Evidence: the Windows captures of 2026-12-22 match the Linux references within one channel value
+  on at most 30 pixels, so the lighting agrees. The `.windows.png` variants are recorded again.
+  Eleven shared references (`cpu/debug`, `cpu/gi`, `cpu/lights/spot`) and the cluster counts of
+  `graph/lod.clusters` still differ. They were recorded on Linux before the compiler contracted
+  more multiply-adds, so the host and the compiler are both possible causes.
+- Next: run the Prism goldens on Linux with the current compiler. Record the shared references
+  again when both hosts agree, and add a `.windows` variant only where they do not.
 - Done when: the CPU goldens pass on both hosts.

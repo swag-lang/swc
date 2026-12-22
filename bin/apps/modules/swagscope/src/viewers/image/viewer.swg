@@ -25,7 +25,6 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Image)
         .create       = ref createViewer
-        .readsContent = true
         .probe        = ref pluginProbe
         .thumbnail    = ref loadThumbnail
         .smokeFixture = "svg/sample.svg"
@@ -171,7 +170,7 @@ private func loadItemThumbnail(fileName: string, index: u32)->Image fail
                                                      maxDecodedBytes: 16 * 1024 * 1024,
                                                      maxInputBytes: 128 * 1024 * 1024,
                                                      useExrDisplayWindow: true,
-                                                     useFitsDisplayRange: true})
+                                                     useDisplayRange: true})
         if Swag.isCancelled()
         {
             return Image{}
@@ -208,7 +207,7 @@ func loadViewerImage(fileName: string)->Image fail
     {
         var file   = try File.MappedFile.open(fileName)
         let region = try file.mapAll()
-        var image  = try Image.decode(fileName, region.bytes(), {useExrDisplayWindow: true, useFitsDisplayRange: true})
+        var image  = try Image.decode(fileName, region.bytes(), {useExrDisplayWindow: true, useDisplayRange: true})
         image.orient(Exif.orientationOf(image.metadata.toSlice()))
         return image
     }
@@ -306,11 +305,7 @@ func loadViewerDrawing(fileName: string, options: Svg.ParseOptions = {})->Svg.Dr
 {
     var file   = try File.MappedFile.open(fileName)
     let region = try file.mapAll()
-    return try decodeViewerDrawing(fileName, region.bytes(), options)
-}
-
-private func decodeViewerDrawing(fileName: string, bytes: [..] const u8, options: Svg.ParseOptions)->Svg.Drawing fail
-{
+    let bytes  = region.bytes()
     if Latin1.compare(Path.extension(fileName) orelse "", ".svgz", ignoreCase: true) == 0
     {
         var gzip: Compress.Gzip
@@ -392,7 +387,7 @@ private func pictureExtension(fileName: string)->String
     return extension
 }
 
-private func loadViewerContentWithProgress(fileName: string, progress: Raw.SensorPreviewProgress, overviewSize: Math.Point = {}, bytes: maybe [..] const u8 = null)->ViewerContent fail
+private func loadViewerContentWithProgress(fileName: string, progress: Raw.SensorPreviewProgress, overviewSize: Math.Point = {})->ViewerContent fail
 {
     var result: #returntype
     let extension = pictureExtension(fileName)
@@ -402,14 +397,14 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
     {
         var options: Svg.ParseOptions
         options.preferScanFills = true
-        result.drawing = bytes != null ? try decodeViewerDrawing(fileName, bytes, options) : try loadViewerDrawing(fileName, options)
+        result.drawing = try loadViewerDrawing(fileName, options)
         if overviewSize.x > 0 and overviewSize.y > 0 and not Swag.isCancelled()
         {
             // Persist only the fit overview. ImageView owns the zoom-dependent tiles.
             let fit       = Math.min(overviewSize.x / result.drawing.width, overviewSize.y / result.drawing.height, 1)
             let width     = Math.max(cast(s32, Math.round(result.drawing.width * fit)), 1)
             let height    = Math.max(cast(s32, Math.round(result.drawing.height * fit)), 1)
-            let cachePath = bytes != null ? "" : (catch ViewerDisplayCache.key(fileName, "image", extension.toString(), Format.toString("fit-%×%", width, height), SvgDisplayRenderer) orelse "")
+            let cachePath = catch ViewerDisplayCache.key(fileName, "image", extension.toString(), Format.toString("fit-%×%", width, height), SvgDisplayRenderer) orelse ""
             result.overview = ViewerDisplayCache.read(cachePath)
             if not result.overview.isValid()
             {
@@ -430,12 +425,12 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
     else
     {
         let formatName = Format.toString("image%", extension)
-        let raw        = bytes == null and Raw.matchesFileName(formatName)
+        let raw        = Raw.matchesFileName(formatName)
         let heif       = Video.Heif.matchesFileName(formatName)
         let still      = heif or Jpg.matchesFileName(formatName) or Jp2.matchesFileName(formatName)
         var originalMetadata: Array!{ImageMetadata}
 
-        if bytes == null and isRegionalExtension(extension)
+        if isRegionalExtension(extension)
         {
             catch loadRegionalPicture(fileName, overviewSize, ref result)
         }
@@ -484,10 +479,10 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
         else if still
         {
             var decodeError: Swag.Error
-            catch { result.image = bytes != null ? try Image.decode(fileName, bytes) : try Image.load(fileName) } into decodeError
+            catch { result.image = try Image.load(fileName) } into decodeError
             if not decodeError.isEmpty()
             {
-                if bytes != null or not heif or not (decodeError.value() is UnsupportedFormatError)
+                if not heif or not (decodeError.value() is UnsupportedFormatError)
                 {
                     try decodeError.raise()
                 }
@@ -511,16 +506,8 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
         }
         else
         {
-            let options = DecodeOptions{useExrDisplayWindow: true, useFitsDisplayRange: true}
-            if let encoded = bytes
-            {
-                try result.movie.decode(fileName, encoded, options)
-            }
-            else
-            {
-                try result.movie.load(fileName, options)
-            }
-
+            let options = DecodeOptions{useExrDisplayWindow: true, useDisplayRange: true}
+            try result.movie.load(fileName, options)
             try result.movie.prepareCache()
             if result.movie.frameCount == 1
             {
@@ -567,9 +554,9 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
         }
 
         var black, white: f32
-        if frameCount == 1 and Fits.readDisplayRange(metadata, ref black, ref white)
+        if frameCount == 1 and readDisplayRange(metadata, ref black, ref white)
         {
-            result.information.addText(mediaInfoStrings().fitsDisplayRange, Format.toString("% – %", black, white))
+            result.information.addText(mediaInfoStrings().displayRange, Format.toString("% – %", black, white))
         }
 
         result.information.addImageMetadata(metadata, extension == ".png" or extension == ".apng")
@@ -747,7 +734,6 @@ struct Panel
     lastCompletedLoops:          u32      // Playback cycles observed by the latest frame refresh.
     handedOff:                   bool     // The host was told the animation has run its cycle, and answered that it moves on.
     load:                        Viewer.BackgroundLoad!{ViewerContent}
-    encodedContent:              Array!{u8}
     loadPhase:                   u32      // Updated atomically by the opening worker.
     waitingForPicture:           bool     // A new picture has not replaced the one retained while loading.
     failure:                     Viewer.FailureDiagnostic
@@ -1707,7 +1693,7 @@ private impl Panel
         }
     }
 
-    mtd startContentLoad(fileName: string, bytes: maybe [..] const u8 = null)
+    mtd startContentLoad(fileName: string)
     {
         .waitingForPicture = true
         .setLoadPhase(.Opening)
@@ -1723,19 +1709,6 @@ private impl Panel
         let raw = Raw.matchesFileName(fileName)
         let jp2 = Jp2.matchesFileName(fileName)
         .load.fileName = fileName
-        if let source = bytes
-        {
-            .encodedContent.add(source)
-            .load.start(func|view = me, size|()->ViewerContent fail
-            {
-                defer view.encodedContent = {}
-                view.setLoadPhase(.DecodingImage)
-                return try loadViewerContentWithProgress(view.load.fileName, {}, size, view.encodedContent.toSlice())
-            },
-                        me)
-            return
-        }
-
         if not raw and not jp2 and not Video.Heif.matchesFileName(fileName)
         {
             .load.start(func|view = me, size|()->ViewerContent fail
@@ -1926,7 +1899,7 @@ private impl Panel
         }
 
         result.applyLayout()
-        result.startContentLoad(host.fileName(), host.contentBytes())
+        result.startContentLoad(host.fileName())
         return result
     }
 

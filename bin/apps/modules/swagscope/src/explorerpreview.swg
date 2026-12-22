@@ -370,7 +370,6 @@ struct ExplorerPreview
     archiveBudget:   Viewers.Archive.PreviewBudget
     archiveVersion:  File.Version
     archiveRecord:   u64
-    chunkId:         Guid128
     archivePool:     maybe *Viewers.Archive.PreviewPool
     archiveRange:    Viewers.Archive.MemberRange
     linkTarget:      String
@@ -379,8 +378,6 @@ struct ExplorerPreview
     image:           Image
     framing:         ThumbnailFraming
     temporary:       String
-    content:         Array!{u8}
-    openedContent:   bool
     error:           String
     failure:         ThumbnailFailure
     index:           u64
@@ -418,8 +415,6 @@ impl ExplorerPreview
         .linkTarget.clear()
         .error.clear()
         .failure       = .None
-        .content       = {}
-        .openedContent = false
         .clearTemporary()
         .archivePool    = null
         .service.models = null
@@ -509,13 +504,6 @@ impl ExplorerPreview
 
     private mtd produce() fail
     {
-        if not .chunkId.isNull()
-        {
-            .content       = try readSccEntry(.archivePath, .chunkId, .archiveVersion)
-            .openedContent = true
-            return
-        }
-
         if Swag.isCancelled()
         {
             return

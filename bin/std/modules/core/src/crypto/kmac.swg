@@ -80,7 +80,7 @@ private func kmacCompute(securityBits: u64, key, message, customization: [..] co
         fail Errors.BadParameterError{"KMAC input or output is too long to encode"}
     }
 
-    let rate = securityBits == 128 ? 168_u64 : 136_u64
+    let rate = securityBits == 128 ? Hash.Shake128Rate : Hash.Shake256Rate
     var state: [25] u64
     defer Crypto.secureClear(state)
     if customization.count

@@ -27,6 +27,7 @@ struct ScreenView
     vec4  camera;                    // World position of the camera, then the frame index.
     vec4  exposure;                  // Exposure of this frame, of the previous one, their ratio and the previous clear depth.
     uvec4 samplers;                  // Nearest and linear clamped samplers, in the sampler table.
+    vec4  lens;                      // Near plane and depth range of an orthographic view, then those of the previous one; zero ranges in perspective.
 };
 
 PRISM_BUFFER(ScreenViews) { ScreenView record; } PRISM_BUFFER_INSTANCE(prismScreenViews);
@@ -155,9 +156,43 @@ vec2 texelCenter(ivec2 p, vec2 size)
     return (vec2(p) + 0.5) / size;
 }
 
+// Reports whether this frame's projection keeps sizes at every depth.
+bool isOrthographic(ScreenView view)
+{
+    return view.lens.y != 0.0;
+}
+
+// Returns how many times wider the view is at view depth `depth` than at depth one.
+float viewSpread(ScreenView view, float depth)
+{
+    return isOrthographic(view) ? 1.0 : depth;
+}
+
+// Returns the length that tolerances at view depth `depth` are shares of: the depth, or in an
+// orthographic view, whose image does not depend on how far the camera stands, its height.
+float viewReach(ScreenView view, float depth)
+{
+    return isOrthographic(view) ? 2.0 / abs(view.projection.y) : depth;
+}
+
+// Returns a vector from world point `position` toward the camera, of any length.
+vec3 towardCamera(ScreenView view, vec3 position)
+{
+    return isOrthographic(view) ? view.inverseView[2].xyz : view.camera.xyz - position;
+}
+
+// Returns the distance the view ray through world point `position` covers for each unit of the
+// view depth `depth` of the point.
+float viewStretch(ScreenView view, vec3 position, float depth)
+{
+    return isOrthographic(view) ? 1.0 : length(view.camera.xyz - position) / depth;
+}
+
 // Returns the positive view depth of a stored depth `d`.
 float linearDepth(ScreenView view, float d)
 {
+    if (isOrthographic(view))
+        return view.lens.x + d * view.lens.y;
     return view.projection.w / (d * 2.0 - 1.0 + view.projection.z);
 }
 
@@ -166,7 +201,7 @@ vec3 viewPosition(ScreenView view, vec2 uv, float d)
 {
     float depth = linearDepth(view, d);
     vec2  ndc   = uv * 2.0 - 1.0 - view.jitter.xy;
-    return vec3(ndc * depth / view.projection.xy, -depth);
+    return vec3(ndc * viewSpread(view, depth) / view.projection.xy, -depth);
 }
 
 // Returns the world position seen at texture coordinates `uv` with stored depth `d`.
@@ -195,19 +230,66 @@ vec2 previousCoordinates(ScreenView view, vec3 world)
 // seen at texture coordinates `uv` of this frame's jittered raster: the direction of the view ray,
 // built from the projection and turned by the camera, as at infinity. A point on the far plane,
 // rebuilt through the inverse of the jittered transform, would carry its rounding into a motion
-// of a still view.
+// of a still view. The parallel rays of an orthographic view all see the same background, which
+// no motion displaces.
 vec2 previousBackgroundCoordinates(ScreenView view, vec2 uv)
 {
+    if (view.lens.y != 0.0 || view.lens.w != 0.0)
+        return uv - view.jitter.xy * 0.5;
+
     vec2 ndc       = uv * 2.0 - 1.0 - view.jitter.xy;
     vec3 direction = mat3(view.inverseView) * vec3(ndc / view.projection.xy, -1.0);
     vec4 clip      = view.previousViewProjection * vec4(direction, 0.0);
     return clip.xy / clip.w * 0.5 + 0.5;
 }
 
+// Returns the positive view depth of clip position `clip` of the previous frame.
+float previousClipDepth(ScreenView view, vec4 clip)
+{
+    return view.lens.w == 0.0 ? clip.w : view.lens.z + (clip.z * 0.5 + 0.5) * view.lens.w;
+}
+
 // Returns the positive view depth world point `world` had in the previous frame, for a static point.
 float previousDepth(ScreenView view, vec3 world)
 {
-    return (view.previousViewProjection * vec4(world, 1.0)).w;
+    return previousClipDepth(view, view.previousViewProjection * vec4(world, 1.0));
+}
+
+// Finds where the previous frame saw the static points along the view ray of texture coordinates
+// `uv` of this frame's jittered raster: one that had the depth `d` then lay at
+// `base + baseline * previousParallax(view, d)`, without jitter.
+void previousRay(ScreenView view, vec2 uv, out vec2 base, out vec2 baseline)
+{
+    if (!isOrthographic(view))
+    {
+        base = previousBackgroundCoordinates(view, uv);
+        vec4 eye = view.previousViewProjection * vec4(view.camera.xyz, 1.0);
+        baseline = 0.5 * eye.xy - (base - 0.5) * eye.w;
+        return;
+    }
+
+    vec2 ndc   = uv * 2.0 - 1.0 - view.jitter.xy;
+    vec4 start = view.previousViewProjection * (view.inverseView * vec4(ndc / view.projection.xy, 0.0, 1.0));
+    vec4 along = view.previousViewProjection * vec4(-view.inverseView[2].xyz, 0.0);
+    float rate = along.z * 0.5 * view.lens.w;
+    baseline   = rate > 0.0 ? 0.5 * along.xy / rate : vec2(0.0);
+    base       = start.xy / start.w * 0.5 + 0.5 - baseline * previousClipDepth(view, start);
+}
+
+float previousParallax(ScreenView view, float depth)
+{
+    return isOrthographic(view) ? depth : 1.0 / depth;
+}
+
+// Reports whether the camera is where the previous frame had it, whatever it turned.
+bool isEyeStill(ScreenView view)
+{
+    vec4 eye = view.previousViewProjection * vec4(view.camera.xyz, 1.0);
+    if (!isOrthographic(view))
+        return max(max(abs(eye.x), abs(eye.y)), abs(eye.w)) < 1e-5;
+
+    vec4 along = view.previousViewProjection * vec4(view.inverseView[2].xyz, 0.0);
+    return max(max(abs(eye.x), abs(eye.y)), max(abs(along.x), abs(along.y)) * view.lens.y) < 1e-5;
 }
 
 // Motion is measured without jitter. History textures are stored on the rasterized grid.
@@ -238,13 +320,12 @@ float visibleSupport(ScreenView view, uint depthTexture, vec2 uv, vec2 motion, f
     // change of coverage. Compare the projected motion of the layers.
     vec2 previous = uv - 0.5 * view.jitter.zw;
     vec2 current = previous + motion + 0.5 * view.jitter.xy;
-    vec2 infinity = previousBackgroundCoordinates(view, current);
-    vec4 eye = view.previousViewProjection * vec4(view.camera.xyz, 1.0);
-    vec2 baseline = 0.5 * eye.xy - (infinity - 0.5) * eye.w;
-    vec2 residual = (infinity + baseline / expected - previous) * view.viewport.xy;
+    vec2 base, baseline;
+    previousRay(view, current, base, baseline);
+    vec2 residual = (base + baseline * previousParallax(view, expected) - previous) * view.viewport.xy;
     float stationary = 1.0 - smoothstep(0.0625, 0.5625, dot(residual, residual));
-    vec4 separation = length(baseline * view.viewport.xy) *
-                      abs(1.0 / max(depths.wzxy, vec4(1e-5)) - 1.0 / expected);
+    vec4 apart = isOrthographic(view) ? depths.wzxy - expected : 1.0 / max(depths.wzxy, vec4(1e-5)) - 1.0 / expected;
+    vec4 separation = length(baseline * view.viewport.xy) * abs(apart);
     visible = max(visible, stationary * (1.0 - smoothstep(0.15, 0.8, separation)));
     vec2 f = fract(uv * vec2(textureExtent(depthTexture, 0)) - 0.5);
     vec2 rows = mix(visible.xz, visible.yw, f.x);
@@ -320,7 +401,7 @@ ivec2 signalPixel(ScreenView view, ivec2 cell, uint scale, ivec2 offset)
 vec3 worldFromLinearDepth(ScreenView view, vec2 uv, float depth)
 {
     vec2 ndc = uv * 2.0 - 1.0 - view.jitter.xy;
-    return (view.inverseView * vec4(ndc * depth / view.projection.xy, -depth, 1.0)).xyz;
+    return (view.inverseView * vec4(ndc * viewSpread(view, depth) / view.projection.xy, -depth, 1.0)).xyz;
 }
 
 // One texel of a signal guide, written by `guide.comp` at the resolution of a signal: the linear
@@ -581,7 +662,8 @@ TraceResult traceHierarchicalDepth(ScreenView view, uint hzbIndex, uint depthInd
             float stored     = fetchTexel(depthIndex, texel, 0).x;
             float sceneDepth = linearDepth(view, stored);
             float rayDepth   = linearDepth(view, position.z);
-            if (rayDepth >= sceneDepth - 1e-4 * sceneDepth && rayDepth <= sceneDepth * (1.0 + thickness))
+            float reach      = viewReach(view, sceneDepth);
+            if (rayDepth >= sceneDepth - 1e-4 * reach && rayDepth <= sceneDepth + reach * thickness)
             {
                 // The history shows the camera-facing side of this surface. A ray reaching
                 // its back cannot reuse that light; keep marching within the same step budget.
@@ -615,7 +697,7 @@ void projectRay(ScreenView view, vec3 origin, vec3 direction, float distance, ou
 {
     vec3 viewOrigin    = (view.view * vec4(origin, 1.0)).xyz;
     vec3 viewDirection = mat3(view.view) * direction;
-    float nearDepth    = view.projection.w / (-1.0 + view.projection.z);
+    float nearDepth    = linearDepth(view, 0.0);
     if (viewDirection.z > 0.0)
     {
         // Toward the camera: stop short of the near plane.

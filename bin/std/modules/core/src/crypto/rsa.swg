@@ -782,7 +782,7 @@ private func rsaMgf1Sha256(seed: [..] const u8, destination: [..] u8)
         var encodedCounter: [4] u8
         Math.writeBigEndian!{u32}(encodedCounter.buffer, counter)
         hash.update(encodedCounter)
-        let digest = sha2DigestBytes!{8}(hash.finalize())
+        let digest = sha2DigestBytes(hash.finalize())
         let count  = Math.min(destination.count - offset, RsaSha256Size)
         Swag.memcpy(destination.buffer + offset, ref digest[0], count)
         hash.reset()

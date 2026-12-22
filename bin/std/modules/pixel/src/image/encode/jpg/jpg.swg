@@ -85,6 +85,18 @@ private
     internal const OutBufSize = 4096
     const MaxImageDimension   = 65_528
 
+    // Smaller scans finish before the workers pay for their start and for joining the fragments.
+    const ParallelScanPixels = 262_144
+
+    // Components covered by one unit of a scan, and their relative resolution.
+    internal enum ScanUnits
+    {
+        Gray        // One block of the only component.
+        Full        // One block of each component.
+        Half        // Two luma blocks side by side for one block of each chroma component.
+        Quarter     // Four luma blocks for one block of each chroma component.
+    }
+
     // Standard prefixes use up to 16 bits and DC amplitudes up to 11 bits.
     internal const PackedLengthShift = 27
     internal const PackedBitsMask    = (1_u32 << PackedLengthShift) - 1
@@ -212,40 +224,74 @@ impl Encoder
         .blueOffset     = 2 - .redOffset
     }
 
-    mtd encoder()
+    // Writes one block of each component.
+    #[Swag.Inline]
+    mtd writeUnit!{Units: ScanUnits, Complete: bool, Raw: bool}(source: [*] const u8, columns, rows: u32, dcy, dccb, dccr: *s16)
     {
-        var dcy:  s16 = 0
-        var dccb: s16 = 0
-        var dccr: s16 = 0
-        let pixels    = unwrap .pixels
-        for var ypos = 0_u16; ypos < .imageY; ypos += 8
+        #static if Units == .Gray
         {
-            let line = pixels + (cast(u32, .imageY) - 1 - ypos) * .stride
-            let rows = Math.min(8_u32, cast(u32, .imageY) - ypos)
-            for var xpos = 0_u16; xpos < .imageX; xpos += 8
+            .loadFromGray!{Complete}(source, columns, rows)
+            .processDU!{true, Raw}(.duY, .fdtblY, dcy)
+        }
+        else
+        {
+            if flatColorBlock(source, .stride, .pixelSize, columns, rows)
             {
-                let source  = line + cast(u64, xpos) * .pixelSize
-                let columns = Math.min(8_u32, cast(u32, .imageX) - xpos)
-                if flatColorBlock(source, .stride, .pixelSize, columns, rows)
-                {
-                    let red   = cast(s32, source[.redOffset])
-                    let green = cast(s32, source[1])
-                    let blue  = cast(s32, source[.blueOffset])
-                    let y     = componentOf(red, green, blue, CoeffYR, CoeffYG, CoeffYB, 32_768) - 128
-                    let cb    = componentOf(red, green, blue, CoeffCbR, CoeffCbG, CoeffCbB, 32_767)
-                    let cr    = componentOf(red, green, blue, CoeffCrR, CoeffCrG, CoeffCrB, 32_767)
-                    .writeFlatComponent(y, .fdtblY[0], ref dcy, LumaDcCodes, LumaAcCodes)
-                    .writeFlatComponent(cb, .fdtblCb[0], ref dccb, ChromaDcCodes, ChromaAcCodes)
-                    .writeFlatComponent(cr, .fdtblCb[0], ref dccr, ChromaDcCodes, ChromaAcCodes)
-                    continue
-                }
+                let red   = cast(s32, source[.redOffset])
+                let green = cast(s32, source[1])
+                let blue  = cast(s32, source[.blueOffset])
+                let y     = componentOf(red, green, blue, CoeffYR, CoeffYG, CoeffYB, 32_768) - 128
+                let cb    = componentOf(red, green, blue, CoeffCbR, CoeffCbG, CoeffCbB, 32_767)
+                let cr    = componentOf(red, green, blue, CoeffCrR, CoeffCrG, CoeffCrB, 32_767)
+                .writeFlatComponent!{Raw}(y, .fdtblY[0], dcy, LumaDcCodes, LumaAcCodes)
+                .writeFlatComponent!{Raw}(cb, .fdtblCb[0], dccb, ChromaDcCodes, ChromaAcCodes)
+                .writeFlatComponent!{Raw}(cr, .fdtblCb[0], dccr, ChromaDcCodes, ChromaAcCodes)
+                return
+            }
 
-                .loadFromRGB!{false}(source, columns, rows)
-                .processDU!{true}(.duY, .fdtblY, ref dcy)
-                .processDU!{false}(.duCb, .fdtblCb, ref dccb)
-                .processDU!{false}(.duCr, .fdtblCb, ref dccr)
+            .loadFromRGB!{Complete}(source, columns, rows)
+            .processDU!{true, Raw}(.duY, .fdtblY, dcy)
+            .processDU!{false, Raw}(.duCb, .fdtblCb, dccb)
+            .processDU!{false, Raw}(.duCr, .fdtblCb, dccr)
+        }
+    }
+
+    // Writes the rows from `first` until `end`, starting each of them at the column `left`.
+    mtd encodeUnitRows!{Units: ScanUnits, Raw: bool = false}(first, end, left: u32, dcy, dccb, dccr: *s16)
+    {
+        let pixels = unwrap .pixels
+        let width  = cast(u32, .imageX)
+        let height = cast(u32, .imageY)
+        for var y = first; y < end; y += 8
+        {
+            let line = pixels + (height - 1 - y) * .stride
+            let rows = Math.min(8_u32, height - y)
+            for var x = left; x < width; x += 8
+            {
+                let source  = line + cast(u64, x) * .pixelSize
+                let columns = Math.min(8_u32, width - x)
+                if rows == 8 and columns == 8
+                {
+                    .writeUnit!{Units, true, Raw}(source, 8, 8, dcy, dccb, dccr)
+                }
+                else
+                {
+                    .writeUnit!{Units, false, Raw}(source, columns, rows, dcy, dccb, dccr)
+                }
             }
         }
+    }
+
+    // Encodes a scan whose components all have the resolution of the image.
+    mtd encodeUnits!{Units: ScanUnits}()
+    {
+        if cast(u32, .imageX) * .imageY >= ParallelScanPixels and .tryEncodeFragments!{Units}()
+        {
+            return
+        }
+
+        var dcy, dccb, dccr: s16
+        .encodeUnitRows!{Units}(0, .imageY, 0, ref dcy, ref dccb, ref dccr)
     }
 
     mtd writeFlatMcu!{HalfHeight: bool}(source: [*] const u8, dcy, dccb, dccr: *s16)->bool
@@ -413,17 +459,19 @@ impl Encoder
                 return
             }
 
-            if cast(u32, .imageX) * .imageY >= 8_388_608 and .tryEncodeSubsampledFragments!{HalfHeight}()
+            if cast(u32, .imageX) * .imageY >= ParallelScanPixels and
+               .tryEncodeFragments!{HalfHeight ? ScanUnits.Quarter : ScanUnits.Half}()
             {
                 return
             }
         }
 
         var dcy, dccb, dccr: s16
-        .encodeSubsampledRows!{HalfHeight, Flat}(0, .imageY, ref dcy, ref dccb, ref dccr)
+        .encodeSubsampledRows!{HalfHeight, Flat}(0, .imageY, 0, ref dcy, ref dccb, ref dccr)
     }
 
-    mtd encodeSubsampledRows!{HalfHeight: bool, Flat: bool = false, Raw: bool = false}(first, end: u32, dcy, dccb, dccr: *s16)
+    // Writes the rows from `first` until `end`, starting each of them at the column `left`.
+    mtd encodeSubsampledRows!{HalfHeight: bool, Flat: bool = false, Raw: bool = false}(first, end, left: u32, dcy, dccb, dccr: *s16)
     {
         const McuHeight = HalfHeight ? 16_u32 : 8_u32
         var cb, cr: [64] s16
@@ -437,7 +485,7 @@ impl Encoder
             let rows = Math.min(McuHeight, height - y)
             if rows == McuHeight
             {
-                for var x = 0_u32; x < fullWidth; x += 16
+                for var x = left; x < fullWidth; x += 16
                 {
                     .writeMcu!{HalfHeight, true, Flat, Raw}(line + cast(u64, x) * .pixelSize, 16, McuHeight,
                                                             cb, cr, dcy, dccb, dccr)
@@ -451,7 +499,7 @@ impl Encoder
             }
             else
             {
-                for var x = 0_u32; x < width; x += 16
+                for var x = left; x < width; x += 16
                 {
                     .writeMcu!{HalfHeight, false, false, Raw}(line + cast(u64, x) * .pixelSize, Math.min(16_u32, width - x), rows,
                                                               cb, cr, dcy, dccb, dccr)
@@ -530,7 +578,7 @@ internal impl IImageEncoder for Encoder
         else if grayscale
         {
             .writeSingleScanHeader(1, 0, 0, 63)
-            .encodeGrayscale!{false}()
+            .encodeUnits!{ScanUnits.Gray}()
             .finishScan()
         }
         else
@@ -538,7 +586,7 @@ internal impl IImageEncoder for Encoder
             .writeSOSinfo()
             switch opt.chroma
             {
-            case .Yuv444: .encoder()
+            case .Yuv444: .encodeUnits!{ScanUnits.Full}()
             case .Yuv422: .encodeSubsampled!{false}()
             case .Yuv420: .encodeSubsampled!{true}()
             }

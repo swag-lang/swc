@@ -84,3 +84,51 @@ using Swag, Core, Core.Errors
         Swag.require(coefficients[i] == sample)
     }
 }
+
+// Workers split the rows and columns of a level. The odd origin and size leave tails in every band.
+#test
+{
+    const Width  = 517
+    const Height = 303
+    var serial, shared: Array!{s32}
+    serial.resize(Width * Height)
+    for ref value, i in serial
+    {
+        deref value = cast(s32, (i * 73 + i * i * 19) % 1021) - 510
+    }
+
+    shared = serial
+    expect Jp2.inverse53(serial.toSlice(), Width, Height, 5, 7, 5)
+    expect Jp2.inverse53(shared.toSlice(), Width, Height, 5, 7, 5, useWorkers: true)
+    Swag.require(Slice.equals(serial.toSlice(), shared.toSlice()))
+
+    // The last column overflows, in a band of its own.
+    for y in 4
+    {
+        shared[y * Width + Width / 2]                = y & 1 ? Swag.S32.Min : Swag.S32.Max
+        shared[(y + Height / 2) * Width + Width / 2] = y & 1 ? Swag.S32.Max : Swag.S32.Min
+        shared[y * Width + Width - 1]                = Swag.S32.Min
+        shared[(y + Height / 2) * Width + Width - 1] = Swag.S32.Max
+    }
+
+    var error: Swag.Error
+    catch { try Jp2.inverse53(shared.toSlice(), Width, Height, 5, 7, 1, useWorkers: true) } into error
+    Swag.require(error.value() is InvalidFormatError)
+}
+
+#test
+{
+    const Width  = 517
+    const Height = 303
+    var serial, shared: Array!{f32}
+    serial.resize(Width * Height)
+    for ref value, i in serial
+    {
+        deref value = cast(f32, (i * 73 + i * i * 19) % 1021) * 0.37_f32 - 190
+    }
+
+    shared = serial
+    expect Jp2.inverse97(serial.toSlice(), Width, Height, 6, 3, 5)
+    expect Jp2.inverse97(shared.toSlice(), Width, Height, 6, 3, 5, useWorkers: true)
+    Swag.require(Slice.equals(serial.toSlice(), shared.toSlice()))
+}

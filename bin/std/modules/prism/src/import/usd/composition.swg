@@ -886,8 +886,7 @@ private impl Composer
                    (node.path.count == set.path.count or node.path[set.path.count] == '/')
                 {
                     site  = rank
-                    // Nothing is left below the prim of the set itself, and `String` refuses an empty slice.
-                    below = node.path.toString()[set.path.count until node.path.count]
+                    below = cast(string, node.path.toSlice()[set.path.count until node.path.count])
                     break
                 }
             }

@@ -40,28 +40,38 @@ internal enum WebSocketSide: u8
     Server = 1
 }
 
+// Follows the fragments of the message travelling in one direction.
+internal struct WebSocketMessage
+{
+    active: bool                // More fragments are expected.
+    opcode: WebSocketOpcode     // Kind of the message, given by its first frame.
+    bytes:  u64                 // Payload bytes of its frames so far.
+    text:   Array!{u8}          // Text received so far, because a fragment may end inside a character.
+}
+
 // Owns a blocking WebSocket connection established with an HTTP/1.1 upgrade.
 #[Swag.NoCopy]
 struct WebSocket
 {
-    stream:             TcpStream
-    side:               WebSocketSide
-    options:            WebSocketOptions
-    input:              [4096] u8
-    inputOffset:        u64
-    inputCount:         u64
-    sendHasFragments:   bool
-    sendFragmentOpcode: WebSocketOpcode
-    sendFragmentBytes:  u64
-    sendTextBytes:      Array!{u8}
-    recvHasFragments:   bool
-    recvFragmentOpcode: WebSocketOpcode
-    recvFragmentBytes:  u64
-    recvTextBytes:      Array!{u8}
-    open:               bool
+    stream:    TcpStream
+    side:      WebSocketSide
+    options:   WebSocketOptions
+    reader:    Http.MessageReader
+    sending:   WebSocketMessage
+    receiving: WebSocketMessage
+    open:      bool
 }
 
 private const WebSocketGuid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+// The fields of the two first bytes of a frame, RFC 6455 section 5.2.
+private const FinalFlag     = 0x80_u8
+private const ReservedFlags = 0x70_u8
+private const MaskFlag      = 0x80_u8
+private const Length16      = 126_u8     // A 16-bit length follows.
+private const Length64      = 127_u8     // A 64-bit length follows.
+
+private const MaxControlBytes = 125_u64
 
 internal func webSocketAccept(key: string)->String fail
 {
@@ -77,12 +87,9 @@ internal func webSocketAccept(key: string)->String fail
     hash.update(cast([..] const u8, source))
     let words = hash.finalize()
     var bytes: [20] u8
-    for i in words.count
+    for word, i in words
     {
-        bytes[i * 4 + 0] = cast(u8, words[i] >> 24)
-        bytes[i * 4 + 1] = cast(u8, (words[i] >> 16) & 0xFF)
-        bytes[i * 4 + 2] = cast(u8, (words[i] >> 8) & 0xFF)
-        bytes[i * 4 + 3] = cast(u8, words[i] & 0xFF)
+        Math.writeBigEndian(ref bytes[i * 4], word)
     }
 
     return Base64.encode(bytes)
@@ -102,35 +109,20 @@ private func webSocketOpcode(raw: u8)->WebSocketOpcode fail
     }
 }
 
-private func webSocketHasToken(value: string, token: string)->bool
+private func isControl(opcode: WebSocketOpcode)->bool => cast(u8, opcode) >= 8
+
+// Returns the value of the header `name` when it is present exactly once, otherwise an empty string.
+private func singleHeader!{T}(headers: [..] const T, name: string)->string
 {
-    var offset = 0_u64
-    while offset <= value.count
+    var result: string = ""
+    var count:  u32
+    for header in headers where Http.isSameName(header.name.toString(), name)
     {
-        let separator = Utf8.indexOf(value, ",", offset)
-        let end       = separator == Swag.U64.Max ? value.count : separator
-        let candidate = Latin1.trim(value[offset until end])
-        if candidate.count == token.count and Utf8.indexOf(candidate, token, 0, .Latin1NoCase) == 0
-        {
-            return true
-        }
-
-        if separator == Swag.U64.Max
-        {
-            break
-        }
-
-        offset = separator + 1
+        result = header.value.toString()
+        count  += 1
     }
 
-    return false
-}
-
-private func webSocketIsSwitchingProtocols(status: string)->bool
-{
-    return status.count >= 13 and
-           status[0 until 12] == "HTTP/1.1 101" and
-           status[12] == ' '
+    return count == 1 ? result : ""
 }
 
 internal func webSocketValidateUpgrade(request: Http.ServerRequest)->String fail
@@ -140,59 +132,27 @@ internal func webSocketValidateUpgrade(request: Http.ServerRequest)->String fail
         fail Errors.InvalidFormatError{"WebSocket upgrade requires HTTP/1.1 GET"}
     }
 
-    var hasHost       = false
-    var hasUpgrade    = false
+    let headers       = request.headers.toSlice()
     var hasConnection = false
-    var hasVersion    = false
-    var hostCount     = 0
-    var upgradeCount  = 0
-    var versionCount  = 0
-    var keyCount      = 0
-    var key: String
-    for header in request.headers
+    for header in headers where Http.isSameName(header.name.toString(), "Connection")
     {
-        if Utf8.indexOf(header.name, "Host", 0, .Latin1NoCase) == 0 and header.name.count == 4
-        {
-            hostCount += 1
-            hasHost   = header.value.count != 0
-        }
-        else if Utf8.indexOf(header.name, "Upgrade", 0, .Latin1NoCase) == 0 and header.name.count == 7
-        {
-            upgradeCount += 1
-            hasUpgrade   = webSocketHasToken(header.value, "websocket")
-        }
-        else if Utf8.indexOf(header.name, "Connection", 0, .Latin1NoCase) == 0 and header.name.count == 10
-        {
-            hasConnection = hasConnection or webSocketHasToken(header.value, "Upgrade")
-        }
-        else if Utf8.indexOf(header.name, "Sec-WebSocket-Version", 0, .Latin1NoCase) == 0 and header.name.count == 21
-        {
-            versionCount += 1
-            hasVersion   = header.value == "13"
-        }
-        else if Utf8.indexOf(header.name, "Sec-WebSocket-Key", 0, .Latin1NoCase) == 0 and header.name.count == 17
-        {
-            keyCount += 1
-            key      = header.value
-        }
+        hasConnection = hasConnection or Http.listContains(header.value.toString(), "Upgrade")
     }
 
-    if hostCount != 1 or
-       upgradeCount != 1 or
-       versionCount != 1 or
-       keyCount != 1 or
-       not hasHost or
-       not hasUpgrade or
-       not hasConnection or
-       not hasVersion
+    let key = singleHeader(headers, "Sec-WebSocket-Key")
+    if not hasConnection or
+       singleHeader(headers, "Host").count == 0 or
+       not Http.listContains(singleHeader(headers, "Upgrade"), "websocket") or
+       singleHeader(headers, "Sec-WebSocket-Version") != "13" or
+       key.count == 0
     {
         fail Errors.InvalidFormatError{"incomplete WebSocket upgrade request"}
     }
 
-    return try webSocketAccept(key.toString())
+    return try webSocketAccept(key)
 }
 
-private func webSocketValidClosePayload(payload: [..] const u8)->bool
+internal func webSocketValidClosePayload(payload: [..] const u8)->bool
 {
     if payload.count == 0
     {
@@ -204,103 +164,93 @@ private func webSocketValidClosePayload(payload: [..] const u8)->bool
         return false
     }
 
-    let code = (cast(u32, payload[0]) << 8) | payload[1]
-    if not (code == 1000 or
-            code == 1001 or
-            code == 1002 or
-            code == 1003 or
-            (code >= 1007 and code <= 1014) or
-            (code >= 3000 and code <= 4999))
+    // Codes 1004 to 1006 and 1015 are reserved and must not travel in a frame.
+    let code  = Math.readBigEndian!{u16}(payload.buffer)
+    let valid = (code >= 1000 and code <= 1003) or
+                (code >= 1007 and code <= 1014) or
+                (code >= 3000 and code <= 4999)
+    return valid and Utf8.isValid(payload[2 to])
+}
+
+impl WebSocketMessage
+{
+    // Returns whether a frame of this kind may come next: control frames may interleave with fragments.
+    mtd const accepts(opcode: WebSocketOpcode)->bool
     {
-        return false
+        return isControl(opcode) or .active == (opcode == .Continuation)
     }
 
-    return Utf8.isValid(payload[2 to])
+    // Returns whether `count` more payload bytes would take the message over `maxBytes`.
+    mtd const overflows(opcode: WebSocketOpcode, count, maxBytes: u64)->bool
+    {
+        let current = .active ? .bytes : 0
+        return not isControl(opcode) and count > maxBytes - Math.min(maxBytes, current)
+    }
+
+    // Adds an accepted frame and returns false, changing nothing, when it ends an invalid UTF-8 text.
+    mtd add(opcode: WebSocketOpcode, payload: [..] const u8, final: bool)->bool
+    {
+        if isControl(opcode)
+        {
+            return true
+        }
+
+        if opcode == .Text and final
+        {
+            return Utf8.isValid(payload)
+        }
+
+        if opcode != .Continuation
+        {
+            .opcode = opcode
+            .bytes  = 0
+            .text.clear()
+        }
+
+        if .opcode == .Text
+        {
+            let previous = .text.count
+            .text.add(payload)
+            if final and not Utf8.isValid(.text.toSlice())
+            {
+                .text.resize(previous)
+                return false
+            }
+        }
+
+        .bytes  += payload.count
+        .active = not final
+        return true
+    }
 }
 
 impl WebSocket
 {
-    private mtd readByte()->u8 fail
-    {
-        if .inputOffset == .inputCount
-        {
-            .inputOffset = 0
-            .inputCount  = try .stream.read(.input)
-            if .inputCount == 0
-            {
-                fail NetworkError{"WebSocket peer closed the connection", code: 0}
-            }
-        }
-
-        let value = .input[.inputOffset]
-        .inputOffset += 1
-        return value
-    }
-
     private mtd readExact(buffer: [..] u8) fail
     {
-        var offset = 0_u64
-        while offset < buffer.count
+        if not try .reader.readExact(ref .stream, buffer)
         {
-            if .inputOffset < .inputCount
-            {
-                let count = Math.min(buffer.count - offset, .inputCount - .inputOffset)
-                Memory.copy(buffer.buffer + offset, .input.buffer + .inputOffset, count)
-                .inputOffset += count
-                offset       += count
-                continue
-            }
-
-            let count = try .stream.read(buffer[offset to])
-            if count == 0
-            {
-                fail NetworkError{"WebSocket frame ended early", code: 0}
-            }
-
-            offset += count
+            fail NetworkError{"WebSocket peer closed the connection", code: 0}
         }
     }
 
-    private mtd readLine(maxBytes: u64)->String fail
+    private mtd readInteger!{T}()->T fail
     {
+        var bytes: [#sizeof(T)] u8
+        try .readExact(bytes)
+        return Math.readBigEndian!{T}(ref bytes[0])
+    }
+
+    private mtd readUpgradeLine()->String fail
+    {
+        const MaxLineBytes = 8192_u64
         var line: String
-        while line.count <= maxBytes
+        if not try .reader.readLine(ref .stream, MaxLineBytes, ref line)
         {
-            let value = try .readByte()
-            if value == '\r'
-            {
-                if try .readByte() != '\n'
-                {
-                    fail Errors.InvalidFormatError{"HTTP upgrade lines must end with CRLF"}
-                }
-
-                return line
-            }
-
-            if value == '\n' or (value < ' ' and value != '\t') or value == 0x7F
-            {
-                fail Errors.InvalidFormatError{"HTTP upgrade line contains a control character"}
-            }
-
-            line.append(value)
+            fail NetworkError{"WebSocket peer closed the connection", code: 0}
         }
 
-        fail Errors.OverflowError{"HTTP upgrade headers exceed the configured limit"}
-    }
-
-    private mtd writeAll(bytes: [..] const u8) fail
-    {
-        var offset = 0_u64
-        while offset < bytes.count
-        {
-            let count = try .stream.write(bytes[offset to])
-            if count == 0
-            {
-                fail NetworkError{"WebSocket connection stopped accepting bytes", code: 0}
-            }
-
-            offset += count
-        }
+        return line
     }
 
     // Returns whether this socket still owns a connection.
@@ -327,19 +277,7 @@ impl WebSocket
             fail Errors.BadParameterError{}
         }
 
-        let rawOpcode = cast(u8, opcode)
-        if rawOpcode != 0 and
-           rawOpcode != 1 and
-           rawOpcode != 2 and
-           rawOpcode != 8 and
-           rawOpcode != 9 and
-           rawOpcode != 10
-        {
-            fail Errors.BadParameterError{}
-        }
-
-        let control = rawOpcode >= 8
-        if control and (not final or payload.count > 125)
+        if isControl(opcode) and (not final or payload.count > MaxControlBytes)
         {
             fail Errors.BadParameterError{}
         }
@@ -349,134 +287,86 @@ impl WebSocket
             fail Errors.BadParameterError{}
         }
 
-        if opcode == .Continuation
+        if not .sending.accepts(opcode)
         {
-            if not .sendHasFragments
-            {
-                fail Errors.BadParameterError{}
-            }
-
-            .sendFragmentBytes += payload.count
-            if .sendFragmentBytes > .options.maxMessageBytes
-            {
-                fail Errors.OverflowError{"WebSocket message exceeds its configured limit"}
-            }
-
-            if .sendFragmentOpcode == .Text
-            {
-                .sendTextBytes.add(payload)
-            }
-
-            if final
-            {
-                if .sendFragmentOpcode == .Text and not Utf8.isValid(.sendTextBytes.toSlice())
-                {
-                    fail Errors.InvalidFormatError{"WebSocket text message is not valid UTF-8"}
-                }
-
-                .sendHasFragments  = false
-                .sendFragmentBytes = 0
-                .sendTextBytes.clear()
-            }
-        }
-        else if opcode == .Text or opcode == .Binary
-        {
-            if .sendHasFragments
-            {
-                fail Errors.BadParameterError{}
-            }
-
-            if payload.count > .options.maxMessageBytes
-            {
-                fail Errors.OverflowError{"WebSocket message exceeds its configured limit"}
-            }
-
-            if opcode == .Text and final and not Utf8.isValid(payload)
-            {
-                fail Errors.InvalidFormatError{"WebSocket text message is not valid UTF-8"}
-            }
-
-            if not final
-            {
-                .sendFragmentOpcode = opcode
-                .sendHasFragments   = true
-                .sendFragmentBytes  = payload.count
-                .sendTextBytes.clear()
-                if opcode == .Text
-                {
-                    .sendTextBytes.add(payload)
-                }
-            }
+            fail Errors.BadParameterError{}
         }
 
-        var header: [14] u8
-        var count = 0_u64
-        header[count] = (final ? 0x80 : 0) | rawOpcode
-        count         += 1
-        let masked   = .side == .Client
-        let maskFlag = masked ? 0x80_u8 : 0_u8
-        if payload.count < 126
+        if .sending.overflows(opcode, payload.count, .options.maxMessageBytes)
         {
-            header[count] = maskFlag | cast(u8, payload.count)
-            count         += 1
+            fail Errors.OverflowError{"WebSocket message exceeds its configured limit"}
         }
-        else if payload.count <= 65535
-        {
-            header[count]     = maskFlag | 126
-            header[count + 1] = cast(u8, payload.count >> 8)
-            header[count + 2] = cast(u8, payload.count & 0xFF)
-            count             += 3
-        }
-        else
-        {
-            header[count] = maskFlag | 127
-            for i in 8
-            {
-                header[count + 1 + i] = cast(u8, (payload.count >> ((7 - i) * 8)) & 0xFF)
-            }
 
-            count += 9
+        if not .sending.add(opcode, payload, final)
+        {
+            fail Errors.InvalidFormatError{"WebSocket text message is not valid UTF-8"}
+        }
+
+        if .side == .Server
+        {
+            try .sendHeader(opcode, payload.count, final, [])
+            try .stream.writeAll(payload)
+            return
         }
 
         var mask: [4] u8
-        if masked
+        try Crypto.randomBytes(mask)
+        try .sendHeader(opcode, payload.count, final, mask)
+
+        var chunk:  [4096] u8
+        var offset: u64
+        while offset < payload.count
         {
-            try Crypto.randomBytes(mask)
-            for i in mask.count
+            let length = Math.min(chunk.count, payload.count - offset)
+            for i in length
             {
-                header[count + i] = mask[i]
+                chunk[i] = payload[offset + i] ^ mask[(offset + i) & 3]
             }
 
-            count += 4
+            try .stream.writeAll(chunk[until length])
+            offset += length
         }
+    }
 
-        try .writeAll(header[0 until count])
-        if masked
+    private mtd sendHeader(opcode: WebSocketOpcode, payloadBytes: u64, final: bool, mask: [..] const u8) fail
+    {
+        var header: [14] u8
+        var count = 2_u64
+        header[0] = (final ? FinalFlag : 0) | cast(u8, opcode)
+        if payloadBytes < Length16
         {
-            var chunk: [4096] u8
-            var offset = 0_u64
-            while offset < payload.count
-            {
-                let length = Math.min(chunk.count, payload.count - offset)
-                for i in length
-                {
-                    chunk[i] = payload[offset + i] ^ mask[(offset + i) & 3]
-                }
-
-                try .writeAll(chunk[0 until length])
-                offset += length
-            }
+            header[1] = cast(u8, payloadBytes)
+        }
+        else if payloadBytes <= Swag.U16.Max
+        {
+            header[1] = Length16
+            Math.writeBigEndian(ref header[2], cast(u16, payloadBytes))
+            count += #sizeof(u16)
         }
         else
         {
-            try .writeAll(payload)
+            header[1] = Length64
+            Math.writeBigEndian(ref header[2], payloadBytes)
+            count += #sizeof(u64)
         }
+
+        if mask.count != 0
+        {
+            header[1] |= MaskFlag
+            for byte in mask
+            {
+                header[count] = byte
+                count         += 1
+            }
+        }
+
+        try .stream.writeAll(header[until count])
     }
 
     // Sends a close frame, answers intervening pings, and waits for the peer's close frame.
     mtd closeGracefully(code: u16 = 1000, reason: string = "") fail
     {
-        if reason.count > 123 or not Utf8.isValid(cast([..] const u8, reason))
+        if reason.count > MaxControlBytes - #sizeof(u16) or not Utf8.isValid(cast([..] const u8, reason))
         {
             fail Errors.BadParameterError{}
         }
@@ -484,10 +374,7 @@ impl WebSocket
         var payload: Array!{u8}
         payload.add(cast(u8, code >> 8))
         payload.add(cast(u8, code & 0xFF))
-        for i in reason.count
-        {
-            payload.add(reason[i])
-        }
+        payload.add(cast([..] const u8, reason))
 
         try .sendFrame(.Close, payload.toSlice())
         while true
@@ -520,98 +407,40 @@ impl WebSocket
             fail Errors.BadParameterError{}
         }
 
-        let first  = try .readByte()
-        let second = try .readByte()
-        let final  = first & 0x80 != 0
-        if first & 0x70 != 0
+        var head: [2] u8
+        try .readExact(head)
+        if head[0] & ReservedFlags != 0
         {
             fail Errors.InvalidFormatError{"WebSocket extensions are not negotiated"}
         }
 
-        let rawOpcode = first & 0x0F
-        if rawOpcode != 0 and
-           rawOpcode != 1 and
-           rawOpcode != 2 and
-           rawOpcode != 8 and
-           rawOpcode != 9 and
-           rawOpcode != 10
-        {
-            fail Errors.InvalidFormatError{"invalid WebSocket opcode"}
-        }
-
-        let opcode = try webSocketOpcode(rawOpcode)
-        let masked = second & 0x80 != 0
+        let final  = head[0] & FinalFlag != 0
+        let opcode = try webSocketOpcode(head[0] & 0x0F)
+        let masked = head[1] & MaskFlag != 0
         if masked != (.side == .Server)
         {
             fail Errors.InvalidFormatError{"WebSocket frame has invalid masking for its peer"}
         }
 
-        var length = cast(u64, second & 0x7F)
-        if length == 126
-        {
-            length = (cast(u64, try .readByte()) << 8) | try .readByte()
-            if length < 126
-            {
-                fail Errors.InvalidFormatError{"WebSocket frame uses a non-canonical length"}
-            }
-        }
-        else if length == 127
-        {
-            length = 0
-            for 8
-            {
-                length = (length << 8) | try .readByte()
-            }
-
-            if length < 65536 or length & 0x80000000_00000000
-            {
-                fail Errors.InvalidFormatError{"invalid WebSocket 64-bit frame length"}
-            }
-        }
-
+        let length = try .readPayloadLength(head[1] & ~MaskFlag)
         if length > .options.maxFrameBytes
         {
             fail Errors.OverflowError{"WebSocket frame exceeds its configured limit"}
         }
 
-        let control = rawOpcode >= 8
-        if control and (not final or length > 125)
+        if isControl(opcode) and (not final or length > MaxControlBytes)
         {
             fail Errors.InvalidFormatError{"invalid WebSocket control frame"}
         }
 
-        if opcode == .Continuation
+        if not .receiving.accepts(opcode)
         {
-            if not .recvHasFragments
-            {
-                fail Errors.InvalidFormatError{"unexpected WebSocket continuation frame"}
-            }
-
-            .recvFragmentBytes += length
-            if .recvFragmentBytes > .options.maxMessageBytes
-            {
-                fail Errors.OverflowError{"WebSocket message exceeds its configured limit"}
-            }
+            fail Errors.InvalidFormatError{"WebSocket frame does not continue the current message"}
         }
-        else if opcode == .Text or opcode == .Binary
+
+        if .receiving.overflows(opcode, length, .options.maxMessageBytes)
         {
-            if .recvHasFragments
-            {
-                fail Errors.InvalidFormatError{"new WebSocket message started before fragments ended"}
-            }
-
-            if length > .options.maxMessageBytes
-            {
-                fail Errors.OverflowError{"WebSocket message exceeds its configured limit"}
-            }
-
-            if not final
-            {
-                .recvFragmentOpcode = opcode
-                .recvHasFragments   = true
-                .recvFragmentBytes  = length
-                .recvTextBytes.clear()
-            }
+            fail Errors.OverflowError{"WebSocket message exceeds its configured limit"}
         }
 
         var mask: [4] u8
@@ -620,9 +449,7 @@ impl WebSocket
             try .readExact(mask)
         }
 
-        var result: WebSocketFrame
-        result.opcode = opcode
-        result.final  = final
+        var result = WebSocketFrame{opcode: opcode, final: final}
         result.payload.resize(length)
         try .readExact(result.payload.toSlice())
         if masked
@@ -633,32 +460,9 @@ impl WebSocket
             }
         }
 
-        if opcode == .Text
+        if not .receiving.add(opcode, result.payload.toSlice(), final)
         {
-            if final
-            {
-                if not Utf8.isValid(result.payload.toSlice())
-                {
-                    fail Errors.InvalidFormatError{"WebSocket text message is not valid UTF-8"}
-                }
-            }
-            else
-            {
-                .recvTextBytes.add(result.payload.toSlice())
-            }
-        }
-        else if opcode == .Continuation and .recvFragmentOpcode == .Text
-        {
-            .recvTextBytes.add(result.payload.toSlice())
-            if final
-            {
-                if not Utf8.isValid(.recvTextBytes.toSlice())
-                {
-                    fail Errors.InvalidFormatError{"WebSocket text message is not valid UTF-8"}
-                }
-
-                .recvTextBytes.clear()
-            }
+            fail Errors.InvalidFormatError{"WebSocket text message is not valid UTF-8"}
         }
 
         if opcode == .Close and not webSocketValidClosePayload(result.payload.toSlice())
@@ -666,53 +470,69 @@ impl WebSocket
             fail Errors.InvalidFormatError{"invalid WebSocket close payload"}
         }
 
-        if opcode == .Continuation and final
+        return result
+    }
+
+    // Reads the extended length that follows `shortLength`, which must need that many bytes.
+    private mtd readPayloadLength(shortLength: u8)->u64 fail
+    {
+        var length = cast(u64, shortLength)
+        var valid  = true
+        if shortLength == Length16
         {
-            .recvHasFragments  = false
-            .recvFragmentBytes = 0
+            length = try .readInteger!{u16}()
+            valid  = length >= Length16
+        }
+        else if shortLength == Length64
+        {
+            length = try .readInteger!{u64}()
+            valid  = length > Swag.U16.Max and length <= cast(u64, Swag.S64.Max)
         }
 
-        return result
+        if not valid
+        {
+            fail Errors.InvalidFormatError{"invalid WebSocket frame length"}
+        }
+
+        return length
     }
 
     // Starts a client WebSocket handshake and verifies the server's HTTP upgrade response.
     func connect(host: string, port: u16 = 80, path: string = "/", options: WebSocketOptions = {})->WebSocket fail
     {
-        if host.count == 0 or path.count == 0 or path[0] != '/'
+        if host.count == 0 or
+           path.count == 0 or
+           path[0] != '/' or
+           Utf8.indexOfAny(host, cast([..] const u8, "\r\n\0")) != Swag.U64.Max or
+           Utf8.indexOfAny(path, cast([..] const u8, "\r\n \0")) != Swag.U64.Max
         {
             fail Errors.BadParameterError{}
         }
 
-        for byte in host
+        var nonce: [16] u8
+        try Crypto.randomBytes(nonce)
+        let key = Base64.encode(nonce)
+
+        var authority = Http.authorityHost(host)
+        if port != 80
         {
-            if byte == '\r' or byte == '\n' or byte == 0
-            {
-                fail Errors.BadParameterError{}
-            }
+            authority += Format.toString(":%", port)
         }
 
-        for byte in path
-        {
-            if byte == '\r' or byte == '\n' or byte == ' ' or byte == 0
-            {
-                fail Errors.BadParameterError{}
-            }
-        }
+        var result  = WebSocket{stream: try connectAny(host, port), side: .Client, options: options, open: true}
+        let request = Format.toString("GET % HTTP/1.1\r\nHost: %\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %\r\nSec-WebSocket-Version: 13\r\n\r\n", path, authority, key)
+        try result.stream.writeAll(cast([..] const u8, request))
+        try result.readUpgradeResponse(key.toString())
+        return result
+    }
 
-        let endpoints = try Dns.resolve(host, port)
-        if endpoints.isEmpty()
+    private func connectAny(host: string, port: u16)->TcpStream fail
+    {
+        var lastCode: s32
+        for endpoint in try Dns.resolve(host, port)
         {
-            fail NetworkError{"host name resolution returned no addresses", code: -5}
-        }
-
-        var stream: TcpStream
-        var connected = false
-        var lastCode  = 0_s32
-        for endpoint in endpoints
-        {
-            var candidate: TcpStream
-            var error:     Swag.Error
-            candidate = catch TcpStream.connect(endpoint) into error
+            var error: Swag.Error
+            var stream = catch TcpStream.connect(endpoint) into error
             {
                 if error.value() is NetworkError as networkError
                 {
@@ -722,86 +542,51 @@ impl WebSocket
                 continue
             }
 
-            stream    = #move candidate
-            connected = true
-            break
+            return #move stream
         }
 
-        if not connected
-        {
-            fail NetworkError{"could not connect to any resolved WebSocket address", code: lastCode}
-        }
+        fail NetworkError{"could not connect to any resolved WebSocket address", code: lastCode}
+    }
 
-        var result = WebSocket{stream: #move stream, side: .Client, options: options, open: true}
-        var nonce: [16] u8
-        try Crypto.randomBytes(nonce)
-        let key           = Base64.encode(nonce)
-        let authorityHost = Utf8.indexOf(host, ":") == Swag.U64.Max ? host : Format.toString("[%]", host)
-        let authority     = port == 80 ? authorityHost : Format.toString("%:%", authorityHost, port)
-        let request       = Format.toString("GET % HTTP/1.1\r\nHost: %\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %\r\nSec-WebSocket-Version: 13\r\n\r\n", path, authority, key)
-        try result.writeAll(cast([..] const u8, request))
-        let status = try result.readLine(8192)
-        if not webSocketIsSwitchingProtocols(status)
+    private mtd readUpgradeResponse(key: string) fail
+    {
+        const MaxHeaderBytes = 64 * 1024_u64
+        let status = try .readUpgradeLine()
+        if not Utf8.startsWith(status, "HTTP/1.1 101 ")
         {
             fail Errors.InvalidFormatError{"server rejected the WebSocket upgrade"}
         }
 
-        var upgrade         = false
-        var connection      = false
-        var accept: String
-        var upgradeCount    = 0
-        var connectionCount = 0
-        var acceptCount     = 0
-        var headerBytes     = status.count + 2
+        var headers: Array!{Http.ResponseHeader}
+        var headerBytes = status.count + 2
         for
         {
-            let line = try result.readLine(8192)
-            headerBytes += line.count + 2
-            if headerBytes > 64 * 1024
-            {
-                fail Errors.OverflowError{"WebSocket upgrade headers exceed the configured limit"}
-            }
-
-            if line.count == 0
+            let line = try .readUpgradeLine()
+            if line.isEmpty()
             {
                 break
             }
 
-            let colon = Utf8.indexOf(line, ":")
-            if colon == 0 or colon == Swag.U64.Max
+            headerBytes += line.count + 2
+            if headerBytes > MaxHeaderBytes
+            {
+                fail Errors.OverflowError{"WebSocket upgrade headers exceed the configured limit"}
+            }
+
+            let field = Http.splitField(line.toString())
+            if field.name.count == 0
             {
                 fail Errors.InvalidFormatError{"invalid WebSocket upgrade response header"}
             }
 
-            let name  = line[until colon]
-            let value = Latin1.trim(line[colon + 1 to])
-            if Utf8.indexOf(name, "Upgrade", 0, .Latin1NoCase) == 0 and name.count == 7
-            {
-                upgradeCount += 1
-                upgrade      = webSocketHasToken(value, "websocket")
-            }
-            else if Utf8.indexOf(name, "Connection", 0, .Latin1NoCase) == 0 and name.count == 10
-            {
-                connectionCount += 1
-                connection      = webSocketHasToken(value, "Upgrade")
-            }
-            else if Utf8.indexOf(name, "Sec-WebSocket-Accept", 0, .Latin1NoCase) == 0 and name.count == 20
-            {
-                acceptCount += 1
-                accept      = String.from(value)
-            }
+            headers.add({name: String.from(field.name), value: String.from(field.value)})
         }
 
-        if upgradeCount != 1 or
-           connectionCount != 1 or
-           acceptCount != 1 or
-           not upgrade or
-           not connection or
-           accept != try webSocketAccept(key)
+        if not Http.listContains(singleHeader(headers.toSlice(), "Upgrade"), "websocket") or
+           not Http.listContains(singleHeader(headers.toSlice(), "Connection"), "Upgrade") or
+           singleHeader(headers.toSlice(), "Sec-WebSocket-Accept") != try webSocketAccept(key)
         {
             fail Errors.InvalidFormatError{"server returned an invalid WebSocket upgrade response"}
         }
-
-        return result
     }
 }

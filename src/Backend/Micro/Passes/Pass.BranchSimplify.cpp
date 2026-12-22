@@ -5878,8 +5878,16 @@ namespace
     // range-check fold (InstCombine's foldAndOrOfICmpsUsingRanges): X lies in
     // [LO, HI] exactly when X - LO, wrapped, is at most HI - LO. The signed
     // pair (jl, jg) folds the same way once LO <= HI as signed values. Either
-    // exit may come first. The flags the exits leave differ afterwards, so no
-    // successor may read them.
+    // exit may come first. A `case 'a' to 'z'` enters its arm instead:
+    //
+    //     cmp  X, LO                      T = X
+    //     jb   .Lnext                     T -= LO
+    //     cmp  X, HI              ->      cmp  T, HI - LO
+    //     jbe  .Larm                      jbe  .Larm            ; unsigned
+    //   .Lnext:                         .Lnext:
+    //
+    // The flags the jumps leave differ afterwards, so no successor may read
+    // them.
     bool isRangeExitPair(bool& outSigned, const MicroCond lowExit, const MicroCond highExit)
     {
         if (lowExit == MicroCond::Below && highExit == MicroCond::Above)
@@ -5909,9 +5917,10 @@ namespace
             MicroInstrRef lastCmpRef   = MicroInstrRef::invalid();
             MicroInstrRef lastJumpRef  = MicroInstrRef::invalid();
             MicroReg      value;
-            MicroOpBits   bits  = MicroOpBits::Zero;
-            uint64_t      low   = 0;
-            uint64_t      range = 0;
+            MicroOpBits   bits   = MicroOpBits::Zero;
+            uint64_t      low    = 0;
+            uint64_t      range  = 0;
+            bool          enters = false; // The last jump leaves for the values inside.
         };
 
         SmallVector<RangeCheck>   checks;
@@ -5950,8 +5959,23 @@ namespace
             const MicroInstrOperand* lastJumpOps  = lastJump->ops(operands);
             uint32_t                 firstTarget  = 0;
             uint32_t                 lastTarget   = 0;
-            if (!tryGetJumpTargetLabelId(firstTarget, *firstJump, firstJumpOps) || !tryGetJumpTargetLabelId(lastTarget, *lastJump, lastJumpOps) || firstTarget != lastTarget)
+            if (!tryGetJumpTargetLabelId(firstTarget, *firstJump, firstJumpOps) || !tryGetJumpTargetLabelId(lastTarget, *lastJump, lastJumpOps))
                 continue;
+
+            MicroCond lastExit = lastJumpOps[0].cpuCond;
+            if (firstTarget != lastTarget)
+            {
+                // The values outside go on to the first target by falling into it.
+                auto nextIt = lastJumpIt;
+                for (++nextIt; nextIt != endIt && nextIt->op == MicroInstrOpcode::Label; ++nextIt)
+                {
+                    uint32_t labelId = 0;
+                    if (tryGetLabelId(labelId, *nextIt, nextIt->ops(operands)) && labelId == firstTarget)
+                        check.enters = true;
+                }
+                if (!check.enters || !MicroPassHelpers::invertCondition(lastExit, lastExit))
+                    continue;
+            }
 
             check.value = firstCmpOps[0].reg;
             check.bits  = firstCmpOps[1].opBits;
@@ -5966,7 +5990,7 @@ namespace
             uint64_t       low      = firstCmpOps[2].valueU64 & mask;
             uint64_t       high     = lastCmpOps[2].valueU64 & mask;
             MicroCond      lowExit  = firstJumpOps[0].cpuCond;
-            MicroCond      highExit = lastJumpOps[0].cpuCond;
+            MicroCond      highExit = lastExit;
             bool           isSigned = false;
             if (!isRangeExitPair(isSigned, lowExit, highExit))
             {
@@ -6015,7 +6039,7 @@ namespace
             MicroInstrOperand* lastCmpOps = storage.ptr(check.lastCmpRef)->ops(operands);
             lastCmpOps[0].reg             = offset;
             lastCmpOps[2].setImmediateValue(ApInt(check.range, getNumBits(check.bits)));
-            storage.ptr(check.lastJumpRef)->ops(operands)[0].cpuCond = MicroCond::Above;
+            storage.ptr(check.lastJumpRef)->ops(operands)[0].cpuCond = check.enters ? MicroCond::BelowOrEqual : MicroCond::Above;
 
             storage.erase(check.firstCmpRef);
             storage.erase(check.firstJumpRef);

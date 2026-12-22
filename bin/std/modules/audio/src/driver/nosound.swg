@@ -47,8 +47,8 @@ impl Voice
         let file = unwrap voice.file
         switch file.encoding
         {
-        case .AacLc, .AacLatm, .ALaw, .MuLaw, .Float64, .Pcm16Be, .Pcm24Be: voice.requestedEncoding = .Pcm16
-        default: voice.requestedEncoding = file.encoding
+        case .Pcm8, .Pcm16, .Pcm24, .Pcm32, .Float32: voice.requestedEncoding = file.encoding
+        default: voice.requestedEncoding = .Pcm16
         }
 
         if not voice.handle

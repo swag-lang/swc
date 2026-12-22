@@ -633,13 +633,13 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
         {
             for col in width
             {
-                let scale    = 2 * width
-                let position = Math.clamp((2 * col + 1) * chromaWidth - width, 0, (chromaWidth - 1) * scale)
-                let first    = row * chromaWidth + position / scale
+                // Each sample sits between two columns, for an odd width as for an even one.
+                let position = Math.clamp(2 * col - 1, 0, (chromaWidth - 1) * 4)
+                let first    = row * chromaWidth + position / 4
                 let second   = Math.min(first + 1, (row + 1) * chromaWidth - 1)
-                let weight   = position % scale
-                let blue     = (cast(s32, cb[first]) * (scale - weight) + cast(s32, cb[second]) * weight + width) / scale
-                let red      = (cast(s32, cr[first]) * (scale - weight) + cast(s32, cr[second]) * weight + width) / scale
+                let weight   = position % 4
+                let blue     = (cast(s32, cb[first]) * (4 - weight) + cast(s32, cb[second]) * weight + 2) / 4
+                let red      = (cast(s32, cr[first]) * (4 - weight) + cast(s32, cr[second]) * weight + 2) / 4
                 Swag.require(image.pixelColor(col, row) == expectedPlanarColor(96, cast(u8, blue), cast(u8, red)))
             }
         }

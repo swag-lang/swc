@@ -633,6 +633,7 @@ impl ViewerWorkspace
         document.playMode     = view.playMode
         document.onlineMovies = workspace.primary.onlineMovies
         document.onlineMusic  = workspace.primary.onlineMusic
+        document.showHiddenItems = workspace.primary.showHiddenItems
         document.applyFullScreenPresentation(workspace.primary.fullScreen)
         if view.readState
         {
@@ -1157,6 +1158,7 @@ impl ViewerWorkspace
             .vacancy.focusPolicy  = .Click
             .vacancy.onlineMovies = .primary.onlineMovies
             .vacancy.onlineMusic  = .primary.onlineMusic
+            .vacancy.showHiddenItems = .primary.showHiddenItems
             .vacancy.applyFullScreenPresentation(.primary.fullScreen)
             .vacancy.home.show()
             .vacancy.home.refresh()

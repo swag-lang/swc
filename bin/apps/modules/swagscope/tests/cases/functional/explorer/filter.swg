@@ -112,7 +112,7 @@ func explorerShowsEntry(explorer: *Explorer, name: string)->bool
     window.sendCommandEvent(ViewerCommands.Find)
     Swag.require(window.searchOptionsButton.isLocallyVisible())
     let menu = window.createSearchOptionsMenu()
-    Swag.require(menu.items.count == 3)
+    Swag.require(menu.items.count == 6)     // The scope, a separator, then the three match rules.
     menu.destroy()
 
     window.searchBox.setText("alpha")
@@ -214,4 +214,59 @@ func explorerShowsEntry(explorer: *Explorer, name: string)->bool
     Swag.require(explorer.mode == .Medium)
     host.keyPress(.D1, .Control)
     Swag.require(explorer.mode == .Names)
+}
+
+// Taking one criterion out of a query leaves the others as they were written.
+#test
+{
+    let cases: [7] {query, removed, rest: string} = [
+                 {"alpha ext:md size:>2KB", "ext:md", "alpha size:>2KB"},
+                 {"alpha ext:md size:>2KB", "alpha", "ext:md size:>2KB"},
+                 {"ext:md two words", "two words", "ext:md"},
+                 {"two words", "two words", ""},
+                 {"SIZE:oops alpha", "SIZE:oops", "alpha"},
+                 {"ext:md ext:md", "ext:md", "ext:md"},
+                 {"alpha ext:md", "beta", "alpha ext:md"}]
+    for example in cases
+    {
+        Swag.require(explorerQueryWithout(example.query, example.removed) == example.rest, example.query)
+    }
+}
+
+// Each criterion of the query stands on its own chip, and lifting one keeps the others.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window   = boardWindow(ref host, false, films: false, width: 1_200, height: 640)
+    let explorer = unwrap window.explorer
+    explorer.entries.add({name: "alpha.md", size: 4_096, attempted: true})
+    explorer.entries.add({name: "alpha.txt", size: 4_096, attempted: true})
+    explorer.entries.add({name: "beta.md", size: 4_096, attempted: true})
+    explorer.entries.add({name: "alpine.md", size: 16, attempted: true})
+    showBoard(ref host, window, "Documents", "Notes")
+    explorer.filter.setText("alp ext:md size:>1KB")
+    Swag.require(explorer.shown.count == 1 and explorer.factChips.count == 2)
+    Swag.require(explorer.queryChip.text == "alp" and explorer.factChips[0].text == "ext:md" and explorer.factChips[1].text == "size:>1KB")
+    Swag.require(explorer.queryChip.surfaceRect().right() <= explorer.factChips[0].surfaceRect().x)
+    Swag.require(explorer.factChips[0].surfaceRect().right() <= explorer.factChips[1].surfaceRect().x)
+
+    host.clickWnd(explorer.factChips[0])
+    Swag.require(explorer.filter.text() == "alp size:>1KB" and explorer.shown.count == 2)
+    Swag.require(explorer.factChips[0].text == "size:>1KB" and not explorer.factChips[1].isLocallyVisible())
+
+    host.clickWnd(explorer.queryChip)
+    Swag.require(explorer.filter.text() == "size:>1KB" and explorer.shown.count == 3)
+    Swag.require(not explorer.queryChip.isLocallyVisible() and explorer.factChips[0].isLocallyVisible())
+
+    // A query that leaves nothing gives its rows back when the criterion in the way is lifted.
+    explorer.filter.setText("alp ext:md size:>1GB")
+    Swag.require(explorer.shown.isEmpty() and explorer.emptyClear.isLocallyVisible())
+    Swag.require(window.runWindowCommand(ViewerCommands.RemoveCriterion, ["--criterion=ext:md"]))
+    Swag.require(explorer.filter.text() == "alp size:>1GB" and explorer.shown.isEmpty())
+    Swag.require(window.runWindowCommand(ViewerCommands.RemoveCriterion, []))
+    Swag.require(explorer.filter.text() == "alp" and explorer.shown.count == 3 and not explorer.emptyClear.isLocallyVisible())
+    Swag.require(not window.runWindowCommand(ViewerCommands.RemoveCriterion, ["--criterion=ext:md"]))
+    host.clickWnd(explorer.queryChip)
+    Swag.require(explorer.filter.text().count == 0 and explorer.shown.count == 4)
+    Swag.require(window.isExploring() and window.currentFile.isEmpty())
 }

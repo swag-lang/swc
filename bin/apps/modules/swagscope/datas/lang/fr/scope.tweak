@@ -159,6 +159,31 @@ explore_Source Source
 explore_FileTags Métadonnées du fichier
 explore_ReadFailed Le dossier n’a pas pu être lu.
 explore_Empty Aucun fichier à afficher
+explore_Location Emplacement
+explore_ThisFolder Ce dossier
+explore_SearchFolder Chercher dans ce dossier
+explore_SearchBelow Chercher dans les sous-dossiers
+explore_StopSearch Arrêter la recherche
+explore_Stop Arrêter
+explore_ReadSearch Afficher l'avancement de la recherche
+explore_ShowInItsFolder Montrer dans son dossier
+explore_ClearFilters Effacer le filtre
+explore_RemoveCriterion Retirer un critère
+explore_HiddenItems Éléments masqués
+explore_Searching Recherche…
+explore_SearchStopped Recherche arrêtée
+explore_SearchLimited Limite de recherche atteinte
+explore_OneMatch 1 résultat
+explore_Matches % résultats
+explore_NoMatchesBelow Aucun élément ne correspond dans ce dossier et ses sous-dossiers.
+explore_OnlyHidden Ce dossier ne contient que des éléments masqués.
+explore_Skipped % ignorés
+explore_SkippedPlaces Emplacements ignorés
+explore_SkippedUnreadable Illisibles
+explore_SkippedLinks Liens vers des dossiers
+explore_SkippedMounts Autres volumes
+explore_SkippedHidden Dossiers masqués
+explore_SkippedMore Et % de plus
 explore_OneItem 1 élément
 explore_Count % éléments
 explore_OfItems % sur % éléments
@@ -845,6 +870,15 @@ help_ExploreMode3  Afficher les fichiers en grandes miniatures.
 help_ExploreMode4  Afficher les fichiers en galerie.
 help_ExploreModeAuto  Afficher des vignettes dans les dossiers contenant surtout des images, des vidéos ou des scènes 3D.
 help_ExploreModeRead  Indiquer le mode choisi pour le dossier et la présentation affichée.
+help_SearchFolder  Filtrer les éléments de ce dossier avec la requête.
+help_SearchBelow  Chercher la requête dans ce dossier et dans tous ses sous-dossiers.
+help_StopSearch  Arrêter la recherche en cours et garder les éléments trouvés.
+help_ReadSearch  Indiquer la portée et l'avancement de la recherche, et les emplacements ignorés.
+help_SkippedPlaces  Lister les liens, volumes, dossiers masqués et dossiers illisibles que la recherche n'a pas parcourus.
+help_ShowInItsFolder  Quitter les résultats et choisir l'élément dans le dossier qui le contient.
+help_ClearFilters  Retirer la requête et les types de fichier, et montrer de nouveau tous les éléments.
+help_RemoveCriterion  Retirer un critère de la requête et garder les autres.
+help_HiddenItems  Lister les fichiers et dossiers masqués, estompés, ou les omettre.
 help_FolderTree  Afficher ou masquer le panneau lié à gauche.
 help_ReadFolderTree  Indiquer si le panneau gauche est ouvert et visible.
 help_TreeMode  Basculer cet Explorateur entre la vue en arbre et la vue à plat.

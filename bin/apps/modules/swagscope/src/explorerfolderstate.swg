@@ -18,6 +18,12 @@ struct ExplorerFolderState
     selected:        String
     scroll:          Math.Point
     columns:         ExplorerColumns     // The Details columns; a state saved before they were chosen keeps the default set.
+
+    // A query looking below the folder, and where the folder stood before it.
+    below:          bool
+    hasReturn:      bool
+    returnSelected: String
+    returnScroll:   Math.Point
 }
 
 impl ExplorerFolderState
@@ -41,6 +47,10 @@ impl ExplorerFolderState
             .showTileCaption = explorer.showTileCaption
             .columns         = explorer.columns
             .query           = explorer.filter.text()
+            .below           = explorer.search.below
+            .hasReturn       = explorer.search.hasReturn
+            .returnSelected  = explorer.search.returnSelected
+            .returnScroll    = explorer.search.returnScroll
             let tiles = explorer.isThumbnailView()
             if explorer.window.isPendingDestroy
             {
@@ -77,6 +87,16 @@ impl ExplorerFolderState
 
         explorer.sortColumn      = validSortColumn(.sortColumn)
         explorer.descending      = .descending
+        if not .below
+        {
+            explorer.forgetLocationSort()
+        }
+
+        explorer.search.below          = .below
+        explorer.search.queried        = not .query.isEmpty()
+        explorer.search.hasReturn      = .hasReturn
+        explorer.search.returnSelected = .returnSelected
+        explorer.search.returnScroll   = .returnScroll
         explorer.showTileCaption = .showTileCaption
         explorer.setColumns(.columns.normalized(), remember: false)
         explorer.filter.setText(.query, notify: false)

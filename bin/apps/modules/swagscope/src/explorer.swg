@@ -204,12 +204,17 @@ struct Explorer
         upButton:       *IconButton
         searchButton:   *IconButton
         kindChip:       *ExplorerChip
-        queryChip:      *ExplorerChip
+        queryChip:      *ExplorerChip     // The name looked for.
+        scopeChip:      *ExplorerChip     // Says the query looks below the folder.
         foot:           *Wnd
         footLabel:      *Label
         footSpace:      *Label     // The room left on the volume, at the end of the foot.
         openLink:       *IconButton
         compareLink:    *IconButton
+        stopLink:       *IconButton
+        skippedLink:    *IconButton     // Opens the places a search did not enter.
+        emptyBelow:     *IconButton     // The two ways out of an empty filter result.
+        emptyClear:     *IconButton
         filter:         *EditBox
         list:           *ListCtrl
         archiveHeader:  *Header
@@ -222,6 +227,7 @@ struct Explorer
     layingHeader:          bool
     filterOpen:            bool     // Whether the filename field stands open in the header.
     nameFilterStatus:      ViewerRegexSearchStatus
+    factChips:             Array!{*ExplorerChip}     // One for each criterion of the query but its name, in its order.
     footCount:             String     // What the listing counts, before its weight or its selection.
     freeSpaceFolder:       String     // The folder `freeSpace` was read for.
     freeSpace:             u64        // The room left on the volume of `freeSpaceFolder`, zero when unknown.
@@ -242,6 +248,7 @@ struct Explorer
     listingMatchesRequest: bool                  = true     // The current rows belong to the requested location.
     load:                  ExplorerListingLoad
     details:               ExplorerListingDetails
+    search:                ExplorerSearch
     late loadingSpinner:   *Spinner
     loadingTimer:          maybe *Timer
     loadingWantedSince:    u64
@@ -272,7 +279,7 @@ struct Explorer
     descending:            bool
     columns:               ExplorerColumns
     shownColumns:          Array!{u32}     // The `ExplorerColumn` of each header column, in order.
-    columnWidths:          [10] f32        // What each column was last given, kept while it is hidden.
+    columnWidths:          [ExplorerColumnValues.count] f32     // What each column was last given, kept while it is hidden.
     archiveColumnWidths:   [6] f32         // What the reader gave each archive column; zero follows the page.
     kindFilter:            ExplorerKindFilter
     additionalKindFilters: u32     // Other file kinds included with `kindFilter`.
@@ -343,6 +350,9 @@ impl Explorer
     const ChipMinimum      = 56.0
     const ChipGap          = 6.0
 
+    // What a hidden item keeps of its ink when it is listed.
+    const HiddenOpacity = 0.5_f32
+
     // The least the name column keeps when "Fit to Width" squeezes the others.
     const MinimumNameWidth = 160.0_f32
 
@@ -353,6 +363,20 @@ impl Explorer
             .dockStyle       = .Center
             .backgroundStyle = .View
             .window          = window
+        }
+
+        with result.emptyBelow = IconButton.createQuiet(result, menu: false)
+        {
+            .wndFlags   |= .TopMost
+            .sigPressed += func|result|(_) { discard result.window.runCommand(ViewerCommands.SearchBelow) }
+            .hide()
+        }
+
+        with result.emptyClear = IconButton.createQuiet(result, menu: false)
+        {
+            .wndFlags   |= .TopMost
+            .sigPressed += func|result|(_) { discard result.window.runCommand(ViewerCommands.ClearFilter) }
+            .hide()
         }
 
         with result.loadingSpinner = Spinner.create(result)
@@ -431,7 +455,14 @@ impl Explorer
                     line.colorBk = explorer.themeColors().fileTile_SelectedBk
                 }
 
-                line.setItem(0, entry.name, explorer.entryIcon(index))
+                let item = line.setItem(0, entry.name, explorer.entryIcon(index))
+                if entry.isHidden()
+                {
+                    let faint = explorer.themeColors().faintText
+                    item.colorFg    = faint
+                    item.icon.color = faint
+                }
+
                 if explorer.mode == .Details
                 {
                     explorer.fillDetailCells(line, entry)
@@ -669,9 +700,14 @@ impl Explorer
             .sigCleared += func|view = me|(_) { view.setKindFilter(.All) }
         }
 
+        with .scopeChip = ExplorerChip.create(line)
+        {
+            .sigCleared += func|view = me|(_) { view.setSearchBelow(false) }
+        }
+
         with .queryChip = ExplorerChip.create(line)
         {
-            .sigCleared += func|view = me|(_) { view.clearQuery() }
+            .sigCleared += func|view = me|(_) { discard view.removeCriterion(view.queryChip.text) }
         }
 
         // The tools stand at the end of the line: the extraction of an archive, the View button
@@ -705,7 +741,7 @@ impl Explorer
             .hide()
             .sigTextChanged += func|view = me|(_)
             {
-                view.fill()
+                view.applyQuery()
                 view.layoutTools()
             }
 
@@ -868,7 +904,8 @@ impl Explorer
         page.addCommandLink(text.explore_View, ViewerCommands.ModeOptions, .window, .window.explorerModeIcon(.treeMode ? .Tree : .mode))
         if .treeMode
         {
-            page.addCommand(ViewerCommands.Refresh, .window)
+            page.addCommand(ViewerCommands.HiddenItems, .window)
+            page.addCommand(ViewerCommands.Refresh, .window, accented: false)
             return
         }
 
@@ -880,7 +917,7 @@ impl Explorer
         page.addCommandLink(text.explore_FilterByType, ViewerCommands.KindFilters, .window, .theme().icon(.Filter, size))
         if .listing.isArchive and not .listing.archive.isDebian()
         {
-            page.addCommand(ViewerCommands.ExtractAll, .window)
+            page.addCommand(ViewerCommands.ExtractAll, .window, accented: false)
         }
 
         if .isThumbnailView() and not .listing.isArchive
@@ -903,6 +940,7 @@ impl Explorer
         }
 
         page.addCommand(ViewerCommands.ThumbnailCaptions, .window)
+        page.addCommand(ViewerCommands.HiddenItems, .window)
 
         if .resizesColumns()
         {
@@ -921,10 +959,10 @@ impl Explorer
                          icon: .theme().icon(.Sort, size))
         }
 
-        page.addCommand(ViewerCommands.Refresh, .window)
+        page.addCommand(ViewerCommands.Refresh, .window, accented: false)
         if not .pinFolder.isLocallyVisible()
         {
-            page.addCommand(ViewerCommands.PinFolder, .window)
+            page.addCommand(ViewerCommands.PinFolder, .window, accented: false)
         }
     }
 
@@ -1134,7 +1172,7 @@ impl Explorer
 
     private mtd refreshFolderSizes()->bool
     {
-        if .privateView or .listing.isArchive or .listing.isFileStore or .showingPlaces()
+        if .privateView or .search.active or .listing.isArchive or .listing.isFileStore or .showingPlaces()
         {
             return false
         }
@@ -1142,7 +1180,7 @@ impl Explorer
         return refreshIndexedFolderSizes(.listing.path, .entries.toSlice(), ref .folderSizeRevision)
     }
 
-    private mtd sortPublishedEntries()
+    mtd sortPublishedEntries()
     {
         let explorer   = me
         let column     = .sortColumn
@@ -1162,7 +1200,7 @@ impl Explorer
         })
     }
 
-    private mtd updateSortIndicators()
+    mtd updateSortIndicators()
     {
         let direction = .descending ? HeaderSortDirection.Descending : .Ascending
         .list.header.clearSortIndicator()
@@ -1638,7 +1676,13 @@ impl Explorer
         .filter.toolTip    = text.explore_FilterSyntax
         .address.breadcrumb.toolTip = text.cmd_EditLocation
         .kindChip.toolTip  = text.explore_ClearFilter
+        .scopeChip.toolTip = text.explore_SearchFolder
         .queryChip.toolTip = text.explore_ClearFilter
+        for chip in .factChips
+        {
+            chip.toolTip = text.explore_ClearFilter
+        }
+
         .filter.setIcon(.theme().icon(.Search, themeRowIconSize(.themeMetrics())))
         for column, position in .shownColumns
         {
@@ -1733,6 +1777,7 @@ impl Explorer
             .rememberRecentFolder()
             .leave()
             .load.task.cancel()
+            .dropSearch()
             .clearFileDrag()
             .failure.hide()
             .filterOpen = false
@@ -1778,6 +1823,9 @@ impl Explorer
         .openingSource = {}
         .clearFileDrag()
         .rememberView()
+        let searching = .search.below and .filter.text().count != 0
+        .search.reveal.clear()
+        .dropSearch()
         let fromPlaces = .showingPlaces()
         .placesActive = false
         .placesPage?.hide(keepActivities: true)
@@ -1819,6 +1867,19 @@ impl Explorer
                 .restoredView  = deref state
                 .restoringView = true
                 state.apply(me)
+            }
+            else
+            {
+                // The question was asked of the folder being left.
+                if searching
+                {
+                    .setQuerySilently("")
+                }
+
+                .forgetLocationSort()
+                .search.below     = false
+                .search.hasReturn = false
+                .search.queried   = .filter.text().count != 0
             }
 
             if .privateView
@@ -1995,7 +2056,7 @@ impl Explorer
         .load.start(.requested, .requestedFolder, .sortColumn, .descending, me, ref .window.archivePreviews)
     }
 
-    private mtd requestListingDetails()
+    mtd requestListingDetails()
     {
         if not .showingPlaces() and
            not .load.started and
@@ -2469,9 +2530,18 @@ impl Explorer
                 return
             }
 
-            for directory in directories
+            let next = index + 1 < breadcrumb.items.count ? breadcrumb.items[index + 1].tag.toString() : ""
+            for ref directory in directories
             {
-                children.add({name: Path.fileName(directory.fullName) orelse directory.fullName.toString(),
+                // A hidden folder on the path still leads somewhere the reader already is.
+                let name = Path.fileName(directory.fullName) orelse directory.fullName.toString()
+                if not .window.showHiddenItems and explorerHiddenName(name, cast(u64, directory.attributes)) and
+                   Format.toString("%\n", directory.fullName) != next
+                {
+                    continue
+                }
+
+                children.add({name: name,
                               path: directory.fullName, directory: true})
             }
         }
@@ -2588,7 +2658,7 @@ impl Explorer
         not entry.archiveLink and
         .grid.board != .Covers
 
-    private mtd clearTextures()
+    mtd clearTextures()
     {
         for ref entry in .entries where entry.texture.isValid()
         {
@@ -2632,6 +2702,26 @@ impl Explorer
         }
 
         .entries = #move .listing.entries
+        .dropSearch()
+        if .wantsSearchBelow()
+        {
+            .beginSearch()
+            if .restoringView
+            {
+                .search.resume   = .restoredView
+                .search.resuming = true
+            }
+        }
+        else
+        {
+            .forgetLocationSort()
+        }
+
+        if .shownColumns.contains(cast(u32, ExplorerColumn.Location)) != .search.active
+        {
+            .buildColumns()
+        }
+
         .folderSizeRevision = Swag.U64.Max
         discard .refreshFolderSizes()
         .sortOrder.clear()
@@ -2775,7 +2865,7 @@ impl Explorer
     // belong to the same, and anything else uses an even grid.
     mtd listingBoard()->ExplorerBoard
     {
-        if .listing.isArchive
+        if .listing.isArchive or .search.active
         {
             return .Grid
         }
@@ -2961,7 +3051,8 @@ impl Explorer
 
         if entry.directory
         {
-            return true
+            // A folder found by its name is a result like another, not a way through the page.
+            return not .search.active or .isKindFilterEnabled(.Folders)
         }
 
         var pluginIndex: u64
@@ -3003,7 +3094,14 @@ impl Explorer
             return texts.explore_FilterSyntaxError
         }
 
-        return .filter.text().count or .hasKindFilter() ? texts.explore_NoMatches : texts.explore_Empty
+        switch
+        {
+        case .search.running:                                 return texts.explore_Searching
+        case .search.active:                                  return texts.explore_NoMatchesBelow
+        case .filter.text().count != 0 or .hasKindFilter():   return texts.explore_NoMatches
+        case .entries.count != 0:                             return texts.explore_OnlyHidden
+        default:                                              return texts.explore_Empty
+        }
     }
 
     mtd fill(preserveListSelection = false)
@@ -3031,9 +3129,10 @@ impl Explorer
         let nameQuery    = criteria.name.toString()
         let hasNameQuery = nameQuery.count != 0
         let kindFiltered = .hasKindFilter()
-        let options      = Viewer.SearchOptions{matchCase: .window.searchMatchCaseOption,
-                                                wholeWord: .window.searchWholeWordOption,
-                                                regularExpression: .window.searchRegexOption}
+        let options      = .nameSearchOptions()
+
+        // The worker has already matched the name and the facts of a result.
+        let results = .search.active
         var regex:   ViewerRegexSearch
         var literal: Text.NameMatcher
         if hasNameQuery
@@ -3049,6 +3148,7 @@ impl Explorer
         }
 
         let sorted = .sortOrder.count == .entries.count
+        var listed: u64     // The rows the folder offers before any filter.
         for position in .entries.count
         {
             if regex.status != .Complete
@@ -3057,12 +3157,24 @@ impl Explorer
             }
 
             let index = sorted ? .sortOrder[position] : position
+            let entry = ref .entries[index]
+            if not .window.showHiddenItems and entry.isHidden()
+            {
+                continue
+            }
+
+            listed += 1
             if kindFiltered and not .matchesKind(index)
             {
                 continue
             }
 
-            let entry = ref .entries[index]
+            if results
+            {
+                .shown.add(index)
+                continue
+            }
+
             if not criteria.matches(entry)
             {
                 continue
@@ -3081,7 +3193,7 @@ impl Explorer
             .shown.add(index)
         }
 
-        .nameFilterStatus    = regex.status
+        .nameFilterStatus    = regex.status == .Complete and results ? .search.progress.regex : regex.status
         .filterCriteriaValid = criteria.valid
         var filterError = viewerRegexSearchError(.nameFilterStatus)
         if not criteria.valid
@@ -3121,7 +3233,7 @@ impl Explorer
 
         // A homogeneous media folder can count in its own words. Forcing a board only changes
         // presentation; the count must still describe every item left on the page.
-        if .shown.count > 1 and not .forced
+        if .shown.count > 1 and not .forced and not results
         {
             if board == .Covers and summary.albumFolders == .shown.count
             {
@@ -3142,16 +3254,20 @@ impl Explorer
         }
 
         // A filter says how much of the folder it leaves.
-        if (query.count or .hasKindFilter()) and .shown.count != .entries.count
+        if results
         {
-            count = Format.toString(appStrings().explore_OfItems, .shown.count, .entries.count)
+            count = .searchSummary()
+        }
+        else if (query.count or .hasKindFilter()) and .shown.count != listed
+        {
+            count = Format.toString(appStrings().explore_OfItems, .shown.count, listed)
         }
 
         .footCount = filterError ? "" : count.toString()
 
         // A folder says what its files weigh; an archive what it weighs packed and what it will
         // weigh once extracted.
-        if not .listing.isArchive and .shown.count and summary.weight
+        if not results and not .listing.isArchive and .shown.count and summary.weight
         {
             count = Format.toString("% · %", count, displaySize(summary.weight))
         }
@@ -3220,7 +3336,7 @@ impl Explorer
 
     // Fills the header with the shown columns, each at the width it last had. A column that was
     // hidden comes back as wide as it was; without `keepWidths` the widths are those of `columnWidths`.
-    private mtd buildColumns(keepWidths = true)
+    mtd buildColumns(keepWidths = true)
     {
         let header = .list.header
 
@@ -3241,7 +3357,7 @@ impl Explorer
         }
 
         header.clearColumns()
-        .shownColumns = .columns.shown()
+        .shownColumns = .columns.shown(located: .search.active)
         for column in .shownColumns
         {
             let id   = ExplorerColumnValues[column]
@@ -3365,16 +3481,21 @@ impl Explorer
             case .Attributes: text = entry.attributesText()
             case .Dimensions: text = entry.width and entry.height ? Format.toString("% × %", entry.width, entry.height) : ""
             case .Lines:      text = entry.lines ? Format.toString("%", entry.lines) : ""
+            case .Location:   text = .locationOf(entry)
             default:          break
             }
 
             with let item = line.setItem(cast(u32, position), text)
             {
                 .colorFg = faint
-                .mono    = id != .Type
+                .mono    = id != .Type and id != .Location
             }
         }
     }
+
+    // Names the folder of a search result.
+    mtd locationOf(entry: *const ExplorerEntry)->string =>
+        entry.location.isEmpty() ? appStrings().explore_ThisFolder : entry.location.toString()
 
     private mtd fitNameColumn()
     {
@@ -3386,8 +3507,14 @@ impl Explorer
     }
 
     // Chooses a view before any previews arrive, from the complete unfiltered listing.
-    private mtd resolvedMode()->ExplorerMode
+    mtd resolvedMode()->ExplorerMode
     {
+        if .search.active
+        {
+            // Results come from several folders: a list of names alone would not tell them apart.
+            return .modeChoice == .Small or .modeChoice == .Medium or .modeChoice == .Large ? .modeChoice : .Details
+        }
+
         if .modeChoice != .Auto
         {
             return .modeChoice
@@ -3403,9 +3530,15 @@ impl Explorer
             return .Details
         }
 
-        var media: u64
-        for ref entry in .entries where not entry.directory and not entry.archiveLink
+        var media, listed: u64
+        for ref entry in .entries where .window.showHiddenItems or not entry.isHidden()
         {
+            listed += 1
+            if entry.directory or entry.archiveLink
+            {
+                continue
+            }
+
             var pluginIndex: u64
             if .window.index.namePlugin(entry.viewerFileName(), ref pluginIndex)
             {
@@ -3417,7 +3550,26 @@ impl Explorer
             }
         }
 
-        return 5 * media >= 3 * .entries.count ? .Medium : .Details
+        return media and 5 * media >= 3 * listed ? .Medium : .Details
+    }
+
+    // Follows the choice of listing hidden items. A search in force asks its question again.
+    mtd refreshHiddenItems()
+    {
+        .folderTree?.refreshHidden()
+        if not .listingMatchesRequest or .showingPlaces()
+        {
+            return
+        }
+
+        if .search.active
+        {
+            .applyQuery()
+        }
+        else
+        {
+            .applyMode(.resolvedMode())
+        }
     }
 
     mtd setMode(choice: ExplorerMode)
@@ -3431,7 +3583,7 @@ impl Explorer
         }
     }
 
-    private mtd applyMode(mode: ExplorerMode)
+    mtd applyMode(mode: ExplorerMode)
     {
         let changed = mode != .mode
         if changed
@@ -3655,6 +3807,7 @@ impl Explorer
         .placesPage?.cancelForRetirement()
         .load.task.cancel()
         .details.task.cancel()
+        .dropSearch()
         .verification.task.cancel()
         .cacheClear.task.cancel()
         for preview in .previews
@@ -3669,6 +3822,7 @@ impl Explorer
            (.placesPage?.hasPendingWork() orelse false) or
            (.load.started and not .load.isDone()) or
            (.details.started and not .details.isDone()) or
+           (.search.traversal.started and not .search.traversal.isDone()) or
            (.extraction.started and not .extraction.isDone()) or
            (.verification.started and not .verification.isDone()) or
            (.cacheClear.started and not .cacheClear.isDone())
@@ -4330,13 +4484,20 @@ impl IWnd for Explorer
             return
         }
 
+        if evt.timer == .search.timer
+        {
+            .pollSearch()
+            return
+        }
+
         if evt.timer != .watchTimer
         {
             evt.accepted = false
             return
         }
 
-        if .load.started
+        // The results answer the moment they were asked; the changes wait for the folder's own rows.
+        if .load.started or .search.active
         {
             return
         }
@@ -4411,6 +4572,12 @@ impl IWnd for Explorer
             return
         }
 
+        if .search.traversal.claim(evt)
+        {
+            .finishTraversal()
+            return
+        }
+
         if .load.claim(evt)
         {
             var listing: ExplorerListing
@@ -4479,6 +4646,12 @@ impl IWnd for Explorer
             .listingMatchesRequest = true
             .listingRevision       += 1
             .publish(keepPreviews)
+            if not .search.reveal.isEmpty()
+            {
+                let reveal = #move .search.reveal
+                .revealPath(reveal)
+            }
+
             if .listing.isArchive and
                .folder.isEmpty() and
                .nativeArchivePath() == .listing.path and
@@ -4724,6 +4897,7 @@ impl IWnd for Explorer
         .cancelForRetirement()
         .load.wait()
         .details.wait()
+        .search.traversal.wait()
         .extraction.wait()
         .verification.wait()
 
@@ -5264,6 +5438,13 @@ impl ExplorerGrid
             content.detail = size
         }
 
+        // Where a result lies tells more than what it measures: its name is known already.
+        if .explorer.search.active
+        {
+            content.facts  = .explorer.locationOf(entry)
+            content.detail = entry.directory ? "" : size.toString()
+        }
+
         content.badge       = badge
         content.placeholder = thumbnailFailureLabel(entry.previewFailure)
 
@@ -5305,6 +5486,10 @@ impl ExplorerGrid
         }
 
         FileTile.paint(me, painter, tile, ref content, options)
+        if entry.isHidden()
+        {
+            painter.fillRect(.tilePaintRect(tile), .themeColors().view_Bk.withAlphaF32(1 - Explorer.HiddenOpacity))
+        }
 
         // The file a linked cell shows beside the Explorer carries a small Arc mark, so the eye
         // finds it again once the keyboard has gone to that cell.
@@ -5626,12 +5811,13 @@ impl ExplorerGrid
             }
 
             let glyph    = explorer.entryIcon(index, metrics.menuPopup_IconSize)
-            let glyphInk = explorer.isSelected(index) ? colors.arc : colors.softText
+            let hidden   = entry.isHidden()
+            let glyphInk = explorer.isSelected(index) ? colors.arc : (hidden ? colors.faintText : colors.softText)
             glyph.paint(painter, rect.x + ArchiveCellInset, Math.round(centerY - glyph.sizeY * 0.5), glyphInk)
 
             let nameX = rect.x + 36
             painter.pushClippingRect({nameX, rect.y, Math.max(nameRight - nameX - ArchiveCellInset, 0), rect.height})
-            painter.drawString(nameX, body.opticalLineTop(centerY), entry.name, body, colors.text)
+            painter.drawString(nameX, body.opticalLineTop(centerY), entry.name, body, hidden ? colors.faintText : colors.text)
             painter.popClippingRect()
 
             let date = entry.when.year ? explorerFileTime(entry.when, now, explorer.window.language) : String{}
@@ -6181,6 +6367,11 @@ impl IWnd for ExplorerGrid
         let kind    = entry.archiveLink and entry.archiveIndex < members.count ? Viewers.Archive.linkKindText(members[entry.archiveIndex].linkKind) :
                       entry.directory ? text.ui_Folder : (Path.extension(entry.name) orelse text.explore_File)
         result += Format.toString("\n%: %", text.explore_Type, kind)
+        if .explorer.search.active
+        {
+            result += Format.toString("\n%: %", text.explore_Location, .explorer.locationOf(entry))
+        }
+
         let size = entry.sizeText()
         if not size.isEmpty()
         {

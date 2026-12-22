@@ -1441,7 +1441,8 @@ private impl View
         let labelX     = lead ? leadX + iconSz + metrics.menuPopup_IconTextMargin : leadX
         let labelW     = Math.max(right - metrics.menuPopup_IconTextMargin - labelX, 0)
         var label      = row.label
-        let labelColor = row.kind == .Action and not row.disabled and not row.critical ? fadeColor(colors.url_Text, opacity) : textColor
+        let accented   = row.kind == .Action and not row.disabled and not row.critical and not row.plain
+        let labelColor = accented ? fadeColor(colors.url_Text, opacity) : textColor
         if row.detail.isEmpty()
         {
             .drawText(painter, {labelX, rect.y, labelW, rect.height}, ref label, labelColor)

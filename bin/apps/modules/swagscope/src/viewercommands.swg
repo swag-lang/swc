@@ -73,6 +73,15 @@ namespace ViewerCommands
     const CopyLocation      = "scope.explore.location.copy"
     const OpenSystemFolder  = "scope.explore.location.openSystem"
     const RevealArchive     = "scope.explore.location.revealArchive"
+    const SearchFolder      = "scope.explore.searchFolder"
+    const SearchBelow       = "scope.explore.searchBelow"
+    const StopSearch        = "scope.explore.stopSearch"
+    const SkippedPlaces     = "scope.explore.skippedPlaces"
+    const SearchRead        = "scope.explore.searchBelow.get"
+    const ShowInItsFolder   = "scope.explore.showInItsFolder"
+    const ClearFilter       = "scope.explore.clearFilter"
+    const RemoveCriterion   = "scope.explore.removeCriterion"
+    const HiddenItems       = "scope.explore.hiddenItems"
     const SortName          = "scope.explore.sort.name"
     const SortType          = "scope.explore.sort.type"
     const SortSize          = "scope.explore.sort.size"
@@ -148,6 +157,20 @@ private struct ExplorerModeReading
     layout: ExplorerMode
 }
 
+struct ExplorerSearchReading
+{
+    below:    bool       // Whether a query looks below the folder.
+    active:   bool       // Whether the listing shows results.
+    running:  bool
+    stopped:  bool       // Whether the reader ended it early.
+    limited:  bool       // Whether it ended at a bound of its own.
+    query:    String
+    scanned:  u64        // Files and folders read.
+    matches:  u64
+    skipped:  u64        // Places it did not enter.
+    places:   Array!{String}     // The first of them, each with its reason.
+}
+
 private struct ExplorerFolderTreeReading
 {
     open:    bool
@@ -200,6 +223,39 @@ impl ViewerWindow
                                             try receive(ExplorerFolderTreeReading{pane != null, pane?.isVisible() orelse false})
                                         }
                                     }}
+            let search = Commands.Binding{spec: {name: ViewerCommands.SearchRead, title: strings.explore_ReadSearch,
+                                                 description: strings.help_ReadSearch},
+                                          invoke: func|explorer|(_, arguments, receive) fail
+                                      {
+                                          if arguments.count
+                                          {
+                                              fail BadParameterError{"Reading the search takes no arguments"}
+                                          }
+
+                                          if receive
+                                          {
+                                              let state = ref explorer.search
+                                              with var reading: ExplorerSearchReading
+                                              {
+                                                  .below   = state.below
+                                                  .active  = state.active
+                                                  .running = state.running
+                                                  .stopped = state.stopped
+                                                  .limited = state.progress.limited
+                                                  .query   = explorer.filter.text()
+                                                  .scanned = state.progress.scanned
+                                                  .matches = state.progress.matches
+                                                  .skipped = state.progress.skipped
+                                              }
+
+                                              for ref place in state.skipped
+                                              {
+                                                  reading.places.add(Format.toString("%: %", explorerSkipReasonText(place.reason), place.path))
+                                              }
+
+                                              try receive(reading)
+                                          }
+                                      }}
             let pin = Commands.Binding{spec: {name: ViewerCommands.PinFolder, title: strings.explore_PinFolder,
                                                description: "Toggle whether a folder is pinned in Places.",
                                                argumentHelp: "Use --path with a folder to toggle its pin, or omit it to use the current folder.",
@@ -221,7 +277,7 @@ impl ViewerWindow
                                            fail BadParameterError{"Pinning needs a folder"}
                                        }
                                    }}
-            try catalog.add("scope.explorer", strings.explore_View, [read, tree, pin])
+            try catalog.add("scope.explorer", strings.explore_View, [read, tree, search, pin])
         }
 
         let workspace = .workspace
@@ -359,6 +415,12 @@ impl ViewerWindow
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.Places, inMenu: false)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.FolderTree, inMenu: false)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.PinFolder, menuSection: 1)
+            .addCommands(func()->string => appStrings().lens_Folder,
+                         [ViewerCommands.SearchBelow, ViewerCommands.SearchFolder, ViewerCommands.StopSearch,
+                          ViewerCommands.SkippedPlaces, ViewerCommands.ShowInItsFolder, ViewerCommands.ClearFilter,
+                          ViewerCommands.RemoveCriterion],
+                         inMenu: false)
+            .addCommand(func()->string => appStrings().lens_View, ViewerCommands.HiddenItems, inMenu: false)
 
             // The explorer's own sort, kind and view menus, and the actions of what it holds,
             // stay direct controls and lens rows.
@@ -1633,6 +1695,60 @@ impl ViewerWindow
             icon   = .commandGlyph(.Update)
             hidden = not browsing
 
+        case ViewerCommands.SearchBelow:
+            evt.argumentHelp = "Use --query with the names and facts to look for, or omit it to keep the query in force."
+            name    = texts.explore_SearchBelow
+            icon    = .commandGlyph(.Search)
+            hidden  = not exploring or not .explorer!.canSearchBelow()
+            toggle  = true
+            checked = exploring and .explorer!.search.below
+
+        case ViewerCommands.SearchFolder:
+            name    = texts.explore_SearchFolder
+            icon    = .commandGlyph(.Folder)
+            hidden  = not exploring or not .explorer!.canSearchBelow()
+            toggle  = true
+            checked = exploring and not .explorer!.search.below
+
+        case ViewerCommands.StopSearch:
+            name     = texts.explore_StopSearch
+            icon     = .commandGlyph(.WndClose)
+            hidden   = not exploring
+            disabled = not exploring or not .explorer!.search.running
+
+        case ViewerCommands.SkippedPlaces:
+            name     = texts.explore_SkippedPlaces
+            icon     = .commandGlyph(.Information)
+            hidden   = not exploring
+            disabled = not exploring or not .explorer!.search.active or .explorer!.search.progress.skipped == 0
+
+        case ViewerCommands.ShowInItsFolder:
+            evt.argumentHelp = "Use --path with a file or folder, or omit it to use the chosen search result."
+            name     = texts.explore_ShowInItsFolder
+            icon     = .commandGlyph(.ParentFolder)
+            hidden   = not exploring
+            disabled = not exploring or not .explorer!.search.active or .explorer!.selected >= .explorer.entries.count
+
+        case ViewerCommands.ClearFilter:
+            name     = texts.explore_ClearFilters
+            icon     = .commandGlyph(.RemoveAll)
+            hidden   = not exploring
+            disabled = not exploring or (.explorer!.filter.text().count == 0 and not .explorer.hasKindFilter())
+
+        case ViewerCommands.RemoveCriterion:
+            evt.argumentHelp = "Use --criterion with one criterion as the query writes it, such as ext:md, or omit it to remove the last one."
+            name     = texts.explore_RemoveCriterion
+            icon     = .commandGlyph(.Remove)
+            hidden   = not exploring
+            disabled = not exploring or .explorer!.filter.text().count == 0
+
+        case ViewerCommands.HiddenItems:
+            name    = texts.explore_HiddenItems
+            icon    = .commandGlyph(.Eye)
+            hidden  = not browsing
+            toggle  = true
+            checked = .showHiddenItems
+
         case ViewerCommands.ClearCaches:
             name     = texts.cmd_ClearCaches
             icon     = .commandGlyph(.RemoveAll)
@@ -2254,6 +2370,37 @@ impl ViewerWindow
         case ViewerCommands.FindNext:
             .findNext()
 
+        case ViewerCommands.HiddenItems:
+            .applyHiddenItems(not .showHiddenItems)
+            catch .saveState()
+
+        case ViewerCommands.SearchBelow, ViewerCommands.SearchFolder:
+            if not .isExploring() or not .explorer!.canSearchBelow()
+            {
+                return false
+            }
+
+            .explorer!.setSearchBelow(id == ViewerCommands.SearchBelow, argument)
+
+        case ViewerCommands.RemoveCriterion:
+            return .isExploring() and .explorer!.removeCriterion(argument)
+
+        case ViewerCommands.ShowInItsFolder:
+            if not .isExploring()
+            {
+                return false
+            }
+
+            let explorer = unwrap .explorer
+            if argument.count
+            {
+                explorer.showInItsFolder(argument)
+            }
+            else if explorer.search.active and explorer.selected < explorer.entries.count
+            {
+                explorer.showInItsFolder(explorer.entries[explorer.selected].path)
+            }
+
         case ViewerCommands.OnlineMovies, ViewerCommands.OnlineMusic:
             .applyOnlineMedia(id == ViewerCommands.OnlineMovies ? not .onlineMovies : .onlineMovies,
                               id == ViewerCommands.OnlineMusic ? not .onlineMusic : .onlineMusic)
@@ -2380,6 +2527,16 @@ impl ViewerWindow
 
         case ViewerCommands.ClearCaches:
             explorer.clearCaches()
+
+        case ViewerCommands.StopSearch:
+            explorer.stopSearch()
+
+        case ViewerCommands.SkippedPlaces:
+            explorer.showSkippedPlaces()
+
+        case ViewerCommands.ClearFilter:
+            explorer.clearFilters()
+            explorer.focusContent()
 
         case ViewerCommands.EditLocation:
             explorer.address.beginEdit()
@@ -2637,15 +2794,17 @@ func sortCommandName(column: u32)->string
     case 1:  return texts.cmd_SortType
     case 2:  return texts.cmd_SortSize
     case 3:  return texts.cmd_SortModified
-    case 5, 6, 7, 8, 9: return explorerColumnTitle(ExplorerColumnValues[column])
-    case 10: return texts.cmd_SortPacked
-    case 11: return texts.cmd_SortMethod
-    case 12: return texts.cmd_SortPermissions
+    case 5, 6, 7, 8, 9, 10: return explorerColumnTitle(ExplorerColumnValues[column])
+    case 11: return texts.cmd_SortPacked
+    case 12: return texts.cmd_SortMethod
+    case 13: return texts.cmd_SortPermissions
     default: return texts.cmd_SortName
     }
 }
 
 private struct PathOptions { path: String }
+private struct QueryOptions { query: String }
+private struct CriterionOptions { criterion: String }
 private struct LinkOptions { url: String }
 private struct RecentRetentionOptions { enabled: bool }
 private struct ViewerOptions { viewer: String }
@@ -2685,11 +2844,11 @@ impl ViewerWindow
             return true
         }
 
-        if id == ViewerCommands.OpenPlace or id == ViewerCommands.PinFolder
+        if id == ViewerCommands.OpenPlace or id == ViewerCommands.PinFolder or id == ViewerCommands.ShowInItsFolder
         {
             var options: PathOptions
             discard catch CommandLine.parse(ref options, arguments) { return true; }
-            if id == ViewerCommands.PinFolder and options.path.isEmpty()
+            if id != ViewerCommands.OpenPlace and options.path.isEmpty()
             {
                 return true
             }
@@ -2714,6 +2873,16 @@ impl ViewerWindow
             {
                 discard Env.openUrl(options.url)
             }
+
+        case ViewerCommands.SearchBelow:
+            var options: QueryOptions
+            discard catch CommandLine.parse(ref options, arguments) { return false; }
+            return .runCommand(id, options.query)
+
+        case ViewerCommands.RemoveCriterion:
+            var options: CriterionOptions
+            discard catch CommandLine.parse(ref options, arguments) { return false; }
+            return .runCommand(id, options.criterion)
 
         case ViewerCommands.OpenViewerRecent:
             var options: PathOptions

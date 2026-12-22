@@ -8,6 +8,7 @@ enum ExplorerFilterComparison { Equal, Less, LessEqual, Greater, GreaterEqual }
 struct ExplorerFilterCriteria
 {
     name:                   String
+    facts:                  Array!{String}     // The criteria other than the name, each as it was written.
     extensions:             Array!{String}
     valid:                  bool = true
     hasSizeLower:           bool
@@ -28,6 +29,14 @@ struct ExplorerFilterCriteria
 
 impl ExplorerFilterCriteria
 {
+    // Reports whether the query asks for something only a file has.
+    mtd const hasFileFacts()->bool => .extensions.count != 0 or
+                                      .hasSizeLower or
+                                      .hasSizeUpper or
+                                      .hasModifiedLower or
+                                      .hasModifiedUpper or
+                                      .hasModifiedDay
+
     mtd matches(entry: *const ExplorerEntry)->bool
     {
         // Keep folders visible so file-fact filters do not block navigation.
@@ -287,6 +296,7 @@ func parseExplorerFilterCriteria(query: string)->ExplorerFilterCriteria
         let value = token[colon + 1 to]
         if Utf8.compare(key, "ext", .Latin1NoCase) == 0
         {
+            result.facts.add(String.from(token))
             if not value.count
             {
                 result.valid = false
@@ -310,6 +320,7 @@ func parseExplorerFilterCriteria(query: string)->ExplorerFilterCriteria
 
         if Utf8.compare(key, "size", .Latin1NoCase) == 0
         {
+            result.facts.add(String.from(token))
             let comparison = explorerFilterComparison(value)
             if not comparison.operand.count
             {
@@ -330,6 +341,7 @@ func parseExplorerFilterCriteria(query: string)->ExplorerFilterCriteria
 
         if Utf8.compare(key, "modified", .Latin1NoCase) == 0
         {
+            result.facts.add(String.from(token))
             let comparison = explorerFilterComparison(value)
             if not comparison.operand.count
             {
@@ -349,6 +361,37 @@ func parseExplorerFilterCriteria(query: string)->ExplorerFilterCriteria
         }
 
         appendExplorerName(ref result.name, token)
+    }
+
+    return result
+}
+
+// Returns `query` without one of its criteria, which is its name or one of its facts as written.
+// The query comes back whole when it does not hold `criterion`.
+func explorerQueryWithout(query, criterion: string)->String
+{
+    let criteria = parseExplorerFilterCriteria(query)
+    var result:  String
+    var removed = criteria.name.toString() == criterion
+    if not removed
+    {
+        result = criteria.name
+    }
+
+    for ref fact in criteria.facts
+    {
+        if not removed and fact.toString() == criterion
+        {
+            removed = true
+            continue
+        }
+
+        appendExplorerName(ref result, fact.toString())
+    }
+
+    if not removed
+    {
+        return String.from(query)
     }
 
     return result

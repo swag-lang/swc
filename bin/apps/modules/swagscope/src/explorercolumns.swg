@@ -17,20 +17,21 @@ enum ExplorerColumn
     Attributes
     Dimensions
     Lines
+    Location     // Where a search result lies; shown with the results alone, never chosen.
     Packed
     Method
     Permissions
 }
 
-const ExplorerColumnValues: [10] ExplorerColumn = [.Name, .Type, .Size, .Modified, .Duration,
-                                                   .Created, .Accessed, .Attributes, .Dimensions, .Lines]
+const ExplorerColumnValues: [11] ExplorerColumn = [.Name, .Type, .Size, .Modified, .Duration,
+                                                   .Created, .Accessed, .Attributes, .Dimensions, .Lines, .Location]
 
 // The columns of the listing of an archive, in the order of its header.
 const ArchiveColumnValues: [6] ExplorerColumn = [.Name, .Packed, .Size, .Modified, .Method, .Permissions]
 
 // Every column a listing can be ordered by, at the index `sortColumn` holds.
-const SortColumnValues: [13] ExplorerColumn = [.Name, .Type, .Size, .Modified, .Duration, .Created, .Accessed,
-                                               .Attributes, .Dimensions, .Lines, .Packed, .Method, .Permissions]
+const SortColumnValues: [14] ExplorerColumn = [.Name, .Type, .Size, .Modified, .Duration, .Created, .Accessed,
+                                               .Attributes, .Dimensions, .Lines, .Location, .Packed, .Method, .Permissions]
 
 // The columns of the Details listing a reader chose to see. The name is always there.
 struct ExplorerColumns
@@ -58,13 +59,18 @@ impl ExplorerColumns
         .mask = shown ? .mask | bit : .mask & ~bit
     }
 
-    // Returns the shown columns, in the order of the listing.
-    mtd const shown()->Array!{u32}
+    // Returns the shown columns, in the order of the listing. The location of `located` results
+    // follows their name.
+    mtd const shown(located = false)->Array!{u32}
     {
         var result: #returntype
         for column in ExplorerColumnValues where .has(column)
         {
             result.add(cast(u32, column))
+            if column == .Name and located
+            {
+                result.add(cast(u32, ExplorerColumn.Location))
+            }
         }
 
         return result
@@ -75,7 +81,7 @@ impl ExplorerColumns
     mtd const normalized()->ExplorerColumns
     {
         var result: #returntype
-        result.mask = (.mask & ((1_u32 << ExplorerColumnValues.count) - 1)) | 1
+        result.mask = (.mask & ((1_u32 << cast(u32, ExplorerColumn.Location)) - 1)) | 1
         return result
     }
 }
@@ -95,6 +101,7 @@ func explorerColumnTitle(column: ExplorerColumn)->string
     case .Attributes: return text.explore_Attributes
     case .Dimensions: return text.explore_Dimensions
     case .Lines:      return text.explore_LinesColumn
+    case .Location:   return text.explore_Location
     case .Packed:      return Viewers.Archive.texts().ui_ColPackedBytes
     case .Method:      return Viewers.Archive.texts().ui_ColMethod
     case .Permissions: return Viewers.Archive.texts().ui_Permissions
@@ -114,6 +121,7 @@ func explorerColumnWidth(column: ExplorerColumn)->f32
     case .Attributes: return 96
     case .Dimensions: return 110
     case .Lines:      return 72
+    case .Location:   return 240
     default:          return 320
     }
 }

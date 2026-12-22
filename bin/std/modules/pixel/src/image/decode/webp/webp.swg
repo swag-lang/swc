@@ -68,8 +68,6 @@ internal struct Decoder
 
 func readU24(data: [*] const u8)->u32 => data[0] | (cast(u32, data[1]) << 8) | (cast(u32, data[2]) << 16)
 
-func readU32(data: [*] const u8)->u32 => data[0] | (cast(u32, data[1]) << 8) | (cast(u32, data[2]) << 16) | (cast(u32, data[3]) << 24)
-
 func parseContainer(buffer: [..] const u8, options: DecodeOptions = {})->Container fail
 {
     if buffer.count < 12
@@ -78,12 +76,13 @@ func parseContainer(buffer: [..] const u8, options: DecodeOptions = {})->Contain
     }
 
     let source = buffer.buffer
-    if readU32(source) != WEBP_FOURCC_RIFF or readU32(source + 8) != WEBP_FOURCC_WEBP
+    if Math.readLittleEndian!{u32}(source) != WEBP_FOURCC_RIFF or
+       Math.readLittleEndian!{u32}(source + 8) != WEBP_FOURCC_WEBP
     {
         fail InvalidFormatError{"WebP data does not contain a RIFF WEBP header"}
     }
 
-    let riffSize = cast(u64, readU32(source + 4))
+    let riffSize = cast(u64, Math.readLittleEndian!{u32}(source + 4))
     if riffSize < 4
     {
         fail InvalidFormatError{"WebP RIFF size does not include the WEBP form type"}
@@ -105,8 +104,8 @@ func parseContainer(buffer: [..] const u8, options: DecodeOptions = {})->Contain
             fail InvalidFormatError{"WebP data ends inside a chunk header"}
         }
 
-        let kind       = readU32(cursor)
-        let chunkSize  = readU32(cursor + 4)
+        let kind       = Math.readLittleEndian!{u32}(cursor)
+        let chunkSize  = Math.readLittleEndian!{u32}(cursor + 4)
         let chunkData  = cursor + 8
         let paddedSize = cast(u64, chunkSize) + (chunkSize & 1)
         if chunkData + paddedSize > riffEnd
@@ -229,8 +228,8 @@ func parseContainer(buffer: [..] const u8, options: DecodeOptions = {})->Contain
                     fail InvalidFormatError{"WebP animation ends inside a frame chunk header"}
                 }
 
-                let frameKind = readU32(nested)
-                let frameSize = readU32(nested + 4)
+                let frameKind = Math.readLittleEndian!{u32}(nested)
+                let frameSize = Math.readLittleEndian!{u32}(nested + 4)
                 let payload   = nested + 8
                 let padded    = cast(u64, frameSize) + (frameSize & 1)
                 if padded > cast(u64, (frameEnd - payload))
@@ -673,66 +672,7 @@ func decodeLossy(container: Container, options: DecodeOptions, previewFactor: u3
         vp8PreferOutputHugePages(ref result)
     }
 
-    // Reconstruct before filtering the row above, which still supplies unfiltered prediction
-    // samples. Once that filter runs, the preceding row cannot change and can be written out.
-    const WindowRows = 8
-    vp8AllocatePlanes(ref decoder, Math.min(decoder.mbHeight, WindowRows))
-    let yRowBytes = cast(u64, decoder.yStride) * 16
-    let cRowBytes = cast(u64, decoder.cStride) * 8
-    var storageY  = 0
-    for mbY in decoder.mbHeight
-    {
-        if storageY == WindowRows
-        {
-            // Keep the previous two rows contiguous for the next horizontal boundary filter.
-            Memory.copy(decoder.y.storage(), decoder.y.storage() + yRowBytes * (WindowRows - 2), yRowBytes * 2)
-            Memory.copy(decoder.cb.storage(), decoder.cb.storage() + cRowBytes * (WindowRows - 2), cRowBytes * 2)
-            Memory.copy(decoder.cr.storage(), decoder.cr.storage() + cRowBytes * (WindowRows - 2), cRowBytes * 2)
-            let params = decoder.perMbFilterParams.storage()
-            Memory.copy(params + decoder.mbWidth, params + (WindowRows - 1) * decoder.mbWidth, cast(u64, decoder.mbWidth) * #sizeof(Vp8FilterParam))
-            storageY = 2
-        }
-
-        vp8DecodeMacroblockRow!{false}(ref decoder, mbY, storageY)
-
-        if mbY >= 1
-        {
-            vp8ApplyFilter(ref decoder, storageY - 1)
-        }
-
-        if mbY >= 2
-        {
-            if previewFactor == 1
-            {
-                vp8WriteRgbaRow(ref decoder, alpha, ref result, mbY - 2, storageY - 2)
-            }
-            else
-            {
-                vp8WriteReducedRgbaRow(ref decoder, alpha, ref result, mbY - 2, storageY - 2, factor)
-            }
-        }
-
-        storageY += 1
-    }
-
-    try vp8CheckPartitions(ref decoder)
-
-    vp8ApplyFilter(ref decoder, storageY - 1)
-    let remaining = Math.min(decoder.mbHeight, 2)
-    for index in remaining
-    {
-        let row        = decoder.mbHeight - remaining + index
-        let rowStorage = storageY - remaining + index
-        if previewFactor == 1
-        {
-            vp8WriteRgbaRow(ref decoder, alpha, ref result, row, rowStorage)
-        }
-        else
-        {
-            vp8WriteReducedRgbaRow(ref decoder, alpha, ref result, row, rowStorage, factor)
-        }
-    }
-
+    try vp8DecodeRows(ref decoder, alpha, ref result, factor)
     return #move result
 }
 

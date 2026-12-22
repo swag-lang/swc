@@ -160,13 +160,23 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: the three forms return the same struct through the JIT and in native executables of
   both configurations.
 
-### compiler.frontend.020 — Compare slice elements through their own `opEquals`
+### compiler.frontend.021 — A macro local captures a name of the caller through a nested macro
 
-- Evidence: with a struct whose `opEquals` ignores one field, `a[0] == b[0]` and `==` between two
-  `[1] Cell` arrays are true while `==` between slices of the same arrays is false: a slice
-  compares raw bytes. Slices of `String` differ although their texts are equal, and slices of
-  `f32` tell `0.0` from `-0.0`. `Slice.equals` compares element by element.
-- Next: make `==` on a slice call the element comparison unless the element compares as bytes, the
-  way `typeComparesAsBytesRec` decides it for struct members.
-- Done when: a slice, an array and their elements give one answer, for an element with its own
-  `opEquals`, a float and a nested slice, through the JIT and in native executables.
+- Evidence: an `outer` macro that takes `stmt: #code(value: s32)`, declares `let hidden = "macro local"`
+  and forwards the block with `inner() #code(v) { #inject(stmt, value = v) }` makes the caller's
+  `outer() { let x: s32 = hidden + value }`, where `hidden` is an `s32` parameter of the caller, read
+  the string: `binary operator '+' cannot be applied to types 'string' and 's32'`. An `opVisit` that
+  forwards its block the same way fails too. Injecting the block without the inner macro is right.
+- Next: find why the caller scope of a `#code` payload is replaced by the outer macro's scope when
+  a second macro injects it, and add both forms to `bin/unittests/native/inline`.
+- Done when: names of a caller block resolve in the caller at any depth of macro forwarding.
+
+### compiler.frontend.022 — Explicit generic arguments stop at the first overload whose `where` fails
+
+- Evidence: `func bound!{T}(e: *const T)->*const T where #typeof(#type T).kind == .Struct` and
+  `func bound!{T}(e: *const T)->T where #typeof(#type T).kind != .Struct` exclude each other. The calls
+  `bound(ref a)` and `bound(ref s)`, which infer `T`, choose the right one. `bound!{s32}(ref a)` reports
+  `cannot use function 'bound' because its 'where' constraint evaluated to false`.
+- Next: treat a failed constraint as a rejected candidate when the generic arguments are written,
+  as inference does, and report it only when no candidate is left.
+- Done when: explicit and inferred arguments select the same overload.

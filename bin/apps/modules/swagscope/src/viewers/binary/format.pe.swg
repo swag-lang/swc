@@ -789,7 +789,7 @@ private func reportPeSections(image: *BinaryImage, report: *Report, at: u64, cou
 }
 
 // Returns the address and size one data directory holds, or zeros when the image has no such entry.
-private func peDirectory(image: *BinaryImage, layout: *PeLayout, index: u64)->{ rva: u32, size: u32 }
+func peDirectory(image: *BinaryImage, layout: *PeLayout, index: u64)->{ rva: u32, size: u32 }
 {
     // The directories are read back out of the optional header rather than carried along: the
     // layout is what every caller already holds, and it is what says where the table starts.
@@ -1177,6 +1177,100 @@ private func reportPeResourceLevel(image: *BinaryImage, report: *Report, layout:
     }
 
     report.listCut(total, declared)
+}
+
+// One resource of a program, with the range of its bytes.
+struct PeResource
+{
+    kind:     u32        // Standard type number, or zero for a type that has a name.
+    kindName: String     // Name of a type of the program's own.
+    id:       u32        // Number of the resource, or zero when it has a name.
+    name:     String
+    language: u32
+    offset:   u64
+    size:     u64
+}
+
+// Returns every resource whose bytes the file holds, in the order of its tree and at most `limit`.
+func peResources(image: *BinaryImage, limit: u64)->Array!{PeResource}
+{
+    image.bigEndian = false
+    var result:    #returntype
+    var discarded: Report
+    var layout:    PeLayout
+    let peOffset = cast(u64, image.u32At(PeLfanewOffset))
+    let header   = reportPeFileHeader(image, ref discarded, peOffset + 4)
+    let optional = peOffset + 4 + PeFileHeaderSize
+    reportPeOptionalHeader(image, ref discarded, optional, header.optionalSize, ref layout)
+    reportPeSections(image, ref discarded, optional + header.optionalSize, header.sectionCount, ref layout)
+
+    let {rva, size: _} = peDirectory(image, ref layout, 2)
+    let base = layout.offsetOf(rva)
+    if base != Swag.U64.Max
+    {
+        collectPeResources(image, ref layout, base, base, 0, {}, limit, ref result)
+    }
+
+    return result
+}
+
+// Walks the three levels of the tree: type, name, then language.
+private func collectPeResources(image: *BinaryImage, layout: *PeLayout, base, at: u64, depth: u32, parent: PeResource, limit: u64, result: *Array!{PeResource})
+{
+    if depth > 2 or not image.has(at, 16)
+    {
+        return
+    }
+
+    let count = cast(u64, image.u16At(at + 12)) + cast(u64, image.u16At(at + 14))
+    for index in count
+    {
+        let entryAt = at + 16 + index * 8
+        if result.count >= limit or not image.has(entryAt, 8)
+        {
+            return
+        }
+
+        let nameId = image.u32At(entryAt)
+        let child  = image.u32At(entryAt + 4)
+        let named  = (nameId & 0x80000000) != 0
+        let number = named ? 0_u32 : nameId
+        var name:   String
+        if named and depth < 2
+        {
+            let stringAt = base + cast(u64, nameId & 0x7FFFFFFF)
+            name = image.wideTextAt(stringAt + 2, Math.min(cast(u64, image.u16At(stringAt)), 128_u64))
+        }
+
+        var one = parent
+        switch depth
+        {
+        case 0:
+            one.kind     = number
+            one.kindName = name
+
+        case 1:
+            one.id   = number
+            one.name = name
+
+        default:
+            one.language = number
+        }
+
+        if child & 0x80000000
+        {
+            collectPeResources(image, layout, base, base + cast(u64, child & 0x7FFFFFFF), depth + 1, one, limit, result)
+            continue
+        }
+
+        let leafAt = base + cast(u64, child)
+        one.offset = layout.offsetOf(image.u32At(leafAt))
+        one.size   = cast(u64, image.u32At(leafAt + 4))
+        if one.size and one.offset != Swag.U64.Max and image.has(one.offset, one.size)
+        {
+            result.add(#move one)
+        }
+    }
 }
 
 // Returns how one resource entry is named at its level of the tree.

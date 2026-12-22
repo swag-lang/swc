@@ -27,9 +27,6 @@ internal struct Decoder
     frames: Array!{ImageFrameInfo}
 }
 
-#[Swag.Inline]
-func readU32(source: [*] const u8)->u32 => deref cast(*const u32, source)
-
 func blockFormat(fourCc: u32)->TextureBlocks.Format
 {
     switch fourCc
@@ -423,18 +420,18 @@ impl Decoder
             deref compressedReady = false
         }
 
-        if buffer.count < HeaderSize or readU32(buffer.buffer) != Magic
+        if buffer.count < HeaderSize or Math.readLittleEndian!{u32}(buffer.buffer) != Magic
         {
             fail InvalidFormatError{"DDS signature or header is truncated"}
         }
 
-        if readU32(buffer.buffer + 4) != 124 or readU32(buffer.buffer + 76) != 32
+        if Math.readLittleEndian!{u32}(buffer.buffer + 4) != 124 or Math.readLittleEndian!{u32}(buffer.buffer + 76) != 32
         {
             fail InvalidFormatError{"DDS header sizes are invalid"}
         }
 
-        var height = readU32(buffer.buffer + 12)
-        var width  = readU32(buffer.buffer + 16)
+        var height = Math.readLittleEndian!{u32}(buffer.buffer + 12)
+        var width  = Math.readLittleEndian!{u32}(buffer.buffer + 16)
         if width == 0 or
            height == 0 or
            width > cast(u32, Swag.S32.Max) or
@@ -443,13 +440,13 @@ impl Decoder
             fail UnsupportedFormatError{"DDS dimensions exceed the image limits"}
         }
 
-        let pfFlags   = readU32(buffer.buffer + 80)
-        let fourCc    = readU32(buffer.buffer + 84)
-        let bits      = readU32(buffer.buffer + 88)
-        let redMask   = readU32(buffer.buffer + 92)
-        let greenMask = readU32(buffer.buffer + 96)
-        let blueMask  = readU32(buffer.buffer + 100)
-        var alphaMask = readU32(buffer.buffer + 104)
+        let pfFlags   = Math.readLittleEndian!{u32}(buffer.buffer + 80)
+        let fourCc    = Math.readLittleEndian!{u32}(buffer.buffer + 84)
+        let bits      = Math.readLittleEndian!{u32}(buffer.buffer + 88)
+        let redMask   = Math.readLittleEndian!{u32}(buffer.buffer + 92)
+        let greenMask = Math.readLittleEndian!{u32}(buffer.buffer + 96)
+        let blueMask  = Math.readLittleEndian!{u32}(buffer.buffer + 100)
+        var alphaMask = Math.readLittleEndian!{u32}(buffer.buffer + 104)
         if (pfFlags & AlphaFlag) == 0
         {
             alphaMask = 0
@@ -464,10 +461,10 @@ impl Decoder
         var directCopy:       bool
         var forceOpaqueAlpha: bool
         var alphaMode = AlphaMode.Straight
-        let caps2     = readU32(buffer.buffer + 112)
+        let caps2     = Math.readLittleEndian!{u32}(buffer.buffer + 112)
         var layers    = 1_u32
         var faces:            Array!{u32}
-        var depth     = (caps2 & 0x200000) ? readU32(buffer.buffer + 24) : 1_u32
+        var depth     = (caps2 & 0x200000) ? Math.readLittleEndian!{u32}(buffer.buffer + 24) : 1_u32
         if caps2 & 0x200
         {
             for face in 6_u32 where caps2 & (0x400_u32 << face)
@@ -494,16 +491,16 @@ impl Decoder
                     fail InvalidFormatError{"DDS DX10 header is truncated"}
                 }
 
-                let dxgi      = readU32(buffer.buffer + 128)
-                let dimension = readU32(buffer.buffer + 132)
-                let arraySize = readU32(buffer.buffer + 140)
+                let dxgi      = Math.readLittleEndian!{u32}(buffer.buffer + 128)
+                let dimension = Math.readLittleEndian!{u32}(buffer.buffer + 132)
+                let arraySize = Math.readLittleEndian!{u32}(buffer.buffer + 140)
                 if dimension < 2 or dimension > 4 or arraySize == 0
                 {
                     fail InvalidFormatError{"DDS texture dimension or array size is invalid"}
                 }
 
                 layers = arraySize
-                depth  = dimension == 4 ? readU32(buffer.buffer + 24) : 1
+                depth  = dimension == 4 ? Math.readLittleEndian!{u32}(buffer.buffer + 24) : 1
                 if dimension == 4 and arraySize != 1
                 {
                     fail InvalidFormatError{"DDS volume texture cannot be an array"}
@@ -515,7 +512,7 @@ impl Decoder
                 }
 
                 faces.clear()
-                if readU32(buffer.buffer + 136) & 4
+                if Math.readLittleEndian!{u32}(buffer.buffer + 136) & 4
                 {
                     if dimension != 3 or width != height
                     {
@@ -540,7 +537,7 @@ impl Decoder
                 isSrgb   = dxgi == 72 or dxgi == 75 or dxgi == 78 or dxgi == 99
                 hasAlpha = blocks == .BC1 or blocks == .BC2 or blocks == .BC3 or blocks == .BC7
 
-                let mode = readU32(buffer.buffer + 144) & 7
+                let mode = Math.readLittleEndian!{u32}(buffer.buffer + 144) & 7
                 if mode == 2 and hasAlpha
                 {
                     alphaMode = .Premultiplied
@@ -572,7 +569,7 @@ impl Decoder
         }
         else if pfFlags & SignedFlag
         {
-            packed     = legacySignedLayout(bits, redMask, greenMask, blueMask, readU32(buffer.buffer + 104))
+            packed     = legacySignedLayout(bits, redMask, greenMask, blueMask, Math.readLittleEndian!{u32}(buffer.buffer + 104))
             directCopy = true
             if packed == .None
             {
@@ -621,7 +618,7 @@ impl Decoder
             fail InvalidFormatError{"DDS volume depth is invalid"}
         }
 
-        let levels = Math.max(readU32(buffer.buffer + 28), 1_u32)
+        let levels = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 28), 1_u32)
         if levels > 32
         {
             fail InvalidFormatError{"DDS mip count exceeds its dimensions"}
@@ -652,7 +649,7 @@ impl Decoder
                     try options.checkFrameCount(current + slices)
                     try options.checkImage(cast(s32, frameWidth), cast(s32, frameHeight), format)
                     let rowBytes      = packed != .None ? cast(u64, frameWidth) * PackedTexels.texelBytes(packed) : directCopy ? cast(u64, frameWidth) * format.bitsPerPixel() / 8 : (cast(u64, frameWidth) * bits + 7) / 8
-                    let declaredPitch = level == 0 ? cast(u64, readU32(buffer.buffer + 20)) : 0
+                    let declaredPitch = level == 0 ? cast(u64, Math.readLittleEndian!{u32}(buffer.buffer + 20)) : 0
                     let pitch         = Math.max(rowBytes, declaredPitch)
                     let length        = blocks != .None ? TextureBlocks.encodedBytes(blocks, frameWidth, frameHeight) : pitch * frameHeight
                     for slice in slices

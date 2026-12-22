@@ -135,7 +135,7 @@ internal impl ReverseWriter
         .width += count
         if .width >= 32
         {
-            cast([*] u32, output.emplaceAddress(4))[0] = Math.nativeToLittleEndian(cast #wrap (u32, .bits))
+            Math.writeLittleEndian!{u32}(output.emplaceAddress(4), cast #wrap (u32, .bits))
             .bits  >>= 32
             .width -= 32
         }
@@ -149,13 +149,13 @@ internal impl ReverseWriter
         let total    = .width + count
         if total >= 64
         {
-            cast([*] u64, output.emplaceAddress(8))[0] = Math.nativeToLittleEndian(combined)
+            Math.writeLittleEndian!{u64}(output.emplaceAddress(8), combined)
             .bits  = value >> (64 - .width)
             .width = total - 64
         }
         else if total >= 32
         {
-            cast([*] u32, output.emplaceAddress(4))[0] = Math.nativeToLittleEndian(cast #wrap (u32, combined))
+            Math.writeLittleEndian!{u32}(output.emplaceAddress(4), cast #wrap (u32, combined))
             .bits  = combined >> 32
             .width = total - 32
         }

@@ -105,8 +105,8 @@ impl VisibilityTiles
     const GroupSize = 64_u32
 
     // Vertex stage of the resolves.
-    const VertexSource = #include("shaders/visibilitytiles.vert")
-    private const ClassifySource = #include("shaders/visibilityclassify.comp")
+    const VertexSource = #run shaderText(#include("shaders/visibilitytiles.vert"))
+    private const ClassifySource = #run shaderText(#include("shaders/visibilityclassify.comp"))
 
     // Returns the source of pipeline `index`: the clear, the classification, then the lists.
     func source(index: u32)->String
@@ -114,7 +114,7 @@ impl VisibilityTiles
         let modes: [3] string = ["#define VISIBILITY_TILES_CLEAR\n",
                                  "#define VISIBILITY_TILES_CLASSIFY\n",
                                  "#define VISIBILITY_TILES_LIST\n"]
-        return VisibilityRaster.source(cast(string, ClassifySource), modes[index])
+        return VisibilityRaster.source(ClassifySource, modes[index])
     }
 
     // Returns the pipeline of `text`, a source [[VisibilityTiles.source]] returned.

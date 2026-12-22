@@ -1,11 +1,20 @@
 #pragma once
 #include "Support/Core/SmallVector.h"
 #include "Support/Core/Utf8.h"
-#include "Support/Report/DiagnosticTypes.h"
 
 SWC_BEGIN_NAMESPACE();
 
 struct ByteArray;
+enum class DiagnosticId;
+
+// How a warning is reported once the policy layers have had their say.
+// Must stay in sync with 'Swag.WarningLevel' in "bin/runtime/attributes.swg".
+enum class WarningLevel : uint8_t
+{
+    Disable,
+    Warning,
+    Error,
+};
 
 // One layer of warning decisions. Three layers exist: the command line, the module build
 // configuration, and the '#[Swag.Warning]' attributes in scope where a warning is raised.
@@ -42,8 +51,8 @@ private:
     struct Entry
     {
         bool         operator==(const Entry&) const = default;
-        DiagnosticId id                             = DiagnosticId::None;
-        WarningLevel level                          = WarningLevel::Warning;
+        DiagnosticId id{};
+        WarningLevel level = WarningLevel::Warning;
     };
 
     SmallVector4<Entry>         levels_;
@@ -54,7 +63,7 @@ private:
 // plain levels rather than a policy, because it is resolved where the attributes are in scope.
 struct WarningLevelQuery
 {
-    DiagnosticId                id       = DiagnosticId::None;
+    DiagnosticId                id{};
     const WarningPolicy*        cmdLine  = nullptr;
     const WarningPolicy*        buildCfg = nullptr;
     std::optional<WarningLevel> sourceBlanketLevel;

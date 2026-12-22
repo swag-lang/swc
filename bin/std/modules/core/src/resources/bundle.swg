@@ -104,20 +104,20 @@ impl Bundle
         }
 
         let entry = .findEmbedded(name)
-        if entry
+        if not entry
         {
-            if entry.zlibCompressed
-            {
-                var zlib: Compress.ZLib
-                return try zlib.decompress(unwrap entry.bytes, entry.uncompressedSize)
-            }
-
-            var result: #returntype
-            result.add(entry.bytes)
-            return result
+            fail FileNotFoundError{fileName: Errors.mkString(name)}
         }
 
-        fail FileNotFoundError{fileName: Errors.mkString(name)}
+        if entry.zlibCompressed
+        {
+            var zlib: Compress.ZLib
+            return try zlib.decompress(unwrap entry.bytes, entry.uncompressedSize)
+        }
+
+        var result: #returntype
+        result.add(entry.bytes)
+        return result
     }
 
     // Returns the sorted names of every resource starting with `prefix`.
@@ -164,12 +164,9 @@ impl Bundle
             }
         }
 
-        for entry in .embedded where Utf8.startsWith(entry.name, prefix)
+        for entry in .embedded where Utf8.startsWith(entry.name, prefix) and not result.contains(entry.name)
         {
-            if not result.contains(entry.name)
-            {
-                result.add(entry.name)
-            }
+            result.add(entry.name)
         }
 
         result.sort()

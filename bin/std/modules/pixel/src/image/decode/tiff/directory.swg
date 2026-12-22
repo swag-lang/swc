@@ -7,6 +7,7 @@
 using Core, Core.Errors
 
 // Baseline and extension tags
+const TAG_NEW_SUBFILE_TYPE  = 254
 const TAG_IMAGE_WIDTH       = 256
 const TAG_IMAGE_LENGTH      = 257
 const TAG_BITS_PER_SAMPLE   = 258
@@ -19,7 +20,9 @@ const TAG_SAMPLES_PER_PIXEL = 277
 const TAG_ROWS_PER_STRIP    = 278
 const TAG_STRIP_BYTE_COUNTS = 279
 const TAG_PLANAR_CONFIG     = 284
+const TAG_PAGE_NAME         = 285
 const TAG_T4_OPTIONS        = 292
+const TAG_PAGE_NUMBER       = 297
 const TAG_PREDICTOR         = 317
 const TAG_COLOR_MAP         = 320
 const TAG_TILE_WIDTH        = 322
@@ -30,15 +33,25 @@ const TAG_INK_SET           = 332
 const TAG_EXTRA_SAMPLES     = 338
 const TAG_SAMPLE_FORMAT     = 339
 const TAG_JPEG_TABLES       = 347
+const TAG_JPEG_PROCESS      = 512
 const TAG_JPEG_OFFSET       = 513
 const TAG_JPEG_BYTE_COUNT   = 514
+const TAG_JPEG_RESTART      = 515
+const TAG_JPEG_QUANTIZERS   = 519
+const TAG_JPEG_DC_TABLES    = 520
+const TAG_JPEG_AC_TABLES    = 521
 const TAG_YCC_COEFFICIENTS  = 529
 const TAG_YCC_SUBSAMPLING   = 530
 const TAG_REFERENCE_LEVELS  = 532
+const TAG_PIXEL_SCALE       = 33550
 const TAG_ICC_PROFILE       = 34675
+const TAG_GEO_KEYS          = 34735
+const TAG_NO_DATA           = 42113
+const TAG_LERC_PARAMETERS   = 50674
 
 // Field types
 const TYPE_BYTE      = 1
+const TYPE_ASCII     = 2
 const TYPE_SHORT     = 3
 const TYPE_LONG      = 4
 const TYPE_RATIONAL  = 5
@@ -250,6 +263,9 @@ struct Directory
 {
     fields:     [TAG_REFERENCE_LEVELS - TAG_IMAGE_WIDTH + 1] maybe [*] const u8
     iccProfile: maybe [*] const u8
+    noData:     maybe [*] const u8     // GDAL text for the value of missing samples.
+    lerc:       maybe [*] const u8     // Version and outer compression of LERC blocks.
+    geographic: bool     // The page has a GeoTIFF scale or coordinate system.
 }
 
 impl Directory
@@ -275,12 +291,49 @@ impl Directory
             {
                 .iccProfile = field
             }
+            else if tag == TAG_NO_DATA and not .noData
+            {
+                .noData = field
+            }
+            else if tag == TAG_LERC_PARAMETERS and not .lerc
+            {
+                .lerc = field
+            }
+            else if tag == TAG_PIXEL_SCALE or tag == TAG_GEO_KEYS
+            {
+                .geographic = true
+            }
 
             field += layout.entrySize()
         }
     }
 
     mtd const find(tag: u32)->maybe [*] const u8 => .fields[tag - TAG_IMAGE_WIDTH]
+
+    // Returns the text of an ASCII field without its terminator, or nothing when the tag is absent.
+    mtd const readText(layout: FileLayout, tag: u32)->string fail
+    {
+        let field = .find(tag)
+        if not field
+        {
+            return ""
+        }
+
+        let entry = layout.readEntry(field)
+        if entry.type != TYPE_ASCII
+        {
+            return ""
+        }
+
+        let bytes = try layout.fieldBytes(entry, 1)
+        var count: u64
+        while count < bytes.count and bytes[count]
+        {
+            count += 1
+        }
+
+        return cast(string, bytes[until count])
+    }
 
     // Returns the first value of an integer field, or `defValue` when the tag is absent.
     mtd const readScalar(layout: FileLayout, tag, defValue: u32)->u32 fail

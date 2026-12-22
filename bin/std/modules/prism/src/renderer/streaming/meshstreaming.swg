@@ -463,6 +463,13 @@ internal impl MeshStreaming
                                                                                      "Mesh Loader",
                                                                                      decodeWorkers: submitOnWorker ? Math.clamp(Hardware.processorCount() / 2, 1_u32, 8_u32) : 0)
 
+    // Waits for the loads in flight, then frees `streaming`.
+    func close(streaming: *MeshStreaming)
+    {
+        streaming.clear()
+        Memory.delete(streaming)
+    }
+
     // The loader goes first: its decodes read the files of `meshes`.
     mtd opDrop()
     {
@@ -491,6 +498,7 @@ internal impl MeshStreaming
 
         // Signal abandonment before joining the decodes and releasing their files and packs.
         .loader.abandon()
+        .loader.stop()
         let capture = .loader.profileCapture
         .loader = loaderOf(.planner != null)
         .loader.profileCapture = capture
@@ -1792,6 +1800,10 @@ impl Renderer
         if .meshShadowError != Math.max(texels, 0)
         {
             .shadows.virtual.redrawDrawn()
+            for slot in .views where slot.state
+            {
+                slot.state.shadows.virtual.redrawDrawn()
+            }
         }
 
         .meshShadowError = Math.max(texels, 0)

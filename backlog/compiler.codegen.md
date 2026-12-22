@@ -649,7 +649,19 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: both reduced calls destroy the temporary exactly once on success and failure,
   and native consumers preserve the ownership of stored results and borrowed views.
 
-### compiler.codegen.039 — Copy the owned fields of a record literal beside an untyped constant
+### compiler.codegen.039 — Release the storage a caught result leaves when it is assigned
+
+- Evidence: with a fallible `make` that returns a struct owning an `Array!{u64}` of 100,000 elements,
+  1,000 runs of `items[0] = catch make() { continue; }` keep about 900 MB, and so does
+  `items[0] = catch make() orelse {}`. `catch { items[0] = try make() }`, the same assignment to a
+  local array or through a pointer, and `items[0] = expect make()` keep nothing. Release, through the JIT.
+  `items` is an `Array`, so the target goes through `opIndexSet`.
+- Next: find whether the temporary the caught result is stored in misses its drop once
+  `opIndexSet` has copied it, then count allocations in a native test of each form.
+- Done when: every form releases what it allocated, through the JIT and in native executables.
+- Related: compiler.codegen.037.
+
+### compiler.codegen.040 — Copy the owned fields of a record literal beside an untyped constant
 
 - Evidence: `let r = {owned: value, rank: 1}`, where `value` has `opPostCopy` and `opDrop`, leaves
   the reference count one short, and `{owned: call(), rank: 1}` drops the call result while the
@@ -663,7 +675,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a native case holds the count of an owned field through every shape above.
 - Related: compiler.codegen.037.
 
-### compiler.codegen.040 — Run the hooks of a narrow struct returned by the Windows C convention
+### compiler.codegen.041 — Run the hooks of a narrow struct returned by the Windows C convention
 
 - Evidence: the Swag convention returns every struct with a lifecycle hook through caller storage,
   and System V results already pass through storage. A function declared with the C convention on

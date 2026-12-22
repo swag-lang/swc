@@ -53,11 +53,11 @@ func smoothNormals(document: *const Document, source: *GeometrySource, element: 
     smoother.measure(byArea: isEdges)
     let sums = isEdges ? try smoother.sumEdges(try document.integers(document.child(element, "Edges"), limit), values) :
                try smoother.sumMasks(values)
-    var normals = Attribute{name: "Smoothing", mapping: .Corner, width: 3}
+    var normals = Attribute!{f32}{name: "Smoothing", mapping: .Corner, width: 3}
     normals.values.reserve(sums.count * 3)
     for sum in sums
     {
-        normals.values.add([cast(f64, sum.x), cast(f64, sum.y), cast(f64, sum.z)])
+        normals.values.add([sum.x, sum.y, sum.z])
     }
 
     source.normals = #move normals
@@ -71,23 +71,19 @@ private impl Smoother
     mtd measure(byArea: bool)
     {
         let source = .source
-        var positions: Array!{Vector3}
         .shares.reserve(source.corners.count)
         for polygon in source.polygons
         {
-            positions.clear()
-            for corner in polygon.first until polygon.first + polygon.count
-            {
-                positions.add(source.points[source.corners[corner]])
-            }
-
-            let area   = polygonNormal(positions.toSlice())
+            let area   = source.areaOf(polygon)
             let normal = byArea ? area : area.normalizedOrZero()
-            for position, index in positions
+            let first  = polygon.first
+            let last   = polygon.first + polygon.count - 1
+            for corner in first to last
             {
-                let before = (positions[index ? index - 1 : positions.count - 1] - position).normalizedOrZero()
-                let after  = (positions[index + 1 < positions.count ? index + 1 : 0] - position).normalizedOrZero()
-                let angle  = before.isZero() or after.isZero() ? 0_f32 : Math.acos(Math.clamp(before.dot(after), -1, 1))
+                let position = source.points[source.corners[corner]]
+                let before   = (source.points[source.corners[corner > first ? corner - 1 : last]] - position).normalizedOrZero()
+                let after    = (source.points[source.corners[corner < last ? corner + 1 : first]] - position).normalizedOrZero()
+                let angle    = before.isZero() or after.isZero() ? 0_f32 : Math.acos(Math.clamp(before.dot(after), -1, 1))
                 .shares.add(normal * angle)
             }
         }

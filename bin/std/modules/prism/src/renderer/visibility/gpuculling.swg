@@ -472,6 +472,11 @@ impl GpuCulling
     // Invocations of the culling shader in a group.
     const GroupSize = 64_u32
 
+    // Groups of a row of the dispatch of a level of the tree, the least Vulkan allows for a
+    // dimension, and the `step` from which the reset folds the count of a level into rows.
+    const GroupRow  = 65535_u64
+    const FoldLevel = 2_u32
+
     // Marks a primitive the frame does not draw from the GPU's lists.
     const NoBucket = Swag.U32.Max
 
@@ -527,7 +532,7 @@ impl GpuCulling
         }
 
         .releaseVisibility(device)
-        let capacity = Math.max(slots + slots / 2, 1024)
+        let capacity = GpuCullBuffer.grownWords(device, slots)
         .visibility           = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage}, [])
         .visibilityDescriptor = try device.createBufferDescriptor(.visibility, 0, 0)
         .visibilityCapacity   = capacity
@@ -767,7 +772,7 @@ impl GpuCullBuffer
         if buffer.inputCapacity < inputWords
         {
             buffer.releaseInput(device)
-            let capacity = Math.max(inputWords + inputWords / 2, 1024)
+            let capacity = grownWords(device, inputWords)
             buffer.input = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage, memory: .Upload}, [])
             buffer.inputDescriptor = try device.createBufferDescriptor(buffer.input, 0, 0)
             var bytes = try device.mapBuffer(buffer.input)
@@ -778,13 +783,21 @@ impl GpuCullBuffer
         if buffer.outputCapacity < outputWords
         {
             buffer.releaseOutput(device)
-            let capacity = Math.max(outputWords + outputWords / 2, 1024)
+            let capacity = grownWords(device, outputWords)
             buffer.output           = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage | .Indirect | .CopySource}, [])
             buffer.outputDescriptor = try device.createBufferDescriptor(buffer.output, 0, 0)
             buffer.outputCapacity   = capacity
         }
 
         return buffer.data[0 until inputWords]
+    }
+
+    // Returns the words to allocate for `words` in a storage buffer that a later frame may outgrow.
+    // The room for growth never takes the buffer past the range one descriptor names.
+    func grownWords(device: IDevice, words: u64)->u64
+    {
+        let largest = device.features().maxStorageBufferBytes / #sizeof(u32)
+        return Math.max(Math.min(Math.max(words + words / 2, 1024), largest), words)
     }
 
     // Makes the readback buffer of the slot hold at least `words` words.
@@ -869,7 +882,8 @@ struct InstanceCullPass
     buffer:     BufferHandle           // The culled buffer.
     readback:   BufferHandle           // Where the demand goes, when this pass copies it.
     groups:     u32                    // Without a tree, the workgroups over the slots.
-    levels:     u32                    // With one, the levels of its nodes.
+    levels:     u32                    // With one, the levels of its nodes,
+    leaves:     u32                    // and the nodes of the widest.
     constants:  InstanceCullConstants
 }
 
@@ -923,11 +937,23 @@ impl IRenderPass for InstanceCullPass
             commands.dispatch(.groups, rows)
         }
 
-        // Each level below the root takes a workgroup per node the level above kept.
+        // Each level below the root takes a workgroup per node the level above kept, in rows when
+        // the views could keep more nodes than one row of a dispatch holds.
+        let folds = cast(u64, .leaves) * rows > GpuCulling.GroupRow
         for index in .levels
         {
             let level = .levels - 1 - index
             constants.step = level
+            if index and folds
+            {
+                reset.step = GpuCulling.FoldLevel + level
+                commands.barrier(barrier)
+                commands.setPipeline(.pipelines[0])
+                commands.setPushConstants(reset)
+                commands.dispatch(1)
+                commands.setPipeline(.pipelines[1])
+            }
+
             commands.setPushConstants(constants)
             if index == 0
             {
@@ -1085,8 +1111,8 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
 // The instance culling of the camera's opaque draws on the GPU ([[GpuCulling]]).
 impl Renderer
 {
-    private const InstanceCullSource            = #include("shaders/instancecull.comp")
-    private const OcclusionPyramidSource        = #include("shaders/hzb.comp")
+    private const InstanceCullSource            = #run shaderText(#include("shaders/instancecull.comp"))
+    private const OcclusionPyramidSource        = #run shaderText(#include("shaders/hzb.comp"))
     private const InstanceCullModes: [2] string = ["INSTANCE_CULL_RESET", "INSTANCE_CULL_TEST"]
 
     func supportsInstanceCulling(features: DeviceFeatures)->bool
@@ -1102,14 +1128,14 @@ impl Renderer
         var source = String.from("#version 450\n#define ")
         source += mode
         source += "\n"
-        source += cast(string, #include("shaders/lod.glsl"))
-        source += cast(string, InstanceCullSource)
+        source += #run shaderText(#include("shaders/lod.glsl"))
+        source += InstanceCullSource
         return source
     }
 
     func occlusionPyramidSource()->String
     {
-        return ScreenSpaceLighting.source(cast(string, OcclusionPyramidSource), "#define HZB_OCCLUSION\n")
+        return ScreenSpaceLighting.source(OcclusionPyramidSource, "#define HZB_OCCLUSION\n")
     }
 
     func prepareVisibilityPipelines(device: *VulkanDevice)
@@ -1495,6 +1521,7 @@ impl Renderer
             .pyramid   = {}
             .groups    = cast(u32, (slots + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
             .levels    = culling.treeCulling ? table.tree.levels : 0
+            .leaves    = table.tree.leaves
             .constants = InstanceCullConstants{drawTable: table.buffer.descriptor.index,
                                                cullTable: table.cullBuffer.descriptor.index,
                                                boxes: table.primitiveBoxes.descriptor.index,

@@ -10,9 +10,13 @@ public const Blake3ChunkSize = 1024
 // BLAKE3 key size in bytes.
 public const Blake3KeySize = 32
 
-private const Blake3Iv: [8] u32 = [
-    0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A,
-    0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19]
+// Size in bytes of the digest that needs no extended output.
+private const Blake3DigestSize = 32
+
+private const Blake3Iv = Sha256InitialState
+
+// The chaining value of a chunk or of a subtree.
+private alias Blake3Cv = [8] u32
 
 private const Blake3MessageSchedule: [7][16] u8 = [
     [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
@@ -33,7 +37,7 @@ private const Blake3DeriveKeyMaterial = 64_u32
 
 private struct Blake3Output
 {
-    inputCv:   [8] u32
+    inputCv:   Blake3Cv
     block:     [16] u32
     counter:   u64
     blockSize: u32
@@ -55,7 +59,7 @@ private func blake3CompressTo!{Words: u64, LittleEndianOutput: bool}(inputCv, bl
     let cvHigh = Math.Simd.load(inputCv + 4)
     var a      = cvLow
     var b      = cvHigh
-    var c      = Math.Simd.load(ref Blake3Iv[0])
+    var c      = Math.Simd.load(Blake3Iv.buffer)
     var d      = cast(Blake3Vector, [cast(u32, counter), cast(u32, (counter >> 32)), blockSize, flags])
 
     #[Swag.Mixin]
@@ -148,7 +152,7 @@ private func blake3HashPartialBlock(data: [..] const u8, destination: [*] u32)
         Swag.memcpy(block.buffer, data.buffer, data.count)
     }
 
-    blake3CompressTo!{8, true}(ref Blake3Iv[0], block.buffer, 0, cast(u32, data.count), Flags, destination)
+    blake3CompressTo!{8, true}(Blake3Iv.buffer, block.buffer, 0, cast(u32, data.count), Flags, destination)
     Crypto.secureClear(block)
 }
 
@@ -210,14 +214,14 @@ private func blake3HashChunkDigest(data: [..] const u8, destination: [*] u32)
     Crypto.secureClear(cv)
 }
 
-private func blake3OutputCv(output: *const Blake3Output)->[8] u32
+private func blake3OutputCv(output: *const Blake3Output)->Blake3Cv
 {
     var cv: #returntype
-    blake3CompressTo!{8, false}(ref output.inputCv[0], ref output.block[0], output.counter, output.blockSize, output.flags, ref cv[0])
+    blake3CompressTo!{8, false}(output.inputCv.buffer, output.block.buffer, output.counter, output.blockSize, output.flags, ref cv[0])
     return cv
 }
 
-private func blake3ParentOutput(key: [8] u32, left, right: [8] u32, flags: u32)->Blake3Output
+private func blake3ParentOutput(key, left, right: Blake3Cv, flags: u32)->Blake3Output
 {
     var result: #returntype
     result.inputCv = key
@@ -232,7 +236,7 @@ private func blake3ParentOutput(key: [8] u32, left, right: [8] u32, flags: u32)-
     return result
 }
 
-private func blake3ChunkOutput(data: [..] const u8, counter: u64, key: [8] u32, flags: u32)->Blake3Output
+private func blake3ChunkOutput(data: [..] const u8, counter: u64, key: Blake3Cv, flags: u32)->Blake3Output
 {
     var output: #returntype
     output.inputCv   = key
@@ -243,7 +247,7 @@ private func blake3ChunkOutput(data: [..] const u8, counter: u64, key: [8] u32, 
     var offset = 0_u64
     while data.count - offset > Blake3BlockSize
     {
-        blake3CompressBlock(ref output.inputCv[0], data.buffer + offset, counter, output.flags)
+        blake3CompressBlock(output.inputCv.buffer, data.buffer + offset, counter, output.flags)
         output.flags = flags
         offset       += Blake3BlockSize
     }
@@ -271,11 +275,41 @@ private func blake3ChunkOutput(data: [..] const u8, counter: u64, key: [8] u32, 
 }
 
 private const Blake3ChunksPerBatch = 4
-private const Blake3WordsPerCv     = Blake3KeySize / #sizeof(u32)
 
 // Large updates can amortize worker scheduling across several complete batches.
 private const Blake3ParallelBytes  = 64 * 1024
 private const Blake3BlocksPerChunk = Blake3ChunkSize / Blake3BlockSize
+
+#[Swag.Inline]
+private func blake3Rotate!{Packed: bool, Count: u8, Vector}(value: Vector)->Vector
+{
+    #static if Packed
+    {
+        return Swag.vecRotateRight(value, Count)
+    }
+    else
+    {
+        return Swag.ror(value, Count)
+    }
+}
+
+// The flags of block `blockIndex` of a complete chunk.
+#[Swag.Inline]
+private func blake3LeafFlags(flags: u32, blockIndex: u64)->u32
+{
+    var result = flags
+    if blockIndex == 0
+    {
+        result |= Blake3ChunkStart
+    }
+
+    if blockIndex == Blake3BlocksPerChunk - 1
+    {
+        result |= Blake3ChunkEnd
+    }
+
+    return result
+}
 
 // Interleave independent columns to hide the latency of each rotation.
 #[Swag.Mixin]
@@ -288,77 +322,37 @@ private func blake3MixColumns!{Vector, Round: u64, Offset: u64, PackedRotate: bo
         deref a1 = (deref a1 + (deref message)[Schedule[Offset + 2]]) + deref b1
         deref a2 = (deref a2 + (deref message)[Schedule[Offset + 4]]) + deref b2
         deref a3 = (deref a3 + (deref message)[Schedule[Offset + 6]]) + deref b3
-        #static if PackedRotate
-        {
-            deref d0 = Swag.vecRotateRight(deref d0 ^ deref a0, 16)
-            deref d1 = Swag.vecRotateRight(deref d1 ^ deref a1, 16)
-            deref d2 = Swag.vecRotateRight(deref d2 ^ deref a2, 16)
-            deref d3 = Swag.vecRotateRight(deref d3 ^ deref a3, 16)
-        }
-        else
-        {
-            deref d0 = Swag.ror(deref d0 ^ deref a0, 16)
-            deref d1 = Swag.ror(deref d1 ^ deref a1, 16)
-            deref d2 = Swag.ror(deref d2 ^ deref a2, 16)
-            deref d3 = Swag.ror(deref d3 ^ deref a3, 16)
-        }
+        deref d0 = blake3Rotate!{PackedRotate, 16}(deref d0 ^ deref a0)
+        deref d1 = blake3Rotate!{PackedRotate, 16}(deref d1 ^ deref a1)
+        deref d2 = blake3Rotate!{PackedRotate, 16}(deref d2 ^ deref a2)
+        deref d3 = blake3Rotate!{PackedRotate, 16}(deref d3 ^ deref a3)
 
         deref c0 += deref d0
         deref c1 += deref d1
         deref c2 += deref d2
         deref c3 += deref d3
-        #static if PackedRotate
-        {
-            deref b0 = Swag.vecRotateRight(deref b0 ^ deref c0, 12)
-            deref b1 = Swag.vecRotateRight(deref b1 ^ deref c1, 12)
-            deref b2 = Swag.vecRotateRight(deref b2 ^ deref c2, 12)
-            deref b3 = Swag.vecRotateRight(deref b3 ^ deref c3, 12)
-        }
-        else
-        {
-            deref b0 = Swag.ror(deref b0 ^ deref c0, 12)
-            deref b1 = Swag.ror(deref b1 ^ deref c1, 12)
-            deref b2 = Swag.ror(deref b2 ^ deref c2, 12)
-            deref b3 = Swag.ror(deref b3 ^ deref c3, 12)
-        }
+        deref b0 = blake3Rotate!{PackedRotate, 12}(deref b0 ^ deref c0)
+        deref b1 = blake3Rotate!{PackedRotate, 12}(deref b1 ^ deref c1)
+        deref b2 = blake3Rotate!{PackedRotate, 12}(deref b2 ^ deref c2)
+        deref b3 = blake3Rotate!{PackedRotate, 12}(deref b3 ^ deref c3)
 
         deref a0 = (deref a0 + (deref message)[Schedule[Offset + 1]]) + deref b0
         deref a1 = (deref a1 + (deref message)[Schedule[Offset + 3]]) + deref b1
         deref a2 = (deref a2 + (deref message)[Schedule[Offset + 5]]) + deref b2
         deref a3 = (deref a3 + (deref message)[Schedule[Offset + 7]]) + deref b3
-        #static if PackedRotate
-        {
-            deref d0 = Swag.vecRotateRight(deref d0 ^ deref a0, 8)
-            deref d1 = Swag.vecRotateRight(deref d1 ^ deref a1, 8)
-            deref d2 = Swag.vecRotateRight(deref d2 ^ deref a2, 8)
-            deref d3 = Swag.vecRotateRight(deref d3 ^ deref a3, 8)
-        }
-        else
-        {
-            deref d0 = Swag.ror(deref d0 ^ deref a0, 8)
-            deref d1 = Swag.ror(deref d1 ^ deref a1, 8)
-            deref d2 = Swag.ror(deref d2 ^ deref a2, 8)
-            deref d3 = Swag.ror(deref d3 ^ deref a3, 8)
-        }
+        deref d0 = blake3Rotate!{PackedRotate, 8}(deref d0 ^ deref a0)
+        deref d1 = blake3Rotate!{PackedRotate, 8}(deref d1 ^ deref a1)
+        deref d2 = blake3Rotate!{PackedRotate, 8}(deref d2 ^ deref a2)
+        deref d3 = blake3Rotate!{PackedRotate, 8}(deref d3 ^ deref a3)
 
         deref c0 += deref d0
         deref c1 += deref d1
         deref c2 += deref d2
         deref c3 += deref d3
-        #static if PackedRotate
-        {
-            deref b0 = Swag.vecRotateRight(deref b0 ^ deref c0, 7)
-            deref b1 = Swag.vecRotateRight(deref b1 ^ deref c1, 7)
-            deref b2 = Swag.vecRotateRight(deref b2 ^ deref c2, 7)
-            deref b3 = Swag.vecRotateRight(deref b3 ^ deref c3, 7)
-        }
-        else
-        {
-            deref b0 = Swag.ror(deref b0 ^ deref c0, 7)
-            deref b1 = Swag.ror(deref b1 ^ deref c1, 7)
-            deref b2 = Swag.ror(deref b2 ^ deref c2, 7)
-            deref b3 = Swag.ror(deref b3 ^ deref c3, 7)
-        }
+        deref b0 = blake3Rotate!{PackedRotate, 7}(deref b0 ^ deref c0)
+        deref b1 = blake3Rotate!{PackedRotate, 7}(deref b1 ^ deref c1)
+        deref b2 = blake3Rotate!{PackedRotate, 7}(deref b2 ^ deref c2)
+        deref b3 = blake3Rotate!{PackedRotate, 7}(deref b3 ^ deref c3)
     }
 }
 
@@ -387,7 +381,7 @@ private func blake3MixChunkRounds!{Vector, PackedRotate: bool = false}(a0, a1, a
 }
 
 // When the final block stays buffered, return the last lane's chaining value before it.
-private func blake3BatchCvs!{Parent: bool, Chunks: u64}(input: [*] const u8, firstChunk: u64, key: [8] u32, flags: u32, keepLastInput = false)->[Chunks][8] u32
+private func blake3BatchCvs!{Parent: bool, Chunks: u64}(input: [*] const u8, firstChunk: u64, key: Blake3Cv, flags: u32, keepLastInput = false)->[Chunks] Blake3Cv
 {
     // A leaf lane covers sixteen message blocks, while a parent combines two native chaining values.
     const Blocks        = Parent ? 1 : Blake3BlocksPerChunk
@@ -433,23 +427,7 @@ private func blake3BatchCvs!{Parent: bool, Chunks: u64}(input: [*] const u8, fir
             }
         }
 
-        var blockFlags = flags
-        #static if Parent
-        {
-            blockFlags |= Blake3Parent
-        }
-        else
-        {
-            if blockIndex == 0
-            {
-                blockFlags |= Blake3ChunkStart
-            }
-
-            if blockIndex == Blake3BlocksPerChunk - 1
-            {
-                blockFlags |= Blake3ChunkEnd
-            }
-        }
+        let blockFlags = Parent ? flags | Blake3Parent : blake3LeafFlags(flags, blockIndex)
 
         // Keep the round state in separate vector locals so mixes can reuse registers.
         var a0 = cv[0]
@@ -611,17 +589,17 @@ private func blake3HashCompleteTreeDigest!{Chunks: u64}(input: [*] const u8, des
     var leaves = blake3BatchCvs!{false, Chunks}(input, 0, Blake3Iv, 0)
     #static if Chunks == 2
     {
-        blake3CompressTo!{8, true}(ref Blake3Iv[0], ref leaves[0][0], 0, Blake3BlockSize, RootFlags, destination)
+        blake3CompressTo!{8, true}(Blake3Iv.buffer, ref leaves[0][0], 0, Blake3BlockSize, RootFlags, destination)
     }
     else
     {
-        var parents: [2][8] u32
+        var parents: [2] Blake3Cv
         for index in 2
         {
-            blake3CompressTo!{8, false}(ref Blake3Iv[0], ref leaves[index * 2][0], 0, Blake3BlockSize, Blake3Parent, ref parents[index][0])
+            blake3CompressTo!{8, false}(Blake3Iv.buffer, ref leaves[index * 2][0], 0, Blake3BlockSize, Blake3Parent, ref parents[index][0])
         }
 
-        blake3CompressTo!{8, true}(ref Blake3Iv[0], ref parents[0][0], 0, Blake3BlockSize, RootFlags, destination)
+        blake3CompressTo!{8, true}(Blake3Iv.buffer, ref parents[0][0], 0, Blake3BlockSize, RootFlags, destination)
         Crypto.secureClear(parents)
     }
 
@@ -630,7 +608,7 @@ private func blake3HashCompleteTreeDigest!{Chunks: u64}(input: [*] const u8, des
 
 private const Blake3SubtreeChunks = 2 * Blake3ChunksPerBatch
 
-private func blake3EightChunkSubtreeCv!{Root: bool = false}(children: [*] const u32, key: [8] u32, flags: u32)->[8] u32
+private func blake3EightChunkSubtreeCv!{Root: bool = false}(children: [*] const u32, key: Blake3Cv, flags: u32)->Blake3Cv
 {
     let parents     = blake3BatchCvs!{true, Blake3ChunksPerBatch}(cast([*] const u8, children), 0, key, flags)
     let leftParent  = blake3ParentOutput(key, parents[0], parents[1], flags)
@@ -704,11 +682,11 @@ private struct Blake3WideScratch
 {
     cv:      [8] Blake3WideVector
     message: [16] Blake3WideVector
-    leaves:  [Blake3SubtreeChunks][8] u32
+    leaves:  [Blake3SubtreeChunks] Blake3Cv
 }
 
 #[Swag.NoInline]
-private func blake3WideChunkCvs!{PackedRotate: bool, RetainLast: bool = false}(input: [*] const u8, counter: u64, key: *const ([8] u32), flags: u32, scratch: *Blake3WideScratch)
+private func blake3WideChunkCvs!{PackedRotate: bool, RetainLast: bool = false}(input: [*] const u8, counter: u64, key: *const Blake3Cv, flags: u32, scratch: *Blake3WideScratch)
 {
     const ChunkVectors = Blake3ChunkSize / #sizeof(Blake3WideVector)
     for index in 8
@@ -742,17 +720,6 @@ private func blake3WideChunkCvs!{PackedRotate: bool, RetainLast: bool = false}(i
                                 ref scratch.message[half * 8])
         }
 
-        var blockFlags = flags
-        if blockIndex == 0
-        {
-            blockFlags |= Blake3ChunkStart
-        }
-
-        if blockIndex == Blake3BlocksPerChunk - 1
-        {
-            blockFlags |= Blake3ChunkEnd
-        }
-
         // Keep the round state in separate vector locals so mixes can reuse registers.
         var a0 = scratch.cv[0]
         var a1 = scratch.cv[1]
@@ -769,7 +736,7 @@ private func blake3WideChunkCvs!{PackedRotate: bool, RetainLast: bool = false}(i
         var d0 = low
         var d1 = high
         var d2 = blockSize
-        var d3 = blake3WideSplat(blockFlags)
+        var d3 = blake3WideSplat(blake3LeafFlags(flags, blockIndex))
 
         blake3MixChunkRounds!{Blake3WideVector, PackedRotate}(ref a0, ref a1, ref a2, ref a3, ref b0, ref b1, ref b2, ref b3, ref c0, ref c1, ref c2, ref c3, ref d0, ref d1, ref d2, ref d3, ref scratch.message)
 
@@ -805,7 +772,7 @@ private func blake3WideChunkCvs!{PackedRotate: bool, RetainLast: bool = false}(i
     blake3TransposeWide(scratch.cv[0], scratch.cv[1], scratch.cv[2], scratch.cv[3], scratch.cv[4], scratch.cv[5], scratch.cv[6], scratch.cv[7], output)
 }
 
-private func blake3HashCompleteSubtree!{Root: bool = false}(input: [*] const u8, firstChunk: u64, key: [8] u32, flags: u32)->[8] u32
+private func blake3HashCompleteSubtree!{Root: bool = false}(input: [*] const u8, firstChunk: u64, key: Blake3Cv, flags: u32)->Blake3Cv
 {
     #static if not BIG_ENDIAN
     {
@@ -824,7 +791,7 @@ private func blake3HashCompleteSubtree!{Root: bool = false}(input: [*] const u8,
         // The fold has consumed the leaves and their temporary keyed state.
         if Root or flags
         {
-            Crypto.secureClear(Swag.makeSlice(ref scratch, 1))
+            Crypto.secureClear(ref scratch)
         }
 
         return result
@@ -832,35 +799,34 @@ private func blake3HashCompleteSubtree!{Root: bool = false}(input: [*] const u8,
     else
     {
         const BatchSize = Blake3ChunksPerBatch * Blake3ChunkSize
-        var leaves: [Blake3SubtreeChunks][8] u32
+        var leaves: [Blake3SubtreeChunks] Blake3Cv
         for batch in 2
         {
             let cvs = blake3BatchCvs!{false, Blake3ChunksPerBatch}(input + batch * BatchSize,
                                                                    firstChunk + batch * Blake3ChunksPerBatch, key, flags)
-            Swag.memcpy(ref leaves[batch * Blake3ChunksPerBatch][0], ref cvs[0][0], #sizeof(cvs))
+            Swag.memcpy(leaves.buffer + batch * Blake3ChunksPerBatch, cvs.buffer, #sizeof(cvs))
         }
 
         return blake3EightChunkSubtreeCv!{Root}(ref leaves[0][0], key, flags)
     }
 }
 
-private func blake3HashBatches(input: [*] const u8, output: [*] u32, batches, firstChunk: u64, key: [8] u32, flags: u32)
+private func blake3HashBatches(input: [*] const u8, output: [*] Blake3Cv, batches, firstChunk: u64, key: Blake3Cv, flags: u32)
 {
     parallel for |input, output, firstChunk, key, flags| batch in batches
     {
         let chunk = batch * Blake3ChunksPerBatch
         let cvs   = blake3BatchCvs!{false, Blake3ChunksPerBatch}(input + chunk * Blake3ChunkSize, firstChunk + chunk, key, flags)
-        Swag.memcpy(output + chunk * Blake3WordsPerCv, ref cvs[0][0], #sizeof(cvs))
+        Swag.memcpy(output + chunk, cvs.buffer, #sizeof(cvs))
     }
 }
 
-private func blake3HashSubtrees(input: [*] const u8, output: [*] u32, subtrees, firstChunk: u64, key: [8] u32, flags: u32)
+private func blake3HashSubtrees(input: [*] const u8, output: [*] Blake3Cv, subtrees, firstChunk: u64, key: Blake3Cv, flags: u32)
 {
     parallel for |input, output, firstChunk, key, flags| subtree in subtrees
     {
         let chunk = subtree * Blake3SubtreeChunks
-        let cv    = blake3HashCompleteSubtree(input + chunk * Blake3ChunkSize, firstChunk + chunk, key, flags)
-        Swag.memcpy(output + subtree * Blake3WordsPerCv, ref cv[0], #sizeof(cv))
+        output[subtree] = blake3HashCompleteSubtree(input + chunk * Blake3ChunkSize, firstChunk + chunk, key, flags)
     }
 }
 
@@ -868,14 +834,14 @@ private func blake3HashSubtrees(input: [*] const u8, output: [*] u32, subtrees, 
 #[Swag.NoCopy, Swag.Opaque]
 public struct Blake3
 {
-    key:              [8] u32
-    chunkCv:          [8] u32
+    key:              Blake3Cv
+    chunkCv:          Blake3Cv
     chunkCounter:     u64
     block:            [Blake3BlockSize] u8
     blockSize:        u64
     blocksCompressed: u32
     flags:            u32
-    cvStack:          [54][8] u32
+    cvStack:          [54] Blake3Cv
     stackSize:        u64
     initialized:      bool
 }
@@ -932,92 +898,14 @@ public impl Blake3
         {
             if .blockSize == Blake3BlockSize
             {
-                if .blocksCompressed == Blake3BlocksPerChunk - 1
-                {
-                    let output = .chunkOutput()
-                    .pushSubtreeCv(blake3OutputCv(ref output), .chunkCounter + 1)
-                    .chunkCounter     += 1
-                    .chunkCv          = .key
-                    .blocksCompressed = 0
-                    .blockSize        = 0
-                    Crypto.secureClear(.block)
-                }
-                else
-                {
-                    .compressBlock(ref .block[0])
-                    .blockSize = 0
-                    Crypto.secureClear(.block)
-                }
+                .commitBlock()
             }
 
-            // Preserve the final chunk's last block for root output.
-            const BatchBytes = Blake3ChunksPerBatch * Blake3ChunkSize
-            let remaining = data.count - offset
-            if .blockSize == 0 and .blocksCompressed == 0 and remaining >= BatchBytes
+            if .blockSize == 0 and
+               .blocksCompressed == 0 and
+               data.count - offset >= 2 * Blake3ChunkSize
             {
-                if useWorkers and remaining >= Blake3ParallelBytes
-                {
-                    let alignment = .chunkCounter % Blake3SubtreeChunks
-                    if alignment
-                    {
-                        let prefix = (Blake3SubtreeChunks - alignment) * Blake3ChunkSize
-                        if remaining - prefix >= Blake3ParallelBytes
-                        {
-                            // Reuse serial buffering for the short prefix. The next iteration commits its final chunk.
-                            .updateChunks(data[offset until offset + prefix], false)
-                            offset += prefix
-                            continue
-                        }
-                    }
-
-                    let batches = (remaining - 1) / BatchBytes
-                    .pushParallelBatches(input + offset, batches)
-                    offset += batches * BatchBytes
-                    continue
-                }
-
-                if remaining > 2 * BatchBytes and .chunkCounter % Blake3SubtreeChunks == 0
-                {
-                    let cv = blake3HashCompleteSubtree(input + offset, .chunkCounter, .key, .flags)
-                    .pushSubtreeCv(cv, .chunkCounter / Blake3SubtreeChunks + 1)
-                    .chunkCounter += Blake3SubtreeChunks
-                    offset        += 2 * BatchBytes
-                    continue
-                }
-
-                #static if not BIG_ENDIAN
-                {
-                    if remaining == 2 * BatchBytes and
-                       not .flags and
-                       .chunkCounter % Blake3SubtreeChunks == 0 and
-                       Swag.hasCpuFeature(.PackedRotate)
-                    {
-                        .retainWideFinalChunk(input + offset)
-                        offset += 2 * BatchBytes
-                        continue
-                    }
-                }
-
-                .pushLeafBatch!{Blake3ChunksPerBatch}(input + offset, remaining)
-                offset += BatchBytes
-                continue
-            }
-
-            const PairBytes   = 2 * Blake3ChunkSize
-            const TripleBytes = 3 * Blake3ChunkSize
-            if .blockSize == 0 and .blocksCompressed == 0 and remaining >= PairBytes
-            {
-                if remaining >= TripleBytes
-                {
-                    .pushLeafBatch!{3}(input + offset, remaining)
-                    offset += TripleBytes
-                }
-                else
-                {
-                    .pushLeafBatch!{2}(input + offset, remaining)
-                    offset += PairBytes
-                }
-
+                offset += .pushWholeChunks(data[offset to], useWorkers)
                 continue
             }
 
@@ -1036,6 +924,83 @@ public impl Blake3
             .blockSize += count
             offset     += count
         }
+    }
+
+    // Compresses the full pending block, which more input is known to follow.
+    #[Swag.Inline]
+    private mtd commitBlock()
+    {
+        if .blocksCompressed == Blake3BlocksPerChunk - 1
+        {
+            let output = .chunkOutput()
+            .pushCv(blake3OutputCv(ref output), 1)
+            .chunkCv = .key
+            .blocksCompressed = 0
+        }
+        else
+        {
+            .compressBlock(.block.buffer)
+        }
+
+        .blockSize = 0
+        Crypto.secureClear(.block)
+    }
+
+    // Hashes complete chunks at the start of `data`, which holds at least two, and returns the number
+    // of bytes taken. The last block of the last chunk stays pending, because it may be the root.
+    private mtd pushWholeChunks(data: [..] const u8, useWorkers: bool)->u64
+    {
+        const BatchBytes   = Blake3ChunksPerBatch * Blake3ChunkSize
+        const SubtreeBytes = Blake3SubtreeChunks * Blake3ChunkSize
+        let input     = data.buffer
+        let alignment = .chunkCounter % Blake3SubtreeChunks
+        if useWorkers and data.count >= Blake3ParallelBytes
+        {
+            if alignment
+            {
+                let prefix = (Blake3SubtreeChunks - alignment) * Blake3ChunkSize
+                if data.count - prefix >= Blake3ParallelBytes
+                {
+                    // Reuse serial buffering for the short prefix. The next step commits its final chunk.
+                    .updateChunks(data[until prefix], false)
+                    return prefix
+                }
+            }
+
+            let batches = (data.count - 1) / BatchBytes
+            .pushParallelBatches(input, batches)
+            return batches * BatchBytes
+        }
+
+        if data.count > SubtreeBytes and not alignment
+        {
+            .pushCv(blake3HashCompleteSubtree(input, .chunkCounter, .key, .flags), Blake3SubtreeChunks)
+            return SubtreeBytes
+        }
+
+        #static if not BIG_ENDIAN
+        {
+            if data.count == SubtreeBytes and
+               not .flags and
+               not alignment and
+               Swag.hasCpuFeature(.PackedRotate)
+            {
+                .retainWideFinalChunk(input)
+                return SubtreeBytes
+            }
+        }
+
+        if data.count >= BatchBytes
+        {
+            return .pushLeafBatch!{Blake3ChunksPerBatch}(data)
+        }
+
+        if data.count >= 3 * Blake3ChunkSize
+        {
+            return .pushLeafBatch!{3}(data)
+        }
+
+        return .pushLeafBatch!{2}(data)
     }
 
     // Finalizes the sequence into an extendable output of any requested length, then clears state.
@@ -1066,16 +1031,7 @@ public impl Blake3
             return
         }
 
-        Crypto.secureClear(.key)
-        Crypto.secureClear(.chunkCv)
-        Crypto.secureClear(.block)
-        Crypto.secureClear(.cvStack)
-        .chunkCounter     = 0
-        .blockSize        = 0
-        .blocksCompressed = 0
-        .flags            = 0
-        .stackSize        = 0
-        .initialized      = false
+        Crypto.secureClear(me)
     }
 
     // Computes an unkeyed BLAKE3 output in one operation. The destination length selects the XOF length.
@@ -1083,47 +1039,61 @@ public impl Blake3
     {
         #static if not BIG_ENDIAN
         {
-            if data.count <= Blake3BlockSize and destination.count == Blake3WordsPerCv * #sizeof(u32)
+            if destination.count == Blake3DigestSize and computeShortDigest(data, cast([*] u32, destination.buffer))
             {
-                let words = cast([*] u32, destination.buffer)
-                if data.count == Blake3BlockSize
-                {
-                    const Flags = Blake3ChunkStart | Blake3ChunkEnd | Blake3Root
-                    blake3CompressTo!{8, true}(ref Blake3Iv[0], cast([*] const u32, data.buffer), 0, Blake3BlockSize, Flags, words)
-                }
-                else
-                {
-                    blake3HashPartialBlock(data, words)
-                }
-
-                return
-            }
-            else if data.count <= Blake3ChunkSize and destination.count == Blake3WordsPerCv * #sizeof(u32)
-            {
-                blake3HashChunkDigest(data, cast([*] u32, destination.buffer))
-                return
-            }
-            else if data.count == 2 * Blake3ChunkSize and destination.count == Blake3WordsPerCv * #sizeof(u32)
-            {
-                blake3HashCompleteTreeDigest!{2}(data.buffer, cast([*] u32, destination.buffer))
-                return
-            }
-            else if data.count == 4 * Blake3ChunkSize and destination.count == Blake3WordsPerCv * #sizeof(u32)
-            {
-                blake3HashCompleteTreeDigest!{4}(data.buffer, cast([*] u32, destination.buffer))
-                return
-            }
-            else if data.count == 8 * Blake3ChunkSize and
-                    destination.count == Blake3WordsPerCv * #sizeof(u32) and
-                    Swag.hasCpuFeature(.PackedRotate)
-            {
-                let digest = blake3HashCompleteSubtree!{true}(data.buffer, 0, Blake3Iv, 0)
-                Swag.memcpy(destination.buffer, digest.buffer, #sizeof(digest))
                 return
             }
         }
 
         try Blake3.computeWithKeyAndFlags(data, Blake3Iv, 0, destination)
+    }
+
+    // Hashes the message sizes that need no sequence. Returns false for any other size.
+    #static if not BIG_ENDIAN
+    {
+        #[Swag.Inline]
+        private func computeShortDigest(data: [..] const u8, destination: [*] u32)->bool
+        {
+            if data.count < Blake3BlockSize
+            {
+                blake3HashPartialBlock(data, destination)
+                return true
+            }
+
+            if data.count == Blake3BlockSize
+            {
+                const Flags = Blake3ChunkStart | Blake3ChunkEnd | Blake3Root
+                blake3CompressTo!{8, true}(Blake3Iv.buffer, cast([*] const u32, data.buffer), 0, Blake3BlockSize, Flags, destination)
+                return true
+            }
+
+            if data.count <= Blake3ChunkSize
+            {
+                blake3HashChunkDigest(data, destination)
+                return true
+            }
+
+            if data.count == 2 * Blake3ChunkSize
+            {
+                blake3HashCompleteTreeDigest!{2}(data.buffer, destination)
+                return true
+            }
+
+            if data.count == 4 * Blake3ChunkSize
+            {
+                blake3HashCompleteTreeDigest!{4}(data.buffer, destination)
+                return true
+            }
+
+            if data.count == 8 * Blake3ChunkSize and Swag.hasCpuFeature(.PackedRotate)
+            {
+                let digest = blake3HashCompleteSubtree!{true}(data.buffer, 0, Blake3Iv, 0)
+                Swag.memcpy(destination, digest.buffer, #sizeof(digest))
+                return true
+            }
+
+            return false
+        }
     }
 
     // Computes a keyed BLAKE3 output in one operation. `key` must contain exactly 32 bytes.
@@ -1145,22 +1115,22 @@ public impl Blake3
         contextHasher.update(context)
         var contextOutput: [Blake3KeySize] u8
         try contextHasher.finalize(contextOutput)
-        var contextKey = blake3ReadWords!{8}(ref contextOutput[0])
+        var contextKey = blake3ReadWords!{8}(contextOutput.buffer)
+        defer Crypto.secureClear(contextKey)
         Crypto.secureClear(contextOutput)
         var materialHasher = Blake3.createWithKeyAndFlags(contextKey, Blake3DeriveKeyMaterial)
         materialHasher.update(inputKeyMaterial)
         try materialHasher.finalize(destination)
-        Crypto.secureClear(contextKey)
     }
 
-    private func createWithKeyAndFlags(key: [8] u32, flags: u32)->Blake3
+    private func createWithKeyAndFlags(key: Blake3Cv, flags: u32)->Blake3
     {
         var result: #returntype
         result.resetWithKey(key, flags)
         return result
     }
 
-    private mtd resetWithKey(key: [8] u32, flags: u32)
+    private mtd resetWithKey(key: Blake3Cv, flags: u32)
     {
         .clear()
         .key         = key
@@ -1169,13 +1139,13 @@ public impl Blake3
         .initialized = true
     }
 
-    private func computeWithKeyAndFlags(data: [..] const u8, key: [8] u32, flags: u32, destination: [..] u8) fail
+    private func computeWithKeyAndFlags(data: [..] const u8, key: Blake3Cv, flags: u32, destination: [..] u8) fail
     {
         if data.count <= Blake3ChunkSize
         {
             var output = blake3ChunkOutput(data, 0, key, flags)
             writeRootOutput(ref output, destination)
-            Crypto.secureClear(Swag.makeSlice(ref output, 1))
+            Crypto.secureClear(ref output)
             return
         }
 
@@ -1184,122 +1154,105 @@ public impl Blake3
 
         // Give larger worker pools at least five complete subtrees before dispatching.
         let minimumSubtrees = workers > 2 ? 5_u64 : 4_u64
-        if workers <= 1 or
-           chunkCount <= minimumSubtrees * Blake3SubtreeChunks or
-           chunkCount < cast(u64, workers) * 2
+        var hash   = Blake3.createWithKeyAndFlags(key, flags)
+        var hashed = 0_u64
+        if workers > 1 and
+           chunkCount > minimumSubtrees * Blake3SubtreeChunks and
+           chunkCount >= cast(u64, workers) * 2
         {
-            var hash = Blake3.createWithKeyAndFlags(key, flags)
-            hash.updateChunks(data, false)
-            try hash.finalize(destination)
-            return
+            let batches = (chunkCount - 1) / Blake3ChunksPerBatch
+            hash.pushParallelBatches(data.buffer, batches)
+            hashed = batches * Blake3ChunksPerBatch * Blake3ChunkSize
         }
 
-        var hash = Blake3.createWithKeyAndFlags(key, flags)
-        const BatchBytes = Blake3ChunksPerBatch * Blake3ChunkSize
-        let batches = (chunkCount - 1) / Blake3ChunksPerBatch
-        hash.pushParallelBatches(data.buffer, batches)
-        hash.updateChunks(data[batches * BatchBytes to], false)
+        hash.updateChunks(data[hashed to], false)
         try hash.finalize(destination)
     }
 
+    // Hashes `Chunks` complete chunks and returns their size in bytes.
     #[Swag.Inline]
-    private mtd pushLeafBatch!{Chunks: u64}(input: [*] const u8, remaining: u64)
+    private mtd pushLeafBatch!{Chunks: u64}(data: [..] const u8)->u64
     {
         const BatchBytes = Chunks * Blake3ChunkSize
-        let retainLast     = remaining == BatchBytes
-        let cvs            = blake3BatchCvs!{false, Chunks}(input, .chunkCounter, .key, .flags, retainLast)
-        let completeChunks = retainLast ? Chunks - 1 : Chunks
-        for chunk in completeChunks
-        {
-            .pushSubtreeCv(cvs[chunk], .chunkCounter + 1)
-            .chunkCounter += 1
-        }
-
+        let retainLast = data.count == BatchBytes
+        let cvs        = blake3BatchCvs!{false, Chunks}(data.buffer, .chunkCounter, .key, .flags, retainLast)
+        .pushCvs(cvs[until retainLast ? Chunks - 1 : Chunks], 1)
         if retainLast
         {
-            .chunkCv          = cvs[Chunks - 1]
-            .blocksCompressed = Blake3BlocksPerChunk - 1
-            .blockSize        = Blake3BlockSize
-            Swag.memcpy(ref .block[0], input + BatchBytes - Blake3BlockSize, Blake3BlockSize)
+            .retainLastBlock(cvs[Chunks - 1], data.buffer + BatchBytes)
         }
+
+        return BatchBytes
+    }
+
+    // Leaves the last block of a complete chunk pending. `cv` is the chunk's value before that block,
+    // which ends at `end`.
+    #[Swag.Inline]
+    private mtd retainLastBlock(cv: Blake3Cv, end: [*] const u8)
+    {
+        .chunkCv          = cv
+        .blocksCompressed = Blake3BlocksPerChunk - 1
+        .blockSize        = Blake3BlockSize
+        Swag.memcpy(.block.buffer, end - Blake3BlockSize, Blake3BlockSize)
     }
 
     #[Swag.NoInline]
     private mtd retainWideFinalChunk(input: [*] const u8)
     {
-        const BatchBytes = Blake3SubtreeChunks * Blake3ChunkSize
         var scratch: Blake3WideScratch
         blake3WideChunkCvs!{true, true}(input, .chunkCounter, ref .key, .flags, ref scratch)
-        for chunk in Blake3SubtreeChunks - 1
-        {
-            .pushSubtreeCv(scratch.leaves[chunk], .chunkCounter + 1)
-            .chunkCounter += 1
-        }
-
-        .chunkCv          = scratch.leaves[Blake3SubtreeChunks - 1]
-        .blocksCompressed = Blake3BlocksPerChunk - 1
-        .blockSize        = Blake3BlockSize
-        Swag.memcpy(ref .block[0], input + BatchBytes - Blake3BlockSize, Blake3BlockSize)
+        .pushCvs(scratch.leaves[until Blake3SubtreeChunks - 1], 1)
+        .retainLastBlock(scratch.leaves[Blake3SubtreeChunks - 1], input + Blake3SubtreeChunks * Blake3ChunkSize)
     }
 
     private mtd pushParallelBatches(input: [*] const u8, batches: u64)
     {
-        if batches >= 2 and .chunkCounter % Blake3SubtreeChunks == 0
+        var chainingValues: Array!{Blake3Cv}
+        if batches < 2 or .chunkCounter % Blake3SubtreeChunks
         {
-            let subtrees = batches / 2
-            var chainingValues: Array!{u32}
-            chainingValues.resize(subtrees * Blake3WordsPerCv)
-            let output = unwrap chainingValues.buffer
-            blake3HashSubtrees(input, output, subtrees, .chunkCounter, .key, .flags)
-            for subtree in subtrees
-            {
-                var cv: [Blake3WordsPerCv] u32
-                Swag.memcpy(ref cv[0], output + subtree * Blake3WordsPerCv, #sizeof(cv))
-                .pushSubtreeCv(cv, .chunkCounter / Blake3SubtreeChunks + 1)
-                .chunkCounter += Blake3SubtreeChunks
-            }
-
-            if batches % 2 != 0
-            {
-                let cvs = blake3BatchCvs!{false, Blake3ChunksPerBatch}(input + subtrees * Blake3SubtreeChunks * Blake3ChunkSize,
-                                                                       .chunkCounter, .key, .flags)
-                for cv in cvs
-                {
-                    .pushSubtreeCv(cv, .chunkCounter + 1)
-                    .chunkCounter += 1
-                }
-            }
-
+            chainingValues.resize(batches * Blake3ChunksPerBatch)
+            blake3HashBatches(input, chainingValues.storage(), batches, .chunkCounter, .key, .flags)
+            .pushCvs(chainingValues.toSlice(), 1)
             return
         }
 
-        var chainingValues: Array!{u32}
-        chainingValues.resize(batches * Blake3ChunksPerBatch * Blake3WordsPerCv)
-        let output = unwrap chainingValues.buffer
-        blake3HashBatches(input, output, batches, .chunkCounter, .key, .flags)
-        for chunk in batches * Blake3ChunksPerBatch
+        let subtrees = batches / 2
+        chainingValues.resize(subtrees)
+        blake3HashSubtrees(input, chainingValues.storage(), subtrees, .chunkCounter, .key, .flags)
+        .pushCvs(chainingValues.toSlice(), Blake3SubtreeChunks)
+        if batches % 2 != 0
         {
-            var cv: [Blake3WordsPerCv] u32
-            Swag.memcpy(ref cv[0], output + chunk * Blake3WordsPerCv, #sizeof(cv))
-            .pushSubtreeCv(cv, .chunkCounter + 1)
-            .chunkCounter += 1
+            let last = input + subtrees * Blake3SubtreeChunks * Blake3ChunkSize
+            .pushCvs(blake3BatchCvs!{false, Blake3ChunksPerBatch}(last, .chunkCounter, .key, .flags), 1)
         }
     }
 
-    private mtd pushSubtreeCv(cv: [8] u32, totalSubtrees: u64)
+    #[Swag.Inline]
+    private mtd pushCvs(cvs: [..] const Blake3Cv, chunks: u64)
     {
-        var totalChunks = totalSubtrees
-        var merged      = cv
-        while (totalChunks & 1) == 0
+        for ref cv in cvs
+        {
+            .pushCv(deref cv, chunks)
+        }
+    }
+
+    // Adds the chaining value of the next `chunks` chunks, a power of two that divides the counter.
+    // Every completed pair of subtrees of the same size merges into their parent.
+    private mtd pushCv(cv: Blake3Cv, chunks: u64)
+    {
+        .chunkCounter += chunks
+        var subtrees = .chunkCounter / chunks
+        var merged   = cv
+        while (subtrees & 1) == 0
         {
             Swag.assert(.stackSize, "BLAKE3 chaining value stack underflow")
             .stackSize -= 1
             let parent = blake3ParentOutput(.key, .cvStack[.stackSize], merged, .flags)
-            merged      = blake3OutputCv(ref parent)
-            totalChunks >>= 1
+            merged   = blake3OutputCv(ref parent)
+            subtrees >>= 1
         }
 
-        Swag.assert(.stackSize < 54, "BLAKE3 input exceeds the tree stack capacity")
+        Swag.assert(.stackSize < .cvStack.count, "BLAKE3 input exceeds the tree stack capacity")
         .cvStack[.stackSize] = merged
         .stackSize += 1
     }
@@ -1312,7 +1265,7 @@ public impl Blake3
             blockFlags |= Blake3ChunkStart
         }
 
-        blake3CompressBlock(ref .chunkCv[0], block, .chunkCounter, blockFlags)
+        blake3CompressBlock(.chunkCv.buffer, block, .chunkCounter, blockFlags)
 
         .blocksCompressed += 1
     }
@@ -1327,7 +1280,7 @@ public impl Blake3
 
         var result: #returntype
         result.inputCv   = .chunkCv
-        result.block     = blake3ReadWords!{16}(ref .block[0])
+        result.block     = blake3ReadWords!{16}(.block.buffer)
         result.counter   = .chunkCounter
         result.blockSize = cast(u32, .blockSize)
         result.flags     = flags
@@ -1339,7 +1292,7 @@ public impl Blake3
         let flags = output.flags | Blake3Root
         if destination.count == #sizeof(output.inputCv)
         {
-            blake3CompressTo!{8, true}(ref output.inputCv[0], ref output.block[0], 0, output.blockSize, flags, cast([*] u32, destination.buffer))
+            blake3CompressTo!{8, true}(output.inputCv.buffer, output.block.buffer, 0, output.blockSize, flags, cast([*] u32, destination.buffer))
             return
         }
 
@@ -1387,7 +1340,7 @@ public impl Blake3
         while destination.count - written >= Blake3BlockSize
         {
             let words = cast([*] u32, destination.buffer + written)
-            blake3CompressTo!{16, true}(ref output.inputCv[0], ref output.block[0], outputCounter, output.blockSize, flags, words)
+            blake3CompressTo!{16, true}(output.inputCv.buffer, output.block.buffer, outputCounter, output.blockSize, flags, words)
             written       += Blake3BlockSize
             outputCounter += 1
         }
@@ -1395,7 +1348,7 @@ public impl Blake3
         if written < destination.count
         {
             var words: [16] u32
-            blake3CompressTo!{16, true}(ref output.inputCv[0], ref output.block[0], outputCounter, output.blockSize, flags, ref words[0])
+            blake3CompressTo!{16, true}(output.inputCv.buffer, output.block.buffer, outputCounter, output.blockSize, flags, ref words[0])
             Swag.memcpy(destination.buffer + written, ref words[0], destination.count - written)
         }
     }

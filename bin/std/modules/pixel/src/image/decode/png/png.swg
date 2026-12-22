@@ -162,7 +162,7 @@ private impl FramePayload
         let last = unwrap .last
         if first == last
         {
-            let type = Swag.byteSwap(Decoder.read32Be(first + 4))
+            let type = Swag.byteSwap(Math.readBigEndian!{u32}(first + 4))
             return Swag.makeSlice(first + (type == cast(u32, ChunkType.IDAT) ? 8 : 12), .size)
         }
 
@@ -170,8 +170,8 @@ private impl FramePayload
         var chunk = first
         while chunk <= last
         {
-            let length = Decoder.read32Be(chunk)
-            let type   = Swag.byteSwap(Decoder.read32Be(chunk + 4))
+            let length = Math.readBigEndian!{u32}(chunk)
+            let type   = Swag.byteSwap(Math.readBigEndian!{u32}(chunk + 4))
             switch type
             {
             case cast(u32, ChunkType.IDAT): joined.add(Swag.makeSlice(chunk + 8, length))
@@ -190,11 +190,6 @@ private impl FramePayload
 impl Decoder
 {
     // APNG fields live in chunk payloads whose addresses are not necessarily aligned.
-    func read32Be(data: [*] const u8)->u32 => (cast(u32, data[0]) << 24) |
-                                              (cast(u32, data[1]) << 16) |
-                                              (cast(u32, data[2]) << 8) |
-                                              cast(u32, data[3])
-
     func safeDatas(chunk: DecodeChunk)->[..] const u8 => cast([..] const u8, unwrap chunk.datas)
 
     mtd getExpectedDecompressedSize()->u64
@@ -464,14 +459,14 @@ impl Decoder
 
                 let chunk = try .readChunk(ch)
                 let data  = Decoder.safeDatas(chunk).buffer
-                declaredFrames = .read32Be(data)
+                declaredFrames = Math.readBigEndian!{u32}(data)
                 if not declaredFrames
                 {
                     fail InvalidFormatError{"PNG animation declares no frames"}
                 }
 
                 try .decOptions.checkFrameCount(declaredFrames)
-                .animation.loopCount = .read32Be(data + 4)
+                .animation.loopCount = Math.readBigEndian!{u32}(data + 4)
 
             case .FCTL:
                 if not declaredFrames or ch.length != 26 or (currentFrame >= 0 and not frameHasData)
@@ -481,7 +476,7 @@ impl Decoder
 
                 let chunk = try .readChunk(ch)
                 let data  = Decoder.safeDatas(chunk).buffer
-                if .read32Be(data) != sequence
+                if Math.readBigEndian!{u32}(data) != sequence
                 {
                     fail InvalidFormatError{"PNG animation sequence number is invalid"}
                 }
@@ -494,10 +489,10 @@ impl Decoder
                     fail InvalidFormatError{"PNG animation has too many frames"}
                 }
 
-                let width       = .read32Be(data + 4)
-                let height      = .read32Be(data + 8)
-                let x           = .read32Be(data + 12)
-                let y           = .read32Be(data + 16)
+                let width       = Math.readBigEndian!{u32}(data + 4)
+                let height      = Math.readBigEndian!{u32}(data + 8)
+                let x           = Math.readBigEndian!{u32}(data + 12)
+                let y           = Math.readBigEndian!{u32}(data + 16)
                 let numerator   = (cast(u16, data[20]) << 8) | data[21]
                 let denominator = (cast(u16, data[22]) << 8) | data[23]
                 if not width or
@@ -552,7 +547,7 @@ impl Decoder
 
                 let chunk = try .readChunk(ch)
                 let data  = Decoder.safeDatas(chunk)
-                if .read32Be(data.buffer) != sequence
+                if Math.readBigEndian!{u32}(data.buffer) != sequence
                 {
                     fail InvalidFormatError{"PNG animation sequence number is invalid"}
                 }
@@ -621,7 +616,7 @@ impl Decoder
                 {
                     let maxSample = (1_u32 << cast(u32, .header.bitDepth)) - 1
                     let data      = (.safeTRNSData()).buffer
-                    if cast(u8, .header.colorType) == 0 and cast(u32, .read16(data)) > maxSample
+                    if cast(u8, .header.colorType) == 0 and cast(u32, Math.readBigEndian!{u16}(data)) > maxSample
                     {
                         fail InvalidFormatError{"PNG grayscale tRNS key exceeds the bit depth"}
                     }
@@ -630,7 +625,7 @@ impl Decoder
                     {
                         for component in 3
                         {
-                            if cast(u32, .read16(data + cast(u64, component) * 2)) > maxSample
+                            if cast(u32, Math.readBigEndian!{u16}(data + cast(u64, component) * 2)) > maxSample
                             {
                                 fail InvalidFormatError{"PNG true-color tRNS key exceeds the bit depth"}
                             }
@@ -667,7 +662,7 @@ impl Decoder
                     if .header.bitDepth < 16
                     {
                         let maxSample = (1_u32 << cast(u32, .header.bitDepth)) - 1
-                        if cast(u32, .read16(data.buffer)) > maxSample
+                        if cast(u32, Math.readBigEndian!{u16}(data.buffer)) > maxSample
                         {
                             fail InvalidFormatError{"PNG grayscale bKGD sample exceeds the bit depth"}
                         }
@@ -684,7 +679,7 @@ impl Decoder
                         let maxSample = (1_u32 << cast(u32, .header.bitDepth)) - 1
                         for component in 3
                         {
-                            if cast(u32, .read16(data.buffer + cast(u64, component) * 2)) > maxSample
+                            if cast(u32, Math.readBigEndian!{u16}(data.buffer + cast(u64, component) * 2)) > maxSample
                             {
                                 fail InvalidFormatError{"PNG true-color bKGD sample exceeds the bit depth"}
                             }
@@ -1020,7 +1015,7 @@ impl Decoder
 
                     // IDAT chunks are consecutive and have already been checked for size and CRC.
                     payload += length + 12
-                    length  = Decoder.read32Be(payload - 8)
+                    length  = Math.readBigEndian!{u32}(payload - 8)
                 }
 
                 joined.add(frameData.toSlice())

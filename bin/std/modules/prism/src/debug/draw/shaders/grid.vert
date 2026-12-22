@@ -43,6 +43,9 @@ void main()
     vec2 corner = Quad[gl_VertexIndex % 6];
     float y = mix(stripEdges[strip], stripEdges[strip + 1], corner.y);
     worldRay = rayCenter.xyz + rayStepX.xyz * corner.x + rayStepY.xyz * y;
-    float depth = clamp(projection.x + projection.y * worldRay.y / camera.w, 0.0, 1.0);
+    // In an orthographic view the rays are the ground points themselves, and their depth is
+    // linear in screen Y as well.
+    float along = projection.w == 0.0 ? worldRay.y / camera.w : y;
+    float depth = clamp(projection.x + projection.y * along, 0.0, 1.0);
     gl_Position = vec4(corner.x, y, depth * 2.0 - 1.0, 1.0);
 }

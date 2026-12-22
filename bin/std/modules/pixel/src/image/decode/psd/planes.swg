@@ -47,7 +47,7 @@ func copyBigEndianWords(target: [*] u8, source: [*] const u8, count: u64)
 
     while x < count
     {
-        words[x] = readU16(source + x * 2)
+        words[x] = Math.readBigEndian!{u16}(source + x * 2)
         x        += 1
     }
 }
@@ -90,16 +90,16 @@ private func storeWordRow!{CHANNELS: u64}(destination: [*] u8, first, second, th
     for sample in x until width
     {
         let offset = sample * 2
-        target[0] = readU16(first + offset)
-        target[1] = readU16(second + offset)
+        target[0] = Math.readBigEndian!{u16}(first + offset)
+        target[1] = Math.readBigEndian!{u16}(second + offset)
         #static if CHANNELS >= 3
         {
-            target[2] = readU16(third + offset)
+            target[2] = Math.readBigEndian!{u16}(third + offset)
         }
 
         #static if CHANNELS == 4
         {
-            target[3] = readU16(fourth + offset)
+            target[3] = Math.readBigEndian!{u16}(fourth + offset)
         }
 
         target += CHANNELS
@@ -156,20 +156,20 @@ private func storeFloatRow!{CHANNELS: u64}(destination: [*] u8, first, second, t
     {
         let source = x * 4
         let pixel  = target + x * CHANNELS
-        pixel[0] = readU32(first + source)
+        pixel[0] = Math.readBigEndian!{u32}(first + source)
         #static if CHANNELS >= 2
         {
-            pixel[1] = readU32(second + source)
+            pixel[1] = Math.readBigEndian!{u32}(second + source)
         }
 
         #static if CHANNELS >= 3
         {
-            pixel[2] = readU32(third + source)
+            pixel[2] = Math.readBigEndian!{u32}(third + source)
         }
 
         #static if CHANNELS == 4
         {
-            pixel[3] = readU32(fourth + source)
+            pixel[3] = Math.readBigEndian!{u32}(fourth + source)
         }
     }
 }
@@ -223,7 +223,7 @@ private func readSample!{T}(plane: [*] const u8, x: u64)->u32
 {
     #static if T == u16
     {
-        return readU16(plane + x * 2)
+        return Math.readBigEndian!{u16}(plane + x * 2)
     }
     else
     {
@@ -375,7 +375,24 @@ impl Plane
     mtd const packedSize(row: u64)->u64
     {
         let entry = .lengths.buffer + row * .lengthSize
-        return .lengthSize == 4 ? readU32(entry) : readU16(entry)
+        return .lengthSize == 4 ? Math.readBigEndian!{u32}(entry) : Math.readBigEndian!{u16}(entry)
+    }
+
+    // Moves over `count` packed rows from `first`. Rows past the data fail when they are read.
+    mtd skipRows(first, count: u64)
+    {
+        if .stored
+        {
+            return
+        }
+
+        var size: u64
+        for row in first until first + count
+        {
+            size += .packedSize(row)
+        }
+
+        .packed = .packed[Math.min(size, .packed.count) to]
     }
 
     // Returns row `y`, unpacking into `target` when needed. Packed rows are read in order.
@@ -453,6 +470,55 @@ impl ColorLayout
     // Converts every row of `planes` into `image`. Alpha follows the colors.
     mtd const storeRows(image: *Image, planes: [..] Plane) fail
     {
+        // A batch has to repay its dispatch. Several batches for each worker balance rows that
+        // do not pack equally well. Stored rows only need a conversion.
+        const MaxBatches = 64
+        let minBatchBytes = planes[0].stored ? 256 * 1024_u64 : 64 * 1024
+        let height        = cast(u64, image.height)
+        var batches: u64  = Math.min(image.byteCount / minBatchBytes, height, MaxBatches)
+        if batches >= 4
+        {
+            batches = Math.min(batches, cast(u64, Swag.workerCount()) * 4)
+        }
+
+        if batches < 4 or Swag.workerCount() < 2
+        {
+            try .storeRowRange(image, planes, 0, height)
+            return
+        }
+
+        // Each packed row starts where the previous one ends.
+        var parts:  [MaxBatches][MaxPlanes] Plane
+        var errors: [MaxBatches] Swag.Error
+        for batch in batches
+        {
+            let first = batch * height / batches
+            let end   = (batch + 1) * height / batches
+            for ref plane, index in planes
+            {
+                parts[batch][index] = deref plane
+                plane.skipRows(first, end - first)
+            }
+        }
+
+        let layout: *const ColorLayout = me
+        let count = planes.count
+        parallel for |layout, image, height, batches, count, ref parts, ref errors| batch in batches
+        {
+            let first = batch * height / batches
+            let end   = (batch + 1) * height / batches
+            catch layout.storeRowRange(image, parts[batch][until count], first, end) as e { errors[batch].capture(e) }
+        }
+
+        for batch in batches
+        {
+            try errors[batch].raise()
+        }
+    }
+
+    // Converts the rows from `first` until `end`. The planes are positioned on `first`.
+    private mtd const storeRowRange(image: *Image, planes: [..] Plane, first, end: u64) fail
+    {
         let width    = cast(u64, image.width)
         let rowBytes = .rowBytes(width)
         let channels = cast(u32, image.pixelFormat.channels())
@@ -461,7 +527,7 @@ impl ColorLayout
         scratch.reserve(rowBytes * count)
         let unused = cast([*] const u8, scratch.storage())
         var rows   = [unused, unused, unused, unused, unused]
-        for y in image.height
+        for y in cast(s32, first) until cast(s32, end)
         {
             for i in count
             {

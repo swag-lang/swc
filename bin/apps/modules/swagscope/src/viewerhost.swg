@@ -144,7 +144,6 @@ struct ViewerPluginHost
     infoParent:      *Wnd
     commandParent:   *Wnd
     sourceFileName:  string
-    sourceContent:   maybe *const Array!{u8}
     pluginIcon:      Icon
     hostServices:    Viewer.HostServices
     window:          maybe *ViewerWindow
@@ -157,6 +156,21 @@ struct ViewerSidePanelHost
     alignToDocument: bool
     strip:           f32
     positioned:      bool
+}
+
+// The ground of a panel a viewer keeps beside its document, the same as the information's.
+private struct ViewerPanelGround
+{
+    using wnd: Wnd
+    fileName:  String
+}
+
+private impl IWnd for ViewerPanelGround
+{
+    mtd impl onPaint(evt: *PaintEvent)
+    {
+        InfoSheet.paintGround(me, evt.paintContext.painter, .clientRect(), InfoSheet.subjectHue(me, .fileName), docked: true)
+    }
 }
 
 impl ViewerSidePanelHost
@@ -338,16 +352,6 @@ impl Viewer.Host for ViewerPluginHost
     mtd impl contentParent()->*Wnd       => .documentParent
     mtd impl fileName()->string          => .sourceFileName
 
-    mtd impl contentBytes()->maybe [..] const u8
-    {
-        if let source = .sourceContent
-        {
-            return source.toSlice()
-        }
-
-        return null
-    }
-
     mtd impl icon()->Icon => .pluginIcon
     mtd impl services()->Viewer.HostServices => .hostServices
 
@@ -414,7 +418,7 @@ impl Viewer.Host for ViewerPluginHost
         return .session.commands
     }
 
-    mtd impl createSidePanel(width: f32, icon: Icon, toolTip: string, floatingSurface = true, placement = Viewer.SidePanelPlacement.Right)->Viewer.SidePanel
+    mtd impl createSidePanel(width: f32, icon: Icon, toolTip: string, ground = true, placement = Viewer.SidePanelPlacement.Right)->Viewer.SidePanel
     {
         Swag.assert(.session.sidePanelHost == null)
         Swag.assert(width > 0)
@@ -432,24 +436,27 @@ impl Viewer.Host for ViewerPluginHost
 
         panelWidth = Math.clamp(panelWidth, ViewerWindow.RightPanelMinWidth, ViewerWindow.RightPanelMaxWidth)
 
-        // The floating inset stands the panel away from the edges of the window, beside the work.
-        with .session.sidePanelHost = Wnd.create!{ViewerSidePanelHost}(.sidePanelParent, Math.Rectangle{0, 0, panelWidth + gutter, 0})
+        // A quiet panel stands away from the edges of the window; one with a ground fills its lane.
+        with let lane = Wnd.create!{ViewerSidePanelHost}(.sidePanelParent, Math.Rectangle{0, 0, panelWidth + gutter, 0})
         {
             .dockStyle       = .None
             .backgroundStyle = .Transparent
-            .padding         = placement == .Left ? Math.Vector4{gutter, 0, 0, gutter} : Math.Vector4{0, 0, gutter, gutter}
+            .padding         = ground ? {} : placement == .Left ? Math.Vector4{gutter, 0, 0, gutter} : Math.Vector4{0, 0, gutter, gutter}
+            .alignToDocument = ground
             .hide()
         }
 
-        if floatingSurface
+        .session.sidePanelHost = lane
+        if ground
         {
-            with let card = FloatingPanel.create(.session.sidePanelHost)
+            with let panel = Wnd.create!{ViewerPanelGround}(.session.sidePanelHost)
             {
-                .dockStyle = .Center
-                .setShadow(false)
+                .dockStyle       = .Center
+                .backgroundStyle = .Transparent
             }
 
-            .session.sidePanel = card
+            panel.fileName     = .sourceFileName
+            .session.sidePanel = panel
         }
         else
         {
@@ -498,13 +505,7 @@ impl Viewer.Host for ViewerPluginHost
         if .window
         {
             let window = .window
-            .session.sidePanelButton.sigCheckedChanged += func|window|(button)
-            {
-                if window and window.currentSidePanelButton == button and button.id == OutlineToggleId
-                {
-                    window.updateOutlineCaptionState()
-                }
-            }
+            .session.sidePanelButton.sigCheckedChanged += func|window|(button) { window?.sidePanelToggled(button) }
         }
 
         return Viewer.SidePanel{.session.sidePanel, .session.sidePanelButton}

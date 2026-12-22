@@ -105,11 +105,6 @@ internal impl Watcher
 {
     mtd openNative() fail
     {
-        if .options.filter == cast(WatchFilter, 0) or (.options.filter & ~WatchFilter.All) != cast(WatchFilter, 0)
-        {
-            fail Errors.BadParameterError{}
-        }
-
         let allocator = unwrap Swag.getContext().allocator
         let state     = cast(*WatcherNative, Memory.alloc(#sizeof(WatcherNative), allocator))
         Swag.init(state, 1)
@@ -153,14 +148,11 @@ internal impl Watcher
                 try Errors.failLinuxError(Linux.errno(), path)
             }
 
-            for directory in state.directories
+            // Multiple directory paths can alias one inode through bind mounts.
+            // Reject ambiguity rather than overwrite a watch's path or recurse forever.
+            if findWatch(state, descriptor) != Swag.U64.Max
             {
-                // Multiple directory paths can alias one inode through bind mounts.
-                // Reject ambiguity rather than overwrite a watch's path or recurse forever.
-                if directory.descriptor == descriptor
-                {
-                    try Errors.failLinuxError(Linux.ENOTSUP, path)
-                }
+                try Errors.failLinuxError(Linux.ENOTSUP, path)
             }
 
             var directory: WatchedDirectory
@@ -251,6 +243,52 @@ internal impl Watcher
         }
     }
 
+    // Returns the index of the directory that `descriptor` watches, or [[Swag.U64.Max]].
+    private func findWatch(state: *WatcherNative, descriptor: s32)->u64
+    {
+        for ref directory, index in state.directories where directory.descriptor == descriptor
+        {
+            return index
+        }
+
+        return Swag.U64.Max
+    }
+
+    // Returns the index of the pending move that `cookie` identifies, or [[Swag.U64.Max]].
+    private func findMove(state: *WatcherNative, cookie: u32)->u64
+    {
+        for ref move, index in state.moves where move.cookie == cookie
+        {
+            return index
+        }
+
+        return Swag.U64.Max
+    }
+
+    // Subscribes to a directory that appeared inside a recursive scope.
+    //
+    // Changes made before the subscription are lost, so the batch asks for a rescan.
+    private mtd addNewDirectory(state: *WatcherNative, path: string, batch: *WatchBatch) fail
+    {
+        if .options.recurse
+        {
+            try .addWatchTree(state, path)
+            batch.status = .Overflow
+        }
+    }
+
+    // Gives the watched directories below a renamed one their new paths.
+    private func renameWatchTree(state: *WatcherNative, oldPath, newPath: string)
+    {
+        for ref watched in state.directories where watchPathContains(oldPath, watched.path)
+        {
+            var renamed = String.from(newPath)
+            renamed      += watched.path.toString()[oldPath.count to]
+            watched.path = #move renamed
+        }
+    }
+
+    // Applies every record of one native read and returns false when the stream lost its position.
     private mtd parseWatchEvents(state: *WatcherNative, count: u64, batch: *WatchBatch)->bool fail
     {
         var offset = 0_u64
@@ -280,32 +318,15 @@ internal impl Watcher
                 return false
             }
 
-            var parent: String
-            for directory in state.directories
-            {
-                if directory.descriptor == event.wd
-                {
-                    parent = directory.path
-                    break
-                }
-            }
-
-            if parent.isEmpty()
+            let watched = findWatch(state, event.wd)
+            if watched == Swag.U64.Max
             {
                 continue
             }
 
             if (event.mask & Linux.IN_IGNORED) != 0
             {
-                for directory, index in state.directories
-                {
-                    if directory.descriptor == event.wd
-                    {
-                        state.directories.removeAt(index)
-                        break
-                    }
-                }
-
+                state.directories.removeAt(watched)
                 continue
             }
 
@@ -327,6 +348,7 @@ internal impl Watcher
             }
 
             let name      = cast(string, Swag.makeSlice(bytes, nameLength))
+            let parent    = state.directories[watched].path
             let path      = Path.combine(parent, name)
             let directory = (event.mask & Linux.IN_ISDIR) != 0
             let report    = directory ? .options.filter.has(.DirectoryName) : .options.filter.has(.FileName)
@@ -356,56 +378,39 @@ internal impl Watcher
             }
             else if (event.mask & Linux.IN_MOVED_TO) != 0
             {
-                var matched = false
-                for move, index in state.moves
-                {
-                    if move.cookie != event.cookie
-                    {
-                        continue
-                    }
-
-                    if directory != move.directory
-                    {
-                        return false
-                    }
-
-                    if directory
-                    {
-                        for ref watched in state.directories
-                        {
-                            if watchPathContains(move.path.toString(), watched.path.toString())
-                            {
-                                let suffix  = watched.path.toString()[move.path.count to]
-                                var renamed = String.from(path.toString())
-                                renamed      += suffix
-                                watched.path = #move renamed
-                            }
-                        }
-                    }
-
-                    if report
-                    {
-                        appendWatchChange(ref batch.changes, .Renamed, path.toString(), move.path.toString())
-                    }
-
-                    state.moves.removeAt(index)
-                    matched = true
-                    break
-                }
-
-                if not matched
+                let source = findMove(state, event.cookie)
+                if source == Swag.U64.Max
                 {
                     if report
                     {
                         appendWatchChange(ref batch.changes, .Added, path.toString())
                     }
 
-                    if directory and .options.recurse
+                    if directory
                     {
-                        try .addWatchTree(state, path.toString())
-                        batch.status = .Overflow
+                        try .addNewDirectory(state, path.toString(), batch)
                     }
+
+                    continue
                 }
+
+                let move = state.moves[source]
+                if directory != move.directory
+                {
+                    return false
+                }
+
+                if directory
+                {
+                    renameWatchTree(state, move.path.toString(), path.toString())
+                }
+
+                if report
+                {
+                    appendWatchChange(ref batch.changes, .Renamed, path.toString(), move.path.toString())
+                }
+
+                state.moves.removeAt(source)
             }
             else if (event.mask & Linux.IN_CREATE) != 0
             {
@@ -414,10 +419,9 @@ internal impl Watcher
                     appendWatchChange(ref batch.changes, .Added, path.toString())
                 }
 
-                if directory and .options.recurse
+                if directory
                 {
-                    try .addWatchTree(state, path.toString())
-                    batch.status = .Overflow
+                    try .addNewDirectory(state, path.toString(), batch)
                 }
             }
             else if (event.mask & Linux.IN_DELETE) != 0
@@ -442,25 +446,60 @@ internal impl Watcher
         return true
     }
 
+    // Reports the moves whose destination never appeared as removals.
+    //
+    // Returns the delay before the next pending move expires, or [[Swag.U64.Max]] without one.
+    private mtd expireMoves(state: *WatcherNative, now: u64, changes: *Array!{Change})->u64
+    {
+        var delay = Swag.U64.Max
+        var index = 0_u64
+        while index < state.moves.count
+        {
+            let move = state.moves[index]
+            if now < move.expires
+            {
+                delay = Math.min(delay, move.expires - now)
+                index += 1
+                continue
+            }
+
+            if move.directory
+            {
+                .removeWatchTree(state, move.path.toString())
+            }
+
+            if move.report
+            {
+                appendWatchChange(changes, .Removed, move.path.toString())
+            }
+
+            state.moves.removeAt(index)
+        }
+
+        return delay
+    }
+
     mtd nextNative(waitMilliseconds: u32)->WatchBatch fail
+    {
+        return catch .waitForChanges(waitMilliseconds) as error
+        {
+            // Any native failure makes the recursive subscription potentially incomplete.
+            .cancelNative()
+            fail error
+        }
+    }
+
+    private mtd waitForChanges(waitMilliseconds: u32)->WatchBatch fail
     {
         let state    = watcherNative(.native)
         let deadline = state.clock.elapsedMilliseconds() + cast(u64, waitMilliseconds)
         var batch: WatchBatch
         batch.status = .Changes
 
-        // Any native failure makes the recursive subscription potentially incomplete.
-        var completed = false
-        defer if not completed
-        {
-            .cancelNative()
-        }
-
         for
         {
             if state.cancelled.load()
             {
-                completed = true
                 return {status: .Cancelled}
             }
 
@@ -469,7 +508,6 @@ internal impl Watcher
             {
                 if not try .parseWatchEvents(state, cast(u64, received), ref batch)
                 {
-                    completed = true
                     return .invalidateWatch()
                 }
 
@@ -480,13 +518,11 @@ internal impl Watcher
                         batch.changes.clear()
                     }
 
-                    completed = true
                     return batch
                 }
 
                 if waitMilliseconds != Swag.U32.Max and state.clock.elapsedMilliseconds() >= deadline
                 {
-                    completed = true
                     return {status: .TimedOut}
                 }
 
@@ -495,7 +531,6 @@ internal impl Watcher
 
             if received == 0
             {
-                completed = true
                 return .invalidateWatch()
             }
 
@@ -511,45 +546,20 @@ internal impl Watcher
             }
 
             let now       = state.clock.elapsedMilliseconds()
-            var remaining = waitMilliseconds == Swag.U32.Max ? Swag.U64.Max : (now >= deadline ? 0_u64 : deadline - now)
-            var index     = 0_u64
-            while index < state.moves.count
+            var remaining = Swag.U64.Max
+            if waitMilliseconds != Swag.U32.Max
             {
-                let move = state.moves[index]
-                if now >= move.expires
-                {
-                    if move.directory
-                    {
-                        .removeWatchTree(state, move.path.toString())
-                    }
-
-                    if move.report
-                    {
-                        appendWatchChange(ref batch.changes, .Removed, move.path.toString())
-                    }
-
-                    state.moves.removeAt(index)
-                }
-                else
-                {
-                    if move.expires - now < remaining
-                    {
-                        remaining = move.expires - now
-                    }
-
-                    index += 1
-                }
+                remaining = deadline - Math.min(now, deadline)
             }
 
+            remaining = Math.min(remaining, .expireMoves(state, now, ref batch.changes))
             if not batch.changes.isEmpty()
             {
-                completed = true
                 return batch
             }
 
             if remaining == 0
             {
-                completed = true
                 return {status: .TimedOut}
             }
 
@@ -568,12 +578,9 @@ internal impl Watcher
             }
             else
             {
-                for descriptor in fds
+                for descriptor in fds where descriptor.revents & (Linux.POLLERR | Linux.POLLHUP | Linux.POLLNVAL)
                 {
-                    if (descriptor.revents & (Linux.POLLERR | Linux.POLLHUP | Linux.POLLNVAL)) != 0
-                    {
-                        try Errors.failLinuxError(Linux.EBADF, .root)
-                    }
+                    try Errors.failLinuxError(Linux.EBADF, .root)
                 }
             }
         }

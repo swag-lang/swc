@@ -705,7 +705,7 @@ impl PdfParser
                isHex(.bytes[.pos + 2])
             {
                 result += Swag.makeString(.bytes.buffer + span, .pos - span)
-                result += hexValue(.bytes[.pos + 1]) * 16 + hexValue(.bytes[.pos + 2])
+                result += Latin1.hexValue(.bytes[.pos + 1]) * 16 + Latin1.hexValue(.bytes[.pos + 2])
                 .pos   += 3
                 span   = .pos
             }
@@ -846,7 +846,7 @@ impl PdfParser
                 fail InvalidFormatError{"PDF hexadecimal string contains a non-hexadecimal byte"}
             }
 
-            let value = hexValue(c)
+            let value = Latin1.hexValue(c)
             if high == Swag.U8.Max
             {
                 high = value

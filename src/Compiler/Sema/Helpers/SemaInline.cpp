@@ -926,17 +926,14 @@ namespace
         if (!sourceAst.hasSpan(rawParamsRef))
             return;
 
-        const auto              rawParams = sourceAst.nodeSpan(rawParamsRef);
+        const auto              rawParams = sourceAst.nodeRefs(rawParamsRef);
         SmallVector<AstNodeRef> params;
-        for (auto chunk = rawParams.chunksBegin(); chunk != rawParams.chunksEnd(); ++chunk)
+        for (const AstNodeRef rawRef : rawParams)
         {
-            for (const AstNodeRef rawRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-            {
-                if (rawRef.isValid() && sourceAst.hasNode(rawRef) && sourceAst.node(rawRef).is(AstNodeId::VarDeclList))
-                    sourceAst.node(rawRef).collectChildrenFromAst(params, sourceAst);
-                else
-                    params.push_back(rawRef);
-            }
+            if (rawRef.isValid() && sourceAst.hasNode(rawRef) && sourceAst.node(rawRef).is(AstNodeId::VarDeclList))
+                sourceAst.node(rawRef).collectChildrenFromAst(params, sourceAst);
+            else
+                params.push_back(rawRef);
         }
 
         for (AstNodeRef paramRef : params)
@@ -954,15 +951,12 @@ namespace
             if (!codeType || codeType->spanParamsRef.isInvalid())
                 continue;
 
-            const auto codeParams = sourceAst.nodeSpan(codeType->spanParamsRef);
-            for (auto chunk = codeParams.chunksBegin(); chunk != codeParams.chunksEnd(); ++chunk)
+            const auto codeParams = sourceAst.nodeRefs(codeType->spanParamsRef);
+            for (const AstNodeRef codeParamRef : codeParams)
             {
-                for (const AstNodeRef codeParamRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-                {
-                    const auto* codeParam = sourceAst.node(codeParamRef).safeCast<AstCodeParam>();
-                    if (codeParam)
-                        outParams.push_back({SourceCodeRef{codeParam->srcViewRef(), codeParam->tokNameRef}, codeParam->nodeTypeRef, codeParam->hasFlag(AstCodeParamFlagsE::Var)});
-                }
+                const auto* codeParam = sourceAst.node(codeParamRef).safeCast<AstCodeParam>();
+                if (codeParam)
+                    outParams.push_back({SourceCodeRef{codeParam->srcViewRef(), codeParam->tokNameRef}, codeParam->nodeTypeRef, codeParam->hasFlag(AstCodeParamFlagsE::Var)});
             }
 
             if (!outParams.empty())
@@ -1807,6 +1801,165 @@ namespace
         RefSet<IdentifierRef> capturedByRef;
     };
 
+    // What evaluating an argument depends on, beyond constants and immutable locals.
+    struct InlineArgumentReads
+    {
+        bool calls   = false; // it runs a call
+        bool storage = false; // it reads storage the inlined body could change
+    };
+
+    void collectInlineArgumentReads(Sema& sema, AstNodeRef exprRef, InlineArgumentReads& outReads);
+
+    // The address of a variable, or of a field of one, never changes. An address reached
+    // through a pointer or an index depends on the values that lead to it.
+    void collectInlineAddressReads(Sema& sema, AstNodeRef exprRef, InlineArgumentReads& outReads)
+    {
+        const AstNode& node = sema.node(exprRef);
+        if (node.is(AstNodeId::Identifier))
+            return;
+
+        if (const auto* member = node.safeCast<AstMemberAccessExpr>())
+        {
+            const TypeRef baseTypeRef = sema.viewType(member->nodeLeftRef).typeRef();
+            if (baseTypeRef.isValid() && sema.typeMgr().get(baseTypeRef).isStruct())
+            {
+                collectInlineAddressReads(sema, member->nodeLeftRef, outReads);
+                return;
+            }
+        }
+
+        collectInlineArgumentReads(sema, exprRef, outReads);
+    }
+
+    void collectInlineArgumentReads(Sema& sema, AstNodeRef exprRef, InlineArgumentReads& outReads)
+    {
+        if (exprRef.isInvalid() || sema.viewConstant(exprRef).hasConstant())
+            return;
+
+        const AstNode& node = sema.node(exprRef);
+        switch (node.id())
+        {
+            case AstNodeId::CallExpr:
+            case AstNodeId::IntrinsicCall:
+            case AstNodeId::IntrinsicCallExpr:
+                outReads.calls   = true;
+                outReads.storage = true;
+                break;
+
+            case AstNodeId::Identifier:
+            {
+                const Symbol* symbol = sema.viewSymbol(exprRef).singleSymbol();
+                if (symbol && symbol->isVariable())
+                {
+                    const bool receiver = symbol->idRef() == sema.idMgr().predefined(IdentifierManager::PredefinedName::Me);
+                    const bool fixed    = symbol->isLetVariable() && symbol->cast<SymbolVariable>().hasExtraFlag(SymbolVariableFlagsE::FunctionLocal);
+                    outReads.storage |= !receiver && !fixed;
+                }
+                return;
+            }
+
+            case AstNodeId::AutoMemberAccessExpr:
+            case AstNodeId::IndexExpr:
+            case AstNodeId::MemberAccessExpr:
+                outReads.storage = true;
+                break;
+
+            case AstNodeId::UnaryExpr:
+                if (node.codeRef().isValid() && sema.token(node.codeRef()).id == TokenId::KwdRef)
+                {
+                    collectInlineAddressReads(sema, node.cast<AstUnaryExpr>().nodeExprRef, outReads);
+                    return;
+                }
+                outReads.storage = true;
+                break;
+
+            default:
+                break;
+        }
+
+        SmallVector<AstNodeRef> children;
+        node.collectChildrenFromAst(children, sema.ast());
+        for (const AstNodeRef childRef : children)
+            collectInlineArgumentReads(sema, childRef, outReads);
+    }
+
+    // What running a body can do before, or instead of, reading a parameter.
+    struct InlineBodyEffects
+    {
+        bool writes   = false; // it may change storage an argument was read from
+        bool branches = false; // it may skip a read, or repeat it
+    };
+
+    bool inlineIntrinsicWrites(const TokenId intrinsicId)
+    {
+        switch (intrinsicId)
+        {
+            case TokenId::IntrinsicMemCpy:
+            case TokenId::IntrinsicMemMove:
+            case TokenId::IntrinsicMemSet:
+            case TokenId::IntrinsicAtomicAdd:
+            case TokenId::IntrinsicAtomicAnd:
+            case TokenId::IntrinsicAtomicCmpXchg:
+            case TokenId::IntrinsicAtomicOr:
+            case TokenId::IntrinsicAtomicSet:
+            case TokenId::IntrinsicAtomicXchg:
+            case TokenId::IntrinsicAtomicXor:
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    void collectInlineBodyEffects(const Ast& sourceAst, AstNodeRef nodeRef, InlineBodyEffects& outEffects)
+    {
+        const Ast* nodeAst = SemaAstLookup::ownerNodeAst(sourceAst, nodeRef);
+        if (!nodeAst || (outEffects.writes && outEffects.branches))
+            return;
+
+        const AstNode& node = nodeAst->node(nodeRef);
+        switch (node.id())
+        {
+            case AstNodeId::CallExpr:
+            case AstNodeId::AssignStmt:
+            case AstNodeId::IntrinsicInit:
+            case AstNodeId::IntrinsicDrop:
+            case AstNodeId::IntrinsicPostCopy:
+            case AstNodeId::IntrinsicPostMove:
+            case AstNodeId::CompilerInject:
+                outEffects.writes = true;
+                break;
+
+            case AstNodeId::IntrinsicCall:
+                outEffects.writes |= inlineIntrinsicWrites(node.cast<AstIntrinsicCall>().intrinsicId);
+                break;
+
+            case AstNodeId::IntrinsicCallExpr:
+                outEffects.writes |= inlineIntrinsicWrites(node.cast<AstIntrinsicCallExpr>().intrinsicId);
+                break;
+
+            case AstNodeId::ConditionalExpr:
+            case AstNodeId::NullCoalescingExpr:
+            case AstNodeId::LogicalExpr:
+            case AstNodeId::IfStmt:
+            case AstNodeId::ForStmt:
+            case AstNodeId::ForCStyleStmt:
+            case AstNodeId::ForeachStmt:
+            case AstNodeId::WhileStmt:
+            case AstNodeId::SwitchStmt:
+            case AstNodeId::DeferStmt:
+                outEffects.branches = true;
+                break;
+
+            default:
+                break;
+        }
+
+        SmallVector<AstNodeRef> children;
+        collectInlineAnalysisChildren(sourceAst, node, children);
+        for (const AstNodeRef childRef : children)
+            collectInlineBodyEffects(sourceAst, childRef, outEffects);
+    }
+
     // The callee side of an expansion: what every binding is classified against.
     struct InlineBindingContext
     {
@@ -1818,6 +1971,9 @@ namespace
         bool                             isOrdinaryInline = false;
         std::optional<bool>              stableArrayArguments;
         bool                             requiresReturnedArrayElement = false;
+        InlineBodyEffects                effects;
+        uint32_t                         callingArguments = 0; // arguments whose evaluation runs a call
+        uint32_t                         readingArguments = 0; // arguments that read changeable storage
     };
 
     void insertIdentifiers(RefSet<IdentifierRef>& outSet, const SmallVector<IdentifierRef>& identifiers)
@@ -2044,7 +2200,23 @@ namespace
                                     sema.typeMgr().get(elementTypeRef).isScalarNumeric();
         }
 
+        // A call evaluates every argument once, in order, before it enters the callee. A read
+        // left in the body would see what the body, or a later argument, has written since,
+        // and a call left there could run late, or not at all.
+        bool forEvaluationOrder = false;
+        if (context.isOrdinaryInline && !isCaptured && !paramType.isArray() && !paramType.isAnyVariadic() &&
+            !paramType.isReference() && !bindsPointeeByAddress)
+        {
+            InlineArgumentReads reads;
+            collectInlineArgumentReads(sema, binding.exprRef, reads);
+            const bool otherCalls = context.callingArguments > (reads.calls ? 1U : 0U);
+            const bool otherReads = context.readingArguments > 1;
+            forEvaluationOrder    = (reads.storage && (context.effects.writes || otherCalls)) ||
+                                 (reads.calls && (context.effects.branches || otherReads || !use.count));
+        }
+
         const bool forced = needsStandaloneHome ||
+                            forEvaluationOrder ||
                             forReceiverHome ||
                             mat.forRuntimeSafety ||
                             mat.forVariadic ||
@@ -2253,6 +2425,17 @@ namespace
                         context.uses->getOrInsert(candidate.idRef.get());
                 }
                 collectInlineBindingUses(sema, *context.uses, sourceAst, decl.nodeBodyRef);
+                if (isOrdinaryInline)
+                {
+                    collectInlineBodyEffects(sourceAst, decl.nodeBodyRef, context.effects);
+                    for (const SemaClone::ParamBinding& candidate : ioBindings)
+                    {
+                        InlineArgumentReads reads;
+                        collectInlineArgumentReads(sema, candidate.exprRef, reads);
+                        context.callingArguments += reads.calls;
+                        context.readingArguments += reads.storage;
+                    }
+                }
             }
 
             if (paramType.isArray() && !context.stableArrayArguments)

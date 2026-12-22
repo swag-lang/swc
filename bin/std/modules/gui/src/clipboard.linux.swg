@@ -151,7 +151,7 @@ namespace LinuxSelection
     func createRequestor()->u32
     {
         let id   = service.xcb_generate_id(unwrap service.connection)
-        let mask = 1 << 22_u32
+        let mask = Linux.XCB_EVENT_MASK_PROPERTY_CHANGE
         if not check(service.xcb_create_window_checked(unwrap service.connection,
                                                        0,
                                                        id,
@@ -163,7 +163,7 @@ namespace LinuxSelection
                                                        0,
                                                        2,
                                                        0,
-                                                       1 << 11,
+                                                       Linux.XCB_CW_EVENT_MASK,
                                                        ref mask))
         {
             return 0
@@ -286,8 +286,8 @@ namespace LinuxSelection
             return
         }
 
-        let mask = 1 << 22_u32
-        if not check(service.xcb_change_window_attributes_checked(unwrap service.connection, request.requestor, 1 << 11, ref mask))
+        let mask = Linux.XCB_EVENT_MASK_PROPERTY_CHANGE
+        if not check(service.xcb_change_window_attributes_checked(unwrap service.connection, request.requestor, Linux.XCB_CW_EVENT_MASK, ref mask))
         {
             notify(request, 0)
             return
@@ -961,7 +961,10 @@ namespace Clipboard
     private func hasTarget(target: u32)->bool
     {
         let targets = LinuxSelection.read(LinuxSelection.service.clipboard, LinuxSelection.service.targets)
-        if not targets.valid or targets.type != 4 or targets.format != 32 or targets.bytes.count % 4
+        if not targets.valid or
+           targets.type != Linux.XCB_ATOM_ATOM or
+           targets.format != 32 or
+           targets.bytes.count % 4
         {
             return false
         }
@@ -1334,26 +1337,6 @@ namespace Clipboard
             return result
         }
 
-        func hexDigit(c: u8)->u8
-        {
-            if c >= '0' and c <= '9'
-            {
-                return c - '0'
-            }
-
-            if c >= 'a' and c <= 'f'
-            {
-                return c - 'a' + 10
-            }
-
-            if c >= 'A' and c <= 'F'
-            {
-                return c - 'A' + 10
-            }
-
-            return 0
-        }
-
         LinuxSelection.mutex.lock()
         defer LinuxSelection.mutex.unlock()
         catch
@@ -1393,9 +1376,15 @@ namespace Clipboard
                     {
                         if bytes[at] == '%' and at + 2 < last
                         {
-                            path.add((hexDigit(bytes[at + 1]) << 4) | hexDigit(bytes[at + 2]))
-                            at += 3
-                            continue
+                            // A malformed escape stays as the text it is.
+                            let high = Latin1.hexValue(bytes[at + 1])
+                            let low  = Latin1.hexValue(bytes[at + 2])
+                            if high != 0xFF and low != 0xFF
+                            {
+                                path.add((high << 4) | low)
+                                at += 3
+                                continue
+                            }
                         }
 
                         path.add(bytes[at])

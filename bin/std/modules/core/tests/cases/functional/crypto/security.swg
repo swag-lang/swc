@@ -250,3 +250,42 @@ func pbkdf2HexBytes(text: string)->Array!{u8}
     expect Crypto.pbkdf2HmacSha256(password, salt, 9, destination)
     Swag.require(Slice.equals(destination, expected))
 }
+
+// Clearing covers all of an array, a slice, and a value of any type behind a pointer.
+#test
+{
+    struct KeyState
+    {
+        words: [4] u64
+        size:  u32
+    }
+
+    func isClear(bytes: [..] const u8)->bool
+    {
+        for value in bytes where value
+        {
+            return false
+        }
+
+        return true
+    }
+
+    var array: [32] u8
+    Memory.set(array.buffer, 0xA5_u8, 32)
+    Crypto.secureClear(array[8 until 16])
+    Swag.require(isClear(array[8 until 16]) and array[7] == 0xA5 and array[16] == 0xA5)
+    Crypto.secureClear(array)
+    Swag.require(isClear(array))
+
+    var words: [4] u64 = [1, 2, 3, 4]
+    Crypto.secureClear(words)
+    Swag.require(words[0] == 0 and words[3] == 0)
+
+    Memory.set(array.buffer, 0xA5_u8, 32)
+    Crypto.secureClear(ref array)
+    Swag.require(isClear(array))
+
+    var state = KeyState{words: [1, 2, 3, 4], size: 5}
+    Crypto.secureClear(ref state)
+    Swag.require(state.words[0] == 0 and state.words[3] == 0 and state.size == 0)
+}

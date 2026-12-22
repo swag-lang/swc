@@ -84,11 +84,17 @@ func videoInspectFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
     Swag.require(dialog.validateResult(dialog, Dialog.BtnOk))
     waitForVideoFrame(view)
     Swag.require(view.elapsed == 1.5 and not view.playing)
-    Swag.require(view.previousSeek == 0.5)
+    Swag.require(view.seekHistory.backVisits.back() == 0.5)
     dialog.surface!.destroy()
     view.undoSeek()
     waitForVideoFrame(view)
-    Swag.require(view.elapsed == 0.5 and view.previousSeek < 0 and not view.playing)
+    Swag.require(view.elapsed == 0.5 and not view.seekHistory.canGoBack() and not view.playing)
+    view.redoSeek()
+    waitForVideoFrame(view)
+    Swag.require(view.elapsed == 1.5 and view.seekHistory.canGoBack() and not view.seekHistory.canGoForward())
+    view.undoSeek()
+    waitForVideoFrame(view)
+    Swag.require(view.elapsed == 0.5)
 
     view.togglePlayback()
     view.jumpTo(2)
@@ -127,7 +133,7 @@ func videoInspectFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
         dialog.setText(input)
         Swag.require(dialog.edit!.revalidate() == .InvalidVisible)
         Swag.require(not dialog.validateResult!(dialog, Dialog.BtnOk))
-        Swag.require(view.frameIndex == 2 and view.previousSeek < 0 and not view.playing)
+        Swag.require(view.frameIndex == 2 and not view.seekHistory.canGoBack() and not view.playing)
     }
 
     dialog.setText(" 16 ")
@@ -135,12 +141,12 @@ func videoInspectFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
     Swag.require(dialog.validateResult!(dialog, Dialog.BtnOk))
     waitForVideoFrame(view)
     Swag.require(view.frameIndex == 15 and view.elapsed == 3.75 and not view.playing)
-    Swag.require(view.previousSeek == 0.5)
+    Swag.require(view.seekHistory.backVisits.back() == 0.5)
     dialog.surface!.destroy()
 
     view.undoSeek()
     waitForVideoFrame(view)
-    Swag.require(view.frameIndex == 2 and view.previousSeek < 0 and not view.playing)
+    Swag.require(view.frameIndex == 2 and not view.seekHistory.canGoBack() and not view.playing)
 
     window.lens.open(">Go to Frame")
     host.finishAnimations()

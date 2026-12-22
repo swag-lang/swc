@@ -506,9 +506,14 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   world, and their shaders are chosen at upload for everything the clips can turn on. On an idle
   four-core machine, 102 400 static nodes and no animated material add 0.4 us per frame to the
   material tables; 256 animated materials take 0.16 ms, and a clip that moves no node poses none (`stress/animation.properties.swg`).
-- Next: give the render world cameras and reflection probes placed by nodes, as new `NodeItem`
-  kinds, so animated cameras and probes follow their nodes (the view takes its camera from the
-  caller today); measure the Animator on an idle machine and against the frame budget, then
+- Evidence: a view follows an animated camera without the render world holding it: the pose gives its
+  node and its optics, and `OrbitCamera.lookThrough` looks from there, perspective or orthographic
+  (`cpu.orthographic.swg`). `Renderer.setVariant` shows the material variants (`cpu.variants.swg`).
+- Lead: an off-center projection (`FilmOffsetX` of FBX, the aperture offsets of USD) needs a center in
+  the rays that about fifteen shaders rebuild from depth, in the light grid and in the shadow cascades,
+  which all assume one on the axis.
+- Next: give Prism reflection probes placed by nodes, which no imported format describes, as a new
+  `NodeItem` kind; measure the Animator on an idle machine and against the frame budget, then
   cut the CPU work the measurement shows (the hierarchy and the joint poses use full 4x4
   products of affine matrices); compare frames with the glTF Sample Viewer at fixed times in the benchmark.
 - Done when: every animation-tier scene plays as in the glTF Sample Viewer, and a thousand
@@ -1217,7 +1222,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   other than quarter turns and scaled unevenly loses its turn.
 - Evidence: the curves of visibility, materials, lights and cameras animate the converted values
   (`tests/cases/functional/fbx.animation.swg`), checked on built documents only. The offset of the film
-  (`FilmOffsetX`, `FilmOffsetY`) and animated texture placements are not read.
+  (`FilmOffsetX`, `FilmOffsetY`, see std.prism.025) and animated texture placements are not read.
 - Evidence: 6.x reading was checked on version 6100 samples only, and file tangents on built data only.
 - Next: tessellate NURBS surfaces. Render one textured and one animated character, and confirm the light
   intensity scale and the Stingray property names on real files.
@@ -1227,25 +1232,34 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 ### std.prism.194 — Import the USD features a scene still loses
 
 - Evidence: `Prism.Usd.Importer` leaves these out, and names most of them in
-  `Scene.ignoredExtensions`: animated lights, cameras and shader inputs, animated curves, point
-  clouds and instancers, Hermite curves, NURBS patches and trimmed NURBS curves, tetrahedral meshes
-  and volumes. A variant set that changes more than material bindings stays with its selection. The
-  shear of a moving instanced node is lost. Loop subdivision takes triangles only.
-  Composition does not apply relocates, value clips or variable expressions in asset paths, and 18
-  of 400 dense random scenes without reference cycles differ from OpenUSD, mostly where
-  `specializes` combines with other arcs.
-- Next: apply relocates, then variable expressions and value clips.
+  `Scene.ignoredExtensions`: animated curves, point clouds, instancers and dome lights, Hermite
+  curves, NURBS patches and trimmed NURBS curves, tetrahedral meshes and volumes. Animated shader
+  inputs that would change the texels of an image, turn texture coordinates, move them to other
+  tiles or set a constant occlusion are left out by name, and the size of a light keeps the scale
+  its node has at the start. A variant set that changes more than material bindings stays with its
+  selection. The shear of a moving instanced node is lost. Loop subdivision takes triangles only.
+  `interpolateMissingClipValues` is not applied, nor array edits over an attribute that has value
+  clips; both are listed. The samples of an edited array are held.
+- Evidence: composition differs from OpenUSD on 16 of about 830 random scenes without reference
+  cycles, and on 39 with cycles. Ten of the 16 follow OpenUSD behaviors left out on purpose:
+  instance proxies that depend on which instance became the prototype, and opinions brought by
+  arcs that are refused. Six have no explanation: the strength order around `specializes`
+  (`/L/C` before the class that leads to it), one doubled class under a reference, and one
+  reference added under an inherited class that a variant already reaches.
+- Next: reduce one of the six to a minimal scene for `usd.arcorder.swg`, and read how `Pcp` skips
+  a class already reached.
 - Done when: a stage using each feature renders like `usdview`, or names what it lost.
 - Related: std.prism.006
 
 ### std.prism.195 — Keep more of a scene in a USD export
 
-- Evidence: `Prism.Usd.encode` writes the transforms, morph weights and visibility of a clip, not its
-  light, camera and material channels, and does not say so. The instances of a skinned mesh are read
-  back as separate nodes. A normal scale other than one is reported by the `UsdValidation`
-  rule `NonCompliantScaleValues`.
-- Next: write the light, camera and material channels, or name the ones USD cannot hold.
-- Done when: every channel of a clip is written or named.
+- Evidence: `Prism.Usd.encode` writes every channel of a clip, or refuses the clip and names the
+  channel. It refuses two: the range of a light, which has no USD attribute, and the coordinates of
+  a texture in the `Opacity` slot. That texture is left out of a scene at rest too, without a
+  message. The instances of a skinned mesh are read back as separate nodes. A normal scale other
+  than one is reported by the `UsdValidation` rule `NonCompliantScaleValues`.
+- Next: multiply the opacity texture in the OpenPBR network, or into the alpha of the base color.
+- Done when: a scene with an opacity texture keeps it, still or animated, through a round trip.
 - Related: std.prism.194
 
 ### std.prism.196 — Share one mechanism that collects changed objects for batch work
@@ -1264,6 +1278,16 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   costs a sort, and compare both on that scene and on one that changes sixty-four records.
 - Done when: the measured callers share the set and none is slower, or the measurements reject it.
 - Related: std.prism.025
+
+### std.prism.197 — Compute the tangents of independent primitives together
+
+- Evidence: `Scene.generateTangents` (`scene/geometry/mikktspace.swg`) takes one primitive after
+  another. On a generated FBX file of 300 meshes it is about 260 of the 540 ms the import takes with
+  four threads, now that the meshes themselves are built together.
+- Next: run the primitives through a `Swag.TaskGroup`, keep the cancellation of the import, and
+  report the error of the first primitive in scene order. OBJ and FBX share the function.
+- Done when: a scene has the same tangents with one thread and with several, and the time of the
+  file above falls.
 
 ## Previous entry identifiers
 

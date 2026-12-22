@@ -251,3 +251,152 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
     discard catch alpha.encodeToBytes("alpha.hdr") into issue
     Swag.require(issue.value() is UnsupportedFormatError)
 }
+
+// Rows encoded on several workers give the bytes and the first failure of one worker.
+#test
+{
+    let workers = Swag.workerCount()
+    defer Swag.setWorkerCount(workers)
+
+    var state = 5_u32
+    for format in [PixelFormat.RGBF32, .GrayF32]
+    {
+        for width in [7, 129, 1021]
+        {
+            var image    = Image.create(width, width == 7 ? 40_000 : 701, format)
+            let samples  = cast([*] f32, image.pixels.storage())
+            let count    = image.pixels.count / 4
+            let channels = format == .GrayF32 ? 1_u64 : 3_u64
+            var held: f32
+            for i in count
+            {
+                state = state * #wrap 1_664_525_u32 + #wrap 1_013_904_223_u32
+                if state >> 30 == 0
+                {
+                    // Keep each value for a while to mix runs with literals.
+                    held = cast(f32, (state >> 8) & 1023) / cast(f32, 1 + ((state >> 18) & 255))
+                }
+
+                samples[i] = held
+            }
+
+            Swag.setWorkerCount(1)
+            let serial = expect image.encodeToBytes("bands.hdr")
+            Swag.setWorkerCount(4)
+            let joined = expect image.encodeToBytes("bands.hdr")
+            Swag.require(Slice.equals(serial.toSlice(), joined.toSlice()))
+
+            let decoded = expect Image.decode("bands.hdr", joined.toSlice())
+            let values  = cast([*] const f32, decoded.pixels.storage())
+            for i in count / channels
+            {
+                var largest: f32
+                for channel in channels
+                {
+                    largest = Math.max(largest, samples[i * channels + channel])
+                }
+
+                for channel in 3_u64
+                {
+                    let expected = samples[i * channels + (channels == 1 ? 0_u64 : channel)]
+                    Swag.require(Math.abs(values[i * 3 + channel] - expected) <= largest / 128)
+                }
+            }
+
+            // Storage is bottom up, so the invalid sample near the end of the buffer comes first.
+            let kept = samples[count - 2]
+            samples[1]         = -1
+            samples[count - 2] = cast #bit(f32, 0x7FC0_0000_u32)
+            var issue: Swag.Error
+            discard catch image.encodeToBytes("bands.hdr") into issue
+            Swag.require(issue.value() is UnsupportedFormatError)
+            Swag.require(Utf8.indexOf(cast(string, Format.toString("%", issue.value())), "non-finite") != Swag.U64.Max)
+
+            samples[count - 2] = kept
+            discard catch image.encodeToBytes("bands.hdr") into issue
+            Swag.require(Utf8.indexOf(cast(string, Format.toString("%", issue.value())), "negative") != Swag.U64.Max)
+        }
+    }
+}
+
+// Several workers share the planar scanlines of a large image. Flat scanlines always decode in
+// order, so they give the reference. A flat scanline in the middle stops the shared part early.
+#test
+{
+    const Width  = 517_u64
+    const Height = 301_u64
+    const Resolutions: [3] string = ["-Y 301 +X 517\n", "+Y 301 -X 517\n", "+X 301 -Y 517\n"]
+    var flat, planar, mixed: Array!{u8}
+    var damagedAt: u64
+    for y in Height
+    {
+        let flatStart = flat.count
+        for x in Width
+        {
+            flat.add([cast(u8, 3 + (x / 7 + y) % 250), cast(u8, 3 + (x * y) % 250), cast(u8, 3 + (y / 5) % 250), cast(u8, (x + y * 3) & 255)])
+        }
+
+        let planarStart = planar.count
+        planar.add([2_u8, 2, cast(u8, Width >> 8), cast(u8, Width & 255)])
+        for channel in 4_u64
+        {
+            var x: u64
+            while x < Width
+            {
+                // Runs and literals alternate, with lengths that change between scanlines.
+                let first = flat[flatStart + x * 4 + channel]
+                var run   = 1_u64
+                while x + run < Width and run < 127 and flat[flatStart + (x + run) * 4 + channel] == first
+                {
+                    run += 1
+                }
+
+                if run > 2
+                {
+                    planar.add([cast(u8, 128 + run), first])
+                    x += run
+                    continue
+                }
+
+                let count = Math.min(Width - x, 1 + (y + x) % 128)
+                planar.add(cast(u8, count))
+                for i in count
+                {
+                    planar.add(flat[flatStart + (x + i) * 4 + channel])
+                }
+
+                x += count
+            }
+        }
+
+        if y == Height / 2
+        {
+            damagedAt = planarStart
+            mixed.add(flat.toSlice()[flatStart to])
+        }
+        else
+        {
+            mixed.add(planar.toSlice()[planarStart to])
+        }
+    }
+
+    for resolution in Resolutions
+    {
+        let expected = expect Image.decode("flat.hdr", imageBytes(Header, flat.toSlice(), resolution).toSlice())
+        for data in [ref planar, ref mixed]
+        {
+            let actual = expect Image.decode("planar.hdr", imageBytes(Header, data.toSlice(), resolution).toSlice())
+            Swag.require(actual.width == expected.width and actual.height == expected.height)
+            Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()))
+        }
+
+        // The first damaged scanline decides the error.
+        var damaged = planar
+        damaged[damagedAt + 3] += 1
+        var errorOutcome: Swag.Error
+        catch { discard try Image.decode("damaged.hdr", imageBytes(Header, damaged.toSlice()[until damaged.count - 100], resolution).toSlice()) } into errorOutcome
+        Swag.require(errorOutcome.value() is InvalidFormatError)
+        let failure = expect cast(*const InvalidFormatError, unwrap errorOutcome.value())
+        Swag.require(failure.message == "Radiance scanline width differs from its resolution")
+    }
+}

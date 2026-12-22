@@ -1068,12 +1068,6 @@ bool SymbolStruct::typeRequiresExplicitInitialization(Sema& sema, TypeRef typeRe
     return implicitDefaultKindRequiresInit(classifyTypeImplicitDefault(sema, typeRef));
 }
 
-bool SymbolStruct::typeHasCompleteImplicitDefault(Sema& sema, TypeRef typeRef)
-{
-    const ImplicitDefaultKind kind = classifyTypeImplicitDefault(sema, typeRef);
-    return !implicitDefaultKindRequiresInit(kind);
-}
-
 Result SymbolStruct::waitTypeImplicitDefaultReady(Sema& sema, const TypeRef typeRef, const AstNodeRef waitNodeRef)
 {
     WalkPath<TypeRef> visited;
@@ -1143,12 +1137,6 @@ const SymbolImpl* SymbolStruct::findInterfaceImpl(IdentifierRef interfaceIdRef) 
     }
 
     return nullptr;
-}
-
-bool SymbolStruct::implementsInterface(const SymbolInterface& itf) const
-{
-    SWC_ASSERT(isSemaCompleted());
-    return findInterfaceImpl(itf.idRef()) != nullptr;
 }
 
 bool SymbolStruct::implementsInterfaceOrUsingFields(Sema& sema, const SymbolInterface& itf) const

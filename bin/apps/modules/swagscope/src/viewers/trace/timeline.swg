@@ -3,6 +3,9 @@
 
 using Core, Gui, Pixel
 
+// The unit the trace lays its rows, labels and grips out by.
+const TraceSpacing = 4.0
+
 private struct EventPaintColors
 {
     tints, hoverTints, inks, hoverInks: [NameColorCount] Color
@@ -276,7 +279,7 @@ impl Timeline
 
     private mtd measurementEdge(plot: Math.Rectangle, position: Math.Point)->MeasureEdge
     {
-        let gap = .themeMetrics().action_Gap
+        let gap = TraceSpacing
         if not .measurement.hasDuration() or position.y < plot.y - 2 * gap
         {
             return .None
@@ -361,7 +364,7 @@ impl Timeline
         let time  = .timeAt(plot, position.x)
         if track.role == .Counter
         {
-            return .counterHit(row.track, time, .span / plot.width * (2 * .themeMetrics().action_Gap))
+            return .counterHit(row.track, time, .span / plot.width * (2 * TraceSpacing))
         }
 
         let pad     = .span / plot.width * 2
@@ -385,7 +388,7 @@ impl Timeline
                event.flowNode >= .document.flows.nodes.count
             {
                 let center = .markerCenter(row, y, at)
-                inside = Math.abs(position.y - center) <= 2 * .themeMetrics().action_Gap
+                inside = Math.abs(position.y - center) <= 2 * TraceSpacing
             }
 
             if not inside or event.end < time - pad
@@ -561,7 +564,7 @@ impl Timeline
         }
 
         let delta = position - .dragPoint
-        .moved = .moved or Math.abs(delta.x) + Math.abs(delta.y) >= .themeMetrics().action_Gap
+        .moved = .moved or Math.abs(delta.x) + Math.abs(delta.y) >= TraceSpacing
         switch .drag
         {
         case .Scrollbar where plot.height > 0:
@@ -695,7 +698,7 @@ impl Timeline
 
     mtd eventHeight()->f32 => Math.ceil(Math.max(.themeMetrics().keycap_Height, .monoFont.height))
 
-    mtd eventGap()->f32 => Math.ceil(.themeMetrics().action_Gap * 0.5)
+    mtd eventGap()->f32 => Math.ceil(TraceSpacing * 0.5)
 
     mtd eventBand(row: DisplayRow, y: f32)->{top, height: f32}
     {
@@ -716,7 +719,7 @@ impl Timeline
         let box    = .clientRect()
         let colors = .themeColors()
         let size   = .themeMetrics()
-        let gap    = size.action_Gap
+        let gap    = TraceSpacing
         let left   = box.x + size.inspector_LabelGap
         let top    = box.y + 2 * gap
         let y      = plot.y - .monoFont.height - 2 * gap
@@ -834,7 +837,7 @@ impl Timeline
             return {Math.Rectangle{}, String{}}
         }
 
-        let gap   = .themeMetrics().action_Gap
+        let gap   = TraceSpacing
         let label = Painter.elideString(measurementText(measure), .monoFont, Math.max(0, plot.width - 2 * gap))
         let width = Math.min(plot.width, Painter.measureString(label, .monoFont).width + 2 * gap)
         return {.measurementBounds(plot, measure, width, .monoFont.height + gap), label}
@@ -849,7 +852,7 @@ impl Timeline
             if visible
             {
                 let size    = .themeMetrics()
-                let gap     = size.action_Gap
+                let gap     = TraceSpacing
                 let icon    = .theme().icon(.Histogram, themeRowIconSize(size))
                 let padding = icon.sizeX + 5 * gap
                 let full    = Format.toString("%  ·  %", measurementText(.measurement), texts().ui_Analyze)
@@ -902,7 +905,7 @@ impl Timeline
         }
 
         let arc  = .themeColors().arc
-        let gap  = .themeMetrics().action_Gap
+        let gap  = TraceSpacing
         let grip = Math.min(gap, box.width)
         if let button = .analyzeButton where button.isLocallyVisible()
         {
@@ -950,7 +953,7 @@ impl Timeline
             if row.row == NoIndex
             {
                 let icon  = .theme().icon(.groups[.tracks[row.track].group].collapsed ? .ChevronRight : .ChevronDown, size.chevron_Size)
-                let inset = .thumbnail ? 0 : size.menuPopup_IconSize + size.action_Gap
+                let inset = .thumbnail ? 0 : size.menuPopup_IconSize + TraceSpacing
                 let title = Painter.elideString(track.group, .monoFont, Math.max(0, room - inset))
                 painter.fillRect({box.x, y, box.width, height}, colors.surface)
                 if not .thumbnail
@@ -1117,7 +1120,7 @@ impl Timeline
     {
         let size  = .themeMetrics()
         let scale = .deviceScale()
-        let inset = size.action_Gap
+        let inset = TraceSpacing
         let x     = box.x + inset
         let y     = box.y + (box.height - .monoFont.height) * 0.5
         var room  = box.width - 2 * inset
@@ -1149,7 +1152,7 @@ impl Timeline
         let indexes  = ref track.rows[row.row].events
         let end      = .start + .span
         let pixel    = .span / plot.width
-        let inset    = size.action_Gap
+        let inset    = TraceSpacing
         let band     = .eventBand(row, y)
         let radius   = size.corner_Chip
         let priority = [.paintPriority(row, .selection), .paintPriority(row, .hovered), .paintPriority(row, linked)]

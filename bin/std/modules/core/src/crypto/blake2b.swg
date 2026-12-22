@@ -10,11 +10,6 @@ public const Blake2bMaxDigestSize = 64
 // Largest key BLAKE2b accepts in keyed mode, in bytes.
 public const Blake2bMaxKeySize = 64
 
-// Initialization vector, identical to the SHA-512 one.
-private const Iv: [8] u64 = [
-    0x6A09E667F3BCC908, 0xBB67AE8584CAA73B, 0x3C6EF372FE94F82B, 0xA54FF53A5F1D36F1,
-    0x510E527FADE682D1, 0x9B05688C2B3E6C1F, 0x1F83D9ABFB41BD6B, 0x5BE0CD19137E2179]
-
 // Message-word schedule, twelve rounds of sixteen indices, stored flat.
 private const Sigma: [192] u8 = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
@@ -248,7 +243,7 @@ public impl Blake2b
         }
 
         .clear()
-        .state      = Iv
+        .state      = Sha512InitialState
         .digestSize = digestSize
         .state[0]   ^= 0x0101_0000 ^ (keySize << 8) ^ digestSize
     }
@@ -256,6 +251,7 @@ public impl Blake2b
     // Includes `data` in the running digest.
     mtd update(data: [..] const u8)
     {
+        Swag.assert(.digestSize != 0, "BLAKE2b needs an initialized sequence")
         var offset = 0_u64
         while offset < data.count
         {
@@ -297,33 +293,7 @@ public impl Blake2b
             fail Errors.BadParameterError{"BLAKE2b needs a destination of the declared digest length"}
         }
 
-        // A sequence ending on a block boundary leaves the buffer full: the final compression
-        // takes it as it is, and there is no element at `bufferCount` to address.
-        Swag.memset(.buffer.buffer + .bufferCount, 0, Blake2bBlockSize - .bufferCount)
-        .compress(.buffer.buffer, .bufferCount, true)
-        .writeDigest(destination)
-    }
-
-    #[Swag.Inline]
-    private mtd writeDigest(destination: [..] u8)
-    {
-        #static if BIG_ENDIAN
-        {
-            var words: [8] u64
-            for index in 8
-            {
-                words[index] = Math.nativeToLittleEndian(.state[index])
-            }
-
-            Swag.memcpy(destination.buffer, ref words[0], .digestSize)
-            Crypto.secureClear(words)
-        }
-        else
-        {
-            Swag.memcpy(destination.buffer, ref .state[0], .digestSize)
-        }
-
-        .clear()
+        finishBlake2(me, destination)
     }
 
     // Clears all state held by this value.
@@ -335,7 +305,7 @@ public impl Blake2b
         }
 
         // Every field is zero-initialized and the state contains no owned resources.
-        Crypto.secureClear(Swag.makeSlice(me, 1))
+        Crypto.secureClear(me)
     }
 
     // Clears state when this value leaves scope.
@@ -350,14 +320,7 @@ public impl Blake2b
     func compute(data: [..] const u8, destination: [..] u8) fail
     {
         var hash = try Blake2b.create(destination.count)
-        if data.count <= Blake2bBlockSize
-        {
-            hash.computeFinalBlock(data, destination)
-            return
-        }
-
-        hash.update(data)
-        try hash.finalize(destination)
+        computeBlake2(ref hash, data, destination)
     }
 
     // Computes a keyed BLAKE2b digest of `data` in one operation.
@@ -366,51 +329,10 @@ public impl Blake2b
     func computeKeyed(key, data: [..] const u8, destination: [..] u8) fail
     {
         var hash = try Blake2b.createKeyed(key, destination.count)
-        if data.count <= Blake2bBlockSize
-        {
-            hash.computeFinalBlock(data, destination)
-            return
-        }
-
-        hash.update(data)
-        try hash.finalize(destination)
+        computeBlake2(ref hash, data, destination)
     }
 
-    #[Swag.Inline]
-    private mtd computeFinalBlock(data: [..] const u8, destination: [..] u8)
-    {
-        // A pending key block needs its own compression before a nonempty message.
-        if .bufferCount
-        {
-            if not data.count
-            {
-                .compress(.buffer.buffer, .bufferCount, true)
-                .writeDigest(destination)
-                return
-            }
-
-            .compress(.buffer.buffer, .bufferCount, false)
-        }
-
-        if data.count == Blake2bBlockSize
-        {
-            .compress(data.buffer, data.count, true)
-        }
-        else
-        {
-            if data.count
-            {
-                Swag.memcpy(.buffer.buffer, data.buffer, data.count)
-            }
-
-            Swag.memset(.buffer.buffer + data.count, 0, Blake2bBlockSize - data.count)
-            .compress(.buffer.buffer, data.count, true)
-        }
-
-        .writeDigest(destination)
-    }
-
-    private mtd compress(input: [*] const u8, count: u64, last: bool)
+    internal mtd compress(input: [*] const u8, count: u64, last: bool)
     {
         let words = cast([*] const u64, input)
         #static if BIG_ENDIAN
@@ -444,8 +366,8 @@ public impl Blake2b
         var work     = [
             loadBlake2bRow(.state.buffer),
             loadBlake2bRow(.state.buffer + 4),
-            loadBlake2bRow(Iv.buffer),
-            loadBlake2bRow(Iv.buffer + 4) ^ flags]
+            loadBlake2bRow(Sha512InitialState.buffer),
+            loadBlake2bRow(Sha512InitialState.buffer + 4) ^ flags]
 
         blake2bRounds(m, ref work)
         storeBlake2bRow(.state.buffer, loadBlake2bRow(.state.buffer) ^ work[0] ^ work[2])

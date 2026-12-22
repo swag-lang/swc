@@ -368,6 +368,27 @@ impl Loader
     // held become invalid.
     mtd opDrop()
     {
+        .stop()
+        for entry in .entries
+        {
+            .staging.give(entry.staged)
+            if let released = entry.releaseDestination
+            {
+                released()
+            }
+
+            Memory.delete(entry)
+        }
+    }
+
+    // Stops admission, waits for every read and decode in flight, and ends the threads of the
+    // loader. Only its destruction can follow.
+    //
+    // Destroying storage while a worker borrows a part of it breaks the stability of value
+    // arguments, and the check precedes `opDrop`. The owner of a loader that may be busy therefore
+    // stops it before destroying or replacing it.
+    internal mtd stop()
+    {
         scope
         {
             .mutex.lock()
@@ -403,6 +424,7 @@ impl Loader
                 dispatcher.decoders[index].close()
             }
 
+            .dispatcher = null
             Memory.delete(dispatcher)
         }
 
@@ -411,17 +433,6 @@ impl Loader
         for entry in .entries
         {
             entry.work.wait()
-        }
-
-        for entry in .entries
-        {
-            .staging.give(entry.staged)
-            if let released = entry.releaseDestination
-            {
-                released()
-            }
-
-            Memory.delete(entry)
         }
     }
 

@@ -104,6 +104,32 @@ func constantTimeEqual(left, right: [..] const u8)->bool
     return Math.Simd.allTrue(difference == zero)
 }
 
+// Overwrites every byte of `value` with zero, whatever its type.
+//
+// Unlike a plain assignment, the write is kept even when `value` is never read again.
+#[Swag.Inline]
+func secureClear!{T}(value: *T)
+{
+    secureClear(Swag.makeSlice(value, 1))
+}
+
+internal func buffersOverlap(input: [..] const u8, output: [..] u8)->bool
+{
+    if not input.count or not output.count
+    {
+        return false
+    }
+
+    let source      = cast(u64, input.buffer)
+    let destination = cast(u64, output.buffer)
+    return source <= destination ? destination - source < input.count : source - destination < output.count
+}
+
+internal func partiallyOverlap(input: [..] const u8, output: [..] u8)->bool
+{
+    return buffersOverlap(input, output) and input.buffer != output.buffer
+}
+
 // Fills `buffer` completely from the operating system cryptographic random-number source.
 func randomBytes(buffer: [..] u8) fail
 {

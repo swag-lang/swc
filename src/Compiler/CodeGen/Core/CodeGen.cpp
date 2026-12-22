@@ -3,6 +3,7 @@
 #include "Backend/ABI/CallConv.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroInstrInfo.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroReg.h"
 #include "Compiler/CodeGen/Core/CodeGenCallHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenFunctionHelpers.h"
@@ -86,11 +87,6 @@ namespace
         }
 
         return nullptr;
-    }
-
-    bool isTemporaryDropBlock(const AstNodeId id)
-    {
-        return id == AstNodeId::FunctionBody || id == AstNodeId::EmbeddedBlock || id == AstNodeId::TopLevelBlock || id == AstNodeId::SwitchCaseBody;
     }
 
     bool isTemporaryDropEvaluationBoundary(const AstNode& parent, const AstNodeRef childRef)
@@ -265,6 +261,13 @@ namespace
             return TypeRef::invalid();
 
         return codeGen.typeMgr().unwrapAlias(codeGen.ctx(), typeRef);
+    }
+
+    uint64_t lifecycleElementSize(CodeGen& codeGen, const TypeRef normalizedTypeRef)
+    {
+        const uint64_t sizeOf = codeGen.typeMgr().get(normalizedTypeRef).sizeOf(codeGen.ctx());
+        SWC_ASSERT(sizeOf > 0 && sizeOf <= std::numeric_limits<uint32_t>::max());
+        return sizeOf;
     }
 
     void mergeNodeLoweringMetadata(CodeGenNodePayload& dst, const CodeGenLoweringPayload& src)
@@ -1187,6 +1190,31 @@ CodeGenNodePayload& CodeGen::setPayloadAddressReg(AstNodeRef nodeRef, const Micr
     return nodePayload;
 }
 
+MicroReg CodeGen::valueReg(const CodeGenNodePayload& payload, const MicroOpBits bits)
+{
+    return payload.isAddress() ? copyValueReg(payload, bits) : payload.reg;
+}
+
+MicroReg CodeGen::valueReg(const CodeGenNodePayload& payload, const TypeRef typeRef, const TypeInfo& typeInfo, const MicroOpBits bits)
+{
+    if (!payload.isAddress())
+        return payload.reg;
+
+    const MicroReg resultReg = nextVirtualRegisterForType(typeRef, typeInfo);
+    builder().emitLoadRegMem(resultReg, payload.reg, 0, bits);
+    return resultReg;
+}
+
+MicroReg CodeGen::copyValueReg(const CodeGenNodePayload& payload, const MicroOpBits bits)
+{
+    const MicroReg resultReg = nextVirtualIntRegister();
+    if (payload.isAddress())
+        builder().emitLoadRegMem(resultReg, payload.reg, 0, bits);
+    else
+        builder().emitLoadRegReg(resultReg, payload.reg, bits);
+    return resultReg;
+}
+
 MicroReg CodeGen::offsetAddressReg(const MicroReg baseReg, const uint32_t offset, const bool forbidBaseReg)
 {
     SWC_ASSERT(baseReg.isValid());
@@ -1221,9 +1249,7 @@ MicroReg CodeGen::vectorZeroRegister()
         return vectorZeroReg_;
     }
 
-    std::array<MicroInstrOperand, 2> clearOps;
-    clearOps[0].reg              = vectorZeroReg_;
-    clearOps[1].opBits           = MicroOpBits::B128;
+    const auto          clearOps = MicroOperands::reg(vectorZeroReg_, MicroOpBits::B128);
     const MicroInstrRef clearRef = instrs.insertSyntheticBefore(builder().operands(), beforeRef, MicroInstrOpcode::ClearReg, clearOps);
     builder().inheritSourceWarningPolicy(clearRef, beforeRef);
     return vectorZeroReg_;
@@ -1322,9 +1348,23 @@ Result CodeGen::emitLifecycleAction(const SymbolFunction& calledFunction, const 
 
 Result CodeGen::emitLifecycle(const TypeRef typeRef, const LifecycleKind lifecycleKind, const MicroReg addressReg)
 {
-    if (hasLifecycle(typeRef, lifecycleKind))
-        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(*this, addressReg, typeMgr().get(typeRef).sizeOf(ctx()), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Lifecycle)));
+    if (!hasLifecycle(typeRef, lifecycleKind))
+        return emitLifecycleRec(*this, typeRef, lifecycleKind, addressReg);
 
+    // An 'opDrop' may stop the threads still working in the value, which end their own borrows of
+    // its fields. The storage dies only when it returns, so that is when no borrow may remain. The
+    // writes it makes meanwhile carry their own checks.
+    const uint64_t sizeInBytes = typeMgr().get(typeRef).sizeOf(ctx());
+    const uint8_t  writeClass  = MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Lifecycle);
+    if (lifecycleKind == LifecycleKind::Drop)
+    {
+        const MicroReg stableAddressReg = nextVirtualIntRegister();
+        builder().emitLoadRegReg(stableAddressReg, addressReg, MicroOpBits::B64);
+        SWC_RESULT(emitLifecycleRec(*this, typeRef, lifecycleKind, addressReg));
+        return CodeGenSafety::emitValueBorrowWrite(*this, stableAddressReg, sizeInBytes, writeClass);
+    }
+
+    SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(*this, addressReg, sizeInBytes, writeClass));
     return emitLifecycleRec(*this, typeRef, lifecycleKind, addressReg);
 }
 
@@ -1472,7 +1512,7 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
         if (isTemporaryDropEvaluationBoundary(parent, flushRootRef))
             break;
 
-        if (isTemporaryDropBlock(parent.id()))
+        if (isStatementBlock(parent.id()))
             break;
 
         flushRootRef = parentRef;
@@ -1634,10 +1674,7 @@ Result CodeGen::emitLifecycle(const TypeRef typeRef, const LifecycleKind lifecyc
     if (normalizedTypeRef.isInvalid())
         return Result::Continue;
 
-    auto&           mutableCtx = const_cast<TaskContext&>(ctx());
-    const TypeInfo& typeInfo   = typeMgr().get(normalizedTypeRef);
-    const uint64_t  sizeOf     = typeInfo.sizeOf(mutableCtx);
-    SWC_ASSERT(sizeOf > 0 && sizeOf <= std::numeric_limits<uint32_t>::max());
+    const uint64_t sizeOf = lifecycleElementSize(*this, normalizedTypeRef);
 
     const MicroReg cursorReg = nextVirtualIntRegister();
     builder().emitLoadRegReg(cursorReg, addressReg, MicroOpBits::B64);
@@ -1658,10 +1695,7 @@ Result CodeGen::emitLifecycle(const TypeRef typeRef, const LifecycleKind lifecyc
     if (normalizedTypeRef.isInvalid())
         return Result::Continue;
 
-    auto&           mutableCtx = const_cast<TaskContext&>(ctx());
-    const TypeInfo& typeInfo   = typeMgr().get(normalizedTypeRef);
-    const uint64_t  sizeOf     = typeInfo.sizeOf(mutableCtx);
-    SWC_ASSERT(sizeOf > 0 && sizeOf <= std::numeric_limits<uint32_t>::max());
+    const uint64_t sizeOf = lifecycleElementSize(*this, normalizedTypeRef);
 
     const CodeGenMemoryHelpers::ElementLoop loop = CodeGenMemoryHelpers::beginElementLoop(*this, addressReg, countReg);
     SWC_RESULT(emitLifecycle(normalizedTypeRef, lifecycleKind, loop.cursorReg));
@@ -2207,7 +2241,7 @@ Result CodeGen::emitDeferredActionsDownTo(size_t stopScopeIndex)
     return emitDeferredActionsFrom(deferScopes_.size() - 1, deferScopes_.back().actions.size(), stopScopeIndex, true);
 }
 
-Result CodeGen::emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::* ownerField, AstNodeRef ownerRef)
+Result CodeGen::emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::*ownerField, AstNodeRef ownerRef)
 {
     if (!hasDeferredStatements_)
         return Result::Continue;

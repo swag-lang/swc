@@ -32,10 +32,10 @@ struct ProbeDebug
 
 impl ProbeDebug
 {
-    private const CommonSource   = #include("shaders/probedebug.glsl")
-    private const ProbesSource   = #include("shaders/probes.glsl")
-    private const VertexSource   = #include("shaders/probedebug.vert")
-    private const FragmentSource = #include("shaders/probedebug.frag")
+    private const CommonSource   = #run shaderText(#include("shaders/probedebug.glsl"))
+    private const ProbesSource   = #run shaderText(#include("shaders/probes.glsl"))
+    private const VertexSource   = #run shaderText(#include("shaders/probedebug.vert"))
+    private const FragmentSource = #run shaderText(#include("shaders/probedebug.frag"))
 
     // Vertices of a probe's sphere: ProbeDebugVertices of `shaders/probedebug.glsl`.
     const SphereVertices = 8_u32 * 6 * 6
@@ -72,11 +72,11 @@ impl ProbeDebug
         if not .pipeline.isValid()
         {
             var vertex = String.from("#version 450\n")
-            vertex += cast(string, CommonSource)
-            vertex += cast(string, ProbesSource)
+            vertex += CommonSource
+            vertex += ProbesSource
             var fragment = vertex
-            vertex    += cast(string, VertexSource)
-            fragment  += cast(string, FragmentSource)
+            vertex    += VertexSource
+            fragment  += FragmentSource
             .pipeline = try device.createPipeline({shaders: {vertex, fragment, name: "probedebug.frag"}, cullMode: .None, pushConstantBytes: cast(u32, #sizeof(ProbeDebugConstants))})
         }
 

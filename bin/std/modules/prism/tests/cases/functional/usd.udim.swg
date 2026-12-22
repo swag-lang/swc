@@ -369,3 +369,36 @@ func areaOf(primitive: *const Primitive)->f32
         Swag.require(cuts >= 4)
     }
 }
+
+// Every tile follows the animated inputs of its material. Coordinates that would leave their tile
+// stay, and are named.
+#test
+{
+    const Quad = """
+        def Mesh "Quad"
+        {
+            rel material:binding = </Look>
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0, 1, 2, 3]
+            point3f[] points = [(0, 0, 0), (2, 0, 0), (2, 1, 0), (0, 1, 0)]
+            texCoord2f[] primvars:st = [(0, 0), (2, 0), (2, 1), (0, 1)] ( interpolation = "vertex" )
+        }
+        """
+    var look = String.from(TiledLook)
+    look.replace("float4 inputs:fallback = (0.25, 0.5, 0.75, 1)", "float4 inputs:scale.timeSamples = { 0: (1, 1, 1, 1), 24: (0, 1, 1, 1) }")
+    let scene = expect tiledScene(Quad, [1001, 1002], look.toString())
+    Swag.require(scene.materials.count == 2 and scene.ignoredExtensions.isEmpty() and scene.animations.count == 1)
+    let clip = ref scene.animations[0]
+    Swag.require(clip.channels.count == 2)
+    for channel, index in clip.channels
+    {
+        Swag.require(channel.target == index and channel.path == .BaseColor)
+        Swag.require(tileNumber(ref scene, channel.target) != 0)
+    }
+
+    look = String.from(TiledLook)
+    look.replace("float2 inputs:translation = (0, 0)", "float2 inputs:translation.timeSamples = { 0: (0, 0), 24: (1, 0) }")
+    let slid = expect tiledScene(Quad, [1001, 1002], look.toString())
+    Swag.require(slid.animations.isEmpty() and slid.ignoredExtensions.count == 1)
+    Swag.require(slid.ignoredExtensions[0] == "USD animated coordinates of texture tiles")
+}

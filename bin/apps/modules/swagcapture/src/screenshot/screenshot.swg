@@ -259,6 +259,9 @@ func performScreenCapture(main: *MainWnd)->{ img: Image, sf: maybe *Surface, tar
         .main        = main
         .cursor      = Cursor.from(CursorShape.Cross)
         .focusPolicy = .Click
+
+        // It covers every monitor and shows no focus: gaining it must not paint them again.
+        .wndFlags |= .NoFocusPaint
         .setPosition(0, 0, sf.size().x, sf.size().y)
     }
 

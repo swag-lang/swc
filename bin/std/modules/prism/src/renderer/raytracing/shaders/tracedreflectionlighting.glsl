@@ -5,7 +5,7 @@ void accumulateReflectedLight(TraceSurface s, vec3 wo, TraceLightSample light, i
         return;
 
     vec3 origin = traceOffset(s.position, s.geometric, light.direction);
-    float reach = light.distance * (1.0 - 1e-3);
+    float reach = traceLightSegment(s.position, origin, light);
 #ifdef TRACE_GLASS_REFLECTION
     result += value * traceGlassLightVisibility(origin, light.direction, reach);
 #else

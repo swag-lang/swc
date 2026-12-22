@@ -38,7 +38,7 @@ internal func mountPrivacyPathNative(path: string)->String
 internal func mountPrivacyProtectedRootNative(path: string)->String
 {
     const Prefix = #raw "\\?\UNC\swagvault\"
-    if path.count <= Prefix.count or not Path.equals(path[until Prefix.count], Prefix)
+    if path.count == Prefix.count or not Path.startsWith(path, Prefix)
     {
         return {}
     }

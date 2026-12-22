@@ -54,32 +54,22 @@ private func aesCcmMacAppend(aes: *Aes, state: *[AesBlockSize] u8, block: *[AesB
 
 private func aesCcmWriteAdLength(length: u64, header: *[10] u8)->u64
 {
+    let bytes = (deref header).buffer
     if length < 0xFF00
     {
-        (deref header)[0] = Math.byteAt(cast(u32, length), 1)
-        (deref header)[1] = Math.byteAt(cast(u32, length), 0)
+        Math.writeBigEndian!{u16}(bytes, cast(u16, length))
         return 2
     }
 
     if length <= Swag.U32.Max
     {
-        (deref header)[0] = 0xFF
-        (deref header)[1] = 0xFE
-        for index in 4
-        {
-            (deref header)[2 + index] = Math.byteAt(cast(u32, length), 3 - index)
-        }
-
+        Math.writeBigEndian!{u16}(bytes, 0xFFFE)
+        Math.writeBigEndian!{u32}(bytes + 2, cast(u32, length))
         return 6
     }
 
-    (deref header)[0] = 0xFF
-    (deref header)[1] = 0xFF
-    for index in 8
-    {
-        (deref header)[2 + index] = cast(u8, (length >> cast(u32, (7 - index) * 8)) & 0xFF)
-    }
-
+    Math.writeBigEndian!{u16}(bytes, 0xFFFF)
+    Math.writeBigEndian!{u64}(bytes + 2, length)
     return 10
 }
 

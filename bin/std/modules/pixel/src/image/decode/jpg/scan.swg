@@ -27,20 +27,21 @@ impl Decoder
     mtd decodeProgressiveRow()
     {
         // Every MCU in this row uses the same component layout and quantization tables.
+        let source: *const Decoder = .rowSource orelse me
         var blocks: [MaxBlocksPerMcu] ProgressiveRowBlock
-        var blockCount      = 0
-        let singleComponent = .compsInScan == 1
+        var blockCount             = 0
+        let singleComponent        = .compsInScan == 1
         for componentNum in .compsInScan
         {
             let component  = .compList[componentNum]
             let horizontal = singleComponent ? 1 : .compSampH[component]
             let vertical   = singleComponent ? 1 : .compSampV[component]
-            let weights    = .quant[.compQuant[component]].storage()
+            let weights    = source.quant[.compQuant[component]].storage()
             let blockY     = .blockMcuY[component]
             .blockMcuY[component] += vertical
             for y in vertical
             {
-                let coefficients = coeffBufGetp(.coefficients[component], 0, blockY + y)
+                let coefficients = coeffBufGetp(source.coefficients[component], 0, blockY + y)
                 for x in horizontal
                 {
                     blocks[blockCount] = {coefficients + 64 * x, weights, cast(u64, horizontal) * 64}
@@ -237,10 +238,10 @@ impl Decoder
                     s = extendSign(.readLocalEntropyBits(ref bits, ref count, s), s)
                 }
 
-                s += deref previousDc
+                s += #wrap deref previousDc
                 deref previousDc = s
 
-                p[0] = cast(s16, (s * q[0]))
+                p[0] = cast #wrap(s16, s * #wrap q[0])
                 let ph     = unwrap block.ac
                 let lookup = ph.baselineAc.storage()
 
@@ -298,7 +299,7 @@ impl Decoder
 
                     #static if Factor != 8
                     {
-                        let value = cast(s16, (amplitude * q[k]))
+                        let value = cast #wrap(s16, amplitude * q[k])
                         p[ZigzagToTransposed[k]] = value
                         ac |= value
                     }
@@ -372,7 +373,14 @@ impl Decoder
             if .progressiveFlag
             {
                 try checkDecodeCancellation()
-                .decodeProgressiveRow()
+                if let lanes = .rowLanes
+                {
+                    .renderLaneRow(lanes, unwrap .rowSource)
+                }
+                else
+                {
+                    .decodeProgressiveRow()
+                }
             }
             else
             {

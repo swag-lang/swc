@@ -11,7 +11,6 @@ struct MachineCode;
 struct DebugInfoTypedRecord
 {
     Utf8    name;
-    Utf8    linkageName;
     TypeRef typeRef = TypeRef::invalid();
     bool    isConst = false;
 };

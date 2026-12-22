@@ -36,8 +36,8 @@ namespace ViewerCommands
     const SameKind          = "scope.sameKind"
     const ClearHistory      = "scope.clearHistory"
     const ViewerRecent      = "scope.viewer.recent.show"
-    const OpenViewerRecent  = "scope.viewer.recent.open"
-    const ClearViewerRecent = "scope.viewer.recent.clear"
+    const OpenViewerRecent  = "scope.viewer.recent.reopen"
+    const ClearViewerRecent = "scope.viewer.recent.clearRecent"
     const KeepViewerRecent  = "scope.viewer.recent.keep"
     const Find              = "scope.find"
     const GoToLine          = "scope.goToLine"
@@ -1024,6 +1024,8 @@ impl ViewerWindow
         let limit = alone ? LensFilesAlone : LensFilesBeside
         if alone and not results.query.isEmpty() and not results.collectingCommands and not results.collectingShortcuts
         {
+            // The folders read lately answer at once, before the index reports its matches.
+            .addFolderHistorySection(results, limit)
             let denied = me.workspace and me.workspace.canRestartForNtfs() ? deniedFileIndexVolume() : String{}
             .describeIndexedFiles(results, denied)
             return
@@ -1040,6 +1042,16 @@ impl ViewerWindow
         }
 
         .addFileSection(results, texts.lens_InFolder, .siblings.toSlice(), limit, remember: false)
+        .addFolderHistorySection(results, limit)
+    }
+
+    // Offers the folders read lately whose name matches, each returning to the last file read in it.
+    private mtd addFolderHistorySection(results: *Lens.Results, limit: u64)
+    {
+        if not .acceptsViewCommands()
+        {
+            return
+        }
 
         var section: maybe *Lens.Section
         for one in .folderHistory
@@ -1059,7 +1071,7 @@ impl ViewerWindow
 
             if not section
             {
-                section = results.addSection(texts.ui_FolderHistory)
+                section = results.addSection(appStrings().ui_FolderHistory)
             }
 
             with let entry = section.addEntry(name, #move found)
@@ -1425,6 +1437,7 @@ impl ViewerWindow
 
         case ViewerCommands.OpenViewerRecent:
             name = texts.cmd_OpenViewerRecent
+            icon = .commandGlyph(.History)
             evt.argumentHelp = texts.help_OpenViewerRecentArgument
             evt.argumentRequired = true
             hidden = .recentViewerKey().count == 0
@@ -1438,6 +1451,7 @@ impl ViewerWindow
 
         case ViewerCommands.KeepViewerRecent:
             name = texts.cmd_KeepViewerRecent
+            icon = .commandGlyph(.Save)
             hidden = .recentViewerKey().count == 0
             disabled = .recentViewerPrivate()
             evt.argumentHelp = texts.help_KeepViewerRecentArgument

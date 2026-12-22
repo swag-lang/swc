@@ -1943,7 +1943,7 @@ impl Explorer
     {
         if .treeMode
         {
-            .folderTree!.refreshRoots()
+            .folderTree!.refresh()
             return
         }
 

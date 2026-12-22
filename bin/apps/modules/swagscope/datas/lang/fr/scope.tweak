@@ -405,6 +405,7 @@ explore_FolderTree Panneau gauche
 explore_TreeMode Vue en arbre
 explore_FlatMode Vue à plat
 explore_ReadFolderTree Lire l’état du panneau gauche
+explore_FolderUnreadable Illisible. Réessayer ?
 explore_Organization Organiser les vignettes
 explore_ShowTileCaption Légendes des vignettes
 explore_Columns Colonnes

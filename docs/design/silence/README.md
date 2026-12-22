@@ -846,6 +846,13 @@ the screen to its work.
   active Explorer between the Places tree and its flat presentation, keeping the cell in
   the scene. The tree uses the same Places sections as the flat page, including special folders
   and recent folders. Section labels stay in place as folder branches expand or collapse.
+  Only drives and network shares unfold, so a folder has one place in the tree. Pinned, special
+  and recent folders are shortcuts: choosing one opens the folder and selects its own row under
+  its drive. A drive mounted inside another one shows among the drives only. The tree follows
+  the folders and drives that come, go or change name, and keeps its selection, open branches and
+  visible position. When the current folder disappears, the nearest folder above takes the
+  selection. A folder that can't be read says so in one faint row below it, and choosing that row
+  reads the folder again.
   Choosing a folder opens it in the next linked Explorer when there is one, and that Explorer's
   navigation updates the tree selection. The file viewer can stay linked on the right.
 - A vacant cell of a tiled scene invites instead of showing the home: one faint sentence above

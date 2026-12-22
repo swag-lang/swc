@@ -1,0 +1,229 @@
+#global internal
+
+using Core, Gui
+
+// What reports the folders created, deleted and renamed in one place.
+private struct FolderWatch
+{
+    path:    String
+    watcher: Directory.Watcher
+    retryAt: u64      // When a place without a watcher asks for one again.
+    failed:  bool     // Whether the last listing below it failed.
+}
+
+// Reads the folders of one drive and follows their changes on a thread of its own, so a drive
+// that no longer answers holds back only its own branches.
+//
+// The GUI thread fills the request while the operation is idle, and takes the answer once it ends.
+struct ExplorerFolderDisk
+{
+    using operation: Viewer.BackgroundOperation
+    executor:        Swag.Executor
+    root:            String
+    retired:         bool     // The drive left the tree; only its watches remain to close.
+    wholeDrive:      bool     // Whether one watch covers the drive instead of one by branch.
+    retryInterval = RetryInterval
+
+    // The request.
+    open:       Array!{String}     // Paths of the open branches, the ones to watch first.
+    watchCount: u64                // How many of them get a watch.
+    read:       String             // Folder to list, or empty.
+    readRow:    u32                // Row that asked for it.
+
+    // The answer.
+    folders:  Array!{File.FileInfo}     // Subfolders of `read`, in natural order.
+    readable: bool     // Whether `read` could be listed.
+    changed:  Array!{String}            // Open branches whose subfolders may have changed.
+    renamed:  Array!{Directory.Change}
+
+    private watches: ArrayPtr!{FolderWatch}
+}
+
+impl ExplorerFolderDisk
+{
+    // A branch nothing watches is listed again at this pace, which is also how often a refused
+    // watch is asked for again.
+    const RetryInterval = 10_000_u64
+
+    mtd start(owner: *Wnd)
+    {
+        if not .executor.isStarted()
+        {
+            .executor.start("Scope Folders", .Background)
+        }
+
+        let disk = me
+        .submit(func|disk|() { disk.run() }, owner, executor: ref .executor)
+    }
+
+    // Valid while the operation is idle.
+    mtd const isWatching()->bool => not .watches.isEmpty()
+
+    mtd opDrop()
+    {
+        .wait()
+        .executor.close()
+    }
+}
+
+private impl ExplorerFolderDisk
+{
+    mtd run()
+    {
+        .folders.clear()
+        .changed.clear()
+        .renamed.clear()
+
+        // Watching starts before listing, so a change during the listing is reported next time.
+        .updateWatches()
+        if .read.isEmpty()
+        {
+            return
+        }
+
+        let watch   = .watchOf(.wholeDrive ? .root.toString() : .read.toString())
+        let watched = Path.equals(watch.path, .read)
+        .readable = true
+        .folders  = catch Directory.enumerate(.read, {wantFiles: false})
+        {
+            .readable    = false
+            watch.failed = watch.failed or watched
+            return
+        }
+
+        // A folder that can be read again can be watched again, without waiting for the next try.
+        if watched and watch.failed
+        {
+            watch.failed  = false
+            watch.retryAt = 0
+        }
+
+        .folders.sort(func(a, b)->s32 { return Text.compareNames(a.fullName, b.fullName) })
+    }
+
+    mtd updateWatches()
+    {
+        var places: Array!{String}
+        if not .wholeDrive
+        {
+            places = .open
+        }
+        else if not .open.isEmpty()
+        {
+            places.add(.root)
+        }
+
+        for index in reversed(.watches.count) where not holdsPath(places.toSlice(), .watches[index]!.path)
+        {
+            .watches.deleteAt(index)
+        }
+
+        let now = Time.monotonicMilliseconds()
+        for path, index in places
+        {
+            let watch     = .watchOf(deref path)
+            let mayListen = .wholeDrive or index < .watchCount
+            if not mayListen
+            {
+                watch.watcher.close()
+            }
+
+            if watch.watcher.isOpen() and .poll(watch)
+            {
+                continue
+            }
+
+            if now >= watch.retryAt
+            {
+                watch.retryAt = now + .retryInterval
+                if mayListen
+                {
+                    watch.watcher = catch Directory.watch(watch.path, {filter: .DirectoryName, recurse: .wholeDrive}) orelse {}
+                }
+
+                // Nothing reported what happened here until now.
+                .reportBranches(watch)
+            }
+        }
+    }
+
+    mtd watchOf(path: string)->*FolderWatch
+    {
+        for watch in .watches where Path.equals(watch!.path, path)
+        {
+            return watch
+        }
+
+        let watch = .watches.addNew()
+        watch.path = path
+        return watch
+    }
+
+    // Collects the changes already reported. Returns false once the watch lost track of them,
+    // which closes it and lets another one open at once.
+    mtd poll(watch: *FolderWatch)->bool
+    {
+        let batch = catch watch.watcher.next(0) orelse {status: .Cancelled}
+        if batch.status == .Overflow or batch.status == .Cancelled
+        {
+            watch.watcher.close()
+            watch.retryAt = 0
+            return false
+        }
+
+        for ref change in batch.changes
+        {
+            let parent = Path.directoryName(change.path) orelse ""
+            .reportBranch(parent)
+            if change.kind == .Renamed
+            {
+                let source = Path.directoryName(change.oldPath) orelse ""
+                if not Path.equals(source, parent)
+                {
+                    .reportBranch(source)
+                }
+                else if holdsPath(.open.toSlice(), parent)
+                {
+                    .renamed.add(deref change)
+                }
+            }
+        }
+
+        return true
+    }
+
+    mtd reportBranches(watch: *FolderWatch)
+    {
+        if not .wholeDrive
+        {
+            .reportBranch(watch.path)
+            return
+        }
+
+        for path in .open
+        {
+            .reportBranch(deref path)
+        }
+    }
+
+    mtd reportBranch(path: string)
+    {
+        // The listing under way comes after every change reported here.
+        if not Path.equals(path, .read) and
+           holdsPath(.open.toSlice(), path) and
+           not holdsPath(.changed.toSlice(), path)
+        {
+            .changed.add(path)
+        }
+    }
+
+    func holdsPath(paths: [..] const String, path: string)->bool
+    {
+        for one in paths where Path.equals(one.toString(), path)
+        {
+            return true
+        }
+
+        return false
+    }
+}

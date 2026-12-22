@@ -2,6 +2,14 @@
 
 using Core, Gui, Pixel
 
+// Shows a drive under a name of its own: the path of a temporary folder differs at each run.
+func nameDrive(tree: *ExplorerFolderTree, path, name: string)
+{
+    let item = treeFolder(tree, path)!.itemAt(0)
+    item.name = name
+    tree.list.invalidate()
+}
+
 // The tree and a folder listing are separate Explorer cells with one shared divider.
 #[Swag.TestTag("golden")]
 #test
@@ -24,6 +32,7 @@ using Core, Gui, Pixel
     let workspace = testWorkspace(ref host, width: 900, height: 490)
     defer host.shutdown()
     let window = workspace.primary
+    setTreeDrives(window, root, [root])
     window.home.useSystemPlaces = true
     for kind in ViewerHomeFolders.SystemPlaceKinds
     {
@@ -40,12 +49,14 @@ using Core, Gui, Pixel
     Swag.require(window.runCommand(ViewerCommands.FolderTree))
     let tree = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
     completeTreeSelection(ref host, tree, "Reports")
+    nameDrive(tree, root, "C:/")
 
     let image = host.renderSettled(ref host.surfaceWnd)
     assertScopeImageGolden(ref image, "explorer.foldertree.encre")
 }
 
-// A narrow tab keeps its tree, folder listing and linked reader in three separate cells.
+// A narrow tab keeps its tree, folder listing and linked reader in three separate cells. A drive that
+// does not answer says so where its folders would be.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -64,6 +75,8 @@ using Core, Gui, Pixel
     host.notify(.LanguageChanged)
 
     let window = workspace.primary
+    let absent = Path.combine(root, "Absent")
+    setTreeDrives(window, root, [root, absent])
     window.openExplorer(library)
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
@@ -74,6 +87,8 @@ using Core, Gui, Pixel
     Swag.require(window.runCommand(SceneCommands.ExplorerPane))
     let tree = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
     completeTreeSelection(ref host, tree, "Library")
+    tree.list.expand(unwrap treeFolder(tree, absent))
+    completeTreeSelection(ref host, tree, "Library")
     let scene  = unwrap workspace.scene()
     let reader = unwrap scene.views[scene.viewInCell(2)].document
     for index in explorer.shown where not explorer.entries[index].directory
@@ -83,6 +98,8 @@ using Core, Gui, Pixel
 
     completeQueuedViewerFile(ref host, reader)
     Swag.require(reader.currentFile.count and tree.isVisible())
+    nameDrive(tree, root, "C:/")
+    nameDrive(tree, absent, "E:/")
     let image = host.renderSettled(ref host.surfaceWnd)
     assertScopeImageGolden(ref image, "explorer.foldertree.linked.paper.fr")
 }

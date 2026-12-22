@@ -710,13 +710,15 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   stores the hierarchy alone. The upload stops at the proxy while
   reopening that pack, and finer classic cuts are merged again from
   pages if requested later.
-- Next: use the hierarchy to describe all available cuts and materialize
-  only the cuts needed for initial publication. Keep the complete
-  in-memory fallback when the pack cannot be published or reopened.
+- Next: time cut merging, delivery assembly, and the first drawable cut
+  on a cold paged mesh. Use the hierarchy to describe all available
+  cuts and materialize the initial proxy. Request finer cuts from the
+  committed pack as demand rises. Exercise publication and reopen
+  failures to check the complete in-memory fallback.
 - Done when: a successful cold cook reaches its first drawable cut with
   less decode and copy work, and later classic cuts match the warm
   pack path and the existing in-memory fallback.
-- Related: std.prism.geometry.001, std.prism.streaming.003
+- Related: std.prism.geometry.001, std.prism.streaming.003, std.prism.streaming.148
 
 ### std.prism.geometry.014 — Restore cluster draws after a transient page failure
 
@@ -1302,3 +1304,19 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   coverage and the usual reversible fade or immediate switch
   completes once ready, with no synchronous pipeline build.
 - Related: std.prism.streaming.065, std.prism.streaming.147
+
+### std.prism.geometry.090 — Accelerate surface deviation checks in classic mesh cooks
+
+- Evidence: `sampledDeviation` scans the full reduced triangle list for
+  each of roughly 512 source samples before the cook accepts a level.
+  A 160,000-triangle level takes about 82 million point-to-triangle
+  tests. The [cumulative wave benchmark](../bench/render-benchmark/reports/cooking.md#cumulative-check-15-december-2026)
+  predates this check.
+- Next: time deviation separately from simplification in the Release
+  wave stress case and on a small mesh. Compare squared distances and a
+  triangle BVH built once per large level, including its build cost.
+  Keep the direct scan for small levels if it is faster.
+- Done when: dense classic cooks take less measured time and keep
+  the sampled distances, reported errors, and level acceptance of the
+  direct scan, including close to the cook error limit.
+- Related: std.prism.geometry.051

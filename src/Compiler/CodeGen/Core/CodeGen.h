@@ -545,7 +545,7 @@ public:
     bool   hasFailureCleanup(AstNodeRef scopeRef, bool toHandler);
     Result emitDeferredActionsUntilBreakOwner(AstNodeRef breakOwnerRef);
     Result emitDeferredActionsUntilSwitchCase(AstNodeRef switchCaseRef);
-    Result emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::*ownerField, AstNodeRef ownerRef);
+    Result emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::* ownerField, AstNodeRef ownerRef);
     Result emitDeferredActionsDownTo(size_t stopScopeIndex);
 
     Result emitNodeNow(AstNodeRef nodeRef);

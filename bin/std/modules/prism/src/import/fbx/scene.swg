@@ -37,6 +37,24 @@ private struct BuiltMesh
     ownJoint:  bool     // Whether vertices follow the node placing the mesh.
 }
 
+// The geometry of a mesh for one list of materials, before its materials join the scene.
+#[Swag.NoCopy]
+private struct MeshShape
+{
+    geometry:  u32
+    materials: Array!{u32}     // Material object of each slot.
+    source:    GeometrySource
+    parts:     Array!{MeshPart}
+    slots:     Array!{u32}     // Material slot of each part.
+    clusters:  Array!{Cluster}
+    targets:   Array!{ShapeTarget}
+    weights:   Array!{f32}     // Weight of each target at rest.
+    ownJoint:  bool            // Whether vertices follow the node placing the mesh.
+    tangents:  bool            // Whether the parts have the tangents of the file.
+    isBuilt:   bool
+    used:      MeshBudget     // What the parts take from the budget of the scene.
+}
+
 // A mesh placed by a node.
 private struct Placement
 {
@@ -68,6 +86,9 @@ struct SceneBuilder
     placements: Array!{Placement}
     morphs:     Array!{MorphPlacement}
     slots:      u64     // Material slots the distinct meshes hold.
+    shapes:     Array!{MeshShape}     // Meshes built ahead of their models.
+    nextShape:  u64     // First of `shapes` not taken yet.
+    nextModel:  u32     // First model whose meshes were not looked at to build them ahead.
     placed:     HashTable!{u32, Array!{u32}}     // Scene cameras or lights each attribute object became.
 }
 
@@ -77,6 +98,7 @@ impl SceneBuilder
     {
         try .orderModels()
         try .addNodes()
+        .decodeImages()
         for index in .models.count
         {
             try checkImportCancellation("FBX")
@@ -259,14 +281,9 @@ impl SceneBuilder
     // Places what is attached to model `index`: meshes, a camera or a light.
     private mtd addAttributes(index: u32) fail
     {
-        let graph = .graph
-        let model = .models[index].object
-        var slots: Array!{u32}
-        for link in graph.childrenOf(model) where graph.objects[link.object].kind == .Material
-        {
-            slots.add(link.object)
-        }
-
+        let graph     = .graph
+        let model     = .models[index].object
+        let slots     = .slotsOf(model)
         let geometric = ModelTransform.readGeometric(graph, model)
         for link in graph.childrenOf(model)
         {
@@ -275,9 +292,9 @@ impl SceneBuilder
             case .Geometry:
                 switch graph.classOf(link.object)
                 {
-                case "Mesh": try .placeMesh(index, link.object, slots, geometric)
-                case "Line", "NurbsCurve": .scene.skippedPrimitives += 1
-                default:     break
+                case "Mesh", "Line": try .placeMesh(index, link.object, slots, geometric)
+                case "NurbsCurve":   .scene.skippedPrimitives += 1
+                default: break
                 }
 
             case .Attribute:
@@ -289,11 +306,46 @@ impl SceneBuilder
         }
     }
 
+    // Starts to decode the images of the materials in use.
+    private mtd decodeImages()
+    {
+        let graph = .graph
+        var textures: Array!{u32}
+        var isSeen:   Array!{bool}
+        isSeen.resize(graph.objects.count)
+        for ref model in .models
+        {
+            for link in graph.childrenOf(model.object) where graph.objects[link.object].kind == .Material and not isSeen[link.object]
+            {
+                isSeen[link.object] = true
+                for texture in graph.childrenOf(link.object) where graph.objects[texture.object].kind == .Texture and not isSeen[texture.object]
+                {
+                    isSeen[texture.object] = true
+                    textures.add(texture.object)
+                }
+            }
+        }
+
+        .materials.images.decodeAhead(textures)
+    }
+
+    // Returns the material object of each slot of model object `model`.
+    private mtd const slotsOf(model: u32)->Array!{u32}
+    {
+        var result: #returntype
+        for link in .graph.childrenOf(model) where .graph.objects[link.object].kind == .Material
+        {
+            result.add(link.object)
+        }
+
+        return result
+    }
+
     // Places geometry `object` on model `index`, on a node of its own when the model gives the
     // geometry a transform its children do not have.
     private mtd placeMesh(index, object: u32, slots: Array!{u32}, geometric: Transform3) fail
     {
-        let built = try .meshOf(object, slots)
+        let built = try .meshOf(index, object, slots)
         let mesh  = .built[built].mesh
         if mesh == NoMesh
         {
@@ -323,12 +375,12 @@ impl SceneBuilder
     }
 
     // Returns the index in `built` of geometry `object` with the materials in `slots`, building it
-    // once for all the models that share both.
-    private mtd meshOf(object: u32, slots: Array!{u32})->u32 fail
+    // once for all the models that share both. Model `index` places it.
+    private mtd meshOf(index, object: u32, slots: Array!{u32})->u32 fail
     {
-        for ref existing, index in .built where existing.geometry == object and existing.materials == slots
+        for ref existing, known in .built where isSameMesh(existing.geometry, existing.materials, object, slots)
         {
-            return cast(u32, index)
+            return cast(u32, known)
         }
 
         .slots += slots.count
@@ -337,60 +389,190 @@ impl SceneBuilder
             fail limitError("FBX scene holds too many distinct meshes or materials")
         }
 
-        let graph  = .graph
-        var source = try GeometrySource.read(graph, object, .options)
-        if graph.member(object, "LayerElementTangent") != Missing and .readsTangents(slots, ref source, try source.usedSlots(cast(u32, slots.count)))
+        if .graph.classOf(object) == "Line"
         {
-            try source.readTangents(graph.document, graph.objects[object].element)
+            return try .addLines(object, slots)
         }
 
-        var partSlots: Array!{u32}
-        var parts  = try source.build(cast(u32, slots.count), ref partSlots, ref .budget)
-        var result = BuiltMesh{geometry: object, materials: slots}
-        if not parts.isEmpty()
+        var shape     = try .shapeOf(index, object, slots)
+        let source    = ref shape.source
+        let partSlots = ref shape.slots
+        var result    = BuiltMesh{geometry: object, materials: slots}
+        if not shape.parts.isEmpty()
         {
-            // Deform the parts, whose vertices still name their control points.
-            let weights = try PointWeights.read(graph, object, source.points.count)
-            if not weights.clusters.isEmpty()
-            {
-                for ref part in parts
-                {
-                    result.ownJoint = weights.apply(part) or result.ownJoint
-                }
-
-                result.clusters = weights.clusters
-            }
-
             var mesh: Mesh
-            mesh.name = graph.nameOf(object)
-            let targets = try ShapeTarget.readAll(graph, object)
-            if not targets.isEmpty()
+            mesh.name = .graph.nameOf(object)
+            for ref part, position in shape.parts
             {
-                var offsetSlots: Array!{u32}
-                offsetSlots.resize(source.points.count)
-                for target in targets
-                {
-                    try checkImportCancellation("FBX")
-                    try target.apply(graph, parts.toSlice(), offsetSlots.toSlice(), ref .budget)
-                    mesh.weights.add(target.weightAt(ShapeTarget.restPercent(graph, target.channel)))
-                }
-
-                result.targets = targets
-            }
-
-            for ref part, index in parts
-            {
-                let slot = partSlots[index]
-                part.primitive.material = slot < slots.count ? .materials.resolve(slots[slot], ref source) : NoMaterial
+                let slot = partSlots[position]
+                part.primitive.material = slot < slots.count ? .materials.resolve(slots[slot], source) : NoMaterial
                 mesh.primitives.add(#move part.primitive)
             }
 
+            mesh.weights    = #move shape.weights
+            result.ownJoint = shape.ownJoint
+            result.clusters = #move shape.clusters
+            result.targets  = #move shape.targets
+            result.mesh     = cast(u32, .scene.meshes.count)
+            .scene.meshes.add(#move mesh)
+        }
+
+        .built.add(#move result)
+        return cast(u32, .built.count - 1)
+    }
+
+    // Builds the polylines of geometry `object`, drawn with the first of the materials in `slots`,
+    // and returns their index in `built`.
+    private mtd addLines(object: u32, slots: Array!{u32})->u32 fail
+    {
+        let graph  = .graph
+        var source = try GeometrySource.readLines(graph, object, .options)
+        with var marks: MarkSet
+        {
+            .kind      = .Lines
+            .material  = slots.isEmpty() ? NoMaterial : me.materials.resolve(slots[0], ref source)
+            .positions = source.points
+        }
+
+        for line in source.polygons
+        {
+            for corner in line.first + 1 until line.first + line.count
+            {
+                marks.indices.add([source.corners[corner - 1], source.corners[corner]])
+            }
+        }
+
+        var result = BuiltMesh{geometry: object, materials: slots}
+        if not marks.indices.isEmpty()
+        {
+            if marks.positions.count > .budget.vertices or marks.indices.count > .budget.indices
+            {
+                fail limitError("FBX scene exceeds the limits of % vertices and % indices", .options.maxVertices, .options.maxIndices)
+            }
+
+            .budget.vertices -= marks.positions.count
+            .budget.indices  -= marks.indices.count
+            var mesh: Mesh
+            mesh.name = graph.nameOf(object)
+            mesh.marks.add(#move marks)
             result.mesh = cast(u32, .scene.meshes.count)
             .scene.meshes.add(#move mesh)
         }
 
         .built.add(#move result)
         return cast(u32, .built.count - 1)
+    }
+
+    // Returns the built shape of geometry `object`, made ahead when it could be. The budget always
+    // decreases in the order of the models, so a scene beyond a limit fails at the same mesh.
+    private mtd shapeOf(index, object: u32, slots: Array!{u32})->MeshShape fail
+    {
+        if .nextShape == .shapes.count
+        {
+            .buildAhead(index)
+        }
+
+        let graph = .graph
+        var result: #returntype
+        if .nextShape < .shapes.count and
+           isSameMesh(.shapes[.nextShape].geometry, .shapes[.nextShape].materials, object, slots)
+        {
+            result     = #move .shapes[.nextShape]
+            .nextShape += 1
+        }
+
+        if not result.isBuilt
+        {
+            result = {geometry: object, materials: slots, source: try GeometrySource.read(graph, object, .options)}
+        }
+
+        // Reading the materials adds their images to the scene, in the order of the models too.
+        let tangents = graph.member(object, "LayerElementTangent") != Missing and
+                       .readsTangents(slots, ref result.source, try result.source.usedSlots(cast(u32, slots.count)))
+        if result.isBuilt and result.tangents == tangents and .budget.covers(result.used)
+        {
+            .budget.take(result.used)
+            return result
+        }
+
+        if result.isBuilt
+        {
+            result = {geometry: object, materials: slots, source: try GeometrySource.read(graph, object, .options)}
+        }
+
+        result.tangents = tangents
+        try result.build(graph, ref .budget)
+        return result
+    }
+
+    // Builds the next meshes together, from those of model `index`. One that fails is left for
+    // `shapeOf` to build again when its turn comes, and to report.
+    private mtd buildAhead(index: u32)
+    {
+        const MaxShapes  = 64_u64
+        const MaxCorners = 1024 * 1024_u64     // Keeps what is built ahead small.
+        .shapes.clear()
+        .nextShape = 0
+        let graph   = .graph
+        var corners = 0_u64
+        var model   = Math.max(index, .nextModel)
+        while model < .models.count and .shapes.count < MaxShapes and corners < MaxCorners
+        {
+            let object = .models[model].object
+            let slots  = .slotsOf(object)
+            for link in graph.childrenOf(object) where graph.objects[link.object].kind == .Geometry and graph.classOf(link.object) == "Mesh"
+            {
+                if .isKnown(link.object, slots)
+                {
+                    continue
+                }
+
+                corners += graph.document.numberCount(graph.member(link.object, "PolygonVertexIndex"))
+                var tangents = false
+                for slot in slots
+                {
+                    tangents = tangents or .materials.mayReadTangents(slot)
+                }
+
+                .shapes.add({geometry: link.object, materials: slots, tangents: tangents})
+            }
+
+            model += 1
+        }
+
+        .nextModel = model
+        if .shapes.count < 2 or Swag.workerCount() < 2 or corners < NumbersPerPiece
+        {
+            return
+        }
+
+        let builder = me
+        runPieces(.shapes.count, func|builder|(piece)
+        {
+            let shape = ref builder.shapes[piece]
+            catch shape.readAndBuild(builder.graph, builder.options, builder.budget) { return; }
+            shape.isBuilt = true
+        })
+    }
+
+    // Reports whether two placements of a geometry share one mesh.
+    private func isSameMesh(geometry: u32, materials: Array!{u32}, object: u32, slots: Array!{u32})->bool
+        => geometry == object and materials == slots
+
+    // Reports whether the mesh of `object` with `slots` is built or about to be.
+    private mtd const isKnown(object: u32, slots: Array!{u32})->bool
+    {
+        for ref existing in .built where isSameMesh(existing.geometry, existing.materials, object, slots)
+        {
+            return true
+        }
+
+        for ref shape in .shapes where isSameMesh(shape.geometry, shape.materials, object, slots)
+        {
+            return true
+        }
+
+        return false
     }
 
     // Reports whether one of the materials `source` shows turns a texture along the tangents of its
@@ -587,5 +769,79 @@ impl SceneBuilder
         }
 
         return result
+    }
+}
+
+private impl MeshBudget
+{
+    mtd const covers(used: MeshBudget)->bool
+        => used.vertices <= .vertices and used.indices <= .indices and used.offsets <= .offsets
+
+    mtd take(used: MeshBudget)
+    {
+        .vertices -= used.vertices
+        .indices  -= used.indices
+        .offsets  -= used.offsets
+    }
+}
+
+private impl MeshShape
+{
+    // Reads and builds the shape within `budget`, which it does not change.
+    mtd readAndBuild(graph: *const ObjectGraph, options: ImportOptions, budget: MeshBudget) fail
+    {
+        .source   = try GeometrySource.read(graph, .geometry, options)
+        .tangents = .tangents and graph.member(.geometry, "LayerElementTangent") != Missing
+        var left = budget
+        try .build(graph, ref left)
+
+        // Only what materials and `shapeOf` may still ask stays until the mesh joins the scene.
+        .source.trim()
+        .used = {budget.vertices - left.vertices, budget.indices - left.indices, budget.offsets - left.offsets}
+    }
+
+    // Builds the parts of the geometry read, with their skin and their morph targets.
+    mtd build(graph: *const ObjectGraph, budget: *MeshBudget) fail
+    {
+        let object = .geometry
+        if .tangents
+        {
+            try .source.readTangents(graph.document, graph.objects[object].element)
+        }
+
+        .parts = try .source.build(cast(u32, .materials.count), ref .slots, budget)
+        if .parts.isEmpty()
+        {
+            return
+        }
+
+        // Deform the parts, whose vertices still name their control points.
+        let weights = try PointWeights.read(graph, object, .source.points.count)
+        if not weights.clusters.isEmpty()
+        {
+            for ref part in .parts
+            {
+                .ownJoint = weights.apply(part) or .ownJoint
+            }
+
+            .clusters = weights.clusters
+        }
+
+        let targets = try ShapeTarget.readAll(graph, object)
+        if targets.isEmpty()
+        {
+            return
+        }
+
+        var offsetSlots: Array!{u32}
+        offsetSlots.resize(.source.points.count)
+        for target in targets
+        {
+            try checkImportCancellation("FBX")
+            try target.apply(graph, .parts.toSlice(), offsetSlots.toSlice(), budget)
+            .weights.add(target.weightAt(ShapeTarget.restPercent(graph, target.channel)))
+        }
+
+        .targets = targets
     }
 }

@@ -142,5 +142,7 @@ float deformVertex(ivec4 range, inout vec3 position, inout vec3 normal, inout ve
 
 void deformPreviousVertex(ivec4 range, inout vec3 position, inout vec3 normal, inout vec3 tangent)
 {
-    deformVertexWith(deformBuffers.z, range, position, normal, tangent);
+    // The previous array ends before the ranges added since: their instances have no older pose.
+    uint previousBuffer = range.x < skinLayout.y ? deformBuffers.z : deformBuffers.x;
+    deformVertexWith(previousBuffer, range, position, normal, tangent);
 }

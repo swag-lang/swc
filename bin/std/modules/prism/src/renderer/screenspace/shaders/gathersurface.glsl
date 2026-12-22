@@ -122,7 +122,7 @@ bool gatherClaimed(uint claim, out uint cell, out TraceSurface s)
 uint gatherStamps()
 {
     uint placements = tracePcg(probeVolumeTexel(16u).y);
-    uint lighting   = tracePcg(floatBitsToUint(probeParams().w) ^ floatBitsToUint(probeParams().z));
+    uint lighting   = tracePcg(probeLightingEdit() ^ floatBitsToUint(probeParams().z));
     return (placements & 0xffffu) | (lighting << 16u);
 }
 

@@ -9,16 +9,17 @@ using Core
     defer discard catch File.delete(temporary)
 
     const Sounds = [
-        {name: "pcm16-stereo.wav",        format: ".wav"},
-        {name: "flac-stereo-44100.flac",  format: ".flac"},
-        {name: "mp3-stereo-44100.mp3",    format: ".mp3"},
-        {name: "aac-lc-stereo-44100.aac", format: ".aac"},
-        {name: "ac3-5.1-48000.ac3",       format: ".ac3"},
-        {name: "eac3-stereo-48000.eac3",  format: ".eac3"},
-        {name: "dts-stereo-44100.dts",    format: ".dts"},
-        {name: "vorbis-mono-48000.ogg",   format: ".ogg"},
-        {name: "opus-stereo-48000.opus",  format: ".ogg"},
-        {name: "flac-stereo-44100.oga",   format: ".ogg"}]
+        {name: "pcm16-stereo.wav",              format: ".wav"},
+        {name: "flac-stereo-44100.flac",        format: ".flac"},
+        {name: "mp3-stereo-44100.mp3",          format: ".mp3"},
+        {name: "aac-lc-stereo-44100.aac",       format: ".aac"},
+        {name: "ffmpeg-latm-stereo-32000.latm", format: ".latm"},
+        {name: "ac3-5.1-48000.ac3",             format: ".ac3"},
+        {name: "eac3-stereo-48000.eac3",        format: ".eac3"},
+        {name: "dts-stereo-44100.dts",          format: ".dts"},
+        {name: "vorbis-mono-48000.ogg",         format: ".ogg"},
+        {name: "opus-stereo-48000.opus",        format: ".ogg"},
+        {name: "flac-stereo-44100.oga",         format: ".ogg"}]
 
     for fixture in Sounds
     {
@@ -50,8 +51,8 @@ using Core
     let contained = SoundFile.tryDetectFormat(IsoMedia, ref unchanged)
     Swag.require(not contained and unchanged == "original" and not SoundFile.canLoad("clip.m4a"))
 
-    let unsupported = expect File.readAllBytes(audioGetTestFixturePath("opus-5.1-mapping-family1.opus"))
-    Swag.require(not SoundFile.tryDetectFormat(unsupported.toSlice()))
+    let multichannel = expect File.readAllBytes(audioGetTestFixturePath("opus-5.1-mapping-family1.opus"))
+    Swag.require(SoundFile.tryDetectFormat(multichannel.toSlice()))
     let supported = expect File.readAllBytes(audioGetTestFixturePath("opus-stereo-48000.opus"))
     Swag.require(not SoundFile.tryDetectFormat(supported.toSlice()[until 27]))
 }

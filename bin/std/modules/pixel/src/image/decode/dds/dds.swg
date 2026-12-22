@@ -691,33 +691,9 @@ impl Decoder
         result.init(cast(s32, width), cast(s32, height), format, alphaMode)
         if compressedTarget and compressedReady
         {
-            if blocks == .BC1 or
-               blocks == .BC2 or
-               blocks == .BC3 or
-               blocks == .BC4 or
-               blocks == .BC5 or
-               blocks == .BC6HUnsigned or
-               blocks == .BC6HSigned or
-               blocks == .BC7
+            var compressedFormat: CompressedTextureFormat
+            if TextureFile.compressedFormat(blocks, ref compressedFormat)
             {
-                var compressedFormat: CompressedTextureFormat
-                switch #complete blocks
-                {
-                case .None, .UASTC, .ASTC4x4, .ETC2RGB, .ETC2RGBA,
-                     .BC4Signed, .BC5Signed, .ETC2PunchThrough, .EacR11,
-                     .EacR11Signed, .EacRg11, .EacRg11Signed, .ASTC, .AstcHdr:
-                    unreachable
-
-                case .BC6HUnsigned: compressedFormat = .BC6HUnsigned
-                case .BC6HSigned:   compressedFormat = .BC6HSigned
-                case .BC1:          compressedFormat = .BC1
-                case .BC2:          compressedFormat = .BC2
-                case .BC3:          compressedFormat = .BC3
-                case .BC4:          compressedFormat = .BC4
-                case .BC5:          compressedFormat = .BC5
-                case .BC7:          compressedFormat = .BC7
-                }
-
                 try compressedTarget.initialize(compressedFormat,
                                                 selectedFrame,
                                                 isSrgb,

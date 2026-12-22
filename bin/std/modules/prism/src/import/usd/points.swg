@@ -6,7 +6,7 @@ private const CancellationPoint = 65536_u64
 
 impl SceneReader
 {
-    // Reads the point cloud `prim`. A scene draws triangles only, so each point becomes a small
+    // Reads the point cloud `prim`. Its points have a width and are lit, so each becomes a small
     // tetrahedron as wide as the point, or sized from the spacing of the cloud when it has no
     // widths. The normal of a corner points away from the center.
     mtd readPoints(prim: u32)->Array!{Primitive} fail

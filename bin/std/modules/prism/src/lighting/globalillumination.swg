@@ -48,6 +48,7 @@ struct GlobalIllumination
     graphicsHandoff: GraphBarrierPass
     debug:           ProbeDebug     // The debug view of the settings.
     active:          bool           // Whether the shading of the frame reads the probes.
+    updated:         bool           // Whether a frame updated the probes since their layout was set.
     lightingHash:    u64            // Hash of the lights, environment and geometry of the last frame.
     lightingKnown:   bool           // Whether `lightingHash` holds a frame's lighting.
     gatherFrame:     u32            // The directional cache can outlive a probe layout.
@@ -250,6 +251,7 @@ impl GlobalIllumination
         .traceVariant    = .Software
         .traceRayQuery   = false
         .active          = false
+        .updated         = false
         .volume          = {}
         .lightingKnown   = false
         .lightingFrame   = 0
@@ -603,7 +605,7 @@ impl GlobalIllumination
 
         .lightingHash        = hash
         .lightingKnown       = true
-        .constants.params[3] = cast(f32, .lightingFrame)
+        .constants.params[3] = cast #bit (f32, .lightingFrame)
         return true
     }
 
@@ -627,7 +629,8 @@ impl GlobalIllumination
             result.cache = graph.importBuffer("probe radiance cache", .cache.buffer)
         }
 
-        .trace = trace
+        .trace   = trace
+        .updated = true
         let queue = asyncUpdate ? QueueKind.Compute : .Graphics
         if asyncUpdate
         {

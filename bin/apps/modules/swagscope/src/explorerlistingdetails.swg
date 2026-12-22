@@ -106,12 +106,14 @@ private func probeFolder(entry: *ExplorerEntry)->bool
     entry.albumTrack = folderAlbumTrack(inside.toSlice())
     if not entry.albumTrack.isEmpty()
     {
-        let tags = SoundTags.read(entry.albumTrack)
-        entry.music = localMusicSummary(ref tags)
-        if entry.music.title.isEmpty()
+        let tags  = SoundTags.read(entry.albumTrack)
+        var music = localMusicSummary(ref tags)
+        if music.title.isEmpty()
         {
-            entry.music.title = entry.name
+            music.title = entry.name
         }
+
+        entry.media.setMusic(music)
     }
 
     return true
@@ -142,6 +144,6 @@ private func applyListingDetails(entry, detail: *ExplorerEntry)
 
     if not entry.texture.isValid() and not entry.onlinePending
     {
-        entry.music = #move detail.music
+        entry.media.setMusic(deref detail.music())
     }
 }

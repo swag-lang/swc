@@ -25,10 +25,24 @@ func flatPlanarPicture(storage: *Array!{u8}, width, height: s32, luma, chromaB, 
         chromaShift: chromaShift}
 }
 
+// Returns a green, blue or red sample in the full range.
+func expectedPlaneSample(sample: u8, studioRange: bool)->u8
+{
+    let expanded = Math.max(cast(s32, sample) - 16, 0) * 298
+    return studioRange ? cast(u8, Math.clamp((expanded + 128) >> 8, 0, 255)) : sample
+}
+
 // Returns what the conversion answers for one sample, which is what a drawn picture must show.
 func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, studioRange = true)->Color
 {
     let c = Math.max(cast(s32, luma) - (studioRange ? 16 : 0), 0) * (studioRange ? 298 : 256)
+    if matrix == .Identity
+    {
+        return Color.fromRgb(expectedPlaneSample(chromaR, studioRange),
+                             expectedPlaneSample(luma, studioRange),
+                             expectedPlaneSample(chromaB, studioRange))
+    }
+
     let d = cast(s32, chromaB) - 128
     let e = cast(s32, chromaR) - 128
     var redCr, greenCb, greenCr, blueCb: s32
@@ -81,6 +95,9 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
             greenCr = -146
             blueCb  = 483
         }
+
+    case .Identity:
+        unreachable
     }
 
     return Color.fromRgb(cast(u8, Math.clamp((c + redCr * e + 128) >> 8, 0, 255)),
@@ -138,6 +155,67 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
     let full = expectedPlanarColor(Luma, ChromaB, ChromaR, .Bt709, false)
     Swag.require(image.pixelColor(0, 0) == full and image.pixelColor(15, 1) == full)
     Swag.require(full != studio)
+}
+
+// Planes that already hold green, blue and red are interleaved, with their range expanded, in the
+// sixteen-pixel path and in the pixels it leaves. They have no subsampled form.
+#test
+{
+    for studioRange in [false, true]
+    {
+        var storage: Array!{u8}
+        var source = flatPlanarPicture(ref storage, 21, 2, 100, 8, 240, chromaShift: 0)
+        source.matrix      = .Identity
+        source.studioRange = studioRange
+
+        var image: Image
+        source.convertToRgb(ref image)
+        let expected = expectedPlanarColor(100, 8, 240, .Identity, studioRange)
+        for x in 21_s32
+        {
+            Swag.require(image.pixelColor(x, 1) == expected)
+        }
+
+        Swag.require(studioRange or expected == Color.fromRgb(240, 100, 8))
+        source.chromaShift = 1
+        Swag.require(not source.isValidLayout())
+    }
+}
+
+// The renderer draws those planes with the colors they name.
+#test
+{
+    for studioRange in [false, true]
+    {
+        var cpu:      RenderCpu
+        let renderer: IRenderer = ref cpu
+        renderer.init()
+
+        var storage: Array!{u8}
+        var source = flatPlanarPicture(ref storage, 8, 6, 100, 8, 240, chromaShift: 0)
+        source.matrix      = .Identity
+        source.studioRange = studioRange
+        var texture = renderer.addImage(ref source)
+        defer renderer.removeTexture(ref texture)
+        var target = renderer.createRenderTarget(8, 6)
+        defer renderer.deleteRenderTarget(ref target)
+
+        var painter = Painter.create(renderer)
+        painter.begin()
+        painter.bindRenderTarget(ref target)
+        painter.setColorMaskFull()
+        painter.setBlendingMode(.Copy)
+        painter.drawTexture({0, 0, 8, 6}, texture)
+        painter.unbindRenderTarget()
+        painter.end()
+        expect renderer.draw(ref painter)
+
+        let actual   = renderer.readRenderTarget(ref target, 0, 0, 8, 6).pixelColor(3, 3)
+        let expected = expectedPlanarColor(100, 8, 240, .Identity, studioRange)
+        Swag.require(Math.abs(cast(s32, actual.r) - cast(s32, expected.r)) <= 1)
+        Swag.require(Math.abs(cast(s32, actual.g) - cast(s32, expected.g)) <= 1)
+        Swag.require(Math.abs(cast(s32, actual.b) - cast(s32, expected.b)) <= 1)
+    }
 }
 
 // A picture handed over as planes travels as an ordinary texture and reaches the surface as the
@@ -555,13 +633,13 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
         {
             for col in width
             {
-                let scale    = 2 * width
-                let position = Math.clamp((2 * col + 1) * chromaWidth - width, 0, (chromaWidth - 1) * scale)
-                let first    = row * chromaWidth + position / scale
+                // Each sample sits between two columns, for an odd width as for an even one.
+                let position = Math.clamp(2 * col - 1, 0, (chromaWidth - 1) * 4)
+                let first    = row * chromaWidth + position / 4
                 let second   = Math.min(first + 1, (row + 1) * chromaWidth - 1)
-                let weight   = position % scale
-                let blue     = (cast(s32, cb[first]) * (scale - weight) + cast(s32, cb[second]) * weight + width) / scale
-                let red      = (cast(s32, cr[first]) * (scale - weight) + cast(s32, cr[second]) * weight + width) / scale
+                let weight   = position % 4
+                let blue     = (cast(s32, cb[first]) * (4 - weight) + cast(s32, cb[second]) * weight + 2) / 4
+                let red      = (cast(s32, cr[first]) * (4 - weight) + cast(s32, cr[second]) * weight + 2) / 4
                 Swag.require(image.pixelColor(col, row) == expectedPlanarColor(96, cast(u8, blue), cast(u8, red)))
             }
         }

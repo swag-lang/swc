@@ -346,7 +346,8 @@ func vp8DecodeFrameHeader(decoder: *Vp8Decoder, source: [..] const u8, displayed
     decoder.mbWidth       = (decoder.header.width + 15) >> 4
     decoder.mbHeight      = (decoder.header.height + 15) >> 4
     decoder.filterHeader  = {}
-    decoder.segmentHeader = {probability: [0xFF, 0xFF, 0xFF]}
+    // Until a picture states them, the values of the segments are null offsets, section 9.3.
+    decoder.segmentHeader = {relativeDelta: true, probability: [0xFF, 0xFF, 0xFF]}
     decoder.segment       = 0
     for i in VP8_TOKEN_PROB_COUNT
     {

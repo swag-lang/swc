@@ -275,8 +275,9 @@ internal impl Renderer
         let rearPane         = ref passes.rearPane
         let paneDepthPass    = ref passes.paneDepthPass
         let outputPass       = ref passes.outputPass
-        deref palettePass               = JointPalettePass{.deformation.palettePipeline, .deformation.captured()}
-        deref clusterPass               = LightClusterPass.of(ref .lightGrid)
+        deref palettePass = JointPalettePass{.deformation.palettePipeline, .deformation.captured()}
+        deref clusterPass = LightClusterPass.of(ref .lightGrid)
+        .marks.cull(d.world, CullPlanes.from(d.frame.viewProjection), ref passes.markDraws)
         deref depthPass                 = DepthPrepass{renderer: me, world: d.world, frame: d.frame}
         deref gbufferPass               = GBufferPass{renderer: me, world: d.world, frame: d.frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
         deref forwardPass               = ForwardPass{renderer: me, world: d.world, frame: d.frame}
@@ -467,6 +468,13 @@ internal impl Renderer
                 deref pickingPass = {renderer: me, world: d.world, frame: d.frame, target: .importTarget("picking", d.picking)}
                 pickingPass.frame.viewProjection = d.outputViewProjection
                 pickingPass.frame.viewport       = {d.outputWidth, d.outputHeight, 0, 0}
+                if not passes.markDraws.isEmpty()
+                {
+                    try me.marks.preparePickingPipeline(me.device)
+                    pickingPass.marks    = passes.markDraws.toSlice()
+                    pickingPass.markView = MarkView.from(d.outputViewProjection, d.eye, d.outputWidth, d.outputHeight)
+                }
+
                 let pass = .addPass("picking")
                 readViewTextures(graph, pass, d.inputs.toSlice())
                 .write(pass, pickingPass.target)
@@ -1285,8 +1293,16 @@ internal impl Renderer
             // shades with.
             if d.screenSpace
             {
-                var screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.globalIllumination.volume.spacing[0]) : me.settings.screenSpace
-                let preview        = me.awaitsStreamedAcceleration()
+                // Until their first update, as while their trace pipeline is built, the probes hold no
+                // light to take over beyond the near field.
+                let probes         = ref me.globalIllumination
+                var screenSettings = me.settings.screenSpace
+                if probes.active and probes.updated
+                {
+                    screenSettings = nearFieldSettings(screenSettings, probes.volume.spacing[0])
+                }
+
+                let preview = me.awaitsStreamedAcceleration()
                 if (me.awaitsTopLevel() and screenSettings.diffuse.finalGather == .Adaptive) or
                    not me.screenSpace.gatherReady(screenSettings.diffuse.finalGather)
                 {
@@ -1295,7 +1311,13 @@ internal impl Renderer
 
                 if d.reflects or screenSettings.reflections.enabled
                 {
-                    me.screenSpace.updateReflectionAge(d.world, ref d.frame.environment, me.frameSun())
+                    let sun       = me.frameSun()
+                    let headlight = not d.world.lightCount() and not sun.live
+                    let probed    = d.probes.irradiance.isValid()
+                    let inputs    = ReflectionInputs{headlight: headlight ? me.settings.headlight : 0,
+                                                     probeIntensity: probed ? me.settings.globalIllumination.intensity : -1,
+                                                     reach: d.reflects ? me.settings.tracedReflections.distance : 0}
+                    me.screenSpace.updateReflectionAge(d.world, ref d.frame.environment, sun, inputs)
                 }
 
                 me.screenSpace.probes = d.probes.irradiance.isValid() ? ScreenProbes{me.globalIllumination.probeVolumeIndex(), me.globalIllumination.probeDataIndex(), d.probes, me.globalIllumination.volume.frame, me.globalIllumination.gatherFrame, me.globalIllumination.lightingAge()} : ScreenProbes{}
@@ -1334,14 +1356,17 @@ internal impl Renderer
                    try GlassReflectionPass.prepareFilters(me.device, me.deferredPipelines, ref me.glassHistoryPipeline, ref me.glassSpatialPipeline)
                 {
                     // On placement edits also compare the reflected target, not just the pane.
-                    let hasPrevious = me.temporal.valid and me.glassHistoryFrame + 1 == me.temporal.frameIndex
-                    let history     = glassReflections.resolveHistory(graph,
-                                                                      me.glassHistoryPipeline,
-                                                                      me.screenSpace.cut,
-                                                                      me.glassHistoryOrigin,
-                                                                      hasPrevious,
-                                                                      d.world.placementRevision != me.temporal.previousRevision,
-                                                                      glassHistory)
+                    // The cells of a grid of another size cover other pixels.
+                    let hasPrevious = me.temporal.valid and
+                                      me.glassHistoryFrame + 1 == me.temporal.frameIndex and
+                                      me.glassHistoryGrid == glassReflections.grid[1]
+                    let history = glassReflections.resolveHistory(graph,
+                                                                  me.glassHistoryPipeline,
+                                                                  me.screenSpace.cut,
+                                                                  me.glassHistoryOrigin,
+                                                                  hasPrevious,
+                                                                  d.world.placementRevision != me.temporal.previousRevision,
+                                                                  glassHistory)
                     transparentPass.reflections   = history.radiance
                     transparentPass.filteredGlass = glassReflections.resolveSpatial(graph,
                                                                                     me.glassSpatialPipeline,
@@ -1351,6 +1376,7 @@ internal impl Renderer
                     transparentPass.frame.glassTextures[1] |= 0x80000000
                     me.glassHistoryFrame  = me.temporal.frameIndex
                     me.glassHistoryOrigin = glassReflections.grid[0]
+                    me.glassHistoryGrid   = glassReflections.grid[1]
                     recorders.add(glassHistory)
                     recorders.add(glassSpatial)
                 }
@@ -1600,6 +1626,29 @@ internal impl Renderer
                     transparentPass.frame.fogAmbient  = tail.ambient
                     transparentPass.frame.fogLights   = tail.lights
                 }
+            }
+
+            // The points and lines of the scene, which overlays and transparent surfaces lie over.
+            if not passes.markDraws.isEmpty()
+            {
+                let marksPass = ref passes.marksPass
+                try me.marks.prepareScenePipelines(me.device, {color: d.sceneColorDesc.format, samples: d.sceneColorDesc.samples})
+                with marksPass
+                {
+                    .renderer        = me
+                    .world           = d.world
+                    .draws           = passes.markDraws.toSlice()
+                    .samples         = d.sceneColorDesc.samples
+                    .color           = d.sceneColor
+                    .view            = MarkView.from(d.frame.viewProjection, d.eye, d.width, d.height)
+                    .view.pixelScale = cast(f32, d.height) / d.outputHeight
+                    .view.exposure   = d.frame.exposure.x
+                }
+
+                let pass = graph.addPass("points and lines")
+                graph.read(pass, d.sceneColor)
+                graph.write(pass, d.sceneColor)
+                recorders.add(marksPass)
             }
 
             // Overlays declare their passes over the opaque scene, before anything is recorded.
@@ -2057,6 +2106,10 @@ internal impl Renderer
             if me.postProcessing
             {
                 me.post.declare(graph, lit, me.settings, outputPass, recorders)
+            }
+            else
+            {
+                me.post.resetExposure()
             }
 
             outputPass.sceneColor = lit

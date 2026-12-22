@@ -5,9 +5,10 @@ using Core, Core.Math
 // Selects the matrix that converts luma and chroma samples to RGB.
 enum YuvMatrix
 {
-    Bt601      // ITU-R BT.601, used by standard-definition video.
-    Bt709      // ITU-R BT.709, used by high-definition SDR video.
-    Bt2020     // ITU-R BT.2020 non-constant-luminance conversion.
+    Bt601        // ITU-R BT.601, used by standard-definition video.
+    Bt709        // ITU-R BT.709, used by high-definition SDR video.
+    Bt2020       // ITU-R BT.2020 non-constant-luminance conversion.
+    Identity     // No conversion: the planes hold green, blue and red, all at full resolution.
 }
 
 // Borrows one picture in planar YUV from whatever produced it.
@@ -65,6 +66,11 @@ impl YuvPlanarView
     public mtd const isValidLayout()->bool
     {
         if .width <= 0 or .height <= 0 or (.chromaShift != 0 and .chromaShift != 1)
+        {
+            return false
+        }
+
+        if .matrix == .Identity and .chromaShift
         {
             return false
         }
@@ -157,19 +163,24 @@ impl YuvPlanarView
         {
             var destination = target.pixels.storage() + cast(u64, (.height - y - 1)) * cast(u64, target.rowStride)
             let luma        = .luma + cast(u64, y) * .lumaStride
-            if .chromaShift == 0
+            if .matrix == .Identity
+            {
+                let chromaRow = cast(u64, y) * .chromaStride
+                convertRowRgb(destination, luma, .chromaB + chromaRow, .chromaR + chromaRow, .width, .studioRange)
+            }
+            else if .chromaShift == 0
             {
                 let chromaRow = cast(u64, y) * .chromaStride
                 convertRowFullChroma(destination, luma, .chromaB + chromaRow, .chromaR + chromaRow, .width, ref factors)
             }
             else if .fullHeightChroma
             {
-                convertRowHalfChroma!{false}(destination, luma, .chromaB, .chromaR, .width, .height,
+                convertRowHalfChroma!{false}(destination, luma, .chromaB, .chromaR, .width,
                                              .chromaWidth(), .height, .chromaStride, y, ref factors)
             }
             else
             {
-                convertRowHalfChroma!{true}(destination, luma, .chromaB, .chromaR, .width, .height,
+                convertRowHalfChroma!{true}(destination, luma, .chromaB, .chromaR, .width,
                                             .chromaWidth(), .chromaHeight(), .chromaStride, y, ref factors)
             }
         }
@@ -178,6 +189,35 @@ impl YuvPlanarView
     // Returns the fixed-point factors shared by the scalar, SIMD, CPU-renderer, and shader paths.
     internal mtd const conversionFactors()->YuvConversionFactors
         => yuvConversionFactors(.matrix, .studioRange)
+}
+
+// Expands one studio-range sample to the full range, as the luma term of a matrix does.
+#[Swag.Inline]
+private func expandStudio(sample: u8)->u8
+    => clampYuvChannel((Math.max(cast(s32, sample) - 16, 0) * 298 + 128) >> 8)
+
+// Interleaves one row of a picture whose planes already are green, blue and red.
+private func convertRowRgb(destination: [*] u8, green, blue, red: [*] const u8, width: s32, studioRange: bool)
+{
+    let count = cast(u64, width)
+    var at    = 0_u64
+    if not studioRange
+    {
+        while count - at >= 16
+        {
+            storeYuvRgb48(destination + at * 3, Simd.load(red + at), Simd.load(green + at), Simd.load(blue + at))
+            at += 16
+        }
+    }
+
+    while at < count
+    {
+        let out = destination + at * 3
+        out[0] = studioRange ? expandStudio(red[at]) : red[at]
+        out[1] = studioRange ? expandStudio(green[at]) : green[at]
+        out[2] = studioRange ? expandStudio(blue[at]) : blue[at]
+        at     += 1
+    }
 }
 
 // Converts one row whose chroma planes carry a sample per pixel.
@@ -229,8 +269,8 @@ private func weightChromaRows!{Vertical: bool}(row, adjacent: [*] const u8)->Sim
     }
 }
 
-// For even subsampled dimensions, pixel centers lie one quarter of a chroma texel off
-// the nearest center. Combine the passes before rounding once.
+// A chroma sample covers exactly two luma samples, whatever the size of the picture, so pixel
+// centers lie one quarter of a chroma texel off the nearest center. Combine the passes before rounding once.
 #[Swag.Inline]
 private func quarterChroma!{Vertical: bool}(row, adjacent: [*] const u8, first, last: bool)->Simd.U8x16
 {
@@ -255,61 +295,37 @@ private func convertRowHalfChroma!{Vertical: bool}(destination: [*] u8,
                                                    cb,
                                                    cr: [*] const u8,
                                                    width,
-                                                   height,
                                                    chromaWidth,
                                                    chromaHeight: s32,
                                                    chromaStride: u64,
                                                    y: s32,
                                                    factors: *const YuvConversionFactors)
 {
-    var x = 0_s32
-    if not (width & 1) and (not Vertical or not (height & 1))
-    {
-        let row        = Vertical ? y / 2 : y
-        let adjacent   = Vertical ? Math.clamp(row + ((y & 1) ? 1 : -1), 0, chromaHeight - 1) : row
-        let rowAt      = cast(u64, row) * chromaStride
-        let adjacentAt = cast(u64, adjacent) * chromaStride
-        while width - x >= 16
-        {
-            let column         = cast(u64, x / 2)
-            let rowOffset      = rowAt + column
-            let adjacentOffset = adjacentAt + column
-            let first          = x == 0
-            let last           = x + 16 == width
-            let blue           = quarterChroma!{Vertical}(cb + rowOffset, cb + adjacentOffset, first, last)
-            let red            = quarterChroma!{Vertical}(cr + rowOffset, cr + adjacentOffset, first, last)
-            convertYuvRgb16Colors(destination + cast(u64, x * 3), luma + cast(u64, x), blue, red, factors)
-            x += 16
-        }
-    }
-
-    if x == width
-    {
-        return
-    }
-
-    // The two chroma planes share the same coordinates and every pixel shares this row.
-    let weights = chromaRowWeights(width, height, chromaHeight, chromaStride, y)
-    var chromaB: [16] u8
-    var chromaR: [16] u8
+    let row        = Vertical ? y / 2 : y
+    let adjacent   = Vertical ? Math.clamp(row + ((y & 1) ? 1 : -1), 0, chromaHeight - 1) : row
+    let rowAt      = cast(u64, row) * chromaStride
+    let adjacentAt = cast(u64, adjacent) * chromaStride
+    var x          = 0_s32
     while width - x >= 16
     {
-        for lane in 16
-        {
-            let sample = sampleLinearChromaPair(cb, cr, chromaWidth, width, x + cast(s32, lane), ref weights)
-            chromaB[lane] = sample.cb
-            chromaR[lane] = sample.cr
-        }
-
-        convertYuvRgb16Colors(destination + cast(u64, x * 3), luma + cast(u64, x), Simd.load(ref chromaB[0]), Simd.load(ref chromaR[0]), factors)
+        // A picture of an odd width has a sample of its own for the last column.
+        let column         = cast(u64, x / 2)
+        let rowOffset      = rowAt + column
+        let adjacentOffset = adjacentAt + column
+        let first          = x == 0
+        let last           = x + 16 == width
+        let blue           = quarterChroma!{Vertical}(cb + rowOffset, cb + adjacentOffset, first, last)
+        let red            = quarterChroma!{Vertical}(cr + rowOffset, cr + adjacentOffset, first, last)
+        convertYuvRgb16Colors(destination + cast(u64, x * 3), luma + cast(u64, x), blue, red, factors)
         x += 16
     }
 
     while x < width
     {
-        let sample = sampleLinearChromaPair(cb, cr, chromaWidth, width, x, ref weights)
-        let d      = cast(s32, sample.cb) - 128
-        let e      = cast(s32, sample.cr) - 128
+        let near = x / 2
+        let far  = cast(u64, Math.clamp(near + ((x & 1) ? 1 : -1), 0, chromaWidth - 1))
+        let d    = quarterChromaSample!{Vertical}(cb + rowAt, cb + adjacentAt, cast(u64, near), far) - 128
+        let e    = quarterChromaSample!{Vertical}(cr + rowAt, cr + adjacentAt, cast(u64, near), far) - 128
         storeYuvRgbPixel(destination + cast(u64, x * 3),
                          yuvLumaTerm(luma[cast(u64, x)], factors),
                          factors.redCr * e + 128,
@@ -319,45 +335,19 @@ private func convertRowHalfChroma!{Vertical: bool}(destination: [*] u8,
     }
 }
 
-private struct ChromaRowWeights
-{
-    scaleX:      f64
-    area:        f64
-    top, bottom: u64
-    topWeight, bottomWeight: f64
-}
-
-private func chromaRowWeights(width, height, chromaHeight: s32, stride: u64, y: s32)->ChromaRowWeights
-{
-    let scaleY = cast(f64, height) * 2
-    let py     = Math.clamp((cast(f64, y) * 2 + 1) * chromaHeight - height, 0.0, (chromaHeight - 1) * scaleY)
-    let y0     = cast(s32, Math.floor(py / scaleY))
-    let y1     = Math.min(y0 + 1, chromaHeight - 1)
-    let ty     = py - y0 * scaleY
-    let scaleX = cast(f64, width) * 2
-    return ChromaRowWeights{scaleX, scaleX * scaleY, cast(u64, y0) * stride, cast(u64, y1) * stride, scaleY - ty, ty}
-}
-
+// Reconstructs one sample of [[quarterChroma]]: three quarters of the nearest one on each axis.
 #[Swag.Inline]
-private func applyChromaWeights(plane: [*] const u8, row: *const ChromaRowWeights, x0, x1: u64, left, right: f64)->u8
+private func quarterChromaSample!{Vertical: bool}(row, adjacent: [*] const u8, near, far: u64)->s32
 {
-    let top    = cast(f64, plane[row.top + x0]) * left + cast(f64, plane[row.top + x1]) * right
-    let bottom = cast(f64, plane[row.bottom + x0]) * left + cast(f64, plane[row.bottom + x1]) * right
-    return cast(u8, Math.round((top * row.topWeight + bottom * row.bottomWeight) / row.area))
-}
-
-// Reconstructs chroma at the normalized texture coordinate of a luma pixel center.
-#[Swag.Inline]
-private func sampleLinearChromaPair(cb, cr: [*] const u8, chromaWidth, width, x: s32, row: *const ChromaRowWeights)->{cb, cr: u8}
-{
-    // Keep the center mapping rational until the final division, including exact half-channel values.
-    let px   = Math.clamp((cast(f64, x) * 2 + 1) * chromaWidth - width, 0.0, (chromaWidth - 1) * row.scaleX)
-    let x0   = cast(s32, Math.floor(px / row.scaleX))
-    let x1   = Math.min(x0 + 1, chromaWidth - 1)
-    let tx   = px - x0 * row.scaleX
-    let left = row.scaleX - tx
-    return {applyChromaWeights(cb, row, cast(u64, x0), cast(u64, x1), left, tx),
-            applyChromaWeights(cr, row, cast(u64, x0), cast(u64, x1), left, tx)}
+    let middle = cast(s32, row[near]) * 3 + cast(s32, row[far])
+    #static if Vertical
+    {
+        return (middle * 3 + cast(s32, adjacent[near]) * 3 + cast(s32, adjacent[far]) + 8) >> 4
+    }
+    else
+    {
+        return (middle + 2) >> 2
+    }
 }
 
 // Public only because it is embedded in backend-owned storage; callers never construct it.
@@ -369,6 +359,8 @@ internal struct YuvConversionFactors
     greenCb:    s32
     greenCr:    s32
     blueCb:     s32
+    sideLuma:   s32 = 1       // Whether red and blue take the luma term as well.
+    sideBias:   s32 = 128     // Added to red and blue: the rounding, and the center chroma was taken from.
 }
 
 // Returns the fixed-point factors shared by conversion, CPU sampling and the GPU shader.
@@ -378,9 +370,18 @@ internal func yuvConversionFactors(matrix: YuvMatrix, studioRange: bool)->YuvCon
     let lumaOffset = studioRange ? 16 : 0
     switch #complete matrix
     {
-    case .Bt601:  return studioRange ? YuvConversionFactors{lumaScale, lumaOffset, 409, -100, -208, 516} : YuvConversionFactors{lumaScale, lumaOffset, 359, -88, -183, 454}
-    case .Bt709:  return studioRange ? YuvConversionFactors{lumaScale, lumaOffset, 459, -55, -136, 541} : YuvConversionFactors{lumaScale, lumaOffset, 403, -48, -120, 475}
-    case .Bt2020: return studioRange ? YuvConversionFactors{lumaScale, lumaOffset, 430, -48, -167, 548} : YuvConversionFactors{lumaScale, lumaOffset, 377, -42, -146, 483}
+    case .Bt601:
+        return studioRange ? YuvConversionFactors{lumaScale, lumaOffset, 409, -100, -208, 516} : YuvConversionFactors{lumaScale, lumaOffset, 359, -88, -183, 454}
+
+    case .Bt709:
+        return studioRange ? YuvConversionFactors{lumaScale, lumaOffset, 459, -55, -136, 541} : YuvConversionFactors{lumaScale, lumaOffset, 403, -48, -120, 475}
+
+    case .Bt2020:
+        return studioRange ? YuvConversionFactors{lumaScale, lumaOffset, 430, -48, -167, 548} : YuvConversionFactors{lumaScale, lumaOffset, 377, -42, -146, 483}
+
+    case .Identity:
+        let center = (128 - lumaOffset) * lumaScale + 128
+        return YuvConversionFactors{lumaScale, lumaOffset, redCr: lumaScale, greenCb: 0, greenCr: 0, blueCb: lumaScale, sideLuma: 0, sideBias: center}
     }
 }
 

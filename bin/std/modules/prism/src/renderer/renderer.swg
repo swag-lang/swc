@@ -116,6 +116,7 @@ struct Renderer
     meshFirst:                           Array!{u32}                  // First primitive of each mesh in `primitives`, then their count.
     materials:                           Array!{GpuMaterial}          // Each scene material, then the default material.
     materialTable:                       Array!{MaterialRecord}       // Shader parameters of each material, indexed like `materials`.
+    marks:                               SceneMarks                   // Points and lines of the scene, drawn apart from its triangles.
     animatedMaterials:                   Array!{AnimatedMaterial}     // Materials the clips of the uploaded scene change.
     variant:                             u32  = NoVariant             // Material variant `primitives` show.
     materialRevision:                    u64                          // Values of the world `animatedMaterials` hold, zero for the authored ones.
@@ -228,6 +229,7 @@ struct Renderer
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
     drawPipelines:   Array!{DrawPipelines}     // Pipelines of each kept draw, indexed like `drawItems`.
     pickingTarget:   TargetHandle
+    pickingMarks:    Array!{MarkDraw}     // Marks under the pixel picked.
     pickingSize:     {width: u32, height: u32}
     drawKeys:        Array!{u64}     // Opaque draws: pipeline, primitive, then index in `drawItems`.
     transparentKeys: Array!{u64}     // Transparent draws: distance, farthest first, then index.
@@ -438,6 +440,7 @@ impl Renderer
 
         .pipelines.release(.device)
         .meshPipelines.release(.device)
+        .marks.release(.device)
         .device.destroyPipeline(.toneMapPipeline)
         .device.destroyPipeline(.resolvePipeline)
         .device.destroyPipeline(.backgroundPipeline)

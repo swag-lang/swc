@@ -45,6 +45,20 @@ The `.pcm` file is the matching FFmpeg 9.1 decode to interleaved little-endian P
 - `aac-lc-stereo-44100-intensity.pcm` SHA-256: `9b0f40f4edc4db74b2f07fba3fb2ae2ebe6ae621e1170590a9ab9e1c215a9227`
 - License: same as this repository.
 
+`ffmpeg-latm-stereo-32000.latm` is one second of two synthetic sweeps in LATM elements, whose
+configuration comes once every eight. FFmpeg 6.1.1 generated it with
+`-f lavfi -i "aevalsrc='0.4*sin(2*PI*(200+4000*t)*t)|0.3*sin(2*PI*(3000-900*t)*t)':s=32000:d=1"
+-c:a aac -aac_pns 0 -b:a 48k -flags +bitexact -fflags +bitexact -f latm -smc-interval 8`.
+`fate-latm-stereo-48000.latm` holds the first 30 elements of the sound of
+`aac/latm_stereo_to_51.ts` in the FFmpeg FATE suite, <https://fate-suite.ffmpeg.org/aac/>, a
+broadcast that states its configuration in every element and carries data stream elements. The
+`.pcm` files hold sample frames 8,192 to 12,287 of FFmpeg's decode, interleaved.
+
+- `ffmpeg-latm-stereo-32000.latm` (6,761 bytes) SHA-256: `6bc1b8fdcdaf550b4a7da5f5235da0d1c8cf6e6d2701fc42a21c21abcac8c1c6`; same license as this repository.
+- `ffmpeg-latm-stereo-32000.pcm` (16,384 bytes) SHA-256: `cccfcd83c096f8a019e34889e483d5fb724faa821c0e5898a75e3d92751f57b1`
+- `fate-latm-stereo-48000.latm` (10,405 bytes) SHA-256: `3e8df17fde77ddc20102b3375000c2b10c875efde83ca3c14b82ae3d372ef970`
+- `fate-latm-stereo-48000.pcm` (16,384 bytes) SHA-256: `d7fd7234be4e5b3a755eb73b08cd3f2293059a095309eb670622f98eedbfa286`
+
 `dts-5.1-48000.dts` is a half-second 1,509 kbit/s DTS Core stream generated for this repository
 with dcaenc commit `68ed0d6d370268f04c22cadc9c8fc54a479958ab`. Its six synthetic inputs are
 300, 400, 500, 60, 700, and 800 Hz sine waves at amplitude 12,000 in signed 16-bit PCM, assigned
@@ -406,9 +420,10 @@ It contains no third-party recording; both tools are used only to make the fixtu
 `opus-5.1-mapping-family1.opus` is a one-second synthetic six-channel stream at 48 kHz. Each
 channel carries a distinct tone; FFmpeg 7.1.5 with libopus encodes it at 256 kb/s using the
 standard Opus mapping family 1 header (four streams, two coupled streams, mapping `[0, 4, 1, 2,
-3, 5]`). It is included to verify that this decoder reports its current multistream limitation
-as `UnsupportedFormatError`; no decoded PCM reference is provided.
+3, 5]`). `opus-5.1-mapping-family1-8000.pcm` holds the first 8,000 audible frames as FFmpeg 6.1.1 with
+libopus 1.4 decodes them to interleaved PCM16.
 - `opus-5.1-mapping-family1.opus` SHA-256: `468d6385cf6dcdc6281ffb4a3eb1a40c87cc969f6d9e73447e63ba7c3014b724` (44,549 bytes)
+- `opus-5.1-mapping-family1-8000.pcm` SHA-256: `a21d1f4678dde59ddf336daa5f2890d5650f1f78ead65b532f76cb3447e866cf` (96,000 bytes)
 - License: same as this repository; synthetic source, no third-party recording.
 
 `opus-mono-silk-plus6db.opus` is the synthetic mono SILK fixture `opus-mono-silk.opus` with its
@@ -512,3 +527,32 @@ ffmpeg -f lavfi -i "aevalsrc='0.35*sin(2*PI*(300*t+900*t*t))+0.12*sin(2*PI*5200*
 | `mp2-joint-22050.pcm` | FFmpeg's decode | `1d4849ab030fc05265bd3d405afb278763723211547557846600b4fd23cc385f` |
 
 - License: same as this repository.
+
+## ALAC and QuickTime IMA ADPCM packets
+
+A `.packets` file holds a decoder configuration, then every packet of one stream, each behind its
+big-endian 32-bit size. The packets come from QuickTime files that FFmpeg 6.1.1 (`-bitexact`,
+encoders `alac` and `adpcm_ima_qt`) wrote from synthetic sums of two sines for each channel, with a
+low noise and silent spans (`stereo`, `6ch`, `8ch`), very quiet bursts between runs of zeros
+(`quiet16`), or white noise, which ALAC stores verbatim (`noise16`, `imaqt-mono`). `alac-stereo24`
+is a 24-bit stream, which sends its low byte apart. The channels are 5.1 and 7.1 wide in WAVE order.
+The matching `.pcm` files are the same packets decoded by FFmpeg to interleaved PCM16. The 16-bit
+ALAC references are also equal to the PCM that was encoded.
+
+- `alac-stereo16.packets` SHA-256: `a66f63a6964eaa9a2e0f344abd293a540231373f95aa87c158439b27b33e3ee7` (12,021 bytes)
+- `alac-stereo16.pcm` SHA-256: `01f21f424cc4cc2451143eff4b2a988d0db74c8e3aa13126a9c5b5fdb19418f1` (20,000 bytes)
+- `alac-quiet16.packets` SHA-256: `13daabb41d2ee089f52e9353dc14d9af0e75d59d1ad489a025a17d9c1021a4eb` (1,385 bytes)
+- `alac-quiet16.pcm` SHA-256: `83dfe5f1096a5c71af5eef6a93d31ec137cc488e6c0460034449f245b2824375` (20,000 bytes)
+- `alac-noise16.packets` SHA-256: `2d73b52635973ca1fd0f52b7ce0ba2c4dac0198ea87807b51a884739345bc57c` (9,048 bytes)
+- `alac-noise16.pcm` SHA-256: `aae9df9aa1313994d3daa1523bc7b9a52d7afcef1bb5c1519671cb629c06cd4f` (9,000 bytes)
+- `alac-stereo24.packets` SHA-256: `a5a23e9d59266781676a8677b170e71e8124eb4901eb077ef8c43968621dfdca` (19,862 bytes)
+- `alac-stereo24.pcm` SHA-256: `e8d9cd8c8ab4b297c6b51238a6b6fdbdff69968cd9fd2a5b39cee5f6c656e340` (18,000 bytes)
+- `alac-6ch.packets` SHA-256: `578b272d58b017e6f416823cf8e783f268f4c99cc3a504bfd92ffec872601aeb` (9,427 bytes)
+- `alac-6ch.pcm` SHA-256: `534d70c5b672c555f304da64123e72766b2030279c763454050820e7cda46c05` (14,400 bytes)
+- `alac-8ch.packets` SHA-256: `3fdf97ab187219d3ba61e2196f54852e96e1b757228d171a88dc5328289e7c65` (10,803 bytes)
+- `alac-8ch.pcm` SHA-256: `6c97dac812ca476dbddf6011d6f96e4aca06ffa8bb3cbc73f5c2428647330102` (16,000 bytes)
+- `imaqt-mono.packets` SHA-256: `eb92b9b5329b460f1afb3f843d0c711f3860de8e779a44a07e3f0d45b0c61c2c` (2,702 bytes)
+- `imaqt-mono.pcm` SHA-256: `75859fc27a7b18a53078379c1942dbaed204122e780af604949f662882fedcdc` (9,088 bytes)
+- `imaqt-stereo.packets` SHA-256: `7d7d617b89c624af2ec77a4a2b8614828f3438ca5d07a42767d0fe88266cb353` (5,692 bytes)
+- `imaqt-stereo.pcm` SHA-256: `f73a5980bebdd7a8ab96db7be2960ea10a1dc42285925332b2672e24f6919b9f` (20,224 bytes)
+- License: same as this repository; synthetic source, no third-party recording.

@@ -21,6 +21,7 @@ struct ImageStore
     baseDirectory: maybe string
     options:       ImportOptions
     loadedBytes:   u64
+    decodes:       *ImageDecodes     // Images decoded ahead.
     indices:       HashTable!{String, u32}     // Scene image of each source and use, or `NoImage`.
     packed:        HashTable!{String, PackedTexture}     // Combined image of each pair of sources.
     samplers:      [4] u32 = [NoSampler, NoSampler, NoSampler, NoSampler]     // By clamped axes: U in bit 0, V in bit 1.
@@ -42,6 +43,34 @@ private struct ImageSource
     path:  String
 }
 
+// The encoded and decoded forms of an image.
+private struct ImageContent
+{
+    bytes:     Array!{u8}     // Kept only for a scene that also wants the blocks of the image.
+    byteCount: u64            // Bytes read from a file of its own.
+    image:     Pixel.Image
+}
+
+// An image being decoded.
+#[Swag.NoCopy]
+private struct ImageDecode
+{
+    source:  ImageSource
+    content: ImageContent
+    group:   Swag.TaskGroup
+}
+
+// Decodes the images of a scene on other threads while its meshes are built.
+//
+// The store still takes them one after the other, in the order a single thread would, so the scene
+// does not depend on which one is ready first. What the store does not find here, it decodes itself.
+#[Swag.NoCopy]
+struct ImageDecodes
+{
+    items: Array!{ImageDecode}
+    known: HashTable!{String, u32}     // Item of each source not taken yet.
+}
+
 private impl ImageSource
 {
     mtd const isPresent()->bool => .video != Missing or not .path.isEmpty()
@@ -50,6 +79,43 @@ private impl ImageSource
 
 impl ImageStore
 {
+    // Starts to decode the images of `textures`, which are texture objects.
+    mtd decodeAhead(textures: Array!{u32})
+    {
+        if Swag.workerCount() < 2
+        {
+            return
+        }
+
+        // The jobs hold the address of their item, so list the items first.
+        for texture in textures
+        {
+            let source = .sourceOf(texture)
+            let isFile = source.video == Missing
+            if not source.isPresent() or
+               (isFile and .options.deferImageFiles) or
+               .decodes.known.contains(source.key())
+            {
+                continue
+            }
+
+            .decodes.known.add(source.key(), cast(u32, .decodes.items.count))
+            .decodes.items.add({source: source})
+        }
+
+        let store = me
+        for ref item in .decodes.items
+        {
+            item.group.spawn(func|store, item|()
+            {
+                if not Swag.isCancelled()
+                {
+                    item.content = store.contentOf(item.source, store.options.maxInputBytes)
+                }
+            })
+        }
+    }
+
     // Returns the texture of object `texture`, which can be `Missing`, or an absent reference.
     mtd load(texture: u32, use: ImageUse)->TextureRef
     {
@@ -151,14 +217,52 @@ impl ImageStore
         return {}
     }
 
+    // Returns the image of `source`, not valid when it cannot be read.
+    private mtd read(source: ImageSource)->ImageContent
+    {
+        let limit = .options.maxInputBytes - .loadedBytes
+        var result: #returntype
+        if let ahead = .decodes.known.tryFind(source.key())
+        {
+            // A second use of the image decodes it again.
+            let item = ref .decodes.items[ahead.value]
+            .decodes.known.remove(source.key())
+            item.group.wait()
+            result = #move item.content
+            if result.byteCount > limit
+            {
+                return {}
+            }
+        }
+        else
+        {
+            result = .contentOf(source, limit)
+        }
+
+        .loadedBytes += result.byteCount
+        return result
+    }
+
+    // Reads and decodes `source`, whose file can hold at most `limit` bytes.
+    private mtd const contentOf(source: ImageSource, limit: u64)->ImageContent
+    {
+        var bytes  = .readBytes(source, limit)
+        var result = ImageContent{image: .decode(bytes.toSlice(), source.path)}
+        result.byteCount = source.video == Missing ? bytes.count : 0
+        if .options.textureCompression != .None
+        {
+            result.bytes = #move bytes
+        }
+
+        return result
+    }
+
     // Returns the encoded bytes of `source`, empty when they cannot be read.
-    private mtd readBytes(source: ImageSource)->Array!{u8}
+    private mtd const readBytes(source: ImageSource, limit: u64)->Array!{u8}
     {
         if source.video == Missing
         {
-            var bytes = catch File.readAllBytes(source.path, .options.maxInputBytes - .loadedBytes) { return {} }
-            .loadedBytes += bytes.count
-            return bytes
+            return catch File.readAllBytes(source.path, limit) { return {} }
         }
 
         // Binary files hold the bytes, ASCII files their Base64 text cut in quoted pieces.
@@ -190,7 +294,7 @@ impl ImageStore
     }
 
     // Returns the decoded image of `source`, not valid when it cannot be read.
-    private mtd decode(bytes: [..] const u8, path: string)->Pixel.Image
+    private mtd const decode(bytes: [..] const u8, path: string)->Pixel.Image
     {
         if not bytes.count
         {
@@ -223,8 +327,8 @@ impl ImageStore
             return index
         }
 
-        let bytes = .readBytes(source)
-        var image = .decode(bytes.toSlice(), source.path)
+        var content = .read(source)
+        var image   = #move content.image
         if not image.isValid()
         {
             return NoImage
@@ -252,7 +356,7 @@ impl ImageStore
         }
         else if .options.textureCompression != .None
         {
-            .scene.compressedImages.add(Gltf.blockImage(bytes.toSlice(), .options.textureCompression, .decodeOptions()))
+            .scene.compressedImages.add(Gltf.blockImage(content.bytes.toSlice(), .options.textureCompression, .decodeOptions()))
         }
 
         return index
@@ -289,8 +393,8 @@ impl ImageStore
                 return {}
             }
 
-            let bytes = store.readBytes(source)
-            return store.decode(bytes.toSlice(), source.path)
+            var content = store.read(source)
+            return #move content.image
         }
 
         let metal  = load(me, metalSource)

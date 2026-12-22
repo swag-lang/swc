@@ -51,8 +51,11 @@ vec3 gatherDirect(TraceSurface s, inout TraceRandom random)
         TraceLightSample direct = tracePunctual(k, s.position);
         float cosine = dot(s.normal, direct.direction);
         if (cosine > 0.0 && dot(s.geometric, direct.direction) > 0.0 && any(greaterThan(direct.radiance, vec3(0.0))))
-            incident += direct.radiance * (cosine * intensity) *
-                        gatherVisibility(traceOffset(s.position, s.geometric, direct.direction), direct.direction, direct.distance * 0.999);
+        {
+            vec3  origin = traceOffset(s.position, s.geometric, direct.direction);
+            float reach  = traceLightSegment(s.position, origin, direct);
+            incident += direct.radiance * (cosine * intensity) * gatherVisibility(origin, direct.direction, reach);
+        }
     }
 
     if (gatherEmittersLit)

@@ -433,6 +433,19 @@ func safeMediaText(value: string)->String
 
 impl MovieSummary
 {
+    mtd const isEmpty()->bool =>
+        .title.isEmpty() and
+        .imdbRating.isEmpty() and
+        .ratingSource.isEmpty() and
+        .director.isEmpty() and
+        .actors.isEmpty() and
+        .genre.isEmpty() and
+        .date.isEmpty() and
+        .overview.isEmpty() and
+        .source.isEmpty() and
+        .sources.isEmpty() and
+        .preview == .Unknown
+
     func fromImage(image: *const Image)->MovieSummary
     {
         var result: #returntype

@@ -61,21 +61,41 @@ public func isPacketEncoding(encoding: SoundFileEncoding)->bool
 {
     switch encoding
     {
-    case .AacLc, .Ac3, .Eac3, .Dts, .Flac, .Mp3, .Mp2, .AdpcmMs, .AdpcmIma, .Vorbis, .Opus, .PcmDvd: return true
+    case .AacLc, .AacLatm, .Ac3, .Eac3, .Dts, .Flac, .Mp3, .Mp2,
+         .AdpcmMs, .AdpcmIma, .AdpcmImaQt, .Alac, .Vorbis, .Opus, .PcmDvd:
+        return true
+
     default: return false
+    }
+}
+
+// Returns the storage width of one channel sample of a fixed-width `encoding`, in bits.
+//
+// These are the encodings [[Audio.SoundFile.openPcmPacketStream]] takes: linear PCM, floating-point
+// samples, and G.711. The result is zero for every other encoding.
+public func pcmSampleBits(encoding: SoundFileEncoding)->u32
+{
+    switch encoding
+    {
+    case .Pcm8, .Pcm8Signed, .ALaw, .MuLaw:      return 8
+    case .Pcm16, .Pcm16Be:                       return 16
+    case .Pcm24, .Pcm24Be:                       return 24
+    case .Pcm32, .Pcm32Be, .Float32, .Float32Be: return 32
+    case .Float64, .Float64Be:                   return 64
+    default: return 0
     }
 }
 
 // Returns whether packets of `encoding` need the decoder configuration their container carries.
 //
 // That configuration travels beside the stream: the AAC audio-specific config, the FLAC stream
-// information, the Vorbis headers, the Opus identification header, the sample description of DVD
-// linear PCM.
+// information, the ALAC specific configuration, the Vorbis headers, the Opus identification header,
+// the sample description of DVD linear PCM.
 public func packetEncodingNeedsConfig(encoding: SoundFileEncoding)->bool
 {
     switch encoding
     {
-    case .AacLc, .Flac, .Vorbis, .Opus, .PcmDvd: return true
+    case .AacLc, .AacLatm, .Flac, .Alac, .Vorbis, .Opus, .PcmDvd: return true
     default: return false
     }
 }
@@ -107,19 +127,20 @@ public struct ElementaryFrame
         byteSize:     u32     // Size of the whole frame in the stream, in bytes.
         headerSize:   u32     // Leading bytes that belong to the stream and not to the packet a decoder takes.
         sampleFrames: u32     // Decoded sample frames, or zero for a frame that only extends the one before it.
-        sampleRate:   u32     // Sample frames per second, in hertz.
-        channels:     u32     // Number of interleaved channels.
+        sampleRate:   u32     // Sample frames per second, in hertz, or zero when an earlier frame states it.
+        channels:     u32     // Number of interleaved channels, or zero when an earlier frame states it.
         speakerMask:  u32     // WAVE speaker mask, or zero when the channel count alone decides it.
     }
 }
 
 // Number of leading bytes that describe any frame [[Audio.elementaryFrame]] reads.
-public const ElementaryFrameHeaderBytes = 18_u64
+public const ElementaryFrameHeaderBytes = 32_u64
 
 // Reads the frame at the start of `bytes`, taken from an elementary stream of `encoding`.
 //
 // A transport or program stream carries sound as such a stream, without a packet table. AAC must
-// be framed by ADTS headers; AC-3, E-AC-3, DTS, and MPEG Layers II and III frame themselves.
+// be framed by ADTS headers, or by the synchronized elements of LATM for
+// [[Audio.SoundFileEncoding.AacLatm]]; AC-3, E-AC-3, DTS, and MPEG Layers II and III frame themselves.
 // [[Audio.ElementaryFrameHeaderBytes]] bytes are enough and fewer can fail, except at the end of
 // the stream. Fails when no supported frame starts there, and for every other encoding.
 public func elementaryFrame(encoding: SoundFileEncoding, bytes: [..] const u8)->ElementaryFrame fail
@@ -128,6 +149,9 @@ public func elementaryFrame(encoding: SoundFileEncoding, bytes: [..] const u8)->
     {
     case .AacLc:
         return try Aac.elementaryFrame(bytes)
+
+    case .AacLatm:
+        return try Aac.latmElementaryFrame(bytes)
 
     case .Mp3:
         let frame = try mp3FrameInfo(bytes)
@@ -161,12 +185,18 @@ public func elementaryFrame(encoding: SoundFileEncoding, bytes: [..] const u8)->
 // Returns the decoder configuration of the elementary stream whose frame starts `bytes`.
 //
 // The result is what [[Audio.SoundFile.openPacketStream]] takes. It is empty for an encoding
-// whose packets describe themselves, which [[Audio.packetEncodingNeedsConfig]] reports.
+// whose packets describe themselves, which [[Audio.packetEncodingNeedsConfig]] reports. A LATM
+// element whose [[Audio.ElementaryFrame.sampleRate]] is zero has no configuration to return, and fails.
 public func elementaryDecoderConfig(encoding: SoundFileEncoding, bytes: [..] const u8)->Array!{u8} fail
 {
     if encoding == .AacLc
     {
         return try Aac.elementaryConfig(bytes)
+    }
+
+    if encoding == .AacLatm
+    {
+        return try Aac.latmElementaryConfig(bytes)
     }
 
     return {}
@@ -177,13 +207,14 @@ public func elementaryDecoderConfig(encoding: SoundFileEncoding, bytes: [..] con
 // A container builds its packet index before any decoding happens, so this reads the count from
 // the packet header rather than decoding the packet. `packet` needs to hold the header only, not
 // the whole access unit. Opus duration is in its table of contents; Vorbis duration also depends
-// on the preceding packet and is measured through [[Audio.PacketDurationProbe]].
+// on the preceding packet, and ALAC duration on the configuration: [[Audio.PacketDurationProbe]]
+// measures both.
 #[Swag.Propagate]
 public func packetFrameCount(encoding: SoundFileEncoding, packet: [..] const u8)->u32 fail
 {
     switch encoding
     {
-    case .AacLc:
+    case .AacLc, .AacLatm:
         return 1024
 
     case .Ac3:
@@ -217,6 +248,12 @@ public func packetFrameCount(encoding: SoundFileEncoding, packet: [..] const u8)
     case .AdpcmMs, .AdpcmIma:
         fail UnsupportedFormatError{"ADPCM block durations follow from the WAVE format, not from the block"}
 
+    case .AdpcmImaQt:
+        fail UnsupportedFormatError{"QuickTime ADPCM durations follow from the packet size and channel count"}
+
+    case .Alac:
+        fail UnsupportedFormatError{"ALAC packet duration needs the stream configuration"}
+
     case .Vorbis:
         fail UnsupportedFormatError{"Vorbis packet duration needs the preceding packet and stream configuration"}
 
@@ -229,7 +266,8 @@ public func packetFrameCount(encoding: SoundFileEncoding, packet: [..] const u8)
 //
 // A Vorbis packet's duration depends on the block size of the preceding packet and the modes in
 // the stream's setup header. AAC, AC-3, E-AC-3, DTS, FLAC, MP2, MP3, and Opus state their duration in
-// the packet header, which [[Audio.packetFrameCount]] reads. When configured for Vorbis, one probe
+// the packet header, which [[Audio.packetFrameCount]] reads. ALAC states the usual duration in its
+// configuration. When configured for Vorbis, one probe
 // serves one stream: create it from the decoder configuration the container carries, then feed it
 // every packet in order.
 #[Swag.NoCopy]
@@ -237,6 +275,7 @@ public struct PacketDurationProbe
 {
     encoding: SoundFileEncoding
     vorbis:   maybe *void     // The Vorbis stream state, which the module keeps to itself.
+    alac:     Alac.StreamConfig
 }
 
 public impl PacketDurationProbe
@@ -260,6 +299,11 @@ public impl PacketDurationProbe
 
         .vorbis   = null
         .encoding = encoding
+        if encoding == .Alac
+        {
+            .alac = try Alac.readConfig(config)
+        }
+
         if encoding != .Vorbis
         {
             return
@@ -281,6 +325,9 @@ public impl PacketDurationProbe
         case .Vorbis:
             let probe = cast(*Vorbis.DurationProbe, unwrap .vorbis)
             return try probe.frames(packet)
+
+        case .Alac:
+            return try Alac.packetFrameCount(.alac, packet)
 
         case .Opus:
             let count = Opus.packetFrames(packet)

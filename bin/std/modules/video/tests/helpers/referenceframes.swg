@@ -3,19 +3,22 @@
 using Core, Pixel
 
 // Samples centered chroma with integer area weights, independently of the renderer's floats.
-// Clamping repeats the plane's edge samples.
+// Clamping repeats the plane's edge samples. A sample of a smaller plane covers two pixels, so the
+// last one of an odd size goes past the picture.
 func videoReferenceChroma(plane: [*] const u8, stride: u64, planeWidth, planeHeight, width, height, x, y: s32)->u8
 {
-    let dx = cast(s64, width) * 2
-    let dy = cast(s64, height) * 2
-    let px = Math.clamp((cast(s64, x) * 2 + 1) * planeWidth - width, 0, (planeWidth - 1) * dx)
-    let py = Math.clamp((cast(s64, y) * 2 + 1) * planeHeight - height, 0, (planeHeight - 1) * dy)
-    let x0 = px / dx
-    let y0 = py / dy
-    let x1 = Math.min(x0 + 1, cast(s64, planeWidth - 1))
-    let y1 = Math.min(y0 + 1, cast(s64, planeHeight - 1))
-    let wx = px % dx
-    let wy = py % dy
+    let spanX = planeWidth < width ? planeWidth * 2 : width
+    let spanY = planeHeight < height ? planeHeight * 2 : height
+    let dx    = cast(s64, spanX) * 2
+    let dy    = cast(s64, spanY) * 2
+    let px    = Math.clamp((cast(s64, x) * 2 + 1) * planeWidth - spanX, 0, (planeWidth - 1) * dx)
+    let py    = Math.clamp((cast(s64, y) * 2 + 1) * planeHeight - spanY, 0, (planeHeight - 1) * dy)
+    let x0    = px / dx
+    let y0    = py / dy
+    let x1    = Math.min(x0 + 1, cast(s64, planeWidth - 1))
+    let y1    = Math.min(y0 + 1, cast(s64, planeHeight - 1))
+    let wx    = px % dx
+    let wy    = py % dy
 
     let a   = cast(s64, plane[cast(u64, y0) * stride + cast(u64, x0)])
     let b   = cast(s64, plane[cast(u64, y0) * stride + cast(u64, x1)])

@@ -2,7 +2,8 @@
 Video reads and writes timed sequences of [[Pixel.Image]] frames. File-backed AVI, ISO-BMFF,
 Matroska, and MPEG program and transport stream readers also expose streamed sound tracks through
 [[Audio.SoundFile]], and Matroska and ISO-BMFF readers expose timed text through [[Video.Subtitle.Track]].
-Standalone subtitle documents use the same track and cue model.
+Standalone subtitle documents use the same track and cue model. Subtitles stored as pictures come
+from Matroska and transport stream readers through [[Video.Subtitle.PictureTrack]].
 
 Reading and writing are streamed: [[Video.Reader]] opens a stream by reading its
 metadata and decodes one frame at a time, and [[Video.Writer]] encodes one frame
@@ -49,8 +50,8 @@ The built-in formats cover these streams.
   samples of 4:2:0, 4:2:2 and 4:4:4 frames with their range and the BT.601 matrix.
   The planar layout does not carry chroma siting. Monochrome frames use neutral 4:2:0
   chroma planes. Use RGB output for 4:1:1. The format stores each frame uncompressed.
-- AVI (`.avi`) reads Motion JPEG, MPEG-4 Part 2, and uncompressed RGB555 16-bit or RGB 24-/32-bit
-  frames and exposes integer PCM and MPEG Layer II and III sound tracks. The reader follows OpenDML
+- AVI (`.avi`) reads Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, and uncompressed
+  RGB555 16-bit or RGB 24-/32-bit frames and exposes integer PCM and MPEG Layer II and III sound tracks. The reader follows OpenDML
   frame indexes and `RIFF AVIX` continuations. The writer emits Motion JPEG in classic AVI
   while its frames and indexes fit in one 1 GiB RIFF, then uses OpenDML continuations. The
   header reserves 4,396 bytes for the OpenDML header and a superindex that addresses up to
@@ -61,10 +62,12 @@ The built-in formats cover these streams.
   costs. The container index locates Motion JPEG and uncompressed frames directly.
   MPEG-4 Part 2 seeks to a preceding sync picture and reconstructs prediction dependencies
   through the requested frame.
+  It covers the rectangular 8-bit tools of the Simple, Advanced Simple and Core profiles: quarter-sample
+  and global motion, fields, data partitions and reversible codes.
 - ISO-BMFF (`.mp4`, `.m4v`, and `.mov`) reads Motion JPEG, MPEG-1, MPEG-2,
-  H.264, H.265, VP9, and ProRes pictures, writes
-  Motion JPEG, and exposes AAC-LC, AC-3, and MPEG Layer II and III audio from classic sample tables.
-  H.264 and VP9 pictures and AAC-LC audio are also read from movie fragments of one track each.
+  MPEG-4 Part 2, H.264, H.265, VP9, AV1, and ProRes pictures, writes
+  Motion JPEG, and exposes AAC-LC, AC-3, and MPEG Layer II and III audio. Classic sample
+  tables and movie fragments, with any number of tracks in each fragment, carry the same codecs.
   Motion JPEG output can write a pixel aspect ratio. [[Video.Mp4.FragmentedWriter]] separately
   writes already encoded H.264 packets as bounded fragments, optionally interleaved with up to four
   AAC-LC sound tracks, and can resume after the last complete fragment of a stopped recording.
@@ -116,22 +119,35 @@ The built-in formats cover these streams.
   reports how long its pictures take to encode and how many slots the capture missed.
   [[Video.FramePacer]] assigns monotonic capture timestamps to exact constant-rate video slots
   and reports skipped frames without retaining pictures.
+- [[Video.Reader.readTracks]] lists the tracks of an ISO-BMFF or Matroska file before it is opened,
+  and tells which ones this module decodes. When it decodes the sound of such a file and not its
+  pictures, the reader opens with the sound tracks, no picture, and the codec it lacks in
+  [[Video.StreamInfo.unavailablePictureCodec]].
 - ISO-BMFF and Matroska readers describe every declared track ([[Video.TrackInfo]]) and chapter
   ([[Video.ChapterInfo]]). Matroska also lists attached files ([[Video.AttachmentInfo]]), read on
   demand through [[Video.Reader.readAttachment]]. A malformed chapter or attachment list is left
   out whole, and the media plays without it. Ordered Matroska editions are listed and not played.
+- An AVI, MP4 or Matroska file that a stopped copy or recording cut short plays as far as it goes. An MP4
+  file needs its movie box in front of its media data for that.
+- A bare MPEG-4 Part 2 stream (`.m4e`, or any other extension when its content tells) is timed by the
+  clock of its own pictures.
+- IVF (`.ivf`) reads the VP8, VP9, and AV1 streams the reference encoders write, with their
+  timestamps. Pictures stored only as references are decoded and not counted. A last picture the
+  file cuts short is left out.
 - Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-1, MPEG-2,
-  MPEG-4 Part 2, RealVideo 4, ProRes, VP9, and
+  MPEG-4 Part 2, RealVideo 4, ProRes, VP9, AV1, and
   unscaled VP8 pictures of versions 0 through 3 with stable coded dimensions and 8-bit 4:2:0
   samples. A Matroska file with sound and no picture track (`.mka`) opens with its sound tracks
   and no pictures. VP8 supports undisplayed key and prediction pictures. VP8 seeks rebuild prediction
   from the preceding key picture, including the undisplayed references on the way. VP9 is read the
   same way here and from the classic sample tables of ISO-BMFF: 4:2:0, 4:2:2, 4:4:0, and 4:4:4
-  pictures of 8, 10, or 12 bits, but not RGB. A picture whose coded size differs from the size its
+  pictures of 8, 10, or 12 bits, RGB included. A picture whose coded size differs from the size its
   track declares is returned at its own. Deeper samples are rounded to eight bits, and 4:4:0 chroma
   is interpolated to 4:4:4. Packets and superframes may hold undisplayed pictures or show a stored
   picture again; only displayed pictures are counted. A picture that names no color matrix takes the
-  one its container declares. The reader
+  one its container declares. AV1 follows the same rules in Matroska, WebM, and ISO-BMFF, for
+  monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures of 8, 10, or 12 bits in all three profiles, with film
+  grain. A scalable AV1 stream shows the highest layer of its first operating point. The reader
   exposes every AAC-LC, AC-3,
   independent E-AC-3, DTS Core, FLAC, MPEG Layer II and III, Vorbis, and Opus audio track with up to eight
   channels that its decoder supports. A picture
@@ -151,15 +167,16 @@ The built-in formats cover these streams.
   preceding video cue and reconstructs the coded prediction through the requested picture. No
   full-file scan competes with playback. Sound tracks become available when that progressive
   cursor reaches their playback window; `S_TEXT/UTF8`, `S_TEXT/ASS`, and `S_TEXT/SSA` subtitle
-  tracks are exposed on that same media timeline. The complete indexes continue in the
-  background, and work may be interrupted through
+  tracks are exposed on that same media timeline, and so are the pictures of `S_HDMV/PGS`,
+  `S_VOBSUB`, and `S_DVBSUB` tracks. Subtitles compressed with zlib are restored. The complete
+  indexes continue in the background, and work may be interrupted through
   [[Video.Reader.requestCancel]]. Media payloads stay in the file.
 
 - MPEG program streams (`.mpg`, `.mpeg`, `.vob`, and `.m2p`) read the first MPEG-1 or MPEG-2 video
   stream and expose its DVD linear PCM, AC-3, DTS Core, MPEG Layer II and III, and ADTS AAC-LC sound tracks. Bare video
   streams (`.m2v`, `.m1v`, and `.mpv`) read the same way, and both forms are recognized from their
-  content. Opening reads the file once and keeps a compact index; the media stays in the file.
-  Pictures keep the times the program states, and otherwise follow from the frame rate and the
+  content. Reading the file once builds a compact index, in the background when the file is longer
+  than 32 MiB; the media stays in the file. Pictures keep the times the program states, and otherwise follow from the frame rate and the
   repeated fields, so film stored in a broadcast rate plays at its own. Programs joined end to end
   continue on one timeline. MPEG Layer I and II sound and the linear PCM of DVD video have no
   decoder and are left out of the track list.
@@ -176,11 +193,13 @@ The built-in formats cover these streams.
   incomplete picture and a change of the picture dimensions.
 
 - MPEG transport streams (`.ts`, `.m2ts`, `.mts`, and `.m2t`) read one program with H.264, H.265,
-  MPEG-1, or MPEG-2 pictures and expose its ADTS AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer II and III sound tracks.
+  MPEG-1, or MPEG-2 pictures and expose its ADTS and LATM AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer II and III sound tracks.
+  DVB subtitles, one track for each service, and Blu-ray PGS subtitles are exposed as pictures.
   Packets of 188, 192, and 204 bytes are recognized from their content.
   [[Video.Reader.programCount]] and [[Video.Reader.program]] list the programs, and
-  [[Video.Reader.open]] takes the number of the one to read. Opening reads the file once and keeps
-  a compact index of pictures and sound packets; the media stays in the file. Random access
+  [[Video.Reader.open]] takes the number of the one to read. Reading the file once
+  builds a compact index of pictures and sound packets, and a file longer than 32 MiB opens from its
+  beginning while a background thread indexes the rest. Random access
   starts at IDR, BLA, and CRA pictures and at H.264 recovery points. The 33-bit clock may wrap,
   and a stream that restarts its clock, such as joined recordings, continues on one timeline.
   Pictures damaged by lost packets are left out up to the next random access picture, and lost
@@ -193,20 +212,20 @@ The built-in formats cover these streams.
 
 - H.264 Annex B (`.h264` and `.264`) indexes frames, field pairs and lone fields in a file or memory
   stream. Opening scans start codes and slice headers. Seek and planar decode use the
-  AVC picture order and preceding IDR. The stream begins at an IDR and uses a stable SPS.
+  AVC picture order and preceding IDR. The stream begins at an IDR.
   Memory management control operation 5 (MMCO 5) can restart picture order in any of the three POC types.
   IDR pictures remain the seek points.
-  Each IDR may select an earlier PPS or use one PPS replacement that immediately precedes it.
-  A replacement may use a new PPS identifier. Later pictures inherit the selected PPS, including on a direct seek.
+  Parameter sets may change anywhere a valid stream lets them, and a direct seek finds the ones in
+  force there. A sequence may change the size and chroma format of its pictures: each picture has
+  its own dimensions, while the reader states the ones the stream starts with.
   The index holds up to 1,048,576 pictures with access units of at most 64 MiB. The nominal VUI rate, or
   25 frames per second when that timing is absent, gives the display timeline.
 
 - H.265 Annex B (`.hevc` and `.h265`) reads progressive H.265 streams in a file or
   memory. It indexes up to 1,048,576 pictures at open, with access units
-  up to 64 MiB. The stream begins with an IDR, BLA or CRA and uses a stable VPS and SPS.
-  An IDR may be preceded by one PPS replacement that retains the PPS identifier.
-  A CRA or BLA may do the same after an end-of-sequence marker.
-  Later pictures inherit the most recent PPS until the next replacement, including when seeking directly.
+  up to 64 MiB. The stream begins with an IDR, BLA or CRA. Parameter sets may be sent again and
+  may change anywhere the standard permits, picture dimensions and depth included, and seeking
+  directly to a picture decodes it with the sets in force there.
   An end-of-sequence marker permits a new IDR, BLA or CRA. A CRA after that marker starts
   a fresh picture order range and omits the pictures of the preceding sequence still waiting
   for display. A BLA after that marker omits pending pictures when it signals
@@ -215,31 +234,27 @@ The built-in formats cover these streams.
   a BLA, an initial CRA or
   a CRA after an end-of-sequence marker. Seeking to a CRA, BLA or later picture can start
   at that access point. Seeking to a preceding leading picture reuses an earlier access
-  point when available. Within one sequence, IDR and BLA pictures must preserve earlier decoded output.
+  point when available. Pictures that a later access point suppresses have no display rank.
+  Units of enhancement layers are skipped, which shows the base view of a multiview stream.
   A picture with an explicit no-output flag remains available as a reference and has no display rank.
   The nominal SPS VUI rate, or 25 frames per second when timing is absent, gives the
   display timeline.
 
 H.265 readers for MP4, Matroska, and Annex B support progressive YCbCr pictures
-with 4:2:0, 4:2:2, or 4:4:4 sampling and matching luma and chroma depths from 8 to 10 bits.
-This covers Main and Main 10 and the subsets of Main 4:2:2 10, Main 4:4:4, and
-Main 4:4:4 10 that use the prediction and transform tools of Main 10.
-The readers also accept 12-bit 4:2:0, 4:2:2, and 4:4:4 with the base prediction
-and transform tools and sample-adaptive offset scaling for luma and chroma.
-Transform skip reaches 8×8 in 4:4:4 and 4×4 in 4:2:0 and 4:2:2.
-Inter transform blocks in jointly coded 4:4:4 pictures support explicit residual DPCM
-in both directions with transform skip or transquant bypass.
+with 4:2:0, 4:2:2, or 4:4:4 sampling, and monochrome pictures, at 8, 9, 10, or 12 bits with
+matching luma and chroma depths. This covers the Main, Main 10 and format range extension
+profiles up to 12 bits, with PCM and lossless units, transform skip at every size, residual DPCM,
+cross-component prediction, chroma quantizer offsets and high-precision weighting. Field
+pictures, extended precision, and the screen content and scalable extensions are not decoded.
 [[Video.PlanarFrame]] retains full-height chroma at half width for 4:2:2 and full width
 for 4:4:4. It rounds samples wider than eight bits to eight bits.
-The readers also accept progressive 8-bit, 10-bit, and 12-bit monochrome H.265.
-At 12 bits, monochrome uses the base prediction and transform tools and transform skip up to 4×4.
-Their planar output retains the decoded luma and supplies neutral 4:2:0
+The planar output of a monochrome picture retains the decoded luma and supplies neutral 4:2:0
 chroma planes.
 
 [[Video.Heif.registerImageDecoder]] adds HEIF pictures (`.heic`, `.heif`, `.hif`, `.hej2k`, `.heics`, `.heifs`)
 to the Pixel image registry. The decoder reads supported 8-, 9-, 10-, and 12-bit YCbCr HEVC
 with 4:2:0, 4:2:2, and 4:4:4 sampling, and monochrome HEVC up to 12 bits. It handles single
-pictures, tiled grids, overlays, and identity-derived images.
+pictures, tiled grids, overlays, and identity-derived images. AV1 items are read the same way.
 It rounds higher-depth HEVC samples to eight bits before RGB output and supports direct GBR
 declared by the identity color matrix. Overlays preserve canvas transparency and layer order.
 The decoder handles clipped layers, signed 16- and 32-bit offsets, and nested overlays.
@@ -262,7 +277,7 @@ They support full-range BT.601 YCbCr and the component roles in the item configu
 [[Video.Heif.loadReducedPreview]] reads a smaller native JPEG 2000 level of a whole primary picture
 and preserves its rotations and mirrors.
 The reader applies whole-pixel clean apertures, rotation, and mirroring. A matching auxiliary image
-can use HEVC, a grid of HEVC tiles, or an uncompressed grayscale item. Color and opacity
+can use HEVC, AV1, a grid of their tiles, or an uncompressed grayscale item. Color and opacity
 retain their highest 8- or 16-bit precision in RGBA, including straight and premultiplied alpha.
 Grid tiles support
 whole-pixel crops aligned with their chroma samples. Associated ICC profiles and EXIF are
@@ -288,15 +303,20 @@ Blocks with up to eight distinct coded values are preserved exactly. Other block
 are quantized to local palettes. In RGB8, the optional compact mode in
 [[Video.Avif.EncodeOptions]] reduces palette sizes using a shared quality budget.
 
-[[Video.Avif.registerImageDecoder]] reads the corresponding single-tile still
-images and compatible external streams with square palette blocks and zero
-transform coefficients. It supports fixed or adaptive entropy models and retains
-full-range samples. Ten- and twelve-bit luma are normalized to Gray16.
+[[Video.Avif.registerImageDecoder]] reads AVIF stills of the three AV1 profiles: RGB and YUV
+4:2:0, 4:2:2 and 4:4:4 of 8, 10 or 12 bits return RGB8, and monochrome samples return Gray8, or
+Gray16 above eight bits. Grids, overlays, alpha items, clean apertures, rotations and mirrors follow
+the same rules as in HEIF. Image sequences and HDR transfer functions are refused.
 
-H.264 readers support 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
-and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive
+H.264 readers support monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures of 8, 9, and 10 bits, including
+CAVLC and CABAC and the High 10, High 4:2:2, and High 4:4:4 Predictive profiles. Planar output
+rounds deeper samples to eight bits, and luma and chroma must share one depth. High 4:4:4 Predictive
 supports transform bypass at luma QP zero for monochrome and jointly coded colour.
-Separately coded colour planes are supported for CAVLC IDR pictures with one complete slice per plane.
+Separately coded colour planes are supported in progressive 8-bit streams, with any number of slices
+in each plane. Baseline streams may split their pictures into slice groups, order their slices freely
+and repeat them, and Extended ones may partition the data of CAVLC slices. A picture that lost the
+residual partition of a slice decodes without that residual. Scalable and multiview streams give the
+pictures of their base layer or view.
 Planar output preserves the decoded chroma layout. Monochrome output provides neutral 4:2:0
 chroma planes and retains the source luma range.
 
@@ -306,10 +326,20 @@ store the two fields of a frame in one sample or in two consecutive ones: either
 frame, at the time of its first field. A frame with one field shows each row of it twice, except in
 MPEG transport streams, which leave it out as damaged by a lost packet.
 
+Frame numbers that a stream declares it may skip count as reference frames, as the standard asks.
+A High 4:4:4 Predictive stream of an encoder that is known to depart from the standard, such as x264
+before build 151, decodes the way that encoder meant it.
+
 [[Video.Subtitle.Track.loadOwned]] decodes SubRip (`.srt`), WebVTT (`.vtt`), ASS/SSA (`.ass` and
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252
 text are detected. The decoder keeps cue timing and readable text while leaving font, color,
 position, outline, and synchronization choices to the player.
+
+[[Video.Reader.pictureSubtitleTrack]] gives the subtitles a container stores as pictures: PGS of
+Blu-ray discs, VobSub of DVD video, and DVB. The track lists its cues at once and
+[[Video.Subtitle.PictureTrack.decode]] makes the RGBA images of one, placed on a canvas that covers
+the video picture. A display change within a VobSub unit, and DVB objects made of character codes,
+are not decoded.
 
 Decoding and encoding are separate implementations of a format, under `src/decode`
 and `src/encode`, laid out as the Pixel image codecs are. A format that has

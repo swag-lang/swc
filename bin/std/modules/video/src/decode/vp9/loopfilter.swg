@@ -581,7 +581,8 @@ private func filterSamples!{T}(frame: *Surface, grid: *BlockGrid, sharpness: u8,
     let shared = ref work
     var jobs: Swag.TaskGroup
     defer jobs.wait()
-    for 1_u32 until min(workers, cast(u32, progress.count))
+    let lanes = min(workers, cast(u32, progress.count))
+    for lanes > 1 ? lanes - 1 : 0
     {
         jobs.spawn(func|shared|()
         {

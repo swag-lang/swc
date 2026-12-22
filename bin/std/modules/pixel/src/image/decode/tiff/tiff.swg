@@ -193,10 +193,10 @@ private func colorChannels(photometric: u32)->u32 fail
 {
     switch photometric
     {
-    case PHOTO_WHITE_IS_ZERO, PHOTO_BLACK_IS_ZERO, PHOTO_PALETTE: return 1
-    case PHOTO_RGB, PHOTO_YCBCR, PHOTO_CIELAB, PHOTO_ICCLAB:      return 3
-    case PHOTO_CMYK:                                              return 4
-    default:                                                      fail UnsupportedFormatError{"unsupported photometric"}
+    case PHOTO_WHITE_IS_ZERO, PHOTO_BLACK_IS_ZERO, PHOTO_PALETTE, PHOTO_LOG_L: return 1
+    case PHOTO_RGB, PHOTO_YCBCR, PHOTO_CIELAB, PHOTO_ICCLAB, PHOTO_LOG_LUV:    return 3
+    case PHOTO_CMYK:                                                           return 4
+    default:                                                                   fail UnsupportedFormatError{"unsupported photometric"}
     }
 }
 
@@ -262,7 +262,8 @@ private func checkCompression(reader: *const BlockReader) fail
             return
         }
 
-        if byteSamples and
+        // A separate plane keeps the packed rows of its file, which only bytes already have.
+        if (byteSamples or (samples.storage == .U16 and not reader.planar)) and
            colors and
            photometric <= PHOTO_YCBCR and
            photometric != PHOTO_PALETTE and
@@ -277,6 +278,13 @@ private func checkCompression(reader: *const BlockReader) fail
         let bytes    = samples.bits == 8 or samples.bits == 16 or samples.bits == 32
         let floats   = samples.storage == .F32 and (samples.bits == 32 or samples.bits == 64)
         if (integers ? bytes : floats) and samples.predictor == 1 and photometric != PHOTO_YCBCR
+        {
+            return
+        }
+
+    case COMPRESSION_THUNDERSCAN, COMPRESSION_NEXT:
+        let bits = reader.compression == COMPRESSION_NEXT ? 2_u32 : 4_u32
+        if samples.bits == bits and samples.samples == 1
         {
             return
         }
@@ -302,6 +310,22 @@ private func checkCompression(reader: *const BlockReader) fail
     }
 
     fail UnsupportedFormatError{"TIFF compression does not support this sample layout"}
+}
+
+// Describes the floats that a LogL or LogLuv page decodes to. Its sample tags vary between writers.
+private func logSamples(reader: *const BlockReader, channels, samples, predictor: u32)->SampleLayout fail
+{
+    let packed = reader.compression == COMPRESSION_LOG_LUV and channels == 3
+    if (reader.compression != COMPRESSION_LOG_RLE and not packed) or
+       samples != channels or
+       predictor != 1 or
+       reader.planar
+    {
+        fail UnsupportedFormatError{"TIFF logarithmic samples need their own compression and one block per area"}
+    }
+
+    let photometric = channels == 1 ? cast(u32, PHOTO_BLACK_IS_ZERO) : PHOTO_RGB
+    return {.F32, 32, samples, channels, 1, photometric, not BIG_ENDIAN}
 }
 
 private func parsePage(file: FileLayout, directory: *const Directory, options: DecodeOptions)->Page fail
@@ -358,7 +382,8 @@ private func parsePage(file: FileLayout, directory: *const Directory, options: D
 
     let bits         = try readSampleField(file, directory, TAG_BITS_PER_SAMPLE, samples, 1)
     let sampleFormat = try readSampleField(file, directory, TAG_SAMPLE_FORMAT, samples, 1)
-    let storage      = try sampleStorage(bits, sampleFormat, photometric)
+    let logarithmic  = photometric == PHOTO_LOG_L or photometric == PHOTO_LOG_LUV
+    let storage      = logarithmic ? SampleStorage.F32 : try sampleStorage(bits, sampleFormat, photometric)
     let channels     = photometric == PHOTO_CMYK ? 3 : colors + cast(u32, hasAlpha)
     let reader       = ref result.reader
     with reader
@@ -373,7 +398,15 @@ private func parsePage(file: FileLayout, directory: *const Directory, options: D
                          integers: storage == .F32 and sampleFormat != 3, signed: sampleFormat == 2}
     }
 
-    try checkCompression(reader)
+    if logarithmic
+    {
+        reader.samples = try logSamples(reader, channels, samples, predictor)
+    }
+    else
+    {
+        try checkCompression(reader)
+    }
+
     if reader.compression == COMPRESSION_LERC
     {
         // Blobs hold typed values instead of file bytes.
@@ -433,7 +466,7 @@ private func parsePage(file: FileLayout, directory: *const Directory, options: D
     {
         reader.format = .RGB8
     }
-    else if jpeg and not reader.planar
+    else if jpeg and not reader.planar and storage == .U8
     {
         reader.format = .BGR8
     }

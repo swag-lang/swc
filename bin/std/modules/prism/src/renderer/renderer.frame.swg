@@ -99,7 +99,8 @@ impl Renderer
         let tileProjection = projection.multiplied(crop)
         .drawItems.clear()
         world.cull(CullPlanes.from(tileProjection), 0, world.slotCount(), ref .drawItems)
-        if .drawItems.isEmpty()
+        .marks.cull(world, CullPlanes.from(tileProjection), ref .pickingMarks)
+        if .drawItems.isEmpty() and .pickingMarks.isEmpty()
         {
             return {}
         }
@@ -120,12 +121,30 @@ impl Renderer
                           advanceLevels: false)
         try .preparePickingTarget(TileSize, TileSize)
         try .uploadDrawTable(world)
-        try .deformation.uploadFrame(.device, world)
+
+        // The pick takes the array no frame reads, then gives the pair of the last frame back, from
+        // which the next one measures its motion.
+        let poses     = .deformation.current
+        let lastPoses = .deformation.previous
+        defer
+        {
+            .deformation.current  = poses
+            .deformation.previous = lastPoses
+        }
+
+        try .deformation.uploadFrame(.device, world, inFlight: true)
         try .uploadMaterialTable()
 
         let frame = FrameRecord{viewProjection: tileProjection, cameraPosition: {eye.x, eye.y, eye.z, 1},
                                 viewport: {width, height, 0, 0}}
-        let pass = PickingPass{renderer: me, world: world, frame: frame}
+        var pass = PickingPass{renderer: me, world: world, frame: frame}
+        if not .pickingMarks.isEmpty()
+        {
+            try .marks.preparePickingPipeline(.device)
+            pass.marks    = .pickingMarks.toSlice()
+            pass.markView = MarkView.from(tileProjection, eye, TileSize, TileSize)
+        }
+
         .recordedDraws = .capturedDraws()
 
         // The draws read the frame record through the buffer table, as in a graph's records.

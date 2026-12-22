@@ -131,20 +131,6 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
   leaves no visible burst of noise.
 - Related: std.prism.postprocess.002, std.prism.082
 
-### std.prism.postprocess.006 — Keep fog sampling finite when the volume ends at the near plane
-
-- Evidence: `declareFogColumns` accepts a fog far depth at or
-  before the view's near plane. The opaque composition and
-  forward transparent shader divide by `log(far / near)` before
-  sampling the integrated volume. At near and far of one meter,
-  depth at the near clip or the sky gives a zero denominator
-  and a zero numerator.
-- Next: test equal and reversed bounds, with the sky visible
-  and an alpha-blended card. Handle the empty range before the
-  slice lookup and define where the optional tail starts.
-- Done when: both consumers use finite coordinates and agree
-  on the fog contribution on either side of the near-depth limit.
-
 ### std.prism.postprocess.007 — Refresh fog extinction where a local volume changes
 
 - Evidence: moving, changing or removing a local fog volume
@@ -159,21 +145,6 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 - Done when: edited fog leaves no stale extinction and
   unedited regions retain their temporal stability.
 
-### std.prism.postprocess.008 — Select local fog volumes against the truncated view frustum
-
-- Evidence: `uploadFogVolumes` checks distance to a
-  camera-centered sphere and takes the nearest 32 volumes.
-  Fog integration ends at a view-depth plane. With a 70-degree
-  vertical field of view, 16:9 aspect and a 10-meter far
-  depth, a 0.4-meter sphere at view position (8.5, 0, -8)
-  is visible but rejected. Volumes behind the camera can also
-  take every slot before a visible volume is considered.
-- Next: test both arrangements. Reject only volumes whose
-  bounds miss the truncated frustum before applying the
-  upload limit.
-- Done when: visible edge volumes are injected and
-  off-frustum volumes cannot consume their budget.
-
 ### std.prism.postprocess.009 — Apply fog's horizon to surface rays and the sky
 
 - Evidence: `VolumetricFogSettings.horizon` documents where
@@ -187,21 +158,6 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
   Bound the tail in world-space distance for all consumers.
 - Done when: transmittance stops changing past the horizon
   along the same ray for the sky and both surface paths.
-
-### std.prism.postprocess.010 — Keep ordinary fog drawing while virtual marking cooks
-
-- Evidence: `fogReady` checks the whole pipeline set for the
-  selected column layout, including the virtual-shadow fog
-  marking stage. A view with classic shadows or shadows off
-  never records that stage. Its in-scattering and extinction
-  can be omitted while that unused pipeline remains pending.
-- Next: hold only the virtual marking variant in a fogged
-  room with classic shadows and all common fog stages ready.
-  Gate marking separately and use a virtual-shadow view as
-  the control for the stage that needs it.
-- Done when: ordinary fog continues to draw, and the graph
-  only uses the marking stage after adoption when virtual
-  shadows call for it.
 
 ### std.prism.postprocess.011 — Keep optional post-processing stages off the frame's critical path
 
@@ -220,19 +176,3 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 - Done when: an unused or pending stage cannot delay or
   abort presentation and each optional effect becomes
   available once the stages it uses are ready.
-
-### std.prism.postprocess.012 — Reset metered exposure consistently when disabling it
-
-- Evidence: the exposure reset is inside `PostProcess.declare`
-  and the renderer skips that method when bloom and auto
-  exposure are both off. A native Release test turned
-  metering off for one frame and back on. With bloom still
-  enabled, the next resolve was a first metered frame. With
-  bloom also off, it kept the old metered-frame count and
-  reused the previous exposure.
-- Next: change scene luminance while metering is off, then
-  reenable it with slow adaptation. Compare the first
-  metered EV with and without bloom. Reset the metering
-  state at the same transition in both cases.
-- Done when: the first frame after reactivation follows the
-  new measurement independently of the bloom setting.

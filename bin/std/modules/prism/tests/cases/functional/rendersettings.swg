@@ -352,6 +352,62 @@ func framePasses(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCa
     }
 }
 
+// Volumes beside the camera reach no cell of the fog: they leave the upload budget to a farther one
+// in view.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Medium})
+    renderer.settings.volumetricFog.maxDistance = 100
+    let scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 64, height: 48})
+    defer gpu.destroyTarget(target)
+
+    let eye     = camera.position()
+    let forward = (camera.target - eye).normalized()
+    let side    = forward.cross({0, 1, 0}).normalized()
+    for i in MaxFogVolumes
+    {
+        discard world.addFogVolume(FogVolume{density: 1}, Matrix4x4.createTranslation(eye + side * (i % 2 ? 20 : -20)))
+    }
+
+    discard world.addFogVolume(FogVolume{density: 7}, Matrix4x4.createTranslation(eye + forward * 40))
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(renderer.screenSpace.fogVolumeTexels.count == FogVolumeTexels)
+    Swag.require(renderer.screenSpace.fogVolumeTexels[3].x == 7)
+}
+
+// A fog that ends before the near plane keeps a range past it: a volume without depth would sample
+// its slices at undefined coordinates.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Medium})
+    renderer.settings.volumetricFog.density     = 0.02
+    renderer.settings.volumetricFog.maxDistance = 10
+    let scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 64, height: 48})
+    defer gpu.destroyTarget(target)
+
+    let far = OrbitCamera{distance: 50, sceneRadius: 1}
+    expect renderer.render(ref world, far, target, {0, 0, 0, 1})
+    let nearPlane = far.depthRange().nearPlane
+    Swag.require(nearPlane > 10 and renderer.screenSpace.fogFrame.far > nearPlane)
+
+    expect renderer.render(ref world, OrbitCamera{distance: 5, sceneRadius: 1}, target, {0, 0, 0, 1})
+    Swag.require(renderer.screenSpace.fogFrame.far == 10)
+}
+
 // A renderer starts at `High`; a renderer made for comparing frames, and a thumbnail one, start at
 // `Reference`.
 #test

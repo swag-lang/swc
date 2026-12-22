@@ -108,6 +108,8 @@ internal struct PickingPass
     world:    *const RenderWorld
     frame:    FrameRecord
     target:   GraphResource
+    marks:    [..] const MarkDraw = []     // Marks of the view, borrowed until the pass is recorded.
+    markView: MarkView
 }
 
 internal impl IRenderPass for PickingPass
@@ -127,6 +129,7 @@ internal impl PickingPass
         commands.beginPass(target, {})
         recordDraws(.renderer, .world, .renderer.recordedDraws.keys, .Picking, commands, frameRecord)
         recordDraws(.renderer, .world, .renderer.recordedDraws.transparentKeys, .Picking, commands, frameRecord)
+        .renderer.marks.record(.renderer, .world, .marks, .markView, .Picking, 1, commands)
         commands.endPass()
     }
 }

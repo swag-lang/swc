@@ -12,7 +12,9 @@ internal func completeInformation(host: *Testing.HeadlessHost, window: *ViewerWi
         host.pump()
         let source = window.information
         let viewer: maybe Viewer.Embedded = source.viewer
-        if not source.preview.started and (not viewer or not viewer.isLoading())
+        if not source.preview.started and
+           not source.extractionTimer and
+           (not viewer or not viewer.isLoading())
         {
             window.refreshInformation()
             return

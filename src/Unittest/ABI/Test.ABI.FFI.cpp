@@ -4,6 +4,7 @@
 #if SWC_HAS_UNITTEST
 
 #include "Backend/ABI/ABICall.h"
+#include "Backend/ABI/ABITypeNormalize.h"
 #include "Backend/ABI/CallConv.h"
 #include "Backend/JIT/JIT.h"
 #include "Backend/Micro/MicroBuilder.h"
@@ -791,6 +792,42 @@ SWC_TEST_BEGIN(FFI_CallNativePointerArg)
 SWC_TEST_END()
 
 // Value classification for the current small aggregate widths is shared by both conventions.
+// A hook on a field counts for every type that holds it. An argument is borrowed and keeps its
+// register, and a C signature keeps the platform rule.
+SWC_TEST_BEGIN(ABI_SwagReturnsLifecycleStructThroughStorage)
+{
+    const auto&      conv    = CallConv::get(CallConvKind::Swag);
+    TypeManager&     types   = ctx.typeMgr();
+    constexpr auto   returns = ABITypeNormalize::Usage::Return;
+    const std::array scalarField{types.typeU64()};
+    const TypeRef    plain = makeStructType(ctx, scalarField);
+    if (ABITypeNormalize::normalize(ctx, conv, types.get(plain), returns).isIndirect)
+        return Result::Error;
+
+    for (const auto kind : {SpecOpKind::OpDrop, SpecOpKind::OpPostCopy, SpecOpKind::OpPostMove})
+    {
+        const TypeRef hooked = makeStructType(ctx, scalarField);
+        auto*         hook   = Symbol::make<SymbolFunction>(ctx, nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+        SWC_RESULT(types.get(hooked).payloadSymStruct().registerSpecOp(*hook, kind));
+
+        const std::array holderField{hooked};
+        const TypeRef    holder = makeStructType(ctx, holderField);
+        for (const TypeRef typeRef : {hooked, holder})
+        {
+            const auto result = ABITypeNormalize::normalize(ctx, conv, types.get(typeRef), returns);
+            if (!result.isIndirect || result.indirectSize != sizeof(uint64_t))
+                return Result::Error;
+
+            const auto argument = ABITypeNormalize::normalize(ctx, conv, types.get(typeRef), ABITypeNormalize::Usage::Argument);
+            if (argument.isIndirect != ABITypeNormalize::normalize(ctx, conv, types.get(plain), ABITypeNormalize::Usage::Argument).isIndirect)
+                return Result::Error;
+            if (ABITypeNormalize::normalize(ctx, CallConv::get(CallConvKind::WindowsX64), types.get(typeRef), returns).isIndirect)
+                return Result::Error;
+        }
+    }
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(ABI_SwagStructArgPassingMatchesNative)
 {
     const CallConv& swag = CallConv::swag();

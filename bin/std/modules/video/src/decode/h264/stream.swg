@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns NAL-unit traversal and emulation-prevention removal.
 //
 #global namespace H264
@@ -69,7 +69,7 @@ private struct DecodedAvcSample
     rank:  u64
 }
 
-// One PPS that becomes effective at an indexed Annex B sync sample.
+// One parameter set that becomes effective at an indexed Annex B sample.
 internal alias AvcAnnexPictureSet = AnnexPictureSet
 
 // Drives an indexed H.264 stream independently of its container.
@@ -104,22 +104,22 @@ struct AvcStream
     reachedEnd:         bool
     skipBefore:         u64
     readsAnnexB:        bool
-    annexPpsChanges:    Array!{AvcAnnexPictureSet}
-    annexPpsEpoch:      [AvcMaxFrameThreads] u64
-    annexPacket:        Array!{u8}             // Conversion scratch shared by the frame submitter.
-    prefix:             Array!{u8}             // Bytes the container took off the front of every stored frame.
-    decodeLimit:        u64 = Swag.U64.Max     // Exclusive decode-order ceiling during seek preroll.
-    nextDecode:         u64                    // Next sample to hand a frame context.
-    nextRank:           u64                    // Display rank the next decode call returns.
-    startSample:        u64                    // Sync sample the decode in progress started from.
-    lastSync:           u64                    // Latest sync sample handed to a frame context.
+    annexSets:          Array!{AvcAnnexPictureSet}     // Every definition of a stream that has several, in stream order.
+    annexPacket:        Array!{u8}                     // Conversion scratch shared by the frame submitter.
+    prefix:             Array!{u8}                     // Bytes the container took off the front of every stored frame.
+    decodeLimit:        u64 = Swag.U64.Max             // Exclusive decode-order ceiling during seek preroll.
+    nextDecode:         u64                            // Next sample to hand a frame context.
+    nextRank:           u64                            // Display rank the next decode call returns.
+    firstChecked:       bool                           // The first sample was asked whether it can start a decode.
+    encoderChanges:     bool                           // A later sequence may need the same question.
+    encoderKnown:       bool                           // The first sample was asked which encoder wrote the stream.
+    startSample:        u64                            // Sync sample the decode in progress started from.
+    lastSync:           u64                            // Latest sync sample handed to a frame context.
     width:              s32
     height:             s32
     sampleAspectWidth:  u32 = 1
     sampleAspectHeight: u32 = 1
     initialColor:       AvcColorDescription
-    cropLeft:           s32
-    cropTop:            s32
 }
 
 impl AvcStream
@@ -132,10 +132,9 @@ impl AvcStream
             fail InvalidFormatError{"H.264 track has no decoder configuration"}
         }
 
-        for ref decoder, lane in .decoders
+        for ref decoder in .decoders
         {
             try decoder.configure(config)
-            .annexPpsEpoch[lane] = 0
         }
 
         // A frame thread is its own thread, outside the job pool, and the thread that asked for
@@ -155,8 +154,6 @@ impl AvcStream
         .height             = sps.height()
         .sampleAspectWidth  = sps.sampleAspectWidth
         .sampleAspectHeight = sps.sampleAspectHeight
-        .cropLeft           = sps.cropLeft
-        .cropTop            = sps.cropTop
 
         .initialColor = {}
         if sps.hasVideoSignal
@@ -620,15 +617,16 @@ impl AvcStream
         return AvcNoLane
     }
 
-    // Reinstalls the PPS effective at a seek or on a lane that missed the replacing IDR.
-    private mtd installAnnexPictureSet(source: *ByteSource, sample: u64, lane: u32) fail
+    // Installs the parameter sets in force at `sample` on a lane that did not read the pictures
+    // before it. The sets the sample itself carries are read with it.
+    private mtd installAnnexSets(source: *ByteSource, sample: u64, lane: u32) fail
     {
         var first = 0_u64
-        var end   = .annexPpsChanges.count
+        var end   = .annexSets.count
         while first < end
         {
             let middle = first + (end - first) / 2
-            if .annexPpsChanges[middle].sample <= sample
+            if .annexSets[middle].sample <= sample
             {
                 first = middle + 1
             }
@@ -638,24 +636,192 @@ impl AvcStream
             }
         }
 
-        // The first entry carries the opening PPS, so seeks backward also select a source range.
-        Swag.assert(first != 0)
-        let epoch = first - 1
-        if .annexPpsEpoch[lane] == epoch
+        // Only the last definition of each set counts. A picture set reads the sequence set it
+        // refers to, whose key is lower.
+        var latest: Array!{AvcAnnexPictureSet}
+        var seen:   Array!{bool}
+        while first
+        {
+            first -= 1
+            let entry = .annexSets[first]
+            if seen.count <= entry.key
+            {
+                seen.resize(cast(u64, entry.key) + 1)
+            }
+
+            if not seen[entry.key]
+            {
+                seen[entry.key] = true
+                var position = latest.count
+                while position and latest[position - 1].key > entry.key
+                {
+                    position -= 1
+                }
+
+                latest.insertAt(position, entry)
+            }
+        }
+
+        for entry in latest
+        {
+            try source.seek(entry.offset)
+            let bytes = try source.peek(entry.size)
+            discard try .decoders[lane].readParameterSet(bytes[until entry.size])
+        }
+    }
+
+    // Withdraws the mark of a first sample that holds no picture, or one that predicts from
+    // pictures its file does not have, when a later sample can start the decode, and moves the stream there. A file cut out of a longer one
+    // often marks its first sample whatever that is.
+    private mtd yieldsFirstSync(lane: u32, sample: [..] const u8)->bool
+    {
+        .firstChecked = true
+        if not .syncFlags[0] or .decoders[lane].startsWithIntra(sample)
+        {
+            return false
+        }
+
+        var hasOther = false
+        for index in 1_u64 until .syncFlags.count where .syncFlags[index]
+        {
+            hasOther = true
+            break
+        }
+
+        if not hasOther
+        {
+            return false
+        }
+
+        .syncFlags[0] = 0
+        .positioned   = false
+        .seekTo(.nextRank)
+        .laneStates[lane] = .Free
+        return true
+    }
+
+    // Finds out from the first sample whether a 4:4:4 profile stream has the mistakes
+    // [[Decoder.legacy444]] names, which only show in that profile.
+    private mtd detectEncoder(source: *ByteSource) fail
+    {
+        .encoderKnown = true
+        if not hasHigh444(.decoders[0])
+        {
+            .encoderChanges = .annexSets.count != 0
+            return
+        }
+
+        if not .frames.count
         {
             return
         }
 
-        let entry = .annexPpsChanges[epoch]
-        try source.seek(entry.offset)
-        let bytes = try source.peek(entry.size)
-        try .decoders[lane].readParameterSet(bytes[until entry.size])
-        .annexPpsEpoch[lane] = epoch
+        var payload: Array!{u8}
+        try readStoredFrame(source, .frames[0], .prefix.toSlice(), ref payload)
+        let build = x264BuildOf(payload.toSlice())
+        if .readsAnnexB
+        {
+            try packAnnexAccessUnit(payload.toSlice(), ref .annexPacket)
+            Core.swap(ref payload, ref .annexPacket)
+        }
+
+        .chooseEncoder(payload.toSlice(), build)
+    }
+
+    // Does the same for the picture that starts the first sequence of that profile, in a stream that
+    // starts with another one.
+    private mtd detectLaterEncoder(sample: [..] const u8)
+    {
+        .encoderChanges = false
+        .stopFrameThreads()
+        .chooseEncoder(sample, x264BuildOf(sample))
+    }
+
+    private mtd chooseEncoder(sample: [..] const u8, build: u32)
+    {
+        let isLegacy = build ? build < X264First444Build : .parsesOnlyAsLegacy(sample)
+        for ref decoder in .decoders
+        {
+            decoder.legacy444 = isLegacy
+        }
+    }
+
+    // Reports whether a decoder holds a sequence set of the High 4:4:4 Predictive profile.
+    private func hasHigh444(decoder: *const H264.Decoder)->bool
+    {
+        for ref sps in decoder.spsSet where sps.valid and sps.profile == 244
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Reports whether an access unit carries such a set.
+    private mtd const carriesHigh444(sample: [..] const u8)->bool
+    {
+        let lengthSize = .decoders[0].nalLengthSize
+        var offset     = 0_u64
+        while offset + lengthSize + 2 <= sample.count
+        {
+            var size = 0_u64
+            for lengthSize
+            {
+                size   = (size << 8) | sample[offset]
+                offset += 1
+            }
+
+            if size > sample.count - offset
+            {
+                return false
+            }
+
+            if size > 1 and (sample[offset] & 31) == 7 and sample[offset + 1] == 244
+            {
+                return true
+            }
+
+            offset += size
+        }
+
+        return false
+    }
+
+    // Reports whether a picture only parses with the coded flags of [[Decoder.legacy444]]. An
+    // arithmetic decoder that reads a flag in the wrong context soon loses the slice.
+    private mtd parsesOnlyAsLegacy(sample: [..] const u8)->bool
+    {
+        let decoder   = ref .decoders[0]
+        var isDecoded = false
+        for isLegacy in [false, true]
+        {
+            decoder.legacy444 = isLegacy
+            let frame = catch decoder.decodeAccessUnit(sample) orelse null
+            if frame
+            {
+                decoder.releaseFrame(frame)
+                isDecoded = true
+            }
+
+            decoder.discardAccessUnit()
+            decoder.restart()
+            if isDecoded
+            {
+                return isLegacy
+            }
+        }
+
+        return false
     }
 
     // Prepares and starts one complete frame thread.
     private mtd startFrame(source: *ByteSource)->bool fail
     {
+        if not .encoderKnown
+        {
+            try .detectEncoder(source)
+        }
+
         let lane = .reserveLane()
         if lane == AvcNoLane
         {
@@ -665,6 +831,7 @@ impl AvcStream
         defer #fail .laneStates[lane] = .Free
 
         let decoder = ref .decoders[lane]
+        var hasSets = .lastSetupLane != AvcNoLane or not .annexSets.count
         if .lastSetupLane != AvcNoLane and lane != .lastSetupLane
         {
             decoder.inheritPredictionState(ref .decoders[.lastSetupLane])
@@ -684,6 +851,7 @@ impl AvcStream
             if entry.needsBeforeSync and .lastSync == .startSample
             {
                 .nextDecode += 1
+                hasSets     = not .annexSets.count
                 continue
             }
 
@@ -692,9 +860,10 @@ impl AvcStream
                 decoder.restart()
             }
 
-            if .annexPpsChanges.count
+            if not hasSets
             {
-                try .installAnnexPictureSet(source, .nextDecode, lane)
+                try .installAnnexSets(source, .nextDecode, lane)
+                hasSets = true
             }
 
             try readStoredFrame(source, entry, .prefix.toSlice(), payload)
@@ -702,6 +871,18 @@ impl AvcStream
             {
                 try packAnnexAccessUnit(payload.toSlice(), ref .annexPacket)
                 Core.swap(payload, ref .annexPacket)
+            }
+
+            if .nextDecode == 0 and not .firstChecked and .yieldsFirstSync(lane, payload.toSlice())
+            {
+                return try .startFrame(source)
+            }
+
+            if .encoderChanges and
+               .syncFlags[.nextDecode] and
+               (hasHigh444(decoder) or .carriesHigh444(payload.toSlice()))
+            {
+                .detectLaterEncoder(payload.toSlice())
             }
 
             let rank = cast(u64, .rankOfSample[.nextDecode])
@@ -778,13 +959,14 @@ impl AvcStream
         .threadedHead  = (.threadedHead + 1) % AvcMaxFrameThreads
         .threadedCount -= 1
 
+        // The lane is free again whatever became of its picture.
+        .laneStates[threaded.lane] = .Free
         let frame = try .frameThreads[threaded.lane].decode.take()
         if not frame
         {
             fail InvalidFormatError{"H.264 access unit carries no picture"}
         }
 
-        .laneStates[threaded.lane] = .Free
         try .fillFrameThreads(source)
         return DecodedAvcSample{frame, threaded.rank}
     }
@@ -794,9 +976,9 @@ impl AvcStream
     // The caller owns the result for the length of one call and must release it.
     private mtd nextDisplayFrame(source: *ByteSource)->*H264.Frame fail
     {
-        let wanted = .nextRank
         while true
         {
+            let wanted = .nextRank
             for index in .pending.count where .pending[index].rank == wanted
             {
                 let frame = unwrap .pending[index].frame
@@ -830,7 +1012,7 @@ impl AvcStream
     mtd decodeNext(source: *ByteSource, target: *Image) fail
     {
         let frame = try .nextDisplayFrame(source)
-        frame.toRgb(target, .width, .height, .cropLeft, .cropTop)
+        frame.toRgb(target)
         .decoders[0].releaseFrame(frame)
     }
 
@@ -838,7 +1020,7 @@ impl AvcStream
     mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
         let frame = try .nextDisplayFrame(source)
-        frame.copyPlanes(target, .width, .height, .cropLeft, .cropTop)
+        frame.copyPlanes(target)
         .decoders[0].releaseFrame(frame)
     }
 

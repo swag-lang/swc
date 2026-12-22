@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns normative in-loop edge filtering.
 //
 
@@ -267,7 +267,6 @@ private func weakStrengthLanes(strengths: *const EdgeStrength, repeat: u64)->Sim
     return Simd.shuffle(Simd.load(cast([*] const u8, strengths)), repeat == 4 ? ByFour : ByTwo)
 }
 
-// Filters every edge of one macroblock.
 // Filters one complete macroblock row, in the raster order the specification defines.
 func deblockRow(dec: *Decoder, mbY: s32)
 {
@@ -277,7 +276,25 @@ func deblockRow(dec: *Decoder, mbY: s32)
     }
 }
 
+// Filters every edge of one macroblock.
 func deblockMb(dec: *Decoder, mbX, mbY: s32)
+{
+    if dec.sps!.bitDepth > 8
+    {
+        deblockSamplesMb!{u16}(dec, mbX, mbY)
+    }
+    else
+    {
+        deblockSamplesMb!{u8}(dec, mbX, mbY)
+    }
+}
+
+// Quantizers of deeper samples start below zero and are kept above it with this offset, which the
+// tables of the filter do not count.
+#[Swag.Inline]
+func deblockQpOffset!{T}(dec: *Decoder)->s32 => T == u8 ? 0_s32 : dec.sps!.qpOffset()
+
+private func deblockSamplesMb!{T}(dec: *Decoder, mbX, mbY: s32)
 {
     let sps     = unwrap dec.sps
     let frame   = unwrap dec.current
@@ -303,12 +320,15 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
         maxQp = Math.max(maxQp, cast(s32, dec.mbInfo[mbIndex - cast(u64, sps.mbWidth)].qp))
     }
 
-    let is422 = sps.is422()
+    let is422            = sps.is422()
+    let bitDepth         = sps.bitDepth
+    let alphaOffset      = cast(s32, info.alphaOffset) - deblockQpOffset!{T}(dec)
+    let betaOffset       = cast(s32, info.betaOffset) - deblockQpOffset!{T}(dec)
     let distinctChromaQp = dec.pps!.chromaQpOffset[0] != dec.pps.chromaQpOffset[1]
-    let thresholdOffset  = Math.min(cast(s32, info.alphaOffset), cast(s32, info.betaOffset))
+    let thresholdOffset  = Math.min(alphaOffset, betaOffset)
     if maxQp + thresholdOffset < 16 and
-       chromaQpAtLevel(dec, maxQp) + thresholdOffset < 16 and
-       (not distinctChromaQp or chromaQpAtLevel(dec, maxQp, plane: 1) + thresholdOffset < 16)
+       chromaQpAtLevel!{T}(dec, maxQp) + thresholdOffset < 16 and
+       (not distinctChromaQp or chromaQpAtLevel!{T}(dec, maxQp, plane: 1) + thresholdOffset < 16)
     {
         return
     }
@@ -316,7 +336,7 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
     let qIntra = info.class != MbClassInter
     if qIntra and sps.chromaArrayType == 1 and not distinctChromaQp
     {
-        deblockIntra420(dec, frame, info, mbIndex, mbX, mbY)
+        deblockIntra420!{T}(dec, frame, info, mbIndex, mbX, mbY)
         return
     }
 
@@ -394,8 +414,8 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
         }
 
         let qpAvg  = (qpP + cast(s32, info.qp) + 1) >> 1
-        let indexA = Math.clamp(qpAvg + cast(s32, info.alphaOffset), 0, 51)
-        let indexB = Math.clamp(qpAvg + cast(s32, info.betaOffset), 0, 51)
+        let indexA = Math.clamp(qpAvg + alphaOffset, 0, 51)
+        let indexB = Math.clamp(qpAvg + betaOffset, 0, 51)
         let alpha  = cast(s32, DeblockAlpha[cast(u64, indexA)])
         let beta   = cast(s32, DeblockBeta[cast(u64, indexB)])
 
@@ -404,8 +424,8 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
         // so luma declining an edge does not answer for them.
         if alpha != 0 and beta != 0
         {
-            let pix = frame.pixLuma(mbX * 16 + edge * 4, mbY * 16)
-            filterLumaVertical(pix, frame.strideLuma, ref strengths, indexA, alpha, beta)
+            let pix = frame.lumaAt!{T}(mbX * 16 + edge * 4, mbY * 16)
+            filterLumaEdge!{T, true}(pix, frame.strideLuma, ref strengths, indexA, alpha, beta, bitDepth)
         }
 
         // A 4:4:4 colour plane carries the same edges as luma and is filtered as luma is, with
@@ -419,22 +439,22 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
         {
             if distinctChromaQp
             {
-                filterChromaEdgeByPlane!{true, 3}(dec, frame, info, ref strengths, mbX * 16 + edge * 4, mbY * 16, qpP)
+                filterChromaEdgeByPlane!{T, true, 3}(dec, frame, info, ref strengths, mbX * 16 + edge * 4, mbY * 16, qpP)
                 continue
             }
 
-            let qpcQ    = chromaQpAt(dec, mbX, mbY)
-            let qpcP    = edge == 0 ? chromaQpAt(dec, mbX - 1, mbY) : qpcQ
+            let qpcQ    = chromaQpAt!{T}(dec, mbX, mbY)
+            let qpcP    = edge == 0 ? chromaQpAt!{T}(dec, mbX - 1, mbY) : qpcQ
             let qpcAvg  = (qpcP + qpcQ + 1) >> 1
-            let cIndexA = Math.clamp(qpcAvg + cast(s32, info.alphaOffset), 0, 51)
-            let cIndexB = Math.clamp(qpcAvg + cast(s32, info.betaOffset), 0, 51)
+            let cIndexA = Math.clamp(qpcAvg + alphaOffset, 0, 51)
+            let cIndexB = Math.clamp(qpcAvg + betaOffset, 0, 51)
             let cAlpha  = cast(s32, DeblockAlpha[cast(u64, cIndexA)])
             let cBeta   = cast(s32, DeblockBeta[cast(u64, cIndexB)])
             if cAlpha != 0 and cBeta != 0
             {
                 for plane in 2_u32
                 {
-                    filterLumaVertical(frame.pixChroma(plane, mbX * 16 + edge * 4, mbY * 16), frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta)
+                    filterLumaEdge!{T, true}(frame.chromaAt!{T}(plane, mbX * 16 + edge * 4, mbY * 16), frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta, bitDepth)
                 }
             }
 
@@ -446,39 +466,29 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
         {
             if is422
             {
-                filterChromaEdgeByPlane!{true, 2}(dec, frame, info, ref strengths, mbX * 8 + edge * 2, mbY * 16, qpP)
+                filterChromaEdgeByPlane!{T, true, 2}(dec, frame, info, ref strengths, mbX * 8 + edge * 2, mbY * 16, qpP)
                 continue
             }
 
             if distinctChromaQp
             {
-                filterChromaEdgeByPlane!{true, 1}(dec, frame, info, ref strengths, mbX * 8 + edge * 2, mbY * 8, qpP)
+                filterChromaEdgeByPlane!{T, true, 1}(dec, frame, info, ref strengths, mbX * 8 + edge * 2, mbY * 8, qpP)
                 continue
             }
 
-            let qpcQ    = chromaQpAt(dec, mbX, mbY)
-            let qpcP    = edge == 0 ? chromaQpAt(dec, mbX - 1, mbY) : qpcQ
+            let qpcQ    = chromaQpAt!{T}(dec, mbX, mbY)
+            let qpcP    = edge == 0 ? chromaQpAt!{T}(dec, mbX - 1, mbY) : qpcQ
             let qpcAvg  = (qpcP + qpcQ + 1) >> 1
-            let cIndexA = Math.clamp(qpcAvg + cast(s32, info.alphaOffset), 0, 51)
-            let cIndexB = Math.clamp(qpcAvg + cast(s32, info.betaOffset), 0, 51)
+            let cIndexA = Math.clamp(qpcAvg + alphaOffset, 0, 51)
+            let cIndexB = Math.clamp(qpcAvg + betaOffset, 0, 51)
             let cAlpha  = cast(s32, DeblockAlpha[cast(u64, cIndexA)])
             let cBeta   = cast(s32, DeblockBeta[cast(u64, cIndexB)])
             if cAlpha != 0 and cBeta != 0
             {
                 for plane in 2_u32
                 {
-                    let pix = frame.pixChroma(plane, mbX * 8 + edge * 2, mbY * 8)
-                    if strengths.bs[0] < 4 and
-                       strengths.bs[1] < 4 and
-                       strengths.bs[2] < 4 and
-                       strengths.bs[3] < 4
-                    {
-                        filterChromaWeakVertical(pix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta)
-                    }
-                    else
-                    {
-                        filterChromaStrongVertical(pix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta)
-                    }
+                    let pix = frame.chromaAt!{T}(plane, mbX * 8 + edge * 2, mbY * 8)
+                    filterChromaEdge!{T, true}(pix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta, bitDepth)
                 }
             }
         }
@@ -555,8 +565,8 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
         }
 
         let qpAvg  = (qpP + cast(s32, info.qp) + 1) >> 1
-        let indexA = Math.clamp(qpAvg + cast(s32, info.alphaOffset), 0, 51)
-        let indexB = Math.clamp(qpAvg + cast(s32, info.betaOffset), 0, 51)
+        let indexA = Math.clamp(qpAvg + alphaOffset, 0, 51)
+        let indexB = Math.clamp(qpAvg + betaOffset, 0, 51)
         let alpha  = cast(s32, DeblockAlpha[cast(u64, indexA)])
         let beta   = cast(s32, DeblockBeta[cast(u64, indexB)])
 
@@ -565,18 +575,8 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
         // so luma declining an edge does not answer for them.
         if filterLuma and alpha != 0 and beta != 0
         {
-            let pix = frame.pixLuma(mbX * 16, mbY * 16 + edge * 4)
-            if strengths.bs[0] < 4 and
-               strengths.bs[1] < 4 and
-               strengths.bs[2] < 4 and
-               strengths.bs[3] < 4
-            {
-                filterLumaWeakHorizontal(pix, frame.strideLuma, ref strengths, indexA, alpha, beta)
-            }
-            else
-            {
-                filterLumaStrongHorizontal(pix, frame.strideLuma, ref strengths, indexA, alpha, beta)
-            }
+            let pix = frame.lumaAt!{T}(mbX * 16, mbY * 16 + edge * 4)
+            filterLumaEdge!{T, false}(pix, frame.strideLuma, ref strengths, indexA, alpha, beta, bitDepth)
         }
 
         if sps.chromaArrayType == 0
@@ -588,34 +588,23 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
         {
             if distinctChromaQp
             {
-                filterChromaEdgeByPlane!{false, 3}(dec, frame, info, ref strengths, mbX * 16, mbY * 16 + edge * 4, qpP)
+                filterChromaEdgeByPlane!{T, false, 3}(dec, frame, info, ref strengths, mbX * 16, mbY * 16 + edge * 4, qpP)
                 continue
             }
 
-            let qpcQ    = chromaQpAt(dec, mbX, mbY)
-            let qpcP    = edge == 0 ? chromaQpAt(dec, mbX, mbY - 1) : qpcQ
+            let qpcQ    = chromaQpAt!{T}(dec, mbX, mbY)
+            let qpcP    = edge == 0 ? chromaQpAt!{T}(dec, mbX, mbY - 1) : qpcQ
             let qpcAvg  = (qpcP + qpcQ + 1) >> 1
-            let cIndexA = Math.clamp(qpcAvg + cast(s32, info.alphaOffset), 0, 51)
-            let cIndexB = Math.clamp(qpcAvg + cast(s32, info.betaOffset), 0, 51)
+            let cIndexA = Math.clamp(qpcAvg + alphaOffset, 0, 51)
+            let cIndexB = Math.clamp(qpcAvg + betaOffset, 0, 51)
             let cAlpha  = cast(s32, DeblockAlpha[cast(u64, cIndexA)])
             let cBeta   = cast(s32, DeblockBeta[cast(u64, cIndexB)])
             if cAlpha != 0 and cBeta != 0
             {
-                let weak = strengths.bs[0] < 4 and
-                           strengths.bs[1] < 4 and
-                           strengths.bs[2] < 4 and
-                           strengths.bs[3] < 4
                 for plane in 2_u32
                 {
-                    let planePix = frame.pixChroma(plane, mbX * 16, mbY * 16 + edge * 4)
-                    if weak
-                    {
-                        filterLumaWeakHorizontal(planePix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta)
-                    }
-                    else
-                    {
-                        filterLumaStrongHorizontal(planePix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta)
-                    }
+                    let planePix = frame.chromaAt!{T}(plane, mbX * 16, mbY * 16 + edge * 4)
+                    filterLumaEdge!{T, false}(planePix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta, bitDepth)
                 }
             }
 
@@ -624,7 +613,7 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
 
         if is422
         {
-            filterChromaEdgeByPlane!{false, 2}(dec, frame, info, ref strengths, mbX * 8, mbY * 16 + edge * 4, qpP)
+            filterChromaEdgeByPlane!{T, false, 2}(dec, frame, info, ref strengths, mbX * 8, mbY * 16 + edge * 4, qpP)
             continue
         }
 
@@ -632,34 +621,91 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
         {
             if distinctChromaQp
             {
-                filterChromaEdgeByPlane!{false, 1}(dec, frame, info, ref strengths, mbX * 8, mbY * 8 + edge * 2, qpP)
+                filterChromaEdgeByPlane!{T, false, 1}(dec, frame, info, ref strengths, mbX * 8, mbY * 8 + edge * 2, qpP)
                 continue
             }
 
-            let qpcQ    = chromaQpAt(dec, mbX, mbY)
-            let qpcP    = edge == 0 ? chromaQpAt(dec, mbX, mbY - 1) : qpcQ
+            let qpcQ    = chromaQpAt!{T}(dec, mbX, mbY)
+            let qpcP    = edge == 0 ? chromaQpAt!{T}(dec, mbX, mbY - 1) : qpcQ
             let qpcAvg  = (qpcP + qpcQ + 1) >> 1
-            let cIndexA = Math.clamp(qpcAvg + cast(s32, info.alphaOffset), 0, 51)
-            let cIndexB = Math.clamp(qpcAvg + cast(s32, info.betaOffset), 0, 51)
+            let cIndexA = Math.clamp(qpcAvg + alphaOffset, 0, 51)
+            let cIndexB = Math.clamp(qpcAvg + betaOffset, 0, 51)
             let cAlpha  = cast(s32, DeblockAlpha[cast(u64, cIndexA)])
             let cBeta   = cast(s32, DeblockBeta[cast(u64, cIndexB)])
             if cAlpha != 0 and cBeta != 0
             {
                 for plane in 2_u32
                 {
-                    let pix = frame.pixChroma(plane, mbX * 8, mbY * 8 + edge * 2)
-                    if strengths.bs[0] < 4 and
-                       strengths.bs[1] < 4 and
-                       strengths.bs[2] < 4 and
-                       strengths.bs[3] < 4
-                    {
-                        filterChromaWeakHorizontal(pix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta)
-                    }
-                    else
-                    {
-                        filterChromaStrongHorizontal(pix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta)
-                    }
+                    let pix = frame.chromaAt!{T}(plane, mbX * 8, mbY * 8 + edge * 2)
+                    filterChromaEdge!{T, false}(pix, frame.strideChroma, ref strengths, cIndexA, cAlpha, cBeta, bitDepth)
                 }
+            }
+        }
+    }
+}
+
+// Filters the sixteen lines of an edge of a full-size plane.
+#[Swag.Inline]
+func filterLumaEdge!{T, Vertical: bool}(pix: [*] T, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32, bitDepth: u32)
+{
+    #static if T == u16
+    {
+        filterDeepLuma!{Vertical}(pix, stride, strengths, indexA, alpha, beta, bitDepth)
+    }
+    else if Vertical
+    {
+        filterLumaVertical(pix, stride, strengths, indexA, alpha, beta)
+    }
+    else
+    {
+        if strengths.bs[0] < 4 and
+           strengths.bs[1] < 4 and
+           strengths.bs[2] < 4 and
+           strengths.bs[3] < 4
+        {
+            filterLumaWeakHorizontal(pix, stride, strengths, indexA, alpha, beta)
+        }
+        else
+        {
+            filterLumaStrongHorizontal(pix, stride, strengths, indexA, alpha, beta)
+        }
+    }
+}
+
+// Filters the eight lines of an edge of a subsampled colour plane.
+#[Swag.Inline]
+func filterChromaEdge!{T, Vertical: bool}(pix: [*] T, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32, bitDepth: u32)
+{
+    #static if T == u16
+    {
+        filterDeepChroma!{Vertical, 8}(pix, stride, strengths, indexA, alpha, beta, bitDepth)
+    }
+    else
+    {
+        let weak = strengths.bs[0] < 4 and
+                   strengths.bs[1] < 4 and
+                   strengths.bs[2] < 4 and
+                   strengths.bs[3] < 4
+        #static if Vertical
+        {
+            if weak
+            {
+                filterChromaWeakVertical(pix, stride, strengths, indexA, alpha, beta)
+            }
+            else
+            {
+                filterChromaStrongVertical(pix, stride, strengths, indexA, alpha, beta)
+            }
+        }
+        else
+        {
+            if weak
+            {
+                filterChromaWeakHorizontal(pix, stride, strengths, indexA, alpha, beta)
+            }
+            else
+            {
+                filterChromaStrongHorizontal(pix, stride, strengths, indexA, alpha, beta)
             }
         }
     }
@@ -672,6 +718,7 @@ struct IntraThreshold
     beta:   s32
 }
 
+// Reads the thresholds of an edge from its average quantizer, without the offset of deeper samples.
 #[Swag.Inline]
 func intraThreshold(qp: s32, info: *const MbInfo)->IntraThreshold
 {
@@ -683,12 +730,13 @@ func intraThreshold(qp: s32, info: *const MbInfo)->IntraThreshold
 // In an intra macroblock the outer edge carries four and each inner edge carries three
 // on every segment. Both directions also share the same inner thresholds.
 #[Swag.NoInline]
-private func deblockIntra420(dec: *Decoder, frame: *Frame, info: *const MbInfo, mbIndex: u64, mbX, mbY: s32)
+private func deblockIntra420!{T}(dec: *Decoder, frame: *Frame, info: *const MbInfo, mbIndex: u64, mbX, mbY: s32)
 {
     let qp     = cast(s32, info.qp)
-    let chroma = chromaQpAtLevel(dec, qp)
-    let innerY = intraThreshold(qp, info)
-    let innerC = intraThreshold(chroma, info)
+    let offset = deblockQpOffset!{T}(dec)
+    let chroma = chromaQpAtLevel!{T}(dec, qp)
+    let innerY = intraThreshold(qp - offset, info)
+    let innerC = intraThreshold(chroma - offset, info)
     var left, top: maybe *const MbInfo
     if mbX > 0
     {
@@ -700,28 +748,29 @@ private func deblockIntra420(dec: *Decoder, frame: *Frame, info: *const MbInfo, 
         top = ref dec.mbInfo[mbIndex - cast(u64, dec.sps!.mbWidth)]
     }
 
-    filterIntra420Direction!{true}(dec, frame, info, left, mbX, mbY, chroma, innerY, innerC)
-    filterIntra420Direction!{false}(dec, frame, info, top, mbX, mbY, chroma, innerY, innerC)
+    filterIntra420Direction!{T, true}(dec, frame, info, left, mbX, mbY, chroma, innerY, innerC)
+    filterIntra420Direction!{T, false}(dec, frame, info, top, mbX, mbY, chroma, innerY, innerC)
 }
 
 #[Swag.NoInline]
-private func filterIntra420Direction!{Vertical: bool}(dec: *Decoder, frame: *Frame, info: *const MbInfo, neighbor: maybe *const MbInfo, mbX, mbY, chroma: s32, innerY, innerC: IntraThreshold)
+private func filterIntra420Direction!{T, Vertical: bool}(dec: *Decoder, frame: *Frame, info: *const MbInfo, neighbor: maybe *const MbInfo, mbX, mbY, chroma: s32, innerY, innerC: IntraThreshold)
 {
-    let luma = frame.pixLuma(mbX * 16, mbY * 16)
+    let luma = frame.lumaAt!{T}(mbX * 16, mbY * 16)
     let step = Vertical ? 1_u64 : frame.strideLuma
     if neighbor and (info.deblockIdc != 2 or neighbor.sliceId == info.sliceId)
     {
         let pQp    = cast(s32, neighbor.qp)
-        let outerY = intraThreshold((pQp + cast(s32, info.qp) + 1) >> 1, info)
-        let outerC = intraThreshold((chromaQpAtLevel(dec, pQp) + chroma + 1) >> 1, info)
+        let offset = deblockQpOffset!{T}(dec)
+        let outerY = intraThreshold(((pQp + cast(s32, info.qp) + 1) >> 1) - offset, info)
+        let outerC = intraThreshold(((chromaQpAtLevel!{T}(dec, pQp) + chroma + 1) >> 1) - offset, info)
         if outerY.alpha != 0 and outerY.beta != 0
         {
-            filterIntra420Luma!{Vertical, true}(luma, frame.strideLuma, outerY)
+            filterIntra420Luma!{T, Vertical, true}(luma, frame.strideLuma, outerY, frame.bitDepth)
         }
 
         if outerC.alpha != 0 and outerC.beta != 0
         {
-            filterIntra420Chroma!{Vertical, true}(frame, mbX * 8, mbY * 8, outerC)
+            filterIntra420Chroma!{T, Vertical, true}(frame, mbX * 8, mbY * 8, outerC)
         }
     }
 
@@ -729,28 +778,32 @@ private func filterIntra420Direction!{Vertical: bool}(dec: *Decoder, frame: *Fra
     {
         if not info.transform8x8
         {
-            filterIntra420Luma!{Vertical, false}(luma + 4 * step, frame.strideLuma, innerY)
+            filterIntra420Luma!{T, Vertical, false}(luma + 4 * step, frame.strideLuma, innerY, frame.bitDepth)
         }
 
-        filterIntra420Luma!{Vertical, false}(luma + 8 * step, frame.strideLuma, innerY)
+        filterIntra420Luma!{T, Vertical, false}(luma + 8 * step, frame.strideLuma, innerY, frame.bitDepth)
         if not info.transform8x8
         {
-            filterIntra420Luma!{Vertical, false}(luma + 12 * step, frame.strideLuma, innerY)
+            filterIntra420Luma!{T, Vertical, false}(luma + 12 * step, frame.strideLuma, innerY, frame.bitDepth)
         }
     }
 
     if innerC.alpha != 0 and innerC.beta != 0
     {
-        filterIntra420Chroma!{Vertical, false}(frame, mbX * 8 + (Vertical ? 4 : 0), mbY * 8 + (Vertical ? 0 : 4), innerC)
+        filterIntra420Chroma!{T, Vertical, false}(frame, mbX * 8 + (Vertical ? 4 : 0), mbY * 8 + (Vertical ? 0 : 4), innerC)
     }
 }
 
 #[Swag.Inline]
-private func filterIntra420Luma!{Vertical: bool, Outer: bool}(pix: [*] u8, stride: u64, thresholds: IntraThreshold)
+private func filterIntra420Luma!{T, Vertical: bool, Outer: bool}(pix: [*] T, stride: u64, thresholds: IntraThreshold, bitDepth: u32)
 {
     const Strength = Outer ? 4_u32 : 3_u32
     let strengths = EdgeStrength{[Strength, Strength, Strength, Strength]}
-    #static if Vertical
+    #static if T == u16
+    {
+        filterDeepLuma!{Vertical}(pix, stride, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta, bitDepth)
+    }
+    else if Vertical
     {
         filterLumaVertical(pix, stride, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta)
     }
@@ -765,14 +818,18 @@ private func filterIntra420Luma!{Vertical: bool, Outer: bool}(pix: [*] u8, strid
 }
 
 #[Swag.Inline]
-private func filterIntra420Chroma!{Vertical: bool, Outer: bool}(frame: *Frame, x, y: s32, thresholds: IntraThreshold)
+private func filterIntra420Chroma!{T, Vertical: bool, Outer: bool}(frame: *Frame, x, y: s32, thresholds: IntraThreshold)
 {
     const Strength = Outer ? 4_u32 : 3_u32
     let strengths = EdgeStrength{[Strength, Strength, Strength, Strength]}
     for plane in 2_u32
     {
-        let pix = frame.pixChroma(plane, x, y)
-        #static if Vertical and Outer
+        let pix = frame.chromaAt!{T}(plane, x, y)
+        #static if T == u16
+        {
+            filterDeepChroma!{Vertical, 8}(pix, frame.strideChroma, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta, frame.bitDepth)
+        }
+        else if Vertical and Outer
         {
             filterChromaStrongVertical(pix, frame.strideChroma, ref strengths, thresholds.indexA, thresholds.alpha, thresholds.beta)
         }
@@ -794,13 +851,13 @@ private func filterIntra420Chroma!{Vertical: bool, Outer: bool}(frame: *Frame, x
 // Handle distinct Cb and Cr quantizers, including the sixteen-row vertical edge in 4:2:2.
 // The full-size chroma planes of a joint 4:4:4 picture use luma's filter kernels.
 #[Swag.NoInline]
-func filterChromaEdgeByPlane!{Vertical: bool, Format: u32}(dec: *Decoder, frame: *Frame, info: *const MbInfo, strengths: *const EdgeStrength, x, y, qpP: s32)
+func filterChromaEdgeByPlane!{T, Vertical: bool, Format: u32}(dec: *Decoder, frame: *Frame, info: *const MbInfo, strengths: *const EdgeStrength, x, y, qpP: s32)
 {
     for plane in 2_u32
     {
-        let qpChromaP = chromaQpAtLevel(dec, qpP, plane)
-        let qpChromaQ = chromaQpAtLevel(dec, cast(s32, info.qp), plane)
-        let qp        = (qpChromaP + qpChromaQ + 1) >> 1
+        let qpChromaP = chromaQpAtLevel!{T}(dec, qpP, plane)
+        let qpChromaQ = chromaQpAtLevel!{T}(dec, cast(s32, info.qp), plane)
+        let qp        = ((qpChromaP + qpChromaQ + 1) >> 1) - deblockQpOffset!{T}(dec)
         let indexA    = Math.clamp(qp + cast(s32, info.alphaOffset), 0, 51)
         let indexB    = Math.clamp(qp + cast(s32, info.betaOffset), 0, 51)
         let alpha     = cast(s32, DeblockAlpha[cast(u64, indexA)])
@@ -810,36 +867,21 @@ func filterChromaEdgeByPlane!{Vertical: bool, Format: u32}(dec: *Decoder, frame:
             continue
         }
 
-        let pix    = frame.pixChroma(plane, x, y)
+        let pix    = frame.chromaAt!{T}(plane, x, y)
         let stride = frame.strideChroma
-        let weak   = strengths.bs[0] < 4 and strengths.bs[1] < 4 and strengths.bs[2] < 4 and strengths.bs[3] < 4
-        #static if Format == 3 and Vertical
+        #static if Format == 3
         {
-            filterLumaVertical(pix, stride, strengths, indexA, alpha, beta)
+            filterLumaEdge!{T, Vertical}(pix, stride, strengths, indexA, alpha, beta, frame.bitDepth)
         }
-        else if Format == 3
+        else if Format == 1 or not Vertical
         {
-            if weak
-            {
-                filterLumaWeakHorizontal(pix, stride, strengths, indexA, alpha, beta)
-            }
-            else
-            {
-                filterLumaStrongHorizontal(pix, stride, strengths, indexA, alpha, beta)
-            }
+            filterChromaEdge!{T, Vertical}(pix, stride, strengths, indexA, alpha, beta, frame.bitDepth)
         }
-        else if Format == 1 and Vertical
+        else if T == u16
         {
-            if weak
-            {
-                filterChromaWeakVertical(pix, stride, strengths, indexA, alpha, beta)
-            }
-            else
-            {
-                filterChromaStrongVertical(pix, stride, strengths, indexA, alpha, beta)
-            }
+            filterDeepChroma!{true, 16}(pix, stride, strengths, indexA, alpha, beta, frame.bitDepth)
         }
-        else if Vertical
+        else
         {
             for segment in 4_u64
             {
@@ -853,17 +895,6 @@ func filterChromaEdgeByPlane!{Vertical: bool, Format: u32}(dec: *Decoder, frame:
                 {
                     filterChroma(pix + (segment * 4 + row) * stride, 1, stride, bs, indexA, alpha, beta)
                 }
-            }
-        }
-        else
-        {
-            if weak
-            {
-                filterChromaWeakHorizontal(pix, stride, strengths, indexA, alpha, beta)
-            }
-            else
-            {
-                filterChromaStrongHorizontal(pix, stride, strengths, indexA, alpha, beta)
             }
         }
     }
@@ -1321,14 +1352,38 @@ func filterChromaStrongVertical(pix: [*] u8, stride: u64, strengths: *const Edge
 }
 
 // Returns the chroma QP for a macroblock when both planes use the same offset.
-private func chromaQpAt(dec: *Decoder, mbX, mbY: s32)->s32
+private func chromaQpAt!{T}(dec: *Decoder, mbX, mbY: s32)->s32
 {
-    return chromaQpAtLevel(dec, cast(s32, dec.mbInfo[cast(u64, (mbY * dec.sps!.mbWidth + mbX))].qp))
+    return chromaQpAtLevel!{T}(dec, cast(s32, dec.mbInfo[cast(u64, (mbY * dec.sps!.mbWidth + mbX))].qp))
 }
 
 // Maps a luma QP through the selected chroma plane's PPS offset.
 #[Swag.Inline]
-func chromaQpAtLevel(dec: *Decoder, qp: s32, plane = 0_u32)->s32 => cast(s32, ChromaQp[cast(u64, Math.clamp(qp + dec.pps!.chromaQpOffset[plane], 0, 51))])
+func chromaQpAtLevel!{T}(dec: *Decoder, qp: s32, plane = 0_u32)->s32
+{
+    #static if T == u8
+    {
+        return cast(s32, ChromaQp[cast(u64, Math.clamp(qp + dec.pps!.chromaQpOffset[plane], 0, 51))])
+    }
+    else
+    {
+        return chromaQpFor(qp + dec.pps!.chromaQpOffset[plane], dec.sps!.qpOffset())
+    }
+}
+
+// Maps the quantizer of luma, moved by the offset of a chroma plane, to the one of that plane,
+// section 8.5.8. `qpOffset` is what both are above their nominal values.
+#[Swag.Inline]
+func chromaQpFor(qp, qpOffset: s32)->s32
+{
+    let index = Math.clamp(qp, 0, 51 + qpOffset)
+    if qpOffset != 0 and index < qpOffset
+    {
+        return index
+    }
+
+    return cast(s32, ChromaQp[cast(u64, index - qpOffset)]) + qpOffset
+}
 
 // Filters one luma line across an edge; `pix` sits on the first q sample, `step` walks
 // across the edge and `lineStride` along it.

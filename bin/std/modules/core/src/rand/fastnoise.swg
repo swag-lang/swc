@@ -64,127 +64,79 @@ impl FastNoise
         return 1.0 / ampFractal
     }
 
-    // Returns fractal Brownian motion built from Perlin noise at (`x`, `y`).
-    public mtd const perlinFractalFbm(x, y: f32)->f32
+    // Sums `octaves` layers of the noise `Kind` names, each one finer and fainter than the last.
+    #[Swag.Inline]
+    private mtd const fractal!{Kind: FastNoiseKind}(x, y: f32)->f32
     {
         .validateFractalParameters()
         var xi  = x
         var yi  = y
-        var sum = perlin(xi, yi, .seed)
+        var sum = layer!{Kind}(xi, yi, .seed)
         var amp = 1.0
 
         for .octaves - 1
         {
             xi, yi *= .lacunarity
             amp    *= .gain
-            sum    += perlin(xi, yi, .seed) * amp
+            sum    += layer!{Kind}(xi, yi, .seed) * amp
         }
 
         return sum * .fractalBounding()
     }
+
+    // Returns one layer of the fractal noise `Kind` names.
+    #[Swag.Inline]
+    private func layer!{Kind: FastNoiseKind}(x, y: f32, seed: s32)->f32
+    {
+        #static if Kind == FastNoiseKind.PerlinFractalFbm
+        {
+            return Noise.perlin(x, y, seed)
+        }
+        else if Kind == FastNoiseKind.PerlinFractalBillow
+        {
+            return Math.abs(Noise.perlin(x, y, seed)) * 2 - 1
+        }
+        else if Kind == FastNoiseKind.PerlinFractalRigidMulti
+        {
+            return 1 - Math.abs(Noise.perlin(x, y, seed))
+        }
+        else if Kind == FastNoiseKind.ValueFractalFbm
+        {
+            return Noise.value(x, y, seed)
+        }
+        else if Kind == FastNoiseKind.ValueFractalBillow
+        {
+            return Math.abs(Noise.value(x, y, seed)) * 2 - 1
+        }
+        else
+        {
+            return 1 - Math.abs(Noise.value(x, y, seed))
+        }
+    }
+
+    // Returns fractal Brownian motion built from Perlin noise at (`x`, `y`).
+    public mtd const perlinFractalFbm(x, y: f32)->f32 => .fractal!{FastNoiseKind.PerlinFractalFbm}(x, y)
 
     // Returns a billow fractal built from Perlin noise at (`x`, `y`).
-    public mtd const perlinFractalBillow(x, y: f32)->f32
-    {
-        .validateFractalParameters()
-        var xi  = x
-        var yi  = y
-        var sum = Math.abs(perlin(xi, yi, .seed)) * 2 - 1
-        var amp = 1.0
-
-        for .octaves - 1
-        {
-            xi, yi *= .lacunarity
-            amp    *= .gain
-            sum    += (Math.abs(perlin(xi, yi, .seed)) * 2 - 1) * amp
-        }
-
-        return sum * .fractalBounding()
-    }
+    public mtd const perlinFractalBillow(x, y: f32)->f32 => .fractal!{FastNoiseKind.PerlinFractalBillow}(x, y)
 
     // Returns a rigid multifractal built from Perlin noise at (`x`, `y`).
-    public mtd const perlinFractalRigidMulti(x, y: f32)->f32
-    {
-        .validateFractalParameters()
-        var xi  = x
-        var yi  = y
-        var sum = 1 - Math.abs(perlin(xi, yi, .seed))
-        var amp = 1.0
-
-        for .octaves - 1
-        {
-            xi, yi *= .lacunarity
-            amp    *= .gain
-            sum    += (1 - Math.abs(perlin(xi, yi, .seed))) * amp
-        }
-
-        return sum * .fractalBounding()
-    }
+    public mtd const perlinFractalRigidMulti(x, y: f32)->f32 => .fractal!{FastNoiseKind.PerlinFractalRigidMulti}(x, y)
 
     // Returns fractal Brownian motion built from value noise at (`x`, `y`).
-    public mtd const valueFractalFbm(x, y: f32)->f32
-    {
-        .validateFractalParameters()
-        var xi  = x
-        var yi  = y
-        var sum = Noise.value(xi, yi, .seed)
-        var amp = 1.0
-
-        for .octaves - 1
-        {
-            xi, yi *= .lacunarity
-            amp    *= .gain
-            sum    += Noise.value(xi, yi, .seed) * amp
-        }
-
-        return sum * .fractalBounding()
-    }
+    public mtd const valueFractalFbm(x, y: f32)->f32 => .fractal!{FastNoiseKind.ValueFractalFbm}(x, y)
 
     // Returns a billow fractal built from value noise at (`x`, `y`).
-    public mtd const valueFractalBillow(x, y: f32)->f32
-    {
-        .validateFractalParameters()
-        var xi  = x
-        var yi  = y
-        var sum = Math.abs(Noise.value(xi, yi, .seed)) * 2 - 1
-        var amp = 1.0
-
-        for .octaves - 1
-        {
-            xi, yi *= .lacunarity
-            amp    *= .gain
-            sum    += (Math.abs(Noise.value(xi, yi, .seed)) * 2 - 1) * amp
-        }
-
-        return sum * .fractalBounding()
-    }
+    public mtd const valueFractalBillow(x, y: f32)->f32 => .fractal!{FastNoiseKind.ValueFractalBillow}(x, y)
 
     // Returns a rigid multifractal built from value noise at (`x`, `y`).
-    public mtd const valueFractalRigidMulti(x, y: f32)->f32
-    {
-        .validateFractalParameters()
-        var xi  = x
-        var yi  = y
-        var sum = 1 - Math.abs(Noise.value(xi, yi, .seed))
-        var amp = 1.0
-
-        for .octaves - 1
-        {
-            xi, yi *= .lacunarity
-            amp    *= .gain
-            sum    += (1 - Math.abs(Noise.value(xi, yi, .seed))) * amp
-        }
-
-        return sum * .fractalBounding()
-    }
+    public mtd const valueFractalRigidMulti(x, y: f32)->f32 => .fractal!{FastNoiseKind.ValueFractalRigidMulti}(x, y)
 
     // Returns the configured kind of noise at (`x`, `y`) scaled by `frequency`, in the range -1 to 1.
     public mtd const sample(x, y: f32)->f32
     {
-        Swag.assert(.octaves > 0)
+        .validateFractalParameters()
         Swag.assert(.frequency >= 0)
-        Swag.assert(.lacunarity > 0)
-        Swag.assert(.gain >= 0)
 
         var result: f32
 

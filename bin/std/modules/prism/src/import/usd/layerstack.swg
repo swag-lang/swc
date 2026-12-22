@@ -1,0 +1,293 @@
+#global namespace Usd
+
+using Core, Core.Math
+
+// An index that names no layer and no layer stack.
+const NoLayer = Swag.U32.Max
+
+// Prims with more children than this find them through a table instead of a scan.
+private const ScannedChildren = 16_u64
+
+// Layers one composition reads, and layers of one stack.
+private const MaxLayers = 65536_u64
+
+private const DefaultTimeCodesPerSecond = 24.0_f64
+
+// A layer of a stack, with the time offset that its sublayer arcs add up to.
+struct StackLayer
+{
+    layer:  u32
+    offset: LayerOffset
+}
+
+// A layer and all its sublayers, strongest first.
+struct LayerStack
+{
+    layers: Array!{StackLayer}
+    timeCodesPerSecond: f64
+}
+
+// The prim specification of a site in one layer of its stack.
+struct SiteSpec
+{
+    stackLayer: u32     // Index in `LayerStack.layers`.
+    prim:       u32
+}
+
+struct ChildKey
+{
+    parent: u32
+    name:   string
+}
+
+// Every layer a composition opens, and the layer stacks they root.
+#[Swag.NoCopy]
+struct LayerSet
+{
+    root:         *const Layer     // Layer 0. The other ones are `loaded`.
+    source:       IAssetSource
+    limits:       ReadLimits
+    loaded:       Array!{Layer}
+    layersByPath: HashTable!{String, u32}
+    wideChildren: Array!{HashTable!{ChildKey, u32}}     // Children of the prims that have many, by layer.
+    stacks:       Array!{LayerStack}
+    layerStacks:  Array!{u32}     // Stack each layer roots, `NoLayer` until it is needed.
+    primCount:    u64
+    missing:      Array!{String}
+    reported:     HashSet!{String}
+}
+
+// Returns the offset that applies `inner` and then `outer`.
+func composeOffsets(outer, inner: LayerOffset)->LayerOffset
+{
+    return {outer.scale * inner.offset + outer.offset, outer.scale * inner.scale}
+}
+
+// Returns `offset`, or the identity when it cannot map times.
+func validOffset(offset: LayerOffset)->LayerOffset
+{
+    let isValid = Math.isFinite(offset.offset) and Math.isFinite(offset.scale) and offset.scale != 0
+    return isValid ? offset : LayerOffset{}
+}
+
+impl LayerSet
+{
+    func create(root: *const Layer, source: IAssetSource, limits: ReadLimits)->LayerSet
+    {
+        var result = LayerSet{root: root, source: source, limits: limits}
+        result.registerLayer(root)
+        result.layersByPath.add(anchorAsset("", root.identifier), 0)
+        return result
+    }
+
+    mtd const layer(index: u32)->*const Layer => index == 0 ? .root : ref .loaded[index - 1]
+
+    // Records something the composition does without, once.
+    mtd report(format: string, values: ...)
+    {
+        let message = Format.toString(format, values)
+        if not .reported.contains(message)
+        {
+            .reported.add(message)
+            .missing.add(message)
+        }
+    }
+
+    private mtd registerLayer(layer: *const Layer)
+    {
+        var children: HashTable!{ChildKey, u32}
+        for ref prim, index in layer.prims where prim.children.count > ScannedChildren
+        {
+            for child in prim.children
+            {
+                let key = ChildKey{cast(u32, index), layer.prims[child].name.toString()}
+                children.add(key, child, updateValue: false)
+            }
+        }
+
+        .wideChildren.add(#move children)
+        .layerStacks.add(NoLayer)
+        .primCount += layer.prims.count
+    }
+
+    // Returns the layer at `path`, reading it the first time, or `NoLayer` when it cannot be read.
+    mtd load(path: string)->u32 fail
+    {
+        if let known = .layersByPath.tryFind(path)
+        {
+            return known.value
+        }
+
+        func read(set: *LayerSet, path: string)->Layer fail
+        {
+            let bytes = try set.source.read(path)
+            return try readLayer(bytes.toSlice(), path, set.limits)
+        }
+
+        var layer = catch read(me, path) as e
+        {
+            // Only the files are optional: the limits and the cancellation hold for the whole import.
+            try checkImportCancellation("USD")
+            if e is Errors.OverflowError
+            {
+                fail limitError("%", Errors.message(e))
+            }
+
+            .report("layer \"%\": %", path, Errors.message(e))
+            .layersByPath.add(path, NoLayer)
+            return NoLayer
+        }
+
+        if .loaded.count >= MaxLayers or .primCount + layer.prims.count > .limits.maxPrims
+        {
+            fail limitError("USD layer \"%\" exceeds the limits of the composition", path)
+        }
+
+        // The name of a package also stands for its default layer, which can be named by itself.
+        let identifier = layer.identifier
+        let known      = .layersByPath.getOrDefault(identifier, NoLayer)
+        if known != NoLayer
+        {
+            .layersByPath.add(path, known)
+            return known
+        }
+
+        let index = cast(u32, .loaded.count + 1)
+        .loaded.add(#move layer)
+        .registerLayer(ref .loaded[index - 1])
+        .layersByPath.add(path, index)
+        .layersByPath.add(identifier, index)
+        return index
+    }
+
+    // Returns the stack that `layer` roots.
+    mtd stackOf(layer: u32)->u32 fail
+    {
+        if .layerStacks[layer] != NoLayer
+        {
+            return .layerStacks[layer]
+        }
+
+        var stack: LayerStack
+        var chain: Array!{u32}
+        stack.timeCodesPerSecond = .timeCodesPerSecond(layer)
+        try .addToStack(ref stack, layer, {}, ref chain)
+
+        let index = cast(u32, .stacks.count)
+        .stacks.add(#move stack)
+        .layerStacks[layer] = index
+        return index
+    }
+
+    // Appends `layer` and its sublayers. `chain` holds the layers being added, to stop at a cycle.
+    private mtd addToStack(stack: *LayerStack, layer: u32, offset: LayerOffset, chain: *Array!{u32}) fail
+    {
+        if stack.layers.count >= MaxLayers or chain.count >= .limits.maxDepth
+        {
+            fail limitError("USD layer \"%\" has too many sublayers", .layer(layer).identifier)
+        }
+
+        chain.add(layer)
+        defer chain.removeBack()
+        stack.layers.add(StackLayer{layer, offset})
+
+        if .layer(layer).field("layerRelocates") != null
+        {
+            .report("layer \"%\": relocates are not supported", .layer(layer).identifier)
+        }
+
+        for index in .layer(layer).subLayers.count
+        {
+            let path  = anchorAsset(.layer(layer).identifier, .layer(layer).subLayers[index].asset)
+            var inner = validOffset(.layer(layer).subLayers[index].offset)
+            let child = path.isEmpty() ? NoLayer : try .load(path)
+            if child == NoLayer
+            {
+                continue
+            }
+
+            if chain.contains(child)
+            {
+                .report("layer \"%\": it is its own sublayer", path)
+                continue
+            }
+
+            inner.scale *= .timeCodesPerSecond(layer) / .timeCodesPerSecond(child)
+            try .addToStack(stack, child, composeOffsets(offset, inner), chain)
+        }
+    }
+
+    mtd const timeCodesPerSecond(layer: u32)->f64
+    {
+        for name in ["timeCodesPerSecond", "framesPerSecond"]
+        {
+            let field = .layer(layer).field(name)
+            if not field
+            {
+                continue
+            }
+
+            let rate = field.number(0)
+            if Math.isFinite(rate) and rate > 0
+            {
+                return rate
+            }
+        }
+
+        return DefaultTimeCodesPerSecond
+    }
+
+    // Returns the offset of an arc that `source` authors to another stack, `target`, for the time of the
+    // stack that `source` belongs to. The clocks of the layers can differ.
+    mtd const arcOffset(authored: LayerOffset, source: StackLayer, target: u32)->LayerOffset
+    {
+        var result = validOffset(authored)
+        result.scale *= .timeCodesPerSecond(source.layer) / .stacks[target].timeCodesPerSecond
+        return composeOffsets(source.offset, result)
+    }
+
+    // Returns the child `name` of a prim of `layer`, or `NoPrim`.
+    mtd const childOf(layer, prim: u32, name: string)->u32
+    {
+        let source = .layer(layer)
+        if source.prims[prim].children.count > ScannedChildren
+        {
+            return .wideChildren[layer].getOrDefault(ChildKey{prim, name}, NoPrim)
+        }
+
+        for child in source.prims[prim].children where source.prims[child].name == name
+        {
+            return child
+        }
+
+        return NoPrim
+    }
+
+    // Returns the specifications of the root prim in every layer of `stack`.
+    mtd const rootSpecs(stack: u32)->Array!{SiteSpec}
+    {
+        var result: #returntype
+        for index in .stacks[stack].layers.count
+        {
+            result.add(SiteSpec{cast(u32, index), 0})
+        }
+
+        return result
+    }
+
+    // Returns the specifications of the child `name` of a site.
+    mtd const childSpecs(stack: u32, specs: [..] const SiteSpec, name: string)->Array!{SiteSpec}
+    {
+        var result: #returntype
+        for ref spec in specs
+        {
+            let child = .childOf(.stacks[stack].layers[spec.stackLayer].layer, spec.prim, name)
+            if child != NoPrim
+            {
+                result.add(SiteSpec{spec.stackLayer, child})
+            }
+        }
+
+        return result
+    }
+}

@@ -89,12 +89,21 @@ impl Plane3
     }
 }
 
-private func frustumPlane(coefficients: Vector4)->Plane3
+// Extracts one clip boundary: the last column of `worldToClip` plus or minus the column of an axis.
+//
+// `side` is 1 for the lower boundary of the axis and -1 for the upper one.
+private func frustumPlane(worldToClip: Matrix4x4, axis: u32, side: f32)->Plane3
 {
-    let normal = Vector3{coefficients.x, coefficients.y, coefficients.z}
+    var coefficients: [4] f32
+    for row in 4
+    {
+        coefficients[row] = worldToClip.m[row, 3] + side * worldToClip.m[row, axis]
+    }
+
+    let normal = Vector3{coefficients[0], coefficients[1], coefficients[2]}
     let length = normal.length()
     Swag.assert(length > 0)
-    return Plane3{normal / length, -coefficients.w / length}
+    return Plane3{normal / length, -coefficients[3] / length}
 }
 
 // A sphere described by its center and nonnegative radius.
@@ -153,6 +162,32 @@ impl Sphere3
         Swag.assert(.radius >= 0)
         return Math.abs(plane.signedDistanceTo(.center)) <= .radius
     }
+}
+
+// Returns half the length `bounds` covers along the unit direction `normal`.
+private func projectedRadius(bounds: Bounds3, normal: Vector3)->f32
+{
+    let extents = bounds.extents()
+    return Math.abs(normal.x) * extents.x + Math.abs(normal.y) * extents.y + Math.abs(normal.z) * extents.z
+}
+
+// Narrows the ray parameters `near` and `far` to the slab between `min` and `max` along one axis.
+//
+// Returns false when the ray runs parallel to the slab and outside it.
+#[Swag.Inline]
+private func clipToSlab(origin, direction, min, max: f32, near, far: *f32)->bool
+{
+    if direction == 0
+    {
+        return origin >= min and origin <= max
+    }
+
+    let inverse = 1 / direction
+    let a       = (min - origin) * inverse
+    let b       = (max - origin) * inverse
+    deref near = Math.max(deref near, Math.min(a, b))
+    deref far  = Math.min(deref far, Math.max(a, b))
+    return true
 }
 
 // An axis-aligned 3D box described by inclusive minimum and maximum corners.
@@ -255,12 +290,7 @@ impl Bounds3
             return false
         }
 
-        let center          = .center()
-        let extents         = .extents()
-        let projectedRadius = Math.abs(plane.normal.x) * extents.x +
-                              Math.abs(plane.normal.y) * extents.y +
-                              Math.abs(plane.normal.z) * extents.z
-        return Math.abs(plane.signedDistanceTo(center)) <= projectedRadius
+        return Math.abs(plane.signedDistanceTo(.center())) <= projectedRadius(me, plane.normal)
     }
 
     // Returns the nearest point in this box to `point`; an invalid box returns `point` unchanged.
@@ -319,65 +349,15 @@ impl Bounds3
 
         var near = -Swag.F32.Max
         var far  = Swag.F32.Max
-        if ray.direction.x == 0
-        {
-            if ray.origin.x < .min.x or ray.origin.x > .max.x
-            {
-                return {intersects: false, distance: 0, point: ray.origin}
-            }
-        }
-        else
-        {
-            let inverse = 1 / ray.direction.x
-            let a       = (.min.x - ray.origin.x) * inverse
-            let b       = (.max.x - ray.origin.x) * inverse
-            near = Math.max(near, Math.min(a, b))
-            far  = Math.min(far, Math.max(a, b))
-        }
-
-        if ray.direction.y == 0
-        {
-            if ray.origin.y < .min.y or ray.origin.y > .max.y
-            {
-                return {intersects: false, distance: 0, point: ray.origin}
-            }
-        }
-        else
-        {
-            let inverse = 1 / ray.direction.y
-            let a       = (.min.y - ray.origin.y) * inverse
-            let b       = (.max.y - ray.origin.y) * inverse
-            near = Math.max(near, Math.min(a, b))
-            far  = Math.min(far, Math.max(a, b))
-        }
-
-        if ray.direction.z == 0
-        {
-            if ray.origin.z < .min.z or ray.origin.z > .max.z
-            {
-                return {intersects: false, distance: 0, point: ray.origin}
-            }
-        }
-        else
-        {
-            let inverse = 1 / ray.direction.z
-            let a       = (.min.z - ray.origin.z) * inverse
-            let b       = (.max.z - ray.origin.z) * inverse
-            near = Math.max(near, Math.min(a, b))
-            far  = Math.min(far, Math.max(a, b))
-        }
-
-        if near > far or far < 0
+        let hitsEverySlab = clipToSlab(ray.origin.x, ray.direction.x, .min.x, .max.x, ref near, ref far) and
+                            clipToSlab(ray.origin.y, ray.direction.y, .min.y, .max.y, ref near, ref far) and
+                            clipToSlab(ray.origin.z, ray.direction.z, .min.z, .max.z, ref near, ref far)
+        if not hitsEverySlab or near > far or far < 0
         {
             return {intersects: false, distance: 0, point: ray.origin}
         }
 
-        var distance = near
-        if distance < 0
-        {
-            distance = far
-        }
-
+        let distance = near < 0 ? far : near
         return {intersects: true, distance: distance, point: ray.pointAt(distance)}
     }
 }
@@ -393,37 +373,13 @@ impl Frustum3
     // Extracts an OpenGL depth-range frustum from a world-to-clip row-vector matrix.
     func fromMatrix(worldToClip: Matrix4x4)->Frustum3
     {
-        let left = frustumPlane(Vector4{
-            worldToClip.m[0, 0] + worldToClip.m[0, 3],
-            worldToClip.m[1, 0] + worldToClip.m[1, 3],
-            worldToClip.m[2, 0] + worldToClip.m[2, 3],
-            worldToClip.m[3, 0] + worldToClip.m[3, 3]})
-        let right = frustumPlane(Vector4{
-            worldToClip.m[0, 3] - worldToClip.m[0, 0],
-            worldToClip.m[1, 3] - worldToClip.m[1, 0],
-            worldToClip.m[2, 3] - worldToClip.m[2, 0],
-            worldToClip.m[3, 3] - worldToClip.m[3, 0]})
-        let bottom = frustumPlane(Vector4{
-            worldToClip.m[0, 1] + worldToClip.m[0, 3],
-            worldToClip.m[1, 1] + worldToClip.m[1, 3],
-            worldToClip.m[2, 1] + worldToClip.m[2, 3],
-            worldToClip.m[3, 1] + worldToClip.m[3, 3]})
-        let top = frustumPlane(Vector4{
-            worldToClip.m[0, 3] - worldToClip.m[0, 1],
-            worldToClip.m[1, 3] - worldToClip.m[1, 1],
-            worldToClip.m[2, 3] - worldToClip.m[2, 1],
-            worldToClip.m[3, 3] - worldToClip.m[3, 1]})
-        let near = frustumPlane(Vector4{
-            worldToClip.m[0, 2] + worldToClip.m[0, 3],
-            worldToClip.m[1, 2] + worldToClip.m[1, 3],
-            worldToClip.m[2, 2] + worldToClip.m[2, 3],
-            worldToClip.m[3, 2] + worldToClip.m[3, 3]})
-        let far = frustumPlane(Vector4{
-            worldToClip.m[0, 3] - worldToClip.m[0, 2],
-            worldToClip.m[1, 3] - worldToClip.m[1, 2],
-            worldToClip.m[2, 3] - worldToClip.m[2, 2],
-            worldToClip.m[3, 3] - worldToClip.m[3, 2]})
-        return Frustum3{left, right, bottom, top, near, far}
+        return Frustum3{
+            left: frustumPlane(worldToClip, 0, 1),
+            right: frustumPlane(worldToClip, 0, -1),
+            bottom: frustumPlane(worldToClip, 1, 1),
+            top: frustumPlane(worldToClip, 1, -1),
+            near: frustumPlane(worldToClip, 2, 1),
+            far: frustumPlane(worldToClip, 2, -1)}
     }
 
     // Returns whether `point` lies inside or on all six clip planes.
@@ -458,12 +414,7 @@ impl Frustum3
 
 private func boundsIntersectsPlane(bounds: Bounds3, plane: Plane3)->bool
 {
-    let center  = bounds.center()
-    let extents = bounds.extents()
-    let radius  = Math.abs(plane.normal.x) * extents.x +
-                  Math.abs(plane.normal.y) * extents.y +
-                  Math.abs(plane.normal.z) * extents.z
-    return plane.signedDistanceTo(center) + radius >= 0
+    return plane.signedDistanceTo(bounds.center()) + projectedRadius(bounds, plane.normal) >= 0
 }
 
 // Returns the intersection of a ray and a sphere, or a miss when the ray points away.

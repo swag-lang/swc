@@ -10,6 +10,12 @@ struct __SwagSym
     line:    u32    = 0
 }
 
+// The symbol table: a header of four words (magic, version, entry count, string offset), then one entry of
+// five words per function (address, size, name, file, line), then the strings.
+const SwagDebugMagic      = 0x4244_5753_u32
+const SwagDebugHeaderSize = 16_u64
+const SwagDebugEntrySize  = 20_u64
+
 // Symbol sections stay mapped for the process lifetime because returned name and file views borrow them.
 struct SwagDebugImage
 {
@@ -171,7 +177,7 @@ impl SwagDebugTableBlock
             return false
         }
 
-        let stringsOffset = 16_u64 + .entryCount * 20_u64
+        let stringsOffset = SwagDebugHeaderSize + .entryCount * SwagDebugEntrySize
         var fields: [5] u32
         for entry in .entryCount
         {
@@ -194,13 +200,13 @@ impl SwagDebugTableBlock
                 }
             }
 
-            let offset = 16_u64 + entry * 20_u64
-            if offset + 20_u64 > cursor
+            let offset = SwagDebugHeaderSize + entry * SwagDebugEntrySize
+            if offset + SwagDebugEntrySize > cursor
             {
                 return false
             }
 
-            Swag.memcpy(ref target[offset], ref fields[0], 20)
+            Swag.memcpy(ref target[offset], ref fields[0], SwagDebugEntrySize)
         }
 
         if cursor != stringsOffset
@@ -208,8 +214,8 @@ impl SwagDebugTableBlock
             return false
         }
 
-        let header: [4] u32 = [0x4244_5753, 1, cast(u32, .entryCount), cast(u32, stringsOffset)]
-        Swag.memcpy(target, ref header[0], 16)
+        let header: [4] u32 = [SwagDebugMagic, 1, cast(u32, .entryCount), cast(u32, stringsOffset)]
+        Swag.memcpy(target, ref header[0], SwagDebugHeaderSize)
         return true
     }
 }
@@ -217,7 +223,9 @@ impl SwagDebugTableBlock
 // A validated header has a nonzero decoded size.
 func readCompressedDebugTable(section: [*] u8, sectionSize: u64)->SwagDebugTableBlock
 {
-    if sectionSize < 16 or sectionSize > Swag.U32.Max or __dbgU32(section, 0) != 0x4244_5753
+    if sectionSize < SwagDebugHeaderSize or
+       sectionSize > Swag.U32.Max or
+       __dbgU32(section, 0) != SwagDebugMagic
     {
         return {}
     }
@@ -241,7 +249,7 @@ func readCompressedDebugTable(section: [*] u8, sectionSize: u64)->SwagDebugTable
         payloadSize = sectionSize - headerSize
     }
 
-    if decodedSize < 16 or not payloadSize or payloadSize > sectionSize - headerSize
+    if decodedSize < SwagDebugHeaderSize or not payloadSize or payloadSize > sectionSize - headerSize
     {
         return {}
     }
@@ -264,14 +272,14 @@ func readCompressedDebugTable(section: [*] u8, sectionSize: u64)->SwagDebugTable
     let compactSize = cast(u64, __dbgU32(section, 16))
     let entryCount  = cast(u64, __dbgU32(section, 20))
     if not entryCount or
-       entryCount > (decodedSize - 16_u64) / 20_u64 or
+       entryCount > (decodedSize - SwagDebugHeaderSize) / SwagDebugEntrySize or
        compactSize > decodedSize or
        compactSize > payloadSize * 255_u64
     {
         return {}
     }
 
-    let stringsSize = decodedSize - 16_u64 - entryCount * 20_u64
+    let stringsSize = decodedSize - SwagDebugHeaderSize - entryCount * SwagDebugEntrySize
     if compactSize < stringsSize + entryCount * 5_u64
     {
         return {}
@@ -311,15 +319,17 @@ func readDebugString(section: [*] u8, size: u64, stringsOffset, offset: u32, val
 
 func validateDebugSection(section: [*] u8, size: u64)->bool
 {
-    if size < 16 or __dbgU32(section, 0) != 0x4244_5753 or __dbgU32(section, 4) != 1
+    if size < SwagDebugHeaderSize or
+       __dbgU32(section, 0) != SwagDebugMagic or
+       __dbgU32(section, 4) != 1
     {
         return false
     }
 
     let count         = cast(u64, __dbgU32(section, 8))
     let stringsOffset = __dbgU32(section, 12)
-    let entriesStart  = 16_u64
-    let entriesSize   = count * 20_u64
+    let entriesStart  = SwagDebugHeaderSize
+    let entriesSize   = count * SwagDebugEntrySize
     if entriesSize > size - entriesStart or
        cast(u64, stringsOffset) < entriesStart + entriesSize or
        cast(u64, stringsOffset) > size
@@ -329,7 +339,7 @@ func validateDebugSection(section: [*] u8, size: u64)->bool
 
     for index in count
     {
-        let entry  = entriesStart + index * 20_u64
+        let entry  = entriesStart + index * SwagDebugEntrySize
         let start  = cast(u64, __dbgU32(section, entry))
         let length = cast(u64, __dbgU32(section, entry + 4_u64))
         if start + length > 0x1_0000_0000
@@ -426,7 +436,7 @@ func symbolizeStackAddress(addr: *void)->__SwagSym
     let sec = unwrap image.section
     for i in image.count
     {
-        let entry = 16 + cast(u64, i) * 20
+        let entry = SwagDebugHeaderSize + cast(u64, i) * SwagDebugEntrySize
         let start = __dbgU32(sec, entry)
         let size  = __dbgU32(sec, entry + 4)
         if cast(u64, rva) >= start and cast(u64, rva) < cast(u64, start) + size
@@ -471,77 +481,47 @@ func __hasStackTraceSymbols(wh: [..] const maybe *void)->bool
     return false
 }
 
+// Compares two source paths, treating both separators alike.
+private func __sameSourcePath(left, right: maybe string)->bool
+{
+    if not left or not right or left.count != right.count
+    {
+        return false
+    }
+
+    for i in left.count
+    {
+        let leftByte  = left[i] == '\\' ? '/' : left[i]
+        let rightByte = right[i] == '\\' ? '/' : right[i]
+        if leftByte != rightByte
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+// Prints the named frames of a stack, one line each.
+//
+// With `startAfter`, frames are skipped up to and including the one at that location.
 func __logStackTrace(wh: [..] const maybe *void, startAfter: maybe *Swag.SourceCodeLocation = null, printNoLine = true)
 {
     var hasStarted = false
 
-    for i in wh.count
+    for address in wh where address
     {
-        if not wh[i]
-        {
-            continue
-        }
-
-        let info = symbolizeStackAddress(unwrap wh[i])
-        if not info.found
-        {
-            continue
-        }
-
-        if not info.hasLine and not printNoLine
+        let info = symbolizeStackAddress(address)
+        if not info.found or (not info.hasLine and not printNoLine)
         {
             continue
         }
 
         if not hasStarted and startAfter
         {
-            if not info.hasLine
-            {
-                continue
-            }
-
-            if startAfter.lineStart != info.line
-            {
-                continue
-            }
-
-            let afterName = startAfter.fileName
-            if info.file.count != afterName.count
-            {
-                continue
-            }
-
-            var samePath = true
-            if afterName != null
-            {
-                for it in info.file.count
-                {
-                    if info.file[it] == afterName[it]
-                    {
-                        continue
-                    }
-
-                    if info.file[it] == '\\' and afterName[it] == '/'
-                    {
-                        continue
-                    }
-
-                    if info.file[it] == '/' and afterName[it] == '\\'
-                    {
-                        continue
-                    }
-
-                    samePath = false
-                    break
-                }
-            }
-
-            if not samePath
-            {
-                continue
-            }
-
-            hasStarted = true
+            hasStarted = info.hasLine and
+                         info.line == startAfter.lineStart and
+                         __sameSourcePath(info.file, startAfter.fileName)
             continue
         }
 

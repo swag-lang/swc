@@ -2,540 +2,945 @@
 
 using Core, Core.Math
 
-private const CancellationElements = 65536_u64
-private const MaxProperties        = 64_u64
-private const MaxElements          = 64_u64
-private const MaxFaceCorners       = 4096_u64
+// Values read between two checks for cancellation.
+private const CancellationValues = 262144_u64
+private const MaxFaceCorners     = 65536_u64
 
-private func invalidError(format: string, values: ...)->Errors.InvalidFormatError
-    => Errors.InvalidFormatError{Errors.mkString(Format.toString(format, values))}
+// Copies of one vertex compared before another one is added, which bounds the time a hostile file
+// can spend on a vertex that every face paints differently.
+private const MaxCopiesCompared = 64
 
-private func unsupportedError(format: string, values: ...)->Errors.UnsupportedFormatError
-    => Errors.UnsupportedFormatError{Errors.mkString(Format.toString(format, values))}
+// Links of `Builder.copies`.
+private const NotDrawn = Swag.U32.Max         // No face uses the vertex yet.
+private const NoCopy   = Swag.U32.Max - 1     // The vertex has no further copy.
 
-private func limitError(format: string, values: ...)->Errors.OverflowError
-    => Errors.OverflowError{Errors.mkString(Format.toString(format, values))}
+// Scale of the zeroth spherical harmonic, which a Gaussian splat stores its color in.
+private const HarmonicScale = 0.28209479_f64
 
-private enum Encoding
+private const White = Vector4{1, 1, 1, 1}
+
+// Values a face gives to one of its corners.
+private struct Corner
 {
-    Ascii
-    BinaryLittle
-    BinaryBig
+    uv:    Vector2
+    color: Vector4 = White
+    group: u32     = NoTexture     // Texture file drawn on the face, an index in `Header.textures`.
 }
 
-private enum ScalarType
+private struct Builder
 {
-    S8
-    U8
-    S16
-    U16
-    S32
-    U32
-    F32
-    F64
+    header:       Header
+    cursor:       Cursor
+    options:      ImportOptions
+    vertexLimit:  u64
+    sourceCount:  u64     // Vertices of the file; those after them are copies.
+    missingCount: u64     // Vertices without a finite position, dropped once the faces are read.
+    unchecked:    u64     // Values read since the last check for cancellation.
+    primitive:    Primitive
+    texCoords:    Array!{Vector2}
+    linearBytes:  [256] f32     // Linear value of each 8-bit sRGB one.
+    lowestAlpha:  f32 = 1
+    highestAlpha: f32
+
+    // Vertices are split where the faces around them disagree. `copies` chains the copies of each
+    // vertex, and is empty when faces hold nothing but indices.
+    copies:        Array!{u32}
+    groups:        Array!{u32}     // Texture file of each vertex, empty when no face selects one.
+    hasCornerUvs:  bool
+    hasFaceColors: bool
+
+    // The face being read, kept to reuse the buffers.
+    cutter:    PolygonCutter
+    corners:   Array!{u32}
+    cornerUvs: Array!{Vector2}
+    outline:   Array!{Vector3}
 }
 
-private struct Property
-{
-    name:      String
-    type:      ScalarType
-    isList:    bool
-    countType: ScalarType
-}
+private func isFinitePoint(point: Vector3)->bool
+    => Math.isFinite(point.x) and Math.isFinite(point.y) and Math.isFinite(point.z)
 
-private struct Element
+// Returns `vector` with a length of one, or zero when it has no direction.
+private func unitOrZero(vector: Vector3)->Vector3
 {
-    name:       String
-    count:      u64
-    properties: Array!{Property}
-}
-
-private struct ScalarLookup
-{
-    found: bool
-    type:  ScalarType
-}
-
-private func scalarType(name: string)->ScalarLookup
-{
-    switch name
+    let scale = Math.max(Math.abs(vector.x), Math.max(Math.abs(vector.y), Math.abs(vector.z)))
+    if scale == 0 or not Math.isFinite(scale) or not Math.isFinite(vector.x + vector.y + vector.z)
     {
-    case "char", "int8":      return {true, ScalarType.S8}
-    case "uchar", "uint8":    return {true, ScalarType.U8}
-    case "short", "int16":    return {true, ScalarType.S16}
-    case "ushort", "uint16":  return {true, ScalarType.U16}
-    case "int", "int32":      return {true, ScalarType.S32}
-    case "uint", "uint32":    return {true, ScalarType.U32}
-    case "float", "float32":  return {true, ScalarType.F32}
-    case "double", "float64": return {true, ScalarType.F64}
+        return {}
     }
 
-    return {false, ScalarType.U8}
+    return Vector3{vector.x / scale, vector.y / scale, vector.z / scale}.normalized()
 }
 
-private func scalarSize(type: ScalarType)->u64
+// Returns a texture coordinate measured from the top of the image; PLY measures V from the bottom.
+private func texCoordOf(u, v: f64)->Vector2
 {
+    let result = Vector2{cast(f32, u), cast(f32, 1 - v)}
+    return Math.isFinite(result.x) and Math.isFinite(result.y) ? result : {}
+}
+
+// Returns a color channel as 0..1. Real values are stored so, and 16-bit ones span their type.
+// Every other integer is an 8-bit value, which some writers declare as a wider or signed type.
+private func channelOf(value: f64, type: ScalarType)->f32
+{
+    if not Math.isFinite(value)
+    {
+        return 0
+    }
+
     switch type
     {
-    case .S8, .U8:         return 1
-    case .S16, .U16:       return 2
-    case .S32, .U32, .F32: return 4
-    case .F64:             return 8
+    case .F32, .F64: return cast(f32, Math.clamp(value, 0, 1))
+    case .U16:       return cast(f32, Math.clamp(value / 65535, 0, 1))
+    case .S8:        return cast(f32, Math.clamp((value < 0 ? value + 256 : value) / 255, 0, 1))
+    default:         return cast(f32, Math.clamp(value / 255, 0, 1))
     }
 }
 
-// Reads the values of the body, as text tokens or as binary scalars.
-private struct Cursor
+// Reports whether a triangle has no area. The products of two 32-bit floats are exact in 64 bits,
+// so only corners in line, or in the same place, are flat.
+private func isFlat(a, b, c: Vector3)->bool
 {
-    bytes:    [..] const u8
-    offset:   u64
-    encoding: Encoding
+    let abx = cast(f64, b.x) - a.x
+    let aby = cast(f64, b.y) - a.y
+    let abz = cast(f64, b.z) - a.z
+    let acx = cast(f64, c.x) - a.x
+    let acy = cast(f64, c.y) - a.y
+    let acz = cast(f64, c.z) - a.z
+    return aby * acz == abz * acy and
+           abz * acx == abx * acz and
+           abx * acy == aby * acx
 }
 
-private impl Cursor
+private impl Builder
 {
-    mtd readScalar(type: ScalarType)->f64 fail
+    mtd progress(values: u64) fail
     {
-        if .encoding == .Ascii
+        .unchecked += values
+        if .unchecked >= CancellationValues
         {
-            while .offset < .bytes.count and
-                  (.bytes[.offset] == ' ' or
-                   .bytes[.offset] == '\t' or
-                   .bytes[.offset] == '\r' or
-                   .bytes[.offset] == '\n')
+            .unchecked = 0
+            try checkImportCancellation("PLY")
+        }
+    }
+
+    // Reads the body in the order of the file. Faces stored before the vertices are skipped, then
+    // read once the vertices they name are known.
+    mtd readBody() fail
+    {
+        for ref element in .header.elements
+        {
+            if element.kind == .Vertex
             {
-                .offset += 1
+                try .checkVertices(element)
             }
 
-            let start = .offset
-            while .offset < .bytes.count and
-                  not (.bytes[.offset] == ' ' or
-                       .bytes[.offset] == '\t' or
-                       .bytes[.offset] == '\r' or
-                       .bytes[.offset] == '\n')
-            {
-                .offset += 1
-            }
-
-            if start == .offset
+            if not .cursor.holds(element)
             {
                 fail invalidError("PLY body ends before every value is read")
             }
 
-            let token  = cast(string, .bytes[start until .offset])
-            let parsed = catch StrConv.parseF64Invariant(token) as e
+            if element.kind == .Vertex
             {
-                fail invalidError("PLY body has an invalid number \"%\": %", token, Errors.message(e))
+                try .readVertices(element)
+                .prepareCopies()
+            }
+            else if element.kind != .Other and .sourceCount
+            {
+                try .readFaces(element)
+            }
+            else
+            {
+                element.bodyStart = .cursor.offset
+                try .skipRows(element)
+            }
+        }
+
+        if not .sourceCount
+        {
+            fail invalidError("PLY file contains no vertices")
+        }
+
+        for element in .header.elements where element.bodyStart and element.kind != .Other
+        {
+            .cursor.offset = element.bodyStart
+            try .readFaces(element)
+        }
+    }
+
+    mtd const checkVertices(element: *const Element) fail
+    {
+        if not element.has(.X) or not element.has(.Y) or not element.has(.Z)
+        {
+            fail invalidError("PLY vertices need x, y and z properties")
+        }
+
+        if element.count > .vertexLimit
+        {
+            fail limitError("PLY scene exceeds the limit of % vertices", .vertexLimit)
+        }
+    }
+
+    mtd skipRows(element: *const Element) fail
+    {
+        // Without properties the count is free, and a hostile one is huge.
+        if element.properties.isEmpty()
+        {
+            return
+        }
+
+        if not element.hasLists and .cursor.encoding != .Ascii
+        {
+            try .cursor.skip(0, element.count * element.rowBytes)
+            return
+        }
+
+        for element.count
+        {
+            for property in element.properties
+            {
+                try .cursor.skipProperty(property)
             }
 
-            if parsed.eat != token.count or parsed.ovf or not Math.isFinite(parsed.value)
+            try .progress(element.rowValues)
+        }
+    }
+
+    mtd linearChannel(value: f64, type: ScalarType)->f32
+    {
+        let channel = channelOf(value, type)
+        return isReal(type) or type == .U16 ? linearFromSrgb(channel) : .linearBytes[cast(u32, channel * 255 + 0.5)]
+    }
+
+    // Returns the linear color of a row, and records the range its alpha spans.
+    mtd readColor(element: *const Element, values: [..] const f64)->Vector4
+    {
+        var alpha = 1_f32
+        if element.has(.Alpha)
+        {
+            alpha         = channelOf(values[cast(u32, Role.Alpha)], element.typeOf(.Alpha))
+            .lowestAlpha  = Math.min(.lowestAlpha, alpha)
+            .highestAlpha = Math.max(.highestAlpha, alpha)
+        }
+
+        return {.linearChannel(values[cast(u32, Role.Red)], element.typeOf(.Red)),
+                .linearChannel(values[cast(u32, Role.Green)], element.typeOf(.Green)),
+                .linearChannel(values[cast(u32, Role.Blue)], element.typeOf(.Blue)),
+                alpha}
+    }
+
+    mtd readVertices(element: *const Element) fail
+    {
+        // `Cursor.holds` has checked that the file has a row for each vertex.
+        let count = element.count
+        .primitive.positions.resize(count)
+
+        let hasNormals = element.has(.NormalX) and element.has(.NormalY) and element.has(.NormalZ)
+        if hasNormals
+        {
+            .primitive.normals.resize(count)
+        }
+
+        let hasColors = element.hasColors()
+        let isSplat   = not hasColors and
+                        element.has(.SplatRed) and
+                        element.has(.SplatGreen) and
+                        element.has(.SplatBlue)
+        if hasColors or isSplat
+        {
+            .primitive.colors.resize(count)
+        }
+
+        let hasTexCoords = element.has(.U) and element.has(.V)
+        if hasTexCoords
+        {
+            .texCoords.resize(count)
+        }
+
+        var values: [RoleCount] f64
+        for row in count
+        {
+            for property in element.properties
             {
-                fail invalidError("PLY body has an invalid number \"%\"", token)
+                if property.role == .None
+                {
+                    try .cursor.skipProperty(property)
+                }
+                else
+                {
+                    values[cast(u32, property.role)] = try .cursor.readScalar(property.type)
+                }
             }
 
-            return parsed.value
+            let position = Vector3{cast(f32, values[cast(u32, Role.X)]),
+                                   cast(f32, values[cast(u32, Role.Y)]),
+                                   cast(f32, values[cast(u32, Role.Z)])}
+            .primitive.positions[row] = position
+            try .progress(element.rowValues)
+            if not isFinitePoint(position)
+            {
+                // Scanners write such a point where they measured nothing.
+                .missingCount += 1
+                continue
+            }
+
+            if hasNormals
+            {
+                .primitive.normals[row] = unitOrZero({cast(f32, values[cast(u32, Role.NormalX)]),
+                                                      cast(f32, values[cast(u32, Role.NormalY)]),
+                                                      cast(f32, values[cast(u32, Role.NormalZ)])})
+            }
+
+            if hasColors
+            {
+                .primitive.colors[row] = .readColor(element, values)
+            }
+            else if isSplat
+            {
+                .primitive.colors[row] = {.linearChannel(0.5 + HarmonicScale * values[cast(u32, Role.SplatRed)], .F64),
+                                          .linearChannel(0.5 + HarmonicScale * values[cast(u32, Role.SplatGreen)], .F64),
+                                          .linearChannel(0.5 + HarmonicScale * values[cast(u32, Role.SplatBlue)], .F64),
+                                          1}
+            }
+
+            if hasTexCoords
+            {
+                .texCoords[row] = texCoordOf(values[cast(u32, Role.U)], values[cast(u32, Role.V)])
+            }
         }
 
-        let size = scalarSize(type)
-        if .offset + size > .bytes.count
+        if .missingCount and .missingCount == count
         {
-            fail invalidError("PLY body ends before every value is read")
+            fail invalidError("PLY file has no vertex with a finite position")
         }
 
-        var raw = 0_u64
-        for index in size
+        .sourceCount = count
+    }
+
+    // Decides from the header what the faces give to their corners. Colors of the vertices win
+    // over those of the faces, and texture coordinates of the faces over those of the vertices.
+    mtd prepareCopies()
+    {
+        for element in .header.elements where element.kind == .Face and element.has(.Corners)
         {
-            let byte = cast(u64, .bytes[.encoding == .BinaryLittle ? .offset + size - 1 - index : .offset + index])
-            raw = (raw << 8) | byte
+            .hasCornerUvs  = element.has(.CornerUvs)
+            .hasFaceColors = element.hasColors() and .primitive.colors.isEmpty()
+            if element.has(.TextureNumber) and not .header.textures.isEmpty()
+            {
+                .groups.resize(.sourceCount)
+                .groups.fill(NoTexture)
+            }
         }
 
-        .offset += size
-        switch type
+        if .hasCornerUvs
         {
-        case .S8:  return cast(f64, cast #bit(s8, cast(u8, raw)))
-        case .U8:  return cast(f64, raw)
-        case .S16: return cast(f64, cast #bit(s16, cast(u16, raw)))
-        case .U16: return cast(f64, raw)
-        case .S32: return cast(f64, cast #bit(s32, cast(u32, raw)))
-        case .U32: return cast(f64, raw)
-        case .F32: return cast(f64, cast #bit(f32, cast(u32, raw)))
-        case .F64: return cast #bit(f64, raw)
+            .texCoords.resize(.sourceCount)
+            .texCoords.fill({})
         }
+
+        if .hasFaceColors
+        {
+            .primitive.colors.resize(.sourceCount)
+            .primitive.colors.fill(White)
+        }
+
+        if .hasCornerUvs or .hasFaceColors or not .groups.isEmpty()
+        {
+            .copies.resize(.sourceCount)
+            .copies.fill(NotDrawn)
+        }
+    }
+
+    mtd readFaces(element: *const Element) fail
+    {
+        if not element.has(.Corners)
+        {
+            try .skipRows(element)
+            return
+        }
+
+        if element.kind == .Face
+        {
+            // Every row holds a list; most of them are triangles.
+            .primitive.indices.reserve(.primitive.indices.count + Math.min(element.count, .options.maxIndices / 3) * 3)
+        }
+
+        var values: [RoleCount] f64
+        for row in element.count
+        {
+            .cornerUvs.clear()
+            for property in element.properties
+            {
+                switch property.role
+                {
+                case .None:
+                    try .cursor.skipProperty(property)
+
+                case .Corners:
+                    if element.kind == .Strips
+                    {
+                        try .readStrips(property)
+                    }
+                    else
+                    {
+                        try .readCorners(property, row)
+                    }
+
+                case .CornerUvs:
+                    try .readCornerUvs(property)
+
+                default:
+                    values[cast(u32, property.role)] = try .cursor.readScalar(property.type)
+                }
+            }
+
+            if element.kind == .Face
+            {
+                var shared: Corner
+                if .hasFaceColors
+                {
+                    shared.color = .readColor(element, values)
+                }
+
+                if not .groups.isEmpty()
+                {
+                    let number = values[cast(u32, Role.TextureNumber)]
+                    if number >= 0 and number < cast(f64, .header.textures.count)
+                    {
+                        shared.group = cast(u32, number)
+                    }
+                }
+
+                try .addFace(shared)
+            }
+
+            try .progress(element.rowValues + .corners.count)
+        }
+    }
+
+    mtd readCorners(property: *const Property, row: u64) fail
+    {
+        let count = try .cursor.readCount(property.countType)
+        if count > MaxFaceCorners
+        {
+            fail limitError("PLY face exceeds the limit of % corners", MaxFaceCorners)
+        }
+
+        .corners.clear()
+        for count
+        {
+            let vertex = try .cursor.readInteger(property.type)
+            if vertex < 0 or cast(u64, vertex) >= .sourceCount
+            {
+                fail invalidError("PLY face % needs one of % vertices, found index %", row, .sourceCount, vertex)
+            }
+
+            .corners.add(cast(u32, vertex))
+        }
+    }
+
+    mtd readCornerUvs(property: *const Property) fail
+    {
+        let count = try .cursor.readCount(property.countType)
+        if count > MaxFaceCorners * 2
+        {
+            fail limitError("PLY face exceeds the limit of % corners", MaxFaceCorners)
+        }
+
+        for count / 2
+        {
+            let u = try .cursor.readScalar(property.type)
+            let v = try .cursor.readScalar(property.type)
+            .cornerUvs.add(texCoordOf(u, v))
+        }
+
+        try .cursor.skip(count % 2, count % 2 * scalarSize(property.type))
+    }
+
+    // Reads a list of strips. Each vertex after the first two of a strip makes a triangle with the
+    // two before it, and every other one turns the opposite way.
+    mtd readStrips(property: *const Property) fail
+    {
+        let count  = try .cursor.readCount(property.countType)
+        var previous: [2] u32
+        var length = 0_u64
+        for count
+        {
+            let vertex = try .cursor.readInteger(property.type)
+            if vertex == -1 or (property.type == .U32 and vertex == Swag.U32.Max)
+            {
+                length = 0
+                continue
+            }
+
+            if vertex < 0 or cast(u64, vertex) >= .sourceCount
+            {
+                fail invalidError("PLY strip needs one of % vertices, found index %", .sourceCount, vertex)
+            }
+
+            let current = cast(u32, vertex)
+            if length >= 2
+            {
+                let isTurned = length % 2 == 1
+                .corners.clear()
+                .corners.add(previous[isTurned ? 1 : 0])
+                .corners.add(previous[isTurned ? 0 : 1])
+                .corners.add(current)
+                try .addFace({})
+            }
+
+            previous = [previous[1], current]
+            length   += 1
+            try .progress(1)
+        }
+
+        .corners.clear()
+    }
+
+    // Adds the triangles of the face in `corners`, none when it has no area or uses a vertex without
+    // a finite position. Every corner takes the values of `shared`, and its own texture coordinate
+    // when the face gives one to each.
+    mtd addFace(shared: Corner) fail
+    {
+        let count = .corners.count
+        if count < 3
+        {
+            return
+        }
+
+        if .missingCount
+        {
+            for vertex in .corners where not isFinitePoint(.primitive.positions[vertex])
+            {
+                return
+            }
+        }
+
+        var triangleCount = 1_u64
+        if count == 3
+        {
+            if isFlat(.primitive.positions[.corners[0]],
+                      .primitive.positions[.corners[1]],
+                      .primitive.positions[.corners[2]])
+            {
+                return
+            }
+        }
+        else
+        {
+            .outline.clear()
+            for vertex in .corners
+            {
+                .outline.add(.primitive.positions[vertex])
+            }
+
+            .cutter.cut(.outline.toSlice())
+            triangleCount = .cutter.triangles.count / 3
+            if not triangleCount
+            {
+                return
+            }
+        }
+
+        if .primitive.indices.count + triangleCount * 3 > .options.maxIndices
+        {
+            fail limitError("PLY scene exceeds the limit of % triangle indices", .options.maxIndices)
+        }
+
+        if not .copies.isEmpty()
+        {
+            for ref vertex, index in .corners
+            {
+                var corner = shared
+                if .cornerUvs.count == count
+                {
+                    corner.uv = .cornerUvs[index]
+                }
+
+                deref vertex = try .splitVertex(deref vertex, corner)
+            }
+        }
+
+        if count == 3
+        {
+            .primitive.indices.add(.corners.toSlice())
+            return
+        }
+
+        for index in .cutter.triangles
+        {
+            .primitive.indices.add(.corners[index])
+        }
+    }
+
+    // Returns the copy of `vertex` that holds the values of `corner`, added when there is none.
+    mtd splitVertex(vertex: u32, corner: Corner)->u32 fail
+    {
+        if .copies[vertex] == NotDrawn
+        {
+            .copies[vertex] = NoCopy
+            .setCorner(vertex, corner)
+            return vertex
+        }
+
+        var copy = vertex
+        for MaxCopiesCompared
+        {
+            if .holdsCorner(copy, corner)
+            {
+                return copy
+            }
+
+            copy = .copies[copy]
+            if copy == NoCopy
+            {
+                break
+            }
+        }
+
+        let added = .primitive.positions.count
+        if added >= .vertexLimit
+        {
+            fail limitError("PLY scene exceeds the limit of % vertices", .vertexLimit)
+        }
+
+        .primitive.positions.addBorrowed(ref .primitive.positions[vertex])
+        if not .primitive.normals.isEmpty()
+        {
+            .primitive.normals.addBorrowed(ref .primitive.normals[vertex])
+        }
+
+        if not .primitive.colors.isEmpty()
+        {
+            .primitive.colors.addBorrowed(ref .primitive.colors[vertex])
+        }
+
+        if not .texCoords.isEmpty()
+        {
+            .texCoords.addBorrowed(ref .texCoords[vertex])
+        }
+
+        if not .groups.isEmpty()
+        {
+            .groups.add(corner.group)
+        }
+
+        let result = cast(u32, added)
+        .copies.add(.copies[vertex])
+        .copies[vertex] = result
+        .setCorner(result, corner)
+        return result
+    }
+
+    mtd setCorner(vertex: u32, corner: Corner)
+    {
+        if .hasCornerUvs
+        {
+            .texCoords[vertex] = corner.uv
+        }
+
+        if .hasFaceColors
+        {
+            .primitive.colors[vertex] = corner.color
+        }
+
+        if not .groups.isEmpty()
+        {
+            .groups[vertex] = corner.group
+        }
+    }
+
+    mtd const holdsCorner(vertex: u32, corner: Corner)->bool
+    {
+        return (not .hasCornerUvs or .texCoords[vertex] == corner.uv) and
+               (not .hasFaceColors or .primitive.colors[vertex] == corner.color) and
+               (.groups.isEmpty() or .groups[vertex] == corner.group)
+    }
+
+    // Removes the vertices without a finite position, which no index names.
+    mtd dropMissing()
+    {
+        // Keeps the values of an attribute whose vertex stays. `values` can be empty.
+        func compact!{T}(values: *Array!{T}, moved: [..] const u32, kept: u64)
+        {
+            for index in values.count where moved[index] != NotDrawn and moved[index] != index
+            {
+                values[moved[index]] = values[index]
+            }
+
+            values.resize(Math.min(values.count, kept))
+        }
+
+        var moved: Array!{u32}
+        moved.resize(.primitive.positions.count)
+        var kept = 0_u32
+        for position, index in .primitive.positions
+        {
+            moved[index] = NotDrawn
+            if isFinitePoint(position)
+            {
+                moved[index] = kept
+                kept         += 1
+            }
+        }
+
+        compact(ref .primitive.positions, moved.toSlice(), kept)
+        compact(ref .primitive.normals, moved.toSlice(), kept)
+        compact(ref .primitive.colors, moved.toSlice(), kept)
+        compact(ref .texCoords, moved.toSlice(), kept)
+        compact(ref .groups, moved.toSlice(), kept)
+        for ref index in .primitive.indices
+        {
+            deref index = moved[deref index]
+        }
+    }
+
+    // Gives the vertices the file has no normal for the one of the faces around them. Normals that
+    // are all missing are left out, since the renderer computes them.
+    mtd completeNormals()
+    {
+        var missing = 0_u64
+        for normal in .primitive.normals where normal.isZero()
+        {
+            missing += 1
+        }
+
+        if not missing
+        {
+            return
+        }
+
+        if missing == .primitive.normals.count
+        {
+            .primitive.normals.free()
+            return
+        }
+
+        var sums: Array!{Vector3}
+        sums.resize(.primitive.normals.count)
+        for triangle in .primitive.triangleCount()
+        {
+            let a = .primitive.indices[triangle * 3]
+            let b = .primitive.indices[triangle * 3 + 1]
+            let c = .primitive.indices[triangle * 3 + 2]
+            if .primitive.normals[a].isZero() or
+               .primitive.normals[b].isZero() or
+               .primitive.normals[c].isZero()
+            {
+                let origin = .primitive.positions[a]
+                let normal = (.primitive.positions[b] - origin).cross(.primitive.positions[c] - origin)
+                sums[a] += normal
+                sums[b] += normal
+                sums[c] += normal
+            }
+        }
+
+        for ref normal, index in .primitive.normals where normal.isZero()
+        {
+            deref normal = unitOrZero(sums[index])
+            if normal.isZero()
+            {
+                // No face with an area uses the vertex, so any direction will do.
+                deref normal = Vector3.UnitZ
+            }
+        }
+    }
+
+    // Reports whether the colors need blending to show. Writers without transparency leave zero in
+    // every alpha, which would hide the whole scene, so such an alpha is replaced.
+    mtd resolveAlpha()->bool
+    {
+        if .lowestAlpha == 1 or .highestAlpha > 0
+        {
+            return .lowestAlpha < 1
+        }
+
+        for ref color in .primitive.colors
+        {
+            color.w = 1
+        }
+
+        return false
+    }
+
+    // Moves the geometry into one primitive per texture file, the faces without any last. A vertex
+    // belongs to one file only, as `splitVertex` copies the ones several files share.
+    mtd takeParts()->Array!{Primitive}
+    {
+        let noTexture = cast(u32, .header.textures.count)
+        var result: #returntype
+        result.resize(noTexture + 1)
+
+        // Without a number, faces take the first file.
+        var isWhole = true
+        var whole   = 0_u32
+        if not .groups.isEmpty()
+        {
+            whole = .groups[.primitive.indices[0]]
+            for index in .primitive.indices where .groups[index] != whole
+            {
+                isWhole = false
+                break
+            }
+        }
+
+        if isWhole
+        {
+            if not .texCoords.isEmpty()
+            {
+                .primitive.texCoordSets.add(#move .texCoords)
+            }
+
+            result[Math.min(whole, noTexture)] = #move .primitive
+            return result
+        }
+
+        if not .texCoords.isEmpty()
+        {
+            for ref part in result
+            {
+                part.texCoordSets.resize(1)
+            }
+        }
+
+        var moved: Array!{u32}
+        moved.resize(.primitive.positions.count)
+        moved.fill(NotDrawn)
+        for index in .primitive.indices
+        {
+            let part = ref result[Math.min(.groups[index], noTexture)]
+            if moved[index] == NotDrawn
+            {
+                moved[index] = cast(u32, part.positions.count)
+                part.positions.add(.primitive.positions[index])
+                if not .primitive.normals.isEmpty()
+                {
+                    part.normals.add(.primitive.normals[index])
+                }
+
+                if not .primitive.colors.isEmpty()
+                {
+                    part.colors.add(.primitive.colors[index])
+                }
+
+                if not .texCoords.isEmpty()
+                {
+                    part.texCoordSets[0].add(.texCoords[index])
+                }
+            }
+
+            part.indices.add(moved[index])
+        }
+
+        return result
+    }
+
+    mtd build(baseDirectory: maybe string)->Scene fail
+    {
+        var scene: #returntype
+        var mesh:  Mesh
+        if .missingCount
+        {
+            .dropMissing()
+        }
+
+        let isBlended = .resolveAlpha()
+        if .primitive.indices.isEmpty()
+        {
+            mesh.primitives.add(try markPoints(ref .primitive, "PLY", .options))
+        }
+        else
+        {
+            .completeNormals()
+            let hasTexCoords = not .texCoords.isEmpty()
+            var loader       = TextureLoader{options: .options, loadedBytes: .cursor.bytes.count}
+            var parts        = .takeParts()
+            for ref part, index in parts where not part.indices.isEmpty()
+            {
+                if index < .header.textures.count and hasTexCoords and baseDirectory
+                {
+                    let texture = loader.load(ref scene, baseDirectory, .header.textures[index])
+                    if texture != NoTexture
+                    {
+                        // The colors of a textured scan are a copy of its texture, not a tint.
+                        part.colors.free()
+                        part.material = cast(u32, scene.materials.count)
+
+                        var material = Material{name: .header.textures[index], metallic: 0}
+                        material.setTexture(.BaseColor, {texture: texture})
+                        scene.materials.add(#move material)
+                    }
+                }
+
+                mesh.primitives.add(#move deref part)
+            }
+
+            // Loading the textures stops early when cancelled, leaving the materials incomplete.
+            try checkImportCancellation("PLY")
+        }
+
+        // Colors need a material of their own, since the default one is a metal.
+        var painted = NoMaterial
+        for ref part in mesh.primitives where part.material == NoMaterial and not part.colors.isEmpty()
+        {
+            if painted == NoMaterial
+            {
+                painted = cast(u32, scene.materials.count)
+                scene.materials.add(Material{metallic: 0, alphaMode: isBlended ? .Blend : .Opaque})
+            }
+
+            part.material = painted
+        }
+
+        scene.meshes.add(#move mesh)
+        scene.nodes.add(Node{mesh: 0})
+        scene.roots.add(0)
+        return scene
     }
 }
 
-private func parse(bytes: [..] const u8, options: ImportOptions)->Scene fail
+private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: ImportOptions)->Scene fail
 {
     if bytes.count > options.maxInputBytes
     {
         fail limitError("PLY input exceeds the limit of % bytes", options.maxInputBytes)
     }
 
-    // Header lines, up to `end_header`.
-    var offset     = 0_u64
-    var encoding   = Encoding.Ascii
-    var sawFormat  = false
-    var elements: Array!{Element}
-    var lineNumber = 0_u64
-    var bodyStart  = 0_u64
-    var ended      = false
-    while offset < bytes.count
-    {
-        var end = offset
-        while end < bytes.count and bytes[end] != '\n'
-        {
-            end += 1
-        }
-
-        var lineEnd = end
-        if lineEnd > offset and bytes[lineEnd - 1] == '\r'
-        {
-            lineEnd -= 1
-        }
-
-        let line = cast(string, bytes[offset until lineEnd])
-        lineNumber += 1
-        offset     = end + 1
-        if lineNumber == 1
-        {
-            if line != "ply"
-            {
-                fail invalidError("PLY file does not start with the ply signature")
-            }
-
-            continue
-        }
-
-        let word = Obj.nextToken(line, 0)
-        if word.value == "end_header"
-        {
-            bodyStart = Math.min(offset, bytes.count)
-            ended     = true
-            break
-        }
-
-        switch word.value
-        {
-        case "format":
-            let kind = Obj.nextToken(line, word.next)
-            switch kind.value
-            {
-            case "ascii":                encoding = .Ascii
-            case "binary_little_endian": encoding = .BinaryLittle
-            case "binary_big_endian":    encoding = .BinaryBig
-            default:                     fail unsupportedError("PLY format \"%\" is not supported", kind.value)
-            }
-
-            sawFormat = true
-
-        case "element":
-            if elements.count >= MaxElements
-            {
-                fail limitError("PLY header declares more than % elements", MaxElements)
-            }
-
-            let name   = Obj.nextToken(line, word.next)
-            let count  = Obj.nextToken(line, name.next)
-            let parsed = catch StrConv.parseU64(count.value) as e
-            {
-                fail invalidError("PLY element \"%\" has an invalid count: %", name.value, Errors.message(e))
-            }
-
-            if name.value.count == 0 or parsed.eat != count.value.count
-            {
-                fail invalidError("PLY header has an element without a name and a count")
-            }
-
-            var element: Element
-            element.name  = String.from(name.value)
-            element.count = parsed.value
-            elements.add(#move element)
-
-        case "property":
-            if elements.isEmpty()
-            {
-                fail invalidError("PLY header declares a property before any element")
-            }
-
-            let first = Obj.nextToken(line, word.next)
-            var property: Property
-            if first.value == "list"
-            {
-                let countType = Obj.nextToken(line, first.next)
-                let itemType  = Obj.nextToken(line, countType.next)
-                let name      = Obj.nextToken(line, itemType.next)
-                let countKind = scalarType(countType.value)
-                let itemKind  = scalarType(itemType.value)
-                if not countKind.found or not itemKind.found or name.value.count == 0
-                {
-                    fail invalidError("PLY header has an invalid list property")
-                }
-
-                property.isList    = true
-                property.countType = countKind.type
-                property.type      = itemKind.type
-                property.name      = String.from(name.value)
-            }
-            else
-            {
-                let name = Obj.nextToken(line, first.next)
-                let kind = scalarType(first.value)
-                if not kind.found or name.value.count == 0
-                {
-                    fail invalidError("PLY header has an invalid property")
-                }
-
-                property.type = kind.type
-                property.name = String.from(name.value)
-            }
-
-            if elements[elements.count - 1].properties.count >= MaxProperties
-            {
-                fail limitError("PLY element has more than % properties", MaxProperties)
-            }
-
-            elements[elements.count - 1].properties.add(#move property)
-        }
-    }
-
-    if not ended or not sawFormat
-    {
-        fail invalidError("PLY header is incomplete")
-    }
-
-    var cursor: Cursor
-    cursor.bytes    = bytes
-    cursor.offset   = bodyStart
-    cursor.encoding = encoding
-
-    var primitive: Primitive
-    var cutter:    PolygonCutter
-    var hasNormals = false
-    var hasColors  = false
-    var readIndex  = 0_u64
-    for element in elements
-    {
-        let isVertex = element.name == "vertex"
-        let isFace   = element.name == "face"
-        var px, py, pz, nx, ny, nz, cr, cg, cb, ca, pu, pv: u64
-        px = Swag.U64.Max
-        py = px
-        pz = px
-        nx = px
-        ny = px
-        nz = px
-        cr = px
-        cg = px
-        cb = px
-        ca = px
-        pu = px
-        pv = px
-        var listProperty = Swag.U64.Max
-        for property, index in element.properties
-        {
-            let name = property.name.toString()
-            if isVertex and not property.isList
-            {
-                switch name
-                {
-                case "x":                                px = index
-                case "y":                                py = index
-                case "z":                                pz = index
-                case "nx":                               nx = index
-                case "ny":                               ny = index
-                case "nz":                               nz = index
-                case "red":                              cr = index
-                case "green":                            cg = index
-                case "blue":                             cb = index
-                case "alpha":                            ca = index
-                case "s", "u", "texture_u", "texture_s": pu = index
-                case "t", "v", "texture_v", "texture_t": pv = index
-                }
-            }
-
-            if isFace and property.isList and (name == "vertex_indices" or name == "vertex_index")
-            {
-                listProperty = index
-            }
-        }
-
-        if isVertex
-        {
-            if px == Swag.U64.Max or py == Swag.U64.Max or pz == Swag.U64.Max
-            {
-                fail invalidError("PLY vertices do not have x, y and z properties")
-            }
-
-            if element.count > options.maxVertices or element.count > Swag.U32.Max
-            {
-                fail limitError("PLY scene exceeds the limit of % vertices", Math.min(options.maxVertices, Swag.U32.Max))
-            }
-
-            hasNormals = nx != Swag.U64.Max and ny != Swag.U64.Max and nz != Swag.U64.Max
-            hasColors  = cr != Swag.U64.Max and cg != Swag.U64.Max and cb != Swag.U64.Max
-            let hasUv = pu != Swag.U64.Max and pv != Swag.U64.Max
-            var uvs:    Array!{Vector2}
-            var values: Array!{f64}
-            values.resize(element.properties.count)
-            for row in element.count
-            {
-                for property, index in element.properties
-                {
-                    if property.isList
-                    {
-                        let size = cast(u64, try cursor.readScalar(property.countType))
-                        for size
-                        {
-                            discard try cursor.readScalar(property.type)
-                        }
-
-                        values[index] = 0
-                    }
-                    else
-                    {
-                        values[index] = try cursor.readScalar(property.type)
-                    }
-                }
-
-                primitive.positions.add({cast(f32, values[px]), cast(f32, values[py]), cast(f32, values[pz])})
-                if hasNormals
-                {
-                    let normal = Vector3{cast(f32, values[nx]), cast(f32, values[ny]), cast(f32, values[nz])}.normalizedOrZero()
-                    primitive.normals.add(normal)
-                }
-
-                if hasColors
-                {
-                    // Colors are 8-bit sRGB unless the file stores floats, which are already in 0..1.
-                    let scale: f32 = element.properties[cr].type == .F32 or element.properties[cr].type == .F64 ? 1 : 255
-                    primitive.colors.add({linearFromSrgb(Math.clamp(cast(f32, values[cr]) / scale, 0, 1)),
-                                          linearFromSrgb(Math.clamp(cast(f32, values[cg]) / scale, 0, 1)),
-                                          linearFromSrgb(Math.clamp(cast(f32, values[cb]) / scale, 0, 1)),
-                                          ca == Swag.U64.Max ? 1 : Math.clamp(cast(f32, values[ca]) / scale, 0, 1)})
-                }
-
-                if hasUv
-                {
-                    uvs.add({cast(f32, values[pu]), 1 - cast(f32, values[pv])})
-                }
-
-                if row % CancellationElements == CancellationElements - 1
-                {
-                    try checkImportCancellation("PLY")
-                }
-            }
-
-            if hasUv
-            {
-                primitive.texCoordSets.add(#move uvs)
-            }
-        }
-        else
-        {
-            for row in element.count
-            {
-                for property, index in element.properties
-                {
-                    if not property.isList
-                    {
-                        discard try cursor.readScalar(property.type)
-                        continue
-                    }
-
-                    let size = cast(u64, try cursor.readScalar(property.countType))
-                    if isFace and index == listProperty
-                    {
-                        if size > MaxFaceCorners
-                        {
-                            fail limitError("PLY face has more than % corners", MaxFaceCorners)
-                        }
-
-                        var corners: [MaxFaceCorners] u32
-                        for corner in size
-                        {
-                            let value = try cursor.readScalar(property.type)
-                            if value < 0 or value >= cast(f64, primitive.positions.count)
-                            {
-                                fail invalidError("PLY face % refers to a vertex outside the file", row)
-                            }
-
-                            corners[corner] = cast(u32, value)
-                        }
-
-                        var outline: Array!{Vector3}
-                        for corner in size
-                        {
-                            outline.add(primitive.positions[corners[corner]])
-                        }
-
-                        cutter.cut(outline.toSlice())
-                        if primitive.indices.count + cutter.triangles.count > options.maxIndices
-                        {
-                            fail limitError("PLY scene exceeds the limit of % triangle indices", options.maxIndices)
-                        }
-
-                        for corner in cutter.triangles
-                        {
-                            primitive.indices.add(corners[corner])
-                        }
-                    }
-                    else
-                    {
-                        for size
-                        {
-                            discard try cursor.readScalar(property.type)
-                        }
-                    }
-                }
-
-                if (readIndex + row) % CancellationElements == CancellationElements - 1
-                {
-                    try checkImportCancellation("PLY")
-                }
-            }
-
-            readIndex += element.count
-        }
-    }
-
-    if primitive.positions.isEmpty()
-    {
-        fail invalidError("PLY file contains no vertices")
-    }
-
-    if primitive.indices.isEmpty()
-    {
-        primitive = try markPoints(ref primitive, "PLY", options)
-    }
-
-    if options.maxNodes == 0
+    if not options.maxNodes
     {
         fail limitError("PLY scene exceeds the limit of % nodes", options.maxNodes)
     }
 
-    var result: Scene
-    var mesh:   Mesh
-    mesh.primitives.add(#move primitive)
-    result.meshes.add(#move mesh)
-    result.nodes.add(Node{mesh: 0})
-    result.roots.add(0)
-    return #move result
+    var header  = try Header.parse(bytes)
+    let cursor  = Cursor{bytes, header.bodyStart, header.encoding}
+    var builder = Builder{header: #move header,
+                          cursor: cursor,
+                          options: options,
+                          vertexLimit: Math.min(options.maxVertices, NoCopy)}
+    for ref linear, value in builder.linearBytes
+    {
+        deref linear = linearFromSrgb(cast(f32, value) / 255)
+    }
+
+    try builder.readBody()
+    try checkImportCancellation("PLY")
+    return try builder.build(baseDirectory)
 }
 
-// Imports Stanford PLY triangle meshes, in ASCII and in binary of either byte order.
+// Imports PLY files, in ASCII and in binary of either byte order: polygon meshes, triangle strips,
+// point clouds, and Gaussian splats shown as the cloud of their centres. Vertices without a finite
+// position are left out, with the faces that use them.
+//
+// Colors and texture coordinates can belong to vertices or to faces, and `comment TextureFile`
+// lines name the images. Colored and textured faces get a material that is no metal, blended when
+// a color has an alpha below one. A texture replaces the colors of the faces it covers.
 struct Importer {}
 
 impl ISceneImporter for Importer
 {
     mtd impl format()->SceneFormat => {"PLY - Polygon File Format", ".ply"}
 
-    mtd impl matches(head: [..] const u8)->bool
-        => head.count >= 4 and
-           head[0] == 'p' and
-           head[1] == 'l' and
-           head[2] == 'y' and
-           (head[3] == '\n' or head[3] == '\r')
+    mtd impl matches(head: [..] const u8)->bool => isSignature(head)
 
-    mtd impl load(bytes: [..] const u8, _: maybe string, options: ImportOptions)->Scene fail
-        => try parse(bytes, options)
+    mtd impl load(bytes: [..] const u8, baseDirectory: maybe string, options: ImportOptions)->Scene fail
+        => try parse(bytes, baseDirectory, options)
 }

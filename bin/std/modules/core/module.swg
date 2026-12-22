@@ -35,8 +35,8 @@ operation that can reallocate that source.
 ```swag
 using Core
 
-let password = cast([..] const u8) "password"
-let salt     = cast([..] const u8) "application salt"
+let password = cast([..] const u8, "password")
+let salt     = cast([..] const u8, "application salt")
 var key: [32] u8
 defer Crypto.secureClear(key)
 
@@ -178,7 +178,7 @@ var title: Scc.Property
 title.name = "media.title"
 title.value.kind = .Text
 title.value.textValue = "Example film"
-try writer.manifest().properties.add(title)
+writer.manifest().properties.add(title)
 let movieId = try writer.addChunkFromFile("film.mp4", {
     typeId: videoType,
     roleId: movieRole,

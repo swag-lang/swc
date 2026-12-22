@@ -1,0 +1,562 @@
+#global namespace Usd
+
+using Core, Core.Math
+
+// Nesting of the prims a scene is built from, through instances of instances.
+private const MaxDepth = 512_u64
+
+// Prims visited per node that the scene may hold: nested instances of empty prims add no node.
+private const VisitsPerNode = 64_u64
+
+private const CancellationVisit = 4096_u64
+
+// Builds the nodes of a scene, and what they place, from the prims of a composed stage.
+struct SceneReader
+{
+    builder:                  *SceneBuilder
+    materials:                MaterialReader
+    cutter:                   PolygonCutter
+    isPlacingInstances:       bool     // Whether the meshes being read are prototypes of a point instancer.
+    private animation:        Animation
+    private channels:         HashTable!{u32, Array!{AnimationChannel}}     // Transform channels of each animated prim, for its next instances.
+    private meshes:           HashTable!{String, u32}     // Meshes built so far, by `meshKey`.
+    private displayMaterials: HashTable!{u32, u32}        // Materials of the gprims without one, by their traits.
+    private unitNode:         u32 = NoNode                // Node that converts the units and the axes of the stage, or `NoNode`.
+    private visits:           u64
+    private depth:            u64     // Prims being visited, one inside the other.
+    instanceCount:            u64     // Mesh instances placed so far, held under `ImportOptions.maxInstances`.
+}
+
+// What a prim takes from its ancestors.
+private struct Surroundings
+{
+    parent:    u32    = NoNode     // Node of the closest ancestor, `NoNode` for a root of the scene.
+    world:     Affine     // Transform of that node to world space.
+    unit:      Affine     // Transform of the root of the stage to world space.
+    isVisible: bool   = true
+    purpose:   string = "default"
+}
+
+impl SceneReader
+{
+    func create(builder: *SceneBuilder)->SceneReader
+    {
+        return {builder: builder, materials: MaterialReader.create(builder)}
+    }
+
+    // Builds the whole scene. A stage in centimeters with Z up gets a root node that brings it to
+    // meters with Y up.
+    mtd run() fail
+    {
+        let builder = .builder
+        let stage   = builder.stage
+        var unit: Placement
+        let upAxis  = stage.field("upAxis")
+        if upAxis != null and upAxis.text() == "Z"
+        {
+            unit.rotation = Rotation.ofAxis(0, -90)
+        }
+
+        let metersPerUnit = builder.metersPerUnit
+        unit.scale = [metersPerUnit, metersPerUnit, metersPerUnit]
+        let world = Affine.ofPlacement(unit)
+        if metersPerUnit != 1 or unit.rotation.x != 0
+        {
+            .unitNode = try .addNode("Stage", NoPrim)
+            builder.scene.roots.add(.unitNode)
+            builder.scene.nodes[.unitNode].rotation = unit.rotation.toQuaternion()
+            builder.scene.nodes[.unitNode].scale    = unit.scaleVector()
+        }
+
+        builder.primStack.add(0)
+        for prim in builder.childrenOf(0)
+        {
+            try .visit(prim, {parent: .unitNode, world: world, unit: world})
+        }
+
+        builder.primStack.clear()
+        if not .animation.channels.isEmpty()
+        {
+            builder.scene.animations.add(#move .animation)
+        }
+    }
+
+    // Builds the node of `prim`, what it places, and its descendants.
+    private mtd visit(prim: u32, around: Surroundings) fail
+    {
+        let builder = .builder
+        let element = ref builder.stage.prims[prim]
+        if element.specifier != .Def or not isActive(element) or isAbstractType(element.typeName)
+        {
+            return
+        }
+
+        try .enter(prim)
+        defer .leave()
+        builder.primStack.add(prim)
+        defer builder.primStack.removeBack()
+        let index  = try .addNode(builder.nameOf(prim), prim)
+        var inside = around
+        inside.parent = index
+
+        // Place the node. One that resets the stack hangs from the root of the stage.
+        var parent = around.parent
+        if isTransformable(element.typeName)
+        {
+            let transform = LocalTransform.read(element)
+            if transform.resetsStack
+            {
+                parent       = .unitNode
+                inside.world = around.unit
+            }
+
+            inside.world = (try .placeNode(index, prim, transform)).multiplied(inside.world)
+        }
+
+        let visibility = element.property("visibility")
+        if visibility != null and visibility.sampleCount() > 1
+        {
+            builder.ignore("UsdGeomImageable.visibility.timeSamples")
+        }
+
+        inside.isVisible = around.isVisible and element.tokenAt("visibility", builder.timeStart, "inherited") != "invisible"
+        inside.purpose   = element.tokenAt("purpose", builder.timeStart, around.purpose)
+        builder.scene.nodes[index].visible = inside.isVisible
+
+        // Guides and proxies stand for the geometry that is drawn.
+        let isDrawn = inside.purpose != "guide" and inside.purpose != "proxy"
+        if isDrawn
+        {
+            try .placeContent(index, prim, inside)
+        }
+
+        if element.typeName != "PointInstancer"
+        {
+            for child in builder.childrenOf(prim)
+            {
+                try .visit(child, inside)
+            }
+        }
+
+        // A grouping prim with nothing to show for it, such as the scope of the materials, is not
+        // worth a node.
+        let isEmpty = index == builder.scene.nodes.count - 1 and builder.scene.nodes[index].mesh == NoMesh
+        if isEmpty and not isTransformable(element.typeName)
+        {
+            builder.scene.nodes.removeBack()
+            builder.nodePrims.removeBack()
+            if builder.primNodes[prim] == index
+            {
+                builder.primNodes[prim] = NoNode
+            }
+
+            return
+        }
+
+        if parent == NoNode
+        {
+            builder.scene.roots.add(index)
+        }
+        else
+        {
+            builder.scene.nodes[parent].children.add(index)
+        }
+    }
+
+    // Starts the visit of `prim`, to end with `leave`. Bounds the work of a stage whose instances
+    // hold each other, and answers cancellations.
+    mtd enter(prim: u32) fail
+    {
+        let builder = .builder
+        .visits += 1
+        if .depth >= MaxDepth or .visits / VisitsPerNode > builder.options.maxNodes
+        {
+            fail limitError("USD prim % nests or repeats too many instances", builder.stage.pathOf(prim))
+        }
+
+        if .visits % CancellationVisit == 0
+        {
+            try checkImportCancellation("USD")
+        }
+
+        .depth += 1
+    }
+
+    mtd leave() { .depth -= 1 }
+
+    // Gives node `index` the mesh, light, camera or instances of `prim`.
+    private mtd placeContent(index, prim: u32, inside: Surroundings) fail
+    {
+        let builder  = .builder
+        let typeName = builder.stage.prims[prim].typeName.toString()
+        switch typeName
+        {
+        case "PointInstancer":
+            try .placeInstances(index, prim)
+
+        case "Camera":
+            builder.scene.nodes[index].camera = cast(u32, builder.scene.cameras.count)
+            builder.scene.cameras.add(readCamera(builder, prim, inside.world))
+
+        case "DistantLight", "SphereLight", "RectLight", "DiskLight", "CylinderLight":
+            builder.scene.nodes[index].light = cast(u32, builder.scene.lights.count)
+            builder.scene.lights.add(readLight(builder, prim, inside.world))
+
+        default:
+            if isDrawable(typeName)
+            {
+                if let points = builder.stage.prims[prim].property("points") where points.sampleCount() > 1
+                {
+                    builder.ignore("UsdGeomPointBased.points.timeSamples")
+                }
+
+                builder.scene.nodes[index].mesh = try .meshOf(prim)
+            }
+            else if let feature = ignoredSchema(typeName)
+            {
+                builder.ignore(feature)
+            }
+        }
+    }
+
+    // Adds a node named `name` for `prim`, linked to no parent.
+    mtd addNode(name: string, prim: u32)->u32 fail
+    {
+        let builder = .builder
+        if builder.scene.nodes.count >= builder.options.maxNodes
+        {
+            fail limitError("USD scene exceeds the limit of % nodes", builder.options.maxNodes)
+        }
+
+        let index = cast(u32, builder.scene.nodes.count)
+        builder.scene.nodes.add(Node{name: name})
+        builder.nodePrims.add(prim)
+        if prim != NoPrim and builder.primNodes[prim] == NoNode
+        {
+            builder.primNodes[prim] = index
+        }
+
+        return index
+    }
+
+    // Gives node `index` the transform of `prim` and its animation. Returns the transform at the
+    // first second.
+    private mtd placeNode(index, prim: u32, transform: LocalTransform)->Affine fail
+    {
+        let builder = .builder
+        if transform.isIdentity()
+        {
+            return Affine.Identity
+        }
+
+        let matrix = transform.matrixAt(builder.timeStart)
+        if not matrix.isFinite()
+        {
+            fail invalidError("USD prim % has a transform that is not finite", builder.stage.pathOf(prim))
+        }
+
+        // Channels drive a translation, a rotation and a scale only: an animated shear is lost.
+        let split      = transform.placementAt(builder.timeStart)
+        let isAnimated = transform.isAnimated()
+        with let node  = ref builder.scene.nodes[index]
+        {
+            .translation = split.placement.translationVector()
+            .rotation    = split.placement.rotation.toQuaternion()
+            .scale       = split.placement.scaleVector()
+            if not split.isExact and not isAnimated
+            {
+                .matrix    = matrix.toMatrix4x4()
+                .hasMatrix = true
+            }
+        }
+
+        if isAnimated
+        {
+            try .animateNode(index, prim, transform)
+        }
+
+        return matrix
+    }
+
+    // Adds the channels of the transform of `prim` for node `index`. The nodes of its instances
+    // share the keyframes.
+    private mtd animateNode(index, prim: u32, transform: LocalTransform) fail
+    {
+        if let known = .channels.tryFind(prim)
+        {
+            for channel in known.value
+            {
+                .animation.channels.add({index, channel.path, channel.sampler})
+            }
+
+            return
+        }
+
+        var keys = try transform.keys(.builder)
+        var added: Array!{AnimationChannel}
+
+        func add(reader: *SceneReader, added: *Array!{AnimationChannel}, node: u32, path: AnimationPath, sampler: *AnimationSampler)
+        {
+            if not sampler.times.isEmpty()
+            {
+                added.add({node, path, cast(u32, reader.animation.samplers.count)})
+                reader.animation.samplers.add(#move deref sampler)
+            }
+        }
+
+        add(me, ref added, index, .Translation, ref keys.translation)
+        add(me, ref added, index, .Rotation, ref keys.rotation)
+        add(me, ref added, index, .Scale, ref keys.scale)
+        .animation.channels.add(added.toSlice())
+        .channels.add(prim, #move added)
+    }
+
+    // Returns the mesh of the gprim `prim`, or `NoMesh` when it draws nothing. The instances of a
+    // prototype share it.
+    mtd meshOf(prim: u32)->u32 fail
+    {
+        let builder = .builder
+        let source  = .geometrySource(prim)
+        let key     = .meshKey(source)
+        if let known = .meshes.tryFind(key)
+        {
+            return known.value
+        }
+
+        var primitives: Array!{Primitive}
+        switch builder.stage.prims[source].typeName.toString()
+        {
+        case "Mesh":   primitives = try .readMesh(source)
+        case "Points": primitives = try .readPoints(source)
+        default:       primitives = try .readShape(source)
+        }
+
+        var result = NoMesh
+        if not primitives.isEmpty()
+        {
+            result = cast(u32, builder.scene.meshes.count)
+            builder.scene.meshes.add(Mesh{name: builder.nameOf(source), primitives: #move primitives})
+        }
+
+        .meshes.add(key, result)
+        return result
+    }
+
+    // Returns the prim that holds the geometry of the gprim `prim`: its prototype when it is an
+    // instance that only places it elsewhere.
+    private mtd const geometrySource(prim: u32)->u32
+    {
+        let stage   = .builder.stage
+        let element = ref stage.prims[prim]
+        if element.prototype >= stage.prims.count
+        {
+            return prim
+        }
+
+        let prototype = ref stage.prims[element.prototype]
+        if prototype.typeName != element.typeName
+        {
+            return prim
+        }
+
+        for ref property in element.properties where not isPlacing(property.name)
+        {
+            let other = prototype.property(property.name)
+            if other == null or
+               property.sampleCount() or
+               other.sampleCount() or
+               property.value.type != other.value.type or
+               not Slice.equals(property.value.bytes.toSlice(), other.value.bytes.toSlice()) or
+               .targetsKey(property) != .targetsKey(other) or
+               property.value.text() != other.value.text()
+            {
+                return prim
+            }
+        }
+
+        return element.prototype
+    }
+
+    // Names the mesh of `prim` with what it inherits: two instances of a prototype have different
+    // meshes when the prims above them bind other materials or give other primvars.
+    private mtd const meshKey(prim: u32)->String
+    {
+        let builder = .builder
+        var result: #returntype = Format.toString("% %", prim, .isPlacingInstances)
+        for ancestor, depth in builder.primStack where depth + 1 < builder.primStack.count
+        {
+            for ref property in builder.stage.prims[ancestor].properties
+            {
+                let name = property.name.toString()
+                if Utf8.startsWith(name, "material:binding") or Utf8.startsWith(name, "skel:skeleton")
+                {
+                    result += Format.toString(" %=%", name, .targetsKey(property))
+                }
+                else if Utf8.startsWith(name, "primvars:")
+                {
+                    let bytes = property.value.bytes.toSlice()
+                    result += Format.toString(" %=%:%", name, bytes.count, Hash.xxHash64(bytes))
+                }
+            }
+        }
+
+        return result
+    }
+
+    // Writes the prims that a relationship targets, by index: the prototypes of instances for
+    // paths that go through them.
+    private mtd const targetsKey(property: *const Property)->String
+    {
+        var result: #returntype
+        for list in [ref property.targets.explicit, ref property.targets.prepended, ref property.targets.added, ref property.targets.appended]
+        {
+            for target in deref list
+            {
+                result += Format.toString("%,", .builder.findPrim(target.toString()))
+            }
+        }
+
+        return result
+    }
+
+    // Fails when the primitive being built for `prim`, with `vertices` and `indices` so far, takes
+    // the scene beyond a limit.
+    mtd const checkBudget(prim: u32, vertices, indices: u64) fail
+    {
+        let builder     = .builder
+        let maxVertices = builder.options.maxVertices
+        let maxIndices  = builder.options.maxIndices
+        if vertices > Swag.U32.Max or builder.vertexCount + vertices > maxVertices
+        {
+            fail limitError("USD scene exceeds the limit of % vertices at %", maxVertices, builder.stage.pathOf(prim))
+        }
+
+        if builder.indexCount + indices > maxIndices
+        {
+            fail limitError("USD scene exceeds the limit of % indices at %", maxIndices, builder.stage.pathOf(prim))
+        }
+    }
+
+    // Gives `primitive`, a part of the gprim `prim`, its material and the tangents it reads, and
+    // counts it.
+    mtd finishPrimitive(prim: u32, bound: BoundMaterial, primitive: *Primitive) fail
+    {
+        let builder = .builder
+        primitive.material = bound.material
+        if bound.material == NoMaterial
+        {
+            primitive.material = .displayMaterial(prim, primitive)
+        }
+
+        let material = ref builder.scene.materials[primitive.material]
+        if material.readsTangentFrame()
+        {
+            primitive.generateTangents(material.tangentTexCoord())
+        }
+
+        try .checkBudget(prim, primitive.positions.count, primitive.indices.count)
+        builder.vertexCount += primitive.positions.count
+        builder.indexCount  += primitive.indices.count
+    }
+
+    // Returns the material of a gprim without one: a matte surface of its display color, gray when
+    // it has none.
+    private mtd displayMaterial(prim: u32, primitive: *const Primitive)->u32
+    {
+        let builder     = .builder
+        let element     = ref builder.stage.prims[prim]
+        let doubleSided = element.numberAt("doubleSided", builder.timeStart, element.typeName == "Plane" ? 1 : 0) != 0
+        var isBlended: bool
+        for color in primitive.colors where color.w < 1
+        {
+            isBlended = true
+            break
+        }
+
+        let hasColors = not primitive.colors.isEmpty()
+        let key       = (doubleSided ? 1_u32 : 0) | (isBlended ? 2_u32 : 0) | (hasColors ? 4_u32 : 0)
+        if let known = .displayMaterials.tryFind(key)
+        {
+            return known.value
+        }
+
+        let result = cast(u32, builder.scene.materials.count)
+        with var material: Material
+        {
+            .name        = "displayColor"
+            .metallic    = 0
+            .roughness   = 0.5
+            .doubleSided = doubleSided
+            .alphaMode   = isBlended ? .Blend : .Opaque
+            .baseColor   = hasColors ? {1, 1, 1, 1} : {0.5, 0.5, 0.5, 1}
+        }
+
+        builder.scene.materials.add(#move material)
+        .displayMaterials.add(key, result)
+        return result
+    }
+}
+
+func isActive(prim: *const Prim)->bool
+{
+    let active = prim.field("active")
+    return active == null or active.number(0) != 0
+}
+
+// Reports whether a prim type stands for no place in the scene: other prims refer to it.
+func isAbstractType(typeName: string)->bool
+{
+    switch typeName
+    {
+    case "Material", "Shader", "NodeGraph", "GeomSubset",
+         "BlendShape", "SkelAnimation", "LightFilter":
+        return true
+
+    case "RenderSettings", "RenderProduct", "RenderVar", "RenderPass", "PhysicsScene", "Backdrop": return true
+    }
+
+    return false
+}
+
+// Reports whether a prim type has a transform of its own.
+func isTransformable(typeName: string)->bool => typeName.count > 0 and typeName != "Scope"
+
+// Reports whether a prim type is geometry the importer reads.
+func isDrawable(typeName: string)->bool
+{
+    switch typeName
+    {
+    case "Mesh", "Points", "Cube", "Sphere", "Cone", "Plane": return true
+    case "Cylinder", "Cylinder_1", "Capsule", "Capsule_1":    return true
+    }
+
+    return false
+}
+
+// Returns the schema of a prim type the importer does not read, or null for one with nothing to
+// draw.
+private func ignoredSchema(typeName: string)->maybe string
+{
+    switch typeName
+    {
+    case "", "Xform", "Scope", "SkelRoot", "Skeleton": return null
+    case "BasisCurves":   return "UsdGeomBasisCurves"
+    case "NurbsCurves":   return "UsdGeomNurbsCurves"
+    case "HermiteCurves": return "UsdGeomHermiteCurves"
+    case "NurbsPatch":    return "UsdGeomNurbsPatch"
+    case "TetMesh":       return "UsdGeomTetMesh"
+    case "DomeLight", "DomeLight_1": return "UsdLuxDomeLight"
+    case "PortalLight":   return "UsdLuxPortalLight"
+    case "GeometryLight": return "UsdLuxGeometryLight"
+    case "PluginLight":   return "UsdLuxPluginLight"
+    case "Volume":        return "UsdVolVolume"
+    }
+
+    return typeName
+}
+
+// Reports whether a property places or shows a gprim without changing its geometry.
+private func isPlacing(name: string)->bool
+{
+    return Utf8.startsWith(name, "xformOp") or name == "visibility" or name == "purpose"
+}

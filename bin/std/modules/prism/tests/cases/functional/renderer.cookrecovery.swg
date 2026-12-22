@@ -1,0 +1,185 @@
+#global private
+
+using Core
+
+// How the pack a lookup found becomes unusable.
+enum PackLoss
+{
+    BeforeHeader
+    AfterHeader
+}
+
+// Writes the pack of the image at `path`, as a first run does.
+func cookImage(cache: *Cook.Cache, path: string, size: u64)
+{
+    let streaming = ImageStreaming.create({}, cache, true)
+    defer Memory.delete(streaming)
+    streaming.loader = Streaming.Loader.create({manual: true})
+    streaming.images.add({path: path, size: size, cook: TextureCook.create(true, .Rgba8, linearLight: false)})
+    let image = ref streaming.images[0]
+    streaming.beginCooked(image)
+    streaming.loader.waitFor(image.head)
+    streaming.readLookup(image)
+    streaming.loader.waitFor(image.whole)
+    Swag.require(streaming.loader.state(image.whole) == .Ready)
+    cache.waitPublications()
+}
+
+// A pack that is lost after its lookup sends the image back to its file. The file is cooked again only
+// when cooking on demand is on: else it is used as it is, no encoder runs and no pack replaces the lost one.
+#test
+{
+    for loss in PackLoss
+    {
+        for onDemand in [true, false]
+        {
+            let directory = cookDirectory()
+            defer catch Directory.delete(directory, true)
+            let path  = Path.combine(directory, "source.png")
+            var image = Pixel.Image.create(16, 8, .RGBA8)
+            image.fill(Pixel.Color.fromRgb(40, 90, 200))
+            let bytes = expect image.encode("source.png")
+            discard expect File.writeAllBytes(path.toString(), bytes)
+
+            var cache: Cook.Cache
+            cache.open({tiers: [{path: directory}]})
+            cookImage(ref cache, path.toString(), bytes.count())
+
+            var activity: ViewActivityLog
+            let streaming = ImageStreaming.create({}, ref cache, onDemand)
+            defer Memory.delete(streaming)
+            streaming.activity = ref activity
+            streaming.loader   = Streaming.Loader.create({manual: true})
+            streaming.images.add({path: path, size: bytes.count(), cook: TextureCook.create(true, .Rgba8, linearLight: false)})
+            streaming.active.add(0)
+            let streamed = ref streaming.images[0]
+            streaming.beginCooked(streamed)
+            streaming.loader.waitFor(streamed.head)
+            streaming.readLookup(streamed)
+            Swag.require(streamed.whole == Streaming.Request{} and not streamed.cookPath.isEmpty(), "the lookup missed the pack")
+
+            let pack      = cache.localPath(TextureCook.cooker(), streamed.cook.key)
+            let published = cache.stats().published
+            if loss == .BeforeHeader
+            {
+                expect File.delete(pack.toString())
+                streaming.loader.waitFor(streamed.head)
+                streaming.headerFailed(streamed)
+            }
+            else
+            {
+                streaming.loader.waitFor(streamed.head)
+                streaming.readCookedHeader(streamed)
+                Swag.require(streamed.pack != null)
+                streaming.levelsFailed(streamed)
+            }
+
+            streaming.loader.waitFor(streamed.whole)
+            Swag.require(streaming.loader.state(streamed.whole) == .Ready and streaming.loader.data(streamed.whole).count > 0)
+            cache.waitPublications()
+            let cooks = ref activity.cooks[cast(u32, ViewCook.Textures)]
+            Swag.check(cooks.cooked == (onDemand ? 1 : 0) and cooks.queued == 0 and cooks.failed == 0)
+            Swag.check(cache.stats().published == published + (onDemand ? 1_u64 : 0))
+            if not Swag.jit()
+            {
+                Swag.check(File.exists(pack) == onDemand)
+            }
+        }
+    }
+}
+
+// The same holds for the geometry of a primitive whose pack disappears before its header is read.
+#test
+{
+    var files     = documentFiles()
+    let path      = writeSpheresDocument(ref files, 1, 1)
+    let scene     = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let primitive = ref scene.meshes[0].primitives[0].deferred
+    for onDemand in [true, false]
+    {
+        let directory = cookDirectory()
+        defer catch Directory.delete(directory, true)
+        var cache: Cook.Cache
+        cache.open({tiers: [{path: directory}]})
+        for pass in 2
+        {
+            var activity: ViewActivityLog
+            let recovers  = pass == 1
+            let streaming = MeshStreaming.create(ref cache, onDemand or not recovers)
+            defer Memory.delete(streaming)
+            streaming.activity = ref activity
+            streaming.loader   = Streaming.Loader.create({manual: true})
+            let file = Memory.new!{PrimitiveFile}()
+            deref file = deref primitive
+            streaming.meshes.add({file: file, profileName: "Sphere"})
+            streaming.start(1)
+            let mesh = ref streaming.meshes[0]
+            streaming.loader.waitFor(mesh.head)
+            Swag.require(streaming.loader.state(mesh.head) == .Ready)
+            streaming.readLookup(0)
+            Swag.require(mesh.head.isValid() == recovers, "only the second run finds the pack")
+            let published = cache.stats().published
+            if recovers
+            {
+                expect File.delete(cache.localPath(MeshCook.cooker(), mesh.cook.key).toString())
+                streaming.loader.waitFor(mesh.head)
+                Swag.require(streaming.loader.state(mesh.head) == .Failed)
+                streaming.rejectPack(0)
+            }
+
+            streaming.loader.waitFor(mesh.request)
+            Swag.require(streaming.loader.state(mesh.request) == .Ready)
+            cache.waitPublications()
+            let cooks  = onDemand or not recovers
+            let counts = ref activity.cooks[cast(u32, ViewCook.Meshes)]
+            Swag.check(counts.cooked == (cooks ? 1 : 0) and counts.queued == 0 and counts.failed == 0)
+            Swag.check(cache.stats().published == published + (cooks ? 1_u64 : 0) and mesh.cook.enabled == cooks)
+            let data = streaming.loader.data(mesh.request)
+            if cooks
+            {
+                let levels = expect cookedLevelsOf(data)
+                Swag.check(levels.levels.count > 0)
+            }
+            else
+            {
+                let geometry = expect geometryOf(data)
+                Swag.check(geometry.view.indices.count == primitive.indexCount)
+            }
+        }
+    }
+}
+
+// Every format of a cook stops at the next level once its last ticket is gone, and cooks on while
+// another ticket needs it.
+#test
+{
+    var image = Pixel.Image.create(32, 32, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(120, 60, 30))
+    for candidate in [TextureFormat.Rgba8, .Bc1, .Bc5, .Bc7]
+    {
+        for shared in [false, true]
+        {
+            var cook = TextureCook.create(true, candidate == .Rgba8 ? .Rgba8 : .Bc7, linearLight: false)
+            cook.candidate = candidate == .Bc7 ? .Rgba8 : candidate
+            var loader = Streaming.Loader.create({manual: true})
+            var first:  Streaming.Request
+            var before: u64
+            var after:  u64
+            let source = ref image
+            let job    = ref cook
+            first = loader.request({key: 7, decode: func|source, job, ref loader, ref first, ref before, ref after|(context: *Streaming.DecodeContext) fail
+            {
+                before = (try job.cook(deref source, null, context)).levels.count
+                loader.release(first)
+                after = (try job.cook(deref source, null, context)).levels.count
+                context.output.add("done")
+            }})
+            let second = shared ? loader.request({key: 7}) : Streaming.Request{}
+            var delivered: Array!{Streaming.Request}
+            loader.pump(ref delivered)
+            Swag.check(before == 6 and after == (shared ? 6_u64 : 0))
+            Swag.check(loader.stats().cancelled == (shared ? 0_u32 : 1))
+            loader.release(second)
+        }
+    }
+}

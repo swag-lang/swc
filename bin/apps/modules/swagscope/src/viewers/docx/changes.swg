@@ -67,12 +67,6 @@ impl Change
     // Whether the change removes what it covers from the accepted text.
     mtd const removes()->bool => .kind == .Deletion or .kind == .MovedFrom or .kind == .ParagraphDeleted or .kind == .RowDeleted
 
-    // Whether the revision records a changed property and not content that was added or removed.
-    mtd const isFormat()->bool => .kind == .RunFormat or
-                                  .kind == .ParagraphFormat or
-                                  .kind == .TableFormat or
-                                  .kind == .SectionFormat
-
     // The localized name of what the change did.
     mtd const label()->string
     {

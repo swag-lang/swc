@@ -104,10 +104,14 @@ func vp8InverseWht(decoder: *Vp8Decoder)
     var matrix: [16] s32
     for i in 4
     {
-        let a0 = decoder.coeff[VP8_WHT_COEFF_BASE + i] + decoder.coeff[VP8_WHT_COEFF_BASE + 12 + i]
-        let a1 = decoder.coeff[VP8_WHT_COEFF_BASE + 4 + i] + decoder.coeff[VP8_WHT_COEFF_BASE + 8 + i]
-        let a2 = decoder.coeff[VP8_WHT_COEFF_BASE + 4 + i] - decoder.coeff[VP8_WHT_COEFF_BASE + 8 + i]
-        let a3 = decoder.coeff[VP8_WHT_COEFF_BASE + i] - decoder.coeff[VP8_WHT_COEFF_BASE + 12 + i]
+        let c0 = cast(s32, decoder.coeff[VP8_WHT_COEFF_BASE + i])
+        let c1 = cast(s32, decoder.coeff[VP8_WHT_COEFF_BASE + 4 + i])
+        let c2 = cast(s32, decoder.coeff[VP8_WHT_COEFF_BASE + 8 + i])
+        let c3 = cast(s32, decoder.coeff[VP8_WHT_COEFF_BASE + 12 + i])
+        let a0 = c0 + c3
+        let a1 = c1 + c2
+        let a2 = c1 - c2
+        let a3 = c0 - c3
         matrix[i + 0]  = a0 + a1
         matrix[i + 8]  = a0 - a1
         matrix[i + 4]  = a3 + a2
@@ -122,10 +126,10 @@ func vp8InverseWht(decoder: *Vp8Decoder)
         let a1 = matrix[i * 4 + 1] + matrix[i * 4 + 2]
         let a2 = matrix[i * 4 + 1] - matrix[i * 4 + 2]
         let a3 = dc - matrix[i * 4 + 3]
-        decoder.coeff[output + 0]  = cast(s16, ((a0 + a1) >> 3))
-        decoder.coeff[output + 16] = cast(s16, ((a3 + a2) >> 3))
-        decoder.coeff[output + 32] = cast(s16, ((a0 - a1) >> 3))
-        decoder.coeff[output + 48] = cast(s16, ((a3 - a2) >> 3))
+        decoder.coeff[output + 0]  = cast #wrap(s16, ((a0 + a1) >> 3))
+        decoder.coeff[output + 16] = cast #wrap(s16, ((a3 + a2) >> 3))
+        decoder.coeff[output + 32] = cast #wrap(s16, ((a0 - a1) >> 3))
+        decoder.coeff[output + 48] = cast #wrap(s16, ((a3 - a2) >> 3))
         output += 64
     }
 }
@@ -275,7 +279,9 @@ func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
 
             let zigzag  = VP8_ZIGZAG[coefficient]
             let decoded = value * (coefficient ? acQuant : dcQuant)
-            coefficients[zigzag] = cast(s16, readLocalSign(decoded))
+
+            // A damaged stream can exceed 16 bits. The excess wraps, as in libwebp.
+            coefficients[zigzag] = cast #wrap(s16, readLocalSign(decoded))
             coefficient += 1
             if coefficient == 16 or not readLocalBit(probability[0])
             {

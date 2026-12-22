@@ -149,7 +149,7 @@ public impl ISceneImporter for Importer
         }
 
         var source     = FileSource.create(baseDirectory, options.maxInputBytes, bytes.count)
-        let identifier = Path.fileName(options.documentPath) orelse "document"
+        let identifier = Path.fileName(options.documentPath.count ? options.documentPath : null) orelse "document"
         return try importLayer(try readLayer(bytes, identifier, limits), ref source, options)
     }
 }

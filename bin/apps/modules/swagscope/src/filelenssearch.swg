@@ -9,6 +9,7 @@ struct FileLensSearch
     query: String
     revision: u64
     paths: Array!{String}
+    warming: bool
 }
 
 impl FileLensSearch
@@ -18,8 +19,14 @@ impl FileLensSearch
         if not .timer
         {
             .timer = window.addTimer(250_ms)
+            warmFileIndex(Env.getSpecialDirectory(.UserAppData))
+            if not window.currentFile.isEmpty()
+            {
+                warmFileIndex(window.currentFile)
+            }
         }
 
+        .warming = fileIndexStatus("").running
         let revision = fileIndexRevision()
         if .query == query and .revision == revision
         {
@@ -48,7 +55,7 @@ impl FileLensSearch
                 .load.task.cancel()
             }
         }
-        else if .revision != fileIndexRevision() and not .load.started
+        else if not .load.started and (.revision != fileIndexRevision() or .warming != fileIndexStatus("").running)
         {
             window.lens.refresh()
         }

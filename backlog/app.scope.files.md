@@ -16,8 +16,10 @@ belong to platform.portability.108 and platform.portability.109.
 - Evidence: `Core.FileIndex` supports snapshots, bounded parallel directory reads and
   bulk NTFS name enumeration for accessible volume roots. Disk Usage can hydrate
   volume records with parallel metadata reads and hard-link enumeration. Reopening Disk
-  Usage reads saved totals before rebuilding the view and upgrades a folder checkpoint
-  when the current process can enumerate the volume's MFT.
+  Usage shows saved totals and the first rows before the folder checkpoint is fully restored
+  or replaced by MFT metadata. One captured NTFS enumeration held more than 2.6 million
+  records, including 73 entries whose parent record was missing. Scope keeps the reachable
+  records and reports unresolved branches.
 - Next: Measure cold builds and snapshot loads under `bench/`. Evaluate complete
   coverage and metadata acquisition on real NTFS volumes, including access failures.
 - Done when: A benchmark reports memory per million entries and time to fill an SSD volume,
@@ -29,6 +31,7 @@ belong to platform.portability.108 and platform.portability.109.
 - Evidence: `Core.FileIndex.search` scans pre-folded names in memory and bounds returned
   identifiers. Scope exposes the operation through its command catalog. The Lens file
   prefix searches published indexes in the background and refreshes when they change.
+  It can also search completed disk analyses and saved folder checkpoints.
 - Next: Benchmark a million entries, then add SIMD and bounded parallel matching where the
   measurements justify it. Add presorted orders and a virtual results view for interactive use.
 - Done when: A substring query returns its count and first visible rows in under 10 ms on the

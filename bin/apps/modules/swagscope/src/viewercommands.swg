@@ -1005,8 +1005,16 @@ impl ViewerWindow
             if not .fileLensSearch.paths.isEmpty()
             {
                 .addFileSection(results, texts.lens_IndexedFiles, .fileLensSearch.paths.toSlice(), limit, remember: true)
-                return
             }
+            if not results.entryCount()
+            {
+                let message = .fileLensSearch.load.started ? texts.lens_SearchingIndex :
+                              .fileLensSearch.warming ? texts.lens_LoadingIndex :
+                              hasPublishedFileIndex() ? texts.lens_NoIndexedMatches : texts.lens_NoFileIndex
+                let section = results.addSection(texts.lens_IndexedFiles)
+                section.addEntry(message, Lens.Match{matched: true}).disabled = true
+            }
+            return
         }
         .addFileSection(results, texts.ui_Recent, .historyWindow().recent.toSlice(), limit, remember: true)
         if not .acceptsViewCommands()

@@ -452,6 +452,10 @@ struct AppStrings
     lens_Folder:          string = "Folder"             // Lens section of the commands of the explored folder.
     lens_InFolder:        string = "In This Folder"     // Lens section listing the files beside the open one.
     lens_IndexedFiles:    string = "Indexed Files"
+    lens_SearchingIndex:  string = "Searching indexed files…"
+    lens_LoadingIndex:    string = "Loading the file index…"
+    lens_NoIndexedMatches: string = "No indexed files match"
+    lens_NoFileIndex:     string = "No file index available"
     lens_InFile:          string = "In This File"       // Lens section listing the lines of the open file that hold the query.
     menu_ThisFile:        string = "This File"          // Command menu submenu of the actions on the open file's path and history entry.
     cmd_OpenLink:         string = "Open Document Link"

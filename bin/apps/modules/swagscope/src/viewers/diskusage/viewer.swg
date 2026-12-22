@@ -62,6 +62,7 @@ struct Panel
     state:                   ScanState
     cached:                  bool
     restoring:               bool
+    upgradePending:          bool
     preview:                 FileIndex.SnapshotInfo
     volumeMetadata:          bool
     folderScan:              bool
@@ -392,6 +393,7 @@ impl Panel
         .livePending = false
         .cached = false
         .restoring = false
+        .upgradePending = false
         .preview = {}
         .volumeMetadata = false
         .folderScan = false
@@ -791,6 +793,7 @@ private impl IWnd for Panel
         {
             .cached = outcome.cached
             .restoring = outcome.restoring
+            .upgradePending = outcome.upgradePending
             .preview = outcome.preview
             .volumeMetadata = outcome.volumeMetadata
             .folderScan = outcome.folderScan

@@ -10,6 +10,7 @@ ui_Resume Reprendre
 ui_Stop Arrêter
 ui_Scanning Analyse en cours · % fichiers
 ui_Restoring Restauration de l’analyse…
+ui_CheckingNtfs Vérification NTFS
 ui_Paused Analyse en pause · % fichiers
 ui_Stopped Analyse arrêtée · % fichiers
 ui_Complete % fichiers

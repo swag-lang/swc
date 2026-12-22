@@ -14,6 +14,26 @@ impl FileIndexCache
         try index.loadSnapshot(region.bytes(), checkpoint)
     }
 
+    func loadForSearch(index: *FileIndex.Index, root: string, preferNames: bool, checkpoint: maybe FileIndex.Checkpoint = null)->bool
+    {
+        let metadata = catch FileIndexCache.path(root) orelse String{}
+        let names = catch FileIndexCache.path(root, namesOnly: true) orelse String{}
+        let progress = preferNames ? (catch FileIndexCache.diskProgressPath(root) orelse String{}) : String{}
+        let paths = [preferNames ? names : metadata, preferNames ? metadata : names, progress]
+        for path in paths where path.count
+        {
+            catch
+            {
+                try FileIndexCache.load(index, path.toString(), checkpoint)
+                if index.count() and Path.equals(index.path(0), root)
+                {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
     func path(root: string, namesOnly = false)->String fail
     {
         var privacy = File.MountPrivacy.query(root)
@@ -54,6 +74,12 @@ impl FileIndexCache
         }
         fileName += mft ? ".disk-mft-progress" : ".disk-scan-progress"
         return fileName
+    }
+
+    func volumeProgressPath(root: string)->String fail
+    {
+        let fileName = try FileIndexCache.path(root)
+        return fileName.count ? Format.toString("%.mft-progress", fileName) : String{}
     }
 
     func saveDiskProgress(index: *const FileIndex.Index, root: string) fail

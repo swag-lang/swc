@@ -81,6 +81,7 @@ private struct IndexRequest
     warm: bool
     refresh: bool
     monitor: bool
+    cacheChanged: bool
 }
 
 private struct IndexedLocation
@@ -116,14 +117,14 @@ private struct FileIndexService
 private var g_FileIndexes: FileIndexService
 
 // The Explorer suggests a path after presenting its filesystem listing.
-func warmFileIndex(path: string)
+func warmFileIndex(path: string, cacheChanged = false)
 {
     discard path
     #static if WINDOWS
     {
         if not Env.isSandboxed()
         {
-            g_FileIndexes.enqueue({path: String.from(path), warm: true})
+            g_FileIndexes.enqueue({path: String.from(path), warm: true, cacheChanged: cacheChanged})
         }
     }
 }
@@ -183,6 +184,17 @@ func fileIndexRevision()->u64
     g_FileIndexes.mutex.lock()
     defer g_FileIndexes.mutex.unlock()
     return g_FileIndexes.revision
+}
+
+func hasPublishedFileIndex()->bool
+{
+    g_FileIndexes.mutex.lock()
+    defer g_FileIndexes.mutex.unlock()
+    for location in g_FileIndexes.locations where location!.snapshot.storage
+    {
+        return true
+    }
+    return false
 }
 
 func findPublishedFiles(text: string, limit: u64)->Array!{String}
@@ -272,7 +284,8 @@ private impl FileIndexService
             .mutex.unlock()
             return
         }
-        for queued in .queue where queued.warm and request.warm and Path.equals(queued.path, request.path)
+        for queued in .queue where queued.warm and request.warm and queued.cacheChanged == request.cacheChanged and
+                                     Path.equals(queued.path, request.path)
         {
             .mutex.unlock()
             return
@@ -554,7 +567,7 @@ private impl FileIndexService
 
             volume = FileIndex.volumeLocation(request.path)
         }
-        let root = request.warm ? volume.root : request.path
+        let root = request.warm and not request.cacheChanged ? volume.root : request.path
         if root.isEmpty()
         {
             return
@@ -568,7 +581,9 @@ private impl FileIndexService
             location.root = root
         }
 
-        if request.warm and not request.refresh and location.warmed and location.volume == volume.identity
+        let sameVolume = location.warmed and location.volume == volume.identity
+        let alreadyNames = location.snapshot.storage?.index.isNamesOnly() orelse false
+        if request.warm and not request.refresh and sameVolume and (not request.cacheChanged or alreadyNames)
         {
             if location.snapshot.storage
             {
@@ -590,50 +605,52 @@ private impl FileIndexService
         {
             location.volume = volume.identity
         }
-        location.warmed = true
+        location.warmed = location.warmed or not request.cacheChanged
         location.error.clear()
         .pending = root
         .mutex.unlock()
         previous = {}
 
         var index: FileIndex.Index
-        let metadataCache = catch FileIndexCache.path(root) orelse {}
-        let namesCache = catch FileIndexCache.path(root, namesOnly: true) orelse {}
-        let preferred = request.warm ? namesCache : metadataCache
-        let cache = preferred.count and File.exists(preferred) ? preferred : (request.warm ? metadataCache : namesCache)
         var progress: String
-        if request.warm and metadataCache.count
+        if request.warm and not request.cacheChanged
         {
             catch
             {
-                try Directory.create(Path.directoryName(metadataCache) orelse "", recurse: true)
-                progress = Format.toString("%.mft-progress", metadataCache)
+                let path = try FileIndexCache.volumeProgressPath(root)
+                if path.count
+                {
+                    try Directory.create(Path.directoryName(path) orelse "", recurse: true)
+                    progress = path
+                }
             }
         }
-        if not request.refresh and not changedVolume and cache.count
+        if not request.refresh and not changedVolume and FileIndexCache.loadForSearch(ref index, root, request.warm, checkpoint)
         {
-            catch { try index.load(cache, checkpoint) }
-            if index.count() and Path.equals(index.path(0), root) and (not request.warm or index.isNamesOnly())
+            if not checkpoint()
             {
-                if not checkpoint()
-                {
-                    return
-                }
-                let current = index.freshness() == .Current or (request.warm and index.tryRefreshVolumeNames(checkpoint))
-                .mutex.lock()
-                location.stale = request.warm and not current
-                .mutex.unlock()
-                .publish(location, #move index, loaded: true)
-                if current
-                {
-                    if progress.count
-                    {
-                        discard catch File.delete(progress)
-                    }
-                    return
-                }
+                return
             }
-            index = {}
+            let namesOnly = index.isNamesOnly()
+            let current = not index.scanning() and (index.freshness() == .Current or
+                                                   (request.warm and namesOnly and index.tryRefreshVolumeNames(checkpoint)))
+            .mutex.lock()
+            location.stale = request.warm and not current
+            .mutex.unlock()
+            .publish(location, #move index, loaded: true)
+            if current and (not request.warm or namesOnly)
+            {
+                if progress.count
+                {
+                    discard catch File.delete(progress)
+                }
+                return
+            }
+        }
+        index = {}
+        if request.cacheChanged
+        {
+            return
         }
 
         if not index.tryVolumeNames(root, checkpoint, progress)

@@ -191,5 +191,20 @@ using Core, Gui, Swag, Viewers.DiskUsage
         }
     }
     Swag.require(displayed)
+    window.lens.open("/no-such-indexed-file")
+    while window.fileLensSearch.load.started
+    {
+        Swag.require(Time.monotonicMicroseconds() < lensDeadline)
+        host.pump()
+        Threading.Thread.sleep(1_ms)
+    }
+    Swag.require(window.lens.results.entryCount() == 1)
+    for section in window.lens.results.sections
+    {
+        for ref entry in section!.entries
+        {
+            Swag.require(entry.disabled and entry.title == appStrings().lens_NoIndexedMatches)
+        }
+    }
     window.destroy()
 }

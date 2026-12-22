@@ -21,6 +21,7 @@ struct Texts
     ui_Stopped:           string = "Scan Stopped · % files"
     ui_Complete:          string = "% files"
     ui_Ntfs:              string = "NTFS (MFT)"
+    ui_CheckingNtfs:      string = "Checking NTFS"
     ui_FolderScan:        string = "Folder scan"
     ui_MixedScan:         string = "NTFS (MFT) and folder scans"
     ui_Cached:            string = "Saved snapshot · % files"

@@ -129,7 +129,12 @@ impl Panel
         case .Complete: scan = Format.toString(.cached ? labels.ui_Cached : labels.ui_Complete, files)
         }
 
-        if .volumeMetadata or .folderScan
+        if .state == .Running and .upgradePending
+        {
+            scan += " · "
+            scan += labels.ui_CheckingNtfs
+        }
+        else if .volumeMetadata or .folderScan
         {
             scan += " · "
             scan += .volumeMetadata and .folderScan ? labels.ui_MixedScan : .volumeMetadata ? labels.ui_Ntfs : labels.ui_FolderScan

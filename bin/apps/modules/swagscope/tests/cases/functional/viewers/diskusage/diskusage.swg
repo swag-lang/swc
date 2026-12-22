@@ -664,6 +664,11 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
         closed.saveProgress()
     }
     Swag.require(File.exists(progress))
+    var searchable: FileIndex.Index
+    Swag.require(FileIndexCache.loadForSearch(ref searchable, root, preferNames: true))
+    var hits: Array!{u32}
+    Swag.require(searchable.scanning() and searchable.search("a.txt", ref hits) == 1)
+    Swag.require(Path.equals(searchable.path(hits[0]), Path.combine(root, "a.txt")))
 
     var reopened: Worker
     reopened.paths.add(root)

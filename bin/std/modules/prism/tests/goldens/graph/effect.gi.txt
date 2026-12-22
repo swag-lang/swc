@@ -4,16 +4,16 @@ graph: 7 resources, 8 passes (8 live, 0 dropped)
 resources
   scene color target 64x64 Rgba16Float s1 sampled, transient
   display target 64x64 Rgba8 s1, imported
-  probe irradiance texture 3200x1728 Rgba16Float levels 1 storage, imported
+  probe irradiance texture 3200x3648 Rgba16Float levels 1 storage, imported
   probe distances texture 5760x1728 Rg16Float levels 1 storage, imported
   probe data buffer 2719744 bytes Storage | CopySource, imported
   probe rays buffer 4194304 bytes Storage, imported
-  probe schedule buffer 24672 bytes Storage | Indirect | CopySource, imported
+  probe schedule buffer 26720 bytes Storage | Indirect | CopySource, imported
 passes
   pass 0 "probe schedule" Compute, queue Graphics
     uses probe data:StorageWrite, probe schedule:StorageWrite
     dispatches 1 (groups 1), indirect dispatches 0
-    push constants 1, bytes 20, sizes 20
+    push constants 1, bytes 32, sizes 32
     P1: 1 dispatches
     barriers 2
       probe data AnyRead->ShaderWrite stages All->Compute
@@ -30,7 +30,7 @@ passes
   pass 2 "probe relocation" Compute, queue Graphics
     uses probe rays:StorageRead, probe schedule:StorageRead, probe schedule:IndirectArgument, probe data:StorageWrite
     dispatches 0 (groups 0), indirect dispatches 1
-    push constants 1, bytes 20, sizes 20
+    push constants 1, bytes 32, sizes 32
     P3: 1 dispatches
     barriers 2
       probe rays ShaderWrite->ShaderRead stages Compute->Compute
@@ -38,7 +38,7 @@ passes
   pass 3 "probe irradiance" Compute, queue Graphics
     uses probe rays:StorageRead, probe schedule:StorageRead, probe schedule:IndirectArgument, probe data:StorageWrite, probe irradiance:StorageWrite
     dispatches 0 (groups 0), indirect dispatches 1
-    push constants 1, bytes 20, sizes 20
+    push constants 1, bytes 32, sizes 32
     P4: 1 dispatches
     barriers 2
       probe data ShaderWrite->ShaderWrite stages Compute->Compute
@@ -46,7 +46,7 @@ passes
   pass 4 "probe distances" Compute, queue Graphics
     uses probe rays:StorageRead, probe data:StorageRead, probe schedule:StorageRead, probe schedule:IndirectArgument, probe distances:StorageWrite
     dispatches 0 (groups 0), indirect dispatches 1
-    push constants 1, bytes 20, sizes 20
+    push constants 1, bytes 32, sizes 32
     P5: 1 dispatches
     barriers 3
       probe data ShaderWrite->ShaderRead stages Compute->Compute

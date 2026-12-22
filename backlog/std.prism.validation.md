@@ -319,3 +319,13 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 - Done when: the street shows the sun and its shadows as the reference pictures of the scene do,
   or each lead is explained.
 - Related: std.prism.shadows.006
+
+### std.prism.validation.011 — Record the Windows CPU goldens again
+
+- Evidence: the CPU goldens date from before the lighting changes of the last days, among them the
+  grazing Fresnel that `ibl.glsl` no longer applies twice. The unsuffixed references were recorded
+  again on Linux. The `.windows.png` variants of the materials and temporal cases need a Windows
+  host and still hold the previous lighting.
+- Next: run the Prism goldens on Windows in Release, inspect the captures against the Linux ones,
+  which should differ by one channel value in a few pixels, and record those variants.
+- Done when: the CPU goldens pass on both hosts.

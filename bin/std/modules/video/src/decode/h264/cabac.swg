@@ -929,7 +929,7 @@ impl Slice
         let #uniq3 = Swag.leadingZeros(range) - 23
         range <<= #uniq3
         low   <<= #uniq3
-        if (low & 0xFFFF) == 0
+        if cast #wrap(u16, low) == 0
         {
             low = .cabac.reload(low)
         }
@@ -941,7 +941,7 @@ impl Slice
     private mtd binBypass()
     {
         low <<= 1
-        if (low & 0xFFFF) == 0
+        if cast #wrap(u16, low) == 0
         {
             low = .cabac.reload(low)
         }
@@ -960,7 +960,7 @@ impl Slice
     private mtd binSign(magnitude: s32)
     {
         low <<= 1
-        if (low & 0xFFFF) == 0
+        if cast #wrap(u16, low) == 0
         {
             low = .cabac.reload(low)
         }
@@ -1014,7 +1014,7 @@ impl Slice
         let shift = (range - #wrap 256) >> 31
         range <<= shift
         low   <<= shift
-        if (low & 0xFFFF) == 0
+        if cast #wrap(u16, low) == 0
         {
             low = .cabac.reload(low)
         }

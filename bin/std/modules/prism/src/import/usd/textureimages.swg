@@ -44,6 +44,7 @@ struct TextureImages
     indices:      HashTable!{String, u32}     // Index in `sources` by path.
     derived:      HashTable!{String, u32}     // Scene image by recipe, `NoImage` for one that failed.
     textures:     HashTable!{u64, u32}        // Scene texture by image and sampler.
+    ahead:        TexturesAhead
     loadedBytes:  u64
     derivedBytes: u64
 }
@@ -252,21 +253,36 @@ private impl TextureImages
             return
         }
 
-        let path  = .sources[source].path
-        let bytes = catch .builder.source.read(path) { return; }
-        .loadedBytes += bytes.count
+        var decoded: DecodedTexture
+        var bytes:   Array!{u8}
+        let path    = .sources[source].path.toString()
+        let isAhead = not .isDeferred() and .ahead.take(.builder, path, ref decoded)
+        if isAhead
+        {
+            if .builder.source is IReadAhead as reader
+            {
+                catch reader.useAhead(decoded.size) { return; }
+            }
+        }
+        else
+        {
+            bytes        = catch .builder.source.read(path) { return; }
+            decoded.size = bytes.count
+        }
+
+        .loadedBytes += decoded.size
         if .loadedBytes > options.maxInputBytes
         {
             return
         }
 
-        // A member of a package names its format by its own extension.
-        let name   = path.endsWith("]") ? path[0 until path.count - 1] : path.toString()
-        let limits = Pixel.DecodeOptions{maxInputBytes: options.maxInputBytes,
-                                         maxPixels: options.maxImagePixels,
-                                         maxDecodedBytes: options.maxImageBytes}
-        .sources[source].image  = catch Pixel.Image.decode(name, bytes.toSlice(), limits) { return; }
-        .sources[source].blocks = Gltf.blockImage(bytes.toSlice(), options.textureCompression, limits)
+        if not isAhead
+        {
+            decoded = decodeTexture(path, bytes.toSlice(), deref options)
+        }
+
+        .sources[source].image  = #move decoded.image
+        .sources[source].blocks = #move decoded.blocks
     }
 
     mtd measure(source: u32)
@@ -294,13 +310,37 @@ private impl TextureImages
         let isGray  = image.pixelFormat.isGrayscale()
         var opaque  = true
         var uniform = true
+        let channels = ByteChannels.of(image)
         for y in image.height
         {
-            for x in image.width
+            if channels.size
             {
-                let color = image.pixelColor(cast(s32, x), cast(s32, y))
-                opaque  = opaque and color.a == 255
-                uniform = uniform and color.r == color.g and color.g == color.b
+                // The order of the color channels does not matter here.
+                #[Swag.Safety(.BoundCheck | .Overflow, false)]
+                {
+                    let size  = channels.size
+                    let start = image.pixels.storage() + cast(u64, y) * cast(u64, image.width) * size
+                    var different = 0_u8
+                    var alpha     = 255_u8
+                    for x in cast(u64, image.width)
+                    {
+                        let texel = start + x * size
+                        different |= (texel[0] ^ texel[1]) | (texel[1] ^ texel[2])
+                        alpha     &= size == 4 ? texel[3] : 255
+                    }
+
+                    opaque  = opaque and alpha == 255
+                    uniform = uniform and different == 0
+                }
+            }
+            else
+            {
+                for x in image.width
+                {
+                    let color = image.pixelColor(cast(s32, x), cast(s32, y))
+                    opaque  = opaque and color.a == 255
+                    uniform = uniform and color.r == color.g and color.g == color.b
+                }
             }
 
             if not opaque and not uniform
@@ -470,39 +510,116 @@ private impl TextureImages
         let rows    = cast(u64, target.height)
 
         // Eight bits have few values, so each is computed once.
-        let isWide = source.pixelFormat.isFloat()
         var table: [256] u8
         for value in 256
         {
             table[value] = termValue(term, cast(f32, value) / 255, encode)
         }
 
-        for row in rows
+        let bytes  = ByteChannels.of(source)
+        let output = target.pixels.storage() + channel
+        let pitch  = cast(u64, target.rowStride)
+        var work   = ChannelBake{source, term, bytes, encode, columns, rows, stride}
+        parallel for |ref work, ref table, output, pitch| row in rows
         {
-            if Swag.isCancelled()
+            if not Swag.isCancelled()
             {
+                work.writeRow(row, output + (work.rows - 1 - row) * pitch, table.buffer)
+            }
+        }
+    }
+}
+
+// Where the channels of a texel are, in images of one byte per channel that need no conversion.
+private struct ByteChannels
+{
+    size:     u64     // Bytes per texel, or zero for the other images.
+    first:    u64     // Byte of the red channel.
+    hasAlpha: bool
+}
+
+private impl ByteChannels
+{
+    func of(image: *const Pixel.Image)->ByteChannels
+    {
+        if image.alphaMode == .Premultiplied
+        {
+            return {}
+        }
+
+        switch image.pixelFormat
+        {
+        case .RGB8:  return {3, 0, false}
+        case .RGBA8: return {4, 0, true}
+        case .BGR8:  return {3, 2, false}
+        case .BGRA8: return {4, 2, true}
+        default:     return {}
+        }
+    }
+}
+
+// The rows of one baked channel.
+private struct ChannelBake
+{
+    source:  *const Pixel.Image
+    term:    *const TexelTerm
+    bytes:   ByteChannels
+    encode:  bool
+    columns: u64
+    rows:    u64
+    stride:  u64     // Bytes from a texel of the result to the next one.
+}
+
+private impl ChannelBake
+{
+    // Writes row `row`, from the top, at `line`. `table` holds the result of each byte.
+    #[Swag.Safety(.BoundCheck | .Overflow, false)]
+    mtd const writeRow(row: u64, line: [*] u8, table: [*] const u8)
+    {
+        let source    = .source
+        let width     = cast(u64, source.width)
+        let sourceRow = cast(s32, row * cast(u64, source.height) / .rows)
+        let channel   = cast(u64, .term.channel)
+        if .bytes.size
+        {
+            if channel == 3 and not .bytes.hasAlpha
+            {
+                for column in .columns
+                {
+                    line[column * .stride] = table[255]
+                }
+
                 return
             }
 
-            let sourceRow = cast(s32, row * cast(u64, source.height) / rows)
-            let line      = target.pixels.storage() + (rows - 1 - row) * cast(u64, target.rowStride) + channel
-            for column in columns
+            let first = channel == 0 ? .bytes.first : channel == 2 ? 2 - .bytes.first : channel
+            let start = source.pixels.storage() + cast(u64, source.height - 1 - sourceRow) * width * .bytes.size + first
+            for column in .columns
             {
-                let sourceColumn = cast(s32, column * cast(u64, source.width) / columns)
-                if isWide
-                {
-                    line[column * stride] = termValue(term, floatTexel(source, sourceColumn, sourceRow, term.channel), encode)
-                    continue
-                }
+                let sourceColumn = width == .columns ? column : column * width / .columns
+                line[column * .stride] = table[start[sourceColumn * .bytes.size]]
+            }
 
-                let color = source.pixelColor(sourceColumn, sourceRow)
-                switch term.channel
-                {
-                case 0:  line[column * stride] = table[color.r]
-                case 1:  line[column * stride] = table[color.g]
-                case 2:  line[column * stride] = table[color.b]
-                default: line[column * stride] = table[color.a]
-                }
+            return
+        }
+
+        let isWide = source.pixelFormat.isFloat()
+        for column in .columns
+        {
+            let sourceColumn = cast(s32, column * width / .columns)
+            if isWide
+            {
+                line[column * .stride] = termValue(.term, floatTexel(source, sourceColumn, sourceRow, .term.channel), .encode)
+                continue
+            }
+
+            let color = source.pixelColor(sourceColumn, sourceRow)
+            switch channel
+            {
+            case 0:  line[column * .stride] = table[color.r]
+            case 1:  line[column * .stride] = table[color.g]
+            case 2:  line[column * .stride] = table[color.b]
+            default: line[column * .stride] = table[color.a]
             }
         }
     }

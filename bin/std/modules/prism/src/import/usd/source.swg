@@ -264,6 +264,32 @@ impl IAssetSource for FileSource
     }
 }
 
+impl IReadAhead for FileSource
+{
+    // A package stays open once read, so its files are not read ahead.
+    mtd impl readAhead(path: string)->Array!{u8} fail
+    {
+        if splitAsset(path).isMember
+        {
+            fail unsupportedError("USD asset \"%\" cannot be read ahead", path)
+        }
+
+        let before = .readBytes
+        defer .readBytes = before
+        return try .readFile(path)
+    }
+
+    mtd impl useAhead(size: u64) fail
+    {
+        if size > .maxBytes - Math.min(.maxBytes, .readBytes)
+        {
+            fail limitError("USD input exceeds the limit of % bytes", .maxBytes)
+        }
+
+        .readBytes += size
+    }
+}
+
 // Serves the files of one package held in memory, for a document that is a package.
 //
 // The root layer of the document is `package.defaultLayer()`, whose path is also the identifier
@@ -280,9 +306,9 @@ impl PackageSource
     func open(bytes: [..] const u8)->PackageSource fail => {package: try Package.open(bytes)}
 }
 
-impl IAssetSource for PackageSource
+impl PackageSource
 {
-    mtd impl read(path: string)->Array!{u8} fail
+    private mtd readAsset(path: string)->Array!{u8} fail
     {
         if isExternalAsset(path)
         {
@@ -291,4 +317,17 @@ impl IAssetSource for PackageSource
 
         return try readMember(ref .package, path, "document", 0)
     }
+}
+
+impl IAssetSource for PackageSource
+{
+    mtd impl read(path: string)->Array!{u8} fail => try .readAsset(path)
+}
+
+impl IReadAhead for PackageSource
+{
+    mtd impl readAhead(path: string)->Array!{u8} fail => try .readAsset(path)
+
+    // The package was counted as a whole.
+    mtd impl useAhead(_: u64) fail {}
 }

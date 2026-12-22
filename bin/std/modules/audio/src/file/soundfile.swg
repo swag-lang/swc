@@ -103,7 +103,7 @@ private func maxPacketChannelCount(encoding: SoundFileEncoding)->u32
     switch encoding
     {
     case .AacLc, .Ac3, .Eac3, .Dts: return 6
-    case .Flac, .Vorbis: return 8
+    case .Flac, .Vorbis, .PcmDvd:   return 8
     case .AdpcmMs, .AdpcmIma, .Mp3, .Mp2, .Opus: return 2
     default: return 0
     }
@@ -150,6 +150,7 @@ enum SoundFileEncoding
     Float64      // IEEE 64-bit floating-point samples.
     Pcm16Be      // Signed, uncompressed 16-bit big-endian PCM.
     Pcm24Be      // Signed, uncompressed 24-bit big-endian PCM.
+    PcmDvd       // Linear PCM of DVD video, whose deep samples come in groups of four.
 }
 
 // Configures an indexed compressed sound stream.
@@ -517,8 +518,8 @@ impl SoundFile
     // never the compressed media payload. `frameCount` is validated against the sum of packet
     // durations. `options.timelineStartSeconds` locates frame zero on an enclosing media timeline;
     // voice seeking and playback positions remain local to this sound. AAC, AC-3, E-AC-3, and DTS
-    // support up to six channels; MP3, MP2, Opus, and WAVE ADPCM support up to two; FLAC and Vorbis
-    // support up to eight. The optional display name and language are copied from `options` and
+    // support up to six channels; MP3, MP2, Opus, and WAVE ADPCM support up to two; FLAC, Vorbis, and
+    // DVD linear PCM support up to eight. The optional display name and language are copied from `options` and
     // remain valid for this value's lifetime.
     func openPacketStream(path: string,
                           encoding: SoundFileEncoding,

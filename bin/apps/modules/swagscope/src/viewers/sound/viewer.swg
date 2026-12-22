@@ -321,6 +321,7 @@ func encodingText(encoding: SoundFileEncoding)->string
     case .Pcm16Be:  return "PCM 16-bit BE"
     case .Pcm24Be:  return "PCM 24-bit BE"
     case .Pcm32:    return "PCM 32-bit"
+    case .PcmDvd:   return "DVD PCM"
     case .Float32:  return "PCM float32"
     case .AacLc:    return "AAC-LC"
     case .Ac3:      return "AC-3"

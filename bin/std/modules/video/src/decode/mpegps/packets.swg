@@ -33,6 +33,7 @@ private const MaxClockStep = 10 * ClockRate
 struct Packet
 {
     streamId: u8      // The start code, or the substream byte of a private packet.
+    samples:  u8      // What a linear PCM packet states of its samples.
     offset:   u64     // Position of the payload in the source.
     size:     u64
     hasTime:  bool
@@ -259,7 +260,7 @@ impl PacketReader
     private func readSubstream(source: *ByteSource, packet: *Packet)->bool fail
     {
         try source.seek(packet.offset)
-        let head = try source.peek(Math.min(packet.size, 2_u64))
+        let head = try source.peek(Math.min(packet.size, 7_u64))
         if packet.size >= 2 and head[0] == 0x0B and head[1] == 0x77
         {
             // Multiplexes other than DVD store AC-3 frames without naming a substream.
@@ -276,6 +277,7 @@ impl PacketReader
         }
 
         packet.streamId = head[0]
+        packet.samples  = skipped == 7 ? head[5] : 0
         packet.offset   += skipped
         packet.size     -= skipped
         return true

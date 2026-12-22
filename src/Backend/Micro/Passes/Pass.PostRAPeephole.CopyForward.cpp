@@ -1062,7 +1062,7 @@ namespace PostRaPeephole
         const auto [producerRef, producer, ops] = ctx.previousView(ref);
         if (!ops)
             return false;
-        MicroOpBits bits;
+        MicroOpBits bits = MicroOpBits::Zero;
         switch (producer->op)
         {
             case MicroInstrOpcode::ClearReg:
@@ -1311,22 +1311,35 @@ namespace PostRaPeephole
         return true;
     }
 
+    namespace
+    {
+        // The byte or word value a function widens into its result register, from a register
+        // nothing reads afterwards.
+        bool matchFinalNarrowExtend(Context& ctx, MicroReg& outResult, MicroReg& outSource, MicroOpBits& outBits, const MicroInstrRef extendRef, const MicroInstr& extendInst)
+        {
+            if (ctx.isClaimed(extendRef) || !ctx.encoder)
+                return false;
+            const auto* extend = extendInst.ops(*ctx.operands);
+            if (!extend || extend[2].opBits != MicroOpBits::B64 ||
+                (extend[3].opBits != MicroOpBits::B8 && extend[3].opBits != MicroOpBits::B16) ||
+                !extend[0].reg.isInt() || !extend[1].reg.isInt() || extend[0].reg == extend[1].reg)
+                return false;
+            outResult = extend[0].reg;
+            outSource = extend[1].reg;
+            outBits   = extend[3].opBits;
+            return ctx.isRegDeadAfterCurrent(outSource);
+        }
+    }
+
     // Keep a narrow subtraction in its original register and select zero into
     // it on borrow. Zero-extending the first load makes the final extension
     // redundant even though the subtraction itself remains byte/word sized.
     bool tryRetargetNarrowZeroSelect(Context& ctx, const MicroInstrRef extendRef, const MicroInstr& extendInst)
     {
-        if (ctx.isClaimed(extendRef) || !ctx.encoder)
-            return false;
-        const auto* extend = extendInst.ops(*ctx.operands);
-        if (!extend || extend[2].opBits != MicroOpBits::B64 ||
-            (extend[3].opBits != MicroOpBits::B8 && extend[3].opBits != MicroOpBits::B16) ||
-            !extend[0].reg.isInt() || !extend[1].reg.isInt() || extend[0].reg == extend[1].reg)
-            return false;
-        const MicroReg    result    = extend[0].reg;
-        const MicroReg    temporary = extend[1].reg;
-        const MicroOpBits bits      = extend[3].opBits;
-        if (!ctx.isRegDeadAfterCurrent(temporary))
+        MicroReg    result;
+        MicroReg    temporary;
+        MicroOpBits bits = MicroOpBits::Zero;
+        if (!matchFinalNarrowExtend(ctx, result, temporary, bits, extendRef, extendInst))
             return false;
 
         const auto [selectRef, select, selected] = ctx.previousView(extendRef);
@@ -1386,17 +1399,10 @@ namespace PostRaPeephole
     // subtractions preserve clear upper bits, so no final extension is needed.
     bool tryRetargetNarrowAbsoluteDifference(Context& ctx, const MicroInstrRef extendRef, const MicroInstr& extendInst)
     {
-        if (ctx.isClaimed(extendRef) || !ctx.encoder)
-            return false;
-        const auto* extend = extendInst.ops(*ctx.operands);
-        if (!extend || extend[2].opBits != MicroOpBits::B64 ||
-            (extend[3].opBits != MicroOpBits::B8 && extend[3].opBits != MicroOpBits::B16) ||
-            !extend[0].reg.isInt() || !extend[1].reg.isInt() || extend[0].reg == extend[1].reg)
-            return false;
-        const MicroReg    result    = extend[0].reg;
-        const MicroReg    temporary = extend[1].reg;
-        const MicroOpBits bits      = extend[3].opBits;
-        if (!ctx.isRegDeadAfterCurrent(temporary))
+        MicroReg    result;
+        MicroReg    temporary;
+        MicroOpBits bits = MicroOpBits::Zero;
+        if (!matchFinalNarrowExtend(ctx, result, temporary, bits, extendRef, extendInst))
             return false;
 
         const auto [selectRef, select, selected]           = ctx.previousView(extendRef);
@@ -1447,17 +1453,10 @@ namespace PostRaPeephole
     // registers instead of copying each selected value through a temporary.
     bool tryRetargetNarrowSelectCascade(Context& ctx, const MicroInstrRef extendRef, const MicroInstr& extendInst)
     {
-        if (ctx.isClaimed(extendRef) || !ctx.encoder)
-            return false;
-        const auto* extend = extendInst.ops(*ctx.operands);
-        if (!extend || extend[2].opBits != MicroOpBits::B64 ||
-            (extend[3].opBits != MicroOpBits::B8 && extend[3].opBits != MicroOpBits::B16) ||
-            !extend[0].reg.isInt() || !extend[1].reg.isInt() || extend[0].reg == extend[1].reg)
-            return false;
-        const MicroReg    result = extend[0].reg;
-        const MicroReg    final  = extend[1].reg;
-        const MicroOpBits bits   = extend[3].opBits;
-        if (!ctx.isRegDeadAfterCurrent(final))
+        MicroReg    result;
+        MicroReg    final;
+        MicroOpBits bits = MicroOpBits::Zero;
+        if (!matchFinalNarrowExtend(ctx, result, final, bits, extendRef, extendInst))
             return false;
 
         const auto [secondSelectRef, secondSelect, secondSelected] = ctx.previousView(extendRef);
@@ -1987,6 +1986,41 @@ namespace PostRaPeephole
         return true;
     }
 
+    namespace
+    {
+        // The indexed dword loads of `result` then `other` that end before `afterRef`, rewritten
+        // to sign-extend into the full registers.
+        struct SignExtendedLoadPair
+        {
+            MicroInstrRef     resultRef;
+            MicroInstrRef     otherRef;
+            MicroInstrOperand resultOps[7];
+            MicroInstrOperand otherOps[7];
+
+            bool match(const Context& ctx, MicroInstrRef afterRef, MicroReg result, MicroReg other)
+            {
+                const auto [otherLoadRef, otherLoad, otherLoadOps]    = ctx.previousView(afterRef);
+                const auto [resultLoadRef, resultLoad, resultLoadOps] = ctx.previousView(otherLoadRef);
+                if (!otherLoad || otherLoad->op != MicroInstrOpcode::LoadAmcRegMem || !otherLoadOps ||
+                    otherLoadOps[0].reg != other || otherLoadOps[3].opBits != MicroOpBits::B32 ||
+                    !resultLoad || resultLoad->op != MicroInstrOpcode::LoadAmcRegMem || !resultLoadOps ||
+                    resultLoadOps[0].reg != result || resultLoadOps[3].opBits != MicroOpBits::B32 ||
+                    result == otherLoadOps[1].reg || result == otherLoadOps[2].reg)
+                    return false;
+
+                resultRef = resultLoadRef;
+                otherRef  = otherLoadRef;
+                std::copy_n(resultLoadOps, 7, resultOps);
+                std::copy_n(otherLoadOps, 7, otherOps);
+                resultOps[3].opBits = MicroOpBits::B64;
+                resultOps[4].opBits = MicroOpBits::B32;
+                otherOps[3].opBits  = MicroOpBits::B64;
+                otherOps[4].opBits  = MicroOpBits::B32;
+                return true;
+            }
+        };
+    }
+
     // The signed ceiling-average identity can use a widened sum plus one when
     // both dword inputs come straight from indexed loads:
     //
@@ -2030,23 +2064,10 @@ namespace PostRaPeephole
             !ctx.areCpuFlagsDeadAfter(subtractRef))
             return false;
 
-        const auto [otherLoadRef, otherLoad, otherLoadOps]    = ctx.previousView(copyRef);
-        const auto [resultLoadRef, resultLoad, resultLoadOps] = ctx.previousView(otherLoadRef);
-        if (!otherLoad || otherLoad->op != MicroInstrOpcode::LoadAmcRegMem || !otherLoadOps ||
-            otherLoadOps[0].reg != other || otherLoadOps[3].opBits != MicroOpBits::B32 ||
-            !resultLoad || resultLoad->op != MicroInstrOpcode::LoadAmcRegMem || !resultLoadOps ||
-            resultLoadOps[0].reg != result || resultLoadOps[3].opBits != MicroOpBits::B32 ||
-            result == otherLoadOps[1].reg || result == otherLoadOps[2].reg)
+        SignExtendedLoadPair loads;
+        if (!loads.match(ctx, copyRef, result, other))
             return false;
 
-        MicroInstrOperand signedResultLoad[7];
-        MicroInstrOperand signedOtherLoad[7];
-        std::copy_n(resultLoadOps, 7, signedResultLoad);
-        std::copy_n(otherLoadOps, 7, signedOtherLoad);
-        signedResultLoad[3].opBits      = MicroOpBits::B64;
-        signedResultLoad[4].opBits      = MicroOpBits::B32;
-        signedOtherLoad[3].opBits       = MicroOpBits::B64;
-        signedOtherLoad[4].opBits       = MicroOpBits::B32;
         MicroInstrOperand widenedAdd[4] = {xorOps[0], xorOps[1], xorOps[2], {}};
         widenedAdd[2].opBits            = MicroOpBits::B64;
         widenedAdd[3].microOp           = MicroOp::Add;
@@ -2057,15 +2078,15 @@ namespace PostRaPeephole
         MicroInstrOperand widenedShift[4] = {shifted[0], shifted[1], shifted[2], shifted[3]};
         widenedShift[1].opBits            = MicroOpBits::B64;
 
-        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadSignedExtAmcRegMem, signedResultLoad) ||
-            hasConformanceIssue(ctx, MicroInstrOpcode::LoadSignedExtAmcRegMem, signedOtherLoad) ||
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadSignedExtAmcRegMem, loads.resultOps) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadSignedExtAmcRegMem, loads.otherOps) ||
             hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegReg, widenedAdd) ||
             hasConformanceIssue(ctx, MicroInstrOpcode::OpUnaryReg, increment) ||
             hasConformanceIssue(ctx, *shift, widenedShift) ||
-            !ctx.claimAll({resultLoadRef, otherLoadRef, copyRef, orRef, xorRef, shiftRef, subtractRef, extendRef}))
+            !ctx.claimAll({loads.resultRef, loads.otherRef, copyRef, orRef, xorRef, shiftRef, subtractRef, extendRef}))
             return false;
-        ctx.emitRewrite(resultLoadRef, MicroInstrOpcode::LoadSignedExtAmcRegMem, signedResultLoad, true);
-        ctx.emitRewrite(otherLoadRef, MicroInstrOpcode::LoadSignedExtAmcRegMem, signedOtherLoad, true);
+        ctx.emitRewrite(loads.resultRef, MicroInstrOpcode::LoadSignedExtAmcRegMem, loads.resultOps, true);
+        ctx.emitRewrite(loads.otherRef, MicroInstrOpcode::LoadSignedExtAmcRegMem, loads.otherOps, true);
         ctx.emitErase(copyRef);
         ctx.emitRewrite(orRef, MicroInstrOpcode::OpBinaryRegReg, widenedAdd);
         ctx.emitRewrite(xorRef, MicroInstrOpcode::OpUnaryReg, increment);
@@ -2119,37 +2140,24 @@ namespace PostRaPeephole
             !ctx.areCpuFlagsDeadAfter(addRef))
             return false;
 
-        const auto [otherLoadRef, otherLoad, otherLoadOps]    = ctx.previousView(copyRef);
-        const auto [resultLoadRef, resultLoad, resultLoadOps] = ctx.previousView(otherLoadRef);
-        if (!otherLoad || otherLoad->op != MicroInstrOpcode::LoadAmcRegMem || !otherLoadOps ||
-            otherLoadOps[0].reg != other || otherLoadOps[3].opBits != MicroOpBits::B32 ||
-            !resultLoad || resultLoad->op != MicroInstrOpcode::LoadAmcRegMem || !resultLoadOps ||
-            resultLoadOps[0].reg != result || resultLoadOps[3].opBits != MicroOpBits::B32 ||
-            result == otherLoadOps[1].reg || result == otherLoadOps[2].reg)
+        SignExtendedLoadPair loads;
+        if (!loads.match(ctx, copyRef, result, other))
             return false;
 
-        MicroInstrOperand signedResultLoad[7];
-        MicroInstrOperand signedOtherLoad[7];
-        std::copy_n(resultLoadOps, 7, signedResultLoad);
-        std::copy_n(otherLoadOps, 7, signedOtherLoad);
-        signedResultLoad[3].opBits        = MicroOpBits::B64;
-        signedResultLoad[4].opBits        = MicroOpBits::B32;
-        signedOtherLoad[3].opBits         = MicroOpBits::B64;
-        signedOtherLoad[4].opBits         = MicroOpBits::B32;
         MicroInstrOperand widenedAdd[4]   = {xorOps[0], xorOps[1], xorOps[2], xorOps[3]};
         widenedAdd[2].opBits              = MicroOpBits::B64;
         widenedAdd[3].microOp             = MicroOp::Add;
         MicroInstrOperand widenedShift[4] = {shifted[0], shifted[1], shifted[2], shifted[3]};
         widenedShift[1].opBits            = MicroOpBits::B64;
 
-        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadSignedExtAmcRegMem, signedResultLoad) ||
-            hasConformanceIssue(ctx, MicroInstrOpcode::LoadSignedExtAmcRegMem, signedOtherLoad) ||
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadSignedExtAmcRegMem, loads.resultOps) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadSignedExtAmcRegMem, loads.otherOps) ||
             hasConformanceIssue(ctx, *xorInst, widenedAdd) ||
             hasConformanceIssue(ctx, *shift, widenedShift) ||
-            !ctx.claimAll({resultLoadRef, otherLoadRef, copyRef, andRef, xorRef, shiftRef, addRef, extendRef}))
+            !ctx.claimAll({loads.resultRef, loads.otherRef, copyRef, andRef, xorRef, shiftRef, addRef, extendRef}))
             return false;
-        ctx.emitRewrite(resultLoadRef, MicroInstrOpcode::LoadSignedExtAmcRegMem, signedResultLoad, true);
-        ctx.emitRewrite(otherLoadRef, MicroInstrOpcode::LoadSignedExtAmcRegMem, signedOtherLoad, true);
+        ctx.emitRewrite(loads.resultRef, MicroInstrOpcode::LoadSignedExtAmcRegMem, loads.resultOps, true);
+        ctx.emitRewrite(loads.otherRef, MicroInstrOpcode::LoadSignedExtAmcRegMem, loads.otherOps, true);
         ctx.emitErase(copyRef);
         ctx.emitErase(andRef);
         ctx.emitRewrite(xorRef, xorInst->op, widenedAdd);

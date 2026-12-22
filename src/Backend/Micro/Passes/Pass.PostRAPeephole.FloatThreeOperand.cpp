@@ -87,15 +87,6 @@ namespace PostRaPeephole
         // Whether the encoder takes the rewritten form as it stands. The
         // legalization sweep already ran, so a form it would have to rewrite
         // again has nobody left to rewrite it.
-        bool encoderAcceptsAsIs(const Context& ctx, const MicroInstrOpcode op, std::span<const MicroInstrOperand> ops)
-        {
-            MicroInstr probe;
-            probe.op          = op;
-            probe.numOperands = static_cast<uint8_t>(ops.size());
-
-            return !hasConformanceIssue(ctx, probe, ops.data());
-        }
-
         // The consumer a reload folds into: a binary operation reading the
         // loaded register as its source, or a compare reading it on the left,
         // which is the side `cmp [mem], reg` names.
@@ -661,7 +652,7 @@ namespace PostRaPeephole
             MicroRelocation* relocation = nullptr;
             if (multiply.memory && !findUniqueMemoryRelocation(ctx, relocation, multiplyRef, multiply.right, accumulateRef))
                 return false;
-            if (!encoderAcceptsAsIs(ctx, opcode, std::span{fused, numOperands}))
+            if (hasConformanceIssue(ctx, opcode, std::span{fused, numOperands}))
                 return false;
             auto before = demand;
             transferFloatLaneDemand(before, ctx, accumulateRef);
@@ -746,6 +737,32 @@ namespace PostRaPeephole
             return false;
         }
 
+        // A scalar product, the load of its accumulator, and the accumulation, one right after the other.
+        struct ReloadedAccumulation
+        {
+            MicroInstrRef accumulateRef;
+            MicroInstrRef loadRef;
+            MicroInstrRef multiplyRef;
+            FloatBinary   accumulate;
+            FloatBinary   multiply;
+
+            bool match(const Context& ctx, std::span<const MicroInstrRef> refs, uint32_t blockBegin, uint32_t accumulateIndex)
+            {
+                if (accumulateIndex < blockBegin + 2)
+                    return false;
+                accumulateRef = refs[accumulateIndex];
+                loadRef       = refs[accumulateIndex - 1];
+                multiplyRef   = refs[accumulateIndex - 2];
+                if (ctx.isClaimed(accumulateRef) || ctx.isClaimed(loadRef) || ctx.isClaimed(multiplyRef))
+                    return false;
+
+                return floatBinary(accumulate, *ctx.storage->ptr(accumulateRef), *ctx.operands) &&
+                       floatBinary(multiply, *ctx.storage->ptr(multiplyRef), *ctx.operands) &&
+                       (accumulate.op == MicroOp::FloatAdd || accumulate.op == MicroOp::FloatSubtract) &&
+                       accumulate.bits != MicroOpBits::B128 && multiply.op == MicroOp::FloatMultiply && multiply.bits == accumulate.bits;
+            }
+        };
+
         // The allocator often loads the accumulator into the register of a factor that
         // dies at the product, which leaves the pair nothing to contract into: the factor
         // is gone by the accumulation. The product register still holds the other factor,
@@ -764,21 +781,10 @@ namespace PostRaPeephole
         //     fadd  a, m, a
         bool tryFuseProductIntoReloadedFactor(Context& ctx, FloatLaneDemand& demand, std::span<const MicroInstrRef> refs, uint32_t blockBegin, uint32_t accumulateIndex)
         {
-            if (accumulateIndex < blockBegin + 2)
+            ReloadedAccumulation pair;
+            if (!pair.match(ctx, refs, blockBegin, accumulateIndex))
                 return false;
-            const MicroInstrRef accumulateRef = refs[accumulateIndex];
-            const MicroInstrRef loadRef       = refs[accumulateIndex - 1];
-            const MicroInstrRef multiplyRef   = refs[accumulateIndex - 2];
-            if (ctx.isClaimed(accumulateRef) || ctx.isClaimed(loadRef) || ctx.isClaimed(multiplyRef))
-                return false;
-
-            FloatBinary accumulate;
-            FloatBinary multiply;
-            if (!floatBinary(accumulate, *ctx.storage->ptr(accumulateRef), *ctx.operands) ||
-                !floatBinary(multiply, *ctx.storage->ptr(multiplyRef), *ctx.operands) ||
-                (accumulate.op != MicroOp::FloatAdd && accumulate.op != MicroOp::FloatSubtract) ||
-                accumulate.bits == MicroOpBits::B128 || multiply.op != MicroOp::FloatMultiply || multiply.bits != accumulate.bits)
-                return false;
+            const auto& [accumulateRef, loadRef, multiplyRef, accumulate, multiply] = pair;
 
             // [reg, base, opBits, offset]
             const MicroInstr*        load    = ctx.storage->ptr(loadRef);
@@ -821,8 +827,8 @@ namespace PostRaPeephole
             copy[0].reg                = factor;
             copy[1].reg                = product;
             copy[2].opBits             = MicroOpBits::B128;
-            if (!encoderAcceptsAsIs(ctx, MicroInstrOpcode::OpTernaryRegRegMem, fused) ||
-                (!intoProduct && !encoderAcceptsAsIs(ctx, MicroInstrOpcode::LoadRegReg, copy)))
+            if (hasConformanceIssue(ctx, MicroInstrOpcode::OpTernaryRegRegMem, fused) ||
+                (!intoProduct && hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, copy)))
                 return false;
             if (!ctx.claimAll({multiplyRef, loadRef, accumulateRef}))
                 return false;
@@ -859,21 +865,11 @@ namespace PostRaPeephole
         //     fadd  p, v, p
         bool tryFuseProductIntoItsOwnRegister(Context& ctx, FloatLaneDemand& demand, std::span<const MicroInstrRef> refs, uint32_t blockBegin, uint32_t accumulateIndex)
         {
-            if (accumulateIndex < blockBegin + 2)
+            ReloadedAccumulation pair;
+            if (!pair.match(ctx, refs, blockBegin, accumulateIndex))
                 return false;
-            const MicroInstrRef accumulateRef = refs[accumulateIndex];
-            const MicroInstrRef loadRef       = refs[accumulateIndex - 1];
-            const MicroInstrRef multiplyRef   = refs[accumulateIndex - 2];
-            if (ctx.isClaimed(accumulateRef) || ctx.isClaimed(loadRef) || ctx.isClaimed(multiplyRef))
-                return false;
+            const auto& [accumulateRef, loadRef, multiplyRef, accumulate, multiply] = pair;
 
-            FloatBinary accumulate;
-            FloatBinary multiply;
-            if (!floatBinary(accumulate, *ctx.storage->ptr(accumulateRef), *ctx.operands) ||
-                !floatBinary(multiply, *ctx.storage->ptr(multiplyRef), *ctx.operands) ||
-                (accumulate.op != MicroOp::FloatAdd && accumulate.op != MicroOp::FloatSubtract) ||
-                accumulate.bits == MicroOpBits::B128 || multiply.op != MicroOp::FloatMultiply || multiply.bits != accumulate.bits)
-                return false;
             const MicroReg product = multiply.dst;
             if (product == multiply.left || product == multiply.right)
                 return false;
@@ -932,9 +928,9 @@ namespace PostRaPeephole
             copy[0].reg                = factor;
             copy[1].reg                = product;
             copy[2].opBits             = MicroOpBits::B128;
-            if (!encoderAcceptsAsIs(ctx, load->op, std::span{moved, numLoad}) ||
-                !encoderAcceptsAsIs(ctx, MicroInstrOpcode::OpTernaryRegRegReg, fused) ||
-                (!intoProduct && !encoderAcceptsAsIs(ctx, MicroInstrOpcode::LoadRegReg, copy)))
+            if (hasConformanceIssue(ctx, load->op, std::span{moved, numLoad}) ||
+                hasConformanceIssue(ctx, MicroInstrOpcode::OpTernaryRegRegReg, fused) ||
+                (!intoProduct && hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, copy)))
                 return false;
             if (!ctx.claimAll({multiplyRef, loadRef, accumulateRef}))
                 return false;
@@ -1482,7 +1478,7 @@ namespace PostRaPeephole
 
                 const std::array<MicroInstrOperand, 4> rewritten = {extension[0], reload[0], extension[2], extension[3]};
                 proof.push_back(ref);
-                if (!encoderAcceptsAsIs(ctx, extract->op, rewritten) || !ctx.claimAll(proof.span()))
+                if (hasConformanceIssue(ctx, extract->op, rewritten) || !ctx.claimAll(proof.span()))
                     return false;
 
                 // Keep the original full-width access, which can forward from
@@ -1949,7 +1945,7 @@ namespace PostRaPeephole
             newOps[1].reg               = consumerOps[1].reg;
             newOps[2].opBits            = opBits;
             newOps[3].valueU64          = loadOps[3].valueU64;
-            if (!encoderAcceptsAsIs(ctx, MicroInstrOpcode::CmpMemReg, std::span{newOps, 4}))
+            if (hasConformanceIssue(ctx, MicroInstrOpcode::CmpMemReg, std::span{newOps, 4}))
                 return false;
             if (!ctx.claimAll({loadRef, opRef}))
                 return false;
@@ -2052,7 +2048,7 @@ namespace PostRaPeephole
                 opcode            = MicroInstrOpcode::OpBinaryRegRegAmcMem;
             }
             const std::span<const MicroInstrOperand> directOps{direct, indexed ? 8u : 6u};
-            if (!encoderAcceptsAsIs(ctx, opcode, directOps))
+            if (hasConformanceIssue(ctx, opcode, directOps))
                 return false;
 
             // Reserve the complete motion window: another queued rewrite must
@@ -2118,7 +2114,7 @@ namespace PostRaPeephole
             newOps[4].valueU64 = loadOps[3].valueU64;
         }
         const std::span rewrittenOps(newOps, numOps);
-        if (!isFloat && !encoderAcceptsAsIs(ctx, rewrittenOp, rewrittenOps))
+        if (!isFloat && hasConformanceIssue(ctx, rewrittenOp, rewrittenOps))
             return false;
         MicroInstrRef clearRef = MicroInstrRef::invalid();
         if (isFloat)
@@ -2203,7 +2199,7 @@ namespace PostRaPeephole
         }
         const auto                               opcode = indexed ? MicroInstrOpcode::OpBinaryRegAmcMem : MicroInstrOpcode::OpBinaryRegMem;
         const std::span<const MicroInstrOperand> operands{folded, indexed ? 8u : 5u};
-        if (!encoderAcceptsAsIs(ctx, opcode, operands) || !ctx.claimAll({loadRef, opRef}))
+        if (hasConformanceIssue(ctx, opcode, operands) || !ctx.claimAll({loadRef, opRef}))
             return false;
         if (relocation)
             relocation->instructionRef = opRef;
@@ -2263,7 +2259,7 @@ namespace PostRaPeephole
                 hasIntegerMemoryOperandForm(ops[3].microOp, bits))
             {
                 const std::array<MicroInstrOperand, 4> replacement = {ops[0], store[1], ops[2], ops[3]};
-                if (!encoderAcceptsAsIs(ctx, MicroInstrOpcode::OpBinaryRegReg, replacement) || !ctx.claimAll(proof.span()))
+                if (hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegReg, replacement) || !ctx.claimAll(proof.span()))
                     return false;
                 ctx.emitRewrite(ref, MicroInstrOpcode::OpBinaryRegReg, replacement);
                 return true;

@@ -550,22 +550,6 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
   falls by half with no visible lag of the near cascade.
 - Related: std.prism.shadows.001, std.prism.shadows.006
 
-### std.prism.shadows.009 — Redraw virtual shadow filters after a moving caster changes position
-
-- Evidence: `invalidateChanges` schedules a moving-only update
-  for a slot that was already moving. Only opaque draws enter
-  that layer. The filter pass draws full slots and
-  `CopyFilters` preserves existing tints for a moving-only
-  update. A later move of a filtering caster therefore leaves
-  the old tint on the cached page.
-- Next: move a red filtering caster twice across the same
-  requested page with the light and camera fixed. Check its
-  old and new footprints. Schedule full filter redraws for
-  affected pages or give moving filters their own layer.
-- Done when: each move clears the old tint and draws the
-  new tint while opaque-only moves keep their partial updates.
-- Related: std.prism.streaming.115
-
 ### std.prism.shadows.010 — Reclaim virtual shadow caster storage after a transient burst
 
 - Evidence: `readCounters` grows the slot pool to

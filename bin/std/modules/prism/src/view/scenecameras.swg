@@ -2,7 +2,7 @@
 
 using Core, Core.Math
 
-// A visible perspective camera placed by a node in a [[Prism.Scene]].
+// A visible camera placed by a node in a [[Prism.Scene]].
 struct SceneCameraView
 {
     public
@@ -10,21 +10,34 @@ struct SceneCameraView
         name:  String          // The name of the node or camera, which can be empty.
         node:  u32             // Index in [[Prism.Scene.nodes]].
         rest:  OrbitCamera     // The camera framed from the rest pose, with world +Y as up.
-        clips: Array!{u32}     // Indices in [[Prism.Scene.animations]] that move the camera or an ancestor.
+        clips: Array!{u32}     // Indices in [[Prism.Scene.animations]] that move the camera or an ancestor, or change its optics.
     }
 
-    poseNode: u32
+    poseNode:   u32
+    poseCamera: u32
 }
 
-// Perspective cameras that can be used after their source [[Prism.Scene]] has been handed off.
+// Cameras that can be used after their source [[Prism.Scene]] has been handed off.
 //
-// Only the cameras, their ancestor nodes and those nodes' transform tracks are kept. Camera poses
+// Only the cameras, their ancestor nodes, and the tracks of their transforms and optics are kept. Camera poses
 // can be sampled on the host's thread without evaluating the meshes or accessing the renderer.
 struct SceneCameras
 {
-    public items: Array!{SceneCameraView}     // Visible perspective cameras in scene node order.
+    public items: Array!{SceneCameraView}     // Visible cameras in scene node order.
 
     rig: AnimationRig
+}
+
+private impl SceneCameraView
+{
+    // Lists clip `clip` once; clips come in order.
+    mtd addClip(clip: u32)
+    {
+        if .clips.isEmpty() or .clips[.clips.count - 1] != clip
+        {
+            .clips.add(clip)
+        }
+    }
 }
 
 impl SceneCameras
@@ -33,14 +46,16 @@ impl SceneCameras
     // Set the pose's players and call [[Prism.AnimationInstance.evaluateNodes]] to pose the cameras at their times.
     mtd const createPose()->AnimationInstance => AnimationInstance.create(ref .rig)
 
-    // Returns camera `index` from `pose`, or its rest framing if an animated transform collapses it.
+    // Returns camera `index` from `pose`, with its field of view or magnification there, or its
+    // rest framing if an animated transform collapses it.
     // `index` is in [[Prism.SceneCameras.items]] and `pose` must come from [[Prism.SceneCameras.createPose]].
     mtd const frame(index: u32, pose: *const AnimationInstance)->OrbitCamera
     {
         let entry  = ref .items[index]
         let world  = pose.nodeWorld(entry.poseNode)
+        let camera = pose.camera(entry.poseCamera)
         var result = entry.rest
-        discard result.applyAuthoredPose(ref world, result.verticalFov)
+        discard result.lookThrough(ref world, ref camera)
         return result
     }
 
@@ -75,15 +90,10 @@ impl SceneCameras
         for node, index in scene.nodes where reached[index] and node.camera < scene.cameras.count
         {
             let camera = ref scene.cameras[node.camera]
-            if camera.kind != .Perspective
-            {
-                continue
-            }
-
             var orbit: OrbitCamera
             orbit.fit(bounds)
             let focus = orbit.target
-            if not orbit.applyAuthoredPose(ref worlds[index], camera.verticalFov, ref focus)
+            if not orbit.lookThrough(ref worlds[index], camera, ref focus)
             {
                 continue
             }
@@ -103,6 +113,12 @@ impl SceneCameras
         }
 
         var poseScene: Scene
+        for ref camera in result.items
+        {
+            camera.poseCamera = cast(u32, poseScene.cameras.count)
+            poseScene.cameras.add(scene.cameras[scene.nodes[camera.node].camera])
+        }
+
         for node, index in scene.nodes where included[index]
         {
             slots[index] = cast(u32, poseScene.nodes.count)
@@ -125,22 +141,31 @@ impl SceneCameras
 
         for clip, index in scene.animations
         {
-            var transforms: Animation
+            var tracks: Animation
             for channel in clip.channels where channel.path.isTransform() and included[channel.target]
             {
-                let sampler = cast(u32, transforms.samplers.count)
-                transforms.channels.add({slots[channel.target], channel.path, sampler})
-                transforms.samplers.add(clip.samplers[channel.sampler])
+                let sampler = cast(u32, tracks.samplers.count)
+                tracks.channels.add({slots[channel.target], channel.path, sampler})
+                tracks.samplers.add(clip.samplers[channel.sampler])
             }
 
             for ref camera in result.items
             {
+                let source = scene.nodes[camera.node].camera
+                for channel in clip.channels where channel.path.target() == .Camera and channel.target == source
+                {
+                    let sampler = cast(u32, tracks.samplers.count)
+                    tracks.channels.add({camera.poseCamera, channel.path, sampler})
+                    tracks.samplers.add(clip.samplers[channel.sampler])
+                    camera.addClip(cast(u32, index))
+                }
+
                 var ancestor = camera.node
                 while ancestor != Swag.U32.Max
                 {
-                    if hasTransformTrack(ref transforms, slots[ancestor])
+                    if hasTransformTrack(ref tracks, slots[ancestor])
                     {
-                        camera.clips.add(cast(u32, index))
+                        camera.addClip(cast(u32, index))
                         break
                     }
 
@@ -148,7 +173,7 @@ impl SceneCameras
                 }
             }
 
-            poseScene.animations.add(#move transforms)
+            poseScene.animations.add(#move tracks)
         }
 
         for ref camera in result.items

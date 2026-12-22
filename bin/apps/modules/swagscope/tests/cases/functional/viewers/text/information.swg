@@ -10,7 +10,7 @@ using Core, Pixel, Gui, Viewers
     discard expect File.writeAllText(fileName, "short\nlongest line\nend")
 
     var host: Testing.HeadlessHost
-    host.setup(640, 360)
+    host.setup(640, 640)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openFile(fileName, remember: false)
     completeQueuedViewerFile(ref host, window)
@@ -19,8 +19,8 @@ using Core, Pixel, Gui, Viewers
     completeTextStatistics(ref host, view)
     Swag.require(view.statistics.longestLine == 2)
 
-    view.describeInformation(window.infoSheet)
-    window.infoSheet.open()
+    window.openInformation()
+    window.applyLayout()
 
     var local: Math.Point
     var found  = false

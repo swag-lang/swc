@@ -51,23 +51,6 @@ func addRamp(clip: *Animation, target: u32, path: AnimationPath, rest, end: [..]
     clip.samplers.add(#move sampler)
 }
 
-// Returns how far apart the farthest channels of two images are, on average over the pixels.
-func meanDifference(a, b: Pixel.Image)->f32
-{
-    var total = 0.0_f32
-    for y in a.height
-    {
-        for x in a.width
-        {
-            let p = a.pixelColor(x, y)
-            let q = b.pixelColor(x, y)
-            total += cast(f32, Math.max(Math.abs(cast(s32, p.r) - cast(s32, q.r)), Math.abs(cast(s32, p.g) - cast(s32, q.g)), Math.abs(cast(s32, p.b) - cast(s32, q.b))))
-        }
-    }
-
-    return total / cast(f32, a.width * a.height)
-}
-
 // Visibility, lights and materials play together: a box appears with its shadow, a lamp turns on,
 // one ball changes color, one becomes glass and one starts to glow. The last frame shows what a
 // scene authored with the final values shows, and no frame of the playback needs another pipeline.

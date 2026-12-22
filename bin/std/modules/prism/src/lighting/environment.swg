@@ -111,7 +111,7 @@ struct Environment
 
 impl Environment
 {
-    private const IblSource = #include("shaders/ibl.glsl")
+    private const IblSource = #run shaderText(#include("shaders/ibl.glsl"))
 
     // Returns the GLSL 4.50 functions that light a surface from an environment.
     //
@@ -129,7 +129,7 @@ impl Environment
     //   composes them for the glTF metallic-roughness material, before occlusion.
     //
     // Insert it after the `#version` line of a fragment stage and those declarations.
-    func glslSource()->string => cast(string, IblSource)
+    func glslSource()->string => IblSource
 
     // Returns the orientation and the intensity of the environment.
     mtd const uniforms()->EnvironmentUniforms
@@ -276,14 +276,14 @@ struct EnvironmentBaker
 
 impl EnvironmentBaker
 {
-    private const VertexShader     = #include("shaders/fullscreen.vert")
-    private const BrdfSource       = #include("shaders/brdf.glsl")
-    private const SheenShader      = #include("shaders/charlie.frag")
-    private const FilterSource     = #include("shaders/filter.glsl")
-    private const EquirectShader   = #include("shaders/equirect.frag")
-    private const SpecularShader   = #include("shaders/specular.frag")
-    private const IrradianceShader = #include("shaders/irradiance.frag")
-    private const BrdfShader       = #include("shaders/brdf.frag")
+    private const VertexShader     = #run shaderText(#include("shaders/fullscreen.vert"))
+    private const BrdfSource       = #run shaderText(#include("shaders/brdf.glsl"))
+    private const SheenShader      = #run shaderText(#include("shaders/charlie.frag"))
+    private const FilterSource     = #run shaderText(#include("shaders/filter.glsl"))
+    private const EquirectShader   = #run shaderText(#include("shaders/equirect.frag"))
+    private const SpecularShader   = #run shaderText(#include("shaders/specular.frag"))
+    private const IrradianceShader = #run shaderText(#include("shaders/irradiance.frag"))
+    private const BrdfShader       = #run shaderText(#include("shaders/brdf.frag"))
 
     // Largest finite value of a 16-bit float, the radiance a 16-bit cube clamps to.
     //
@@ -295,7 +295,7 @@ impl EnvironmentBaker
     internal func preparePipelines(device: *VulkanDevice)
     {
         const names: [5] string = ["equirect.frag", "specular.frag", "irradiance.frag", "charlie.frag", "brdf.frag"]
-        let passes: [5] string = [cast(string, EquirectShader), cast(string, SpecularShader), cast(string, IrradianceShader), cast(string, SheenShader), cast(string, BrdfShader)]
+        let passes: [5] string = [EquirectShader, SpecularShader, IrradianceShader, SheenShader, BrdfShader]
         for index in passes.count
         {
             let withIbl = index == 2
@@ -307,7 +307,7 @@ impl EnvironmentBaker
     // Returns the description of a filter pass of fragment stage `source`.
     func passDesc(source: string, name: string = "environment")->PipelineDesc
     {
-        return {shaders: {cast(string, VertexShader), source, name: name},
+        return {shaders: {VertexShader, source, name: name},
                 cullMode: .None,
                 depthTest: false,
                 pushConstantBytes: cast(u32, #sizeof(FilterConstants))}
@@ -325,27 +325,27 @@ impl EnvironmentBaker
         // What is cached depends on the device and its driver, and on the shaders that computed it.
         let features = device.features()
         let identity = features.identity.count ? features.identity : features.name
-        let filterSources: [8] string = [cast(string, VertexShader), cast(string, BrdfSource), cast(string, FilterSource), Environment.glslSource(),
-                                         cast(string, EquirectShader), cast(string, SpecularShader), cast(string, IrradianceShader), cast(string, SheenShader)]
-        let tableSources: [4] string = [cast(string, VertexShader), cast(string, BrdfSource), cast(string, FilterSource), cast(string, BrdfShader)]
+        let filterSources: [8] string = [VertexShader, BrdfSource, FilterSource, Environment.glslSource(),
+                                         EquirectShader, SpecularShader, IrradianceShader, SheenShader]
+        let tableSources: [4] string = [VertexShader, BrdfSource, FilterSource, BrdfShader]
 
         var result = EnvironmentBaker{device: device}
         result.cache.cook      = options.cache
         result.environmentSeed = sourcesHash(identity, filterSources)
 
-        result.equirectPipeline   = try result.createPass(cast(string, EquirectShader), withIbl: false, name: "equirect.frag")
-        result.specularPipeline   = try result.createPass(cast(string, SpecularShader), withIbl: false, name: "specular.frag")
-        result.irradiancePipeline = try result.createPass(cast(string, IrradianceShader), withIbl: true, name: "irradiance.frag")
+        result.equirectPipeline   = try result.createPass(EquirectShader, withIbl: false, name: "equirect.frag")
+        result.specularPipeline   = try result.createPass(SpecularShader, withIbl: false, name: "specular.frag")
+        result.irradiancePipeline = try result.createPass(IrradianceShader, withIbl: true, name: "irradiance.frag")
 
         // Preserve the scalar summation order of CPU reference images.
         if device is VulkanDevice and features.compute and features.storageTextures
         {
-            let projection = passSource(cast(string, IrradianceShader), true, true)
+            let projection = passSource(IrradianceShader, true, true)
             result.projection = try device.createComputePipeline({shaders: {glslCompute: projection, name: "irradiance.comp"},
                                                                   pushConstantBytes: cast(u32, #sizeof(FilterConstants))})
         }
 
-        result.sheenPipeline = try result.createPass(cast(string, SheenShader), withIbl: false, name: "charlie.frag")
+        result.sheenPipeline = try result.createPass(SheenShader, withIbl: false, name: "charlie.frag")
 
         result.equirectSampler = try device.createSampler({addressV: .ClampToEdge, mipFilter: .None})
         result.cubeSampler     = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, addressW: .ClampToEdge})
@@ -762,7 +762,7 @@ internal impl EnvironmentBaker
         }
 
         .brdfTable = try .device.createTexture(desc, [])
-        let pipeline = try .createPass(cast(string, BrdfShader), withIbl: false, name: "brdf.frag")
+        let pipeline = try .createPass(BrdfShader, withIbl: false, name: "brdf.frag")
         defer .device.destroyPipeline(pipeline)
         .commands.clear()
         drawInto(ref .commands, .brdfTable)
@@ -900,8 +900,8 @@ private impl EnvironmentBaker
             result += "#define PRISM_PROJECT_CUBE\n"
         }
 
-        result += cast(string, BrdfSource)
-        result += cast(string, FilterSource)
+        result += BrdfSource
+        result += FilterSource
         if withIbl
         {
             result += "#define PRISM_IBL_REFLECTANCE_ONLY\n"

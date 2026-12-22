@@ -3,9 +3,6 @@
 
 using Core
 
-// The container number of a member that a reader takes out of a document rather than an archive.
-const ContentsContainer = 5_u8
-
 // Pages searched for a picture before deciding whether a document offers its contents.
 const ContentsProbePages = 48_u64
 
@@ -145,7 +142,7 @@ impl ContentsCollector
         case .List:
             var entry: ZipEntry
             entry.path             = .uniquePath(name)
-            entry.container        = ContentsContainer
+            entry.container        = .Document
             entry.localOffset      = position
             entry.dataOffset       = locator
             entry.uncompressedSize = size

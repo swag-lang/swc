@@ -80,7 +80,7 @@ impl Panel
         let side  = host.createSidePanel(328,
                                          theme.icon(.Outline, themeActionIconSize(ref theme.metrics)),
                                          texts().ui_Structure,
-                                         floatingSurface: false,
+                                         ground: false,
                                          placement: .Left)
         side.toggle.id = OutlineToggleId
 

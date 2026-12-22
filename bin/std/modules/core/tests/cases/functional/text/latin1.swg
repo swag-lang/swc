@@ -277,3 +277,21 @@ using Swag
     Swag.require(Latin1.compareNatural("a\u0000b", "a\u0000c") == -1)
     Swag.require(Latin1.compareNatural("a\u0000", "a") == 1)
 }
+
+#test
+{
+    for value in 256
+    {
+        let c        = cast(u8, value)
+        let digit    = c >= '0' and c <= '9'
+        let ascii    = digit or (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z')
+        let hexValue = Latin1.hexValue(c)
+        Swag.require(Latin1.isAsciiLetterOrDigit(c) == ascii)
+        Swag.require((hexValue != 0xFF) == Latin1.isHexDigit(c))
+        Swag.require(hexValue == 0xFF or hexValue < 16)
+    }
+
+    Swag.require(Latin1.hexValue('0') == 0 and Latin1.hexValue('9') == 9)
+    Swag.require(Latin1.hexValue('a') == 10 and Latin1.hexValue('f') == 15)
+    Swag.require(Latin1.hexValue('A') == 10 and Latin1.hexValue('F') == 15)
+}

@@ -60,7 +60,7 @@ impl MemoryFolder
         Path.normalize(ref normalized)
         for part in Tokenize.split(normalized.toString(), '/'_u8)
         {
-            if not Path.isValidFileName(part) or part == "." or part == ".."
+            if not Path.isValidFileName(part)
             {
                 fail Errors.BadParameterError{"invalid memory folder path component"}
             }

@@ -79,42 +79,34 @@ impl ConvertFormatFloat
     //     Sets the number of digits after the decimal point.
     mtd setFormat(strFormat: maybe string)
     {
-        let buffer  = strFormat.buffer
-        let countof = strFormat.count
-        if buffer == null or countof == 0
+        if not strFormat.count
         {
             return
         }
 
-        var cpt = 0_u32
-
-        // Force sign for positive numbers
-        if buffer[cpt] == '+'_u8
+        let options = unwrap strFormat
+        var cursor  = 0_u64
+        if options[0] == '+'
         {
             .forceSign = true
-            cpt        += 1
+            cursor     += 1
         }
 
-        // Format
-        if cpt < countof
+        if cursor < options.count
         {
-            switch buffer[cpt]
+            switch options[cursor]
             {
             case 'e'_u8, 'E'_u8, 'f'_u8, 'g'_u8, 'G'_u8:
-                .fmt = buffer[cpt]
-                cpt  += 1
+                .fmt   = options[cursor]
+                cursor += 1
             }
         }
 
-        // Precision
-        if cpt < countof
+        if cursor < options.count
         {
-            let {value: userWidth, eat: eatCount, ovf: _} = expect parseU64(Swag.makeString(buffer + cpt, cast(u64, (countof - cpt))))
-            Swag.assert(userWidth <= cast(u64, Swag.S8.Max), "precision overflow")
-            if eatCount
-            {
-                .precision = cast(s8, userWidth)
-            }
+            let {value: precision, eat: _, ovf: _} = expect parseU64(options[cursor to])
+            Swag.assert(precision <= cast(u64, Swag.S8.Max), "precision overflow")
+            .precision = cast(s8, precision)
         }
     }
 }
@@ -149,63 +141,43 @@ impl ConvertFormatInt
     //     Sets the minimum width of the output, in characters.
     mtd setFormat(strFormat: maybe string)
     {
-        let buffer  = strFormat.buffer
-        let countof = strFormat.count
-        if buffer == null or countof == 0
+        if not strFormat.count
         {
             return
         }
 
-        var cpt = 0_u32
-
-        // Force sign for positive numbers
-        if buffer[cpt] == '+'_u8
+        let options = unwrap strFormat
+        var cursor  = 0_u64
+        if options[0] == '+'
         {
             .forceSign = true
-            cpt        += 1
+            cursor     += 1
         }
 
-        // Base
-        if cpt >= countof
+        if cursor < options.count
         {
-            return
+            let previousCursor = cursor
+            cursor += 1
+            switch options[previousCursor]
+            {
+            case 'B'_u8: .base = 2
+            case 'D'_u8: .base = 10
+            case 'X'_u8: .base = 16
+            default:     cursor = previousCursor
+            }
         }
 
-        switch buffer[cpt]
+        if cursor < options.count
         {
-        case 'B'_u8:
-            .base = 2
-            cpt   += 1
-
-        case 'D'_u8:
-            .base = 10
-            cpt   += 1
-
-        case 'X'_u8:
-            .base = 16
-            cpt   += 1
+            .padding = options[cursor]
+            cursor   += 1
         }
 
-        // Next comes the padding characters
-        if cpt >= countof
+        if cursor < options.count
         {
-            return
-        }
-
-        .padding = buffer[cpt]
-        cpt      += 1
-
-        // Next comes the padding width
-        if cpt >= countof
-        {
-            return
-        }
-
-        let {value: userWidth, eat: eatCount, ovf: _} = expect parseU64(Swag.makeString(buffer + cpt, cast(u64, countof) - cpt))
-        Swag.assert(userWidth <= 255, "padding width overflow")
-        if eatCount
-        {
-            .width = cast(u8, userWidth)
+            let {value: width, eat: _, ovf: _} = expect parseU64(options[cursor to])
+            Swag.assert(width <= Swag.U8.Max, "padding width overflow")
+            .width = cast(u8, width)
         }
     }
 }

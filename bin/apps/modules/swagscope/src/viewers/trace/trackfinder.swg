@@ -158,7 +158,7 @@ impl Panel
             let size   = .themeMetrics()
             let finder = Wnd.create!{Wnd}(parent, "scope.trace.trackFinder", {0, 0, 0, size.editBox_Height})
             finder.dockStyle = .Top
-            finder.margin.w  = size.action_Gap
+            finder.margin.w  = TraceSpacing
             .trackFinder     = finder
             with let close = Viewer.createReadingButton(finder, .WndClose)
             {

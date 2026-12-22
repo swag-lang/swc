@@ -10,6 +10,14 @@ public const XChaCha20Poly1305NonceSize = 24
 // Size in bytes of an XChaCha20-Poly1305 authentication tag.
 public const XChaCha20Poly1305TagSize = Poly1305TagSize
 
+// The last eight bytes of the extended nonce follow four zero bytes.
+private func xchacha20ShortNonce(nonce: [..] const u8)->[ChaCha20NonceSize] u8
+{
+    var result: #returntype
+    Swag.memcpy(ref result[4], nonce.buffer + 16, 8)
+    return result
+}
+
 // Encrypts and authenticates `plaintext` with XChaCha20-Poly1305.
 //
 // `key` holds 32 bytes, `nonce` 24, `tag` 16, and `ciphertext` exactly as many bytes as
@@ -36,31 +44,21 @@ public func xchacha20Poly1305Seal(key, nonce, plaintext, associatedData: [..] co
         fail Errors.BadParameterError{"XChaCha20-Poly1305 needs matching plaintext and ciphertext lengths"}
     }
 
-    if chacha20HasPartialOverlap(plaintext, ciphertext) or
-       chacha20BuffersOverlap(key, ciphertext) or
-       chacha20BuffersOverlap(nonce, ciphertext) or
-       chacha20BuffersOverlap(associatedData, ciphertext) or
-       chacha20BuffersOverlap(tag, ciphertext)
+    if partiallyOverlap(plaintext, ciphertext) or
+       buffersOverlap(key, ciphertext) or
+       buffersOverlap(nonce, ciphertext) or
+       buffersOverlap(associatedData, ciphertext) or
+       buffersOverlap(tag, ciphertext)
     {
         fail Errors.BadParameterError{"XChaCha20-Poly1305 ciphertext overlaps another buffer"}
     }
 
-    var subkey = try hchacha20(key, nonce[0 until 16])
+    let subkey = try hchacha20(key, nonce[until 16])
     defer secureClear(subkey)
-    var shortNonce: [ChaCha20NonceSize] u8
-    Swag.memcpy(ref shortNonce[4], nonce.buffer + 16, 8)
+    let shortNonce = xchacha20ShortNonce(nonce)
     defer secureClear(shortNonce)
 
-    if plaintext.count and plaintext.count <= ChaCha20BlockSize
-    {
-        try chacha20Poly1305Seal(subkey, shortNonce, plaintext, associatedData, ciphertext, tag)
-        return
-    }
-
-    try chacha20Xor(subkey, shortNonce, plaintext, ciphertext, 1)
-    var computed = try chacha20Poly1305Authenticate(subkey, shortNonce, associatedData, ciphertext)
-    defer secureClear(computed)
-    Swag.memcpy(tag.buffer, ref computed[0], XChaCha20Poly1305TagSize)
+    try chacha20Poly1305Seal(subkey, shortNonce, plaintext, associatedData, ciphertext, tag)
 }
 
 // Verifies and decrypts XChaCha20-Poly1305 ciphertext.
@@ -82,15 +80,14 @@ public func xchacha20Poly1305Open(key, nonce, ciphertext, tag, associatedData: [
         return false
     }
 
-    if chacha20HasPartialOverlap(ciphertext, plaintext)
+    if partiallyOverlap(ciphertext, plaintext)
     {
         fail Errors.BadParameterError{"XChaCha20-Poly1305 plaintext partially overlaps ciphertext"}
     }
 
-    var subkey = try hchacha20(key, nonce[0 until 16])
+    let subkey = try hchacha20(key, nonce[until 16])
     defer secureClear(subkey)
-    var shortNonce: [ChaCha20NonceSize] u8
-    Swag.memcpy(ref shortNonce[4], nonce.buffer + 16, 8)
+    let shortNonce = xchacha20ShortNonce(nonce)
     defer secureClear(shortNonce)
 
     return try chacha20Poly1305Open(subkey, shortNonce, ciphertext, tag, associatedData, plaintext)

@@ -65,6 +65,55 @@ internal impl Renderer
         return prepared.fogShadows ? TracedCascades{slot, .settings.shadows.cascadeSize, 1} : TracedCascades{slot}
     }
 
+    // Lists the changed instances with a light-filtering caster, while the filter pools hold tints.
+    private mtd movedShadowFilters(world: *const RenderWorld)
+    {
+        let virtual = ref .shadows.virtual
+        virtual.filtering.clear()
+        if not virtual.filterPool.isValid() or not virtual.cursor.origin
+        {
+            return
+        }
+
+        if not world.changedSlots(virtual.cursor, ref virtual.filtering)
+        {
+            virtual.filtering.clear()
+            return
+        }
+
+        var kept = 0_u64
+        for index in virtual.filtering.count
+        {
+            let slot = virtual.filtering[index]
+            if .castsShadowFilter(world, slot)
+            {
+                virtual.filtering[kept] = slot
+                kept += 1
+            }
+        }
+
+        virtual.filtering.resize(kept)
+    }
+
+    mtd const castsShadowFilter(world: *const RenderWorld, slot: u32)->bool
+    {
+        if slot >= world.meshes.count or world.meshes[slot] == NoMesh
+        {
+            return false
+        }
+
+        let mesh = world.meshes[slot]
+        for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1]
+        {
+            if .materials[.primitives[primitive].material].filtersLight
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     // Returns what the virtual shadow maps of the frame need, after taking the newest marks the GPU
     // completed: inactive unless the settings ask for them and the device can draw them. Each view
     // of the renderer has virtual shadow maps of its own, in its state. A light whose pages serve
@@ -85,6 +134,7 @@ internal impl Renderer
         .shadows.virtual.filterSampler = .clampEntry.index
         .shadows.virtual.poll(.device, .profileCapture)
         .streamedGeometryChanges(world)
+        .movedShadowFilters(world)
 
         // The volumetric fog reads and marks the pages, and so do the transparent surfaces where
         // fragment shaders write; elsewhere they keep the cascades. The fog marks its cells before
@@ -95,7 +145,8 @@ internal impl Renderer
         let fogged        = fog.hasMedium(world.fogVolumeCount())
         let lateReach     = fogged ? cast(u32, Math.ceil(Math.log2(cast(f32, Math.clamp(fog.tileSize, 4_u32, 32_u32))))) : 0
         let lateFar       = fogged ? Math.max(fog.maxDistance, 0.01) : 0
-        return {active: true, world: world, cascades: cascades, lateReach: lateReach, lateFar: lateFar, streamed: .shadows.virtual.streamed.toSlice()}
+        return {active: true, world: world, cascades: cascades, lateReach: lateReach, lateFar: lateFar, streamed: .shadows.virtual.streamed.toSlice(),
+                filtering: .shadows.virtual.filtering.toSlice()}
     }
 
     // Lists in `shadows.virtual.streamed` the instances of `world` whose streamed geometry changed
@@ -304,6 +355,7 @@ internal impl Renderer
             traced.inverseViewProjection  = frame.inverseViewProjection
             traced.previousViewProjection = frame.viewProjection
             traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
+            traced.lens = frame.lens
             try .prepareTracedFrame(world, traced, toLight)
         }
 
@@ -351,6 +403,7 @@ internal impl Renderer
             traced.inverseViewProjection  = frame.inverseViewProjection
             traced.previousViewProjection = frame.viewProjection
             traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
+            traced.lens = frame.lens
             try .prepareTracedFrame(world, traced, toLight)
         }
 
@@ -387,6 +440,7 @@ internal impl Renderer
         traced.jitterStep             = .emissiveLighting.jitterStep(jitter)
         traced.counts[3]              = TraceFrameData.EmittersLitFlag
         traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
+        traced.lens                   = frame.lens
         try .prepareTracedFrame(world, traced, toLight)
         if .awaitsStreamedAcceleration()
         {

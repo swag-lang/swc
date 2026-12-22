@@ -2,8 +2,8 @@
 //! Supported: Classic and BigTIFF pages in either byte order, stored in strips or tiles with interleaved or separate planes.
 //! Supported colors: Bilevel, grayscale, palette, RGB, CMYK, YCbCr, CIE L*a*b* and ICC L*a*b*, with an optional alpha channel.
 //! Supported samples: Integers up to 64 bits, signed or not, and 16-, 24-, 32- or 64-bit floating point.
-//! Supported compression: None, CCITT RLE, Group 3 and Group 4, LZW, PackBits, Deflate, LZMA, Zstandard, JPEG, JPEG 2000 and WebP.
-//! Not supported: Complex samples, LogLuv, ThunderScan, NeXT, LERC, and JPEG tables split across old-style JPEG tags.
+//! Supported compression: None, CCITT RLE, Group 3 and Group 4, LZW, PackBits, Deflate, LZMA, Zstandard, LERC, JPEG, JPEG 2000 and WebP.
+//! Not supported: Complex samples, LogLuv, ThunderScan and NeXT.
 //! Role: This file selects the layout of a page and owns top-level decoding.
 //
 #global namespace Tiff
@@ -193,14 +193,14 @@ private func colorChannels(photometric: u32)->u32 fail
 {
     switch photometric
     {
-    case PHOTO_WHITE_IS_ZERO, PHOTO_BLACK_IS_ZERO, PHOTO_PALETTE: return 1
-    case PHOTO_RGB, PHOTO_YCBCR, PHOTO_CIELAB, PHOTO_ICCLAB:      return 3
-    case PHOTO_CMYK:                                              return 4
-    default:                                                      fail UnsupportedFormatError{"unsupported photometric"}
+    case PHOTO_WHITE_IS_ZERO, PHOTO_BLACK_IS_ZERO, PHOTO_PALETTE, PHOTO_LOG_L: return 1
+    case PHOTO_RGB, PHOTO_YCBCR, PHOTO_CIELAB, PHOTO_ICCLAB, PHOTO_LOG_LUV:    return 3
+    case PHOTO_CMYK:                                                           return 4
+    default:                                                                   fail UnsupportedFormatError{"unsupported photometric"}
     }
 }
 
-private func parseChroma(file: FileLayout, directory: *const Directory)->ChromaLayout fail
+func parseChroma(file: FileLayout, directory: *const Directory)->ChromaLayout fail
 {
     var result: ChromaLayout
     result.horizontal = 2
@@ -272,6 +272,22 @@ private func checkCompression(reader: *const BlockReader) fail
             return
         }
 
+    case COMPRESSION_LERC:
+        let integers = samples.storage == .U8 or samples.storage == .U16 or samples.integers
+        let bytes    = samples.bits == 8 or samples.bits == 16 or samples.bits == 32
+        let floats   = samples.storage == .F32 and (samples.bits == 32 or samples.bits == 64)
+        if (integers ? bytes : floats) and samples.predictor == 1 and photometric != PHOTO_YCBCR
+        {
+            return
+        }
+
+    case COMPRESSION_THUNDERSCAN, COMPRESSION_NEXT:
+        let bits = reader.compression == COMPRESSION_NEXT ? 2_u32 : 4_u32
+        if samples.bits == bits and samples.samples == 1
+        {
+            return
+        }
+
     case COMPRESSION_WEBP:
         if byteSamples and photometric == PHOTO_RGB and not reader.planar
         {
@@ -293,6 +309,22 @@ private func checkCompression(reader: *const BlockReader) fail
     }
 
     fail UnsupportedFormatError{"TIFF compression does not support this sample layout"}
+}
+
+// Describes the floats that a LogL or LogLuv page decodes to. Its sample tags vary between writers.
+private func logSamples(reader: *const BlockReader, channels, samples, predictor: u32)->SampleLayout fail
+{
+    let packed = reader.compression == COMPRESSION_LOG_LUV and channels == 3
+    if (reader.compression != COMPRESSION_LOG_RLE and not packed) or
+       samples != channels or
+       predictor != 1 or
+       reader.planar
+    {
+        fail UnsupportedFormatError{"TIFF logarithmic samples need their own compression and one block per area"}
+    }
+
+    let photometric = channels == 1 ? cast(u32, PHOTO_BLACK_IS_ZERO) : PHOTO_RGB
+    return {.F32, 32, samples, channels, 1, photometric, not BIG_ENDIAN}
 }
 
 private func parsePage(file: FileLayout, directory: *const Directory, options: DecodeOptions)->Page fail
@@ -349,7 +381,8 @@ private func parsePage(file: FileLayout, directory: *const Directory, options: D
 
     let bits         = try readSampleField(file, directory, TAG_BITS_PER_SAMPLE, samples, 1)
     let sampleFormat = try readSampleField(file, directory, TAG_SAMPLE_FORMAT, samples, 1)
-    let storage      = try sampleStorage(bits, sampleFormat, photometric)
+    let logarithmic  = photometric == PHOTO_LOG_L or photometric == PHOTO_LOG_LUV
+    let storage      = logarithmic ? SampleStorage.F32 : try sampleStorage(bits, sampleFormat, photometric)
     let channels     = photometric == PHOTO_CMYK ? 3 : colors + cast(u32, hasAlpha)
     let reader       = ref result.reader
     with reader
@@ -364,7 +397,29 @@ private func parsePage(file: FileLayout, directory: *const Directory, options: D
                          integers: storage == .F32 and sampleFormat != 3, signed: sampleFormat == 2}
     }
 
-    try checkCompression(reader)
+    if logarithmic
+    {
+        reader.samples = try logSamples(reader, channels, samples, predictor)
+    }
+    else
+    {
+        try checkCompression(reader)
+    }
+
+    if reader.compression == COMPRESSION_LERC
+    {
+        // Blobs hold typed values instead of file bytes.
+        reader.samples.littleEndian = not BIG_ENDIAN
+        if let field = directory.lerc
+        {
+            let parameters = try file.readValues(field)
+            if parameters.count >= 2
+            {
+                reader.lercWrapping = cast(u32, Math.min(parameters.read(1), 255_u64))
+            }
+        }
+    }
+
     switch predictor
     {
     case 1:  break
@@ -486,13 +541,11 @@ private func parseBlocks(reader: *BlockReader, directory: *const Directory) fail
         // The byte count can cover only the headers, with the scan stored right after them.
         let offset = try directory.readScalar(reader.file, TAG_JPEG_OFFSET, 0)
         let bytes  = try reader.file.view(offset, 4)
-        if bytes[0] != 0xFF or bytes[1] != 0xD8
+        if bytes[0] == 0xFF and bytes[1] == 0xD8
         {
-            fail UnsupportedFormatError{"TIFF page uses separate old-style JPEG tables"}
+            reader.embedded = reader.file.bytes[offset until]
+            return
         }
-
-        reader.embedded = reader.file.bytes[offset until]
-        return
     }
 
     // Early tiled TIFFs carry both tile dimensions and the older strip offset tag pair.
@@ -522,7 +575,8 @@ private func parseBlocks(reader: *BlockReader, directory: *const Directory) fail
         let stream = try reader.file.view(reader.offsets.read(0), reader.counts.read(0))
         if reader.offsets.count != 1 or stream.count < 4 or stream[0] != 0xFF or stream[1] != 0xD8
         {
-            fail UnsupportedFormatError{"TIFF page uses separate old-style JPEG tables"}
+            let rowsPerStrip = try directory.readScalar(reader.file, TAG_ROWS_PER_STRIP, cast(u32, reader.height))
+            try reader.rebuildOldJpeg(directory, Math.clamp(rowsPerStrip, 1_u32, cast(u32, reader.height)))
         }
     }
 }

@@ -1800,6 +1800,10 @@ impl Renderer
         if .meshShadowError != Math.max(texels, 0)
         {
             .shadows.virtual.redrawDrawn()
+            for slot in .views where slot.state
+            {
+                slot.state.shadows.virtual.redrawDrawn()
+            }
         }
 
         .meshShadowError = Math.max(texels, 0)

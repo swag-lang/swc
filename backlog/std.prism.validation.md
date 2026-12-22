@@ -329,17 +329,3 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 - Next: run the Prism goldens on Windows in Release, inspect the captures against the Linux ones,
   which should differ by one channel value in a few pixels, and record those variants.
 - Done when: the CPU goldens pass on both hosts.
-
-### std.prism.validation.012 — Explain the llvmpipe crash of the probe trace
-
-- Evidence: on Mesa 25.2.8 llvmpipe, the tests tagged `integration.renderer.vulkan.proberesidency`
-  and `integration.renderer.vulkan.probeplacement` end with a segmentation fault inside a compiled
-  shader, which reads a buffer descriptor through a null pointer. Skipping the first `probe trace`
-  dispatch moves the fault to the next frame. The native vector width does not change it. Both
-  tests pass under GPU-assisted validation, which reports nothing, with the bindless tables kept
-  at their usual size: `createTables` otherwise leaves 6 samplers under the limits the layer lowers.
-- Unknown: whether llvmpipe follows the index of an inactive invocation, or the shader reads a
-  buffer index it never set and the instrumentation hides it.
-- Next: cut `probetrace.comp` down to the read that faults, then report it to Mesa or fix the
-  index. Run both tests on a hardware device.
-- Done when: both tests pass on llvmpipe, or the defect is reported and named here.

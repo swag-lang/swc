@@ -115,8 +115,8 @@ impl ModelView
         }
     }
 
-    // Loads the panorama `g_ModelMemory` kept. A sky that is gone leaves the built-in one, and
-    // the log says so once.
+    // Loads the panorama `g_ModelMemory` kept. A sky that is gone leaves the one the model
+    // opens with, and the log says so once.
     mtd restoreSky()
     {
         if g_ModelMemory.sky.isEmpty()
@@ -139,7 +139,7 @@ impl ModelView
     private mtd reportLostSky(path, reason: string)
     {
         let name = Path.fileName(path) orelse path
-        let runs: [1] Prism.DebugDraw.HudRun = [{Format.toString("% %, built-in sky instead", name, reason)}]
+        let runs: [1] Prism.DebugDraw.HudRun = [{Format.toString("% %, % sky instead", name, reason, .sceneSky.isValid() ? "model" : "built-in")}]
         .view?.postHudMessage({category: "Sky", runs: runs, icon: .Warning, dismissible: true}, Prism.DebugDraw.Hud.Forever)
         g_ModelMemory.sky.clear()
     }
@@ -191,7 +191,7 @@ impl ModelView
         let changed = not .skyPath.isEmpty() or not .settings.environmentBackground or .settings.solarSky
         if not .skyPath.isEmpty()
         {
-            var sky = try builtInSky()
+            var sky = .sceneSky.isValid() ? .sceneSky : try builtInSky()
             .view!.setEnvironment(#move sky)
             .skyPath.clear()
         }
@@ -222,24 +222,30 @@ impl ModelView
         }
     }
 
+    // Reports whether the sky in use holds absolute radiance: one chosen, or the one of the model.
+    mtd const hasOwnSky()->bool => not .skyPath.isEmpty() or .sceneSky.isValid()
+
+    // Returns the name of the sky a model opens with: its own, or the built-in one.
+    private mtd const defaultSkyName()->string => .sceneSky.isValid() ? texts().ui_ModelSky : texts().ui_BuiltInSky
+
     // Returns the name of the sky that lights the model, or of the one on its way.
     mtd skyName()->String
     {
         let path = .skyLoad.started and not .skyLoadDiscard ? .skyLoad.fileName : .skyPath
         if path.isEmpty()
         {
-            return String.from(texts().ui_BuiltInSky)
+            return String.from(.defaultSkyName())
         }
 
         return String.from(Path.fileName(path) orelse path)
     }
 
-    // Fills the page of the skies: the built-in one, the recent ones, then a file to choose.
+    // Fills the page of the skies: the one the model opened with, the recent ones, then a file to choose.
     mtd describeSkyOptions(page: *OptionSheet.Page)
     {
         let strings = texts()
         let reset   = .sendComputeCommandStateEvent(ModelCommands.ResetSky)
-        page.addChoice(strings.ui_BuiltInSky,
+        page.addChoice(.defaultSkyName(),
                        .settings.environmentBackground and
                        not .settings.solarSky and
                        .skyPath.isEmpty() and

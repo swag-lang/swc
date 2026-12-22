@@ -122,13 +122,12 @@ public:
     };
 #endif
 
-    uint32_t      numWorkers() const noexcept { return configuredWorkerCount_; }
-    uint32_t      randSeed() const noexcept { return randSeed_; }
-    static size_t threadIndex() noexcept { return threadIndex_; }
-    bool          isSingleThreaded() const noexcept { return singleThreaded_; }
+    uint32_t numWorkers() const noexcept { return configuredWorkerCount_; }
+    uint32_t randSeed() const noexcept { return randSeed_; }
+    bool     isSingleThreaded() const noexcept { return singleThreaded_; }
 
     // A private storage slot for this pool's worker or setup thread. External
-    // callers have no slot, even though the legacy TLS threadIndex defaults to zero.
+    // callers have no slot, even though ThreadIndex reads zero there.
     std::optional<size_t> currentThreadIndex() const noexcept;
 
 private:
@@ -159,7 +158,6 @@ private:
     const CommandLine*                    cmdLine_               = nullptr;
     uint32_t                              randSeed_              = 0;
     uint32_t                              configuredWorkerCount_ = 0;
-    static thread_local size_t            threadIndex_;
     static thread_local const JobManager* threadManager_;
     std::thread::id                       setupThreadId_;
 

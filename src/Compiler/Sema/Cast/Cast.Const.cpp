@@ -111,27 +111,9 @@ bool Cast::foldConstantBitCast(Sema& sema, CastRequest& castRequest, TypeRef dst
     const TaskContext& ctx = sema.ctx();
 
     // Resolve unsized literals before reinterpreting their bits.
-    if (dstType.isInt())
+    if (dstType.isInt() || dstType.isFloat())
     {
-        TypeInfo::Sign hintSign = dstType.payloadIntSign();
-        if (srcType.isIntUnsized() && srcType.payloadIntSign() == TypeInfo::Sign::Unknown)
-        {
-            const ConstantValue& unsizedValue = sema.cstMgr().get(castRequest.constantFoldingSrc());
-            hintSign                          = unsizedValue.getIntLike().isNegative() ? TypeInfo::Sign::Signed : TypeInfo::Sign::Unsigned;
-        }
-
-        ConstantRef newCstRef;
-        if (!concretizeConstant(sema, newCstRef, castRequest.constantFoldingSrc(), hintSign))
-        {
-            castRequest.fail(DiagnosticId::sema_err_literal_too_big, sema.cstMgr().get(castRequest.constantFoldingSrc()).typeRef(), TypeRef::invalid());
-            return false;
-        }
-
-        castRequest.setConstantFoldingSrc(newCstRef);
-    }
-    else if (dstType.isFloat())
-    {
-        auto hintSign = TypeInfo::Sign::Signed;
+        TypeInfo::Sign hintSign = dstType.isInt() ? dstType.payloadIntSign() : TypeInfo::Sign::Signed;
         if (srcType.isIntUnsized() && srcType.payloadIntSign() == TypeInfo::Sign::Unknown)
         {
             const ConstantValue& unsizedValue = sema.cstMgr().get(castRequest.constantFoldingSrc());

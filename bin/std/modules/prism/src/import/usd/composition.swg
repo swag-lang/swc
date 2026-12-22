@@ -2,6 +2,9 @@
 
 using Core
 
+// Steps that the value clips of a stage can take: each clip of each prim, and each sample.
+private const MaxClipWork = 1_u64 << 28
+
 // Prims composed between two checks for cancellation.
 private const CancellationPrims = 256_u64
 
@@ -62,9 +65,10 @@ func compose(root: Layer, source: IAssetSource, limits: ReadLimits = {})->Compos
         layers.report("layer \"%\": %", root.identifier, deref message)
     }
 
-    for ref field in root.metadata
+    // The composed prims are already where relocates move them.
+    for ref field in root.metadata where field.name != "layerRelocates"
     {
-        composer.stage.metadata.add(Field{field.name, try composer.resolveValue(field.value, Opinion{})})
+        composer.stage.metadata.add(Field{field.name, try composer.resolveValue(field.value, Opinion{variables: layers.stacks[stack].variables})})
     }
 
     let index = composer.indexer.rootIndex(stack)
@@ -101,11 +105,14 @@ func compose(root: Layer, source: IAssetSource, limits: ReadLimits = {})->Compos
 // The specification of a prim in one layer, seen from the stage.
 private struct Opinion
 {
-    layer:    u32     // Index in `LayerSet`.
-    prim:     u32
-    rootMap:  u32     // Index in `Indexer.maps`.
-    offset:   LayerOffset
-    isDirect: bool     // Whether it comes from a class that the prim itself inherits, and not a prim around it.
+    layer:      u32     // Index in `LayerSet`.
+    prim:       u32
+    rootMap:    u32     // Index in `Indexer.maps`.
+    variables:  u32     // Index in `LayerSet.variableSets`.
+    offset:     LayerOffset
+    order:      u32      // Place of its site among those of the prim, in the order of strength.
+    stackLayer: u32      // Index in the layers of the site.
+    isDirect:   bool     // Whether it comes from a class that the prim itself inherits, and not a prim around it.
 }
 
 // Every specification of one property, chained from the strongest to the weakest.
@@ -133,6 +140,9 @@ private struct Composer
     prototypes:    HashTable!{String, u32}     // First instance of each content.
     propertyCount: u64
     valueBytes:    u64
+    clipSets:      Array!{ClipSet}       // Value clips of the prims around the current one.
+    primClips:     Array!{PrimClips}     // What they give the current prim, strongest first.
+    clipWork:      u64
     readsLook:     bool     // Whether only the properties that choose materials matter.
 }
 
@@ -144,9 +154,14 @@ private impl Composer
     mtd const opinionsOf(index: *const PrimIndex)->Array!{Opinion}
     {
         var result: #returntype
-        for position in index.contributors()
+        for position, order in index.strengthOrder()
         {
-            let node  = ref index.nodes[position]
+            let node = ref index.nodes[position]
+            if node.specs.isEmpty()
+            {
+                continue
+            }
+
             let stack = ref .layers.stacks[node.stack]
             var class = position
             while class != NoIndexNode and index.nodes[class].kind != .Inherit
@@ -161,7 +176,10 @@ private impl Composer
                 result.add(Opinion{layer: source.layer,
                                    prim: spec.prim,
                                    rootMap: node.rootMap,
+                                   variables: stack.variables,
                                    offset: composeOffsets(node.offset, source.offset),
+                                   order: cast(u32, order),
+                                   stackLayer: spec.stackLayer,
                                    isDirect: isDirect})
             }
         }
@@ -180,7 +198,22 @@ private impl Composer
         // The weakest site gives the first children.
         var names: Array!{String}
         var seen:  HashSet!{String}
-        let order = index.contributors()
+        let order = index.strengthOrder()
+
+        // The moves around a site that nothing contributes to any more have no effect.
+        var isLive: Array!{bool}
+        isLive.resize(index.nodes.count)
+        for step in index.nodes.count
+        {
+            let position = index.nodes.count - 1 - step
+            let node     = ref index.nodes[position]
+            isLive[position] = isLive[position] or node.below == 0 or not node.specs.isEmpty()
+            if isLive[position] and position != 0
+            {
+                isLive[node.parent] = true
+            }
+        }
+
         for step in order.count
         {
             let position = order[order.count - 1 - step]
@@ -188,6 +221,13 @@ private impl Composer
             if not index.isShared.isEmpty() and not index.isShared[position]
             {
                 continue
+            }
+
+            let isMoving = isLive[position] and not node.isVariant
+            if isMoving
+            {
+                .moveChildren(deref node, ref names, ref seen)
+                .addMovedChildren(deref node, ref names, ref seen)
             }
 
             for reverse in node.specs.count
@@ -208,11 +248,79 @@ private impl Composer
             }
         }
 
-        for ref name in names
+        for ref name in names where not name.isEmpty()
         {
             var child = .indexer.descend(index, deref name)
             try .indexer.evaluate(ref child)
             try .composePrim(ref child, deref name, parent, depth + 1)
+        }
+    }
+
+    // Renames and removes the children that the layer stack of a site moves. A name that is
+    // removed is emptied, and stays in `seen` so that no stronger opinion brings it back.
+    mtd moveChildren(node: IndexNode, names: *Array!{String}, seen: *HashSet!{String})
+    {
+        let relocates = ref .layers.stacks[node.stack].relocates
+        let sources   = relocates.isEmpty() ? null : relocates.bySourceParent.tryFind(node.path)
+        if not sources
+        {
+            return
+        }
+
+        var places: HashTable!{String, u64}
+        for ref name, index in names
+        {
+            places.add(deref name, index, updateValue: false)
+        }
+
+        for pairIndex in sources.value
+        {
+            let pair   = ref relocates.pairs[pairIndex]
+            let name   = pathName(pair.source)
+            let place  = places.getOrDefault(name, Swag.U64.Max)
+            let target = pathName(pair.target)
+            if not .layers.childSpecs(node.stack, node.specs.toSlice(), name).isEmpty()
+            {
+                .layers.report("the opinions at <%> are ignored, since it is relocated to <%>", pair.source, pair.target)
+            }
+
+            seen.add(name)
+            if place == Swag.U64.Max
+            {
+                continue
+            }
+
+            // A prim renamed in place keeps its rank.
+            names[place].clear()
+            if parentPath(pair.target) == node.path and
+               not pair.target.isEmpty() and
+               not seen.contains(target)
+            {
+                seen.add(target)
+                names[place] = target
+            }
+        }
+    }
+
+    // Adds the children that the layer stack of a site brings from under other prims, before its own ones.
+    mtd addMovedChildren(node: IndexNode, names: *Array!{String}, seen: *HashSet!{String})
+    {
+        let relocates = ref .layers.stacks[node.stack].relocates
+        let targets   = relocates.isEmpty() ? null : relocates.byTargetParent.tryFind(node.path)
+        if not targets
+        {
+            return
+        }
+
+        for pairIndex in targets.value
+        {
+            let pair = ref relocates.pairs[pairIndex]
+            let name = pathName(pair.target)
+            if parentPath(pair.source) != node.path and not seen.contains(name)
+            {
+                seen.add(name)
+                names.add(name)
+            }
         }
     }
 
@@ -258,7 +366,7 @@ private impl Composer
     }
 
     // Composes the prim that `index` describes, and everything below, as a child of `parent`.
-    mtd composePrim(index: *const PrimIndex, name: string, parent, depth: u32) fail
+    mtd composePrim(index: *PrimIndex, name: string, parent, depth: u32) fail
     {
         let opinions = .opinionsOf(index)
         if not .isDefined(opinions.toSlice()) or not .isActive(opinions.toSlice())
@@ -282,10 +390,14 @@ private impl Composer
             typeName = .primOf(deref opinion).typeName
         }
 
-        let position = .stage.addPrim(parent, name, typeName)
+        let position   = .stage.addPrim(parent, name, typeName)
+        let outerClips = .clipSets.count
+        defer .clipSets.resize(outerClips)
         if not .readsLook
         {
             try .composeFields(opinions.toSlice(), position)
+            try .openClips(index, opinions.toSlice())
+            try .findPrimClips(index, opinions.toSlice())
         }
 
         try .composeProperties(opinions.toSlice(), position)
@@ -299,7 +411,13 @@ private impl Composer
                 return
             }
 
+            // As in OpenUSD, the clips of an instance do not reach the prims it shares.
             .prototypes.add(key, position)
+            var hidden: Array!{ClipSet} = #move .clipSets
+            .clipSets.clear()
+            try .composeChildren(index, position, depth)
+            .clipSets = #move hidden
+            return
         }
 
         try .composeChildren(index, position, depth)
@@ -362,7 +480,7 @@ private impl Composer
             }
         }
 
-        for ref field in source
+        for ref field in source where field.name != "clips" and field.name != "clipSets"
         {
             let known = positions.tryFind(field.name)
             if not known
@@ -390,10 +508,9 @@ private impl Composer
         switch value.type
         {
         case .AssetPath:
-            let anchor = .layers.layer(opinion.layer).identifier
             for ref path in result.strings
             {
-                deref path = anchorAsset(anchor, deref path)
+                deref path = .layers.assetPath((deref path).toString(), opinion.variables, opinion.layer)
             }
 
         case .TimeCode:
@@ -483,6 +600,7 @@ private impl Composer
         var result: #returntype
         var chain:  Array!{u64}
         var isTimed  = false     // Whether the samples are found, or hidden by a default.
+        var hasClips = false
         var hasEdits = false
         var link     = first
         while link != Swag.U64.Max
@@ -510,6 +628,12 @@ private impl Composer
                 result.typeName = source.typeName
             }
 
+            if not isTimed
+            {
+                hasClips = try .readClips(ref result, links[position].opinion)
+                isTimed  = hasClips
+            }
+
             // The weakest opinion defines the property, and the stronger ones only edit its value.
             result.custom  = result.custom or source.custom
             result.uniform = source.uniform
@@ -533,7 +657,16 @@ private impl Composer
             }
         }
 
-        if hasEdits
+        if not isTimed
+        {
+            hasClips = try .readClips(ref result, Swag.U64.Max)
+        }
+
+        if hasEdits and hasClips
+        {
+            .layers.report("the array edits of the USD attribute \"%\" do not apply to its value clips", result.name)
+        }
+        else if hasEdits
         {
             try .composeArrayEdits(ref result, opinions, links, chain.toSlice())
         }
@@ -554,6 +687,296 @@ private impl Composer
 
         result.targets.explicit = #move composed
         return result
+    }
+
+    // Adds the value clips that the opinions of a prim describe to `clipSets`, strongest last.
+    mtd openClips(index: *PrimIndex, opinions: [..] const Opinion) fail
+    {
+        var hasClips = false
+        for ref opinion in opinions where .primOf(deref opinion).field("clips") != null
+        {
+            hasClips = true
+            break
+        }
+
+        if not hasClips
+        {
+            return
+        }
+
+        // The layers of a site order its sets, from the weakest: a layer adds its own ones, then its
+        // `clipSets` moves or removes some. The lists follow the opinions, and only the one of the
+        // strongest layer of each site is complete.
+        var lists:  Array!{Array!{String}}
+        var listed: Array!{String}
+        lists.resize(opinions.count)
+        for rank in reversed(opinions.count)
+        {
+            if rank + 1 == opinions.count or opinions[rank + 1].order != opinions[rank].order
+            {
+                listed.clear()
+            }
+
+            .listClipSets(.primOf(opinions[rank]), ref listed)
+            lists[rank] = listed
+        }
+
+        // A set that a site removes says nothing there.
+        var infos: HashTable!{String, ClipInfo}
+        var names: Array!{String}
+        var first = 0_u64
+        for ref opinion, rank in opinions
+        {
+            first = opinions[first].order == opinion.order ? first : rank
+            let field = .primOf(deref opinion).field("clips")
+            if not field or field.type != .Dictionary
+            {
+                continue
+            }
+
+            for ref set in field.entries where set.value.type == .Dictionary and lists[first].contains(set.name)
+            {
+                if not infos.contains(set.name)
+                {
+                    infos.add(set.name, {})
+                    names.add(set.name)
+                }
+
+                let info = unwrap infos.tryFind(set.name)
+                for ref entry in set.value.entries where not info.value.fields.contains(entry.name)
+                {
+                    let value = try .resolveValue(entry.value, deref opinion, entry.typeName)
+                    info.value.fields.add(entry.name, ClipField{value, cast(u32, rank)})
+                }
+            }
+        }
+
+        // The sets of a prim are stronger than those of the prims around it, which come first.
+        for rank in reversed(opinions.count) where rank == 0 or opinions[rank - 1].order != opinions[rank].order
+        {
+            for place in reversed(lists[rank].count)
+            {
+                try .openClipSet(index, opinions, lists[rank][place], ref infos, opinions[rank].order)
+            }
+        }
+
+        for ref name in names
+        {
+            let info = unwrap infos.tryFind(deref name)
+            if not info.value.fields.contains("assetPaths") and not info.value.fields.contains("templateAssetPath")
+            {
+                .layers.report("USD value clips \"%\" of <%>: they name no file", deref name, index.nodes[0].path)
+            }
+        }
+    }
+
+    // Adds the names of the clip sets of one layer to those of the weaker layers of its site.
+    mtd listClipSets(prim: *const Prim, names: *Array!{String})
+    {
+        var found: Array!{String}
+        let clips = prim.field("clips")
+        if clips and clips.type == .Dictionary
+        {
+            for ref set in clips.entries where not names.contains(set.name)
+            {
+                found.add(set.name)
+            }
+        }
+
+        found.sort()
+        names.add(found.toSlice())
+        let field = prim.field("clipSets")
+        if not field
+        {
+            return
+        }
+
+        var edit: ListOp!{String}
+        for ref entry in field.entries
+        {
+            switch entry.name.toString()
+            {
+            case "explicit":
+                edit.isExplicit = true
+                edit.explicit   = entry.value.strings
+
+            case "add":
+                edit.added = entry.value.strings
+
+            case "prepend":
+                edit.prepended = entry.value.strings
+
+            case "append":
+                edit.appended = entry.value.strings
+
+            case "delete":
+                edit.deleted = entry.value.strings
+
+            case "reorder":
+                edit.ordered = entry.value.strings
+
+            default:
+                break
+            }
+        }
+
+        applyListOp(names, edit)
+    }
+
+    // Opens the clip set `name` when the site `order` of the prim is the one that names its clips.
+    mtd openClipSet(index: *PrimIndex, opinions: [..] const Opinion, name: string, infos: *HashTable!{String, ClipInfo}, order: u32) fail
+    {
+        let info = infos.tryFind(name)
+        if not info
+        {
+            return
+        }
+
+        // The opinion that names the clips tells their strength, and moves their times.
+        let assets = info.value.fields.tryFind("assetPaths") orelse info.value.fields.tryFind("templateAssetPath")
+        if not assets or opinions[assets.value.rank].order != order
+        {
+            return
+        }
+
+        let opinion = opinions[assets.value.rank]
+        let node    = ref index.nodes[index.strengthOrder()[order]]
+        var set     = ClipSet{stack: node.stack,
+                              path: node.path,
+                              stackLayer: opinion.stackLayer,
+                              variables: opinion.variables,
+                              offset: opinion.offset}
+        catch set.open(.layers, info.value, opinion.layer) as error
+        {
+            if error is Errors.OverflowError
+            {
+                fail limitError("%", Errors.message(error))
+            }
+
+            try checkImportCancellation("USD")
+            .layers.report("USD value clips \"%\" of <%>: %", name, index.nodes[0].path, Errors.message(error))
+            return
+        }
+
+        try .chargeClips(set.layers.count)
+        node.hasClips = true
+        .clipSets.add(#move set)
+    }
+
+    // Finds what the value clips around the prim that `index` describes give it.
+    mtd findPrimClips(index: *const PrimIndex, opinions: [..] const Opinion) fail
+    {
+        .primClips.clear()
+        if .clipSets.isEmpty()
+        {
+            return
+        }
+
+        let order = index.strengthOrder()
+        for step in .clipSets.count
+        {
+            let set  = ref .clipSets[.clipSets.count - 1 - step]
+            var below: string
+            var site = Swag.U64.Max
+            for position, rank in order
+            {
+                let node = ref index.nodes[position]
+                if node.stack == set.stack and
+                   Utf8.startsWith(node.path, set.path) and
+                   (node.path.count == set.path.count or node.path[set.path.count] == '/')
+                {
+                    site  = rank
+                    below = node.path[set.path.count until node.path.count]
+                    break
+                }
+            }
+
+            if site == Swag.U64.Max
+            {
+                continue
+            }
+
+            var clips = PrimClips{set: .clipSets.count - 1 - step, site: site, manifest: NoPrim}
+            while clips.place < opinions.count and
+                  (opinions[clips.place].order < site or
+                   (opinions[clips.place].order == site and opinions[clips.place].stackLayer <= set.stackLayer))
+            {
+                clips.place += 1
+            }
+
+            let find = func|me, set, below|(layer: u32)->u32
+            {
+                let prim = layer == NoLayer ? NoPrim : me.layers.primAt(layer, 0, set.primPath)
+                return prim == NoPrim ? NoPrim : me.layers.primAt(layer, prim, below)
+            }
+
+            try .chargeClips(set.layers.count)
+            for layer in set.layers
+            {
+                clips.prims.add(find(layer))
+            }
+
+            clips.manifest = find(set.manifest)
+
+            // Of two sets in one layer, the one of the nearest prim is stronger.
+            var place = 0_u64
+            while place < .primClips.count and
+                  (.primClips[place].site < site or
+                   (.primClips[place].site == site and .clipSets[.primClips[place].set].stackLayer <= set.stackLayer))
+            {
+                place += 1
+            }
+
+            .primClips.insertAt(place, #move clips)
+        }
+    }
+
+    // Counts the work of the value clips against the limit.
+    mtd chargeClips(work: u64) fail
+    {
+        .clipWork += work
+        if .clipWork > MaxClipWork
+        {
+            fail limitError("USD stage has too many value clips")
+        }
+    }
+
+    // Takes the samples of an attribute from the strongest value clips that give it, among those
+    // that are stronger than the opinion `rank` of the prim. Returns whether there are some.
+    mtd readClips(result: *Property, rank: u64)->bool fail
+    {
+        if result.isRelationship
+        {
+            return false
+        }
+
+        for ref clips in .primClips where clips.place <= rank
+        {
+            let set = ref .clipSets[clips.set]
+            try .chargeClips(set.layers.count + set.knots.count)
+            let times = set.timesOf(.layers, deref clips, result.name)
+            if times.isEmpty()
+            {
+                continue
+            }
+
+            try .chargeClips(times.count)
+            .valueBytes += times.count * #sizeof(Value)
+            for step in times.count
+            {
+                // A negative scale plays the samples backwards.
+                let time  = times[set.offset.scale < 0 ? times.count - 1 - step : step]
+                var layer = 0_u32
+                let value = set.valueAt(.layers, deref clips, result.name, time, ref layer)
+                let from  = Opinion{layer: layer, variables: set.variables}
+                result.samples.times.add(time * set.offset.scale + set.offset.offset)
+                result.samples.values.add(try .resolveValue(value, from, result.typeName))
+            }
+
+            return true
+        }
+
+        return false
     }
 
     // Composes the value and the samples of an attribute that some opinions edit instead of

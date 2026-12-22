@@ -31,6 +31,7 @@ ui_SearchPlaceholder Filtrer les entrées de l'archive
 ui_Unpacked           Décompressé
 ui_ColPackedBytes     Compressé (o)
 ui_ColRawBytes        Décompressé (o)
+ui_ColPlainBytes      Taille (o)
 ui_ColMethod          Méthode
 ui_Permissions        Permissions
 ui_NotRecorded        Non renseigné

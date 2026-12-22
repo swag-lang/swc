@@ -173,13 +173,13 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
     Swag.require(picture.pixelColor(0, 1).r == 0 and picture.pixelColor(1, 0).r == 255)
 
     var low, high: f32
-    Swag.require(Fits.readDisplayRange(picture.metadata.toSlice(), ref low, ref high))
+    Swag.require(readDisplayRange(picture.metadata.toSlice(), ref low, ref high))
     Swag.require(low == 100 and high == 400)
     var found = false
     for ref row in view.information.rows
     {
         Swag.require(row.name != "DisplayRange")
-        if row.name == mediaInfoStrings().fitsDisplayRange
+        if row.name == mediaInfoStrings().displayRange
         {
             Swag.require(row.value == Format.toString("% – %", low, high))
             found = true

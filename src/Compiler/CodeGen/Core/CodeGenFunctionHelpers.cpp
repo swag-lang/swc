@@ -21,6 +21,7 @@
 #include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
+#include "Compiler/Sema/Helpers/SemaInline.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
@@ -28,6 +29,7 @@
 #include "Main/Command/CommandLine.h"
 #include "Main/CompilerInstance.h"
 #include "Support/Core/DataSegment.h"
+#include "Support/Math/Helpers.h"
 #include "Support/Report/Assert.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -1722,6 +1724,65 @@ void CodeGenFunctionHelpers::emitPersistCompilerRunValue(CodeGen& codeGen, TypeR
 
     const ABICall::PreparedCall preparedCall = ABICall::prepareArgs(builder, callConvKind, preparedArgs.span());
     ABICall::callReg(builder, callConvKind, targetReg, preparedCall);
+}
+
+bool CodeGenFunctionHelpers::tryGetSizedTypeLayout(uint32_t& outSize, uint32_t& outAlignment, CodeGen& codeGen, const TypeInfo& typeInfo)
+{
+    const uint64_t rawSize = typeInfo.sizeOf(codeGen.ctx());
+    if (!rawSize)
+        return false;
+
+    SWC_ASSERT(rawSize <= std::numeric_limits<uint32_t>::max());
+    outSize      = static_cast<uint32_t>(rawSize);
+    outAlignment = typeInfo.alignOf(codeGen.ctx());
+    if (!outAlignment)
+        outAlignment = 1;
+
+    return true;
+}
+
+void CodeGenFunctionHelpers::assignLocalStackSlot(SymbolVariable& symVar, uint64_t& frameSize, uint32_t size, uint32_t alignment)
+{
+    SWC_ASSERT(size != 0);
+    SWC_ASSERT(alignment != 0);
+    frameSize = Math::alignUpU64(frameSize, alignment);
+    SWC_ASSERT(frameSize <= std::numeric_limits<uint32_t>::max());
+    symVar.setOffset(static_cast<uint32_t>(frameSize));
+    symVar.setCodeGenLocalSize(size);
+    symVar.addExtraFlag(SymbolVariableFlagsE::CodeGenLocalStack);
+    frameSize += size;
+}
+
+void CodeGenFunctionHelpers::assignLocalStackSlots(CodeGen& codeGen, uint64_t& frameSize, uint32_t& frameAlignment)
+{
+    for (SymbolVariable* symVar : codeGen.function().localVariables())
+    {
+        SWC_ASSERT(symVar != nullptr);
+        const TypeRef typeRef = symVar->typeRef();
+        SWC_ASSERT(typeRef.isValid());
+
+        if (usesCallerReturnStorage(codeGen, *symVar))
+        {
+            symVar->setOffset(0);
+            symVar->setCodeGenLocalSize(0);
+            continue;
+        }
+
+        const TypeInfo& typeInfo  = codeGen.typeMgr().get(typeRef);
+        uint32_t        size      = 0;
+        uint32_t        alignment = 0;
+        if (!tryGetSizedTypeLayout(size, alignment, codeGen, typeInfo))
+        {
+            symVar->setOffset(0);
+            symVar->setCodeGenLocalSize(0);
+            continue;
+        }
+
+        // Recompute local offsets from the finalized runtime sizes. Sema-time offsets can become stale
+        // when expression-backed locals (notably closures) expand to larger runtime payloads later on.
+        assignLocalStackSlot(*symVar, frameSize, size, alignment);
+        frameAlignment = std::max(frameAlignment, alignment);
+    }
 }
 
 SWC_END_NAMESPACE();

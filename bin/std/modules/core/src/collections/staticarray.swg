@@ -24,6 +24,9 @@ impl StaticArray
     // Drops the initialized elements without traversing unused capacity.
     mtd opDrop() { .clear() }
 
+    // Returns whether both arrays hold equal elements in the same order. Unused storage does not count.
+    mtd const opEquals(other: StaticArray)->bool => Slice.equals(.toSlice(), other.toSlice())
+
     // Returns a constant pointer to the first element.
     #[Inline]
     mtd opData()->*const T => ref .buffer[0]

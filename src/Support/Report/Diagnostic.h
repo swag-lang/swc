@@ -23,8 +23,7 @@ struct DiagnosticEdit
 class Diagnostic
 {
 public:
-    using Argument  = DiagnosticArgument;
-    using Arguments = DiagnosticArguments;
+    using Argument = DiagnosticArgument;
 
     constexpr static std::string_view ARG_PATH                 = "{path}";
     constexpr static std::string_view ARG_ARG                  = "{arg}";
@@ -33,7 +32,6 @@ public:
     constexpr static std::string_view ARG_VALUES               = "{values}";
     constexpr static std::string_view ARG_LONG                 = "{long}";
     constexpr static std::string_view ARG_SHORT                = "{short}";
-    constexpr static std::string_view ARG_BEFORE               = "{before}";
     constexpr static std::string_view ARG_BECAUSE              = "{because}";
     constexpr static std::string_view ARG_TOK                  = "{tok}";
     constexpr static std::string_view ARG_PARAM                = "{param}";
@@ -49,7 +47,6 @@ public:
     constexpr static std::string_view ARG_NEXT_TOK_FAM         = "{next-tok-fam}";
     constexpr static std::string_view ARG_NEXT_A_TOK_FAM       = "{next-a-tok-fam}";
     constexpr static std::string_view ARG_TYPE                 = "{type}";
-    constexpr static std::string_view ARG_TYPE_FAM             = "{type-fam}";
     constexpr static std::string_view ARG_A_TYPE_FAM           = "{a-type-fam}";
     constexpr static std::string_view ARG_REQUESTED_TYPE       = "{requested-type}";
     constexpr static std::string_view ARG_REQUESTED_TYPE_FAM   = "{requested-type-fam}";
@@ -74,7 +71,6 @@ public:
     constexpr static std::string_view ARG_SPEC_OP              = "{spec-op}";
     constexpr static std::string_view ARG_SPEC_OP_SIGNATURE    = "{spec-op-signature}";
     constexpr static std::string_view ARG_TARGET               = "{target}";
-    constexpr static std::string_view ARG_TOOL                 = "{tool}";
 
     Diagnostic() = default;
     explicit Diagnostic(FileRef file);

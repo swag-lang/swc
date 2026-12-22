@@ -1700,7 +1700,6 @@ namespace
         // start from its lexical scope or local declarations can miss themselves.
         frame.setLookupScope(nullptr);
         frame.setUpLookupScope(nullptr);
-        frame.setIgnoreRuntimeAccess(false);
         frame.setCurrentErrorContext(AstNodeRef::invalid(), SemaFrame::ErrorContextMode::None);
 
         if (SymbolVariable* receiver = resolveBodyBindingReceiver(sema, sym))

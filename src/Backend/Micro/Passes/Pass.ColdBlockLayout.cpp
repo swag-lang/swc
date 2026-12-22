@@ -4,6 +4,7 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroInstrInfo.h"
 #include "Backend/Micro/MicroLabelHelpers.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroStorage.h"
@@ -297,10 +298,9 @@ Result MicroColdBlockLayoutPass::run(MicroPassContext& context)
 
         if (block.skipped)
         {
-            const uint64_t    coldId = context.builder->createLabel().get();
-            MicroInstrOperand labelOps[1];
-            labelOps[0].valueU64 = coldId;
-            firstRef             = storage.insertDerivedBefore(operands, block.firstRef, MicroInstrOpcode::Label, labelOps);
+            const uint64_t coldId   = context.builder->createLabel().get();
+            const auto     labelOps = MicroOperands::value(coldId);
+            firstRef                = storage.insertDerivedBefore(operands, block.firstRef, MicroInstrOpcode::Label, labelOps);
 
             MicroInstrOperand* guardOps = storage.ptr(block.guardRef)->ops(operands);
             MicroCond          inverted = MicroCond::Unconditional;
@@ -311,11 +311,8 @@ Result MicroColdBlockLayoutPass::run(MicroPassContext& context)
 
         if (block.joinRef.isValid())
         {
-            MicroInstrOperand jumpOps[3] = {};
-            jumpOps[0].cpuCond           = MicroCond::Unconditional;
-            jumpOps[1].opBits            = MicroOpBits::B32;
-            jumpOps[2].valueU64          = block.joinId;
-            lastRef                      = storage.insertDerivedBefore(operands, block.joinRef, MicroInstrOpcode::JumpCond, jumpOps);
+            const auto jumpOps = MicroOperands::jump(MicroCond::Unconditional, MicroOpBits::B32, block.joinId);
+            lastRef            = storage.insertDerivedBefore(operands, block.joinRef, MicroInstrOpcode::JumpCond, jumpOps);
         }
 
         storage.moveRangeToEnd(firstRef, lastRef);

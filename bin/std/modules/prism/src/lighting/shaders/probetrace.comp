@@ -8,6 +8,8 @@
 // rays only, so that they wake up when the scene changes around them.
 
 // The probe rays and the shadow rays they launch share the scene's traced geometry.
+#extension GL_EXT_control_flow_attributes : enable
+
 layout(local_size_x = 32, local_size_y = 1) in;
 
 // Each shadow ray walks the BVH once. An opaque hit blocks all channels. Otherwise the
@@ -231,38 +233,10 @@ void storeSheetRadiance(vec3 position, vec3 normal, uint instance, vec3 light)
 }
 #endif
 
-void main()
+// Traces ray `ray` of `probe` and stores what it brings back at `base`.
+void traceProbeRay(uint probe, ivec3 grid, vec3 origin, uint ray, uvec4 rays, uint base, bool placing, bool directMesh, bool sampleLights)
 {
-    uvec4 rays   = probeRays();
-    uvec2 listed = probeListed();
-    bool  fixedOnly = probePushTarget != 0u;
-    uint  ray    = gl_GlobalInvocationID.x;
-    uint  slot   = gl_GlobalInvocationID.y + (fixedOnly ? listed.x : 0u);
-    if (ray >= (fixedOnly ? rays.y : rays.x) || slot >= listed.x + listed.y)
-        return;
-
-    uint  probe = probeOfSlot(slot);
-    ivec3 grid  = probeGridOf(probe);
-    bool fixedRay  = ray < rays.y;
-    vec3     origin    = probePosition(probe, grid);
-    bool placing = fixedRay && !probePlacementCurrent(probe, grid);
-#ifndef PROBE_DIFFUSE_ONLY
-    bool directMesh = probeVolumeTexel(16u).z != 0u && traceFrame.counts.x != 0u;
-    bool sampleLights = !fixedOnly && !directMesh && traceFrame.counts.x != 0u;
-#endif
-    uint base = (probeRayBase(slot) + ray) * 2u;
-    if (fixedRay)
-    {
-        uvec4 sampleData = uvec4(0u);
-#ifndef PROBE_DIFFUSE_ONLY
-        if (sampleLights)
-            sampleData = probeSampleEmitter(origin, probe, ray, rays);
-#endif
-        prismBuffer(probeBuffers, probePushRays).texels[base + 1u] = sampleData;
-        if (!placing && probePushCache == 0u)
-            return;
-    }
-
+    bool fixedRay = ray < rays.y;
     vec3     direction = probeRayDirection(probe, ray);
     // A trace starting exactly on a wall skips the wall at t=0. Extend the placement ray
     // behind its origin so it also finds an intersection at the probe itself.
@@ -405,4 +379,42 @@ void main()
     // also tells the irradiance pass to ignore the normal as a light sample.
     if (!fixedRay || (placing && result.w == 0.0))
         prismBuffer(probeBuffers, probePushRays).texels[base + 1u] = floatBitsToUint(vec4(offset, emission));
+}
+
+void main()
+{
+    uvec4 rays   = probeRays();
+    uvec2 listed = probeListed();
+    bool  fixedOnly = probePushTarget != 0u;
+    uint  ray    = gl_GlobalInvocationID.x;
+    uint  slot   = gl_GlobalInvocationID.y + (fixedOnly ? listed.x : 0u);
+    if (ray >= (fixedOnly ? rays.y : rays.x) || slot >= listed.x + listed.y)
+        return;
+
+    uint  probe = probeOfSlot(slot);
+    ivec3 grid  = probeGridOf(probe);
+    bool fixedRay  = ray < rays.y;
+    vec3     origin    = probePosition(probe, grid);
+    bool placing = fixedRay && !probePlacementCurrent(probe, grid);
+    bool directMesh = false;
+    bool sampleLights = false;
+#ifndef PROBE_DIFFUSE_ONLY
+    directMesh   = probeVolumeTexel(16u).z != 0u && traceFrame.counts.x != 0u;
+    sampleLights = !fixedOnly && !directMesh && traceFrame.counts.x != 0u;
+#endif
+    uint base = (probeRayBase(slot) + ray) * 2u;
+    if (fixedRay)
+    {
+        uvec4 sampleData = uvec4(0u);
+#ifndef PROBE_DIFFUSE_ONLY
+        if (sampleLights)
+            sampleData = probeSampleEmitter(origin, probe, ray, rays);
+#endif
+        prismBuffer(probeBuffers, probePushRays).texels[base + 1u] = sampleData;
+    }
+
+    // A placed probe needs its fixed rays only to fill the radiance cache. A whole group often
+    // has none to trace: branch, as llvmpipe reads null descriptors when it runs an empty group.
+    [[dont_flatten]] if (!fixedRay || placing || probePushCache != 0u)
+        traceProbeRay(probe, grid, origin, ray, rays, base, placing, directMesh, sampleLights);
 }

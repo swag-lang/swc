@@ -551,6 +551,18 @@ On Linux, use `python3 tools/tool.py tests` with the same pass and options. `--k
 independent stages after a failure. The tagged passes `goldens` and `integrations` always
 continue with the other modules. Use `--test-file <substring>` to focus these passes.
 
+`python tools/tool.py batches` runs the headless functional tests of `std` and `apps` in parallel
+batches of files. It continues after a test panics, so one pass reports every failing file. It
+builds each test executable first, and leaves goldens and integrations to their own passes.
+
+```text
+python tools/tool.py batches -bc devmode
+python tools/tool.py batches -bc release --module std/prism --module apps/swagscope --workers 4
+```
+
+Its logs go to a temporary directory, or to `--log-dir`. The compiler suites, `examples` and
+`reference` keep their own launchers.
+
 `python tools/tool.py tests integrations --list` lists integration tags and their source modules for the host.
 The default groups need a compatible graphical session. Use `--test-tag integration.<name>` to
 select explicit groups in place of the defaults. The compiler applies the case guards at build time.

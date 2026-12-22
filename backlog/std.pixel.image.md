@@ -150,20 +150,6 @@ ships; history lives in Git, not here.
 - Done when: any targeted size gap is reproducible and the retained change preserves the
   encode-time advantage and verified coefficient/pixel output.
 
-### std.pixel.image.050 — Expose OpenEXR tiled levels and bounded region decoding
-
-- Evidence: Pixel decodes level zero of tiled single-level, mipmap and ripmap parts.
-  The published ILM images `Bonita.exr` (mipmap, round down) and `Kapaa.exr` (ripmap,
-  round up) match libOpenEXR's level-zero half-float RGB samples byte for byte.
-  OpenEXR also exposes separate horizontal and vertical levels and direct reads of tile windows.
-  [ILM reference images](https://github.com/AcademySoftwareFoundation/openexr-images/tree/e38ffb0790f62f05a6f083a6fa4cac150b3b7452/MultiResolution)
-  [OpenEXR tiled input API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfTiledInputPart.h)
-- Next: index selected-level tile coordinates and size rounding, then expose native level,
-  tile and region selection through `ImageReader` for one-level, mipmap and ripmap parts.
-- Done when: a caller reads only the needed level and tiles, including incomplete edges
-  and both rounding modes, with matched reference pixels and bounded allocations.
-- Related: std.pixel.image.039, std.pixel.image.019
-
 ### std.pixel.image.051 — Animated GIF palette quality and sharing need visual validation
 
 - Evidence: screen recordings have no representative comparison of weighted median-cut output
@@ -285,15 +271,13 @@ ships; history lives in Git, not here.
   payloads, and an ordinary JXL image reports that no original JPEG is present.
 - Related: std.pixel.image.027
 
-### std.pixel.image.066 — Read TIFF integer and scientific sample encodings
+### std.pixel.image.066 — Read TIFF scientific and old-style JPEG encodings
 
-- Evidence: `sampleStorage` in the TIFF decoder rejects signed integers and samples above 16 bits,
-  which GeoTIFF elevation models use. It also rejects LogLuv, ThunderScan, NeXT and LERC
-  compression, and old-style JPEG whose tables sit outside the JPEG stream.
-- Next: decide how signed and 32-bit integers map to a `PixelFormat`, since normalizing an elevation
-  range hides it. Then rebuild the JPEG tables of old-style files from their TIFF fields.
-- Done when: signed 16-bit and 32-bit integer fixtures follow one documented mapping, and an
-  old-style JPEG file with separate tables decodes.
+- Evidence: the TIFF decoder rejects LogLuv, ThunderScan, NeXT and LERC compression, and old-style JPEG
+  whose tables sit outside the JPEG stream.
+- Next: rebuild the JPEG tables of old-style files from their TIFF fields, then add LERC, which
+  GeoTIFF elevation models use.
+- Done when: an old-style JPEG file with separate tables decodes, and LERC fixtures match GDAL.
 - Related: std.pixel.image.044
 
 ### std.pixel.image.068 — Preserve Photoshop layer masks and blend state
@@ -311,36 +295,18 @@ ships; history lives in Git, not here.
   unsupported effects remain visible as unsupported descriptors.
 - Related: std.pixel.image.019
 
-### std.pixel.image.069 — Expose and select OpenEXR channel groups and samples
-
-- Evidence: Pixel reads the unqualified RGB, RGBA or Y channels of the default view in
-  single-part multiview files. On the published photos `LosPadres.exr` and `Fog.exr`, every default-view
-  half-float sample matches libOpenEXR. `Pixel.Exr.readWindows` exposes both original windows,
-  and the opt-in display projection matches libOpenEXR on Weta Digital's `composited.exr`.
-  The default color projection accepts a standard `Z` plane alongside color, as in
-  `Spirals.exr`. Named view and AOV selection, typed depth reads, UINT and subsampled
-  channels remain unavailable.
-  [OpenEXR multiview originals](https://github.com/AcademySoftwareFoundation/openexr-images/tree/e38ffb0790f62f05a6f083a6fa4cac150b3b7452/MultiView)
-  [Weta Digital flattened sample](https://github.com/AcademySoftwareFoundation/openexr-images/tree/e38ffb0790f62f05a6f083a6fa4cac150b3b7452/v2/LowResLeftView)
-  [OpenEXR header API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfHeader.h)
-- Next: publish channel descriptors, including view/layer membership and sampling, then
-  read selected floating-point and UINT channels into typed buffers.
-- Done when: an EXR with AOV groups and offset data windows returns the requested original
-  samples without implicitly mixing groups or clamping values for display.
-- Related: std.pixel.001, std.pixel.image.050
-
 ### std.pixel.image.070 — Decode OpenEXR HTJ2K chunks
 
-- Evidence: the OpenEXR decoder reads every lossless and lossy method up to DWAB for flat parts with
-  unit-sampled HALF and FLOAT channels, in scanlines and tiles. OpenEXR 3.4 added HTJ2K256 and
-  HTJ2K32, which store each chunk as a high-throughput JPEG 2000 codestream. The Pixel JPEG 2000
-  decoder reads Part 1 code blocks and has no high-throughput block decoder.
+- Evidence: the OpenEXR decoder reads every lossless and lossy method up to DWAB for flat parts, with
+  every sample type, subsampling and tiled level. OpenEXR 3.4 added HTJ2K256 and
+  HTJ2K32, which store each chunk as a high-throughput JPEG 2000 codestream. Pixel reads
+  high-throughput code blocks in JPEG 2000 files, but not from EXR chunks.
   [OpenEXR header API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfHeader.h)
-- Next: add the Part 15 block decoder to the JPEG 2000 codec, then map EXR chunks and their
-  channel order onto it.
+- Next: map EXR chunks and their channel header to the high-throughput JPEG 2000 decoder, which already
+  reads `.jph` files. It needs more than five components, 32-bit samples and the type 3 nonlinearity.
 - Done when: HTJ2K scanline and tiled parts match libOpenEXR's samples exactly, and `.jph` files
   decode through the same block decoder.
-- Related: std.pixel.image.036, std.pixel.image.050, std.pixel.image.069
+- Related: std.pixel.image.036
 
 ### std.pixel.image.071 — Develop Fujifilm X-Trans RAF sensor data
 
@@ -377,17 +343,6 @@ ships; history lives in Git, not here.
 - Done when: signed normal maps and one wide ASTC texture upload unchanged, and their rendered
   samples agree with the CPU fallback at the same face and mip level.
 - Related: std.pixel.002, std.pixel.image.042
-
-### std.pixel.image.075 — Read deep OpenEXR data with bounded sample counts
-
-- Evidence: the OpenEXR parser rejects deep parts. OpenEXR exposes separate deep input with
-  per-pixel sample counts and channel samples.
-  [OpenEXR deep tiled input API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfDeepTiledInputPart.h)
-- Next: specify a typed sample result and optional projection for deep scanline and tiled
-  parts, bounding the aggregate count before allocating channel data.
-- Done when: a sparse deep fixture preserves the reference channel and depth samples and
-  its projection, and a declared count beyond the caller's budget is rejected before allocation.
-- Related: std.pixel.image.036, std.pixel.image.050, std.pixel.image.069
 
 ### std.pixel.image.076 — Decode JPEG XL float mantissas, HDR transfers and CMYK
 

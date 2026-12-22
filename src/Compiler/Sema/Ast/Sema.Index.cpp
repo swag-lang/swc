@@ -438,22 +438,18 @@ Result AstIndexListExpr::semaPreNodeChild(Sema& sema, const AstNodeRef& childRef
     if (indexedView.typeRef().isInvalid())
         return Result::Continue;
     TypeRef    currentTypeRef = resolveIndexedExprTypeRef(sema, indexedView);
-    const auto arguments      = sema.ast().nodeSpan(spanChildrenRef);
-    for (auto chunk = arguments.chunksBegin(); chunk != arguments.chunksEnd(); ++chunk)
+    const auto arguments      = sema.ast().nodeRefs(spanChildrenRef);
+    for (const AstNodeRef argumentRef : arguments)
     {
-        const auto chunkArguments = std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count);
-        for (const AstNodeRef argumentRef : chunkArguments)
+        if (currentTypeRef.isInvalid())
+            return Result::Continue;
+        currentTypeRef = SemaHelpers::unwrapAliasRefType(sema.ctx(), currentTypeRef);
+        if (argumentRef == childRef)
         {
-            if (currentTypeRef.isInvalid())
-                return Result::Continue;
-            currentTypeRef = SemaHelpers::unwrapAliasRefType(sema.ctx(), currentTypeRef);
-            if (argumentRef == childRef)
-            {
-                bindArrayIndex(sema, currentTypeRef, childRef);
-                return Result::Continue;
-            }
-            currentTypeRef = typeAfterSequentialIndex(sema, currentTypeRef, argumentRef);
+            bindArrayIndex(sema, currentTypeRef, childRef);
+            return Result::Continue;
         }
+        currentTypeRef = typeAfterSequentialIndex(sema, currentTypeRef, argumentRef);
     }
     return Result::Continue;
 }

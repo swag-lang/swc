@@ -372,6 +372,12 @@ impl LibraryWnd
     // the first time.
     mtd fill()
     {
+        // The page lists a capture just taken even when its first save is still writing it.
+        if let pending = g_CaptureSaves.pending where pending.newFile
+        {
+            .main.flushCaptureSave(String.from(pending.file))
+        }
+
         if not g_Library.loaded
         {
             g_Library.fill()

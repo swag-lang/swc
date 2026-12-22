@@ -1,5 +1,5 @@
-//! Format: JPEG 2000 Part 1 image decoder.
-//! Supported: JP2 and raw J2K, reversible 5/3 and irreversible 9/7, layered LRCP/RLCP/RPCL packets.
+//! Format: JPEG 2000 Part 1 and high-throughput Part 15 image decoder.
+//! Supported: JP2, JPH and raw codestreams, reversible 5/3 and irreversible 9/7, layered packets.
 //! Role: Reconstructs tiles from Tier-1 coefficients and stores the packed image.
 //
 
@@ -7,7 +7,7 @@
 
 using Core, Core.Errors
 
-private const DecoderFormat: ImageFormat = {"JPEG 2000", ".jp2;.j2k;.j2c;.jpc"}
+private const DecoderFormat: ImageFormat = {"JPEG 2000", ".jp2;.j2k;.j2c;.jpc;.jph;.jhc"}
 
 internal struct Decoder {}
 
@@ -70,17 +70,27 @@ private func reconstructBlock!{Sample}(target: [..] Sample, width, height: u32, 
         fail InvalidFormatError{"JPEG 2000 code block is outside its plane"}
     }
 
-    scratch.segments.count = 0
-    for ref segment in block.segments
-    {
-        scratch.segments.add({segment.bytes.toSlice(), segment.passes})
-    }
-
     let coefficients = scratch.buffer[until blockWidth * blockHeight]
-    try Jp2Tier1.decodeBlock(coefficients, blockWidth, blockHeight, Orientations[band.orientation], block.bitPlanes, style, scratch.segments.toSlice(), job.roiShift)
-    if job.roiShift
+    if style & HighThroughput
     {
-        undoMaximumShift(coefficients, job.roiShift)
+        let source: Jp2Tier1.HtBlock = {
+            blockWidth, blockHeight, block.bitPlanes, band.quantization.magnitudeBits, block.passes,
+            (style & 8) != 0, block.segments[0].bytes.toSlice(), block.segments[1].bytes.toSlice()}
+        try Jp2Tier1.decodeHtBlock!{s32}(coefficients, ref source)
+    }
+    else
+    {
+        scratch.segments.count = 0
+        for ref segment in block.segments
+        {
+            scratch.segments.add({segment.bytes.toSlice(), segment.passes})
+        }
+
+        try Jp2Tier1.decodeBlock(coefficients, blockWidth, blockHeight, Orientations[band.orientation], block.bitPlanes, style, scratch.segments.toSlice(), job.roiShift)
+        if job.roiShift
+        {
+            undoMaximumShift(coefficients, job.roiShift)
+        }
     }
 
     let start = cast(u64, y) * width + x

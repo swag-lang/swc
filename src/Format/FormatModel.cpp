@@ -490,17 +490,6 @@ const FormatBlock* FormatModel::blockOfOpen(const uint32_t pieceIndex) const
     return nullptr;
 }
 
-const FormatBlock* FormatModel::blockOfClose(const uint32_t pieceIndex) const
-{
-    for (const FormatBlock& block : blocks_)
-    {
-        if (block.closePiece == pieceIndex)
-            return &block;
-    }
-
-    return nullptr;
-}
-
 uint32_t FormatModel::textColumns(const std::string_view text, const uint32_t tabWidth, const uint32_t startColumn)
 {
     uint32_t column = startColumn;

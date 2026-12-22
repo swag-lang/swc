@@ -46,12 +46,7 @@ MicroReg CodeGenTaggedHelpers::loadTag(CodeGen& codeGen, const CodeGenNodePayloa
 
     if (valueType->unwrapAliasTypeOrSelf(codeGen.ctx()).isValuePointer())
     {
-        MicroReg pointerReg = valuePayload.reg;
-        if (valuePayload.isAddress())
-        {
-            pointerReg = codeGen.nextVirtualIntRegister();
-            codeGen.builder().emitLoadRegMem(pointerReg, valuePayload.reg, 0, MicroOpBits::B64);
-        }
+        const MicroReg pointerReg = codeGen.valueReg(valuePayload);
 
         return loadTagAt(codeGen, pointerReg, tagged);
     }

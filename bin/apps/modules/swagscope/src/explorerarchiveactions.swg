@@ -11,7 +11,7 @@ struct ArchiveEntryOptions
 
 func isArchiveEntryAction(id: WndId)->bool
 {
-    return Slice.contains([TabCommands.OpenItem, ViewerCommands.OpenChosen, ViewerCommands.OpenDefault, ViewerCommands.OpenWith,
+    return Slice.contains([TabCommands.OpenItem, ViewerCommands.OpenChosen, ViewerCommands.ExploreContents, ViewerCommands.OpenDefault, ViewerCommands.OpenWith,
                            ViewerCommands.Locate, ViewerCommands.CopyPath, ViewerCommands.CopyName, ViewerCommands.ExtractChosen],
                           id)
 }
@@ -23,7 +23,7 @@ impl Explorer
         let entry   = ref .entries[index]
         let extract = .listing.isArchive and not entry.archiveLink and not .listing.archive.isDebian()
         let canOpen = not entry.archiveLink and not .listing.archive.isDebian()
-        let menu    = .window.createArchiveEntryActionsMenu(.archiveEntryCanOpenExternally(index), extract, canOpen, .openActionName(), archive: .listing.isArchive)
+        let menu    = .window.createArchiveEntryActionsMenu(.archiveEntryCanOpenExternally(index), extract, canOpen, .openActionName(), entry.path)
         setPathMenuArguments(menu, "", archive: .nativeArchivePath())
 
         let member  = Format.toString("--member=%", entry.path)
@@ -39,7 +39,7 @@ impl Explorer
 
     mtd const hasArchiveEntry(index: u64)->bool
     {
-        return .listing.isContainer() and
+        return .listing.isArchive and
                .listingMatchesRequest and
                not .load.started and
                index < .entries.count
@@ -93,6 +93,15 @@ impl Explorer
 
         case ViewerCommands.Locate:
             .window.runFileAction(ViewerCommands.RevealArchive, .nativeArchivePath())
+
+        // The prepared member becomes the next place of this Explorer.
+        case ViewerCommands.ExploreContents:
+            if .pendingOpen == Swag.U64.Max and .isReaderEntry(index)
+            {
+                .pendingOpen       = index
+                .pendingOpenAction = TabCommands.OpenItem
+                .requestPreview()
+            }
 
         case ViewerCommands.OpenDefault, ViewerCommands.OpenWith:
             if .pendingOpen == Swag.U64.Max and .archiveEntryCanOpenExternally(index)

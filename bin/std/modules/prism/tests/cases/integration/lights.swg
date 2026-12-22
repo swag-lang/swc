@@ -1031,7 +1031,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     move.times.add(times)
     move.values.add(positions)
     clip.samplers.add(#move move)
-    clip.channels.add(AnimationChannel{node: 1, path: .Translation, sampler: 0})
+    clip.channels.add(AnimationChannel{target: 1, path: .Translation, sampler: 0})
     scene.animations.add(#move clip)
 
     var renderer = expect Renderer.create(gpu, {quality: .Reference})

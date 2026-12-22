@@ -19,8 +19,8 @@ func spinClip()->Animation
     rotation.values.add([0, 0, 0, 1, 0, 0.5, 0, 0.866])
     result.samplers.add(#move translation)
     result.samplers.add(#move rotation)
-    result.channels.add(AnimationChannel{node: 0, path: .Translation, sampler: 0})
-    result.channels.add(AnimationChannel{node: 0, path: .Rotation, sampler: 1})
+    result.channels.add(AnimationChannel{target: 0, path: .Translation, sampler: 0})
+    result.channels.add(AnimationChannel{target: 0, path: .Rotation, sampler: 1})
     return result
 }
 

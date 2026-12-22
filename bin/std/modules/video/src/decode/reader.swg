@@ -32,7 +32,8 @@ private const BuiltinDecoders = [
     builtinDecoder!{Matroska.Decoder}(),
     builtinDecoder!{Mjpeg.Decoder}(),
     builtinDecoder!{H264.AnnexBReader}(),
-    builtinDecoder!{Hevc.AnnexBReader}()]
+    builtinDecoder!{Hevc.AnnexBReader}(),
+    builtinDecoder!{MpegPs.Decoder}()]
 
 // Decodes one video format, one frame at a time, from a byte source.
 //

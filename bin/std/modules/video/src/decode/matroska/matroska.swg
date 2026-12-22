@@ -1,5 +1,5 @@
 //! Format: Matroska/EBML container decoder component.
-//! Supported: H.264, H.265, MPEG-4 Part 2, RealVideo 4 and VP8 version 0 through 3 picture tracks with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layer III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
+//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4 and VP8 version 0 through 3 picture tracks with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layer III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
 //! Not supported: Other picture codecs, laced video without declared timing, bitmap subtitles, invisible non-VP8 pictures, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
 //! Role: This file owns tracks, clusters, cues, timestamps, progressive indexing, and media dispatch.
 //
@@ -22,6 +22,8 @@ private const Mp3CodecId          = "A_MPEG/L3"
 private const VorbisCodecId       = "A_VORBIS"
 internal const OpusCodecId        = "A_OPUS"
 private const Mpeg4CodecId        = "V_MPEG4/ISO/ASP"
+private const Mpeg2CodecId        = "V_MPEG2"
+private const Mpeg1CodecId        = "V_MPEG1"
 private const RealVideoCodecId    = "V_REAL/RV40"
 private const Vp8CodecId          = "V_VP8"
 private const VfwCodecId          = "V_MS/VFW/FOURCC"
@@ -297,10 +299,13 @@ private impl Track
             return not .codecPrivate.isEmpty()
         }
 
-        return .codecId == Vp8CodecId or .isVfwMpeg4()
+        return .codecId == Vp8CodecId or .isMpeg2() or .isVfwMpeg4()
     }
 
     mtd const isHevcVideo()->bool => .codecId == HevcCodecId
+
+    // Whether the track names MPEG-2 video, or MPEG-1, which the same decoder reads.
+    mtd const isMpeg2()->bool => .codecId == Mpeg2CodecId or .codecId == Mpeg1CodecId
 
     mtd const isPlayableSubtitle()->bool => .isEnabled and
                                             not .hasEncodings and
@@ -327,7 +332,7 @@ private impl Track
     {
         if .codecId != VfwCodecId
         {
-            return .codecPrivate.toSlice()
+            return .needsInlineSetup() ? .setup.toSlice() : .codecPrivate.toSlice()
         }
 
         if .codecPrivate.count > Video.BitmapInfoHeaderSize
@@ -340,7 +345,8 @@ private impl Track
     }
 
     // Whether the setup headers have to be taken from the first sample.
-    mtd const needsInlineSetup()->bool => .codecId == VfwCodecId and .codecPrivate.count <= Video.BitmapInfoHeaderSize
+    mtd const needsInlineSetup()->bool => (.codecId == VfwCodecId and .codecPrivate.count <= Video.BitmapInfoHeaderSize) or
+                                          (.isMpeg2() and .codecPrivate.isEmpty())
 
     // Which coded picture format this track names.
     mtd const pictureKind()->u32
@@ -358,6 +364,11 @@ private impl Track
         if .codecId == HevcCodecId
         {
             return PictureHevc
+        }
+
+        if .isMpeg2()
+        {
+            return PictureMpeg2
         }
 
         if .codecId == Mpeg4CodecId or .codecId == VfwCodecId
@@ -2285,8 +2296,19 @@ private impl Layout
                 track.videoSamples.add(sample)
                 if track.videoSamples.count == 1 and track.needsInlineSetup()
                 {
-                    let end = Math.min(frameOffset + size, cursor.bytes.count)
-                    track.setup.add(Video.inlineSetupHeaders(cursor.bytes[frameOffset until end]))
+                    let end    = Math.min(frameOffset + size, cursor.bytes.count)
+                    let stored = cursor.bytes[frameOffset until end]
+                    if track.isMpeg2()
+                    {
+                        // Any bytes the track strips belong to the headers this looks for.
+                        track.setup.add(track.headerStrip.toSlice())
+                        track.setup.add(stored)
+                        track.setup.resize(Mpeg2.setupHeaders(track.setup.toSlice()).count)
+                    }
+                    else
+                    {
+                        track.setup.add(Video.inlineSetupHeaders(stored))
+                    }
                 }
 
                 frameOffset += size
@@ -2717,6 +2739,18 @@ private impl Decoder
             let size = try RealVideo.configurationSize(video.videoConfiguration())
             .info.width  = size.width
             .info.height = size.height
+        }
+        else if video.pictureKind() == PictureMpeg2
+        {
+            var probe: Mpeg2.Decoder
+            try probe.configure(video.videoConfiguration())
+            .info.codecName = Mpeg2.codecName(probe.sequence.isMpeg1)
+            .info.width     = cast(s32, probe.sequence.width)
+            .info.height    = cast(s32, probe.sequence.height)
+
+            let aspect = probe.sequence.sampleAspect()
+            aspectWidth  = aspect.width
+            aspectHeight = aspect.height
         }
         else if video.pictureKind() == PictureMpeg4
         {

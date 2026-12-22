@@ -9,11 +9,9 @@ public struct TagBinWriteFrame
 {
     lengthOffset: u64
     payloadStart: u64
-    field:        bool
-    packedCode:   u8
+    packedCode:   u8 = Serialization.TagBin.PackedUnsupported
     packedCount:  u64
     packedIndex:  u64
-    packedStart:  u64
 }
 
 #[Swag.NoDoc]
@@ -22,7 +20,6 @@ public struct TagBinWriteRecord
     sidecar:      maybe *const Array!{Serialization.UnknownField}
     unknownOrder: Array!{u64}
     nextUnknown:  u64
-    unknownCount: u64
     isRoot:       bool
 }
 
@@ -84,32 +81,9 @@ impl TagBin
 
     private mtd appendVarint(value: u64)
     {
-        if .writeError
-        {
-            return
-        }
-
-        var current = value
-        while current >= 0x80
-        {
-            .appendByte(cast(u8, (current & 0x7F) | 0x80))
-            current >>= 7
-        }
-
-        .appendByte(cast(u8, current))
-    }
-
-    private mtd varintWidth(value: u64)->u64
-    {
-        var width     = 1_u64
-        var remaining = value
-        while remaining >= 0x80
-        {
-            width     += 1
-            remaining >>= 7
-        }
-
-        return width
+        var bytes: [Serialization.TagBin.MaxVarintBytes] u8
+        let width = Serialization.TagBin.putVarint(cast([*] u8, ref bytes), value)
+        .appendBytes(bytes[until width])
     }
 
     private mtd appendByte(value: u8)
@@ -136,176 +110,115 @@ impl TagBin
         .bytes.add(bytes)
     }
 
-    private mtd appendFixed(value: u64, width: u64)
+    // Leaves room for a length known only once its payload is written, and opens the frame that
+    // [[closeFrame]] completes.
+    private mtd openFrame()
     {
-        for index in width
-        {
-            .appendByte(cast(u8, (value >> (index * 8)) & 0xFF))
-        }
-    }
-
-    private mtd reserveLength()->u64
-    {
+        const Reserved = Serialization.TagBin.MaxVarintBytes
         let offset = .bytes.count
-        if .writeError or offset > Serialization.TagBin.MaxDocumentBytes - 10
+        if .writeError or offset > Serialization.TagBin.MaxDocumentBytes - Reserved
         {
             .writeError = true
-            return offset
         }
-
-        for 10
+        else
         {
-            .bytes.add(0)
+            discard .bytes.emplaceAddress(cast(u32, Reserved))
         }
 
-        return offset
+        .frames.add({lengthOffset: offset, payloadStart: .bytes.count})
     }
 
-    private mtd patchLength(offset, payloadStart: u64)
+    // Writes the length of the payload the current frame encloses and moves the payload next to it.
+    private mtd closeFrame()
     {
-        if .writeError or offset > .bytes.count or payloadStart > .bytes.count
+        let frame = .frames.popBack()
+        if .writeError
         {
             return
         }
 
-        var encoded: [10]u8
-        var width     = 0_u64
-        var remaining = .bytes.count - payloadStart
-        if remaining > Serialization.TagBin.MaxValueBytes
+        let length = .bytes.count - frame.payloadStart
+        if length > Serialization.TagBin.MaxValueBytes
         {
             .writeError = true
             return
         }
 
-        while remaining >= 0x80
-        {
-            encoded[width] = cast(u8, (remaining & 0x7F) | 0x80)
-            width          += 1
-            remaining      >>= 7
-        }
-
-        encoded[width] = cast(u8, remaining)
-        width += 1
-        if width < 10
-        {
-            Memory.copyOverlapping(.bytes.storage() + offset + width,
-                                   .bytes.storage() + payloadStart,
-                                   .bytes.count - payloadStart)
-            .bytes.count -= 10 - width
-        }
-
-        Memory.copy(.bytes.storage() + offset, ref encoded, width)
+        let storage = .bytes.storage()
+        let width   = Serialization.TagBin.putVarint(storage + frame.lengthOffset, length)
+        let target  = frame.lengthOffset + width
+        Memory.copyOverlapping(storage + target, storage + frame.payloadStart, length)
+        .bytes.count = target + length
     }
 
-    private mtd beginLengthFrame(kind: u8)
+    // Accounts for one more element of the current packed array when its subtype is `subtype`.
+    // Returns null when the value to write is not such an element.
+    private mtd packedFrame(subtype: u8)->maybe *TagBinWriteFrame
     {
-        .appendByte(kind)
-        let lengthOffset = .reserveLength()
-        .frames.add({lengthOffset: lengthOffset, payloadStart: .bytes.count, field: false,
-                     packedCode: Serialization.TagBin.PackedUnsupported,
-                     packedCount: 0, packedIndex: 0, packedStart: 0})
+        if .frames.isEmpty() or .frames.back().packedCode != subtype
+        {
+            return null
+        }
+
+        let frame = .frames.backPtr()
+        if frame.packedIndex >= frame.packedCount
+        {
+            .writeError = true
+        }
+
+        frame.packedIndex += 1
+        return frame
     }
 
     #[Swag.NoDoc]
     mtd writeSigned(value: s64)
     {
-        var zigzag: u64
-        if value >= 0
-        {
-            zigzag = cast(u64, value) * 2
-        }
-        else
-        {
-            zigzag = cast(u64, -(value + 1)) * 2 + 1
-        }
-
-        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin.PackedSigned
-        {
-            let frame = .frames.backPtr()
-            if frame.packedIndex >= frame.packedCount
-            {
-                .writeError = true
-                return
-            }
-
-            .appendVarint(zigzag)
-            frame.packedIndex += 1
-            return
-        }
-
-        if zigzag < 0x4000
-        {
-            .appendByte(3)
-            if zigzag < 0x80
-            {
-                .appendByte(1)
-                .appendByte(cast(u8, zigzag))
-            }
-            else
-            {
-                .appendByte(2)
-                .appendByte(cast(u8, (zigzag & 0x7F) | 0x80))
-                .appendByte(cast(u8, zigzag >> 7))
-            }
-
-            return
-        }
-
-        .appendByte(3)
-        .appendVarint(.varintWidth(zigzag))
-        .appendVarint(zigzag)
+        .writeInteger(3, Serialization.TagBin.PackedSigned, Serialization.TagBin.zigzag(value))
     }
 
     #[Swag.NoDoc]
     mtd writeUnsigned(value: u64)
     {
-        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin.PackedUnsigned
-        {
-            let frame = .frames.backPtr()
-            if frame.packedIndex >= frame.packedCount
-            {
-                .writeError = true
-                return
-            }
+        .writeInteger(4, Serialization.TagBin.PackedUnsigned, value)
+    }
 
-            .appendVarint(value)
-            frame.packedIndex += 1
+    private mtd writeInteger(kind, subtype: u8, code: u64)
+    {
+        var bytes: [2 + Serialization.TagBin.MaxVarintBytes] u8
+        let width = Serialization.TagBin.putVarint(cast([*] u8, ref bytes) + 2, code)
+        if .packedFrame(subtype)
+        {
+            .appendBytes(bytes[2 until 2 + width])
             return
         }
 
-        if value < 0x4000
-        {
-            .appendByte(4)
-            if value < 0x80
-            {
-                .appendByte(1)
-                .appendByte(cast(u8, value))
-            }
-            else
-            {
-                .appendByte(2)
-                .appendByte(cast(u8, (value & 0x7F) | 0x80))
-                .appendByte(cast(u8, value >> 7))
-            }
+        bytes[0] = kind
+        bytes[1] = cast(u8, width)
+        .appendBytes(bytes[until 2 + width])
+    }
 
-            return
+    // Writes a value whose payload has the fixed size of `bits`.
+    private mtd writeBits!{T}(kind, subtype: u8, bits: T)
+    {
+        if not .packedFrame(subtype)
+        {
+            .appendByte(kind)
+            .appendByte(#sizeof(T))
         }
 
-        .appendByte(4)
-        .appendVarint(.varintWidth(value))
-        .appendVarint(value)
+        var wire = Math.nativeToLittleEndian(bits)
+        .appendBytes(Swag.makeSlice(cast([*] const u8, ref wire), #sizeof(T)))
     }
 
     #[Swag.NoDoc]
     mtd writeRune(value: rune)
     {
-        let scalar = cast(u32, value)
-        if scalar > 0x10FFFF or (scalar >= 0xD800 and scalar <= 0xDFFF)
+        if not Utf8.isValidRune(value)
         {
             .writeError = true
         }
 
-        .writeU32(scalar)
+        .writeU32(cast(u32, value))
     }
 
     #[Swag.NoDoc]
@@ -318,26 +231,11 @@ impl TagBin
             return
         }
 
-        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin.PackedText
+        if not .packedFrame(Serialization.TagBin.PackedText)
         {
-            let frame = .frames.backPtr()
-            let added = .varintWidth(bytes.count) + bytes.count
-            if frame.packedIndex >= frame.packedCount or
-               added > Serialization.TagBin.MaxValueBytes or
-               frame.payloadStart > .bytes.count or
-               .bytes.count - frame.payloadStart > Serialization.TagBin.MaxValueBytes - added
-            {
-                .writeError = true
-                return
-            }
-
-            .appendVarint(bytes.count)
-            .appendBytes(bytes)
-            frame.packedIndex += 1
-            return
+            .appendByte(7)
         }
 
-        .appendByte(7)
         .appendVarint(bytes.count)
         .appendBytes(bytes)
     }
@@ -384,18 +282,7 @@ impl TagBin
             return
         }
 
-        .bytes.add("SWAGTB2\0")
-        var stream = ByteStream.openWrite(ref .bytes)
-        stream.setPosition(.bytes.count)
-        stream.writeLittleEndian(2_u16)
-        stream.writeLittleEndian(0_u16)
-        stream.writeLittleEndian(0_u32)
-        .bytes.add(plan.typeId.bytes)
-        stream = ByteStream.openWrite(ref .bytes)
-        stream.setPosition(.bytes.count)
-        stream.writeLittleEndian(plan.version)
-        stream.writeLittleEndian(0_u64)
-        stream.writeLittleEndian(0_u32)
+        Serialization.TagBin.beginDocument(ref .bytes, plan.typeId, plan.version)
         .rootPending = true
     }
 
@@ -417,12 +304,8 @@ impl TagBin
             fail SerializationError{"TagBin document contains an unsupported or invalid value"}
         }
 
-        var stream = ByteStream.openWrite(ref .bytes)
-        stream.setPosition(36)
-        stream.writeLittleEndian(.bytes.count - Serialization.TagBin.HeaderSize)
-        stream.writeLittleEndian(Hash.crc32c(.bytes.toSlice()[Serialization.TagBin.HeaderSize to]))
-        let output = unwrap .output
-        output.addBytes(.bytes.toSlice())
+        Serialization.TagBin.finishDocument(ref .bytes)
+        (unwrap .output).addBytes(.bytes.toSlice())
         .rootPending = false
     }
 
@@ -450,21 +333,15 @@ impl TagBin
 
         if plan.hasUnknownFields
         {
-            record.sidecar = assume cast(*const Array!{Serialization.UnknownField},
-                                         unwrap data + plan.unknownFieldsOffset)
-            let sidecar = record.sidecar
+            let sidecar = cast(*const Array!{Serialization.UnknownField}, unwrap data + plan.unknownFieldsOffset)
+            record.sidecar = sidecar
             if sidecar.count > Serialization.TagBin.MaxItems
             {
                 fail SerializationError{"TagBin unknown-field sidecar exceeds the item limit"}
             }
 
-            for unknown, index in sidecar.toSlice()
+            for ref unknown, index in sidecar.toSlice() where not unknown.ownsStringView
             {
-                if unknown.ownsStringView
-                {
-                    continue
-                }
-
                 if not unknown.id or plan.fieldById(unknown.id)
                 {
                     fail SerializationError{"TagBin unknown field ID is invalid or collides with a known field"}
@@ -473,12 +350,8 @@ impl TagBin
                 record.unknownOrder.add(index)
             }
 
-            let sidecarForSort = assume cast(*const Array!{Serialization.UnknownField},
-                                             record.sidecar)
-            record.unknownOrder.sort(func|sidecar = sidecarForSort|(left, right: u64)->s32 =>
-                                     sidecar[left].id <=> sidecar[right].id)
-
-            var previous = 0_u32
+            record.unknownOrder.sort(func|sidecar|(left, right: u64)->s32 => sidecar[left].id <=> sidecar[right].id)
+            var previous: u32
             for index in record.unknownOrder
             {
                 let id = sidecar[index].id
@@ -488,11 +361,11 @@ impl TagBin
                 }
 
                 previous = id
-                record.unknownCount += 1
             }
         }
 
-        if record.unknownCount > Serialization.TagBin.MaxItems - plan.fields.count
+        let fieldCount = plan.fields.count + record.unknownOrder.count
+        if fieldCount > Serialization.TagBin.MaxItems
         {
             fail SerializationError{"TagBin record exceeds the item limit"}
         }
@@ -505,55 +378,22 @@ impl TagBin
             }
 
             .rootPending = false
-            .appendVarint(plan.fields.count + record.unknownCount)
-            .records.add(#move record)
-            return false
+        }
+        else
+        {
+            .appendByte(11)
+            .openFrame()
+            .appendBytes(plan.typeId.bytes)
+            .appendVarint(plan.version)
         }
 
-        .beginLengthFrame(11)
-        .bytes.add(plan.typeId.bytes)
-        .appendVarint(plan.version)
-        .appendVarint(plan.fields.count + record.unknownCount)
+        .appendVarint(fieldCount)
         .records.add(#move record)
         return false
     }
 
-    private mtd emitNextUnknown()
-    {
-        let record = .records.backPtr()
-        if not record.sidecar
-        {
-            return
-        }
-
-        let sidecar = record.sidecar
-        if record.nextUnknown >= record.unknownOrder.count
-        {
-            return
-        }
-
-        let unknown = sidecar[record.unknownOrder[record.nextUnknown]]
-        record.nextUnknown += 1
-        if unknown.ownsStringView
-        {
-            return
-        }
-
-        let raw = Serialization.TagBin.encodeValueBytesWithBudget(ref unknown.value, ref .valueNodes, .records.count)
-        if raw.isEmpty()
-        {
-            .writeError = true
-            return
-        }
-
-        .appendVarint(unknown.id)
-        let offset  = .reserveLength()
-        let payload = .bytes.count
-        .appendBytes(raw.toSlice())
-        .patchLength(offset, payload)
-    }
-
-    private mtd emitUnknownBefore(id: u32) fail
+    // Writes the retained unknown fields whose ID is below `limit`.
+    private mtd emitUnknownBefore(limit: u64)
     {
         let record = .records.backPtr()
         if not record.sidecar
@@ -564,24 +404,23 @@ impl TagBin
         let sidecar = record.sidecar
         while record.nextUnknown < record.unknownOrder.count
         {
-            let unknown = sidecar[record.unknownOrder[record.nextUnknown]]
-            if unknown.ownsStringView
-            {
-                record.nextUnknown += 1
-                continue
-            }
-
-            if unknown.id == id
-            {
-                fail SerializationError{"TagBin unknown field ID collides with a known field"}
-            }
-
-            if unknown.id > id
+            let unknown = ref sidecar[record.unknownOrder[record.nextUnknown]]
+            if unknown.id >= limit
             {
                 return
             }
 
-            .emitNextUnknown()
+            record.nextUnknown += 1
+            let raw = Serialization.TagBin.encodeValueBytesWithBudget(ref unknown.value, ref .valueNodes, .records.count)
+            if raw.isEmpty()
+            {
+                .writeError = true
+                return
+            }
+
+            .appendVarint(unknown.id)
+            .appendVarint(raw.count)
+            .appendBytes(raw.toSlice())
         }
     }
 
@@ -593,22 +432,13 @@ impl TagBin
             return
         }
 
-        let record = .records.backPtr()
-        if record.sidecar
-        {
-            while record.nextUnknown < record.unknownOrder.count
-            {
-                // End-of-record cleanup is nofail; invalid unknown values surface from endRoot.
-                .emitNextUnknown()
-            }
-        }
-
-        let isRoot = record.isRoot
+        // Closing a record cannot fail; invalid unknown values surface from [[endRoot]].
+        .emitUnknownBefore(Swag.U64.Max)
+        let isRoot = .records.back().isRoot
         discard .records.popBack()
         if not isRoot
         {
-            let frame = .frames.popBack()
-            .patchLength(frame.lengthOffset, frame.payloadStart)
+            .closeFrame()
         }
     }
 
@@ -644,12 +474,9 @@ impl TagBin
             fail SerializationError{"TagBin field ID cannot be zero"}
         }
 
-        try .emitUnknownBefore(id)
+        .emitUnknownBefore(id)
         .appendVarint(id)
-        let lengthOffset = .reserveLength()
-        .frames.add({lengthOffset: lengthOffset, payloadStart: .bytes.count, field: true,
-                     packedCode: Serialization.TagBin.PackedUnsupported,
-                     packedCount: 0, packedIndex: 0, packedStart: 0})
+        .openFrame()
     }
 
     #[Swag.NoDoc]
@@ -661,8 +488,7 @@ impl TagBin
     #[Swag.NoDoc]
     mtd endElementId()
     {
-        let frame = .frames.popBack()
-        .patchLength(frame.lengthOffset, frame.payloadStart)
+        .closeFrame()
     }
 
     private mtd beginPlannedField(id: u32, length: u64) fail
@@ -674,6 +500,23 @@ impl TagBin
 
         .appendVarint(id)
         .appendVarint(length)
+    }
+
+    // Writes a field whose value is a text or a byte string.
+    private mtd writePlannedBlob(id: u32, kind: u8, bytes: [..] const u8) fail
+    {
+        let nodeLength = 1 + Serialization.TagBin.varintWidth(bytes.count) + bytes.count
+        if nodeLength > Serialization.TagBin.MaxValueBytes
+        {
+            // The general frame path also reports an oversized value from `endRoot`.
+            .writeError = true
+            return
+        }
+
+        try .beginPlannedField(id, nodeLength)
+        .appendByte(kind)
+        .appendVarint(bytes.count)
+        .appendBytes(bytes)
     }
 
     #[Swag.NoDoc]
@@ -689,56 +532,41 @@ impl TagBin
             fail SerializationError{"TagBin field ID cannot be zero"}
         }
 
-        try .emitUnknownBefore(id)
+        .emitUnknownBefore(id)
         return true
     }
 
     #[Swag.NoDoc]
     mtd writePlannedField(id: u32, kind: Serialization.TagBinPlanWriteKind, data: maybe [*] const u8)->bool fail
     {
+        if kind == .Unsupported
+        {
+            return false
+        }
+
+        if not data
+        {
+            fail SerializationError{"missing data for planned TagBin field"}
+        }
+
         switch kind
         {
         case .Boolean:
-            if not data
-            {
-                fail SerializationError{"missing data for planned TagBin boolean field"}
-            }
-
             try .beginPlannedField(id, 2)
             .appendByte(deref cast(*const bool, data) ? 2 : 1)
             .appendByte(0)
             return true
 
         case .Signed64:
-            if not data
-            {
-                fail SerializationError{"missing data for planned TagBin s64 field"}
-            }
-
-            let value = deref cast(*const s64, data)
-            var zigzag: u64
-            if value >= 0
-            {
-                zigzag = cast(u64, value) * 2
-            }
-            else
-            {
-                zigzag = cast(u64, -(value + 1)) * 2 + 1
-            }
-
-            let payloadWidth = .varintWidth(zigzag)
+            let code         = Serialization.TagBin.zigzag(deref cast(*const s64, data))
+            let payloadWidth = Serialization.TagBin.varintWidth(code)
             try .beginPlannedField(id, 2 + payloadWidth)
             .appendByte(3)
             .appendVarint(payloadWidth)
-            .appendVarint(zigzag)
+            .appendVarint(code)
             return true
 
         case .Text:
-            if not data
-            {
-                fail SerializationError{"missing data for planned TagBin text field"}
-            }
-
             let text  = cast(*const Core.String, data).toString()
             let bytes = cast([..] const u8, text)
             if bytes.count > Serialization.TagBin.MaxStringBytes or not Utf8.isValid(bytes)
@@ -748,19 +576,10 @@ impl TagBin
                 return true
             }
 
-            let nodeLength = 1 + .varintWidth(bytes.count) + bytes.count
-            try .beginPlannedField(id, nodeLength)
-            .appendByte(7)
-            .appendVarint(bytes.count)
-            .appendBytes(bytes)
+            try .writePlannedBlob(id, 7, bytes)
             return true
 
         case .Bytes:
-            if not data
-            {
-                fail SerializationError{"missing data for planned TagBin byte array field"}
-            }
-
             let array = cast(*const Array!{u8}, data)
             if array.count > Serialization.TagBin.MaxValueBytes or
                (not array.buffer and array.count)
@@ -768,22 +587,7 @@ impl TagBin
                 fail SerializationError{"TagBin byte value is invalid or exceeds the limit"}
             }
 
-            let nodeLength = 1 + .varintWidth(array.count) + array.count
-            if nodeLength > Serialization.TagBin.MaxValueBytes
-            {
-                // Match the generic frame path, which reports oversized values at endRoot.
-                .writeError = true
-                return true
-            }
-
-            try .beginPlannedField(id, nodeLength)
-            .appendByte(8)
-            .appendVarint(array.count)
-            if array.count
-            {
-                .appendBytes(Swag.makeSlice(array.buffer, array.count))
-            }
-
+            try .writePlannedBlob(id, 8, array.toSlice())
             return true
 
         default:
@@ -799,45 +603,13 @@ impl TagBin
             fail SerializationError{"TagBin array exceeds the item limit"}
         }
 
+        // An empty array and an array of unpacked elements travel as a plain sequence of values.
         var subtype = Serialization.TagBin.PackedUnsupported
+        var sequenceType: maybe typeinfo
         if count and typeElem
         {
-            let sequenceType        = Reflection.resolveAliases(typeElem)
-            let dynamicElementType  = Reflection.dynamicArrayElementType(sequenceType)
-            let declaredElementType = dynamicElementType ? dynamicElementType : sequenceType
-            let isEnum              = Reflection.isEnum(declaredElementType)
-            let elementType         = Reflection.enumUnderlyingType(declaredElementType)
-            if elementType == #typeof(bool)
-            {
-                subtype = Serialization.TagBin.PackedBool
-            }
-            else if elementType == #typeof(s8) or
-                    elementType == #typeof(s16) or
-                    elementType == #typeof(s32) or
-                    elementType == #typeof(s64)
-            {
-                subtype = Serialization.TagBin.PackedSigned
-            }
-            else if elementType == #typeof(u16) or
-                    elementType == #typeof(u32) or
-                    elementType == #typeof(u64) or
-                    elementType == #typeof(rune) or
-                    (isEnum and elementType == #typeof(u8))
-            {
-                subtype = Serialization.TagBin.PackedUnsigned
-            }
-            else if elementType == #typeof(f32)
-            {
-                subtype = Serialization.TagBin.PackedFloat32
-            }
-            else if elementType == #typeof(f64)
-            {
-                subtype = Serialization.TagBin.PackedFloat64
-            }
-            else if elementType == #typeof(string) or elementType == #typeof(String)
-            {
-                subtype = Serialization.TagBin.PackedText
-            }
+            sequenceType = Reflection.resolveAliases(typeElem)
+            subtype      = Serialization.TagBin.packedSubtype(Reflection.dynamicArrayElementType(sequenceType) orelse sequenceType)
         }
 
         if subtype != Serialization.TagBin.PackedUnsupported
@@ -850,86 +622,50 @@ impl TagBin
             }
 
             .appendByte(Serialization.TagBin.PackedArrayKind)
-            let lengthOffset = .reserveLength()
-            let payloadStart = .bytes.count
+            .openFrame()
             .appendByte(subtype)
             .appendVarint(count)
-            .frames.add({lengthOffset: lengthOffset, payloadStart: payloadStart, field: false,
-                         packedCode: subtype, packedCount: count, packedIndex: 0,
-                         packedStart: .bytes.count})
+            let frame = .frames.backPtr()
+            frame.packedCode  = subtype
+            frame.packedCount = count
 
-            // s32 is the dominant homogeneous numeric array in static workloads. Encode
-            // its packed varints here to avoid a reflected writeValue dispatch per item.
-            let fastSequenceType = Reflection.resolveAliases(unwrap typeElem)
-            let fastDynamicType  = Reflection.dynamicArrayElementType(fastSequenceType)
-            let fastDeclaredType = fastDynamicType ? fastDynamicType : fastSequenceType
-            if subtype == Serialization.TagBin.PackedSigned and
-               not Reflection.isEnum(fastDeclaredType) and
-               Reflection.enumUnderlyingType(fastDeclaredType) == #typeof(s32)
+            // Most numeric arrays hold s32 values: write them here instead of one reflected call each.
+            let dynamicElement = Reflection.dynamicArrayElementType(sequenceType)
+            if (dynamicElement orelse sequenceType) != #typeof(s32)
             {
-                if .activeDepth > Serialization.TagBin.MaxDepth or
-                   not data or
-                   .valueNodes > Serialization.TagBin.MaxNodes or
-                   count > Serialization.TagBin.MaxNodes - .valueNodes
-                {
-                    .writeError = true
-                    return true
-                }
+                return false
+            }
 
-                var values: [*] const s32
-                if fastDynamicType
-                {
-                    let array = assume cast(*const Array!{u8}, data)
-                    values = assume cast([*] const s32, array.buffer)
-                }
-                else
-                {
-                    values = assume cast([*] const s32, data)
-                }
-
-                .valueNodes += count
-                let maximumBytes = count * 5
-                if maximumBytes > Serialization.TagBin.MaxDocumentBytes or
-                   .bytes.count > Serialization.TagBin.MaxDocumentBytes - maximumBytes
-                {
-                    .writeError = true
-                    return true
-                }
-
-                .bytes.reserve(.bytes.count + maximumBytes)
-                let start  = .bytes.count
-                var cursor = 0_u64
-                var output = .bytes.storage() + start
-                var frame  = .frames.backPtr()
-                for count
-                {
-                    // ZigZag in u32 bits is sufficient for every s32 value and avoids
-                    // widening, sign branching, per-byte bounds checks, and per-element
-                    // packed-frame bookkeeping.
-                    let raw     = cast #wrap (u32, deref values)
-                    let zigzag  = (raw << 1) ^ (0_u32 - #wrap (raw >> 31))
-                    var encoded = zigzag
-                    while encoded >= 0x80
-                    {
-                        output[cursor] = cast(u8, (encoded & 0x7F) | 0x80)
-                        cursor         += 1
-                        encoded        >>= 7
-                    }
-
-                    output[cursor] = cast(u8, encoded)
-                    cursor         += 1
-                    values         += 1
-                }
-
-                .bytes.count      += cursor
-                frame.packedIndex = count
+            if .writeError or .activeDepth > Serialization.TagBin.MaxDepth or not data
+            {
+                .writeError = true
                 return true
             }
 
-            return false
+            const MaxBytesPerValue = 5
+            var source = cast([*] const s32, data)
+            if dynamicElement
+            {
+                source = cast([*] const s32, unwrap cast(*const Array!{u8}, data).buffer)
+            }
+
+            if .bytes.count + count * MaxBytesPerValue > Serialization.TagBin.MaxDocumentBytes
+            {
+                .writeError = true
+                return true
+            }
+
+            .valueNodes += count
+            .bytes.reserve(.bytes.count + count * MaxBytesPerValue)
+            .bytes.count += Serialization.TagBin.putPackedS32(.bytes.storage() + .bytes.count,
+                                                              source,
+                                                              count)
+            frame.packedIndex = count
+            return true
         }
 
-        .beginLengthFrame(9)
+        .appendByte(9)
+        .openFrame()
         .appendVarint(count)
         return false
     }
@@ -937,14 +673,13 @@ impl TagBin
     #[Swag.NoDoc]
     mtd endSequence()
     {
-        let frame = .frames.popBack()
-        if frame.packedCode != Serialization.TagBin.PackedUnsupported and
-           frame.packedIndex != frame.packedCount
+        let frame = .frames.back()
+        if frame.packedCode != Serialization.TagBin.PackedUnsupported and frame.packedIndex != frame.packedCount
         {
             .writeError = true
         }
 
-        .patchLength(frame.lengthOffset, frame.payloadStart)
+        .closeFrame()
     }
 
     #[Swag.NoDoc]
@@ -967,12 +702,7 @@ impl TagBin
         }
 
         .valueNodes += 1
-        if .valueNodes > Serialization.TagBin.MaxNodes
-        {
-            .writeError = true
-        }
-
-        if .activeDepth > Serialization.TagBin.MaxDepth + 1
+        if .valueNodes > Serialization.TagBin.MaxNodes or .activeDepth > Serialization.TagBin.MaxDepth + 1
         {
             .writeError = true
         }
@@ -1037,36 +767,25 @@ impl TagBin
     #[Swag.NoDoc]
     mtd writeBool(value: bool)
     {
-        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin.PackedBool
+        let frame = .packedFrame(Serialization.TagBin.PackedBool)
+        if not frame
         {
-            let frame = .frames.backPtr()
-            if frame.packedIndex >= frame.packedCount
-            {
-                .writeError = true
-                return
-            }
-
-            if frame.packedIndex % 8 == 0
-            {
-                .appendByte(0)
-                if .writeError
-                {
-                    return
-                }
-            }
-
-            if value
-            {
-                let offset = frame.packedStart + frame.packedIndex / 8
-                .bytes[offset] |= cast(u8, 1_u32 << cast(u32, frame.packedIndex % 8))
-            }
-
-            frame.packedIndex += 1
+            .appendByte(value ? 2 : 1)
+            .appendByte(0)
             return
         }
 
-        .appendByte(cast(u8, value ? 2 : 1))
-        .appendByte(0)
+        // Eight elements share a byte, the first one in its least significant bit.
+        let bit = cast(u32, (frame.packedIndex - 1) % 8)
+        if not bit
+        {
+            .appendByte(0)
+        }
+
+        if value and not .writeError
+        {
+            .bytes[.bytes.count - 1] |= cast(u8, 1_u32 << bit)
+        }
     }
 
     #[Swag.NoDoc]
@@ -1089,47 +808,13 @@ impl TagBin
     #[Swag.NoDoc]
     mtd writeF32(value: f32)
     {
-        let bits = cast #bit (u32, value)
-        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin.PackedFloat32
-        {
-            let frame = .frames.backPtr()
-            if frame.packedIndex >= frame.packedCount
-            {
-                .writeError = true
-                return
-            }
-
-            .appendFixed(cast(u64, bits), 4)
-            frame.packedIndex += 1
-            return
-        }
-
-        .appendByte(5)
-        .appendByte(4)
-        .appendFixed(cast(u64, bits), 4)
+        .writeBits(5, Serialization.TagBin.PackedFloat32, cast #bit (u32, value))
     }
 
     #[Swag.NoDoc]
     mtd writeF64(value: f64)
     {
-        let bits = cast #bit (u64, value)
-        if not .frames.isEmpty() and .frames.back().packedCode == Serialization.TagBin.PackedFloat64
-        {
-            let frame = .frames.backPtr()
-            if frame.packedIndex >= frame.packedCount
-            {
-                .writeError = true
-                return
-            }
-
-            .appendFixed(bits, 8)
-            frame.packedIndex += 1
-            return
-        }
-
-        .appendByte(6)
-        .appendByte(8)
-        .appendFixed(bits, 8)
+        .writeBits(6, Serialization.TagBin.PackedFloat64, cast #bit (u64, value))
     }
 
     #[Swag.NoDoc]

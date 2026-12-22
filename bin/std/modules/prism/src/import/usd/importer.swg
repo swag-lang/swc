@@ -1,0 +1,132 @@
+#global namespace Usd
+
+using Core, Core.Math
+
+// Builds the scene of the composed stage `stage`, reading its textures from `source`.
+func buildScene(stage: Layer, source: IAssetSource, options: ImportOptions)->Scene fail
+{
+    var builder = SceneBuilder{stage: ref stage, source: source, options: options}
+    builder.primNodes.resize(stage.prims.count)
+    builder.primNodes.fill(NoNode)
+
+    // Numbers of the layer that make no sense leave the defaults of OpenUSD.
+    func setting(stage: *const Layer, name: string, fallback: f64)->f64
+    {
+        let value  = stage.field(name)
+        let number = value != null ? value.number(0) : 0
+        return number > 0 and Math.isFinite(cast(f32, number)) ? number : fallback
+    }
+
+    let framesPerSecond = setting(ref stage, "framesPerSecond", 24)
+    builder.timeScale     = 1 / setting(ref stage, "timeCodesPerSecond", framesPerSecond)
+    builder.metersPerUnit = setting(ref stage, "metersPerUnit", builder.metersPerUnit)
+    if let start = stage.field("startTimeCode") where Math.isFinite(start.number(0))
+    {
+        builder.timeStart = start.number(0)
+    }
+
+    var reader = SceneReader.create(ref builder)
+    try reader.run()
+    try finishSkeletons(ref builder)
+    return #move builder.scene
+}
+
+// Resolves the arcs of the document `root` and builds its scene, which lists the files that could
+// not be read with the prim types it cannot hold.
+private func importLayer(root: Layer, source: IAssetSource, options: ImportOptions)->Scene fail
+{
+    let composition = try compose(root, source)
+    var result      = try buildScene(composition.layer, source, options)
+    for message in composition.missing
+    {
+        result.ignoredExtensions.add(deref message)
+    }
+
+    return result
+}
+
+/*
+Imports Universal Scene Description stages, the built-in [[Prism.ISceneImporter]] for `.usda` text,
+`.usdc` binary and `.usdz` package files, and for `.usd` files of either content. The encoding is
+told by content.
+
+The stage is composed first: sublayers, references, payloads, inherits, specializes, variants with
+their authored selections, and instances, which share their meshes. The files it refers to must be
+inside the base directory. One that cannot be read leaves its prims out and a message in
+[[Prism.Scene.ignoredExtensions]].
+
+The scene then holds the stage at its `startTimeCode`:
+
+- The hierarchy, in meters with Y up. A stage with other units or with Z up hangs from a node that
+  converts it; one that gives no `metersPerUnit` is in centimeters, as OpenUSD reads it. Invisible
+  prims are hidden nodes; guides, proxies and inactive prims are left out.
+- Meshes, with a primitive per material subset; concave faces, holes, indexed primvars of every
+  interpolation, normals, texture coordinates and display colors. A subdivision surface is drawn as
+  its cage, with smooth normals when it has none.
+- The parametric shapes, tessellated, and point clouds, as one small tetrahedron per point.
+- Point instancers, as nodes with instances.
+- Distant, sphere, rect, disk and cylinder lights, in photometric units, and cameras.
+- Materials, skeletons and blend shapes.
+- The animation of transforms, skeletons and blend shapes, as one clip. A transform stack that is not
+  a translation, a rotation and a scale is sampled, and loses its shear if it has one.
+
+Curves, patches, volumes, dome lights and the other prim types without a counterpart are listed once
+in [[Prism.Scene.ignoredExtensions]], by their schema, as in `UsdGeomBasisCurves`.
+
+A malformed file reports `InvalidFormatError`, a feature that cannot be read `UnsupportedFormatError`,
+and a document beyond an [[Prism.ImportOptions]] limit `OverflowError`. Every message names the
+faulty element, as in `USD mesh /World/Body has a vertex index 9 at corner 3 beyond its 8 points`.
+*/
+public struct Importer {}
+
+public impl ISceneImporter for Importer
+{
+    mtd impl format()->SceneFormat => {"USD - Universal Scene Description", ".usd;.usda;.usdc;.usdz"}
+
+    // A package is a ZIP archive, whose first file is the root layer of the document.
+    mtd impl matches(head: [..] const u8)->bool
+    {
+        const NameLength = 26_u64
+        const Name       = 30_u64
+        if isText(head) or isCrate(head)
+        {
+            return true
+        }
+
+        if not isPackage(head) or head.count < Name
+        {
+            return false
+        }
+
+        let end   = Name + Math.make16(head[NameLength + 1], head[NameLength])
+        let first = head[Name until Math.min(end, head.count)]
+        return Utf8.endsWith(first, ".usda") or
+               Utf8.endsWith(first, ".usdc") or
+               Utf8.endsWith(first, ".usd")
+    }
+
+    mtd impl load(bytes: [..] const u8, baseDirectory: maybe string, options: ImportOptions)->Scene fail
+    {
+        if bytes.count > options.maxInputBytes
+        {
+            fail limitError("USD input exceeds the limit of % bytes", options.maxInputBytes)
+        }
+
+        if isPackage(bytes)
+        {
+            var source = try PackageSource.open(bytes)
+            let name   = source.package.defaultLayer()
+            let member = try source.package.read(name)
+            if member == null
+            {
+                fail invalidError("USD package has no root layer")
+            }
+
+            return try importLayer(try readLayer(member, name), ref source, options)
+        }
+
+        var source     = FileSource.create(baseDirectory, options.maxInputBytes, bytes.count)
+        let identifier = Path.fileName(options.documentPath) orelse "document"
+        return try importLayer(try readLayer(bytes, identifier), ref source, options)
+    }
+}

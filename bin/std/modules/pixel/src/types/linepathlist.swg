@@ -621,7 +621,7 @@ impl LinePathList
     // ```swag
     // shape.flatten(.High)
     // frame.flatten(.High)
-    // shape.intersect(&frame)
+    // shape.intersect(ref frame)
     // ```
     mtd intersect(clip: *LinePathList, rule = Clipper.PolyFillType.NonZero, clipRule = Clipper.PolyFillType.NonZero)
     {

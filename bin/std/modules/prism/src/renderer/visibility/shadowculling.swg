@@ -76,6 +76,7 @@ struct ShadowCulling
     revision:   u64              // Changes when the lists do.
     cpuSlots:   CpuCullSlots     // The slots whose casters the CPU culls.
     ordered:    Array!{u32}      // The same, in slot order.
+    orderedAt:  u64              // Membership of `cpuSlots` that `ordered` lists.
     seedsCut:   bool             // Whether the pass of the current frame seeds the cut.
     declared:   bool             // Whether the graph of the current frame declared the pass.
 
@@ -127,9 +128,14 @@ impl ShadowCulling
         let filter         = CullFilter{true, primitiveSlice, meshSlice, .revision}
         .cpuSlots.moving = true
         .cpuSlots.refresh(world, filter)
-        .ordered.clear()
-        .ordered.add(.cpuSlots.slots.toSlice())
-        .ordered.sort()
+        if .orderedAt != .cpuSlots.membership
+        {
+            .ordered.clear()
+            .ordered.add(.cpuSlots.slots.toSlice())
+            .ordered.sort()
+            .orderedAt = .cpuSlots.membership
+        }
+
         return {true, .ordered.toSlice(), primitiveSlice}
     }
 
@@ -172,8 +178,10 @@ impl ShadowCulling
         .buckets.clear()
         .ordinals.clear()
         .seeds.clear()
-        .source     = 0
-        .cpuSlots   = {}
+        .source   = 0
+        .cpuSlots = {}
+        .ordered.clear()
+        .orderedAt = 0
     }
 }
 

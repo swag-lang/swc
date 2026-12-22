@@ -56,15 +56,53 @@ point and its device depth when a surface was hit. Use [[Prism.View.cancelPick]]
 no longer needs the answer.
 
 [[Prism.Scene.load]] picks an importer from the file content, then from its extension. glTF 2.0
-(`.gltf`, `.glb`), Wavefront OBJ (`.obj`), STL (`.stl`), PLY (`.ply`), 3MF (`.3mf`) and
-Autodesk FBX (`.fbx`) are built in. [[Prism.Scene.registerImporter]] adds a format the same way
-`std/pixel` adds an image codec.
+(`.gltf`, `.glb`), Universal Scene Description (`.usd`, `.usda`, `.usdc`, `.usdz`), Wavefront OBJ
+(`.obj`), STL (`.stl`), PLY (`.ply`), 3MF (`.3mf`) and Autodesk FBX (`.fbx`) are built in.
+[[Prism.Scene.registerImporter]] adds a format the same way `std/pixel` adds an image codec.
 
-STL imports binary and ASCII triangle meshes with one unshared vertex per corner and the facet
-normals. PLY imports ASCII and binary meshes of either byte order, with shared vertices, normals,
-vertex colors and texture coordinates, and cuts polygons into triangles; a PLY without faces (a
-point cloud) is drawn as a small tetrahedron on each point, sized from the spacing of the cloud,
-because a scene holds triangles only.
+USD imports the composed stage: sublayers, references, payloads, variants and instances, then
+meshes, basic shapes, `UsdPreviewSurface` and common MaterialX surfaces, lights, cameras, skeletons
+and transform animation. A subdivision surface is drawn as its control mesh.
+[[Prism.Usd.Importer]] lists what a scene keeps, and [[Prism.Scene.ignoredExtensions]] what it left
+out. [[Prism.Usd.save]] writes a scene of any origin as a USD text, binary or package file.
+
+OBJ, STL and PLY leave out faces without area and cut polygons of any shape into triangles. Vertex
+and facet colors are read as sRGB. Colored and textured parts get a material that is no metal. A
+mesh without normals is shaded flat. A cloud of points is drawn as a small tetrahedron on each
+one, sized from the spacing of the cloud, because a scene holds triangles only.
+
+STL imports binary and ASCII files with one unshared vertex per corner. Each `solid` of a text file
+becomes a named mesh. The facet normal is kept when it agrees with the winding, which decides the
+front side. Binary facet colors follow the VisCAM and Magics conventions.
+
+PLY imports ASCII and binary files of either byte order: polygons, triangle strips and points, with
+normals, colors and texture coordinates. Faces can carry their own colors, texture coordinates and
+texture number, and `comment TextureFile` names an image next to the model. Vertices with a position
+that is not finite are left out. A Gaussian splat file shows the colored centres of its splats.
+
+OBJ imports each object as a named mesh, or each group when the file names no object. Smoothing
+groups give the normals the file does not have. A file without faces shows its vertices. Prism
+converts OBJ texture coordinates to its top-origin convention.
+
+MTL materials keep the geometry usable: a library, a map or a value that cannot be read is left
+out. Libraries and maps are found without regard to case, inside the model directory only.
+
+| Statement | Effect |
+| --- | --- |
+| `Kd`, `Ks`, `Ke` | Base, specular and emitted colors |
+| `Ns`, `Ni` | Roughness from the Phong exponent, index of refraction |
+| `d`, `Tr`, `Tf`, `illum` | Opacity, or transmission with the glass models 6 and 7 |
+| `Pr`, `Pm`, `Ps`, `Pc`, `Pcr`, `aniso`, `anisor` | Roughness, metalness, sheen, clear coat, anisotropy |
+| `map_Kd`, `map_Ks`, `map_Ke` | Color textures |
+| `map_d` | Opacity, from the alpha of the image when it has some, else its luminance |
+| `norm`, `map_Kn` | Tangent-space normals |
+| `bump`, `map_bump` | Heights converted to normals, or normals when the image holds some |
+| `map_Pr`, `map_Pm`, `map_Ns` | Roughness and metalness, packed into one image |
+| `map_ORM`, `map_RMA` | Occlusion, roughness and metalness in one image |
+| `map_Ps`, `map_Pc`, `map_Pcr` | Sheen and clear coat |
+
+A map can set its scale (`-s`), offset (`-o`), wrapping (`-clamp`), strength of the relief (`-bm`)
+and source channel (`-imfchan`: `r`, `g`, `b`, `m` for alpha, or `l` for luminance).
 
 3MF imports the build of a package: objects, nested components that share their meshes, and the
 parts of the production extension. Each facet keeps its own normal. Base materials, color groups,
@@ -78,21 +116,6 @@ FBX imports binary and ASCII files of versions 7.0 to 7.7: the model hierarchy w
 polygon meshes, Lambert, Phong and common physically based materials, embedded or neighboring
 textures, skins, blend shapes, animation stacks, cameras and lights. NURBS and patches are not
 read.
-
-OBJ imports polygon geometry, normals, texture coordinates, and MTL materials. Prism converts OBJ
-texture coordinates to its top-origin convention. MTL supports diffuse (`map_Kd`), specular color
-(`map_Ks`), emissive (`map_Ke`), opacity (`map_d`), tangent-space normal (`norm` or `map_Kn`),
-and height (`bump` or `map_bump`) maps. Each map can set scale (`-s`), offset (`-o`), and
-wrapping (`-clamp`). The physically based statements `Pr`, `Pm`, `Ps`, `Pc`, `Pcr`, `aniso` and
-`anisor` set roughness, metalness, sheen, clearcoat, its roughness, and the strength and direction
-of anisotropy. Their maps `map_Pr`, `map_Pm` and `map_Ps` are read; the first two are packed in one
-texture, so a metalness map placed otherwise than the roughness map is left out. A map multiplies
-its factor, and a factor of zero counts as absent. Opacity multiplies the material's dissolve and the diffuse texture's alpha
-in raster passes. Opacity, height, roughness, metalness and sheen read luminance by default, or a channel selected by
-`-imfchan` (`r`, `g`, `b`, `m` for alpha, or `l` for luminance). A height map is converted to
-tangent-space normals when there is no available normal map. Both accept strength (`-bm`).
-Texture paths are relative to the MTL library and stay within the model directory. Missing or
-unreadable maps leave the material's color and scalar factors available.
 
 A scene draws triangles only. The point and line primitives of glTF and OBJ files are left out and
 counted in [[Prism.Scene.skippedPrimitives]].

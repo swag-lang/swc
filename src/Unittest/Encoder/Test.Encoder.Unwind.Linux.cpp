@@ -13,6 +13,8 @@
 #include "Unittest/Unittest.h"
 #include "Unittest/UnittestHelpers.h"
 #include <signal.h>
+#include <ucontext.h>
+#include <unwind.h>
 
 SWC_BEGIN_NAMESPACE();
 
@@ -191,6 +193,134 @@ namespace
         builder.emitRet();
         return verifyGeneratedUnwind(context, builder, fault);
     }
+
+    // Unwinds from every instruction of one generated function: the trap flag stops the
+    // thread before each of them, and the caller's registers must come back intact.
+    struct SingleStep
+    {
+        static constexpr std::array K_REGISTERS = {std::pair{REG_RBX, 3}, std::pair{REG_RBP, 6}, std::pair{REG_R12, 12}, std::pair{REG_R13, 13}, std::pair{REG_R14, 14}, std::pair{REG_R15, 15}};
+
+        uintptr_t                               begin = 0;
+        uintptr_t                               end   = 0;
+        std::array<uint64_t, K_REGISTERS.size()> caller{};
+        uint64_t                                returnAddress = 0;
+        uint32_t                                steps         = 0;
+        uint32_t                                failures      = 0;
+        bool                                    inGenerated   = false;
+        bool                                    checked       = false;
+        bool                                    stop          = false;
+    };
+    thread_local SingleStep* singleStep = nullptr;
+
+    _Unwind_Reason_Code checkCallerFrame(_Unwind_Context* context, void* argument)
+    {
+        auto&           step = *static_cast<SingleStep*>(argument);
+        const uintptr_t ip   = _Unwind_GetIP(context);
+        if (!step.inGenerated)
+        {
+            step.inGenerated = ip >= step.begin && ip < step.end;
+            return _URC_NO_REASON;
+        }
+
+        step.checked = ip == step.returnAddress;
+        for (size_t i = 0; i < step.caller.size(); ++i)
+            step.checked &= _Unwind_GetGR(context, SingleStep::K_REGISTERS[i].second) == step.caller[i];
+        return _URC_END_OF_STACK;
+    }
+
+    void singleStepHandler(int, siginfo_t*, void* signalContext)
+    {
+        SingleStep& step      = *singleStep;
+        auto&       registers = static_cast<ucontext_t*>(signalContext)->uc_mcontext.gregs;
+        const auto  ip        = static_cast<uintptr_t>(registers[REG_RIP]);
+        if (step.stop)
+            registers[REG_EFL] &= ~0x100;
+        else
+            registers[REG_EFL] |= 0x100;
+        if (ip < step.begin || ip >= step.end)
+            return;
+
+        if (ip == step.begin)
+        {
+            for (size_t i = 0; i < step.caller.size(); ++i)
+                step.caller[i] = registers[SingleStep::K_REGISTERS[i].first];
+            step.returnAddress = *reinterpret_cast<const uint64_t*>(registers[REG_RSP]);
+        }
+        step.inGenerated = step.checked = false;
+        _Unwind_Backtrace(checkCallerFrame, &step);
+        ++step.steps;
+        step.failures += !step.checked;
+    }
+
+    Result verifyEveryInstructionUnwinds(TaskContext& ctx)
+    {
+        CommandLine commandLine = ctx.cmdLine();
+        commandLine.targetOs    = Runtime::TargetOs::Linux;
+        CompilerInstance     compiler(ctx.global(), commandLine);
+        TaskContext          context(compiler);
+        MicroBuilder         builder(context);
+        constexpr MicroReg   sp    = MicroReg::intReg(4);
+        constexpr std::array saved = {MicroReg::intReg(5), MicroReg::intReg(1), MicroReg::intReg(12)};
+        const auto           other = builder.createLabel();
+        for (const MicroReg reg : saved)
+            builder.emitPush(reg);
+        builder.emitOpBinaryRegImm(sp, ApInt(64, 64), MicroOp::Subtract, MicroOpBits::B64);
+        for (const MicroReg reg : saved)
+            builder.emitLoadRegImm(reg, ApInt(0x12345678, 64), MicroOpBits::B64);
+        builder.emitCmpRegImm(MicroReg::intReg(6), ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, other);
+        // The second path starts after the first return: its body must see the saves again.
+        for (uint32_t path = 0; path < 2; ++path)
+        {
+            if (path)
+                builder.placeLabel(other);
+            builder.emitLoadMemReg(sp, 0, saved[path], MicroOpBits::B64);
+            builder.emitOpBinaryRegImm(sp, ApInt(64, 64), MicroOp::Add, MicroOpBits::B64);
+            for (const MicroReg reg : std::views::reverse(saved))
+                builder.emitPop(reg);
+            builder.emitRet();
+        }
+
+        X64Encoder encoder(context);
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroEmitPass>(builder, &encoder));
+        ByteArray code;
+        code.resize(encoder.size());
+        encoder.copyTo(code);
+        ByteArray unwind;
+        encoder.buildUnwindInfo(unwind);
+        JITMemoryManager manager;
+        JITMemory        memory;
+        manager.allocateWithCodeSize(memory, static_cast<uint32_t>(code.size() + unwind.size() + 3), static_cast<uint32_t>(code.size()));
+        std::memcpy(memory.entryPoint(), code.data(), code.size());
+        JITMemoryManager::copyUnwindInfo(memory, unwind.span());
+        JITMemoryManager::registerUnwindInfo(memory);
+        JITMemoryManager::makeExecutable(memory);
+
+        struct sigaction action   = {};
+        struct sigaction previous = {};
+        action.sa_sigaction       = singleStepHandler;
+        action.sa_flags           = SA_SIGINFO | SA_NODEFER;
+        if (sigaction(SIGTRAP, &action, &previous))
+            return Result::Error;
+        bool valid = true;
+        for (const uint64_t path : {0, 1})
+        {
+            SingleStep step;
+            step.begin = reinterpret_cast<uintptr_t>(memory.entryPoint());
+            step.end   = step.begin + code.size();
+            singleStep = &step;
+            Invocation invocation{memory.entryPoint(), nullptr, path};
+            raise(SIGTRAP);
+            invokeWithCleanup(&invocation);
+            step.stop = true;
+            raise(SIGTRAP);
+            singleStep = nullptr;
+            // Three saves, the frame, three loads, the test, the store and the release.
+            valid &= step.steps == 15 && !step.failures;
+        }
+        sigaction(SIGTRAP, &previous, nullptr);
+        return valid ? Result::Continue : Result::Error;
+    }
 }
 
 SWC_TEST_BEGIN(EncodeX64_LinuxUnwindsBothReturnPaths)
@@ -223,6 +353,12 @@ SWC_TEST_BEGIN(EncodeX64_LinuxUnwindsIndirectJumpPastEmbeddedData)
 {
     SWC_RESULT(verifyFramelessUnwind(ctx, true, false));
     SWC_RESULT(verifyFramelessUnwind(ctx, true, true));
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(EncodeX64_LinuxUnwindsFromEveryInstruction)
+{
+    SWC_RESULT(verifyEveryInstructionUnwinds(ctx));
 }
 SWC_TEST_END()
 

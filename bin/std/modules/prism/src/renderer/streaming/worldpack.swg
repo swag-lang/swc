@@ -43,7 +43,9 @@ impl WorldPack
     // decoding. `options` bounds the import. The two file deferral options are always enabled.
     func open(path: string, options: ImportOptions = {})->WorldPack fail
     {
-        var index    = try Streaming.Pack.Index.load(path)
+        // The deferred ranges are read long after the current directory may have changed.
+        var location = try Path.absolute(path)
+        var index    = try Streaming.Pack.Index.load(location)
         let resource = index.find(Resource)
         if index.producer != Producer or resource == Streaming.Pack.NoResource
         {
@@ -51,7 +53,7 @@ impl WorldPack
         }
 
         var files: Streaming.FileSource = Streaming.FileSource.create()
-        var scene = try readCatalog(ref index, resource, path, ref files, options)
+        var scene = try readCatalog(ref index, resource, location, ref files, options)
 
         for mesh in scene.meshes
         {
@@ -73,7 +75,7 @@ impl WorldPack
             }
         }
 
-        return {String.from(path), #move index, #move scene}
+        return {#move location, #move index, #move scene}
     }
 
     internal func readCatalog(index: *const Streaming.Pack.Index, resource: u32, path: string, files: Streaming.ISource, options: ImportOptions)->Scene fail

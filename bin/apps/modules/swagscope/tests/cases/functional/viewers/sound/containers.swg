@@ -38,7 +38,7 @@ using Core, Gui, Audio, Viewers
 // the bounded probe prefix, and keeps the reason for the audio-only presentation visible.
 #test
 {
-    let path     = scopeTestFixturePath("webm/vp9-opus-late-tracks.webm")
+    let path     = scopeTestFixturePath("webm/unsupported-opus-late-tracks.webm")
     let registry = createViewerPluginRegistry()
     Swag.require(registry.choices(scopeTestFixturePath("mkv/ffmpeg-h264-two-aac.mkv"))[0].key == "video")
     Swag.require(registry.choices(path)[0].key == "video")
@@ -59,7 +59,7 @@ using Core, Gui, Audio, Viewers
     waitForSoundOpen(ref host, view)
     Swag.require(view.playButton.isEnabled() and view.sound.sampleRateHz() == 48000)
     Swag.require(view.sound.language() == "eng" and view.sound.sampleFrameCount() > 16000)
-    Swag.require(Utf8.contains(view.details.toString(), Format.toString(Sound.texts().ui_PictureUnavailable, "V_VP9").toString()))
+    Swag.require(Utf8.contains(view.details.toString(), Format.toString(Sound.texts().ui_PictureUnavailable, "V_TST").toString()))
     Swag.require(view.optionsButton.isLocallyVisible())
     var tracks: OptionSheet.Page
     view.describeAudioTracks(ref tracks)

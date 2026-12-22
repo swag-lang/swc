@@ -3,18 +3,18 @@
 
 using Win32
 
-internal func wallClockFields(systemTime: SYSTEMTIME)->WallClockFields
+internal func dateTimeFromSystem(systemTime: SYSTEMTIME)->DateTime
 {
-    return WallClockFields{systemTime.wYear,
-                           systemTime.wMonth,
-                           systemTime.wDay,
-                           systemTime.wHour,
-                           systemTime.wMinute,
-                           systemTime.wSecond,
-                           systemTime.wMilliseconds}
+    return {systemTime.wYear,
+            systemTime.wMonth,
+            systemTime.wDay,
+            systemTime.wHour,
+            systemTime.wMinute,
+            systemTime.wSecond,
+            systemTime.wMilliseconds}
 }
 
-internal func readWallClock(kind: WallClockKind)->WallClockFields
+internal func readWallClock(kind: WallClockKind)->DateTime
 {
     var systemTime: SYSTEMTIME
     switch kind
@@ -23,10 +23,10 @@ internal func readWallClock(kind: WallClockKind)->WallClockFields
     case .Local: GetLocalTime(ref systemTime)
     }
 
-    return wallClockFields(systemTime)
+    return dateTimeFromSystem(systemTime)
 }
 
-internal func localWallClock(utc: WallClockFields)->WallClockFields
+internal func localWallClock(utc: DateTime)->DateTime
 {
     var universal: SYSTEMTIME
     universal.wYear         = utc.year
@@ -43,5 +43,5 @@ internal func localWallClock(utc: WallClockFields)->WallClockFields
         return utc
     }
 
-    return wallClockFields(local)
+    return dateTimeFromSystem(local)
 }

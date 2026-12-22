@@ -1,5 +1,5 @@
 //! Format: Format-neutral coded picture track.
-//! Supported: Opening, extending, replacing, seeking, and decoding indexed H.264, H.265, MPEG-4 Part 2, RealVideo 4 and VP8 picture tracks through one surface.
+//! Supported: Opening, extending, replacing, seeking, and decoding indexed H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, VP8 and VP9 picture tracks through one surface.
 //! Not supported: This file does not decode or encode a concrete picture format.
 //! Role: This file owns which coded picture format a container opened, so no reader has to ask.
 //
@@ -13,6 +13,8 @@ const PictureHevc      = 1_u32
 const PictureMpeg4     = 2_u32
 const PictureRealVideo = 3_u32
 const PictureVp8       = 4_u32
+const PictureVp9       = 5_u32
+const PictureMpeg2     = 6_u32
 
 // Returns how many processors frame threads may keep busy.
 //
@@ -72,6 +74,8 @@ struct PictureStream
     mpeg4:              Mpeg4.Mpeg4Stream
     realvideo:          RealVideo.Stream
     vp8:                Vp8.Stream
+    vp9:                Vp9.Stream
+    mpeg2:              Mpeg2.Mpeg2Stream
     kind:               u32
     sampleAspectWidth:  u32 = 1
     sampleAspectHeight: u32 = 1
@@ -91,17 +95,29 @@ impl PictureStream
     // Configures the decoder from the container's decoder configuration record and installs the
     // access units of the track. `kind` selects the codec and its configuration format.
     // `prefix` is what the container took off the front of every stored frame, if it did.
-    // VP8 checks the dimensions from the container against the raw pictures.
-    mtd open(kind: u32, config: [..] const u8, frames: [..] const SampleEntry, prefix: [..] const u8, width = 0_s32, height = 0_s32, undisplayed: [..] const SampleEntry = []) fail
+    // VP8 and VP9 check the dimensions from the container against the raw pictures, and VP9 uses
+    // the container's `matrixCoefficients` for pictures that declare none.
+    mtd open(kind: u32, config: [..] const u8, frames: [..] const SampleEntry, prefix: [..] const u8, width = 0_s32, height = 0_s32, undisplayed: [..] const SampleEntry = [], matrixCoefficients = Vp9.UnspecifiedMatrix) fail
     {
+        .kind = kind
+        if kind == PictureVp8
+        {
+            try .vp8.open(frames, prefix, width, height, undisplayed)
+            return
+        }
+
+        if kind == PictureVp9
+        {
+            var declared = Vp9.readCodecFeatures(config)
+            declared.matrixCoefficients = matrixCoefficients
+            try .vp9.open(frames, prefix, declared, width, height, undisplayed)
+            return
+        }
+
         var owned: Array!{SampleEntry}
         owned.add(frames)
-        .kind = kind
         switch kind
         {
-        case PictureVp8:
-            try .vp8.open(#move owned, prefix, width, height, undisplayed)
-
         case PictureHevc:
             .hevc.prefix.clear()
             .hevc.prefix.add(prefix)
@@ -119,6 +135,13 @@ impl PictureStream
             .mpeg4.prefix.add(prefix)
             try .mpeg4.open(config, #move owned)
 
+        case PictureMpeg2:
+            .mpeg2.prefix.clear()
+            .mpeg2.prefix.add(prefix)
+            try .mpeg2.open(config, #move owned)
+            .sampleAspectWidth  = .mpeg2.sampleAspectWidth
+            .sampleAspectHeight = .mpeg2.sampleAspectHeight
+
         default:
             .avc.prefix.clear()
             .avc.prefix.add(prefix)
@@ -126,6 +149,39 @@ impl PictureStream
             .sampleAspectWidth  = .avc.sampleAspectWidth
             .sampleAspectHeight = .avc.sampleAspectHeight
         }
+    }
+
+    // Configures the decoder for access units stored as start-code-delimited units.
+    //
+    // `config` is an `avcC` record for H.264 and length-prefixed parameter sets for H.265. When
+    // the picture parameter set `pictureSetId` changes along the stream, `pictureSets` holds its
+    // opening definition followed by every later one; it is empty when no set changes.
+    mtd openAnnexB(kind: u32, config: [..] const u8, frames: #move Array!{SampleEntry}, pictureSets: [..] const AnnexPictureSet, pictureSetId: u32) fail
+    {
+        .kind = kind
+        if kind == PictureHevc
+        {
+            // The H.265 configuration already installs the opening definition.
+            .hevc.annexPpsId = Swag.U32.Max
+            .hevc.annexPpsChanges.clear()
+            if pictureSets.count
+            {
+                .hevc.annexPpsId = pictureSetId
+                .hevc.annexPpsChanges.add(pictureSets[1 until pictureSets.count])
+            }
+
+            try .hevc.open(config, #move frames, readsAnnexB: true)
+            .sampleAspectWidth  = .hevc.sampleAspectWidth
+            .sampleAspectHeight = .hevc.sampleAspectHeight
+            return
+        }
+
+        .avc.readsAnnexB = true
+        .avc.annexPpsChanges.clear()
+        .avc.annexPpsChanges.add(pictureSets)
+        try .avc.open(config, #move frames)
+        .sampleAspectWidth  = .avc.sampleAspectWidth
+        .sampleAspectHeight = .avc.sampleAspectHeight
     }
 
     // Extends the container window with access units the reader has since indexed.
@@ -136,7 +192,9 @@ impl PictureStream
         case PictureHevc:      try .hevc.appendFrames(frames)
         case PictureMpeg4:     try .mpeg4.appendFrames(frames)
         case PictureRealVideo: try .realvideo.appendFrames(frames)
-        case PictureVp8:       try .vp8.appendFrames(frames, undisplayed)
+        case PictureVp8:       try .vp8.packets.appendFrames(frames, undisplayed)
+        case PictureVp9:       try .vp9.packets.appendFrames(frames, undisplayed)
+        case PictureMpeg2:     try .mpeg2.appendFrames(frames)
         default:               try .avc.appendFrames(frames)
         }
     }
@@ -144,6 +202,18 @@ impl PictureStream
     // Replaces the container window while keeping the configured decoder.
     mtd replaceFrames(frames: [..] const SampleEntry, undisplayed: [..] const SampleEntry = []) fail
     {
+        if .kind == PictureVp8
+        {
+            try .vp8.packets.replaceFrames(frames, undisplayed)
+            return
+        }
+
+        if .kind == PictureVp9
+        {
+            try .vp9.packets.replaceFrames(frames, undisplayed)
+            return
+        }
+
         var owned: Array!{SampleEntry}
         owned.add(frames)
         switch .kind
@@ -151,8 +221,8 @@ impl PictureStream
         case PictureHevc:      try .hevc.replaceFrames(#move owned)
         case PictureMpeg4:     try .mpeg4.replaceFrames(#move owned)
         case PictureRealVideo: try .realvideo.replaceFrames(#move owned)
-        case PictureVp8:       try .vp8.replaceFrames(#move owned, undisplayed)
-        default:               try .avc.replaceFrames(#move owned)
+        case PictureMpeg2:     try .mpeg2.replaceFrames(#move owned)
+        default: try .avc.replaceFrames(#move owned)
         }
     }
 
@@ -177,6 +247,16 @@ impl PictureStream
         if .kind == PictureVp8
         {
             return .vp8.width
+        }
+
+        if .kind == PictureVp9
+        {
+            return .vp9.width
+        }
+
+        if .kind == PictureMpeg2
+        {
+            return .mpeg2.width
         }
 
         return .avc.width
@@ -205,6 +285,16 @@ impl PictureStream
             return .vp8.height
         }
 
+        if .kind == PictureVp9
+        {
+            return .vp9.height
+        }
+
+        if .kind == PictureMpeg2
+        {
+            return .mpeg2.height
+        }
+
         return .avc.height
     }
 
@@ -228,7 +318,17 @@ impl PictureStream
 
         if .kind == PictureVp8
         {
-            return .vp8.samples.count
+            return .vp8.packets.samples.count
+        }
+
+        if .kind == PictureVp9
+        {
+            return .vp9.packets.samples.count
+        }
+
+        if .kind == PictureMpeg2
+        {
+            return .mpeg2.frames.count
         }
 
         return .avc.frames.count
@@ -254,7 +354,17 @@ impl PictureStream
 
         if .kind == PictureVp8
         {
-            return .vp8.presentationTimeAtRank(rank)
+            return .vp8.packets.presentationTimeAtRank(rank)
+        }
+
+        if .kind == PictureVp9
+        {
+            return .vp9.packets.presentationTimeAtRank(rank)
+        }
+
+        if .kind == PictureMpeg2
+        {
+            return .mpeg2.presentationTimeAtRank(rank)
         }
 
         return .avc.presentationTimeAtRank(rank)
@@ -280,7 +390,17 @@ impl PictureStream
 
         if .kind == PictureVp8
         {
-            return .vp8.syncRankAt(rank)
+            return .vp8.packets.syncRankAt(rank)
+        }
+
+        if .kind == PictureVp9
+        {
+            return .vp9.packets.syncRankAt(rank)
+        }
+
+        if .kind == PictureMpeg2
+        {
+            return .mpeg2.syncRankAt(rank)
         }
 
         return .avc.syncRankAt(rank)
@@ -303,7 +423,15 @@ impl PictureStream
         }
         else if .kind == PictureVp8
         {
-            .vp8.seekTo(rank)
+            .vp8.packets.seekTo(rank)
+        }
+        else if .kind == PictureVp9
+        {
+            .vp9.packets.seekTo(rank)
+        }
+        else if .kind == PictureMpeg2
+        {
+            .mpeg2.seekTo(rank)
         }
         else
         {
@@ -320,6 +448,8 @@ impl PictureStream
         case PictureMpeg4:     try .mpeg4.decodeNext(source, target)
         case PictureRealVideo: try .realvideo.decodeNext(source, target)
         case PictureVp8:       try .vp8.decodeNext(source, target)
+        case PictureVp9:       try .vp9.decodeNext(source, target)
+        case PictureMpeg2:     try .mpeg2.decodeNext(source, target)
         default:               try .avc.decodeNext(source, target)
         }
     }
@@ -333,6 +463,8 @@ impl PictureStream
         case PictureMpeg4:     try .mpeg4.decodeNextPlanes(source, target)
         case PictureRealVideo: try .realvideo.decodeNextPlanes(source, target)
         case PictureVp8:       try .vp8.decodeNextPlanes(source, target)
+        case PictureVp9:       try .vp9.decodeNextPlanes(source, target)
+        case PictureMpeg2:     try .mpeg2.decodeNextPlanes(source, target)
         default:               try .avc.decodeNextPlanes(source, target)
         }
     }
@@ -352,7 +484,11 @@ impl PictureStream
         {
             .mpeg4.releasePending()
         }
-        else if .kind != PictureVp8
+        else if .kind == PictureMpeg2
+        {
+            .mpeg2.releasePending()
+        }
+        else if .kind != PictureVp8 and .kind != PictureVp9
         {
             .avc.releasePending()
         }

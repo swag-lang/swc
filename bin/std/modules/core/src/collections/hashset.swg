@@ -65,7 +65,7 @@ impl ReversedHashSet
         for offset in .source.capacity
         {
             let tableIndex = .source.capacity - offset - 1
-            if table[tableIndex].hash < 2_u32
+            if table[tableIndex].hash < HashSet!{K}.HASH_FIRST
             {
                 continue
             }
@@ -79,17 +79,10 @@ impl ReversedHashSet
                             break = break to Up,
                             continue = break to Down)
                 }
-                else if Reflection.isStruct(K)
-                {
-                    #inject(stmt,
-                            key = cast(*const K, ref table[tableIndex].key),
-                            break = break to Up,
-                            continue = break to Down)
-                }
                 else
                 {
                     #inject(stmt,
-                            key = table[tableIndex].key,
+                            key = visitedValue(ref table[tableIndex].key),
                             break = break to Up,
                             continue = break to Down)
                 }
@@ -253,17 +246,10 @@ impl HashSet
                             break = break to Up,
                             continue = break to Down)
                 }
-                else if Reflection.isStruct(K)
-                {
-                    #inject(stmt,
-                            key = cast(*const K, ref table[tableIndex].key),
-                            break = break to Up,
-                            continue = break to Down)
-                }
                 else
                 {
                     #inject(stmt,
-                            key = table[tableIndex].key,
+                            key = visitedValue(ref table[tableIndex].key),
                             break = break to Up,
                             continue = break to Down)
                 }
@@ -637,61 +623,59 @@ impl HashSet
         return true
     }
 
+    // Returns the slot holding `key`, or null when it is absent.
+    #[Inline]
+    private mtd const findSlot(key: K)->maybe [*] HashSetEntry
+    {
+        let table = .table
+        if not table
+        {
+            return null
+        }
+
+        let mask    = .capacity - 1
+        let hashVal = hashKey(key)
+        var index   = cast(u64, hashVal) & mask
+
+        // As in 'getNewIndex', the cached hash is read once and the match tested first.
+        for
+        {
+            let entryHash = table[index].hash
+            if entryHash == hashVal
+            {
+                if table[index].key == key
+                {
+                    return table + index
+                }
+            }
+            else if entryHash == HashSet.HASH_FREE
+            {
+                return null
+            }
+
+            index = (index + 1) & mask
+        }
+    }
+
     // Removes `key`; does nothing when it is absent.
     //
     // The slot is only marked as deleted: its key is dropped when the slot is reused, when the set
     // grows, or when it is cleared or freed.
     mtd remove(key: K)
     {
-        if not .table
+        let slot = .findSlot(key)
+        if not slot
         {
             return
         }
 
-        let hashVal = hashKey(key)
-        let mask    = .capacity - 1
-        var index   = cast(u64, hashVal) & mask
-        let table   = .tablePtr()
-
-        while table[index].hash
-        {
-            if table[index].hash == hashVal and table[index].key == key
-            {
-                table[index].hash = HashSet.HASH_DELETED
-                .count   -= 1
-                .deleted += 1
-                return
-            }
-
-            index = (index + 1) & mask
-        }
+        slot[0].hash = HashSet.HASH_DELETED
+        .count       -= 1
+        .deleted     += 1
     }
 
     // Returns whether the set contains `key`.
-    mtd const contains(key: K)->bool
-    {
-        if not .table
-        {
-            return false
-        }
-
-        let hashVal = hashKey(key)
-        let mask    = .capacity - 1
-        var index   = cast(u64, hashVal) & mask
-        let table   = .constTablePtr()
-
-        while table[index].hash
-        {
-            if table[index].hash == hashVal and table[index].key == key
-            {
-                return true
-            }
-
-            index = (index + 1) & mask
-        }
-
-        return false
-    }
+    mtd const contains(key: K)->bool => .findSlot(key) != null
 
     // Drops every key and leaves the set empty, keeping its slots for reuse.
     mtd clear()

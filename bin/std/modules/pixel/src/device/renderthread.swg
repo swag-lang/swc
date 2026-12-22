@@ -25,11 +25,11 @@ struct RenderThreadError
 // ```swag
 // var backend: RenderCpu
 // var worker: RenderThread
-// worker.start(&backend)
+// worker.start(ref backend)
 // defer worker.close()
-// let renderer: IRenderer = &worker
+// let renderer: IRenderer = ref worker
 // var context = try renderer.createContext(null, 32, 32)
-// defer renderer.deleteContext(&context)
+// defer renderer.deleteContext(ref context)
 // renderer.init()
 // renderer.begin(context)
 // renderer.end()

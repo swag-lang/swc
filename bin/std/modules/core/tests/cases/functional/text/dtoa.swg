@@ -1,6 +1,178 @@
+// @LICENCE: BSD-3-Clause
+// @ORIGIN: Go standard library, https://github.com/golang/go
+// @MODIFIED: Ported and modified for Swag.
+// @NOTICE: /bin/THIRDPARTY.md#go-standard-library
+
 #global private
 
 using Swag
+
+// Rounds d (= mant * 2^exp) to the shortest number of digits that will let the original
+// floating point value be precisely reconstructed. Formatting uses `ryuShortest`; this exact
+// multiprecision path is its reference.
+func roundShortest(d: *StrConv.Decimal, mant: u64, exp: s64)
+{
+    // If mantissa is zero, the number is zero; stop now.
+    if mant == 0
+    {
+        d.nd = 0
+        return
+    }
+
+    // Compute upper and lower such that any decimal number
+    // between upper and lower (possibly inclusive)
+    // will round to the original floating point number.
+
+    // We may see at once that the number is already shortest.
+    //
+    // Suppose d is not denormal, so that 2^exp <= d < 10^dp.
+    // The closest shorter number is at least 10^(dp-nd) away.
+    // The lower/upper bounds computed below are at distance
+    // at most 2^(exp-mantbits).
+    //
+    // So the number is already shortest if 10^(dp-nd) > 2^(exp-mantbits),
+    // or equivalently log2(10)*(dp-nd) > exp-mantbits.
+    // It is true if 332/100*(dp-nd) >= exp-mantbits (log2(10) > 3.32).
+    let minexp = Swag.F64.Bias + 1     // minimum possible exponent
+    if exp > minexp and 332 * (d.dp - d.nd) >= 100 * (exp - cast(s64, Swag.F64.MantBits))
+    {
+        // The number is already shortest.
+        return
+    }
+
+    // d = mant << (exp - mantbits)
+    // Next highest floating point number is mant+1 << exp-mantbits.
+    // Our upper bound is halfway between, mant*2+1 << exp-mantbits-1.
+    var upper: StrConv.Decimal
+    upper.assign(mant * 2 + 1)
+    upper.shift(cast(s32, exp) - cast(s32, Swag.F64.MantBits) - 1)
+
+    // d = mant << (exp - mantbits)
+    // Next lowest floating point number is mant-1 << exp-mantbits,
+    // unless mant-1 drops the significant bit and exp is not the minimum exp,
+    // in which case the next lowest is mant*2-1 << exp-mantbits-1.
+    // Either way, call it mantlo << explo-mantbits.
+    // Our lower bound is halfway between, mantlo*2+1 << explo-mantbits-1.
+    var mantlo: u64
+    var explo:  s64
+    if mant > (1_u64 << Swag.F64.MantBits) or exp == minexp
+    {
+        mantlo = mant - 1
+        explo  = exp
+    }
+    else
+    {
+        mantlo = mant * 2 - 1
+        explo  = exp - 1
+    }
+
+    var lower: StrConv.Decimal
+    lower.assign(mantlo * 2 + 1)
+    lower.shift(cast(s32, explo) - cast(s32, Swag.F64.MantBits) - 1)
+
+    // The upper and lower bounds are possible outputs only if
+    // the original mantissa is even, so that IEEE round-to-even
+    // would round to the original mantissa and not the neighbors.
+    let inclusive = mant % 2 == 0
+
+    // As we walk the digits we want to know whether rounding up would fall
+    // within the upper bound. This is tracked by upperdelta:
+    //
+    // If upperdelta == 0, the digits of d and upper are the same so far.
+    //
+    // If upperdelta == 1, we saw a difference of 1 between d and upper on a
+    // previous digit and subsequently only 9s for d and 0s for upper.
+    // (Thus rounding up may fall outside the bound, if it is exclusive.)
+    //
+    // If upperdelta == 2, then the difference is greater than 1
+    // and we know that rounding up falls within the bound.
+    var upperdelta: u8
+
+    // Now we can figure out the minimum number of digits required.
+    // Walk along until d has distinguished itself from upper and lower.
+    var ui = 0
+    for
+    {
+        // lower, d, and upper may have the decimal points at different
+        // places. In this case upper is the longest, so we iterate from
+        // ui==0 and start li and mi at (possibly) -1.
+        let mi = ui - upper.dp + d.dp
+        if mi >= d.nd
+        {
+            break
+        }
+
+        let li = ui - upper.dp + lower.dp
+        var l  = '0'_u8     // lower digit
+        if li >= 0 and li < lower.nd
+        {
+            l = lower.d[li]
+        }
+
+        var m = '0'_u8     // middle digit
+        if mi >= 0
+        {
+            m = d.d[mi]
+        }
+
+        var u = '0'_u8     // upper digit
+        if ui < upper.nd
+        {
+            u = upper.d[ui]
+        }
+
+        // Okay to round down (truncate) if lower has a different digit
+        // or if lower is inclusive and is exactly the result of rounding
+        // down (i.e., and we have reached the final digit of lower).
+        let okdown = l != m or inclusive and li + 1 == lower.nd
+
+        switch
+        {
+        case upperdelta == 0 and m + 1 < u:
+
+            // Example:
+            // m = 12345xxx
+            // u = 12347xxx
+            upperdelta = 2
+
+        case upperdelta == 0 and m != u:
+
+            // Example:
+            // m = 12345xxx
+            // u = 12346xxx
+            upperdelta = 1
+
+        case upperdelta == 1 and (m != '9'_u8 or u != '0'_u8):
+
+            // Example:
+            // m = 1234598x
+            // u = 1234600x
+            upperdelta = 2
+        }
+
+        // Okay to round up if upper has a different digit and either upper
+        // is inclusive or upper is bigger than the result of rounding up.
+        let okup = upperdelta > 0 and (inclusive or upperdelta > 1 or ui + 1 < upper.nd)
+
+        // If both directions are allowed, round to the nearest one. If only one is, take it.
+        switch
+        {
+        case okdown and okup:
+            d.round(mi + 1)
+            return
+
+        case okdown:
+            d.roundDown(mi + 1)
+            return
+
+        case okup:
+            d.roundUp(mi + 1)
+            return
+        }
+
+        ui += 1
+    }
+}
 
 // Formats `value` in shortest mode through the exact decimal reference, which rounds a
 // multiprecision decimal instead of scaling by a power of ten.
@@ -19,8 +191,21 @@ func appendShortestReference(buf: *ConcatBuffer, value: f64, fmt: u8)
         mant |= 1_u64 << Swag.F64.MantBits
     }
 
+    exp += Swag.F64.Bias
+
+    var decimal: StrConv.Decimal
+    decimal.assign(mant)
+    decimal.shift(cast(s32, exp) - Swag.F64.MantBits)
+    roundShortest(ref decimal, mant, exp)
+
     var numberFormat: Globalization.NumberFormatInfo
-    StrConv.Dtoa.dtoa(buf, -1, fmt, neg, false, mant, exp + Swag.F64.Bias, numberFormat)
+    let digits = StrConv.DecimalSlice{decimal.d, decimal.nd, decimal.dp}
+    switch fmt
+    {
+    case 'g': StrConv.Dtoa.formatShortestGeneral(buf, neg, false, digits, fmt, numberFormat)
+    case 'e': StrConv.Dtoa.fmtE(buf, neg, false, digits, digits.nd - 1, fmt, numberFormat)
+    case 'f': StrConv.Dtoa.fmtF(buf, neg, false, digits, Math.max(digits.nd - digits.dp, 0), numberFormat)
+    }
 }
 
 // Shortest `g`, `e` and `f` text matches the exact reference and reads back as the same bits.

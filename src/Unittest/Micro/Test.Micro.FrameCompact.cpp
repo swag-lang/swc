@@ -107,7 +107,7 @@ namespace
     }
 }
 
-// A local nothing reaches any more leaves the frame: the locals behind it move down,
+// A local nothing reaches any more leaves the frame: the others close up, busiest first,
 // every displacement follows, and the entry subtract and release shrink together.
 SWC_TEST_BEGIN(FrameCompact_DeadObjectsRemoved)
 {
@@ -131,9 +131,9 @@ SWC_TEST_BEGIN(FrameCompact_DeadObjectsRemoved)
     SWC_RESULT(runFrameCompactPass(builder, function));
     if (displacementOf(builder, entryRef) != 0x10 || displacementOf(builder, releaseRef) != 0x10)
         return Result::Error;
-    if (displacementOf(builder, addressRef) != 0x0)
+    if (displacementOf(builder, addressRef) != 0x8)
         return Result::Error;
-    if (displacementOf(builder, storeRef) != 0x8 || displacementOf(builder, loadRef) != 0x8)
+    if (displacementOf(builder, storeRef) != 0x0 || displacementOf(builder, loadRef) != 0x0)
         return Result::Error;
     return Result::Continue;
 }
@@ -327,8 +327,42 @@ SWC_TEST_BEGIN(FrameCompact_BaseCopyPinsFirstObject)
 }
 SWC_TEST_END()
 
+// The locals with the most accesses per byte come first, whatever their original order.
+// Two locals that share a boundary address keep their spacing.
+SWC_TEST_BEGIN(FrameCompact_DenseObjectsComeFirst)
+{
+    for (const bool sharedBoundary : {false, true})
+    {
+        SymbolFunction            function(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+        std::array<FrameLocal, 2> locals = {FrameLocal{.offset = 0x0, .size = 0x100}, FrameLocal{.offset = 0x100, .size = 8}};
+        declareLocals(ctx, function, locals, 0x110);
+
+        constexpr MicroReg  value = MicroReg::virtualIntReg(2);
+        MicroBuilder        builder(ctx);
+        const MicroInstrRef entryRef = emitFrameEntry(builder, 0x110);
+        builder.emitLoadMemImm(K_FRAME, 0x40, ApInt(1, 64), MicroOpBits::B64);
+        const MicroInstrRef largeRef = builder.instructions().lastInstructionRef();
+        if (sharedBoundary)
+        {
+            builder.emitLoadAddressRegMem(value, K_FRAME, 0x100, MicroOpBits::B64);
+            builder.emitCmpRegImm(value, ApInt(0, 64), MicroOpBits::B64);
+        }
+        builder.emitLoadMemImm(K_FRAME, 0x100, ApInt(7, 64), MicroOpBits::B64);
+        const MicroInstrRef smallRef   = builder.instructions().lastInstructionRef();
+        const MicroInstrRef releaseRef = emitFrameExit(builder, 0x110);
+
+        SWC_RESULT(runFrameCompactPass(builder, function));
+        if (displacementOf(builder, entryRef) != 0x110 || displacementOf(builder, releaseRef) != 0x110)
+            return Result::Error;
+        if (displacementOf(builder, smallRef) != (sharedBoundary ? 0x100 : 0x0) || displacementOf(builder, largeRef) != (sharedBoundary ? 0x40 : 0x48))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // An address formed at the start of a local may be the end of the local before it. When
-// that one survives, nothing moves; when it is dead, the address follows its local.
+// that one survives, the two stay adjacent; when it is dead, the address follows its local.
 SWC_TEST_BEGIN(FrameCompact_BoundaryAddressFollowsLivePredecessor)
 {
     for (uint32_t variant = 0; variant < 2; ++variant)
@@ -351,9 +385,8 @@ SWC_TEST_BEGIN(FrameCompact_BoundaryAddressFollowsLivePredecessor)
         const MicroInstrRef releaseRef = emitFrameExit(builder, 0x20);
 
         SWC_RESULT(runFrameCompactPass(builder, function));
-        const uint64_t expectedFrame   = predecessorLive ? 0x20 : 0x10;
         const uint64_t expectedAddress = predecessorLive ? 0x8 : 0x0;
-        if (displacementOf(builder, entryRef) != expectedFrame || displacementOf(builder, releaseRef) != expectedFrame)
+        if (displacementOf(builder, entryRef) != 0x10 || displacementOf(builder, releaseRef) != 0x10)
             return Result::Error;
         if (displacementOf(builder, addressRef) != expectedAddress)
             return Result::Error;

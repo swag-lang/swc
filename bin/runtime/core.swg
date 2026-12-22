@@ -1,7 +1,6 @@
 using Swag
 
-// Special attribute that cannot be defined in the boostrap, because
-// we need typeinfo to be defined
+// Declared apart from the other attributes: its parameters need 'typeinfo' to be defined.
 namespace Swag
 {
     #[AttrUsage(AttributeUsage.All)]
@@ -66,7 +65,10 @@ struct DynamicViewVisit
 }
 
 #[Swag.Inline]
-func __findDynamicView(toType, fromType: typeinfo, ptr: maybe *void, view: maybe *Interface, readOnly: bool)->maybe *void => __findDynamicViewImpl(toType, fromType, ptr, view, readOnly, null)
+func __findDynamicView(toType, fromType: typeinfo, ptr: maybe *void, view: maybe *Interface, readOnly: bool)->maybe *void
+{
+    return __findDynamicViewImpl(toType, fromType, ptr, view, readOnly, null)
+}
 
 func __findDynamicViewImpl(toType, fromType: typeinfo, ptr: maybe *void, view: maybe *Interface, readOnly: bool, previous: maybe *const DynamicViewVisit)->maybe *void
 {
@@ -234,7 +236,10 @@ func __findDynamicOwner(toType, fromType: typeinfo, ptr: *void, sourceType: type
 }
 
 #[Swag.Inline]
-func __dynamicCast(toType, fromType: maybe typeinfo, ptr: maybe *void, view: maybe *Interface, allowNullObject: bool, matchedNull: maybe *bool)->maybe *void => __dynamicCastImpl(toType, fromType, ptr, view, allowNullObject, matchedNull, false, false)
+func __dynamicCast(toType, fromType: maybe typeinfo, ptr: maybe *void, view: maybe *Interface, allowNullObject: bool, matchedNull: maybe *bool)->maybe *void
+{
+    return __dynamicCastImpl(toType, fromType, ptr, view, allowNullObject, matchedNull, false, false)
+}
 
 func __dynamicCastImpl(toType, fromType: maybe typeinfo, ptr: maybe *void, view: maybe *Interface, allowNullObject: bool, matchedNull: maybe *bool, borrowValue, readOnly: bool)->maybe *void
 {
@@ -520,15 +525,22 @@ func __runtimeTypeCompatible(toType, fromType: typeinfo, previous: maybe *const 
     return false
 }
 
-func __runtimeCopyIgnoresConst(target: typeinfo)->bool
+// Returns the type behind every alias, strict ones included, which [[__concreteAlias]] keeps.
+func __runtimeRawType(type: typeinfo)->typeinfo
 {
-    var valueType = target
-    while valueType.kind == .Alias
+    var result = type
+    while result.kind == .Alias
     {
-        let aliasInfo = cast(*const TypeInfoAlias, cast(*const void, valueType))
-        valueType = aliasInfo.rawType
+        let aliasInfo = cast(*const TypeInfoAlias, cast(*const void, result))
+        result = aliasInfo.rawType
     }
 
+    return result
+}
+
+func __runtimeCopyIgnoresConst(target: typeinfo)->bool
+{
+    let valueType = __runtimeRawType(target)
     if valueType.kind == .Enum
     {
         return true
@@ -537,45 +549,17 @@ func __runtimeCopyIgnoresConst(target: typeinfo)->bool
     if valueType.kind == .Native
     {
         let native = cast(*const TypeInfoNative, cast(*const void, valueType))
-        return native.nativeKind == .S8 or
-               native.nativeKind == .S16 or
-               native.nativeKind == .S32 or
-               native.nativeKind == .S64 or
-               native.nativeKind == .U8 or
-               native.nativeKind == .U16 or
-               native.nativeKind == .U32 or
-               native.nativeKind == .U64 or
-               native.nativeKind == .F32 or
-               native.nativeKind == .F64 or
-               native.nativeKind == .Bool or
-               native.nativeKind == .Rune or
-               native.nativeKind == .String
+        return native.nativeKind != .Void and native.nativeKind != .Any and native.nativeKind != .CString
     }
 
     return false
 }
 
-func __runtimeTypeIsPointer(type: typeinfo)->bool
-{
-    var valueType = type
-    while valueType.kind == .Alias
-    {
-        let aliasInfo = cast(*const TypeInfoAlias, cast(*const void, valueType))
-        valueType = aliasInfo.rawType
-    }
-
-    return valueType.kind == .Pointer
-}
+func __runtimeTypeIsPointer(type: typeinfo)->bool => __runtimeRawType(type).kind == .Pointer
 
 func __runtimeCopiesValue(type: typeinfo)->bool
 {
-    var valueType = type
-    while valueType.kind == .Alias
-    {
-        let aliasInfo = cast(*const TypeInfoAlias, cast(*const void, valueType))
-        valueType = aliasInfo.rawType
-    }
-
+    let valueType = __runtimeRawType(type)
     return valueType.kind == .Struct or
            valueType.kind == .Array or
            valueType.kind == .TypeListTuple or
@@ -795,18 +779,9 @@ func typeCmp(typeA, typeB: maybe typeinfo, cmpFlags: TypeCmpFlags)->bool
             let field1 = ref fields1[i]
             let field2 = ref fields2[i]
 
-            var namesAreEqual = false
-            if field1.flags & .AutoName
-            {
-                namesAreEqual = true
-            }
-
-            if field2.flags & .AutoName
-            {
-                namesAreEqual = true
-            }
-
-            if not namesAreEqual and field1.name() != field2.name()
+            // A generated name says nothing about the layout.
+            let isNamed = not ((field1.flags | field2.flags) & .AutoName)
+            if isNamed and field1.name() != field2.name()
             {
                 return false
             }
@@ -866,6 +841,7 @@ const __MAX_ARGUMENTS = 512
 var __argv: [__MAX_ARGUMENTS] string = ""
 var __argc = 0_u32
 
+// Splits a raw command line at spaces, keeping a double-quoted run as one argument.
 func __convertArgcArgv(args: maybe [*] const u8)
 {
     if args == null
@@ -887,39 +863,27 @@ func __convertArgcArgv(args: maybe [*] const u8)
             break
         }
 
-        if deref cmdLine == '"'
+        let quoted = deref cmdLine == '"'
+        if quoted
         {
             cmdLine += 1
-            let start = cmdLine
-            while deref cmdLine and deref cmdLine != '"'
-            {
-                cmdLine += 1
-            }
-
-            __argv[__argc] = cast(string, Swag.makeSlice(start, cast(u64, (cmdLine - start))))
-            if deref cmdLine
-            {
-                cmdLine += 1
-            }
         }
-        else
+
+        let start      = cmdLine
+        let terminator = quoted ? '"' : ' '
+        while deref cmdLine and deref cmdLine != terminator
         {
-            let start = cmdLine
-            while deref cmdLine and deref cmdLine != ' '
-            {
-                cmdLine += 1
-            }
-
-            __argv[__argc] = cast(string, Swag.makeSlice(start, cast(u64, (cmdLine - start))))
+            cmdLine += 1
         }
 
-        __argc += 1
+        __argv[__argc] = cast(string, Swag.makeSlice(start, cast(u64, (cmdLine - start))))
+        __argc         += 1
         if __argc == __MAX_ARGUMENTS
         {
             return
         }
 
-        while deref cmdLine and deref cmdLine == ' '
+        if quoted and deref cmdLine
         {
             cmdLine += 1
         }
@@ -928,14 +892,14 @@ func __convertArgcArgv(args: maybe [*] const u8)
 
 func args()->[..] const string
 {
-    if Swag.processInfo().arguments
+    if let arguments = Swag.processInfo().arguments
     {
-        return unwrap Swag.processInfo().arguments
+        return arguments
     }
 
     if __argc == 0
     {
-        __convertArgcArgv((Swag.processInfo().args).buffer)
+        __convertArgcArgv(Swag.processInfo().args.buffer)
     }
 
     return Swag.makeSlice(ref __argv[0], cast(u64, __argc))
@@ -943,11 +907,11 @@ func args()->[..] const string
 
 ////////////////////////////////////////////////////////////
 
-// Make a build configuration copy
+// The build configuration, copied into the artifact.
 const __buildCfg = #run deref unwrap Swag.compiler().getBuildCfg()
 
 func runtimeFlags() => Swag.getContext().runtimeFlags
-func jit()->bool    => Swag.getContext().runtimeFlags & .FromCompiler ? true : false
+func jit()->bool    => (Swag.getContext().runtimeFlags & .FromCompiler) != 0
 
 func __runtimeAllocator()->IAllocator
 {

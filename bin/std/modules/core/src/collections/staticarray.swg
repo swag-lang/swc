@@ -89,43 +89,19 @@ impl StaticArray
     mtd opSet(arr: [..] const T)
         where Reflection.canCopy(T)
     {
-        // Preserve an aliased source before clearing the destination.
-        let countof = arr.count
-        Swag.assert(countof <= N, "slice is too big")
-        if countof
-        {
-            let dataof = arr.buffer
-            let buffer = cast([*] T, ref .buffer[0])
-            if dataof >= buffer and dataof < buffer + .count
-            {
-                var copy: Array!{T}
-                copy.add(arr)
-                .opSet(copy.toSlice())
-                return
-            }
-        }
+        Swag.assert(arr.count <= N, "slice is too big")
 
-        .clear()
-        if not countof
+        // Preserve an aliased source before clearing the destination.
+        if .holds(arr)
         {
+            var copy: Array!{T}
+            copy.add(arr)
+            .opSet(copy.toSlice())
             return
         }
 
-        var dataof = arr.buffer
-
-        #static if Reflection.hasPostCopy(T) or Reflection.hasDynamicStorage(T)
-        {
-            for i in countof
-            {
-                .buffer[i] = #nodrop dataof[i]
-            }
-        }
-        else
-        {
-            Memory.copy(.buffer, dataof, #sizeof(T) * countof)
-        }
-
-        .count += countof
+        .clear()
+        .add(arr)
     }
 
     // Visits every element in order, binding `item` to the element and `index` to its position.
@@ -148,6 +124,35 @@ impl StaticArray
             #static if ptr
             {
                 #inject(stmt, item = cast(*T, element), index = visitIdx)
+            }
+            else if Reflection.isStruct(T)
+            {
+                #inject(stmt, item = cast(*const T, element), index = visitIdx)
+            }
+            else
+            {
+                #inject(stmt, item = element[0], index = visitIdx)
+            }
+        }
+    }
+
+    // Visits every element in order through const borrows.
+    #[Macro]
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
+    {
+        if not .count
+        {
+            return
+        }
+
+        let buffer = cast([*] const T, ref .buffer[0])
+
+        for visitIdx in .count
+        {
+            let element = buffer + visitIdx
+            #static if ptr
+            {
+                #inject(stmt, item = cast(*const T, element), index = visitIdx)
             }
             else if Reflection.isStruct(T)
             {
@@ -298,7 +303,7 @@ impl StaticArray
 
         // Shifting rewrites the storage `value` may live in, so take it out first.
         var staged: T = #fwd value
-        deref .insertSlot(index) = #relocate staged
+        .openGap(index, 1)[0] = #relocate staged
     }
 
     // Inserts a copy of a borrowed value, which may be an element of this array.
@@ -316,28 +321,54 @@ impl StaticArray
         }
 
         var staged = deref value
-        deref .insertSlot(index) = #relocate staged
+        .openGap(index, 1)[0] = #relocate staged
     }
 
-    private mtd insertSlot(index: u64)->*T
+    // Shifts the elements from `index` to the right and returns the `num` slots opened before them.
+    private mtd openGap(index, num: u64)->[*] T
     {
-        .count += 1
+        let shiftCount = .count - index
+        let gap        = cast([*] T, ref .buffer[0]) + index
+        .count += num
 
         #static if Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)
         {
-            for var idx = .count - 1; idx > index; idx -= 1
+            for offset in reversed(shiftCount)
             {
-                .buffer[idx] = #relocate .buffer[idx - 1]
+                gap[num + offset] = #relocate gap[offset]
             }
         }
         else
         {
-            Memory.copyOverlapping(ref .buffer[index + 1],
-                                   ref .buffer[index],
-                                   #sizeof(T) * (.count - 1 - index))
+            Memory.copyOverlapping(gap + num, gap, #sizeof(T) * shiftCount)
         }
 
-        return ref .buffer[index]
+        return gap
+    }
+
+    // Returns whether `values` borrows from this array, whose storage any insertion can rewrite.
+    private mtd const holds(values: maybe [..] const T)->bool
+    {
+        if not values.count
+        {
+            return false
+        }
+
+        let buffer = cast([*] const T, ref .buffer[0])
+        return values.buffer >= buffer and values.buffer < buffer + .count
+    }
+
+    // Default-initializes the `num` slots left behind past the last element.
+    //
+    // The storage is inline and outlives its elements, so a vacated slot must hold a value that is
+    // safe to assign over.
+    #[Inline]
+    private mtd resetVacatedSlots(num: u64)
+    {
+        #static if not Reflection.isPod(T)
+        {
+            Swag.init(cast([*] T, ref .buffer[0]) + .count, num)
+        }
     }
 
     // Inserts copies of the elements of `values` at `index`, shifting the following elements to the right.
@@ -346,15 +377,13 @@ impl StaticArray
     mtd insertAt(index: u64, values: maybe [..] const T)
         where Reflection.canCopy(T)
     {
-        var sliceCount = values.count
+        let sliceCount = values.count
         if not sliceCount
         {
             return
         }
 
-        let buffer = cast([*] T, ref .buffer[0])
-        let dataof = values.buffer
-        if dataof >= buffer and dataof < buffer + .count
+        if .holds(values)
         {
             var copy: Array!{T}
             copy.add(values)
@@ -363,40 +392,19 @@ impl StaticArray
 
         Swag.assert(index <= .count, "index out of range")
         Swag.assert(.count + sliceCount <= N, "the array is full")
-        .count += sliceCount
-
-        #static if Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)
-        {
-            for var idx = .count - 1; idx >= index + sliceCount; idx -= 1
-            {
-                .buffer[idx] = #relocate .buffer[idx - sliceCount]
-            }
-        }
-        else
-        {
-            Memory.copyOverlapping(ref .buffer[index + sliceCount],
-                                   ref .buffer[index],
-                                   #sizeof(T) * (.count - sliceCount - index))
-        }
+        let destination = .openGap(index, sliceCount)
 
         #static if Reflection.hasPostCopy(T) or Reflection.hasDynamicStorage(T)
         {
             let vals = unwrap values
-            for var idx = 0_u64; idx < sliceCount; idx += 1_u64
+            for idx in sliceCount
             {
-                .buffer[index + idx] = #nodrop vals[idx]
+                destination[idx] = #nodrop vals[idx]
             }
         }
         else
         {
-            Memory.copy(ref .buffer[index], values.buffer, #sizeof(T) * sliceCount)
-
-            // A bitwise move leaves the source holding the same resources: reset it so that its
-            // own drop releases nothing.
-            #static if Reflection.hasDrop(T)
-            {
-                Swag.init(values.buffer, sliceCount)
-            }
+            Memory.copy(destination, values!.buffer, #sizeof(T) * sliceCount)
         }
     }
 
@@ -406,15 +414,13 @@ impl StaticArray
     mtd emplaceAt(index: u64, values: [..] T)
         where Reflection.canCopy(T)
     {
-        var sliceCount = values.count
+        let sliceCount = values.count
         if not sliceCount
         {
             return
         }
 
-        let buffer = cast([*] T, ref .buffer[0])
-        let dataof = values.buffer
-        if dataof >= buffer and dataof < buffer + .count
+        if .holds(values)
         {
             var copy: Array!{T}
             copy.add(values)
@@ -423,32 +429,18 @@ impl StaticArray
 
         Swag.assert(index <= .count, "index out of range")
         Swag.assert(.count + sliceCount <= N, "the array is full")
-        .count += sliceCount
+        let destination = .openGap(index, sliceCount)
 
         #static if Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)
         {
-            for var idx = .count - 1; idx >= index + sliceCount; idx -= 1
+            for idx in sliceCount
             {
-                .buffer[idx] = #relocate .buffer[idx - sliceCount]
+                destination[idx] = #nodrop #move values[idx]
             }
         }
         else
         {
-            Memory.copyOverlapping(ref .buffer[index + values.count],
-                                   ref .buffer[index],
-                                   #sizeof(T) * (.count - sliceCount - index))
-        }
-
-        #static if Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)
-        {
-            for var idx = 0_u64; idx < sliceCount; idx += 1_u64
-            {
-                .buffer[index + idx] = #nodrop #move values[idx]
-            }
-        }
-        else
-        {
-            Memory.copy(ref .buffer[index], values.buffer, #sizeof(T) * sliceCount)
+            Memory.copy(destination, values.buffer, #sizeof(T) * sliceCount)
 
             // A bitwise move leaves the source holding the same resources: reset it so that its
             // own drop releases nothing.
@@ -465,15 +457,13 @@ impl StaticArray
     mtd add(values: maybe [..] const T)
         where Reflection.canCopy(T)
     {
-        var sliceCount = values.count
+        let sliceCount = values.count
         if not sliceCount
         {
             return
         }
 
-        let buffer = cast([*] T, ref .buffer[0])
-        let dataof = values.buffer
-        if dataof >= buffer and dataof < buffer + .count
+        if .holds(values)
         {
             var copy: Array!{T}
             copy.add(values)
@@ -481,7 +471,7 @@ impl StaticArray
         }
 
         Swag.assert(.count + sliceCount <= N, "the array is full")
-        var oldCount = .count
+        let oldCount = .count
         .count += sliceCount
 
         #static if Reflection.hasPostCopy(T) or Reflection.hasDynamicStorage(T)
@@ -496,52 +486,17 @@ impl StaticArray
         }
         else
         {
-            Memory.copy(ref .buffer[oldCount], values.buffer, sliceCount * #sizeof(T))
+            Memory.copy(ref .buffer[oldCount], values!.buffer, sliceCount * #sizeof(T))
         }
     }
 
     // Removes `num` elements starting at `index`, shifting the following elements to the left.
     //
     // The order of the remaining elements is preserved.
+    #[Inline]
     mtd remove(index, num: u64)
     {
-        if not num
-        {
-            return
-        }
-
-        Swag.assert(isRangeInBounds(.count, index, num), "index out of range")
-        let oldCount   = .count
-        let shiftCount = .count - (index + num)
-
-        #static if not (Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)) and not Reflection.hasDrop(T)
-        {
-            let buffer = cast([*] T, ref .buffer[0])
-            Memory.copyOverlapping(buffer + index, buffer + index + num, shiftCount * #sizeof(T))
-        }
-        else
-        {
-            // Drop the removed elements, then relocate the survivors into the freed slots.
-            #static if Reflection.hasDrop(T)
-            {
-                Swag.drop(ref .buffer[index], num)
-            }
-
-            for i in shiftCount
-            {
-                .buffer[index + i] = #relocate .buffer[index + num + i]
-            }
-        }
-
-        .count -= num
-
-        #static if Reflection.hasDrop(T) or
-                   Reflection.hasPostCopy(T) or
-                   Reflection.hasPostMove(T) or
-                   Reflection.hasDynamicStorage(T)
-        {
-            Swag.init(ref .buffer[.count], oldCount - .count)
-        }
+        .removeAtOrdered(index, num)
     }
 
     // Removes the first element equal to `value` by moving the last element into its place.
@@ -564,7 +519,6 @@ impl StaticArray
     mtd removeAt(index: u64)
     {
         Swag.assert(index < .count, "index out of range")
-        let oldCount = .count
         .count -= 1
         if index == .count
         {
@@ -576,13 +530,7 @@ impl StaticArray
             .buffer[index] = #relocate .buffer[.count]
         }
 
-        #static if Reflection.hasDrop(T) or
-                   Reflection.hasPostCopy(T) or
-                   Reflection.hasPostMove(T) or
-                   Reflection.hasDynamicStorage(T)
-        {
-            Swag.init(ref .buffer[.count], oldCount - .count)
-        }
+        .resetVacatedSlots(1)
     }
 
     // Removes `numValues` elements starting at `index`, shifting the following elements to the left.
@@ -596,37 +544,25 @@ impl StaticArray
         }
 
         Swag.assert(isRangeInBounds(.count, index, numValues), "index out of range")
-        let oldCount = .count
         .count -= numValues
 
         #static if Reflection.hasDrop(T)
         {
-            for idx in numValues
-            {
-                Swag.drop(ref .buffer[index + idx])
-            }
+            Swag.drop(ref .buffer[index], numValues)
         }
 
         if index >= .count
         {
-            #static if Reflection.hasDrop(T) or
-                       Reflection.hasPostCopy(T) or
-                       Reflection.hasPostMove(T) or
-                       Reflection.hasDynamicStorage(T)
-            {
-                Swag.init(ref .buffer[.count], oldCount - .count)
-            }
+            .resetVacatedSlots(numValues)
 
             return
         }
 
         #static if Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)
         {
-            var idx = index
-            for .count - index
+            for idx in index until .count
             {
                 .buffer[idx] = #relocate .buffer[idx + numValues]
-                idx += 1
             }
         }
         else
@@ -636,13 +572,7 @@ impl StaticArray
                                    #sizeof(T) * (.count - index))
         }
 
-        #static if Reflection.hasDrop(T) or
-                   Reflection.hasPostCopy(T) or
-                   Reflection.hasPostMove(T) or
-                   Reflection.hasDynamicStorage(T)
-        {
-            Swag.init(ref .buffer[.count], oldCount - .count)
-        }
+        .resetVacatedSlots(numValues)
     }
 
     // Removes the first element equal to `value`, preserving the order of the remaining elements.
@@ -691,7 +621,7 @@ impl StaticArray
     // Returns a copy of the first element.
     //
     // Asserts if the array is empty.
-    mtd front()->T
+    mtd const front()->T
     {
         Swag.assert(.count > 0, "array is empty")
         let result: #returntype = .buffer[0]
@@ -720,7 +650,7 @@ impl StaticArray
     // Returns a copy of the last element.
     //
     // Asserts if the array is empty.
-    mtd back()->T
+    mtd const back()->T
     {
         Swag.assert(.count > 0, "array is empty")
         let result: #returntype = .buffer[.count - 1]
@@ -753,17 +683,9 @@ impl StaticArray
     {
         Swag.assert(.count > 0, "array is empty")
         var result: #returntype
-        let backIndex = .count - 1
-        result = #relocate .buffer[backIndex]
-        #static if Reflection.hasDrop(T) or
-                   Reflection.hasPostCopy(T) or
-                   Reflection.hasPostMove(T) or
-                   Reflection.hasDynamicStorage(T)
-        {
-            Swag.init(ref .buffer[backIndex], 1)
-        }
-
         .count -= 1
+        result = #relocate .buffer[.count]
+        .resetVacatedSlots(1)
         return result
     }
 
@@ -773,16 +695,8 @@ impl StaticArray
     mtd removeBack()
     {
         Swag.assert(.count > 0, "array is empty")
-        let backIndex = .count - 1
-        Swag.drop(ref .buffer[backIndex])
-        #static if Reflection.hasDrop(T) or
-                   Reflection.hasPostCopy(T) or
-                   Reflection.hasPostMove(T) or
-                   Reflection.hasDynamicStorage(T)
-        {
-            Swag.init(ref .buffer[backIndex], 1)
-        }
-
         .count -= 1
+        Swag.drop(ref .buffer[.count])
+        .resetVacatedSlots(1)
     }
 }

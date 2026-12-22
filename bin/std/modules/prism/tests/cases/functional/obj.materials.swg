@@ -132,110 +132,244 @@ const Library = """
     Swag.require(not scalar.textureMask() and scalar.baseColor.w == 0.75)
 }
 
-// One textured triangle and one without coordinates, painted with the library `scan.mtl`.
-const ScanModel = """
-                  mtllib scan.mtl
-                  v -1 -1 0
-                  v 1 -1 0
-                  v 0 1 0
-                  vt 0 0
-                  vt 1 0
-                  vt 0.5 1
-                  usemtl Scan
-                  f 1/1 2/2 3/3
-                  usemtl Scan
-                  f 1 2 3
-                  """
-
-// Writes the model with the MTL statements `statements`, and returns the path to load.
-func writeScan(folder, statements: string)->String
+// A directory with a model and a library, removed with the value.
+struct Fixture
 {
-    let model = Path.combine(folder, "scan.obj")
-    discard expect File.writeAllText(model, ScanModel)
-    discard expect File.writeAllText(Path.combine(folder, "scan.mtl"), Format.toString("newmtl Scan\n%", statements))
-    return model
+    folder: String
 }
 
-// The physically based parameters reach the material whatever their order. `Pr` wins over the
-// roughness a shininess implies, and values stay within their range.
-#test
+impl Fixture
 {
-    let folder = makeTestPath("obj")
-    expect Directory.create(folder, recurse: true)
-    defer discard catch Directory.delete(folder, recurse: true)
-
-    let scene    = expect Scene.load(writeScan(folder, "Pr 0.25\nNs 98\nPm 0.75\nPs 0.5\nPc 0.4\nPcr 0.3\naniso 2\nanisor 0.25\n"))
-    let material = ref scene.materials[0]
-    Swag.require(scene.materials.count == 1 and material.roughness == 0.25 and material.metallic == 0.75)
-    Swag.require(material.sheen.color == Math.Vector3{0.5, 0.5, 0.5} and material.sheen.roughness == 0.5)
-    Swag.require(material.clearcoat.factor == 0.4 and material.clearcoat.roughness == 0.3)
-    Swag.require(material.anisotropy.strength == 1 and Math.abs(material.anisotropy.rotation.radians - Math.ConstF32.PiBy2) < 1e-5)
-
-    // Anisotropic highlights read tangents, which a primitive with coordinates gets.
-    Swag.require(scene.meshes[0].primitives[0].tangents.count == 3 and scene.meshes[0].primitives[1].tangents.isEmpty())
-
-    // Without them, a material keeps the look of a library that has none.
-    let plain = expect Scene.load(writeScan(folder, "Ns 98\n"))
-    Swag.require(Math.abs(plain.materials[0].roughness - 0.14142) < 1e-4 and plain.materials[0].features() == .None)
-    Swag.require(plain.materials[0].metallic == 0 and plain.meshes[0].primitives[0].tangents.isEmpty())
-
-    var error: Swag.Error
-    discard catch Scene.load(writeScan(folder, "Pm shiny\n")) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
-}
-
-// The metalness and roughness maps share one image, roughness in green and metalness in blue, at
-// the size of the larger one. A map multiplies its factor, unless that factor is zero or absent.
-#test
-{
-    let folder = makeTestPath("obj")
-    expect Directory.create(folder, recurse: true)
-    defer discard catch Directory.delete(folder, recurse: true)
-
-    let wide:  [8] u8 = [10, 0, 0, 255, 20, 0, 0, 255]
-    let small: [4] u8 = [0, 0, 200, 40]
-    expect Image.create(2, 1, .RGBA8, wide).save(Path.combine(folder, "rough.png"))
-    expect Image.create(1, 1, .RGBA8, small).save(Path.combine(folder, "metal.png"))
-
-    let both     = expect Scene.load(writeScan(folder, "Pr 0.5\nPm 0\nmap_Pr -imfchan r rough.png\nmap_Pm -imfchan b metal.png\n"))
-    let material = ref both.materials[both.meshes[0].primitives[0].material]
-    let packed   = ref both.images[both.imageOf(material.texture(.MetallicRoughness))]
-    Swag.require(both.images.count == 1 and packed.width == 2 and packed.height == 1)
-    Swag.require(packed.pixelColor(0, 0).g == 10 and
-                 packed.pixelColor(1, 0).g == 20 and
-                 packed.pixelColor(1, 0).b == 200)
-    Swag.require(material.roughness == 0.5 and material.metallic == 1)
-
-    // The primitive without coordinates keeps the factors.
-    let scalar = ref both.materials[both.meshes[0].primitives[1].material]
-    Swag.require(not scalar.textureMask() and scalar.metallic == 0 and scalar.roughness == 0.5)
-
-    // Alone, a map leaves the other factor. A second map that is missing, or placed otherwise on the
-    // surface, is left out.
-    for rest in ["", "map_Pm missing.png\n", "map_Pm -s 2 2 metal.png\n"]
+    func create()->Fixture
     {
-        let scene = expect Scene.load(writeScan(folder, Format.toString("Ns 98\nPm 0.25\nmap_Pr -imfchan r rough.png\n%", rest)))
-        let alone = ref scene.materials[scene.meshes[0].primitives[0].material]
-        Swag.require(scene.images.count == 1 and alone.roughness == 1 and alone.metallic == 0.25)
-        Swag.require(scene.images[0].pixelColor(0, 0).b == 255)
+        let result = Fixture{makeTestPath("obj")}
+        expect Directory.create(Path.combine(result.folder, "textures"), recurse: true)
+        return result
     }
 
-    // One file that already holds both channels where glTF reads them is used as it is, and streams.
-    let stored = expect Scene.load(writeScan(folder, "map_Pr -imfchan g metal.png\nmap_Pm -imfchan b metal.png\n"), {deferImageFiles: true})
-    Swag.require(stored.imageFiles.count == 1 and not stored.imageFiles[0].path.isEmpty())
+    mtd opDrop()
+    {
+        discard catch Directory.delete(.folder, recurse: true)
+    }
+
+    mtd write(name, text: string)
+    {
+        discard expect File.writeAllText(Path.combine(.folder, name), text)
+    }
+
+    // Saves an image of one pixel.
+    mtd paint(name: string, color: [4] u8)
+    {
+        let image = Image.create(1, 1, .RGBA8, color)
+        expect image.save(Path.combine(.folder, name))
+    }
+
+    mtd load(options: ImportOptions = {})->Scene => expect Scene.load(Path.combine(.folder, "model.obj"), options)
+
+    // Returns the material that `library` gives a textured triangle.
+    mtd materialOf(library: string)->Material
+    {
+        .write("model.obj", "mtllib model.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nusemtl m\nf 1/1 2/2 3/3\n")
+        .write("model.mtl", library)
+        let scene = .load()
+        return scene.materials[scene.meshes[0].primitives[0].material]
+    }
+
+    // Returns the only pixel of the image that a slot reads in the scene of `library`.
+    mtd texelOf(library: string, slot: TextureSlot)->Pixel.Color
+    {
+        let material = .materialOf(library)
+        Swag.require(material.texture(slot).isPresent(), library)
+        let scene = .load()
+        return scene.images[scene.imageOf(material.texture(slot))].pixelColor(0, 0)
+    }
 }
 
-// A sheen map is linear, and its color slot reads sRGB.
+func near(a, b: f32)->bool => Math.abs(a - b) < 1e-3
+
+const PlainModel = "v 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl red\nf 1 2 3\nusemtl blue # sky\nf 1 3 2\n"
+
+// The geometry loads whatever happens to its libraries, which are found by several names.
 #test
 {
-    let folder = makeTestPath("obj")
-    expect Directory.create(folder, recurse: true)
-    defer discard catch Directory.delete(folder, recurse: true)
+    var fixture = Fixture.create()
+    fixture.write("model.obj", #stringof("mtllib missing.mtl\nmtllib\nmtllib ../outside.mtl\n", PlainModel))
+    let bare = fixture.load()
+    Swag.require(bare.triangleCount() == 2 and bare.materials.count == 2)
+    Swag.require(bare.materials[0].name == "red" and bare.materials[0].baseColor == Vector4{1, 1, 1, 1})
+    let detached = expect Scene.decode(#stringof("mtllib model.mtl\n", PlainModel), "model.obj")
+    Swag.require(detached.triangleCount() == 2)
 
-    let gray: [4] u8 = [55, 55, 55, 255]
-    expect Image.create(1, 1, .RGBA8, gray).save(Path.combine(folder, "sheen.png"))
-    let scene    = expect Scene.load(writeScan(folder, "map_Ps sheen.png\n"))
-    let material = ref scene.materials[scene.meshes[0].primitives[0].material]
-    Swag.require(material.sheen.color == Math.Vector3{1, 1, 1} and material.features() == .Sheen)
-    Swag.require(scene.images[scene.imageOf(material.texture(.SheenColor))].pixelColor(0, 0).r == 128)
+    // The library of the same name stands for a missing one.
+    fixture.write("model.mtl", "newmtl red\nKd 1 0 0\n")
+    Swag.require(fixture.load().materials[0].baseColor == Vector4{1, 0, 0, 1})
+
+    // A name with spaces, two of them on one line, another case, and the path of another machine.
+    fixture.write("First Colors.mtl", "newmtl red\nKd 0.5 0 0\n")
+    fixture.write("second.mtl", "newmtl blue\nKd 0 0 0.5\nnewmtl red\nKd 0 1 0\n")
+    for names in ["First Colors.mtl second.mtl", "\"first colors.MTL\"\nmtllib second.mtl", "C:\\models\\First Colors.mtl\nmtllib SECOND.mtl"]
+    {
+        fixture.write("model.obj", Format.toString("mtllib %\n%", names, PlainModel))
+        let scene = fixture.load()
+        Swag.require(scene.materials.count == 2, names)
+        Swag.require(scene.materials[0].baseColor == Vector4{0.5, 0, 0, 1} and scene.materials[1].baseColor == Vector4{0, 0, 0.5, 1}, names)
+    }
+
+    // A library read after the faces that name its materials still describes them.
+    fixture.write("model.obj", #stringof(PlainModel, "mtllib second.mtl\n"))
+    Swag.require(fixture.load().materials[1].baseColor == Vector4{0, 0, 0.5, 1})
+
+    // Limits still hold.
+    var error: Swag.Error
+    var name:  String
+    for 5000
+    {
+        name += 'n'
+    }
+
+    fixture.write("second.mtl", Format.toString("newmtl %\n", name))
+    discard catch Scene.load(Path.combine(fixture.folder, "model.obj")) into error
+    Swag.require(error.value() is Errors.OverflowError)
+}
+
+// Scalars, in any case, and with values that cannot be read left out.
+#test
+{
+    var fixture  = Fixture.create()
+    let physical = fixture.materialOf("NEWMTL ignored\nnewmtl m\nKD 0.5\nkS 0.1 0.2 0.3\nKe 2 0 0\nNs 30\nPr 0.25\nPm 0.75\nPs 0.5\nPc 0.6\nPcr 0.7\naniso 0.8\nanisor 0.25\nNi 1.4\nd -halo 0.5\n")
+    Swag.require(physical.baseColor == Vector4{0.5, 0.5, 0.5, 0.5} and physical.alphaMode == .Blend)
+    Swag.require(physical.specular.color == Vector3{0.1, 0.2, 0.3} and physical.emissive == Vector3{2, 0, 0})
+    Swag.require(physical.roughness == 0.25 and physical.metallic == 0.75 and physical.ior == 1.4)
+    Swag.require(physical.sheen.color.x == 0.5 and
+                 physical.clearcoat.factor == 0.6 and
+                 physical.clearcoat.roughness == 0.7)
+    Swag.require(physical.anisotropy.strength == 0.8 and near(physical.anisotropy.rotation.radians, Math.ConstF32.Pi / 2))
+
+    let damaged = fixture.materialOf("Kd 1 0 0\nnewmtl m\nKd spectral red.rfl 1\nKs a b c\nNs many\nNi 0\nd\nTr 1\nillum\nmap_Kd\nmap_Kd none.png\nbump \"open\n")
+    Swag.require(damaged.baseColor == Vector4{1, 1, 1, 1} and damaged.roughness == 1 and damaged.ior == 1.5)
+    Swag.require(damaged.specular.color == Vector3{1, 1, 1} and
+                 damaged.alphaMode == .Opaque and
+                 not damaged.textureMask())
+
+    // CIE XYZ of the white point, and the opacity that wins over a transparency.
+    let white = fixture.materialOf("newmtl m\nKd xyz 0.9505 1 1.089\nd 1\nTr 0.5\n").baseColor
+    Swag.require(near(white.x, 1) and near(white.y, 1) and near(white.z, 1) and white.w == 1)
+    Swag.require(near(fixture.materialOf("newmtl m\nTr 0.25\n").baseColor.w, 0.75))
+    Swag.require(near(fixture.materialOf("newmtl m\nNs 30\n").roughness, 0.5))
+}
+
+// Refracting models let light through, and a black material that mirrors is a metal.
+#test
+{
+    var fixture = Fixture.create()
+    let glass   = fixture.materialOf("newmtl m\nKd 0 0 0\nd 0.25\nTf 0.5 1 0.5\nNi 1\nillum 7\n")
+    Swag.require(glass.transmission == 0.75 and
+                 glass.alphaMode == .Opaque and
+                 glass.baseColor == Vector4{0.375, 0.75, 0.375, 1})
+    Swag.require(glass.ior == 1 and glass.roughness == 0)
+    Swag.require(fixture.materialOf("newmtl m\nTf 1 1 1\nillum 6\n").transmission == 1)
+
+    // Maya writes a full filter and this model for opaque surfaces.
+    let opaque = fixture.materialOf("newmtl m\nTf 1 1 1\nNi 1\nillum 4\n")
+    Swag.require(opaque.transmission == 0 and opaque.alphaMode == .Opaque and opaque.ior == 1.5)
+
+    let mirror = fixture.materialOf("newmtl m\nKd 0 0 0\nKs 0.9 0.8 0.7\nillum 3\n")
+    Swag.require(mirror.metallic == 1 and mirror.baseColor == Vector4{0.9, 0.8, 0.7, 1})
+    Swag.require(fixture.materialOf("newmtl m\nKd 0 0 0\nKs 0.9 0.8 0.7\nillum 2\n").metallic == 0)
+}
+
+// Scalar maps end in the channels the renderer reads.
+#test
+{
+    var fixture = Fixture.create()
+    fixture.paint("rough.png", [64, 64, 64, 255])
+    fixture.paint("metal.png", [200, 200, 200, 255])
+    fixture.paint("packed.png", [10, 20, 30, 255])
+
+    let packed = fixture.texelOf("newmtl m\nPm 0\nPr 0\nmap_Pr rough.png\nmap_Pm metal.png\n", .MetallicRoughness)
+    Swag.require(packed.g == 64 and packed.b == 200)
+    let both = fixture.materialOf("newmtl m\nPm 0\nPr 0\nmap_Pr rough.png\nmap_Pm metal.png\n")
+    Swag.require(both.metallic == 1 and both.roughness == 1)
+
+    // A roughness alone uses its file, and a metalness alone keeps the scalar roughness.
+    let rough = fixture.materialOf("newmtl m\nmap_Pr rough.png\n")
+    Swag.require(rough.roughness == 1 and rough.metallic == 0 and rough.texture(.MetallicRoughness).isPresent())
+    let metal = fixture.materialOf("newmtl m\nPr 0.5\nmap_Pm -imfchan r metal.png\n")
+    Swag.require(metal.roughness == 0.5 and metal.metallic == 1)
+    let missing = fixture.materialOf("newmtl m\nPm 0.5\nmap_Pr rough.png\nmap_Pm none.png\n")
+    Swag.require(missing.metallic == 0.5 and not missing.texture(.MetallicRoughness).isPresent())
+
+    for directive in ["map_RMA", "map_ORM"]
+    {
+        let library  = Format.toString("newmtl m\n% packed.png\n", directive)
+        let material = fixture.materialOf(library)
+        let texel    = fixture.texelOf(library, .MetallicRoughness)
+        let isOrm    = directive == "map_ORM"
+        Swag.require(texel.r == (isOrm ? 10 : 30) and
+                     texel.g == (isOrm ? 20 : 10) and
+                     texel.b == (isOrm ? 30 : 20),
+                     directive)
+        Swag.require(material.texture(.Occlusion).texture == material.texture(.MetallicRoughness).texture, directive)
+    }
+
+    // An exponent of 30 is a roughness of 0.5, and half of it is a rougher surface.
+    let shiny = fixture.texelOf("newmtl m\nNs 119.53125\nmap_Ns rough.png\n", .MetallicRoughness)
+    Swag.require(shiny.g >= 127 and shiny.g <= 128 and shiny.b == 255)
+
+    // Sheen is read as an sRGB color: a linear 64 is stored as 137.
+    Swag.require(fixture.texelOf("newmtl m\nmap_Ps rough.png\n", .SheenColor).r == 137)
+
+    // The alpha of an image is its opacity when it has some.
+    fixture.paint("leaf.png", [250, 250, 250, 40])
+    Swag.require(fixture.texelOf("newmtl m\nmap_d leaf.png\n", .Opacity).r == 40)
+    Swag.require(fixture.texelOf("newmtl m\nmap_d rough.png\n", .Opacity).r == 64)
+
+    // Every derived image is left out of streaming, and has an entry beside the compressed ones.
+    discard fixture.materialOf("newmtl m\nmap_Kd rough.png\nmap_Pm metal.png\n")
+    let deferred = fixture.load({deferImageFiles: true})
+    Swag.require(deferred.images.count == 2 and deferred.imageFiles.count == 2 and deferred.images[1].isValid())
+    Swag.require(fixture.load({maxImagePixels: 0, maxImageBytes: 2}).triangleCount() == 1)
+}
+
+// Every option is consumed, before or after the name, and names are found as published files write them.
+#test
+{
+    var fixture = Fixture.create()
+    fixture.paint("textures/Wood 1#2.png", [128, 128, 255, 255])
+    fixture.paint("textures/gray.png", [90, 90, 90, 255])
+    let lines: [?] string = [
+        "map_Kd textures/Wood 1#2.png",
+        "Map_kd -blendu on -blendv off -cc off -boost 1.5 -mm 0 1 -texres 512 -type sphere -t 0 0 0 -o 0 0 0 -s 1 1 1 -future 2 3 textures/Wood 1#2.png",
+        "map_KD TEXTURES\\wood 1#2.PNG   # oak",
+        "map_Kd ./textures/Wood 1#2.png -bm 1"]
+    for line in lines
+    {
+        let color = fixture.texelOf(Format.toString("newmtl m\n%\n", line), .BaseColor)
+        Swag.require(color.b == 255, line)
+    }
+
+    // A file moved next to the model is found by its name alone, and a black factor does not hide it.
+    fixture.paint("Wood 1#2.png", [128, 128, 255, 255])
+    let moved = fixture.materialOf("newmtl m\nKd 0 0 0\nmap_Kd \"D:\\work\\Wood 1#2.png\" -clamp off\n")
+    Swag.require(moved.texture(.BaseColor).isPresent() and moved.baseColor == Vector4{1, 1, 1, 1})
+
+    // Normals named in `bump` are used as they are, and heights are converted.
+    let normal = fixture.texelOf("newmtl m\nbump textures/Wood 1#2.png -bm 0.5\n", .Normal)
+    Swag.require(normal.r == 128 and normal.b == 255)
+    Swag.require(fixture.materialOf("newmtl m\nbump textures/Wood 1#2.png -bm 0.5\n").normalScale == 0.5)
+    Swag.require(fixture.texelOf("newmtl m\nmap_bump textures/gray.png\n", .Normal).b == 255)
+
+    discard fixture.materialOf("newmtl m\nbump textures/gray.png\nnorm textures/Wood 1#2.png\n")
+    Swag.require(fixture.load().images.count == 1)
+
+    let clamped = fixture.materialOf("newmtl m\nmap_Kd -s 2 -o 0.5 -clamp on textures/gray.png\n").texture(.BaseColor)
+    Swag.require(clamped.transform.scale == Vector2{2, 1} and clamped.transform.offset == Vector2{0.5, 0})
+}
+
+// Materials without a map draw faces with and without coordinates in one primitive.
+#test
+{
+    let scene     = expect Scene.decode("v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nusemtl m\nf 1/1 2/1 3/1\nf 1 2 3\n", "model.obj")
+    let primitive = ref scene.meshes[0].primitives[0]
+    Swag.require(scene.meshes[0].primitives.count == 1 and primitive.texCoords().count == primitive.positions.count)
 }

@@ -57,15 +57,7 @@ impl Bundle
     // previous bytes, so registration is idempotent.
     mtd addEmbedded(name: string, bytes: [..] const u8)
     {
-        for ref entry in .embedded where entry.name == name
-        {
-            entry.bytes = bytes
-            entry.zlibCompressed   = false
-            entry.uncompressedSize = 0
-            return
-        }
-
-        .embedded.add({name, bytes, false, 0})
+        .setEmbedded({name, bytes, false, 0})
     }
 
     // Registers zlib-compressed compile-time bytes as the fallback provider for `name`.
@@ -74,15 +66,18 @@ impl Bundle
     // [[addEmbedded]]. Compression is useful for large, lossless resources such as bundled fonts.
     mtd addEmbeddedZlib(name: string, bytes: [..] const u8, uncompressedSize: u64)
     {
-        for ref entry in .embedded where entry.name == name
+        .setEmbedded({name, bytes, true, uncompressedSize})
+    }
+
+    private mtd setEmbedded(resource: EmbeddedResource)
+    {
+        for ref entry in .embedded where entry.name == resource.name
         {
-            entry.bytes = bytes
-            entry.zlibCompressed   = true
-            entry.uncompressedSize = uncompressedSize
+            deref entry = resource
             return
         }
 
-        .embedded.add({name, bytes, true, uncompressedSize})
+        .embedded.add(resource)
     }
 
     // Returns whether `name` resolves through any provider.
@@ -138,8 +133,6 @@ impl Bundle
         // Converts an absolute enumerated path back to a `/`-separated resource name.
         func relativeResourceName(root, fullName: string)->String
         {
-            var result: #returntype
-
             // The enumeration returns `root` verbatim as the path prefix. A root spelled with a
             // trailing separator already ends with it; otherwise one follows it.
             var relativeName = fullName
@@ -152,7 +145,7 @@ impl Bundle
                 }
             }
 
-            result = relativeName
+            var result = String.from(relativeName)
             result.replace("\\", "/")
             return result
         }
@@ -216,31 +209,16 @@ impl Bundle
             return false
         }
 
-        var segmentBegin = 0_u64
-        for index in name.count
+        for segment in Tokenize.split(name, "/", removeEmpty: false)
         {
-            let c = name[index]
-            if c == '\\'
-            {
-                return false
-            }
-
-            if c != '/' and index != name.count - 1
-            {
-                continue
-            }
-
-            let end     = c == '/' ? index : index + 1
-            let segment = name[segmentBegin until end]
             if not segment.count or
                segment == "." or
                segment == ".." or
+               Utf8.contains(segment, "\\") or
                not Path.isValidFileName(segment)
             {
                 return false
             }
-
-            segmentBegin = index + 1
         }
 
         return true

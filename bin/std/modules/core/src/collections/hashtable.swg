@@ -67,7 +67,7 @@ impl ReversedHashTable
         for offset in .source.capacity
         {
             let tableIndex = .source.capacity - offset - 1
-            if table[tableIndex].hash < 2_u32
+            if table[tableIndex].hash < HashTable!{K, V}.HASH_FIRST
             {
                 continue
             }
@@ -82,35 +82,11 @@ impl ReversedHashTable
                             break = break to Up,
                             continue = break to Down)
                 }
-                else if Reflection.isStruct(K) and Reflection.isStruct(V)
-                {
-                    #inject(stmt,
-                            key = cast(*const K, ref table[tableIndex].key),
-                            value = cast(*const V, ref table[tableIndex].value),
-                            break = break to Up,
-                            continue = break to Down)
-                }
-                else if Reflection.isStruct(K)
-                {
-                    #inject(stmt,
-                            key = cast(*const K, ref table[tableIndex].key),
-                            value = table[tableIndex].value,
-                            break = break to Up,
-                            continue = break to Down)
-                }
-                else if Reflection.isStruct(V)
-                {
-                    #inject(stmt,
-                            key = table[tableIndex].key,
-                            value = cast(*const V, ref table[tableIndex].value),
-                            break = break to Up,
-                            continue = break to Down)
-                }
                 else
                 {
                     #inject(stmt,
-                            key = table[tableIndex].key,
-                            value = table[tableIndex].value,
+                            key = visitedValue(ref table[tableIndex].key),
+                            value = visitedValue(ref table[tableIndex].value),
                             break = break to Up,
                             continue = break to Down)
                 }
@@ -144,7 +120,7 @@ impl ConstReversedHashTable
         for offset in .source.capacity
         {
             let tableIndex = .source.capacity - offset - 1
-            if table[tableIndex].hash < 2_u32
+            if table[tableIndex].hash < HashTable!{K, V}.HASH_FIRST
             {
                 continue
             }
@@ -159,35 +135,11 @@ impl ConstReversedHashTable
                             break = break to Up,
                             continue = break to Down)
                 }
-                else if Reflection.isStruct(K) and Reflection.isStruct(V)
-                {
-                    #inject(stmt,
-                            key = cast(*const K, ref table[tableIndex].key),
-                            value = cast(*const V, ref table[tableIndex].value),
-                            break = break to Up,
-                            continue = break to Down)
-                }
-                else if Reflection.isStruct(K)
-                {
-                    #inject(stmt,
-                            key = cast(*const K, ref table[tableIndex].key),
-                            value = table[tableIndex].value,
-                            break = break to Up,
-                            continue = break to Down)
-                }
-                else if Reflection.isStruct(V)
-                {
-                    #inject(stmt,
-                            key = table[tableIndex].key,
-                            value = cast(*const V, ref table[tableIndex].value),
-                            break = break to Up,
-                            continue = break to Down)
-                }
                 else
                 {
                     #inject(stmt,
-                            key = table[tableIndex].key,
-                            value = table[tableIndex].value,
+                            key = visitedValue(ref table[tableIndex].key),
+                            value = visitedValue(ref table[tableIndex].value),
                             break = break to Up,
                             continue = break to Down)
                 }
@@ -378,35 +330,11 @@ impl HashTable
                             break = break to Up,
                             continue = break to Down)
                 }
-                else if Reflection.isStruct(K) and Reflection.isStruct(V)
-                {
-                    #inject(stmt,
-                            key = cast(*const K, ref table[tableIndex].key),
-                            value = cast(*const V, ref table[tableIndex].value),
-                            break = break to Up,
-                            continue = break to Down)
-                }
-                else if Reflection.isStruct(K)
-                {
-                    #inject(stmt,
-                            key = cast(*const K, ref table[tableIndex].key),
-                            value = table[tableIndex].value,
-                            break = break to Up,
-                            continue = break to Down)
-                }
-                else if Reflection.isStruct(V)
-                {
-                    #inject(stmt,
-                            key = table[tableIndex].key,
-                            value = cast(*const V, ref table[tableIndex].value),
-                            break = break to Up,
-                            continue = break to Down)
-                }
                 else
                 {
                     #inject(stmt,
-                            key = table[tableIndex].key,
-                            value = table[tableIndex].value,
+                            key = visitedValue(ref table[tableIndex].key),
+                            value = visitedValue(ref table[tableIndex].value),
                             break = break to Up,
                             continue = break to Down)
                 }
@@ -449,35 +377,11 @@ impl HashTable
                             break = break to Up,
                             continue = break to Down)
                 }
-                else if Reflection.isStruct(K) and Reflection.isStruct(V)
-                {
-                    #inject(stmt,
-                            key = cast(*const K, ref table[tableIndex].key),
-                            value = cast(*const V, ref table[tableIndex].value),
-                            break = break to Up,
-                            continue = break to Down)
-                }
-                else if Reflection.isStruct(K)
-                {
-                    #inject(stmt,
-                            key = cast(*const K, ref table[tableIndex].key),
-                            value = table[tableIndex].value,
-                            break = break to Up,
-                            continue = break to Down)
-                }
-                else if Reflection.isStruct(V)
-                {
-                    #inject(stmt,
-                            key = table[tableIndex].key,
-                            value = cast(*const V, ref table[tableIndex].value),
-                            break = break to Up,
-                            continue = break to Down)
-                }
                 else
                 {
                     #inject(stmt,
-                            key = table[tableIndex].key,
-                            value = table[tableIndex].value,
+                            key = visitedValue(ref table[tableIndex].key),
+                            value = visitedValue(ref table[tableIndex].value),
                             break = break to Up,
                             continue = break to Down)
                 }
@@ -843,64 +747,9 @@ impl HashTable
         return table + index
     }
 
-    // Removes the entry for `key`; does nothing when the key is absent.
-    //
-    // The slot is only marked as deleted: its key and value are dropped when the slot is reused,
-    // when the table grows, or when it is cleared or freed.
-    mtd remove(key: K)
-    {
-        let table = .table
-        if not table
-        {
-            return
-        }
-
-        let mask    = .capacity - 1
-        let hashVal = hashKey(key)
-        var index   = cast(u64, hashVal) & mask
-
-        while table[index].hash
-        {
-            if table[index].hash == hashVal and table[index].key == key
-            {
-                table[index].hash = HashTable.HASH_DELETED
-                .count   -= 1
-                .deleted += 1
-                return
-            }
-
-            index = (index + 1) & mask
-        }
-    }
-
-    // Returns whether the table contains `key`.
-    mtd const contains(key: K)->bool
-    {
-        let table = .table
-        if not table
-        {
-            return false
-        }
-
-        let mask    = .capacity - 1
-        let hashVal = hashKey(key)
-        var index   = cast(u64, hashVal) & mask
-
-        while table[index].hash
-        {
-            if table[index].hash == hashVal and table[index].key == key
-            {
-                return true
-            }
-
-            index = (index + 1) & mask
-        }
-
-        return false
-    }
-
-    // Returns the entry for `key`, or null when the key is absent.
-    mtd tryFind(key: K)->maybe *HashTableEntry
+    // Returns the slot holding `key`, or null when the key is absent.
+    #[Inline]
+    private mtd const findSlot(key: K)->maybe [*] HashTableEntry
     {
         // Read the slots and the capacity before hashing, which would otherwise make both reload
         // after the call.
@@ -935,31 +784,31 @@ impl HashTable
         }
     }
 
-    // Returns the entry for `key`, or null when the key is absent.
-    mtd const tryFind(key: K)->maybe *const HashTableEntry
+    // Removes the entry for `key`; does nothing when the key is absent.
+    //
+    // The slot is only marked as deleted: its key and value are dropped when the slot is reused,
+    // when the table grows, or when it is cleared or freed.
+    mtd remove(key: K)
     {
-        let table = .table
-        if not table
+        let slot = .findSlot(key)
+        if not slot
         {
-            return null
+            return
         }
 
-        let mask    = .capacity - 1
-        let hashVal = hashKey(key)
-        var index   = cast(u64, hashVal) & mask
-
-        while table[index].hash
-        {
-            if table[index].hash == hashVal and table[index].key == key
-            {
-                return table + index
-            }
-
-            index = (index + 1) & mask
-        }
-
-        return null
+        slot[0].hash = HashTable.HASH_DELETED
+        .count       -= 1
+        .deleted     += 1
     }
+
+    // Returns whether the table contains `key`.
+    mtd const contains(key: K)->bool => .findSlot(key) != null
+
+    // Returns the entry for `key`, or null when the key is absent.
+    mtd tryFind(key: K)->maybe *HashTableEntry => .findSlot(key)
+
+    // Returns the entry for `key`, or null when the key is absent.
+    mtd const tryFind(key: K)->maybe *const HashTableEntry => .findSlot(key)
 
     // Returns the entry for `key` and asserts if the key is absent.
     //

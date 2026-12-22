@@ -423,8 +423,10 @@ public impl Face
     // let count = try TrueType.Face.countFaces(bytes.toSlice())
     // for index in count
     // {
-    //     if (try TrueType.Face.familyNameAt(bytes.toSlice(), index)) == "MS PGothic" do
+    //     if (try TrueType.Face.familyNameAt(bytes.toSlice(), index)) == "MS PGothic"
+    //     {
     //         break
+    //     }
     // }
     // ```
     func familyNameAt(bytes: [..] const u8, faceIndex: u32)->String fail => try familyNameIn(bytes, faceIndex)
@@ -706,8 +708,10 @@ public impl Face
     // Invalid glyph indices and empty or unavailable names return null.
     //
     // ```swag
-    // if let name = face.glyphName(glyphIndex) do
+    // if let name = face.glyphName(glyphIndex)
+    // {
     //     Swag.print("glyph name: ", name)
+    // }
     // ```
     mtd glyphName(glyphIndex: u32)->maybe string
     {

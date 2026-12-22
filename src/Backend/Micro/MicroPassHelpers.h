@@ -524,12 +524,13 @@ namespace MicroPassHelpers
         return MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::DefinesCpuFlags) &&
                instructionActuallyDefinesCpuFlags(inst, instructionCpuFlagsDependOnOperands(inst) ? inst.ops(operands) : nullptr);
     }
-    // Coarse flags guard. Distinguish the flag-writing ANDN from otherwise
-    // flag-neutral three-register operations; keep existing barriers for other opcode families.
+    // Coarse flags guard. Distinguish the flag-writing ANDN and three-operand IMUL
+    // from otherwise flag-neutral non-destructive operations; keep existing barriers for other opcode families.
     inline bool instructionMayDefineCpuFlags(const MicroInstr& inst, const MicroOperandStorage& operands)
     {
-        const bool mayDefine = MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::DefinesCpuFlags);
-        return mayDefine && (inst.op != MicroInstrOpcode::OpBinaryRegRegReg || instructionActuallyDefinesCpuFlags(inst, inst.ops(operands)));
+        const bool mayDefine      = MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::DefinesCpuFlags);
+        const bool nonDestructive = inst.op == MicroInstrOpcode::OpBinaryRegRegReg || inst.op == MicroInstrOpcode::OpBinaryRegRegImm;
+        return mayDefine && (!nonDestructive || instructionActuallyDefinesCpuFlags(inst, inst.ops(operands)));
     }
     // A flag writer may preserve incoming flags: rotates and zero-count shifts
     // must not terminate a liveness proof. Keep any-write checks for invalidation.
@@ -622,6 +623,10 @@ namespace MicroPassHelpers
     };
 
     bool amcLayoutFor(AmcLayout& out, MicroInstrOpcode op);
+
+    // Whether the instruction uses 'reg' for anything but a plain [reg + displacement] access:
+    // it forms an address, indexes from it, or copies it.
+    bool formsAddressFrom(const MicroInstr& inst, const MicroInstrOperand* ops, MicroReg reg);
 
     // The operand holding the base register an instruction reads or writes THROUGH, in
     // either addressing shape. False when the instruction touches no memory, and false for

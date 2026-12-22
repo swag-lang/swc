@@ -74,8 +74,8 @@ interface ISerialize
 // func serializeSettings(serializer: *Serialization.Serializer, settings: *Settings) fail
 // {
 //     try serializer.beginSection()
-//     try serializer.serialize("width", &settings.width)
-//     try serializer.serialize("height", &settings.height)
+//     try serializer.serialize("width", ref settings.width)
+//     try serializer.serialize("height", ref settings.height)
 //     try serializer.endSection()
 // }
 // ```

@@ -70,6 +70,22 @@ internal func runLanes!{T}(work: *T, lanes: u32, step: func(*T, u32, u32) fail) 
     try jobs.join()
 }
 
+// Runs a step whose lanes share a list of items, and reports the first failing item in file order.
+private func runOrderedLanes!{T}(work: *T, lanes: u32, step: func(*T, u32, u32) fail) fail
+{
+    var error: Swag.Error
+    catch { try runLanes(work, lanes, step) } into error
+    {
+        // Several lanes can fail. A single lane stops at the item that a serial decoder reports.
+        if lanes > 1
+        {
+            try step(work, 0, 1)
+        }
+
+        try error.raise()
+    }
+}
+
 private struct CoefficientScratch
 {
     buffer:   [MaximumBlockArea] s32
@@ -130,6 +146,7 @@ private struct CoefficientWork!{Sample}
     jobs:          [..] const CoefficientJob
     width, height: u32
     style:         u8
+    next:          u64     // First job that no lane has taken.
 }
 
 private func reconstructBlocks!{Sample}(target: [..] Sample, component: *const PacketComponent, width, height, levels: u32, style: u8, useWorkers: bool) fail
@@ -173,17 +190,18 @@ private func reconstructBlocks!{Sample}(target: [..] Sample, component: *const P
 
     // Code blocks are independently entropy coded and occupy disjoint rectangles in their bands.
     var work = CoefficientWork!{Sample}{target, jobs.toSlice(), width, height, style}
-    try runLanes(ref work, lanes, func(input, lane, lanes) fail => try reconstructLane!{Sample}(input, lane, lanes))
+    try runOrderedLanes(ref work, lanes, func(input, _, lanes) fail => try reconstructLane!{Sample}(input, lanes))
 }
 
-private func reconstructLane!{Sample}(work: *CoefficientWork!{Sample}, lane, lanes: u32) fail
+private func reconstructLane!{Sample}(work: *CoefficientWork!{Sample}, lanes: u32) fail
 {
+    // The cost of a block follows its coded size, so that lanes take the next block when they are free.
     var scratch: CoefficientScratch
-    var index = cast(u64, lane)
+    var index = lanes > 1 ? Swag.atomicAdd(ref work.next, 1) : 0_u64
     while index < work.jobs.count
     {
         try reconstructBlock!{Sample}(work.target, work.width, work.height, work.style, work.jobs[index], ref scratch)
-        index += lanes
+        index = lanes > 1 ? Swag.atomicAdd(ref work.next, 1) : index + 1
     }
 }
 
@@ -397,10 +415,28 @@ private func readTileParts(stream: *const Stream)->Array!{TileData} fail
     return #move tiles
 }
 
+private struct TileWork
+{
+    image:     *Image
+    stream:    *const Stream
+    parts:     [..] const TileData
+    reduction: u32
+}
+
+private func reconstructTileLane(work: *TileWork, lane, lanes: u32) fail
+{
+    var index = cast(u64, lane)
+    while index < work.parts.count
+    {
+        try reconstructPart(work.image, work.stream, cast(u32, index), ref work.parts[index], work.reduction, work.parts.count == 1)
+        index += lanes
+    }
+}
+
 private func reconstructTiles(image: *Image, stream: *const Stream, parts: [..] const TileData, reduction: u32) fail
 {
     const MinParallelPixels = 2_000_000_u64
-    const MaxWorkers        = 4_u64
+    const MaxWorkers        = 16_u64
     const ScratchBudget     = 128_u64 * 1024 * 1024
 
     let canvas     = stream.geometry.canvas
@@ -411,43 +447,21 @@ private func reconstructTiles(image: *Image, stream: *const Stream, parts: [..] 
     // Each worker owns the component planes and the wavelet's scratch for one tile at a time.
     let bytesPerTilePixel = stream.geometry.count * 4 + 8
     let budgetWorkers     = (ScratchBudget / bytesPerTilePixel) / tilePixels
-    let workers           = Math.min(Math.min(cast(u64, Swag.workerCount()), MaxWorkers),
+    let workers           = Math.min(Math.min(cast(u64, Swag.workerCount()) + 1, MaxWorkers),
                                      Math.min(parts.count, budgetWorkers))
-    let allocator = Swag.getContext().allocator
-    let allocatorType: typeinfo = Swag.Allocator
-    if reduction or
-       pixels < MinParallelPixels or
-       workers < 2 or
-       not allocator or
-       Swag.kindOf(allocator) != allocatorType
-    {
-        for ref part, index in parts
-        {
-            try reconstructPart(image, stream, cast(u32, index), part, reduction, parts.count == 1)
-        }
-
-        return
-    }
+    let distribute = not reduction and pixels >= MinParallelPixels
 
     // The tiles are disjoint rectangles in the already allocated output.
-    var tasks: Swag.TaskGroup
-    for lane in workers
-    {
-        tasks.spawn(func|image, stream, parts, lane, workers, allocator|() fail
-        {
-            Memory.withAllocator(allocator)
-            {
-                var index = lane
-                while index < parts.count
-                {
-                    try reconstructPart(image, stream, cast(u32, index), ref parts[index], 0)
-                    index += workers
-                }
-            }
-        })
-    }
+    var work = TileWork{image, stream, parts, reduction}
+    try runOrderedLanes(ref work, distribute ? tileLanes(workers) : 1_u32, ref reconstructTileLane)
+}
 
-    try tasks.join()
+// Tiles use workers only when the calling thread allocates from the shared heap.
+private func tileLanes(workers: u64)->u32
+{
+    let allocator = Swag.getContext().allocator
+    let standard: typeinfo = Swag.Allocator
+    return allocator and Swag.kindOf(allocator) == standard ? cast(u32, Math.max(workers, 1)) : 1_u32
 }
 
 private struct SyccTileWork!{Sample}
@@ -456,6 +470,7 @@ private struct SyccTileWork!{Sample}
     parts:        [..] const TileData
     planes:       [..] const SyccPlane
     destinations: [4] maybe [*] Sample
+    reduction:    u32
 }
 
 private func reconstructSyccTile!{Sample}(work: *const SyccTileWork!{Sample}, index, reduction: u32, scratch: *Array!{Sample}) fail
@@ -500,10 +515,21 @@ private func reconstructSyccTile!{Sample}(work: *const SyccTileWork!{Sample}, in
     }
 }
 
+private func reconstructSyccLane!{Sample}(work: *SyccTileWork!{Sample}, lane, lanes: u32) fail
+{
+    var scratch: Array!{Sample}
+    var index = lane
+    while index < work.parts.count
+    {
+        try reconstructSyccTile!{Sample}(work, index, work.reduction, ref scratch)
+        index += lanes
+    }
+}
+
 private func syccWorkers(stream: *const Stream, parts: u64, reduction: u32, residentBytes: u64)->u64
 {
     const MinParallelPixels = 2_000_000_u64
-    const MaxWorkers        = 4_u64
+    const MaxWorkers        = 16_u64
     const ScratchBudget     = 128_u64 * 1024 * 1024
     let canvas = stream.geometry.canvas
     let pixels = cast(u64, canvas.width()) * canvas.height()
@@ -518,7 +544,7 @@ private func syccWorkers(stream: *const Stream, parts: u64, reduction: u32, resi
     // Each worker owns a single component raster and wavelet scratch. Keep those allocations
     // within the existing parallel budget after accounting for the shared full-color planes.
     let budgetWorkers = ((ScratchBudget - residentBytes) / 12) / tilePixels
-    return Math.min(Math.min(cast(u64, Swag.workerCount()), MaxWorkers), Math.min(parts, budgetWorkers))
+    return Math.min(Math.min(cast(u64, Swag.workerCount()) + 1, MaxWorkers), Math.min(parts, budgetWorkers))
 }
 
 private func reconstructSycc!{Sample}(image: *Image, stream: *const Stream, parts: [..] const TileData, reduction: u32) fail
@@ -568,43 +594,11 @@ private func reconstructSycc!{Sample}(image: *Image, stream: *const Stream, part
         }
     }
 
-    let workers   = syccWorkers(stream, parts.count, reduction, residentBytes)
-    let allocator = Swag.getContext().allocator
-    let allocatorType: typeinfo = Swag.Allocator
-    let work      = SyccTileWork!{Sample}{stream, parts, planes[until geometry.count], destinations}
-    let job       = ref work
-    if workers < 2 or not allocator or Swag.kindOf(allocator) != allocatorType
-    {
-        var scratch: Array!{Sample}
-        for index in parts.count
-        {
-            try reconstructSyccTile!{Sample}(job, cast(u32, index), reduction, ref scratch)
-        }
-    }
-    else
-    {
-        // Ceilings applied to adjacent tile bounds give the same shared edge on every
-        // component grid. Workers therefore fill disjoint rectangles in each shared plane.
-        var tasks: Swag.TaskGroup
-        for lane in workers
-        {
-            tasks.spawn(func|job, lane, workers, allocator|() fail
-            {
-                Memory.withAllocator(allocator)
-                {
-                    var scratch: Array!{Sample}
-                    var index = lane
-                    while index < job.parts.count
-                    {
-                        try reconstructSyccTile!{Sample}(job, cast(u32, index), 0, ref scratch)
-                        index += workers
-                    }
-                }
-            })
-        }
-
-        try tasks.join()
-    }
+    // Ceilings applied to adjacent tile bounds give the same shared edge on every
+    // component grid. Workers therefore fill disjoint rectangles in each shared plane.
+    var work  = SyccTileWork!{Sample}{stream, parts, planes[until geometry.count], destinations, reduction}
+    let lanes = tileLanes(syccWorkers(stream, parts.count, reduction, residentBytes))
+    try runOrderedLanes(ref work, lanes, func(input, lane, lanes) fail => try reconstructSyccLane!{Sample}(input, lane, lanes))
 
     let canvas = resolutionBounds(geometry.canvas, reduction)
     try writeSyccImage(image, planes[until geometry.count], canvas.x0, canvas.y0)

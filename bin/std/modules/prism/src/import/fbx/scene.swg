@@ -19,6 +19,8 @@ struct ModelEntry
     node:      u32 = Missing
     depth:     u32
     transform: ModelTransform
+    levels:    u32      // Child models seen so far, when the model is a group of levels of detail.
+    hasShown:  bool     // Whether one of them already stands for the group.
 }
 
 // A mesh built from a geometry for one list of materials.
@@ -171,7 +173,8 @@ impl SceneBuilder
     // Adds one node per model, under a node that converts the space of the file when it differs.
     private mtd addNodes() fail
     {
-        var root = Missing
+        let graph = .graph
+        var root  = Missing
         if not .space.isIdentity()
         {
             root = try .addNode(.spaceNode(), Missing)
@@ -195,15 +198,39 @@ impl SceneBuilder
 
             with var node: Node
             {
-                .name        = me.graph.nameOf(entry.object)
+                .name        = graph.nameOf(entry.object)
                 .translation = local.position
                 .rotation    = local.rotation
                 .scale       = local.scale
-                .visible     = me.graph.realProperty(entry.object, "Visibility", 1) != 0
+                .visible     = graph.realProperty(entry.object, "Visibility", 1) != 0
+            }
+
+            if entry.parent != Missing and graph.classOf(.models[entry.parent].object) == "LodGroup"
+            {
+                node.visible = .takeLevel(ref .models[entry.parent]) and node.visible
             }
 
             entry.node = try .addNode(#move node, parentNode)
         }
+    }
+
+    // Counts one more level of detail of `group`, and returns whether it shows. A level always shows
+    // or hides when the file says so, and the nearest of the others stands for all of them.
+    private mtd const takeLevel(group: *ModelEntry)->bool
+    {
+        const Shown  = 1
+        const Hidden = 2
+        let attribute = .graph.childOf(group.object, .Attribute)
+        let name      = Format.toString("DisplayLevels|Level%", group.levels)
+        let display   = attribute == Missing ? 0 : .graph.integerProperty(attribute, name, 0)
+        group.levels += 1
+        if display == Shown or display == Hidden
+        {
+            return display == Shown
+        }
+
+        defer group.hasShown = true
+        return not group.hasShown
     }
 
     // Returns the node that takes the space of the file to Prism's.
@@ -241,9 +268,11 @@ impl SceneBuilder
             switch graph.objects[link.object].kind
             {
             case .Geometry:
-                if graph.classOf(link.object) == "Mesh"
+                switch graph.classOf(link.object)
                 {
-                    try .placeMesh(index, link.object, slots, geometric)
+                case "Mesh": try .placeMesh(index, link.object, slots, geometric)
+                case "Line", "NurbsCurve": .scene.skippedPrimitives += 1
+                default:     break
                 }
 
             case .Attribute:
@@ -304,7 +333,12 @@ impl SceneBuilder
         }
 
         let graph  = .graph
-        let source = try GeometrySource.read(graph, object, .options)
+        var source = try GeometrySource.read(graph, object, .options)
+        if graph.member(object, "LayerElementTangent") != Missing and .readsTangents(slots, ref source, try source.usedSlots(cast(u32, slots.count)))
+        {
+            try source.readTangents(graph.document, graph.objects[object].element)
+        }
+
         var partSlots: Array!{u32}
         var parts  = try source.build(cast(u32, slots.count), ref partSlots, ref .budget)
         var result = BuiltMesh{geometry: object, materials: slots}
@@ -324,7 +358,7 @@ impl SceneBuilder
 
             var mesh: Mesh
             mesh.name = graph.nameOf(object)
-            let targets = ShapeTarget.readAll(graph, object)
+            let targets = try ShapeTarget.readAll(graph, object)
             if not targets.isEmpty()
             {
                 var offsetSlots: Array!{u32}
@@ -333,7 +367,7 @@ impl SceneBuilder
                 {
                     try checkImportCancellation("FBX")
                     try target.apply(graph, parts.toSlice(), offsetSlots.toSlice(), ref .budget)
-                    mesh.weights.add(ShapeTarget.restWeight(graph, target.channel))
+                    mesh.weights.add(target.weightAt(ShapeTarget.restPercent(graph, target.channel)))
                 }
 
                 result.targets = targets
@@ -352,6 +386,22 @@ impl SceneBuilder
 
         .built.add(#move result)
         return cast(u32, .built.count - 1)
+    }
+
+    // Reports whether one of the materials `source` shows turns a texture along the tangents of its
+    // first coordinate set.
+    private mtd readsTangents(slots: Array!{u32}, source: *const GeometrySource, used: Array!{bool})->bool
+    {
+        for slot, index in slots where used[index]
+        {
+            let set = .materials.tangentSet(slot, source)
+            if set != Missing
+            {
+                return set == 0
+            }
+        }
+
+        return false
     }
 
     // Adds one skin per node placing a skinned mesh, once every bone has its node.
@@ -489,8 +539,9 @@ impl SceneBuilder
         // The file states full cone angles, and Prism angles from the axis.
         if result.kind == .Spot
         {
-            let outer = Math.clamp(cast(f32, graph.realProperty(attribute, "OuterAngle", 45)), 0.01, 179)
-            let inner = Math.clamp(cast(f32, graph.realProperty(attribute, "InnerAngle", 0)), 0, outer)
+            let isNamed = graph.document.isNamed()
+            let outer   = Math.clamp(cast(f32, graph.realProperty(attribute, isNamed ? "Cone angle" : "OuterAngle", 45)), 0.01, 179)
+            let inner   = Math.clamp(cast(f32, graph.realProperty(attribute, isNamed ? "HotSpot" : "InnerAngle", 0)), 0, outer)
             result.outerConeAngle = Angle.fromDegrees(outer / 2)
             result.innerConeAngle = Angle.fromDegrees(inner / 2)
         }

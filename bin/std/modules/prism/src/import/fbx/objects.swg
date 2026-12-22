@@ -3,7 +3,6 @@
 using Core, Core.Math
 
 private const MaxPropertiesScanned = 1024_u32     // Properties of one object searched for a name.
-private const FirstPropertyValue   = 4_u32        // A property states its name, two types and flags before its value.
 
 // Object zero of an [[ObjectGraph]]: the scene, which files refer to by identifier zero.
 const SceneRoot = 0_u32
@@ -25,13 +24,16 @@ enum ObjectKind
     Curve
 }
 
-// One entry of the `Objects` section.
+// One entry of the `Objects` section, or a part of one that newer versions store on its own.
 struct Object
 {
     kind:       ObjectKind
-    element:    u32 = Missing
-    properties: u32 = Missing     // Its `Properties70` element.
-    template:   u32 = Missing     // The `Properties70` element holding the defaults of its type.
+    element:    u32    = Missing
+    name:       string = ""          // As stored, with its class.
+    class:      string = ""          // Such as `Mesh` or `Cluster`.
+    properties: u32    = Missing     // The element listing its properties.
+    template:   u32    = Missing     // The element listing the defaults of its type.
+    percent:    u32    = Missing     // The property of a model holding the percentage of this shape.
 }
 
 // One end of a connection, seen from the other.
@@ -59,29 +61,29 @@ struct ObjectGraph
     parents:  LinkTable     // Objects each object is connected into.
 }
 
-private struct Connection
+struct Connection
 {
     child, parent: u32
     property:      string
 }
 
-private func kindOf(section: string)->ObjectKind
+func kindOf(section: string)->ObjectKind
 {
     switch section
     {
-    case "Model":              return .Model
-    case "Geometry":           return .Geometry
-    case "Material":           return .Material
-    case "Texture":            return .Texture
-    case "LayeredTexture":     return .LayeredTexture
-    case "Video":              return .Video
-    case "NodeAttribute":      return .Attribute
-    case "Deformer":           return .Deformer
-    case "AnimationStack":     return .Stack
-    case "AnimationLayer":     return .Layer
-    case "AnimationCurveNode": return .CurveNode
-    case "AnimationCurve":     return .Curve
-    default:                   return .Other
+    case "Model":                   return .Model
+    case "Geometry":                return .Geometry
+    case "Material":                return .Material
+    case "Texture":                 return .Texture
+    case "LayeredTexture":          return .LayeredTexture
+    case "Video":                   return .Video
+    case "NodeAttribute":           return .Attribute
+    case "Deformer", "SubDeformer": return .Deformer
+    case "AnimationStack":          return .Stack
+    case "AnimationLayer":          return .Layer
+    case "AnimationCurveNode":      return .CurveNode
+    case "AnimationCurve":          return .Curve
+    default:                        return .Other
     }
 }
 
@@ -121,6 +123,12 @@ impl ObjectGraph
     {
         let document = .document
         .objects.add({})
+        if document.isNamed()
+        {
+            try .buildNamed()
+            return
+        }
+
         var indices: HashTable!{s64, u32}
         indices.add(0, SceneRoot)
 
@@ -153,7 +161,9 @@ impl ObjectGraph
                     indices.add(id.integer, cast(u32, .objects.count))
                     .objects.add({kind: kindOf(document.elements[element].name),
                                   element: element,
-                                  properties: document.child(element, "Properties70"),
+                                  name: document.text(element, 1),
+                                  class: document.text(element, 2),
+                                  properties: document.propertiesOf(element),
                                   template: .templateOf(element, ref types)})
                 }
 
@@ -187,6 +197,12 @@ impl ObjectGraph
             section = document.nextNamed(section)
         }
 
+        .link(connections)
+    }
+
+    // Indexes the connections of the objects, by parent and by child.
+    mtd link(connections: Array!{Connection})
+    {
         .children.build(connections.toSlice(), .objects.count, byParent: true)
         .parents.build(connections.toSlice(), .objects.count, byParent: false)
     }
@@ -212,7 +228,7 @@ impl ObjectGraph
             return Missing
         }
 
-        return document.child(template, "Properties70")
+        return document.propertiesOf(template)
     }
 }
 
@@ -239,19 +255,23 @@ impl ObjectGraph
     }
 
     // Returns the class an object states after its name, such as `Mesh` or `Cluster`.
-    mtd const classOf(object: u32)->string => .document.text(.objects[object].element, 2)
+    mtd const classOf(object: u32)->string => .objects[object].class
 
     // Returns element `name` of `object`, or `Missing`.
     mtd const member(object: u32, name: string)->u32 => .document.child(.objects[object].element, name)
 
-    // Returns the identifier the file gives `object`, for error messages.
-    mtd const idOf(object: u32)->s64 => .document.integer(.objects[object].element)
+    // Returns what the file knows `object` by, a number or a name, for error messages.
+    mtd const idOf(object: u32)->String
+    {
+        return .document.isNamed() ? Format.toString("\"%\"", .nameOf(object)) :
+               Format.toString("%", .document.integer(.objects[object].element))
+    }
 
     // Returns the name of `object` without the class both containers attach to it: `Model::Cube`
     // in ASCII files, `Cube`, a zero, a one and `Model` in binary files.
     mtd const nameOf(object: u32)->String
     {
-        var name = .document.text(.objects[object].element, 1)
+        var name = .objects[object].name
         if .document.ascii
         {
             let mark = Utf8.indexOf(name, "::")
@@ -279,12 +299,13 @@ impl ObjectGraph
         return own != Missing ? own : .findProperty(.objects[object].template, name)
     }
 
-    private mtd const findProperty(properties: u32, name: string)->u32
+    // Returns the element of property `name` in the list `properties`, or `Missing`.
+    mtd const findProperty(properties: u32, name: string, compare = Utf8.ComparisonType.Latin1)->u32
     {
-        var element = .document.child(properties, "P")
+        var element = .document.firstProperty(properties)
         for MaxPropertiesScanned
         {
-            if element == Missing or .document.text(element) == name
+            if element == Missing or Utf8.compare(.document.text(element), name, compare) == 0
             {
                 return element
             }
@@ -296,13 +317,13 @@ impl ObjectGraph
     }
 
     mtd const realProperty(object: u32, name: string, fallback: f64)->f64
-        => .document.real(.property(object, name), FirstPropertyValue, fallback)
+        => .document.real(.property(object, name), .document.propertyValue(), fallback)
 
     mtd const integerProperty(object: u32, name: string, fallback: s64)->s64
-        => .document.integer(.property(object, name), FirstPropertyValue, fallback)
+        => .document.integer(.property(object, name), .document.propertyValue(), fallback)
 
     mtd const textProperty(object: u32, name: string)->string
-        => .document.text(.property(object, name), FirstPropertyValue)
+        => .document.text(.property(object, name), .document.propertyValue())
 
     mtd const vectorProperty(object: u32, name: string, fallback: Vector3 = {})->Vector3
         => .vectorAt(.property(object, name), fallback)
@@ -310,9 +331,10 @@ impl ObjectGraph
     // Returns the three numbers of property element `element`.
     mtd const vectorAt(element: u32, fallback: Vector3)->Vector3
     {
-        let result = Vector3{cast(f32, .document.real(element, FirstPropertyValue, fallback.x)),
-                             cast(f32, .document.real(element, FirstPropertyValue + 1, fallback.y)),
-                             cast(f32, .document.real(element, FirstPropertyValue + 2, fallback.z))}
+        let first  = .document.propertyValue()
+        let result = Vector3{cast(f32, .document.real(element, first, fallback.x)),
+                             cast(f32, .document.real(element, first + 1, fallback.y)),
+                             cast(f32, .document.real(element, first + 2, fallback.z))}
         return result.isFinite() ? result : fallback
     }
 }
@@ -370,18 +392,19 @@ impl SceneSpace
     // which is Prism's: X right, Y up and Z toward the viewer.
     func read(document: *const Document)->SceneSpace
     {
-        // The settings are shaped like an object, so read them as one.
-        let settings = document.child(document.child(0, "GlobalSettings"), "Properties70")
+        // The settings are shaped like an object, and versions 6.x store them among the objects.
+        let section  = document.child(0, document.isNamed() ? "Objects" : "GlobalSettings")
+        let settings = document.propertiesOf(document.isNamed() ? document.child(section, "GlobalSettings") : section)
 
         func setting(document: *const Document, settings: u32, name: string, fallback: f64)->f64
         {
-            var element = document.child(settings, "P")
+            var element = document.firstProperty(settings)
             while element != Missing and document.text(element) != name
             {
                 element = document.nextNamed(element)
             }
 
-            return document.real(element, FirstPropertyValue, fallback)
+            return document.real(element, document.propertyValue(), fallback)
         }
 
         var result: #returntype

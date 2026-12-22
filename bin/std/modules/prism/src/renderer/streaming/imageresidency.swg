@@ -131,8 +131,9 @@ internal impl ImageStreaming
                 let state = .loader.state(image.whole)
                 if state == .Failed or state == .Released
                 {
-                    // A read can recover within this activation. A failed decode is terminal.
-                    let retry = not image.retriedRead and .loader.requestFailure(image.whole).kind == .Read
+                    // A failed shared source leaves the other copies free to try their own bytes.
+                    let kind  = .loader.requestFailure(image.whole).kind
+                    let retry = not image.retriedRead and (kind == .Read or kind == .OtherSource)
                     .stop(image)
                     if retry
                     {

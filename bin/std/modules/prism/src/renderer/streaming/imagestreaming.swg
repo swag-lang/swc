@@ -493,16 +493,6 @@ internal impl ImageStreaming
             // ImageStreaming waits for its decodes before releasing their shared encoder.
             let cook      = image.cook
             let streaming = me
-            if not cook.key.isEmpty() and not image.backing
-            {
-                let settings: [5] u64 = [image.offset, image.size, cast(u64, cook.format), cast(u64, cook.candidate), cook.linearLight ? 1 : 0]
-                var key = Hash.xxHash64(image.path.toString(), 0xC93D_8F02_7406_AB1E)
-                key      = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, settings.buffer), #sizeof(settings)), key)
-                key      = Hash.xxHash64(cook.key.digest, key)
-                key      = Hash.xxHash64(cook.cpuKey.digest, key)
-                desc.key = key ? key : 1
-            }
-
             trackViewCook(ref desc, .activity, .Textures, retry)
             desc.decode = func|cook, streaming|(context: *Streaming.DecodeContext) fail
             {
@@ -513,6 +503,13 @@ internal impl ImageStreaming
                 defer #fail reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Failed)
                 let format = try decodeCooked(context, cook, unwrap streaming.cache, encoder)
                 reportViewCook(activity, .Textures, context.isCancelled() ? .Cancelled : .Finished, format)
+            }
+
+            // The recipe already distinguishes the filter, block format and encoder.
+            if not retry and not image.backing and not cook.key.isEmpty()
+            {
+                image.whole = .loader.requestContent(desc, cook.key.digest)
+                return
             }
         }
 

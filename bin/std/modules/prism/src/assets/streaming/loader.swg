@@ -55,6 +55,7 @@ struct Loader
     tickets:         Array!{Ticket}         // Handles, indexed by `Request.index - 1`.
     freeTickets:     Array!{u32}
     keys:            HashTable!{u64, *LoadEntry}
+    contents:        HashTable!{Hash.Md5.Digest, *LoadEntry}     // Verified recipes, separate from physical read keys.
     readQueue:       Array!{*LoadEntry}     // Heap of the queued entries, most urgent first.
     decodeQueue:     Array!{*LoadEntry}     // Heap of the entries ready to decode, most urgent first.
     delivery:        Array!{Request}        // Handles to deliver at the next pump.
@@ -224,6 +225,7 @@ struct DecodeContext
     }
 
     dependencies: Array!{[..] const u8}
+    internal sourceChanged: bool     // A replacement can serve its own reader only.
     entry:        maybe *LoadEntry
     profile:      StreamingPhases
     publication:  Cook.Publication
@@ -270,6 +272,7 @@ internal enum RequestFailureKind
     Decode
     Dependency
     DependencyRead
+    OtherSource
 }
 
 // One load, shared by the handles of its holders.
@@ -284,6 +287,9 @@ struct LoadEntry
     source:             maybe ISource
     decode:             maybe func||(*DecodeContext) fail
     key:                u64
+    content:            Hash.Md5.Digest
+    keyedByContent:     bool
+    sourceChanged:      bool
     generation:         u32
     state:              RequestState
     priority:           f32     // Highest priority of its tickets.
@@ -316,6 +322,7 @@ struct Ticket
     generation:  u32
     priority:    f32
     byDependent: bool     // Held by a dependent entry rather than by a caller.
+    otherSource: bool     // Joined by content. Can retry its own range if the original source changed.
     delivered:   bool
 }
 
@@ -462,7 +469,24 @@ impl Loader
     // Shares a read except for an earlier failed attempt, whose existing tickets keep their failure.
     internal mtd retryRead(desc: RequestDesc)->Request => .startRequest(desc, [], null, retryFailed: true)
 
-    private mtd startRequest(desc: RequestDesc, destination: [..] u8, released: maybe func||(), retryFailed = false)->Request
+    // A cook may join before submitting any of its own range reads.
+    internal mtd joinContent(content: Hash.Md5.Digest, priority: f32)->Request
+    {
+        .lock()
+        defer .unlock()
+        if let found = .contents.tryFind(content)
+        {
+            return .joinEntry(found.value, priority)
+        }
+
+        return {}
+    }
+
+    // The full digest includes the recipe and its input bytes. Register and join under the same lock.
+    internal mtd requestContent(desc: RequestDesc, content: Hash.Md5.Digest)->Request
+        => .startRequest(desc, [], null, content: ref content)
+
+    private mtd startRequest(desc: RequestDesc, destination: [..] u8, released: maybe func||(), retryFailed = false, content: maybe *const Hash.Md5.Digest = null)->Request
     {
         Swag.assert(desc.size == 0 or desc.source != null, "a request that reads bytes names its source")
         var batch:  ScheduledLoads
@@ -471,7 +495,7 @@ impl Loader
         {
             .lock()
             defer .unlock()
-            result = .addRequest(desc, destination, released, retryFailed)
+            result = .addRequest(desc, destination, released, retryFailed, content)
             .advance(ref batch)
         }
 
@@ -600,7 +624,7 @@ impl Loader
         .lock()
         defer .unlock()
         let entry = .entryOf(request)
-        return entry ? entry.state : .Released
+        return entry ? .stateFor(entry, request) : .Released
     }
 
     // Keeps a ready load alive through another holder, returning an empty handle if unavailable.
@@ -610,7 +634,7 @@ impl Loader
         .lock()
         defer .unlock()
         let ticket = .ticketOf(request)
-        if not ticket or ticket.entry!.state != .Ready
+        if not ticket or .stateFor(unwrap ticket.entry, request) != .Ready
         {
             return {}
         }
@@ -628,7 +652,7 @@ impl Loader
         .lock()
         defer .unlock()
         let entry = .entryOf(request)
-        if not entry or entry.state != .Ready
+        if not entry or .stateFor(entry, request) != .Ready
         {
             return ""
         }
@@ -642,7 +666,7 @@ impl Loader
         .lock()
         defer .unlock()
         let entry = .entryOf(request)
-        if entry and entry.state == .Ready
+        if entry and .stateFor(entry, request) == .Ready
         {
             return entry.publication
         }
@@ -665,8 +689,13 @@ impl Loader
     {
         .lock()
         defer .unlock()
-        if let entry = .entryOf(request) where entry.state == .Failed
+        if let entry = .entryOf(request) where .stateFor(entry, request) == .Failed
         {
+            if .tickets[request.index - 1].otherSource
+            {
+                return {.OtherSource, ""}
+            }
+
             return {entry.failureKind, entry.error.toString()}
         }
 
@@ -869,10 +898,42 @@ private impl Loader
         .startReads(ref batch.reads)
     }
 
-    // Joins the load of the same key, or creates one; the lock is held.
-    mtd addRequest(desc: RequestDesc, destination: [..] u8, released: maybe func||(), retryFailed: bool)->Request
+    // A file replaced after lookup may still draw, but its bytes no longer match the other readers' key.
+    mtd const stateFor(entry: *const LoadEntry, request: Request)->RequestState
     {
-        if desc.key
+        if entry.state == .Ready and entry.sourceChanged and .tickets[request.index - 1].otherSource
+        {
+            return .Failed
+        }
+
+        return entry.state
+    }
+
+    mtd joinEntry(entry: *LoadEntry, priority: f32)->Request
+    {
+        .statistics.coalesced += 1
+        let result = .addTicket(entry, priority, false)
+        .tickets[result.index - 1].otherSource = entry.keyedByContent
+        if entry.state == .Ready or entry.state == .Failed
+        {
+            .delivery.add(result)
+        }
+
+        .updatePriority(entry)
+        return result
+    }
+
+    // Joins the load of the same key, or creates one; the lock is held.
+    mtd addRequest(desc: RequestDesc, destination: [..] u8, released: maybe func||(), retryFailed: bool, content: maybe *const Hash.Md5.Digest)->Request
+    {
+        if content
+        {
+            if let found = .contents.tryFind(deref content)
+            {
+                return .joinEntry(found.value, desc.priority)
+            }
+        }
+        else if desc.key
         {
             if let found = .keys.tryFind(desc.key)
             {
@@ -886,15 +947,7 @@ private impl Loader
                 }
                 else
                 {
-                    .statistics.coalesced += 1
-                    let result = .addTicket(entry, desc.priority, false)
-                    if entry.state == .Ready or entry.state == .Failed
-                    {
-                        .delivery.add(result)
-                    }
-
-                    .updatePriority(entry)
-                    return result
+                    return .joinEntry(entry, desc.priority)
                 }
             }
         }
@@ -905,7 +958,7 @@ private impl Loader
         entry.read.profileAsset        = desc.profileAsset
         entry.profileStage             = desc.profileStage
         entry.read.profileType         = desc.profileType
-        entry.key                      = desc.key
+        entry.key                      = content ? 0 : desc.key
         entry.state                    = .Queued
         entry.priority                 = desc.priority
         entry.sequence                 = .sequence
@@ -926,12 +979,18 @@ private impl Loader
         }
 
         .sequence += 1
-        if desc.key
+        let result = .addTicket(entry, desc.priority, false)
+        if content
+        {
+            entry.content        = deref content
+            entry.keyedByContent = true
+            .contents.add(entry.content, entry)
+        }
+        else if desc.key
         {
             .keys.add(desc.key, entry)
         }
 
-        let result  = .addTicket(entry, desc.priority, false)
         var failure: RequestFailureKind
         var message = "a request it depends on failed or was released"
         for dependency in desc.after
@@ -1068,6 +1127,7 @@ private impl Loader
             .entry       = entry
             .priority    = priority
             .byDependent = byDependent
+            .otherSource = false
             .delivered   = false
             .generation  += 1
         }
@@ -1130,6 +1190,12 @@ private impl Loader
     mtd cancelEntry(entry: *LoadEntry)
     {
         discard entry.cancelled.raise()
+        if entry.keyedByContent
+        {
+            .contents.remove(entry.content)
+            entry.keyedByContent = false
+        }
+
         if entry.key
         {
             .keys.remove(entry.key)
@@ -1194,6 +1260,7 @@ private impl Loader
         entry.read.skipChunkHashes = false
         entry.read.failed          = false
         entry.sourceSubmitted      = false
+        entry.sourceChanged        = false
         entry.read.error.clear()
         entry.read.stored.free()
         entry.read.chunks.free()
@@ -1912,8 +1979,9 @@ private impl Loader
                 {
                     .staging.give(inflated)
                     .releaseStaged(entry)
-                    entry.output = #move context.output
-                    entry.publication = #move context.publication
+                    entry.output        = #move context.output
+                    entry.publication   = #move context.publication
+                    entry.sourceChanged = context.sourceChanged
                     .chargeStaging(entry, entry.output.count)
                 }
                 else if inflated.memory

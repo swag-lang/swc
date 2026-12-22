@@ -10,6 +10,35 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
     return result
 }
 
+// Two recipes can have the same low word as each other and as a physical read key.
+#test
+{
+    var source: Streaming.MemorySource
+    source.add("a", "first")
+    source.add("b", "other")
+    var loader = Streaming.Loader.create({manual: true})
+    var a: Core.Hash.Md5.Digest
+    a[0] = 1
+    var b = a
+    b[15] = 1
+    let raw   = loader.request({source: ref source, resource: "b", size: 5, key: 1})
+    let first = loader.requestContent({source: ref source, resource: "a", size: 5}, a)
+    let other = loader.requestContent({source: ref source, resource: "b", size: 5}, b)
+    loader.waitFor(first)
+    let joined = loader.joinContent(a, 2)
+    Swag.require(joined.isValid() and joined != first)
+    loader.release(first)
+    loader.waitFor(raw)
+    loader.waitFor(other)
+    Swag.check(cast(string, loader.data(joined)) == "first")
+    Swag.check(cast(string, loader.data(other)) == "other")
+    Swag.check(loader.stats().bytesRead == 15 and loader.stats().coalesced == 1)
+    loader.release(joined)
+    Swag.check(not loader.joinContent(a, 1).isValid())
+    loader.release(other)
+    loader.release(raw)
+}
+
 // Cancelling a completed read before the next pump must allow service to sleep.
 #test
 {

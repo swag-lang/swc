@@ -551,7 +551,8 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
         let key     = cook.keyOf(cooked)
         let digests = [Hash.Md5.compute(context.input)]
         let recipe  = cook.recipe("", 0, 0, vulkanBc7: cooked.vulkanBc7)
-        if recipe.sourceKey(digests, []) == key and not context.isCancelled()
+        context.sourceChanged = recipe.sourceKey(digests, []) != key
+        if not context.sourceChanged and not context.isCancelled()
         {
             var bytes = TextureCook.pack(cooked, key)
             if not context.isCancelled()

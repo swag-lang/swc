@@ -659,12 +659,10 @@ internal impl MeshStreaming
         streamed.wholeCooking = cooking
         streamed.retriedRead  = retry
         let file    = unwrap streamed.file
-        let files:  Streaming.ISource = .source
+        let files: Streaming.ISource = .source
         let backing = streamed.backing
         let source  = backing orelse files
-        var ranges: Array!{Streaming.Request}
-        ranges.reserve(file.ranges.count)
-        var cook = streamed.cook
+        var cook    = streamed.cook
         if streamed.packless
         {
             // A failed reopen needs an independent delivery with every in-memory cut.
@@ -675,7 +673,24 @@ internal impl MeshStreaming
                      not streamed.packless and
                      not cook.key.isEmpty() and
                      streamed.cookDigests.count == file.ranges.count
-        var wholeKey = verify ? Hash.xxHash64(cook.key.digest, 0xD6B0_9695_DA58_E3ED) : 0
+
+        // Join by recipe before scheduling the ranges. Physical reads still use their own locations.
+        let share = verify and not retry and not backing
+        .forget(streamed.request)
+        streamed.stage = .Whole
+        if share
+        {
+            let joined = .loader.joinContent(cook.key.digest, streamed.requested)
+            if joined.isValid()
+            {
+                streamed.request = joined
+                .owners.add(joined.id(), index)
+                return
+            }
+        }
+
+        var ranges: Array!{Streaming.Request}
+        ranges.reserve(file.ranges.count)
         for ref range, number in file.ranges
         {
             var key = range.key()
@@ -683,8 +698,6 @@ internal impl MeshStreaming
             {
                 key = Hash.xxHash64(streamed.cookDigests[number], key ^ 0x1B3C_E645_C2AD_AFE3)
                 key = key ? key : 1
-                let keys: [1] u64 = [key]
-                wholeKey = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, keys.buffer), #sizeof(keys)), wholeKey)
             }
 
             var decode: maybe func||(*Streaming.DecodeContext) fail
@@ -722,11 +735,6 @@ internal impl MeshStreaming
             // The cache belongs to the renderer, which waits for every decode.
             let cache    = unwrap .cache
             let activity = .activity
-            if verify
-            {
-                desc.key = wholeKey ? wholeKey : 1
-            }
-
             trackViewCook(ref desc, activity, .Meshes, retry)
             desc.decode = func|file, cook, cache, activity, verify|(context: *Streaming.DecodeContext) fail
             {
@@ -751,9 +759,7 @@ internal impl MeshStreaming
             }
         }
 
-        .forget(streamed.request)
-        streamed.request = retry ? .loader.retryRead(desc) : .loader.request(desc)
-        streamed.stage   = .Whole
+        streamed.request = share ? .loader.requestContent(desc, cook.key.digest) : .loader.request(desc)
         .owners.add(streamed.request.id(), index)
 
         // The decode holds its ranges until it has read them.
@@ -1367,7 +1373,7 @@ internal impl MeshStreaming
     {
         let streamed = ref .meshes[index]
         let failure  = .loader.requestFailure(request)
-        let retry    = not streamed.retriedRead and failure.kind == .DependencyRead
+        let retry    = not streamed.retriedRead and (failure.kind == .DependencyRead or failure.kind == .OtherSource)
         reportViewMeshLoadFailure(.activity, streamed.profileName.toString(), retry ? "" : failure.message)
         .stop(index)
         if retry

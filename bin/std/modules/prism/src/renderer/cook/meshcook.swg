@@ -515,6 +515,7 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
     let publish = cacheable and
                   digests.count == ranges.count and
                   MeshCook.recipe(file, cook.paged).sourceKey(digests.toSlice(), []) == cook.key
+    context.sourceChanged = cacheable and not publish
     if cook.paged and MeshPageCook.supports(ref primitive)
     {
         return decodePagedMesh(context, ref primitive, cook, cache, publish)

@@ -637,7 +637,7 @@ impl ExplorerFolderTree
             let path = .entries[line.index].path.toString()
             if path.count
             {
-                .explorer.window.showLocationMenu(path, position, directory: true, place: true)
+                .explorer.window.showLocationMenu(path, position, directory: true)
             }
         }
     }

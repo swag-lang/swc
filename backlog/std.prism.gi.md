@@ -3028,21 +3028,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   diffuse visibility keeps valid receiver-space history.
 - Related: std.prism.gi.132, std.prism.gi.138
 
-### std.prism.gi.145 — Preserve dim samples in the radiance cache
-
-- Evidence: `radianceCachePublish` rounds each channel to an
-  integer at scale 256 before it accumulates samples. A cell
-  receiving only the positive value 0.001 keeps a zero sum
-  with a positive count. The probe trace treats that as a cache
-  hit and skips probe irradiance and any uncovered sky lighting.
-- Next: exercise repeated dim samples and a low-light diffuse
-  bounce with exposure raised after shading. Choose an
-  accumulation representation or fallback that preserves
-  the dim signal and retains enough headroom for bright samples.
-- Done when: repeatable sub-step radiance is preserved or the
-  probe falls back to a valid estimate, and bright samples still
-  accumulate within the declared bounds.
-
 ### std.prism.gi.146 — Cache probe hits before filtering the ray through glass
 
 - Evidence: `probetrace.comp` applies thin-glass transmission

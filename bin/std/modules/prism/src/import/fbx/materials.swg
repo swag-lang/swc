@@ -24,6 +24,10 @@ private struct ShaderNames
     occlusionMap:   string = ""
     emissiveMap:    string = ""
     opacityMap:     string = ""
+    specular:       string = ""     // Color reflected at normal incidence, for a shader that has it in place of a metalness.
+    specularMap:    string = ""
+    glossy:         string = ""     // Switch that is one when the roughness holds a glossiness.
+    coatGlossy:     string = ""
 }
 
 private const Shaders: [..] const ShaderNames = [
@@ -61,6 +65,21 @@ private const Shaders: [..] const ShaderNames = [
      occlusionMap: "Maya|TEX_ao_map",
      emissiveMap: "Maya|TEX_emissive_map"},
 
+    // PBR Material (Spec/Gloss), from 3ds Max.
+    {probe: "3dsMax|main|specular",
+     baseColor: "3dsMax|main|basecolor",
+     roughness: "3dsMax|main|glossiness",
+     emissive: "3dsMax|main|emit_color",
+     baseMap: "3dsMax|main|base_color_map",
+     roughnessMap: "3dsMax|main|glossiness_map",
+     normalMap: "3dsMax|main|norm_map",
+     occlusionMap: "3dsMax|main|ao_map",
+     emissiveMap: "3dsMax|main|emit_color_map",
+     opacityMap: "3dsMax|main|opacity_map",
+     specular: "3dsMax|main|specular",
+     specularMap: "3dsMax|main|specular_map",
+     glossy: "3dsMax|main|useglossiness"},
+
     // PBR Material (Metal/Rough), from 3ds Max.
     {probe: "3dsMax|main|basecolor",
      baseColor: "3dsMax|main|basecolor",
@@ -73,7 +92,8 @@ private const Shaders: [..] const ShaderNames = [
      normalMap: "3dsMax|main|norm_map",
      occlusionMap: "3dsMax|main|ao_map",
      emissiveMap: "3dsMax|main|emit_color_map",
-     opacityMap: "3dsMax|main|opacity_map"},
+     opacityMap: "3dsMax|main|opacity_map",
+     glossy: "3dsMax|main|useglossiness"},
 
     // Physical Material, from 3ds Max. Its bump map holds heights, so no map gives normals.
     {probe: "3dsMax|Parameters|base_color",
@@ -91,7 +111,9 @@ private const Shaders: [..] const ShaderNames = [
      metallicMap: "3dsMax|Parameters|metalness_map",
      roughnessMap: "3dsMax|Parameters|roughness_map",
      emissiveMap: "3dsMax|Parameters|emit_color_map",
-     opacityMap: "3dsMax|Parameters|cutout_map"}
+     opacityMap: "3dsMax|Parameters|cutout_map",
+     glossy: "3dsMax|Parameters|roughness_inv",
+     coatGlossy: "3dsMax|Parameters|coat_roughness_inv"}
     ]
 
 // A material object as the scene can hold it, before a mesh decides which coordinates it reads.
@@ -124,23 +146,36 @@ struct MaterialLibrary
 
 impl MaterialLibrary
 {
+    // Returns the index in `entries` of material `object`, reading it the first time.
+    private mtd entryOf(object: u32)->u32
+    {
+        if let known = .lookup.tryFind(object)
+        {
+            return known.value
+        }
+
+        let index = cast(u32, .entries.count)
+        .lookup.add(object, index)
+        .entries.add(.read(object))
+        return index
+    }
+
+    // Returns the coordinate set whose tangents `object` needs on a mesh of `source`, or `Missing`.
+    mtd tangentSet(object: u32, source: *const GeometrySource)->u32
+    {
+        let entry = ref .entries[.entryOf(object)]
+        if source.texCoords.isEmpty() or not entry.textured.readsTangentFrame()
+        {
+            return Missing
+        }
+
+        return source.texCoordSet(entry.sets[cast(u32, TextureSlot.Normal)])
+    }
+
     // Returns the scene material for `object` on a mesh of `source`.
     mtd resolve(object: u32, source: *const GeometrySource)->u32
     {
-        let known = .lookup.tryFind(object)
-        var index: u32
-        if known
-        {
-            index = known.value
-        }
-        else
-        {
-            index = cast(u32, .entries.count)
-            .lookup.add(object, index)
-            .entries.add(.read(object))
-        }
-
-        let entry = ref .entries[index]
+        let entry = ref .entries[.entryOf(object)]
         var variant: MaterialVariant
         variant.textured = not source.texCoords.isEmpty() and entry.textured.textureMask() != 0
         if variant.textured
@@ -170,7 +205,7 @@ impl MaterialLibrary
 
     private mtd read(object: u32)->MaterialEntry
     {
-        for shader in Shaders where .graph.ownProperty(object, shader.probe) != Missing
+        for shader in Shaders where .propertyOf(object, shader.probe) != Missing
         {
             return .readPhysical(object, shader)
         }
@@ -187,7 +222,7 @@ impl MaterialLibrary
             return Missing
         }
 
-        for link in .graph.childrenOf(object) where link.property == name
+        for link in .graph.childrenOf(object) where Utf8.compare(link.property, name, .Latin1NoCase) == 0
         {
             switch .graph.objects[link.object].kind
             {
@@ -200,10 +235,25 @@ impl MaterialLibrary
         return Missing
     }
 
+    // Returns the element of property `name` of `object`, or `Missing`. The versions of 3ds Max
+    // disagree on the case of the names their shaders write.
+    private mtd const propertyOf(object: u32, name: string)->u32
+    {
+        if not name.count
+        {
+            return Missing
+        }
+
+        let result = .graph.property(object, name)
+        return result == Missing and Utf8.startsWith(name, "3dsMax|") ?
+               .graph.findProperty(.graph.objects[object].properties, name, .Latin1NoCase) :
+               result
+    }
+
     // Reads the average of a color, or a single number.
     private mtd const amount(object: u32, name: string, fallback: f32)->f32
     {
-        let property = name.count ? .graph.property(object, name) : Missing
+        let property = .propertyOf(object, name)
         if property == Missing
         {
             return fallback
@@ -213,7 +263,7 @@ impl MaterialLibrary
         let kind = .graph.document.text(property, 1)
         if not Utf8.startsWith(kind, "Color") and not Utf8.startsWith(kind, "Vector")
         {
-            return cast(f32, .graph.realProperty(object, name, fallback))
+            return cast(f32, .graph.document.real(property, .graph.document.propertyValue(), fallback))
         }
 
         let color = .graph.vectorAt(property, {fallback, fallback, fallback})
@@ -221,7 +271,19 @@ impl MaterialLibrary
     }
 
     private mtd const color(object: u32, name: string, fallback: Vector3)->Vector3
-        => name.count ? .graph.vectorProperty(object, name, fallback) : fallback
+        => .graph.vectorAt(.propertyOf(object, name), fallback)
+
+    // Reads a roughness, which holds a glossiness when the property `glossy` is one.
+    private mtd const roughness(object: u32, name, glossy: string, fallback: f32)->f32
+    {
+        if .propertyOf(object, name) == Missing
+        {
+            return fallback
+        }
+
+        let value = Math.clamp(.amount(object, name, fallback), 0, 1)
+        return .amount(object, glossy, 0) == 1 ? 1 - value : value
+    }
 
     // Puts a loaded texture in `slot` of the textured material, and reports whether there is one.
     private mtd const assign(entry: *MaterialEntry, slot: TextureSlot, texture: u32, reference: TextureRef)->bool
@@ -236,7 +298,8 @@ impl MaterialLibrary
         return true
     }
 
-    // Reads a Lambert or Phong material. The mapping is the one of the OBJ importer.
+    // Reads a Lambert or Phong material. The mapping is the one of the OBJ importer: the roughness
+    // is the square root of the width of the highlight, `sqrt(2 / (shininess + 2))`.
     private mtd readClassic(object: u32)->MaterialEntry
     {
         let graph  = .graph
@@ -260,7 +323,7 @@ impl MaterialLibrary
         {
             let legacy    = .amount(object, "Shininess", 20)
             let shininess = Math.max(.amount(object, "ShininessExponent", legacy), 0)
-            result.plain.roughness      = Math.sqrt(2 / (shininess + 2))
+            result.plain.roughness      = Obj.roughnessFromShininess(shininess)
             result.plain.specular.color = .color(object, "SpecularColor", {1, 1, 1}) * .amount(object, "SpecularFactor", 1)
         }
 
@@ -339,6 +402,9 @@ impl MaterialLibrary
     // Reads the material of a physically based shader through the names it writes.
     private mtd readPhysical(object: u32, names: *const ShaderNames)->MaterialEntry
     {
+        // Share of the light a dielectric reflects at normal incidence, which the scene scales by a color.
+        const DielectricReflectance = 0.04_f32
+
         var result     = MaterialEntry{object: object}
         let baseWeight = .amount(object, names.baseWeight, 1)
         let base       = .color(object, names.baseColor, {1, 1, 1}) * baseWeight
@@ -349,12 +415,17 @@ impl MaterialLibrary
             .baseColor           = {base.x, base.y, base.z, Math.clamp(me.amount(object, names.opacity, 1), 0, 1)}
             .alphaMode           = .baseColor.w < 1 ? .Blend : .Opaque
             .metallic            = Math.clamp(me.amount(object, names.metallic, 0), 0, 1)
-            .roughness           = Math.clamp(me.amount(object, names.roughness, 0.5), 0, 1)
+            .roughness           = me.roughness(object, names.roughness, names.glossy, 0.5)
             .emissive            = me.color(object, names.emissive, {}) * glow
             .ior                 = Math.max(me.amount(object, names.ior, 1.5), 1)
             .transmission        = Math.clamp(me.amount(object, names.transmission, 0), 0, 1)
             .clearcoat.factor    = Math.clamp(me.amount(object, names.coat, 0), 0, 1)
-            .clearcoat.roughness = Math.clamp(me.amount(object, names.coatRoughness, 0), 0, 1)
+            .clearcoat.roughness = me.roughness(object, names.coatRoughness, names.coatGlossy, 0)
+        }
+
+        if names.specular.count
+        {
+            result.plain.specular.color = .color(object, names.specular, {1, 1, 1}) / DielectricReflectance
         }
 
         result.textured = result.plain
@@ -375,10 +446,16 @@ impl MaterialLibrary
         discard .assign(ref result, .Normal, normalMap, .images.load(normalMap, .AsStored))
         discard .assign(ref result, .Occlusion, occlusionMap, .images.load(occlusionMap, .AsStored))
 
+        let specularMap = .mapOf(object, names.specularMap)
+        if .assign(ref result, .SpecularColor, specularMap, .images.load(specularMap, .AsStored))
+        {
+            result.textured.specular.color = Vector3{1, 1, 1} / DielectricReflectance
+        }
+
         // A loaded map replaces its factor. The other channel of the packed image reads one.
         let metallicMap  = .mapOf(object, names.metallicMap)
         let roughnessMap = .mapOf(object, names.roughnessMap)
-        let packed       = .images.loadMetallicRoughness(metallicMap, roughnessMap)
+        let packed       = .images.loadMetallicRoughness(metallicMap, roughnessMap, .amount(object, names.glossy, 0) == 1)
         if .assign(ref result, .MetallicRoughness, packed.hasRoughness ? roughnessMap : metallicMap, packed.reference)
         {
             result.textured.metallic  = packed.hasMetalness ? 1 : result.plain.metallic

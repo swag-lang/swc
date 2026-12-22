@@ -252,12 +252,16 @@ is the current scorecard.
   without any report. On the last element it reads a destroyed string, which only the `devmode`
   poison exposed. `let bytes = list[1]` copies the element and gives the right order.
 - Impact: silent wrong data, or a use after drop, in a program with no pointer in sight.
-- Cause to confirm: a method is summarized as invalidating views when it hands what its receiver
-  owns to the allocator. `removeAtOrdered` drops and shifts elements in place, so it is not.
-- Next: summarize the methods that drop or overwrite owned elements in place (`removeAt`,
-  `removeAtOrdered`, `removeBack`, `clear`, `insertAt`, `sort`), reject a later read of an element
-  view, and count the new reports over `bin/` before enabling the rule. Leaving the loop right
-  after the change stays legal when nothing reads the view again.
-- Done when: the example above does not compile, its message suggests `#copy`, the correct loops of
+- Two gaps meet here. Replacing `removeAtOrdered` with `reserve(4096)` compiles too, although the
+  array moves and the reference rejects a view read after such a change: the element a loop binds is
+  not tracked as a view of the collection. And a method is summarized as invalidating views only
+  when it hands what its receiver owns to the allocator, while `removeAtOrdered` drops and shifts
+  elements in place.
+- Next: give the loop variable, and a `let` bound to it, the borrow of the visited collection. Then
+  summarize the methods that drop or overwrite owned elements in place (`removeAt`,
+  `removeAtOrdered`, `removeBack`, `clear`, `insertAt`, `sort`). Count the new reports over `bin/`
+  after each step. Leaving the loop right after the change stays legal when nothing reads the
+  element again.
+- Done when: neither form of the example compiles, the message suggests `#copy`, the correct loops of
   `bin/` still compile, and the reference states the rule beside the growing collections.
 - Related: compiler.safety.037, compiler.safety.038.

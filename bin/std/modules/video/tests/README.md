@@ -2127,6 +2127,75 @@ The Video and Audio test suites each carry copies of the reference decodes
 - `ffmpeg-h264-vorbis.mkv` SHA-256: `c2c591838668e4aab3376c2f2890887c68b90fd33606105a143893cd5d8224e5`
 - License: same as this repository.
 
+## AV1 pictures
+
+`fixtures/md5/<file>.md5` holds one MD5 per displayed picture of each AV1 file below: the packed
+planes in their native depth, 16-bit little-endian above eight bits. A monochrome picture gets the
+constant chroma its reference decoder writes. `av1.decoder.swg` compares every picture with them.
+
+The libaom project publishes these streams for testing decoders, each with its own digests. They
+are part of its BSD 2-Clause test data, copyright (c) 2016, Alliance for Open Media.
+
+| Local file | Name in the libaom test vectors | Bytes | SHA-256 |
+| --- | --- | --- | --- |
+| `av1-aom-size-16x18.ivf` | `av1-1-b8-01-size-16x18.ivf` | 350 | `b857b0a4b0d54bb0df6b237164217beb6027d6ec685b12f6f88cf5fd5d544394` |
+| `av1-aom-size-34x64.ivf` | `av1-1-b8-01-size-34x64.ivf` | 441 | `fc90ac981bd0909dd516dae592853373084e0eb63865c8634d2f2e422cb25d3e` |
+| `av1-aom-size-66x66.ivf` | `av1-1-b8-01-size-66x66.ivf` | 466 | `5f9285cbc417b0457c806df9154a1898f0f9ca09066abfdfd828cb3b2ba0371b` |
+| `av1-aom-cdf-update.ivf` | `av1-1-b8-04-cdfupdate.ivf` | 36,088 | `14a3dbf537b6bf15efc003182d9916d61438c93624a8bd26e6e3ae7eaf33ea82` |
+| `av1-aom-motion-field.ivf` | `av1-1-b8-06-mfmv.ivf` | 44,964 | `b59bf9586d8546dfda81dfec4ee4e32ceb502c9d22412ab0b63a2abb534a1f14` |
+| `av1-aom-spatial-layers.ivf` | `av1-1-b8-22-svc-L2T1.ivf`, its first two packets | 78,837 | `790538d9fa57484c33a0de566264b5aac9aa30274f959bfba3c4001c1cb60a01` |
+| `av1-aom-temporal-layers.ivf` | `av1-1-b8-22-svc-L1T2.ivf` | 48,883 | `eade696ab60415d476e1d2a489ec2cccd24d5eaaadfa4559c6488b7932274c5e` |
+| `av1-aom-film-grain-8bit.ivf` | `av1-1-b8-23-film_grain-50.ivf` | 28,634 | `ba3edd82a58414f009e1c821b947ec8de4e0420f33803ca7bfea39af6aeea155` |
+| `av1-aom-film-grain-10bit.ivf` | `av1-1-b10-23-film_grain-50.ivf` | 28,906 | `c36cf5ab6a2e9e27c212c06863759b60791e3fa681a0800b5d57fd4192ef29cb` |
+| `av1-aom-monochrome-10bit.ivf` | `av1-1-b10-24-monochrome.ivf` | 16,044 | `6a1b0729305a167f10737a5375f0570139f055bcd7916df260b653ab2210adc1` |
+| `av1-aom-sizeup.mkv` | `av1-1-b8-03-sizeup.mkv` | 35,794 | `919bc6e93d1127a6bd98d413dd6c3a227bd2f4f6149ea32a2b455eec380b2b9f` |
+
+The next files are 176×144 and were encoded for this repository by aomenc 3.8.2 with `--ivf
+--cpu-used=2 --threads=1 --passes=1 --end-usage=q` and the arguments listed. FFmpeg 6.1.1 made their
+source from its `mandelbrot` and `testsrc2` generators, moved, turned and with light noise. aomdec
+3.8.2 gives the digests and dav1d 1.4.1 decodes the same samples, except for `av1-resize.ivf`, whose
+changing size its Y4M output does not hold.
+
+| Local file | Source | aomenc arguments | Bytes | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `av1-screen-444.ivf` | yuv444p, 6 pictures | `--profile=1 --tune-content=screen --cq-level=44` | 5,204 | `b161bf822ff08a43946a8ca9d929d9a5c10ba8b909c08265551a2f22de735895` |
+| `av1-422-12bit.ivf` | yuv422p12le, 6 pictures | `--profile=2 --bit-depth=12 --cq-level=40 --film-grain-test=7` | 5,000 | `4098eb53bf278f917563af89b45723f52c9e5ca7fd7eb436d7b94f877d865b91` |
+| `av1-444-10bit.ivf` | yuv444p10le, 6 pictures | `--profile=1 --bit-depth=10 --cq-level=40 --enable-qm=1 --qm-min=0 --qm-max=8` | 5,744 | `4e54b47721052bd809f5dfbf8704296068b6403d6594acd1e3cda6fbef0fc11f` |
+| `av1-lossless.ivf` | yuv420p, 3 pictures | `--lossless=1` | 61,126 | `0805ffaed28bb0cc7298bb2accde12bcc8656eda2d90e299d7271529709e0491` |
+| `av1-superres.ivf` | yuv420p, 8 pictures | `--cq-level=40 --superres-mode=1 --superres-denominator=13 --superres-kf-denominator=11` | 6,811 | `fae9c6deda27e0509a40435a8f94fcf89878e97b1100370550d181c3a2a52d14` |
+| `av1-resize.ivf` | yuv420p10le, 10 pictures | `--bit-depth=10 --cq-level=40 --resize-mode=2` | 6,359 | `92308c8ac0f6c6cd5c663a0609b3b1fa021ad38cde29d66ae7b7737914c982e5` |
+| `av1-tiles.ivf` | yuv420p, 6 pictures | `--cq-level=40 --tile-columns=1 --tile-rows=1 --num-tile-groups=2 --sb-size=64 --error-resilient=1` | 6,525 | `5b972c51703cb0e11f24b9c96193421103b8abd1bb121096636e83bcdee7ae3d` |
+| `av1-segments.ivf` | yuv420p, 8 pictures | `--cq-level=40 --aq-mode=1 --deltaq-mode=0` | 6,770 | `df4c106dcad9a29b6f5df806c9f06221a26aea3a9b0ceee92dba706762d102e8` |
+| `av1-deltas.ivf` | yuv420p, 8 pictures | `--cq-level=40 --deltaq-mode=1 --delta-lf-mode=1` | 6,459 | `5b00a627eefb452f6fc215bb64f0f84d2c542053002b2fab11b6945094dcbd8f` |
+
+`av1-screen-420.ivf` holds six pictures of synthetic glyphs with a moving rectangle, encoded with
+`--cpu-used=1 --cq-level=30 --tune-content=screen --enable-intrabc=1`; its key picture copies blocks
+within itself. Its 3,617 bytes have SHA-256
+`8e127bc74eeb5bd7e2a57797a383e33e19cdf3764c29d91ec4c2b7233ddc668e`.
+
+`av1-switch.ivf` holds 24 pictures with two switch frames. SVT-AV1 1.7.0 encoded them through FFmpeg
+6.1.1 with `-preset 8 -crf 40 -svtav1-params
+sframe-dist=8:sframe-mode=2:hierarchical-levels=3:pred-struct=1`. aomdec 3.8.2 refuses the stream, so
+its digests are those of dav1d. Its 35,299 bytes have SHA-256
+`f35dd6f254f85055c5653ac1bffc8b995f1712f6fc3e9b83dd7b4bfbdeb80ffa`.
+
+Three files test containers, with the same synthetic source at 25 fps. Their digests are those of
+8-bit planes FFmpeg 6.1.1 decodes through dav1d, ten-bit samples being rounded.
+
+- `av1-libaom-hidden.webm`: 48 pictures in groups of 16 with hidden references, `libaom-av1
+  -cpu-used 4 -crf 38 -b:v 0 -g 16 -lag-in-frames 16`, and 1.92 seconds of a mono 660 Hz sine in Opus.
+  Its 54,970 bytes have SHA-256
+  `929a85fd40329495cb0ce2f81df167f478b7bcce1c4efcdf79900d4c7468007a`.
+- `av1-svt-main10.mp4`: 36 ten-bit pictures in groups of 13, `libsvtav1 -preset 5 -crf 38 -g 13`.
+  Its 39,845 bytes have SHA-256
+  `f6d96e640df13cff45c9f6b84eecd2217b5d9f56a5a47706b3f69c7159fe90fe`.
+- `av1-rav1e-fragments.mp4`: 40 pictures in groups of 12, `librav1e -speed 6 -qp 120 -g 12`, with
+  one movie fragment per group from `-movflags frag_keyframe+empty_moov+default_base_moof`.
+  Its 53,815 bytes have SHA-256
+  `fb04b3a2e1929799be07e9ae23324b05afed87642d9c890de70dd8f65f961fb5`.
+
+The encoded files are covered by this repository's licence.
+
 ## Synthetic RealVideo 4 sequences
 
 The `rv40-*.mkv` inputs contain pictures generated for this repository, with no third-party

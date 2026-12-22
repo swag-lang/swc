@@ -81,20 +81,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Next: read every track of a movie fragment, then choose how planar output names RGB samples.
 - Done when: the RGB fixtures match reference planes, and a fragmented MP4 with sound seeks against
   the classic one.
-- Related: std.video.011, std.video.046, app.scope.binary.011
-
-### std.video.011 — Decode timed AV1 in Matroska, WebM and MP4
-
-- Evidence: Matroska already advertises `.mkv` and `.webm` and retains timed laced packets.
-  AV1 video needs a decoder beyond still-only palette reconstruction. FFmpeg integrates dav1d
-  as one reference decoder for timed AV1.
-  [FFmpeg dav1d adapter](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/libdav1d.c)
-- Next: integrate bounded temporal AV1 reconstruction through the existing picture, plane and seek
-  contract, sharing still-frame reconstruction from std.video.045 where suitable. Carry the
-  configuration through Matroska and ISO BMFF and preserve existing audio timing.
-- Done when: independent AV1 WebM and MP4 fixtures decode and seek against reference planes,
-  audio remains synchronized, and Scope discovers the playback support.
-- Related: std.video.010, std.video.045, app.scope.binary.011
+- Related: std.video.046, app.scope.binary.011
 
 ### std.video.013 — Reduce H.264 multi-slice scheduling waits
 
@@ -318,7 +305,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   its YUV 4:4:4 color conversion.
 - Done when: independently encoded 8-bit color AVIF keyframes decode, RGB and RGBA photo
   fixtures round-trip within codec tolerance, and unsupported HDR or sequence features are explicit.
-- Related: std.video.011, std.video.046, std.pixel.image.036, app.scope.viewers.009
+- Related: std.video.046, std.pixel.image.036, app.scope.viewers.009
 
 ### std.video.046 — Preserve decoded precision and HDR color information
 

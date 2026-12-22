@@ -26,6 +26,30 @@ impl Surface
     mtd const planeWidth(plane: u32)->u32  => plane ? (.width + .shiftX) >> .shiftX : .width
     mtd const planeHeight(plane: u32)->u32 => plane ? (.height + .shiftY) >> .shiftY : .height
 
+    // Describes the picture as planar YUV. `converted` holds the planes when they need a conversion.
+    //
+    // The view borrows the decoder or `converted`.
+    mtd const view(converted: *PlanarFrame)->YuvPlanarView
+    {
+        if .bitDepth != 8 or .planeCount == 1
+        {
+            .copyTo(converted)
+            return converted.view()
+        }
+
+        return {
+            luma: unwrap .planes[0],
+            chromaB: unwrap .planes[1],
+            chromaR: unwrap .planes[2],
+            lumaStride: .strides[0],
+            chromaStride: .strides[1],
+            width: cast(s32, .width),
+            height: cast(s32, .height),
+            chromaShift: cast(s32, .shiftX),
+            studioRange: not .fullRange,
+            fullHeightChroma: .shiftX > .shiftY}
+    }
+
     // Copies the picture as planar YUV. Deeper samples are rounded to eight bits.
     mtd const copyTo(target: *PlanarFrame)
     {

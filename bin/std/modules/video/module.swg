@@ -62,9 +62,9 @@ The built-in formats cover these streams.
   MPEG-4 Part 2 seeks to a preceding sync picture and reconstructs prediction dependencies
   through the requested frame.
 - ISO-BMFF (`.mp4`, `.m4v`, and `.mov`) reads Motion JPEG, MPEG-1, MPEG-2,
-  H.264, H.265, VP9, and ProRes pictures, writes
+  H.264, H.265, VP9, AV1, and ProRes pictures, writes
   Motion JPEG, and exposes AAC-LC, AC-3, and MPEG Layer II and III audio from classic sample tables.
-  H.264 and VP9 pictures and AAC-LC audio are also read from movie fragments of one track each.
+  H.264, VP9, and AV1 pictures and AAC-LC audio are also read from movie fragments of one track each.
   Motion JPEG output can write a pixel aspect ratio. [[Video.Mp4.FragmentedWriter]] separately
   writes already encoded H.264 packets as bounded fragments, optionally interleaved with up to four
   AAC-LC sound tracks, and can resume after the last complete fragment of a stopped recording.
@@ -121,7 +121,7 @@ The built-in formats cover these streams.
   demand through [[Video.Reader.readAttachment]]. A malformed chapter or attachment list is left
   out whole, and the media plays without it. Ordered Matroska editions are listed and not played.
 - Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-1, MPEG-2,
-  MPEG-4 Part 2, RealVideo 4, ProRes, VP9, and
+  MPEG-4 Part 2, RealVideo 4, ProRes, VP9, AV1, and
   unscaled VP8 pictures of versions 0 through 3 with stable coded dimensions and 8-bit 4:2:0
   samples. A Matroska file with sound and no picture track (`.mka`) opens with its sound tracks
   and no pictures. VP8 supports undisplayed key and prediction pictures. VP8 seeks rebuild prediction
@@ -131,7 +131,9 @@ The built-in formats cover these streams.
   track declares is returned at its own. Deeper samples are rounded to eight bits, and 4:4:0 chroma
   is interpolated to 4:4:4. Packets and superframes may hold undisplayed pictures or show a stored
   picture again; only displayed pictures are counted. A picture that names no color matrix takes the
-  one its container declares. The reader
+  one its container declares. AV1 follows the same rules in Matroska, WebM, and ISO-BMFF, for
+  monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures of 8, 10, or 12 bits in all three profiles, with film
+  grain. A scalable AV1 stream shows the highest layer of its first operating point. The reader
   exposes every AAC-LC, AC-3,
   independent E-AC-3, DTS Core, FLAC, MPEG Layer II and III, Vorbis, and Opus audio track with up to eight
   channels that its decoder supports. A picture

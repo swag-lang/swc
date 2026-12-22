@@ -1,6 +1,6 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component.
-//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, H.264, H.265, VP9, or ProRes video, AAC-LC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, classic AAC-LC or MPEG Layer II or III audio-only files, plus bounded H.264, VP9 and AAC-LC movie fragments with simple final audio edits.
-//! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, multiple tracks in one movie fragment, movie fragments of pictures other than H.264 or VP9, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/H.264/H.265/VP9/ProRes, and audio codecs other than AAC-LC, AC-3, or MPEG Layers II and III.
+//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, H.264, H.265, VP9, AV1, or ProRes video, AAC-LC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, classic AAC-LC or MPEG Layer II or III audio-only files, plus bounded H.264, VP9, AV1 and AAC-LC movie fragments with simple final audio edits.
+//! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, multiple tracks in one movie fragment, movie fragments of pictures other than H.264, VP9 or AV1, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/H.264/H.265/VP9/AV1/ProRes, and audio codecs other than AAC-LC, AC-3, or MPEG Layers II and III.
 //! Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.
 //
 #global namespace Mp4
@@ -50,7 +50,9 @@ const CompositionId          = fourCc('c'_u32, 't'_u32, 't'_u32, 's'_u32)
 const AvcConfigId            = fourCc('a'_u32, 'v'_u32, 'c'_u32, 'C'_u32)
 const HevcConfigId           = fourCc('h'_u32, 'v'_u32, 'c'_u32, 'C'_u32)
 const Vp9CodecId             = fourCc('v'_u32, 'p'_u32, '0'_u32, '9'_u32)
+const Av1CodecId             = fourCc('a'_u32, 'v'_u32, '0'_u32, '1'_u32)
 const VpConfigId             = fourCc('v'_u32, 'p'_u32, 'c'_u32, 'C'_u32)
+const Av1ConfigId            = fourCc('a'_u32, 'v'_u32, '1'_u32, 'C'_u32)
 const FragmentId             = fourCc('m'_u32, 'o'_u32, 'o'_u32, 'f'_u32)
 const FragmentRandomAccessId = fourCc('m'_u32, 'f'_u32, 'r'_u32, 'a'_u32)
 const FragmentTrackId        = fourCc('t'_u32, 'r'_u32, 'a'_u32, 'f'_u32)
@@ -282,6 +284,7 @@ struct Track
     isHevc:            bool
     isMpeg2:           bool     // MPEG-2 video, or MPEG-1, which the same decoder reads.
     isVp9:             bool
+    isAv1:             bool
     isProRes:          bool
     isAac:             bool
     isMpegAudio:       bool     // MPEG audio, whose frames state the layer.
@@ -305,7 +308,7 @@ private impl Track
 {
     // Whether the track carries a coded picture stream this module decodes across access units,
     // as opposed to the still images a Motion JPEG track stores.
-    mtd const isCodedVideo()->bool => .isAvc or .isHevc or .isVp9 or .isMpeg2 or .isProRes
+    mtd const isCodedVideo()->bool => .isAvc or .isHevc or .isVp9 or .isAv1 or .isMpeg2 or .isProRes
 
     // Which coded picture format the track names, once it is known to carry one.
     internal mtd const pictureKind()->u32
@@ -313,6 +316,7 @@ private impl Track
         switch
         {
         case .isVp9:    return PictureVp9
+        case .isAv1:    return PictureAv1
         case .isHevc:   return PictureHevc
         case .isMpeg2:  return PictureMpeg2
         case .isProRes: return PictureProRes
@@ -627,13 +631,13 @@ impl Layout
                     fail InvalidFormatError{"MP4 movie fragment is out of order"}
                 }
 
-                if (not .track.isAvc and not .track.isVp9) or
+                if (not .track.isAvc and not .track.isVp9 and not .track.isAv1) or
                    .audioTracks.count > 4 or
                    .hasUnsupportedFragmentAudioTrack() or
                    (not .hasFragments and .track.sizes.count) or
                    .hasClassicAudioSamples()
                 {
-                    fail UnsupportedFormatError{"MP4 fragments need H.264 or VP9 and at most four AAC tracks without classic samples"}
+                    fail UnsupportedFormatError{"MP4 fragments need H.264, VP9 or AV1 and at most four AAC tracks without classic samples"}
                 }
 
                 pending       = try .parseFragment(source, start, box.end)
@@ -1447,6 +1451,15 @@ impl Track
             if not .isVp9
             {
                 fail InvalidFormatError{"MP4 VP9 sample entry has no decoder configuration"}
+            }
+        }
+
+        if .codec == Av1CodecId
+        {
+            .isAv1 = try .parseCodecConfiguration(source, entry, Av1ConfigId)
+            if not .isAv1
+            {
+                fail InvalidFormatError{"MP4 AV1 sample entry has no decoder configuration"}
             }
         }
     }
@@ -2268,7 +2281,7 @@ impl Track
     }
 }
 
-// Reads ISO-BMFF files carrying Motion JPEG, H.264, H.265, or VP9 video samples.
+// Reads ISO-BMFF files carrying Motion JPEG, H.264, H.265, VP9, or AV1 video samples.
 //
 // Opening expands classic sample tables or bounded H.264 movie fragments into one direct
 // offset-and-size entry per frame. A partial final fragment is ignored after earlier fragments
@@ -2610,6 +2623,7 @@ impl IDecoder for Decoder
             switch
             {
             case layout.track.isVp9:    .info.codecName = "VP9"
+            case layout.track.isAv1:    .info.codecName = "AV1"
             case layout.track.isHevc:   .info.codecName = "H.265 / HEVC"
             case layout.track.isAvc:    .info.codecName = "H.264 / AVC"
             case layout.track.isJpeg:   .info.codecName = "Motion JPEG"

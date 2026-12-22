@@ -206,7 +206,6 @@ impl BlockGrid
         .blocks.resize(count + 1)
     }
 
-    #[Swag.Inline]
     mtd at(column, row: u32)->*BlockInfo
     {
         return .blocks.storage() + .cells.storage()[cast(u64, row) * .columns + column]

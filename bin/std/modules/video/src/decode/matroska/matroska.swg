@@ -1,5 +1,5 @@
 //! Format: Matroska/EBML container decoder component.
-//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, ProRes, VP8 version 0 through 3 and VP9 picture tracks, the last two with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layers II and III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
+//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, ProRes, VP8 version 0 through 3, VP9 and AV1 picture tracks, the last three with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layers II and III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
 //! Not supported: Other picture codecs, laced video without declared timing, bitmap subtitles, invisible pictures of the other codecs, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
 //! Role: This file owns tracks, clusters, cues, timestamps, progressive indexing, and media dispatch.
 //
@@ -29,6 +29,7 @@ private const RealVideoCodecId    = "V_REAL/RV40"
 private const ProResCodecId       = "V_PRORES"
 private const Vp8CodecId          = "V_VP8"
 private const Vp9CodecId          = "V_VP9"
+private const Av1CodecId          = "V_AV1"
 private const VfwCodecId          = "V_MS/VFW/FOURCC"
 private const Utf8SubtitleCodecId = "S_TEXT/UTF8"
 private const AssSubtitleCodecId  = "S_TEXT/ASS"
@@ -189,8 +190,8 @@ internal struct Track
     joinsFields:           bool            // Two blocks were joined into one picture.
     waitingField:          SampleEntry     // A first field, held back until the block with the other one.
     hasWaitingField:       bool
-    matrixCoefficients:    u16  = Vp9.UnspecifiedMatrix     // H.273 code the track declares for its pictures.
-    undisplayed:           Array!{SampleEntry}     // Packets that show no picture, in decode order.
+    matrixCoefficients:    u16  = UnspecifiedMatrix     // H.273 code the track declares for its pictures.
+    undisplayed:           Array!{SampleEntry}          // Packets that show no picture, in decode order.
     pendingUndisplayed:    u32     // Those not yet followed by a displayed picture.
     pendingUndisplayedKey: bool
     realVideoClock:        RealVideo.Clock
@@ -206,7 +207,7 @@ internal struct Track
 private impl Track
 {
     // Whether packets of this codec state themselves if they are keys and if they show a picture.
-    mtd const hasUndisplayedPackets()->bool => .codecId == Vp8CodecId or .codecId == Vp9CodecId
+    mtd const hasUndisplayedPackets()->bool => .codecId == Vp8CodecId or .codecId == Vp9CodecId or .codecId == Av1CodecId
 
     // The undisplayed packets that a displayed picture already follows.
     mtd const attachedUndisplayed()->[..] const SampleEntry
@@ -463,6 +464,11 @@ private impl Track
         if .codecId == Vp9CodecId
         {
             return PictureVp9
+        }
+
+        if .codecId == Av1CodecId
+        {
+            return PictureAv1
         }
 
         if .codecId == RealVideoCodecId
@@ -1882,7 +1888,7 @@ private impl Layout
             if element.id == MatrixCoefficientsId
             {
                 let matrix = try cursor.readUnsigned(element)
-                track.matrixCoefficients = matrix <= Swag.U8.Max ? cast(u16, matrix) : Vp9.UnspecifiedMatrix
+                track.matrixCoefficients = matrix <= Swag.U8.Max ? cast(u16, matrix) : UnspecifiedMatrix
             }
 
             try cursor.seek(element.end)
@@ -2288,21 +2294,23 @@ private impl Layout
         return cursor.position
     }
 
-    // Reads from a stored VP8 or VP9 packet whether it is a key and whether it shows a picture.
+    // Reads from a stored VP8, VP9 or AV1 packet whether it is a key and whether it shows a picture.
     mtd classifyPacket(stored: [..] const u8, track: *const Track)->PacketSummary fail
     {
-        if track.codecId == Vp9CodecId
+        let isAv1 = track.codecId == Av1CodecId
+        if isAv1 or track.codecId == Vp9CodecId
         {
-            if track.headerStrip.isEmpty()
+            var packet = stored
+            if not track.headerStrip.isEmpty()
             {
-                return Vp9.summarizePacket(stored)
+                // Sizes within a packet count its stripped start.
+                .restoredPacket.clear()
+                .restoredPacket.add(track.headerStrip.toSlice())
+                .restoredPacket.add(stored)
+                packet = .restoredPacket.toSlice()
             }
 
-            // Frame sizes are at the end of a packet and count its stripped start.
-            .restoredPacket.clear()
-            .restoredPacket.add(track.headerStrip.toSlice())
-            .restoredPacket.add(stored)
-            return Vp9.summarizePacket(.restoredPacket.toSlice())
+            return isAv1 ? Av1.summarizePacket(packet) : Vp9.summarizePacket(packet)
         }
 
         if track.headerStrip.isEmpty() and not stored.count
@@ -2437,7 +2445,7 @@ private impl Layout
                     timestamp = try track.realVideoClock.presentationTime(cursor.bytes[frameOffset until frameOffset + size], track.headerStrip.toSlice(), timestamp)
                 }
 
-                // The container random-access flag describes the first lace. VP8 and VP9 packets
+                // The container random-access flag describes the first lace. VP8, VP9 and AV1 packets
                 // have their own, including in independently coded laces.
                 var sample = SampleEntry{frameOffset, size, timestamp, isSync and index == 0}
                 if track.hasUndisplayedPackets()
@@ -2912,7 +2920,7 @@ private func buildSoundIndex(index: *FileIndex) fail
 //
 // Opening reads seek, track, and cue metadata plus the first audio-bearing cluster. Decoding
 // advances one demux cursor through complete clusters on demand. Time-based key seeks use cue
-// clusters. Frame-rank seeks count the displayed pictures from the first cluster when VP8 or VP9
+// clusters. Frame-rank seeks count the displayed pictures from the first cluster when VP8, VP9 or AV1
 // packets may show none. A low-priority scanner still builds complete sound packet tables in the background. Compressed payloads remain
 // in the file throughout.
 #[Swag.ReflectPublic]
@@ -2947,26 +2955,28 @@ struct Decoder
 
 private impl Decoder
 {
-    // VP8 and VP9 tracks state their coded dimensions in the container.
+    // VP8, VP9 and AV1 tracks state their coded dimensions in the container.
     mtd configurePacketMetadata(track: *const Track) fail
     {
-        let isVp9        = track.pictureKind() == PictureVp9
-        let maxDimension = isVp9 ? 0x1_0000_s32 : 0x3FFF_s32
+        const Names = ["VP8", "VP9", "AV1"]
+        let kind         = track.pictureKind()
+        let name         = Names[kind == PictureVp8 ? 0 : (kind == PictureVp9 ? 1 : 2)]
+        let maxDimension = kind == PictureVp8 ? 0x3FFF_s32 : 0x1_0000_s32
         if track.width <= 0 or
            track.height <= 0 or
            track.width > maxDimension or
            track.height > maxDimension
         {
-            fail InvalidFormatError{isVp9 ? "Matroska VP9 track has invalid coded dimensions" : "Matroska VP8 track has invalid coded dimensions"}
+            fail InvalidFormatError{Errors.mkString(Format.toString("Matroska % track has invalid coded dimensions", name))}
         }
 
-        if isVp9
+        if kind == PictureVp9
         {
             try Vp9.readCodecFeatures(track.codecPrivate.toSlice()).checkSupported()
         }
 
         let display = track.displaySize(track.width, track.height)
-        .info.codecName     = isVp9 ? "VP9" : "VP8"
+        .info.codecName     = name
         .info.width         = track.width
         .info.height        = track.height
         .info.displayWidth  = display.width

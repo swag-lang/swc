@@ -295,13 +295,13 @@ impl Tile
         }
 
         let count   = .state.header.segmentation.lastActive + 1
-        let segment = unfoldSegment(.reader.read(ref .symbols.modes.segment[context, 0], 8), predicted, count)
-        if segment >= count
+        let value   = .reader.read(ref .symbols.modes.segment[context, 0], 8)
+        if value >= count
         {
             fail InvalidFormatError{"AV1 block has a segment out of range"}
         }
 
-        block.info.segment = cast(u8, segment)
+        block.info.segment = cast(u8, unfoldSegment(value, predicted, count))
     }
 
     // Returns the smallest segment the block covers in the map of the primary reference.

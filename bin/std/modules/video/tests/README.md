@@ -2198,6 +2198,7 @@ changing size its Y4M output does not hold.
 | `av1-resize.ivf` | yuv420p10le, 10 pictures | `--bit-depth=10 --cq-level=40 --resize-mode=2` | 6,359 | `92308c8ac0f6c6cd5c663a0609b3b1fa021ad38cde29d66ae7b7737914c982e5` |
 | `av1-tiles.ivf` | yuv420p, 6 pictures | `--cq-level=40 --tile-columns=1 --tile-rows=1 --num-tile-groups=2 --sb-size=64 --error-resilient=1` | 6,525 | `5b972c51703cb0e11f24b9c96193421103b8abd1bb121096636e83bcdee7ae3d` |
 | `av1-segments.ivf` | yuv420p, 8 pictures | `--cq-level=40 --aq-mode=1 --deltaq-mode=0` | 6,770 | `df4c106dcad9a29b6f5df806c9f06221a26aea3a9b0ceee92dba706762d102e8` |
+| `av1-cyclic.ivf` | yuv420p, 4 (without noise) pictures | `--rt --cpu-used=7 --lag-in-frames=0 --end-usage=cbr --target-bitrate=60 --aq-mode=3` | 11,317 | `3bdf8eb17628575b5769522db5fbc1098398241601740aa070d374d47dc2b9ac` |
 | `av1-deltas.ivf` | yuv420p, 8 pictures | `--cq-level=40 --deltaq-mode=1 --delta-lf-mode=1` | 6,459 | `5b00a627eefb452f6fc215bb64f0f84d2c542053002b2fab11b6945094dcbd8f` |
 
 `av1-screen-420.ivf` holds six pictures of synthetic glyphs with a moving rectangle, encoded with

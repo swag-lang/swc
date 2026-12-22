@@ -100,6 +100,7 @@ func decodeFailure(decoder: *Av1.Decoder, packet: [..] const u8)->String
 {
     checkStream("av1-lossless.ivf")
     checkStream("av1-segments.ivf")
+    checkStream("av1-cyclic.ivf")
     checkStream("av1-deltas.ivf")
     checkStream("av1-switch.ivf")
 }
@@ -164,4 +165,21 @@ func decodeFailure(decoder: *Av1.Decoder, packet: [..] const u8)->String
     var packed: Array!{u8}
     packAv1Picture(unwrap expect decoder.decodePacket(key), ref packed)
     Swag.require(av1Digest(packed.toSlice()) == digests[0])
+}
+
+// A changed bit gives a block a segment past those of the frame, whatever segment its neighbors predict.
+#test
+{
+    let bytes   = expect File.readAllBytes(videoFixturePath("av1-cyclic.ivf"))
+    let decoder = Memory.new!{Av1.Decoder}()
+    defer Memory.delete(decoder)
+    discard expect decoder.decodePacket(expect ivfPacket(bytes.toSlice(), 0))
+    var damaged: Array!{u8}
+    for bit in [33_u32, 91]
+    {
+        damaged.clear()
+        damaged.add(expect ivfPacket(bytes.toSlice(), 1))
+        damaged[bit / 8] ^= cast(u8, 1_u32 << (bit % 8))
+        Swag.require(decodeFailure(decoder, damaged.toSlice()) == "AV1 block has a segment out of range")
+    }
 }

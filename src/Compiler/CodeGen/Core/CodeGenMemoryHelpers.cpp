@@ -1000,7 +1000,7 @@ void CodeGenMemoryHelpers::emitMemFill(CodeGen& codeGen, MicroReg dstReg, MicroR
     if (!elementSizeInBytes || !elementCount)
         return;
 
-    SWC_ASSERT(elementSizeInBytes == 1 || elementSizeInBytes == 2 || elementSizeInBytes == 4 || elementSizeInBytes == 8);
+    SWC_ASSERT(isScalarAccessSize(elementSizeInBytes));
 
     const uint64_t totalBytes64 = static_cast<uint64_t>(elementSizeInBytes) * elementCount;
     SWC_ASSERT(totalBytes64 <= std::numeric_limits<uint32_t>::max());

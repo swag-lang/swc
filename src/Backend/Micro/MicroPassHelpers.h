@@ -37,6 +37,17 @@ namespace MicroPassHelpers
         }
     }
 
+    // Matches a 64-bit add or subtract of an immediate to the stack pointer and reads its amount.
+    inline bool matchStackAdjust(uint64_t& outAmount, const MicroInstr& inst, const MicroInstrOperand* ops, MicroReg stackPointer, MicroOp op)
+    {
+        if (inst.op != MicroInstrOpcode::OpBinaryRegImm || !ops || ops[0].reg != stackPointer || ops[1].opBits != MicroOpBits::B64 ||
+            ops[2].microOp != op || ops[3].hasWideImmediateValue())
+            return false;
+
+        outAmount = ops[3].valueU64;
+        return true;
+    }
+
     struct RegTouch
     {
         bool use = false;

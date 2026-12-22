@@ -1850,7 +1850,7 @@ namespace
                 if (srcValueBits == MicroOpBits::Zero)
                 {
                     const uint64_t sourceSize = srcType.sizeOf(codeGen.ctx());
-                    if (sourceSize == 1 || sourceSize == 2 || sourceSize == 4 || sourceSize == 8)
+                    if (isScalarAccessSize(sourceSize))
                     {
                         valuePtrReg = codeGen.nextVirtualIntRegister();
                         builder.emitLoadRegReg(valuePtrReg, runtimeAnyReg, MicroOpBits::B64);

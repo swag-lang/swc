@@ -1510,7 +1510,7 @@ namespace
             else
             {
                 const uint32_t copySize = CodeGenFunctionHelpers::checkedTypeSizeInBytes(codeGen, exprType);
-                SWC_ASSERT(copySize == 1 || copySize == 2 || copySize == 4 || copySize == 8);
+                SWC_ASSERT(isScalarAccessSize(copySize));
 
                 const MicroReg storageReg = codeGen.runtimeStorageAddressReg(exprRef);
                 CodeGenMemoryHelpers::storePayloadToAddress(codeGen, storageReg, exprPayload, copySize);

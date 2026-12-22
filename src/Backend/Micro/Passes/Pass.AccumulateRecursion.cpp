@@ -59,11 +59,8 @@ namespace
 
     bool isStackAdjust(const MicroInstr* inst, const MicroOperandStorage& operands, const MicroReg sp, const MicroOp op, const uint64_t amount)
     {
-        if (!inst || inst->op != MicroInstrOpcode::OpBinaryRegImm)
-            return false;
-        const MicroInstrOperand* ops = inst->ops(operands);
-        return ops && ops[0].reg == sp && ops[1].opBits == MicroOpBits::B64 && ops[2].microOp == op && !ops[3].hasWideImmediateValue() &&
-               ops[3].valueU64 == amount;
+        uint64_t adjusted = 0;
+        return inst && MicroPassHelpers::matchStackAdjust(adjusted, *inst, inst->ops(operands), sp, op) && adjusted == amount;
     }
 
     bool isPhysical(const MicroReg reg)

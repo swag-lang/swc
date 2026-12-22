@@ -452,7 +452,7 @@ namespace
             return;
 
         const uint64_t rawSize = sourceType.sizeOf(ctx);
-        SWC_ASSERT(rawSize == 1 || rawSize == 2 || rawSize == 4 || rawSize == 8);
+        SWC_ASSERT(isScalarAccessSize(rawSize));
 
         const CodeGenNodePayload* storedPayload = codeGen.safePayload(argRef);
         SWC_ASSERT(storedPayload != nullptr && storedPayload->runtimeStorageSym != nullptr);
@@ -1031,7 +1031,7 @@ namespace
                         // call-site home: spill it by storage size before its address
                         // travels into the pointer parameter.
                         const uint64_t pointeeSize = pointeeType.sizeOf(codeGen.ctx());
-                        if (pointeeSize == 1 || pointeeSize == 2 || pointeeSize == 4 || pointeeSize == 8)
+                        if (isScalarAccessSize(pointeeSize))
                             storeBits = CodeGenTypeHelpers::bitsFromStorageSize(pointeeSize);
                     }
                     if (storeBits != MicroOpBits::Zero)
@@ -1221,7 +1221,7 @@ namespace
             return;
         }
 
-        if (elemSize == 1 || elemSize == 2 || elemSize == 4 || elemSize == 8)
+        if (isScalarAccessSize(elemSize))
         {
             builder.emitLoadMemReg(dstAddressReg, 0, srcPayload.reg, microOpBitsFromChunkSize(elemSize));
             return;

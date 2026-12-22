@@ -16,6 +16,12 @@ enum class MicroOpBits : uint8_t
 
 constexpr uint32_t K_MICRO_128_BIT_BYTES = static_cast<uint32_t>(MicroOpBits::B128) / 8;
 
+// The byte sizes one general-purpose register moves in a single load or store.
+constexpr bool isScalarAccessSize(uint64_t size)
+{
+    return size == 1 || size == 2 || size == 4 || size == 8;
+}
+
 inline MicroOpBits microOpBitsFromChunkSize(uint32_t chunkSize)
 {
     switch (chunkSize)

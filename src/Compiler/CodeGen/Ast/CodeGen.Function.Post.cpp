@@ -996,9 +996,7 @@ namespace
     {
         SWC_ASSERT(copySize > 0);
 
-        auto copyBits = MicroOpBits::Zero;
-        if (copySize == 1 || copySize == 2 || copySize == 4 || copySize == 8)
-            copyBits = microOpBitsFromChunkSize(copySize);
+        const MicroOpBits copyBits = CodeGenTypeHelpers::bitsFromStorageSize(copySize);
 
         if (copyBits != MicroOpBits::Zero)
             codeGen.builder().emitLoadMemReg(outputStorageReg, 0, valueReg, copyBits);

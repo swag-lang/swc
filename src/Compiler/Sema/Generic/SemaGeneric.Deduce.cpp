@@ -22,18 +22,8 @@ SWC_BEGIN_NAMESPACE();
 namespace
 {
     using SemaGeneric::Internal::genericStructDeclNode;
+    using SemaGeneric::Internal::genericStructParamSpan;
     using DeductionMode = SemaGeneric::Internal::GenericDeductionMode;
-
-    SpanRef genericStructParamSpan(const AstNode& declNode)
-    {
-        if (const auto* structDecl = declNode.safeCast<AstStructDecl>())
-            return structDecl->spanGenericParamsRef;
-
-        if (const auto* unionDecl = declNode.safeCast<AstUnionDecl>())
-            return unionDecl->spanGenericParamsRef;
-
-        return SpanRef::invalid();
-    }
 
     AstNodeRef genericStructBodyRef(const AstNode& declNode)
     {

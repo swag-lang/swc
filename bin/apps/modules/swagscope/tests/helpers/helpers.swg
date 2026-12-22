@@ -466,6 +466,15 @@ func openFramedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light
     return window
 }
 
+// Gives the information dates that do not follow the checkout: a fixed change, and no creation or
+// access time.
+func pinInformationDates(window: *ViewerWindow)
+{
+    window.information.entry.modified = "2026-01-01 12:00"
+    window.fileWatch.current.info.creationTime   = {}
+    window.fileWatch.current.info.lastAccessTime = {}
+}
+
 // Lets the model viewer apply the pointer actions waiting for a pick.
 func finishModelNavigation(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView)
 {

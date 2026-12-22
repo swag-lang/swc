@@ -72,21 +72,7 @@ internal impl MappedRegion
 
         let mappedLength = length + prefix
 
-        var descriptor = -1_s32
-        for
-        {
-            descriptor = Linux.fcntl(nativeFileDescriptor(sourceHandle), Linux.F_DUPFD_CLOEXEC, 0_s32)
-            if descriptor >= 0
-            {
-                break
-            }
-
-            let error = Linux.errno()
-            if error != Linux.EINTR
-            {
-                try Errors.failLinuxError(error)
-            }
-        }
+        let descriptor = cast(s32, try Errors.callLinux(null, Linux.fcntl(nativeFileDescriptor(sourceHandle), Linux.F_DUPFD_CLOEXEC, 0_s32)))
 
         defer if not .fileHandle
         {
@@ -142,33 +128,9 @@ internal impl MappedRegion
     mtd flushNative() fail
     {
         let prefix = cast(u64, .view) - cast(u64, .nativeView)
-        for
-        {
-            if Linux.msync(unwrap .nativeView, .length + prefix, Linux.MS_SYNC) == 0
-            {
-                break
-            }
+        try Errors.callLinux(null, Linux.msync(unwrap .nativeView, .length + prefix, Linux.MS_SYNC))
 
-            let error = Linux.errno()
-            if error != Linux.EINTR
-            {
-                try Errors.failLinuxError(error)
-            }
-        }
-
-        for
-        {
-            if Linux.fsync(nativeFileDescriptor(.fileHandle)) == 0
-            {
-                return
-            }
-
-            let error = Linux.errno()
-            if error != Linux.EINTR
-            {
-                try Errors.failLinuxError(error)
-            }
-        }
+        try Errors.callLinux(null, Linux.fsync(nativeFileDescriptor(.fileHandle)))
     }
 
     func releasePagesNative(bytes: [..] const u8)

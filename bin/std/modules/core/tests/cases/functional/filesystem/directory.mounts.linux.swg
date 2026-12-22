@@ -56,6 +56,9 @@
 
     Swag.require(not Directory.remoteMountNative("90 1 0:1 / /local rw - fuse.swagvault vault rw", 90))
     Swag.require(not Directory.remoteMountNative("90 1 0:1 / /bad rw shared:2 master:3 -", 90))
+
+    // Only the first dash is the separator: a mount source may itself be a dash.
+    Swag.require(Directory.remoteMountNative("90 1 0:1 / /remote rw shared:2 - nfs - rw", 90))
 }
 
 // Requires a local temporary filesystem; exercises real fdinfo/mountinfo resolution and symlinks.

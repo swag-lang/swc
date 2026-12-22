@@ -53,7 +53,7 @@ impl PlaybackButton
             .showSlideDuration = showSlideDuration
             .focusPolicy       = .Tab
             .wndFlags          |= .ActivatesOnKey | .FocusRing
-            .padding           = metrics.btnIcon_Padding
+            .padding           = metrics.action_Padding
             .toolTip           = appStrings().ui_PlayMode
             .updateFlags(.CenterContent | .IconOnly)
             .enable(playback.isAvailable())

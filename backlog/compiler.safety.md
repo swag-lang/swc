@@ -251,6 +251,10 @@ is the current scorecard.
   On `text, hex, image` it yields `image, text, image` in `release` and in `devmode`: `hex` is lost
   without any report. On the last element it reads a destroyed string, which only the `devmode`
   poison exposed. `let bytes = list[1]` copies the element and gives the right order.
+- The binding is a view: for a structure that owns a `String`, writing `list[1].key` shows through
+  both `choice` and `let seen = choice`, and `var seen = choice` behaves the same. After
+  `list.reserve(4096)`, `seen` still reads the released buffer. A plain structure of five `u64` was
+  copied instead, so the hazard depends on the element type.
 - Impact: silent wrong data, or a use after drop, in a program with no pointer in sight.
 - Two gaps meet here. Replacing `removeAtOrdered` with `reserve(4096)` compiles too, although the
   array moves and the reference rejects a view read after such a change: the element a loop binds is

@@ -26,7 +26,7 @@ private func nodeAt(nodes: [..] const Accessibility.Node, id: Accessibility.Node
     defer host.shutdown()
     let grid = Hex.GridView.create(ref host.root)
     var document: Hex.Document
-    Swag.require(document.open(path))
+    Swag.require(document.open(path) and document.ensure(0, document.fileSize))
     grid.exchangeDocument(ref document)
     grid.setBytesPerRow(16, false)
     host.pump()

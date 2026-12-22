@@ -23,9 +23,9 @@ struct ProbabilityContext
 {
     coefficients: CoefficientProbabilities = DefaultCoefficientProbabilities
     transform:    [3, 2, 3] u8 = [     // Largest size minus one, context, tree node.
-                                        [[100, 0, 0], [66, 0, 0]],
-                                        [[20, 152, 0], [15, 101, 0]],
-                                        [[3, 136, 37], [5, 52, 13]]]
+                                       [[100, 0, 0], [66, 0, 0]],
+                                       [[20, 152, 0], [15, 101, 0]],
+                                       [[3, 136, 37], [5, 52, 13]]]
     skip:              [3] u8    = [192, 128, 64]
     interMode:         [7, 3] u8 = [[2, 173, 34], [7, 145, 85], [7, 166, 63], [7, 94, 66], [8, 64, 46], [17, 81, 31], [25, 29, 30]]
     interpolation:     [4, 2] u8 = [[235, 162], [36, 255], [34, 3], [149, 144]]

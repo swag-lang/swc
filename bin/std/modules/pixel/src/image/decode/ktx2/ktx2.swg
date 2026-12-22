@@ -1,12 +1,12 @@
 //! Format: Khronos Texture 2 decoder.
 //! Supported: All mip levels, array layers, cube faces, and depth slices of Vulkan RGB(A), grayscale, 16-bit and float formats;
-//!            BC1 through BC7, ETC2 RGB8/RGBA8, and ASTC 4x4 LDR blocks; Basis Universal UASTC LDR blocks
+//!            packed and signed pixels, BC1 through BC7, ETC2, EAC, and two-dimensional ASTC blocks; Basis Universal UASTC LDR blocks
 //!            and BasisLZ (ETC1S) textures, decoded to RGBA8; and optional per-level Zstandard or ZLIB
 //!            supercompression.
 //!            Block extraction supports uncompressed, Zstandard, or ZLIB levels, BC1 RGB/RGBA
 //!            variants, sRGB format labels, and DFD alpha association metadata; BasisLZ and UASTC images transcode
 //!            to BC7, ASTC 4x4, or ETC2 as `DecodeOptions.transcodeTarget` selects.
-//! Not supported: ETC2 punch-through alpha, EAC R11/RG11, other ASTC footprints, or signed/depth pixel formats.
+//! Not supported: Three-dimensional ASTC blocks, or integer and depth pixel formats.
 //! Role: This file validates KTX2 indices and decodes individual texture subresources.
 //
 #global namespace Ktx2
@@ -32,14 +32,42 @@ internal struct Decoder
     frames: Array!{ImageFrameInfo}
 }
 
-#[Swag.Inline]
-func readU32(source: [*] const u8)->u32 => deref cast(*const u32, source)
+// Footprints of the ASTC formats, in the order of the Vulkan enumerations.
+const AstcFootprints: [14] TextureBlocks.Footprint = [{4, 4}, {5, 4}, {5, 5}, {6, 5}, {6, 6}, {8, 5}, {8, 6}, {8, 8}, {10, 5}, {10, 6}, {10, 8}, {10, 10}, {12, 10}, {12, 12}]
 
-#[Swag.Inline]
-func readU64(source: [*] const u8)->u64 => deref cast(*const u64, source)
+// First Vulkan formats of the LDR footprints, which alternate UNORM and sRGB, and of the HDR ones.
+const AstcFirstLdr = 157_u32
+const AstcFirstHdr = 1000066000_u32
 
-func vkPixelFormat(vk: u32, format: *PixelFormat, blocks: *TextureBlocks.Format)->bool
+func vkAstcFootprint(vk: u32)->TextureBlocks.Footprint
 {
+    if vk >= AstcFirstHdr and vk - AstcFirstHdr < AstcFootprints.count
+    {
+        return AstcFootprints[vk - AstcFirstHdr]
+    }
+
+    if vk >= AstcFirstLdr and (vk - AstcFirstLdr) / 2 < AstcFootprints.count
+    {
+        return AstcFootprints[(vk - AstcFirstLdr) / 2]
+    }
+
+    return {}
+}
+
+func vkPixelFormat(vk: u32, format: *PixelFormat, blocks: *TextureBlocks.Format, packed: *PackedTexels.Layout)->bool
+{
+    if vk >= AstcFirstHdr and vk - AstcFirstHdr < AstcFootprints.count
+    {
+        deref blocks = .AstcHdr
+        return true
+    }
+
+    if vk > AstcFirstLdr + 1 and (vk - AstcFirstLdr) / 2 < AstcFootprints.count
+    {
+        deref blocks = .ASTC
+        return true
+    }
+
     switch vk
     {
     case 9, 15:  deref format = .Gray8
@@ -73,6 +101,32 @@ func vkPixelFormat(vk: u32, format: *PixelFormat, blocks: *TextureBlocks.Format)
     case 147, 148:           deref blocks = .ETC2RGB
     case 151, 152:           deref blocks = .ETC2RGBA
     case 157, 158:           deref blocks = .ASTC4x4
+    case 140:                deref blocks = .BC4Signed
+    case 142:                deref blocks = .BC5Signed
+    case 149, 150:           deref blocks = .ETC2PunchThrough
+    case 153:                deref blocks = .EacR11
+    case 154:                deref blocks = .EacR11Signed
+    case 155:                deref blocks = .EacRg11
+    case 156:                deref blocks = .EacRg11Signed
+    case 2:                  deref packed = .R4G4B4A4
+    case 3:                  deref packed = .B4G4R4A4High
+    case 4:                  deref packed = .B5G6R5
+    case 5:                  deref packed = .R5G6B5
+    case 6:                  deref packed = .R5G5B5A1
+    case 7:                  deref packed = .B5G5R5A1High
+    case 8:                  deref packed = .B5G5R5A1
+    case 10:                 deref packed = .Signed8
+    case 17:                 deref packed = .Signed8x2
+    case 24:                 deref packed = .Signed8x3
+    case 38, 52:             deref packed = .Signed8x4
+    case 58:                 deref packed = .B10G10R10A2
+    case 64:                 deref packed = .R10G10B10A2
+    case 71:                 deref packed = .Signed16
+    case 78:                 deref packed = .Signed16x2
+    case 85:                 deref packed = .Signed16x3
+    case 92:                 deref packed = .Signed16x4
+    case 122:                deref packed = .R11G11B10Float
+    case 123:                deref packed = .R9G9B9E5
     default:                 return false
     }
 
@@ -147,9 +201,9 @@ impl Decoder
             fail InvalidFormatError{"KTX2 identifier is invalid"}
         }
 
-        let vkFormat   = readU32(buffer.buffer + 12)
-        let baseWidth  = readU32(buffer.buffer + 20)
-        let baseHeight = readU32(buffer.buffer + 24)
+        let vkFormat   = Math.readLittleEndian!{u32}(buffer.buffer + 12)
+        let baseWidth  = Math.readLittleEndian!{u32}(buffer.buffer + 20)
+        let baseHeight = Math.readLittleEndian!{u32}(buffer.buffer + 24)
         if levelIndex >= 32
         {
             fail InvalidFormatError{"KTX2 mip level is out of range"}
@@ -157,16 +211,16 @@ impl Decoder
 
         let width            = Math.max(baseWidth >> levelIndex, 1_u32)
         let height           = Math.max(baseHeight >> levelIndex, 1_u32)
-        let depth            = readU32(buffer.buffer + 28)
-        let layerCount       = readU32(buffer.buffer + 32)
-        let faceCount        = readU32(buffer.buffer + 36)
-        let levelCount       = readU32(buffer.buffer + 40)
+        let depth            = Math.readLittleEndian!{u32}(buffer.buffer + 28)
+        let layerCount       = Math.readLittleEndian!{u32}(buffer.buffer + 32)
+        let faceCount        = Math.readLittleEndian!{u32}(buffer.buffer + 36)
+        let levelCount       = Math.readLittleEndian!{u32}(buffer.buffer + 40)
         let storedLevelCount = Math.max(levelCount, 1_u32)
-        let compression      = readU32(buffer.buffer + 44)
-        let dfdOffset        = readU32(buffer.buffer + 48)
-        let dfdLength        = readU32(buffer.buffer + 52)
-        let kvdOffset        = readU32(buffer.buffer + 56)
-        let kvdLength        = readU32(buffer.buffer + 60)
+        let compression      = Math.readLittleEndian!{u32}(buffer.buffer + 44)
+        let dfdOffset        = Math.readLittleEndian!{u32}(buffer.buffer + 48)
+        let dfdLength        = Math.readLittleEndian!{u32}(buffer.buffer + 52)
+        let kvdOffset        = Math.readLittleEndian!{u32}(buffer.buffer + 56)
+        let kvdLength        = Math.readLittleEndian!{u32}(buffer.buffer + 60)
         if baseWidth == 0 or baseWidth > cast(u32, Swag.S32.Max) or baseHeight > cast(u32, Swag.S32.Max)
         {
             fail UnsupportedFormatError{"KTX2 dimensions exceed the image limits"}
@@ -191,7 +245,7 @@ impl Decoder
 
         if dfdLength < 28 or
            cast(u64, dfdOffset) + dfdLength > buffer.count or
-           readU32(buffer.buffer + dfdOffset) != dfdLength
+           Math.readLittleEndian!{u32}(buffer.buffer + dfdOffset) != dfdLength
         {
             fail InvalidFormatError{"KTX2 data format descriptor is invalid"}
         }
@@ -218,7 +272,7 @@ impl Decoder
                     fail InvalidFormatError{"KTX2 key/value length is truncated"}
                 }
 
-                let entryLength = cast(u64, readU32(buffer.buffer + kvdPosition))
+                let entryLength = cast(u64, Math.readLittleEndian!{u32}(buffer.buffer + kvdPosition))
                 kvdPosition += 4
                 if entryLength > kvdEnd - kvdPosition
                 {
@@ -284,8 +338,10 @@ impl Decoder
             return result
         }
 
-        var format = PixelFormat.RGBA8
+        var format    = PixelFormat.RGBA8
         var blocks: TextureBlocks.Format
+        var packed: PackedTexels.Layout
+        let footprint = vkAstcFootprint(vkFormat)
         if vkFormat == 0
         {
             // Basis Universal stores its formats with an undefined Vulkan format; the descriptor names them.
@@ -297,7 +353,7 @@ impl Decoder
 
             blocks = .UASTC
         }
-        else if not vkPixelFormat(vkFormat, ref format, ref blocks)
+        else if not vkPixelFormat(vkFormat, ref format, ref blocks, ref packed)
         {
             fail UnsupportedFormatError{"KTX2 Vulkan pixel format is not supported"}
         }
@@ -305,6 +361,10 @@ impl Decoder
         if blocks != .None
         {
             format = TextureBlocks.decodedFormat(blocks)
+        }
+        else if packed != .None
+        {
+            format = PackedTexels.decodedFormat(packed)
         }
 
         let flags     = buffer[cast(u64, dfdOffset) + 15]
@@ -323,9 +383,9 @@ impl Decoder
         result.init(decodedWidth, decodedHeight, format, alphaMode)
 
         let levelEntry  = HeaderSize + cast(u64, levelIndex) * 24
-        let levelOffset = readU64(buffer.buffer + levelEntry)
-        let levelLength = readU64(buffer.buffer + levelEntry + 8)
-        let rawLength   = readU64(buffer.buffer + levelEntry + 16)
+        let levelOffset = Math.readLittleEndian!{u64}(buffer.buffer + levelEntry)
+        let levelLength = Math.readLittleEndian!{u64}(buffer.buffer + levelEntry + 8)
+        let rawLength   = Math.readLittleEndian!{u64}(buffer.buffer + levelEntry + 16)
 
         // A level read apart, for streaming, comes with the metadata alone in `buffer`.
         if levelData.count and levelData.count != levelLength
@@ -350,7 +410,16 @@ impl Decoder
             fail InvalidFormatError{"KTX2 image index is out of range"}
         }
 
-        let oneImageLength = blocks == .None ? result.byteCount : cast(u64, ((width + 3) / 4)) * ((height + 3) / 4) * TextureBlocks.blockBytes(blocks)
+        var oneImageLength = result.byteCount
+        if blocks != .None
+        {
+            oneImageLength = TextureBlocks.encodedBytes(blocks, width, height, footprint)
+        }
+        else if packed != .None
+        {
+            oneImageLength = cast(u64, width) * height * PackedTexels.texelBytes(packed)
+        }
+
         if rawLength / imageCount != oneImageLength
         {
             fail InvalidFormatError{"KTX2 level size disagrees with its image dimensions"}
@@ -436,7 +505,7 @@ impl Decoder
                     format     = hasAlpha ? .ETC2RGBA : .ETC2RGB
                 }
 
-                try (deref compressedTarget).initialize(format, deref compressedFrame, isSrgb, hasAlpha, alphaMode, sourceTopDown, transcoded.toSlice())
+                try compressedTarget.initialize(format, deref compressedFrame, isSrgb, hasAlpha, alphaMode, sourceTopDown, transcoded.toSlice())
                 deref compressedReady = true
             }
             else if canExtractBlocks
@@ -445,7 +514,10 @@ impl Decoder
                 var compressedFormat: CompressedTextureFormat
                 switch #complete blocks
                 {
-                case .None, .UASTC: unreachable
+                case .None, .UASTC, .BC4Signed, .BC5Signed, .ETC2PunchThrough,
+                     .EacR11, .EacR11Signed, .EacRg11, .EacRg11Signed, .ASTC, .AstcHdr:
+                    unreachable
+
                 case .BC6HUnsigned: compressedFormat = .BC6HUnsigned
                 case .BC6HSigned:   compressedFormat = .BC6HSigned
                 case .BC1:          compressedFormat = .BC1
@@ -473,13 +545,13 @@ impl Decoder
                                blocks == .ETC2RGBA or
                                blocks == .ASTC4x4 or
                                (blocks == .BC1 and (vkFormat == 133 or vkFormat == 134))
-                try (deref compressedTarget).initialize(compressedFormat,
-                                                        deref compressedFrame,
-                                                        isSrgb,
-                                                        hasAlpha,
-                                                        alphaMode,
-                                                        sourceTopDown,
-                                                        level[imageOffset until imageOffset + oneImageLength])
+                try compressedTarget.initialize(compressedFormat,
+                                                deref compressedFrame,
+                                                isSrgb,
+                                                hasAlpha,
+                                                alphaMode,
+                                                sourceTopDown,
+                                                level[imageOffset until imageOffset + oneImageLength])
                 deref compressedReady = true
             }
 
@@ -496,7 +568,11 @@ impl Decoder
         result.allocPixels()
         if blocks != .None
         {
-            try TextureBlocks.decode(ref result, level, blocks, sourceTopDown)
+            try TextureBlocks.decode(ref result, level, blocks, sourceTopDown, footprint)
+        }
+        else if packed != .None
+        {
+            PackedTexels.unpack(ref result, level.buffer, cast(u64, width) * PackedTexels.texelBytes(packed), packed, sourceTopDown)
         }
         else
         {
@@ -522,10 +598,10 @@ impl IImageSetDecoder for Decoder
         var probeOptions = options
         probeOptions.decodePixels = false
         discard try .decodeImage(buffer, probeOptions)
-        let levels = Math.max(readU32(buffer.buffer + 40), 1_u32)
-        let layers = Math.max(readU32(buffer.buffer + 32), 1_u32)
-        let faces  = readU32(buffer.buffer + 36)
-        let depth  = readU32(buffer.buffer + 28)
+        let levels = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 40), 1_u32)
+        let layers = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 32), 1_u32)
+        let faces  = Math.readLittleEndian!{u32}(buffer.buffer + 36)
+        let depth  = Math.readLittleEndian!{u32}(buffer.buffer + 28)
         for level in levels
         {
             let probe  = try .decodeImage(buffer, probeOptions, level)
@@ -558,8 +634,8 @@ impl IImageSetDecoder for Decoder
 
         let frame  = ref .frames[index]
         let buffer = unwrap .bytes
-        let faces  = readU32(buffer.buffer + 36)
-        let slices = Math.max(readU32(buffer.buffer + 28) >> frame.level, 1_u32)
+        let faces  = Math.readLittleEndian!{u32}(buffer.buffer + 36)
+        let slices = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 28) >> frame.level, 1_u32)
         return try .decodeImage(buffer, options, frame.level, (cast(u64, frame.layer) * faces + frame.face) * slices + frame.depthSlice)
     }
 }
@@ -568,8 +644,8 @@ impl IImageCompressedTextureDecoder for Decoder
 {
     mtd impl readCompressed(target: *CompressedTextureSource, buffer: [..] const u8, _: u32, frame: ImageFrameInfo, options: DecodeOptions)->bool fail
     {
-        let faces  = readU32(buffer.buffer + 36)
-        let slices = Math.max(readU32(buffer.buffer + 28) >> frame.level, 1_u32)
+        let faces  = Math.readLittleEndian!{u32}(buffer.buffer + 36)
+        let slices = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 28) >> frame.level, 1_u32)
         let image  = (cast(u64, frame.layer) * faces + frame.face) * slices + frame.depthSlice
         var available: bool
         discard try .decodeImage(buffer, options, frame.level, image, compressedTarget: target, compressedReady: ref available, compressedFrame: ref frame)

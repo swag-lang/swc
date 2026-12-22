@@ -603,8 +603,8 @@ struct PipelineDesc
         pushConstantBytes: u32                                 // Size of the push constants, at most [[Prism.DeviceFeatures.maxPushConstantBytes]].
     }
 
-    dynamicDepthBias: bool    // The Vulkan shadow passes supply the bias when recording.
-    dynamicFrontFace: bool    // Vulkan material draws select the winding when binding.
+    dynamicDepthBias: bool     // The Vulkan shadow passes supply the bias when recording.
+    dynamicFrontFace: bool     // Vulkan material draws select the winding when binding.
 }
 
 // Describes a compute pipeline created by [[Prism.IDevice.createComputePipeline]].

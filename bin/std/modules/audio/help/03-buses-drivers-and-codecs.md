@@ -33,11 +33,11 @@ caller-owned buffers and report both consumed input bytes and produced output
 bytes.
 
 The built-in packet codecs decode AAC-LC, AC-3, the common independent E-AC-3 profile, DTS Core,
-FLAC, MPEG Layer III, Vorbis, Opus, and the Microsoft and IMA ADPCM variants of WAVE without calling
+FLAC, MPEG Layers II and III, Vorbis, Opus, and the Microsoft and IMA ADPCM variants of WAVE without calling
 an operating-system media decoder. Layer III covers all three MPEG
-versions at every sampling frequency, and a `.mp3` file opens through [[Audio.SoundFile.load]],
+versions at every sampling frequency, Layer II the two standard ones, and a `.mp3` file opens through [[Audio.SoundFile.load]],
 which drops the priming its encoder tag states so playback lines up with every other player. The
-same call opens `.aac` transport streams and `.ac3`, `.eac3`, and `.dts` elementary streams, each indexed by
+same call opens `.mp2` files, `.aac` transport streams and `.ac3`, `.eac3`, and `.dts` elementary streams, each indexed by
 walking its frame headers, and `.ogg`, `.oga`, and `.opus` files, indexed by runs of Ogg pages so a
 voice restarts a decode on the page before any seek target. A Vorbis stream keeps its encoded
 sampling rate and up to eight channels in the WAVE order; an Opus stream plays at 48 kHz whatever

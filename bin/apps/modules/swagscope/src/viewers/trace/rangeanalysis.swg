@@ -17,7 +17,7 @@ const RangeColumns = [RangeColumn.Event, RangeColumn.Track, RangeColumn.Occurren
 struct RangeSort
 {
     column:     RangeColumn = .Self
-    descending: bool = true
+    descending: bool        = true
 }
 
 struct RangeAnalysisTrack
@@ -28,21 +28,21 @@ struct RangeAnalysisTrack
 
 struct RangeAnalysisRow
 {
-    first: Location
-    name:  String
-    occurrences: u64
+    first:               Location
+    name:                String
+    occurrences:         u64
     inclusiveUs, selfUs: f64
 }
 
 struct RangeAnalysisReport
 {
-    interval:   TraceInterval
-    allVisible: bool
-    ready:      bool
-    failed:     bool
-    tracks:     Array!{RangeAnalysisTrack}
-    rows:       Array!{RangeAnalysisRow}
-    occurrences: u64
+    interval:            TraceInterval
+    allVisible:          bool
+    ready:               bool
+    failed:              bool
+    tracks:              Array!{RangeAnalysisTrack}
+    rows:                Array!{RangeAnalysisRow}
+    occurrences:         u64
     inclusiveUs, selfUs: f64
 }
 
@@ -79,10 +79,10 @@ private func clippedSelf(track: *const Track, first: u32, start, end: f64)->f64 
         if right > left
         {
             time -= right - left
-            edge  = right
+            edge = right
         }
 
-        child = event.sibling
+        child   = event.sibling
         visited += 1
     }
 
@@ -133,9 +133,9 @@ func analyzeRange(document: *const Document, request: *const RangeAnalysisReques
             }
 
             let row = ref report.rows[rowIndex]
-            row.occurrences += 1
-            row.inclusiveUs += inclusive
-            row.selfUs      += selfTime
+            row.occurrences    += 1
+            row.inclusiveUs    += inclusive
+            row.selfUs         += selfTime
             report.occurrences += 1
             report.inclusiveUs += inclusive
             report.selfUs      += selfTime

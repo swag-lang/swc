@@ -44,6 +44,7 @@ private impl FileIndexSnapshot
         {
             Atomic.add(ref storage.references, 1)
         }
+
         return {storage}
     }
 
@@ -51,26 +52,29 @@ private impl FileIndexSnapshot
     {
         if let storage = .storage where Atomic.add(ref storage.references, -1) == 1
         {
-            Memory.delete(storage, storage.allocator)
+            // The allocator lives in the block it frees.
+            let allocator = storage.allocator
+            Memory.delete(storage, allocator)
         }
+
         .storage = null
     }
 }
 
 struct IndexStatus
 {
-    root: String
-    pending: String
-    error: String
-    running: bool
-    entries: u64
+    root:              String
+    pending:           String
+    error:             String
+    running:           bool
+    entries:           u64
     failedDirectories: u64
-    snapshot: bool
-    namesOnly: bool
-    paused: bool
-    volumeMetadata: bool
-    accessDenied: bool
-    stale: bool
+    snapshot:          bool
+    namesOnly:         bool
+    paused:            bool
+    volumeMetadata:    bool
+    accessDenied:      bool
+    stale:             bool
 }
 
 struct SearchResults
@@ -81,7 +85,7 @@ struct SearchResults
 
 struct IndexedFile
 {
-    path: String
+    path:      String
     directory: bool
 }
 
@@ -94,7 +98,7 @@ struct IndexedFiles
 private struct IndexedMatchGroup
 {
     snapshot: FileIndexSnapshot
-    ids: Array!{u32}
+    ids:      Array!{u32}
 }
 
 impl IndexedFiles
@@ -117,10 +121,12 @@ impl IndexedFiles
             {
                 entries.add({path: index.path(id), directory: index.entry(id).attributes.has(.Directory)})
             }
+
             if entries.count == size
             {
                 return
             }
+
             skip = 0
         }
     }
@@ -128,46 +134,46 @@ impl IndexedFiles
 
 private struct IndexRequest
 {
-    path: String
-    warm: bool
-    refresh: bool
-    monitor: bool
-    cacheChanged: bool
+    path:           String
+    warm:           bool
+    refresh:        bool
+    monitor:        bool
+    cacheChanged:   bool
     searchFallback: bool
 }
 
 private struct IndexedLocation
 {
-    root: String
-    volume: String
-    snapshot: FileIndexSnapshot
-    loaded: bool
-    warmed: bool
+    root:            String
+    volume:          String
+    snapshot:        FileIndexSnapshot
+    loaded:          bool
+    warmed:          bool
     folderScanTried: bool
-    accessDenied: bool
-    folderSizes: ExplorerFolderSizes
-    error: String
-    stamp: FileIndex.JournalStamp
-    checkAt: u64
-    saveAt: u64
-    stale: bool
+    accessDenied:    bool
+    folderSizes:     ExplorerFolderSizes
+    error:           String
+    stamp:           FileIndex.JournalStamp
+    checkAt:         u64
+    saveAt:          u64
+    stale:           bool
 }
 
 private struct FileIndexService
 {
-    mutex: Swag.Mutex
-    changed: Swag.Condition
-    queue: Array!{IndexRequest}
+    mutex:     Swag.Mutex
+    changed:   Swag.Condition
+    queue:     Array!{IndexRequest}
     locations: ArrayPtr!{IndexedLocation}
-    selected: String
-    pending: String
-    realtime: u32
-    started: bool
-    stopping: bool
-    revision: u64
+    selected:  String
+    pending:   String
+    realtime:  u32
+    started:   bool
+    stopping:  bool
+    revision:  u64
     folderSizeRevision: u64
-    worker: Swag.Task
-    executor: Swag.Executor
+    worker:    Swag.Task
+    executor:  Swag.Executor
 }
 
 private var g_FileIndexes: FileIndexService
@@ -197,11 +203,13 @@ func loadSearchCache(path: string)
         {
             return
         }
+
         let volume = FileIndex.volumeLocation(path)
         if volume.root.isEmpty() or g_FileIndexes.snapshot(volume.root).storage
         {
             return
         }
+
         var index: FileIndex.Index
         if FileIndexCache.loadForSearch(ref index, volume.root, preferNames: true)
         {
@@ -254,12 +262,13 @@ func searchIndexedFiles(text: string, limit: u64, root: string)->SearchResults f
     }
 
     var ids: Array!{u32}
-    let query = FileSearchQuery.create(text)
+    let query  = FileSearchQuery.create(text)
     var result = SearchResults{count: query.search(ref storage.index, ref ids, limit)}
     for id in ids
     {
         result.paths.add(storage.index.path(id))
     }
+
     return result
 }
 
@@ -278,6 +287,7 @@ func refreshIndexedFolderSizes(folder: string, entries: [..] ExplorerEntry, revi
     {
         return false
     }
+
     deref revision = g_FileIndexes.folderSizeRevision
 
     var match: maybe *const ExplorerFolderSizes
@@ -289,10 +299,12 @@ func refreshIndexedFolderSizes(folder: string, entries: [..] ExplorerEntry, revi
             match = sizes
         }
     }
+
     if match
     {
         return match.apply(folder, entries)
     }
+
     let empty: ExplorerFolderSizes
     return empty.apply(folder, entries)
 }
@@ -305,6 +317,7 @@ func hasPublishedFileIndex()->bool
     {
         return true
     }
+
     return false
 }
 
@@ -317,14 +330,15 @@ func findPublishedFiles(text: string)->IndexedFiles
         // A covering index can show the folder before a separate index of one of its subfolders.
         roots.sort(func(a, b) => a.count <=> b.count)
     }
-    var result: #returntype
-    var seen: HashSet!{String}
+
+    var result:     #returntype
+    var seen:       HashSet!{String}
     var childRoots: Array!{string}
     for root, index in roots
     {
         let rootPath = root.toString()
         var snapshot = g_FileIndexes.snapshot(rootPath)
-        let storage = snapshot.storage
+        let storage  = snapshot.storage
         if not storage
         {
             continue
@@ -340,6 +354,7 @@ func findPublishedFiles(text: string)->IndexedFiles
                 hasParent = true
                 break
             }
+
             if containsIndexedRoot(rootPath, otherPath)
             {
                 childRoots.add(otherPath)
@@ -360,7 +375,7 @@ func findPublishedFiles(text: string)->IndexedFiles
                     return result
                 }
 
-                let path = storage.index.path(id)
+                let path   = storage.index.path(id)
                 var shared = hasParent
                 if not shared
                 {
@@ -370,9 +385,10 @@ func findPublishedFiles(text: string)->IndexedFiles
                         break
                     }
                 }
+
                 if shared
                 {
-                    let key = WINDOWS ? path.toUpper(.Unicode) : path
+                    let key      = WINDOWS ? path.toUpper(.Unicode) : path
                     let previous = seen.count
                     seen.add(key)
                     if seen.count == previous
@@ -380,17 +396,21 @@ func findPublishedFiles(text: string)->IndexedFiles
                         continue
                     }
                 }
+
                 ids[kept] = id
-                kept += 1
+                kept      += 1
             }
+
             ids.resize(kept)
         }
+
         if not ids.isEmpty()
         {
             result.count += ids.count
             result.groups.add({snapshot: #move snapshot, ids: #move ids})
         }
     }
+
     return result
 }
 
@@ -403,13 +423,16 @@ private func containsIndexedRoot(root, path: string)->bool
         {
             return true
         }
+
         let parent = Path.directoryName(current) orelse ""
         if parent == current
         {
             break
         }
+
         current = parent
     }
+
     return false
 }
 
@@ -456,6 +479,7 @@ private impl FileIndexService
         {
             .started = true
         }
+
         .mutex.unlock()
         .changed.wakeAll()
         if resume
@@ -472,9 +496,12 @@ private impl FileIndexService
             .mutex.unlock()
             return
         }
-        for queued in .queue where queued.warm and request.warm and queued.cacheChanged == request.cacheChanged and
-                                     queued.searchFallback == request.searchFallback and
-                                     Path.equals(queued.path, request.path)
+
+        for queued in .queue where queued.warm and
+                                   request.warm and
+                                   queued.cacheChanged == request.cacheChanged and
+                                   queued.searchFallback == request.searchFallback and
+                                   Path.equals(queued.path, request.path)
         {
             .mutex.unlock()
             return
@@ -514,6 +541,7 @@ private impl FileIndexService
         {
             return location
         }
+
         return null
     }
 
@@ -526,14 +554,17 @@ private impl FileIndexService
         {
             return {}
         }
+
         if stamp
         {
             if location.stale
             {
                 return {}
             }
+
             deref stamp = location.stamp
         }
+
         return location.snapshot.retain()
     }
 
@@ -546,20 +577,22 @@ private impl FileIndexService
         {
             return
         }
+
         var location = .find(volume.root)
         if not location
         {
-            location = .locations.addNew()
-            location.root = volume.root
+            location        = .locations.addNew()
+            location.root   = volume.root
             location.volume = volume.identity
         }
+
         if not location.snapshot.storage and (location.volume.isEmpty() or location.volume == volume.identity)
         {
-            location.volume = volume.identity
+            location.volume   = volume.identity
             location.snapshot = #move snapshot
-            location.loaded = true
-            location.stale = true
-            .revision += 1
+            location.loaded   = true
+            location.stale    = true
+            .revision         += 1
         }
     }
 
@@ -572,6 +605,7 @@ private impl FileIndexService
         {
             result.addBorrowed(ref location.root)
         }
+
         return result
     }
 
@@ -583,6 +617,7 @@ private impl FileIndexService
         {
             return location.root
         }
+
         return {}
     }
 
@@ -590,7 +625,7 @@ private impl FileIndexService
     {
         .mutex.lock()
         defer .mutex.unlock()
-        let target = root.count ? root : .selected.toString()
+        let target   = root.count ? root : .selected.toString()
         let location = .find(target)
         let storage  = location?.snapshot.storage orelse null
         let pending  = not .pending.isEmpty() and (not root.count or Path.equals(target, .pending))
@@ -694,16 +729,20 @@ private impl FileIndexService
                 deref workUntil = current + IndexWorkSliceUs
                 return true
             }
+
             if current < deref workUntil
             {
                 return true
             }
+
             if not resumeAt
             {
                 resumeAt = current + IndexRestUs
             }
+
             discard .changed.waitFor(ref .mutex, cast(u32, (resumeAt - current + 999) / 1000))
         }
+
         return false
     }
 
@@ -720,6 +759,7 @@ private impl FileIndexService
             {
                 .index(ref request)
             }
+
             .mutex.lock()
             .pending.clear()
             .mutex.unlock()
@@ -733,12 +773,13 @@ private impl FileIndexService
         .mutex.lock()
         let location = unwrap .find(root)
         let snapshot = location.snapshot.retain()
-        let stale = location.stale
-        let stamp = location.stamp
+        let stale    = location.stale
+        let stamp    = location.stamp
         if privacy.privateMode
         {
             location.checkAt = 0
         }
+
         .mutex.unlock()
         if privacy.privateMode or not snapshot.storage
         {
@@ -751,22 +792,23 @@ private impl FileIndexService
         {
             return
         }
+
         if not checkpoint()
         {
             return
         }
+
         .mutex.lock()
-        location.stale = true
+        location.stale   = true
         location.checkAt = Time.monotonicMicroseconds() + 5_000_000
         .mutex.unlock()
         let rebuild = IndexRequest{path: root, warm: true, refresh: true, monitor: true}
         .index(ref rebuild)
     }
 
-    mtd reconcileNames(location: *IndexedLocation, root: string, snapshot: *const FileIndexSnapshot,
-                       publishedStamp: FileIndex.JournalStamp, checkpoint: FileIndex.Checkpoint)->bool
+    mtd reconcileNames(location: *IndexedLocation, root: string, snapshot: *const FileIndexSnapshot, publishedStamp: FileIndex.JournalStamp, checkpoint: FileIndex.Checkpoint)->bool
     {
-        var stamp = publishedStamp
+        var stamp  = publishedStamp
         var replacement: FileIndex.Index
         let replay = snapshot.storage!.index.replayVolumeNames(ref stamp, ref replacement, checkpoint)
         if not checkpoint()
@@ -778,11 +820,12 @@ private impl FileIndexService
         {
         case .Current:
             .mutex.lock()
-            location.stamp = stamp
-            location.stale = false
+            location.stamp   = stamp
+            location.stale   = false
             location.checkAt = Time.monotonicMicroseconds() + 250_000
             .mutex.unlock()
             return true
+
         case .Updated:
             let save = Time.monotonicMicroseconds() >= location.saveAt
             .publish(location, #move replacement, loaded: false, select: false)
@@ -793,9 +836,12 @@ private impl FileIndexService
                 {
                     catch FileIndexCache.save(ref updated.storage.index, root, checkpoint) {}
                 }
+
                 location.saveAt = Time.monotonicMicroseconds() + 60_000_000
             }
+
             return true
+
         case .Rebuild:
             return false
         }
@@ -822,6 +868,7 @@ private impl FileIndexService
 
             volume = FileIndex.volumeLocation(request.path)
         }
+
         let root = request.warm and not request.cacheChanged ? volume.root : request.path
         if root.isEmpty()
         {
@@ -832,39 +879,47 @@ private impl FileIndexService
         var location = .find(root)
         if not location
         {
-            location = .locations.addNew()
+            location      = .locations.addNew()
             location.root = root
         }
 
-        let sameVolume = location.warmed and location.volume == volume.identity
+        let sameVolume   = location.warmed and location.volume == volume.identity
         let alreadyNames = location.snapshot.storage?.index.isNamesOnly() orelse false
         let needFallback = request.searchFallback and not alreadyNames and not location.folderScanTried
-        if request.warm and not request.refresh and sameVolume and not request.cacheChanged and not needFallback
+        if request.warm and
+           not request.refresh and
+           sameVolume and
+           not request.cacheChanged and
+           not needFallback
         {
             if location.snapshot.storage
             {
                 .selected = root
             }
+
             .mutex.unlock()
             return
         }
+
         // A mount path can be reused by another removable volume.
         var previous: FileIndexSnapshot
         let changedVolume = request.warm and not location.volume.isEmpty() and location.volume != volume.identity
         if changedVolume
         {
-            previous = #move location.snapshot
-            location.loaded = false
+            previous                 = #move location.snapshot
+            location.loaded          = false
             location.folderScanTried = false
-            location.accessDenied = false
-            location.folderSizes = {}
-            .revision += 1
-            .folderSizeRevision += 1
+            location.accessDenied    = false
+            location.folderSizes     = {}
+            .revision                += 1
+            .folderSizeRevision      += 1
         }
+
         if request.warm
         {
             location.volume = volume.identity
         }
+
         location.warmed = location.warmed or not request.cacheChanged
         location.error.clear()
         .pending = root
@@ -878,8 +933,10 @@ private impl FileIndexService
             {
                 .publishSizes(location, ref index, checkpoint)
             }
+
             return
         }
+
         var progress: String
         if request.warm and not request.cacheChanged
         {
@@ -893,15 +950,19 @@ private impl FileIndexService
                 }
             }
         }
-        if not request.refresh and not changedVolume and FileIndexCache.loadForSearch(ref index, root, request.warm, checkpoint)
+
+        if not request.refresh and
+           not changedVolume and
+           FileIndexCache.loadForSearch(ref index, root, request.warm, checkpoint)
         {
             if not checkpoint()
             {
                 return
             }
+
             let namesOnly = index.isNamesOnly()
-            let current = not index.scanning() and index.freshness() == .Current
-            let stamp = index.journalStamp()
+            let current   = not index.scanning() and index.freshness() == .Current
+            let stamp     = index.journalStamp()
             .mutex.lock()
             location.stale = request.warm and not current
             .mutex.unlock()
@@ -918,14 +979,17 @@ private impl FileIndexService
                     .publishSizes(location, ref index, checkpoint)
                 }
             }
+
             if current and (not request.warm or namesOnly)
             {
                 if progress.count
                 {
                     discard catch File.delete(progress)
                 }
+
                 return
             }
+
             if request.warm and namesOnly
             {
                 let cached = .snapshot(root)
@@ -935,22 +999,25 @@ private impl FileIndexService
                     {
                         discard catch File.delete(progress)
                     }
+
                     return
                 }
             }
         }
+
         index = {}
         if request.cacheChanged
         {
             return
         }
+
         if not checkpoint()
         {
             return
         }
 
         var folderCache: String
-        var denied: bool
+        var denied:      bool
         let enumerated = index.tryVolumeNames(root, checkpoint, progress, ref denied)
         .mutex.lock()
         if location.accessDenied != denied
@@ -958,6 +1025,7 @@ private impl FileIndexService
             location.accessDenied = denied
             .revision += 1
         }
+
         .mutex.unlock()
         if not enumerated
         {
@@ -966,6 +1034,7 @@ private impl FileIndexService
             {
                 return
             }
+
             // A plain Explorer visit does not start a recursive fallback over the drive.
             if request.warm and not request.searchFallback
             {
@@ -978,6 +1047,7 @@ private impl FileIndexService
                         .selected = root
                     }
                 }
+
                 .mutex.unlock()
                 return
             }
@@ -1002,6 +1072,7 @@ private impl FileIndexService
                     }
                 }
             }
+
             let minimumPublish = request.searchFallback ? retained.storage?.index.count() orelse 0 : 0
             catch .scanDirectories(ref index, root, checkpoint, location, folderCache, minimumPublish) as error
             {
@@ -1021,6 +1092,7 @@ private impl FileIndexService
             {
                 .publishSizes(location, ref published.storage.index, checkpoint)
             }
+
             if save
             {
                 if published.storage
@@ -1035,6 +1107,7 @@ private impl FileIndexService
                         {
                             try FileIndexCache.save(ref published.storage.index, root, checkpoint)
                         }
+
                         if progress.count
                         {
                             discard catch File.delete(progress)
@@ -1057,7 +1130,7 @@ private impl FileIndexService
         .mutex.lock()
         previous = #move location.folderSizes
         location.folderSizes = #move sizes
-        .folderSizeRevision += 1
+        .folderSizeRevision  += 1
         .mutex.unlock()
     }
 
@@ -1066,39 +1139,42 @@ private impl FileIndexService
         var snapshot = FileIndexSnapshot.create(#move index)
         var previous: FileIndexSnapshot
         .mutex.lock()
-        previous = #move location.snapshot
+        previous          = #move location.snapshot
         location.snapshot = #move snapshot
-        .revision += 1
+        .revision         += 1
         location.loaded   = loaded
         if select
         {
             .selected = location.root
         }
+
         if not loaded
         {
             location.stale = false
         }
+
         let storage = location.snapshot.storage
         location.checkAt = 0
         if location.volume.count and storage and storage.index.isNamesOnly()
         {
-            location.stamp = storage.index.journalStamp()
+            location.stamp   = storage.index.journalStamp()
             location.checkAt = Time.monotonicMicroseconds() + 250_000
             if not location.saveAt
             {
                 location.saveAt = Time.monotonicMicroseconds() + 60_000_000
             }
         }
+
         .mutex.unlock()
     }
 
-    mtd scanDirectories(index: *FileIndex.Index, root: string, checkpoint: FileIndex.Checkpoint,
-                        location: *IndexedLocation, folderCache: string, minimumPublish: u64) fail
+    mtd scanDirectories(index: *FileIndex.Index, root: string, checkpoint: FileIndex.Checkpoint, location: *IndexedLocation, folderCache: string, minimumPublish: u64) fail
     {
         if not index.scanning() or not Path.equals(index.path(0), root)
         {
             try index.begin(root)
         }
+
         var mounts: HashSet!{String}
         let drives = catch Directory.drives() orelse {}
         for ref drive in drives where drive.count > 1
@@ -1106,8 +1182,8 @@ private impl FileIndexService
             mounts.add(String.from(drive.toString()[until drive.count - 1]))
         }
 
-        let visit = func|ref mounts, root|(folder: string) => Path.equals(folder, root) or not mounts.contains(String.from(folder))
-        var nextPublish = Time.monotonicMicroseconds() + 120_000
+        let visit          = func|ref mounts, root|(folder: string) => Path.equals(folder, root) or not mounts.contains(String.from(folder))
+        var nextPublish    = Time.monotonicMicroseconds() + 120_000
         var nextCheckpoint = Time.monotonicMicroseconds() + 15_000_000
         var publishedCount = Math.max(index.count(), minimumPublish)
         while index.scanning() and checkpoint() and index.advance(visit)
@@ -1118,15 +1194,18 @@ private impl FileIndexService
                 publishedCount = index.count()
                 var partial = deref index
                 .publish(location, #move partial, loaded: false)
+
                 // Large snapshots cost more to clone. Leave progressively more room for scanning.
                 nextPublish = now + Math.max(750_000_u64, (Time.monotonicMicroseconds() - now) * 8)
             }
+
             if folderCache.count and now >= nextCheckpoint
             {
                 if index.count() >= minimumPublish
                 {
                     .publishSizes(location, index, checkpoint)
                 }
+
                 catch { try FileIndexCache.saveFolderSearch(index, folderCache, checkpoint) }
                 nextCheckpoint = Time.monotonicMicroseconds() + 30_000_000
             }

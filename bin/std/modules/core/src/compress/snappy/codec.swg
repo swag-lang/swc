@@ -108,13 +108,7 @@ func compressParallel(buffer: [..] const u8)->Array!{u8} fail
 {
     const ChunkBytes = 1024_u64 * 1024
     const BatchSize  = 16_u64
-    let allocator = Swag.getContext().allocator
-    let allocatorType: typeinfo = Swag.Allocator
-    if buffer.count < 4 * ChunkBytes or
-       buffer.count > Swag.U32.Max or
-       not allocator or
-       Swag.kindOf(allocator) != allocatorType or
-       Swag.workerCount() <= 1
+    if buffer.count < 4 * ChunkBytes or buffer.count > Swag.U32.Max or not canUseWorkers()
     {
         return try compress(buffer)
     }
@@ -127,6 +121,7 @@ func compressParallel(buffer: [..] const u8)->Array!{u8} fail
         return result
     }
 
+    let allocator  = unwrap Swag.getContext().allocator
     let chunkCount = (buffer.count - 1) / ChunkBytes + 1
     var first      = 0_u64
     while first < chunkCount
@@ -362,7 +357,7 @@ internal func decode(output: [..] u8, buffer: [..] const u8, start: u64) fail
         var word: u64
         if buffer.count - offset >= 4
         {
-            word = Math.littleEndianToNative(cast([*] const u32, encoded)[0])
+            word = Math.readLittleEndian!{u32}(encoded)
         }
         else if width == 1
         {

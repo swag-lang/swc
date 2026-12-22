@@ -406,11 +406,15 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
                entry.name != "linear depth" and
                entry.name != "camera cut"
             {
-                let half = entry.name == "reflection rays" or entry.name == "reflection resolve" or
-                           entry.name == "reflection hit distance" or entry.name == "half-resolution signal guide"
+                let half = entry.name == "reflection rays" or
+                           entry.name == "reflection resolve" or
+                           entry.name == "reflection hit distance" or
+                           entry.name == "half-resolution signal guide"
                 Swag.require(entry.textureDesc.width == (half ? 16 : 32) and
-                             entry.textureDesc.height == (half ? 12 : 24), entry.name)
+                             entry.textureDesc.height == (half ? 12 : 24),
+                             entry.name)
             }
+
             if entry.kind == .Texture and entry.history != 0 and entry.name == "reflections"
             {
                 Swag.require(entry.textureDesc.width == 32 and entry.textureDesc.height == 24, entry.name)

@@ -151,8 +151,7 @@ internal impl Renderer
     // Returns the pipeline cache index that draws `gpu` in `pass`, compiling it on first use.
     // A `deformed` draw skins and morphs its vertices first; a `paged` draw reads a packed cluster
     // page of the page pool ([[ClusterPagePool]]).
-    mtd pipelineFor(gpu: *GpuPrimitive, requested: ShadingPass, mirrored: bool, deformed: bool, cellFade: bool = false, paged: bool = false,
-                    baseOnly = false, plainGBuffer = false)->u32 fail
+    mtd pipelineFor(gpu: *GpuPrimitive, requested: ShadingPass, mirrored: bool, deformed: bool, cellFade: bool = false, paged: bool = false, baseOnly = false, plainGBuffer = false)->u32 fail
     {
         // A joint capture has a single pipeline and readiness state for both consumers.
         let pass = requested == .Visibility and .visibilityInGBuffer ? ShadingPass.GBuffer : requested
@@ -183,8 +182,11 @@ internal impl Renderer
         // Cutouts can discard neighboring samples before filtering their normal.
         // Clearcoat still needs the triangle's own normal-map derivatives.
         let normalMap = 1_u32 << cast(u32, TextureSlot.Normal)
-        if pass == .VisibilityResolve and .visibilityInGBuffer and key.textureMask() & normalMap and
-           key.alphaMode() == .Opaque and not (key.features() & .Clearcoat)
+        if pass == .VisibilityResolve and
+           .visibilityInGBuffer and
+           key.textureMask() & normalMap and
+           key.alphaMode() == .Opaque and
+           not (key.features() & .Clearcoat)
         {
             key.bits |= ShaderKey.GBufferNormalBit
         }
@@ -269,14 +271,16 @@ internal impl Renderer
         if key.has(ShaderKey.MirroredBit) and .device is VulkanDevice
         {
             // Use the canonical material and its fallback readiness. The draw index still encodes winding.
-            let normal = ShaderKey{key.bits & ~ShaderKey.MirroredBit}
+            let normal   = ShaderKey{key.bits & ~ShaderKey.MirroredBit}
             let original = exact == missing ? cache.find(normal) : cache.canonicalIndex(exact)
             let drawable = try .drawableMaterial(cache, normal, original, baseOnly)
             return exact != missing and drawable == original ? exact : cache.mirroredIndex(drawable)
         }
 
-        if not .deferredPipelines or not .deferredPipelines.options.shaderFallbacks or
-           not ShaderKey.samplesOf(key.bits) or key.pass() == .VisibilityResolve
+        if not .deferredPipelines or
+           not .deferredPipelines.options.shaderFallbacks or
+           not ShaderKey.samplesOf(key.bits) or
+           key.pass() == .VisibilityResolve
         {
             return exact != missing ? exact : cache.add(key, try .compile(key))
         }
@@ -288,10 +292,11 @@ internal impl Renderer
 
         let shader = key.fallback()
         let state  = ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit | ShaderKey.SamplesMask
+
         // Use the same entry before and after the image becomes resident.
         // Its shader reads coverage through the material table, so a new
         // sampled texture does not invalidate this already drawable pipeline.
-        let neutral = ShaderKey{shader.bits | (key.bits & state)}
+        let neutral  = ShaderKey{shader.bits | (key.bits & state)}
         var fallback = cache.find(neutral)
         if fallback == missing
         {
@@ -310,7 +315,9 @@ internal impl Renderer
             return exact != missing ? exact : cache.add(key, try .compile(key))
         }
 
-        if not baseOnly and exact == missing and try .materialPipelineReady(fallback, cache, optional: true)
+        if not baseOnly and
+           exact == missing and
+           try .materialPipelineReady(fallback, cache, optional: true)
         {
             discard cache.add(key, try .compile(key))
         }
@@ -327,12 +334,13 @@ internal impl Renderer
         let key             = ShaderKey{pipelineKey.bits & ~ShaderKey.SamplesMask}
         let deferredSamples = ShaderKey.samplesOf(pipelineKey.bits)
         let pass            = key.pass()
-        let neutralLayout = (key.bits & ~(ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit)) == key.fallback().bits
-        let fallbackOnly  = key.has(ShaderKey.NeutralBit) or
-                            (mesh and neutralLayout and (.deferredPipelines?.options.shaderFallbacks orelse false))
-        let queue          = deferredSamples != 0
-        let shaders        = .forwardShaders(fallbackOnly ? key.fallback() : key, mesh,
-                                             doubleSidedTask: fallbackOnly and key.has(ShaderKey.DoubleSidedBit))
+        let neutralLayout   = (key.bits & ~(ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit)) == key.fallback().bits
+        let fallbackOnly    = key.has(ShaderKey.NeutralBit) or
+                              (mesh and
+                               neutralLayout and
+                               (.deferredPipelines?.options.shaderFallbacks orelse false))
+        let queue   = deferredSamples != 0
+        let shaders = .forwardShaders(fallbackOnly ? key.fallback() : key, mesh, doubleSidedTask: fallbackOnly and key.has(ShaderKey.DoubleSidedBit))
         var neutral: ShaderTexts
         if not mesh and not fallbackOnly and key.fallback().bits != key.bits
         {
@@ -488,8 +496,11 @@ internal impl Renderer
 
     mtd materialPipelineReady(index: u32, cache: *const PipelineCache, optional = false)->bool fail
     {
-        if optional and .deferredPipelines and index != PipelineCache.Missing and
-           cache.key(index).pass() == .VisibilityResolve and not .visibilityTiles.ready()
+        if optional and
+           .deferredPipelines and
+           index != PipelineCache.Missing and
+           cache.key(index).pass() == .VisibilityResolve and
+           not .visibilityTiles.ready()
         {
             return false
         }
@@ -656,9 +667,9 @@ internal impl Renderer
                 stage += ClusterPagePool.Source
             }
 
-            stage           += MeshClustersSource
-            result.task     = String.from(header)
-            result.task     += "#define PRISM_FORWARD_TASK\n"
+            stage       += MeshClustersSource
+            result.task = String.from(header)
+            result.task += "#define PRISM_FORWARD_TASK\n"
             if doubleSidedTask
             {
                 result.task += "#define DOUBLE_SIDED\n"

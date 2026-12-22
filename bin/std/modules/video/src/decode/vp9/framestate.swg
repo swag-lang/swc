@@ -27,17 +27,18 @@ impl FrameReference
     mtd const mapY(value: s32)->s32 => cast(s32, (cast(s64, value) * .scaleY) >> ScaleShift)
 }
 
-func frameReference(frame: *const PlanarFrame, width, height: u32)->FrameReference
+func frameReference(frame: *const Surface, width, height: u32)->FrameReference
 {
     let sourceWidth  = cast(u32, frame.width)
     let sourceHeight = cast(u32, frame.height)
-    let chromaWidth  = (frame.width + 1) / 2
-    let chromaHeight = (frame.height + 1) / 2
+    let chromaWidth  = frame.chromaWidth()
+    let chromaHeight = frame.chromaHeight()
+    let bitDepth     = frame.format.bitDepth
     return {
         planes: [
-            {frame.luma.storage(),    frame.strideLuma,   frame.width, frame.height},
-            {frame.chromaB.storage(), frame.strideChroma, chromaWidth, chromaHeight},
-            {frame.chromaR.storage(), frame.strideChroma, chromaWidth, chromaHeight}],
+            {frame.luma.storage(),    frame.strideLuma,   frame.width, frame.height, bitDepth},
+            {frame.chromaB.storage(), frame.strideChroma, chromaWidth, chromaHeight, bitDepth},
+            {frame.chromaR.storage(), frame.strideChroma, chromaWidth, chromaHeight, bitDepth}],
         scaleX: cast(s32, (sourceWidth << ScaleShift) / width),
         scaleY: cast(s32, (sourceHeight << ScaleShift) / height),
         valid: 2 * width >= sourceWidth and
@@ -47,12 +48,25 @@ func frameReference(frame: *const PlanarFrame, width, height: u32)->FrameReferen
         scaled: sourceWidth != width or sourceHeight != height}
 }
 
+// One plane of the frame being decoded.
+struct FramePlane
+{
+    samples: [*] u8     // Native samples. The stride counts samples.
+    stride:  u32
+    shiftX:  u32     // How the plane divides the luma sides.
+    shiftY:  u32
+    unitsX:  u32     // The 4x4 units of the plane in one 8x8 cell.
+    unitsY:  u32
+}
+
 struct FrameState
 {
     layout:             *const FrameLayout
     compressed:         CompressedHeader
     context:            ProbabilityContext
-    frame:              *PlanarFrame
+    frame:              *Surface
+    planes:             [3] FramePlane
+    bitDepth:           u32
     grid:               *BlockGrid
     previousGrid:       maybe *BlockGrid     // Supplies the motion of the preceding frame when it applies.
     segments:           [*] u8     // The segment map this frame writes.
@@ -62,8 +76,9 @@ struct FrameState
     fixedReference:     s8     // One reference of a compound block is common to the frame, the other varies.
     variableReferences: [2] s8
     quantizers:         [8, 2] BlockQuantizer     // By segment and plane kind.
+    chromaTransforms:   [13] u8          // The largest one of each block size, or `NoChromaTransform`.
     filterLevels:       [8, 4, 2] u8     // By segment, first reference and whether the block moves.
-    columns:            u32     // In 8x8 cells.
+    columns:            u32              // In 8x8 cells.
     rows:               u32
     intraOnly:          bool
     counting:           bool     // The probabilities adapt to the frame afterwards.
@@ -72,6 +87,18 @@ struct FrameState
     // Contexts of the blocks above, which carry through the tile rows of a tile column.
     abovePartitions: Array!{u8}     // The base two logarithm of the width of the block above.
     aboveResiduals:  [3] Array!{u8}
+}
+
+func framePlanes(frame: *Surface)->[3] FramePlane
+{
+    let format = ref frame.format
+    let shiftX = format.shiftX
+    let shiftY = format.shiftY
+    let unitsX = 2_u32 >> shiftX
+    let unitsY = 2_u32 >> shiftY
+    return [{frame.luma.storage(), frame.strideLuma, 0, 0, 2, 2},
+            {frame.chromaB.storage(), frame.strideChroma, shiftX, shiftY, unitsX, unitsY},
+            {frame.chromaR.storage(), frame.strideChroma, shiftX, shiftY, unitsX, unitsY}]
 }
 
 impl FrameState
@@ -92,11 +119,12 @@ impl FrameState
                 quantization.baseIndex = cast(u8, clamp(base + feature.value, 0, 255))
             }
 
-            .quantizers[segment, 0] = blockQuantizer(ref quantization, false)
-            .quantizers[segment, 1] = blockQuantizer(ref quantization, true)
+            .quantizers[segment, 0] = blockQuantizer(ref quantization, false, .bitDepth)
+            .quantizers[segment, 1] = blockQuantizer(ref quantization, true, .bitDepth)
         }
 
-        .filterLevels = blockFilterLevels(ref layout.loopFilter, segmentation)
+        .filterLevels     = blockFilterLevels(ref layout.loopFilter, segmentation)
+        .chromaTransforms = largestChromaTransforms(.planes[1].shiftX, .planes[1].shiftY)
     }
 
     private mtd prepareContexts()
@@ -107,7 +135,7 @@ impl FrameState
         Memory.set(.abovePartitions.storage(), 6, cells)
         for ref plane, index in .aboveResiduals
         {
-            plane.resize(index ? cells : cells * 2)
+            plane.resize(cells * .planes[index].unitsX)
         }
     }
 
@@ -127,19 +155,6 @@ impl FrameState
         {
             .fixedReference     = LastReference
             .variableReferences = [GoldenReference, AltReference]
-        }
-    }
-
-    // Returns the start of a plane, with zero for luma, and its stride.
-    #[Swag.Inline]
-    mtd const plane(index: u32)->{samples: [*] u8, stride: u32}
-    {
-        let frame = .frame
-        switch index
-        {
-        case 0:  return {frame.luma.storage(), frame.strideLuma}
-        case 1:  return {frame.chromaB.storage(), frame.strideChroma}
-        default: return {frame.chromaR.storage(), frame.strideChroma}
         }
     }
 }

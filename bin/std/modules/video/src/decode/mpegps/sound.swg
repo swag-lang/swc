@@ -1,6 +1,6 @@
 //! Format: Sound streams inside an MPEG program stream.
-//! Supported: AC-3, DTS Core, MPEG Layer III and ADTS AAC streams, aligned with the pictures across clock breaks and gaps.
-//! Not supported: MPEG Layer I and II and the linear PCM of DVD video, which the audio module does not decode.
+//! Supported: Linear PCM of DVD video, AC-3, DTS Core, MPEG Layer II and III, and ADTS AAC streams, aligned with the pictures across clock breaks and gaps.
+//! Not supported: MPEG Layer I, which the audio module does not decode.
 //! Role: This file turns one elementary sound stream into an indexed sound track.
 //
 #global namespace MpegPs
@@ -21,6 +21,9 @@ private const MaxPackets = 4 * 1_048_576_u64
 // The most bytes to look through for the first frame of a stream cut from a longer one.
 private const MaxLeadIn = 64 * 1024_u64
 
+// Frames of linear PCM one packet of the index holds.
+private const PcmPacketFrames = 960_u32
+
 // The packets of one sound stream, on the timeline of the pictures.
 struct SoundIndex
 {
@@ -38,7 +41,7 @@ private func candidateEncodings(streamId: u8)->[..] const SoundFileEncoding
 {
     const Dolby: [1] SoundFileEncoding = [.Ac3]
     const Dts:   [1] SoundFileEncoding = [.Dts]
-    const Mpeg:  [2] SoundFileEncoding = [.Mp3, .AacLc]
+    const Mpeg:  [3] SoundFileEncoding = [.Mp2, .Mp3, .AacLc]
     if streamId >= CodeFirstAudio and streamId <= CodeLastAudio
     {
         return Mpeg
@@ -60,6 +63,12 @@ impl SoundIndex
     // `shifts` turns the times of each clock into those of the pictures.
     mtd build(source: *ByteSource, layout: *const StreamLayout, shifts: [..] const s64)->bool fail
     {
+        if (layout.streamId & 0xF8) == SubstreamPcm
+        {
+            try .readPcm(layout, shifts)
+            return .frameCount != 0
+        }
+
         for encoding in candidateEncodings(layout.streamId)
         {
             .encoding = encoding
@@ -123,6 +132,57 @@ impl SoundIndex
 
     private func matches(a, b: ElementaryFrame)->bool => a.sampleRate == b.sampleRate and a.channels == b.channels
 
+    // Returns the last time stated up to `at` since the mark `next`, and moves past it.
+    private func takeTime(marks: [..] const Mpeg2.TimeMark, shifts: [..] const s64, at: u64, next: *u64)->s64
+    {
+        var stated = NoDisplaySampleTime
+        while (deref next) < marks.count and marks[deref next].offset <= at
+        {
+            let mark = marks[deref next]
+            deref next += 1
+            if mark.epoch < shifts.count and shifts[mark.epoch] != NoDisplaySampleTime
+            {
+                stated = mark.time + shifts[mark.epoch]
+            }
+        }
+
+        return stated
+    }
+
+    // Cuts linear PCM, which has no frames of its own, into packets of one size.
+    private mtd readPcm(layout: *const StreamLayout, shifts: [..] const s64) fail
+    {
+        let marks  = layout.marks.toSlice()
+        let format = try dvdPcmFormat(layout.samples)
+        .encoding          = .PcmDvd
+        .isTimed           = marks.count != 0
+        .format.sampleRate = format.sampleRate
+        .format.channels   = format.channels
+        .config.add(layout.samples)
+
+        let groupBytes = format.groupBytes()
+        var at         = 0_u64
+        var markAt     = 0_u64
+        while layout.count - at >= groupBytes
+        {
+            if .packets.count > MaxPackets
+            {
+                fail UnsupportedFormatError{"MPEG program stream sound exceeds 4194304 packets"}
+            }
+
+            let groups = Math.min((layout.count - at) / groupBytes, PcmPacketFrames / DvdPcmGroupFrames)
+            let frames = cast(u32, groups) * DvdPcmGroupFrames
+            let size   = groups * groupBytes
+            if .place(takeTime(marks, shifts, at, ref markAt))
+            {
+                .packets.add({at, cast(u32, size), frames})
+                .frameCount += frames
+            }
+
+            at += size
+        }
+    }
+
     private mtd readFrames(source: *ByteSource, first: u64, marks: [..] const Mpeg2.TimeMark, shifts: [..] const s64) fail
     {
         .isTimed = marks.count != 0
@@ -143,18 +203,7 @@ impl SoundIndex
                 continue
             }
 
-            var stated = NoDisplaySampleTime
-            while markAt < marks.count and marks[markAt].offset <= at
-            {
-                let mark = marks[markAt]
-                markAt += 1
-                if mark.epoch < shifts.count and shifts[mark.epoch] != NoDisplaySampleTime
-                {
-                    stated = mark.time + shifts[mark.epoch]
-                }
-            }
-
-            if .place(stated)
+            if .place(takeTime(marks, shifts, at, ref markAt))
             {
                 // A voice decodes one format, so sound in another keeps its place in silence.
                 if matches(frame, .format)

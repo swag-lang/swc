@@ -1,5 +1,5 @@
-//! Format: JPEG 2000 Part 1 image decoder.
-//! Supported: JP2 and raw J2K, reversible 5/3 and irreversible 9/7, layered LRCP/RLCP/RPCL packets.
+//! Format: JPEG 2000 Part 1 and high-throughput Part 15 image decoder.
+//! Supported: JP2, JPH and raw codestreams, reversible 5/3 and irreversible 9/7, layered packets.
 //! Role: Reconstructs tiles from Tier-1 coefficients and stores the packed image.
 //
 
@@ -7,7 +7,7 @@
 
 using Core, Core.Errors
 
-private const DecoderFormat: ImageFormat = {"JPEG 2000", ".jp2;.j2k;.j2c;.jpc"}
+private const DecoderFormat: ImageFormat = {"JPEG 2000", ".jp2;.j2k;.j2c;.jpc;.jph;.jhc"}
 
 internal struct Decoder {}
 
@@ -70,17 +70,27 @@ private func reconstructBlock!{Sample}(target: [..] Sample, width, height: u32, 
         fail InvalidFormatError{"JPEG 2000 code block is outside its plane"}
     }
 
-    scratch.segments.count = 0
-    for ref segment in block.segments
-    {
-        scratch.segments.add({segment.bytes.toSlice(), segment.passes})
-    }
-
     let coefficients = scratch.buffer[until blockWidth * blockHeight]
-    try Jp2Tier1.decodeBlock(coefficients, blockWidth, blockHeight, Orientations[band.orientation], block.bitPlanes, style, scratch.segments.toSlice(), job.roiShift)
-    if job.roiShift
+    if style & HighThroughput
     {
-        undoMaximumShift(coefficients, job.roiShift)
+        let source: Jp2Tier1.HtBlock = {
+            blockWidth, blockHeight, block.bitPlanes, band.quantization.magnitudeBits, block.passes,
+            (style & 8) != 0, block.segments[0].bytes.toSlice(), block.segments[1].bytes.toSlice()}
+        try Jp2Tier1.decodeHtBlock!{s32}(coefficients, ref source)
+    }
+    else
+    {
+        scratch.segments.count = 0
+        for ref segment in block.segments
+        {
+            scratch.segments.add({segment.bytes.toSlice(), segment.passes})
+        }
+
+        try Jp2Tier1.decodeBlock(coefficients, blockWidth, blockHeight, Orientations[band.orientation], block.bitPlanes, style, scratch.segments.toSlice(), job.roiShift)
+        if job.roiShift
+        {
+            undoMaximumShift(coefficients, job.roiShift)
+        }
     }
 
     let start = cast(u64, y) * width + x
@@ -107,11 +117,9 @@ private func reconstructBlocks!{Sample}(target: [..] Sample, component: *const P
     const MaxJobs = 16_384_u64
     let enoughPixels = cast(u64, width) * height >= 128_000
     let workers      = useWorkers and enoughPixels ? Math.min(Swag.workerCount(), 4_u32) : 1_u32
-    let allocator    = workers > 1 ? Swag.getContext().allocator : null
-    let allocatorType: typeinfo = Swag.Allocator
-    let distribute   = allocator and Swag.kindOf(allocator) == allocatorType
-    var jobs:          Array!{CoefficientJob}
-    var scratch:       CoefficientScratch
+    let allocator    = workers > 1 ? Memory.workerAllocator() : null
+    var jobs:    Array!{CoefficientJob}
+    var scratch: CoefficientScratch
     for ref res, index in component.resolutions where index <= levels
     {
         for ref band in res.bands
@@ -121,7 +129,7 @@ private func reconstructBlocks!{Sample}(target: [..] Sample, component: *const P
                 for ref block in precinct.blocks where block.passes
                 {
                     let job = CoefficientJob{block, band, res.roiShift}
-                    if distribute and jobs.count < MaxJobs
+                    if allocator and jobs.count < MaxJobs
                     {
                         jobs.add(job)
                     }
@@ -134,7 +142,7 @@ private func reconstructBlocks!{Sample}(target: [..] Sample, component: *const P
         }
     }
 
-    if not distribute or jobs.count < cast(u64, workers) * 4
+    if not allocator or jobs.count < cast(u64, workers) * 4
     {
         for job in jobs
         {
@@ -394,13 +402,11 @@ private func reconstructTiles(image: *Image, stream: *const Stream, parts: [..] 
     let budgetWorkers     = (ScratchBudget / bytesPerTilePixel) / tilePixels
     let workers           = Math.min(Math.min(cast(u64, Swag.workerCount()), MaxWorkers),
                                      Math.min(parts.count, budgetWorkers))
-    let allocator = Swag.getContext().allocator
-    let allocatorType: typeinfo = Swag.Allocator
+    let allocator = Memory.workerAllocator()
     if reduction or
        pixels < MinParallelPixels or
        workers < 2 or
-       not allocator or
-       Swag.kindOf(allocator) != allocatorType
+       not allocator
     {
         for ref part, index in parts
         {
@@ -550,11 +556,10 @@ private func reconstructSycc!{Sample}(image: *Image, stream: *const Stream, part
     }
 
     let workers   = syccWorkers(stream, parts.count, reduction, residentBytes)
-    let allocator = Swag.getContext().allocator
-    let allocatorType: typeinfo = Swag.Allocator
+    let allocator = Memory.workerAllocator()
     let work      = SyccTileWork!{Sample}{stream, parts, planes[until geometry.count], destinations}
     let job       = ref work
-    if workers < 2 or not allocator or Swag.kindOf(allocator) != allocatorType
+    if workers < 2 or not allocator
     {
         var scratch: Array!{Sample}
         for index in parts.count

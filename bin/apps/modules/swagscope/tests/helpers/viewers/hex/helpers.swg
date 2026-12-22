@@ -17,6 +17,16 @@ func writeStreamedFile(size: u64)->String
     return fileName
 }
 
+// Lets the reads the viewport asked for end, and delivers their bytes to the grid.
+func settleHexWindow(host: *Testing.HeadlessHost, grid: *Hex.GridView)
+{
+    while grid.windowLoad.started
+    {
+        grid.windowLoad.task.wait()
+        host.pump()
+    }
+}
+
 // Builds the hexadecimal viewer test surface after its background load completes.
 func hexTestViewer(host: *Testing.HeadlessHost, fileName: string, width, height: f32)->*Hex.Panel
 {

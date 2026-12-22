@@ -211,7 +211,7 @@ impl VulkanDevice
     mtd loadStage(source: Vulkan.Shader.Source, name: string, blocking = true)->Array!{u32} fail
     {
         var stageWork = .beginPipelineWork("Load pipeline SPIR-V")
-        var cooked = .shaderCache.cook(source)
+        var cooked    = .shaderCache.cook(source)
         if cooked.origin == .Cooked
         {
             stageWork.name = "Cook pipeline SPIR-V"
@@ -460,7 +460,7 @@ impl VulkanDevice
             dynamicCount += 1
         }
 
-        var dynamic = VkPipelineDynamicStateCreateInfo{dynamicStateCount: dynamicCount, pDynamicStates: dynamicStates.buffer}
+        var dynamic      = VkPipelineDynamicStateCreateInfo{dynamicStateCount: dynamicCount, pDynamicStates: dynamicStates.buffer}
         var colorFormats = colors.formats
         with var rendering: VkPipelineRenderingCreateInfo
         {
@@ -496,6 +496,7 @@ impl VulkanDevice
             defer driver.finish(asset: pipeline.name)
             try check(.vkd.vkCreateGraphicsPipelines(.device, .pipelineCache, 1, ref info, null, ref result), "vkCreateGraphicsPipelines")
         }
+
         .nameObject(.VK_OBJECT_TYPE_PIPELINE, cast(u64, result), pipeline.name)
         pipeline.variants.add(VulkanVariant{colors, samples, depth, result})
         return result
@@ -686,7 +687,7 @@ impl VulkanDevice
     mtd createRawBuffer(size: u64, usage: VkBufferUsageFlags, kind: MemoryKind, concurrentRead: bool = false)->VulkanRawBuffer fail
     {
         var buffer: VkBuffer
-        var info = VkBufferCreateInfo{size: size, usage: usage, sharingMode: .VK_SHARING_MODE_EXCLUSIVE}
+        var info     = VkBufferCreateInfo{size: size, usage: usage, sharingMode: .VK_SHARING_MODE_EXCLUSIVE}
         let families = .graphicsComputeFamilies()
         if concurrentRead and families[0] != families[1]
         {

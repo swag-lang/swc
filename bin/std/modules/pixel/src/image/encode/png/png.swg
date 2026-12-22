@@ -1,6 +1,5 @@
 //! Format: Portable Network Graphics (PNG) encoder component.
-//! Supported: 8-bit grayscale and 8- or 16-bit RGB/BGR images with optional alpha, PNG filters, Deflate compression, and optional Adam7 interlacing.
-//! Not supported: Palette generation.
+//! Supported: 8-bit grayscale and 8- or 16-bit RGB/BGR images with optional alpha, exact and quantized palettes, PNG filters, Deflate compression, and optional Adam7 interlacing.
 //! Role: This file owns PNG chunk emission, validation, and top-level encoding.
 //
 // @LICENCE: BSD-2-Clause
@@ -192,17 +191,13 @@ internal struct Encoder
         bufferToCompress: Array!{u8}              // Filtered image data handed to Deflate.
         swapRB:           bool                    // Whether the source needs its red and blue swapped.
         userOptions:      EncodeOptions           // Options the caller asked for.
+        indexed:          IndexedPixels           // Palette of an indexed image; without colors otherwise.
+        indexImage:       Image                   // Indexes of that image, one byte per pixel.
     }
 }
 
 impl Encoder
 {
-    func writeU32(dst: [*] u8, val: u32)
-    {
-        let v = Math.nativeToBigEndian(val)
-        deref cast(*u32, dst) = v
-    }
-
     mtd writeData(buf: [*] const u8, bytes: u32)
     {
         .stream!.addBytes(Swag.makeSlice(buf, bytes))
@@ -261,12 +256,46 @@ impl Encoder
         let dst = cast([*] u8, ref .tmpBuf[0])
         writeHeaderPayload(dst, .ihdr)
         try .writeChunk(TypeIHdr, dst, 13)
+        try .writePalette()
+    }
+
+    mtd writePalette() fail
+    {
+        const TypePLte: [4] u8 = ['P', 'L', 'T', 'E']
+        const TypeTRns: [4] u8 = ['t', 'R', 'N', 'S']
+        let colors = .indexed.colors.toSlice()
+        if not colors.count
+        {
+            return
+        }
+
+        .writePtr = try .writeHeader(TypePLte, colors.count * 3)
+        for color, i in colors
+        {
+            .writePtr[i * 3]     = cast(u8, color & 255)
+            .writePtr[i * 3 + 1] = cast(u8, (color >> 8) & 255)
+            .writePtr[i * 3 + 2] = cast(u8, (color >> 16) & 255)
+        }
+
+        .finishChunk()
+        if not .indexed.translucents
+        {
+            return
+        }
+
+        .writePtr = try .writeHeader(TypeTRns, .indexed.translucents)
+        for i in .indexed.translucents
+        {
+            .writePtr[i] = cast(u8, colors[i] >> 24)
+        }
+
+        .finishChunk()
     }
 
     func writeHeaderPayload(dst: [*] u8, header: Ihdr)
     {
-        writeU32(dst, header.width)
-        writeU32(dst + 4, header.height)
+        Math.writeBigEndian!{u32}(dst, header.width)
+        Math.writeBigEndian!{u32}(dst + 4, header.height)
         dst[8]  = header.bitDepth
         dst[9]  = cast(u8, header.colorType)
         dst[10] = header.compressionMethod
@@ -336,7 +365,7 @@ impl Encoder
 
         .bufferToCompress.reserve(filteredBytes)
 
-        .bytesPerPixel = .numChannels() * (.ihdr.bitDepth / 8)
+        .bytesPerPixel = Math.max(.numChannels() * (.ihdr.bitDepth / 8), 1)
         var scanlineBufSize = .subimage[.widestPass].scanlineWidth
         scanlineBufSize += 32
 
@@ -351,13 +380,15 @@ impl Encoder
         .pixelSize = image.bytesPerPixel
         .encodeFlags.toBigEndian  = image.pixelFormat.bitDepth() == 16
         .encodeFlags.filterChoice = .Disabled
-        if .userOptions.filtering and .userOptions.compressionLevel != .NoCompression
+        if .userOptions.filtering and
+           .userOptions.compressionLevel != .NoCompression and
+           not (.ihdr.colorType & .Paletted)
         {
             .encodeFlags.filterChoice = .All
         }
 
         let srcPixels    = cast([*] u8, image.pixels.storage())
-        let directRows   = not .ihdr.interlaceMethod and not .swapRB
+        let directRows   = not .ihdr.interlaceMethod and not .swapRB and .ihdr.bitDepth >= 8
         let native16Rows = directRows and .encodeFlags.toBigEndian
         for
         {
@@ -408,14 +439,19 @@ internal impl Encoder
     }
 }
 
-// Configures PNG filtering, Deflate behavior, and Adam7 interlacing.
+// Configures PNG filtering, Deflate behavior, Adam7 interlacing, and palettes.
+//
+// The palette settings apply to still images. Animations always store true color.
 public struct EncodeOptions
 {
     public
     {
         compressionLevel = Compress.Deflate.CompressionLevel.Default     // Deflate compression level.
-        filtering        = true      // Select adaptive PNG scanline filters.
-        interlace        = false     // Encode seven-pass Adam7 interlacing.
+        filtering        = true        // Select adaptive PNG scanline filters.
+        interlace        = false       // Encode seven-pass Adam7 interlacing.
+        palette          = PaletteMode.None     // Use of a color palette.
+        paletteColors    = 256_u32     // Largest number of palette colors, from 2 to 256.
+        dithering        = true        // Spread the error of a quantized palette over the neighboring pixels.
     }
 }
 
@@ -433,6 +469,49 @@ public func encodeToBytes(image: Image, options: EncodeOptions = {})->Array!{u8}
 {
     var buffer = try encode(image, options)
     return buffer.moveToArray()
+}
+
+impl Encoder
+{
+    // Selects a palette allowed by the options. The result is false when the image keeps its samples.
+    mtd selectPalette(image: Image)->bool fail
+    {
+        let options = ref .userOptions
+        if options.palette == .None
+        {
+            return false
+        }
+
+        if options.paletteColors < 2 or options.paletteColors > MaximumPaletteColors
+        {
+            fail BadParameterError{"PNG palette size must be between 2 and 256"}
+        }
+
+        let format = image.pixelFormat
+        let deep   = format.bitDepth() > 8
+        if deep and options.palette == .Exact
+        {
+            return false
+        }
+
+        // Eight-bit indexes with their table are larger than the gray samples they replace.
+        let exactLimit = format == .Gray8 ? Math.min(options.paletteColors, 16) : options.paletteColors
+        let source     = image.convertedTo(.RGBA8)
+        let pixels     = Swag.makeSlice(cast([*] const u32, source.pixels.storage()), source.pixels.count / 4)
+        if buildExactPalette(ref .indexed, pixels, options.palette == .Exact ? exactLimit : options.paletteColors)
+        {
+            return true
+        }
+
+        if options.palette == .Exact
+        {
+            .indexed = {}
+            return false
+        }
+
+        buildQuantizedPalette(ref .indexed, pixels, cast(u32, image.width), options.paletteColors, options.dithering)
+        return true
+    }
 }
 
 internal impl IImageEncoder for Encoder
@@ -493,6 +572,17 @@ internal impl IImageEncoder for Encoder
             .ihdr.colorType |= .Alpha
         }
 
+        let paletted = try .selectPalette(image)
+        if paletted
+        {
+            let colors = cast(u32, .indexed.colors.count)
+            .ihdr.colorType    = .Color | .Paletted
+            .ihdr.bitDepth     = colors <= 2 ? 1 : colors <= 4 ? 2 : colors <= 16 ? 4 : 8
+            .swapRB            = false
+            .indexImage        = Image.create(image.width, image.height, .Gray8)
+            .indexImage.pixels = #move .indexed.indexes
+        }
+
         let deferHeader = image.metadata.isEmpty() and not result.count()
         if not deferHeader
         {
@@ -500,7 +590,15 @@ internal impl IImageEncoder for Encoder
             try .writeMetadata(image)
         }
 
-        try .encodeScanlines(image)
+        if paletted
+        {
+            try .encodeScanlines(.indexImage)
+        }
+        else
+        {
+            try .encodeScanlines(image)
+        }
+
         try .finishIDat(deferHeader)
         discard try .writeHeader(TypeIEnd, 0)
         .finishChunk()

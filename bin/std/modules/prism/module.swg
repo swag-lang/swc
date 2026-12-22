@@ -61,8 +61,9 @@ no longer needs the answer.
 [[Prism.Scene.registerImporter]] adds a format the same way `std/pixel` adds an image codec.
 
 USD imports the composed stage: sublayers, references, payloads, variants and instances, then
-meshes, basic shapes, `UsdPreviewSurface` and common MaterialX surfaces, lights, cameras, skeletons
-and transform animation. A subdivision surface is drawn as its control mesh.
+meshes, subdivision surfaces brought to their limit, curves, basic shapes, `UsdPreviewSurface` and
+common MaterialX surfaces with their UDIM tiles, material variants, lights, dome lights, cameras,
+skeletons, blend shapes, and the animation of transforms, visibility and mesh points.
 [[Prism.Usd.Importer]] lists what a scene keeps, and [[Prism.Scene.ignoredExtensions]] what it left
 out. [[Prism.Usd.save]] writes a scene of any origin as a USD text, binary or package file.
 
@@ -75,10 +76,11 @@ STL imports binary and ASCII files with one unshared vertex per corner. Each `so
 becomes a named mesh. The facet normal is kept when it agrees with the winding, which decides the
 front side. Binary facet colors follow the VisCAM and Magics conventions.
 
-PLY imports ASCII and binary files of either byte order: polygons, triangle strips and points, with
-normals, colors and texture coordinates. Faces can carry their own colors, texture coordinates and
-texture number, and `comment TextureFile` names an image next to the model. Vertices with a position
-that is not finite are left out. A Gaussian splat file shows the colored centres of its splats.
+PLY imports ASCII and binary files of either byte order: polygons, triangle strips, range scans and
+points, with normals, colors and texture coordinates. Faces can carry their own colors, texture
+coordinates and texture or material number, and `comment TextureFile` names an image next to the
+model. A `range_grid` becomes a surface, open where the depth jumps. Vertices with a position that
+is not finite are left out. A Gaussian splat file shows the colored centres of its splats.
 
 OBJ imports each object as a named mesh, or each group when the file names no object. Smoothing
 groups give the normals the file does not have. A file without faces shows its vertices. Prism
@@ -106,15 +108,21 @@ and source channel (`-imfchan`: `r`, `g`, `b`, `m` for alpha, or `l` for luminan
 
 3MF imports the build of a package: objects, nested components that share their meshes, and the
 parts of the production extension. Each facet keeps its own normal. Base materials, color groups,
-composite materials, textures and multiproperties of the materials extension are read; its
-metallic, specular and translucent display properties are not. Objects of type `other` are
-hidden. A package that requires another extension, such as beam lattices, is refused; an optional
-one is skipped and listed in [[Prism.Scene.ignoredExtensions]].
+composite materials, textures and multiproperties of the materials extension are read, with their
+metallic, specular and translucent display properties. Beam lattices are drawn as closed cones
+with their caps and balls, or as their representation mesh; their clipping mesh is not applied,
+and is listed in [[Prism.Scene.ignoredExtensions]]. Objects of type `other` are hidden. A package
+that requires another extension is refused; an optional one is skipped and listed there too.
 
-FBX imports binary and ASCII files of versions 7.0 to 7.7: the model hierarchy with its pivots,
-polygon meshes, Lambert, Phong and common physically based materials, embedded or neighboring
-textures, skins, blend shapes, animation stacks, cameras and lights. NURBS and patches are not
-read.
+FBX imports binary files of either byte order and ASCII files, of versions 6.0 to 7.7: the model
+hierarchy with its pivots, polygon meshes with their smoothing groups and tangents, Lambert, Phong
+and common physically based materials, embedded or neighboring textures, skins, blend shapes with
+their shapes in between, animation stacks with their layers and repeated curves, cameras and
+lights. Of the levels of detail of a group, those the file shows stay visible, or the first one.
+NURBS surfaces, patches and area lights are not read.
+
+A scene draws triangles only. The point and line primitives of glTF, OBJ and FBX files are left out and
+counted in [[Prism.Scene.skippedPrimitives]].
 
 ## Show the settings of a view
 
@@ -131,7 +139,9 @@ grid.addStruct(options, "Renderer")
 
 ## Animate a scene
 
-glTF and FBX animations, skins and morph targets import with the scene. [[Prism.View.setAnimation]] poses
+glTF and FBX animations, skins and morph targets import with the scene. A clip also animates the
+visibility of nodes and the properties of materials, lights and cameras that
+[[Prism.AnimationPath]] lists. [[Prism.View.setAnimation]] poses
 the scene of a view with [[Prism.AnimationPlayer]]s, advanced by their owner:
 
 ```swag

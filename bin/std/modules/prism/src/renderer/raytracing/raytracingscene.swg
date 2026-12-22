@@ -116,7 +116,10 @@ impl ProxyBuildPace
 
     mtd observe(sample: ProxyBuildSample)
     {
-        if sample.elapsedNs <= 0 or not sample.count or not sample.triangles or (.gpuTimed and not sample.gpuTimed)
+        if sample.elapsedNs <= 0 or
+           not sample.count or
+           not sample.triangles or
+           (.gpuTimed and not sample.gpuTimed)
         {
             return
         }
@@ -291,7 +294,7 @@ impl RayTracingScene
                 continue
             }
 
-            let testsHit = primitive.material < scene.materials.count and (scene.materials[primitive.material].flags & RayScene.RayCandidateFlags) != 0
+            let testsHit = scene.testsHits(primitive.material)
             let geometries: [1] AccelerationGeometry = [{vertexBuffer: .positions,
                                                          vertexCount: cast(u32, scene.vertices.count),
                                                          indexBuffer: .indices,
@@ -361,7 +364,7 @@ impl RayTracingScene
             inputs.indices   = try device.createBuffer({size: indices.count, usage: .AccelerationInput}, indices.toSlice())
         }
 
-        let testsHit = record.material < scene.materials.count and (scene.materials[record.material].flags & RayScene.RayCandidateFlags) != 0
+        let testsHit = scene.testsHits(record.material)
         let geometries: [1] AccelerationGeometry = [{vertexBuffer: inputs.positions,
                                                      vertexCount: span.vertexCount,
                                                      indexBuffer: inputs.indices,
@@ -539,7 +542,7 @@ impl RayTracingScene
         var handles: Array!{AccelerationStructureHandle}
         .proxyBuilding.clear()
         defer #fail .proxyBuilding.clear()
-        var sample = ProxyBuildSample{budgetNs: budget.gpuNs}
+        var sample   = ProxyBuildSample{budgetNs: budget.gpuNs}
         var consumed = 0_u64
         for build in .proxyBuilds
         {
@@ -560,7 +563,7 @@ impl RayTracingScene
 
             consumed         += 1
             sample.count     += 1
-            sample.triangles  = triangles
+            sample.triangles = triangles
             handles.add(build.bottom)
             .proxyBuilding.add(build)
         }
@@ -569,7 +572,7 @@ impl RayTracingScene
         {
             sample.admissionNs = .proxyPace.admissionNs(sample.budgetNs)
             sample.predictedNs = .proxyPace.estimateNs(sample.count, sample.triangles)
-            .proxyRecording = try vulkan.recordProxyBuilds(handles.toSlice(), sample, profile)
+            .proxyRecording    = try vulkan.recordProxyBuilds(handles.toSlice(), sample, profile)
         }
 
         .proxyBuilds.removeAtOrdered(0, consumed)
@@ -661,6 +664,7 @@ impl RayTracingScene
             instance.transform       = placement.transform
             instance.customIndexMask = cast(u32, index) | (mask << 24)
             instance.structure       = device.accelerationStructureAddress(bottom.isValid() ? bottom : anyBottom)
+
             // Inline queries have no hit groups. Carry the material flags in
             // the 24-bit record offset so alpha candidates need no dependent
             // instance, primitive and material reads to classify the hit.

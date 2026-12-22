@@ -495,7 +495,9 @@ func scopedAlignmentWave(path: string, delay: u32)
     let explorer   = unwrap folderView.explorer
     completeExplorer(ref host, explorer)
     Swag.require(explorer.selected < explorer.entries.count and Path.equals(explorer.entries[explorer.selected].path, first))
-    Swag.require(workspace.activeDocument() == folderView and reader.currentFile.isEmpty() and not reader.hasFileRequest())
+    Swag.require(workspace.activeDocument() == folderView and
+                 reader.currentFile.isEmpty() and
+                 not reader.hasFileRequest())
 }
 
 // A solo Explorer can become a grid whose content cell follows file activation.

@@ -158,8 +158,9 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
     var files     = documentFiles()
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
-    let path   = writeWavesDocument(ref files, 288, 0.025)
-    let scene  = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let path  = writeWavesDocument(ref files, 288, 0.025)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+
     // Keep both sheets on the clustered path under the perspective
     // error bound. A whole-mesh fallback has no hidden clusters to test.
     let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.15, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
@@ -272,8 +273,9 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
     var files     = documentFiles()
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
-    let path   = writeWavesDocument(ref files, 288, 0.025)
-    let scene  = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    let path  = writeWavesDocument(ref files, 288, 0.025)
+    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+
     // At this distance the projected error keeps both sheets on the clustered
     // path and the index bounds decide the hidden root without descending it.
     let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.15, sceneRadius: 2, pitch: Angle.fromDegrees(85)}
@@ -377,6 +379,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
     let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(85)}
     let away   = Matrix4x4.createTranslation({100, 0, 0})
     let cover  = Matrix4x4.createTRS({0, 0.4, 0}, Quaternion.Identity, {4, 1, 4})
+
     // Include relief at two additional scales. The perspective bounds
     // should settle some gates even when the shallow waves are ambiguous.
     let places: [6] Matrix4x4 = [Matrix4x4.createIdentity(),
@@ -386,7 +389,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
                                  Matrix4x4.createTRS({0, -0.5, 0}, Quaternion.Identity, {0.4, 4, 0.4}),
                                  Matrix4x4.createTRS({0, -0.9, 0}, Quaternion.Identity, {0.4, 16, 0.4})]
 
-    var decided, undecided, classic = 0_u64
+    var decided, undecided, classic, hidden = 0_u64
     let errors: [4] f32 = [0.25, 1, 4, 16]
     for error in errors
     {
@@ -412,7 +415,10 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), Format.toString("%: hiding gated groups changes the pixels", label))
         Swag.require(kept.classic == unoccluded.classic, Format.toString("%: the gates choose otherwise", label))
         Swag.require(kept.decided + kept.undecided >= kept.hidden and kept.descended >= kept.undecided, label)
-        Swag.require(kept.visited < unoccluded.visited, Format.toString("%: hiding gated groups visits as many", label))
+
+        // An error that leaves no group to hide visits what the plain cut does.
+        Swag.require(kept.hidden ? kept.visited < unoccluded.visited : kept.visited == unoccluded.visited, Format.toString("%: hiding gated groups visits as many", label))
+        hidden    += kept.hidden != 0 ? 1 : 0
         decided   += kept.decided
         undecided += kept.undecided
         classic   += kept.classic
@@ -441,5 +447,5 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
                        uncovered.second)
     }
 
-    Swag.require(decided > 0 and undecided > 0 and classic > 0, "the waves cover neither both choices nor both ways of deciding")
+    Swag.require(hidden > 1 and decided > 0 and undecided > 0 and classic > 0, "the waves cover neither both choices nor both ways of deciding")
 }

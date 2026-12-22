@@ -25,12 +25,6 @@ internal const Poly1305TilesPerGroup   = 32_u64
 private const IfmaOctetBlockThreshold  = 4096
 
 #[Swag.Inline]
-private func load32Le(data: [*] const u8)->u64
-{
-    return Math.littleEndianToNative(cast([*] const u32, data)[0])
-}
-
-#[Swag.Inline]
 private func poly1305LimbProduct!{T}(left, right: T)->T
 {
     #static if T == u64
@@ -106,7 +100,7 @@ private func poly1305MultiplyReduced(left, right: [5] u64)->[5] u64
     poly1305Multiply(left, right, scratch.scaled, ref scratch.products)
     var result: #returntype
     poly1305Carry(ref result, ref scratch.products)
-    secureClear(Swag.makeSlice(ref scratch, 1))
+    secureClear(ref scratch)
     return result
 }
 
@@ -472,7 +466,7 @@ private func computeSmallPoly1305(key: [*] const u8, data: [..] const u8)->Poly1
         reduced: [3] u64
         pad:     [2] u64
     }
-    defer secureClear(Swag.makeSlice(ref scratch, 1))
+    defer secureClear(ref scratch)
     with scratch
     {
         let keyWords = cast([*] const u64, key)
@@ -553,15 +547,14 @@ public impl Poly1305
         if .initialized
         {
             .clear()
-
-            // The first half of the key is clamped: the masks are what keep every
-            // partial product inside the range the limb arithmetic below assumes.
         }
 
-        let t0 = load32Le(key.buffer)
-        let t1 = load32Le(key.buffer + 4)
-        let t2 = load32Le(key.buffer + 8)
-        let t3 = load32Le(key.buffer + 12)
+        // The first half of the key is clamped: the masks are what keep every
+        // partial product inside the range the limb arithmetic below assumes.
+        let t0 = cast(u64, Math.readLittleEndian!{u32}(key.buffer))
+        let t1 = cast(u64, Math.readLittleEndian!{u32}(key.buffer + 4))
+        let t2 = cast(u64, Math.readLittleEndian!{u32}(key.buffer + 8))
+        let t3 = cast(u64, Math.readLittleEndian!{u32}(key.buffer + 12))
         .r[0] = t0 & 0x3FF_FFFF
         .r[1] = ((t0 >> 26) | (t1 << 6)) & 0x3FF_FF03
         .r[2] = ((t1 >> 20) | (t2 << 12)) & 0x3FF_C0FF
@@ -571,7 +564,7 @@ public impl Poly1305
         // The second half is added once, at finalization.
         for i in 4
         {
-            .pad[i] = load32Le(key.buffer + Poly1305BlockSize + i * 4)
+            .pad[i] = Math.readLittleEndian!{u32}(key.buffer + Poly1305BlockSize + i * 4)
         }
 
         .initialized = true
@@ -693,7 +686,7 @@ public impl Poly1305
     mtd clear()
     {
         // Every field is zero-initialized and the state contains no owned resources.
-        secureClear(Swag.makeSlice(me, 1))
+        secureClear(me)
     }
 
     // Clears keyed state when this value leaves scope.
@@ -733,7 +726,7 @@ public impl Poly1305
         }
 
         .accumulator = poly64ToLimbs(state.accumulator)
-        secureClear(Swag.makeSlice(ref state, 1))
+        secureClear(ref state)
     }
 
     // The implicit high bit belongs to each full block. Finalization supplies a
@@ -782,7 +775,7 @@ public impl Poly1305
             me.accumulator = .h
         }
 
-        secureClear(Swag.makeSlice(ref scratch, 1))
+        secureClear(ref scratch)
     }
 
     private mtd absorbQuads(blocks: [*] const u8, count: u64)
@@ -834,7 +827,7 @@ public impl Poly1305
             me.accumulator = .h
         }
 
-        secureClear(Swag.makeSlice(ref scratch, 1))
+        secureClear(ref scratch)
     }
 
     private mtd absorbIfmaPairs(blocks: [*] const u8, count: u64)
@@ -888,7 +881,7 @@ public impl Poly1305
             me.accumulator = poly44ToLimbs(.result)
         }
 
-        secureClear(Swag.makeSlice(ref scratch, 1))
+        secureClear(ref scratch)
     }
 
     private mtd absorbIfmaQuads(blocks: [*] const u8, count: u64)
@@ -903,7 +896,7 @@ public impl Poly1305
             keyWords, initial, low, high, reduced: [3] u64
         }
 
-        defer secureClear(Swag.makeSlice(ref scratch, 1))
+        defer secureClear(ref scratch)
         with scratch
         {
             .keyWords = poly44FromLimbs(me.r)
@@ -971,7 +964,7 @@ public impl Poly1305
             initial, firstLow, firstHigh, secondLow, secondHigh, low, high, reduced: [3] u64
         }
 
-        defer secureClear(Swag.makeSlice(ref scratch, 1))
+        defer secureClear(ref scratch)
         with scratch
         {
             .powers[1] = me.r

@@ -651,17 +651,10 @@ namespace
         return nameNode.is(AstNodeId::Identifier) && sema.tokenString(nameNode.codeRef()) == ownerStruct.name(sema.ctx());
     }
 
-    Result structHasSelfEqualityOverload(Sema& sema, bool& outResult, const SymbolStruct& ownerStruct)
+    bool declaresSelfEquality(Sema& sema, const SymbolStruct& declaringStruct, const SymbolStruct& ownerStruct)
     {
-        outResult = false;
-        if (ownerStruct.attributes().generatedOperators.has(GeneratedOperatorFlagsE::OpEquals))
-        {
-            outResult = true;
-            return Result::Continue;
-        }
-
         const IdentifierRef idRef = specOpIdFromKind(sema, SpecOpKind::OpEquals);
-        for (const SymbolImpl* impl : ownerStruct.impls())
+        for (const SymbolImpl* impl : declaringStruct.impls())
         {
             if (!impl)
                 continue;
@@ -676,13 +669,27 @@ namespace
                                              function->parameters()[1]->typeRef().isValid() &&
                                              SemaSpecOp::isOwnerStructType(sema.ctx(), ownerStruct, function->parameters()[1]->typeRef());
                 if (typedSelfTarget || declaredEqualityTargetsOwner(sema, *function, ownerStruct))
-                {
-                    outResult = true;
-                    return Result::Continue;
-                }
+                    return true;
             }
         }
 
+        return false;
+    }
+
+    Result structHasSelfEqualityOverload(Sema& sema, bool& outResult, const SymbolStruct& ownerStruct)
+    {
+        outResult = false;
+        if (ownerStruct.attributes().generatedOperators.has(GeneratedOperatorFlagsE::OpEquals))
+        {
+            outResult = true;
+            return Result::Continue;
+        }
+
+        // An instance receives its impl blocks after its fields are complete, and equality is
+        // decided in between: until then, only the generic declaration shows the overload.
+        const SymbolStruct* genericRoot = ownerStruct.isGenericInstance() ? ownerStruct.genericRootSym() : nullptr;
+        outResult                       = declaresSelfEquality(sema, ownerStruct, ownerStruct) ||
+                    (genericRoot && declaresSelfEquality(sema, *genericRoot, ownerStruct));
         return Result::Continue;
     }
 

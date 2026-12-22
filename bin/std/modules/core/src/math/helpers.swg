@@ -93,3 +93,25 @@ func nativeToLittleEndian!{T}(x: T)->T
         return x
     }
 }
+
+// Reads the big-endian integer of type `T` stored at `source`, which needs no alignment.
+#[ConstExpr, Inline]
+func readBigEndian!{T}(source: [*] const u8)->T => bigEndianToNative(cast([*] const T, source)[0])
+
+// Reads the little-endian integer of type `T` stored at `source`, which needs no alignment.
+#[ConstExpr, Inline]
+func readLittleEndian!{T}(source: [*] const u8)->T => littleEndianToNative(cast([*] const T, source)[0])
+
+// Stores `value` at `target` as a big-endian integer. `target` needs no alignment.
+#[ConstExpr, Inline]
+func writeBigEndian!{T}(target: [*] u8, value: T)
+{
+    cast([*] T, target)[0] = nativeToBigEndian(value)
+}
+
+// Stores `value` at `target` as a little-endian integer. `target` needs no alignment.
+#[ConstExpr, Inline]
+func writeLittleEndian!{T}(target: [*] u8, value: T)
+{
+    cast([*] T, target)[0] = nativeToLittleEndian(value)
+}

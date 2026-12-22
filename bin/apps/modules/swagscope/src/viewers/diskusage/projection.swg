@@ -3,8 +3,8 @@
 
 using Core
 
-const MapEntryLimit    = 2048_u64
-const RowLimit        = 80_000_u64
+const MapEntryLimit = 2048_u64
+const RowLimit      = 80_000_u64
 
 enum ResultMode
 {
@@ -22,17 +22,17 @@ enum TypeSortColumn
 
 struct Query
 {
-    text:          String
-    typeFilter:    String
-    hasTypeFilter: bool
-    visibleRoot:   u32
-    selected:      u32  = NoEntry
-    reveal:        bool
-    sortColumn:    u32  = 1
-    descending:    bool = true
-    allocated:     bool
-    mode:          ResultMode
-    typeSort:      TypeSortColumn = .Size
+    text:           String
+    typeFilter:     String
+    hasTypeFilter:  bool
+    visibleRoot:    u32
+    selected:       u32  = NoEntry
+    reveal:         bool
+    sortColumn:     u32  = 1
+    descending:     bool = true
+    allocated:      bool
+    mode:           ResultMode
+    typeSort:       TypeSortColumn = .Size
     typeDescending: bool = true
 }
 
@@ -66,10 +66,11 @@ struct DisplayEntry
 
 struct Row
 {
-    entry:    DisplayEntry
-    depth:    u16
-    expanded: bool
-    group:    u32
+    entry:      DisplayEntry
+    depth:      u16
+    expanded:   bool
+    expandable: bool     // Whether the row is a folder that holds something to show.
+    group:      u32
 }
 
 struct FileType
@@ -101,13 +102,13 @@ struct UsageBreakdown
 
 struct BreakdownCache
 {
-    root:       u32 = NoEntry
-    entryCount: u64
-    failures:   u64
-    allocated:  bool
-    typeSort:   TypeSortColumn
+    root:           u32 = NoEntry
+    entryCount:     u64
+    failures:       u64
+    allocated:      bool
+    typeSort:       TypeSortColumn
     typeDescending: bool
-    breakdown:  UsageBreakdown
+    breakdown:      UsageBreakdown
 }
 
 struct Projection
@@ -212,8 +213,8 @@ impl ProjectionBuilder
                      cache.typeDescending == .query.typeDescending
         let filteredTree = .query.mode == .Tree and .query.hasFilter()
         let rootChildren = ref .model.entries[0].children
-        let wholeModel = root == 0 or (rootChildren.count == 1 and rootChildren[0] == root)
-        let useTotals = not cached and .model.tracksTypes and wholeModel
+        let wholeModel   = root == 0 or (rootChildren.count == 1 and rootChildren[0] == root)
+        let useTotals    = not cached and .model.tracksTypes and wholeModel
         if useTotals
         {
             for extension, totals in .model.fileTypes
@@ -222,6 +223,7 @@ impl ProjectionBuilder
                 .result.types.add(totals)
             }
         }
+
         let gatherTypes = not cached and not useTotals
         if gatherTypes or filteredTree
         {
@@ -263,6 +265,7 @@ impl ProjectionBuilder
             {
                 .appendRow(id, 0)
             }
+
             .result.omittedRows = largest.matches - .result.rows.count
         }
         else
@@ -349,6 +352,7 @@ impl ProjectionBuilder
         {
             sorted = deref children
         }
+
         let builder = me
         sorted.sort(func|builder|(first, second)->s32 => builder.compare(first, second))
         return sorted
@@ -428,12 +432,13 @@ impl ProjectionBuilder
         .result.rows.add({entry: displayEntry(id, ref .model.entries[id]),
                           depth: depth,
                           expanded: expanded,
+                          expandable: .model.entries[id].directory and not .model.entries[id].children.isEmpty(),
                           group: group})
     }
 
     private mtd appendTree(id: u32, depth: u16, filtered: bool)
     {
-        let entry = ref .model.entries[id]
+        let entry    = ref .model.entries[id]
         let expanded = entry.directory and
                        (filtered ? not .collapsedMatches.contains(id) : .expanded.contains(id))
         .appendRow(id, depth, expanded: expanded)
@@ -470,8 +475,8 @@ impl ProjectionBuilder
 
     private mtd finishFileTypes()
     {
-        let allocated = .query.allocated
-        let column = .query.typeSort
+        let allocated  = .query.allocated
+        let column     = .query.typeSort
         let descending = .query.typeDescending
         .result.types.sort(func|allocated, column, descending|(first, second)->s32
         {
@@ -483,8 +488,8 @@ impl ProjectionBuilder
 
             let left  = allocated ? first.allocated : first.bytes
             let right = allocated ? second.allocated : second.bytes
-            let a = column == .Files ? first.files : left
-            let b = column == .Files ? second.files : right
+            let a     = column == .Files ? first.files : left
+            let b     = column == .Files ? second.files : right
             return a == b ? name : ((a > b) == descending ? -1 : 1)
         })
 

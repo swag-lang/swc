@@ -554,14 +554,6 @@ internal struct Encoder {}
 
 impl Encoder
 {
-    func writeU32(destination: [*] u8, value: u32)
-    {
-        destination[0] = cast(u8, (value & 0xFF))
-        destination[1] = cast(u8, ((value >> 8) & 0xFF))
-        destination[2] = cast(u8, ((value >> 16) & 0xFF))
-        destination[3] = cast(u8, (value >> 24))
-    }
-
     func writeU24(destination: [*] u8, value: u32)
     {
         destination[0] = cast(u8, value & 0xFF)
@@ -617,11 +609,11 @@ impl Encoder
     {
         let bytes = unwrap encoded.toSlice()
         Swag.assert(bytes.count >= 20 and
-                    readU32(bytes.buffer) == WEBP_FOURCC_RIFF and
-                    readU32(bytes.buffer + 8) == WEBP_FOURCC_WEBP)
+                    Math.readLittleEndian!{u32}(bytes.buffer) == WEBP_FOURCC_RIFF and
+                    Math.readLittleEndian!{u32}(bytes.buffer + 8) == WEBP_FOURCC_WEBP)
 
-        let hasVp8x        = readU32(bytes.buffer + 12) == WEBP_FOURCC_VP8X
-        let firstChunkSize = hasVp8x ? riffChunkSize(readU32(bytes.buffer + 16)) : 0_u64
+        let hasVp8x        = Math.readLittleEndian!{u32}(bytes.buffer + 12) == WEBP_FOURCC_VP8X
+        let firstChunkSize = hasVp8x ? riffChunkSize(Math.readLittleEndian!{u32}(bytes.buffer + 16)) : 0_u64
         if firstChunkSize > bytes.count - 12
         {
             fail InvalidFormatError{"WebP encoder produced a truncated extended header"}
@@ -669,7 +661,7 @@ impl Encoder
         else
         {
             var flags = featureFlags
-            if readU32(bytes.buffer + 12) == WEBP_FOURCC_VP8L and
+            if Math.readLittleEndian!{u32}(bytes.buffer + 12) == WEBP_FOURCC_VP8L and
                bytes.count > 24 and
                (bytes[24] & WEBP_FEATURE_ALPHA) != 0
             {
@@ -711,16 +703,16 @@ impl Encoder
 
         // Write one bucket so encodeToBytes can transfer its storage.
         let destination = result.reserveInPlace(12 + chunkBytes)
-        writeU32(destination, WEBP_FOURCC_RIFF)
-        writeU32(destination + 4, cast(u32, (4 + chunkBytes)))
-        writeU32(destination + 8, WEBP_FOURCC_WEBP)
+        Math.writeLittleEndian!{u32}(destination, WEBP_FOURCC_RIFF)
+        Math.writeLittleEndian!{u32}(destination + 4, cast(u32, (4 + chunkBytes)))
+        Math.writeLittleEndian!{u32}(destination + 8, WEBP_FOURCC_WEBP)
         return destination + 12
     }
 
     func writeRiffChunkHeader(destination: [*] u8, chunk: u32, payloadSize: u64)->[*] u8
     {
-        writeU32(destination, chunk)
-        writeU32(destination + 4, cast(u32, payloadSize))
+        Math.writeLittleEndian!{u32}(destination, chunk)
+        Math.writeLittleEndian!{u32}(destination + 4, cast(u32, payloadSize))
         if payloadSize & 1
         {
             destination[8 + payloadSize] = 0
@@ -989,9 +981,8 @@ impl Encoder
         var partitions = 1_u32
         if count >= 6_000_000
         {
-            let allocator = Swag.getContext().allocator
-            let allocatorType: typeinfo = Swag.Allocator
-            if allocator and Swag.kindOf(allocator) == allocatorType
+            let allocator = Memory.workerAllocator()
+            if allocator
             {
                 partitions = Math.min(4_u32, Swag.workerCount())
             }
@@ -2120,11 +2111,9 @@ impl Encoder
         let estimated  = Math.min(cast(u64, MaxPartitions), pixels.count / PixelsPerPartition)
         let canSplit   = estimated >= 3 and pixels.count <= ScratchLimit / (2 * MaxLiteralBytes)
         let partitions = canSplit ? Math.min(estimated, cast(u64, Swag.workerCount())) : 1
-        let allocator  = Swag.getContext().allocator
-        let allocatorType: typeinfo = Swag.Allocator
+        let allocator  = Memory.workerAllocator()
         if partitions < 3 or
            not allocator or
-           Swag.kindOf(allocator) != allocatorType or
            not preferParallelPayload!{Alpha, Gray, Pixel, NarrowChroma}(pixels, alphaCodes)
         {
             writePixels!{true, false, Pixel, Alpha, Gray, NarrowChroma}(writer, pixels, channels, predictedAlphaCodes: alphaCodes)

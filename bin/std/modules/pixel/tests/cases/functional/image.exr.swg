@@ -387,7 +387,9 @@ func exrUnalignedFloatFixture(names: [..] const string, width = 1_u32)->ConcatBu
                              0, 0x3F00_0000, 0xC000_0000, 0x3F80_0000, 0, 0x3F00_0000, 0xC000_0000, 0x3F80_0000]
     const Channels: [2] Exr.Channel = [{name: "Y", pixelType: 1}, {name: "Z", pixelType: 2}]
     var scratch: Exr.ScanlineScratch
-    expect Exr.decodePxr24(Packed, 96, 8, 2, Channels, ref scratch)
+    var planes:  Array!{Exr.ChunkPlane}
+    Swag.require(Exr.layoutPlanes(Channels, 8, 0, 2, true, ref planes) == 96)
+    expect Exr.decodePxr24(Packed, 96, 0, 2, planes.toSlice(), ref scratch)
     let fixture = exrZipFixture(8, Packed, rowsPerBlock: 16, compressionMode: Exr.Pxr24Compression, height: 2, withDepth: true)
     let image   = expect Image.decode("pxr24-depth.exr", nnBytes(fixture.toSlice()))
     assertImage(image, 8, 2, .GrayF16)
@@ -420,8 +422,73 @@ func exrUnalignedFloatFixture(names: [..] const string, width = 1_u32)->ConcatBu
     discard catch Image.decode("truncated-b44a.exr", nnBytes(truncated.toSlice())) into outcome
     Swag.require(outcome.value() is Errors.InvalidFormatError)
     let perceptual = exrZipFixture(5, Packed, rowsPerBlock: 32, compressionMode: Exr.B44ACompression, height: 5, pLinear: true)
-    discard catch Image.decode("perceptual-b44a.exr", nnBytes(perceptual.toSlice())) into outcome
-    Swag.require(outcome.value() is Errors.UnsupportedFormatError)
+
+    // A perceptually linear channel stores exponentials, and negative codes have no logarithm.
+    const Logarithms: [25] u16 = [0x458C, 0x458C, 0x458C, 0x458C, 0xC58C,
+                                  0x25FE, 0x28FD, 0x2AFA, 0x2C7B, 0x0000,
+                                  0x23FE, 0x27FC, 0x29FC, 0x2BF8, 0x0000,
+                                  0x1FFF, 0x25FE, 0x28FD, 0x2AFA, 0x0000,
+                                  0x0000, 0x23FE, 0x27FC, 0x29FC, 0x0000]
+    let linear = expect Image.decode("perceptual-b44a.exr", nnBytes(perceptual.toSlice()))
+    assertImage(linear, 5, 5, .GrayF16)
+    Swag.require(Memory.compare(ref Logarithms[0], linear.pixels.storage(), Logarithms.count * 2) == 0)
+}
+
+// libOpenEXR wrote these DWA images and decoded each one into a lossless ZIP image. The transform
+// works in single precision, so a sample may land on the neighboring perceptual half value.
+#test
+{
+    const Names: [4] string = ["exr-dwaa-scanlines", "exr-dwaa-luminance", "exr-dwab-tiles", "exr-dwab-mixed"]
+    for name in Names
+    {
+        let image     = expect Image.load(getTestFixturePath(Format.toString("%.exr", name)))
+        let reference = expect Image.load(getTestFixturePath(Format.toString("%-reference.exr", name)))
+        Swag.require(image.pixelFormat == reference.pixelFormat)
+        Swag.require(image.width == reference.width and image.height == reference.height)
+        for y in image.height
+        {
+            for x in image.width
+            {
+                let offset   = cast(u64, y) * cast(u64, image.rowStride) + cast(u64, x) * image.bytesPerPixel
+                let actual   = readPixelValue(image.pixels.storage() + offset, image.pixelFormat)
+                let expected = readPixelValue(reference.pixels.storage() + offset, image.pixelFormat)
+                for pair in [[actual.r, expected.r], [actual.g, expected.g], [actual.b, expected.b]]
+                {
+                    Swag.require(Math.abs(pair[0] - pair[1]) <= Math.abs(pair[1]) * 0.01 + 0.0001)
+                }
+
+                Swag.require(actual.a == expected.a)
+            }
+        }
+    }
+}
+
+// Error: a DWA chunk checks its header, channel rules and coefficient counts against the image.
+#test
+{
+    let original = expect File.readAllBytes(getTestFixturePath("exr-dwaa-luminance.exr"))
+    let scanline = 8 * ((41_u64 + 31) / 32)
+
+    // The first chunk follows the header and the offset table. Its DWA header follows eight more bytes.
+    var chunk: u64
+    for offset in original.count - 16
+    {
+        if Math.readLittleEndian!{u64}(original.storage() + offset) == offset + scanline
+        {
+            chunk = offset + scanline + 8
+            break
+        }
+    }
+
+    Swag.require(chunk != 0)
+    for field in [0_u64, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    {
+        var bytes = original
+        bytes[chunk + field * 8 + 5] = 1
+        var outcome: Swag.Error
+        discard catch Image.decode("invalid-dwa.exr", bytes.toSlice()) into outcome
+        Swag.require(outcome.value() is (field ? Errors.InvalidFormatError : Errors.UnsupportedFormatError))
+    }
 }
 
 // B44 stores full float planes verbatim while half channels reconstruct into interleaved scanlines.
@@ -432,7 +499,9 @@ func exrUnalignedFloatFixture(names: [..] const string, width = 1_u32)->ConcatBu
                                 0, 0x4040, 0, 0x4080, 0x3C00, 0x3C00]
     const Channels: [2] Exr.Channel = [{name: "G", pixelType: 2}, {name: "R", pixelType: 1}]
     var output: Array!{u8}
-    expect Exr.decodeB44(Packed, 24, 2, 2, Channels, ref output)
+    var planes: Array!{Exr.ChunkPlane}
+    Swag.require(Exr.layoutPlanes(Channels, 2, 0, 2, true, ref planes) == 24)
+    expect Exr.decodeB44(Packed, 24, planes.toSlice(), Channels, [], ref output)
     Swag.require(Memory.compare(ref Expected[0], output.storage(), Expected.count * 2) == 0)
 }
 
@@ -508,14 +577,16 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     assertImage(image, 2, 2, .RGBF16)
     Swag.require(Memory.compare(ref Samples[0], image.pixels.storage(), Samples.count * 2) == 0)
 
-    let undeclared = exrMultiviewFixture(null, Samples)
-    var outcome: Swag.Error
-    discard catch Image.decode("undeclared-layer.exr", nnBytes(undeclared.toSlice())) into outcome
-    Swag.require(outcome.value() is Errors.UnsupportedFormatError)
-
-    let malformed = exrMultiviewFixture(viewBytes[until viewBytes.count - 1], Samples)
-    discard catch Image.decode("truncated-view.exr", nnBytes(malformed.toSlice())) into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    // The other view is one more image, whether or not the header declares its name.
+    for declared in [true, false]
+    {
+        let stereo = exrMultiviewFixture(declared ? viewBytes : null, Samples)
+        let reader = expect ImageReader.decode("views.exr", nnBytes(stereo.toSlice()))
+        Swag.require(reader.info.frames.count == 2 and reader.info.representativeIndex == 0)
+        Swag.require(reader.info.frames[0].kind == .Still and reader.info.frames[0].pixelFormat == .RGBF16)
+        Swag.require(reader.info.frames[1].kind == .Layer and reader.info.frames[1].name == "Left.R")
+        Swag.require(reader.info.frames[1].pixelFormat == .GrayF32)
+    }
 }
 
 // Single-level tiled EXR assembles full and incomplete edge tiles at their exact data-window coordinates.
@@ -622,7 +693,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
         Swag.require(Memory.compare(ref Samples[0], image.pixels.storage(), Samples.count * 2) == 0)
 
         // The first chunk starts just past this part's full offset table.
-        let chunksStart = Exr.readU64(bytes.buffer + tableOffset)
+        let chunksStart = Math.readLittleEndian!{u64}(bytes.buffer + tableOffset)
         var nextHeader  = 8_u64
         var part        = expect Exr.Part.parse(bytes, ref nextHeader, false, true, {})
         Swag.require(expect part.readChunkTable(bytes.count, nextHeader) == chunksStart)
@@ -653,7 +724,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
                                0x4B00, 0x4C00, 0x4D00, 0x4E00, 0x4F00]
     var tableOffset: u64
     var duplicate = exrTiledFixture(5, 3, 3, 2, Samples, tableOffset: ref tableOffset).moveToArray()
-    let second    = Exr.readU64(duplicate.storage() + tableOffset + 8)
+    let second    = Math.readLittleEndian!{u64}(duplicate.storage() + tableOffset + 8)
     let secondHdr = cast([*] u32, duplicate.storage() + second)
     secondHdr[0] = 0
     secondHdr[1] = 0
@@ -662,7 +733,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     Swag.require(outcome.value() is Errors.InvalidFormatError)
 
     var outside = exrTiledFixture(5, 3, 3, 2, Samples, tableOffset: ref tableOffset).moveToArray()
-    let first   = Exr.readU64(outside.storage() + tableOffset)
+    let first   = Math.readLittleEndian!{u64}(outside.storage() + tableOffset)
     cast([*] u32, outside.storage() + first)[0] = 2
     discard catch Image.decode("outside-tile.exr", outside.toSlice()) into outcome
     Swag.require(outcome.value() is Errors.InvalidFormatError)
@@ -1174,14 +1245,19 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     }
 }
 
-// Error: RGB and Y channels cannot be mapped to one output image without ambiguity.
+// RGB channels make the default image, and a luminance channel beside them stays separate.
 #test
 {
-    let bytes = exrMixedRgbYFixture()
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try Image.decode("mixed-rgb-y.exr", nnBytes(bytes.toSlice())) } into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.UnsupportedFormatError)
+    let bytes  = exrMixedRgbYFixture()
+    var offset = 8_u64
+    let part   = expect Exr.Part.parse(nnBytes(bytes.toSlice()), ref offset, false, false, {})
+    Swag.require(part.groups.count == 2)
+    Swag.require(part.groups[0].kind == .Color and
+                 part.groups[0].name.count == 0 and
+                 part.groups[0].pixelFormat == .RGBF16)
+    Swag.require(part.groups[1].kind == .Gray and
+                 part.groups[1].name == "Y" and
+                 part.groups[1].pixelFormat == .GrayF16)
 }
 
 // EXR chunk samples may be unaligned; FLOAT reads must remain safe and little-endian.
@@ -1455,4 +1531,108 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     {
         Swag.require(samples[row * Width + 45] == (row & 1))
     }
+}
+
+// Workers decode the ZIP tiles of a large image into disjoint rectangles.
+#test
+{
+    const Width    = 256_u32
+    const Rows     = 16_u32
+    const Tiles    = 160_u32
+    const Payloads = 4_u32
+    var zlib:       Compress.ZLib
+    var packed:     [Payloads] Array!{u8}
+    var references: [Payloads] Image
+    var state = 0x1234_u32
+    for index in cast(u64, Payloads)
+    {
+        // Any bytes are valid predictor output. Seven random bits per byte leave room to compress.
+        var predictor: [2 * Width * Rows] u8
+        for ref byte in predictor
+        {
+            state      = cast #wrap(u32, cast(u64, state) * 1664525 + 1013904223)
+            deref byte = cast(u8, state >> 25)
+        }
+
+        packed[index] = expect zlib.compress(predictor)
+        Swag.require(packed[index].count < predictor.count)
+        let single = exrZipFixture(Width, packed[index].toSlice(), rowsPerBlock: Rows).toArray()
+        references[index] = expect Image.decode("tile.exr", single.toSlice())
+    }
+
+    // The offset table of the uncompressed fixture ends where its first tile begins.
+    const Height = Rows * Tiles / 2
+    var blank:       Array!{u16}
+    var tableOffset: u64
+    blank.resize(cast(u64, 2 * Width * Height))
+    let layout = exrTiledFixture(2 * Width, Height, Width, Rows, blank.toSlice(), tableOffset: ref tableOffset)
+    var bytes  = layout.toArray()
+    bytes.resize(tableOffset)
+    const Marker = "compression"
+    for index in tableOffset - Marker.count
+    {
+        if Memory.compare(bytes.storage() + index, Marker.buffer, Marker.count) == 0
+        {
+            bytes[index + 28] = 3     // ZIP follows the attribute's name, type and size.
+            break
+        }
+    }
+
+    var file: ConcatBuffer
+    file.addBytes(bytes.toSlice())
+    var position = tableOffset + cast(u64, Tiles) * 8
+    for tile in Tiles
+    {
+        exrAddU64(ref file, position)
+        position += 20 + packed[tile * 5 / 3 % Payloads].count
+    }
+
+    for tile in Tiles
+    {
+        let payload = packed[tile * 5 / 3 % Payloads].toSlice()
+        for value in [tile % 2, tile / 2, 0, 0, cast(u32, payload.count)]
+        {
+            exrAddU32(ref file, value)
+        }
+
+        file.addBytes(payload)
+    }
+
+    var encoded = file.toArray()
+    Swag.require(encoded.count >= Exr.ParallelZipBytes)
+    let image  = expect Image.decode("tiles.exr", encoded.toSlice())
+    let reader = expect Exr.ChannelReader.decode(encoded.toSlice())
+    const Luminance: [1] string = ["Y"]
+    let samples = expect reader.read(0, Luminance)
+    assertImage(image, 2 * cast(s32, Width), cast(s32, Height), .GrayF16)
+    const TileRowBytes = cast(u64, 2 * Width)
+    for tile in Tiles
+    {
+        let reference = references[tile * 5 / 3 % Payloads].pixels.storage()
+        for row in cast(u64, Rows)
+        {
+            // Images start with the bottom row, channel samples with the top row.
+            let expected = reference + (Rows - 1 - row) * TileRowBytes
+            let y        = cast(u64, tile / 2 * Rows) + row
+            let left     = cast(u64, tile % 2) * TileRowBytes
+            Swag.require(Memory.compare(image.pixels.storage() + (Height - 1 - y) * 2 * TileRowBytes + left, expected, TileRowBytes) == 0)
+
+            // The channel reader keeps the NaN payloads that images replace.
+            let halves = samples[0].halves()
+            for x in cast(u64, Width)
+            {
+                let stored = halves[(y * 2 * TileRowBytes + left) / 2 + x]
+                Swag.require(Exr.canonicalHalf(stored) == (cast([*] const u16, expected))[x])
+            }
+        }
+    }
+
+    // A damaged stream fails whichever worker meets it.
+    encoded[encoded.count - 100] ^= 0x55
+    var outcome: Swag.Error
+    discard catch Image.decode("damaged.exr", encoded.toSlice()) into outcome
+    Swag.require(outcome.value() != null)
+    let damaged = expect Exr.ChannelReader.decode(encoded.toSlice())
+    discard catch damaged.read(0, Luminance) into outcome
+    Swag.require(outcome.value() != null)
 }

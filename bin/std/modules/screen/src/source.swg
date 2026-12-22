@@ -661,7 +661,7 @@ impl Source
         {
             for source in .sources
             {
-                try (deref source).reopen()
+                try source.reopen()
             }
         }
 

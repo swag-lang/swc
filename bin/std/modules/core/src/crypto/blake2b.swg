@@ -295,11 +295,10 @@ public impl Blake2b
         if destination.count != .digestSize
         {
             fail Errors.BadParameterError{"BLAKE2b needs a destination of the declared digest length"}
-
-            // A sequence ending on a block boundary leaves the buffer full: the final compression
-            // takes it as it is, and there is no element at `bufferCount` to address.
         }
 
+        // A sequence ending on a block boundary leaves the buffer full: the final compression
+        // takes it as it is, and there is no element at `bufferCount` to address.
         Swag.memset(.buffer.buffer + .bufferCount, 0, Blake2bBlockSize - .bufferCount)
         .compress(.buffer.buffer, .bufferCount, true)
         .writeDigest(destination)
@@ -336,7 +335,7 @@ public impl Blake2b
         }
 
         // Every field is zero-initialized and the state contains no owned resources.
-        Crypto.secureClear(Swag.makeSlice(me, 1))
+        Crypto.secureClear(me)
     }
 
     // Clears state when this value leaves scope.

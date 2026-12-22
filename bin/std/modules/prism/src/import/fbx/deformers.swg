@@ -4,6 +4,7 @@ using Core, Core.Math
 
 private const MaxInfluenceSets = 4_u32     // Sets of four joints the renderer blends.
 private const MaxInfluences    = 64 * 1024 * 1024_u64
+private const MaxFullWeights   = 16 * 1024 * 1024_u64
 
 // One joint moving one control point.
 private struct Influence
@@ -29,11 +30,18 @@ struct PointWeights
     sets:       u32     // Sets of four needed by the most influenced point.
 }
 
-// One morph target of a geometry.
+// One morph target of a geometry. A channel with shapes in between gives one target per shape: its
+// percentage blends the two shapes around it, or continues the last blend beyond them.
 struct ShapeTarget
 {
-    channel: u32     // `BlendShapeChannel` object holding the weight.
-    shape:   u32     // `Shape` geometry holding the offsets.
+    channel:  u32      // `BlendShapeChannel` object holding the percentage.
+    shape:    u32      // `Shape` geometry holding the offsets.
+    full:     f64      // Percentage at which the shape shows alone.
+    lower:    f64      // Where the neighbor below shows alone, or `full` without one.
+    upper:    f64      // Where the neighbor above shows alone, or `full` without one.
+    start:    f64      // The shape shows only above this percentage,
+    stop:     f64      // and below this one.
+    isScaled: bool     // Whether the channel scales the offset of each vertex, as Blender writes it.
 }
 
 impl PointWeights
@@ -76,7 +84,7 @@ impl PointWeights
                 result.clusters.add({bone, try readMatrix(graph, cluster.object)})
                 for point, index in points
                 {
-                    if cast(u64, point) >= pointCount
+                    if cast #bit (u64, point) >= pointCount
                     {
                         fail invalidError("FBX cluster % refers to vertex % of %", graph.idOf(cluster.object), point, pointCount)
                     }
@@ -208,36 +216,93 @@ impl PointWeights
 
 impl ShapeTarget
 {
-    // Lists the blend shape channels of geometry `object`, one target each. A channel with shapes
-    // in between keeps the last one, reached at full weight.
-    func readAll(graph: *const ObjectGraph, object: u32)->Array!{ShapeTarget}
+    // Lists the shapes of every blend shape channel of geometry `object`.
+    func readAll(graph: *const ObjectGraph, object: u32)->Array!{ShapeTarget} fail
     {
         var result: #returntype
         for blend in graph.childrenOf(object) where graph.objects[blend.object].kind == .Deformer and graph.classOf(blend.object) == "BlendShape"
         {
             for channel in graph.childrenOf(blend.object) where graph.classOf(channel.object) == "BlendShapeChannel"
             {
-                var shape = Missing
-                for link in graph.childrenOf(channel.object) where graph.objects[link.object].kind == .Geometry
-                {
-                    shape = link.object
-                }
-
-                if shape != Missing
-                {
-                    result.add({channel.object, shape})
-                }
+                try readChannel(graph, channel.object, ref result)
             }
         }
 
         return result
     }
 
-    // Returns the weight of channel object `channel` at rest, one for the full shape.
-    func restWeight(graph: *const ObjectGraph, channel: u32)->f32
+    // Adds the shapes of `channel` to `result`, by increasing percentage.
+    private func readChannel(graph: *const ObjectGraph, channel: u32, result: *Array!{ShapeTarget}) fail
     {
+        let stated = try graph.document.reals(graph.member(channel, "FullWeights"), MaxFullWeights)
+        var shapes: Array!{ShapeTarget}
+        for link in graph.childrenOf(channel) where graph.objects[link.object].kind == .Geometry
+        {
+            shapes.add({channel: channel, shape: link.object, full: 100})
+        }
+
+        // Blender keeps no shape in between and writes one number per vertex instead.
+        for ref shape, index in shapes
+        {
+            if stated.count == shapes.count and stated[index] != 0
+            {
+                shape.full = stated[index]
+            }
+
+            shape.isScaled = shapes.count == 1 and stated.count > 1
+        }
+
+        // The mesh without any shape stands at zero, among them.
+        shapes.add({channel: channel, shape: Missing})
+        shapes.sort(func(x, y: ShapeTarget)->s32 => x.full != y.full ? x.full <=> y.full : x.shape <=> y.shape)
+
+        // Of shapes that share a percentage, the last one of the file shows.
+        var count = 0_u64
+        for shape, index in shapes
+        {
+            if index and shape.full == shapes[count - 1].full
+            {
+                count -= 1
+            }
+
+            shapes[count] = shape
+            count         += 1
+        }
+
+        shapes.resize(count)
+        for ref shape, index in shapes where shape.shape != Missing
+        {
+            shape.lower = index ? shapes[index - 1].full : shape.full
+            shape.upper = index + 1 < count ? shapes[index + 1].full : shape.full
+            shape.start = index > 1 ? shape.lower : Swag.F64.NegInf
+            shape.stop  = index + 2 < count ? shape.upper : Swag.F64.Inf
+            result.add(shape)
+        }
+    }
+
+    // Returns the percentage of channel object `channel` at rest.
+    func restPercent(graph: *const ObjectGraph, channel: u32)->f64
+    {
+        let source = graph.objects[channel].percent
+        if source != Missing
+        {
+            return graph.document.real(source, graph.document.propertyValue())
+        }
+
         let stated = graph.document.real(graph.member(channel, "DeformPercent"))
-        return cast(f32, graph.realProperty(channel, "DeformPercent", stated) / 100)
+        return graph.realProperty(channel, "DeformPercent", stated)
+    }
+
+    // Returns the weight of this target when its channel stands at `percent`.
+    mtd const weightAt(percent: f64)->f32
+    {
+        if percent <= .start or percent >= .stop
+        {
+            return 0
+        }
+
+        let isFalling = .upper > .full and (percent >= .full or .lower == .full)
+        return cast(f32, isFalling ? (.upper - percent) / (.upper - .full) : (percent - .lower) / (.full - .lower))
     }
 }
 
@@ -250,16 +315,31 @@ impl ShapeTarget
         let document   = graph.document
         let pointCount = slots.count
         let points     = try document.integers(graph.member(.shape, "Indexes"), pointCount)
-        let offsets    = try document.reals(graph.member(.shape, "Vertices"), pointCount * 3)
-        let normals    = try document.reals(graph.member(.shape, "Normals"), pointCount * 3)
+        var offsets    = try document.reals(graph.member(.shape, "Vertices"), pointCount * 3)
+        var normals    = try document.reals(graph.member(.shape, "Normals"), pointCount * 3)
         if offsets.count != points.count * 3
         {
             fail invalidError("FBX shape % has % coordinates for % vertices", graph.idOf(.shape), offsets.count, points.count)
         }
 
+        if .isScaled
+        {
+            // One percentage per offset, in the order of the shape.
+            let scales = try document.reals(graph.member(.channel, "FullWeights"), MaxFullWeights)
+            for ref offset, index in offsets where index / 3 < scales.count
+            {
+                deref offset *= scales[index / 3] / 100
+            }
+
+            for ref normal, index in normals where index / 3 < scales.count
+            {
+                deref normal *= scales[index / 3] / 100
+            }
+        }
+
         for point, index in points
         {
-            if cast(u64, point) >= pointCount
+            if cast #bit (u64, point) >= pointCount
             {
                 fail invalidError("FBX shape % refers to vertex % of %", graph.idOf(.shape), point, pointCount)
             }

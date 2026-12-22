@@ -632,7 +632,9 @@ private impl Overlay
                 let hidden = base + cast(u32, DepthPipeline.Hidden)
                 let xray   = source.groups[base + cast(u32, DepthMode.Xray)].count != 0
                 needed[tested] = needed[tested] or xray or source.groups[base + cast(u32, DepthMode.Test)].count != 0
-                needed[front]  = needed[front] or source.groups[base + cast(u32, DepthMode.Front)].count != 0 or source.groups[SceneGroupCount + kind].count != 0
+                needed[front]  = needed[front] or
+                                 source.groups[base + cast(u32, DepthMode.Front)].count != 0 or
+                                 source.groups[SceneGroupCount + kind].count != 0
                 needed[hidden] = needed[hidden] or xray
             }
         }
@@ -650,8 +652,8 @@ private impl Overlay
 
                 if vertex.isEmpty()
                 {
-                    vertex    = String.from(Prelude)
-                    fragment  = String.from(Prelude)
+                    vertex   = String.from(Prelude)
+                    fragment = String.from(Prelude)
                     vertex   += VertexShaders[kind]
                     fragment += FragmentShaders[kind]
                 }

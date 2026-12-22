@@ -207,6 +207,11 @@ namespace
             return Result::Continue;
         }
 
+        // No context gave the element type, and the join drops the constants that do.
+        outTypeRef = SemaHelpers::deduceJoinedAggregateArrayType(sema, nodeTrueView, nodeFalseView);
+        if (outTypeRef.isValid())
+            return Result::Continue;
+
         if (nodeTrueView.typeRef() == nodeFalseView.typeRef())
         {
             outTypeRef = nodeTrueView.typeRef();

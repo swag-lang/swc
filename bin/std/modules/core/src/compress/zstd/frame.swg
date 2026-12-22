@@ -69,13 +69,8 @@ public func decompressInto(output: [..] u8, buffer: [..] const u8)->u64 fail
 
 private func decode!{Owned: bool}(result: *Array!{u8}, buffer: [..] const u8, limit: u64) fail
 {
-    let allocator = Swag.getContext().allocator
-    let allocatorType: typeinfo = Swag.Allocator
-    if limit >= MinParallelBytes and
-       buffer.count and
-       Swag.workerCount() > 1 and
-       allocator and
-       Swag.kindOf(allocator) == allocatorType
+    let allocator = Memory.workerAllocator()
+    if limit >= MinParallelBytes and buffer.count and Swag.workerCount() > 1 and allocator
     {
         try decodeParallelFrames!{Owned}(result, buffer, limit, allocator)
     }
@@ -184,7 +179,7 @@ private func decodeNextFrame(result: *Array!{u8}, frame: [..] const u8, limit: u
         fail InvalidFormatError{"truncated Zstandard frame magic"}
     }
 
-    let magic = readLe32(frame.buffer)
+    let magic = Math.readLittleEndian!{u32}(frame.buffer)
     if magic == Magic
     {
         return try decodeFrame(result, frame, limit)
@@ -200,7 +195,7 @@ private func decodeNextFrame(result: *Array!{u8}, frame: [..] const u8, limit: u
         fail InvalidFormatError{"truncated Zstandard skippable frame header"}
     }
 
-    let size = cast(u64, readLe32(frame.buffer + 4))
+    let size = cast(u64, Math.readLittleEndian!{u32}(frame.buffer + 4))
     if size > frame.count - 8
     {
         fail InvalidFormatError{"truncated Zstandard skippable frame"}
@@ -287,7 +282,7 @@ private func decodeFrame(result: *Array!{u8}, frame: [..] const u8, limit: u64)-
             fail InvalidFormatError{"truncated Zstandard frame checksum"}
         }
 
-        if readLe32(frame.buffer + cursor) != contentChecksum(result.toSlice()[start to])
+        if Math.readLittleEndian!{u32}(frame.buffer + cursor) != contentChecksum(result.toSlice()[start to])
         {
             fail InvalidFormatError{"Zstandard frame checksum mismatch"}
         }
@@ -378,7 +373,7 @@ private func decodeParallelFrames!{Owned: bool}(result: *Array!{u8}, buffer: [..
         while count < BatchSize and offset < buffer.count
         {
             let frame = buffer[offset to]
-            if frame.count < 4 or readLe32(frame.buffer) != Magic
+            if frame.count < 4 or Math.readLittleEndian!{u32}(frame.buffer) != Magic
             {
                 break
             }
@@ -433,16 +428,14 @@ private func decodeParallelFrames!{Owned: bool}(result: *Array!{u8}, buffer: [..
         let destination = staged ? workspace.storage() : result.storage() + result.count
         try parallel for |ref ranges, destination, buffer, allocator| index in count
         {
-            let context  = Swag.getContext()
-            let previous = context.allocator
-            context.allocator = allocator
-            defer context.allocator = previous
-
-            let range   = ranges[index]
-            var segment = Array!{u8}{buffer: destination + range.outputStart, capacity: range.size}
-            defer segment.buffer = null
-            discard try decodeFrame(ref segment, buffer[range.packedStart until range.packedEnd], range.size)
-            ranges[index].decoded = segment.count
+            Memory.withAllocator(allocator)
+            {
+                let range   = ranges[index]
+                var segment = Array!{u8}{buffer: destination + range.outputStart, capacity: range.size}
+                defer segment.buffer = null
+                discard try decodeFrame(ref segment, buffer[range.packedStart until range.packedEnd], range.size)
+                ranges[index].decoded = segment.count
+            }
         }
 
         if not inexact

@@ -9,8 +9,8 @@ using Swag, Core
     host.setup(480, 320)
     let list = ListCtrl.createSimple(ref host.root, {0, 0, 380, 250})
     discard list.createLine("Old shortcut")
-    let branch  = list.createLine("Branch")
-    let child   = list.createLine("Child", parentLine: branch)
+    let branch = list.createLine("Branch")
+    let child  = list.createLine("Child", parentLine: branch)
     child.canCheck = true
     var roots: Array!{maybe *ListLine}
     for i in 25

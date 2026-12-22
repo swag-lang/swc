@@ -36,8 +36,8 @@ using Core, Core.Math
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let streaming = ImageStreaming.create(gpu.features(), null, false, device: device)
-    defer Memory.delete(streaming)
+    let streaming    = ImageStreaming.create(gpu.features(), null, false, device: device)
+    defer ImageStreaming.close(streaming)
     let desc = TextureDesc{width: 8, height: 8, format: .Rgba8, levels: 2}
 
     for dropping in [false, true]

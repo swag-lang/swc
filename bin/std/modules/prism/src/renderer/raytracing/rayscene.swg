@@ -40,13 +40,13 @@ private func appendTraceExtras(vertices: *Array!{TracedVertex}, geometry: Geomet
         for set in geometry.extraSets
         {
             uv[set] = {geometry.extras[cursor], geometry.extras[cursor + 1]}
-            cursor += 2
+            cursor  += 2
         }
 
         var color = Vector4{1, 1, 1, 1}
         if geometry.hasColors
         {
-            color = {geometry.extras[cursor], geometry.extras[cursor + 1], geometry.extras[cursor + 2], geometry.extras[cursor + 3]}
+            color  = {geometry.extras[cursor], geometry.extras[cursor + 1], geometry.extras[cursor + 2], geometry.extras[cursor + 3]}
             cursor += 4
         }
 
@@ -134,18 +134,18 @@ struct TracedSpan
 // [[RayScene.insert]] moves them. The frame never builds a hierarchy.
 struct StagedProxy
 {
-    primitive:  u32
-    error:      f32     // How far its surface may lie from the primitive's, in local units.
-    simplifyTo: f32     // When positive, the error in local units its whole geometry is simplified to first.
-    counted:    u64     // Triangles it adds to [[RayScene.stagedTriangles]], as staged.
-    cancelled:  Swag.AtomicFlag
-    source:     GeometryStreams
+    primitive:   u32
+    error:       f32     // How far its surface may lie from the primitive's, in local units.
+    simplifyTo:  f32     // When positive, the error in local units its whole geometry is simplified to first.
+    counted:     u64     // Triangles it adds to [[RayScene.stagedTriangles]], as staged.
+    cancelled:   Swag.AtomicFlag
+    source:      GeometryStreams
     extraOffset: u32
-    vertices:   Array!{TracedVertex}
-    indices:    Array!{u32}
-    nodes:      Array!{BvhNode}
-    triangles:  Array!{TracedTriangle}
-    work:       Swag.Work
+    vertices:    Array!{TracedVertex}
+    indices:     Array!{u32}
+    nodes:       Array!{BvhNode}
+    triangles:   Array!{TracedTriangle}
+    work:        Swag.Work
 }
 
 impl StagedProxy
@@ -171,7 +171,7 @@ impl StagedProxy
         scope
         {
             let streams = #move .source
-            let source = streams.vertices.toSlice()
+            let source  = streams.vertices.toSlice()
             if .cancelled.isRaised()
             {
                 return
@@ -272,7 +272,7 @@ struct EmissiveTriangle
     vertices:    [3] u32     // In light winding order, for separate emission and coverage coordinates.
     extraOffset: u32
     translation: Vector3     // Kept separate from the first corner and the two transformed edge vectors.
-    probability: f32     // Probability of selecting this triangle by power.
+    probability: f32         // Probability of selecting this triangle by power.
 }
 
 // One punctual light as the shaders read it: 64 bytes.
@@ -311,7 +311,8 @@ impl TracedPunctualInput
 {
     mtd const matches(other: *const TracedPunctualInput)->bool
     {
-        return .revision == other.revision and .hasSun == other.hasSun and
+        return .revision == other.revision and
+               .hasSun == other.hasSun and
                Memory.compare(ref .sun, ref other.sun, #sizeof(TracedLight)) == 0 and
                Memory.compare(ref .headlight, ref other.headlight, #sizeof(TracedLight)) == 0
     }
@@ -619,26 +620,26 @@ struct RayScene
     primitives:  Array!{TracedPrimitive}
     deformation: Array!{u8}     // Skin and morph topology present in each primitive.
     materials:   Array!{TracedMaterial}
-    emission:    Array!{Array!{Vector3}}     // Emitted radiance of each triangle of each primitive; empty for none.
+    emission:    Array!{Array!{Vector3}}     // Share of its material's emission each triangle of each primitive emits; empty for none.
 
     // Streamed primitives, which enter and leave through their proxy levels.
-    errors:            Array!{f32}              // Error of the geometry each primitive is traced with, in local units; zero when exact.
-    spans:             Array!{TracedSpan}       // Where each primitive's geometry lies in the arrays.
-    staged:            Array!{*StagedProxy}     // Proxies waiting for the next update, in the order they arrived, each building its hierarchy.
-    retired:           Array!{*StagedProxy}     // Withdrawn proxies kept alive until their worker finishes.
-    stagedTriangles:   u64
-    leaving:           Array!{u32}     // Primitives that leave at the next update.
-    entered:           Array!{u32}     // Primitives the last update added, for the acceleration structures.
-    left:              Array!{u32}     // Primitives the last update removed.
-    readySinceNs:      u64             // First service of the current ready group.
-    baseVertices:      u64             // Ends of the arrays after the upload: a compaction moves only what follows.
-    baseNodes:         u64
-    baseTriangles:     u64
-    garbage:           u64             // Triangles of departed proxies the arrays still hold.
-    emptyNode:         u32             // An empty hierarchy, the root of a primitive without triangles.
-    revision:          u64             // Changes with every update of the geometry.
-    offsets:           bool = true     // Whether instances carry the error of their proxy; off only to measure what it prevents.
-    counters:          TracedSceneStats
+    errors:             Array!{f32}              // Error of the geometry each primitive is traced with, in local units; zero when exact.
+    spans:              Array!{TracedSpan}       // Where each primitive's geometry lies in the arrays.
+    staged:             Array!{*StagedProxy}     // Proxies waiting for the next update, in the order they arrived, each building its hierarchy.
+    retired:            Array!{*StagedProxy}     // Withdrawn proxies kept alive until their worker finishes.
+    stagedTriangles:    u64
+    leaving:            Array!{u32}     // Primitives that leave at the next update.
+    entered:            Array!{u32}     // Primitives the last update added, for the acceleration structures.
+    left:               Array!{u32}     // Primitives the last update removed.
+    readySinceNs:       u64             // First service of the current ready group.
+    baseVertices:       u64             // Ends of the arrays after the upload: a compaction moves only what follows.
+    baseNodes:          u64
+    baseTriangles:      u64
+    garbage:            u64             // Triangles of departed proxies the arrays still hold.
+    emptyNode:          u32             // An empty hierarchy, the root of a primitive without triangles.
+    revision:           u64             // Changes with every update of the geometry.
+    offsets:            bool = true     // Whether instances carry the error of their proxy; off only to measure what it prevents.
+    counters:           TracedSceneStats
     publishedGeometry:  TracedSceneStats
     proxyTransfer:      u64
     proxyTransferWork:  ProfileWork
@@ -648,10 +649,10 @@ struct RayScene
     pendingTriangles:   ElementArray
     pendingPrimitives:  ElementArray
     pendingUpload:      bool     // Whether the CPU proxy batch still needs to reach the GPU.
-    compacted:         bool
-    keptNodes:         u64
-    keptVertices:      u64
-    keptTriangles:     u64
+    compacted:          bool
+    keptNodes:          u64
+    keptVertices:       u64
+    keptTriangles:      u64
 
     // Placement and emissive tables are reusable across views of the same world.
     preparedPlacement:  u64     // Placement revision the instance and light tables hold; zero to build them again.
@@ -666,13 +667,15 @@ struct RayScene
     ordered:            Array!{TracedInstance}     // `instances` in the order of the leaves of `tlasNodes`.
     lights:             Array!{EmissiveTriangle}
     lightWeights:       Array!{f32}
+    lightShares:        Array!{Vector3}     // Power of each of `lights` per unit of its material's emission; empty when no clip changes a material.
+    relit:              bool                // Whether an animated emission changed since `lightWeights` was filled.
     lightKeys:          Array!{[4] u32}     // Slot, generation, primitive and triangle count in proposal order.
-    lightAreas:         Array!{f32}     // Reference area for each reservoir sample index.
+    lightAreas:         Array!{f32}         // Reference area for each reservoir sample index.
     lightRevision:      u64
     lightTable:         AliasTable
     punctual:           Array!{TracedLight}
-    punctualInput:      TracedPunctualInput   // Inputs of the punctual records last uploaded.
-    punctualCounts:     [2] u32              // Total and directional light counts, excluding the empty-table placeholder.
+    punctualInput:      TracedPunctualInput     // Inputs of the punctual records last uploaded.
+    punctualCounts:     [2] u32     // Total and directional light counts, excluding the empty-table placeholder.
     punctualReady:      bool
     frameDirectionals:  Array!{TracedDirectionalLight}
     frameLocalLights:   Array!{TracedLight}
@@ -699,6 +702,10 @@ struct RayScene
     brdfDescriptor:        Descriptor
     uploaded:              bool     // Whether `upload` ran since the last release.
     hasBlendedMaterials:   bool
+    animated:              Array!{bool}     // Whether a clip changes each material.
+    animatesMaterials:     bool             // Whether a clip changes any material.
+    emits:                 Array!{bool}     // Whether each material emits light, now or in a clip.
+    materialRevision:      u64              // Values of the renderer's animated materials that `materials` hold.
     hasDiffuseSheets:      bool
     advancedProbeSurfaces: bool     // A traced primitive needs coverage, transmission or glossy probe rays.
 }
@@ -814,12 +821,17 @@ impl RayScene
         .leaving.clear()
         .entered.clear()
         .left.clear()
-        .stagedTriangles       = 0
-        .readySinceNs          = 0
-        .garbage               = 0
-        .counters              = {}
-        .pendingUpload         = false
-        .uploaded              = false
+        .stagedTriangles = 0
+        .readySinceNs    = 0
+        .garbage         = 0
+        .counters        = {}
+        .pendingUpload   = false
+        .uploaded        = false
+        .animated.clear()
+        .animatesMaterials = false
+        .relit = false
+        .emits.clear()
+        .materialRevision      = 0
         .hasBlendedMaterials   = false
         .hasDiffuseSheets      = false
         .advancedProbeSurfaces = false
@@ -843,6 +855,15 @@ impl RayScene
             .addTracedMaterial(renderer, cast(u32, index), material)
         }
 
+        // The permutations of the traced passes are chosen for everything the clips can turn on.
+        for ref material in renderer.animatedMaterials
+        {
+            .animatesMaterials        = true
+            .animated[material.index] = true
+            .emits[material.index]    = not material.reach.unlit and not (material.reach.emissive * material.reach.emissiveStrength).isZero()
+            discard .tracedMaterial(renderer, material.index, material.reach)
+        }
+
         var boxes: Array!{Bounds}
         var order: Array!{u32}
         for mesh in scene.meshes
@@ -851,7 +872,7 @@ impl RayScene
             {
                 let material    = primitive.material < defaultMaterial ? primitive.material : defaultMaterial
                 let firstVertex = cast(u32, .vertices.count)
-                let streams = GeometryStreams.build(primitive)
+                let streams     = GeometryStreams.build(primitive)
                 for vertex in streams.vertices
                 {
                     .vertices.add(TracedVertex{vertex.position, vertex.texCoord.x, vertex.normal, vertex.texCoord.y, vertex.tangent})
@@ -884,7 +905,8 @@ impl RayScene
                 let skin  = primitive.influences.isEmpty() ? 0_u8 : SkinDeformation
                 let morph = primitive.targets.isEmpty() ? 0_u8 : MorphDeformation
                 .deformation.add(skin | morph)
-                .emission.add(emissionOf(scene, primitive, material < defaultMaterial ? scene.materials[material] : Material{}))
+                let animated = .animated[material] ? renderer.animatedMaterial(material) : null
+                .emission.add(emissionOf(scene, primitive, animated ? animated.reach : material < defaultMaterial ? scene.materials[material] : Material{}))
                 .errors.add(0)
                 .spans.add(TracedSpan{firstVertex, cast(u32, .vertices.count) - firstVertex, root, cast(u32, .blasNodes.count) - root, false})
             }
@@ -952,9 +974,11 @@ impl RayScene
     private mtd preparePunctualLights(device: IDevice, world: *const RenderWorld, headlight: TracedLight, sun: RenderLight) fail
     {
         let input = TracedPunctualInput{revision: world.lightingRevision,
-                                       hasSun: sun.live,
-                                       sun: sun.live ? TracedLight.from(sun) : TracedLight{},
-                                       headlight: not world.lightCount() and not sun.live and not headlight.radiance.isZero() ? headlight : TracedLight{}}
+                                        hasSun: sun.live,
+                                        sun: sun.live ? TracedLight.from(sun) : TracedLight{},
+                                        headlight: not world.lightCount() and
+                                                   not sun.live and
+                                                   not headlight.radiance.isZero() ? headlight : TracedLight{}}
         if .punctualReady and .punctualInput.matches(ref input)
         {
             return
@@ -1070,6 +1094,7 @@ internal impl RayScene
         let revision = world.placementRevision
         if revision != 0 and revision == .preparedPlacement and .offsets == .preparedOffsets
         {
+            .relight()
             return
         }
 
@@ -1082,13 +1107,17 @@ internal impl RayScene
         var count   = 0_u64
         .lights.clear()
         .lightWeights.clear()
-        var emitters = 0_u64
+        .lightShares.clear()
+        .relit = false
+        var emitters   = 0_u64
         var reassigned = false
         var coverageSeeds: Array!{u32}
         for slot in world.slotCount()
         {
             let mesh = world.meshes[slot]
-            if mesh == NoMesh or world.singular[slot] or not RenderWorld.tracesCell(world.cellFades[slot])
+            if mesh == NoMesh or
+               world.singular[slot] or
+               not RenderWorld.tracesCell(world.cellFades[slot])
             {
                 continue
             }
@@ -1188,11 +1217,13 @@ internal impl RayScene
         .lightKeys.resize(emitters)
         .lightAreas.resize(.lights.count)
         .lightTable.build(.lightWeights.toSlice())
+
         // Keep the PDF with the geometry. A sampled triangle otherwise needs
         // a second lookup in the alias table after its index becomes known.
         for ref light, index in .lights
         {
             light.probability = .lightTable.entries[index].probability
+
             // A reservoir is weighted per unit area. Rigid transforms can round
             // the cross product slightly. Keep a fixed reference so a gradual
             // scale change cannot slip through by small steps each frame.
@@ -1200,7 +1231,7 @@ internal impl RayScene
             if reassigned or Math.abs(light.area - area) > area * 0.00001
             {
                 .lightAreas[index] = light.area
-                reassigned = true
+                reassigned         = true
             }
         }
 
@@ -1220,6 +1251,87 @@ internal impl RayScene
         .preparedOffsets   = .offsets
     }
 
+    // Weighs the emissive triangles again after an animated emission changed and nothing moved.
+    mtd relight()
+    {
+        if not .relit
+        {
+            return
+        }
+
+        .relit = false
+        if .lightWeights.isEmpty()
+        {
+            return
+        }
+
+        for ref weight, index in .lightWeights
+        {
+            deref weight = lightWeight(.materials[.lights[index].material].emission, .lightShares[index])
+        }
+
+        .lightTable.build(.lightWeights.toSlice())
+        for ref light, index in .lights
+        {
+            light.probability = .lightTable.entries[index].probability
+        }
+
+        .unwrittenLights = true
+    }
+
+    // Returns the power of a triangle of share `share` under a material of emission `emission`.
+    private func lightWeight(emission, share: Vector3)->f32
+    {
+        return Math.max(0.2126 * emission.x * share.x + 0.7152 * emission.y * share.y + 0.0722 * emission.z * share.z, 0)
+    }
+
+    // Takes the values the renderer gave its animated materials ([[Renderer.applyWorldMaterials]]).
+    // A change of emission weighs the light list again, and one of the flags that candidate hits
+    // test lists the instances of the top level again.
+    mtd applyMaterials(renderer: *const Renderer)
+    {
+        if .materialRevision == renderer.materialRevision
+        {
+            return
+        }
+
+        .materialRevision = renderer.materialRevision
+        for ref material in renderer.animatedMaterials
+        {
+            let current = ref .materials[material.index]
+            let next    = .tracedMaterial(renderer, material.index, material.current)
+            if Memory.compare(current, ref next, #sizeof(TracedMaterial)) == 0
+            {
+                continue
+            }
+
+            if next.flags != current.flags
+            {
+                .instanceRevision += 1
+            }
+
+            // Lights keep their flags beside their triangle.
+            if next.flags != current.flags
+            {
+                .preparedPlacement = 0
+            }
+            else if next.emission != current.emission
+            {
+                .relit = true
+            }
+
+            deref current = next
+            .materialsDirty.mark(material.index)
+        }
+    }
+
+    // Reports whether a hit on a surface of material `index` can need a test: always for one that a
+    // clip changes, as acceleration structures keep the answer.
+    mtd const testsHits(index: u32)->bool
+    {
+        return index < .materials.count and (.animated[index] or (.materials[index].flags & RayCandidateFlags) != 0)
+    }
+
     // Replaces a single material slot, including when several slots read the same placeholder.
     mtd retexture(index, slot, texture: u32, normalZ: f32 = 0)
     {
@@ -1233,7 +1345,7 @@ internal impl RayScene
             material.textures[1] = texture
 
         case cast(u32, TextureSlot.Normal):
-            material.textures[2] = texture
+            material.textures[2]        = texture
             material.mappings[2].row1.w = normalZ
 
         case cast(u32, TextureSlot.Emissive):
@@ -1413,8 +1525,8 @@ internal impl RayScene
             if pending or (admitted and not budget.hasRoom())
             {
                 .staged[kept] = proxy
-                kept += 1
-                readyLeft = readyLeft or not pending
+                kept          += 1
+                readyLeft     = readyLeft or not pending
                 continue
             }
 
@@ -1543,17 +1655,15 @@ internal impl RayScene
             }
             else
             {
-                try .pendingVertices.write(device, vertexData, device.caps.maxStorageBufferBytes,
-                                           kept: vertices, source: .vertexArray.data.buffer,
-                                           headroom: appendOnly ? ElementArray.SnapshotHeadroom : 0)
+                try .pendingVertices.write(device, vertexData, device.caps.maxStorageBufferBytes, kept: vertices, source: .vertexArray.data.buffer, headroom: appendOnly ? ElementArray.SnapshotHeadroom : 0)
             }
 
             // New catalog records may grow this array while the batch is in flight.
             let bytes = Swag.makeSlice(cast([*] const u8, unwrap .primitives.buffer), .primitives.count * #sizeof(TracedPrimitive))
             .pendingPrimitives.concurrentRead = .primitiveArray.concurrentRead
             try .pendingPrimitives.replace(device, bytes.count / #sizeof(Vector4), try device.keepStreamPayload(bytes))
-            .proxyTransfer      = device.streamDraft!.sequence
-            .proxyTransferWork  = work
+            .proxyTransfer     = device.streamDraft!.sequence
+            .proxyTransferWork = work
             let copiedNodes     = .blasNodes.count * 2 - (.pendingNodes.buffer.isValid() ? 0 : nodes)
             let copiedVertices  = vertexData.count - (.pendingVertices.data.buffer.isValid() ? 0 : vertices)
             let copiedTriangles = .triangles.count - (.pendingTriangles.buffer.isValid() ? 0 : triangles)
@@ -1600,6 +1710,13 @@ private impl RayScene
     mtd preparePlacements(device: IDevice, world: *const RenderWorld) fail
     {
         .place(world)
+
+        // The rays of the frame see the materials its lights were weighed with.
+        if .animatesMaterials
+        {
+            try .writeMaterials(device)
+        }
+
         try .writePlacements(device)
     }
 
@@ -1753,21 +1870,20 @@ private impl RayScene
         }
 
         // A proxy emits the radiance of its material evenly: the emissive map of a streamed
-        // primitive is not read on the CPU.
+        // primitive is not read on the CPU. A clip can light a material that is dark now.
         let primitive = proxy.primitive
         let record    = ref .primitives[primitive]
-        record.root = root
+        record.root          = root
         record.firstTriangle = firstTriangle
         record.triangleCount = cast(u32, triangleCount)
         record.extraOffset   = proxy.extraOffset
-        let material = .materials[record.material]
         .emission[primitive].clear()
-        if not material.emission.isZero() and not (material.flags & UnlitFlag)
+        if .emits[record.material]
         {
             .emission[primitive].resize(triangleCount)
-            for ref radiance in .emission[primitive]
+            for ref share in .emission[primitive]
             {
-                deref radiance = material.emission
+                deref share = {1, 1, 1}
             }
         }
 
@@ -1845,6 +1961,8 @@ private impl RayScene
     mtd addTracedMaterial(renderer: *const Renderer, index: u32, material: Material)
     {
         .hasBlendedMaterials = .hasBlendedMaterials or material.alphaMode == .Blend
+        .animated.add(false)
+        .emits.add(not material.unlit and not (material.emissive * material.emissiveStrength).isZero())
         .materials.add(.tracedMaterial(renderer, index, material))
     }
 
@@ -1857,7 +1975,8 @@ private impl RayScene
                                  (material.flags & (RayCandidateFlags |
                                                     DiffuseTransmissionFlag |
                                                     SpecularTransmissionFlag)) != 0 or
-                                 material.surface.x != 0
+                                 material.surface.x != 0 or
+                                 .animated[primitive.material]
         .primitives.add(primitive)
     }
 
@@ -1934,7 +2053,7 @@ private impl RayScene
         {
             .hasDiffuseSheets = true
             result.flags      |= DiffuseTransmissionFlag
-            if renderer.materials[index].filtersLight
+            if filtersLight(ref material)
             {
                 result.flags |= ShadowFilterFlag
             }
@@ -1974,13 +2093,12 @@ private impl RayScene
         return result
     }
 
-    // Returns the radiance each triangle of `primitive` emits under `material`, averaged over its
-    // emissive map: empty when it emits nothing.
+    // Returns the share of the radiance of `material` that each triangle of `primitive` emits, the
+    // average of its emissive map: empty when it emits nothing.
     func emissionOf(scene: *const Scene, primitive: *const Primitive, material: Material)->Array!{Vector3}
     {
         var result: #returntype
-        let radiance = material.emissive * material.emissiveStrength
-        if radiance.isZero() or material.unlit
+        if (material.emissive * material.emissiveStrength).isZero() or material.unlit
         {
             return result
         }
@@ -1992,7 +2110,8 @@ private impl RayScene
         {
             texCoords = primitive.texCoords()
         }
-        let count     = primitive.triangleCount()
+
+        let count = primitive.triangleCount()
         result.resize(count)
         if image >= scene.images.count or
            texCoords.count != primitive.positions.count or
@@ -2000,7 +2119,7 @@ private impl RayScene
         {
             for index in result.count
             {
-                result[index] = radiance
+                result[index] = {1, 1, 1}
             }
 
             return result
@@ -2035,7 +2154,7 @@ private impl RayScene
             let average = sum * 0.25
 
             // A small floor keeps a triangle whose samples miss a bright detail reachable.
-            result[t] = {radiance.x * Math.max(average.x, 0.01), radiance.y * Math.max(average.y, 0.01), radiance.z * Math.max(average.z, 0.01)}
+            result[t] = {Math.max(average.x, 0.01), Math.max(average.y, 0.01), Math.max(average.z, 0.01)}
         }
 
         return result
@@ -2053,6 +2172,11 @@ private impl RayScene
         let first    = .lights.count
         .lights.resize(first + record.triangleCount)
         .lightWeights.resize(first + record.triangleCount)
+        let animates = .animatesMaterials
+        if animates
+        {
+            .lightShares.resize(first + record.triangleCount)
+        }
 
         // Triangle records are in hierarchy order; each knows its index in the primitive.
         for i in record.firstTriangle until record.firstTriangle + record.triangleCount
@@ -2079,13 +2203,17 @@ private impl RayScene
                 ic = swappedVertex
             }
 
-            let area     = cross.length() * 0.5
-            let radiance = emission[triangle.original]
-            let shift    = Vector3{transform.m[3, 0], transform.m[3, 1], transform.m[3, 2]}
+            let area  = cross.length() * 0.5
+            let share = emission[triangle.original]
+            let shift = Vector3{transform.m[3, 0], transform.m[3, 1], transform.m[3, 2]}
             .lights[first + triangle.original] = EmissiveTriangle{a, area, b, record.material, c, material.flags,
                                                                   [triangle.a, ib, ic], record.extraOffset, shift, 0}
-            let luminance = 0.2126 * radiance.x + 0.7152 * radiance.y + 0.0722 * radiance.z
-            .lightWeights[first + triangle.original] = Math.max(luminance, 0) * area * Math.ConstF32.Pi * sides
+            let power = share * (area * Math.ConstF32.Pi * sides)
+            .lightWeights[first + triangle.original] = lightWeight(material.emission, power)
+            if animates
+            {
+                .lightShares[first + triangle.original] = power
+            }
         }
     }
 

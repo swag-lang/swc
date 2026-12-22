@@ -356,10 +356,11 @@ impl ScreenSpaceLighting
         .fogDispatches[4].groupsZ = fog.slices
         .fogDispatches[4].bind(#offsetof(FogInjectConstants.depth), gbuffer, .Depth)
         .fogDispatches[4].bind(#offsetof(FogInjectConstants.lights) + 12, fog.reach, .Texture)
+
         // The mark pass never reads temporal history. Reuse that binding for the
         // scalar field, leaving the full injection constants within the device limit.
         fog.density = graph.createTexture("fog extinction", {width: fog.columns, height: fog.rows, depth: fog.slices,
-                                                              dimension: .Texture3D, format: .R32Float, mipmaps: false, storage: true})
+                                                             dimension: .Texture3D, format: .R32Float, mipmaps: false, storage: true})
         .fogDispatches[4].bind(#offsetof(FogInjectConstants.history), fog.density, .Storage)
         let marking = graph.addPass("volumetric fog page marks", .Compute)
         graph.write(marking, fog.density)
@@ -470,9 +471,12 @@ impl ScreenSpaceLighting
         }
 
         let history = graph.createHistory("volumetric fog", volume)
-        let valid   = historyValid and .fogBounds.x > 0 and .fogBounds.y > .fogBounds.x and graph.isHistoryValid(history.previous)
-        let medium  = Vector4{Math.max(settings.density, 0), settings.baseHeight,
-                              Math.max(settings.heightFalloff, 0), Math.clamp(settings.anisotropy, -0.95, 0.95)}
+        let valid   = historyValid and
+                      .fogBounds.x > 0 and
+                      .fogBounds.y > .fogBounds.x and
+                      graph.isHistoryValid(history.previous)
+        let medium = Vector4{Math.max(settings.density, 0), settings.baseHeight,
+                             Math.max(settings.heightFalloff, 0), Math.clamp(settings.anisotropy, -0.95, 0.95)}
         let inject = FogInjectConstants{view: .viewDescriptor.index,
                                         size: columns | (rows << 16),
                                         probeVolume: .probes.volume,

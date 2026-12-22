@@ -49,7 +49,16 @@ private func isCompoundSelector(selector: string)->bool => selector[0] == '.' an
 
 private impl NameKey
 {
-    func from(fileName: string)->NameKey => NameKey{String.toLower(Path.fileName(fileName)), String.toLower(Path.extension(fileName))}
+    // An empty name has no part, so it selects no viewer but the wildcard one.
+    func from(fileName: string)->NameKey
+    {
+        if not fileName.count
+        {
+            return {}
+        }
+
+        return {String.toLower(Path.fileName(fileName)), String.toLower(Path.extension(fileName))}
+    }
 
     // Whether the name ends with the compound selector `suffix`, with something before it.
     mtd const hasCompoundExtension(suffix: string)->bool => suffix.count > .extension.count and
@@ -337,6 +346,24 @@ impl ViewerPluginRegistry
             break
         }
 
+        // TypeScript sources and MPEG transport streams share `.ts`. The bytes tell them apart.
+        if .namesTextAndMedia(ref key)
+        {
+            for plugin, index in .plugins where not matched[index] and
+                                                plugin.matchNames and
+                                                not plugin.textual and
+                                                plugin.probe and
+                                                key.matchingSelector(plugin, wildcard: false).count and
+                                                plugin.probe(content)
+            {
+                result.add(ViewerPluginChoice{index, plugin.key, .Content})
+                matched[index]      = true
+                content.claimed     = true
+                content.claimedText = false
+                break
+            }
+        }
+
         for plugin, index in .plugins where plugin.matchNames and not matched[index]
         {
             let selector = key.matchingSelector(plugin, wildcard: false)
@@ -388,8 +415,22 @@ impl ViewerPluginRegistry
         return result
     }
 
+    // Whether a viewer of text and one of another kind both claim the name.
+    private mtd const namesTextAndMedia(key: *const NameKey)->bool
+    {
+        var isText, isMedia = false
+        for plugin in .plugins where plugin.matchNames and key.matchingSelector(plugin, wildcard: false).count
+        {
+            isText  = isText or plugin.textual
+            isMedia = isMedia or not plugin.textual
+        }
+
+        return isText and isMedia
+    }
+
     // Selects the same reader as opening the file. A named match is sufficient unless the
-    // container may actually be audio, a JSON file may be a trace, or a reader was chosen explicitly.
+    // container may actually be audio, a JSON file may be a trace, the name belongs to text and to
+    // media, or a reader was chosen explicitly.
     mtd const previewReader(path, logicalName, preferred: string)->string
     {
         if not preferred.count and
@@ -398,9 +439,12 @@ impl ViewerPluginRegistry
            not Viewers.Trace.canTryFile(logicalName)
         {
             let name = NameKey.from(logicalName)
-            for ref plugin in .plugins where plugin.matchNames and name.matchingSelector(plugin, wildcard: false).count
+            if not .namesTextAndMedia(ref name)
             {
-                return plugin.key
+                for ref plugin in .plugins where plugin.matchNames and name.matchingSelector(plugin, wildcard: false).count
+                {
+                    return plugin.key
+                }
             }
         }
 
@@ -414,7 +458,7 @@ impl ViewerPluginRegistry
     }
 
     // Checks whether one viewer is offered without reading the file when its name suffices.
-    mtd const offersViewer(fileName: string, pluginIndex: u64)->bool
+    mtd const offersViewer(fileName: string, pluginIndex: u64, probe = true)->bool
     {
         let plugin = ref .plugins[pluginIndex]
         let key    = NameKey.from(fileName)
@@ -424,7 +468,7 @@ impl ViewerPluginRegistry
             return true
         }
 
-        if not plugin.probe
+        if not probe or not plugin.probe
         {
             return false
         }

@@ -116,10 +116,10 @@ const FILE_ATTRIBUTE_UNPINNED              = 0x00100000
 const FILE_ATTRIBUTE_RECALL_ON_OPEN        = 0x00040000
 const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS = 0x00400000
 
-const FSCTL_SET_SPARSE = 0x000900C4_u32
+const FSCTL_SET_SPARSE        = 0x000900C4_u32
 const FSCTL_QUERY_USN_JOURNAL = 0x000900F4_u32
-const FSCTL_ENUM_USN_DATA = 0x000900B3_u32
-const FSCTL_READ_USN_JOURNAL = 0x000900BB_u32
+const FSCTL_ENUM_USN_DATA     = 0x000900B3_u32
+const FSCTL_READ_USN_JOURNAL  = 0x000900BB_u32
 const FSCTL_READ_UNPRIVILEGED_USN_JOURNAL = 0x000903AB_u32
 
 // Input to FSCTL_ENUM_USN_DATA on NTFS.
@@ -128,7 +128,7 @@ struct MFT_ENUM_DATA_V0
     public
     {
         StartFileReferenceNumber: u64
-        LowUsn: s64
+        LowUsn:  s64
         HighUsn: s64
     }
 }
@@ -138,12 +138,12 @@ struct READ_USN_JOURNAL_DATA_V0
 {
     public
     {
-        StartUsn:          s64   // First journal position to read.
-        ReasonMask:        u32   // Selects matching USN reason flags.
-        ReturnOnlyOnClose: u32   // Restricts records to handle closure when nonzero.
-        Timeout:          u64   // Wait interval in seconds when waiting for more records.
-        BytesToWaitFor:   u64   // Bytes to wait for at the end of the journal, zero for polling.
-        UsnJournalID:     u64   // Identity of the journal returned by FSCTL_QUERY_USN_JOURNAL.
+        StartUsn:          s64     // First journal position to read.
+        ReasonMask:        u32     // Selects matching USN reason flags.
+        ReturnOnlyOnClose: u32     // Restricts records to handle closure when nonzero.
+        Timeout:           u64     // Wait interval in seconds when waiting for more records.
+        BytesToWaitFor:    u64     // Bytes to wait for at the end of the journal, zero for polling.
+        UsnJournalID:      u64     // Identity of the journal returned by FSCTL_QUERY_USN_JOURNAL.
     }
 }
 
@@ -171,10 +171,10 @@ const FILE_WRITE_ATTRIBUTES = 0x0100
 const FILE_LIST_DIRECTORY   = 0x0001
 const FILE_TRAVERSE         = 0x0020
 
-const FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
-const FILE_FLAG_OVERLAPPED       = 0x40000000
+const FILE_FLAG_BACKUP_SEMANTICS   = 0x02000000
+const FILE_FLAG_OVERLAPPED         = 0x40000000
 const FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
-const VOLUME_NAME_NONE = 4_u32
+const VOLUME_NAME_NONE             = 4_u32
 
 const PAGE_READONLY  = 0x02
 const PAGE_READWRITE = 0x04
@@ -250,12 +250,12 @@ const LANG_ENGLISH    = 0x09
 const SUBLANG_DEFAULT = 0x01
 func MAKELANGID(p, s: WORD) => (s << 10) | p
 
-const WAIT_OBJECT_0  = 0x00000000
-const WAIT_ABANDONED = 0x00000080
+const WAIT_OBJECT_0      = 0x00000000
+const WAIT_ABANDONED     = 0x00000080
 const EVENT_MODIFY_STATE = 0x0002_u32
 
-const WAIT_TIMEOUT   = 0x00000102
-const WAIT_FAILED    = 0xFFFFFFFF
+const WAIT_TIMEOUT = 0x00000102
+const WAIT_FAILED  = 0xFFFFFFFF
 
 const THREAD_PRIORITY_LOWEST       = -2
 const THREAD_PRIORITY_BELOW_NORMAL = -1
@@ -506,12 +506,12 @@ struct FILE_ID_DESCRIPTOR
 {
     public
     {
-        dwSize: DWORD
-        Type: FILE_ID_TYPE
+        dwSize:   DWORD
+        Type:     FILE_ID_TYPE
         using id: union
         {
-            FileId: LARGE_INTEGER
-            ObjectId: GUID
+            FileId:         LARGE_INTEGER
+            ObjectId:       GUID
             ExtendedFileId: FILE_ID_128
         }
     }
@@ -1543,6 +1543,7 @@ internal namespace Win32Priv
         {
             try failWinError(GetLastError())
         }
+
         return h
     }
 
@@ -1553,6 +1554,7 @@ internal namespace Win32Priv
         {
             try failWinError(GetLastError())
         }
+
         return handle
     }
 
@@ -1563,6 +1565,7 @@ internal namespace Win32Priv
         {
             try failWinError(GetLastError())
         }
+
         return result
     }
 

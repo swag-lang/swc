@@ -8,8 +8,9 @@ private const CancellationPrims = 256_u64
 // A composed stage.
 struct Composition
 {
-    layer:   Layer     // Plain prims without any arc, only the ones that are defined and active.
-    missing: Array!{String}     // What the stage does without, one message each: unreadable layers, missing prims, cycles.
+    layer:    Layer     // Plain prims without any arc, only the ones that are defined and active.
+    missing:  Array!{String}     // What the stage does without, one message each: unreadable layers, missing prims, cycles.
+    variants: Array!{MaterialVariant}     // Its other looks, from the variant sets that only choose materials.
 }
 
 // Reads a layer in any format, recognized by its content.
@@ -56,14 +57,46 @@ func compose(root: Layer, source: IAssetSource, limits: ReadLimits = {})->Compos
     var composer = Composer{layers: ref layers, indexer: Indexer.create(ref layers), limits: limits}
     let stack    = try layers.stackOf(0)
     composer.stage = Layer.create(root.identifier)
-    for ref field in root.metadata
+    for message in root.ignored
+    {
+        layers.report("layer \"%\": %", root.identifier, deref message)
+    }
+
+    // The composed prims are already where relocates move them.
+    for ref field in root.metadata where field.name != "layerRelocates"
     {
         composer.stage.metadata.add(Field{field.name, try composer.resolveValue(field.value, Opinion{})})
     }
 
     let index = composer.indexer.rootIndex(stack)
     try composer.composeChildren(ref index, 0, 0)
-    return {#move composer.stage, #move layers.missing}
+
+    var variants: Array!{MaterialVariant}
+    for ref choice in composer.indexer.choices where not choice.isDefault
+    {
+        if (variants.count + 1) * composer.stage.prims.count > limits.maxPrims
+        {
+            layers.report("USD material variants beyond the first %", variants.count)
+            break
+        }
+
+        var other = Composer{layers: ref layers, indexer: Indexer.create(ref layers), limits: limits, readsLook: true}
+        other.stage = Layer.create()
+        other.indexer.forced = deref choice
+        try other.composeChildren(ref index, 0, 0)
+
+        // Two sets can have variants of one name.
+        var name = choice.name
+        for ref known in variants where known.name == name
+        {
+            name = String.join(choice.variantSet, ":", choice.name)
+            break
+        }
+
+        variants.add(MaterialVariant{name, changedBindings(ref composer.stage, ref other.stage)})
+    }
+
+    return {#move composer.stage, #move layers.missing, #move variants}
 }
 
 // The specification of a prim in one layer, seen from the stage.
@@ -101,6 +134,7 @@ private struct Composer
     prototypes:    HashTable!{String, u32}     // First instance of each content.
     propertyCount: u64
     valueBytes:    u64
+    readsLook:     bool     // Whether only the properties that choose materials matter.
 }
 
 private impl Composer
@@ -147,7 +181,22 @@ private impl Composer
         // The weakest site gives the first children.
         var names: Array!{String}
         var seen:  HashSet!{String}
-        let order = index.contributors()
+        let order = index.strengthOrder()
+
+        // The moves around a site that nothing contributes to any more have no effect.
+        var isLive: Array!{bool}
+        isLive.resize(index.nodes.count)
+        for step in index.nodes.count
+        {
+            let position = index.nodes.count - 1 - step
+            let node     = ref index.nodes[position]
+            isLive[position] = isLive[position] or node.below == 0 or not node.specs.isEmpty()
+            if isLive[position] and position != 0
+            {
+                isLive[node.parent] = true
+            }
+        }
+
         for step in order.count
         {
             let position = order[order.count - 1 - step]
@@ -155,6 +204,13 @@ private impl Composer
             if not index.isShared.isEmpty() and not index.isShared[position]
             {
                 continue
+            }
+
+            let isMoving = isLive[position] and not node.isVariant
+            if isMoving
+            {
+                .moveChildren(deref node, ref names, ref seen)
+                .addMovedChildren(deref node, ref names, ref seen)
             }
 
             for reverse in node.specs.count
@@ -175,11 +231,79 @@ private impl Composer
             }
         }
 
-        for ref name in names
+        for ref name in names where not name.isEmpty()
         {
             var child = .indexer.descend(index, deref name)
             try .indexer.evaluate(ref child)
             try .composePrim(ref child, deref name, parent, depth + 1)
+        }
+    }
+
+    // Renames and removes the children that the layer stack of a site moves. A name that is
+    // removed is emptied, and stays in `seen` so that no stronger opinion brings it back.
+    mtd moveChildren(node: IndexNode, names: *Array!{String}, seen: *HashSet!{String})
+    {
+        let relocates = ref .layers.stacks[node.stack].relocates
+        let sources   = relocates.isEmpty() ? null : relocates.bySourceParent.tryFind(node.path)
+        if not sources
+        {
+            return
+        }
+
+        var places: HashTable!{String, u64}
+        for ref name, index in names
+        {
+            places.add(deref name, index, updateValue: false)
+        }
+
+        for pairIndex in sources.value
+        {
+            let pair   = ref relocates.pairs[pairIndex]
+            let name   = pathName(pair.source)
+            let place  = places.getOrDefault(name, Swag.U64.Max)
+            let target = pathName(pair.target)
+            if not .layers.childSpecs(node.stack, node.specs.toSlice(), name).isEmpty()
+            {
+                .layers.report("the opinions at <%> are ignored, since it is relocated to <%>", pair.source, pair.target)
+            }
+
+            seen.add(name)
+            if place == Swag.U64.Max
+            {
+                continue
+            }
+
+            // A prim renamed in place keeps its rank.
+            names[place].clear()
+            if parentPath(pair.target) == node.path and
+               not pair.target.isEmpty() and
+               not seen.contains(target)
+            {
+                seen.add(target)
+                names[place] = target
+            }
+        }
+    }
+
+    // Adds the children that the layer stack of a site brings from under other prims, before its own ones.
+    mtd addMovedChildren(node: IndexNode, names: *Array!{String}, seen: *HashSet!{String})
+    {
+        let relocates = ref .layers.stacks[node.stack].relocates
+        let targets   = relocates.isEmpty() ? null : relocates.byTargetParent.tryFind(node.path)
+        if not targets
+        {
+            return
+        }
+
+        for pairIndex in targets.value
+        {
+            let pair = ref relocates.pairs[pairIndex]
+            let name = pathName(pair.target)
+            if parentPath(pair.source) != node.path and not seen.contains(name)
+            {
+                seen.add(name)
+                names.add(name)
+            }
         }
     }
 
@@ -250,7 +374,11 @@ private impl Composer
         }
 
         let position = .stage.addPrim(parent, name, typeName)
-        try .composeFields(opinions.toSlice(), position)
+        if not .readsLook
+        {
+            try .composeFields(opinions.toSlice(), position)
+        }
+
         try .composeProperties(opinions.toSlice(), position)
 
         if not index.isShared.isEmpty()
@@ -348,12 +476,7 @@ private impl Composer
     // the time of the stage.
     mtd resolveValue(value: Value, opinion: Opinion, typeName: string = "")->Value fail
     {
-        .valueBytes += value.bytes.count + value.strings.count * #sizeof(String)
-        if .valueBytes > .limits.maxValueBytes
-        {
-            fail limitError("USD stage exceeds the limit of % bytes of values", .limits.maxValueBytes)
-        }
-
+        try .chargeValue(value)
         var result = value
         switch value.type
         {
@@ -398,6 +521,11 @@ private impl Composer
         {
             for ref property, index in .primOf(deref opinion).properties
             {
+                if .readsLook and not isMaterialProperty(property.name)
+                {
+                    continue
+                }
+
                 let link  = links.count
                 let known = chains.tryFind(property.name)
                 links.add(PropertyOpinion{rank, index})
@@ -445,8 +573,9 @@ private impl Composer
     {
         var result: #returntype
         var chain:  Array!{u64}
-        var isTimed = false     // Whether the samples are found, or hidden by a default.
-        var link    = first
+        var isTimed  = false     // Whether the samples are found, or hidden by a default.
+        var hasEdits = false
+        var link     = first
         while link != Swag.U64.Max
         {
             chain.add(link)
@@ -484,6 +613,7 @@ private impl Composer
                 isTimed        = true
             }
 
+            hasEdits = hasEdits or holdsArrayEdit(deref source)
             if source.value.type != .Invalid
             {
                 isTimed = true
@@ -492,6 +622,11 @@ private impl Composer
                     result.value = try .resolveValue(source.value, opinion, source.typeName)
                 }
             }
+        }
+
+        if hasEdits
+        {
+            try .composeArrayEdits(ref result, opinions, links, chain.toSlice())
         }
 
         // Targets are edits of the weaker ones.
@@ -510,6 +645,147 @@ private impl Composer
 
         result.targets.explicit = #move composed
         return result
+    }
+
+    // Composes the value and the samples of an attribute that some opinions edit instead of
+    // replacing. An edit applies to what the weaker opinions give at the same time.
+    mtd composeArrayEdits(result: *Property, opinions: [..] const Opinion, links: [..] const PropertyOpinion, chain: [..] const u64) fail
+    {
+        // The values of one opinion over time. A constant one has a single value and no time.
+        var constants: Array!{Value}
+        var timed:     Array!{TimeSamples}
+        var isTimed       = false
+        var hidesSamples  = false
+        var needsConstant = true
+        var needsTimed    = true
+        for position in chain
+        {
+            let opinion = opinions[links[position].opinion]
+            let source  = ref .primOf(opinion).properties[links[position].property]
+            if source.isRelationship != result.isRelationship
+            {
+                continue
+            }
+
+            let hasSamples = not source.samples.times.isEmpty() and not hidesSamples
+            let hasDefault = source.value.type != .Invalid and source.value.type != .AnimationBlock
+            var constant: Value
+            if hasDefault and (needsConstant or (needsTimed and not hasSamples))
+            {
+                constant = try .decodeArrayEdit(try .resolveValue(source.value, opinion, source.typeName), result.typeName)
+            }
+
+            if needsConstant and hasDefault
+            {
+                constants.add(constant)
+                needsConstant = constant.isEdit
+            }
+
+            if needsTimed and hasSamples
+            {
+                var samples = try .resolveSamples(deref source, opinion)
+                var anyEdit = false
+                for ref value in samples.values
+                {
+                    deref value = try .decodeArrayEdit(deref value, result.typeName)
+                    anyEdit     = anyEdit or value.isEdit
+                }
+
+                needsTimed = anyEdit
+                isTimed    = true
+                timed.add(#move samples)
+            }
+            else if needsTimed and hasDefault
+            {
+                var held: TimeSamples
+                needsTimed = constant.isEdit
+                held.values.add(constant)
+                timed.add(#move held)
+            }
+
+            hidesSamples = hidesSamples or source.value.type == .AnimationBlock
+        }
+
+        result.samples = {}
+        if not constants.isEmpty()
+        {
+            var value: Value
+            for index in reversed(constants.count)
+            {
+                value = try .applyOpinion(constants[index], value)
+            }
+
+            result.value = #move value
+        }
+
+        if not isTimed
+        {
+            return
+        }
+
+        var times: Array!{f64}
+        for ref samples in timed
+        {
+            times.add(samples.times.toSlice())
+        }
+
+        times.sort()
+        for time, index in times where index == 0 or time != times[index - 1]
+        {
+            var value: Value
+            for rank in reversed(timed.count)
+            {
+                let samples = ref timed[rank]
+                let sample  = samples.times.isEmpty() ? 0_u64 : samples.before(time)
+                value = try .applyOpinion(samples.values[sample], value)
+            }
+
+            result.samples.times.add(time)
+            result.samples.values.add(#move value)
+        }
+    }
+
+    // Returns what a stronger opinion makes of `weaker`.
+    mtd applyOpinion(value, weaker: Value)->Value fail
+    {
+        if not value.isEdit
+        {
+            return value
+        }
+
+        let result = try applyArrayEdit(value, weaker, .limits)
+        try .chargeValue(result)
+        return result
+    }
+
+    // Decodes the source of an array edit. One that is not valid leaves the array as it is.
+    mtd decodeArrayEdit(value: Value, typeName: string)->Value fail
+    {
+        if value.isEdit or not isArrayEdit(value)
+        {
+            return value
+        }
+
+        return catch parseArrayEdit(value.text(), typeName, .limits) as error
+        {
+            if error is Errors.OverflowError
+            {
+                fail limitError("%", Errors.message(error))
+            }
+
+            .layers.report("%", Errors.message(error))
+            return Value{type: valueTypeOf(typeName).type, isArray: true, isEdit: true}
+        }
+    }
+
+    // Counts a value of the stage against the limit.
+    mtd chargeValue(value: Value) fail
+    {
+        .valueBytes += value.bytes.count + value.strings.count * #sizeof(String)
+        if .valueBytes > .limits.maxValueBytes
+        {
+            fail limitError("USD stage exceeds the limit of % bytes of values", .limits.maxValueBytes)
+        }
     }
 
     // Returns the samples of an attribute at the times of the stage.
@@ -557,6 +833,22 @@ private impl Composer
         result.ordered    = mapPaths(op.ordered)
         return result
     }
+}
+
+// Reports whether an opinion edits an array instead of replacing it.
+private func holdsArrayEdit(source: Property)->bool
+{
+    if isArrayEdit(source.value)
+    {
+        return true
+    }
+
+    for ref value in source.samples.values where isArrayEdit(deref value)
+    {
+        return true
+    }
+
+    return false
 }
 
 // Applies `offset` to the packed time codes of `value`.

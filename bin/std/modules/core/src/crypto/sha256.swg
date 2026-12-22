@@ -65,7 +65,7 @@ impl Sha256
         const DigestSize   = DigestWords * #sizeof(u32)
         const LengthOffset = 56
         const BitLength    = (64 + DigestSize) * 8
-        Crypto.writeSha2HmacDigest!{DigestWords}(digest, .data.buffer)
+        Crypto.writeSha2Digest!{DigestWords}(digest, .data.buffer)
         .data[DigestSize] = 0x80
         Swag.memset(.data.buffer + DigestSize + 1, 0, LengthOffset - DigestSize - 1)
         cast([*] u64, .data.buffer)[7] = Math.nativeToBigEndian(BitLength)

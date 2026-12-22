@@ -123,10 +123,9 @@ private func p256MontgomeryMultiply!{IsField: bool}(left, right: [4] u64)->[4] u
     for index in 4
     {
         result[index] = (difference[index] & mask) | (temporary[index] & ~mask)
-
-        // These local words are aligned. Atomic stores survive dead-store elimination.
     }
 
+    // These local words are aligned. Atomic stores survive dead-store elimination.
     for word in 4
     {
         Swag.atomicStore(ref temporary[word], 0)
@@ -307,7 +306,7 @@ private func p256FieldInverse!{Clear: bool}(value: P256Field)->P256Field
     #static if Clear
     {
         Crypto.secureClear(powers)
-        Crypto.secureClear(Swag.makeSlice(ref prefix, 1))
+        Crypto.secureClear(ref prefix)
     }
 
     return result
@@ -345,10 +344,9 @@ private func p256OrderInverse(value: P256Field)->P256Field
     for index in 2 until powers.count
     {
         powers[index] = p256OrderMultiply(powers[index - 1], value)
-
-        // Every table index comes from the public exponent n - 2.
     }
 
+    // Every table index comes from the public exponent n - 2.
     var result = powers[P256OrderInverseExponent[3] >> 60]
     for window in 63
     {
@@ -474,18 +472,6 @@ private func p256ScalarIsValid(value: P256Field)->bool
     return p256LessThan(value, P256Order) and nonZero
 }
 
-private func p256DigestBytes(digest: Hash.Sha256.Digest)->[32] u8
-{
-    var result: #returntype
-    let words = cast([*] u32, result.buffer)
-    for index in digest.count
-    {
-        words[index] = Math.nativeToBigEndian(digest[index])
-    }
-
-    return result
-}
-
 internal func p256Rfc6979Nonce(privateKey: [..] const u8, digest: [32] u8)->[32] u8
 {
     Swag.assert(privateKey.count == P256ScalarSize)
@@ -517,7 +503,7 @@ internal func p256Rfc6979Nonce(privateKey: [..] const u8, digest: [32] u8)->[32]
         value = HmacSha256.compute(key, value)
         var candidate = p256ReadInteger(value)
         let valid     = p256ScalarIsValid(candidate)
-        Crypto.secureClear(Swag.makeSlice(ref candidate, 1))
+        Crypto.secureClear(ref candidate)
         if valid
         {
             let result = value
@@ -569,7 +555,7 @@ private func p256ScalarDecode(bytes: [..] const u8)->P256Field fail
     var scalar = p256ReadInteger(bytes)
     if not p256ScalarIsValid(scalar)
     {
-        Crypto.secureClear(Swag.makeSlice(ref scalar, 1))
+        Crypto.secureClear(ref scalar)
         fail Errors.BadParameterError{"P-256 private scalar must be between 1 and the curve order minus one"}
     }
 
@@ -580,7 +566,7 @@ private func p256FieldEncode(value: P256Field, destination: [..] u8)
 {
     var ordinary = p256FromMontgomery(value)
     p256WriteInteger(ordinary, destination)
-    Crypto.secureClear(Swag.makeSlice(ref ordinary, 1))
+    Crypto.secureClear(ref ordinary)
 }
 
 private func p256Infinity()->P256Point => P256Point{}
@@ -819,11 +805,11 @@ private func p256ScalarMultiply(scalar: *const P256Field, point: P256Point)->P25
         selected.y = p256FieldSelect(selected.y, p256FieldSubtract(P256Field{}, selected.y), negative)
 
         result = p256HomogeneousAddProjective(result, selected)
-        Crypto.secureClear(Swag.makeSlice(ref selected, 1))
+        Crypto.secureClear(ref selected)
     }
 
     let converted = p256HomogeneousToJacobian(result)
-    Crypto.secureClear(Swag.makeSlice(ref result, 1))
+    Crypto.secureClear(ref result)
     return converted
 }
 
@@ -972,7 +958,7 @@ private func p256MultiplyGenerator(scalar: *const P256Field)->P256Point
     // Interpret all 256 bits of (scalar + 2^256 - 1) / 2 modulo the order
     // as signs. A bit of one contributes +2^i and a zero contributes -2^i.
     var adjusted = p256OrderMultiply(p256OrderAdd(deref scalar, Adjustment), HalfMontgomery)
-    defer Crypto.secureClear(Swag.makeSlice(ref adjusted, 1))
+    defer Crypto.secureClear(ref adjusted)
 
     var result = P256HomogeneousPoint{y: P256Field{limbs: P256MontgomeryOne}}
     for step in Steps
@@ -1030,12 +1016,12 @@ private func p256MultiplyGenerator(scalar: *const P256Field)->P256Point
             }
 
             result = p256HomogeneousAdd(result, selection)
-            Crypto.secureClear(Swag.makeSlice(ref selection, 1))
+            Crypto.secureClear(ref selection)
         }
     }
 
     let converted = p256HomogeneousToJacobian(result)
-    Crypto.secureClear(Swag.makeSlice(ref result, 1))
+    Crypto.secureClear(ref result)
     return converted
 }
 
@@ -1049,11 +1035,26 @@ private func p256ValidatePublicPoint(point: P256Point)->bool
     return p256FieldEqual(ySquared, expected)
 }
 
+// Reads the affine point of a 65-byte uncompressed key, and refuses one that is not on the curve.
+private func p256DecodePublicPoint(publicKey: [..] const u8)->P256Point fail
+{
+    var point: #returntype
+    point.x       = try p256FieldDecode(publicKey[1 until 33])
+    point.y       = try p256FieldDecode(publicKey[33 until 65])
+    point.z.limbs = P256MontgomeryOne
+    if not p256ValidatePublicPoint(point)
+    {
+        fail Errors.BadParameterError{"P-256 public key is not on the curve"}
+    }
+
+    return point
+}
+
 private func p256AffineX(point: P256Point)->P256Field
 {
     var inverse = p256FieldInverse!{true}(point.z)
     let result  = p256FieldMultiply(point.x, p256FieldSquare(inverse))
-    Crypto.secureClear(Swag.makeSlice(ref inverse, 1))
+    Crypto.secureClear(ref inverse)
     return result
 }
 
@@ -1069,14 +1070,14 @@ func p256PublicKey(privateKey: [..] const u8, publicKey: [..] u8) fail
     }
 
     var scalar = try p256ScalarDecode(privateKey)
-    defer Crypto.secureClear(Swag.makeSlice(ref scalar, 1))
+    defer Crypto.secureClear(ref scalar)
     var point = p256MultiplyGenerator(ref scalar)
-    defer Crypto.secureClear(Swag.makeSlice(ref point, 1))
+    defer Crypto.secureClear(ref point)
 
     var inverse = p256FieldInverse!{true}(point.z)
-    defer Crypto.secureClear(Swag.makeSlice(ref inverse, 1))
+    defer Crypto.secureClear(ref inverse)
     var inverseSquared = p256FieldSquare(inverse)
-    defer Crypto.secureClear(Swag.makeSlice(ref inverseSquared, 1))
+    defer Crypto.secureClear(ref inverseSquared)
 
     publicKey[0] = 4
     p256FieldEncode(p256FieldMultiply(point.x, inverseSquared), publicKey[1 until 33])
@@ -1098,18 +1099,10 @@ func p256Ecdh(privateKey, peerPublicKey: [..] const u8, sharedSecret: [..] u8) f
     }
 
     var scalar = try p256ScalarDecode(privateKey)
-    defer Crypto.secureClear(Swag.makeSlice(ref scalar, 1))
-    var peer: P256Point
-    peer.x       = try p256FieldDecode(peerPublicKey[1 until 33])
-    peer.y       = try p256FieldDecode(peerPublicKey[33 until 65])
-    peer.z.limbs = P256MontgomeryOne
-    if not p256ValidatePublicPoint(peer)
-    {
-        fail Errors.BadParameterError{"P-256 peer public key is not on the curve"}
-    }
-
+    defer Crypto.secureClear(ref scalar)
+    let peer   = try p256DecodePublicPoint(peerPublicKey)
     var shared = p256ScalarMultiply(ref scalar, peer)
-    defer Crypto.secureClear(Swag.makeSlice(ref shared, 1))
+    defer Crypto.secureClear(ref shared)
     if p256FieldEqual(shared.z, P256Field{})
     {
         fail Errors.BadParameterError{"P-256 ECDH produced the point at infinity"}
@@ -1130,17 +1123,18 @@ func p256EcdsaSign(privateKey, message: [..] const u8, signature: [..] u8) fail
     }
 
     var privateScalar = try p256ScalarDecode(privateKey)
-    defer Crypto.secureClear(Swag.makeSlice(ref privateScalar, 1))
-    var messageDigest = p256DigestBytes(Hash.Sha256.compute(message))
-    defer Crypto.secureClear(Swag.makeSlice(ref messageDigest, 1))
+    defer Crypto.secureClear(ref privateScalar)
+    var messageDigest = sha256Bytes(message)
+    defer Crypto.secureClear(ref messageDigest)
     var nonceBytes = p256Rfc6979Nonce(privateKey, messageDigest)
-    defer Crypto.secureClear(Swag.makeSlice(ref nonceBytes, 1))
+    defer Crypto.secureClear(ref nonceBytes)
     var nonce = try p256ScalarDecode(nonceBytes)
-    defer Crypto.secureClear(Swag.makeSlice(ref nonce, 1))
+    defer Crypto.secureClear(ref nonce)
 
     var noncePoint = p256MultiplyGenerator(ref nonce)
-    defer Crypto.secureClear(Swag.makeSlice(ref noncePoint, 1))
+    defer Crypto.secureClear(ref noncePoint)
     var r = p256OrderReduce(p256FromMontgomery(p256AffineX(noncePoint)))
+    defer Crypto.secureClear(ref r)
     if not p256ScalarIsValid(r)
     {
         fail Errors.BadParameterError{"P-256 ECDSA generated an invalid nonce"}
@@ -1148,27 +1142,27 @@ func p256EcdsaSign(privateKey, message: [..] const u8, signature: [..] u8) fail
 
     let zRaw = p256ReadInteger(messageDigest)
     var z    = p256OrderReduce(zRaw)
-    defer Crypto.secureClear(Swag.makeSlice(ref z, 1))
+    defer Crypto.secureClear(ref z)
 
     var nonceMontgomery = p256OrderToMontgomery(nonce)
-    defer Crypto.secureClear(Swag.makeSlice(ref nonceMontgomery, 1))
+    defer Crypto.secureClear(ref nonceMontgomery)
     var rMontgomery = p256OrderToMontgomery(r)
-    defer Crypto.secureClear(Swag.makeSlice(ref rMontgomery, 1))
+    defer Crypto.secureClear(ref rMontgomery)
     var privateMontgomery = p256OrderToMontgomery(privateScalar)
-    defer Crypto.secureClear(Swag.makeSlice(ref privateMontgomery, 1))
+    defer Crypto.secureClear(ref privateMontgomery)
     var zMontgomery = p256OrderToMontgomery(z)
-    defer Crypto.secureClear(Swag.makeSlice(ref zMontgomery, 1))
+    defer Crypto.secureClear(ref zMontgomery)
 
     var inverseNonce = p256OrderInverse(nonceMontgomery)
-    defer Crypto.secureClear(Swag.makeSlice(ref inverseNonce, 1))
+    defer Crypto.secureClear(ref inverseNonce)
     var rd = p256OrderMultiply(rMontgomery, privateMontgomery)
-    defer Crypto.secureClear(Swag.makeSlice(ref rd, 1))
+    defer Crypto.secureClear(ref rd)
     var sum = p256OrderAdd(zMontgomery, rd)
-    defer Crypto.secureClear(Swag.makeSlice(ref sum, 1))
+    defer Crypto.secureClear(ref sum)
     var sMontgomery = p256OrderMultiply(inverseNonce, sum)
-    defer Crypto.secureClear(Swag.makeSlice(ref sMontgomery, 1))
+    defer Crypto.secureClear(ref sMontgomery)
     var s = p256OrderFromMontgomery(sMontgomery)
-    defer Crypto.secureClear(Swag.makeSlice(ref s, 1))
+    defer Crypto.secureClear(ref s)
     if not p256ScalarIsValid(s)
     {
         fail Errors.BadParameterError{"P-256 ECDSA generated an invalid signature"}
@@ -1176,7 +1170,6 @@ func p256EcdsaSign(privateKey, message: [..] const u8, signature: [..] u8) fail
 
     p256WriteInteger(r, signature[until 32])
     p256WriteInteger(s, signature[32 to])
-    Crypto.secureClear(Swag.makeSlice(ref r, 1))
 }
 
 // Verifies a fixed-width P-256 ECDSA signature over `message` using SHA-256.
@@ -1190,62 +1183,46 @@ func p256EcdsaVerify(publicKey, message, signature: [..] const u8)->bool fail
         fail Errors.BadParameterError{"P-256 ECDSA needs a 65-byte uncompressed key and a 64-byte signature"}
     }
 
-    var publicPoint: P256Point
-    publicPoint.x       = try p256FieldDecode(publicKey[1 until 33])
-    publicPoint.y       = try p256FieldDecode(publicKey[33 until 65])
-    publicPoint.z.limbs = P256MontgomeryOne
-    if not p256ValidatePublicPoint(publicPoint)
-    {
-        fail Errors.BadParameterError{"P-256 ECDSA public key is not on the curve"}
-    }
+    var publicPoint = try p256DecodePublicPoint(publicKey)
+    defer Crypto.secureClear(ref publicPoint)
 
-    defer Crypto.secureClear(Swag.makeSlice(ref publicPoint, 1))
-
-    var rBytes: [32] u8
-    var sBytes: [32] u8
-    Swag.memcpy(ref rBytes[0], signature.buffer, 32)
-    Swag.memcpy(ref sBytes[0], signature.buffer + 32, 32)
-    var r = p256ReadInteger(rBytes)
-    var s = p256ReadInteger(sBytes)
-    Crypto.secureClear(Swag.makeSlice(ref rBytes, 1))
-    Crypto.secureClear(Swag.makeSlice(ref sBytes, 1))
+    var r = p256ReadInteger(signature[until 32])
+    defer Crypto.secureClear(ref r)
+    var s = p256ReadInteger(signature[32 to])
+    defer Crypto.secureClear(ref s)
     if not p256ScalarIsValid(r) or not p256ScalarIsValid(s)
     {
-        Crypto.secureClear(Swag.makeSlice(ref r, 1))
-        Crypto.secureClear(Swag.makeSlice(ref s, 1))
         return false
     }
 
-    var messageDigest = p256DigestBytes(Hash.Sha256.compute(message))
-    defer Crypto.secureClear(Swag.makeSlice(ref messageDigest, 1))
+    var messageDigest = sha256Bytes(message)
+    defer Crypto.secureClear(ref messageDigest)
     let zRaw = p256ReadInteger(messageDigest)
     var z    = p256OrderReduce(zRaw)
-    defer Crypto.secureClear(Swag.makeSlice(ref z, 1))
+    defer Crypto.secureClear(ref z)
     var rMontgomery = p256OrderToMontgomery(r)
-    defer Crypto.secureClear(Swag.makeSlice(ref rMontgomery, 1))
+    defer Crypto.secureClear(ref rMontgomery)
     var inverseS = p256OrderToMontgomery(p256InvertPublicScalar(s))
-    defer Crypto.secureClear(Swag.makeSlice(ref inverseS, 1))
+    defer Crypto.secureClear(ref inverseS)
     var zMontgomery = p256OrderToMontgomery(z)
-    defer Crypto.secureClear(Swag.makeSlice(ref zMontgomery, 1))
+    defer Crypto.secureClear(ref zMontgomery)
     var u1Montgomery = p256OrderMultiply(zMontgomery, inverseS)
-    defer Crypto.secureClear(Swag.makeSlice(ref u1Montgomery, 1))
+    defer Crypto.secureClear(ref u1Montgomery)
     var u2Montgomery = p256OrderMultiply(rMontgomery, inverseS)
-    defer Crypto.secureClear(Swag.makeSlice(ref u2Montgomery, 1))
+    defer Crypto.secureClear(ref u2Montgomery)
     var u1 = p256OrderFromMontgomery(u1Montgomery)
-    defer Crypto.secureClear(Swag.makeSlice(ref u1, 1))
+    defer Crypto.secureClear(ref u1)
     var u2 = p256OrderFromMontgomery(u2Montgomery)
-    defer Crypto.secureClear(Swag.makeSlice(ref u2, 1))
+    defer Crypto.secureClear(ref u2)
 
     var first = p256MultiplyGenerator(ref u1)
-    defer Crypto.secureClear(Swag.makeSlice(ref first, 1))
+    defer Crypto.secureClear(ref first)
     var second = p256HomogeneousToJacobian(p256MultiplyVerificationPoint(u2, publicPoint))
-    defer Crypto.secureClear(Swag.makeSlice(ref second, 1))
+    defer Crypto.secureClear(ref second)
     var sum = p256PointAdd(first, second, p256PointDouble(first))
-    defer Crypto.secureClear(Swag.makeSlice(ref sum, 1))
+    defer Crypto.secureClear(ref sum)
     if p256FieldEqual(sum.z, P256Field{})
     {
-        Crypto.secureClear(Swag.makeSlice(ref r, 1))
-        Crypto.secureClear(Swag.makeSlice(ref s, 1))
         return false
     }
 
@@ -1260,7 +1237,5 @@ func p256EcdsaVerify(publicKey, message, signature: [..] const u8)->bool fail
         valid = p256FieldEqual(sum.x, p256FieldMultiply(p256ToMontgomery(candidate), zSquared))
     }
 
-    Crypto.secureClear(Swag.makeSlice(ref s, 1))
-    Crypto.secureClear(Swag.makeSlice(ref r, 1))
     return valid
 }

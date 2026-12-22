@@ -139,7 +139,7 @@ private impl PizHuffman
 
         if bits.remaining >= 8 or not scratch.lengths[alphabet - 1]
         {
-            fail InvalidFormatError{"OpenEXR PIZ Huffman table has an invalid length"}
+            fail InvalidFormatError{"OpenEXR Huffman table has an invalid length"}
         }
 
         // In PIZ, the longer codes occupy the numerically smaller prefixes.
@@ -150,7 +150,7 @@ private impl PizHuffman
             let total = parents + .counts[width]
             if (total & 1) or total > 1_u64 << width
             {
-                fail InvalidFormatError{"OpenEXR PIZ Huffman tree is invalid"}
+                fail InvalidFormatError{"OpenEXR Huffman tree is invalid"}
             }
 
             if .counts[width] and not .longest
@@ -164,7 +164,7 @@ private impl PizHuffman
 
         if parents != 1
         {
-            fail InvalidFormatError{"OpenEXR PIZ Huffman tree is incomplete"}
+            fail InvalidFormatError{"OpenEXR Huffman tree is incomplete"}
         }
 
         .rootBits     = Math.min(.longest, PizDirectBits)
@@ -258,7 +258,7 @@ private impl PizHuffman
             }
         }
 
-        fail InvalidFormatError{"OpenEXR PIZ Huffman symbol is invalid"}
+        fail InvalidFormatError{"OpenEXR Huffman symbol is invalid"}
     }
 }
 
@@ -312,23 +312,24 @@ private func decodeDirectPizSamples(bits: *PizBits, direct: [*] const u32, rootB
     return index
 }
 
-private func decodePizHuffman(packed: [..] const u8, output: [..] u16, scratch: *PizScratch) fail
+// Expands the run-length Huffman code that PIZ chunks and DWA coefficients share.
+func decodePizHuffman(packed: [..] const u8, output: [..] u16, scratch: *PizScratch) fail
 {
     if packed.count < 20
     {
-        fail InvalidFormatError{"OpenEXR PIZ Huffman header is truncated"}
+        fail InvalidFormatError{"OpenEXR Huffman header is truncated"}
     }
 
-    let firstSymbol  = readU32(packed.buffer)
-    let repeatSymbol = readU32(packed.buffer + 4)
-    let tableBytes   = cast(u64, readU32(packed.buffer + 8))
-    let payloadBits  = cast(u64, readU32(packed.buffer + 12))
+    let firstSymbol  = Math.readLittleEndian!{u32}(packed.buffer)
+    let repeatSymbol = Math.readLittleEndian!{u32}(packed.buffer + 4)
+    let tableBytes   = cast(u64, Math.readLittleEndian!{u32}(packed.buffer + 8))
+    let payloadBits  = cast(u64, Math.readLittleEndian!{u32}(packed.buffer + 12))
     let payloadBytes = (payloadBits + 7) >> 3
     if firstSymbol >= repeatSymbol or
        repeatSymbol > PizWordValues or
        tableBytes + payloadBytes != packed.count - 20
     {
-        fail InvalidFormatError{"OpenEXR PIZ Huffman header is invalid"}
+        fail InvalidFormatError{"OpenEXR Huffman header is invalid"}
     }
 
     let dataStart = 20 + tableBytes
@@ -366,7 +367,7 @@ private func decodePizHuffman(packed: [..] const u8, output: [..] u16, scratch: 
             let length = entry & PizCodeMask
             if length > bits.remaining
             {
-                fail InvalidFormatError{"OpenEXR PIZ Huffman symbol is truncated"}
+                fail InvalidFormatError{"OpenEXR Huffman symbol is truncated"}
             }
 
             bits.consume(length)
@@ -382,7 +383,7 @@ private func decodePizHuffman(packed: [..] const u8, output: [..] u16, scratch: 
             let run = try bits.read(8)
             if not index or run > output.count - index
             {
-                fail InvalidFormatError{"OpenEXR PIZ repeat exceeds the output"}
+                fail InvalidFormatError{"OpenEXR Huffman repeat exceeds the output"}
             }
 
             let sample = output[index - 1]
@@ -397,7 +398,7 @@ private func decodePizHuffman(packed: [..] const u8, output: [..] u16, scratch: 
         {
             if index == output.count
             {
-                fail InvalidFormatError{"OpenEXR PIZ Huffman output is too large"}
+                fail InvalidFormatError{"OpenEXR Huffman output is too large"}
             }
 
             output[index] = cast(u16, symbol)
@@ -407,7 +408,7 @@ private func decodePizHuffman(packed: [..] const u8, output: [..] u16, scratch: 
 
     if index != output.count
     {
-        fail InvalidFormatError{"OpenEXR PIZ Huffman output is incomplete"}
+        fail InvalidFormatError{"OpenEXR Huffman output is incomplete"}
     }
 }
 
@@ -572,15 +573,15 @@ private func undoPizChannel!{FullRange: bool}(samples: [*] u16, width, rows, sam
     }
 }
 
-func decodePizScanlines(packed: [..] const u8, expected, width, rows: u64, channels: [..] const Channel, scratch: *PizScratch, output: *Array!{u8}) fail
+func decodePizScanlines(packed: [..] const u8, expected: u64, planes: [..] const ChunkPlane, scratch: *PizScratch, output: *Array!{u8}) fail
 {
     if packed.count < 8
     {
         fail InvalidFormatError{"OpenEXR PIZ header is truncated"}
     }
 
-    let firstByte   = cast(u64, readU16(packed.buffer))
-    let lastByte    = cast(u64, readU16(packed.buffer + 2))
+    let firstByte   = cast(u64, Math.readLittleEndian!{u16}(packed.buffer))
+    let lastByte    = cast(u64, Math.readLittleEndian!{u16}(packed.buffer + 2))
     let bitmapBytes = firstByte <= lastByte ? lastByte - firstByte + 1 : 0
     if lastByte >= PizBitmapBytes or bitmapBytes > packed.count - 8
     {
@@ -588,7 +589,7 @@ func decodePizScanlines(packed: [..] const u8, expected, width, rows: u64, chann
     }
 
     let huffmanStart = 8 + bitmapBytes
-    let huffmanBytes = readU32(packed.buffer + 4 + bitmapBytes)
+    let huffmanBytes = Math.readLittleEndian!{u32}(packed.buffer + 4 + bitmapBytes)
     if huffmanBytes != packed.count - huffmanStart
     {
         fail InvalidFormatError{"OpenEXR PIZ Huffman data has an invalid size"}
@@ -617,34 +618,33 @@ func decodePizScanlines(packed: [..] const u8, expected, width, rows: u64, chann
     try decodePizHuffman(packed[huffmanStart until packed.count], scratch.samples.toSlice(), scratch)
     let samples = scratch.samples.storage()
     var planeOffset: u64
-    for channel in channels
+    for ref plane in planes
     {
-        let words = channel.pixelType == 1 ? 1_u64 : 2_u64
-        let plane = samples + planeOffset
+        let words   = plane.sampleBytes / 2
+        let encoded = samples + planeOffset
         if scratch.palette.count > PizSignedRange
         {
-            undoPizChannel!{true}(plane, width, rows, words)
+            undoPizChannel!{true}(encoded, plane.width, plane.rows, words)
         }
         else
         {
-            undoPizChannel!{false}(plane, width, rows, words)
+            undoPizChannel!{false}(encoded, plane.width, plane.rows, words)
         }
 
-        planeOffset += width * rows * words
+        planeOffset += plane.width * plane.rows * words
     }
 
-    // PIZ stores each channel for the whole block. Restore the file's per-row
-    // channel order and expand the palette indices in the same pass.
+    // PIZ stores each channel for the whole block. Move every row to its decoded
+    // position and expand the palette indices in the same pass.
     output.resize(expected)
-    let target = cast([*] u16, output.storage())
-    var written: u64
-    for row in rows
+    planeOffset = 0
+    for ref plane in planes
     {
-        planeOffset = 0
-        for channel in channels
+        let rowWords = plane.width * (plane.sampleBytes / 2)
+        for row in plane.rows
         {
-            let rowWords = width * (channel.pixelType == 1 ? 1 : 2)
-            let source   = samples + planeOffset + row * rowWords
+            let source = samples + planeOffset
+            let target = cast([*] u16, output.storage() + plane.offset + row * plane.stride)
             for word in rowWords
             {
                 let index = source[word]
@@ -653,11 +653,10 @@ func decodePizScanlines(packed: [..] const u8, expected, width, rows: u64, chann
                     fail InvalidFormatError{"OpenEXR PIZ sample lies outside the range bitmap"}
                 }
 
-                target[written + word] = Math.nativeToLittleEndian(scratch.palette[index])
+                target[word] = Math.nativeToLittleEndian(scratch.palette[index])
             }
 
-            planeOffset += rowWords * rows
-            written     += rowWords
+            planeOffset += rowWords
         }
     }
 }

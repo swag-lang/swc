@@ -223,8 +223,8 @@ internal func aesGcmGhashBlockScalar(state: *[16] u8, hashKey: [16] u8, block: [
     var value = aesGcmPolynomialWords(load(ref (deref state)[0]) ^ load(block))
     var key   = aesGcmPolynomialWords(load(ref hashKey[0]))
     store(ref (deref state)[0], aesGcmPolynomialBytes(aesGcmGhashMultiplyScalar(value, key)))
-    Crypto.secureClear(Swag.makeSlice(ref key, 1))
-    Crypto.secureClear(Swag.makeSlice(ref value, 1))
+    Crypto.secureClear(ref key)
+    Crypto.secureClear(ref value)
 }
 
 private func aesGcmGhashBlock(state: *[16] u8, hashKey: [16] u8, block: [*] const u8)
@@ -456,16 +456,8 @@ private func aesGcmGhashData(state: *[16] u8, hashKey: [16] u8, data: [..] const
     }
 
     store(ref (deref state)[0], aesGcmPolynomialBytes(scalarAccumulator))
-    Crypto.secureClear(Swag.makeSlice(ref polynomialKey, 1))
-    Crypto.secureClear(Swag.makeSlice(ref scalarAccumulator, 1))
-}
-
-private func aesGcmWriteU64(destination: [*] u8, value: u64)
-{
-    for index in 8
-    {
-        destination[index] = cast(u8, (value >> cast(u32, (7 - index) * 8)) & 0xFF)
-    }
+    Crypto.secureClear(ref polynomialKey)
+    Crypto.secureClear(ref scalarAccumulator)
 }
 
 #[Swag.Inline]
@@ -486,20 +478,20 @@ private func aesGcmDeriveMasks(aes: *Aes, prefix: U64x2, hashKey, tagMask: *[16]
     const CounterOne = cast(U8x16, [0_u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
     let counter = cast #bit (U8x16, prefix) | CounterOne
 
-    if (deref aes).usesHardwareRounds()
+    if aes.usesHardwareRounds()
     {
-        let rounds  = (deref aes).hardwareRoundCount()
-        let initial = (deref aes).roundKey(0)
+        let rounds  = aes.hardwareRoundCount()
+        let initial = aes.roundKey(0)
         var hash    = initial
         var mask    = initial ^ counter
         for round in 1 until rounds
         {
-            let roundKey = (deref aes).roundKey(round)
+            let roundKey = aes.roundKey(round)
             hash = Swag.vecAesEncryptRound(hash, roundKey)
             mask = Swag.vecAesEncryptRound(mask, roundKey)
         }
 
-        let final = (deref aes).roundKey(rounds)
+        let final = aes.roundKey(rounds)
         store(ref (deref hashKey)[0], Swag.vecAesEncryptLastRound(hash, final))
         store(ref (deref tagMask)[0], Swag.vecAesEncryptLastRound(mask, final))
         return
@@ -508,8 +500,8 @@ private func aesGcmDeriveMasks(aes: *Aes, prefix: U64x2, hashKey, tagMask: *[16]
     var zero, tagCounter: [16] u8
     defer Crypto.secureClear(tagCounter)
     store(ref tagCounter[0], counter)
-    try (deref aes).encryptBlock(zero, deref hashKey)
-    try (deref aes).encryptBlock(tagCounter, deref tagMask)
+    try aes.encryptBlock(zero, deref hashKey)
+    try aes.encryptBlock(tagCounter, deref tagMask)
 }
 
 private struct AesGcmAuthenticator
@@ -552,8 +544,8 @@ private func aesGcmTag!{ParallelHash: bool}(tagMask: *const ([16] u8), associate
 private func aesGcmFinishTag(tagMask: *const ([16] u8), associatedSize, ciphertextSize: u64, hashKey: [16] u8, state: *[16] u8)
 {
     var lengths: [16] u8
-    aesGcmWriteU64(ref lengths[0], associatedSize * 8)
-    aesGcmWriteU64(ref lengths[8], ciphertextSize * 8)
+    Math.writeBigEndian!{u64}(ref lengths[0], associatedSize * 8)
+    Math.writeBigEndian!{u64}(ref lengths[8], ciphertextSize * 8)
     aesGcmGhashBlock(state, hashKey, ref lengths[0])
 
     Crypto.secureClear(lengths)
@@ -577,9 +569,9 @@ private func aesGcmCryptAndHashHardware(aes: *Aes, prefix: U64x2, source: [..] c
     let key3          = aesGcmGhashMultiply(key2, key)
     let key4          = aesGcmGhashMultiply(key2, key2)
     var authenticator = aesGcmGhashLoad(ref (deref state)[0])
-    let numRounds     = (deref aes).hardwareRoundCount()
-    let initial       = (deref aes).roundKey(0)
-    let final         = (deref aes).roundKey(numRounds)
+    let numRounds     = aes.hardwareRoundCount()
+    let initial       = aes.roundKey(0)
+    let final         = aes.roundKey(numRounds)
 
     var first  = aesGcmCounterBlock(prefix, 0) ^ initial
     var second = aesGcmCounterBlock(prefix, 1) ^ initial
@@ -591,7 +583,7 @@ private func aesGcmCryptAndHashHardware(aes: *Aes, prefix: U64x2, source: [..] c
     {
         scope
         {
-            let roundKey = (deref aes).roundKey(index)
+            let roundKey = aes.roundKey(index)
             first  = Swag.vecAesEncryptRound(first, roundKey)
             second = Swag.vecAesEncryptRound(second, roundKey)
             third  = Swag.vecAesEncryptRound(third, roundKey)
@@ -676,7 +668,7 @@ private func aesGcmCryptAndHashHardware(aes: *Aes, prefix: U64x2, source: [..] c
 
 private func aesGcmCryptBlocks(aes: *Aes, prefix: U64x2, source: [..] const u8, destination: [..] u8, firstBlock, blockCount: u64) fail
 {
-    if (deref aes).usesHardwareRounds()
+    if aes.usesHardwareRounds()
     {
         aesXorCounterBlocksHardware!{32}(aes, prefix, source, destination, firstBlock, blockCount)
         return
@@ -690,7 +682,7 @@ private func aesGcmCryptBlocks(aes: *Aes, prefix: U64x2, source: [..] const u8, 
         store(ref counter[0], aesGcmCounterBlock(prefix, block))
 
         var keyStream: [16] u8
-        try (deref aes).encryptBlock(counter, keyStream)
+        try aes.encryptBlock(counter, keyStream)
         let offset = block * 16
         let count  = Math.min(source.count - offset, 16)
         for index in count
@@ -715,7 +707,7 @@ private func aesGcmCrypt(aes: *Aes, prefix: U64x2, source: [..] const u8, destin
                not #safety(Swag.SafetyWhat.BoundCheck) and
                not #safety(Swag.SafetyWhat.Null)
     {
-        if source.count <= AesBlockSize and (deref aes).usesHardwareRounds()
+        if source.count <= AesBlockSize and aes.usesHardwareRounds()
         {
             aesXorOneBlockHardware(aes, aesGcmCounterBlock(prefix, 0), source.buffer, destination.buffer, source.count)
             return
@@ -913,7 +905,7 @@ func aesGcmEncrypt(key, nonce, associatedData, plaintext: [..] const u8, ciphert
     var aes    = try Aes.create(key)
     let prefix = aesGcmLoadNoncePrefix(nonce.buffer)
     var auth: AesGcmAuthenticator
-    defer Crypto.secureClear(Swag.makeSlice(ref auth, 1))
+    defer Crypto.secureClear(ref auth)
     try aesGcmDeriveMasks(ref aes, prefix, ref auth.hashKey, ref auth.tagMask)
     try aesGcmInitialHash(ref auth.hash, auth.hashKey, associatedData)
     if plaintext.count >= AesGcmSealTileThreshold and
@@ -967,7 +959,7 @@ func aesGcmDecrypt(key, nonce, associatedData, ciphertext: [..] const u8, tag: [
     var aes    = try Aes.create(key)
     let prefix = aesGcmLoadNoncePrefix(nonce.buffer)
     var auth: AesGcmAuthenticator
-    defer Crypto.secureClear(Swag.makeSlice(ref auth, 1))
+    defer Crypto.secureClear(ref auth)
     try aesGcmDeriveMasks(ref aes, prefix, ref auth.hashKey, ref auth.tagMask)
     try aesGcmInitialHash(ref auth.hash, auth.hashKey, associatedData)
     try aesGcmTag!{true}(ref auth.tagMask, associatedData, auth.hashKey, ref auth.hash, ciphertext)

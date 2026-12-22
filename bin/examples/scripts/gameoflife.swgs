@@ -103,6 +103,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
         }
 
         painter.clear(Argb.White)
+
         // A cell needs room for both the grid lines and a visible interior.
         let inset = cellSize >= 3 ? 1.0 : 0.0
         if inset > 0

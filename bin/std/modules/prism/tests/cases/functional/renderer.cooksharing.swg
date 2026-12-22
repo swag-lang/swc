@@ -14,7 +14,7 @@ using Core
     {
         let directory = cookDirectory()
         defer catch Directory.delete(directory, true)
-        var gate: CookWriteGate
+        var gate:  CookWriteGate
         var cache: Cook.Cache
         cache.open({tiers: [{path: directory}]})
         defer gate.release()
@@ -22,9 +22,10 @@ using Core
         {
             cache.beforeLocalWrite = func|ref gate|(name: string) { gate.hold(name) }
         }
+
         var activity: ViewActivityLog
         let streaming = MeshStreaming.create(ref cache, true)
-        defer Memory.delete(streaming)
+        defer MeshStreaming.close(streaming)
         streaming.activity = ref activity
         streaming.loader   = Streaming.Loader.create({manual: true})
         for index in 3
@@ -117,7 +118,7 @@ using Core
     var cache: Cook.Cache
     cache.open({tiers: [{path: directory}]})
     let streaming = MeshStreaming.create(ref cache, true)
-    defer Memory.delete(streaming)
+    defer MeshStreaming.close(streaming)
     let file = Memory.new!{PrimitiveFile}()
     deref file = deref data
     streaming.meshes.add({file: file})
@@ -147,7 +148,7 @@ using Core
     var cache: Cook.Cache
     cache.open({tiers: [{path: directory}], verifySources: true})
     let streaming = MeshStreaming.create(ref cache, true)
-    defer Memory.delete(streaming)
+    defer MeshStreaming.close(streaming)
     streaming.loader = Streaming.Loader.create({manual: true})
     streaming.meshes.add({file: file, cook: {paged: true}})
     let copy = Memory.new!{PrimitiveFile}()
@@ -204,7 +205,7 @@ using Core
     discard expect File.writeAllBytes(path.toString(), bytes)
     discard expect File.writeAllBytes(otherPath.toString(), bytes)
 
-    var gate: CookWriteGate
+    var gate:  CookWriteGate
     var cache: Cook.Cache
     cache.open({tiers: [{path: directory}]})
     defer gate.release()
@@ -212,9 +213,10 @@ using Core
     {
         cache.beforeLocalWrite = func|ref gate|(name: string) { gate.hold(name) }
     }
+
     var activity: ViewActivityLog
     let streaming = ImageStreaming.create({}, ref cache, true)
-    defer Memory.delete(streaming)
+    defer ImageStreaming.close(streaming)
     streaming.activity = ref activity
     streaming.loader   = Streaming.Loader.create({manual: true})
     for index in 3
@@ -251,7 +253,7 @@ using Core
     Swag.check(counts.queued == 0 and counts.cooking == 0 and counts.cooked == 2)
     for index in 1 until 3
     {
-        let cook = streaming.images[index].cook
+        let cook   = streaming.images[index].cook
         let cooked = expect cook.cook(image)
         var delivery: Array!{u8}
         deliverCookedTexture(ref delivery, cooked)
@@ -268,9 +270,9 @@ using Core
     Swag.check(cache.stats().published == 2)
     for index in 1 until 3
     {
-        let cook = streaming.images[index].cook
-        let pack = expect File.readAllBytes(cache.localPath(TextureCook.cooker(), cook.key))
-        let cooked = expect cook.cook(image)
+        let cook     = streaming.images[index].cook
+        let pack     = expect File.readAllBytes(cache.localPath(TextureCook.cooker(), cook.key))
+        let cooked   = expect cook.cook(image)
         let expected = TextureCook.pack(cooked, cook.key)
         Swag.require(pack.toSlice() == expected.toSlice())
     }
@@ -288,7 +290,7 @@ using Core
     var cache: Cook.Cache
     cache.open({tiers: [{path: directory}]})
     let streaming = ImageStreaming.create({}, ref cache, true)
-    defer Memory.delete(streaming)
+    defer ImageStreaming.close(streaming)
     streaming.loader = Streaming.Loader.create({manual: true})
     for name, index in ["missing.png", "copy.png"]
     {
@@ -335,7 +337,7 @@ using Core
     var cache: Cook.Cache
     cache.open({tiers: [{path: directory}], verifySources: true})
     let streaming = ImageStreaming.create({}, ref cache, true)
-    defer Memory.delete(streaming)
+    defer ImageStreaming.close(streaming)
     streaming.loader = Streaming.Loader.create({manual: true})
     streaming.images.add({path: path, size: before.count(), cook: TextureCook.create(true, .Rgba8, linearLight: true)})
     streaming.images.add({path: copy, size: before.count(), cook: TextureCook.create(true, .Rgba8, linearLight: true)})

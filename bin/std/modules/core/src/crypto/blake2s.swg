@@ -285,7 +285,7 @@ public impl Blake2s
         }
 
         // Every field is zero-initialized and the state contains no owned resources.
-        Crypto.secureClear(Swag.makeSlice(me, 1))
+        Crypto.secureClear(me)
     }
 
     // Computes an unkeyed BLAKE2s digest in one operation.

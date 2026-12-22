@@ -182,6 +182,20 @@ func commandHelp(id: string)->string
     case "scope.midi.fit":                          return appStrings().help_MidiFit
     case "scope.midi.zoomMenu":                     return appStrings().help_MidiZoomMenu
     case "scope.midi.tempoMarks":                   return appStrings().help_MidiTempoMarks
+    case "scope.midi.playPause":                    return appStrings().help_MidiPlayPause
+    case "scope.midi.stop":                         return appStrings().help_MidiStop
+    case "scope.midi.seekBackward":                 return appStrings().help_MidiSeekBackward
+    case "scope.midi.seekForward":                  return appStrings().help_MidiSeekForward
+    case "scope.midi.goToBeginning":                return appStrings().help_MidiGoToBeginning
+    case "scope.midi.goToTime":                     return appStrings().help_MidiGoToTime
+    case "scope.midi.mute":                         return appStrings().help_MidiMute
+    case "scope.midi.volumeUp":                     return appStrings().help_MidiVolumeUp
+    case "scope.midi.volumeDown":                   return appStrings().help_MidiVolumeDown
+    case "scope.midi.follow":                       return appStrings().help_MidiFollow
+    case "scope.midi.playMode":                     return appStrings().help_MidiPlayMode
+    case "scope.midi.muteTrack":                    return appStrings().help_MidiMuteTrack
+    case "scope.midi.soloTrack":                    return appStrings().help_MidiSoloTrack
+    case "scope.midi.hearAllTracks":                return appStrings().help_MidiHearAllTracks
     case "scope.sound.goToLandmark":                return appStrings().help_SoundGoToLandmark
     case "scope.sound.goToTime":                    return appStrings().help_SoundGoToTime
     case "scope.sound.playPause":                   return appStrings().help_SoundPlayPause
@@ -291,6 +305,14 @@ func commandHelp(id: string)->string
     case "scope.docx.previousChange":               return appStrings().help_DocxPreviousChange
     case "scope.docx.goToChange":                   return appStrings().help_DocxGoToChange
     case "scope.explore.up":                        return appStrings().help_ExploreUp
+    case ViewerCommands.SearchFolder:               return appStrings().help_SearchFolder
+    case ViewerCommands.SearchBelow:                return appStrings().help_SearchBelow
+    case ViewerCommands.StopSearch:                 return appStrings().help_StopSearch
+    case ViewerCommands.SkippedPlaces:              return appStrings().help_SkippedPlaces
+    case ViewerCommands.ShowInItsFolder:            return appStrings().help_ShowInItsFolder
+    case ViewerCommands.ClearFilter:                return appStrings().help_ClearFilters
+    case ViewerCommands.RemoveCriterion:            return appStrings().help_RemoveCriterion
+    case ViewerCommands.HiddenItems:                return appStrings().help_HiddenItems
     case "scope.explore.refresh":                   return appStrings().help_ExploreRefresh
     case "scope.explore.location":                  return appStrings().help_ExploreLocation
     case "scope.explore.mode.0":                    return appStrings().help_ExploreMode0
@@ -309,6 +331,11 @@ func commandHelp(id: string)->string
     case "scope.explore.sort.type":                 return appStrings().help_ExploreSortType
     case "scope.explore.sort.size":                 return appStrings().help_ExploreSortSize
     case "scope.explore.sort.modified":             return appStrings().help_ExploreSortModified
+    case "scope.explore.columns.fit":               return appStrings().help_ExploreColumnsFit
+    case "scope.explore.columns.reset":             return appStrings().help_ExploreColumnsReset
+    case "scope.explore.sort.packed":               return appStrings().help_ExploreSortPacked
+    case "scope.explore.sort.method":               return appStrings().help_ExploreSortMethod
+    case "scope.explore.sort.permissions":          return appStrings().help_ExploreSortPermissions
     case "scope.explore.sort.ascending":            return appStrings().help_ExploreSortAscending
     case "scope.explore.sort.descending":           return appStrings().help_ExploreSortDescending
     case "scope.explore.filter.all":                return appStrings().help_ExploreFilterAll

@@ -341,11 +341,14 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     let post = ref renderer.post
     Swag.require(post.levels.count == 6 and post.levels.back().width == 1)
     let summed = readFloats(gpu, graph.buffer(post.bloomPass.chain), cast(u64, post.bloomOffset) * #sizeof(Vector4), 33 * 33 * 4)
+
+    // The half-resolution source rounds to 16-bit floats, up to one step below the painted level.
+    const Rounding = 1.0_f32 / 2048
     for i in 33 * 33
     {
-        Swag.require(Math.abs(summed[i * 4] / 4096 - 6) < 0.001)
-        Swag.require(Math.abs(summed[i * 4 + 1] - 1.5) < 0.001)
-        Swag.require(Math.abs(summed[i * 4 + 2] - 3) < 0.001)
+        Swag.require(Math.abs(summed[i * 4] / 4096 - 6) < 6 * Rounding)
+        Swag.require(Math.abs(summed[i * 4 + 1] - 1.5) < 1.5 * Rounding)
+        Swag.require(Math.abs(summed[i * 4 + 2] - 3) < 3 * Rounding)
     }
 }
 
@@ -357,8 +360,8 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference})
-    let pipeline = paintPipeline(gpu)
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference})
+    let pipeline     = paintPipeline(gpu)
     defer gpu.destroyPipeline(pipeline)
     var settings: RenderSettings
     settings.bloom = {intensity: 1, levels: 6}
@@ -371,8 +374,8 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
         defer graph.release(gpu)
         for corner in 5
         {
-            let x = cast(f32, corner == 4 ? size / 2 : (corner & 1 ? size - 1 : 0))
-            let y = cast(f32, corner == 4 ? size / 2 : (corner & 2 ? size - 1 : 0))
+            let x     = cast(f32, corner == 4 ? size / 2 : (corner & 1 ? size - 1 : 0))
+            let y     = cast(f32, corner == 4 ? size / 2 : (corner & 2 ? size - 1 : 0))
             let paint = PaintPass{pipeline: pipeline, constants: {inside: {1, 1, 1, 1}, rect: {x, y, x + 1, y + 1}}}
             showPainted(gpu, ref renderer, ref graph, display, paint, settings, size)
 
@@ -380,8 +383,8 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
             let data = readFloats(gpu, graph.buffer(post.bloomPass.chain), 0, post.chainTexels * 4)
             for level, i in post.levels
             {
-                let first = i == 0 ? post.bloomOffset : level.offset
-                let count = level.width * level.height
+                let first    = i == 0 ? post.bloomOffset : level.offset
+                let count    = level.width * level.height
                 var sum: f64 = 0
                 for j in count
                 {
@@ -403,8 +406,8 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference})
-    let pipeline = paintPipeline(gpu)
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference})
+    let pipeline     = paintPipeline(gpu)
     defer gpu.destroyPipeline(pipeline)
     let display = expect gpu.createTarget({width: 903, height: 903})
     defer gpu.destroyTarget(display)

@@ -18,14 +18,9 @@ impl HuffmanTable
     const PairMask      = PairCount - 1
     const PairThreshold = 2048_u64
 
-    mtd read(source: [..] const u8)->u64 fail
+    // Reads the weights of all symbols but the last, and returns their number and packed size.
+    private func readWeights(weights: [..] u8, source: [..] const u8)->{ count: u32, consumed: u64 } fail
     {
-        if not source.count
-        {
-            fail InvalidFormatError{"missing Zstandard Huffman description"}
-        }
-
-        var weights: [256] u8
         let header = cast(u32, source[0])
         let bytes  = header >= 128 ? ((header - 127 + 1) >> 1) : header
         if bytes > source.count - 1 or not bytes
@@ -80,8 +75,22 @@ impl HuffmanTable
             }
         }
 
+        return {count: count, consumed: 1 + bytes}
+    }
+
+    mtd read(source: [..] const u8)->u64 fail
+    {
+        if not source.count
+        {
+            fail InvalidFormatError{"missing Zstandard Huffman description"}
+        }
+
+        var weights: [256] u8
+        let {count: described, consumed} = try readWeights(weights, source)
+
+        var count = described
         var counts: [12] u32
-        var sum = 0_u32
+        var sum   = 0_u32
         for index in count
         {
             let weight = weights[index]
@@ -157,7 +166,7 @@ impl HuffmanTable
 
         .pairs.clear()
         .log = log
-        return 1 + bytes
+        return consumed
     }
 
     #[Swag.Inline]

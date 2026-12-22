@@ -86,7 +86,9 @@ impl ViewerHomePlace
 
     mtd const sameEntry(other: *const ViewerHomePlace)->bool
     {
-        return .group == other.group and .specialDirectory == other.specialDirectory and Path.equals(.folder, other.folder)
+        return .group == other.group and
+               .specialDirectory == other.specialDirectory and
+               Path.equals(.folder, other.folder)
     }
 
     func systemLabel(kind: Env.SpecialDirectory)->string
@@ -162,7 +164,7 @@ impl ViewerHomeFolders
             .executor.start(.Background)
         }
 
-        let load           = me
+        let load = me
         let discoverDrives = .useDrives
         let discoverSystem = .useSystemPlaces and .system.isEmpty()
         .submit(func|load, discoverDrives, discoverSystem|() { load.discover(discoverDrives, discoverSystem) }, owner, executor: ref .executor)
@@ -288,7 +290,8 @@ impl ViewerHomeFolders
     {
         for ref existing in .found where Path.equals(existing.folder, path)
         {
-            if .allPlaces and group != .Recent and
+            if .allPlaces and
+               group != .Recent and
                (existing.group != group or (group == .Folders and existing.specialDirectory != kind))
             {
                 continue
@@ -437,7 +440,7 @@ struct ViewerHome
     using wnd: Wnd
 
     late window:        *ViewerWindow
-    explorer:          maybe *Explorer
+    explorer:           maybe *Explorer
     late clearButton:   *IconButton
     late removeButton:  *IconButton
     late resumeButton:  *PushButton
@@ -477,41 +480,41 @@ struct ViewerHome
 impl ViewerHome
 {
     // The measures of the home, from its picture.
-    const ColumnWidth   = 880.0
-    const ColumnMargin  = 48.0
-    const HeroHeight    = 150.0
-    const HeroWidth     = 240.0     // A 16:10 picture: a film frame, a page, a photograph.
-    const HeroGap       = 28.0
-    const LabelHeight   = 20.0
-    const LabelGap      = 12.0
-    const SectionGap    = 36.0
-    const TileGap       = 20.0
-    const TileMinWidth  = 120.0
-    const MaxTiles      = 5_u64
-    const MaxRows       = 1 + MaxTiles
-    const PlaceHeight   = 30.0
-    const PlaceInset    = 10.0     // Ground of a place row around the edge of its column.
-    const PlaceGlyph    = 16.0
-    const PlaceTextGap  = 10.0      // Between the glyph of a place and its name.
-    const PlaceSection  = 26.0      // Between two sections of places.
-    const PlacesWidth   = 260.0     // Column of the places beside the reading.
-    const PlacesGap     = 48.0      // Between the reading and the places.
-    const PlacesStacked = 400.0     // Widest column of the places under the reading.
-    const SplitWidth    = 720.0     // Narrowest page that keeps the places beside the reading.
-    const ScrollStep    = 48.0
-    const HintGap       = 6.0      // Between the direct actions and the invitation under them.
-    const BottomReserve = 64.0     // The foot of the window, where the hint line stands.
-    const MarkSize      = 64.0
-    const MarkToLine    = 34.0
-    const LineToActions = 28.0
-    const ActionInset   = 10.0
-    const ActionsGap    = 8.0
-    const VacantMargin  = 12.0     // Room a vacant cell keeps around its sentence and actions.
-    const VacantGap     = 14.0     // Between the sentence of a vacant cell and its first action.
-    const VacantUnderlineGap = 3.0 // Between the sentence of a chosen empty cell and its rule.
-    const TitleSize     = 22_u32
-    const FontSize      = 14_u32
-    const MonoSize      = 12_u32
+    const ColumnWidth        = 880.0
+    const ColumnMargin       = 48.0
+    const HeroHeight         = 150.0
+    const HeroWidth          = 240.0     // A 16:10 picture: a film frame, a page, a photograph.
+    const HeroGap            = 28.0
+    const LabelHeight        = 20.0
+    const LabelGap           = 12.0
+    const SectionGap         = 36.0
+    const TileGap            = 20.0
+    const TileMinWidth       = 120.0
+    const MaxTiles           = 5_u64
+    const MaxRows            = 1 + MaxTiles
+    const PlaceHeight        = 30.0
+    const PlaceInset         = 10.0     // Ground of a place row around the edge of its column.
+    const PlaceGlyph         = 16.0
+    const PlaceTextGap       = 10.0      // Between the glyph of a place and its name.
+    const PlaceSection       = 26.0      // Between two sections of places.
+    const PlacesWidth        = 260.0     // Column of the places beside the reading.
+    const PlacesGap          = 48.0      // Between the reading and the places.
+    const PlacesStacked      = 400.0     // Widest column of the places under the reading.
+    const SplitWidth         = 720.0     // Narrowest page that keeps the places beside the reading.
+    const ScrollStep         = 48.0
+    const HintGap            = 6.0      // Between the direct actions and the invitation under them.
+    const BottomReserve      = 64.0     // The foot of the window, where the hint line stands.
+    const MarkSize           = 64.0
+    const MarkToLine         = 34.0
+    const LineToActions      = 28.0
+    const ActionInset        = 10.0
+    const ActionsGap         = 8.0
+    const VacantMargin       = 12.0     // Room a vacant cell keeps around its sentence and actions.
+    const VacantGap          = 14.0     // Between the sentence of a vacant cell and its first action.
+    const VacantUnderlineGap = 3.0      // Between the sentence of a chosen empty cell and its rule.
+    const TitleSize          = 22_u32
+    const FontSize           = 14_u32
+    const MonoSize           = 12_u32
 
     func create(parent: *Wnd, window: *ViewerWindow, explorer: maybe *Explorer = null)->*ViewerHome
     {
@@ -636,7 +639,7 @@ impl ViewerHome
             return
         }
 
-        let window = .window.historyWindow()
+        let window  = .window.historyWindow()
         let palette = thumbnailPalette(.window.themeColors())
         let recolor = palette != .previewPalette
         if recolor and .preview.started and thumbnailUsesTheme(ref window.index, .preview.path)
@@ -660,9 +663,11 @@ impl ViewerHome
             if window.index.namePlugin(file, ref plugin)
             {
                 let descriptor = ref window.index.plugins[plugin]
-                row.previewable = descriptor.thumbnail != null or descriptor.textual or
-                                  thumbnailUsesTheme(ref window.index, file) or descriptor.key == "archive"
-                row.fit         = descriptor.thumbnail != null and (descriptor.key == "image" or descriptor.key == "video") ? .Cover : .Contain
+                row.previewable = descriptor.thumbnail != null or
+                                  descriptor.textual or
+                                  thumbnailUsesTheme(ref window.index, file) or
+                                  descriptor.key == "archive"
+                row.fit = descriptor.thumbnail != null and (descriptor.key == "image" or descriptor.key == "video") ? .Cover : .Contain
             }
 
             for ref old in .rows where old.file == file and
@@ -748,7 +753,6 @@ impl ViewerHome
             {
                 history.systemPlaces = .folders.system
             }
-
         }
         else
         {
@@ -764,7 +768,7 @@ impl ViewerHome
     {
         let focusedPlace = .focusedPlace()
         let focused      = focusedPlace < .places.count ? .places[focusedPlace] : ViewerHomePlace{}
-        var anchor: ViewerHomePlace
+        var anchor:  ViewerHomePlace
         var anchorY: f32
         if .explorer and (.scrollY > 0 or not focused.folder.isEmpty())
         {
@@ -852,7 +856,9 @@ impl ViewerHome
                     return index
                 }
 
-                if fallbackToPath and fallback == Swag.U64.Max and Path.equals(place.folder, previous.folder)
+                if fallbackToPath and
+                   fallback == Swag.U64.Max and
+                   Path.equals(place.folder, previous.folder)
                 {
                     fallback = index
                 }
@@ -880,6 +886,7 @@ impl ViewerHome
         {
             .refreshButtons()
         }
+
         .layoutChildren()
         .invalidate()
     }
@@ -1803,8 +1810,8 @@ impl ViewerHome
                 SectionLabel.paint(me, painter, label, ViewerHome.groupName(.places[i].group))
             }
 
-            let item = ref .places[i]
-            let hot  = i == .hoveredPlace
+            let item     = ref .places[i]
+            let hot      = i == .hoveredPlace
             let selected = .explorer and .placeTargets[i].hasFocus()
             if hot or selected
             {
@@ -1814,7 +1821,7 @@ impl ViewerHome
             let ink    = not item.available ? colors.faintText : hot or selected ? colors.text : colors.softText
             let glyphX = rect.x + PlaceInset
             let glyphY = Math.round(rect.vertCenter() - PlaceGlyph * 0.5)
-            var glyph = item.glyph
+            var glyph  = item.glyph
             if not item.available
             {
                 glyph.color = colors.faintText
@@ -2208,7 +2215,7 @@ impl IWnd for ViewerHome
             let place = .placeAt(pos)
             if place < .places.count
             {
-                .window.showLocationMenu(.places[place].folder, evt.surfacePos, directory: true, place: true)
+                .window.showLocationMenu(.places[place].folder, evt.surfacePos, directory: true)
             }
 
         case .DoubleClick where evt.button == .Left and .explorer:
@@ -2244,6 +2251,7 @@ impl IWnd for ViewerHome
                 {
                     .openPlace(place)
                 }
+
                 return
             }
 

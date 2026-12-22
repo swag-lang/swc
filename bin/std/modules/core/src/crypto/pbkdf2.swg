@@ -86,7 +86,7 @@ private func repeatPbkdf2ShaInstructions!{DigestSize: u64}(inner, outer: *const 
         digestLow, digestHigh: Simd.U32x4
         resultLow, resultHigh: Simd.U32x4
     }
-    defer secureClear(Swag.makeSlice(ref scratch, 1))
+    defer secureClear(ref scratch)
 
     let innerLow  = Simd.load((deref inner).buffer)
     let innerHigh = Simd.load((deref inner).buffer + 4)
@@ -354,11 +354,10 @@ private func derivePbkdf2!{Hmac, DigestSize: u64}(password, salt: [..] const u8,
     if blockCount > Swag.U32.Max
     {
         fail OverflowError{"PBKDF2 output exceeds its maximum length"}
-
-        // Capture both inputs before any output write. Later iterations only need
-        // the keyed pads, while each output block starts with the salted prefix.
     }
 
+    // Capture both inputs before any output write. Later iterations only need
+    // the keyed pads, while each output block starts with the salted prefix.
     let keyed = Hmac.create(password)
     var salted: Hmac
     restoreHmacPrefix(ref salted, ref keyed)

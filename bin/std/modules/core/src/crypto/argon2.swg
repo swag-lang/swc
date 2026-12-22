@@ -35,15 +35,6 @@ public struct Argon2Parameters
 #[Swag.Inline]
 private func truncate32(value: u64)->u64 => value & 0xFFFF_FFFF
 
-#[Swag.Inline]
-private func store32Le(data: [*] u8, value: u32)
-{
-    for i in 4
-    {
-        data[i] = cast(u8, ((value >> cast(u32, (i * 8))) & 0xFF))
-    }
-}
-
 private alias Argon2Quad  = #simd [4] u64
 private alias Argon2Order = #simd [8] u32
 private const Argon2Quads = Argon2Words / 4
@@ -196,7 +187,7 @@ private func compress(destination: [*] u64, x, y: [*] const u64, scratch: [*] Ar
 private func variableHash(input: [..] const u8, destination: [..] u8) fail
 {
     var prefix: [4] u8
-    store32Le(ref prefix[0], cast(u32, destination.count))
+    Math.writeLittleEndian!{u32}(ref prefix[0], cast(u32, destination.count))
 
     if destination.count <= Hash.Blake2bMaxDigestSize
     {
@@ -280,11 +271,10 @@ private func fillSegment(blocks: [*] u64, lanes, passes, segmentLength, laneLeng
     if firstSlice
     {
         nextAddresses(addresses.buffer, input.buffer, zero.buffer, scratch.buffer)
-
-        // During the first pass only earlier slices are visible in other lanes.
-        // Later passes have all three previous slices available.
     }
 
+    // During the first pass only earlier slices are visible in other lanes.
+    // Later passes have all three previous slices available.
     let priorBlocks = pass ? laneLength - segmentLength : sliceStart
     let windowStart = pass and slice != Argon2SyncPoints - 1 ? sliceStart + segmentLength : 0
     let laneMask    = lanes - 1
@@ -425,28 +415,28 @@ public func argon2id(password, salt, secret, associatedData: [..] const u8, para
 
     var initial = try Hash.Blake2b.create(Hash.Blake2bMaxDigestSize)
     var scalar: [4] u8
-    store32Le(ref scalar[0], parameters.parallelism)
+    Math.writeLittleEndian!{u32}(ref scalar[0], parameters.parallelism)
     initial.update(scalar)
-    store32Le(ref scalar[0], cast(u32, destination.count))
+    Math.writeLittleEndian!{u32}(ref scalar[0], cast(u32, destination.count))
     initial.update(scalar)
-    store32Le(ref scalar[0], parameters.memoryKib)
+    Math.writeLittleEndian!{u32}(ref scalar[0], parameters.memoryKib)
     initial.update(scalar)
-    store32Le(ref scalar[0], parameters.iterations)
+    Math.writeLittleEndian!{u32}(ref scalar[0], parameters.iterations)
     initial.update(scalar)
-    store32Le(ref scalar[0], Argon2Version)
+    Math.writeLittleEndian!{u32}(ref scalar[0], Argon2Version)
     initial.update(scalar)
-    store32Le(ref scalar[0], Argon2TypeId)
+    Math.writeLittleEndian!{u32}(ref scalar[0], Argon2TypeId)
     initial.update(scalar)
-    store32Le(ref scalar[0], cast(u32, password.count))
+    Math.writeLittleEndian!{u32}(ref scalar[0], cast(u32, password.count))
     initial.update(scalar)
     initial.update(password)
-    store32Le(ref scalar[0], cast(u32, salt.count))
+    Math.writeLittleEndian!{u32}(ref scalar[0], cast(u32, salt.count))
     initial.update(scalar)
     initial.update(salt)
-    store32Le(ref scalar[0], cast(u32, secret.count))
+    Math.writeLittleEndian!{u32}(ref scalar[0], cast(u32, secret.count))
     initial.update(scalar)
     initial.update(secret)
-    store32Le(ref scalar[0], cast(u32, associatedData.count))
+    Math.writeLittleEndian!{u32}(ref scalar[0], cast(u32, associatedData.count))
     initial.update(scalar)
     initial.update(associatedData)
     try initial.finalize(seed)
@@ -469,8 +459,8 @@ public func argon2id(password, salt, secret, associatedData: [..] const u8, para
     {
         for slot in 2
         {
-            store32Le(ref origin[Hash.Blake2bMaxDigestSize], cast(u32, slot))
-            store32Le(ref origin[Hash.Blake2bMaxDigestSize + 4], cast(u32, lane))
+            Math.writeLittleEndian!{u32}(ref origin[Hash.Blake2bMaxDigestSize], cast(u32, slot))
+            Math.writeLittleEndian!{u32}(ref origin[Hash.Blake2bMaxDigestSize + 4], cast(u32, lane))
             let target = (lane * laneLength + slot) * Argon2Words
             try variableHash(origin, Swag.makeSlice(cast([*] u8, (blocks + target)), Argon2BlockSize))
         }

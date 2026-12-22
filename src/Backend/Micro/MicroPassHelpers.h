@@ -524,12 +524,13 @@ namespace MicroPassHelpers
         return MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::DefinesCpuFlags) &&
                instructionActuallyDefinesCpuFlags(inst, instructionCpuFlagsDependOnOperands(inst) ? inst.ops(operands) : nullptr);
     }
-    // Coarse flags guard. Distinguish the flag-writing ANDN from otherwise
-    // flag-neutral three-register operations; keep existing barriers for other opcode families.
+    // Coarse flags guard. Distinguish the flag-writing ANDN and three-operand IMUL
+    // from otherwise flag-neutral non-destructive operations; keep existing barriers for other opcode families.
     inline bool instructionMayDefineCpuFlags(const MicroInstr& inst, const MicroOperandStorage& operands)
     {
-        const bool mayDefine = MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::DefinesCpuFlags);
-        return mayDefine && (inst.op != MicroInstrOpcode::OpBinaryRegRegReg || instructionActuallyDefinesCpuFlags(inst, inst.ops(operands)));
+        const bool mayDefine      = MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::DefinesCpuFlags);
+        const bool nonDestructive = inst.op == MicroInstrOpcode::OpBinaryRegRegReg || inst.op == MicroInstrOpcode::OpBinaryRegRegImm;
+        return mayDefine && (!nonDestructive || instructionActuallyDefinesCpuFlags(inst, inst.ops(operands)));
     }
     // A flag writer may preserve incoming flags: rotates and zero-count shifts
     // must not terminate a liveness proof. Keep any-write checks for invalidation.

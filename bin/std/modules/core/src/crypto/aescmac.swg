@@ -122,9 +122,7 @@ impl AesCmac
             }
 
             .bufferCount = data.count
-            let result = try .finishTag()
-            .clearMessage()
-            return result
+            return try .finalizeKeepingKey()
         }
 
         try .update(data)
@@ -227,21 +225,7 @@ impl AesCmac
     func compute(key, data: [..] const u8)->AesCmacTag fail
     {
         var cmac = try AesCmac.create(key)
-        if data.count <= AesBlockSize
-        {
-            if data.count
-            {
-                Swag.memcpy(ref cmac.buffer[0], data.buffer, data.count)
-            }
-
-            cmac.bufferCount = data.count
-            let result = try cmac.finishTag()
-            cmac.clear()
-            return result
-        }
-
-        try cmac.update(data)
-        return try cmac.finalize()
+        return try cmac.appendAndFinishKeepingKey(data)
     }
 
     private mtd updateHardware(data: [..] const u8)

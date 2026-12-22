@@ -208,7 +208,7 @@ private func ed25519ScalarMultiply(multiples: [..] const Ed25519Cached, scalar: 
 {
     var result = ed25519Identity()
     var selected: Ed25519Cached
-    defer Crypto.secureClear(Swag.makeSlice(ref selected, 1))
+    defer Crypto.secureClear(ref selected)
     for window in 2 * Ed25519KeySize
     {
         result = ed25519DoubleRepeated(result, 4)
@@ -352,7 +352,7 @@ private func ed25519MultiplyGenerator(scalar: [..] const u8)->Ed25519Point
     // Odd-position digits share the same rows as even digits after four doublings.
     var result = ed25519Identity()
     var selected: Ed25519Affine
-    defer Crypto.secureClear(Swag.makeSlice(ref selected, 1))
+    defer Crypto.secureClear(ref selected)
     for pass in 2
     {
         for row in 32
@@ -376,7 +376,7 @@ private func ed25519MultiplyGenerator(scalar: [..] const u8)->Ed25519Point
 internal func x25519MultiplyGenerator(scalar: [..] const u8, destination: [..] u8)
 {
     var point = ed25519MultiplyGenerator(scalar)
-    defer Crypto.secureClear(Swag.makeSlice(ref point, 1))
+    defer Crypto.secureClear(ref point)
     var numerator = x25519Add(point.z, point.y)
     defer Crypto.secureClear(numerator.limbs)
     var denominator = x25519Subtract(point.z, point.y)
@@ -481,7 +481,7 @@ private func ed25519EncodePoint(point: Ed25519Point)->[32] u8
 
 private func ed25519HashFinalize(hash: *Hash.Sha512)->[64] u8
 {
-    let words = (deref hash).finalize()
+    let words = hash.finalize()
     var result: #returntype
     for word in 8
     {
@@ -492,7 +492,7 @@ private func ed25519HashFinalize(hash: *Hash.Sha512)->[64] u8
         }
     }
 
-    (deref hash).clear()
+    hash.clear()
     return result
 }
 
@@ -541,17 +541,16 @@ private func ed25519Reduce(digest: [..] const u8)->[32] u8
         reciprocalProduct: [10] u64
         product, remainder, difference: [5] u64
     }
-    defer Crypto.secureClear(Swag.makeSlice(ref scratch, 1))
+    defer Crypto.secureClear(ref scratch)
 
     let words = cast([*] const u64, digest.buffer)
     for index in 8
     {
         scratch.input[index] = Math.littleEndianToNative(words[index])
-
-        // Barrett's quotient estimate uses the high five input words and the
-        // reciprocal. The resulting remainder is in [0, 3*Ed25519Order).
     }
 
+    // Barrett's quotient estimate uses the high five input words and the
+    // reciprocal. The resulting remainder is in [0, 3*Ed25519Order).
     ed25519MultiplyWords(scratch.input[3 until 8], Ed25519Reciprocal, scratch.reciprocalProduct)
     ed25519MultiplyWords(scratch.reciprocalProduct[5 until 10], Ed25519Order[until 4], scratch.product)
     discard ed25519SubtractWords(deref cast(*[5] u64, scratch.input.buffer), scratch.product, ref scratch.remainder)

@@ -52,8 +52,8 @@ impl IActionUI for ModelCommands
     {
         switch cxt.id
         {
-        case .Options, .RenderModes, .Reset, .Recenter, .FrameTimings,
-             .ToggleProfile, .OpenProfileReport, .OpenProfileTimeline, .RevealProfileTimeline,
+        case .Options, .RenderModes, .Reset, .Recenter, .FrameTimings, .ToggleProfile,
+             .OpenProfileReport, .OpenProfileTimeline, .RevealProfileTimeline,
              .LoadSky, .ResetSky, .ForgetSkies, .ReplayAnimation:
             return true
 
@@ -77,7 +77,9 @@ impl IActionUI for ModelCommands
             return true
         }
 
-        if cxt.id == ModelCommands.OpenProfileReport or cxt.id == ModelCommands.OpenProfileTimeline or cxt.id == ModelCommands.RevealProfileTimeline
+        if cxt.id == ModelCommands.OpenProfileReport or
+           cxt.id == ModelCommands.OpenProfileTimeline or
+           cxt.id == ModelCommands.RevealProfileTimeline
         {
             let binding = cxt.id == ModelCommands.OpenProfileReport ? view.profileReportBinding() :
                           cxt.id == ModelCommands.OpenProfileTimeline ? view.openProfileTimelineBinding() : view.profileTimelineBinding()
@@ -217,17 +219,17 @@ impl IActionUI for ModelCommands
 
         switch cxt.id
         {
-        case .MoveCamera, .SetCamera, .SelectCamera, .ReplayAnimation: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
-        case .FrameTimings:                              catch view.showFrameTimings() { return false }
-        case .ToggleProfile:                             view.toggleProfile(cxt.arguments)
+        case .MoveCamera, .SetCamera, .SelectCamera, .ReplayAnimation:         catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
+        case .FrameTimings:                                                    catch view.showFrameTimings() { return false }
+        case .ToggleProfile:                                                   view.toggleProfile(cxt.arguments)
         case .OpenProfileReport, .OpenProfileTimeline, .RevealProfileTimeline: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
-        case .Animation:                                 catch view.setAnimationCommand(cxt.arguments) { return false }
-        case .Diagnostic:                                catch view.setDiagnosticCommand(cxt.arguments) { return false }
-        case .Reset, .LoadSky, .ResetSky, .ForgetSkies:  catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
-        case .RenderMode:                                catch view.setRenderModeCommand(cxt.arguments) { return false }
-        case .Options:                                   view.showOptions()
-        case .RenderModes:                               view.showRenderModeMenu()
-        case .Recenter:                                  view.resetCamera()
+        case .Animation:                                                       catch view.setAnimationCommand(cxt.arguments) { return false }
+        case .Diagnostic:                                                      catch view.setDiagnosticCommand(cxt.arguments) { return false }
+        case .Reset, .LoadSky, .ResetSky, .ForgetSkies:                        catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
+        case .RenderMode:                                                      catch view.setRenderModeCommand(cxt.arguments) { return false }
+        case .Options:                                                         view.showOptions()
+        case .RenderModes:                                                     view.showRenderModeMenu()
+        case .Recenter:                                                        view.resetCamera()
         }
 
         return true

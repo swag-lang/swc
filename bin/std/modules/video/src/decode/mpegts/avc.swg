@@ -1,6 +1,6 @@
 //! Format: H.264/AVC access units inside an MPEG-2 transport stream.
-//! Supported: Pictures of any number of slices, with or without access unit delimiters, and random access at IDR pictures and at intra pictures with a recovery point.
-//! Not supported: Pictures split in two fields, and gradual decoder refresh as a random access point.
+//! Supported: Frames and field pairs of any number of slices, with or without access unit delimiters, and random access at IDR pictures and at intra pictures with a recovery point.
+//! Not supported: Frames with a single field, which are left out as damaged, and gradual decoder refresh as a random access point.
 //! Role: This file tells the picture index where H.264 pictures start and how they relate.
 //
 #global namespace MpegTs
@@ -24,6 +24,8 @@ struct AvcParser
     slice:       H264.SliceHeader     // First slice of the picture in progress.
     isReference: bool
     isStarted:   bool     // `slice` describes a picture.
+    awaitsField: bool     // That picture is the first field of a frame.
+    fieldResets: bool     // That field restarts the picture order and the frame numbers.
     recovers:    bool     // A recovery point precedes the next picture.
     isBroken:    bool     // Pictures around that point come from different sequences.
     sequence:    u32
@@ -95,6 +97,10 @@ impl AvcParser
         }
     }
 
+    // Returns the role of a unit that precedes a coded picture. Each field is one, and the second
+    // field stays in the access unit of the first.
+    private mtd const prefixRole()->UnitRole => .awaitsField ? .Part : .Prefix
+
     private mtd readSlice(unit: *const CodedUnit, isIdr: bool, current, next: *PictureHeader)->UnitRole fail
     {
         let refIdc      = cast(u32, unit.head[0]) >> 5
@@ -108,7 +114,8 @@ impl AvcParser
         let setId = reader.ue()
         if setId >= .probe.ppsSet.count or not .probe.ppsSet[setId].valid
         {
-            .isStarted = false
+            .isStarted   = false
+            .awaitsField = false
             return .Unknown
         }
 
@@ -128,13 +135,8 @@ impl AvcParser
             return .Part
         }
 
-        var resetsOrder = false
-        for operation in .probe.mmcoOps where operation.op == 5
-        {
-            resetsOrder = true
-            break
-        }
-
+        let isSecondField = .awaitsField and H264.completesFrame(.slice, slice.header, .fieldResets)
+        let resetsOrder   = .probe.resetsOrder()
         .probe.isRefPicture = isReference
         var order = 0_s32
         if resetsOrder
@@ -146,21 +148,34 @@ impl AvcParser
             order = .probe.computePoc(ref slice.header)
         }
 
-        deref next = {
-            order: order,
-            startsGroup: isIdr or resetsOrder,
-            isSync: isIdr or (.recovers and isIntra),
-            isClosed: isIdr,
-            startsSequence: .recovers and .isBroken,
-            crossesSync: true,
-            isWhole: slice.header.firstMb == 0}
-
         .sequence    = .probe.ppsSet[setId].spsId
         .slice       = slice.header
         .isReference = isReference
         .isStarted   = true
-        .recovers    = false
-        .isBroken    = false
+        .awaitsField = slice.header.structure != H264.StructureFrame and not isSecondField
+        .fieldResets = resetsOrder
+        let recovers = .recovers
+        let isBroken = .isBroken
+        .recovers = false
+        .isBroken = false
+        if isSecondField
+        {
+            // A frame displays from the earlier of its two fields.
+            current.order       = Math.min(current.order, cast(s64, order))
+            current.startsGroup = current.startsGroup or resetsOrder
+            current.needsField  = false
+            return .Part
+        }
+
+        deref next = {
+            order: order,
+            startsGroup: isIdr or resetsOrder,
+            isSync: isIdr or (recovers and isIntra),
+            isClosed: isIdr,
+            startsSequence: recovers and isBroken,
+            crossesSync: true,
+            isWhole: slice.header.firstMb == 0,
+            needsField: .awaitsField}
         return .Picture
     }
 }
@@ -201,17 +216,17 @@ impl IPictureParser for AvcParser
         case AvcNalSequence, AvcNalPicture:
             .isStarted = false
             try .readParameterSet(unit, sample)
-            return .Prefix
+            return .prefixRole()
 
         case AvcNalSei:
             .isStarted = false
             .readSei(unit)
-            return .Prefix
+            return .prefixRole()
 
         // The delimiter, and the types reserved for units that precede a picture.
         case 9, 14, 15, 16, 17, 18:
             .isStarted = false
-            return .Prefix
+            return .prefixRole()
 
         case 2, 3, 4:
             fail UnsupportedFormatError{"video decoder does not support H.264 data partitioning"}
@@ -225,9 +240,10 @@ impl IPictureParser for AvcParser
 
     mtd impl restart()
     {
-        .isStarted = false
-        .recovers  = false
-        .isBroken  = false
+        .isStarted   = false
+        .awaitsField = false
+        .recovers    = false
+        .isBroken    = false
     }
 
     mtd const impl frameRate()->FrameRate => .sets.isInUse ? .probe.spsSet[.sets.sequence].frameRate : {}

@@ -8,11 +8,11 @@ using Swag, Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(640, 480)
-    let lens = lensSetup(ref host)
+    let lens  = lensSetup(ref host)
     let glyph = host.theme.icon(.FileVideo)
     lens.addSource(.File, func|glyph|(results)
     {
-        let section = results.addSection("Indexed Files", 487)
+        let section        = results.addSection("Indexed Files", 487)
         with let shortPath = section.addEntry("Weekend.mp4")
         {
             .glyph      = glyph
@@ -20,6 +20,7 @@ using Swag, Core, Pixel
             .monoDetail = true
             .pathDetail = true
         }
+
         with let longPath = section.addEntry("Feature-length recording from the mountain observatory.mp4")
         {
             .glyph      = glyph
@@ -27,6 +28,7 @@ using Swag, Core, Pixel
             .monoDetail = true
             .pathDetail = true
         }
+
         with let exportPath = section.addEntry("Trailer.mp4")
         {
             .glyph      = glyph

@@ -55,13 +55,13 @@ impl TransparentVisibilityPass
     func pipelineDesc(source: string)->ComputePipelineDesc
     {
         return {shaders: {glslCompute: source, name: "transparentvisibility.comp"},
-                                                 pushConstantBytes: cast(u32, #sizeof(TraceConstants))}
+                pushConstantBytes: cast(u32, #sizeof(TraceConstants))}
     }
 
     func filterDesc(source: string)->ComputePipelineDesc
     {
         return {shaders: {glslCompute: source, name: "transparentvisibility.filter.comp"},
-                                                 pushConstantBytes: ScreenDispatch.PushConstantBytes}
+                pushConstantBytes: ScreenDispatch.PushConstantBytes}
     }
 
     mtd declare(graph: *RenderGraph, top: GraphResource, width, height: u32, region: TransmissionRegion, resolution: ScreenSpaceResolution, reach: f32, frame: u32, proxyGuard, temporal: bool)

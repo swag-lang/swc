@@ -17,13 +17,14 @@ using Core, Gui, Pixel
     expect Directory.create(exports)
     var linked = Path.combine(exports, "review.png")
     main.doSaveAsImage(linked, linked: true)
-    journey.waitFor("linked image exported", func|ref linked|()->bool => File.exists(linked))
+    journey.waitFor("linked image exported", func|main, ref linked|()->bool => main.imageWriteJob == null and File.exists(linked))
     Swag.require(capture.linkedImage == linked)
     let before = expect File.readAllBytes(linked)
 
     journey.drawForm(ActionToolMode.Shape, .Shape, {50, 10}, {80, 40})
     main.editorOptions.confirmLinkedOverwrite = false
     main.sendCommandEvent(ActionFile.UpdateLinkedImage)
+    journey.waitFor("linked image updated", func|main|()->bool => main.imageWriteJob == null)
     let after = expect File.readAllBytes(linked)
     Swag.require(not Slice.equals(before.toSlice(), after.toSlice()) and capture.linkedImage == linked)
 

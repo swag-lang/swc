@@ -120,17 +120,17 @@ private struct ScheduledLoads
 #[Swag.NoCopy]
 private struct ReadDispatcher
 {
-    executor: Executor
-    decoders: [8] Executor
-    decoderBusy: u32      // Slots reserved by the loader under its mutex.
+    executor:     Executor
+    decoders:     [8] Executor
+    decoderBusy:  u32     // Slots reserved by the loader under its mutex.
     decoderCount: u32
-    work:     Work
-    mutex:    Mutex
-    ready:    Condition
-    batches:  Array!{Array!{*Read}}
-    started:  bool
-    stopping: bool
-    advance:  bool
+    work:         Work
+    mutex:        Mutex
+    ready:        Condition
+    batches:      Array!{Array!{*Read}}
+    started:      bool
+    stopping:     bool
+    advance:      bool
 }
 
 // Limits of a [[Prism.Streaming.Loader]].
@@ -280,7 +280,7 @@ internal enum RequestFailureKind
 #[Swag.NoCopy]
 struct LoadEntry
 {
-    decodeWorker: u32 = Swag.U32.Max
+    decodeWorker:       u32    = Swag.U32.Max
     profileStage:       string = ""
     read:               Read
     work:               Work
@@ -368,6 +368,27 @@ impl Loader
     // held become invalid.
     mtd opDrop()
     {
+        .stop()
+        for entry in .entries
+        {
+            .staging.give(entry.staged)
+            if let released = entry.releaseDestination
+            {
+                released()
+            }
+
+            Memory.delete(entry)
+        }
+    }
+
+    // Stops admission, waits for every read and decode in flight, and ends the threads of the
+    // loader. Only its destruction can follow.
+    //
+    // Destroying storage while a worker borrows a part of it breaks the stability of value
+    // arguments, and the check precedes `opDrop`. The owner of a loader that may be busy therefore
+    // stops it before destroying or replacing it.
+    internal mtd stop()
+    {
         scope
         {
             .mutex.lock()
@@ -403,6 +424,7 @@ impl Loader
                 dispatcher.decoders[index].close()
             }
 
+            .dispatcher = null
             Memory.delete(dispatcher)
         }
 
@@ -411,17 +433,6 @@ impl Loader
         for entry in .entries
         {
             entry.work.wait()
-        }
-
-        for entry in .entries
-        {
-            .staging.give(entry.staged)
-            if let released = entry.releaseDestination
-            {
-                released()
-            }
-
-            Memory.delete(entry)
         }
     }
 
@@ -1831,7 +1842,7 @@ private impl Loader
         {
             let open = ((1_u32 << dispatcher.decoderCount) - 1) & ~dispatcher.decoderBusy
             Swag.assert(open != 0, "a reserved decode needs a free worker")
-            entry.decodeWorker = Math.trailingZeros(open)
+            entry.decodeWorker     = Math.trailingZeros(open)
             dispatcher.decoderBusy |= 1_u32 << entry.decodeWorker
         }
 
@@ -1881,11 +1892,15 @@ private impl Loader
 
         let readBytes = entry.read.size
         let assetType = entry.read.profileType
-        var profile = TextureVerificationProfile{enabled: span.capture != null and assetType == .Texture and entry.read.borrowedDestination and entry.read.chunks.count != 0 and not entry.read.skipChunkHashes}
+        var profile   = TextureVerificationProfile{enabled: span.capture != null and
+                                                            assetType == .Texture and
+                                                            entry.read.borrowedDestination and
+                                                            entry.read.chunks.count != 0 and
+                                                            not entry.read.skipChunkHashes}
         var inflated: StagingBlock
         var context:  DecodeContext
-        context.entry      = entry
-        context.parameters = entry.parameters.toSlice()
+        context.entry           = entry
+        context.parameters      = entry.parameters.toSlice()
         context.profile.enabled = span.capture != null
         defer profile.finish(ref span, asset, readBytes, assetType, context.profile.entries.toSlice())
         var failure: String
@@ -1961,7 +1976,7 @@ private impl Loader
             if let dispatcher = .dispatcher where entry.decodeWorker < dispatcher.decoderCount
             {
                 dispatcher.decoderBusy &= ~(1_u32 << entry.decodeWorker)
-                entry.decodeWorker = Swag.U32.Max
+                entry.decodeWorker     = Swag.U32.Max
             }
 
             if entry.cancelled.isRaised()

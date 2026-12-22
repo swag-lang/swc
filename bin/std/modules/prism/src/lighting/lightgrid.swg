@@ -1123,7 +1123,7 @@ internal impl LightGrid
                         .buildWords.add([cursor, deref size])
                         let next = cursor + deref size
                         deref size = cursor
-                        cursor = next
+                        cursor     = next
                     }
 
                     .buildWords.resize(.buildWords.count + copies * 2)
@@ -1137,7 +1137,7 @@ internal impl LightGrid
                                 let at  = base + cast(u64, slice.counts[bin]) * 2
                                 .buildWords[at]     = slice.lights[index]
                                 .buildWords[at + 1] = rect
-                                slice.counts[bin] += 1
+                                slice.counts[bin]   += 1
                             }
                         }
                     }

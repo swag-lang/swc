@@ -2,24 +2,6 @@
 
 using Swag, Core
 
-// Records three frames beside a new capture file and makes the capture an animation over them.
-func testRecordedCapture()->*Capture
-{
-    var pictures: [3] Image
-    pictures[0] = testFramePicture(10, 0)
-    pictures[1] = testFramePicture(40, 8)
-    pictures[2] = testFramePicture(70, 16)
-
-    with let result = Memory.new!{Capture}()
-    {
-        .file = testTempCapturePath()
-        expect testWriteFrames(Capture.mediaPathOf(.file), pictures, 100_000)
-        expect .adoptRecording()
-    }
-
-    return result
-}
-
 func testProfileVersion(file: string)->u32
 {
     var reader: Scc.Reader

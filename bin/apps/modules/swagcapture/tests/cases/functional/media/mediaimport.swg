@@ -40,14 +40,15 @@ func writeImportVideo(path: string)
     let document = String.from(capture.file)
     defer discard catch Capture.deleteFiles(document)
     Swag.require(capture.media == .Video and Path.equals(capture.linkedFile(), path))
+    Swag.require(g_CaptureSaves.flush().isEmpty())
     Swag.require(capture.timeline.frameCount == 3 and File.exists(document))
     capture.setTrim(100_000, 0)
     f.main.editorOptions.confirmLinkedOverwrite = false
     f.main.sendCommandEvent(ActionFile.UpdateLinkedImage)
-    let update = unwrap f.main.videoTrimJob
+    let update = unwrap f.main.mediaExportJob
     update.task.wait()
     f.gui.pump()
-    Swag.require(f.main.videoTrimJob == null)
+    Swag.require(f.main.mediaExportJob == null)
 
     var output = expect Mp4.openReader(path)
     defer output.close()
@@ -62,12 +63,12 @@ func writeImportVideo(path: string)
     defer discard catch File.delete(destination)
     discard expect File.writeAllText(destination, "previous destination")
     f.main.doSaveAsImage(destination)
-    let cancelled = f.main.videoTrimJob
+    let cancelled = f.main.mediaExportJob
     Swag.require(cancelled != null)
     f.main.sendCommandEvent(ActionFile.CancelCutExport)
     cancelled.task.wait()
     f.gui.pump()
-    Swag.require(f.main.videoTrimJob == null)
+    Swag.require(f.main.mediaExportJob == null)
     Swag.require(expect File.readAllText(destination) == "previous destination")
 }
 
@@ -102,12 +103,14 @@ func writeImportVideo(path: string)
     let outputPicture = Testing.tempFilePath("capture-private-export-", ".png")
     defer discard catch File.delete(outputPicture)
     f.main.doSaveAsImage(outputPicture)
+    f.waitImageWrite()
     Swag.require((expect Image.load(outputPicture)).isValid())
     f.main.sendCommandEvent(ActionFile.CopyImage)
     Swag.require(Clipboard.getImage().isValid())
     f.main.editorOptions.confirmLinkedOverwrite = false
     f.main.sendCommandEvent(ActionFile.UpdateLinkedImage)
-    f.gui.pump()
+    f.waitImageWrite()
+    Swag.require(capture.linkedUpToDate)
     let savedImage = expect Image.load(image)
     for metadata in savedImage.metadata
     {
@@ -130,10 +133,10 @@ func writeImportVideo(path: string)
     let outputVideo = Testing.tempFilePath("capture-private-export-", ".mp4")
     defer discard catch File.delete(outputVideo)
     f.main.doSaveAsImage(outputVideo)
-    let videoExport = unwrap f.main.videoTrimJob
+    let videoExport = unwrap f.main.mediaExportJob
     videoExport.task.wait()
     f.gui.pump()
-    Swag.require(f.main.videoTrimJob == null)
+    Swag.require(f.main.mediaExportJob == null)
     scope
     {
         var export = expect Mp4.openReader(outputVideo)
@@ -142,8 +145,10 @@ func writeImportVideo(path: string)
 
     Swag.require(not f.main.sendComputeCommandStateEvent(ActionCopyPaste.CopyAsImage).disabled)
     f.main.sendCommandEvent(ActionCopyPaste.CopyAsImage)
+    f.waitMediaExport()
     let payload = Clipboard.getFiles()
     Swag.require(payload.count == 1 and Path.equals(Path.directoryName(payload[0]) orelse "", root))
+    Swag.require(isCaptureVideoFile(payload[0]))
     scope
     {
         var copy = expect Mp4.openReader(payload[0])
@@ -154,7 +159,8 @@ func writeImportVideo(path: string)
     f.gui.fireTimer(f.main.privacyTimer)
     Swag.require(not File.exists(payload[0]) and f.main.savedPaths.isEmpty())
     f.main.sendCommandEvent(ActionFile.UpdateLinkedImage)
-    f.gui.pump()
+    Swag.require(f.main.mediaExportJob != null and f.main.getCapture() == timed)
+    f.waitMediaExport()
     let updated = unwrap f.main.getCapture()
     Swag.require(updated.isPrivate() and updated.timeline.frameCount == 2)
     Swag.require(f.main.recentWnd.recentView.items.isEmpty() and g_Library.files.isEmpty())

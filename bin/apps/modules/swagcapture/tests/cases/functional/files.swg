@@ -127,6 +127,7 @@ func testHasCaptureFileMetadata(img: Image, captureFile: String)->bool
     Swag.require(capture.backImg.isValid())
     Swag.require(capture.backImg.width == 48)
     Swag.require(capture.backImg.height == 32)
+    Swag.require(g_CaptureSaves.flush().isEmpty())
     Swag.require(File.exists(generatedPath))
     Swag.require(f.main.recentWnd.recentView.items.count == 1)
     Swag.require(f.main.recentWnd.recentView.selected == 0)
@@ -159,6 +160,7 @@ func testHasCaptureFileMetadata(img: Image, captureFile: String)->bool
     Swag.require(capture.height == 11)
     Swag.require(capture.backImg.isValid())
     Swag.require(capture.linkedImage == null)
+    Swag.require(g_CaptureSaves.flush().isEmpty())
     Swag.require(File.exists(generatedPath))
     Swag.require(f.main.recentWnd.recentView.items.count == 1)
     Swag.require(f.main.recentWnd.recentView.selected == 0)
@@ -198,6 +200,7 @@ func testHasCaptureFileMetadata(img: Image, captureFile: String)->bool
     Swag.require(capture.height == 13)
     Swag.require(capture.backImg.isValid())
     Swag.require(testSamePath(capture.linkedImage, sourcePath))
+    Swag.require(g_CaptureSaves.flush().isEmpty())
     Swag.require(File.exists(generatedPath))
     Swag.require(f.main.recentWnd.recentView.items.count == 1)
     Swag.require(f.main.recentWnd.recentView.selected == 0)
@@ -230,6 +233,7 @@ func testHasCaptureFileMetadata(img: Image, captureFile: String)->bool
     Swag.require(capture.width == 23)
     Swag.require(capture.height == 17)
     Swag.require(testSamePath(capture.linkedImage, sourcePath))
+    Swag.require(g_CaptureSaves.flush().isEmpty())
     Swag.require(File.exists(generatedPath))
     Swag.require(f.main.recentWnd.recentView.items.count == 1)
 }
@@ -455,7 +459,7 @@ func testHasCaptureFileMetadata(img: Image, captureFile: String)->bool
     let linkedPath = Gui.Testing.tempFilePath("capture-", ".png")
     defer discard catch File.delete(linkedPath)
     f.main.doSaveAsImage(linkedPath, linked: true)
-    f.gui.pump()
+    f.waitImageWrite()
 
     Swag.require(File.exists(linkedPath))
     Swag.require(f.capture.linkedImage == linkedPath)
@@ -486,7 +490,7 @@ func testHasCaptureFileMetadata(img: Image, captureFile: String)->bool
     f.gui.acceptModalFileDialog(linkedPath)
 
     f.main.sendCommandEvent(ActionFile.SaveAsLinkedImage)
-    f.gui.pump()
+    f.waitImageWrite()
 
     Swag.require(f.gui.autoHandled)
     Swag.require(f.gui.openedSurfaceCount() == 0)
@@ -522,7 +526,7 @@ func testHasCaptureFileMetadata(img: Image, captureFile: String)->bool
     f.main.editorOptions.confirmLinkedOverwrite = false
 
     f.main.sendCommandEvent(ActionFile.UpdateLinkedImage)
-    f.gui.pump()
+    f.waitImageWrite()
 
     Swag.require(File.exists(linkedPath))
     Swag.require(f.capture.linkedUpToDate)
@@ -562,7 +566,7 @@ func testHasCaptureFileMetadata(img: Image, captureFile: String)->bool
     f.gui.clickModalButtonWhenShown(Dialog.BtnYes)
 
     f.main.sendCommandEvent(ActionFile.UpdateLinkedImage)
-    f.gui.pump()
+    f.waitImageWrite()
 
     Swag.require(f.gui.autoHandled)
     Swag.require(f.gui.openedSurfaceCount() == 0)
@@ -1467,6 +1471,7 @@ func testOpensCapture(path: String)->bool
     Swag.require(f.main.exportJob != null)
     f.main.exportJob.task.wait()
     f.gui.pump()
+    f.waitImageWrite()
     Swag.require(f.main.exportJob == null)
     Swag.require(g_CaptureSaves.flush().isEmpty())
 
@@ -1507,6 +1512,7 @@ func testOpensCapture(path: String)->bool
     Swag.require(f.main.exportJob != null)
     f.main.exportJob.task.wait()
     f.gui.pump()
+    f.waitImageWrite()
     Swag.require(File.exists(linked))
     Swag.require(f.capture.linkedImage == linked and f.capture.linkedUpToDate)
 

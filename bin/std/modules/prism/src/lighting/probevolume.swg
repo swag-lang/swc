@@ -109,9 +109,9 @@ internal func sceneProbeSpacing(settings: GlobalIlluminationSettings, bounds: Bo
 // Largest probe lists that fit one dispatch of each stage.
 internal struct ProbeDispatchLimits
 {
-    full:    u32 = Swag.U32.Max    // Rows of the full trace and groups of the atlas blends.
-    partial: u32 = Swag.U32.Max    // Rows of the fixed-ray trace.
-    listed:  u32 = Swag.U32.Max    // Probes relocated in groups of 32.
+    full:    u32 = Swag.U32.Max     // Rows of the full trace and groups of the atlas blends.
+    partial: u32 = Swag.U32.Max     // Rows of the fixed-ray trace.
+    listed:  u32 = Swag.U32.Max     // Probes relocated in groups of 32.
 }
 
 // The layout of the probe volume of a frame: cascades of probes around a point, the rays each
@@ -133,7 +133,7 @@ internal struct ProbeVolume
     storageCounts:        [3] u32     // Atlas slots, including room for probes that leave the active grid.
     cascadeCount:         u32
     raysPerProbe:         u32
-    rayBudget:            u32         // Rays a frame traces at most.
+    rayBudget:            u32     // Rays a frame traces at most.
     dispatchLimits:       ProbeDispatchLimits
     spacing:              [4] f32     // Distance between neighbor probes of each cascade.
     baseSpacing:          f32         // Initial spacing of the scene before adapting to the view.
@@ -150,7 +150,7 @@ internal struct ProbeVolume
     outerAnchor:          Vector3     // Last focus that needed the current outer spacing.
     outerDepth:           f32         // A dolly can leave the focus fixed on the same surface.
     outerRescaled:        bool        // Old cell coordinates no longer represent the same world positions.
-    wideGrid:             bool     // Widen the middle grid to reach the sides of an open scene.
+    wideGrid:             bool        // Widen the middle grid to reach the sides of an open scene.
     stableFrames:         u32
     stableOuterFrames:    u32
     origins:              [4] [3] s32     // World grid coordinate of the first probe of each cascade.
@@ -460,6 +460,7 @@ internal impl ProbeVolume
                     let cells  = cast(s32, .counts[axis]) - 1
                     let upper  = Math.ceilS32(Math.max(camera, end) / spacing - 0.00001)
                     let lower  = Math.floorS32(Math.min(camera, end) / spacing + 0.00001)
+
                     // Reserve the same two cells per side as the spacing fit.
                     let margin = Math.clamp((cells - (upper - lower)) / 2, 0, 2)
                     let first  = upper - cells + margin
@@ -617,7 +618,9 @@ internal impl ProbeVolume
 
                 let cost = place.fixedOnly ? FixedRays : .raysPerProbe
                 let room = place.fixedOnly ? result.partial.count < .dispatchLimits.partial : result.full.count < .dispatchLimits.full
-                if cost > left or not room or result.full.count + result.partial.count >= .dispatchLimits.listed
+                if cost > left or
+                   not room or
+                   result.full.count + result.partial.count >= .dispatchLimits.listed
                 {
                     result.cursors[sweep] = probe
                     return result

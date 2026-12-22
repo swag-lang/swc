@@ -486,3 +486,29 @@ recordings are used.
 - `vorbis-5ch-remap-48000.ogg` SHA-256: `50838e6541c1c084b81afb5675ff33447ff60e50c82b0b11bf90c7b3fa92a628`
 - `vorbis-5ch-remap-48000.pcm` SHA-256: `83ab2b38299e473a7afb4fc6a7cddce782b51982917b38082ac98919e8c709f1`
 - License: same as this repository; synthetic source, no third-party recording.
+
+The `mp2-*` files are one second of synthetic sweeps and noise, encoded by FFmpeg 6.1.1. Together
+they use every bit allocation table of Layer II, and intensity stereo. The `.pcm` files are
+FFmpeg's decode to interleaved little-endian PCM16. The source is
+
+```sh
+ffmpeg -f lavfi -i "aevalsrc='0.35*sin(2*PI*(300*t+900*t*t))+0.12*sin(2*PI*5200*t)+0.05*random(0)|0.3*sin(2*PI*(700*t+400*t*t))*abs(sin(3*PI*t))+0.08*random(1)':s=48000:d=1" \
+  -c:a pcm_s16le source.wav
+```
+
+| Local file | How it was written | SHA-256 |
+| --- | --- | --- |
+| `mp2-joint-48000.mp2` | `-ac 2 -c:a libtwolame -b:a 128k -mode joint_stereo` | `ee90ca9496d182a5b5e78c493bc50f7f7021d5f557f382d3aa9c1507444cbee5` |
+| `mp2-joint-48000.pcm` | FFmpeg's decode | `1085527df72c1cce942c21bbb211cb70e0a0d106d72e081476c39a2c97fd835a` |
+| `mp2-stereo-44100.mp2` | `-ar 44100 -ac 2 -c:a mp2 -b:a 256k` | `f110323c4acd832aeff99cd6d4224426ebad1f8c7434a6e9e14d4fbf0b780f67` |
+| `mp2-stereo-44100.pcm` | FFmpeg's decode | `a4a0b1103fb1a75aca0e4b362f38857947280331fe28604e415f2b76cbacbb6a` |
+| `mp2-mono-32000.mp2` | `-ar 32000 -ac 1 -c:a mp2 -b:a 48k` | `e2f19e36d90fccfa41f740ac0f91ebd40d12ea4d249901f3b3ab5db574b25e66` |
+| `mp2-mono-32000.pcm` | FFmpeg's decode | `67ba089bac053385d0980c1df71ea24ffab6712939660dfe585d4f9ee9554ec2` |
+| `mp2-mono-48000.mp2` | `-ac 1 -c:a libtwolame -b:a 48k` | `f9b208b3bfe5d2b7ce78e3718a9fa5e96da94f9e6fa4bd6209953618e1c2952d` |
+| `mp2-mono-48000.pcm` | FFmpeg's decode | `752876cee0a5bf5d11fbe13cb520250f33e84f94f79dcde6df3508017ea3e208` |
+| `mp2-stereo-24000.mp2` | `-ar 24000 -ac 2 -c:a mp2 -b:a 64k` | `dd26f6e713b258e5325fead395a5b70efc8f7d57cfda0b30762162428e1ec179` |
+| `mp2-stereo-24000.pcm` | FFmpeg's decode | `7a135e5683936700acd2633beb400f016bbfd843eb57bd530b981701a7d4c144` |
+| `mp2-joint-22050.mp2` | `-ar 22050 -ac 2 -c:a libtwolame -b:a 48k -mode joint_stereo` | `4aab5496fc9c265155e135dd4529bf24ecd4029b54b54e083cf52925c13b3af3` |
+| `mp2-joint-22050.pcm` | FFmpeg's decode | `1d4849ab030fc05265bd3d405afb278763723211547557846600b4fd23cc385f` |
+
+- License: same as this repository.

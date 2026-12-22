@@ -42,38 +42,43 @@ func ivfPacket(bytes: [..] const u8, packetIndex: u64)->[..] const u8 fail
     return bytes[offset + 12 until offset + 12 + length]
 }
 
-// Returns the visible samples of a frame as consecutive planes.
-func packedVp9Frame(frame: *const PlanarFrame)->Array!{u8}
+// Returns the visible samples of a frame as consecutive planes, in the byte order of the reference digests.
+func packedVp9Frame(frame: *const Vp9.Surface)->Array!{u8}
 {
-    let width  = cast(u64, frame.width)
-    let height = cast(u64, frame.height)
+    let sampleSize = frame.format.bitDepth > 8 ? 2_u64 : 1_u64
     var packed: Array!{u8}
-    for row in height
-    {
-        let at = row * frame.strideLuma
-        packed.add(frame.luma.toSlice()[at until at + width])
-    }
 
-    for plane in [frame.chromaB.toSlice(), frame.chromaR.toSlice()]
+    func pack(packed: *Array!{u8}, plane: [..] const u8, rowSize: u64, width, height: s32, sampleSize: u64)
     {
-        for row in (height + 1) / 2
+        for row in cast(u64, height)
         {
-            let at = row * frame.strideChroma
-            packed.add(plane[at until at + (width + 1) / 2])
+            let at = row * rowSize
+            packed.add(plane[at until at + cast(u64, width) * sampleSize])
         }
     }
 
+    pack(ref packed, frame.luma.toSlice(), sampleSize * frame.strideLuma, frame.width, frame.height, sampleSize)
+    pack(ref packed, frame.chromaB.toSlice(), sampleSize * frame.strideChroma, frame.chromaWidth(), frame.chromaHeight(), sampleSize)
+    pack(ref packed, frame.chromaR.toSlice(), sampleSize * frame.strideChroma, frame.chromaWidth(), frame.chromaHeight(), sampleSize)
     return #move packed
 }
 
-func vp9Digest(frame: *const PlanarFrame)->String
+// Whether a frame exports a complete planar picture.
+func isValidVp9Frame(frame: *const Vp9.Surface)->bool
+{
+    var picture: PlanarFrame
+    frame.copyTo(ref picture)
+    return picture.isValid() and picture.width == frame.width and picture.height == frame.height
+}
+
+func vp9Digest(frame: *const Vp9.Surface)->String
 {
     let packed = packedVp9Frame(frame)
     return Hash.Md5.toString(Hash.Md5.compute(packed.toSlice()))
 }
 
 // Decodes a picture that depends on no other.
-func decodeVp9Picture(packet: [..] const u8)->PlanarFrame fail
+func decodeVp9Picture(packet: [..] const u8)->Vp9.Surface fail
 {
     var decoder: Vp9.Decoder
     let picture = try decoder.decodeFrame(packet)

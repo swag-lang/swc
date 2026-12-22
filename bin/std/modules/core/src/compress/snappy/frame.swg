@@ -38,14 +38,9 @@ public func compress(buffer: [..] const u8)->Array!{u8} fail
     var result: #returntype
     result.add(StreamId)
 
-    let allocator = Swag.getContext().allocator
-    let allocatorType: typeinfo = Swag.Allocator
-    if buffer.count >= 8 * ChunkBytes and
-       Swag.workerCount() > 1 and
-       allocator and
-       Swag.kindOf(allocator) == allocatorType
+    if buffer.count >= 8 * ChunkBytes and canUseWorkers()
     {
-        try compressBatches(ref result, buffer, allocator)
+        try compressBatches(ref result, buffer)
     }
     else
     {
@@ -73,10 +68,11 @@ private func appendChunk(result: *Array!{u8}, plain, packed: [..] const u8, crc:
     result.add(body)
 }
 
-private func compressBatches(result: *Array!{u8}, buffer: [..] const u8, allocator: Swag.IAllocator) fail
+private func compressBatches(result: *Array!{u8}, buffer: [..] const u8) fail
 {
-    let chunks = (buffer.count - 1) / ChunkBytes + 1
-    var first  = 0_u64
+    let allocator = unwrap Swag.getContext().allocator
+    let chunks    = (buffer.count - 1) / ChunkBytes + 1
+    var first     = 0_u64
     while first < chunks
     {
         var output: [BatchSize] PackedChunk
@@ -175,12 +171,7 @@ private func decodeStream!{Owned: bool}(result: *Array!{u8}, buffer: [..] const 
         }
     }
 
-    let allocator  = Swag.getContext().allocator
-    let allocatorType: typeinfo = Swag.Allocator
-    let useWorkers = limit >= 8 * ChunkBytes and
-                     Swag.workerCount() > 1 and
-                     allocator and
-                     Swag.kindOf(allocator) == allocatorType
+    let useWorkers = limit >= 8 * ChunkBytes and canUseWorkers()
     let batchLimit = useWorkers ? BatchSize : 1_u64
     var offset     = cast(u64, StreamId.count)
     while offset < buffer.count
@@ -247,7 +238,7 @@ private func readChunk(buffer: [..] const u8, offset: *u64)->Chunk fail
             fail InvalidFormatError{"truncated Snappy chunk header"}
         }
 
-        let header = readLe32(buffer.buffer + deref offset)
+        let header = Math.readLittleEndian!{u32}(buffer.buffer + deref offset)
         let kind   = header & 255
         let size   = cast(u64, header >> 8)
         let start  = deref offset + 4
@@ -295,7 +286,7 @@ private func readChunk(buffer: [..] const u8, offset: *u64)->Chunk fail
         }
 
         return {start: body, end: end, size: decoded, preamble: preamble,
-                checksum: readLe32(buffer.buffer + start), stored: kind == 1}
+                checksum: Math.readLittleEndian!{u32}(buffer.buffer + start), stored: kind == 1}
     }
 
     return {}

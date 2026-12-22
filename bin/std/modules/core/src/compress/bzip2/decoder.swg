@@ -8,7 +8,6 @@ private const EndMagicHigh   = 0x177245_u32
 private const EndMagicLow    = 0x385090_u32
 private const MaxCodeLength  = 20_u32
 private const GroupSize      = 50_u32
-private const MaxSelectors   = 32768_u32
 private const RunA           = 0_u32
 private const RunB           = 1_u32
 
@@ -58,14 +57,16 @@ private struct Table
     limit:  [23] s32
     base:   [23] s32
     perm:   [258] u16
+    count:  u32
     minLen: u32
     maxLen: u32
 }
 
 private impl Table
 {
-    mtd build(lengths: [..] const u8, alphaSize: u32) fail
+    mtd build(lengths: [..] const u8, alphaSize: u32)
     {
+        .count  = alphaSize
         .minLen = 32
         .maxLen = 0
         for symbol in alphaSize
@@ -130,7 +131,7 @@ private impl Table
         }
 
         let index = vector - .base[length]
-        if index < 0 or index >= 258
+        if index < 0 or cast(u32, index) >= .count
         {
             fail InvalidFormatError{"bzip2 block has an invalid Huffman code"}
         }
@@ -158,276 +159,278 @@ private func makeCrcTable()->[256] u32
 
 private const CrcTable = #run makeCrcTable()
 
-// Decodes one block into `result` and returns its checksum, checking it against the stored one.
-private func decodeBlock(reader: *BitReader, blockMax: u32, result: *Array!{u8}, limit: u64) fail
+// Moves the entry at `position` to the front of `list` and returns it.
+#[Swag.Inline]
+private func moveToFront(list: [..] u8, position: u32)->u8
 {
-    let storedCrc = try reader.read(16) << 16 | try reader.read(16)
-    if try reader.read(1) != 0
+    let value = list[position]
+    for index in position
     {
-        fail UnsupportedFormatError{"bzip2 randomised blocks are not supported"}
+        list[position - index] = list[position - index - 1]
     }
 
-    let origPtr = try reader.read(24)
+    list[0] = value
+    return value
+}
 
-    // The symbols that occur in the block, as a two-level bitmap.
-    var seqToUnseq: [256] u8
-    var inUse  = 0_u32
-    let used16 = try reader.read(16)
-    for high in 16
+// The state of one block. The arrays keep their storage from one block to the next.
+private struct Block
+{
+    capacity:  u32
+    symbols:   [256] u8       // The bytes that occur, in increasing order.
+    used:      u32            // Number of bytes that occur.
+    selectors: Array!{u8}     // Table that codes each group of symbols.
+    tables:    [6] Table
+    counts:    [256] u32       // Occurrences of each byte.
+    entries:   Array!{u32}     // Transformed bytes, then the successor of each one in the high bits.
+    length:    u32
+}
+
+private impl Block
+{
+    // Decodes one block into `result` and verifies its checksum.
+    mtd decode(reader: *BitReader, result: *Array!{u8}, limit: u64) fail
     {
-        if (used16 & (0x8000_u32 >> high)) == 0
+        let storedCrc = try reader.read(16) << 16 | try reader.read(16)
+        if try reader.read(1)
         {
-            continue
+            fail UnsupportedFormatError{"bzip2 randomised blocks are not supported"}
         }
 
-        let bits = try reader.read(16)
-        for low in 16 where (bits & (0x8000_u32 >> low)) != 0
+        let start = try reader.read(24)
+        try .readSymbols(reader)
+        let groups = try reader.read(3)
+        if groups < 2 or groups > 6
         {
-            seqToUnseq[inUse] = cast(u8, high * 16 + low)
-            inUse += 1
+            fail InvalidFormatError{"bzip2 block has an invalid number of Huffman tables"}
+        }
+
+        try .readSelectors(reader, groups)
+        for group in groups
+        {
+            try .readTable(reader, ref .tables[group])
+        }
+
+        try .readEntries(reader)
+        if start >= .length and .length
+        {
+            fail InvalidFormatError{"bzip2 block has an invalid starting position"}
+        }
+
+        .linkEntries()
+        if try .expandRuns(start, result, limit) != storedCrc
+        {
+            fail InvalidFormatError{"bzip2 block checksum does not match"}
         }
     }
 
-    if inUse == 0
+    // Reads the bytes that occur in the block, as a two-level bitmap.
+    mtd readSymbols(reader: *BitReader) fail
     {
-        fail InvalidFormatError{"bzip2 block uses no symbol"}
-    }
-
-    let alphaSize = inUse + 2
-    let groups    = try reader.read(3)
-    if groups < 2 or groups > 6
-    {
-        fail InvalidFormatError{"bzip2 block has an invalid number of Huffman tables"}
-    }
-
-    let selectorCount = try reader.read(15)
-    if selectorCount < 1
-    {
-        fail InvalidFormatError{"bzip2 block has no selector"}
-    }
-
-    var selectors: Array!{u8}
-    selectors.resize(selectorCount)
-    var order: [6] u8 = [0, 1, 2, 3, 4, 5]
-    for index in selectorCount
-    {
-        var position = 0_u32
-        while try reader.read(1) != 0
+        .used = 0
+        let rows = try reader.read(16)
+        for high in 16 where rows & (0x8000_u32 >> high)
         {
-            position += 1
-            if position >= groups
+            let bits = try reader.read(16)
+            for low in 16 where bits & (0x8000_u32 >> low)
             {
-                fail InvalidFormatError{"bzip2 block has an invalid selector"}
+                .symbols[.used] = cast(u8, high * 16 + low)
+                .used += 1
             }
         }
 
-        let value = order[position]
-        while position > 0
+        if not .used
         {
-            order[position] = order[position - 1]
-            position        -= 1
+            fail InvalidFormatError{"bzip2 block uses no symbol"}
         }
-
-        order[0]         = value
-        selectors[index] = value
     }
 
-    var tables: [6] Table
-    for group in groups
+    // Reads the table of each group, as unary move-to-front indexes.
+    mtd readSelectors(reader: *BitReader, groups: u32) fail
     {
+        let count = try reader.read(15)
+        if not count
+        {
+            fail InvalidFormatError{"bzip2 block has no selector"}
+        }
+
+        .selectors.resize(count)
+        var order: [6] u8 = [0, 1, 2, 3, 4, 5]
+        for index in count
+        {
+            var position = 0_u32
+            while try reader.read(1)
+            {
+                position += 1
+                if position >= groups
+                {
+                    fail InvalidFormatError{"bzip2 block has an invalid selector"}
+                }
+            }
+
+            .selectors[index] = moveToFront(order, position)
+        }
+    }
+
+    // Reads code lengths, each as steps of one from the length before it.
+    mtd readTable(reader: *BitReader, table: *Table) fail
+    {
+        let count   = .used + 2
         var lengths: [258] u8
         var current = try reader.read(5)
-        for symbol in alphaSize
+        for symbol in count
         {
-            while true
+            for
             {
-                if current < 1 or current > MaxCodeLength
+                if not current or current > MaxCodeLength
                 {
                     fail InvalidFormatError{"bzip2 block has an invalid code length"}
                 }
 
-                if try reader.read(1) == 0
+                if not try reader.read(1)
                 {
                     break
                 }
 
-                if try reader.read(1) == 0
-                {
-                    current += 1
-                }
-                else
-                {
-                    current -= 1
-                }
+                current = try reader.read(1) ? current - 1 : current + 1
             }
 
             lengths[symbol] = cast(u8, current)
         }
 
-        try tables[group].build(lengths, alphaSize)
+        table.build(lengths, count)
     }
 
-    // Symbols to bytes: run lengths in bijective base two, and move-to-front indexes.
-    var tt: Array!{u32}
-    tt.resize(blockMax)
-    var counts: [256] u32
-    var mtf:    [256] u8
-    for index in inUse
+    // Turns symbols into bytes: run lengths in bijective base two, and move-to-front indexes.
+    mtd readEntries(reader: *BitReader) fail
     {
-        mtf[index] = cast(u8, index)
-    }
-
-    let endOfBlock   = inUse + 1
-    var length       = 0_u32
-    var nextSelector = 0_u32
-    var remaining    = 0_u32
-    var chosen       = 0_u32
-    var run          = 0_u32
-    var runWeight    = 1_u32
-    while true
-    {
-        if remaining == 0
+        var recent: [256] u8 = .symbols
+        Memory.clear(ref .counts[0], #sizeof(.counts))
+        .entries.resize(.capacity)
+        let endOfBlock = .used + 1
+        var length     = 0_u32
+        var run        = 0_u32
+        var runWeight  = 1_u32
+        for selector in .selectors
         {
-            if nextSelector >= selectorCount
+            let table = ref .tables[selector]
+            for GroupSize
             {
-                fail InvalidFormatError{"bzip2 block runs out of selectors"}
+                let symbol = try table.decode(reader)
+                if symbol <= RunB
+                {
+                    if runWeight > .capacity
+                    {
+                        fail InvalidFormatError{"bzip2 block has a run that is too long"}
+                    }
+
+                    run       += (symbol == RunA ? 1 : 2) * runWeight
+                    runWeight <<= 1
+                    continue
+                }
+
+                if run
+                {
+                    if run > .capacity - length
+                    {
+                        fail InvalidFormatError{"bzip2 block is longer than its declared size"}
+                    }
+
+                    let byte = recent[0]
+                    .counts[byte] += run
+                    for run
+                    {
+                        .entries[length] = byte
+                        length += 1
+                    }
+
+                    run       = 0
+                    runWeight = 1
+                }
+
+                if symbol == endOfBlock
+                {
+                    .length = length
+                    return
+                }
+
+                if length >= .capacity
+                {
+                    fail InvalidFormatError{"bzip2 block is longer than its declared size"}
+                }
+
+                let byte = moveToFront(recent, symbol - 1)
+                .counts[byte]    += 1
+                .entries[length] = byte
+                length           += 1
+            }
+        }
+
+        fail InvalidFormatError{"bzip2 block runs out of selectors"}
+    }
+
+    // Prepares to undo the Burrows-Wheeler transform: chains each entry to the one that follows it.
+    mtd linkEntries()
+    {
+        var starts: [256] u32
+        var total = 0_u32
+        for index in 256
+        {
+            starts[index] = total
+            total         += .counts[index]
+        }
+
+        for index in .length
+        {
+            let byte = .entries[index] & 0xFF
+            .entries[starts[byte]] |= index << 8
+            starts[byte] += 1
+        }
+    }
+
+    // Follows the chain from `start` and appends the bytes to `result`. Four equal bytes are
+    // followed by a count of repeats. Returns the checksum of the appended bytes.
+    mtd const expandRuns(start: u32, result: *Array!{u8}, limit: u64)->u32 fail
+    {
+        var crc      = 0xFFFF_FFFF_u32
+        var previous = 0x100_u32
+        var repeat   = 0_u32
+        var position = .length ? .entries[start] >> 8 : 0
+        for .length
+        {
+            let entry = .entries[position]
+            let byte  = entry & 0xFF
+            position = entry >> 8
+            if repeat == 4
+            {
+                if result.count + byte > limit
+                {
+                    fail OverflowError{}
+                }
+
+                for byte
+                {
+                    result.add(cast(u8, previous))
+                    crc = (crc << 8) ^ CrcTable[(crc >> 24) ^ previous]
+                }
+
+                repeat   = 0
+                previous = 0x100
+                continue
             }
 
-            chosen       = cast(u32, selectors[nextSelector])
-            nextSelector += 1
-            remaining    = GroupSize
-        }
-
-        remaining -= 1
-        let symbol = try tables[chosen].decode(reader)
-        if symbol == RunA or symbol == RunB
-        {
-            if runWeight > blockMax
-            {
-                fail InvalidFormatError{"bzip2 block has a run that is too long"}
-            }
-
-            run       += (symbol == RunA ? 1 : 2) * runWeight
-            runWeight <<= 1
-            continue
-        }
-
-        if runWeight > 1
-        {
-            if run > blockMax - length
-            {
-                fail InvalidFormatError{"bzip2 block is longer than its declared size"}
-            }
-
-            let byte = seqToUnseq[mtf[0]]
-            counts[byte] += run
-            for run
-            {
-                tt[length] = cast(u32, byte)
-                length     += 1
-            }
-
-            run       = 0
-            runWeight = 1
-        }
-
-        if symbol == endOfBlock
-        {
-            break
-        }
-
-        if length >= blockMax
-        {
-            fail InvalidFormatError{"bzip2 block is longer than its declared size"}
-        }
-
-        let position = symbol - 1
-        let value    = mtf[position]
-        var shift    = position
-        while shift > 0
-        {
-            mtf[shift] = mtf[shift - 1]
-            shift      -= 1
-        }
-
-        mtf[0] = value
-        let byte = seqToUnseq[value]
-        counts[byte] += 1
-        tt[length]   = cast(u32, byte)
-        length       += 1
-    }
-
-    if origPtr >= length and length > 0
-    {
-        fail InvalidFormatError{"bzip2 block has an invalid starting position"}
-    }
-
-    // The Burrows-Wheeler transform is undone through a chain of successors kept in the high bits.
-    var starts: [256] u32
-    var total = 0_u32
-    for index in 256
-    {
-        starts[index] = total
-        total         += counts[index]
-    }
-
-    for index in length
-    {
-        let byte = tt[index] & 0xFF
-        tt[starts[byte]] |= cast(u32, index) << 8
-        starts[byte]     += 1
-    }
-
-    // Runs of four equal bytes are followed by a count of repeats.
-    var crc      = 0xFFFF_FFFF_u32
-    var previous = 0x100_u32
-    var repeat   = 0_u32
-    var position = length > 0 ? tt[origPtr] >> 8 : 0
-    for length
-    {
-        let entry = tt[position]
-        position = entry >> 8
-        let byte = entry & 0xFF
-        if repeat == 4
-        {
-            if result.count + byte > limit
+            repeat   = byte == previous ? repeat + 1 : 1
+            previous = byte
+            if result.count >= limit
             {
                 fail OverflowError{}
             }
 
-            for byte
-            {
-                result.add(cast(u8, previous))
-                crc = (crc << 8) ^ CrcTable[(crc >> 24) ^ previous]
-            }
-
-            repeat   = 0
-            previous = 0x100
-            continue
+            result.add(cast(u8, byte))
+            crc = (crc << 8) ^ CrcTable[(crc >> 24) ^ byte]
         }
 
-        if byte == previous
-        {
-            repeat += 1
-        }
-        else
-        {
-            repeat   = 1
-            previous = byte
-        }
-
-        if result.count >= limit
-        {
-            fail OverflowError{}
-        }
-
-        result.add(cast(u8, byte))
-        crc = (crc << 8) ^ CrcTable[(crc >> 24) ^ byte]
-    }
-
-    if ~crc != storedCrc
-    {
-        fail InvalidFormatError{"bzip2 block checksum does not match"}
+        return ~crc
     }
 }
 
@@ -443,18 +446,11 @@ public func decompress(buffer: [..] const u8, maxOutputSize: u64)->Array!{u8} fa
     var result: #returntype
     var reader  = BitReader{data: buffer}
     var streams = 0_u32
+    var block:  Block
     while not reader.atEnd()
     {
-        if buffer.count - reader.at < 4 or
-           buffer[reader.at] != 'B' or
-           buffer[reader.at + 1] != 'Z' or
-           buffer[reader.at + 2] != 'h'
+        if buffer.count - reader.at < 4 or not Slice.equals(buffer[reader.at until reader.at + 3], cast([..] const u8, "BZh"))
         {
-            if streams == 0
-            {
-                fail InvalidFormatError{"data is not a bzip2 stream"}
-            }
-
             break
         }
 
@@ -464,15 +460,16 @@ public func decompress(buffer: [..] const u8, maxOutputSize: u64)->Array!{u8} fa
             fail InvalidFormatError{"bzip2 stream has an invalid block size"}
         }
 
-        reader.at += 4
-        streams   += 1
+        reader.at      += 4
+        streams        += 1
+        block.capacity = level * 100000
         while true
         {
             let high = try reader.read(24)
             let low  = try reader.read(24)
             if high == BlockMagicHigh and low == BlockMagicLow
             {
-                try decodeBlock(ref reader, level * 100000, ref result, maxOutputSize)
+                try block.decode(ref reader, ref result, maxOutputSize)
             }
             else if high == EndMagicHigh and low == EndMagicLow
             {
@@ -486,6 +483,11 @@ public func decompress(buffer: [..] const u8, maxOutputSize: u64)->Array!{u8} fa
                 fail InvalidFormatError{"bzip2 stream has an invalid block marker"}
             }
         }
+    }
+
+    if not streams
+    {
+        fail InvalidFormatError{"data is not a bzip2 stream"}
     }
 
     return result

@@ -1,12 +1,6 @@
 #global namespace Compress
 #global internal
 
-#[Swag.Inline]
-func readLe32(source: [*] const u8)->u32 => Math.littleEndianToNative(cast([*] const u32, source)[0])
-
-#[Swag.Inline]
-func readLe64(source: [*] const u8)->u64 => Math.littleEndianToNative(cast([*] const u64, source)[0])
-
 // Indexes recent four- and eight-byte prefixes in a bounded history.
 struct LzWindowMatchFinder!{WindowLog: u32, IndexWord}
 {
@@ -69,11 +63,12 @@ impl LzWindowMatchFinder
             // Zero marks an empty slot. The distance and word are checked after wraparound.
             let position = cast #wrap (u32, at) + #wrap 1
             let canRead8 = matchEnd - at >= 8
-            let word     = canRead8 ? readLe64(source + at) : cast(u64, readLe32(source + at))
-            let short    = cast #wrap (u32, word)
-            let slot     = .hashShort(short)
-            let near     = shortPositions[slot]
-            let tag      = .shortTag(short)
+            let word     = canRead8 ? Math.readLittleEndian!{u64}(source + at) :
+                           cast(u64, Math.readLittleEndian!{u32}(source + at))
+            let short = cast #wrap (u32, word)
+            let slot  = .hashShort(short)
+            let near  = shortPositions[slot]
+            let tag   = .shortTag(short)
 
             // The compact parser stores the tag alongside the wrapped position.
             shortPositions[slot] = (position & ShortPositionMask) | tag
@@ -113,7 +108,7 @@ impl LzWindowMatchFinder
                        delta and
                        delta <= WindowSize and
                        delta <= at and
-                       readLe64(source + at - delta) == word
+                       Math.readLittleEndian!{u64}(source + at - delta) == word
                     {
                         let match     = source + at + 4
                         let candidate = 4 + matchLength(match, match - delta, matchEnd - at - 4)
@@ -139,7 +134,7 @@ impl LzWindowMatchFinder
                 if delta and
                    delta <= Swag.U16.Max and
                    delta <= at and
-                   readLe32(source + at - delta) == short
+                   Math.readLittleEndian!{u32}(source + at - delta) == short
                 {
                     distance = delta
                     length   = matchLength(source + at, source + at - delta, matchEnd - at)
@@ -153,11 +148,11 @@ impl LzWindowMatchFinder
                 {
                     let before    = end - 1
                     let store     = cast #wrap (u32, end)
-                    let preceding = readLe32(source + before)
+                    let preceding = Math.readLittleEndian!{u32}(source + before)
                     shortPositions[.hashShort(preceding)] = (store & ShortPositionMask) | .shortTag(preceding)
                     if matchEnd - before >= 8
                     {
-                        let key   = .longKey(readLe64(source + before))
+                        let key   = .longKey(Math.readLittleEndian!{u64}(source + before))
                         let entry = key.tag | (store & PositionMask)
                         #static if IndexWord == u64
                         {

@@ -3,6 +3,9 @@
 
 using Core.Errors
 
+// Deflate with a 32 KiB window, announcing the default level.
+private const ZLibHeader = [0x78_u8, 0x9C]
+
 // Compresses and decompresses zlib streams (RFC 1950).
 //
 // A zlib stream is Deflate data framed by a two-byte header and a big-endian Adler-32
@@ -94,17 +97,12 @@ impl ZLib
     {
         var result: #returntype
 
-        result.add(0x78)
-        result.add(0x9C)
+        result.add(ZLibHeader)
 
         .encoder.init(level, strategy)
         try .encoder.compress(ref result, buffer)
 
-        let checksum = .encoder.adler.value()
-        result.add(Math.byteAt(checksum, 3))
-        result.add(Math.byteAt(checksum, 2))
-        result.add(Math.byteAt(checksum, 1))
-        result.add(Math.byteAt(checksum, 0))
+        appendZLibTrailer(ref result, .encoder.adler.value())
 
         return result
     }
@@ -125,8 +123,7 @@ impl ZLib
     mtd compressParallelChunks(buffer: [..] const u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy)->ZLibChunks fail
     {
         var result: #returntype
-        let allocator = Swag.getContext().allocator
-        let count     = deflateFragmentCount(buffer.count, level, allocator)
+        let count = deflateFragmentCount(buffer.count, level)
         result.partCount = count
         if count == 1
         {
@@ -134,15 +131,10 @@ impl ZLib
             return #move result
         }
 
-        result.parts[0].add([0x78_u8, 0x9C])
-        try encodeDeflateFragments(ref result.parts, buffer, level, strategy, count, unwrap allocator)
+        result.parts[0].add(ZLibHeader)
+        try encodeDeflateFragments(ref result.parts, buffer, level, strategy, count)
 
-        let last     = ref result.parts[count - 1]
-        let checksum = Hash.Adler32.compute(buffer)
-        last.add(Math.byteAt(checksum, 3))
-        last.add(Math.byteAt(checksum, 2))
-        last.add(Math.byteAt(checksum, 1))
-        last.add(Math.byteAt(checksum, 0))
+        appendZLibTrailer(ref result.parts[count - 1], Hash.Adler32.compute(buffer))
         return #move result
     }
 
@@ -181,81 +173,81 @@ impl ZLib
     // can reallocate the destination, invalidating borrowed views even on failure.
     mtd decompress(result: *Array!{u8}, buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
     {
-        if buffer.count and
-           result.buffer and
-           result.capacity and
-           buffer.buffer < result.buffer + result.capacity and
-           result.buffer < buffer.buffer + buffer.count
+        if overlapsStorage(result, buffer)
         {
             fail BadParameterError{}
         }
 
-        let start = result.count
-        defer #fail result.resize(start)
-        var bs = ByteStream.openRead(buffer)
-        if bs.length() < 6
-        {
-            fail InvalidFormatError{"invalid format"}
-
-            // CMF: the compression method (8 is Deflate) and the base-2 logarithm of the window size.
-        }
-
-        let cmf = bs.readU8()
-        if cmf & 0xF != 8
-        {
-            fail InvalidFormatError{"invalid compression method"}
-        }
-
-        let cinfo = (cmf >> 4) & 0xF
-        if cinfo > 7
-        {
-            fail UnsupportedFormatError{"unsupported window size"}
-        }
-
-        let winSize = 1_u32 << (cinfo + 8)
-
-        // FLG: the header check bits, the preset dictionary flag, and the informative level.
-        let flg = bs.readU8()
-        if ((cast(u32, cmf) << 8) | cast(u32, flg)) % 31
-        {
-            fail InvalidFormatError{"invalid header"}
-        }
-
-        let fdict = (flg >> 5) & 1
-        if fdict
-        {
-            fail UnsupportedFormatError{"unsupported dictionary"}
-        }
-
+        let winSize = try readZLibHeader(buffer)
+        let start   = result.count
         if hintSize > maxOutputSize or hintSize > Swag.U64.Max - start
         {
             fail UnsupportedFormatError{"inflate output exceeds the configured limit"}
         }
 
+        defer #fail result.count = start
         if hintSize
         {
             result.grow(start + hintSize)
         }
 
-        try .decoder.decompressBlocks(result, bs.remainingBytes(), winSize, maxOutputSize, computeAdler: true)
+        try .decoder.decompressBlocks(result, buffer[ZLibHeader.count to], winSize, maxOutputSize, computeAdler: true)
 
-        // The Adler-32 trailer follows the Deflate data at the next byte boundary.
+        // The Adler-32 trailer follows the Deflate data at the next byte boundary, which inflate
+        // may have read past.
         .decoder.stream.discardToNextByte()
-        let bufferedTrailerBytes = cast(u64, .decoder.stream.numBits / 8)
-        if bufferedTrailerBytes < 4
+        .decoder.stream.revert()
+        let trailer = ZLibHeader.count + .decoder.stream.bytePosition()
+        if trailer > buffer.count or buffer.count - trailer < 4
         {
-            let unreadBytes = .decoder.stream.size() - .decoder.stream.bytePosition()
-            if unreadBytes < 4 - bufferedTrailerBytes
-            {
-                fail InvalidFormatError{"truncated checksum"}
-            }
+            fail InvalidFormatError{"truncated checksum"}
         }
 
-        var adler32: u32
-        .decoder.stream.read32Be(cast([*] u8, ref adler32))
-        if adler32 != .decoder.adler.value()
+        let checksum = Math.bigEndianToNative(cast([*] const u32, buffer.buffer + trailer)[0])
+        if checksum != .decoder.adler.value()
         {
             fail InvalidFormatError{"invalid checksum"}
         }
     }
+}
+
+private func appendZLibTrailer(result: *Array!{u8}, checksum: u32)
+{
+    Math.writeBigEndian!{u32}(result.emplaceAddress(4), checksum)
+}
+
+// Checks the header of a zlib stream and returns the size of its window.
+private func readZLibHeader(buffer: [..] const u8)->u32 fail
+{
+    if buffer.count < ZLibHeader.count + 4
+    {
+        fail InvalidFormatError{"invalid format"}
+    }
+
+    // CMF: the compression method (8 is Deflate) and the base-2 logarithm of the window size.
+    let cmf = cast(u32, buffer[0])
+    if cmf & 0xF != 8
+    {
+        fail InvalidFormatError{"invalid compression method"}
+    }
+
+    let windowBits = (cmf >> 4) + 8
+    if windowBits > 15
+    {
+        fail UnsupportedFormatError{"unsupported window size"}
+    }
+
+    // FLG: the header check bits, the preset dictionary flag, and the informative level.
+    let flg = cast(u32, buffer[1])
+    if ((cmf << 8) | flg) % 31
+    {
+        fail InvalidFormatError{"invalid header"}
+    }
+
+    if flg & 0x20
+    {
+        fail UnsupportedFormatError{"unsupported dictionary"}
+    }
+
+    return 1_u32 << windowBits
 }

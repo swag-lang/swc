@@ -364,20 +364,20 @@ struct GpuCulling
 
     // The cut of cluster hierarchies on the GPU, whose buckets replace those of the instances when
     // the frame cuts (std.prism.012).
-    clusters:      bool     // Whether the buckets of the current frame are those of the cut.
-    cut:           GpuClusterCut
-    cutPass:       ClusterCutPass
-    cutReset:      ClusterCutPass                       // The reset of the cut, before the instance culling, when it seeds views.
-    seeds:         Array!{ClusterSeedPrimitive}         // The seeding of each primitive in the current frame ([[ClusterSeeding]]).
-    cutOcclusion:  ClusterOcclusionPass                 // The second phase of the cut, when the frame occludes.
-    clusterViews:  Array!{ClusterCutView}               // The views the current frame cuts,
-    clusterItems:  Array!{ClusterCutItem}               // and the draw of each.
-    classicCameraPages: Array!{u8}                      // Mirroring bits for the seeded draws kept classic while their paged passes cook.
-    cutsOnGpu:     bool                                 // Whether the current frame cuts its clusters on the GPU, the casters of its shadow views included.
-    cutDeclared:   bool                                 // Whether the graph of the current frame declared the cut.
-    shadowBuckets: Array!{ShadowClusterBucket}          // The buckets of the cut that draw casters, view by view.
-    gate:          HashTable!{ClusterGateKey, bool}     // Whether each draw cut before draws clusters rather than its classic level.
-    demanding:     HashTable!{u64, bool}                // The draws whose clusters the last cut asks for, which the CPU does not measure.
+    clusters:           bool     // Whether the buckets of the current frame are those of the cut.
+    cut:                GpuClusterCut
+    cutPass:            ClusterCutPass
+    cutReset:           ClusterCutPass                       // The reset of the cut, before the instance culling, when it seeds views.
+    seeds:              Array!{ClusterSeedPrimitive}         // The seeding of each primitive in the current frame ([[ClusterSeeding]]).
+    cutOcclusion:       ClusterOcclusionPass                 // The second phase of the cut, when the frame occludes.
+    clusterViews:       Array!{ClusterCutView}               // The views the current frame cuts,
+    clusterItems:       Array!{ClusterCutItem}               // and the draw of each.
+    classicCameraPages: Array!{u8}                           // Mirroring bits for the seeded draws kept classic while their paged passes cook.
+    cutsOnGpu:          bool                                 // Whether the current frame cuts its clusters on the GPU, the casters of its shadow views included.
+    cutDeclared:        bool                                 // Whether the graph of the current frame declared the cut.
+    shadowBuckets:      Array!{ShadowClusterBucket}          // The buckets of the cut that draw casters, view by view.
+    gate:               HashTable!{ClusterGateKey, bool}     // Whether each draw cut before draws clusters rather than its classic level.
+    demanding:          HashTable!{u64, bool}                // The draws whose clusters the last cut asks for, which the CPU does not measure.
 
     // The room of the seeded views in the cut (std.prism.098), from what earlier frames asked
     // for ([[MeasuredRoom]]): the draws each cluster bucket of a primitive holds in a shadow view,
@@ -575,7 +575,7 @@ impl GpuCulling
         .demand.resize(count)
         for ref demand, index in .demand
         {
-            demand.scale    = cast #bit (f32, buffer.readbackData[index * DemandWords])
+            demand.scale = cast #bit (f32, buffer.readbackData[index * DemandWords])
             let low  = buffer.readbackData[index * DemandWords + 1]
             let high = buffer.readbackData[index * DemandWords + 2]
             demand.coverage = cast(f32, (cast(u64, high) << 32) | cast(u64, low)) / CoverageUnit
@@ -1145,15 +1145,15 @@ impl Renderer
     // instances it culls: their slots leave the camera's CPU culling.
     mtd const cullFilter(settings: *const RenderSettings, picking: bool, slots: u64, seeding: maybe *const ClusterSeedSet = null)->CullFilter
     {
-        let features = .device.features()
-        let named    = not .visibilityBufferFor(settings) or slots * .cullInstancePrimitives * 2 <= VisibilityPass.MaxCulledIds
+        let features     = .device.features()
+        let named        = not .visibilityBufferFor(settings) or slots * .cullInstancePrimitives * 2 <= VisibilityPass.MaxCulledIds
         let shadersReady = not .deferredPipelines or .instanceCullReady.isRaised()
-        let active   = settings.gpuCulling and
-                       shadersReady and
-                       not picking and
-                       named and
-                       supportsInstanceCulling(features) and
-                       not .cullPrimitives.isEmpty()
+        let active       = settings.gpuCulling and
+                           shadersReady and
+                           not picking and
+                           named and
+                           supportsInstanceCulling(features) and
+                           not .cullPrimitives.isEmpty()
         let clusters = settings.gpuCulling and
                        not picking and
                        .meshStreaming and
@@ -1219,7 +1219,9 @@ impl Renderer
     {
         let features = .device.features()
         let samples  = Math.max(.settings.samples, 1)
-        if not .settings.gpuOcclusion or not features.storageTextures or not features.sampledDepth or
+        if not .settings.gpuOcclusion or
+           not features.storageTextures or
+           not features.sampledDepth or
            (.deferredPipelines and not .occlusionPyramidPipeline.isValid())
         {
             return false
@@ -1543,8 +1545,10 @@ impl Renderer
 
     mtd const awaitsInstanceCulling(settings: *const RenderSettings)->bool
     {
-        return .deferredPipelines and settings.gpuCulling and
-               not .instanceCullReady.isRaised() and supportsInstanceCulling(.device.features())
+        return .deferredPipelines and
+               settings.gpuCulling and
+               not .instanceCullReady.isRaised() and
+               supportsInstanceCulling(.device.features())
     }
 
     // A view whose cull is still cooking keeps the CPU instance list.
@@ -1554,7 +1558,7 @@ impl Renderer
         {
             let source = instanceCullSource(mode)
             .instanceCullPipelines[index] = device.adoptCompute({shaders: {glslCompute: source, name: "instancecull.comp"},
-                                                                pushConstantBytes: cast(u32, #sizeof(InstanceCullConstants))})
+                                                                 pushConstantBytes: cast(u32, #sizeof(InstanceCullConstants))})
             if not .instanceCullPipelines[index].isValid()
             {
                 break
@@ -1570,7 +1574,9 @@ impl Renderer
     // The second phase may finish cooking after the frustum pass is already in use.
     mtd adoptOcclusionPyramid(device: *VulkanDevice)
     {
-        if device.caps.storageTextures and device.caps.sampledDepth and not .occlusionPyramidPipeline.isValid()
+        if device.caps.storageTextures and
+           device.caps.sampledDepth and
+           not .occlusionPyramidPipeline.isValid()
         {
             let source = occlusionPyramidSource()
             .occlusionPyramidPipeline = device.adoptCompute({shaders: {glslCompute: source, name: "hzb.comp"},

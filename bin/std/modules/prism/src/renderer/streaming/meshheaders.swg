@@ -175,7 +175,8 @@ impl MeshHeaderQueue
                     header.prepare(loader, source)
                     loader.release(header.request)
                 }
-            }, executor: ref .executor)
+            },
+                         executor: ref .executor)
         }
     }
 }

@@ -30,7 +30,48 @@ private struct Builder
     outputIndices:  u64
 }
 
-// The property group of one triangle, with the property of each corner.
+// Beams or balls built between two checks for cancellation.
+private const CancellationBeams = 1024_u64
+
+// A mesh being built, whose primitives gather the triangles that draw alike.
+private struct MeshParts
+{
+    mesh:    Mesh
+    indices: HashTable!{u64, u32}     // Primitive of each look.
+    lastKey: u64 = Swag.U64.Max
+    last:    u32     // Primitive of `lastKey`.
+}
+
+private impl MeshParts
+{
+    // Returns the primitive of the triangles that draw as `look`, valid until the next one is added.
+    mtd partOf(look: Look)->*Primitive
+    {
+        let key = (cast(u64, look.material) << 2) | (look.hasColors ? 2 : 0) | (look.hasTexCoords ? 1 : 0)
+        if key != .lastKey
+        {
+            .lastKey = key
+            if let found = .indices.tryFind(key)
+            {
+                .last = found.value
+            }
+            else
+            {
+                .last = cast(u32, .mesh.primitives.count)
+                .indices.add(key, .last)
+                .mesh.primitives.add(Primitive{material: look.material})
+                if look.hasTexCoords
+                {
+                    .mesh.primitives[.last].texCoordSets.add({})
+                }
+            }
+        }
+
+        return ref .mesh.primitives[.last]
+    }
+}
+
+// The property group of one triangle or beam, with the property of each corner.
 private struct Surface
 {
     group:      maybe *PropertyGroup
@@ -210,7 +251,7 @@ private impl Builder
 private impl Builder
 {
     // Returns the scene mesh of an object, built at its first use and shared by its placements,
-    // or `NoMesh` when the object has no triangle.
+    // or `NoMesh` when the object has no triangle nor beam.
     mtd meshOf(modelIndex, objectIndex: u32)->u32 fail
     {
         let model  = ref .models[modelIndex]
@@ -226,24 +267,75 @@ private impl Builder
             }
 
             // The scene owns the geometry from now on.
-            object.positions = {}
-            object.triangles = {}
+            if not object.isKept
+            {
+                object.positions = {}
+                object.triangles = {}
+                object.lattice   = {}
+            }
         }
 
         return object.mesh
     }
 
-    // Groups the triangles of `object` in one primitive per look.
-    //
-    // A 3MF mesh describes the facets of a solid and has no normals, so each triangle keeps its
-    // own three vertices and its facet normal, as in STL.
+    // Groups the triangles and the beams of `object` in one primitive per look.
     mtd buildMesh(model: *Model, object: *Object)->Mesh fail
     {
-        var result: #returntype
-        result.name = object.name
-        var primitiveOfLook: HashTable!{u64, u32}
-        var lastKey   = Swag.U64.Max
-        var primitive = 0_u32
+        var parts: MeshParts
+        parts.mesh.name = object.name
+        try .checkVertices(model, object)
+        try .addTriangles(ref parts, model, object)
+        if object.lattice.representation != NoResource
+        {
+            let shown = ref model.objects[try model.objectIndex(object.lattice.representation)]
+            try .checkVertices(model, shown)
+            try .addTriangles(ref parts, model, shown)
+        }
+        else if not object.lattice.beams.isEmpty()
+        {
+            try .addLattice(ref parts, model, object)
+        }
+
+        return #move parts.mesh
+    }
+
+    // Checks every vertex that `object` names, before anything measures or builds it.
+    mtd const checkVertices(model: *const Model, object: *const Object) fail
+    {
+        func check(model: *const Model, object: *const Object, vertex: u32, user: string) fail
+        {
+            if vertex >= object.positions.count
+            {
+                fail invalidError("3MF object % of model \"%\" has a % that names the missing vertex %", object.id, model.path, user, vertex)
+            }
+        }
+
+        for triangle in object.triangles
+        {
+            for vertex in triangle.vertices
+            {
+                try check(model, object, vertex, "triangle")
+            }
+        }
+
+        for beam in object.lattice.beams
+        {
+            for vertex in beam.vertices
+            {
+                try check(model, object, vertex, "beam")
+            }
+        }
+
+        for ball in object.lattice.balls
+        {
+            try check(model, object, ball.vertex, "ball")
+        }
+    }
+
+    // A 3MF mesh describes the facets of a solid and has no normals, so each triangle keeps its
+    // own three vertices and its facet normal, as in STL.
+    mtd addTriangles(parts: *MeshParts, model: *Model, object: *Object) fail
+    {
         for triangle, index in object.triangles
         {
             if index % CancellationTriangles == CancellationTriangles - 1
@@ -251,87 +343,130 @@ private impl Builder
                 try checkImportCancellation("3MF")
             }
 
-            for vertex in triangle.vertices where vertex >= object.positions.count
+            try .reserveOutput({3, 3})
+            let isOwn     = triangle.properties[0] != NoProperty
+            let inherited = [object.property, object.property, object.property]
+            let surface   = try .surfaceOf(model, object, isOwn ? triangle.group : object.group, isOwn ? triangle.properties : inherited, isOwn)
+            let look      = try .lookOf(model, object, surface)
+            let primitive = parts.partOf(look)
+            let a         = object.positions[triangle.vertices[0]]
+            let b         = object.positions[triangle.vertices[1]]
+            let c         = object.positions[triangle.vertices[2]]
+            let normal    = (b - a).cross(c - a).normalizedOrZero()
+            for corner in 3
             {
-                fail invalidError("3MF object % of model \"%\" has a triangle that names the missing vertex %", object.id, model.path, vertex)
+                primitive.indices.add(cast(u32, primitive.positions.count))
+                primitive.positions.add(object.positions[triangle.vertices[corner]])
+                primitive.normals.add(normal)
+                try .addCorners(primitive, model, surface, look, corner)
             }
-
-            let surface = try .surfaceOf(model, object, triangle)
-            let look    = try .lookOf(model, surface)
-            let key     = (cast(u64, look.material) << 2) | (look.hasColors ? 2 : 0) | (look.hasTexCoords ? 1 : 0)
-            if key != lastKey
-            {
-                let found = primitiveOfLook.tryFind(key)
-                if found
-                {
-                    primitive = found.value
-                }
-                else
-                {
-                    primitive = cast(u32, result.primitives.count)
-                    primitiveOfLook.add(key, primitive)
-                    result.primitives.add(Primitive{material: look.material})
-                    if look.hasTexCoords
-                    {
-                        result.primitives[primitive].texCoordSets.add({})
-                    }
-                }
-
-                lastKey = key
-            }
-
-            try .addTriangle(ref result.primitives[primitive], model, object, triangle, surface, look)
         }
-
-        return result
     }
 
-    mtd addTriangle(primitive: *Primitive, model: *Model, object: *const Object, triangle: Triangle, surface: Surface, look: Look) fail
+    mtd addLattice(parts: *MeshParts, model: *Model, object: *Object) fail
+    {
+        let lattice = ref object.lattice
+        var shapes: Array!{BeamShape}
+        var shown:  Array!{u32}     // Beam of each shape.
+        for beam, index in lattice.beams
+        {
+            let ends   = [object.positions[beam.vertices[0]], object.positions[beam.vertices[1]]]
+            let length = (ends[1] - ends[0]).length()
+            if not Math.isFinite(length)
+            {
+                fail invalidError("3MF object % of model \"%\" has a beam that overflows the supported coordinate range", object.id, model.path)
+            }
+
+            if length > 0 and length >= lattice.minLength
+            {
+                shapes.add({ends, beam.radii, beam.caps})
+                shown.add(cast(u32, index))
+            }
+        }
+
+        // Reserve the whole lattice first: it is worth many times the bytes that declare it.
+        let balls = lattice.shownBalls(object.positions.count)
+        let fit   = BeamTessellator.fit(shapes.toSlice(), balls.count)
+        try .reserveOutput(fit.size)
+        for shape, index in shapes
+        {
+            if index % CancellationBeams == CancellationBeams - 1
+            {
+                try checkImportCancellation("3MF")
+            }
+
+            let beam      = lattice.beams[shown[index]]
+            let ends      = [beam.properties[0], beam.properties[1], beam.properties[1]]
+            let surface   = try .surfaceOf(model, object, beam.group, ends, isOwn: false)
+            let look      = try .lookOf(model, object, surface)
+            let primitive = parts.partOf(look)
+            let first     = primitive.positions.count
+            let second    = fit.tessellator.addBeam(primitive, shape)
+            try .addCorners(primitive, model, surface, look, 0, second - first)
+            try .addCorners(primitive, model, surface, look, 1, primitive.positions.count - second)
+        }
+
+        for ball, index in balls
+        {
+            if index % CancellationBeams == CancellationBeams - 1
+            {
+                try checkImportCancellation("3MF")
+            }
+
+            let surface   = try .surfaceOf(model, object, ball.group, [ball.property, ball.property, ball.property], isOwn: false)
+            let look      = try .lookOf(model, object, surface)
+            let primitive = parts.partOf(look)
+            let first     = primitive.positions.count
+            fit.tessellator.addBall(primitive, object.positions[ball.vertex], ball.radius)
+            try .addCorners(primitive, model, surface, look, 0, primitive.positions.count - first)
+        }
+    }
+
+    // Counts geometry about to be built, and fails when it exceeds a limit.
+    mtd reserveOutput(size: SurfaceSize) fail
     {
         let maxVertices = Math.min(.options.maxVertices, Swag.U32.Max)
-        if .outputVertices + 3 > maxVertices
+        if .outputVertices + size.vertices > maxVertices
         {
             fail limitError("3MF scene exceeds the limit of % output vertices", maxVertices)
         }
 
-        if .outputIndices + 3 > .options.maxIndices
+        if .outputIndices + size.indices > .options.maxIndices
         {
             fail limitError("3MF scene exceeds the limit of % triangle indices", .options.maxIndices)
         }
 
-        let a      = object.positions[triangle.vertices[0]]
-        let b      = object.positions[triangle.vertices[1]]
-        let c      = object.positions[triangle.vertices[2]]
-        let normal = (b - a).cross(c - a).normalizedOrZero()
-        for corner in 3
-        {
-            primitive.indices.add(cast(u32, primitive.positions.count))
-            primitive.positions.add(object.positions[triangle.vertices[corner]])
-            primitive.normals.add(normal)
-            if surface.group and (look.hasColors or look.hasTexCoords)
-            {
-                let value = try .cornerOf(model, surface.group, look, surface.properties[corner])
-                if look.hasColors
-                {
-                    primitive.colors.add(value.color)
-                }
-
-                if look.hasTexCoords
-                {
-                    primitive.texCoordSets[0].add(value.texCoord)
-                }
-            }
-        }
-
-        .outputVertices += 3
-        .outputIndices  += 3
+        .outputVertices += size.vertices
+        .outputIndices  += size.indices
     }
 
-    // Returns the properties of `triangle`, or those of its object when it names none.
-    mtd const surfaceOf(model: *Model, object: *const Object, triangle: Triangle)->Surface fail
+    // Gives the last `count` vertices of `primitive` what corner `corner` of `surface` holds.
+    mtd const addCorners(primitive: *Primitive, model: *Model, surface: Surface, look: Look, corner: u32, count: u64 = 1) fail
     {
-        let isOwn = triangle.properties[0] != NoProperty
-        let id    = isOwn ? triangle.group : object.group
+        if not surface.group or (not look.hasColors and not look.hasTexCoords)
+        {
+            return
+        }
+
+        let value = try .cornerOf(model, surface.group, look, surface.properties[corner])
+        for count
+        {
+            if look.hasColors
+            {
+                primitive.colors.add(value.color)
+            }
+
+            if look.hasTexCoords
+            {
+                primitive.texCoordSets[0].add(value.texCoord)
+            }
+        }
+    }
+
+    // Returns the group `id` with the properties of three corners, or nothing when `id` is
+    // `NoResource`, which a triangle that names properties of its own cannot leave out.
+    mtd const surfaceOf(model: *Model, object: *const Object, id: u32, properties: [3] u32, isOwn: bool)->Surface fail
+    {
         if id == NoResource
         {
             if isOwn
@@ -342,28 +477,53 @@ private impl Builder
             return {}
         }
 
-        let group  = try model.groupOf(id)
-        var result = Surface{group: group, properties: triangle.properties}
-        if not isOwn
-        {
-            result.properties = [object.property, object.property, object.property]
-        }
-
+        let group = try model.groupOf(id)
         let count = group.count()
-        for property in result.properties where property >= count
+        for property in properties where property >= count
         {
             fail invalidError("3MF object % of model \"%\" names the missing property % of group %", object.id, model.path, property, id)
         }
 
-        return result
+        return {group: group, properties: properties}
+    }
+
+    // Returns how far light travels on average through the solid `object`, in its units: four times
+    // its volume over its area, which holds for any convex solid.
+    mtd const thicknessOf(object: *const Object)->f32
+    {
+        var volume: f64
+        var area:   f64
+        for triangle in object.triangles
+        {
+            let a      = object.positions[triangle.vertices[0]]
+            let b      = object.positions[triangle.vertices[1]]
+            let c      = object.positions[triangle.vertices[2]]
+            let normal = (b - a).cross(c - a)
+            volume += a.dot(b.cross(c)) / 6
+            area   += normal.length() / 2
+        }
+
+        volume = Math.abs(volume)
+        for beam in object.lattice.beams
+        {
+            let length = (object.positions[beam.vertices[1]] - object.positions[beam.vertices[0]]).length()
+            let r0     = beam.radii[0]
+            let r1     = beam.radii[1]
+            volume += Math.ConstF32.Pi / 3 * length * (r0 * r0 + r0 * r1 + r1 * r1)
+            area   += Math.ConstF32.Pi * length * (r0 + r1)
+        }
+
+        let result = cast(f32, 4 * volume / area)
+        return area > 0 and Math.isFinite(result) ? result : 0
     }
 }
 
 // Materials.
 private impl Builder
 {
-    // Returns how a triangle draws. Base materials have one look each, other groups a single one.
-    mtd lookOf(model: *Model, surface: Surface)->Look fail
+    // Returns how a surface draws. Base materials and members with display properties have one look
+    // each, which the first corner names. Other groups have a single one.
+    mtd lookOf(model: *Model, object: *Object, surface: Surface)->Look fail
     {
         let group = surface.group
         if not group
@@ -371,16 +531,14 @@ private impl Builder
             return {}
         }
 
-        if group.kind == .Base
+        let index = surface.properties[0]
+        if group.kind == .Base or group.kind == .Colors
         {
-            let material = ref group.materials[surface.properties[0]]
-            if deref material == NoMaterial
+            let display = .displayOf(model, group, index)
+            if group.kind == .Base or display
             {
-                let color = group.colors[surface.properties[0]]
-                deref material = try .addMaterial({name: group.names[surface.properties[0]], baseColor: color, alphaMode: color.w < 1 ? .Blend : .Opaque})
+                return {material: try .memberMaterial(object, group, index, display)}
             }
-
-            return {material: deref material}
         }
 
         if not group.look.isResolved
@@ -395,7 +553,7 @@ private impl Builder
                 group.look.hasColors = true
 
             case .TexCoords:
-                group.look.material     = try .textureMaterial(model, group.texture)
+                group.look.material     = try .textureGroupMaterial(model, group)
                 group.look.hasTexCoords = true
 
             case .Multi:
@@ -405,7 +563,159 @@ private impl Builder
             group.look.isResolved = true
         }
 
-        return group.look
+        return group.kind == .Multi ? try .layeredLook(model, object, group, index) : group.look
+    }
+
+    // Returns the display properties of member `index` of a group of colors, or null.
+    //
+    // A reference to others than properties of this kind is recorded once, then forgotten.
+    mtd displayOf(model: *Model, group: *PropertyGroup, index: u32)->maybe *DisplayProperty
+    {
+        let id = group.displayPlace(index)
+        if deref id == NoResource
+        {
+            return null
+        }
+
+        let found = model.displayOf(deref id, index)
+        if found and found.isTextured() == (group.kind == .TexCoords)
+        {
+            return found
+        }
+
+        .ignoreDisplay()
+        deref id = NoResource
+        return null
+    }
+
+    mtd ignoreDisplay()
+    {
+        ignoreFeature(ref .scene.ignoredExtensions, Format.toString("%/displaypropertiesid", MaterialsNamespace))
+    }
+
+    // Returns the material of one member of a group of colors.
+    mtd memberMaterial(object: *Object, group: *PropertyGroup, index: u32, display: maybe *const DisplayProperty)->u32 fail
+    {
+        if display and display.kind == .Translucent
+        {
+            return try .translucentMaterial(object, group, index, display)
+        }
+
+        let place = group.materialPlace(index, group.count())
+        if deref place == NoMaterial
+        {
+            with var material: Material
+            {
+                .metallic  = 0
+                .baseColor = group.colors[index]
+                if group.kind == .Base
+                {
+                    .name      = group.names[index]
+                    .alphaMode = .baseColor.w < 1 ? .Blend : .Opaque
+                }
+                else
+                {
+                    .baseColor.w = 1
+                }
+
+                if display
+                {
+                    display.applyTo(ref material, 0)
+                    if .name.isEmpty()
+                    {
+                        .name = display.name
+                    }
+                }
+            }
+
+            deref place = try .addMaterial(#move material)
+        }
+
+        return deref place
+    }
+
+    // Returns the material of a translucent member in `object`, whose thickness it holds. Its color
+    // comes from the light it takes, not from its display color.
+    mtd translucentMaterial(object: *Object, group: *const PropertyGroup, index: u32, display: *const DisplayProperty)->u32 fail
+    {
+        let key = (cast(u64, group.id) << 32) | index
+        if let found = object.glasses.tryFind(key)
+        {
+            return found.value
+        }
+
+        if object.thickness < 0
+        {
+            object.thickness = .thicknessOf(object)
+        }
+
+        var material: Material
+        material.name = display.name
+        if group.kind == .Base and not group.names[index].isEmpty()
+        {
+            material.name = group.names[index]
+        }
+
+        display.applyTo(ref material, object.thickness)
+        let result = try .addMaterial(#move material)
+        object.glasses.add(key, result)
+        return result
+    }
+
+    // Returns how member `index` of a multiproperties group draws: as the group does, with the
+    // display properties of its first layer, as the extension recommends.
+    //
+    // What shows over a translucent layer covers it like paint, so the surface stays opaque.
+    mtd layeredLook(model: *Model, object: *Object, group: *PropertyGroup, index: u32)->Look fail
+    {
+        var result = group.look
+        let first  = try model.groupOf(group.layers[0])
+        if first.kind == .TexCoords
+        {
+            return result
+        }
+
+        let member  = try .layerMember(model, group, index, 0)
+        let display = .displayOf(model, first, member)
+        if not display
+        {
+            return result
+        }
+
+        if display.kind == .Translucent
+        {
+            if group.look.isPainted
+            {
+                .ignoreDisplay()
+                return result
+            }
+
+            return {material: try .translucentMaterial(object, first, member, display)}
+        }
+
+        let place = group.materialPlace(member, first.count())
+        if deref place == NoMaterial
+        {
+            var material = .scene.materials[result.material]
+            material.name = display.name
+            display.applyTo(ref material, 0)
+            deref place = try .addMaterial(#move material)
+        }
+
+        result.material = deref place
+        return result
+    }
+
+    // Returns the property that member `index` of a multiproperties group reads in the layer `layer`.
+    mtd const layerMember(model: *Model, group: *const PropertyGroup, index: u32, layer: u64)->u32 fail
+    {
+        let result = group.indices[cast(u64, index) * group.layers.count + layer]
+        if result >= (try model.groupOf(group.layers[layer])).count()
+        {
+            fail invalidError("3MF model \"%\" has multiproperties that name the missing property % of group %", model.path, result, group.layers[layer])
+        }
+
+        return result
     }
 
     // Chooses what a multiproperties group shows.
@@ -437,7 +747,7 @@ private impl Builder
                 break
             }
 
-            let material = try .textureMaterial(model, source.texture)
+            let material = try .textureGroupMaterial(model, source)
             let isCover  = layer == 0 or (not group.multiplies[layer] and .isOpaque((try model.textureOf(source.texture)).image))
             if not isCover and not group.multiplies[layer]
             {
@@ -465,6 +775,12 @@ private impl Builder
             result.material = try .vertexColorMaterial()
         }
 
+        result.isPainted = result.textureLayer != NoProperty
+        for id in group.layers.toSlice()[1 until group.layers.count] where (try model.groupOf(id)).kind != .TexCoords
+        {
+            result.isPainted = true
+        }
+
         return result
     }
 
@@ -488,15 +804,7 @@ private impl Builder
             for layer in look.firstLayer until cast(u32, group.layers.count)
             {
                 let source   = try model.groupOf(group.layers[layer])
-                let property = group.indices[cast(u64, index) * group.layers.count + layer]
-                if property >= source.count()
-                {
-                    fail invalidError("3MF model \"%\" has multiproperties that name the missing property % of group %",
-                                      model.path,
-                                      property,
-                                      group.layers[layer])
-                }
-
+                let property = try .layerMember(model, group, index, layer)
                 if source.kind == .TexCoords
                 {
                     if layer == look.textureLayer
@@ -525,7 +833,7 @@ private impl Builder
         return result
     }
 
-    // Adds a dielectric material: 3MF colors say nothing of metals.
+    // Adds a material, a dielectric unless display properties made it a metal.
     mtd addMaterial(material: #move Material)->u32 fail
     {
         if .scene.materials.count == MaxMaterials
@@ -533,7 +841,6 @@ private impl Builder
             fail limitError("3MF scene exceeds the limit of % materials", MaxMaterials)
         }
 
-        material.metallic = 0
         .scene.materials.add(#move material)
         return cast(u32, .scene.materials.count - 1)
     }
@@ -542,7 +849,7 @@ private impl Builder
     {
         if .colorMaterial == NoMaterial
         {
-            .colorMaterial = try .addMaterial({})
+            .colorMaterial = try .addMaterial({metallic: 0})
         }
 
         return .colorMaterial
@@ -554,27 +861,110 @@ private impl Builder
         let source = try model.textureOf(id)
         if source.material == NoMaterial
         {
-            source.image = try .imageIndex(source.path)
-            var sampler = Swag.U32.Max
-            for candidate, index in .scene.samplers where deref candidate == source.sampler
-            {
-                sampler = cast(u32, index)
-                break
-            }
-
-            if sampler == Swag.U32.Max
-            {
-                sampler = cast(u32, .scene.samplers.count)
-                .scene.samplers.add(source.sampler)
-            }
-
-            .scene.textures.add({image: source.image, sampler: sampler})
+            source.image   = try .imageIndex(source.path)
+            source.sampler = .samplerIndex(source.filtering)
             var material: Material
-            material.setTexture(.BaseColor, {texture: cast(u32, .scene.textures.count - 1)})
+            material.metallic = 0
+            material.setTexture(.BaseColor, .textureOf(source.image, source.sampler))
             source.material = try .addMaterial(#move material)
         }
 
         return source.material
+    }
+
+    mtd samplerIndex(sampler: Sampler)->u32
+    {
+        for candidate, index in .scene.samplers where deref candidate == sampler
+        {
+            return cast(u32, index)
+        }
+
+        .scene.samplers.add(sampler)
+        return cast(u32, .scene.samplers.count - 1)
+    }
+
+    mtd textureOf(image, sampler: u32)->TextureRef
+    {
+        for texture, index in .scene.textures where texture.image == image and texture.sampler == sampler
+        {
+            return {texture: cast(u32, index)}
+        }
+
+        .scene.textures.add({image: image, sampler: sampler})
+        return {texture: cast(u32, .scene.textures.count - 1)}
+    }
+
+    // Returns the material that shows the image of a group of texture coordinates, with its display
+    // properties. Every image reads the coordinates, the tiling and the filter of that one.
+    mtd textureGroupMaterial(model: *Model, group: *PropertyGroup)->u32 fail
+    {
+        let plain   = try .textureMaterial(model, group.texture)
+        let display = .displayOf(model, group, 0)
+        if not display
+        {
+            return plain
+        }
+
+        let place = group.materialPlace(0, 1)
+        if deref place == NoMaterial
+        {
+            let sampler  = (try model.textureOf(group.texture)).sampler
+            var material = .scene.materials[plain]
+            material.name        = display.name
+            material.baseColor   = display.baseColor
+            material.baseColor.w = 1
+            display.applyTo(ref material, 0)
+            if display.kind == .SpecularTexture
+            {
+                let reflectance = try model.textureOf(display.textures[0])
+                material.setTexture(.SpecularColor, .textureOf(try .imageIndex(reflectance.path), sampler))
+                material.roughness = 1
+            }
+
+            if display.packed == NoImage
+            {
+                display.packed = try .packDisplay(model, display)
+            }
+
+            material.setTexture(.MetallicRoughness, .textureOf(display.packed, sampler))
+            deref place = try .addMaterial(#move material)
+        }
+
+        return deref place
+    }
+
+    // Returns the scene image that holds the metalness and the roughness of textured properties.
+    //
+    // One image for both values gives each its own channel. Two give their red one.
+    mtd packDisplay(model: *Model, display: *const DisplayProperty)->u32 fail
+    {
+        let isMetallic = display.kind == .MetallicTexture
+        let isShared   = display.textures[0] == display.textures[1]
+        let second     = try .decodeImage((try model.textureOf(display.textures[1])).path)
+        var first: Pixel.Image
+        if isMetallic and not isShared
+        {
+            first = try .decodeImage((try model.textureOf(display.textures[0])).path)
+        }
+
+        var metalness = ScalarSource{image: isShared ? ref second : ref first, channel: isShared ? .Green : .Red}
+        var roughness = ScalarSource{image: ref second, channel: .Red}
+        if not isMetallic
+        {
+            // The complement of the glossiness times its factor. Nothing is metallic.
+            metalness = {image: ref first, channel: .Red}
+            roughness = {image: ref second, channel: isShared ? .Alpha : .Red, offset: 1, scale: -display.roughness}
+        }
+
+        var image = packMetallicRoughness(metalness, roughness, .decodeOptions(.options.maxInputBytes))
+        try checkImportCancellation("3MF")
+        if not image.isValid()
+        {
+            fail limitError("3MF textures exceed the limit of % pixels or % bytes once combined", .options.maxImagePixels, .options.maxImageBytes)
+        }
+
+        .scene.images.add(#move image)
+        return cast(u32, .scene.images.count - 1)
     }
 
     // Returns the scene image of the part `path`, decoded at its first use.
@@ -586,19 +976,24 @@ private impl Builder
             return found.value
         }
 
-        let bytes   = try .package.read(path, ref .budget)
-        let options = Pixel.DecodeOptions{maxInputBytes: bytes.count,
-                                          maxPixels: .options.maxImagePixels,
-                                          maxDecodedBytes: .options.maxImageBytes}
-        var image = catch Pixel.Image.decode(path, bytes.toSlice(), options) as e
+        let index = cast(u32, .scene.images.count)
+        .scene.images.add(try .decodeImage(path))
+        .imageIndices.add(key, index)
+        return index
+    }
+
+    mtd decodeImage(path: string)->Pixel.Image fail
+    {
+        let bytes = try .package.read(path, ref .budget)
+        return catch Pixel.Image.decode(path, bytes.toSlice(), .decodeOptions(bytes.count)) as e
         {
             fail invalidError("3MF texture \"%\" cannot be decoded: %", path, Errors.message(e))
         }
+    }
 
-        let index = cast(u32, .scene.images.count)
-        .scene.images.add(#move image)
-        .imageIndices.add(key, index)
-        return index
+    mtd const decodeOptions(inputBytes: u64)->Pixel.DecodeOptions
+    {
+        return {maxInputBytes: inputBytes, maxPixels: .options.maxImagePixels, maxDecodedBytes: .options.maxImageBytes}
     }
 
     // Returns whether the scene image `index` covers what is below it.

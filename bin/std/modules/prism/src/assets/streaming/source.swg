@@ -205,7 +205,7 @@ impl Read
 
         .stored.free()
         .chunks.free()
-        .checkInPlace = false
+        .checkInPlace    = false
         .skipChunkHashes = false
     }
 }

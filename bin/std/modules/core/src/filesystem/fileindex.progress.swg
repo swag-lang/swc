@@ -7,7 +7,7 @@ private const ProgressMagic = 0x3154464D47415753_u64
 struct VolumeProgress
 {
     stream: File.FileStream
-    stamp: JournalStamp
+    stamp:  JournalStamp
 }
 
 impl VolumeProgress
@@ -48,12 +48,15 @@ impl VolumeProgress
             {
                 try .stream.resize(start)
             }
+
             return 0
         }
+
         if length < 8 or length > buffer.count
         {
             fail Errors.BadParameterError{"The NTFS checkpoint has an invalid batch length"}
         }
+
         if not (try .stream.readExact(buffer[until length]))
         {
             try .stream.resize(start)

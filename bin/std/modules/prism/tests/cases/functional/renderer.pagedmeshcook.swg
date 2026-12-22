@@ -147,7 +147,7 @@ func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
     var cache: Cook.Cache
     cache.open({tiers: [{path: directory, access: .Read}]})
     let streaming = MeshStreaming.create(ref cache, true)
-    defer Memory.delete(streaming)
+    defer MeshStreaming.close(streaming)
     let file = Memory.new!{PrimitiveFile}()
     deref file = scene.meshes[0].primitives[0].deferred
     streaming.meshes.add({file: file, cook: {paged: true}})
@@ -182,15 +182,19 @@ func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
     {
         let directory = cookDirectory()
         defer catch Directory.delete(directory, true)
-        var gate: CookWriteGate
+        var gate:   CookWriteGate
         var device: RecordingDevice
-        let gpu: IDevice = ref device
+        let gpu:    IDevice = ref device
         let target = expect gpu.createTarget({width: 64, height: 64})
         defer gpu.destroyTarget(target)
         var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
         var burst: CookWriteBurst
         defer gate.release()
         let cache = unwrap renderer.cookCache
+
+        // The renderer publishes its BRDF table from the shared pool. Behind the gate, that
+        // write would hold a worker that the cook needs.
+        renderer.baker.cache.wait()
         cache.beforeLocalWrite = func|ref gate|(name: string) { gate.hold(name) }
         renderer.settings.shadows.enabled = false
         expect renderer.upload(ref scene)

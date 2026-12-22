@@ -35,6 +35,11 @@ Zstandard, JPEG, JPEG 2000 or WebP compression. Signed and 32-bit integer sample
 The TIFF encoder writes every packed [[Pixel.PixelFormat]] at its own depth, with the first `ICC`
 metadata record. [[Pixel.Tiff.EncodeOptions]] selects no compression, PackBits, LZW or Deflate.
 
+The OpenEXR encoder keeps full-float samples and writes every other format as half floats.
+[[Pixel.Exr.EncodeOptions]] selects its compression, which is off by default. `Rle`, `Zips`, `Zip`,
+`Piz` and `Zstd` are lossless. `Pxr24` rounds full floats to 24 bits, and `B44` and `B44A` store half
+floats at a fixed rate with a small loss.
+
 The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.jpe`,
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file
 loads as one stored JPEG image with its stereo layout intact. The TGA decoder also
@@ -121,8 +126,8 @@ Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientati
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
 PhotoYCC into RGB8. An image reader can select Image Pac resolutions through 16Base
 or browse Photo CD Overview album pages.
-JPEG 2000 (`.jp2`, `.j2k`, `.j2c`, `.jpc`) decodes gray and RGB images up to 16 bits
-per component, with explicitly defined straight alpha. JP2 also decodes enumerated
+JPEG 2000 (`.jp2`, `.j2k`, `.j2c`, `.jpc`) and its high-throughput form (`.jph`, `.jhc`) decode
+gray and RGB images up to 16 bits per component, with explicitly defined straight alpha. JP2 also decodes enumerated
 sYCC with per-component precision and 4:4:4, 4:2:2, or 4:2:0 sampling. JP2 palettes
 can expand indexed components to gray or RGB and combine them with straight alpha.
 It supports reversible 5/3 and irreversible 9/7 transforms, all five Part 1 packet
@@ -139,21 +144,23 @@ the raw codestream uses subsampling. Both leave color interpretation to the call
 use the 9/7 transform with a quality setting from 1 to 100. A lossy `.jp2`
 can keep its straight alpha component exact with the 5/3 transform. Both modes
 expose square tile size and maximum decomposition levels.
-JPEG XL (`.jxl`) opens modular grayscale and RGB still pictures with unsigned
-samples up to 16 bits and optional alpha. It reads bare codestreams and boxed
-files with complete or numbered partial codestreams. The supported color
-signaling covers D65 grayscale, sRGB primaries, explicit gamma and embedded ICC
-profiles. Container EXIF, gamma and ICC profile bytes are available in image
+JPEG XL (`.jxl`) opens lossy and lossless grayscale and RGB pictures with optional
+alpha, as bare codestreams or boxed files with complete or numbered partial
+codestreams. Integer samples up to 8 bits decode to 8-bit storage and deeper ones
+to 16-bit storage; half and float samples keep their type. The reader applies
+layers, patches, splines, synthetic noise, upsampling, and spot colors, and it
+opens JPEG files repacked without loss. Pictures stored in the internal
+perceptual color space convert to sRGB primaries, and other pictures must use sRGB
+primaries, D65 grayscale, or an embedded ICC profile. [[Pixel.ImageReader]] reads
+animations with their durations and loop count, and each frame arrives composed on
+the full canvas. Container EXIF, gamma and ICC profile bytes are available in image
 metadata and can be written back. The reader applies the codestream orientation to the raster
 and reports upright dimensions when probing. The writer carries a recognized
 EXIF Orientation into the codestream. It produces lossless modular Gray, GrayAlpha, RGB,
 or RGBA with 8- or 16-bit samples. It can index 8-bit RGB or RGBA images
-with a shared reversible palette. The reader handles reversible color transforms
-combined with one explicit palette. Single-group integer modular streams can
-use a final squeeze transform after reversible color transforms. The reader
-handles local prediction trees and implicit and predicted palettes in one group.
-VarDCT, floating-point samples, multi-group squeeze, global predicted palettes
-and animation require additional codec support.
+with a shared reversible palette. Perceptual quantizer and hybrid log-gamma transfers,
+CMYK pictures, lossless float samples with a full mantissa, and lossy or animated
+writing require additional codec support.
 JPEG XR (`.jxr`, `.wdp`, `.hdp`) opens bilevel, grayscale, and RGB images, including
 4:2:0 and 4:2:2 chroma. It reads tiled spatial and frequency streams, separate or
 interleaved alpha, and 8-bit, 16-bit, half-float, or float sample storage.
@@ -298,7 +305,7 @@ for index in reader.info.frames.count
 | TIFF | Pages in the linked directory chain of classic TIFF and BigTIFF files |
 | ICO/CUR | Every PNG or supported DIB entry; the largest entry is the representative |
 | DDS/KTX2 | Mip levels, array layers, cube faces, and volume slices in supported pixel/block formats |
-| OpenEXR | Scanline parts with supported RGB(A)/Y half/float channels and compression |
+| OpenEXR | Each part's layers, views, remaining channels, and mipmap or ripmap levels, in every compression except HTJ2K |
 | PSD | The composite followed by nonempty raster layers; layer effects and masks are not rendered |
 | Other registered codecs | One representative image, without an additional interface requirement |
 
@@ -308,6 +315,36 @@ including zero for unspecified delays; clients choose their fallback duration.
 The loop count means total plays, with zero for unlimited playback. GIF repeat
 counts are converted to this convention. Forward reads reuse the canvas; backward
 seeks replay the necessary frames. Pixels are not cached by the reader.
+
+In an OpenEXR part, the unqualified channels come first, followed by each layer or view
+that holds colors, then every remaining channel, such as depth, as a gray image. The frame name joins
+the part and layer names. Luminance with subsampled chroma becomes RGB, and integer samples become
+full floats. Frames of a part with several levels carry their horizontal level number, and their
+dimensions tell ripmap levels apart. Deep parts are flattened: colors accumulate from the nearest
+sample behind the transparency of the others, and other channels show the nearest sample.
+
+[[Pixel.Exr.ChannelReader]] reads the stored samples instead. It lists the parts, channels and levels, then
+returns any selection of channels in the original half, float or integer type. An optional region
+restricts the work to the blocks it touches. Deep parts hold any number of samples per pixel, which
+[[Pixel.Exr.ChannelReader.readDeep]] returns with the position of each pixel's first sample.
+
+```swag
+let reader  = try Exr.ChannelReader.load("render.exr")
+let samples = try reader.read(0, ["Z", "id"])
+let depth   = samples[0].floats()
+let objects = samples[1].integers()
+```
+
+[[Pixel.Exr.encodeChannels]] writes such channels, in one or several parts. Every channel has its own sample
+type and fills the data window of its part. Dots in a name group channels into layers.
+
+```swag
+let channels: [2] Exr.ChannelSource = [
+    {"Z", .Float, samples[0].bytes.toSlice()},
+    {"id", .Uint, samples[1].bytes.toSlice()}]
+let parts: [1] Exr.PartSource = [{"data", reader.parts[0].windows, channels, {compression: .Zip}}]
+let file = try Exr.encodeChannels(parts)
+```
 
 Use [[Pixel.Png.AnimationWriter]] to stream lossless 8- or 16-bit RGBA animation
 to an APNG file. Supply one canvas image and a rational duration per frame. The
@@ -330,8 +367,8 @@ finalize the file.
 [[Pixel.Image.load]] and [[Pixel.Image.decode]] retain a still-image contract:
 the first composited GIF/WebP frame, the PNG default image (which can be a separate
 APNG poster), the first TIFF page or EXR part, the PSD composite, the largest icon
-entry, or the base texture's first subresource. Unsupported compression, tiled EXR,
-deep EXR, and unsupported channel layouts still fail explicitly.
+entry, or the base texture's first subresource. Unsupported compression and
+unsupported channel layouts still fail explicitly.
 
 [[Pixel.DecodeOptions]] bounds encoded bytes, indexed frames, pixels per image,
 and decoded buffer size. The reader checks geometry before pixel allocation;
@@ -385,11 +422,15 @@ write straight-alpha file samples.
 ## Codec precision
 
 PNG preserves 8- and 16-bit grayscale or RGB samples with optional alpha. EXR
-preserves half- and full-float Y, YA, RGB, and RGBA scanlines. DDS and KTX2 preserve
+preserves half- and full-float Y, YA, RGB, and RGBA scanlines with its lossless compressions. DDS and KTX2 preserve
 their supported uncompressed integer and floating layouts; their decoders also read
-BC1 through BC5 and BC7 block-compressed textures, and KTX2 also reads ETC2 RGB8/RGBA8 and
-ASTC 4x4 LDR blocks. Other general-purpose codecs convert to
+packed 16- and 32-bit colors and BC1 through BC7 textures, and KTX2 also reads ETC2, EAC and
+two-dimensional ASTC blocks of every size. Other general-purpose codecs convert to
 the nearest supported 8-bit RGB/RGBA representation.
+
+Texture samples keep their range. Signed channels, BC6H, HDR ASTC and packed floats become
+half floats, 16-bit signed channels become full floats, and EAC and 10-bit colors become 16-bit
+samples. A two-channel signed or EAC texture stores its channels in red and green, with zero blue.
 
 The PSD decoder imports the flattened composite of PSD and PSB files, and [[Pixel.ImageReader]]
 also indexes their raster layers. It reads bitmap, grayscale, duotone, indexed, RGB, CMYK and Lab
@@ -398,6 +439,12 @@ converts without its embedded profile, and duotone shows its gray plane. An opti
 retained. Multichannel documents are rejected; layer effects and masks are not rendered.
 
 ## Encoding options
+
+[[Pixel.Png.EncodeOptions]] can store a PNG with a palette of up to 256 colors.
+[[Pixel.Png.PaletteMode]] selects the policy. `Exact` keeps every color and falls back
+to true color when the image has too many. `Quantized` approximates the image with the
+requested number of colors, including translucent ones, and spreads the error unless
+dithering is off. The encoder picks indexes of 1, 2, 4, or 8 bits.
 
 Save with the `.jng` extension to write eight-bit JPEG color or grayscale with
 lossless Deflate alpha when present. [[Pixel.Jng.EncodeOptions]] controls color

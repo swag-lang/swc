@@ -1,4 +1,5 @@
 //! Reconstructs OpenEXR's 4 by 4 B44/B44A half-float blocks and stored float planes.
+//! Perceptually linear channels go through the format's logarithmic table.
 //
 #global namespace Exr
 
@@ -25,6 +26,25 @@ func b44Sample(previous: u16, word: u32, shift: u64, scale: s32)->u16
 {
     let delta = cast(s32, (word >> shift) & 63) - 32
     return cast #wrap(u16, cast(s32, previous) + delta * scale)
+}
+
+// Maps the exponentially coded samples of a perceptually linear channel back to their values.
+func buildB44LinearTable()->Array!{u16}
+{
+    const Infinity = 0x7C00_u64
+    var result: #returntype
+    result.resize(65536)
+    Memory.clear(result.storage(), result.count * 2)
+    for code in 1 until Infinity
+    {
+        let logarithm = Math.log(cast(f64, halfToFloat(cast(u16, code))))
+        result[code] = floatToHalf(8 * cast(f32, logarithm))
+    }
+
+    // Both zeros stand for the logarithm of zero. Other negative codes have no value.
+    result[0]      = 0xFC00
+    result[0x8000] = 0xFC00
+    return result
 }
 
 func readB44Block(packed: [..] const u8, offset: *u64)->[16] u16 fail
@@ -91,60 +111,65 @@ func readB44Block(packed: [..] const u8, offset: *u64)->[16] u16 fail
     return result
 }
 
-func decodeB44(packed: [..] const u8, expected, width, rows: u64, channels: [..] const Channel, output: *Array!{u8}) fail
+func decodeB44(packed: [..] const u8, expected: u64, planes: [..] const ChunkPlane, channels: [..] const Channel, toLinear: [..] const u16, output: *Array!{u8}) fail
 {
-    // A chunk encodes complete channel planes. Write each sample directly to the
-    // scanline/channel layout expected by the existing pixel packing paths.
+    // A chunk encodes complete channel planes, one after the other.
     output.grow(expected)
     output.count = expected
-    let destination = output.storage()
-    let rowBytes    = expected / rows
-    var packedOffset, channelOffset: u64
-    for channel in channels
+    var packedOffset: u64
+    for index in planes.count
     {
-        if channel.pixelType == 1
+        let plane       = planes[index]
+        let destination = output.storage() + plane.offset
+        if plane.pixelType != HalfSamples
         {
-            var y: u64
-            while y < rows
-            {
-                var x: u64
-                while x < width
-                {
-                    let block   = try readB44Block(packed, ref packedOffset)
-                    let columns = Math.min(4_u64, width - x)
-                    for row in Math.min(4_u64, rows - y)
-                    {
-                        let target = cast([*] u16, destination + (y + row) * rowBytes + channelOffset + x * 2)
-                        for column in columns
-                        {
-                            target[column] = Math.nativeToLittleEndian(block[row * 4 + column])
-                        }
-                    }
-
-                    x += 4
-                }
-
-                y += 4
-            }
-
-            channelOffset += width * 2
-        }
-        else
-        {
-            let planeRowBytes = width * 4
-            let planeBytes    = planeRowBytes * rows
+            // Float and integer planes are stored as they are.
+            let planeRowBytes = plane.width * 4
+            let planeBytes    = planeRowBytes * plane.rows
             if planeBytes > packed.count - packedOffset
             {
                 fail InvalidFormatError{"OpenEXR B44 float plane is truncated"}
             }
 
-            for row in rows
+            for row in plane.rows
             {
-                Memory.copy(destination + row * rowBytes + channelOffset, packed.buffer + packedOffset + row * planeRowBytes, planeRowBytes)
+                Memory.copy(destination + row * plane.stride, packed.buffer + packedOffset + row * planeRowBytes, planeRowBytes)
             }
 
-            packedOffset  += planeBytes
-            channelOffset += planeRowBytes
+            packedOffset += planeBytes
+            continue
+        }
+
+        let linear = channels[index].pLinear
+        var y: u64
+        while y < plane.rows
+        {
+            var x: u64
+            while x < plane.width
+            {
+                var block = try readB44Block(packed, ref packedOffset)
+                if linear
+                {
+                    for sample in block.count
+                    {
+                        block[sample] = toLinear[block[sample]]
+                    }
+                }
+
+                let columns = Math.min(4_u64, plane.width - x)
+                for row in Math.min(4_u64, plane.rows - y)
+                {
+                    let target = cast([*] u16, destination + (y + row) * plane.stride + x * 2)
+                    for column in columns
+                    {
+                        target[column] = Math.nativeToLittleEndian(block[row * 4 + column])
+                    }
+                }
+
+                x += 4
+            }
+
+            y += 4
         }
     }
 

@@ -10,6 +10,7 @@
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroRelocation.h"
 #include "Backend/Micro/MicroStorage.h"
+#include "Backend/Micro/Passes/Pass.LoopUnroll.Internal.h"
 #include <set>
 
 // Full unrolling of small counted loops, pre-RA.
@@ -5501,6 +5502,17 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
             if (relocLabels.contains(headerId))
                 continue;
 
+            const auto vectorizesExtremumIndex = [&](const MicroInstr& latchCmp) {
+                uint64_t start = 0;
+                for (uint32_t ordinal = h + 1; ordinal <= jccOrdinal; ++ordinal)
+                {
+                    if (relocsBySlot.contains(order[ordinal].get()))
+                        return false;
+                }
+                return constantStart(context, order, h, latchCmp.ops(operands)[0].reg, start) &&
+                       LoopUnroll::vectorizeExtremumIndex(context, order, h, jccOrdinal, start);
+            };
+
             if (vectorizeOnly_)
             {
                 // The converged body: only the counted elementwise loops are looked at.
@@ -5508,7 +5520,8 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                 const MicroInstr* latchAdd = storage.ptr(order[jccOrdinal - 2]);
                 if ((cond == MicroCond::Less || cond == MicroCond::Below) && latchCmp && latchAdd && latchAdd->op == MicroInstrOpcode::OpBinaryRegImm &&
                     (latchCmp->op == MicroInstrOpcode::CmpRegReg || latchCmp->op == MicroInstrOpcode::CmpRegImm) &&
-                    !context.vectorizedLoopHeaders.contains(headerId) && vectorizeFloatElementwise(context, order, relocsBySlot, h, jccOrdinal))
+                    !context.vectorizedLoopHeaders.contains(headerId) &&
+                    (vectorizeFloatElementwise(context, order, relocsBySlot, h, jccOrdinal) || vectorizesExtremumIndex(*latchCmp)))
                 {
                     context.vectorizedLoopHeaders.insert(headerId);
                     unrolledOne = true;
@@ -5548,7 +5561,7 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
             if (cmp->op == MicroInstrOpcode::CmpRegReg && !vectorizedBefore &&
                 (vectorizeIndexedSum(context, order, relocsBySlot, h, jccOrdinal) ||
                  vectorizeIndexedStream(context, order, relocsBySlot, h, jccOrdinal) ||
-                 vectorizeFloatElementwise(context, order, relocsBySlot, h, jccOrdinal)))
+                 vectorizeFloatElementwise(context, order, relocsBySlot, h, jccOrdinal) || vectorizesExtremumIndex(*cmp)))
             {
                 context.vectorizedLoopHeaders.insert(headerId);
                 unrolledOne = true;

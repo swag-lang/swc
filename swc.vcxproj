@@ -338,6 +338,7 @@
         <ClCompile Include="src\Backend\Micro\Passes\Pass.MemToReg.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.LoopInvariantCodeMotion.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.LoopUnroll.cpp"/>
+        <ClCompile Include="src\Backend\Micro\Passes\Pass.LoopUnroll.ExtremumIndex.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.LoopLoadForward.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.SinkToUse.cpp"/>
         <ClCompile Include="src\Backend\Micro\Passes\Pass.SlpVectorize.cpp"/>
@@ -713,6 +714,7 @@
         <ClInclude Include="src\Backend\Micro\Passes\Pass.MemToReg.h"/>
         <ClInclude Include="src\Backend\Micro\Passes\Pass.LoopInvariantCodeMotion.h"/>
         <ClInclude Include="src\Backend\Micro\Passes\Pass.LoopUnroll.h"/>
+        <ClInclude Include="src\Backend\Micro\Passes\Pass.LoopUnroll.Internal.h"/>
         <ClInclude Include="src\Backend\Micro\Passes\Pass.PrologEpilogSanitize.h"/>
         <ClInclude Include="src\Backend\Micro\Passes\Pass.RegisterAllocation.h"/>
         <ClInclude Include="src\Backend\Micro\Passes\Pass.LoopLoadForward.h"/>

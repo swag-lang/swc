@@ -1138,6 +1138,88 @@ SWC_TEST_BEGIN(LoopUnroll_ClampedNarrowSumBecomesSaturatingLanes)
 }
 SWC_TEST_END()
 
+// An extremum and its index run on eight lanes whose bests keep the trip that gave them. The
+// scalar loop stays alone when the two moves test different conditions, when the condition is an
+// equality, and when the last element is read after the loop.
+SWC_TEST_BEGIN(LoopUnroll_ExtremumWithItsIndexRunsOnLanes)
+{
+    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg count = MicroReg::virtualIntReg(2);
+    constexpr MicroReg index = MicroReg::virtualIntReg(3);
+    constexpr MicroReg value = MicroReg::virtualIntReg(4);
+    constexpr MicroReg best  = MicroReg::virtualIntReg(5);
+    constexpr MicroReg at    = MicroReg::virtualIntReg(6);
+
+    struct Shape
+    {
+        MicroCond select;
+        MicroCond keep;
+        bool      readsValueAfter;
+        MicroOp   expected; // the packed pick, Move when the loop must stay scalar
+    };
+    const Shape shapes[] = {
+        {MicroCond::Less, MicroCond::Less, false, MicroOp::VecMinS32},
+        {MicroCond::GreaterOrEqual, MicroCond::GreaterOrEqual, false, MicroOp::VecMaxS32},
+        {MicroCond::BelowOrEqual, MicroCond::BelowOrEqual, false, MicroOp::VecMinU32},
+        {MicroCond::Above, MicroCond::Above, false, MicroOp::VecMaxU32},
+        {MicroCond::Less, MicroCond::LessOrEqual, false, MicroOp::Move},
+        {MicroCond::Equal, MicroCond::Equal, false, MicroOp::Move},
+        {MicroCond::Less, MicroCond::Less, true, MicroOp::Move},
+    };
+    for (const Shape& shape : shapes)
+    {
+        MicroBuilder             builder(ctx);
+        Runtime::BuildCfgBackend config{};
+        config.vectorize = true;
+        builder.setBackendBuildCfg(config);
+
+        const auto& conv   = CallConv::get(CallConvKind::Swag);
+        const auto  header = builder.createLabel();
+        const auto  exit   = builder.createLabel();
+        builder.emitLoadRegReg(base, conv.intArgRegs[0], MicroOpBits::B64);
+        builder.emitLoadRegReg(count, conv.intArgRegs[1], MicroOpBits::B64);
+        builder.emitLoadRegMem(best, base, 0, MicroOpBits::B32);
+        builder.emitClearReg(at, MicroOpBits::B64);
+        builder.emitClearReg(value, MicroOpBits::B64);
+        builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, exit);
+        builder.emitClearReg(index, MicroOpBits::B64);
+        builder.placeLabel(header);
+        builder.emitLoadAmcRegMem(value, MicroOpBits::B32, base, index, 4, 0, MicroOpBits::B64);
+        builder.emitCmpRegReg(value, best, MicroOpBits::B32);
+        builder.emitLoadCondRegReg(best, value, shape.select, MicroOpBits::B32);
+        builder.emitLoadCondRegReg(at, index, shape.keep, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+        builder.placeLabel(exit);
+        builder.emitLoadMemReg(base, 0, best, MicroOpBits::B32);
+        if (shape.readsValueAfter)
+            builder.emitLoadMemReg(base, 4, value, MicroOpBits::B32);
+        builder.emitLoadRegReg(conv.intReturn, at, MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+        uint32_t blends = 0;
+        uint32_t picks  = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::OpTernaryRegRegReg && ops[4].microOp == MicroOp::VecBlendVB)
+                ++blends;
+            if (inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[3].opBits == MicroOpBits::B256 && ops[4].microOp == shape.expected)
+                ++picks;
+        }
+        const uint32_t expected = shape.expected == MicroOp::Move ? 0 : 1;
+        if (blends != expected || picks != expected)
+            return Result::Error;
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // Bytes and words extended to 32 bits, computed on there and stored back run on lanes of twice
 // their width while an interval shows the lanes hold every value the result depends on. A byte
 // computation that leaves a word before a right shift, or that needs the sign bits of a negative

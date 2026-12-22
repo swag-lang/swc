@@ -3,7 +3,7 @@
 using Core, Core.Math
 
 const AlphaShaderHeader = "#version 450\n#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require\n#extension GL_EXT_shader_atomic_int64 : require\n"
-const AlphaLayerSource  = #include("shaders/alphalayers.glsl")
+const AlphaLayerSource  = #run shaderText(#include("shaders/alphalayers.glsl"))
 
 // The fixed storage keeps two exact layers, with accumulated color and optical depth for the tail.
 struct AlphaResources

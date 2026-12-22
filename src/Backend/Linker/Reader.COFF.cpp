@@ -496,9 +496,102 @@ namespace
                 object.sections[index].discarded = !reached[index];
         }
     }
+
+    // A compiler gives a function or a constant its own COMDAT section so that a link can leave
+    // it out. Initializer and thread-storage records are found by position instead of by name.
+    bool isRemovableCoffComdat(const CoffInputSection& section)
+    {
+        const auto name = section.name.view();
+        return section.comdatSelection && section.comdatSelection != PE::COMDAT_ASSOCIATIVE && !(section.characteristics & PE::SCN_MEM_WRITE) &&
+               !name.starts_with(".CRT") && !name.starts_with(".tls");
+    }
+
+    void discardUnreachableCoffComdats(std::vector<CoffObject>& objects, const LinkImage& image, const CoffLinkRoots& linkRoots)
+    {
+        std::vector<size_t> firstUnits;
+        size_t              count     = 0;
+        bool                removable = false;
+        firstUnits.reserve(objects.size());
+        for (const CoffObject& object : objects)
+        {
+            firstUnits.push_back(count);
+            count += object.sections.size();
+            removable |= std::ranges::any_of(object.sections, isRemovableCoffComdat);
+        }
+        if (!removable)
+            return;
+
+        // The first retained definition of a name is the one the image uses.
+        std::vector<const CoffInputSection*>         units(count);
+        std::vector<size_t>                          parents(count, count);
+        std::vector<std::vector<size_t>>             children(count);
+        std::unordered_map<std::string_view, size_t> unitByName;
+        std::vector<size_t>                          roots;
+        for (size_t objectIndex = 0; objectIndex < objects.size(); ++objectIndex)
+        {
+            const CoffObject& object       = objects[objectIndex];
+            const size_t      firstUnit    = firstUnits[objectIndex];
+            const size_t      sectionCount = object.sections.size();
+            const auto        retained     = [&](const size_t index) {
+                return index < sectionCount && !object.sections[index].discarded && !omitCoffSection(object.sections[index]);
+            };
+            for (size_t index = 0; index < sectionCount; ++index)
+            {
+                if (!retained(index))
+                    continue;
+                const CoffInputSection& section = object.sections[index];
+                const size_t            unit    = firstUnit + index;
+                units[unit]                     = &section;
+                if (section.comdatSelection == PE::COMDAT_ASSOCIATIVE && section.comdatParent && retained(section.comdatParent - 1))
+                {
+                    parents[unit] = firstUnit + section.comdatParent - 1;
+                    children[parents[unit]].push_back(unit);
+                }
+                else if (!isRemovableCoffComdat(section))
+                    roots.push_back(unit);
+            }
+            for (const CoffInputSymbol& symbol : object.definedSymbols)
+                if (retained(symbol.sectionIndex))
+                    unitByName.try_emplace(symbol.name.view(), firstUnit + symbol.sectionIndex);
+        }
+
+        const auto visitName = [&](const Utf8& name, const auto& visit) {
+            if (const auto unit = unitByName.find(name.view()); unit != unitByName.end())
+                visit(unit->second);
+            if (!linkRoots.aliases)
+                return;
+            if (const auto alias = linkRoots.aliases->find(name); alias != linkRoots.aliases->end())
+                if (const auto unit = unitByName.find(alias->second.view()); unit != unitByName.end())
+                    visit(unit->second);
+        };
+        const auto addRoot = [&](const size_t unit) { roots.push_back(unit); };
+        for (const LinkSection& section : image.sections)
+            for (const LinkReloc& relocation : section.relocs)
+                visitName(relocation.symbolName, addRoot);
+        for (const LinkExport& exported : image.exports)
+            visitName(exported.symbolName, addRoot);
+        for (const Utf8& symbol : linkRoots.forcedSymbols)
+            visitName(symbol, addRoot);
+        visitName(image.entrySymbol, addRoot);
+        visitName(Utf8("_tls_used"), addRoot); // the image writer looks it up by name
+
+        // A group stays whole: its key brings the associative sections, and one of them brings its key.
+        const std::vector<bool> reached = reachContent(count, roots, [&](const size_t unit, const auto& visit) {
+            for (const size_t child : children[unit])
+                visit(child);
+            if (parents[unit] != count)
+                visit(parents[unit]);
+            for (const CoffInputReloc& relocation : units[unit]->relocs)
+                visitName(relocation.symbolName, visit);
+        });
+        for (size_t objectIndex = 0; objectIndex < objects.size(); ++objectIndex)
+            for (size_t index = 0; index < objects[objectIndex].sections.size(); ++index)
+                if (!reached[firstUnits[objectIndex] + index])
+                    objects[objectIndex].sections[index].discarded = true;
+    }
 }
 
-bool mergeCoffObjectsIntoImage(LinkImage& outImage, Diagnostic& outDiag, std::vector<CoffObject>&& objects)
+bool mergeCoffObjectsIntoImage(LinkImage& outImage, Diagnostic& outDiag, std::vector<CoffObject>&& objects, const CoffLinkRoots* roots)
 {
     struct CoffSectionPlacement
     {
@@ -534,6 +627,8 @@ bool mergeCoffObjectsIntoImage(LinkImage& outImage, Diagnostic& outDiag, std::ve
         defineName(presentNames.emplace_back(symbol.name).view());
 
     discardDuplicateCoffComdats(objects);
+    if (roots)
+        discardUnreachableCoffComdats(objects, outImage, *roots);
     std::vector<std::vector<CoffSectionPlacement>> objectPlacements(objects.size());
     std::vector<Contribution>                      contributions;
     bool                                           hasGroupedSections = false;

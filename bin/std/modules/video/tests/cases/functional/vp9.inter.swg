@@ -44,7 +44,7 @@ func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64)
 // blocks of their own. Every layout shows the same pictures at the same ranks.
 #test
 {
-    for name in ["vp9-inter.webm", "vp9-inter-hidden-blocks.webm", "vp9-inter.mp4"]
+    for name in ["vp9-inter.webm", "vp9-inter-hidden-blocks.webm", "vp9-inter.mp4", "vp9-inter-fragmented.mp4", "vp9-inter-dash.mp4"]
     {
         let path   = videoFixturePath(name)
         let bytes  = expect File.readAllBytes(path)
@@ -68,6 +68,61 @@ func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64)
         }
 
         Swag.require(file.frameCount() == Pictures.count)
+    }
+}
+
+// Fragment tables outside the supported layout are refused, and damaged ones never escape the file.
+#test
+{
+    let source = expect File.readAllBytes(videoFixturePath("vp9-inter-fragmented.mp4"))
+    let header = Slice.findSubslice(source.toSlice(), "tfhd") + 4
+    let time   = Slice.findSubslice(source.toSlice(), "tfdt") + 4
+    let run    = Slice.findSubslice(source.toSlice(), "trun") + 4
+
+    // Each case replaces one byte of the first fragment.
+    let cases = [
+        {at: header + 1, value: 1_u8,    message: "MP4 fragment track header is unsupported"},
+        {at: header + 3, value: 0x32_u8, message: "MP4 fragment uses another sample description than the first one"},
+        {at: header + 7, value: 9_u8,    message: "MP4 fragment refers to an unsupported track"},
+        {at: time,       value: 2_u8,    message: "MP4 fragment decode-time version is unsupported"},
+        {at: run,        value: 2_u8,    message: "MP4 fragment sample fields are unsupported"},
+        {at: run + 6,    value: 1_u8,    message: "MP4 fragment run has incomplete samples"},
+        {at: run + 7,    value: 0_u8,    message: "MP4 fragment sample count is outside the supported range"},
+        {at: run + 8,    value: 0x80_u8, message: "MP4 fragment sample offset is invalid"},
+        {at: run + 9,    value: 1_u8,    message: "MP4 fragment sample runs outside its media-data box"}]
+    for test in cases
+    {
+        var bytes: Array!{u8}
+        bytes.add(source.toSlice())
+        bytes[test.at] = test.value
+        var outcome: Swag.Error
+        discard catch Reader.openMemory("damaged.mp4", bytes.toSlice(), pictureOnly: true) into outcome
+        let error = outcome.value()
+        let found = error is Errors.InvalidFormatError ?
+                    cast(*const Errors.InvalidFormatError, unwrap error.buffer).message :
+                    (error is Errors.UnsupportedFormatError ? cast(*const Errors.UnsupportedFormatError, unwrap error.buffer).message : "")
+        Swag.require(found == test.message, test.message)
+    }
+
+    // Version 0 stores the decode time, zero here, in 32 bits.
+    var bytes: Array!{u8}
+    bytes.add(source.toSlice())
+    bytes[time] = 0
+    var reader = expect Reader.openMemory("short-time.mp4", bytes.toSlice(), pictureOnly: true)
+    var picture: PlanarFrame
+    checkPicture(ref reader, ref picture, 1)
+
+    let movie = Slice.findSubslice(source.toSlice(), "moof")
+    for at in movie until run + 80
+    {
+        for value in [0_u8, 0x7F, 0xFF]
+        {
+            let kept = bytes[at]
+            bytes[at] = value
+            var outcome: Swag.Error
+            discard catch Reader.openMemory("damaged.mp4", bytes.toSlice(), pictureOnly: true) into outcome
+            bytes[at] = kept
+        }
     }
 }
 

@@ -126,7 +126,8 @@ struct Layer
     identifier: String            // Asset path the layer was read from, for messages and anchoring.
     metadata:   Array!{Field}     // Layer metadata: `defaultPrim`, `upAxis`, `metersPerUnit`, `timeCodesPerSecond`, `doc`...
     subLayers:  Array!{SubLayer}
-    prims:      Array!{Prim}     // Every prim specification, parents before children; `prims[0]` is the root.
+    ignored:    Array!{String}     // What its reader left out, one message each.
+    prims:      Array!{Prim}       // Every prim specification, parents before children; `prims[0]` is the root.
 }
 
 // Bounds what a reader builds, so a hostile file cannot exhaust memory.
@@ -136,6 +137,33 @@ struct ReadLimits
     maxProperties: u64 = 32 * 1024 * 1024           // Properties over all prims.
     maxValueBytes: u64 = 2 * 1024 * 1024 * 1024     // Decoded bytes over all values.
     maxDepth:      u32 = 256     // Nesting of prims, dictionaries and variants.
+}
+
+impl ReadLimits
+{
+    // Returns the limits of an import.
+    //
+    // Every prim with a place in the scene is a node, but materials, shaders, subsets and the
+    // variants that are not selected are prims too: 16 for each allowed node, and 65536 more, are
+    // far beyond what authored scenes hold. A prim has 8 properties on average. Values are the
+    // bytes of the files once decoded, which compression divides by less than 4, and 64 MB more.
+    func ofImport(options: ImportOptions)->ReadLimits
+    {
+        const BasePrims      = 65536_u64
+        const BaseValueBytes = 64_u64 * 1024 * 1024
+
+        // The limits of the options have no maximum.
+        func scale(count, factor, base: u64)->u64
+        {
+            return count > (Swag.U64.Max - base) / factor ? Swag.U64.Max : count * factor + base
+        }
+
+        var result: #returntype
+        result.maxPrims      = scale(options.maxNodes, 16, BasePrims)
+        result.maxProperties = scale(result.maxPrims, 8, 0)
+        result.maxValueBytes = scale(options.maxInputBytes, 4, BaseValueBytes)
+        return result
+    }
 }
 
 func findField(fields: [..] const Field, name: string)->maybe *const Value

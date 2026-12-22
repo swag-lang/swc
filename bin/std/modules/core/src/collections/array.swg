@@ -39,6 +39,11 @@ impl Array
     // Drops every element and releases the buffer.
     mtd opDrop() { .free() }
 
+    // Returns whether both arrays hold equal elements in the same order.
+    //
+    // Each element compares as its own type does; the capacity and the allocator do not count.
+    mtd const opEquals(other: Array)->bool => Slice.equals(.toSlice(), other.toSlice())
+
     #static if Reflection.canCopy(T)
     {
         // Gives a copied array its own buffer holding copies of the elements.

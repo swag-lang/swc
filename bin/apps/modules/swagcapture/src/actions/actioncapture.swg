@@ -369,6 +369,13 @@ impl MainWnd
             return
         }
 
+        // An edit waits for the automatic save, which only writes the capture being edited.
+        if let edited = .editWnd.getCapture() where edited != from and edited.changed
+        {
+            .flushCaptureSave()
+            discard .recentWnd.saveEdited(edited)
+        }
+
         var capture = from
         if not capture
         {
@@ -411,8 +418,16 @@ impl MainWnd
             capture.computePreview()
             .recentWnd.addRecent(capture.file, capture.preview, linked: linked, duration: capture.keptDuration())
             .recentWnd.recentView.selected = 0
-            .saveCapture(capture)
-            g_Library.addFile(capture.file)
+
+            // Compressing a large picture takes long enough to be felt: a worker does it. The save
+            // lane holds one document, so an unfinished save lands first.
+            .flushCaptureSave()
+            catch capture.scheduleSave(newFile: true)
+            {
+                MessageDlg.error(unwrap .surface, Format.toString(appStrings().msg_FailedSaveCapture, capture.file))
+            }
+
+            .recentWnd.updateRecent()
         }
 
         // Force edition mode

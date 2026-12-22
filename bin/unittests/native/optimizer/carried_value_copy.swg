@@ -32,7 +32,7 @@ func prefixSum(values: [..] u32)
     var sum = 0_u32
     for i in values.count
     {
-        sum += values[i]
+        sum       += values[i]
         values[i] = sum
     }
 }
@@ -46,7 +46,7 @@ func storePairs(values: [..] u32)
     {
         let next = sum + values[i]
         values[i] = next ^ sum
-        sum = next
+        sum       = next
     }
 }
 

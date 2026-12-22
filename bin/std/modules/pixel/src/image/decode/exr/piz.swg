@@ -573,7 +573,7 @@ private func undoPizChannel!{FullRange: bool}(samples: [*] u16, width, rows, sam
     }
 }
 
-func decodePizScanlines(packed: [..] const u8, expected, width, rows: u64, channels: [..] const Channel, scratch: *PizScratch, output: *Array!{u8}) fail
+func decodePizScanlines(packed: [..] const u8, expected: u64, planes: [..] const ChunkPlane, scratch: *PizScratch, output: *Array!{u8}) fail
 {
     if packed.count < 8
     {
@@ -618,34 +618,33 @@ func decodePizScanlines(packed: [..] const u8, expected, width, rows: u64, chann
     try decodePizHuffman(packed[huffmanStart until packed.count], scratch.samples.toSlice(), scratch)
     let samples = scratch.samples.storage()
     var planeOffset: u64
-    for channel in channels
+    for ref plane in planes
     {
-        let words = channel.pixelType == 1 ? 1_u64 : 2_u64
-        let plane = samples + planeOffset
+        let words   = plane.sampleBytes / 2
+        let encoded = samples + planeOffset
         if scratch.palette.count > PizSignedRange
         {
-            undoPizChannel!{true}(plane, width, rows, words)
+            undoPizChannel!{true}(encoded, plane.width, plane.rows, words)
         }
         else
         {
-            undoPizChannel!{false}(plane, width, rows, words)
+            undoPizChannel!{false}(encoded, plane.width, plane.rows, words)
         }
 
-        planeOffset += width * rows * words
+        planeOffset += plane.width * plane.rows * words
     }
 
-    // PIZ stores each channel for the whole block. Restore the file's per-row
-    // channel order and expand the palette indices in the same pass.
+    // PIZ stores each channel for the whole block. Move every row to its decoded
+    // position and expand the palette indices in the same pass.
     output.resize(expected)
-    let target = cast([*] u16, output.storage())
-    var written: u64
-    for row in rows
+    planeOffset = 0
+    for ref plane in planes
     {
-        planeOffset = 0
-        for channel in channels
+        let rowWords = plane.width * (plane.sampleBytes / 2)
+        for row in plane.rows
         {
-            let rowWords = width * (channel.pixelType == 1 ? 1 : 2)
-            let source   = samples + planeOffset + row * rowWords
+            let source = samples + planeOffset
+            let target = cast([*] u16, output.storage() + plane.offset + row * plane.stride)
             for word in rowWords
             {
                 let index = source[word]
@@ -654,11 +653,10 @@ func decodePizScanlines(packed: [..] const u8, expected, width, rows: u64, chann
                     fail InvalidFormatError{"OpenEXR PIZ sample lies outside the range bitmap"}
                 }
 
-                target[written + word] = Math.nativeToLittleEndian(scratch.palette[index])
+                target[word] = Math.nativeToLittleEndian(scratch.palette[index])
             }
 
-            planeOffset += rowWords * rows
-            written     += rowWords
+            planeOffset += rowWords
         }
     }
 }

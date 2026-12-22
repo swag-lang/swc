@@ -305,6 +305,14 @@ func commandHelp(id: string)->string
     case "scope.docx.previousChange":               return appStrings().help_DocxPreviousChange
     case "scope.docx.goToChange":                   return appStrings().help_DocxGoToChange
     case "scope.explore.up":                        return appStrings().help_ExploreUp
+    case ViewerCommands.SearchFolder:               return appStrings().help_SearchFolder
+    case ViewerCommands.SearchBelow:                return appStrings().help_SearchBelow
+    case ViewerCommands.StopSearch:                 return appStrings().help_StopSearch
+    case ViewerCommands.SkippedPlaces:              return appStrings().help_SkippedPlaces
+    case ViewerCommands.ShowInItsFolder:            return appStrings().help_ShowInItsFolder
+    case ViewerCommands.ClearFilter:                return appStrings().help_ClearFilters
+    case ViewerCommands.RemoveCriterion:            return appStrings().help_RemoveCriterion
+    case ViewerCommands.HiddenItems:                return appStrings().help_HiddenItems
     case "scope.explore.refresh":                   return appStrings().help_ExploreRefresh
     case "scope.explore.location":                  return appStrings().help_ExploreLocation
     case "scope.explore.mode.0":                    return appStrings().help_ExploreMode0

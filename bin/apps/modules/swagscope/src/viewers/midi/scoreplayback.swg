@@ -14,13 +14,13 @@ struct ScorePlayback
     player:    Audio.Midi.SequencePlayer     // Read by the voice from the audio thread, so it must not move.
     sound:     Audio.SoundFile
     voice:     maybe *Audio.Voice     // The open output; null while the score plays against the clock.
-    hasEngine: bool                   // Whether a reference on the shared audio engine is held.
-    isReady:   bool                   // Whether a score was loaded and can be played.
+    hasEngine: bool     // Whether a reference on the shared audio engine is held.
+    isReady:   bool     // Whether a score was loaded and can be played.
     isPlaying: bool
     isMuted:   bool
     volume:    f32 = 1
-    duration:  f64                    // Length of the score, in seconds.
-    origin:    f64                    // Second the score is parked at, or the clock started from.
+    duration:  f64     // Length of the score, in seconds.
+    origin:    f64     // Second the score is parked at, or the clock started from.
     clock:     Time.Stopwatch
 }
 

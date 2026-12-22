@@ -94,7 +94,7 @@ impl MappedFile
     // may stop the copy with [[Core.File.SnapshotCopyCancelledError]]. A cancelled copy is removed.
     func openSnapshot(name: string, maxBytes = Swag.U64.Max, progress: maybe SnapshotCopyProgress = null)->MappedFile fail
     {
-        var source    = try File.open(name, .Open, .Read, .ReadWrite | .Delete)
+        var source = try File.open(name, .Open, .Read, .ReadWrite | .Delete)
         if source.isMemory()
         {
             let total = Math.min(maxBytes, source.memoryVersion.size())
@@ -104,6 +104,7 @@ impl MappedFile
             {
                 try reportSnapshotCopy(progress, total, total)
             }
+
             return MappedFile{name: String.from(name), stream: #move source}
         }
 
@@ -279,12 +280,12 @@ struct MappedRegion
 
     internal
     {
-        view:       maybe [*] u8
-        nativeView: maybe *void
-        mapHandle:  FileHandle
-        fileHandle: FileHandle
-        valid:      bool
-        memoryBytes: SharedBytes
+        view:         maybe [*] u8
+        nativeView:   maybe *void
+        mapHandle:    FileHandle
+        fileHandle:   FileHandle
+        valid:        bool
+        memoryBytes:  SharedBytes
         privateBytes: Array!{u8}
     }
 }
@@ -295,8 +296,8 @@ impl MappedRegion
     mtd close()
     {
         .closeNative()
-        .view = null
-        .memoryBytes = {}
+        .view         = null
+        .memoryBytes  = {}
         .privateBytes = {}
     }
 
@@ -319,6 +320,7 @@ impl MappedRegion
         {
             return .memoryBytes.toSlice()[.offset until .offset + .length]
         }
+
         return Swag.makeSlice(.view, .length)
     }
 

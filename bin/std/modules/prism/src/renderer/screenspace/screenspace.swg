@@ -349,7 +349,7 @@ struct ScreenSpacePipelines
     opaqueCopyPipeline:      PipelineHandle
     guidePipeline:           PipelineHandle
     fogPipelines:            [8] PipelineHandle     // Column depths and the two fog paths selected by the slice budget.
-    fogComposePipeline:      PipelineHandle     // Full-screen blend of the volumetric fog over the opaque scene.
+    fogComposePipeline:      PipelineHandle         // Full-screen blend of the volumetric fog over the opaque scene.
     tracePipelines:          [2] PipelineHandle     // Reflections, then diffuse light.
     resolvePipelines:        [2] PipelineHandle
     debugPipeline:           PipelineHandle
@@ -402,58 +402,58 @@ struct ScreenSpacePipelines
 #[Swag.NoCopy]
 struct ScreenSpaceLighting
 {
-    using pipelines:         ScreenSpacePipelines
-    prepared:                bool
-    fogDispatches:           [5] ScreenDispatch
-    reflectionHash:          u64
-    reflectionAge:           u32
-    clearDepth:              f32                // Linear depth of the last clear sample.
-    fogBounds:               Vector2            // Depth bounds of the last injected grid.
-    fogFrame:                FogFrame           // The fog of the frame declared before its injection.
-    fogCompose:              FogComposePass
-    fogClock:                Time.Stopwatch         // Time since the previous fogged frame, which the wind moves the medium by.
-    fogDrift:                Vector3                // Distance the wind has carried the medium's noise.
-    fogIrradiance:           TextureHandle          // Environment irradiance the fog reads its sky light from.
-    fogIrradianceEntry:      Descriptor             // Its descriptor in the texture table.
-    fogVolumeBuffer:         BufferHandle           // The fog volumes of the frame, FogVolumeTexels each.
-    fogVolumeEntry:          Descriptor             // Its descriptor in the buffer table.
-    fogVolumeCapacity:       u64                    // Bytes of the buffer.
-    fogVolumeTexels:         Array!{Vector4}        // The fog volumes as uploaded.
-    nearestSampler:          SamplerHandle
-    linearSampler:           SamplerHandle
-    nearest:                 Descriptor
-    linear:                  Descriptor
-    views:                   BufferHandle     // The view record of the frame.
-    viewDescriptor:          Descriptor
-    dispatches:              Array!{ScreenDispatch}     // Compute passes of the frame, in order, kept between frames.
-    litCopy:                 TransmissionCopyPass       // Copy of the lit scene into its history.
-    debugPass:               ScreenDebugPass
-    depthCopy:               ScreenDepthCopyPass     // Depth of the G-buffer into a single-sampled scene color.
-    antiAliasing:            ScreenDispatch          // Temporal anti-aliasing of the lit scene color.
-    opaqueCopy:              ScreenDispatch          // Copy of the scene color before the transparent pass, for the anti-aliasing.
-    wroteMask:               bool     // Last native resolve wrote a reactive mask.
-    opaque:                  GraphResource           // That copy; invalid when the frame has no transparent draw.
-    gbuffer:                 GraphResource           // G-buffer of the frame.
-    cut:                     GraphResource           // Camera cut flag of the frame; invalid when the frame does not test it.
-    lit:                     GraphResource           // Current image of the lit history.
-    previousDepth:           GraphResource           // Previous frame's linear depth, for temporal rejection.
-    previousDepthValid:      bool
-    history:                 {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
-    guides:                  [2] GraphResource     // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
-    probes:                  ScreenProbes          // Probe volume that lights diffuse ray hits, set each frame; none by default.
-    occlusionTracing:        ScreenTracing         // The traced scene the ambient occlusion traces, set each frame; none by default.
-    tracedOcclusionHistory:  bool                  // Whether the previous occlusion used the traced estimator.
-    gatherTracing:           ScreenTracing
-    worldGatherCache:        BufferHandle
-    worldGatherDescriptor:   Descriptor
-    surfaceCache:            BufferHandle     // Light at the surfaces the gather meets, by world cell, kept from frame to frame.
-    surfaceEntry:            Descriptor
-    surfaceFrame:            u32
-    claimParity:             u32     // Changes only when a refresh clears the other queue.
-    diagnostics:             GraphResource
-    shadowToward:            Vector3     // Direction toward the light of the previous traced shadow, whose history a move of the light drops.
-    shadowReach:             f32         // Maximum ray distance of the previous traced shadow.
-    shadowSinRadius:         f32         // Sine of the previous traced light's angular radius.
+    using pipelines:        ScreenSpacePipelines
+    prepared:               bool
+    fogDispatches:          [5] ScreenDispatch
+    reflectionHash:         u64
+    reflectionAge:          u32
+    clearDepth:             f32          // Linear depth of the last clear sample.
+    fogBounds:              Vector2      // Depth bounds of the last injected grid.
+    fogFrame:               FogFrame     // The fog of the frame declared before its injection.
+    fogCompose:             FogComposePass
+    fogClock:               Time.Stopwatch      // Time since the previous fogged frame, which the wind moves the medium by.
+    fogDrift:               Vector3             // Distance the wind has carried the medium's noise.
+    fogIrradiance:          TextureHandle       // Environment irradiance the fog reads its sky light from.
+    fogIrradianceEntry:     Descriptor          // Its descriptor in the texture table.
+    fogVolumeBuffer:        BufferHandle        // The fog volumes of the frame, FogVolumeTexels each.
+    fogVolumeEntry:         Descriptor          // Its descriptor in the buffer table.
+    fogVolumeCapacity:      u64                 // Bytes of the buffer.
+    fogVolumeTexels:        Array!{Vector4}     // The fog volumes as uploaded.
+    nearestSampler:         SamplerHandle
+    linearSampler:          SamplerHandle
+    nearest:                Descriptor
+    linear:                 Descriptor
+    views:                  BufferHandle     // The view record of the frame.
+    viewDescriptor:         Descriptor
+    dispatches:             Array!{ScreenDispatch}     // Compute passes of the frame, in order, kept between frames.
+    litCopy:                TransmissionCopyPass       // Copy of the lit scene into its history.
+    debugPass:              ScreenDebugPass
+    depthCopy:              ScreenDepthCopyPass     // Depth of the G-buffer into a single-sampled scene color.
+    antiAliasing:           ScreenDispatch          // Temporal anti-aliasing of the lit scene color.
+    opaqueCopy:             ScreenDispatch          // Copy of the scene color before the transparent pass, for the anti-aliasing.
+    wroteMask:              bool     // Last native resolve wrote a reactive mask.
+    opaque:                 GraphResource           // That copy; invalid when the frame has no transparent draw.
+    gbuffer:                GraphResource           // G-buffer of the frame.
+    cut:                    GraphResource           // Camera cut flag of the frame; invalid when the frame does not test it.
+    lit:                    GraphResource           // Current image of the lit history.
+    previousDepth:          GraphResource           // Previous frame's linear depth, for temporal rejection.
+    previousDepthValid:     bool
+    history:                {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
+    guides:                 [2] GraphResource     // Guide of each signal scale of the frame, full then half; invalid until a pass needs it.
+    probes:                 ScreenProbes          // Probe volume that lights diffuse ray hits, set each frame; none by default.
+    occlusionTracing:       ScreenTracing         // The traced scene the ambient occlusion traces, set each frame; none by default.
+    tracedOcclusionHistory: bool                  // Whether the previous occlusion used the traced estimator.
+    gatherTracing:          ScreenTracing
+    worldGatherCache:       BufferHandle
+    worldGatherDescriptor:  Descriptor
+    surfaceCache:           BufferHandle     // Light at the surfaces the gather meets, by world cell, kept from frame to frame.
+    surfaceEntry:           Descriptor
+    surfaceFrame:           u32
+    claimParity:            u32     // Changes only when a refresh clears the other queue.
+    diagnostics:            GraphResource
+    shadowToward:           Vector3     // Direction toward the light of the previous traced shadow, whose history a move of the light drops.
+    shadowReach:            f32         // Maximum ray distance of the previous traced shadow.
+    shadowSinRadius:        f32         // Sine of the previous traced light's angular radius.
 }
 
 impl ScreenSpaceLighting
@@ -556,6 +556,7 @@ impl ScreenSpaceLighting
         {
             result += cast(string, #include("../postprocess/shaders/fogtail.glsl"))
         }
+
         result += cast(string, VolumetricFogSource)
         return result
     }
@@ -765,9 +766,12 @@ impl ScreenSpaceLighting
             return .verifyPipeline.isValid()
         }
 
-        return .gatherPipeline.isValid() and .gatherPlacementPipeline.isValid() and
-               .gatherFilterPipeline.isValid() and .worldGatherPipeline.isValid() and
-               .gatherRefreshPipeline.isValid() and .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)].isValid()
+        return .gatherPipeline.isValid() and
+               .gatherPlacementPipeline.isValid() and
+               .gatherFilterPipeline.isValid() and
+               .worldGatherPipeline.isValid() and
+               .gatherRefreshPipeline.isValid() and
+               .temporalPipelines[cast(u32, ScreenTemporalSignal.Gather)].isValid()
     }
 
     private func effectPipeline(device: IDevice, interactive: maybe *VulkanDevice, name, text: string)->PipelineHandle fail
@@ -853,7 +857,7 @@ impl ScreenSpaceLighting
             if not .fogComposePipeline.id
             {
                 let composeText = source(cast(string, fogBody(Swag.U64.Max)), FogComposeDefine)
-                let desc = fogComposeDesc(fullScreenVertex, composeText)
+                let desc        = fogComposeDesc(fullScreenVertex, composeText)
                 .fogComposePipeline = interactive ? interactive.adoptGraphics(desc) : try device.createPipeline(desc)
             }
         }
@@ -1036,6 +1040,7 @@ impl ScreenSpaceLighting
 
         releaseOptional(device, ref .debugPipeline)
         releaseOptional(device, ref .depthCopyPipeline)
+
         // The default view may never have drawn, while a logical view built the pipelines.
         if not .prepared
         {

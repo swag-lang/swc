@@ -34,7 +34,9 @@ using Swag, Core, Gui, Pixel
         Swag.require(menu.itemAt(0).id == ActionInPlace.Copy and not menu.itemAt(0).checked)
         Swag.require(menu.itemAt(1).id == ActionInPlace.Pin and not menu.itemAt(1).checked)
         Swag.require(menu.itemAt(2).id == ActionInPlace.Editor and menu.itemAt(2).checked)
-        Swag.require(menu.itemAt(3).separator and menu.itemAt(4).id == ActionInPlace.CopyAndQuit and not menu.itemAt(4).checked)
+        Swag.require(menu.itemAt(3).separator and
+                     menu.itemAt(4).id == ActionInPlace.CopyAndQuit and
+                     not menu.itemAt(4).checked)
         host.finishAnimations()
         var image = host.render(ref host.surfaceWnd)
         Pixel.Testing.assertImageGolden(ref image, "inplace.output-menu.papier")

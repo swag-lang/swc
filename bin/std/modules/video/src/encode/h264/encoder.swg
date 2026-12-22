@@ -1,6 +1,6 @@
 //! Format: H.264/AVC constrained-baseline encoder.
-//! Supported: Progressive NV12, an exact mode at QP 0, and quantized pictures with Intra_16x16 and Intra_4x4 prediction, quarter-sample motion, P-skip, in-loop deblocking, and periodic IDR pictures.
-//! Not supported: Rate control, B pictures, CABAC, and macroblock partitions.
+//! Supported: Progressive NV12, an exact mode at QP 0, and quantized pictures with Intra_16x16 and Intra_4x4 prediction, quarter-sample motion of partitions down to 8x8, P-skip, in-loop deblocking, and periodic IDR pictures.
+//! Not supported: Rate control, B pictures, CABAC, and partitions under 8x8.
 //! Role: This file supplies encoded packets without an external codec or platform encoder.
 //
 #global namespace H264
@@ -92,6 +92,7 @@ struct Encoder
         framesSinceKey: u32
         previousEnd:    u64
         hasFrame:       bool
+        idrPictureId:   u32
         sliceScratch:   [8] EncoderSliceScratch
     }
 
@@ -165,12 +166,20 @@ impl Encoder
     // Reports whether the next picture starts a new independently decodable GOP.
     internal mtd const willEncodeKeyFrame()->bool => not .hasFrame or .framesSinceKey >= .keyInterval
 
+    // Makes the next picture start a new independently decodable group.
+    internal mtd startGroup()
+    {
+        .framesSinceKey = .keyInterval
+    }
+
     // Encodes one picture and returns its MP4-ready access unit.
     //
     // The input must have the dimensions supplied to create and exactly one tightly packed
     // NV12 picture. Decode times may have gaps but cannot overlap; durations are positive.
     // The packet payload is borrowed until the next encode call. Validation failure leaves
-    // the previously encoded picture and packet intact.
+    // the previously encoded picture and packet intact. A quantized macroblock that would take
+    // more bits than its samples is stored instead, so no quantized packet outgrows one and a half
+    // times the picture by more than its headers, escape bytes included.
     mtd encode(frame: *const Nv12Frame, decodeTime: u64, duration: u32)->EncodedPacket fail
     {
         let expected = cast(u64, .width) * cast(u64, .height) * 3 / 2
@@ -196,11 +205,18 @@ impl Encoder
             }
         }
 
+        // Two IDR pictures in a row must carry different identifiers: nothing else in their slice
+        // headers tells a parser of the bare stream where the second one starts.
         let key = not .hasFrame or .framesSinceKey >= .keyInterval
+        if key and .hasFrame
+        {
+            .idrPictureId ^= 1
+        }
+
         var packet: Array!{u8}
         if .quantizationQp
         {
-            .lossy.encodeFrame(frame, key, .frameNumber, .sliceCount, ref packet)
+            .lossy.encodeFrame(frame, key, .frameNumber, .idrPictureId, .sliceCount, ref packet)
         }
         else if .sliceCount == 1
         {
@@ -347,7 +363,7 @@ private impl Encoder
         bits.bits(key ? 0 : .frameNumber, 8)
         if key
         {
-            bits.unsigned(0)
+            bits.unsigned(.idrPictureId)
         }     // idr_pic_id.
         else
         {

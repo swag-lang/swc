@@ -217,22 +217,22 @@ impl RichEditLexerSwag
     {
         using RichEditLexerSwag.Style
         var result: #returntype
-        result[cast(u64, Default)] = text
-        result[cast(u64, Comment)] = onGround(0xFF7AA86A, ground)
-        result[cast(u64, Keyword)] = onGround(0xFF74AAE0, ground)
-        result[cast(u64, Control)] = onGround(0xFFC48FD0, ground)
-        result[cast(u64, Intrinsic)] = onGround(0xFFCBB45C, ground)
-        result[cast(u64, Namespace)] = onGround(0xFF94A3B8, ground)
-        result[cast(u64, Builtin)] = onGround(0xFFE8A06A, ground)
-        result[cast(u64, Function)] = onGround(0xFFE8A06A, ground)
+        result[cast(u64, Default)]      = text
+        result[cast(u64, Comment)]      = onGround(0xFF7AA86A, ground)
+        result[cast(u64, Keyword)]      = onGround(0xFF74AAE0, ground)
+        result[cast(u64, Control)]      = onGround(0xFFC48FD0, ground)
+        result[cast(u64, Intrinsic)]    = onGround(0xFFCBB45C, ground)
+        result[cast(u64, Namespace)]    = onGround(0xFF94A3B8, ground)
+        result[cast(u64, Builtin)]      = onGround(0xFFE8A06A, ground)
+        result[cast(u64, Function)]     = onGround(0xFFE8A06A, ground)
         result[cast(u64, Preprocessor)] = onGround(0xFF9A9AA6, ground)
-        result[cast(u64, CharEscape)] = onGround(0xFFCBB45C, ground)
-        result[cast(u64, Type)] = onGround(0xFFE0B464, ground)
-        result[cast(u64, Class)] = onGround(0xFF56C2B3, ground)
-        result[cast(u64, String)] = onGround(0xFFE0937C, ground)
-        result[cast(u64, Character)] = onGround(0xFFE0937C, ground)
-        result[cast(u64, Numeric)] = onGround(0xFF9EC98F, ground)
-        result[cast(u64, Error)] = onGround(0xFFFF6666, ground)
+        result[cast(u64, CharEscape)]   = onGround(0xFFCBB45C, ground)
+        result[cast(u64, Type)]         = onGround(0xFFE0B464, ground)
+        result[cast(u64, Class)]        = onGround(0xFF56C2B3, ground)
+        result[cast(u64, String)]       = onGround(0xFFE0937C, ground)
+        result[cast(u64, Character)]    = onGround(0xFFE0937C, ground)
+        result[cast(u64, Numeric)]      = onGround(0xFF9EC98F, ground)
+        result[cast(u64, Error)]        = onGround(0xFFFF6666, ground)
         return result
     }
 }

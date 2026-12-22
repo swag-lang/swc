@@ -111,8 +111,8 @@ struct Renderer
     primitives:                          Array!{GpuPrimitive}       // Every primitive, mesh by mesh.
     cellMeshRefs:                        Array!{u64}                // Per-mesh references held by registered streaming cells.
     cellImageRefs:                       Array!{u64}                // Per-image references held by registered streaming cells.
-    explicitMeshStreams:                HashSet!{u32}              // Meshes active through the renderer independently of cells.
-    explicitImageStreams:               HashSet!{u32}              // Images active through the renderer independently of cells.
+    explicitMeshStreams:                 HashSet!{u32}              // Meshes active through the renderer independently of cells.
+    explicitImageStreams:                HashSet!{u32}              // Images active through the renderer independently of cells.
     meshFirst:                           Array!{u32}                // First primitive of each mesh in `primitives`, then their count.
     materials:                           Array!{GpuMaterial}        // Each scene material, then the default material.
     materialTable:                       Array!{MaterialRecord}     // Shader parameters of each material, indexed like `materials`.
@@ -129,19 +129,19 @@ struct Renderer
     streamingProxyBound:                 f32  = -1
     probeSceneBounds:                    Bounds
     probeRayQueries:                     bool
-    prepareHardwareProbes:               bool                        // The first software frame precedes native probe pipeline preparation.
-    defaultEntry:                        Descriptor                  // Sampler table entry of `defaultSampler`.
-    materialBuffers:                     [2] ElementArray            // `materialTable` on the GPU, read by the forward shaders, by table slot.
-    materialsDirty:                      [2] DirtyRecords            // Records of `materialTable` that each of `materialBuffers` does not hold yet.
-    drawTables:                          [2] DrawTable               // The draw table of the last frame, and the one the frame before may read.
-    drawTableSlot:                       u32                         // Which of `drawTables` and `materialBuffers` the last frame wrote.
-    cullPrimitives:                      Array!{bool}                // Whether the instance culling pass draws each primitive ([[CullFilter]]).
-    cullMeshes:                          Array!{bool}                // Whether it draws every primitive of each mesh.
-    cullRevision:                        u64                         // Changes with the two lists above.
-    cullInstancePrimitives:              u64                         // Most primitives the culling pass draws for one instance.
-    seedCullRevision:                    u64                         // Last revision of the culling lists of a [[ClusterSeedSet]].
-    seedsBefore:                         ClusterSeedSet              // The lists of a set [[Renderer.refreshClusterSeeds]] decides again, to compare.
-    batchSeeds:                          ClusterSeedSet              // The seeds of the views of [[Prism.Renderer.renderViews]], decided before each batch streams.
+    prepareHardwareProbes:               bool                 // The first software frame precedes native probe pipeline preparation.
+    defaultEntry:                        Descriptor           // Sampler table entry of `defaultSampler`.
+    materialBuffers:                     [2] ElementArray     // `materialTable` on the GPU, read by the forward shaders, by table slot.
+    materialsDirty:                      [2] DirtyRecords     // Records of `materialTable` that each of `materialBuffers` does not hold yet.
+    drawTables:                          [2] DrawTable        // The draw table of the last frame, and the one the frame before may read.
+    drawTableSlot:                       u32                  // Which of `drawTables` and `materialBuffers` the last frame wrote.
+    cullPrimitives:                      Array!{bool}         // Whether the instance culling pass draws each primitive ([[CullFilter]]).
+    cullMeshes:                          Array!{bool}         // Whether it draws every primitive of each mesh.
+    cullRevision:                        u64                  // Changes with the two lists above.
+    cullInstancePrimitives:              u64                  // Most primitives the culling pass draws for one instance.
+    seedCullRevision:                    u64                  // Last revision of the culling lists of a [[ClusterSeedSet]].
+    seedsBefore:                         ClusterSeedSet       // The lists of a set [[Renderer.refreshClusterSeeds]] decides again, to compare.
+    batchSeeds:                          ClusterSeedSet       // The seeds of the views of [[Prism.Renderer.renderViews]], decided before each batch streams.
     instanceCullReady:                   Swag.AtomicFlag
     clusterCutReady:                     Swag.AtomicFlag
     instanceCullPipelines:               [2] PipelineHandle          // `renderer/visibility/shaders/instancecull.comp`: reset and culling, created by the first frame that culls on the GPU.
@@ -372,7 +372,11 @@ impl Renderer
         // A shared miss can outlive the view that triggered it. Without a local
         // copy of the newly cooked pack, the next view cannot reopen its cuts.
         // Keep only this renderer's results, under the usual eviction budget.
-        let temporary = local.isEmpty() and options.enabled and options.onDemand and options.meshes and options.shared.count != 0
+        let temporary = local.isEmpty() and
+                        options.enabled and
+                        options.onDemand and
+                        options.meshes and
+                        options.shared.count != 0
         if temporary
         {
             local = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-stream-%", Guid128.random()))

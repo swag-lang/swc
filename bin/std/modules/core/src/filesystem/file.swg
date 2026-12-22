@@ -123,6 +123,7 @@ func open(fullName: string, mode: FileMode, access: FileAccess, share: FileShare
         {
             fail BadParameterError{"memory files are read-only"}
         }
+
         return openMemoryStream(fullName, ref memory)
     }
 

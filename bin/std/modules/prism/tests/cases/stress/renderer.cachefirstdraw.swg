@@ -18,10 +18,10 @@ func measureCacheDraw(scene: *const Scene, texture: bool)
     let device = expect CpuDevice.openTest()
     defer CpuDevice.close(device)
     let gpu: IDevice = device
-    let target = expect gpu.createTarget({width: 64, height: 64})
+    let target       = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
     var renderer = expect Renderer.create(gpu, {quality: .Reference, brdfTableSize: 16, brdfTableSamples: 64,
-                                               cook: {directory: directory, racyWindow: 0, environments: false}})
+                                                cook: {directory: directory, racyWindow: 0, environments: false}})
     renderer.settings.shadows.enabled = false
     renderer.setMeshLevelFade(0)
     renderer.setMeshLevelError(100)

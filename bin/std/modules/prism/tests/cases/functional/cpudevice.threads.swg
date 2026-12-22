@@ -15,6 +15,10 @@ using Core, Core.Math
     settings.autoExposure.adaptationSpeed = 0
     settings.bloom.intensity              = 0.5
 
+    // Exposure adapts with the time between frames: apply each change at once, so the frames depend
+    // on the scene alone and not on how fast each device draws.
+    settings.autoExposure.adaptationSpeed = 0
+
     var single: Array!{Pixel.Image}
     var shared: Array!{Pixel.Image}
     for mode in 2

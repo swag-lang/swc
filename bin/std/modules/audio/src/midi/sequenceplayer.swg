@@ -2,7 +2,7 @@
 
 using Core, Core.Errors
 
-private const TailSeconds = 2.0_f64                   // Silence kept after the piece for its last notes to die.
+private const TailSeconds = 2.0_f64     // Silence kept after the piece for its last notes to die.
 private const MaxSeconds  = 7.0_f64 * 24 * 3600
 
 // One channel message at its time in a piece.
@@ -38,11 +38,11 @@ public struct SequencePlayer
         events:      Array!{Event}
         sampleRate:  u32
         frameCount:  u64
-        nextEvent:   u64            // First message not sent yet.
-        position:    u64            // Frame the next read continues from.
-        origin:      u64            // Frame the synthesizer started from, which its blocks count from.
-        silenced:    Array!{bool}   // Whether each group is silenced; groups past the end are heard.
-        lock:        Swag.Mutex     // Keeps a change of groups out of a read.
+        nextEvent:   u64              // First message not sent yet.
+        position:    u64              // Frame the next read continues from.
+        origin:      u64              // Frame the synthesizer started from, which its blocks count from.
+        silenced:    Array!{bool}     // Whether each group is silenced; groups past the end are heard.
+        lock:        Swag.Mutex       // Keeps a change of groups out of a read.
     }
 }
 

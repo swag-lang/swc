@@ -82,8 +82,8 @@ func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.Th
 
             var text:   RichString = String.from(value)
             var format: RichStringFormat
-            format.font.regular = font
-            format.palette      = [ink, ink, ink, ink]
+            format.font.regular  = font
+            format.palette       = [ink, ink, ink, ink]
             format.minLineHeight = format.font.regular.height
             format.maxLines      = 1
             format.flags         = .Clip
@@ -105,13 +105,13 @@ func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.Th
 
 private
 {
-    const InputLimit     = 512 * 1024 * 1024_u64
-    const IndexLimit     = 1024 * 1024 * 1024_u64
-    const ReadSize       = 256 * 1024_u64
-    const ProgressiveSize = 32 * 1024 * 1024_u64
+    const InputLimit        = 512 * 1024 * 1024_u64
+    const IndexLimit        = 1024 * 1024 * 1024_u64
+    const ReadSize          = 256 * 1024_u64
+    const ProgressiveSize   = 32 * 1024 * 1024_u64
     const IndexPublishBytes = 2 * 1024 * 1024_u64
-    const PageRows       = 2_048_u64
-    const ColumnLimit    = 256_u64
+    const PageRows          = 2_048_u64
+    const ColumnLimit       = 256_u64
 }
 
 const ColumnMinWidth = 96.0
@@ -142,8 +142,8 @@ private struct RecordPage
 
 private struct RecordCache
 {
-    page: u64 = Swag.U64.Max
-    data: Document
+    page:  u64 = Swag.U64.Max
+    data:  Document
     error: String
 }
 
@@ -151,8 +151,8 @@ private struct ColumnSample
 {
     longest: u64
     numeric, textual, decimal: bool
-    dates: bool = true
-    sum: f64
+    dates:   bool = true
+    sum:     f64
 }
 
 private impl ColumnSample
@@ -173,7 +173,9 @@ private impl ColumnSample
         }
 
         .numeric = true
-        .decimal = .decimal or Utf8.contains(value, ".") or (Utf8.contains(value, ",") and not isThousands(value))
+        .decimal = .decimal or
+                   Utf8.contains(value, ".") or
+                   (Utf8.contains(value, ",") and not isThousands(value))
         if sum
         {
             var quantity: f64
@@ -256,7 +258,7 @@ impl Document
             return .rows[index]
         }
 
-        let record = index + cast(u64, .firstRecordIsHeader)
+        let record  = index + cast(u64, .firstRecordIsHeader)
         let current = .recordData(record)
         return {record, current.row.count}
     }
@@ -291,9 +293,10 @@ impl Document
 
     private mtd const pageOf(record: u64)->u64
     {
-        let cache = unwrap .cache
+        let cache   = unwrap .cache
         let current = cache.page
-        if current < .pages.count and record >= .pages[current].first and
+        if current < .pages.count and
+           record >= .pages[current].first and
            (current + 1 == .pages.count or record < .pages[current + 1].first)
         {
             return current
@@ -328,7 +331,7 @@ impl Document
         let index = .pageOf(record)
         if index != cache.page
         {
-            cache.page  = index
+            cache.page = index
             cache.data = {}
             catch { cache.data = try readRecordPage(.source, .version, .delimiter, .pages[index]) } as failure
             {
@@ -589,13 +592,13 @@ impl IEvent for TablePreviewReadyEvent {}
 // Appends completed source ranges. A queued batch contains no decoded records.
 private struct TableIndexReadyEvent
 {
-    using base: Event
+    using base:                Event
     firstPage, records, width: u64
-    delimiter: u8
-    version: File.Version
-    pages: Array!{RecordPage}
-    headings: Array!{String}
-    headerLayout, dataLayout: Array!{ColumnSample}
+    delimiter:                 u8
+    version:                   File.Version
+    pages:                     Array!{RecordPage}
+    headings:                  Array!{String}
+    headerLayout, dataLayout:  Array!{ColumnSample}
 }
 
 impl IEvent for TableIndexReadyEvent {}
@@ -613,15 +616,15 @@ private func loadDocument(fileName: string,
 
     let indexed = size > ProgressiveSize
     let version = indexed ? try stream.version() : File.Version{}
-    let sample = try stream.readUtf8Chunk(ReadSize)
-    let skip   = Text.hasBom(cast([..] const u8, sample.toString()), .Utf8) ? Text.bomLength(.Utf8) : 0
-    let prefix = sample.toString()[skip to]
+    let sample  = try stream.readUtf8Chunk(ReadSize)
+    let skip    = Text.hasBom(cast([..] const u8, sample.toString()), .Utf8) ? Text.bomLength(.Utf8) : 0
+    let prefix  = sample.toString()[skip to]
     var document: Document
-    var width = 0_u64
-    var parser: Parser
+    var width   = 0_u64
+    var parser:   Parser
     parser.document.delimiter = detectDelimiter(fileName, prefix)
-    parser.sourceOffset = skip
-    parser.pageStart    = skip
+    parser.sourceOffset       = skip
+    parser.pageStart          = skip
     try parser.consume(prefix)
 
     // Expose complete records from the first read while the rest is indexed.
@@ -691,7 +694,9 @@ private func loadDocument(fileName: string,
         }
 
         try parser.consume(chunk.toString())
-        if document.records < Math.max(previewRecords, 2) or document.pages.count <= publishedPages or Swag.isCancelled()
+        if document.records < Math.max(previewRecords, 2) or
+           document.pages.count <= publishedPages or
+           Swag.isCancelled()
         {
             continue
         }
@@ -704,11 +709,11 @@ private func loadDocument(fileName: string,
         }
 
         let batch = Event.create!{TableIndexReadyEvent}()
-        batch.firstPage    = publishedPages
-        batch.records      = document.records
-        batch.width        = width
-        batch.delimiter    = document.delimiter
-        batch.version      = document.version
+        batch.firstPage = publishedPages
+        batch.records   = document.records
+        batch.width     = width
+        batch.delimiter = document.delimiter
+        batch.version   = document.version
         if not publishedPages
         {
             batch.headings = document.headings
@@ -740,7 +745,7 @@ private func readRecordRange(stream: *File.FileStream, delimiter: u8, page: Reco
     var parser: Parser
     parser.document.delimiter = delimiter
     parser.skipLf = page.skipLf
-    parser.completedRecords = page.first
+    parser.completedRecords   = page.first
     var buffer: Array!{u8}
     buffer.resize(Math.min(ReadSize, page.end - page.start))
     var offset = page.start
@@ -808,28 +813,28 @@ func cellPreviewRange(value: string, focus = Swag.U64.Max)->{ start, end: u64 }
 
 private enum FieldState
 {
-    Unquoted,
-    Quoted,
-    ClosingQuote,
+    Unquoted
+    Quoted
+    ClosingQuote
     ClosedQuote
 }
 
 // Carries a record across UTF-8 chunks. An escaped quote and a CRLF can straddle two reads.
 private struct Parser
 {
-    document:   Document
-    firstCell:  u64
-    cellStart:  u64
-    written:    u64
-    field:      FieldState
-    skipLf:     bool
-    touched:    bool
-    orphanQuote: bool
+    document:         Document
+    firstCell:        u64
+    cellStart:        u64
+    written:          u64
+    field:            FieldState
+    skipLf:           bool
+    touched:          bool
+    orphanQuote:      bool
     completedRecords: u64
-    sourceOffset: u64
-    pageStart: u64
-    pageSkipLf: bool
-    publishPage: maybe func||(RecordPage, *const Document)
+    sourceOffset:     u64
+    pageStart:        u64
+    pageSkipLf:       bool
+    publishPage:      maybe func||(RecordPage, *const Document)
 }
 
 private impl Parser
@@ -848,7 +853,7 @@ private impl Parser
     mtd finishRow(end: u64)
     {
         .document.finishRow(.firstCell)
-        .firstCell = .document.cells.count
+        .firstCell        = .document.cells.count
         .completedRecords += 1
         if .publishPage and (end - .pageStart >= ReadSize or .document.rows.count >= PageRows)
         {
@@ -896,7 +901,7 @@ private impl Parser
                 {
                     .document.bytes[.written] = '"'
                     .written += 1
-                    .field = .Quoted
+                    .field   = .Quoted
                     continue
                 }
 
@@ -911,7 +916,7 @@ private impl Parser
                 }
                 else
                 {
-                    .skipLf = value == '\r'
+                    .skipLf  = value == '\r'
                     .document.bytes[.written] = .skipLf ? '\n'_u8 : value
                     .written += 1
                 }
@@ -923,7 +928,7 @@ private impl Parser
             {
                 try .finishCell()
                 .touched = true
-                .field = .Unquoted
+                .field   = .Unquoted
                 continue
             }
 
@@ -931,8 +936,8 @@ private impl Parser
             {
                 try .finishCell()
                 .touched = false
-                .field = .Unquoted
-                .skipLf = value == '\r'
+                .field   = .Unquoted
+                .skipLf  = value == '\r'
                 .finishRow(.sourceOffset + index + 1)
                 continue
             }
@@ -940,8 +945,8 @@ private impl Parser
             if value == '"' and .written == .cellStart and .field == .Unquoted
             {
                 .orphanQuote = not .touched and .completedRecords != 0
-                .touched = true
-                .field = .Quoted
+                .touched     = true
+                .field       = .Quoted
                 continue
             }
 
@@ -953,7 +958,7 @@ private impl Parser
             .document.bytes[.written] = value
             .written += 1
             .touched = true
-            .field = .Unquoted
+            .field   = .Unquoted
         }
 
         .sourceOffset += text.count
@@ -964,6 +969,7 @@ private impl Parser
             compact.add(.document.bytes.toSlice())
             .document.bytes = #move compact
         }
+
         let indexBytes = .document.rows.count * #sizeof(Row) + .document.cells.count * #sizeof(Cell)
         if indexBytes > IndexLimit
         {
@@ -1374,7 +1380,7 @@ internal func dateKey(text: string)->u32
 
 private struct DisplayCell
 {
-    text: string = ""
+    text:        string = ""
     start, size: u64
 }
 
@@ -1404,7 +1410,7 @@ private struct RowWindowCell
 private struct RowWindow
 {
     range: RowWindowRange
-    rows: Array!{Row}
+    rows:  Array!{Row}
     cells: Array!{RowWindowCell}
     bytes: Array!{u8}
 }
@@ -1438,17 +1444,17 @@ private impl RowWindow
 
 private struct WindowRecord
 {
-    page: RecordPage
+    page:         RecordPage
     line, record: u64
 }
 
 private struct RowWindowRequest
 {
-    range: RowWindowRange
-    fileName: String
-    version: File.Version
+    range:     RowWindowRange
+    fileName:  String
+    version:   File.Version
     delimiter: u8
-    records: Array!{WindowRecord}
+    records:   Array!{WindowRecord}
     matchLine: u64 = Swag.U64.Max
     matchColumn, matchOffset: u64
 }
@@ -1477,8 +1483,8 @@ private func readRowWindow(request: *const RowWindowRequest)->RowWindow fail
 
         if record.page.start != pageStart
         {
-            decoded = {}
-            decoded = try readRecordRange(ref stream, request.delimiter, record.page)
+            decoded   = {}
+            decoded   = try readRecordRange(ref stream, request.delimiter, record.page)
             pageStart = record.page.start
         }
 
@@ -1515,8 +1521,8 @@ struct Panel
     profiles: Array!{ColumnProfile}     // What each column holds, counted the first time the sheet asks.
     built:    bool     // Whether the parts exist: a resize reaches the panel while it is built.
 
-    document:     Document
-    numeric:      Array!{bool}
+    document: Document
+    numeric:  Array!{bool}
 
     // The view index: which source rows are shown, and on which line. It answers `appliedQuery`.
     indexed:      bool            // Whether the lines differ from the rows of the file.
@@ -1525,37 +1531,37 @@ struct Panel
     appliedQuery: RowQuery
 
     // What the reader wants, which the index follows.
-    filters:      Array!{ColumnFilter}
-    sortColumn:   u32 = Swag.U32.Max     // First sort key.
-    descending:   bool
-    thenBy:       Array!{ColumnSort}     // Keys that order the rows the first one leaves equal.
-    orderLoad:    Viewer.BackgroundLoad!{RowOrder}
-    orderQuery:   RowQuery               // The request being answered.
-    orderSource:  Document               // The worker's own reader of an indexed table.
-    orderStale:   bool                   // Whether the request changed since the worker started.
+    filters:     Array!{ColumnFilter}
+    sortColumn:  u32 = Swag.U32.Max     // First sort key.
+    descending:  bool
+    thenBy:      Array!{ColumnSort}     // Keys that order the rows the first one leaves equal.
+    orderLoad:   Viewer.BackgroundLoad!{RowOrder}
+    orderQuery:  RowQuery     // The request being answered.
+    orderSource: Document     // The worker's own reader of an indexed table.
+    orderStale:  bool         // Whether the request changed since the worker started.
 
     // The columns presented. `slots` names the column of the file under each heading.
     layout:         ColumnLayout
     slots:          Array!{u32}
-    rowNumbers:     bool                 // Whether the first heading numbers the rows of the file.
+    rowNumbers:     bool     // Whether the first heading numbers the rows of the file.
     placingColumns: bool
     currentColumn:  u32 = Swag.U32.Max     // Column the readout names, once the reader went to one.
 
     exportLoad:    Viewer.BackgroundLoad!{u64}
     exportRequest: ExportRequest
 
-    searchRow:    u64 = Swag.U64.Max
-    searchColumn: u64
-    searchOffset: u64
-    searchLength: u64
-    load:         Viewer.BackgroundLoad!{Document}
-    windowLoad:   Viewer.BackgroundLoad!{RowWindow}
-    window:       RowWindow
-    windowRequest: RowWindowRequest
-    windowGeneration: u64
+    searchRow:          u64 = Swag.U64.Max
+    searchColumn:       u64
+    searchOffset:       u64
+    searchLength:       u64
+    load:               Viewer.BackgroundLoad!{Document}
+    windowLoad:         Viewer.BackgroundLoad!{RowWindow}
+    window:             RowWindow
+    windowRequest:      RowWindowRequest
+    windowGeneration:   u64
     revealSearchBounds: bool
-    services:     Viewer.HostServices
-    failure:      Viewer.FailureDiagnostic
+    services:           Viewer.HostServices
+    failure:            Viewer.FailureDiagnostic
 
     // The sum the foot shows and the column it adds up. Moving the focus renames the row in the
     // foot but leaves the sum alone, so the column is added up again only when it changes.
@@ -1643,8 +1649,8 @@ private impl IWnd for Panel
             return
         }
 
-        let focused = .focusedRow()
-        let header  = .document.columns.isEmpty() or .document.firstRecordIsHeader
+        let focused  = .focusedRow()
+        let header   = .document.columns.isEmpty() or .document.firstRecordIsHeader
         let keepRows = finished.cache != null and .list.isVirtual
         if keepRows and not .document.cache
         {
@@ -1779,14 +1785,14 @@ private impl Panel
             return
         }
 
-        let first = not .document.cache
-        let header = .document.columns.isEmpty() or .document.firstRecordIsHeader
+        let first           = not .document.cache
+        let header          = .document.columns.isEmpty() or .document.firstRecordIsHeader
         let previousRecords = .document.records
         let previousWidth   = .document.columns.count
         if first
         {
             .seedWindowFromPreview()
-            .document = {}
+            .document           = {}
             .document.source    = .load.fileName
             .document.version   = batch.version
             .document.delimiter = batch.delimiter
@@ -2031,8 +2037,11 @@ private impl Panel
 
     mtd requestVisibleRows()
     {
-        if not .document.cache or not .list.isVirtual or .windowLoad.retiring or
-           .failure.kind != .None or .document.sourceError().count
+        if not .document.cache or
+           not .list.isVirtual or
+           .windowLoad.retiring or
+           .failure.kind != .None or
+           .document.sourceError().count
         {
             return
         }
@@ -2043,7 +2052,7 @@ private impl Panel
             return
         }
 
-        let end = Math.min(cast(u64, .list.lastVisibleLineIndex()) + 1, .lineCount())
+        let end    = Math.min(cast(u64, .list.lastVisibleLineIndex()) + 1, .lineCount())
         let wanted = RowWindowRange{.windowGeneration, first, end}
         if .windowLoad.isPending()
         {
@@ -2088,7 +2097,7 @@ private impl Panel
     {
         let cancelled = .windowLoad.task.isCancelled()
         var ready: RowWindow
-        let failure = .windowLoad.finishDiagnostic(ref ready)
+        let failure   = .windowLoad.finishDiagnostic(ref ready)
         if not cancelled and .windowRequest.range.generation == .windowGeneration
         {
             if failure.kind != .None
@@ -2122,7 +2131,7 @@ private impl Panel
         }
 
         let rowIndex = .documentRow(line)
-        let focus = rowIndex == .searchRow and column == .searchColumn ? .searchOffset : Swag.U64.Max
+        let focus    = rowIndex == .searchRow and column == .searchColumn ? .searchOffset : Swag.U64.Max
         return displayCell(.document.cell(.document.row(rowIndex), column), focus)
     }
 
@@ -2372,7 +2381,11 @@ private impl Panel
                 }
             }
 
-            .header.sigLayoutChanged += func|result|(_) { result.keepColumnWidths() }
+            .header.sigLayoutChanged += func|result|(_)
+            {
+                result.keepColumnWidths()
+            }
+
             .sigRightClicked += func|result|(_, position)
             {
                 let at = result.list.listView.localToSurface(position)
@@ -2419,7 +2432,8 @@ impl Panel
 
     mtd revealMatch(match: Viewer.SearchMatch, _: string)->bool
     {
-        if match.major >= .document.rowCount() or match.minor >= .document.columns.count or
+        if match.major >= .document.rowCount() or
+           match.minor >= .document.columns.count or
            (not .document.cache and match.minor >= .document.row(match.major).count) or
            .lineOfRow(match.major) == Swag.U32.Max or
            .slotOf(cast(u32, match.minor)) == Swag.U32.Max
@@ -2427,10 +2441,10 @@ impl Panel
             return false
         }
 
-        .searchRow    = match.major
-        .searchColumn = match.minor
-        .searchOffset = match.offset
-        .searchLength = match.length
+        .searchRow          = match.major
+        .searchColumn       = match.minor
+        .searchOffset       = match.offset
+        .searchLength       = match.length
         .revealSearchBounds = true
         .resetRowWindow()
         .list.unselectAll()
@@ -2608,10 +2622,10 @@ impl Panel
             .resetRowWindow()
         }
 
-        .searchRow    = Swag.U64.Max
-        .searchColumn = 0
-        .searchOffset = 0
-        .searchLength = 0
+        .searchRow          = Swag.U64.Max
+        .searchColumn       = 0
+        .searchOffset       = 0
+        .searchLength       = 0
         .revealSearchBounds = false
         .list.unselectAll()
         .list.invalidate()
@@ -2621,9 +2635,9 @@ impl Panel
     {
         with let result = Panel.createBase(parent)
         {
-            .services = services
+            .services      = services
             .load.fileName = fileName
-            .hookOnEvent = func|result|(_, event)->bool
+            .hookOnEvent   = func|result|(_, event)->bool
             {
                 if event is TablePreviewReadyEvent as ready
                 {

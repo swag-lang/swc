@@ -299,8 +299,8 @@ impl IWnd for Tab
         if v.count.isEmpty()
         {
             let leading = v.icon.isValid() ? v.icon.sizeX + metrics.iconText_Margin : 0
-            let width = Math.min(labelPos.width, leading + metrics.tabItem_MaxLabelWidth)
-            let words = Math.Rectangle{labelPos.horzCenter() - width * 0.5, labelPos.y, width, labelPos.height}
+            let width   = Math.min(labelPos.width, leading + metrics.tabItem_MaxLabelWidth)
+            let words   = Math.Rectangle{labelPos.horzCenter() - width * 0.5, labelPos.y, width, labelPos.height}
             Theme.drawIconText(painter, words, v.icon, ref v.name, format, metrics.iconText_Margin)
         }
         else
@@ -314,6 +314,7 @@ impl IWnd for Tab
             Theme.drawIconText(painter, words, v.icon, ref v.name, format, metrics.iconText_Margin)
             painter.drawString(words.right() + TabCountGap, mono.opticalLineTop(labelPos.vertCenter()), v.count, mono, colors.faintText)
         }
+
         painter.popClippingRect()
 
         // The keyboard stands on one tab, not on the whole control: a ring around the control

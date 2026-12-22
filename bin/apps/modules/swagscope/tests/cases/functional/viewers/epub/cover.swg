@@ -196,9 +196,9 @@ width="100%" height="100%" viewBox="0 0 240 360" preserveAspectRatio="none">
     defer discard catch File.delete(path)
     var host: HeadlessHost
 
-    let window = framedViewerWindow(ref host, path, true, width: 640, height: 400)
-    let panel  = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
-    let frame  = host.render(window)
+    let window  = framedViewerWindow(ref host, path, true, width: 640, height: 400)
+    let panel   = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
+    let frame   = host.render(window)
     let outside = Path.combine(unwrap Path.directoryName(panel.book.root), "swag-tests", unwrap Path.fileName(external))
     Swag.require(File.exists(outside) and not Directory.exists(panel.book.root))
     Swag.require(panel.book.calibreRasterCover and coverExtent(ref frame).isEmpty())

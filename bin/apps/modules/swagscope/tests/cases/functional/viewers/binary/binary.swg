@@ -309,7 +309,7 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     let raw = [7_u8, 3, 0, 5]
     var writer: Scc.Writer
     writer.initialize(fixtureGuid("4a67acc2-5930-4e81-81dc-d12675bc6deb"))
-    let id = expect writer.addChunk(png.toSlice(), {roleId: fixtureGuid("9b5e375d-e615-4a80-8680-6c7c37f94ceb"), codecId: Scc.deflateCodecId()})
+    let id    = expect writer.addChunk(png.toSlice(), {roleId: fixtureGuid("9b5e375d-e615-4a80-8680-6c7c37f94ceb"), codecId: Scc.deflateCodecId()})
     let rawId = expect writer.addChunk(raw, {})
     expect writer.saveAtomic(path)
 
@@ -334,6 +334,7 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
             index = position
             break
         }
+
         Swag.require(index != Swag.U64.Max)
         openArchiveMember(ref host, explorer, index)
         completeQueuedViewerFile(ref host, window)
@@ -349,6 +350,7 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
             let view = assume cast(*Hex.Panel, window.currentView)
             Swag.require(view.grid.doc.fileSize == 4 and view.grid.doc.byteAt(3) == 5)
         }
+
         window.openExplorer(path)
         completeExplorer(ref host, explorer)
     }

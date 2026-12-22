@@ -49,8 +49,10 @@ impl Explorer
             {
                 return ordinal
             }
+
             ordinal += 1
         }
+
         return Swag.U64.Max
     }
 
@@ -63,8 +65,10 @@ impl Explorer
             {
                 return index
             }
+
             position += 1
         }
+
         return Swag.U64.Max
     }
 }
@@ -111,6 +115,7 @@ impl ViewerWindow
                 result.cursor    = .pendingMember.isEmpty() ? result.displayed :
                                    source.memberPosition(.pendingMember, .pendingMemberRecord)
             }
+
             return result
         }
 

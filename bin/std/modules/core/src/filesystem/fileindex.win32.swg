@@ -721,7 +721,7 @@ func volumeLinksNative(path: string, names: *Array!{String})->bool
 func volumeModifiedNative(version: File.Version)->Time.DateTime
 {
     let ticks    = cast(u64, version.modified[0])
-    let fileTime = FILETIME{dwLowDateTime: cast(u32, ticks), dwHighDateTime: cast(u32, ticks >> 32)}
+    let fileTime = FILETIME{dwLowDateTime: cast #wrap (u32, ticks), dwHighDateTime: cast(u32, ticks >> 32)}
     var systemTime: SYSTEMTIME
     var result:     Time.DateTime
     catch FileTimeToSystemTime(ref fileTime, ref systemTime)

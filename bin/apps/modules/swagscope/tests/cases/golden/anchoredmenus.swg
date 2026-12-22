@@ -352,7 +352,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/comprehensive.txt"), false)
     isolateScopeFileSequence(window)
-    let view   = assume cast(*PlainText.Panel, window.currentView)
+    let view = assume cast(*PlainText.Panel, window.currentView)
     assertScopeAnchoredMenu(ref host, window, view.zoomLabel, "menus.text.zoom")
     assertScopeAnchoredMenu(ref host, window, view.optionsButton, "menus.text.options")
     window.showSearch()

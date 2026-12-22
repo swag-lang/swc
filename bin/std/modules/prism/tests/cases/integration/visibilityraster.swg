@@ -299,7 +299,7 @@ func denseScene()->Prism.Scene
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let features = gpu.features()
+    let features     = gpu.features()
     if not features.primitiveIds or not features.fragmentInt64Atomics or not features.indirect
     {
         return
@@ -336,8 +336,8 @@ func denseScene()->Prism.Scene
             let line = ref scene.meshes[0].primitives[0]
             const At = 0.5_f32
             let collinear: [3] Vector3 = [{(At - 5.0 / 1024) / 32, (At - 10.0 / 1024) / 32, 0},
-                                         {(At - 2.0 / 1024) / 32, (At - 3.0 / 1024) / 32, 0},
-                                         {(At + 4.0 / 1024) / 32, (At + 11.0 / 1024) / 32, 0}]
+                                          {(At - 2.0 / 1024) / 32, (At - 3.0 / 1024) / 32, 0},
+                                          {(At + 4.0 / 1024) / 32, (At + 11.0 / 1024) / 32, 0}]
             line.positions.add(collinear)
             line.indices.add([3, 4, 5])
         }
@@ -346,11 +346,13 @@ func denseScene()->Prism.Scene
         var world: RenderWorld
         world.extract(ref scene)
         expect renderer.render(ref world, camera, target, clear)
-        let image = expect gpu.readTarget(target)
+        let image  = expect gpu.readTarget(target)
         let counts = expect renderer.visibilityRaster.readCounters(gpu)
         Swag.require(counts.opaque.computeTriangles == 1 and counts.opaque.computePixels > 0,
                      Format.toString("collinear fixture %, % triangles and % pixels rasterized",
-                                     degenerate, counts.opaque.computeTriangles, counts.opaque.computePixels))
+                                     degenerate,
+                                     counts.opaque.computeTriangles,
+                                     counts.opaque.computePixels))
         if degenerate
         {
             Swag.require(image.pixels.toSlice() == reference.pixels.toSlice(), "snapping a line created a visible sample")

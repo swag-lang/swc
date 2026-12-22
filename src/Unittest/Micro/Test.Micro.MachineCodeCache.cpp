@@ -14,6 +14,7 @@
 #include "Main/Command/CommandLine.h"
 #include "Main/Command/CommandLineParser.h"
 #include "Main/CompilerInstance.h"
+#include "Support/Report/DiagnosticTypes.h"
 #include "Unittest/ABI/AbiTestTypes.h"
 #include "Unittest/Unittest.h"
 #include "Unittest/UnittestSource.h"

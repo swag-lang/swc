@@ -24,6 +24,19 @@ private struct Ed25519Point
     t: X25519Field
 }
 
+private const Ed25519Identity: Ed25519Point = {x: X25519Zero, y: X25519One, z: X25519One, t: X25519Zero}
+
+// The curve constant -121665/121666, and a square root of -1.
+private const Ed25519D: X25519Field = {limbs: [
+    0x3_4DCA_1359_78A3, 0x1_A828_3B15_6EBD, 0x5_E7A2_6001_C029, 0x7_39C6_63A0_3CBB, 0x5_2036_CEE2_B6FF]}
+private const Ed25519SqrtMinusOne: X25519Field = {limbs: [
+    0x6_1B27_4A0E_A0B0, 0x0_D5A5_FC8F_189D, 0x7_EF5E_9CBD_0C60, 0x7_8595_A680_4C9E, 0x2_B832_4804_FC1D]}
+
+private const Ed25519BaseX: X25519Field = {limbs: [
+    0x6_2D60_8F25_D51A, 0x4_12A4_B4F6_592A, 0x7_5B71_71A4_B31D, 0x1_FF60_5271_18FE, 0x2_1693_6D3C_D6E5]}
+private const Ed25519BaseY: X25519Field = {limbs: [
+    0x6_6666_6666_6658, 0x4_CCCC_CCCC_CCCC, 0x1_9999_9999_9999, 0x3_3333_3333_3333, 0x6_6666_6666_6666]}
+
 private struct Ed25519Affine
 {
     yMinusX, yPlusX, twiceDT: X25519Field
@@ -43,31 +56,9 @@ private struct Ed25519Cached
     twiceZ: X25519Field
 }
 
-private func ed25519FieldConstant(limbs: [5] u64)->X25519Field
+private func ed25519AffinePoint(x, y: X25519Field)->Ed25519Point
 {
-    var result: #returntype
-    result.limbs = limbs
-    return result
-}
-
-private func ed25519D()->X25519Field
-{
-    return ed25519FieldConstant([0x3_4DCA_1359_78A3, 0x1_A828_3B15_6EBD, 0x5_E7A2_6001_C029,
-                                 0x7_39C6_63A0_3CBB, 0x5_2036_CEE2_B6FF])
-}
-
-private func ed25519SqrtMinusOne()->X25519Field
-{
-    return ed25519FieldConstant([0x6_1B27_4A0E_A0B0, 0x0_D5A5_FC8F_189D, 0x7_EF5E_9CBD_0C60,
-                                 0x7_8595_A680_4C9E, 0x2_B832_4804_FC1D])
-}
-
-private func ed25519Identity()->Ed25519Point
-{
-    var result: #returntype
-    result.y.limbs[0] = 1
-    result.z.limbs[0] = 1
-    return result
+    return {x: x, y: y, z: X25519One, t: x25519Multiply(x, y)}
 }
 
 private func ed25519FieldEqual(left, right: X25519Field)->bool
@@ -83,7 +74,7 @@ private func ed25519Add(left, right: Ed25519Point)->Ed25519Point
 {
     let a  = x25519Multiply(x25519SubtractLoose(left.y, left.x), x25519SubtractLoose(right.y, right.x))
     let b  = x25519Multiply(x25519AddLoose(left.y, left.x), x25519AddLoose(right.y, right.x))
-    let c  = x25519Multiply(ed25519D(), x25519Multiply(left.t, right.t))
+    let c  = x25519Multiply(Ed25519D, x25519Multiply(left.t, right.t))
     let c2 = x25519Add(c, c)
     let z  = x25519Multiply(left.z, right.z)
     let d  = x25519Add(z, z)
@@ -95,7 +86,7 @@ private func ed25519Cache(point: Ed25519Point)->Ed25519Cached
     var result: #returntype
     result.affine.yMinusX = x25519Subtract(point.y, point.x)
     result.affine.yPlusX  = x25519Add(point.y, point.x)
-    let dt = x25519Multiply(ed25519D(), point.t)
+    let dt = x25519Multiply(Ed25519D, point.t)
     result.affine.twiceDT = x25519Add(dt, dt)
     result.twiceZ         = x25519Add(point.z, point.z)
     return result
@@ -141,8 +132,7 @@ private func ed25519Double!{UpdateT: bool}(point: Ed25519Point)->Ed25519Point
     let b  = x25519Square(point.y)
     let c  = x25519Square(point.z)
     let c2 = x25519Add(c, c)
-    var zero:   X25519Field
-    let d  = x25519Subtract(zero, a)
+    let d  = x25519Subtract(X25519Zero, a)
     let e  = x25519SubtractLoose(x25519Subtract(x25519Square(x25519AddLoose(point.x, point.y)), a), b)
     let g  = x25519Add(d, b)
     let f  = x25519SubtractLoose(g, c2)
@@ -174,7 +164,7 @@ private func ed25519DoubleRepeated(point: Ed25519Point, count: u32)->Ed25519Poin
 private func ed25519BuildMultiples(point: Ed25519Point)->[16] Ed25519Cached
 {
     var result: #returntype
-    result[0] = ed25519Cache(ed25519Identity())
+    result[0] = ed25519Cache(Ed25519Identity)
     result[1] = ed25519Cache(point)
     var multiple = point
     for index in 2 until result.count
@@ -206,7 +196,7 @@ private func ed25519SelectMultiple(multiples: [..] const Ed25519Cached, digit: u
 
 private func ed25519ScalarMultiply(multiples: [..] const Ed25519Cached, scalar: [..] const u8)->Ed25519Point
 {
-    var result = ed25519Identity()
+    var result = Ed25519Identity
     var selected: Ed25519Cached
     defer Crypto.secureClear(ref selected)
     for window in 2 * Ed25519KeySize
@@ -221,25 +211,13 @@ private func ed25519ScalarMultiply(multiples: [..] const Ed25519Cached, scalar: 
     return result
 }
 
-private func ed25519BasePoint()->Ed25519Point
-{
-    var result: #returntype
-    result.x = ed25519FieldConstant([0x6_2D60_8F25_D51A, 0x4_12A4_B4F6_592A, 0x7_5B71_71A4_B31D,
-                                     0x1_FF60_5271_18FE, 0x2_1693_6D3C_D6E5])
-    result.y = ed25519FieldConstant([0x6_6666_6666_6658, 0x4_CCCC_CCCC_CCCC, 0x1_9999_9999_9999,
-                                     0x3_3333_3333_3333, 0x6_6666_6666_6666])
-    result.z.limbs[0] = 1
-    result.t = x25519Multiply(result.x, result.y)
-    return result
-}
-
 // Row i stores the first eight multiples of 256^i times the base point.
 private const Ed25519GeneratorRadix16 = #run ed25519BuildGeneratorRadix16()
 
 private func ed25519BuildGeneratorRadix16()->[32] Ed25519AffineTable
 {
     var points: [256] Ed25519Point
-    var base = ed25519BasePoint()
+    var base = ed25519AffinePoint(Ed25519BaseX, Ed25519BaseY)
     for row in 32
     {
         let start = row * 8
@@ -257,8 +235,7 @@ private func ed25519BuildGeneratorRadix16()->[32] Ed25519AffineTable
 
     // Normalize the public points with one inversion.
     var prefixes: [256] X25519Field
-    var product:  X25519Field
-    product.limbs[0] = 1
+    var product = X25519One
     for point, index in points
     {
         prefixes[index] = product
@@ -266,7 +243,7 @@ private func ed25519BuildGeneratorRadix16()->[32] Ed25519AffineTable
     }
 
     var inverse = x25519InvertPublic(product)
-    let twiceD  = x25519Add(ed25519D(), ed25519D())
+    let twiceD  = x25519Add(Ed25519D, Ed25519D)
     var result: #returntype
     for row in points.count
     {
@@ -312,10 +289,9 @@ private func ed25519SelectAffine(table: [..] const ([8] u64), digit: s8)->Ed2551
 
     // Negating an Edwards point swaps Y-X and Y+X, and negates 2dXY.
     let negativeMask = 0_u64 - cast(u64, sign != 0)
-    var zero: X25519Field
 
     // The affine addition consumes twiceDT in a product that accepts loose limbs.
-    let negatedT = x25519SubtractLoose(zero, result.twiceDT)
+    let negatedT = x25519SubtractLoose(X25519Zero, result.twiceDT)
     for limb in result.yMinusX.limbs.count
     {
         let swap = (result.yMinusX.limbs[limb] ^ result.yPlusX.limbs[limb]) & negativeMask
@@ -350,7 +326,7 @@ private func ed25519MultiplyGenerator(scalar: [..] const u8)->Ed25519Point
     digits[63] += carry
 
     // Odd-position digits share the same rows as even digits after four doublings.
-    var result = ed25519Identity()
+    var result = Ed25519Identity
     var selected: Ed25519Affine
     defer Crypto.secureClear(ref selected)
     for pass in 2
@@ -378,26 +354,42 @@ internal func x25519MultiplyGenerator(scalar: [..] const u8, destination: [..] u
     var point = ed25519MultiplyGenerator(scalar)
     defer Crypto.secureClear(ref point)
     var numerator = x25519Add(point.z, point.y)
-    defer Crypto.secureClear(numerator.limbs)
+    defer Crypto.secureClear(ref numerator)
     var denominator = x25519Subtract(point.z, point.y)
-    defer Crypto.secureClear(denominator.limbs)
+    defer Crypto.secureClear(ref denominator)
     var coordinate = x25519Multiply(numerator, x25519Invert(denominator))
-    defer Crypto.secureClear(coordinate.limbs)
+    defer Crypto.secureClear(ref coordinate)
     x25519Encode(coordinate, destination)
 }
 
-private func ed25519HashSeed(seed: [..] const u8)->[64] u8
+private alias Ed25519HashPart = [..] const u8
+
+private func ed25519Hash(parts: [..] const Ed25519HashPart)->[64] u8
 {
     var hash: Hash.Sha512
-    hash.reset()
-    hash.update(seed)
-    return ed25519HashFinalize(ref hash)
+    for part in parts
+    {
+        hash.update(part)
+    }
+
+    let result = sha2DigestBytes(hash.finalize())
+    hash.clear()
+    return result
 }
 
+// Hashes a nonce or a challenge into a scalar.
+private func ed25519HashScalar(parts: [..] const Ed25519HashPart)->[32] u8
+{
+    let digest = ed25519Hash(parts)
+    defer Crypto.secureClear(digest)
+    return ed25519Reduce(digest)
+}
+
+// Returns the point and whether `encoded` is the canonical encoding of a curve point.
 private func ed25519DecodePoint(encoded: [..] const u8)->(Ed25519Point, bool)
 {
     var yBytes: [32] u8
-    Swag.memcpy(ref yBytes[0], encoded.buffer, 32)
+    Swag.memcpy(yBytes.buffer, encoded.buffer, 32)
     let sign = yBytes[31] >> 7
     yBytes[31] &= 0x7F
     let y = x25519Decode(yBytes)
@@ -405,14 +397,12 @@ private func ed25519DecodePoint(encoded: [..] const u8)->(Ed25519Point, bool)
     x25519Encode(y, canonicalY)
     if not Crypto.constantTimeEqual(yBytes, canonicalY)
     {
-        return (ed25519Identity(), false)
+        return (Ed25519Identity, false)
     }
 
-    var one: X25519Field
-    one.limbs[0] = 1
     let ySquared    = x25519Square(y)
-    let numerator   = x25519Subtract(ySquared, one)
-    let denominator = x25519Add(x25519Multiply(ed25519D(), ySquared), one)
+    let numerator   = x25519Subtract(ySquared, X25519One)
+    let denominator = x25519Add(x25519Multiply(Ed25519D, ySquared), X25519One)
 
     // For u = y^2 - 1 and v = d*y^2 + 1, this recovers sqrt(u/v) as
     // u*v^3 * (u*v^7)^((p-5)/8). Checking x^2*v avoids an inversion.
@@ -426,43 +416,28 @@ private func ed25519DecodePoint(encoded: [..] const u8)->(Ed25519Point, bool)
     let check = x25519Multiply(x25519Square(x), denominator)
     if not ed25519FieldEqual(check, numerator)
     {
-        var zero: X25519Field
-        if not ed25519FieldEqual(check, x25519Subtract(zero, numerator))
+        if not ed25519FieldEqual(check, x25519Subtract(X25519Zero, numerator))
         {
-            return (ed25519Identity(), false)
+            return (Ed25519Identity, false)
         }
 
-        x = x25519Multiply(x, ed25519SqrtMinusOne())
+        x = x25519Multiply(x, Ed25519SqrtMinusOne)
+    }
+
+    // Zero has a single encoding, whose sign bit is clear.
+    if sign and ed25519FieldEqual(x, X25519Zero)
+    {
+        return (Ed25519Identity, false)
     }
 
     var xBytes: [32] u8
     x25519Encode(x, xBytes)
-    var xNonzero = 0_u8
-    for byte in xBytes
-    {
-        xNonzero |= byte
-    }
-
-    if not xNonzero and sign
-    {
-        return (ed25519Identity(), false)
-    }
-
     if (xBytes[0] & 1) != sign
     {
-        var zero: X25519Field
-        x = x25519Subtract(zero, x)
+        x = x25519Subtract(X25519Zero, x)
     }
 
-    var result: Ed25519Point
-    result.x = x
-    result.y = y
-    result.z.limbs[0] = 1
-    result.t = x25519Multiply(x, y)
-    Crypto.secureClear(yBytes)
-    Crypto.secureClear(canonicalY)
-    Crypto.secureClear(xBytes)
-    return (result, true)
+    return (ed25519AffinePoint(x, y), true)
 }
 
 private func ed25519EncodePoint(point: Ed25519Point)->[32] u8
@@ -476,23 +451,6 @@ private func ed25519EncodePoint(point: Ed25519Point)->[32] u8
     x25519Encode(x, xBytes)
     result[31] |= (xBytes[0] & 1) << 7
     Crypto.secureClear(xBytes)
-    return result
-}
-
-private func ed25519HashFinalize(hash: *Hash.Sha512)->[64] u8
-{
-    let words = hash.finalize()
-    var result: #returntype
-    for word in 8
-    {
-        for byte in 8
-        {
-            let shift = cast(u32, (7 - byte) * 8)
-            result[word * 8 + byte] = cast(u8, (words[word] >> shift) & 0xFF)
-        }
-    }
-
-    hash.clear()
     return result
 }
 
@@ -543,10 +501,9 @@ private func ed25519Reduce(digest: [..] const u8)->[32] u8
     }
     defer Crypto.secureClear(ref scratch)
 
-    let words = cast([*] const u64, digest.buffer)
     for index in 8
     {
-        scratch.input[index] = Math.littleEndianToNative(words[index])
+        scratch.input[index] = Math.readLittleEndian!{u64}(digest.buffer + index * 8)
     }
 
     // Barrett's quotient estimate uses the high five input words and the
@@ -566,10 +523,9 @@ private func ed25519Reduce(digest: [..] const u8)->[32] u8
     }
 
     var result: #returntype
-    let destination = cast([*] u64, result.buffer)
     for index in 4
     {
-        destination[index] = Math.nativeToLittleEndian(scratch.remainder[index])
+        Math.writeLittleEndian!{u64}(result.buffer + index * 8, scratch.remainder[index])
     }
 
     return result
@@ -583,9 +539,9 @@ private func ed25519ScalarMultiplyAdd(left, right, addend: [..] const u8)->[32] 
     for index in 16
     {
         let offset = index * 2
-        leftDigits[index]   = cast(u64, left[offset]) | (cast(u64, left[offset + 1]) << 8)
-        rightDigits[index]  = cast(u64, right[offset]) | (cast(u64, right[offset + 1]) << 8)
-        addendDigits[index] = cast(u64, addend[offset]) | (cast(u64, addend[offset + 1]) << 8)
+        leftDigits[index]   = Math.readLittleEndian!{u16}(left.buffer + offset)
+        rightDigits[index]  = Math.readLittleEndian!{u16}(right.buffer + offset)
+        addendDigits[index] = Math.readLittleEndian!{u16}(addend.buffer + offset)
     }
 
     var wide: [32] u64
@@ -612,8 +568,7 @@ private func ed25519ScalarMultiplyAdd(left, right, addend: [..] const u8)->[32] 
     var bytes: [64] u8
     for index in 32
     {
-        bytes[index * 2]     = cast(u8, wide[index] & 0xFF)
-        bytes[index * 2 + 1] = cast(u8, wide[index] >> 8)
+        Math.writeLittleEndian!{u16}(bytes.buffer + index * 2, cast(u16, wide[index]))
     }
 
     let result = ed25519Reduce(bytes)
@@ -628,10 +583,9 @@ private func ed25519ScalarMultiplyAdd(left, right, addend: [..] const u8)->[32] 
 private func ed25519IsCanonicalScalar(value: [..] const u8)->bool
 {
     var words, difference: [5] u64
-    let source = cast([*] const u64, value.buffer)
     for index in 4
     {
-        words[index] = Math.littleEndianToNative(source[index])
+        words[index] = Math.readLittleEndian!{u64}(value.buffer + index * 8)
     }
 
     return ed25519SubtractWords(words, Ed25519Order, ref difference) != 0
@@ -639,9 +593,8 @@ private func ed25519IsCanonicalScalar(value: [..] const u8)->bool
 
 private func ed25519IsIdentity(point: Ed25519Point)->bool
 {
-    var zero: X25519Field
-    return not ed25519FieldEqual(point.z, zero) and
-           ed25519FieldEqual(point.x, zero) and
+    return not ed25519FieldEqual(point.z, X25519Zero) and
+           ed25519FieldEqual(point.x, X25519Zero) and
            ed25519FieldEqual(point.y, point.z)
 }
 
@@ -672,22 +625,12 @@ private func ed25519IsPrimeSubgroup(point: Ed25519Point, multiples: [..] const E
     return ed25519IsIdentity(result)
 }
 
-private func ed25519PublicKeyFromExpanded(expanded: [64] u8)->[32] u8
+// Multiplies the generator by a secret scalar and encodes the point.
+private func ed25519EncodeGeneratorMultiple(scalar: [..] const u8)->[32] u8
 {
-    var scalar: [32] u8
-    Swag.memcpy(ref scalar[0], ref expanded[0], 32)
-
-    scalar[0]  &= 248
-    scalar[31] &= 63
-    scalar[31] |= 64
-    var point   = ed25519MultiplyGenerator(scalar)
-    let encoded = ed25519EncodePoint(point)
-    Crypto.secureClear(point.x.limbs)
-    Crypto.secureClear(point.y.limbs)
-    Crypto.secureClear(point.z.limbs)
-    Crypto.secureClear(point.t.limbs)
-    Crypto.secureClear(scalar)
-    return encoded
+    var point = ed25519MultiplyGenerator(scalar)
+    defer Crypto.secureClear(ref point)
+    return ed25519EncodePoint(point)
 }
 
 // Derives the Ed25519 public key corresponding to a 32-byte private seed.
@@ -700,10 +643,12 @@ func ed25519PublicKey(privateSeed: [..] const u8, destination: [..] u8) fail
         fail Errors.BadParameterError{"Ed25519 seeds and public keys must be exactly 32 bytes"}
     }
 
-    var expanded = ed25519HashSeed(privateSeed)
-    let encoded  = ed25519PublicKeyFromExpanded(expanded)
-    Swag.memcpy(destination.buffer, ref encoded[0], Ed25519KeySize)
-    Crypto.secureClear(expanded)
+    let expanded = ed25519Hash([privateSeed])
+    defer Crypto.secureClear(expanded)
+    let scalar = x25519ClampScalar(expanded[until 32])
+    defer Crypto.secureClear(scalar)
+    let encoded = ed25519EncodeGeneratorMultiple(scalar)
+    Swag.memcpy(destination.buffer, encoded.buffer, Ed25519KeySize)
 }
 
 // Signs `message` with a 32-byte Ed25519 seed and writes the 64-byte RFC 8032 signature.
@@ -716,51 +661,20 @@ func ed25519Sign(privateSeed, message: [..] const u8, signature: [..] u8) fail
         fail Errors.BadParameterError{"Ed25519 needs a 32-byte seed and a 64-byte signature output"}
     }
 
-    var expanded = ed25519HashSeed(privateSeed)
-    var scalar: [32] u8
-    var prefix: [32] u8
-    for index in 32
-    {
-        scalar[index] = expanded[index]
-        prefix[index] = expanded[index + 32]
-    }
+    // The first half of the hashed seed is the signing scalar, and the second half keys the nonce.
+    let expanded = ed25519Hash([privateSeed])
+    defer Crypto.secureClear(expanded)
+    let scalar = x25519ClampScalar(expanded[until 32])
+    defer Crypto.secureClear(scalar)
+    let nonce = ed25519HashScalar([expanded[32 to], message])
+    defer Crypto.secureClear(nonce)
 
-    scalar[0]  &= 248
-    scalar[31] &= 63
-    scalar[31] |= 64
-
-    var nonceHash: Hash.Sha512
-    nonceHash.reset()
-    nonceHash.update(prefix)
-    nonceHash.update(message)
-    let nonceDigest = ed25519HashFinalize(ref nonceHash)
-    let nonce       = ed25519Reduce(nonceDigest)
-    var noncePoint  = ed25519MultiplyGenerator(nonce)
-    let encodedR    = ed25519EncodePoint(noncePoint)
-    Crypto.secureClear(noncePoint.x.limbs)
-    Crypto.secureClear(noncePoint.y.limbs)
-    Crypto.secureClear(noncePoint.z.limbs)
-    Crypto.secureClear(noncePoint.t.limbs)
-
-    let publicKey = ed25519PublicKeyFromExpanded(expanded)
-    var challengeHash: Hash.Sha512
-    challengeHash.reset()
-    challengeHash.update(encodedR)
-    challengeHash.update(publicKey)
-    challengeHash.update(message)
-    let challengeDigest = ed25519HashFinalize(ref challengeHash)
-    let challenge       = ed25519Reduce(challengeDigest)
-    let response        = ed25519ScalarMultiplyAdd(challenge, scalar, nonce)
-    Swag.memcpy(signature.buffer, ref encodedR[0], 32)
-    Swag.memcpy(signature.buffer + 32, ref response[0], 32)
-    Crypto.secureClear(scalar)
-    Crypto.secureClear(prefix)
-    Crypto.secureClear(nonceDigest)
-    Crypto.secureClear(challengeDigest)
-    Crypto.secureClear(nonce)
-    Crypto.secureClear(challenge)
-    Crypto.secureClear(response)
-    Crypto.secureClear(expanded)
+    let encodedR  = ed25519EncodeGeneratorMultiple(nonce)
+    let publicKey = ed25519EncodeGeneratorMultiple(scalar)
+    let challenge = ed25519HashScalar([encodedR, publicKey, message])
+    let response  = ed25519ScalarMultiplyAdd(challenge, scalar, nonce)
+    Swag.memcpy(signature.buffer, encodedR.buffer, 32)
+    Swag.memcpy(signature.buffer + 32, response.buffer, 32)
 }
 
 // Verifies an Ed25519 signature; malformed encodings and noncanonical scalars return false.
@@ -797,22 +711,12 @@ func ed25519Verify(publicKey, message, signature: [..] const u8)->bool fail
         return false
     }
 
-    var challengeHash: Hash.Sha512
-    challengeHash.reset()
-    challengeHash.update(encodedR)
-    challengeHash.update(publicKey)
-    challengeHash.update(message)
-    let challengeDigest = ed25519HashFinalize(ref challengeHash)
-    let challenge       = ed25519Reduce(challengeDigest)
-    let left            = ed25519MultiplyGenerator(encodedS)
-    let right           = ed25519Add(rPoint, ed25519ScalarMultiply(multiples, challenge))
+    let challenge = ed25519HashScalar([encodedR, publicKey, message])
+    let left      = ed25519MultiplyGenerator(encodedS)
+    let right     = ed25519Add(rPoint, ed25519ScalarMultiply(multiples, challenge))
 
     // The exact group equation forces R into the same subgroup as both scalar
     // multiples. Cross-products compare projective coordinates without inversions.
-    let sameX    = ed25519FieldEqual(x25519Multiply(left.x, right.z), x25519Multiply(right.x, left.z))
-    let sameY    = ed25519FieldEqual(x25519Multiply(left.y, right.z), x25519Multiply(right.y, left.z))
-    let verified = (cast(u8, sameX) & cast(u8, sameY)) != 0
-    Crypto.secureClear(challengeDigest)
-    Crypto.secureClear(challenge)
-    return verified
+    return ed25519FieldEqual(x25519Multiply(left.x, right.z), x25519Multiply(right.x, left.z)) and
+           ed25519FieldEqual(x25519Multiply(left.y, right.z), x25519Multiply(right.y, left.z))
 }

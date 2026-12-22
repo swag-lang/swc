@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/Passes/Pass.InstructionCombine.Internal.h"
@@ -158,6 +159,34 @@ namespace InstructionCombine
         {
             uint32_t visits = 0;
             return demandedBitsWithin(ctx, valueInfo, reg, depth, visitedPhis, visits);
+        }
+
+        // Claims `ref` and every reader of the `dst` it defines, when none of them looks above `bits`.
+        bool claimWithNarrowReaders(Context& ctx, MicroInstrRef ref, MicroReg dst, MicroOpBits bits)
+        {
+            uint32_t valueId = 0;
+            if (!ctx.ssa->defValue(dst, ref, valueId))
+                return false;
+            const auto* valueInfo = ctx.ssa->valueInfo(valueId);
+            if (!valueInfo || valueInfo->uses.empty())
+                return false;
+            SmallVector<uint32_t> visitedPhis;
+            if (demandedBits(ctx, *valueInfo, dst, 0, visitedPhis) > getNumBits(bits))
+                return false;
+
+            for (const auto& useSite : valueInfo->uses)
+            {
+                if (!useSite.isPhi() && ctx.isClaimed(useSite.instRef))
+                    return false;
+            }
+            if (!ctx.claimAll({ref}))
+                return false;
+            for (const auto& useSite : valueInfo->uses)
+            {
+                if (!useSite.isPhi())
+                    ctx.claimed.insert(useSite.instRef.get());
+            }
+            return true;
         }
 
         // Whether `reg`, read at 32 bits where `atRef` reads it, is a boolean:
@@ -355,27 +384,16 @@ namespace InstructionCombine
         if (!ctx.claimAll({ref, first.leaRef, first.cmpRef, first.setRef, merged.instRef}))
             return false;
 
-        const uint64_t    low   = std::min(first.low, second.low);
-        const MicroReg    index = ctx.storage->ptr(first.leaRef)->ops(*ctx.operands)[0].reg;
-        MicroInstrOperand copyOps[3];
-        copyOps[0].reg    = index;
-        copyOps[1].reg    = first.value;
-        copyOps[2].opBits = MicroOpBits::B32;
+        const uint64_t low     = std::min(first.low, second.low);
+        const MicroReg index   = ctx.storage->ptr(first.leaRef)->ops(*ctx.operands)[0].reg;
+        const auto     copyOps = MicroOperands::regReg(index, first.value, MicroOpBits::B32);
         ctx.emitRewrite(first.leaRef, MicroInstrOpcode::LoadRegReg, copyOps);
 
-        MicroInstrOperand maskOps[4];
-        maskOps[0].reg     = index;
-        maskOps[1].opBits  = MicroOpBits::B32;
-        maskOps[2].microOp = MicroOp::And;
-        maskOps[3].setImmediateValue(ApInt(~diff & 0xFFFFFFFFu, 32));
+        const auto maskOps = MicroOperands::regOpImm(index, MicroOpBits::B32, MicroOp::And, ApInt(~diff & 0xFFFFFFFFu, 32));
         ctx.emitInsertBefore(first.cmpRef, MicroInstrOpcode::OpBinaryRegImm, maskOps);
         if (low)
         {
-            MicroInstrOperand subOps[4];
-            subOps[0].reg     = index;
-            subOps[1].opBits  = MicroOpBits::B32;
-            subOps[2].microOp = MicroOp::Subtract;
-            subOps[3].setImmediateValue(ApInt(low, 32));
+            const auto subOps = MicroOperands::regOpImm(index, MicroOpBits::B32, MicroOp::Subtract, ApInt(low, 32));
             ctx.emitInsertBefore(first.cmpRef, MicroInstrOpcode::OpBinaryRegImm, subOps);
         }
 
@@ -485,26 +503,16 @@ namespace InstructionCombine
         if (!ctx.claimAll({ref, offset.instRef, widened.instRef, byteDefRef}))
             return false;
 
-        MicroInstrOperand copyOps[3];
-        copyOps[0].reg    = ops[0].reg;
-        copyOps[1].reg    = byteReg;
-        copyOps[2].opBits = MicroOpBits::B8;
+        const auto copyOps = MicroOperands::regReg(ops[0].reg, byteReg, MicroOpBits::B8);
         ctx.emitRewrite(offset.instRef, MicroInstrOpcode::LoadRegReg, copyOps);
 
         if (low)
         {
-            MicroInstrOperand subOps[4];
-            subOps[0].reg     = ops[0].reg;
-            subOps[1].opBits  = MicroOpBits::B8;
-            subOps[2].microOp = MicroOp::Subtract;
-            subOps[3].setImmediateValue(ApInt(low, 8));
+            const auto subOps = MicroOperands::regOpImm(ops[0].reg, MicroOpBits::B8, MicroOp::Subtract, ApInt(low, 8));
             ctx.emitInsertBefore(ref, MicroInstrOpcode::OpBinaryRegImm, subOps);
         }
 
-        MicroInstrOperand cmpOps[3];
-        cmpOps[0].reg    = ops[0].reg;
-        cmpOps[1].opBits = MicroOpBits::B8;
-        cmpOps[2].setImmediateValue(ApInt(span, 8));
+        const auto cmpOps = MicroOperands::regImm(ops[0].reg, MicroOpBits::B8, ApInt(span, 8));
         ctx.emitRewrite(ref, MicroInstrOpcode::CmpRegImm, cmpOps);
         return true;
     }
@@ -666,26 +674,14 @@ namespace InstructionCombine
         const MicroReg high = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
         const MicroReg low  = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
 
-        MicroInstrOperand highOps[2];
-        highOps[0].reg     = high;
-        highOps[1].cpuCond = greater;
+        const auto highOps = MicroOperands::regCond(high, greater);
         ctx.emitInsertBefore(ref, MicroInstrOpcode::SetCondReg, highOps);
-        MicroInstrOperand lowOps[2];
-        lowOps[0].reg     = low;
-        lowOps[1].cpuCond = less;
+        const auto lowOps = MicroOperands::regCond(low, less);
         ctx.emitInsertBefore(ref, MicroInstrOpcode::SetCondReg, lowOps);
-        MicroInstrOperand subOps[4];
-        subOps[0].reg     = high;
-        subOps[1].reg     = low;
-        subOps[2].opBits  = MicroOpBits::B8;
-        subOps[3].microOp = MicroOp::Subtract;
+        const auto subOps = MicroOperands::regRegOp(high, low, MicroOpBits::B8, MicroOp::Subtract);
         ctx.emitInsertBefore(ref, MicroInstrOpcode::OpBinaryRegReg, subOps);
 
-        MicroInstrOperand signOps[4];
-        signOps[0].reg    = dst;
-        signOps[1].reg    = high;
-        signOps[2].opBits = bits;
-        signOps[3].opBits = MicroOpBits::B8;
+        const auto signOps = MicroOperands::regRegExtend(dst, high, bits, MicroOpBits::B8);
         ctx.emitRewrite(ref, MicroInstrOpcode::LoadSignedExtRegReg, signOps);
         return true;
     }
@@ -812,10 +808,7 @@ namespace InstructionCombine
             return true;
         }
 
-        MicroInstrOperand moveOps[3];
-        moveOps[0].reg    = dst;
-        moveOps[1].reg    = src;
-        moveOps[2].opBits = srcBits;
+        const auto moveOps = MicroOperands::regReg(dst, src, srcBits);
         ctx.emitRewrite(ref, MicroInstrOpcode::LoadRegReg, moveOps);
         return true;
     }
@@ -887,37 +880,12 @@ namespace InstructionCombine
         if (partial && ctx.isBooleanMerge(dst))
             return false;
 
-        uint32_t valueId = 0;
-        if (!ctx.ssa->defValue(dst, ref, valueId))
+        if (ctx.isRelocated(ref) || !claimWithNarrowReaders(ctx, ref, dst, bits))
             return false;
-        const auto* valueInfo = ctx.ssa->valueInfo(valueId);
-        if (!valueInfo || valueInfo->uses.empty())
-            return false;
-        SmallVector<uint32_t> visitedPhis;
-        if (demandedBits(ctx, *valueInfo, dst, 0, visitedPhis) > getNumBits(bits))
-            return false;
-
-        if (ctx.isRelocated(ref))
-            return false;
-        for (const auto& useSite : valueInfo->uses)
-        {
-            if (!useSite.isPhi() && ctx.isClaimed(useSite.instRef))
-                return false;
-        }
-        if (!ctx.claimAll({ref}))
-            return false;
-        for (const auto& useSite : valueInfo->uses)
-        {
-            if (!useSite.isPhi())
-                ctx.claimed.insert(useSite.instRef.get());
-        }
 
         if (immediate)
         {
-            MicroInstrOperand loadOps[3];
-            loadOps[0].reg      = dst;
-            loadOps[1].opBits   = MicroOpBits::B32;
-            loadOps[2].valueU64 = ops[2].valueU64 & (bits == MicroOpBits::B8 ? 0xFF : 0xFFFF);
+            const auto loadOps = MicroOperands::regImm(dst, MicroOpBits::B32, ops[2].valueU64 & (bits == MicroOpBits::B8 ? 0xFF : 0xFFFF));
             ctx.emitRewrite(ref, MicroInstrOpcode::LoadRegImm, loadOps);
             return true;
         }
@@ -959,28 +927,8 @@ namespace InstructionCombine
         if (!dst.isVirtualInt() || ops[1].reg.isInstructionPointer() || ctx.isBooleanMerge(dst))
             return false;
 
-        uint32_t valueId = 0;
-        if (!ctx.ssa->defValue(dst, ref, valueId))
+        if (!claimWithNarrowReaders(ctx, ref, dst, bits))
             return false;
-        const auto* valueInfo = ctx.ssa->valueInfo(valueId);
-        if (!valueInfo || valueInfo->uses.empty())
-            return false;
-        SmallVector<uint32_t> visitedPhis;
-        if (demandedBits(ctx, *valueInfo, dst, 0, visitedPhis) > getNumBits(bits))
-            return false;
-
-        for (const auto& useSite : valueInfo->uses)
-        {
-            if (!useSite.isPhi() && ctx.isClaimed(useSite.instRef))
-                return false;
-        }
-        if (!ctx.claimAll({ref}))
-            return false;
-        for (const auto& useSite : valueInfo->uses)
-        {
-            if (!useSite.isPhi())
-                ctx.claimed.insert(useSite.instRef.get());
-        }
 
         if (indexed)
         {
@@ -993,12 +941,7 @@ namespace InstructionCombine
             return true;
         }
 
-        MicroInstrOperand loadOps[5];
-        loadOps[0].reg      = dst;
-        loadOps[1].reg      = ops[1].reg;
-        loadOps[2].opBits   = MicroOpBits::B32;
-        loadOps[3].opBits   = bits;
-        loadOps[4].valueU64 = ops[3].valueU64;
+        const auto loadOps = MicroOperands::regMemExtend(dst, ops[1].reg, MicroOpBits::B32, bits, ops[3].valueU64);
         ctx.emitRewrite(ref, MicroInstrOpcode::LoadZeroExtRegMem, loadOps);
         return true;
     }

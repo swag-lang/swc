@@ -2,6 +2,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/Passes/Pass.PreRAPeephole.Internal.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -120,13 +121,8 @@ namespace PreRaPeephole
         if (!ctx.claimAll({copyRef, opRef}))
             return false;
 
-        MicroInstrOperand fused[5] = {};
-        fused[0].reg               = dst;
-        fused[1].reg               = src;
-        fused[2].reg               = opOps[1].reg;
-        fused[3].opBits            = bits;
-        fused[4].microOp           = opOps[3].microOp;
-        ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegRegReg, std::span{fused, 5}, true);
+        const auto fused = MicroOperands::regRegRegOp(dst, src, opOps[1].reg, bits, opOps[3].microOp);
+        ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegRegReg, fused, true);
         ctx.emitErase(copyRef);
         return true;
     }

@@ -188,7 +188,9 @@ impl Panel
         .list.invalidate()
         .requestVisibleRows()
         .refreshDetails()
-        if filtered
+
+        // A search reads the lines in their order, so a new order starts a running one over.
+        if filtered or .searchRunning
         {
             .services.searchChanged(me)
         }

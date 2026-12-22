@@ -4,6 +4,7 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroSsaState.h"
@@ -503,11 +504,7 @@ Result MicroStoreForwardSplitPass::run(MicroPassContext& context)
         }
         for (uint32_t half = 0; half < 2; ++half)
         {
-            std::array<MicroInstrOperand, 4> ops;
-            ops[0].reg      = halves[half];
-            ops[1].reg      = base;
-            ops[2].opBits   = MicroOpBits::B64;
-            ops[3].valueU64 = offset + half * K_HALF_BYTES;
+            const auto ops = MicroOperands::regMem(halves[half], base, MicroOpBits::B64, offset + half * K_HALF_BYTES);
             storage.insertDerivedBefore(operands, ref, MicroInstrOpcode::LoadRegMem, ops);
         }
         if (copyStore.isValid())
@@ -517,23 +514,14 @@ Result MicroStoreForwardSplitPass::run(MicroPassContext& context)
             const uint64_t           storeOffset = storeOps[3].valueU64;
             for (uint32_t half = 0; half < 2; ++half)
             {
-                std::array<MicroInstrOperand, 4> ops;
-                ops[0].reg      = storeBase;
-                ops[1].reg      = halves[half];
-                ops[2].opBits   = MicroOpBits::B64;
-                ops[3].valueU64 = storeOffset + half * K_HALF_BYTES;
+                const auto ops = MicroOperands::regMem(storeBase, halves[half], MicroOpBits::B64, storeOffset + half * K_HALF_BYTES);
                 storage.insertDerivedBefore(operands, copyStore, MicroInstrOpcode::LoadMemReg, ops);
             }
             storage.erase(copyStore);
             storage.erase(ref);
             continue;
         }
-        std::array<MicroInstrOperand, 5> join;
-        join[0].reg     = dst;
-        join[1].reg     = halves[0];
-        join[2].reg     = halves[1];
-        join[3].opBits  = MicroOpBits::B128;
-        join[4].microOp = MicroOp::VecUnpackLo64;
+        const auto join = MicroOperands::regRegRegOp(dst, halves[0], halves[1], MicroOpBits::B128, MicroOp::VecUnpackLo64);
         storage.insertDerivedBefore(operands, ref, MicroInstrOpcode::OpBinaryRegRegReg, join);
         storage.erase(ref);
     }

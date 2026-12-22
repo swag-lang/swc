@@ -10,6 +10,8 @@ struct AppStrings
 {
     location_Volume:            string = "Volume"     // Label of the volume picker.
     location_PathHint:          string = "Enter a folder or volume path."
+    help_ExploreContents:       string = "Show what the file holds, such as icons, pictures or attachments, as files to open."
+    help_ReadDocument:          string = "Go back to reading the document whose contents are shown."
     help_ReturnToExplorer:      string = "Show the folder in Explorer again and restore the previous listing when available."
     tab_New:                    string = "New Tab"
     tab_NewGrid:                string = "New Grid Tab"
@@ -207,6 +209,7 @@ struct AppStrings
     explore_FileTags:              string = "File tags"
     explore_ReadFailed:            string = "The folder could not be read."           // Heading above a folder-listing error.
     explore_Empty:                 string = "No files to show"                        // Exploration control or status.
+    explore_NoContents:            string = "This file holds nothing to explore."     // Empty contents of a document.
     explore_NoMatches:             string = "No files match this filter."             // Empty filtered folder.
     explore_Location:              string = "Location"                                // Column naming the folder of a search result.
     explore_ThisFolder:            string = "This folder"                             // Location of a search result standing in the folder searched.
@@ -499,6 +502,8 @@ struct AppStrings
     cmd_ExtractAll:                string = "Extract All…"               // Command extracting the whole explored archive to a folder.
     cmd_Extract:                   string = "Extract…"                   // Command extracting the chosen member or folder of the archive to a folder.
     cmd_Explore:                   string = "Explore Folder"             // Command showing the folder of the open file as a contact sheet.
+    cmd_ExploreContents:           string = "Explore Contents"           // Command listing what the open or chosen file holds.
+    cmd_ReadDocument:              string = "Back to Document"           // The same command, from the contents of a document.
     cmd_ReturnToExplorer:          string = "Return to Explorer"         // Command returning to the folder after opening one of its files.
     cmd_Reload:                    string = "Reload"                     // Command reading the open file again.
     cmd_Quit:                      string = "Quit"                       // Command leaving Swag Scope.
@@ -981,6 +986,12 @@ struct AppStrings
     help_VideoLoopEnd:                 string = "End the loop at the current time."
     help_VideoEditLoopRange:           string = "Type the start and the end of the loop."
     help_VideoUndoSeek:                string = "Return to the time before the last jump."
+    help_VideoRedoSeek:                string = "Come back to the time a return to an earlier jump left."
+    help_VideoChapters:                string = "Open the list of chapters."
+    help_VideoGoToChapter:             string = "Go to a chapter of the video by its number."
+    help_VideoSelectEdition:           string = "Choose which of the video’s chapter tables to follow."
+    help_VideoPreviousChapter:         string = "Return to the start of the chapter, or to the one before it."
+    help_VideoNextChapter:             string = "Skip to the start of the following chapter."
     help_VideoPlaybackHelp:            string = "Show the keys that control playback."
     help_VideoAudioTrack:              string = "Open the list of audio tracks."
     help_VideoTracks:                  string = "Open the list of audio tracks and subtitles."

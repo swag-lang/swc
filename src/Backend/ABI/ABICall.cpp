@@ -266,11 +266,11 @@ namespace
             builder.emitOpBinaryRegImm(conv.stackPointer, ApInt(stackAdjust, 64), op, MicroOpBits::B64);
     }
 
-    void callAlignedSymbol(MicroBuilder& builder, const CallConvKind callConvKind, const Symbol* targetSymbol, const ABICall::PreparedCall& preparedCall, const ABICall::Return& ret)
+    void callAlignedSymbol(MicroBuilder& builder, const CallConvKind callConvKind, const Symbol* targetSymbol, const ABICall::PreparedCall& preparedCall)
     {
         const MicroReg target = MicroReg::intReg(11);
         builder.emitLoadRegPtrReloc(target, 0, ConstantRef::invalid(), targetSymbol);
-        ABICall::callReg(builder, callConvKind, target, preparedCall, ret);
+        ABICall::callReg(builder, callConvKind, target, preparedCall);
     }
 
     void forbidFloatBitCarrierIntArgRegs(MicroBuilder& builder, const CallConv& conv, const ABICall::PreparedArg& arg)
@@ -315,12 +315,11 @@ namespace
     }
 
     template<auto EmitCall>
-    SWC_FORCE_INLINE void emitPreparedSymbolCall(MicroBuilder& builder, const CallConvKind callConvKind, const Symbol* targetSymbol, const MicroReg targetReg, const ABICall::PreparedCall& preparedCall, const ABICall::Return& ret)
+    SWC_FORCE_INLINE void emitPreparedSymbolCall(MicroBuilder& builder, const CallConvKind callConvKind, const Symbol* targetSymbol, const ABICall::PreparedCall& preparedCall)
     {
         SWC_ASSERT(targetSymbol != nullptr);
-        SWC_UNUSED(targetReg);
         if (preparedCall.stackAlignmentLog2)
-            return callAlignedSymbol(builder, callConvKind, targetSymbol, preparedCall, ret);
+            return callAlignedSymbol(builder, callConvKind, targetSymbol, preparedCall);
 
         const PreparedCallStackAdjust stackAdjust = computePreparedCallStackAdjust(callConvKind, preparedCall);
         const CallConv&               conv        = CallConv::get(callConvKind);
@@ -332,7 +331,6 @@ namespace
         if (!fixedSystemVPrototype)
             prepareSystemVCall(builder, conv, preparedCall.floatArgMask);
         (builder.*EmitCall)(targetSymbol, callConvKind, preparedCall.intArgMask, preparedCall.floatArgMask, fixedSystemVPrototype);
-        emitReturnWriteBackIfNeeded(builder, conv, ret);
         emitCallStackAdjust(builder, conv, stackAdjust.restore, MicroOp::Add);
     }
 }
@@ -365,16 +363,6 @@ void ABICall::loadCanonicalIntToReg(MicroBuilder& builder, MicroReg dstReg, Micr
         builder.emitLoadSignedExtendRegReg(dstReg, srcReg, MicroOpBits::B64, srcBits);
     else
         builder.emitLoadZeroExtendRegReg(dstReg, srcReg, MicroOpBits::B64, srcBits);
-}
-
-uint32_t ABICall::argumentIndexForFunctionParameter(TaskContext& ctx, CallConvKind callConvKind, TypeRef returnTypeRef, uint32_t parameterIndex)
-{
-    const CallConv&                        callConv      = CallConv::get(callConvKind);
-    const ABITypeNormalize::NormalizedType normalizedRet = ABITypeNormalize::normalize(ctx, callConv, ctx.typeMgr().get(returnTypeRef), ABITypeNormalize::Usage::Return);
-    if (normalizedRet.isIndirect)
-        return parameterIndex + 1;
-
-    return parameterIndex;
 }
 
 uint32_t ABICall::argumentRegisterIndex(const CallConv& conv, std::span<const ArgLayout> argLayouts, uint32_t argIndex)
@@ -972,34 +960,9 @@ void ABICall::callAddress(MicroBuilder& builder, CallConvKind callConvKind, uint
     emitCallStackAdjust(builder, conv, stackAdjust, MicroOp::Add);
 }
 
-void ABICall::callLocal(MicroBuilder& builder, CallConvKind callConvKind, const Symbol* targetSymbol, MicroReg targetReg, const PreparedCall& preparedCall, const Return& ret)
-{
-    emitPreparedSymbolCall<&MicroBuilder::emitCallLocal>(builder, callConvKind, targetSymbol, targetReg, preparedCall, ret);
-}
-
-void ABICall::callLocal(MicroBuilder& builder, CallConvKind callConvKind, const Symbol* targetSymbol, const PreparedCall& preparedCall, const Return& ret)
-{
-    callLocal(builder, callConvKind, targetSymbol, MicroReg::invalid(), preparedCall, ret);
-}
-
-void ABICall::callExtern(MicroBuilder& builder, CallConvKind callConvKind, const Symbol* targetSymbol, MicroReg targetReg, const PreparedCall& preparedCall, const Return& ret)
-{
-    emitPreparedSymbolCall<&MicroBuilder::emitCallExtern>(builder, callConvKind, targetSymbol, targetReg, preparedCall, ret);
-}
-
-void ABICall::callExtern(MicroBuilder& builder, CallConvKind callConvKind, const Symbol* targetSymbol, const PreparedCall& preparedCall, const Return& ret)
-{
-    callExtern(builder, callConvKind, targetSymbol, MicroReg::invalid(), preparedCall, ret);
-}
-
-void ABICall::callExtern(MicroBuilder& builder, CallConvKind callConvKind, const Symbol* targetSymbol, MicroReg targetReg, const PreparedCall& preparedCall)
-{
-    callExtern(builder, callConvKind, targetSymbol, targetReg, preparedCall, Return{});
-}
-
 void ABICall::callExtern(MicroBuilder& builder, CallConvKind callConvKind, const Symbol* targetSymbol, const PreparedCall& preparedCall)
 {
-    callExtern(builder, callConvKind, targetSymbol, MicroReg::invalid(), preparedCall, Return{});
+    emitPreparedSymbolCall<&MicroBuilder::emitCallExtern>(builder, callConvKind, targetSymbol, preparedCall);
 }
 
 void ABICall::callReg(MicroBuilder& builder, CallConvKind callConvKind, MicroReg targetReg, const PreparedCall& preparedCall, const Return& ret)
@@ -1027,19 +990,9 @@ void ABICall::callReg(MicroBuilder& builder, CallConvKind callConvKind, MicroReg
     emitCallStackAdjust(builder, conv, stackAdjust.restore, MicroOp::Add);
 }
 
-void ABICall::callReg(MicroBuilder& builder, CallConvKind callConvKind, MicroReg targetReg, const PreparedCall& preparedCall)
-{
-    callReg(builder, callConvKind, targetReg, preparedCall, Return{});
-}
-
-void ABICall::callLocal(MicroBuilder& builder, CallConvKind callConvKind, const Symbol* targetSymbol, MicroReg targetReg, const PreparedCall& preparedCall)
-{
-    callLocal(builder, callConvKind, targetSymbol, targetReg, preparedCall, Return{});
-}
-
 void ABICall::callLocal(MicroBuilder& builder, CallConvKind callConvKind, const Symbol* targetSymbol, const PreparedCall& preparedCall)
 {
-    callLocal(builder, callConvKind, targetSymbol, MicroReg::invalid(), preparedCall, Return{});
+    emitPreparedSymbolCall<&MicroBuilder::emitCallLocal>(builder, callConvKind, targetSymbol, preparedCall);
 }
 
 SWC_END_NAMESPACE();

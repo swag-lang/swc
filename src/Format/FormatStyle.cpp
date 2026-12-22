@@ -5,7 +5,7 @@ SWC_BEGIN_NAMESPACE();
 
 namespace
 {
-    // The built-in Swag style matches the repository's bin/ sources.
+    // The canonical Swag style.
     // Configuration files record deliberate departures from that style.
     //
     // Keep line endings unchanged to avoid cross-platform whole-file diffs.

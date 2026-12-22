@@ -1979,12 +1979,6 @@ bool PELinker::canPrepareLinkInParallel() const
     return builder_->ctx().global().jobMgr().numWorkers() != 0;
 }
 
-bool PELinker::shouldCollectDebugInfo() const
-{
-    SWC_ASSERT(builder_ != nullptr);
-    return shouldCollectLinkDebugInfo(*builder_);
-}
-
 Result PELinker::collectArchiveMembers(std::vector<LinkArchiveMember>& outMembers) const
 {
     SWC_ASSERT(builder_ != nullptr);

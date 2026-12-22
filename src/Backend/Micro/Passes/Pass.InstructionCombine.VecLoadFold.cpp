@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Backend/Micro/MicroInstrInfo.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroReg.h"
@@ -301,16 +302,8 @@ namespace InstructionCombine
         {
             if (address.indexed)
             {
-                MicroInstrOperand ops[8] = {};
-                ops[0].reg               = fold.dst;
-                ops[1].reg               = address.base;
-                ops[2].reg               = address.index;
-                ops[3].opBits            = MicroOpBits::B128;
-                ops[4].opBits            = address.addrBits;
-                ops[5].valueU64          = address.mul;
-                ops[6].valueU64          = address.offset + fold.extra;
-                ops[7].microOp           = fold.op;
-                ctx.emitRewrite(fold.ref, MicroInstrOpcode::VecUnaryAmcRegMem, std::span<const MicroInstrOperand>(ops, 8), true);
+                const auto ops = MicroOperands::regAmcOp(fold.dst, address.base, address.index, MicroOpBits::B128, address.addrBits, address.mul, address.offset + fold.extra, fold.op);
+                ctx.emitRewrite(fold.ref, MicroInstrOpcode::VecUnaryAmcRegMem, ops, true);
                 return;
             }
 

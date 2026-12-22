@@ -304,7 +304,7 @@ impl ViewerPluginRegistry
     // A movie container with playable sound alone goes to the sound viewer. For other files the
     // name is asked first, then the content, then the fallbacks. Reading the head is what makes
     // an extensionless note, a renamed archive or a Markdown page reach the viewer that can show it.
-    mtd const choices(fileName: string, readLateMatroskaTracks = false, logicalName: string = "", bytes: maybe [..] const u8 = null)->Array!{ViewerPluginChoice}
+    mtd const choices(fileName: string, readLateMatroskaTracks = false, logicalName: string = "")->Array!{ViewerPluginChoice}
     {
         var result:  #returntype
         var matched: Array!{bool}
@@ -314,17 +314,11 @@ impl ViewerPluginRegistry
 
         let traceName = Viewers.Trace.canTryFile(name)
         let size      = traceName ? Viewers.Trace.ProbeLimit : Viewer.ProbeHeadSize
-        var fileHead: Array!{u8}
-        if bytes == null
-        {
-            fileHead = readProbeHead(fileName, size)
-        }
-
-        let source  = bytes orelse fileHead.toSlice()
-        let head    = source[until Math.min(source.count, size)]
+        let fileHead  = readProbeHead(fileName, size)
+        let head      = fileHead.toSlice()
         var content = Viewer.ProbeContent{fileName: fileName, head: head[until Math.min(head.count, Viewer.ProbeHeadSize)], claimedText: true}
 
-        if bytes == null and Viewers.Sound.hasMatroskaSound(fileName, content.head, readLateMatroskaTracks)
+        if Viewers.Sound.hasMatroskaSound(fileName, content.head, readLateMatroskaTracks)
         {
             for plugin, index in .plugins where plugin.key == "sound"
             {
@@ -401,14 +395,6 @@ impl ViewerPluginRegistry
             {
                 result.add(ViewerPluginChoice{index, plugin.key, .Fallback})
                 break
-            }
-        }
-
-        if bytes != null
-        {
-            for index in reversed(result.count) where not .plugins[result[index].pluginIndex].readsContent
-            {
-                result.removeAtOrdered(index)
             }
         }
 

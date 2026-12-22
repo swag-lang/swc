@@ -79,7 +79,7 @@ impl ViewerInformation
         if explorer.selected < explorer.entries.count
         {
             let entry = ref explorer.entries[explorer.selected]
-            .select(entry, localFile: not explorer.listing.isContainer())
+            .select(entry, localFile: not explorer.listing.isArchive)
             .archiveVerification = explorer.archiveMemberVerification(entry.archiveIndex)
         }
         else
@@ -480,7 +480,7 @@ impl ViewerInformation
             return true
         }
 
-        if .window.explorer and (.isArchive or not .entry.chunkId.isNull())
+        if .window.explorer and .isArchive
         {
             let logical = Format.toString("%/%", .window.explorer.logicalPath(.archivePath), .entry.path)
             return Path.equals(.window.explorer.logicalPath(.window.currentFile), logical)

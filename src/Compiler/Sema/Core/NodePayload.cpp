@@ -535,15 +535,6 @@ AstNodeRef NodePayload::followSubstituteChain(AstNodeRef nodeRef) const
     }
 }
 
-bool NodePayload::hasType(const TaskContext& ctx, AstNodeRef nodeRef) const
-{
-    if (nodeRef.isInvalid())
-        return false;
-
-    const TypeRef typeRef = getTypeRef(ctx, nodeRef);
-    return typeRef.isValid();
-}
-
 TypeRef NodePayload::getTypeRef(const TaskContext& ctx, AstNodeRef nodeRef) const
 {
     if (nodeRef.isInvalid())

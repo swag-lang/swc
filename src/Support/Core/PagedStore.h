@@ -61,10 +61,6 @@ public:
     uint8_t* pushU16(uint16_t v) { return pushPod(v); }
     uint8_t* pushU32(uint32_t v) { return pushPod(v); }
     uint8_t* pushU64(uint64_t v) { return pushPod(v); }
-    uint8_t* pushS8(int8_t v) { return pushPod(v); }
-    uint8_t* pushS16(int16_t v) { return pushPod(v); }
-    uint8_t* pushS32(int32_t v) { return pushPod(v); }
-    uint8_t* pushS64(int64_t v) { return pushPod(v); }
 
     std::pair<std::span<std::byte>, Ref>       reserveSpan(uint32_t size, uint32_t align = alignof(std::byte));
     std::pair<std::span<const std::byte>, Ref> pushCopySpan(std::span<const std::byte> payload, uint32_t align = alignof(std::byte));

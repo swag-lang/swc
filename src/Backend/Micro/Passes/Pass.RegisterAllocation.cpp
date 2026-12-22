@@ -6,6 +6,7 @@
 #include "Backend/Micro/MicroDenseRegIndex.h"
 #include "Backend/Micro/MicroInstr.h"
 #include "Backend/Micro/MicroInstrInfo.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -692,12 +693,6 @@ bool MicroRegisterAllocationPass::isLiveOut(uint32_t denseIndex, uint32_t stamp)
     if (denseIndex == MicroDenseRegIndex::K_INVALID_INDEX || denseIndex >= liveStampByDenseIndex_.size())
         return false;
     return liveStampByDenseIndex_[denseIndex] == stamp;
-}
-
-void MicroRegisterAllocationPass::markLiveAcrossCall(MicroReg key)
-{
-    const uint32_t denseIndex        = denseVirtualIndex(key);
-    vregsLiveAcrossCall_[denseIndex] = 1;
 }
 
 bool MicroRegisterAllocationPass::requiresCallSpill(uint32_t denseIndex) const
@@ -3605,6 +3600,11 @@ void MicroRegisterAllocationPass::unmapVirtReg(VRegState& regState)
     // instruction produced a value no one observed and can be erased post-RA.
     retireRematDef(regState);
 
+    removeMapping(regState);
+}
+
+void MicroRegisterAllocationPass::removeMapping(VRegState& regState)
+{
     SWC_ASSERT(regState.mappedListIndex != std::numeric_limits<uint32_t>::max());
     SWC_ASSERT(regState.mappedListIndex < mappedVirtualIndices_.size());
 
@@ -4108,19 +4108,8 @@ void MicroRegisterAllocationPass::dropMappedVirtualNoStore(const uint32_t denseI
     auto& regState = states_[denseIndex];
     SWC_ASSERT(regState.mapped);
 
-    const MicroReg physReg          = regState.phys;
-    const uint32_t removedListIndex = regState.mappedListIndex;
-    SWC_ASSERT(removedListIndex < mappedVirtualIndices_.size());
-
-    const uint32_t lastDenseIndex           = mappedVirtualIndices_.back();
-    mappedVirtualIndices_[removedListIndex] = lastDenseIndex;
-    mappedVirtualIndices_.pop_back();
-    if (removedListIndex < mappedVirtualIndices_.size())
-        states_[lastDenseIndex].mappedListIndex = removedListIndex;
-
-    regState.mapped          = false;
-    regState.mappedListIndex = std::numeric_limits<uint32_t>::max();
-    regState.phys            = MicroReg::invalid();
+    const MicroReg physReg = regState.phys;
+    removeMapping(regState);
     returnToFreePool(physReg);
 }
 
@@ -4982,11 +4971,7 @@ void MicroRegisterAllocationPass::insertSpillFrame() const
 
     context_->spillFrameEntryLo -= static_cast<int64_t>(spillFrameSize);
 
-    MicroInstrOperand stackAdjustOps[4];
-    stackAdjustOps[0].reg      = conv_->stackPointer;
-    stackAdjustOps[1].opBits   = MicroOpBits::B64;
-    stackAdjustOps[2].microOp  = MicroOp::Subtract;
-    stackAdjustOps[3].valueU64 = spillFrameSize;
+    auto stackAdjustOps = MicroOperands::regOpImm(conv_->stackPointer, MicroOpBits::B64, MicroOp::Subtract, spillFrameSize);
     instructions_->insertSyntheticBefore(*operands_, firstRef, MicroInstrOpcode::OpBinaryRegImm, stackAdjustOps);
 
     stackAdjustOps[2].microOp = MicroOp::Add;
@@ -5238,11 +5223,7 @@ namespace
             MicroInstrOperand* ops  = inst->ops(operands);
             if (use.copy)
             {
-                MicroInstrOperand leaOps[4] = {};
-                leaOps[0].reg               = ops[0].reg;
-                leaOps[1].reg               = stack;
-                leaOps[2].opBits            = MicroOpBits::B64;
-                leaOps[3].valueU64          = distance;
+                const auto leaOps = MicroOperands::regMem(ops[0].reg, stack, MicroOpBits::B64, distance);
                 storage.insertDerivedBefore(operands, use.ref, MicroInstrOpcode::LoadAddrRegMem, leaOps);
                 storage.erase(use.ref);
                 continue;

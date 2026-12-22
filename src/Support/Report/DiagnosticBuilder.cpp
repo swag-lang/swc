@@ -51,22 +51,6 @@ namespace
         }
     };
 
-    struct DiagnosticSpanColumnLess
-    {
-        const DiagnosticElement* element = nullptr;
-        const TaskContext*       ctx     = nullptr;
-
-        bool operator()(const DiagnosticSpan& lhs, const DiagnosticSpan& rhs) const
-        {
-            SWC_ASSERT(element != nullptr);
-            SWC_ASSERT(ctx != nullptr);
-
-            const SourceCodeRange leftRange  = element->codeRange(lhs, *ctx);
-            const SourceCodeRange rightRange = element->codeRange(rhs, *ctx);
-            return leftRange.column < rightRange.column;
-        }
-    };
-
     std::optional<DiagnosticSeverity> tagToSeverity(std::string_view s)
     {
         if (Utf8Helper::startsWith(s, "[note]"))

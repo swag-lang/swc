@@ -221,11 +221,6 @@ using MicroInstrRegOperandRefs = SmallVector<MicroInstrRegOperandRef, 4>;
 
 struct MicroInstr
 {
-    // Physical registers a direct call writes, one MicroPassHelpers::MicroPhysLiveness bit each.
-    // Every bit set stands for the convention's whole transient set, which is what a call writes
-    // unless its target's final code proved less (see SymbolFunction::resolveCallClobbers).
-    static constexpr uint64_t K_CALL_CLOBBERS_ALL = ~0ull;
-
     // The low 16 bits of the call operand describe vector argument widths.
     // A proved fixed System V prototype does not consume a vector count in AL.
     static constexpr uint32_t K_CALL_FIXED_SYSTEM_V_PROTOTYPE = 1u << 16;

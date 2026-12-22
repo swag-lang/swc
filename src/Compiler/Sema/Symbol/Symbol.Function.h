@@ -1,7 +1,6 @@
 ﻿#pragma once
 #include "Backend/JIT/JITMemory.h"
 #include "Backend/Micro/MachineCode.h"
-#include "Backend/Micro/MicroInstr.h"
 #include "Backend/Micro/MicroReg.h"
 #include "Compiler/Parser/Ast/AstNode.h"
 #include "Compiler/Sema/Core/AttributeList.h"
@@ -847,7 +846,7 @@ private:
     // functions a program imports are never generated, and a lowered one keeps its machine code.
     std::atomic<MicroBuilder*> microInstrBuilder_ = nullptr;
     MachineCode                loweredMicroCode_;
-    std::atomic<uint64_t>      callClobbers_ = MicroInstr::K_CALL_CLOBBERS_ALL;
+    std::atomic<uint64_t>      callClobbers_ = K_CALL_CLOBBERS_ALL;
 
     mutable std::shared_mutex            callDependenciesMutex_;
     mutable std::shared_mutex            closureAdapterMutex_;

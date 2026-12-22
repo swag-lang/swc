@@ -805,7 +805,7 @@ namespace PostRaPeephole
             return false;
         const auto*    ops    = call->ops(*ctx.operands);
         const uint32_t narrow = ops[2].valueU32 >> MicroInstr::K_CALL_SYSTEM_V_NARROW_INT_ARG_SHIFT;
-        if (!narrow || ops[3].valueU64 != MicroInstr::K_CALL_CLOBBERS_ALL)
+        if (!narrow || ops[3].valueU64 != K_CALL_CLOBBERS_ALL)
             return false;
         const auto args = CallConv::get(ops[0].callConv).intArgRegs;
         for (uint32_t lane = 0; lane < args.size(); ++lane)

@@ -147,12 +147,12 @@ namespace
     uint64_t callClobbersFromOperands(const MicroInstr& inst, const MicroInstrDef& opcodeInfo, const MicroInstrOperand* ops)
     {
         const uint32_t index = callClobbersOperandIndex(opcodeInfo);
-        return inst.numOperands > index ? ops[index].valueU64 : MicroInstr::K_CALL_CLOBBERS_ALL;
+        return inst.numOperands > index ? ops[index].valueU64 : K_CALL_CLOBBERS_ALL;
     }
 
     void addClobberedRegs(MicroInstrUseDef& useDef, const MicroRegSpan transientRegs, const uint64_t clobbers)
     {
-        if (clobbers == MicroInstr::K_CALL_CLOBBERS_ALL)
+        if (clobbers == K_CALL_CLOBBERS_ALL)
         {
             useDef.defs.append(transientRegs.data(), transientRegs.size());
             return;
@@ -237,7 +237,7 @@ void MicroInstr::collectUseDef(MicroInstrUseDef& useDef, const MicroOperandStora
         SWC_ASSERT(std::ranges::all_of(callConv.floatTransientRegs, &MicroReg::isFloat));
         const uint64_t clobbers = callClobbersFromOperands(*this, opcodeInfo, ops);
         // The full ABI clobber set contains both register banks.
-        if (clobbers == MicroInstr::K_CALL_CLOBBERS_ALL)
+        if (clobbers == K_CALL_CLOBBERS_ALL)
             useDef.defs.reserve(callConv.intTransientRegs.size() + callConv.floatTransientRegs.size());
         addClobberedRegs(useDef, callConv.intTransientRegs, clobbers);
         addClobberedRegs(useDef, callConv.floatTransientRegs, clobbers);

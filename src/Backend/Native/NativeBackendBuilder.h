@@ -46,7 +46,7 @@ struct NativeFunctionCacheEntry
 {
     Utf8     fingerprint;
     Utf8     symbolName;
-    uint64_t callClobbers = MicroInstr::K_CALL_CLOBBERS_ALL;
+    uint64_t callClobbers = K_CALL_CLOBBERS_ALL;
 };
 
 struct NativeFunctionCacheRecord

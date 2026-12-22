@@ -97,13 +97,13 @@ internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
         }
 
         catch FileTimeToSystemTime(ref findData.ftCreationTime, ref fileTime)
-        info.creationTime.setWallClock(Time.wallClockFields(fileTime))
+        info.creationTime = Time.dateTimeFromSystem(fileTime)
 
         catch FileTimeToSystemTime(ref findData.ftLastAccessTime, ref fileTime)
-        info.lastAccessTime.setWallClock(Time.wallClockFields(fileTime))
+        info.lastAccessTime = Time.dateTimeFromSystem(fileTime)
 
         catch FileTimeToSystemTime(ref findData.ftLastWriteTime, ref fileTime)
-        info.lastWriteTime.setWallClock(Time.wallClockFields(fileTime))
+        info.lastWriteTime = Time.dateTimeFromSystem(fileTime)
 
         result.add(#move info)
 

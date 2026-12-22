@@ -23,189 +23,50 @@ public
     // Returns whether `c` is a digit.
     //
     // Above U+00FF this means a Unicode decimal digit; below, it follows [[Core.Latin1.isDigit]].
-    func isDigit(c: rune)->bool
-    {
-        if isLatin1(c)
-        {
-            return Latin1.isDigit(cast(u8, c))
-        }
-
-        return isInTable(TableDigit, c)
-    }
+    func isDigit(c: rune)->bool => isLatin1(c) ? Latin1.isDigit(cast(u8, c)) : isInTable(TableDigit, c)
 
     // Returns whether `c` is a Unicode number: a digit, a letter number or another numeric character.
-    func isNumber(c: rune)->bool
-    {
-        if isLatin1(c)
-        {
-            return Latin1.isNumber(cast(u8, c))
-        }
-
-        return isInTable(TableNumber, c)
-    }
+    func isNumber(c: rune)->bool => isLatin1(c) ? Latin1.isNumber(cast(u8, c)) : isInTable(TableNumber, c)
 
     // Returns whether `c` is a control character, all of which are in Latin-1.
-    func isControl(c: rune)->bool
-    {
-        if isLatin1(c)
-        {
-            return Latin1.isControl(cast(u8, c))
-        }
-
-        return false
-    }
+    func isControl(c: rune)->bool => isLatin1(c) and Latin1.isControl(cast(u8, c))
 
     // Returns whether `c` is Unicode white space.
-    func isSpace(c: rune)->bool
-    {
-        if isLatin1(c)
-        {
-            return Latin1.isSpace(cast(u8, c))
-        }
-
-        return isInTable(TableWhiteSpace, c)
-    }
+    func isSpace(c: rune)->bool => isLatin1(c) ? Latin1.isSpace(cast(u8, c)) : isInTable(TableWhiteSpace, c)
 
     // Returns whether `c` is a Unicode letter.
-    func isLetter(c: rune)->bool
-    {
-        if isLatin1(c)
-        {
-            return Latin1.isLetter(cast(u8, c))
-        }
-
-        return isInTable(TableLetter, c)
-    }
+    func isLetter(c: rune)->bool => isLatin1(c) ? Latin1.isLetter(cast(u8, c)) : isInTable(TableLetter, c)
 
     // Returns whether `c` is a Unicode symbol.
-    func isSymbol(c: rune)->bool
-    {
-        if isLatin1(c)
-        {
-            return Latin1.isSymbol(cast #bit (u8, c))
-        }
-
-        return isInTable(TableSymbol, c)
-    }
+    func isSymbol(c: rune)->bool => isLatin1(c) ? Latin1.isSymbol(cast(u8, c)) : isInTable(TableSymbol, c)
 
     // Returns whether `c` is a Unicode mathematical symbol.
     func isSymbolMath(c: rune)->bool => isInTable(TableSymbolMath, c)
 
     // Returns whether `c` is a Unicode letter or a digit.
     func isLetterOrDigit(c: rune)->bool
-    {
-        if isLatin1(c)
-        {
-            return Latin1.isLetterOrDigit(cast(u8, c))
-        }
-
-        return isDigit(c) or isLetter(c)
-    }
+        => isLatin1(c) ? Latin1.isLetterOrDigit(cast(u8, c)) : isDigit(c) or isLetter(c)
 
     // Returns whether `c` is a Unicode title-case letter.
-    func isTitle(c: rune)->bool
-    {
-        if isLatin1(c)
-        {
-            return false
-        }
-
-        return isInTable(TableTitle, c)
-    }
+    func isTitle(c: rune)->bool => not isLatin1(c) and isInTable(TableTitle, c)
 
     // Returns whether `c` is a Unicode lower-case letter.
-    func isLower(c: rune)->bool
-    {
-        if isLatin1(c)
-        {
-            return Latin1.isLower(cast(u8, c))
-        }
-
-        return isInTable(TableLower, c)
-    }
+    func isLower(c: rune)->bool => isLatin1(c) ? Latin1.isLower(cast(u8, c)) : isInTable(TableLower, c)
 
     // Returns whether `c` is a Unicode upper-case letter.
-    func isUpper(c: rune)->bool
-    {
-        if isLatin1(c)
-        {
-            return Latin1.isUpper(cast(u8, c))
-        }
-
-        return isInTable(TableUpper, c)
-    }
+    func isUpper(c: rune)->bool => isLatin1(c) ? Latin1.isUpper(cast(u8, c)) : isInTable(TableUpper, c)
 
     // Returns whether `c` is a word character: a letter, a digit or '_'.
     func isWord(c: rune)->bool => isLetter(c) or isDigit(c) or c == '_'
 
     // Returns the Unicode simple lowercase mapping of one code point.
-    func toLower(c: rune)->rune
-    {
-        if isLatin1(c)
-        {
-            return cast(rune, Latin1.toLower(cast(u8, c)))
-        }
-
-        var res = caseChangeTo(WantedCase.LowerCase, c, TableSpecialCaseRanges)
-        if res.foundMapping
-        {
-            return res.mappedRune
-        }
-
-        res = caseChangeTo(WantedCase.LowerCase, c, TableCaseRanges)
-        if not res.foundMapping
-        {
-            return c
-        }
-
-        return res.mappedRune
-    }
+    func toLower(c: rune)->rune => isLatin1(c) ? cast(rune, Latin1.toLower(cast(u8, c))) : mapCase(.LowerCase, c)
 
     // Returns the Unicode simple uppercase mapping of one code point.
-    func toUpper(c: rune)->rune
-    {
-        if isAscii(c)
-        {
-            return cast(rune, Latin1.toUpper(cast(u8, c)))
-        }
-
-        var res = caseChangeTo(WantedCase.UpperCase, c, TableSpecialCaseRanges)
-        if res.foundMapping
-        {
-            return res.mappedRune
-        }
-
-        res = caseChangeTo(WantedCase.UpperCase, c, TableCaseRanges)
-        if not res.foundMapping
-        {
-            return c
-        }
-
-        return res.mappedRune
-    }
+    func toUpper(c: rune)->rune => isAscii(c) ? cast(rune, Latin1.toUpper(cast(u8, c))) : mapCase(.UpperCase, c)
 
     // Returns the Unicode simple titlecase mapping of one code point.
-    func toTitle(c: rune)->rune
-    {
-        if isAscii(c)
-        {
-            return cast(rune, Latin1.toUpper(cast(u8, c)))
-        }
-
-        var res = caseChangeTo(WantedCase.TitleCase, c, TableSpecialCaseRanges)
-        if res.foundMapping
-        {
-            return res.mappedRune
-        }
-
-        res = caseChangeTo(WantedCase.TitleCase, c, TableCaseRanges)
-        if not res.foundMapping
-        {
-            return c
-        }
-
-        return res.mappedRune
-    }
+    func toTitle(c: rune)->rune => isAscii(c) ? cast(rune, Latin1.toUpper(cast(u8, c))) : mapCase(.TitleCase, c)
 }
 
 // Decodes the UTF-8 bytes of `src` into `dest` and returns the number of runes written.
@@ -398,10 +259,21 @@ func isInTable(ranges: [..] const Range, r: rune)->bool
     return false
 }
 
+// Maps `c` to the requested case, giving the special cases precedence over the general ranges.
+private func mapCase(wCase: WantedCase, c: rune)->rune
+{
+    let special = caseChangeTo(wCase, c, TableSpecialCaseRanges)
+    if special.foundMapping
+    {
+        return special.mappedRune
+    }
+
+    let general = caseChangeTo(wCase, c, TableCaseRanges)
+    return general.foundMapping ? general.mappedRune : c
+}
+
 func caseChangeTo(wCase: WantedCase, r: rune, caseRange: [..] const CaseRange)->{ mappedRune: rune, foundMapping: bool }
 {
-    var result: #returntype
-
     // binary search over ranges
     var lo = 0_u64
     var hi = caseRange.count
@@ -418,14 +290,10 @@ func caseChangeTo(wCase: WantedCase, r: rune, caseRange: [..] const CaseRange)->
                 // odd offsets are lower. The low bit of WantedCase selects the pair member.
                 let pairOffset = (r - cr.lo) & ~1_u32
                 let caseOffset = cast(rune, wCase) & 1
-                result.mappedRune   = cr.lo + #wrap (pairOffset | caseOffset)
-                result.foundMapping = true
-                return result
+                return {cr.lo + #wrap (pairOffset | caseOffset), true}
             }
 
-            result.mappedRune   = r + #wrap cast #bit (rune, delta)
-            result.foundMapping = true
-            return result
+            return {r + #wrap cast #bit (rune, delta), true}
         }
 
         if r < cr.lo
@@ -438,7 +306,7 @@ func caseChangeTo(wCase: WantedCase, r: rune, caseRange: [..] const CaseRange)->
         }
     }
 
-    return result
+    return {r, false}
 }
 
 internal func appendCaseFold(result: *String, value: rune, turkic: bool)

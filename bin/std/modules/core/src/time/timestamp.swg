@@ -59,33 +59,17 @@ impl Timestamp
     mtd addMonths(months: s32)
     {
         Swag.assert(-120000 <= months and months <= 120000, "overflow")
-        var {year: calendarYear, month, day} = ticksToDate(.ticks)
-        var year = cast(s32, calendarYear)
+        let {year, month, day} = ticksToDate(.ticks)
 
-        // Shift a zero-based month index, accounting for years crossed in either direction.
-        let monthIndex = cast(s32, (month - 1)) + months
-        if monthIndex >= 0
-        {
-            month = cast(u16, (monthIndex % 12 + 1))
-            year  += monthIndex / 12
-        }
-        else
-        {
-            month = cast(u16, (12 + (monthIndex + 1) % 12))
-            year  += (monthIndex - 11) / 12
-        }
-
-        Swag.assert(1 <= year and year <= 9999, "overflow")
+        // Months are numbered from the start of year zero, which holds no valid date.
+        let shifted = cast(s32, year) * 12 + month - 1 + months
+        Swag.assert(shifted >= 12 and shifted < 10000 * 12, "overflow")
+        let newYear  = cast(u16, shifted / 12)
+        let newMonth = cast(u16, shifted % 12) + 1
 
         // Clamp the day to the destination month and preserve the time within the day.
-        calendarYear = cast(u16, year)
-        let lastDay = daysInMonth(calendarYear, month)
-        if day > lastDay
-        {
-            day = lastDay
-        }
-
-        .ticks = dateToTicks(calendarYear, month, day) + (.ticks % TicksPerDay)
+        let newDay = Swag.min(day, daysInMonth(newYear, newMonth))
+        .ticks = dateToTicks(newYear, newMonth, newDay) + .ticks % TicksPerDay
     }
 
     // Shifts the timestamp by whole 24-hour days.

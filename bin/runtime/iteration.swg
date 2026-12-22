@@ -1,6 +1,25 @@
 // Reverse iteration is represented by ordinary borrowed views. The compiler only knows
 // `opVisit`; these types keep traversal policy in user-visible, composable values.
 
+// Returns whether `type` is a native integer type, or an alias of one.
+#[Swag.NoDoc, Swag.ConstExpr]
+func __isIntegerType(type: typeinfo)->bool
+{
+    var rawType: *const Swag.TypeInfo = type
+    while rawType.kind == .Alias
+    {
+        rawType = (assume cast(*const Swag.TypeInfoAlias, rawType)).rawType
+    }
+
+    if rawType.kind != .Native
+    {
+        return false
+    }
+
+    let native = assume cast(*const Swag.TypeInfoNative, rawType)
+    return native.nativeKind >= .S8 and native.nativeKind <= .U64
+}
+
 #[Swag.Opaque]
 struct ReversedCount!{T}
 {
@@ -25,22 +44,7 @@ impl ReversedCount
 // Returns a zero-allocation view that visits the indices of `count` in descending order.
 #[Swag.Inline]
 func reversed!{T}(count: T)->ReversedCount!{T}
-    where
-    {
-        var rawType: *const Swag.TypeInfo = #typeof(#type T)
-        while rawType.kind == .Alias
-        {
-            rawType = (assume cast(*const Swag.TypeInfoAlias, rawType)).rawType
-        }
-
-        if rawType.kind != .Native
-        {
-            return false
-        }
-
-        let native = assume cast(*const Swag.TypeInfoNative, rawType)
-        return native.nativeKind >= .S8 and native.nativeKind <= .U64
-    }
+    where __isIntegerType(T)
 {
     return {count: count}
 }
@@ -56,22 +60,7 @@ struct IterationRange!{T}
 // Returns a zero-allocation half-open interval `[lower, upper)` with integer bounds.
 #[Swag.Inline]
 func range!{T}(lower, upper: T)->IterationRange!{T}
-    where
-    {
-        var rawType: *const Swag.TypeInfo = #typeof(#type T)
-        while rawType.kind == .Alias
-        {
-            rawType = (assume cast(*const Swag.TypeInfoAlias, rawType)).rawType
-        }
-
-        if rawType.kind != .Native
-        {
-            return false
-        }
-
-        let native = assume cast(*const Swag.TypeInfoNative, rawType)
-        return native.nativeKind >= .S8 and native.nativeKind <= .U64
-    }
+    where __isIntegerType(T)
 {
     return {lower: lower, upper: upper}
 }
@@ -79,22 +68,7 @@ func range!{T}(lower, upper: T)->IterationRange!{T}
 // Returns a zero-allocation closed interval `[lower, upper]` with integer bounds.
 #[Swag.Inline]
 func rangeTo!{T}(lower, upper: T)->IterationRange!{T}
-    where
-    {
-        var rawType: *const Swag.TypeInfo = #typeof(#type T)
-        while rawType.kind == .Alias
-        {
-            rawType = (assume cast(*const Swag.TypeInfoAlias, rawType)).rawType
-        }
-
-        if rawType.kind != .Native
-        {
-            return false
-        }
-
-        let native = assume cast(*const Swag.TypeInfoNative, rawType)
-        return native.nativeKind >= .S8 and native.nativeKind <= .U64
-    }
+    where __isIntegerType(T)
 {
     return {lower: lower, upper: upper, inclusive: true}
 }
@@ -135,8 +109,9 @@ impl IterationRange
 // Returns the same integer interval with descending traversal.
 #[Swag.Inline]
 func reversed!{T}(value: IterationRange!{T})->ReversedRange!{T}
-    =>
-{lower: value.lower, upper: value.upper, inclusive: value.inclusive}
+{
+    return {lower: value.lower, upper: value.upper, inclusive: value.inclusive}
+}
 
 impl ReversedRange
 {
@@ -179,11 +154,11 @@ impl ReversedSlice
     #[Swag.Macro]
     mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
     {
-        var scan = (.values).buffer + (.values).count
-        for offset in (.values).count
+        var scan = .values.buffer + .values.count
+        for offset in .values.count
         {
             scan -= 1
-            let index = (.values).count - offset - 1
+            let index = .values.count - offset - 1
             #static if ptr
             {
                 #inject(stmt, item = cast(*T, scan), index = index)
@@ -212,11 +187,11 @@ impl ConstReversedSlice
     mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
         where not ptr
     {
-        var scan = (.values).buffer + (.values).count
-        for offset in (.values).count
+        var scan = .values.buffer + .values.count
+        for offset in .values.count
         {
             scan -= 1
-            let index = (.values).count - offset - 1
+            let index = .values.count - offset - 1
             #static if #typeof(#type T).kind == .Struct
             {
                 #inject(stmt, item = cast(*const T, scan), index = index)
@@ -260,18 +235,21 @@ impl Pairs
     mtd const opVisit!{ptr: bool}(stmt: #code(left, right, index: u64))
         where not ptr
     {
-        let count = (.values).count
+        let count = .values.count
         if count < 2
         {
             return
         }
 
-        let data = (.values).buffer
+        let data = .values.buffer
         for index in count - 1
         {
             #static if #typeof(#type T).kind == .Struct
             {
-                #inject(stmt, left = cast(*const T, (data + index)), right = cast(*const T, (data + index + 1)), index = index)
+                #inject(stmt,
+                        left = cast(*const T, (data + index)),
+                        right = cast(*const T, (data + index + 1)),
+                        index = index)
             }
             else
             {
@@ -301,7 +279,7 @@ impl ReversedCString
     mtd const opVisit!{ptr: bool}(stmt: #code(item: u8, index: u64))
         where not ptr
     {
-        let count = (.value).count
+        let count = .value.count
         for offset in count
         {
             let index = count - offset - 1
@@ -311,6 +289,4 @@ impl ReversedCString
 }
 
 // Returns an immutable zero-allocation view over a null-terminated byte string.
-func reversed(value: const cstring)->ReversedCString
-    =>
-{value: value}
+func reversed(value: const cstring)->ReversedCString => {value: value}

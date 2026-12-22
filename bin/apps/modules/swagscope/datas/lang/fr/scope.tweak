@@ -622,6 +622,25 @@ help_TableFirstRecord  Traiter la première ligne comme un enregistrement plutô
 help_TableColumnFrequencies  Compter la fréquence de chaque valeur d’une colonne.
 help_TableCopyRows  Copier les lignes sélectionnées dans le presse-papiers.
 help_TableCopyRowsNames  Copier les lignes sélectionnées avec les noms de colonnes dans le presse-papiers.
+help_TableGoToSourceRow  Aller à une ligne par son numéro dans le fichier, quel que soit l’ordre affiché.
+help_TableGoToColumn  Amener une colonne du tableau à l’écran.
+help_TableThenByColumn  Départager par une autre colonne les lignes que le tri laisse égales.
+help_TableRemoveSort  Retirer une colonne du tri.
+help_TableClearSort  Afficher les lignes dans l’ordre du fichier.
+help_TableFilterColumn  Garder les lignes dont la cellule d’une colonne répond à une condition.
+help_TableRemoveFilter  Retirer un filtre du tableau.
+help_TableClearFilters  Retirer tous les filtres et afficher toutes les lignes.
+help_TableColumns  Choisir les colonnes affichées du tableau.
+help_TableColumnOptions  Trier, filtrer, déplacer, figer ou masquer une colonne.
+help_TableShowColumn  Afficher ou masquer une colonne du tableau.
+help_TableShowAllColumns  Afficher de nouveau les colonnes masquées.
+help_TableMoveColumn  Déplacer une colonne à l’écran.
+help_TableFreezeColumns  Garder les premières colonnes en place pendant que les autres défilent.
+help_TableColumnWidth  Régler la largeur d’une colonne, ou l’ajuster à son contenu.
+help_TableResetColumns  Rendre à chaque colonne sa place et sa largeur.
+help_TableRowNumbers  Numéroter chaque ligne comme dans le fichier.
+help_TableExportRows  Écrire les lignes et colonnes affichées dans un fichier CSV, TSV ou JSON Lines.
+help_TableStopExport  Arrêter l’export en cours et laisser sa destination telle quelle.
 help_MarkdownConfigure  Choisir la largeur, le thème et le zoom de la page de lecture.
 help_MarkdownZoomMenu  Ouvrir le menu des niveaux de zoom.
 help_MarkdownBack  Revenir à l’endroit précédent du document.

@@ -2,5 +2,5 @@
 
 #test
 {
-    Swag.require(SoftGpu.ContractVersion == 1)
+    Swag.require(SoftGpu.ContractVersion == 3)
 }

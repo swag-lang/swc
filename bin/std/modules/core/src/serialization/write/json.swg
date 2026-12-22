@@ -40,15 +40,7 @@ impl Json
     mtd isTextual()->bool => true
 
     // Returns the identity written for a type value: the canonical runtime crc.
-    mtd typeCrcOf(type: maybe typeinfo)->u32
-    {
-        if not type
-        {
-            return 0
-        }
-
-        return type.crc
-    }
+    mtd typeCrcOf(type: maybe typeinfo)->u32 => type ? type.crc : 0
 
     internal mtd writeIndent()
     {
@@ -165,7 +157,7 @@ impl Json
     // Does nothing: a JSON document needs no root mark.
     mtd beginRoot() {}
 
-    // Does nothing: a JSON document needs no root mark.
+    // Reports the invalid UTF-8 met while writing.
     mtd endRoot() fail
     {
         if .invalidUtf8
@@ -176,13 +168,14 @@ impl Json
 
     private mtd writeLiteralSequence!{NT}(data: [*] const NT, count: u64, separator: [..] const u8)
     {
-        if separator.count
+        // The compact form keeps the cheaper one-byte separator.
+        if separator.count == 1
         {
-            appendPrimitiveSequence(.output, data, count, separator)
+            appendPrimitiveSequence(.output, data, count, ','_u8)
         }
         else
         {
-            appendPrimitiveSequence(.output, data, count, ','_u8)
+            appendPrimitiveSequence(.output, data, count, separator)
         }
     }
 
@@ -192,14 +185,7 @@ impl Json
         {
             if index
             {
-                if separator.count
-                {
-                    .output.addBytes(separator, contiguous: false)
-                }
-                else
-                {
-                    .output.addNative(','_u8)
-                }
+                .output.addBytes(separator, contiguous: false)
             }
 
             .writeNative(data[index])
@@ -247,10 +233,10 @@ impl Json
         return true
     }
 
-    // Begins a JSON array.
-    mtd beginSequence(type: maybe typeinfo, data: maybe *const void, count: u64)->bool
+    // Opens a JSON array or object.
+    private mtd openContainer(opening: string)
     {
-        .output.addBytes("[")
+        .output.addBytes(opening)
         .lastSeekValue  = .output.position()
         .containerDepth += 1
         if .options.saveBlanks
@@ -259,33 +245,46 @@ impl Json
             .indent += 1
             .writeIndent()
         }
+    }
 
+    // Closes a JSON array or object, dropping the separator after its last value.
+    private mtd closeContainer(closing: string)
+    {
+        .output.truncate(.lastSeekValue)
+        if .options.saveBlanks
+        {
+            .output.addBytes("\n")
+            .indent -= 1
+            .writeIndent()
+        }
+
+        .containerDepth -= 1
+        .output.addBytes(closing)
+        .lastSeekValue = .output.position()
+    }
+
+    // Begins a JSON array and writes its values at once when they are native.
+    mtd beginSequence(type: maybe typeinfo, data: maybe *const void, count: u64)->bool
+    {
+        .openContainer("[")
         if not data
         {
             return false
         }
 
-        var handled: bool
-        if .options.saveBlanks
+        const MaxBatchedIndent = 128
+        let columns = .options.saveBlanks ? cast(u64, .indent) * .options.indentLevel : 0
+        if columns > MaxBatchedIndent
         {
-            const MaxBatchedIndent = 128
-            let columns = cast(u64, .indent) * .options.indentLevel
-            if columns > MaxBatchedIndent
-            {
-                return false
-            }
-
-            var separator: [MaxBatchedIndent + 2] u8
-            separator[0] = ','
-            separator[1] = '\n'
-            Memory.set(cast([*] u8, ref separator[0]) + 2, ' ', columns)
-            handled = .tryWritePrimitiveSequence(type, data, count, separator[until columns + 2])
-        }
-        else
-        {
-            handled = .tryWritePrimitiveSequence(type, data, count, cast([..] const u8, ""))
+            return false
         }
 
+        var separator: [MaxBatchedIndent + 2] u8
+        separator[0] = ','
+        separator[1] = '\n'
+        Memory.set(cast([*] u8, ref separator[0]) + 2, ' ', columns)
+        let width   = .options.saveBlanks ? columns + 2 : 1
+        let handled = .tryWritePrimitiveSequence(type, data, count, separator[until width])
         if handled and count
         {
             .lastSeekValue = .output.position()
@@ -297,47 +296,19 @@ impl Json
     // Ends a JSON array.
     mtd endSequence()
     {
-        .output.truncate(.lastSeekValue)
-        if .options.saveBlanks
-        {
-            .output.addBytes("\n")
-            .indent -= 1
-            .writeIndent()
-        }
-
-        .containerDepth -= 1
-        .output.addBytes("]")
-        .lastSeekValue = .output.position()
+        .closeContainer("]")
     }
 
     // Begins a JSON object section.
     mtd beginSection(_: SectionKind)
     {
-        .output.addBytes("{")
-        .lastSeekValue  = .output.position()
-        .containerDepth += 1
-        if .options.saveBlanks
-        {
-            .output.addBytes("\n")
-            .indent += 1
-            .writeIndent()
-        }
+        .openContainer("{")
     }
 
     // Ends a JSON object section.
     mtd endSection()
     {
-        .output.truncate(.lastSeekValue)
-        if .options.saveBlanks
-        {
-            .output.addBytes("\n")
-            .indent -= 1
-            .writeIndent()
-        }
-
-        .containerDepth -= 1
-        .output.addBytes("}")
-        .lastSeekValue = .output.position()
+        .closeContainer("}")
     }
 
     // Opens a struct as a JSON object and returns false, so the encoder writes its fields.

@@ -641,7 +641,7 @@ public impl Painter
     // region the rule defines rather than the one the directions suggest.
     //
     // ```swag
-    // painter.fillPath(&glyph, brush, .NonZero)
+    // painter.fillPath(ref glyph, brush, .NonZero)
     // ```
     mtd fillPath(pathList: *LinePathList, brush: Brush, rule: PathFillRule)
     {
@@ -871,7 +871,7 @@ public impl Painter
 //
 // ```swag
 // var preparer: FillPreparer
-// for shape in page
+// for ref shape in page
 // {
 //     preparer.prepare(shape, scale, .NonZero)
 // }

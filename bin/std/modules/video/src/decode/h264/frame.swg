@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Frames with a single field, interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns reference-picture storage, cropping, planar export, and display conversion.
 //
 #global namespace H264
@@ -48,6 +48,8 @@ struct Frame
     cb:           Array!{u8}       // Padded blue-difference plane.
     cr:           Array!{u8}       // Padded red-difference plane.
     lumaTarget:   maybe [*] u8     // Borrowed from one of the three owned planes.
+    cbTarget:     maybe [*] u8     // First padded byte of the blue-difference samples.
+    crTarget:     maybe [*] u8     // First padded byte of the red-difference samples.
     strideLuma:   u64
     strideChroma: u64
     mbWidth:      s32
@@ -60,7 +62,26 @@ struct Frame
     chromaShift:  s32
     chromaShiftY: s32
 
-    poc:                 s32     // Picture order count of the frame.
+    // The rows prediction can read, vertical padding included: from `firstRow` until the end row
+    // of each plane. A field has none of that padding, which replicates the rows of the frame.
+    firstRow:     s32
+    lumaEndRow:   s32
+    chromaEndRow: s32
+
+    // The two fields of a frame an interlaced stream coded, as pictures of half the height over
+    // the same samples. Each one refers back to its frame, which owns everything they share.
+    fields:        [2] maybe *Frame
+    owner:         maybe *Frame
+    structure:     u8             // The fields this picture covers: one, two, or both of them for a frame.
+    codedAsFields: bool           // The fields, rather than the frame, hold the exported motion.
+    mbField:       Array!{u8}     // Whether each macroblock of the frame was coded as part of a field.
+    serial:        s32            // Decode-order number of an interlaced frame, which names it as a reference; negative in a progressive stream.
+    fieldPoc:      [2] s32        // Picture order count of each field.
+    shortFields:   u8             // The fields marked as short-term references.
+    longFields:    u8             // The fields marked as long-term references.
+    longPicNum:    s32            // Recomputed for every field slice, like `picNum`.
+
+    poc:                 s32     // Picture order count of the picture.
     frameNum:            u32
     isShortTerm:         bool
     isLongTerm:          bool
@@ -82,7 +103,7 @@ struct Frame
     // the L0 motion when the block had one, its L1 motion otherwise.
     colMv:    Array!{s16}     // Two components per block.
     colRef:   Array!{s8}      // Reference index, or -1 for an intra or unpredicted block.
-    colPoc:   Array!{s32}     // Picture order count of the referenced frame.
+    colPoc:   Array!{s32}     // What names the referenced picture, as `RefPic.key` does.
     colShort: Array!{u8}      // Whether the referenced frame was short-term.
 
     // A single partition exports its motion once. An intra macroblock has no reference.
@@ -93,8 +114,21 @@ struct Frame
     colMbShort: Array!{u8}
 }
 
+// The values of `Frame.structure`.
+const StructureTop    = 1_u8
+const StructureBottom = 2_u8
+const StructureFrame  = 3_u8
+
 impl Frame
 {
+    mtd opDrop()
+    {
+        for field in .fields where field != null
+        {
+            Memory.delete(field)
+        }
+    }
+
     // Allocates or reuses a picture of macroblocks with the specified chroma layout.
     mtd prepare(mbWidth, mbHeight, chromaShift: s32, chromaShiftY = -1_s32, monochrome = false)
     {
@@ -124,23 +158,15 @@ impl Frame
 
         .monochrome = monochrome
 
-        .lumaTarget = .luma.storage()
-
-        let blocks = cast(u64, mbWidth) * cast(u64, mbHeight) * 16
-        if .colRef.count != blocks
-        {
-            .colMv.resize(blocks * 2)
-            .colRef.resize(blocks)
-            .colPoc.resize(blocks)
-            .colShort.resize(blocks)
-
-            let macroblocks = cast(u64, mbWidth) * cast(u64, mbHeight)
-            .colKind.resize(macroblocks)
-            .colMbMv.resize(macroblocks * 2)
-            .colMbRef.resize(macroblocks)
-            .colMbPoc.resize(macroblocks)
-            .colMbShort.resize(macroblocks)
-        }
+        .lumaTarget   = .luma.storage()
+        .cbTarget     = .cb.storage()
+        .crTarget     = .cr.storage()
+        .firstRow     = -FramePadding
+        .lumaEndRow   = mbHeight * 16 + FramePadding
+        .chromaEndRow = mbHeight * (16 >> .chromaShiftY) + FramePadding
+        .structure    = StructureFrame
+        .serial       = -1
+        .prepareMotionExport()
 
         .isShortTerm = false
         .isLongTerm  = false
@@ -149,6 +175,66 @@ impl Frame
         Atomic.exchange(ref .progressRows, 0)
         Swag.assert(Atomic.get(ref .reconstructionHolds) == 0)
         Swag.assert(.progressWaiters == 0)
+    }
+
+    // Lays the two fields of an interlaced frame over the samples [[prepare]] just allocated.
+    mtd prepareFields()
+    {
+        .shortFields   = 0
+        .longFields    = 0
+        .codedAsFields = false
+        .mbField.resize(cast(u64, .mbWidth) * cast(u64, .mbHeight))
+        for parity in 2_u64
+        {
+            if not .fields[parity]
+            {
+                .fields[parity] = Memory.new!{Frame}()
+            }
+
+            // Row `y` of a field is row `2 * y + parity` of the frame. The accessors skip the
+            // vertical padding in rows of the picture they address, which are twice as long here,
+            // so the plane of a field starts that much earlier.
+            let field = unwrap .fields[parity]
+            let lead  = cast(u64, FramePadding) - parity
+            field.owner        = me
+            field.structure    = parity == 0 ? StructureTop : StructureBottom
+            field.mbWidth      = .mbWidth
+            field.mbHeight     = .mbHeight / 2
+            field.chromaShift  = .chromaShift
+            field.chromaShiftY = .chromaShiftY
+            field.monochrome   = .monochrome
+            field.strideLuma   = .strideLuma * 2
+            field.strideChroma = .strideChroma * 2
+            field.lumaTarget   = unwrap .lumaTarget - lead * .strideLuma
+            field.cbTarget     = unwrap .cbTarget - lead * .strideChroma
+            field.crTarget     = .monochrome ? field.cbTarget : unwrap .crTarget - lead * .strideChroma
+            field.firstRow     = 0
+            field.lumaEndRow   = field.mbHeight * 16
+            field.chromaEndRow = field.mbHeight * (16 >> .chromaShiftY)
+            field.prepareMotionExport()
+        }
+    }
+
+    // Returns the frame that owns the samples and the progress of this picture.
+    mtd frame()->*Frame => .owner orelse me
+
+    // Sizes the motion this picture exports to direct prediction.
+    private mtd prepareMotionExport()
+    {
+        let macroblocks = cast(u64, .mbWidth) * cast(u64, .mbHeight)
+        let blocks      = macroblocks * 16
+        if .colRef.count != blocks
+        {
+            .colMv.resize(blocks * 2)
+            .colRef.resize(blocks)
+            .colPoc.resize(blocks)
+            .colShort.resize(blocks)
+            .colKind.resize(macroblocks)
+            .colMbMv.resize(macroblocks * 2)
+            .colMbRef.resize(macroblocks)
+            .colMbPoc.resize(macroblocks)
+            .colMbShort.resize(macroblocks)
+        }
     }
 
     // Applies the colour range and matrix signalled by the sequence set.
@@ -241,7 +327,7 @@ impl Frame
     #[Swag.Inline]
     mtd pixChroma(plane: u32, x, y: s32)->[*] u8
     {
-        let base: [*] u8 = plane == 0 ? .cb.storage() : .cr.storage()
+        let base: [*] u8 = plane == 0 ? unwrap .cbTarget : unwrap .crTarget
         return base + cast(u64, (y + FramePadding)) * .strideChroma + cast(u64, (x + FramePadding))
     }
 
@@ -376,6 +462,22 @@ impl Frame
 
         extendPlane(.cb.storage(), .strideChroma, .mbWidth * chromaMbWidth, .mbHeight * chromaMbHeight)
         extendPlane(.cr.storage(), .strideChroma, .mbWidth * chromaMbWidth, .mbHeight * chromaMbHeight)
+    }
+
+    // Replicates the left and right edges of a field, for the field that follows it in the same
+    // frame. The vertical padding belongs to the frame, which writes it once it is complete.
+    mtd extendFieldSides()
+    {
+        extendPlaneRows(unwrap .lumaTarget, .strideLuma, .mbWidth * 16, 0, .mbHeight * 16)
+        if .monochrome
+        {
+            return
+        }
+
+        let chromaWidth  = .mbWidth * (16 >> .chromaShift)
+        let chromaHeight = .mbHeight * (16 >> .chromaShiftY)
+        extendPlaneRows(unwrap .cbTarget, .strideChroma, chromaWidth, 0, chromaHeight)
+        extendPlaneRows(unwrap .crTarget, .strideChroma, chromaWidth, 0, chromaHeight)
     }
 
     // Replicates the left and right edges of one macroblock row, and the top padding with it

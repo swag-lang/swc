@@ -44,10 +44,7 @@ internal const DaysToMonth365 = [0_u16, 31, 59, 90, 120, 151, 181, 212, 243, 273
 
 internal const DaysToMonth366 = [0_u16, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335, 366]
 
-internal const MaxMilliseconds = Swag.U64.Max / TicksPerMillisecond
-
 internal const DaysTo1601:  u64 = (DaysPer400Years * 4)            // Number of days from 1/1/0001 to 12/31/1600
-internal const DaysTo1899:  u64 = ((DaysPer400Years * 4) + (DaysPer100Years * 3)) - 367     // Number of days from 1/1/0001 to 12/30/1899
 internal const DaysTo1970:  u64 = (DaysPer400Years * 4) + (DaysPer100Years * 3) + (DaysPer4Years * 17) + DaysPerYear     // Number of days from 1/1/0001 to 12/31/1969
 internal const DaysTo10000: u64 = (DaysPer400Years * 25) - 366     // Number of days from 1/1/0001 to 12/31/9999
 internal const MaxTicks:    u64 = (DaysTo10000 * TicksPerDay) - 1
@@ -78,16 +75,11 @@ alias Ticks = u64
 // Returns the ticks from midnight to the given time of day.
 func timeToTicks(hour, minute, second, millisecond: u16)->Ticks
 {
-    Swag.assert(0 <= hour and hour < 24)
-    Swag.assert(0 <= minute and minute < 60)
-    Swag.assert(0 <= second and second < 60)
-    Swag.assert(0 <= millisecond and millisecond < 1000)
+    Swag.assert(hour < 24 and minute < 60 and second < 60 and millisecond < 1000)
 
     // The asserted ranges keep the total below one day, so the arithmetic cannot overflow.
-    var totalMilli = (hour * 3600_u32 + minute * 60_u32 + second) * 1000_u64
-    totalMilli += millisecond
-    Swag.assert(totalMilli <= MaxMilliseconds)
-    return totalMilli * TicksPerMillisecond
+    let seconds = hour * 3600_u32 + minute * 60_u32 + second
+    return (seconds * MillisecondsPerSecond + millisecond) * TicksPerMillisecond
 }
 
 // Returns the time of day of `ticks`.
@@ -127,23 +119,14 @@ func ticksToDate(ticks: Ticks)->{ year: u16, month: u16, day: u16 }
     let complete400YearCycles = remainingDays / DaysPer400Years
     remainingDays -= complete400YearCycles * DaysPer400Years
 
-    var complete100YearCycles = remainingDays / DaysPer100Years
-    if complete100YearCycles == 4
-    {
-        complete100YearCycles = 3
-    }
-
+    // The last cycle of each kind is one day longer, so its last day would start a further one.
+    let complete100YearCycles = Swag.min(remainingDays / DaysPer100Years, 3)
     remainingDays -= complete100YearCycles * DaysPer100Years
 
     let complete4YearCycles = remainingDays / DaysPer4Years
     remainingDays -= complete4YearCycles * DaysPer4Years
 
-    var yearsWithin4YearCycle = remainingDays / DaysPerYear
-    if yearsWithin4YearCycle == 4
-    {
-        yearsWithin4YearCycle = 3
-    }
-
+    let yearsWithin4YearCycle = Swag.min(remainingDays / DaysPerYear, 3)
     remainingDays -= yearsWithin4YearCycle * DaysPerYear
 
     // These cycle counts are relative to year 1, so the leap-year calculation differs from isLeapYear.
@@ -173,10 +156,6 @@ func isLeapYear(year: u16)->bool => year % 4 == 0 and (year % 100 != 0 or year %
 func daysInMonth(year, month: u16)->u16
 {
     Swag.assert(1 <= month and month <= 12)
-    if isLeapYear(year)
-    {
-        return cast(u16, (DaysToMonth366[month] - DaysToMonth366[month - 1]))
-    }
-
-    return cast(u16, (DaysToMonth365[month] - DaysToMonth365[month - 1]))
+    let monthStartDays = isLeapYear(year) ? DaysToMonth366.buffer : DaysToMonth365.buffer
+    return monthStartDays[month] - monthStartDays[month - 1]
 }

@@ -34,12 +34,6 @@ impl PolygonCutter
             return
         }
 
-        if corners.count == 3
-        {
-            .addTriangle(0, 1, 2)
-            return
-        }
-
         if not .project(corners)
         {
             return

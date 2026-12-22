@@ -62,7 +62,7 @@ internal func paletteValue(colors: [*] const s32, index: s32, size, component, d
     return cast(s32, (shade * range) >> 2)
 }
 
-internal func restorePalettePlane(output: [..] s32, indices, colors: [*] const s32, palette: ModularTransform, width, height, component, depth: u32, weights: *const Weights) fail
+internal func restorePalettePlane(output: [..] s32, indices, colors: [*] const s32, palette: *const ModularStep, width, height, component, depth: u32, weights: *const Weights) fail
 {
     let mode     = palette.predictor
     let weighted = mode == 6

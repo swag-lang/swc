@@ -614,6 +614,15 @@ impl Curve
         return Vector2{x: x, y: y}
     }
 
+    // Adds `root` to `roots` when it lies within [0, 1], where it names a point of the curve.
+    private func addUnitRoot(roots: *Array!{f32}, root: f32)
+    {
+        if root >= 0 and root <= 1
+        {
+            roots.add(root)
+        }
+    }
+
     // Returns the real roots of `a * t² + b * t + c` that lie within [0, 1].
     //
     // A near-zero `a` reduces the equation to a linear one.
@@ -638,11 +647,7 @@ impl Curve
             // Linear case: bx + c = 0
             if scaledB != 0
             {
-                let root = -scaledC / scaledB
-                if root >= 0.0 and root <= 1.0
-                {
-                    roots.add(root)
-                }
+                addUnitRoot(ref roots, -scaledC / scaledB)
             }
         }
         else
@@ -667,15 +672,8 @@ impl Curve
                     root2 = scaledC / q
                 }
 
-                if root1 >= 0.0 and root1 <= 1.0
-                {
-                    roots.add(root1)
-                }
-
-                if root2 >= 0.0 and root2 <= 1.0
-                {
-                    roots.add(root2)
-                }
+                addUnitRoot(ref roots, root1)
+                addUnitRoot(ref roots, root2)
             }
         }
 
@@ -696,8 +694,8 @@ impl Curve
 
         // Find extrema by solving derivative = 0
         // For cubic Bézier B(t) = (1-t)³P₀ + 3(1-t)²tP₁ + 3(1-t)t²P₂ + t³P₃
-        // Derivative B!{t} = 3[(1-t)²(P₁-P₀) + 2(1-t)t(P₂-P₁) + t²(P₃-P₂)]
-        // Which simplifies to: B!{t} = at² + bt + c where:
+        // Derivative B'(t) = 3[(1-t)²(P₁-P₀) + 2(1-t)t(P₂-P₁) + t²(P₃-P₂)]
+        // Which simplifies to: B'(t) = at² + bt + c where:
 
         // For X component:
         let ax = 3.0 * (end.x - 3.0 * ctrl1.x + 3.0 * ctrl0.x - start.x)
@@ -741,8 +739,8 @@ impl Curve
 
         // Find extrema by solving derivative = 0
         // For quadratic Bézier B(t) = (1-t)²P₀ + 2(1-t)tP₁ + t²P₂
-        // Derivative B!{t} = 2[(1-t)(P₁-P₀) + t(P₂-P₁)]
-        // Which simplifies to: B!{t} = 2[P₀ - 2P₁ + P₂]t + 2[P₁ - P₀]
+        // Derivative B'(t) = 2[(1-t)(P₁-P₀) + t(P₂-P₁)]
+        // Which simplifies to: B'(t) = 2[P₀ - 2P₁ + P₂]t + 2[P₁ - P₀]
         // Setting to zero: at + b = 0, where a = 2(P₀ - 2P₁ + P₂), b = 2(P₁ - P₀)
 
         // For X component:

@@ -1473,10 +1473,14 @@ namespace
                 nodePtr->addFlag(AstIdentifierFlagsE::PreResolvedSymbol);
         }
 
+        // A node stores either a symbol or a type. Recording the type of a pinned name would drop
+        // its symbol, and the destination scope may not see the callee's name: 'Color.count' then
+        // failed once inlined outside the namespace of 'Color'.
+        const bool pinnedSymbol        = preserveSyntheticSymbol && pinResolvedSymbol;
         const bool carryResolvedTypeId = storedView &&
                                          storedView->typeRef.isValid() &&
                                          !storedView->cstRef.isValid() &&
-                                         (node.hasFlag(AstIdentifierFlagsE::GenericTypeBinding) || (storedView->sym && storedView->sym->isType()));
+                                         (node.hasFlag(AstIdentifierFlagsE::GenericTypeBinding) || (!pinnedSymbol && storedView->sym && storedView->sym->isType()));
 
         const bool carryInline = storedView &&
                                  ((!storedView->hasSymbol && (storedView->typeRef.isValid() || storedView->cstRef.isValid())) ||

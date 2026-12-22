@@ -114,6 +114,25 @@ func commandHelp(id: string)->string
     case "scope.table.columnFrequencies":           return appStrings().help_TableColumnFrequencies
     case "scope.table.copyRows":                    return appStrings().help_TableCopyRows
     case "scope.table.copyRowsNames":               return appStrings().help_TableCopyRowsNames
+    case "scope.table.goToSourceRow":               return appStrings().help_TableGoToSourceRow
+    case "scope.table.goToColumn":                  return appStrings().help_TableGoToColumn
+    case "scope.table.thenByColumn":                return appStrings().help_TableThenByColumn
+    case "scope.table.removeSort":                  return appStrings().help_TableRemoveSort
+    case "scope.table.clearSort":                   return appStrings().help_TableClearSort
+    case "scope.table.filterColumn":                return appStrings().help_TableFilterColumn
+    case "scope.table.removeFilter":                return appStrings().help_TableRemoveFilter
+    case "scope.table.clearFilters":                return appStrings().help_TableClearFilters
+    case "scope.table.columns":                     return appStrings().help_TableColumns
+    case "scope.table.columnOptions":               return appStrings().help_TableColumnOptions
+    case "scope.table.showColumn":                  return appStrings().help_TableShowColumn
+    case "scope.table.showAllColumns":              return appStrings().help_TableShowAllColumns
+    case "scope.table.moveColumn":                  return appStrings().help_TableMoveColumn
+    case "scope.table.freezeColumns":               return appStrings().help_TableFreezeColumns
+    case "scope.table.columnWidth":                 return appStrings().help_TableColumnWidth
+    case "scope.table.resetColumns":                return appStrings().help_TableResetColumns
+    case "scope.table.rowNumbers":                  return appStrings().help_TableRowNumbers
+    case "scope.table.exportRows":                  return appStrings().help_TableExportRows
+    case "scope.table.stopExport":                  return appStrings().help_TableStopExport
     case "scope.markdown.configure":                return appStrings().help_MarkdownConfigure
     case "scope.markdown.zoomMenu":                 return appStrings().help_MarkdownZoomMenu
     case "scope.markdown.back":                     return appStrings().help_MarkdownBack

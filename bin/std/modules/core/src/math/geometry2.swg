@@ -55,22 +55,9 @@ func triangleContainsPoint(point, a, b, c: Vector2)->bool
                offset.dot(direction) <= span
     }
 
-    let ax  = c.x - b.x
-    let ay  = c.y - b.y
-    let bx  = a.x - c.x
-    let by  = a.y - c.y
-    let cx  = b.x - a.x
-    let cy  = b.y - a.y
-    let apx = point.x - a.x
-    let apy = point.y - a.y
-    let bpx = point.x - b.x
-    let bpy = point.y - b.y
-    let cpx = point.x - c.x
-    let cpy = point.y - c.y
-
-    let aCrossBp = ax * bpy - ay * bpx
-    let cCrossAp = cx * apy - cy * apx
-    let bCrossCp = bx * cpy - by * cpx
+    let aCrossBp = (c - b).cross(point - b)
+    let bCrossCp = (a - c).cross(point - c)
+    let cCrossAp = (b - a).cross(point - a)
 
     return ((aCrossBp >= 0) and (bCrossCp >= 0) and (cCrossAp >= 0)) or
            ((aCrossBp <= 0) and (bCrossCp <= 0) and (cCrossAp <= 0))
@@ -168,181 +155,48 @@ func closestPointsBetweenSegments(firstStart, firstEnd: Vector2, secondStart, se
         return result
     }
 
-    // s and t range from zero to one along the first and second segments.
-    var s, t: f32
-    if det > 0
+    // `s` and `t` range from zero to one along the first and second segments. Solve for `s` first,
+    // and keep `t` as a fraction so its bounds are tested before dividing.
+    var s: f32
+    var tNumerator   = e
+    var tDenominator = c
+    let sNumerator   = b * e - c * d
+    if det > 0 and sNumerator > 0
     {
-        let bte = b * e
-        let ctd = c * d
-        if bte <= ctd
+        if sNumerator < det
         {
-            s = 0
-            if e <= 0
-            {
-                t = 0
-                let nd = -d
-                if nd >= a
-                {
-                    s = 1
-                }
-                else if nd > 0
-                {
-                    s = nd / a
-                }
-            }
-            else if e < c
-            {
-                t = e / c
-            }
-            else
-            {
-                t = 1
-                let bmd = b - d
-                if bmd >= a
-                {
-                    s = 1
-                }
-                else if bmd > 0
-                {
-                    s = bmd / a
-                }
-            }
+            s = sNumerator / det
+            tNumerator   = a * e - b * d
+            tDenominator = det
         }
         else
         {
-            s = bte - ctd
-            if s >= det
-            {
-                s = 1
-                let bpe = b + e
-                if bpe <= 0
-                {
-                    t = 0
-                    let nd = -d
-                    if nd <= 0
-                    {
-                        s = 0
-                    }
-                    else if nd < a
-                    {
-                        s = nd / a
-                    }
-                }
-                else if bpe < c
-                {
-                    t = bpe / c
-                }
-                else
-                {
-                    t = 1
-                    let bmd = b - d
-                    if bmd <= 0
-                    {
-                        s = 0
-                    }
-                    else if bmd < a
-                    {
-                        s = bmd / a
-                    }
-                }
-            }
-            else
-            {
-                let ate = a * e
-                let btd = b * d
-                if ate <= btd
-                {
-                    t = 0
-                    let nd = -d
-                    if nd <= 0
-                    {
-                        s = 0
-                    }
-                    else if nd >= a
-                    {
-                        s = 1
-                    }
-                    else
-                    {
-                        s = nd / a
-                    }
-                }
-                else
-                {
-                    t = ate - btd
-                    if t >= det
-                    {
-                        t = 1
-                        let bmd = b - d
-                        if bmd <= 0
-                        {
-                            s = 0
-                        }
-                        else if bmd >= a
-                        {
-                            s = 1
-                        }
-                        else
-                        {
-                            s = bmd / a
-                        }
-                    }
-                    else
-                    {
-                        s /= det
-                        t /= det
-                    }
-                }
-            }
-        }
-    }
-    else
-    {
-        if e <= 0
-        {
-            t = 0
-            let nd = -d
-            if nd <= 0
-            {
-                s = 0
-            }
-            else if nd >= a
-            {
-                s = 1
-            }
-            else
-            {
-                s = nd / a
-            }
-        }
-        else if e >= c
-        {
-            t = 1
-            let bmd = b - d
-            if bmd <= 0
-            {
-                s = 0
-            }
-            else if bmd >= a
-            {
-                s = 1
-            }
-            else
-            {
-                s = bmd / a
-            }
-        }
-        else
-        {
-            s = 0
-            t = e / c
+            s = 1
+            tNumerator = b + e
         }
     }
 
-    result.first  = firstStart + s * p1p0
-    result.second = secondStart + t * q1q0
-    let diff = result.first - result.second
-    result.distance = diff.length()
+    // Once `t` stops at an end of the second segment, the closest `s` is the clamped projection of
+    // that end onto the first one.
+    var t: f32
+    if tNumerator <= 0
+    {
+        t = 0
+        s = Math.clamp(-d / a, 0_f32, 1_f32)
+    }
+    else if tNumerator >= tDenominator
+    {
+        t = 1
+        s = Math.clamp((b - d) / a, 0_f32, 1_f32)
+    }
+    else
+    {
+        t = tNumerator / tDenominator
+    }
+
+    result.first    = firstStart + s * p1p0
+    result.second   = secondStart + t * q1q0
+    result.distance = (result.first - result.second).length()
     return result
 }
 
@@ -387,8 +241,7 @@ func intersectLines(start0, end0, start1, end1: Vector2, epsilon: f32 = ConstF32
     }
 
     result.intersects = true
-    result.point.x    = start0.x + firstFactor * (end0.x - start0.x)
-    result.point.y    = start0.y + firstFactor * (end0.y - start0.y)
+    result.point      = start0 + firstFactor * (end0 - start0)
     return result
 }
 
@@ -449,22 +302,8 @@ func intersectSegments(start0, end0, start1, end1: Vector2, epsilon: f32 = Const
             b1 = end1.y
         }
 
-        if a1 < a0
-        {
-            let tmp = a0
-            a0 = a1
-            a1 = tmp
-        }
-
-        if b1 < b0
-        {
-            let tmp = b0
-            b0 = b1
-            b1 = tmp
-        }
-
-        let overlapStart = Math.max(a0, b0)
-        let overlapEnd   = Math.min(a1, b1)
+        let overlapStart = Math.max(Math.min(a0, a1), Math.min(b0, b1))
+        let overlapEnd   = Math.min(Math.max(a0, a1), Math.max(b0, b1))
         if overlapStart > overlapEnd + epsilon
         {
             return result
@@ -494,8 +333,7 @@ func intersectSegments(start0, end0, start1, end1: Vector2, epsilon: f32 = Const
     }
 
     result.intersects = true
-    result.point.x    = start0.x + firstFactor * (end0.x - start0.x)
-    result.point.y    = start0.y + firstFactor * (end0.y - start0.y)
+    result.point      = start0 + firstFactor * (end0 - start0)
     return result
 }
 

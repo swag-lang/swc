@@ -21,6 +21,14 @@ enum ValueKind
     Opaque        // A value kind this reader does not interpret.
 }
 
+// What is known of the kinds of the items of an array.
+internal enum ItemKindState: u8
+{
+    Empty     // No item yet.
+    Same      // Every item has the recorded kind.
+    Mixed     // Items of several kinds.
+}
+
 internal struct ValueMapEntry
 {
     key:   Value
@@ -81,6 +89,17 @@ internal union ValuePayload(ValueKind)
     opaque: ValueOpaquePayload
 }
 
+// Returns the index of field `id`, or `U64.Max` when it is absent.
+private func fieldIndex(fields: [..] const ValueField, id: u32)->u64
+{
+    for ref field, index in fields where field.id == id
+    {
+        return index
+    }
+
+    return Swag.U64.Max
+}
+
 // Owns one typed value that can be nested in arrays, maps, records, or extensions.
 //
 // Factories establish the value kind and its payload. Collection methods copy their values,
@@ -95,7 +114,7 @@ struct Value
         payload:             ValuePayload = .Null
         legacyArrayEncoding: bool
         arrayItemKind:       ValueKind
-        arrayKindState:      u8
+        arrayKindState:      ItemKindState
     }
 }
 
@@ -103,22 +122,20 @@ public impl Value
 {
     private mtd recordArrayItemKind(kind: ValueKind)
     {
-        const HomogeneousKind = 1_u8
-        const MismatchedKinds = 0xFF_u8
-        if not .arrayKindState
+        if .arrayKindState == .Empty
         {
             .arrayItemKind  = kind
-            .arrayKindState = HomogeneousKind
+            .arrayKindState = .Same
         }
-        else if .arrayKindState != HomogeneousKind or .arrayItemKind != kind
+        else if .arrayItemKind != kind
         {
-            .arrayKindState = MismatchedKinds
+            .arrayKindState = .Mixed
         }
     }
 
     private mtd recomputeArrayKindState()
     {
-        .arrayKindState = 0
+        .arrayKindState = .Empty
         if not (.payload is .Array)
         {
             return
@@ -471,7 +488,7 @@ public impl Value
 
         .payload.items.reserve(capacity)
         .arrayItemKind       = itemKind
-        .arrayKindState      = 1
+        .arrayKindState      = .Same
         .legacyArrayEncoding = false
     }
 
@@ -579,14 +596,8 @@ public impl Value
     internal mtd appendDecodedArrayItem(value: #move Value)
     {
         Swag.assert(.payload is .Array)
+        .recordArrayItemKind(value.valueKind())
         .payload.items.emplaceAddress()[0] = #nodrop #move value
-    }
-
-    internal mtd setDecodedArrayItemKind(kind: ValueKind, state: u8)
-    {
-        Swag.assert(.payload is .Array)
-        .arrayItemKind  = kind
-        .arrayKindState = state
     }
 
     // Replaces an array item with an owned copy of `value`.
@@ -641,7 +652,6 @@ public impl Value
         }
 
         .payload.entries.add({key: key, value: value})
-        .legacyArrayEncoding = false
     }
 
     internal mtd addEntryMove(key, value: #move Value) fail
@@ -652,7 +662,6 @@ public impl Value
         }
 
         .payload.entries.add(ValueMapEntry{key: #move key, value: #move value})
-        .legacyArrayEncoding = false
     }
 
     // Replaces a map entry with owned copies of `key` and `value`.
@@ -664,7 +673,6 @@ public impl Value
         }
 
         .payload.entries[index] = {key: key, value: value}
-        .legacyArrayEncoding    = false
     }
 
     // Removes a map entry and returns owned copies of its key and value.
@@ -679,7 +687,6 @@ public impl Value
 
         let item = .payload.entries[index]
         .payload.entries.removeAtOrdered(index)
-        .legacyArrayEncoding = false
         return {key: item.key, value: item.value}
     }
 
@@ -717,8 +724,8 @@ public impl Value
         return {id: item.id, value: item.value}
     }
 
-    // Adds a field with a stable, nonzero 32-bit ID to this record.
-    mtd addField(id: u32, value: Value) fail
+    // Returns the fields of a record that can take a new field `id`.
+    private mtd fieldsForNew(id: u32)->*Array!{ValueField} fail
     {
         if not (.payload is .Record)
         {
@@ -735,29 +742,20 @@ public impl Value
             fail SerializationError{"serialization record already contains this field ID"}
         }
 
-        .payload.record.fields.add({id: id, value: value})
-        .legacyArrayEncoding = false
+        return ref .payload.record.fields
+    }
+
+    // Adds a field with a stable, nonzero 32-bit ID to this record.
+    mtd addField(id: u32, value: Value) fail
+    {
+        let fields = try .fieldsForNew(id)
+        fields.add({id: id, value: value})
     }
 
     internal mtd addFieldMove(id: u32, value: #move Value) fail
     {
-        if not (.payload is .Record)
-        {
-            fail SerializationError{"serialization value is not a record"}
-        }
-
-        if not id
-        {
-            fail SerializationError{"serialization record field ID cannot be zero"}
-        }
-
-        if .hasField(id)
-        {
-            fail SerializationError{"serialization record already contains this field ID"}
-        }
-
-        .payload.record.fields.add(ValueField{id: id, value: #move value})
-        .legacyArrayEncoding = false
+        let fields = try .fieldsForNew(id)
+        fields.add(ValueField{id: id, value: #move value})
     }
 
     // Appends a canonically ordered field without rescanning the record. Decoders use this
@@ -775,7 +773,6 @@ public impl Value
         }
 
         .payload.record.fields.add(ValueField{id: id, value: #move value})
-        .legacyArrayEncoding = false
     }
 
     // Replaces a record field with an owned copy of `value`, or adds it when absent.
@@ -791,18 +788,15 @@ public impl Value
             fail SerializationError{"serialization record field ID cannot be zero"}
         }
 
-        for ref field in .payload.record.fields
+        let index = fieldIndex(.payload.record.fields.toSlice(), id)
+        if index == Swag.U64.Max
         {
-            if field.id == id
-            {
-                field.value = value
-                .legacyArrayEncoding = false
-                return
-            }
+            .payload.record.fields.add({id: id, value: value})
         }
-
-        .payload.record.fields.add({id: id, value: value})
-        .legacyArrayEncoding = false
+        else
+        {
+            .payload.record.fields[index].value = value
+        }
     }
 
     // Removes field `id` and reports whether a field was present.
@@ -813,37 +807,18 @@ public impl Value
             fail SerializationError{"serialization value is not a record"}
         }
 
-        for index in .payload.record.fields.count
-        {
-            if .payload.record.fields[index].id == id
-            {
-                .payload.record.fields.removeAtOrdered(index)
-                .legacyArrayEncoding = false
-                return true
-            }
-        }
-
-        return false
-    }
-
-    // Returns whether this record contains field `id`.
-    mtd const hasField(id: u32)->bool
-    {
-        if not (.payload is .Record)
+        let index = fieldIndex(.payload.record.fields.toSlice(), id)
+        if index == Swag.U64.Max
         {
             return false
         }
 
-        for ref field in .payload.record.fields
-        {
-            if field.id == id
-            {
-                return true
-            }
-        }
-
-        return false
+        .payload.record.fields.removeAtOrdered(index)
+        return true
     }
+
+    // Returns whether this record contains field `id`.
+    mtd const hasField(id: u32)->bool => .findField(id) != null
 
     // Returns a borrowed pointer to record field `id`, or null when it is absent.
     //
@@ -855,15 +830,8 @@ public impl Value
             return null
         }
 
-        for ref field in .payload.record.fields
-        {
-            if field.id == id
-            {
-                return ref field.value
-            }
-        }
-
-        return null
+        let index = fieldIndex(.payload.record.fields.toSlice(), id)
+        return index == Swag.U64.Max ? null : ref .payload.record.fields[index].value
     }
 
     // Records an unchanged array's legacy kind-9 encoding.
@@ -875,7 +843,7 @@ public impl Value
     // Returns the common item kind, or null's kind for empty or mixed arrays.
     internal mtd const packedArrayItemKind()->ValueKind
     {
-        return .arrayKindState == 1 ? .arrayItemKind : .Null
+        return .arrayKindState == .Same ? .arrayItemKind : .Null
     }
 
     // Marks a freshly decoded array that used the legacy kind-9 encoding.

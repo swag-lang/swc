@@ -38,7 +38,9 @@ func webmTrackPrefix(kind: u8, codec: string, enabled: bool)->Array!{u8}
     let audio = webmTrackPrefix(2, "A_OPUS", true)
     Swag.require(not Reader.tryDetectFormat(audio.toSlice()))
     let vp9 = webmTrackPrefix(1, "V_VP9", true)
-    Swag.require(not Reader.tryDetectFormat(vp9.toSlice()))
+    Swag.require(Reader.tryDetectFormat(vp9.toSlice(), ref format) and format.matches("clip.webm"))
+    let unknown = webmTrackPrefix(1, "V_TST", true)
+    Swag.require(not Reader.tryDetectFormat(unknown.toSlice()))
     let disabled = webmTrackPrefix(1, "V_VP8", false)
     Swag.require(not Reader.tryDetectFormat(disabled.toSlice()))
 
@@ -225,9 +227,9 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
         Swag.require(worst <= 4)
     }
 
-    const Variants   = [{lacing: "xiph", reference: "xiph-ebml"},
-                        {lacing: "fixed", reference: "fixed"},
-                        {lacing: "ebml", reference: "xiph-ebml"}]
+    const Variants = [{lacing: "xiph", reference: "xiph-ebml"},
+                      {lacing: "fixed", reference: "fixed"},
+                      {lacing: "ebml", reference: "xiph-ebml"}]
     const Width      = 96_u64
     const Height     = 64_u64
     const ChromaW    = Width / 2
@@ -888,7 +890,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 // Unsupported pictures leave the container's Opus tracks readable at their original indices.
 #test
 {
-    for fileName, index in ["vp9-opus-audio-fallback.webm", "vp9-opus-late-tracks.webm"]
+    for fileName, index in ["unsupported-opus-audio-fallback.webm", "unsupported-opus-late-tracks.webm"]
     {
         let path     = videoFixturePath(fileName)
         let bytes    = expect File.readAllBytes(path)
@@ -898,7 +900,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 
         var reader = expect Reader.open(path)
         Swag.require(reader.width() == 0 and reader.height() == 0 and reader.frameCount() == 0)
-        Swag.require(reader.streamInfo().unavailablePictureCodec == "V_VP9")
+        Swag.require(reader.streamInfo().unavailablePictureCodec == "V_TST")
         Swag.require(reader.audioTrackCount() == 2)
         for language, track in ["eng", "fra"]
         {
@@ -923,6 +925,6 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 
         var error: Swag.Error
         discard catch Reader.open(path, pictureOnly: true) into error
-        Swag.require(error.value() is UnsupportedFormatError and Utf8.contains(Errors.message(error.value()), "V_VP9"))
+        Swag.require(error.value() is UnsupportedFormatError and Utf8.contains(Errors.message(error.value()), "V_TST"))
     }
 }

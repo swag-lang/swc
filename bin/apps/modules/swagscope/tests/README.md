@@ -14,6 +14,11 @@ contains a chain, reused scoped IDs, bound slices and missing endpoints. The nat
 and flow IDs to connect three synthetic events, with one direct link that bypasses the middle
 event. Both fixtures are authored for this repository.
 
+`ts/mpeg2-clip.ts` is an MPEG transport stream of FFmpeg 6.1.1's synthetic `testsrc2` picture, made with
+`-f lavfi -i testsrc2=s=64x48:r=25:d=0.4 -c:v mpeg2video -g 5 -bf 0 -q:v 12 -bitexact -threads 1 -f mpegts`,
+SHA-256 `6c35282d421e5afe67ac6b3f7862409075e9140c5147eff4965e67978105135b`. `ts/area.ts` is TypeScript,
+written for this repository.
+
 `sfs/media-demo.sfs/` is a browsable Swag File Store fixture. Open the directory in Swag Scope's
 Explorer. Its `catalog.sfs` indexes 16 media and document items and five virtual folders, including
 an empty folder and a folder nested under Videos. The readme item references `basin.png` and
@@ -29,7 +34,7 @@ the source files' licences.
 | Videos | `mp4/synthetic-field.mp4`, `mp4/ffmpeg-h264-baseline.mp4` |
 | Videos/Containers | `mkv/ffmpeg-h264-two-aac.mkv`, `avi/sample.avi` |
 | Audio containers | `m4a/sine-aac.m4a`, `mka/sine-aac.mka`, `mka/sine-flac.mka` |
-| 3D meshes | `stl/tetrahedron.stl`, `ply/tetrahedron.ply` |
+| 3D meshes | `stl/tetrahedron.stl`, `ply/tetrahedron.ply`, `usda/tetrahedron.usda`, `usdz/tetrahedron.usdz` |
 | Documents | `txt/field-notes.txt`, `csv/sample.csv`, `json/document.json`, `srt/sample.srt`, `txt/comprehensive.txt` |
 | Store root | `md/sample.md` |
 
@@ -262,16 +267,20 @@ audio-only MP4, produced by FFmpeg with bit-exact flags and no metadata. It is c
 repository's licence. `mka/sine-aac.mka` and `mka/sine-flac.mka` are the same sine in Matroska files
 without a picture track, encoded as AAC-LC at 64 kb/s and as FLAC.
 
-`webm/vp9-opus-late-tracks.webm` is a byte-identical copy of the synthetic fixture in
+`webm/unsupported-opus-late-tracks.webm` is a byte-identical copy of the synthetic fixture in
 [`bin/std/modules/video/tests/README.md`](../../../../std/modules/video/tests/README.md).
-Its playable Opus tracks and unsupported VP9 picture test the sound fallback when the Tracks
-element starts beyond the initial probe. SHA-256:
-`cf2f0c5b9e9e610274fce41aa95af13061e6fd7588d4c7ec826237c20e41e37a`.
+Its playable Opus tracks and picture track of an unregistered codec test the sound fallback when
+the Tracks element starts beyond the initial probe. SHA-256:
+`0cc735a0ae6b89ab584dd57c41021431c89808ac4569e21d41ba322491fca883`.
 
 `stl/tetrahedron.stl` and `ply/tetrahedron.ply` are the same generated four-triangle tetrahedron as
 binary STL and ASCII PLY with vertex colors, written by a short Python script and covered by this
 repository's licence. SHA-256: `7e5d8d5f74a722f1da434e3f7d5af75b01297e00cad2bac7f3c5b9737f4d6733`
 (STL) and `c01ee874f222b2544629aed1d56c606d19b827fd65f621d9cc68780cda856fd9` (PLY).
+`usda/tetrahedron.usda` and `usdz/tetrahedron.usdz` hold the same tetrahedron, written by OpenUSD
+26.11 from a short Python script: a `Mesh` prim with vertex colors, and its package. SHA-256:
+`6d0f80217458fb800f0c595cefdf1929fe5c336bf4b630c70bd5ca8510e862ce` (USDA) and
+`5c0c6130cf43b3f537dcb3f657cb8a846f4d29c5876c19b4f0c7a226e41db6e7` (USDZ).
 
 `mp4/synthetic-field.mp4` is a generated six-second 320×180 H.264 clip at 25 fps. FFmpeg's
 `lavfi` color source and animated drawboxes create three moving field markers, with synthetic

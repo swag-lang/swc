@@ -220,7 +220,9 @@ func __hostDebugSection(base: *void, size: *u64)->maybe [*] u8
 func __hostDecodeDebugSection(section: [*] u8, sectionSize: u64, decodedSize: *u64)->maybe [*] u8
 {
     deref decodedSize = 0
-    if sectionSize < 16 or sectionSize > 0xFFFF_FFFF or Swag.__dbgU32(section, 0) != 0x4244_5753
+    if sectionSize < Swag.SwagDebugHeaderSize or
+       sectionSize > Swag.U32.Max or
+       Swag.__dbgU32(section, 0) != Swag.SwagDebugMagic
     {
         return null
     }

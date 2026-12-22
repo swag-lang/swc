@@ -1,7 +1,7 @@
 /*
-Video reads and writes timed sequences of [[Pixel.Image]] frames. File-backed AVI, ISO-BMFF, and
-Matroska readers also expose streamed sound tracks through [[Audio.SoundFile]], and Matroska readers
-expose timed text through [[Video.Subtitle.Track]]. Standalone subtitle documents use the same track
+Video reads and writes timed sequences of [[Pixel.Image]] frames. File-backed AVI, ISO-BMFF,
+Matroska, and MPEG program and transport stream readers also expose streamed sound tracks through
+[[Audio.SoundFile]], and Matroska readers expose timed text through [[Video.Subtitle.Track]]. Standalone subtitle documents use the same track
 and cue model.
 
 Reading and writing are streamed: [[Video.Reader]] opens a stream by reading its
@@ -61,7 +61,8 @@ The built-in formats cover these streams.
   costs. The container index locates Motion JPEG and uncompressed frames directly.
   MPEG-4 Part 2 seeks to a preceding sync picture and reconstructs prediction dependencies
   through the requested frame.
-- ISO-BMFF (`.mp4`, `.m4v`, and `.mov`) reads Motion JPEG, H.264, and H.265 pictures, writes
+- ISO-BMFF (`.mp4`, `.m4v`, and `.mov`) reads Motion JPEG, MPEG-1, MPEG-2,
+  H.264, H.265, and VP9 pictures, writes
   Motion JPEG, and exposes AAC-LC, AC-3, and MPEG Layer III audio from classic sample tables.
   Motion JPEG output can write a pixel aspect ratio. [[Video.Mp4.FragmentedWriter]] separately
   writes already encoded H.264 packets as bounded fragments, optionally interleaved with up to four
@@ -107,11 +108,16 @@ The built-in formats cover these streams.
   fixed packet size or file size.
   [[Video.FramePacer]] assigns monotonic capture timestamps to exact constant-rate video slots
   and reports skipped frames without retaining pictures.
-- Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-4 Part 2, RealVideo 4, and
+- Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-1, MPEG-2,
+  MPEG-4 Part 2, RealVideo 4, VP9, and
   unscaled VP8 pictures of versions 0 through 3 with stable coded dimensions and 8-bit 4:2:0
   samples. A Matroska file with sound and no picture track (`.mka`) opens with its sound tracks
   and no pictures. VP8 supports undisplayed key and prediction pictures. VP8 seeks rebuild prediction
-  from the preceding key picture, including the undisplayed references on the way. The reader
+  from the preceding key picture, including the undisplayed references on the way. VP9 is read the
+  same way here and from the classic sample tables of ISO-BMFF: Profile 0 pictures, 8-bit 4:2:0,
+  whose displayed size is the size their track declares. Packets and superframes may hold
+  undisplayed pictures or show a stored picture again; only displayed pictures are counted. A
+  picture that names no color matrix takes the one its container declares. The reader
   exposes every AAC-LC, AC-3,
   independent E-AC-3, DTS Core, FLAC, MPEG Layer III, Vorbis, and Opus audio track with up to eight
   channels that its decoder supports. A picture
@@ -135,11 +141,37 @@ The built-in formats cover these streams.
   background, and work may be interrupted through
   [[Video.Reader.requestCancel]]. Media payloads stay in the file.
 
+- MPEG program streams (`.mpg`, `.mpeg`, `.vob`, and `.m2p`) read the first MPEG-1 or MPEG-2 video
+  stream and expose its AC-3, DTS Core, MPEG Layer III, and ADTS AAC-LC sound tracks. Bare video
+  streams (`.m2v`, `.m1v`, and `.mpv`) read the same way, and both forms are recognized from their
+  content. Opening reads the file once and keeps a compact index; the media stays in the file.
+  Pictures keep the times the program states, and otherwise follow from the frame rate and the
+  repeated fields, so film stored in a broadcast rate plays at its own. Programs joined end to end
+  continue on one timeline. MPEG Layer I and II sound and the linear PCM of DVD video have no
+  decoder and are left out of the track list.
+
+- MPEG-1 and MPEG-2 video decodes 8-bit 4:2:0 and 4:2:2 pictures, progressive or interlaced, coded
+  as frames or as pairs of fields. Both fields of an interlaced picture share one frame, on
+  alternate lines. A picture that is damaged, incomplete, or whose reference is missing fails
+  instead of being concealed, and so does a change of the picture dimensions.
+
+- MPEG transport streams (`.ts`, `.m2ts`, `.mts`, and `.m2t`) read one program with H.264, H.265,
+  MPEG-1, or MPEG-2 pictures and expose its ADTS AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer III sound tracks.
+  Packets of 188, 192, and 204 bytes are recognized from their content.
+  [[Video.Reader.programCount]] and [[Video.Reader.program]] list the programs, and
+  [[Video.Reader.open]] takes the number of the one to read. Opening reads the file once and keeps
+  a compact index of pictures and sound packets; the media stays in the file. Random access
+  starts at IDR, BLA, and CRA pictures and at H.264 recovery points. The 33-bit clock may wrap,
+  and a stream that restarts its clock, such as joined recordings, continues on one timeline.
+  Pictures damaged by lost packets are left out up to the next random access picture, and lost
+  sound becomes silence, so what remains keeps its time. A program that is scrambled or changes
+  its sequence parameters fails to open.
+
 - Raw Motion JPEG (`.mjpeg` and `.mjpg`) reads consecutive, self-contained JPEG pictures of
   constant dimensions. Each picture is a seek point. The reader indexes the picture boundaries
   at open and assumes 25 frames per second because the stream carries no timestamps.
 
-- H.264 Annex B (`.h264` and `.264`) indexes progressive pictures in a file or memory
+- H.264 Annex B (`.h264` and `.264`) indexes frames and field pairs in a file or memory
   stream. Opening scans start codes and slice headers. Seek and planar decode use the
   AVC picture order and preceding IDR. The stream begins at an IDR and uses a stable SPS.
   Memory management control operation 5 (MMCO 5) can restart picture order in any of the three POC types.
@@ -241,12 +273,16 @@ images and compatible external streams with square palette blocks and zero
 transform coefficients. It supports fixed or adaptive entropy models and retains
 full-range samples. Ten- and twelve-bit luma are normalized to Gray16.
 
-H.264 readers support progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
+H.264 readers support 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive
 supports transform bypass at luma QP zero for monochrome and jointly coded colour.
 Separately coded colour planes are supported for CAVLC IDR pictures with one complete slice per plane.
 Planar output preserves the decoded chroma layout. Monochrome output provides neutral 4:2:0
 chroma planes and retains the source luma range.
+
+Interlaced H.264 streams give whole frames that interleave the lines of their two fields, without
+deinterlacing. Field pairs and macroblock-adaptive frames are both supported. A frame with one field
+is refused, and so is a container sample that holds one field of a pair.
 
 [[Video.Subtitle.Track.loadOwned]] decodes SubRip (`.srt`), WebVTT (`.vtt`), ASS/SSA (`.ass` and
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252

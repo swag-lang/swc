@@ -650,20 +650,42 @@ impl Index
         }
     }
 
-    private mtd hydrateVolumeNames(staged: *const Index, stamp: JournalStamp)->bool
+    internal mtd hydrateVolumeNames(staged: *const Index, stamp: JournalStamp)->bool
     {
         let count = staged.entries.count
+        // Every child follows its parent. Build directory paths once before the
+        // parallel observations so each file needs only one path join.
+        var folderPaths: HashTable!{u32, String}
+        discard folderPaths.add(0, staged.name(0))
+        for ref entry, id in staged.entries where id != 0 and entry.attributes.has(.Directory)
+        {
+            if Swag.isCancelled()
+            {
+                return false
+            }
+            if let parent = folderPaths.tryFind(entry.parent)
+            {
+                let path = Path.combine(parent.value, staged.name(cast(u32, id)))
+                discard folderPaths.add(cast(u32, id), path)
+            }
+        }
+
         var observations: Array!{VolumeObservation}
         observations.resize(count)
         let index = staged
-        parallel for |index, ref observations| id in count
+        let paths = cast(*const HashTable!{u32, String}, ref folderPaths)
+        parallel for |index, paths, ref observations| id in count
         {
             if Swag.isCancelled()
             {
                 continue
             }
             let observation = ref observations[id]
-            let path = index.path(cast(u32, id))
+            let path = index.volumeEntryPath(paths, cast(u32, id))
+            if path.isEmpty()
+            {
+                continue
+            }
             catch
             {
                 let attributes = index.entries[id].attributes
@@ -743,18 +765,19 @@ impl Index
             remap[id] = next
             if added.attributes.has(.Directory) and not added.attributes.has(.ReparsePoint)
             {
-                directories.add(String.toLower(staged.path(cast(u32, id)).toString()), next)
+                let folder = unwrap paths.tryFind(cast(u32, id))
+                directories.add(folder.value.toLower(), next)
             }
         }
 
-        let absolute = staged.path(0)
+        let absolute = staged.name(0)
         for ref observation, id in observations where not observation.links.isEmpty()
         {
             if remap[id] == NoParent
             {
                 continue
             }
-            let original = staged.path(cast(u32, id))
+            let original = staged.volumeEntryPath(paths, cast(u32, id))
             var foundOriginal: bool
             for ref relative in observation.links
             {
@@ -798,6 +821,17 @@ impl Index
         compact.errors = failed.count
         deref me = #move compact
         return true
+    }
+
+    private mtd const volumeEntryPath(folders: *const HashTable!{u32, String}, id: u32)->String
+    {
+        let entry = ref .entries[id]
+        let directory = entry.attributes.has(.Directory)
+        if let folder = folders.tryFind(directory ? id : entry.parent)
+        {
+            return directory ? folder.value : Path.combine(folder.value, .name(id))
+        }
+        return {}
     }
 
     // Checks the volume journal against the cursor captured before scanning.

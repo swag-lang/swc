@@ -227,7 +227,7 @@ impl Worker
     {
         const EntriesPerTurn = 512_u64
         let untilTime = Time.monotonicMicroseconds() + 40_000
-        let budget = .restoreUntil ? 16_384_u64 : EntriesPerTurn
+        let budget = .restoreUntil or .index.usesVolumeMetadata() ? 16_384_u64 : EntriesPerTurn
         for budget
         {
             if Swag.isCancelled() or Time.monotonicMicroseconds() >= untilTime

@@ -159,6 +159,16 @@ using Swag
     Swag.require(parallelIndex.search(".txt", ref results) == 2)
     Swag.require(parallelIndex.includesAllocations() and parallelIndex.entry(results[0]).allocationKnown)
 
+    #static if WINDOWS
+    {
+        var metadata: FileIndex.Index
+        Swag.require(metadata.hydrateVolumeNames(ref parallelIndex, {}))
+        Swag.require(metadata.usesVolumeMetadata() and metadata.count() == 4 and metadata.failures() == 0)
+        Swag.require(metadata.search("example", ref results) == 1)
+        Swag.require(Path.equals(metadata.path(results[0]), Path.combine(sub, "Example.txt")))
+        Swag.require(metadata.entry(results[0]).size == 3 and metadata.entry(results[0]).allocationKnown)
+    }
+
     let snapshot = Path.combine(root, "index.snapshot")
     expect index.save(snapshot)
     var restored: FileIndex.Index

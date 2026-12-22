@@ -146,13 +146,15 @@ func assertInformationParity(name: string)
     completeInformation(ref host, window)
     window.infoSheet.selectPage(0)
     Swag.require(not window.onlineMovies and not Utf8.contains(window.infoSheet.text(), "A cached film synopsis"))
-    window.closeInformation()
+    window.toggleInformation()
     Swag.require(not window.infoSheet.isLocallyVisible())
 }
 
-// The panel keeps the same height across content, pages, languages and palettes, centred in its viewport.
+// The panel keeps the same bounds across content, pages, languages and palettes, docked or floating.
 #test
 {
+    Swag.require(Sound.acquireEngine(.NoSound))
+    defer Sound.releaseEngine()
     for language in [ReferenceLanguage, "fr"]
     {
         var host: Testing.HeadlessHost
@@ -164,44 +166,113 @@ func assertInformationParity(name: string)
         window.onlineMovies = false
         window.openFile(Path.combine(testSourceRoot(#curlocation), "fixtures", "mp4/glint-aac-mjpeg.mp4"), remember: false)
         completeQueuedViewerFile(ref host, window)
+
+        // The first picture is decoded away from the shared workers, and the film opens with it.
+        for 4_096 where window.currentFile.isEmpty()
+        {
+            Threading.Thread.sleep(1_ms)
+            host.pump()
+            host.fireTimers()
+        }
+
+        Swag.require(not window.currentFile.isEmpty())
         window.concealViewerBar()
         window.toggleInformation()
+        host.pump()
+        window.applyLayout()
         window.layoutFloatingParts()
         let sheet  = window.infoSheet
-        let bounds = sheet.position
+        let bounds = sheet.surfaceRect()
         let area   = window.documentArea()
         let inset  = window.themeMetrics().floating_Inset
-        let top    = Math.max(area.y, window.stripInset())
-        Swag.require(bounds.y == top + inset and bounds.bottom() + inset <= window.viewerBar.position.y)
+        Swag.require(sheet.docked and bounds.y == window.documentPanel.surfaceRect().y + window.stripInset())
+        Swag.require(window.documentPanel.surfaceRect().right() <= bounds.x)
         window.revealViewerBar()
-        Swag.require(sheet.position == bounds and window.documentArea() == area)
+        Swag.require(sheet.surfaceRect() == bounds and window.documentArea() == area)
         window.concealViewerBar()
-        Swag.require(sheet.position == bounds)
+        Swag.require(sheet.surfaceRect() == bounds)
         sheet.selectPage(1)
-        Swag.require(sheet.position == bounds)
+        Swag.require(sheet.surfaceRect() == bounds)
         for 40
         {
             sheet.addText("A paragraph that makes the information scroll.")
         }
 
-        Swag.require(sheet.position == bounds)
+        Swag.require(sheet.surfaceRect() == bounds)
         host.theme.setLight()
         host.notify(.ThemeChanged)
         window.applyLayout()
-        Swag.require(sheet.position == bounds)
+        Swag.require(sheet.surfaceRect() == bounds)
         let viewport = host.surface.position
         window.setFullScreen(true)
         host.surface.showNormalAt(viewport)
+        host.pump()
         window.applyLayout()
         window.revealViewerBar()
         window.layoutFloatingParts()
-        Swag.require(sheet.position.y == window.documentArea().y + inset)
+        Swag.require(not sheet.docked and sheet.position.y == window.documentArea().y + inset)
         Swag.require(sheet.position.bottom() + inset <= window.viewerBar.position.y)
         let fullScreenArea = window.documentArea()
         window.closeInformation()
         window.toggleInformation()
         Swag.require(window.documentArea() == fullScreenArea)
     }
+}
+
+// The information stands beside the document while there is room, floats over it otherwise, and
+// keeps the width the reader gave it.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/comprehensive.txt"), true, width: 960)
+    let full   = window.documentPanel.position.width
+    window.toggleInformation()
+    window.applyLayout()
+    let docked = window.documentPanel.position.width
+    Swag.require(window.informationDocked() and docked < full - window.themeMetrics().infoSheet_Width)
+
+    host.keyPress(.Escape)
+    Swag.require(window.informationDocked())
+
+    window.mainSplitter.setPaneSize(ViewerWindow.RightPanelIndex, 380)
+    window.applyLayout()
+    window.toggleInformation()
+    window.applyLayout()
+    Swag.require(not window.informationOpen() and window.documentPanel.position.width == full)
+    window.toggleInformation()
+    window.applyLayout()
+    Swag.require(window.informationWidth == 380 and window.infoSheet.position.width == 380)
+
+    window.setFullScreen(true)
+    Swag.require(window.informationOpen() and not window.informationDocked())
+    Swag.require(window.documentPanel.position.width == window.clientRect().width)
+    host.keyPress(.Escape)
+    Swag.require(not window.informationOpen())
+}
+
+// The right lane holds one panel: the analysis of the bytes and the information replace each other.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("bin/hex-telemetry.bin"), true, width: 960)
+    for choice, index in window.choices where choice.key == "hex"
+    {
+        window.selectViewer(cast(u32, index))
+        completeQueuedViewerFile(ref host, window)
+        break
+    }
+
+    let button = unwrap window.currentSidePanelButton
+    window.toggleInformation()
+    Swag.require(window.informationDocked() and not button.isChecked)
+
+    button.setChecked(true)
+    button.sigCheckedChanged.call(button)
+    Swag.require(not window.informationOpen() and window.currentSidePanelHost!.isVisible())
+
+    window.toggleInformation()
+    Swag.require(window.informationDocked() and not button.isChecked)
+    Swag.require(not window.currentSidePanelHost!.isLocallyVisible())
 }
 
 // Archive members use the same corresponding viewer before and after foreground extraction.

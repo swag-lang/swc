@@ -7,8 +7,8 @@ func configureTimingPane(pane: *Wnd)
 {
     let size = pane.themeMetrics()
     pane.dockStyle       = .Bottom
-    pane.margin.y        = 2 * size.action_Gap
-    pane.padding         = {size.inspector_LabelGap, 2 * size.action_Gap, size.inspector_LabelGap, 2 * size.action_Gap}
+    pane.margin.y        = 2 * TraceSpacing
+    pane.padding         = {size.inspector_LabelGap, 2 * TraceSpacing, size.inspector_LabelGap, 2 * TraceSpacing}
     pane.backgroundStyle = .Transparent
 }
 

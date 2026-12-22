@@ -559,9 +559,19 @@ impl ViewerInformation
                 sheet.addFact(rating, entry.movie.ratingSource == "TMDB" ? "TMDB" : "IMDb")
             }
 
+            .addMediaFigures(sheet)
             if includeAction
             {
                 sheet.setAction(.openActionName(), ViewerCommands.OpenChosen)
+            }
+
+            for genre in Tokenize.split(entry.movie.genre, ",")
+            {
+                let name = Latin1.trim(genre)
+                if name.count
+                {
+                    sheet.addTag(safeMediaText(name))
+                }
             }
 
             if entry.movie.overview.length
@@ -569,7 +579,6 @@ impl ViewerInformation
                 sheet.addText(safeMediaText(entry.movie.overview))
             }
 
-            addSheetReading(sheet, strings.explore_MovieGenre, entry.movie.genre)
             addSheetReading(sheet, strings.explore_Director, entry.movie.director)
             addSheetReading(sheet, strings.explore_Cast, entry.movie.actors)
             if includeTechnical
@@ -599,6 +608,8 @@ impl ViewerInformation
                 sheet.addFact(formatDuration(entry.duration))
             }
 
+            .addMediaFigures(sheet)
+
             // The album page already offers Play in Voltage: its sheet keeps the quiet form.
             if includeAction
             {
@@ -616,7 +627,7 @@ impl ViewerInformation
                 addSheetReading(sheet, strings.explore_AlbumArtist, entry.music.albumArtist)
             }
 
-            addSheetReading(sheet, strings.explore_FirstRelease, entry.music.date, mono: true)
+            addSheetReading(sheet, strings.explore_FirstRelease, entry.music.date)
             if includeTechnical
             {
                 .describeSelectedTechnical(sheet, includeFile: includeFile)
@@ -644,6 +655,8 @@ impl ViewerInformation
         {
             addFigure(sheet, sheetDuration(entry.duration))
         }
+
+        .addMediaFigures(sheet)
 
         if .isArchive and entry.archiveIndex < .archive.entries.count
         {
@@ -684,6 +697,39 @@ impl ViewerInformation
         if isFilmFile(entry) and not .window.onlineMovies
         {
             sheet.addFootnote(strings.explore_OnlineOff, strings.explore_TurnOn, ViewerCommands.OnlineMovies)
+        }
+    }
+
+    // Adds what tells a film or a recording apart at a glance: the size and rate of its picture, or
+    // how its sound was taken, then the size of its file.
+    private mtd addMediaFigures(sheet: *InfoSheet)
+    {
+        if not .hasMediaSelection() or .entry.directory
+        {
+            return
+        }
+
+        switch .session()?.view orelse null
+        {
+        case Viewers.Film.Panel as film:
+            for ref row in film.information.rows where row.field == .Dimensions or row.field == .FrameRate
+            {
+                addFigure(sheet, row.value)
+            }
+
+        case Viewers.Sound.Panel as sound:
+            let tenths = (sound.sound.sampleRateHz() + 50) / 100
+            let rate   = tenths % 10 ? Format.toString("%.%", tenths / 10, tenths % 10) : Format.toString("%", tenths / 10)
+            sheet.addFact(rate, "kHz")
+            sheet.addFact(channelsText(cast(u32, sound.sound.numChannels())))
+
+        default:
+            break
+        }
+
+        if .entry.size
+        {
+            addFigure(sheet, displaySize(.entry.size), .displayedFileFacts().sizeText())
         }
     }
 

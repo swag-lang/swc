@@ -87,10 +87,9 @@ impl BitStream
             if .codeBuffer == 0 and .numBits == cast #bit (u8, -1)
             {
                 .numBits = 0
-
-                // If buffer is already full, prevent overflow
             }
 
+            // If buffer is already full, prevent overflow
             if .codeBuffer >= 1_u64 << .numBits
             {
                 .numBits = 255
@@ -187,41 +186,19 @@ impl BitStream
     {
         for i in count
         {
-            dest[i] = cast(u8, .peekBits(8))
-            .consumeBits(8)
+            dest[i] = cast(u8, .readBits(8))
         }
     }
 
     // Reads and consumes the next four bytes into `dest`, in stream order.
-    mtd read32(dest: [*] u8)
-    {
-        dest[0] = cast(u8, .peekBits(8))
-        .consumeBits(8)
-        dest[1] = cast(u8, .peekBits(8))
-        .consumeBits(8)
-        dest[2] = cast(u8, .peekBits(8))
-        .consumeBits(8)
-        dest[3] = cast(u8, .peekBits(8))
-        .consumeBits(8)
-    }
+    mtd read32(dest: [*] u8) => .readBytes(4, dest)
 
     // Reads and consumes the next four bytes as a big-endian 32-bit value stored at `dest` in native byte order.
     mtd read32Be(dest: [*] u8)
     {
-        #static if BIG_ENDIAN
+        for i in 4
         {
-            .read32(dest)
-        }
-        else
-        {
-            dest[3] = cast(u8, .peekBits(8))
-            .consumeBits(8)
-            dest[2] = cast(u8, .peekBits(8))
-            .consumeBits(8)
-            dest[1] = cast(u8, .peekBits(8))
-            .consumeBits(8)
-            dest[0] = cast(u8, .peekBits(8))
-            .consumeBits(8)
+            dest[BIG_ENDIAN ? i : 3 - i] = cast(u8, .readBits(8))
         }
     }
 }

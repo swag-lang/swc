@@ -167,6 +167,36 @@ private func failBlockCapacity(limited: bool) fail
     fail InvalidFormatError{"Zstandard sequences exceed the block size"}
 }
 
+// Copies the first `count` literals of a sequence whose match of `matchBytes` follows. The match
+// overwrites any extra bytes from a wide store.
+#[Swag.Inline]
+private func copySequenceLiterals(target: [*] u8, literals: [..] const u8, count, matchBytes: u64)
+{
+    // Every match is at least three bytes, so one literal always allows four bytes.
+    let input = literals.buffer
+    if count <= 4 and literals.count >= 4
+    {
+        cast([*] u32, target)[0] = cast([*] const u32, input)[0]
+    }
+    else if count <= 8 and literals.count >= 8 and count + matchBytes >= 8
+    {
+        cast([*] u64, target)[0] = cast([*] const u64, input)[0]
+    }
+    else if count <= 16 and literals.count >= 16 and count + matchBytes >= 16
+    {
+        Math.Simd.store(target, Math.Simd.load(input))
+    }
+    else if count > 16 and count <= 32 and literals.count >= 32 and count + matchBytes >= 32
+    {
+        Math.Simd.store(target, Math.Simd.load(input))
+        Math.Simd.store(target + 16, Math.Simd.load(input + 16))
+    }
+    else
+    {
+        Memory.copy(target, input, count)
+    }
+}
+
 impl SequenceDecoder
 {
     #[Swag.Inline]
@@ -210,34 +240,10 @@ impl SequenceDecoder
         return offset
     }
 
-    mtd decode(output: [..] u8, history, window: u64, literals, source: [..] const u8, limited: bool)->u64 fail
+    // Reads the number of sequences, which must not be zero, and the three tables that code them.
+    private mtd readHeader(source: [..] const u8)->{ count: u32, end: u64 } fail
     {
-        if not source.count
-        {
-            fail InvalidFormatError{"missing Zstandard sequence count"}
-        }
-
-        let first = cast(u32, source[0])
-        if not first
-        {
-            if source.count != 1
-            {
-                fail InvalidFormatError{"unused Zstandard sequence bytes"}
-            }
-
-            if literals.count > output.count - history
-            {
-                try failBlockCapacity(limited)
-            }
-
-            if literals.count
-            {
-                Memory.copy(output.buffer + history, literals.buffer, literals.count)
-            }
-
-            return literals.count
-        }
-
+        let first  = cast(u32, source[0])
         var count  = first
         var cursor = 1_u64
         if first >= 128
@@ -269,12 +275,45 @@ impl SequenceDecoder
         cursor += try loadTable!{SequenceField.Literal}(ref .literal, source[cursor to], modes >> 6, LiteralPreset, 6, 35, 9)
         cursor += try loadTable!{SequenceField.Offset}(ref .offset, source[cursor to], (modes >> 4) & 3, OffsetPreset, 5, 31, 8)
         cursor += try loadTable!{SequenceField.Match}(ref .match, source[cursor to], (modes >> 2) & 3, MatchPreset, 6, 52, 9)
+        return {count: count, end: cursor}
+    }
+
+    mtd decode(output: [..] u8, history, window: u64, literals, source: [..] const u8, limited: bool)->u64 fail
+    {
+        if not source.count
+        {
+            fail InvalidFormatError{"missing Zstandard sequence count"}
+        }
+
+        let first = cast(u32, source[0])
+        if not first
+        {
+            if source.count != 1
+            {
+                fail InvalidFormatError{"unused Zstandard sequence bytes"}
+            }
+
+            if literals.count > output.count - history
+            {
+                try failBlockCapacity(limited)
+            }
+
+            if literals.count
+            {
+                Memory.copy(output.buffer + history, literals.buffer, literals.count)
+            }
+
+            return literals.count
+        }
+
+        let header = try .readHeader(source)
+        let count  = header.count
 
         let litEntries   = .literal.preset orelse .literal.entries.buffer
         let offEntries   = .offset.preset orelse .offset.entries.buffer
         let matchEntries = .match.preset orelse .match.entries.buffer
         var bits: ReverseBits
-        try bits.init(source[cursor to])
+        try bits.init(source[header.end to])
         let litState   = try bits.read(.literal.log)
         let offState   = try bits.read(.offset.log)
         let matchState = try bits.read(.match.log)
@@ -359,39 +398,7 @@ impl SequenceDecoder
 
             if litBytes
             {
-                let target    = output.buffer + written
-                let input     = literals.buffer + literalAt
-                let available = literals.count - literalAt
-
-                // The following match overwrites any extra bytes from a wide store.
-                // Every match is at least three bytes, so one literal always allows four bytes.
-                if litBytes <= 4 and available >= 4
-                {
-                    cast([*] u32, target)[0] = cast([*] const u32, input)[0]
-                }
-                else if litBytes <= 8 and available >= 8 and litBytes + matchBytes >= 8
-                {
-                    cast([*] u64, target)[0] = cast([*] const u64, input)[0]
-                }
-                else if litBytes <= 16 and available >= 16 and litBytes + matchBytes >= 16
-                {
-                    Math.Simd.store(target, Math.Simd.load(input))
-                }
-                else if litBytes > 16 and
-                        litBytes <= 32 and
-                        available >= 32 and
-                        litBytes + matchBytes >= 32
-                {
-                    // The match overwrites the wide store's tail, bounded by the validated
-                    // literal-plus-match span, just like the shorter stores above.
-                    Math.Simd.store(target, Math.Simd.load(input))
-                    Math.Simd.store(target + 16, Math.Simd.load(input + 16))
-                }
-                else
-                {
-                    Memory.copy(target, input, litBytes)
-                }
-
+                copySequenceLiterals(output.buffer + written, literals[literalAt to], litBytes, matchBytes)
                 literalAt += litBytes
                 written   += litBytes
             }

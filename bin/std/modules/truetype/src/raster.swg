@@ -230,10 +230,9 @@ func accumulateSpan(cells: [*] RasterCell, width: s32, xa, ya, xb, yb, s: f64)
     if cxEnd > width - 1
     {
         cxEnd = width - 1
-
-        // x varies linearly with y along the segment, so y at a given x is exact.
     }
 
+    // x varies linearly with y along the segment, so y at a given x is exact.
     let invDx = 1.0 / (xb - xa)
 
     for cx in cxStart until cxEnd + 1

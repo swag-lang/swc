@@ -214,9 +214,7 @@ func assertDeflateRoundTrip(input: [..] const u8, level: Compress.Deflate.Compre
     let repeated = #move again.moveToArray()
     Swag.require(Slice.equals(repeated.toSlice(), packed.toSlice()))
     let serial      = expect zlib.compress(input.toSlice(), .BestSpeed)
-    let allocator   = Swag.getContext().allocator
-    let allocatorType: typeinfo = Swag.Allocator
-    let usesWorkers = Swag.workerCount() > 1 and allocator and Swag.kindOf(allocator) == allocatorType
+    let usesWorkers = Swag.workerCount() > 1 and Memory.workerAllocator()
     Swag.require(Slice.equals(serial.toSlice(), packed.toSlice()) == (not usesWorkers))
 }
 

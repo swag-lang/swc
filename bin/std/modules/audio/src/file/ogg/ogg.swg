@@ -850,10 +850,9 @@ private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
         if last
         {
             break
-
-            // Interleaved pages belong to the byte range only while an audio run is open.
         }
 
+        // Interleaved pages belong to the byte range only while an audio run is open.
         if run.start != Swag.U64.Max
         {
             run.bytes += walker.offset - pageEnd

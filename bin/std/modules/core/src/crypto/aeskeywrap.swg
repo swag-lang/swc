@@ -58,13 +58,13 @@ private func aesKeyUnwrapFixedRoundsHardware!{Rounds: u32}(aes: *Aes, a: *[AesKe
             let counter   = Swag.vecSplat(Swag.byteSwap(step)) & LowWord
             let encrypted = Swag.vecSplat(words[index]) & HighWord
             let block     = (packed & LowWord) ^ counter ^ encrypted
-            var state     = cast #bit (U8x16, block) ^ (deref aes).roundKey(Rounds)
+            var state     = cast #bit (U8x16, block) ^ aes.roundKey(Rounds)
             for round in 1 until Rounds
             {
-                state = Swag.vecAesDecryptRound(state, (deref aes).roundKey(Rounds - round))
+                state = Swag.vecAesDecryptRound(state, aes.roundKey(Rounds - round))
             }
 
-            packed       = cast #bit (U64x2, Swag.vecAesDecryptLastRound(state, (deref aes).roundKey(0)))
+            packed       = cast #bit (U64x2, Swag.vecAesDecryptLastRound(state, aes.roundKey(0)))
             words[index] = packed[1]
             step         -= 1
         }
@@ -75,8 +75,8 @@ private func aesKeyUnwrapFixedRoundsHardware!{Rounds: u32}(aes: *Aes, a: *[AesKe
 
 private func aesKeyUnwrapLargeHardware(aes: *Aes, a: *[AesKeyWrapIntegritySize] u8, data: [..] u8)
 {
-    (deref aes).prepareHardwareDecryption()
-    switch (deref aes).hardwareRoundCount()
+    aes.prepareHardwareDecryption()
+    switch aes.hardwareRoundCount()
     {
     case 10: aesKeyUnwrapFixedRoundsHardware!{10}(aes, a, data)
     case 12: aesKeyUnwrapFixedRoundsHardware!{12}(aes, a, data)
@@ -88,7 +88,7 @@ private func aesKeyWrapRoundsHardware!{Decrypt: bool}(aes: *Aes, a: *[AesKeyWrap
 {
     #static if Decrypt
     {
-        (deref aes).prepareHardwareDecryption()
+        aes.prepareHardwareDecryption()
     }
 
     let words      = cast([*] u64, data.buffer)
@@ -109,7 +109,7 @@ private func aesKeyWrapRoundsHardware!{Decrypt: bool}(aes: *Aes, a: *[AesKeyWrap
                 counter[0] = mask
                 packed[1]  = words[index]
                 let block = cast #bit (U8x16, packed ^ counter)
-                packed       = cast #bit (U64x2, (deref aes).decryptBlockHardware!{true}(block))
+                packed       = cast #bit (U64x2, aes.decryptBlockHardware!{true}(block))
                 words[index] = packed[1]
             }
             else
@@ -118,7 +118,7 @@ private func aesKeyWrapRoundsHardware!{Decrypt: bool}(aes: *Aes, a: *[AesKeyWrap
                 input[0] = chain
                 input[1] = words[index]
                 let block  = cast #bit (U8x16, input)
-                let result = cast #bit (U64x2, (deref aes).encryptBlockHardware(block))
+                let result = cast #bit (U64x2, aes.encryptBlockHardware(block))
                 chain        = result[0] ^ mask
                 words[index] = result[1]
             }
@@ -144,7 +144,7 @@ private func aesKeyWrapWrapCore(aes: *Aes, initialA: [AesKeyWrapIntegritySize] u
     let blockCount = (output.count - AesKeyWrapIntegritySize) / 8
     var a = initialA
     Swag.memcpy(output.buffer, ref a[0], 8)
-    if (deref aes).usesHardwareRounds()
+    if aes.usesHardwareRounds()
     {
         aesKeyWrapRoundsHardware!{false}(aes, ref a, output[8 until])
         Swag.memcpy(output.buffer, ref a[0], 8)
@@ -162,7 +162,7 @@ private func aesKeyWrapWrapCore(aes: *Aes, initialA: [AesKeyWrapIntegritySize] u
             var encrypted: [16] u8
             Swag.memcpy(ref block[0], ref a[0], 8)
             Swag.memcpy(ref block[8], output.buffer + 8 + index * 8, 8)
-            try (deref aes).encryptBlock(block, encrypted)
+            try aes.encryptBlock(block, encrypted)
             let roundNumber = blockCount * round + index + 1
             aesKeyWrapWriteRound(roundNumber, ref block[0])
             for byte in 8
@@ -188,7 +188,7 @@ private func aesKeyWrapUnwrapCore(aes: *Aes, input: [..] const u8, a: *[AesKeyWr
     let blockCount = output.count / 8
     Swag.memcpy(ref (deref a)[0], input.buffer, 8)
     Swag.memcpy(output.buffer, input.buffer + 8, output.count)
-    if (deref aes).usesHardwareRounds()
+    if aes.usesHardwareRounds()
     {
         #static if not #safety(Swag.SafetyWhat.ValueBorrow)
         {
@@ -226,7 +226,7 @@ private func aesKeyWrapUnwrapCore(aes: *Aes, input: [..] const u8, a: *[AesKeyWr
             }
 
             Swag.memcpy(ref block[8], output.buffer + index * 8, 8)
-            try (deref aes).decryptBlock(block, decrypted)
+            try aes.decryptBlock(block, decrypted)
             Swag.memcpy(ref (deref a)[0], ref decrypted[0], 8)
             Swag.memcpy(output.buffer + index * 8, ref decrypted[8], 8)
             Crypto.secureClear(block)

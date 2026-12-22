@@ -2167,10 +2167,9 @@ internal impl CeltDecoder
         if n == 1
         {
             return .quantBandN1(ctx, x, null, lowbandOut, dec)
-
-            // One block with unchanged resolution needs no coefficient permutation.
         }
 
+        // One block with unchanged resolution needs no coefficient permutation.
         if b == 1 and not ctx.tfChange
         {
             let cm = .quantPartition(ctx, x, n, bBits, 1, lowbandIn, cast(s32, lm), gain, fillIn, dec)

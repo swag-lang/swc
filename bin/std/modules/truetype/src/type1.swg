@@ -465,10 +465,9 @@ func readCharstringData(data: [..] const u8, from: u64)->{ bytes: [..] const u8,
     if not token.text.count
     {
         return result
-
-        // CRLF is one PostScript line separator; preserve any following binary whitespace.
     }
 
+    // CRLF is one PostScript line separator; preserve any following binary whitespace.
     var start = token.next + 1
     if token.next < data.count and
        data[token.next] == '\r' and

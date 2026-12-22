@@ -2259,13 +2259,11 @@ impl PdfParser
         }
 
         let count     = .nodes[contents].values.count
-        let allocator = Swag.getContext().allocator
-        let allocatorType: typeinfo = Swag.Allocator
+        let allocator = Memory.workerAllocator()
         if count < 2 or
            count > MaxStreams or
            Swag.workerCount() < 2 or
-           not allocator or
-           Swag.kindOf(allocator) != allocatorType
+           not allocator
         {
             return false
         }

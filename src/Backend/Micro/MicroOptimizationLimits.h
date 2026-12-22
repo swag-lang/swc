@@ -81,6 +81,9 @@ namespace MicroOptimizationLimits
         // [analysis-budget] Bound equality-chain discovery; a single word holds the resulting bit test.
         inline constexpr uint32_t K_MAX_CHAIN = 64;
 
+        // [analysis-budget] Bound the copies read before an equality chain to find the value it tests.
+        inline constexpr size_t K_MAX_CHAIN_COPIES = 4;
+
         // [profitability-policy] Limit speculative work when replacing an OR chain with unconditional Boolean computation.
         inline constexpr uint32_t K_MAX_LINKS = 4;
 

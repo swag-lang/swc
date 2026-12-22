@@ -185,6 +185,13 @@ namespace InstructionCombine
                     return partialDestination(MicroPassHelpers::binarySourceReadBits(useOps[3].microOp, useOps[2].opBits));
                 return partialDestination(useOps[2].opBits);
 
+            // The three-operand shift reads its count the same way, and writes its
+            // destination whole. The other three-operand forms are left unknown.
+            case MicroInstrOpcode::OpBinaryRegRegReg:
+                if (!reg.isAnyInt() || !MicroPassHelpers::isVariableScalarShiftOp(useOps[4].microOp))
+                    return MicroOpBits::Zero;
+                return useOps[1].reg == reg ? useOps[3].opBits : MicroOpBits::B8;
+
             case MicroInstrOpcode::LoadCondRegReg:
                 return partialDestination(useOps[3].opBits);
 

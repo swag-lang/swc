@@ -335,6 +335,17 @@ let depth   = samples[0].floats()
 let objects = samples[1].integers()
 ```
 
+[[Pixel.Exr.encodeChannels]] writes such channels, in one or several parts. Every channel has its own sample
+type and fills the data window of its part. Dots in a name group channels into layers.
+
+```swag
+let channels: [2] Exr.ChannelSource = [
+    {"Z", .Float, samples[0].bytes.toSlice()},
+    {"id", .Uint, samples[1].bytes.toSlice()}]
+let parts: [1] Exr.PartSource = [{"data", reader.parts[0].windows, channels, {compression: .Zip}}]
+let file = try Exr.encodeChannels(parts)
+```
+
 Use [[Pixel.Png.AnimationWriter]] to stream lossless 8- or 16-bit RGBA animation
 to an APNG file. Supply one canvas image and a rational duration per frame. The
 writer encodes the changed rectangle of each subsequent frame and keeps the

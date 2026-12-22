@@ -1,7 +1,7 @@
 //! Format: OpenEXR scanline encoder.
 //! Supported: Single-part, Y, YA, RGB, and RGBA scanlines in half or full float, with every
 //!            compression up to B44A and Zstandard.
-//! Not supported: DWAA, DWAB, HTJ2K, tiles, deep data, multipart files, auxiliary channels, or previews.
+//! Not supported: DWAA, DWAB, HTJ2K, tiles, deep data, or previews. `encodeChannels` writes other channels and parts.
 //! Role: This file writes fast, lossless HDR interchange from every packed Pixel image.
 //
 #global namespace Exr
@@ -540,7 +540,7 @@ private func writeStoredScanlines(destination: [*] u8, source: *const Image, fil
     }
 }
 
-private struct CompressedBlock
+struct CompressedBlock
 {
     bytes: Array!{u8}
     error: Swag.Error

@@ -153,3 +153,40 @@ func isRefused(bytes: Array!{u8})->bool
         }
     }
 }
+
+// Many files, written in parallel, keep their own content and checksum, and the first bad name of
+// the list is the one reported.
+#test
+{
+    var files: Array!{Usd.PackageFile}
+    for index in 300
+    {
+        var file: Usd.PackageFile
+        file.path = Format.toString("textures/file%.bin", index)
+        for position in index * 37
+        {
+            file.bytes.add(cast(u8, (position * 31 + index) & 0xFF))
+        }
+
+        files.add(file)
+    }
+
+    let bytes   = expect Usd.writePackage(files.toSlice())
+    let package = expect Usd.Package.open(bytes.toSlice())
+    Swag.require(package.entries.count == files.count)
+    for ref file, index in files
+    {
+        Swag.require(package.entries[index].offset % 64 == 0)
+        Swag.require((unwrap (expect package.read(file.path))) == file.bytes.toSlice())
+    }
+
+    files[250].path = "../late.bin"
+    files[20].path  = "../early.bin"
+    var message: String
+    discard catch Usd.writePackage(files.toSlice()) as error
+    {
+        message = Errors.message(error)
+    }
+
+    Swag.require(message.contains("early"))
+}

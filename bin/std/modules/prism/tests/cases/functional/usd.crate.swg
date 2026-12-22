@@ -28,10 +28,10 @@ func writeFailure(layer: Usd.Layer)->String
 // Checks that `decodeIntegers` returns what `encodeIntegers` was given.
 func requireIntegers!{T}(values: [..] const T)
 {
-    let coded = expect Usd.encodeIntegers(values.buffer, values.count)
+    let coded = expect Usd.encodeIntegers(values)
     var decoded: Array!{T}
     decoded.resize(values.count)
-    expect Usd.decodeIntegers(decoded.storage(), values.count, coded.toSlice())
+    expect Usd.decodeIntegers(decoded.toSlice(), coded.toSlice())
     for value, index in values
     {
         Swag.require(decoded[index] == value)

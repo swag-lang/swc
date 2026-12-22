@@ -42,11 +42,20 @@ struct CodeGenGlobalToDropEntry
     uint32_t              count    = 0;
 };
 
+// The paused visit of the expression that a fallback, emitted by its own visit, belongs to.
+struct CodeGenOuterVisit
+{
+    const AstVisit*          visit;
+    const CodeGenOuterVisit* outer;
+};
+
 struct CodeGenTemporaryDrop
 {
     AstNodeRef            flushRootRef = AstNodeRef::invalid();
     TypeRef               typeRef      = TypeRef::invalid();
     const SymbolVariable* storageSym   = nullptr;
+    MicroReg              builtReg     = MicroReg::invalid(); // Tells whether a lazy branch built the value; invalid when it always exists.
+    uint32_t              serial       = 0;                   // Orders the value against the scopes, see 'CodeGenDeferScope::serial'.
 };
 
 enum class CodeGenLifecycleKind : uint8_t
@@ -138,7 +147,7 @@ struct CodeGenDeferredAction
 
 #if !SWC_HAS_REF_DEBUG_INFO
 static_assert(sizeof(void*) != 8 || sizeof(CodeGenDeferredAction) == 32);
-static_assert(sizeof(void*) != 8 || sizeof(CodeGenTemporaryDrop) == 16);
+static_assert(sizeof(void*) != 8 || sizeof(CodeGenTemporaryDrop) == 24);
 #endif
 
 struct CodeGenDeferScope
@@ -147,6 +156,7 @@ struct CodeGenDeferScope
     AstNodeRef    breakOwnerRef = AstNodeRef::invalid();
     AstNodeRef    switchCaseRef = AstNodeRef::invalid();
     MicroInstrRef entryRef      = MicroInstrRef::invalid();
+    uint32_t      serial        = 0; // Temporaries built in the scope have a greater serial.
 
     SmallVector<CodeGenDeferredAction, 4> actions;
     bool                                  borrowOnly = false;
@@ -299,6 +309,7 @@ public:
     AstVisit&       visit() { return visit_; }
     const AstVisit& visit() const { return visit_; }
     AstNodeRef      curNodeRef() const { return visit_.currentNodeRef(); }
+    AstNodeRef      enclosingNodeRef(size_t up) const;
     AstNode&        curNode() { return node(curNodeRef()); }
     const AstNode&  curNode() const { return node(curNodeRef()); }
     const Token&    token(const SourceCodeRef& codeRef) const;
@@ -464,6 +475,7 @@ public:
 
     void     setBodyEntryRef(MicroInstrRef ref) { bodyEntryRef_ = ref; }
     MicroReg vectorZeroRegister();
+    MicroReg entryFlagRegister();
 
     void     setCurrentFunctionIndirectReturnStackOffset(uint32_t offset) { currentFunctionIndirectReturnStackOffset_ = offset; }
     void     clearCurrentFunctionIndirectReturnStackOffset() { currentFunctionIndirectReturnStackOffset_ = 0xFFFFFFFFu; }
@@ -505,6 +517,9 @@ public:
     bool   hasTemporaryDrop(const SymbolVariable& storage) const;
     void   cancelTemporaryDrop(const SymbolVariable& storage);
     Result flushTemporaryDrops(AstNodeRef rootRef);
+    Result emitTemporaryDrop(const CodeGenTemporaryDrop& drop);
+    Result emitTemporaryDropsForExit(uint32_t scopeSerial, AstNodeRef keptRootRef = AstNodeRef::invalid());
+    Result emitTemporaryDropsForInlineReturn(AstNodeRef inlineRootRef);
     Result emitTemporaryDropsForFailure(AstNodeRef scopeRef);
 
     void   pushDeferScope(AstNodeRef scopeRef = AstNodeRef::invalid(), AstNodeRef breakOwnerRef = AstNodeRef::invalid(), AstNodeRef switchCaseRef = AstNodeRef::invalid());
@@ -548,7 +563,7 @@ public:
     Result emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::* ownerField, AstNodeRef ownerRef);
     Result emitDeferredActionsDownTo(size_t stopScopeIndex);
 
-    Result emitNodeNow(AstNodeRef nodeRef);
+    Result emitNodeNow(AstNodeRef nodeRef, bool isOperand = false);
     void   invalidateNodePayloadRegs(AstNodeRef nodeRef);
 
     bool               containsDeferredActions(AstNodeRef nodeRef);
@@ -633,6 +648,7 @@ private:
 
     Sema*                     sema_ = nullptr;
     AstVisit                  visit_;
+    const CodeGenOuterVisit*  outerVisit_ = nullptr;
     std::vector<CodeGenFrame> frames_;
 
     RefPointerMap<AstNodeRef> nodePayloads_;
@@ -684,6 +700,7 @@ private:
     SmallVector<CodeGenGlobalToDropEntry> globalsToDropScratchEntries_;
 
     SmallVector<CodeGenTemporaryDrop, 4> temporaryDrops_;
+    uint32_t                             temporarySerial_ = 0;
 
     AstNodeRef root_      = AstNodeRef::invalid();
     bool       started_   = false;

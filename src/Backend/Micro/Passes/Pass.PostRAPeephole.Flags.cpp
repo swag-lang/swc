@@ -557,6 +557,9 @@ namespace PostRaPeephole
         const MicroInstrOperand* original = earlier->ops(*ctx.operands);
         if (!repeated || !original)
             return false;
+        // Two globals share the same RIP-relative operands: only their relocations differ.
+        if (repeated[0].reg.isInstructionPointer())
+            return false;
         bool identical = true;
         for (uint8_t index = 0; index < inst.numOperands; ++index)
         {

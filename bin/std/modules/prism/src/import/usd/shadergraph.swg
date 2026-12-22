@@ -293,7 +293,11 @@ impl ShaderGraph
     }
 
     // Returns the value of input `name` of shader `prim`, not authored when it has none.
-    mtd input(prim: u32, name: string)->Signal => .evaluate(prim, Format.toString("inputs:%", name), 0)
+    mtd input(prim: u32, name: string)->Signal
+    {
+        let attribute = Format.toString("inputs:%", name)
+        return .evaluate(prim, attribute, 0)
+    }
 
     // Returns input `name` of shader `prim`, or a constant of `fallback` in every component.
     mtd scalarInput(prim: u32, name: string, fallback: f32)->Signal

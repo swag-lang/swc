@@ -757,7 +757,7 @@ private impl CrateWriter
            value.type != .TimeCode and
            code != CrateDurationCode
         {
-            let coded = try compressedNumbers(value.bytes.storage(), count, layout.kind)
+            let coded = try compressedNumbers(value.bytes.toSlice(), layout.kind)
             if not coded.isEmpty()
             {
                 .bytes.add(coded.toSlice())
@@ -771,22 +771,22 @@ private impl CrateWriter
 
     // Returns the compressed form of an array of scalars, empty for floating-point numbers that
     // are neither integers nor few.
-    func compressedNumbers(source: [*] const u8, count: u64, kind: ComponentKind)->Array!{u8} fail
+    func compressedNumbers(source: [..] const u8, kind: ComponentKind)->Array!{u8} fail
     {
         switch kind
         {
-        case .Int, .UInt:     return try sizedIntegers(cast([*] const u32, source), count)
-        case .Int64, .UInt64: return try sizedIntegers(cast([*] const u64, source), count)
-        case .Half:           return try compressedFloats(cast([*] const u16, source), count, kind)
-        case .Float:          return try compressedFloats(cast([*] const u32, source), count, kind)
-        default:              return try compressedFloats(cast([*] const u64, source), count, kind)
+        case .Int, .UInt:     return try sizedIntegers(scalarsOf!{u32}(source))
+        case .Int64, .UInt64: return try sizedIntegers(scalarsOf!{u64}(source))
+        case .Half:           return try compressedFloats(scalarsOf!{u16}(source), kind)
+        case .Float:          return try compressedFloats(scalarsOf!{u32}(source), kind)
+        default:              return try compressedFloats(scalarsOf!{u64}(source), kind)
         }
     }
 
     // Returns compressed integers after their size in bytes.
-    func sizedIntegers!{T}(source: [*] const T, count: u64)->Array!{u8} fail
+    func sizedIntegers!{T}(source: [..] const T)->Array!{u8} fail
     {
-        let coded = try encodeIntegers(source, count)
+        let coded = try encodeIntegers(source)
         var result: #returntype
         result.reserve(coded.count + 8)
         append(ref result, coded.count)
@@ -795,8 +795,7 @@ private impl CrateWriter
     }
 
     // Codes floating-point numbers, given as their bits, as integers or as indices in a table.
-    #[Swag.Safety(.BoundCheck, false)]
-    func compressedFloats!{Bits}(source: [*] const Bits, count: u64, kind: ComponentKind)->Array!{u8} fail
+    func compressedFloats!{Bits}(source: [..] const Bits, kind: ComponentKind)->Array!{u8} fail
     {
         // Returns the number `bits` stands for.
         #[Swag.Inline]
@@ -813,6 +812,7 @@ private impl CrateWriter
             }
         }
 
+        let count = source.count
         var result:   #returntype
         var integers: Array!{s32}
         for index in count
@@ -831,7 +831,7 @@ private impl CrateWriter
         if integers.count == count
         {
             result.add('i')
-            result.add((try sizedIntegers(cast([*] const u32, integers.storage()), count)).toSlice())
+            result.add((try sizedIntegers(cast([..] const u32, integers.toSlice()))).toSlice())
             return result
         }
 
@@ -867,7 +867,7 @@ private impl CrateWriter
         result.add('t')
         append(ref result, cast(u32, table.count))
         result.add(rawBytes(table))
-        result.add((try sizedIntegers(indices.storage(), count)).toSlice())
+        result.add((try sizedIntegers(indices.toSlice())).toSlice())
         return result
     }
 
@@ -1260,7 +1260,7 @@ private impl CrateWriter
     // Appends compressed integers after their size.
     mtd integers(values: Array!{u32}) fail
     {
-        .bytes.add((try sizedIntegers(values.storage(), values.count)).toSlice())
+        .bytes.add((try sizedIntegers(values.toSlice())).toSlice())
     }
 
     mtd writeTokens() fail

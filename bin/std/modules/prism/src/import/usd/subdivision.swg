@@ -40,7 +40,15 @@ private struct Refiner
     rules:  SubdivisionRules
     mesh:   HalfEdges
     result: Subdivision
-    ring:   CornerRing     // Corners around the point being read.
+    ring:   CornerRing           // Corners around the point being read.
+    turns:  Array!{EdgeTurn}     // Directions of the edges of the last smooth ring, alike for all of its size.
+}
+
+// The direction of an edge around a smooth point, and of the edge after it.
+private struct EdgeTurn
+{
+    cosine, sine:         f32
+    nextCosine, nextSine: f32
 }
 
 impl Subdivision
@@ -666,18 +674,28 @@ private impl Refiner
         let step  = Math.ConstF32.TwoPi / count
         let turn  = Math.cos(step)
         let reach = 1 + turn + Math.cos(step * 0.5) * Math.sqrt(2 * (9 + turn))
+        if .turns.count != .ring.corners.count
+        {
+            .turns.clear()
+            for index in .ring.corners.count
+            {
+                let angle = step * cast(f32, index)
+                .turns.add(EdgeTurn{Math.cos(angle), Math.sin(angle), Math.cos(angle + step), Math.sin(angle + step)})
+            }
+        }
+
         for corner, index in .ring.corners
         {
-            let angle = step * cast(f32, index)
-            let side  = mesh.next(corner)
-            let scale = .rules.isTriangular ? 1_f32 : reach
-            .result.slopesU.add(mesh.points[side], scale * Math.cos(angle))
-            .result.slopesV.add(mesh.points[side], scale * Math.sin(angle))
+            let angles = .turns[index]
+            let side   = mesh.next(corner)
+            let scale  = .rules.isTriangular ? 1_f32 : reach
+            .result.slopesU.add(mesh.points[side], scale * angles.cosine)
+            .result.slopesV.add(mesh.points[side], scale * angles.sine)
             if not .rules.isTriangular
             {
                 let opposite = mesh.points[mesh.next(side)]
-                .result.slopesU.add(opposite, Math.cos(angle) + Math.cos(angle + step))
-                .result.slopesV.add(opposite, Math.sin(angle) + Math.sin(angle + step))
+                .result.slopesU.add(opposite, angles.cosine + angles.nextCosine)
+                .result.slopesV.add(opposite, angles.sine + angles.nextSine)
             }
         }
     }

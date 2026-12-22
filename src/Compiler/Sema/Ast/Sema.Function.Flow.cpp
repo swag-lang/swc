@@ -13,6 +13,7 @@
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
 #include "Compiler/Sema/Helpers/SemaInline.h"
 #include "Compiler/Sema/Helpers/SemaJIT.h"
+#include "Compiler/Sema/Helpers/SemaSpecOp.h"
 #include "Compiler/Sema/Helpers/SemaSymbolLookup.h"
 #include "Compiler/Sema/Helpers/SemaTagged.h"
 #include "Compiler/Sema/Match/Match.h"
@@ -1935,6 +1936,7 @@ Result AstErrorManagementExpr::semaPostNode(Sema& sema) const
             SemaNodeView fallbackView = sema.viewNodeTypeConstant(nodeFallbackRef);
             SWC_RESULT(SemaCheck::isValue(sema, fallbackView.nodeRef()));
             SWC_RESULT(Cast::cast(sema, fallbackView, resultTypeRef, CastKind::Implicit));
+            SWC_RESULT(SemaSpecOp::addValueTransferCallDependencies(sema, nodeFallbackRef, resultTypeRef, AstModifierFlagsE::Zero, false));
         }
     }
     else if (!isNotNullUnwrap && hasResult && tokenId == TokenId::KwdCatch && !isErrorManagementResultDiscarded(sema))

@@ -89,7 +89,7 @@ private impl PackedNumbers
     }
 }
 
-private func readFloatingPoint(scanner: *TextScanner)->f64 fail
+func readFloatingPoint(scanner: *TextScanner)->f64 fail
 {
     let first = try scanner.peek()
     if Latin1.isDigit(first) or first == '-' or first == '.'
@@ -431,6 +431,16 @@ func readValue(scanner: *TextScanner, type: ValueType, isArray: bool, depth: u32
     var numbers: PackedNumbers
     if isArray
     {
+        let next = try scanner.peek()
+        if next == '['
+        {
+            result.bytes = try readPlainArray(scanner, type)
+            if not result.bytes.isEmpty()
+            {
+                return result
+            }
+        }
+
         readTextList(scanner)
         {
             try readElement(scanner, type, layout.kind, shape, ref numbers)

@@ -66,6 +66,7 @@ struct Entry
         paintWidth: f32
         monoTitle:  bool                     // Whether the title is code or a measure, set in the fixed-width face.
         monoDetail: bool                     // Whether the detail is a measure or a shortcut, set in the fixed-width face.
+        pathDetail: bool                     // Places the detail in the path column, left-aligned and shortened in the middle when needed.
         disabled:   bool                     // Whether the row is shown faint and cannot be chosen.
         critical:   bool                     // Whether the command removes content and uses the theme critical ink while enabled.
         checked:    bool                     // Whether the row is the choice or the setting in force, marked with a check in Arc.

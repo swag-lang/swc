@@ -2,6 +2,44 @@
 
 using Swag, Core, Pixel
 
+// File names keep their leading column, even when both the name and the path need shortening.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(640, 480)
+    let lens = lensSetup(ref host)
+    let glyph = host.theme.icon(.FileVideo)
+    lens.addSource(.File, func|glyph|(results)
+    {
+        let section = results.addSection("Indexed Files", 487)
+        with let shortPath = section.addEntry("Weekend.mp4")
+        {
+            .glyph      = glyph
+            .detail     = "C:/Videos"
+            .monoDetail = true
+            .pathDetail = true
+        }
+        with let longPath = section.addEntry("Feature-length recording from the mountain observatory.mp4")
+        {
+            .glyph      = glyph
+            .detail     = "C:/Media/Archive/Production/Source Footage/Observatory/Night Sky/Camera Originals"
+            .monoDetail = true
+            .pathDetail = true
+        }
+        with let exportPath = section.addEntry("Trailer.mp4")
+        {
+            .glyph      = glyph
+            .detail     = "D:/Premiere/Exports"
+            .monoDetail = true
+            .pathDetail = true
+        }
+    })
+    lens.open("/.mp4")
+    var image = host.renderSettled(ref host.root)
+    Pixel.Testing.assertImageGolden(ref image, "lens.filepaths.ink")
+}
+
 // French source links remain legible beside a checkable result in a narrow lens.
 #[Swag.TestTag("golden")]
 #test

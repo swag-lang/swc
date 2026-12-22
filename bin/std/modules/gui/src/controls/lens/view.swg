@@ -2257,6 +2257,7 @@ private impl View
 
         // Selection changes only the ground; shortcuts keep the same trailing edge.
         let small    = theme.createDefaultFont(metrics.defaultFontSize - 1)
+        let titleLeft = leadLeft + metrics.lens_LeadWidth
         var trailing = ground.right() - metrics.lens_TextInset + metrics.lens_RowInset
 
         // A choice in force carries its check in Arc, at the end of the row.
@@ -2271,34 +2272,66 @@ private impl View
         if not entry.detail.isEmpty()
         {
             let font = entry.monoDetail ? theme.createDefaultFontFs(metrics.defaultFontSize - 2) : small
-            trailing -= Painter.measureString(entry.detail, font).width
-            discard paintTextLine(painter, trailing, centerY, entry.detail, font, colors.faintText)
-            trailing -= metrics.hintLine_GroupGap
+            let column = Math.round(titleLeft + (trailing - titleLeft) * 0.5)
+            let detailLeft = trailing - Painter.measureString(entry.detail, font).width
+            if not entry.pathDetail and detailLeft >= column
+            {
+                discard paintTextLine(painter, detailLeft, centerY, entry.detail, font, colors.faintText)
+                trailing = detailLeft - metrics.hintLine_GroupGap
+            }
+            else if trailing > column
+            {
+                let width = trailing - column
+                painter.pushClippingRect(Math.Rectangle{column, rect.y, width, rect.height})
+                if entry.pathDetail
+                {
+                    let path = Painter.elideStringMiddle(entry.detail, font, width)
+                    discard paintTextLine(painter, column, centerY, path, font, colors.faintText)
+                }
+                else
+                {
+                    discard paintTextLine(painter, column, centerY, entry.detail, font, colors.faintText, width)
+                }
+                painter.popClippingRect()
+                trailing = column - metrics.hintLine_GroupGap
+            }
         }
 
         // The title, with the characters the query matched on the highlight ground.
         let aboutRoom = trailing - metrics.hintLine_GroupGap
-        let titleLeft = leadLeft + metrics.lens_LeadWidth
+        let titleRoom = Math.max(trailing - titleLeft, 0)
         let font      = entry.monoTitle ? theme.createDefaultFontFs(metrics.lens_RowFontSize - 1) : theme.createDefaultFont(metrics.lens_RowFontSize)
-        painter.pushClippingRect(Math.Rectangle{titleLeft, rect.y, Math.max(trailing - titleLeft, 0), rect.height})
+        let titleRect = Math.Rectangle{titleLeft, rect.y, titleRoom, rect.height}
+        painter.pushClippingRect(titleRect)
 
         // A row that cannot be chosen keeps its matches, faded with its words.
         let top  = font.opticalLineTop(centerY)
         let mark = entry.disabled ? fadeColor(colors.highlight, 0.4) : colors.highlight
         if entry.paint
         {
-            entry.paint(painter, Math.Rectangle{titleLeft, rect.y, Math.max(trailing - titleLeft, 0), rect.height})
+            entry.paint(painter, titleRect)
         }
         else
         {
-            for span in entry.spans where span.start + span.count <= entry.title.length
+            var title = entry.title.toString()
+            var spans = entry.spans.toSlice()
+            var fitted: String
+            var matches: Match
+            if entry.pathDetail and Painter.measureString(title, font).width > titleRoom
             {
-                let before = Painter.measureString(Swag.makeString(entry.title.buffer, span.start), font).width
-                let after  = Painter.measureString(Swag.makeString(entry.title.buffer, span.start + span.count), font).width
+                fitted = Painter.elideStringMiddle(title, font, titleRoom)
+                title = fitted
+                matches = match(.results.folded, title)
+                spans = matches.spans.toSlice()
+            }
+            for span in spans where span.start + span.count <= title.count
+            {
+                let before = Painter.measureString(title[until span.start], font).width
+                let after  = Painter.measureString(title[until span.start + span.count], font).width
                 painter.fillRect(Math.Rectangle{Math.round(titleLeft + before), top, Math.round(after - before), font.height}, mark)
             }
 
-            painter.drawString(titleLeft, top, entry.title, font, inkText)
+            painter.drawString(titleLeft, top, title, font, inkText)
         }
 
         painter.popClippingRect()

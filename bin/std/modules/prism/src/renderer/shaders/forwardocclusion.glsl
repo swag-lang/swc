@@ -10,7 +10,7 @@ vec4 transparentVisibility(bool reflected, out float emissiveCoverage)
     vec2 cell = gl_FragCoord.xy / viewport.xy * vec2(size) - 0.5;
     ivec2 base = ivec2(floor(cell));
     vec2 fraction = fract(cell);
-    float depth = 1.0 / gl_FragCoord.w;
+    float depth = fragmentDepth;
     float reach = uintBitsToFloat(indirectOcclusion.z);
     vec4 occluded = vec4(0.0);
     float total = 0.0;

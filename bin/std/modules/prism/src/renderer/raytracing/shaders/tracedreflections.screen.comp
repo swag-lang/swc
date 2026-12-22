@@ -36,7 +36,7 @@ bool traceScreenReflection(TracedReflectionParameters parameters, ScreenView vie
         return false;
 
     vec3 point = worldPosition(view, hit.position.xy, hit.storedDepth);
-    if (dot(point - position, normal) <= 0.001 * depth)
+    if (dot(point - position, normal) <= 0.001 * viewReach(view, depth))
         return false;
 
     vec4 motion = fetchTexel(pc.motion, hit.texel, 0);
@@ -49,7 +49,7 @@ bool traceScreenReflection(TracedReflectionParameters parameters, ScreenView vie
     if (expected <= 0.0 || abs(previous - expected) > 0.005 * expected)
         return false;
 
-    float confidence = specularHistoryConfidence(view.camera.xyz - point, direction, hit.roughness, hit.metallic);
+    float confidence = specularHistoryConfidence(towardCamera(view, point), direction, hit.roughness, hit.metallic);
     confidence *= borderFade(uv, 0.05);
     if (sampleNoise(cell, uint(view.camera.w), 8u).x >= confidence)
         return false;
@@ -89,7 +89,7 @@ void main()
         if (d < 1.0 && (hasWorldRay || hasScreenRay))
         {
             vec3 position = worldPosition(view, texelCenter(p, view.viewport.xy), d);
-            vec3 v = normalize(view.camera.xyz - position);
+            vec3 v = normalize(towardCamera(view, position));
             vec3 n = surface.normal;
             direction = sampleReflectionDirection(surface, v, TracedMinAlpha, ivec2(cell), uint(view.camera.w), 7u);
             if (dot(direction, n) > 0.0)
@@ -98,7 +98,7 @@ void main()
                 {
                     float depth = linearDepth(view, d);
                     accepted = traceScreenReflection(parameters, view, ivec2(cell), position,
-                                                      position + n * (0.002 * depth), n, direction, depth);
+                                                      position + n * (0.002 * viewReach(view, depth)), n, direction, depth);
                 }
 
                 miss = hasWorldRay && !accepted;

@@ -328,7 +328,7 @@ impl Decoder
     {
         // The pass over lines would have scaled the average before the pass over columns
         // removed that scale again, and it stores the product as a sixteen-bit value.
-        let scaled = cast(s32, cast(s16, (cast(s32, dc) << Pass1Bits)))
+        let scaled = cast(s32, cast #wrap(s16, cast(s32, dc) << Pass1Bits))
         let flat   = Math.Simd.splat(clamp(descale(scaled, Pass1Bits + 3) + 128))
         for i in 4
         {

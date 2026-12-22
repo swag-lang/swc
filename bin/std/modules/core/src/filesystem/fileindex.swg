@@ -27,7 +27,34 @@ const NoParent = Swag.U32.Max
 private const SnapshotMagic      = 0x5844494647415753_u64
 private const SnapshotRevision   = 5_u32
 private const SnapshotBlockBytes = 256 * 1024_u64
-private const SnapshotHasTotals  = 16_u32
+
+// Records which optional parts a snapshot carries, as stored in its header.
+#[Swag.EnumFlags]
+private enum SnapshotFlags: u32
+{
+    Allocations        // File allocations and hard links were read.
+    NamesOnly          // Sizes and timestamps are unavailable.
+    VolumeMetadata     // Entries were read from volume records.
+    Scanning           // The scan stopped before its last directory.
+    Totals             // The header holds file and size totals.
+    All = Allocations | NamesOnly | VolumeMetadata | Scanning | Totals
+}
+
+// NTFS keeps its own metadata in the first records, and the root directory among them.
+private const NtfsRecordMask      = 0x0000FFFFFFFFFFFF_u64
+private const NtfsRootRecord      = 5_u64
+private const NtfsFirstUserRecord = 16_u64
+
+// Entries whose content must not be opened to measure it.
+private const UnmeasuredAttributes: File.FileAttributes = .Directory |
+                                                          .ReparsePoint |
+                                                          .Offline |
+                                                          .RecallOnOpen |
+                                                          .RecallOnDataAccess |
+                                                          .Device
+
+// Returns whether `attributes` describe a directory that a scan enters.
+private func isScannable(attributes: File.FileAttributes)->bool => attributes.has(.Directory) and not attributes.has(.ReparsePoint)
 
 // Information stored in a file index snapshot header.
 struct SnapshotInfo
@@ -176,7 +203,7 @@ private impl SnapshotReader
 
 private struct SnapshotHeader
 {
-    flags:       u32
+    flags:       SnapshotFlags
     count:       u64
     nameBytes:   u64
     foldedBytes: u64
@@ -193,24 +220,24 @@ private func readSnapshotHeader(reader: *SnapshotReader)->SnapshotHeader fail
     }
 
     var header: #returntype
-    header.flags       = try reader.readValue!{u32}()
+    header.flags       = cast(SnapshotFlags, try reader.readValue!{u32}())
     header.info.failedDirectories = try reader.readValue!{u64}()
     header.count       = try reader.readValue!{u64}()
     header.nameBytes   = try reader.readValue!{u64}()
     header.foldedBytes = try reader.readValue!{u64}()
     header.journal     = {try reader.readValue!{u64}(), try reader.readValue!{s64}()}
-    let active = (header.flags & 8) != 0
+    let active = header.flags.has(.Scanning)
     header.nextDir = active ? try reader.readValue!{u32}() : 0_u32
-    if header.flags > 31 or
+    if header.flags & ~SnapshotFlags.All or
        not header.count or
        header.count > Swag.U32.Max or
-       (active and ((header.flags & 6) != 0 or header.nextDir > header.count))
+       (active and (header.flags & (.NamesOnly | .VolumeMetadata) or header.nextDir > header.count))
     {
         fail Errors.BadParameterError{}
     }
 
-    header.info.volumeMetadata = (header.flags & 4) != 0
-    header.info.hasTotals      = (header.flags & SnapshotHasTotals) != 0
+    header.info.volumeMetadata = header.flags.has(.VolumeMetadata)
+    header.info.hasTotals      = header.flags.has(.Totals)
     if header.info.hasTotals
     {
         header.info.files                  = try reader.readValue!{u64}()
@@ -295,7 +322,7 @@ impl Index
         while .nextDir < .entries.count and not Swag.isCancelled()
         {
             let id = .nextDir
-            if not .entries[id].attributes.has(.Directory) or .entries[id].attributes.has(.ReparsePoint)
+            if not isScannable(.entries[id].attributes)
             {
                 .nextDir += 1
                 continue
@@ -371,7 +398,7 @@ impl Index
         {
             let id = next
             next += 1
-            if not .entries[id].attributes.has(.Directory) or .entries[id].attributes.has(.ReparsePoint)
+            if not isScannable(.entries[id].attributes)
             {
                 continue
             }
@@ -454,8 +481,7 @@ impl Index
     mtd const directoryScanned(id: u32)->bool
     {
         return id < .entries.count and
-               .entries[id].attributes.has(.Directory) and
-               not .entries[id].attributes.has(.ReparsePoint) and
+               isScannable(.entries[id].attributes) and
                (not .active or id < .nextDir)
     }
 
@@ -582,7 +608,7 @@ impl Index
             }
 
             let entry  = ref .entries[id + 1]
-            let parent = entry.parent == 0 ? 5_u64 : .entries[entry.parent].identity
+            let parent = entry.parent == 0 ? NtfsRootRecord : .entries[entry.parent].identity
             records.add({id: entry.identity, parent: parent, attributes: entry.attributes, name: .name(cast(u32, id + 1))})
         }
 
@@ -596,8 +622,107 @@ impl Index
         return .Updated
     }
 
+    // Appends the entry of `record` when its parent is known, or excludes it below an excluded one.
+    //
+    // Returns whether the record is settled; a record waiting for its parent is not.
+    private mtd placeVolumeName(record: *VolumeName, directories: *HashTable!{u64, u32}, ignored: *HashSet!{u64})->bool
+    {
+        if (record.id & NtfsRecordMask) == NtfsRootRecord
+        {
+            directories.add(record.id, 0)
+            return true
+        }
+
+        let parentRecord = record.parent & NtfsRecordMask
+        if ignored.contains(record.parent) or (parentRecord < NtfsFirstUserRecord and parentRecord != NtfsRootRecord)
+        {
+            ignored.add(record.id)
+            return true
+        }
+
+        var parent: u32
+        if parentRecord != NtfsRootRecord
+        {
+            let found = directories.tryFind(record.parent)
+            if not found
+            {
+                return false
+            }
+
+            parent = found.value
+        }
+
+        let id   = cast(u32, .entries.count)
+        let info = File.FileInfo{attributes: record.attributes, identity: record.id}
+        .append(record.name, parent, ref info)
+        if isScannable(record.attributes)
+        {
+            directories.add(record.id, id)
+        }
+        else if record.attributes.has(.Directory)
+        {
+            ignored.add(record.id)
+        }
+
+        return true
+    }
+
+    // Adds the records of missing directories that still have a path on the volume.
+    //
+    // A missing directory record can strand an entire branch. `missing` receives every absent
+    // parent; `attempted` keeps the ones already looked up. Returns false when interrupted.
+    private func recoverParents(absolute: string, records: *Array!{VolumeName}, attempted, missing: *HashSet!{u64}, checkpoint: maybe Checkpoint)->bool
+    {
+        var pending: HashSet!{u64}
+        for ref record in records where record.id and record.attributes.has(.Directory)
+        {
+            pending.add(record.id)
+        }
+
+        for ref record in records where record.id and not pending.contains(record.parent)
+        {
+            missing.add(record.parent)
+        }
+
+        for id in missing where not attempted.contains(id)
+        {
+            if not checkIndexWork(checkpoint)
+            {
+                return false
+            }
+
+            attempted.add(id)
+            let path = journalPathNative(absolute, id)
+            if path.isEmpty()
+            {
+                continue
+            }
+
+            let directory = catch File.info(path) orelse File.FileInfo{}
+            if not directory.isDirectory() or directoryReferenceNative(path) != id
+            {
+                continue
+            }
+
+            let parentId = directoryReferenceNative(Path.directoryName(path) orelse "")
+            let name     = Path.fileName(path) orelse ""
+            if parentId and name.count
+            {
+                records.add({id: id, parent: parentId, attributes: directory.attributes, name: name})
+            }
+        }
+
+        return true
+    }
+
     internal mtd buildVolumeNames(absolute: string, records: *Array!{VolumeName}, stamp: JournalStamp, checkpoint: maybe Checkpoint = null)->bool
     {
+        // An entry identifier has 32 bits, and one value stands for a missing parent.
+        if records.count >= NoParent - 1
+        {
+            return false
+        }
+
         let info = catch File.info(absolute) { return false }
         if not info.isDirectory()
         {
@@ -609,10 +734,8 @@ impl Index
         staged.journal        = stamp
         staged.namesOnly      = true
         staged.volumeMetadata = true
-        var directories: HashTable!{u64, u32}
-        const RecordMask = 0x0000FFFFFFFFFFFF_u64
-        const RootRecord = 5_u64
-        var ignored: HashSet!{u64}
+        var directories:      HashTable!{u64, u32}
+        var ignored:          HashSet!{u64}
         var attemptedParents: HashSet!{u64}
         var remaining = records.count
         for ref record, index in records
@@ -622,7 +745,7 @@ impl Index
                 return false
             }
 
-            if (record.id & RecordMask) < 16
+            if (record.id & NtfsRecordMask) < NtfsFirstUserRecord
             {
                 ignored.add(record.id)
                 record.id = 0
@@ -632,6 +755,7 @@ impl Index
 
         while remaining and not Swag.isCancelled()
         {
+            let recordCount = records.count
             var progress: u64
             for ref record, index in records
             {
@@ -640,118 +764,24 @@ impl Index
                     return false
                 }
 
-                if not record.id
+                if record.id and staged.placeVolumeName(record, ref directories, ref ignored)
                 {
-                    continue
-                }
-
-                if (record.id & RecordMask) == RootRecord
-                {
-                    directories.add(record.id, 0)
                     record.id = 0
                     remaining -= 1
                     progress  += 1
-                    continue
                 }
-
-                let parentRecord = record.parent & RecordMask
-                if ignored.contains(record.parent) or (parentRecord < 16 and parentRecord != RootRecord)
-                {
-                    ignored.add(record.id)
-                    record.id = 0
-                    remaining -= 1
-                    progress  += 1
-                    continue
-                }
-
-                var parent: u32
-                if parentRecord == RootRecord
-                {
-                    parent = 0
-                }
-                else if let found = directories.tryFind(record.parent)
-                {
-                    parent = found.value
-                }
-                else
-                {
-                    continue
-                }
-
-                if staged.entries.count >= Swag.U32.Max
-                {
-                    return false
-                }
-
-                let id   = cast(u32, staged.entries.count)
-                let info = File.FileInfo{attributes: record.attributes, identity: record.id}
-                staged.append(record.name, parent, ref info)
-                if record.attributes.has(.Directory)
-                {
-                    if record.attributes.has(.ReparsePoint)
-                    {
-                        ignored.add(record.id)
-                    }
-                    else
-                    {
-                        directories.add(record.id, id)
-                    }
-                }
-
-                record.id = 0
-                remaining -= 1
-                progress  += 1
             }
 
             if not progress
             {
-                // A missing directory record can strand an entire branch. Recover the
-                // parent by reference when it still has a path on this volume.
-                var pendingDirectories: HashSet!{u64}
-                for ref record in records where record.id and record.attributes.has(.Directory)
-                {
-                    pendingDirectories.add(record.id)
-                }
-
                 var missing: HashSet!{u64}
-                for ref record in records where record.id and not pendingDirectories.contains(record.parent)
+                if not recoverParents(absolute, records, ref attemptedParents, ref missing, checkpoint)
                 {
-                    missing.add(record.parent)
+                    return false
                 }
 
-                for id in missing where not attemptedParents.contains(id)
-                {
-                    if not checkIndexWork(checkpoint)
-                    {
-                        return false
-                    }
-
-                    attemptedParents.add(id)
-                    let path = journalPathNative(absolute, id)
-                    if path.isEmpty()
-                    {
-                        continue
-                    }
-
-                    let directory = catch File.info(path) orelse File.FileInfo{}
-                    if not directory.isDirectory() or directoryReferenceNative(path) != id
-                    {
-                        continue
-                    }
-
-                    let parent   = Path.directoryName(path) orelse ""
-                    let parentId = directoryReferenceNative(parent)
-                    let name     = Path.fileName(path) orelse ""
-                    if not parentId or not name.count
-                    {
-                        continue
-                    }
-
-                    records.add({id: id, parent: parentId, attributes: directory.attributes, name: name})
-                    remaining += 1
-                    progress  += 1
-                }
-
+                progress  = records.count - recordCount
+                remaining += progress
                 if not progress
                 {
                     staged.errors = Math.max(1_u64, missing.count)
@@ -853,12 +883,7 @@ impl Index
             {
                 let attributes = index.entries[id].attributes
                 observation.info.attributes = attributes
-                if not (attributes & (.Directory |
-                                      .ReparsePoint |
-                                      .Offline |
-                                      .RecallOnOpen |
-                                      .RecallOnDataAccess |
-                                      .Device))
+                if not (attributes & UnmeasuredAttributes)
                 {
                     let version = try File.version(path)
                     if version.id[0] != index.entries[id].identity
@@ -926,15 +951,9 @@ impl Index
 
             let parent = id ? remap[item.parent] : NoParent
             let next   = cast(u32, compact.entries.count)
-            var info   = observation.info
-            info.identity = item.identity
-            compact.append(staged.name(cast(u32, id)), parent, ref info)
-            let added = compact.entries.backPtr()
-            added.allocated       = observation.allocated
-            added.allocationKnown = observation.allocationKnown
-            added.linkKey         = observation.linkKey
-            remap[id]             = next
-            if added.attributes.has(.Directory) and not added.attributes.has(.ReparsePoint)
+            compact.appendObserved(staged.name(cast(u32, id)), parent, item.identity, observation)
+            remap[id] = next
+            if isScannable(observation.info.attributes)
             {
                 let folder = unwrap paths.tryFind(cast(u32, id))
                 directories.add(folder.value.toLower(), next)
@@ -980,13 +999,7 @@ impl Index
                     return false
                 }
 
-                var info = observation.info
-                info.identity = staged.entries[id].identity
-                compact.append(name, parent.value, ref info)
-                let added = compact.entries.backPtr()
-                added.allocated       = observation.allocated
-                added.allocationKnown = observation.allocationKnown
-                added.linkKey         = observation.linkKey
+                compact.appendObserved(name, parent.value, staged.entries[id].identity, observation)
             }
 
             if not foundOriginal
@@ -998,6 +1011,19 @@ impl Index
         compact.errors = staged.errors + failed.count
         deref me       = #move compact
         return true
+    }
+
+    // Appends an entry with the metadata that `observation` measured.
+    private mtd appendObserved(name: string, parent: u32, identity: u64, observation: *const VolumeObservation)
+    {
+        .append(name, parent, ref observation.info)
+        with let added = .entries.backPtr()
+        {
+            .identity        = identity
+            .allocated       = observation.allocated
+            .allocationKnown = observation.allocationKnown
+            .linkKey         = observation.linkKey
+        }
     }
 
     private mtd const volumeEntryPath(folders: *const HashTable!{u32, String}, id: u32)->String
@@ -1180,10 +1206,7 @@ impl Index
             var bytes: Array!{u8}
             appendLittleEndian(ref bytes, SnapshotMagic)
             appendLittleEndian(ref bytes, SnapshotRevision)
-            appendLittleEndian(ref bytes,
-                               (.allocations ? 1_u32 : 0_u32) | (.namesOnly ? 2_u32 : 0_u32) |
-                               (.volumeMetadata ? 4_u32 : 0_u32) | (.active ? 8_u32 : 0_u32) |
-                               (.namesOnly ? 0_u32 : SnapshotHasTotals))
+            appendLittleEndian(ref bytes, cast(u32, .snapshotFlags()))
             appendLittleEndian(ref bytes, .errors)
             appendLittleEndian(ref bytes, .entries.count)
             appendLittleEndian(ref bytes, .names.count)
@@ -1276,6 +1299,27 @@ impl Index
         try File.move(fileName, temporary, replace: true)
     }
 
+    private mtd const snapshotFlags()->SnapshotFlags
+    {
+        var flags: SnapshotFlags = .namesOnly ? .NamesOnly : .Totals
+        if .allocations
+        {
+            flags |= .Allocations
+        }
+
+        if .volumeMetadata
+        {
+            flags |= .VolumeMetadata
+        }
+
+        if .active
+        {
+            flags |= .Scanning
+        }
+
+        return flags
+    }
+
     // Loads a saved snapshot, whose metadata may be stale.
     //
     // A malformed snapshot leaves the current index unchanged.
@@ -1316,7 +1360,7 @@ impl Index
         let header = try readSnapshotHeader(ref reader)
         let flags  = header.flags
         let count  = header.count
-        let active = (flags & 8) != 0
+        let active = flags.has(.Scanning)
 
         var names:  Array!{u8}
         var folded: Array!{u8}
@@ -1378,7 +1422,7 @@ impl Index
 
         try checkSnapshotWork(checkpoint)
         deref me = {entries: #move entries, names: #move names, folded: #move folded, active: active, nextDir: header.nextDir,
-                    errors: header.info.failedDirectories, allocations: (flags & 1) != 0, namesOnly: (flags & 2) != 0,
+                    errors: header.info.failedDirectories, allocations: flags.has(.Allocations), namesOnly: flags.has(.NamesOnly),
                     volumeMetadata: header.info.volumeMetadata, journal: header.journal}
     }
 
@@ -1397,7 +1441,7 @@ impl Index
 
             let id         = cast(u32, firstEntry + offset)
             let attributes = self.entries[id].attributes
-            if not (attributes & (.Directory | .ReparsePoint | .Offline | .RecallOnOpen | .RecallOnDataAccess | .Device))
+            if not (attributes & UnmeasuredAttributes)
             {
                 self.observeAllocation(id, self.path(id))
             }

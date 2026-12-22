@@ -92,18 +92,7 @@ internal impl FileStream
         var remaining  = vectors.count
         while remaining
         {
-            let written = Linux.writev(descriptor, current, cast(s32, remaining))
-            if written < 0
-            {
-                let error = Linux.errno()
-                if error != Linux.EINTR
-                {
-                    try Errors.failLinuxError(error, .name)
-                }
-
-                continue
-            }
-
+            let written = try Errors.callLinux(.name, Linux.writev(descriptor, current, cast(s32, remaining)))
             if not written
             {
                 fail Swag.SystemError{"file write stopped before all bytes were written"}
@@ -128,38 +117,14 @@ internal impl FileStream
 
     mtd readNative(buffer: *void, length: u32)->u32 fail
     {
-        for
-        {
-            let count = Linux.read(nativeFileDescriptor(.handle), buffer, length)
-            if count >= 0
-            {
-                return cast(u32, count)
-            }
-
-            let error = Linux.errno()
-            if error != Linux.EINTR
-            {
-                try Errors.failLinuxError(error, .name)
-            }
-        }
+        let count = try Errors.callLinux(.name, Linux.read(nativeFileDescriptor(.handle), buffer, length))
+        return cast(u32, count)
     }
 
     mtd writeNative(buffer: *const void, length: u32)->u32 fail
     {
-        for
-        {
-            let count = Linux.write(nativeFileDescriptor(.handle), buffer, length)
-            if count >= 0
-            {
-                return cast(u32, count)
-            }
-
-            let error = Linux.errno()
-            if error != Linux.EINTR
-            {
-                try Errors.failLinuxError(error, .name)
-            }
-        }
+        let count = try Errors.callLinux(.name, Linux.write(nativeFileDescriptor(.handle), buffer, length))
+        return cast(u32, count)
     }
 
     // A native positional transfer uses signed offsets measured from the start of the file.
@@ -180,21 +145,10 @@ internal impl FileStream
         var total      = 0_u64
         while total < buffer.count
         {
-            let count = Linux.pread(descriptor, buffer.buffer + total, buffer.count - total, cast(s64, offset + total))
+            let count = try Errors.callLinux(.name, Linux.pread(descriptor, buffer.buffer + total, buffer.count - total, cast(s64, offset + total)))
             if count == 0
             {
                 return false
-            }
-
-            if count < 0
-            {
-                let error = Linux.errno()
-                if error != Linux.EINTR
-                {
-                    try Errors.failLinuxError(error, .name)
-                }
-
-                continue
             }
 
             total += cast(u64, count)
@@ -242,21 +196,10 @@ internal impl FileStream
         var total      = 0_u64
         while total < buffer.count
         {
-            let written = Linux.pwrite(descriptor, buffer.buffer + total, buffer.count - total, cast(s64, offset + total))
+            let written = try Errors.callLinux(.name, Linux.pwrite(descriptor, buffer.buffer + total, buffer.count - total, cast(s64, offset + total)))
             if written == 0
             {
                 fail Swag.SystemError{"file write stopped before all bytes were written"}
-            }
-
-            if written < 0
-            {
-                let error = Linux.errno()
-                if error != Linux.EINTR
-                {
-                    try Errors.failLinuxError(error, .name)
-                }
-
-                continue
             }
 
             total += cast(u64, written)
@@ -287,46 +230,17 @@ internal impl FileStream
     mtd resizeNative() fail
     {
         let position = try .positionNative()
-        for
-        {
-            if Linux.ftruncate(nativeFileDescriptor(.handle), cast(s64, position)) == 0
-            {
-                return
-            }
-
-            let error = Linux.errno()
-            if error != Linux.EINTR
-            {
-                try Errors.failLinuxError(error, .name)
-            }
-        }
+        try Errors.callLinux(.name, Linux.ftruncate(nativeFileDescriptor(.handle), cast(s64, position)))
     }
 
     mtd flushNative() fail
     {
-        for
-        {
-            if Linux.fsync(nativeFileDescriptor(.handle)) == 0
-            {
-                return
-            }
-
-            let error = Linux.errno()
-            if error != Linux.EINTR
-            {
-                try Errors.failLinuxError(error, .name)
-            }
-        }
+        try Errors.callLinux(.name, Linux.fsync(nativeFileDescriptor(.handle)))
     }
 
     mtd positionNative()->u64 fail
     {
-        let position = Linux.lseek(nativeFileDescriptor(.handle), 0, Linux.SEEK_CUR)
-        if position < 0
-        {
-            try Errors.failLinuxError(Linux.errno(), .name)
-        }
-
+        let position = try Errors.callLinux(.name, Linux.lseek(nativeFileDescriptor(.handle), 0, Linux.SEEK_CUR))
         return cast(u64, position)
     }
 
@@ -341,12 +255,7 @@ internal impl FileStream
         }
 
         // Relative seeks retain the existing API's signed interpretation of the u64 bits.
-        let position = Linux.lseek(nativeFileDescriptor(.handle), cast #bit (s64, offset), whence)
-        if position < 0
-        {
-            try Errors.failLinuxError(Linux.errno(), .name)
-        }
-
+        let position = try Errors.callLinux(.name, Linux.lseek(nativeFileDescriptor(.handle), cast #bit (s64, offset), whence))
         return cast(u64, position)
     }
 }

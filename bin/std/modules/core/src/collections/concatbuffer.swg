@@ -97,6 +97,49 @@ impl ConcatBuffer
     // Returns the total number of bytes in the buffer.
     mtd const opCount()->u64 => .count()
 
+    // Returns whether both buffers hold the same bytes, however their buckets split them.
+    //
+    // The cursor, the allocator and the retained storage do not count.
+    mtd const opEquals(other: ConcatBuffer)->bool
+    {
+        var remain = .count()
+        if remain != other.count()
+        {
+            return false
+        }
+
+        var left                    = .firstBucket
+        var right                   = other.firstBucket
+        var leftOffset, rightOffset = 0_u64
+        while remain
+        {
+            let leftBucket  = unwrap left
+            let rightBucket = unwrap right
+            let length      = Math.min(leftBucket.count - leftOffset, rightBucket.count - rightOffset)
+            if length and Memory.compare(unwrap leftBucket.data + leftOffset, unwrap rightBucket.data + rightOffset, length) != 0
+            {
+                return false
+            }
+
+            remain      -= length
+            leftOffset  += length
+            rightOffset += length
+            if leftOffset == leftBucket.count
+            {
+                left       = leftBucket.next
+                leftOffset = 0
+            }
+
+            if rightOffset == rightBucket.count
+            {
+                right       = rightBucket.next
+                rightOffset = 0
+            }
+        }
+
+        return true
+    }
+
     // Ensures all allocated memory is freed when the buffer goes out of scope.
     mtd opDrop()
     {

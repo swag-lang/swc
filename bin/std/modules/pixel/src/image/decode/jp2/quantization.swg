@@ -70,7 +70,7 @@ internal func bandQuantization(quantization: *const Quantization, index, precisi
 {
     if index >= 97 or
        not precision or
-       precision > 16 or
+       precision > 32 or
        not quantization.steps.count or
        (quantization.style != .ScalarDerived and index >= quantization.steps.count)
     {

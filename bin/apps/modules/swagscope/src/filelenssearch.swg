@@ -18,7 +18,7 @@ impl FileLensSearch
     {
         if not .timer
         {
-            .timer = window.addTimer(250_ms)
+            .timer = window.addTimer(100_ms)
             warmFileIndex(Env.getSpecialDirectory(.UserAppData))
             if not window.currentFile.isEmpty()
             {

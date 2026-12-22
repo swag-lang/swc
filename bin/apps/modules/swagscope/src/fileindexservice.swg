@@ -2,6 +2,9 @@
 
 using Core
 
+private const IndexWorkSliceUs = 12_000_u64
+private const IndexRestUs      = 4_000_u64
+
 private struct FileIndexStorage
 {
     allocator:  maybe Swag.IAllocator
@@ -510,15 +513,16 @@ private impl FileIndexService
         return true
     }
 
-    mtd checkpoint(last: *u64)->bool
+    mtd checkpoint(workUntil: *u64)->bool
     {
         if Swag.jit()
         {
             return not Swag.isCancelled()
         }
 
-        let now      = Time.monotonicMicroseconds()
-        let deadline = now + Math.min((now - deref last) * 2, 20_000)
+        // Check for pause and cancellation at every boundary, but yield once per time slice.
+        // A timed wait at every boundary lets the system timer dominate small batches.
+        var resumeAt: u64
         .mutex.lock()
         defer .mutex.unlock()
         while not .stopping and not Swag.isCancelled()
@@ -526,16 +530,26 @@ private impl FileIndexService
             if .realtime
             {
                 .changed.wait(ref .mutex)
+                deref workUntil = 0
+                resumeAt        = 0
                 continue
             }
 
             let current = Time.monotonicMicroseconds()
-            if current >= deadline
+            if not deref workUntil or (resumeAt and current >= resumeAt)
             {
-                deref last = current
+                deref workUntil = current + IndexWorkSliceUs
                 return true
             }
-            discard .changed.waitFor(ref .mutex, cast(u32, (deadline - current + 999) / 1000))
+            if current < deref workUntil
+            {
+                return true
+            }
+            if not resumeAt
+            {
+                resumeAt = current + IndexRestUs
+            }
+            discard .changed.waitFor(ref .mutex, cast(u32, (resumeAt - current + 999) / 1000))
         }
         return false
     }
@@ -578,8 +592,8 @@ private impl FileIndexService
             return
         }
 
-        var last = Time.monotonicMicroseconds()
-        let checkpoint = func|service = me, ref last|()->bool => service.checkpoint(ref last)
+        var workUntil: u64
+        let checkpoint = func|service = me, ref workUntil|()->bool => service.checkpoint(ref workUntil)
         if not stale and .reconcileNames(location, root, ref snapshot, stamp, checkpoint)
         {
             return
@@ -636,8 +650,8 @@ private impl FileIndexService
 
     mtd index(request: *const IndexRequest)
     {
-        var last = Time.monotonicMicroseconds()
-        let checkpoint = func|service = me, ref last|()->bool => service.checkpoint(ref last)
+        var workUntil: u64
+        let checkpoint = func|service = me, ref workUntil|()->bool => service.checkpoint(ref workUntil)
         if not checkpoint()
         {
             return

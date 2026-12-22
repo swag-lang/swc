@@ -20,6 +20,9 @@ belong to platform.portability.108 and platform.portability.109.
   or replaced by MFT metadata. One captured NTFS enumeration held more than 2.6 million
   records, including 73 entries whose parent record was missing. Scope keeps the reachable
   records and reports unresolved branches.
+  On Windows, loading an 880,512-entry snapshot took 22 s when the background worker waited
+  at each checkpoint. Grouping the same work into 12 ms slices reduced the measured load
+  to 243 ms while retaining pause checks at each boundary.
 - Next: Measure cold builds and snapshot loads under `bench/`. Evaluate complete
   coverage and metadata acquisition on real NTFS volumes, including access failures.
 - Done when: A benchmark reports memory per million entries and time to fill an SSD volume,

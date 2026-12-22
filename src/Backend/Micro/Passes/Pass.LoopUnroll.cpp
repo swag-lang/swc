@@ -130,6 +130,20 @@ namespace
         return false;
     }
 
+    // Whether an instruction outside the loop from 'header' to 'jump' reads one of 'regs'.
+    bool readsOutsideLoop(const MicroPassContext& context, const std::vector<MicroInstrRef>& order, const uint32_t header, const uint32_t jump, const std::span<const MicroReg> regs)
+    {
+        for (uint32_t i = 0; !regs.empty() && i < order.size(); ++i)
+        {
+            if (i > header && i <= jump)
+                continue;
+            const auto uses = context.instructions->ptr(order[i])->collectUseDef(*context.operands, context.encoder).uses;
+            if (std::ranges::any_of(regs, [&](const MicroReg reg) { return std::ranges::contains(uses, reg); }))
+                return true;
+        }
+        return false;
+    }
+
     // Whether the last write of 'counter' ahead of the loop, in the straight line falling into
     // the header, clears its 64 bits.
     bool startsAtZero(const MicroPassContext& context, const std::vector<MicroInstrRef>& order, const uint32_t header, const MicroReg counter)
@@ -1103,14 +1117,8 @@ namespace
 
         // The vector path skips scalar temporaries. Any outside reader needs
         // the exact last scalar value, which only the original path computes.
-        for (uint32_t i = 0; !temporaries.empty() && i < order.size(); ++i)
-        {
-            if (i > header && i <= jump)
-                continue;
-            const auto uses = storage.ptr(order[i])->collectUseDef(operands, context.encoder).uses;
-            if (std::ranges::any_of(temporaries, [&](MicroReg reg) { return std::ranges::contains(uses, reg); }))
-                return false;
-        }
+        if (readsOutsideLoop(context, order, header, jump, temporaries))
+            return false;
 
         uint32_t nextInt   = 0;
         uint32_t nextFloat = 0;
@@ -1537,14 +1545,8 @@ namespace
 
         // The vector path leaves the scalar temporaries unset.
         const MicroReg temporaries[] = {product, element, target};
-        for (uint32_t i = 0; i < order.size(); ++i)
-        {
-            if (i > header && i <= jump)
-                continue;
-            const auto uses = storage.ptr(order[i])->collectUseDef(operands, context.encoder).uses;
-            if (std::ranges::any_of(temporaries, [&](MicroReg reg) { return std::ranges::contains(uses, reg); }))
-                return false;
-        }
+        if (readsOutsideLoop(context, order, header, jump, temporaries))
+            return false;
 
         uint32_t nextInt   = 0;
         uint32_t nextFloat = 0;

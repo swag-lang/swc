@@ -72,6 +72,21 @@ namespace
         return payload.cases.back();
     }
 
+    // Analyzes the body of a case under the branch that owns its symbols.
+    void pushCompilerSwitchCaseFrame(Sema& sema, CompilerSwitchSemaPayload& payload, AstNodeRef bodyRef)
+    {
+        SemaFrame                   frame    = sema.frame();
+        CompilerSwitchCaseSemaData& caseData = ensureCompilerSwitchCaseSemaData(payload, bodyRef);
+        if (!caseData.branch)
+        {
+            caseData.branch         = sema.compiler().allocate<SemaCompilerIf>();
+            caseData.branch->parent = frame.currentCompilerIf();
+        }
+
+        frame.setCurrentCompilerIf(caseData.branch);
+        sema.pushFramePopOnPostChild(std::move(frame), bodyRef);
+    }
+
     template<typename Predicate>
     AstNodeRef findCompilerSwitchCase(const Sema& sema, const AstCompilerSwitch& node, Predicate matches)
     {
@@ -548,18 +563,7 @@ Result AstCompilerSwitch::semaPreDeclChild(Sema& sema, const AstNodeRef& childRe
     if (caseRef.isInvalid())
         return Result::Continue;
 
-    SemaFrame                   frame    = sema.frame();
-    CompilerSwitchSemaPayload&  payload  = sema.ensureSemaPayload<CompilerSwitchSemaPayload>(sema.curNodeRef());
-    CompilerSwitchCaseSemaData& caseData = ensureCompilerSwitchCaseSemaData(payload, childRef);
-    if (!caseData.branch)
-    {
-        caseData.branch         = sema.compiler().allocate<SemaCompilerIf>();
-        caseData.branch->parent = frame.currentCompilerIf();
-    }
-
-    frame.setCurrentCompilerIf(caseData.branch);
-    sema.pushFramePopOnPostChild(std::move(frame), childRef);
-
+    pushCompilerSwitchCaseFrame(sema, sema.ensureSemaPayload<CompilerSwitchSemaPayload>(sema.curNodeRef()), childRef);
     return Result::Continue;
 }
 
@@ -574,17 +578,7 @@ Result AstCompilerSwitch::semaPreNodeChild(Sema& sema, const AstNodeRef& childRe
     if (childRef != payload.selectedBodyRef)
         return Result::SkipChildren;
 
-    SemaFrame                   frame    = sema.frame();
-    CompilerSwitchCaseSemaData& caseData = ensureCompilerSwitchCaseSemaData(payload, childRef);
-    if (!caseData.branch)
-    {
-        caseData.branch         = sema.compiler().allocate<SemaCompilerIf>();
-        caseData.branch->parent = frame.currentCompilerIf();
-    }
-
-    frame.setCurrentCompilerIf(caseData.branch);
-    sema.pushFramePopOnPostChild(std::move(frame), childRef);
-
+    pushCompilerSwitchCaseFrame(sema, payload, childRef);
     return Result::Continue;
 }
 

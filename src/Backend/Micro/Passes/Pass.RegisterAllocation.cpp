@@ -3600,6 +3600,11 @@ void MicroRegisterAllocationPass::unmapVirtReg(VRegState& regState)
     // instruction produced a value no one observed and can be erased post-RA.
     retireRematDef(regState);
 
+    removeMapping(regState);
+}
+
+void MicroRegisterAllocationPass::removeMapping(VRegState& regState)
+{
     SWC_ASSERT(regState.mappedListIndex != std::numeric_limits<uint32_t>::max());
     SWC_ASSERT(regState.mappedListIndex < mappedVirtualIndices_.size());
 
@@ -4103,19 +4108,8 @@ void MicroRegisterAllocationPass::dropMappedVirtualNoStore(const uint32_t denseI
     auto& regState = states_[denseIndex];
     SWC_ASSERT(regState.mapped);
 
-    const MicroReg physReg          = regState.phys;
-    const uint32_t removedListIndex = regState.mappedListIndex;
-    SWC_ASSERT(removedListIndex < mappedVirtualIndices_.size());
-
-    const uint32_t lastDenseIndex           = mappedVirtualIndices_.back();
-    mappedVirtualIndices_[removedListIndex] = lastDenseIndex;
-    mappedVirtualIndices_.pop_back();
-    if (removedListIndex < mappedVirtualIndices_.size())
-        states_[lastDenseIndex].mappedListIndex = removedListIndex;
-
-    regState.mapped          = false;
-    regState.mappedListIndex = std::numeric_limits<uint32_t>::max();
-    regState.phys            = MicroReg::invalid();
+    const MicroReg physReg = regState.phys;
+    removeMapping(regState);
     returnToFreePool(physReg);
 }
 

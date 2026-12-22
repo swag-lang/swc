@@ -482,6 +482,13 @@ public:
     CodeGenNodePayload& setPayloadAddress(AstNodeRef nodeRef, TypeRef typeRef = TypeRef::invalid());
     CodeGenNodePayload& setPayloadAddressReg(AstNodeRef nodeRef, MicroReg reg, TypeRef typeRef = TypeRef::invalid());
 
+    // The register holding the value of a payload. A payload that is the address of its value is read
+    // into a fresh register.
+    MicroReg valueReg(const CodeGenNodePayload& payload, MicroOpBits bits = MicroOpBits::B64);
+    MicroReg valueReg(const CodeGenNodePayload& payload, TypeRef typeRef, const TypeInfo& typeInfo, MicroOpBits bits);
+    // The same value, always in a fresh register the caller may change.
+    MicroReg copyValueReg(const CodeGenNodePayload& payload, MicroOpBits bits = MicroOpBits::B64);
+
     MicroReg           offsetAddressReg(MicroReg baseReg, uint32_t offset, bool forbidBaseReg = true);
     CodeGenNodePayload resolveLocalStackPayload(const SymbolVariable& sym, bool cache = true);
     MicroReg           runtimeStorageAddressReg(AstNodeRef nodeRef);

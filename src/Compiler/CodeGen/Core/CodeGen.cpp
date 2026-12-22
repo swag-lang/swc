@@ -1145,6 +1145,31 @@ CodeGenNodePayload& CodeGen::setPayloadAddressReg(AstNodeRef nodeRef, const Micr
     return nodePayload;
 }
 
+MicroReg CodeGen::valueReg(const CodeGenNodePayload& payload, const MicroOpBits bits)
+{
+    return payload.isAddress() ? copyValueReg(payload, bits) : payload.reg;
+}
+
+MicroReg CodeGen::valueReg(const CodeGenNodePayload& payload, const TypeRef typeRef, const TypeInfo& typeInfo, const MicroOpBits bits)
+{
+    if (!payload.isAddress())
+        return payload.reg;
+
+    const MicroReg resultReg = nextVirtualRegisterForType(typeRef, typeInfo);
+    builder().emitLoadRegMem(resultReg, payload.reg, 0, bits);
+    return resultReg;
+}
+
+MicroReg CodeGen::copyValueReg(const CodeGenNodePayload& payload, const MicroOpBits bits)
+{
+    const MicroReg resultReg = nextVirtualIntRegister();
+    if (payload.isAddress())
+        builder().emitLoadRegMem(resultReg, payload.reg, 0, bits);
+    else
+        builder().emitLoadRegReg(resultReg, payload.reg, bits);
+    return resultReg;
+}
+
 MicroReg CodeGen::offsetAddressReg(const MicroReg baseReg, const uint32_t offset, const bool forbidBaseReg)
 {
     SWC_ASSERT(baseReg.isValid());

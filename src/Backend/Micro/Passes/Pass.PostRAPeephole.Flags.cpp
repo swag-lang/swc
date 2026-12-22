@@ -1494,6 +1494,18 @@ namespace PostRaPeephole
 
         // A cleared register followed by SETB or SETAE contains CF or its inverse.
         // Keep the flag producer explicit so another queued rewrite cannot move it.
+        // The clear of the whole destination ahead of the compare: the byte result is its value.
+        bool matchClearBeforeCompare(const Context& ctx, CarryBoolean& out)
+        {
+            out.clearRef            = ctx.previousRef(out.compareRef);
+            const MicroInstr* clear = ctx.instruction(out.clearRef);
+            if (!clear || clear->op != MicroInstrOpcode::ClearReg)
+                return false;
+            const auto* clearOps = clear->ops(*ctx.operands);
+            return clearOps && clearOps[0].reg == out.reg &&
+                   (clearOps[1].opBits == MicroOpBits::B32 || clearOps[1].opBits == MicroOpBits::B64);
+        }
+
         bool findCarryBoolean(const Context& ctx, MicroInstrRef ref, CarryBoolean& out)
         {
             if (!ctx.encoder || !ctx.encoder->supportsCarryArithmetic())
@@ -1517,13 +1529,7 @@ namespace PostRaPeephole
             if (!compareOps || !compareOps[0].reg.isInt() ||
                 (compare->op == MicroInstrOpcode::CmpRegReg && !compareOps[1].reg.isInt()))
                 return false;
-            out.clearRef            = ctx.previousRef(out.compareRef);
-            const MicroInstr* clear = ctx.instruction(out.clearRef);
-            if (!clear || clear->op != MicroInstrOpcode::ClearReg)
-                return false;
-            const auto* clearOps = clear->ops(*ctx.operands);
-            return clearOps && clearOps[0].reg == out.reg &&
-                   (clearOps[1].opBits == MicroOpBits::B32 || clearOps[1].opBits == MicroOpBits::B64);
+            return matchClearBeforeCompare(ctx, out);
         }
 
         bool findZeroBoolean(const Context& ctx, MicroInstrRef ref, CarryBoolean& out)
@@ -1552,13 +1558,7 @@ namespace PostRaPeephole
                 compareOps[2].hasWideImmediateValue() || compareOps[2].valueU64 != 0)
                 return false;
 
-            out.clearRef            = ctx.previousRef(out.compareRef);
-            const MicroInstr* clear = ctx.instruction(out.clearRef);
-            if (!clear || clear->op != MicroInstrOpcode::ClearReg)
-                return false;
-            const auto* clearOps = clear->ops(*ctx.operands);
-            return clearOps && clearOps[0].reg == out.reg &&
-                   (clearOps[1].opBits == MicroOpBits::B32 || clearOps[1].opBits == MicroOpBits::B64);
+            return matchClearBeforeCompare(ctx, out);
         }
 
         bool claimCarryBoolean(Context& ctx, MicroInstrRef ref, const CarryBoolean& value)

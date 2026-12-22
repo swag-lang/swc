@@ -1371,6 +1371,15 @@ namespace
         return Result::Continue;
     }
 
+    // Prepares the lookup of the value a leading-dot argument names, in the enum of its parameter.
+    IdentifierRef setupAutoEnumLookup(MatchContext& outContext, Sema& sema, const AstAutoMemberAccessExpr& autoMember, const SymbolEnum& enumSym)
+    {
+        const SemaNodeView nodeRightView(sema, autoMember.nodeIdentRef, SemaNodeViewPartE::Node);
+        outContext.codeRef    = SourceCodeRef{autoMember.srcViewRef(), nodeRightView.node()->tokRef()};
+        outContext.symMapHint = &enumSym;
+        return sema.idMgr().addIdentifier(sema.ctx(), nodeRightView.node()->codeRef());
+    }
+
     Result probeAutoEnumArg(Sema& sema, AstNodeRef argRef, TypeRef paramTy, AutoEnumArgProbe& out, CastFailure& cf)
     {
         out = {};
@@ -1398,14 +1407,9 @@ namespace
 
         SWC_RESULT(sema.waitSemaCompleted(enumSym, argNode.codeRef()));
 
-        const SemaNodeView  nodeRightView(sema, autoMem.nodeIdentRef, SemaNodeViewPartE::Node);
-        const TokenRef      tokNameRef = nodeRightView.node()->tokRef();
-        const IdentifierRef idRef      = sema.idMgr().addIdentifier(sema.ctx(), nodeRightView.node()->codeRef());
-
-        MatchContext lookUpCxt;
-        lookUpCxt.codeRef       = SourceCodeRef{argNode.srcViewRef(), tokNameRef};
-        lookUpCxt.symMapHint    = enumSym;
-        lookUpCxt.noWaitOnEmpty = true;
+        MatchContext        lookUpCxt;
+        const IdentifierRef idRef = setupAutoEnumLookup(lookUpCxt, sema, autoMem, *enumSym);
+        lookUpCxt.noWaitOnEmpty   = true;
 
         SWC_RESULT(Match::match(sema, lookUpCxt, idRef));
         if (!lookUpCxt.empty())
@@ -1444,13 +1448,8 @@ namespace
 
         SWC_RESULT(sema.waitSemaCompleted(enumSym, argNode.codeRef()));
 
-        const SemaNodeView  nodeRightView(sema, autoMem.nodeIdentRef, SemaNodeViewPartE::Node);
-        const TokenRef      tokNameRef = nodeRightView.node()->tokRef();
-        const IdentifierRef idRef      = sema.idMgr().addIdentifier(sema.ctx(), nodeRightView.node()->codeRef());
-
-        MatchContext lookUpCxt;
-        lookUpCxt.codeRef    = SourceCodeRef{argNode.srcViewRef(), tokNameRef};
-        lookUpCxt.symMapHint = enumSym;
+        MatchContext        lookUpCxt;
+        const IdentifierRef idRef = setupAutoEnumLookup(lookUpCxt, sema, autoMem, *enumSym);
 
         // Keep normal wait semantics here (noWaitOnEmpty = false) to behave like `Enum.Value`.
         SWC_RESULT(Match::match(sema, lookUpCxt, idRef));

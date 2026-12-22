@@ -181,12 +181,7 @@ namespace
 
         if (indexedType.isCString())
         {
-            MicroReg cstrReg = indexedPayload.reg;
-            if (indexedPayload.isAddress())
-            {
-                cstrReg = codeGen.nextVirtualIntRegister();
-                builder.emitLoadRegMem(cstrReg, indexedPayload.reg, 0, MicroOpBits::B64);
-            }
+            const MicroReg cstrReg = codeGen.valueReg(indexedPayload);
 
             CodeGenMemoryHelpers::emitCStringCountReg(codeGen, countReg, cstrReg);
             return countReg;

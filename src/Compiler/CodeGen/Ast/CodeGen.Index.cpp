@@ -262,12 +262,7 @@ namespace
 
         if (indexedType.isAnyPointerOrCString())
         {
-            if (indexedPayload.isValue())
-                return indexedPayload.reg;
-
-            const MicroReg pointerReg = codeGen.nextVirtualIntRegister();
-            builder.emitLoadRegMem(pointerReg, indexedPayload.reg, 0, MicroOpBits::B64);
-            return pointerReg;
+            return codeGen.valueReg(indexedPayload);
         }
 
         if (indexedType.isStringOrSlice() || indexedType.isAnyVariadic())

@@ -271,6 +271,20 @@ namespace InstructionCombine
             uint64_t      addendWeight = 1;
         };
 
+        // The operands of the multiplication by a constant that 'product' reaches, through at most one
+        // copy, when the addition reading it is its only use. Null for any other definition.
+        const MicroInstrOperand* singleUseImmediateMultiply(const Context& ctx, MicroSsaState::ReachingDef& product, MicroInstrRef& outCopyRef, const MicroOpBits bits)
+        {
+            if (!skipSingleUseIntCopy(ctx, product, outCopyRef, bits) || !product.isInstruction(MicroInstrOpcode::OpBinaryRegImm) ||
+                ctx.ssa->transitiveInstructionUseCount(product.valueId, 2) != 1)
+                return nullptr;
+            const auto* multiply = product.inst->ops(*ctx.operands);
+            if (!multiply || multiply[1].opBits != bits || multiply[3].hasWideImmediateValue() ||
+                (multiply[2].microOp != MicroOp::MultiplySigned && multiply[2].microOp != MicroOp::MultiplyUnsigned))
+                return nullptr;
+            return multiply;
+        }
+
         std::optional<AffineStage> matchAffineStage(Context& ctx, MicroInstrRef ref, MicroOpBits bits)
         {
             const auto* inst = ctx.storage->ptr(ref);
@@ -282,12 +296,8 @@ namespace InstructionCombine
             {
                 auto          product = ctx.ssa->reachingDef(add[side].reg, ref);
                 MicroInstrRef copy;
-                if (!skipSingleUseIntCopy(ctx, product, copy, bits) || !product.isInstruction(MicroInstrOpcode::OpBinaryRegImm) ||
-                    ctx.ssa->transitiveInstructionUseCount(product.valueId, 2) != 1)
-                    continue;
-                const auto* multiply = product.inst->ops(*ctx.operands);
-                if (!multiply || multiply[1].opBits != bits || multiply[3].hasWideImmediateValue() ||
-                    (multiply[2].microOp != MicroOp::MultiplySigned && multiply[2].microOp != MicroOp::MultiplyUnsigned))
+                const auto*   multiply = singleUseImmediateMultiply(ctx, product, copy, bits);
+                if (!multiply)
                     continue;
                 const uint64_t coefficient = multiply[3].valueU64 & getBitsMask(bits);
                 if (coefficient <= 9 || !std::has_single_bit(coefficient - 1) ||
@@ -473,12 +483,8 @@ namespace InstructionCombine
             {
                 auto          product = ctx.ssa->reachingDef(ops[side].reg, ref);
                 MicroInstrRef copyRef;
-                if (!skipSingleUseIntCopy(ctx, product, copyRef, bits) || !product.isInstruction(MicroInstrOpcode::OpBinaryRegImm) ||
-                    ctx.ssa->transitiveInstructionUseCount(product.valueId, 2) != 1)
-                    continue;
-                const auto* multiply = product.inst->ops(*ctx.operands);
-                if (!multiply || multiply[1].opBits != bits || multiply[3].hasWideImmediateValue() ||
-                    (multiply[2].microOp != MicroOp::MultiplySigned && multiply[2].microOp != MicroOp::MultiplyUnsigned))
+                const auto*   multiply = singleUseImmediateMultiply(ctx, product, copyRef, bits);
+                if (!multiply)
                     continue;
                 const uint64_t coefficient = multiply[3].valueU64 & getBitsMask(bits);
                 const uint64_t scale       = coefficient - 1;

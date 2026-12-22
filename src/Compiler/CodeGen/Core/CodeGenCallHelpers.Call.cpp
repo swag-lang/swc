@@ -245,12 +245,7 @@ namespace
 
         // The pointer VALUE is the pointee's address: load it when the payload still holds
         // the pointer's own storage, then continue as an address payload of the pointee.
-        MicroReg pointeeAddressReg = ioPayload.reg;
-        if (ioPayload.isAddress())
-        {
-            pointeeAddressReg = codeGen.nextVirtualIntRegister();
-            codeGen.builder().emitLoadRegMem(pointeeAddressReg, ioPayload.reg, 0, MicroOpBits::B64);
-        }
+        const MicroReg pointeeAddressReg = codeGen.valueReg(ioPayload);
 
         ioTypeRef = referenceType.payloadTypeRef();
         ioPayload.setIsAddress();
@@ -357,12 +352,7 @@ namespace
 
             if (srcType.isIntLike() && srcBits != MicroOpBits::Zero && dstBits != MicroOpBits::Zero)
             {
-                MicroReg srcReg = argPayload.reg;
-                if (argPayload.isAddress())
-                {
-                    srcReg = codeGen.nextVirtualIntRegister();
-                    builder.emitLoadRegMem(srcReg, argPayload.reg, 0, srcBits);
-                }
+                const MicroReg srcReg = codeGen.valueReg(argPayload, srcBits);
 
                 const MicroReg dstReg = codeGen.nextVirtualFloatRegister();
                 CodeGenMemoryHelpers::emitConvertIntToFloat(codeGen, dstReg, srcReg, srcBits, dstBits, !srcType.isIntSigned());

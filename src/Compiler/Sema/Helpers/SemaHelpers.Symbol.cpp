@@ -493,22 +493,6 @@ Result SemaHelpers::checkBinaryOperandTypes(Sema& sema, AstNodeRef nodeRef, Toke
     switch (op)
     {
         case TokenId::SymPlus:
-        {
-            const TypeInfo& leftType  = aliasEnumType(sema, leftView);
-            const TypeInfo& rightType = aliasEnumType(sema, rightView);
-            SWC_RESULT(checkPointerOperandPair(sema, nodeRef, leftRef, rightRef, leftView, rightView, leftType, rightType));
-            SWC_RESULT(checkPointerArithmeticOperand(sema, nodeRef, leftRef, leftView, leftType));
-            SWC_RESULT(checkPointerArithmeticOperand(sema, nodeRef, rightRef, rightView, rightType));
-
-            if (leftType.isBlockPointer() && aliasType(sema, rightView).isIntLike())
-                return Result::Continue;
-            if (leftType.isBlockPointer() && rightType.isBlockPointer())
-                return SemaError::raiseBinaryOperandType(sema, nodeRef, rightRef, leftView.typeRef(), rightView.typeRef());
-            if (aliasType(sema, leftView).isIntLike() && rightType.isBlockPointer())
-                return Result::Continue;
-            break;
-        }
-
         case TokenId::SymMinus:
         {
             const TypeInfo& leftType  = aliasEnumType(sema, leftView);
@@ -519,10 +503,14 @@ Result SemaHelpers::checkBinaryOperandTypes(Sema& sema, AstNodeRef nodeRef, Toke
 
             if (leftType.isBlockPointer() && aliasType(sema, rightView).isIntLike())
                 return Result::Continue;
-            if (leftType.isBlockPointer() && rightType.isBlockPointer() && blockPointerPayloadsMatch(sema, leftType, rightType))
-                return Result::Continue;
             if (leftType.isBlockPointer() && rightType.isBlockPointer())
+            {
+                if (op == TokenId::SymMinus && blockPointerPayloadsMatch(sema, leftType, rightType))
+                    return Result::Continue;
                 return SemaError::raiseBinaryOperandType(sema, nodeRef, rightRef, leftView.typeRef(), rightView.typeRef());
+            }
+            if (op == TokenId::SymPlus && aliasType(sema, leftView).isIntLike() && rightType.isBlockPointer())
+                return Result::Continue;
             break;
         }
 

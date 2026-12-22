@@ -47,7 +47,6 @@ struct ExplorerEntry
     duration:       u64                    // Seconds of a time-based medium, from its thumbnail; zero for anything else.
     children:       u64 = Swag.U64.Max     // Items a folder holds, when they were counted.
     archiveItems:   u64                    // Items a folder of an archive holds, counted with the listing.
-    mosaic:         FolderMosaic           // What the picture of a folder shows of its first items.
     fileStoreId:    Guid128                // GUID of an indexed File Store item, or null for a native item.
     fileStoreText:  String                 // Searchable metadata copied from the File Store index.
     nameFacts:      ExplorerNameFacts      // Read by [[readName]], on the listing worker when there is one.
@@ -72,8 +71,7 @@ struct ExplorerEntry
     slides:        u64
     cells:         u64
     tracks:        u64
-    movie:         MovieSummary
-    music:         MusicSummary
+    media:         ExplorerMedia     // Film, music and folder picture, for the entries that have them.
     technical:     MediaInfoData     // Readings carried by a decoded thumbnail, when available.
     attempted:     bool
     onlinePending: bool
@@ -87,6 +85,12 @@ struct ExplorerFileStoreBreadcrumb
 
 impl ExplorerEntry
 {
+    mtd const movie()->*const MovieSummary => ref .media.read().movie
+
+    mtd const music()->*const MusicSummary => ref .media.read().music
+
+    mtd const mosaic()->*const FolderMosaic => ref .media.read().mosaic
+
     mtd const viewerFileName()->string => .fileStoreId.isNull() ? .path.toString() : .name.toString()
 
     // Returns what the name of this file says of it, reading the name the first time.
@@ -396,7 +400,7 @@ func probeEntry(entry: *ExplorerEntry)->bool
     if audio
     {
         let tags = SoundTags.read(entry.path)
-        entry.music = localMusicSummary(ref tags)
+        entry.media.setMusic(localMusicSummary(ref tags))
         return true
     }
 

@@ -7,6 +7,7 @@ using Swag
 // every operation below is a string algorithm governed by these values.
 private const TargetHasWindowsPathSyntax = WINDOWS
 private const TargetPathCaseSensitive    = not WINDOWS
+private const ExtendedPathPrefix = #raw "\\?\"
 private const ExtendedVolumeGuidPrefix = #raw "\\?\Volume{"
 private const ExtendedVolumeGuidLength = 36_u64
 
@@ -21,16 +22,21 @@ func isDirectorySeparator(c: u8)->bool
     return c == DirectorySeparator or AltDirectorySeparator != 0 and c == AltDirectorySeparator
 }
 
-private func isHexDigit(c: u8)->bool => (c >= '0' and c <= '9') or
-                                        (c >= 'A' and c <= 'F') or
-                                        (c >= 'a' and c <= 'f')
+// Returns whether `path` starts with `prefix` under the target's case policy.
+internal func startsWith(path, prefix: string)->bool => path.count >= prefix.count and Path.equals(path[until prefix.count], prefix)
+
+// Returns whether `path` is a Windows path that the host takes as it is written.
+private func isVerbatim(path: string)->bool => TargetHasWindowsPathSyntax and Path.startsWith(path, ExtendedPathPrefix)
+
+// Returns whether Windows refuses `c` anywhere in a path, whatever its syntax.
+private func isForbiddenWindowsByte(c: u8)->bool => c < 32 or c == '"' or c == '<' or c == '>' or c == '|' or c == '*'
 
 // Returns the root length of a Windows volume-GUID path, or zero if it does not have that form.
 internal func extendedVolumeGuidRootLength(path: string)->u32
 {
     let prefixLength = ExtendedVolumeGuidPrefix.count
     let rootLength   = prefixLength + ExtendedVolumeGuidLength + 2
-    if path.count < rootLength or not Path.equals(path[until prefixLength], ExtendedVolumeGuidPrefix)
+    if path.count < rootLength or not Path.startsWith(path, ExtendedVolumeGuidPrefix)
     {
         return 0
     }
@@ -45,7 +51,7 @@ internal func extendedVolumeGuidRootLength(path: string)->u32
                 return 0
             }
         }
-        else if not isHexDigit(c)
+        else if not Latin1.isHexDigit(c)
         {
             return 0
         }
@@ -79,15 +85,9 @@ func isValidPathName(path: string)->bool
         return false
     }
 
-    let extendedSyntax = TargetHasWindowsPathSyntax and
-                         path.count >= 4 and
-                         path[0] == '\\' and
-                         path[1] == '\\' and
-                         path[2] == '?' and
-                         path[3] == '\\'
+    let extendedSyntax = isVerbatim(path)
     if TargetHasWindowsPathSyntax and
-       path.count >= ExtendedVolumeGuidPrefix.count and
-       Path.equals(path[until ExtendedVolumeGuidPrefix.count], ExtendedVolumeGuidPrefix) and
+       Path.startsWith(path, ExtendedVolumeGuidPrefix) and
        not extendedVolumeGuidRootLength(path)
     {
         return false
@@ -105,12 +105,7 @@ func isValidPathName(path: string)->bool
             continue
         }
 
-        if c < 32 or c == '"' or c == '<' or c == '>' or c == '|' or c == '*'
-        {
-            return false
-        }
-
-        if c == '?' and (not extendedSyntax or index != 2)
+        if isForbiddenWindowsByte(c) or c == '?' and (not extendedSyntax or index != 2)
         {
             return false
         }
@@ -167,15 +162,7 @@ func isValidFileName(path: string)->bool
             return false
         }
 
-        if TargetHasWindowsPathSyntax and
-           (c < 32 or
-            c == '"' or
-            c == '<' or
-            c == '>' or
-            c == '|' or
-            c == ':' or
-            c == '*' or
-            c == '?')
+        if TargetHasWindowsPathSyntax and (isForbiddenWindowsByte(c) or c == ':' or c == '?')
         {
             return false
         }
@@ -207,31 +194,16 @@ func rootLength(path: string)->u32
         return isDirectorySeparator(path[0]) ? 1 : 0
     }
 
-    func startsWithOrdinal(source, value: string)->bool
-    {
-        if source.count < value.count
-        {
-            return false
-        }
-
-        for i in value.count where value[i] != source[i]
-        {
-            return false
-        }
-
-        return true
-    }
-
     var index                 = 0_u32
     var volumeSeparatorLength = 2_u32
     var uncRootLength         = 2_u32
     let pathLength            = path.count
 
-    const ExtendedPathPrefix = #raw "\\?\"
     const UncExtendedPathPrefix = #raw "\\?\UNC\"
 
-    let extendedSyntax     = startsWithOrdinal(path, ExtendedPathPrefix)
-    let extendedUncSyntax  = startsWithOrdinal(path, UncExtendedPathPrefix)
+    let extendedSyntax    = isVerbatim(path)
+    let extendedUncSyntax = path.count >= UncExtendedPathPrefix.count and
+                            path[until UncExtendedPathPrefix.count] == UncExtendedPathPrefix
     let extendedVolumeRoot = extendedSyntax and not extendedUncSyntax ? extendedVolumeGuidRootLength(path) : 0
     if extendedVolumeRoot
     {
@@ -529,21 +501,13 @@ func equals(path1, path2: string)->bool
 // Replaces the target's alternate separator with its preferred separator, except in verbatim Windows paths.
 func normalize(path: *String)
 {
-    if TargetHasWindowsPathSyntax and
-       path.count >= 4 and
-       path[0] == '\\' and
-       path[1] == '\\' and
-       path[2] == '?' and
-       path[3] == '\\'
-    {
-        return
-    }
-
-    if AltDirectorySeparator
+    if AltDirectorySeparator and not isVerbatim(path.toString())
     {
         path.replace(cast(rune, AltDirectorySeparator), "/")
     }
 }
+
+private const ReservedWindowsNames = ["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"]
 
 // Returns whether a Windows path component aliases a reserved DOS device name.
 private func isReservedWindowsDeviceName(name: string)->bool
@@ -561,34 +525,17 @@ private func isReservedWindowsDeviceName(name: string)->bool
     }
 
     let stem = name[until stemEnd]
-
-    if Path.equals(stem, "CON") or
-       Path.equals(stem, "PRN") or
-       Path.equals(stem, "AUX") or
-       Path.equals(stem, "NUL") or
-       Path.equals(stem, "CONIN$") or
-       Path.equals(stem, "CONOUT$") or
-       Path.equals(stem, "CLOCK$")
+    for reserved in ReservedWindowsNames where Path.equals(stem, reserved)
     {
         return true
     }
 
-    if stem.count == 4
+    if stem.count < 4 or not Path.startsWith(stem, "COM") and not Path.startsWith(stem, "LPT")
     {
-        let device = stem[until 3]
-        let digit  = stem[3]
-        if (Path.equals(device, "COM") or Path.equals(device, "LPT")) and
-           digit >= '1' and
-           digit <= '9'
-        {
-            return true
-        }
+        return false
     }
 
-    return Path.equals(stem, "COM\u00B9") or
-           Path.equals(stem, "COM\u00B2") or
-           Path.equals(stem, "COM\u00B3") or
-           Path.equals(stem, "LPT\u00B9") or
-           Path.equals(stem, "LPT\u00B2") or
-           Path.equals(stem, "LPT\u00B3")
+    // Windows also reserves the ports numbered by the superscript digits of Latin-1.
+    let port = stem[3 to]
+    return port.count == 1 and port[0] >= '1' and port[0] <= '9' or port == "\u00B9" or port == "\u00B2" or port == "\u00B3"
 }

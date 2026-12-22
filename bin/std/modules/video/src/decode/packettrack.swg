@@ -1,0 +1,193 @@
+//! Format: Format-neutral packet index of a codec that shows its pictures in decode order.
+//! Supported: Stored packets that show no picture, display ranks, clean decode points, and the packets one picture needs.
+//! Not supported: This file does not decode a concrete picture format, nor reorder pictures for display.
+//! Role: This file owns the packet table and decode position VP8 and VP9 tracks share.
+//
+#global internal
+
+using Core, Core.Errors, Pixel
+
+// How a container places one stored packet before decoding it.
+struct PacketSummary
+{
+    showsPicture:  bool
+    startsWithKey: bool
+}
+
+// Stored packets in decode order and the displayed ranks that select them.
+//
+// VP8 and VP9 show their pictures in the order they decode them, but may store packets that only
+// refresh references. Such a packet keeps its place in the decode order and has no display rank.
+// Decoding reuses the packets already submitted when the next picture follows them within its
+// group, and otherwise starts at the preceding key packet.
+#[Swag.NoCopy]
+struct PacketTrack
+{
+    samples:        Array!{SampleEntry}
+    displayed:      Array!{u64}
+    prefix:         Array!{u8}
+    payload:        Array!{u8}
+    next:           u64
+    decodedThrough: u64 = Swag.U64.Max
+}
+
+impl PacketTrack
+{
+    mtd open(frames: [..] const SampleEntry, prefix: [..] const u8, undisplayed: [..] const SampleEntry) fail
+    {
+        .prefix.clear()
+        .prefix.add(prefix)
+        try .replaceFrames(frames, undisplayed)
+    }
+
+    // Installs displayed packets, with the undisplayed ones each of them counts before itself.
+    mtd replaceFrames(frames, undisplayed: [..] const SampleEntry) fail
+    {
+        if not frames.count
+        {
+            fail InvalidFormatError{"picture track has no displayed pictures"}
+        }
+
+        try checkIndex(frames, undisplayed.count, frames[0].presentationTime)
+        .samples.clear()
+        .displayed.clear()
+        .appendIndex(frames, undisplayed)
+        .next = 0
+        .forgetHistory()
+    }
+
+    mtd appendFrames(frames, undisplayed: [..] const SampleEntry) fail
+    {
+        try checkIndex(frames, undisplayed.count, .samples[.displayed.back()].presentationTime)
+        .appendIndex(frames, undisplayed)
+    }
+
+    private func checkIndex(frames: [..] const SampleEntry, undisplayedCount: u64, startingTime: s64) fail
+    {
+        var previous  = startingTime
+        var remaining = undisplayedCount
+        for frame in frames
+        {
+            if frame.presentationTime < previous
+            {
+                fail InvalidFormatError{"pictures shown in decode order have decreasing presentation times"}
+            }
+
+            let count = cast(u64, frame.undisplayedBefore)
+            if count > remaining
+            {
+                fail InvalidFormatError{"picture packet index omits an undisplayed picture"}
+            }
+
+            previous  = frame.presentationTime
+            remaining -= count
+        }
+
+        if remaining
+        {
+            fail InvalidFormatError{"picture packet index has an unattached reference picture"}
+        }
+    }
+
+    private mtd appendIndex(frames, undisplayed: [..] const SampleEntry)
+    {
+        var preceding = 0_u64
+        for frame in frames
+        {
+            let end = preceding + cast(u64, frame.undisplayedBefore)
+            .samples.add(undisplayed[preceding until end])
+            .displayed.add(.samples.count)
+            .samples.add(frame)
+            preceding = end
+        }
+    }
+
+    mtd const presentationTimeAtRank(rank: u64)->s64
+        => rank < .displayed.count ? .samples[.displayed[rank]].presentationTime : 0
+
+    // Returns the first display rank at or after `rank` whose group starts a clean decode.
+    mtd const syncRankAt(rank: u64)->u64
+    {
+        var at = rank
+        while at < .displayed.count and not .samples[.displayed[at]].startsDecodableGroup()
+        {
+            at += 1
+        }
+
+        return Math.min(at, .displayed.count)
+    }
+
+    mtd seekTo(rank: u64)
+    {
+        .next = rank
+    }
+
+    // Requires the next decode to start at a key packet.
+    mtd forgetHistory()
+    {
+        .decodedThrough = Swag.U64.Max
+    }
+
+    // Returns the packets to submit for the next displayed picture. `wanted` shows it, and
+    // `restarts` tells that `first` is a key packet and not the successor of the last submission.
+    mtd const nextPackets()->{ first, wanted: u64, restarts: bool } fail
+    {
+        if .next >= .displayed.count
+        {
+            fail InvalidFormatError{"picture track has no picture at the requested position"}
+        }
+
+        let wanted    = .displayed[.next]
+        let continues = .decodedThrough != Swag.U64.Max and .decodedThrough < wanted
+        if continues and .decodedThrough + 1 == wanted
+        {
+            return {first: wanted, wanted: wanted, restarts: false}
+        }
+
+        var first = wanted
+        while first and not .samples[first].isSync
+        {
+            first -= 1
+        }
+
+        if not .samples[first].isSync
+        {
+            fail InvalidFormatError{"picture seek has no preceding key picture"}
+        }
+
+        if continues and .decodedThrough >= first
+        {
+            return {first: .decodedThrough + 1, wanted: wanted, restarts: false}
+        }
+
+        return {first: first, wanted: wanted, restarts: true}
+    }
+
+    // Records that every packet through the next displayed picture has been submitted.
+    mtd advance()
+    {
+        .decodedThrough = .displayed[.next]
+        .next += 1
+    }
+
+    // Returns one stored packet, borrowed until the next read of the track or its source.
+    mtd readPacket(source: *ByteSource, index: u64)->[..] const u8 fail
+    {
+        let sample  = .samples[index]
+        let options = DecodeOptions{}
+        if .prefix.count > options.maxInputBytes or sample.size > options.maxInputBytes - .prefix.count
+        {
+            fail UnsupportedFormatError{"picture packet exceeds the encoded input limit"}
+        }
+
+        if .prefix.isEmpty()
+        {
+            try source.seek(sample.offset)
+            let bytes = try source.peek(sample.size)
+            return bytes[until sample.size]
+        }
+
+        try readStoredFrame(source, sample, .prefix.toSlice(), ref .payload)
+        return .payload.toSlice()
+    }
+}

@@ -61,7 +61,7 @@ The built-in formats cover these streams.
   costs. The container index locates Motion JPEG and uncompressed frames directly.
   MPEG-4 Part 2 seeks to a preceding sync picture and reconstructs prediction dependencies
   through the requested frame.
-- ISO-BMFF (`.mp4`, `.m4v`, and `.mov`) reads Motion JPEG, H.264, and H.265 pictures, writes
+- ISO-BMFF (`.mp4`, `.m4v`, and `.mov`) reads Motion JPEG, H.264, H.265, and VP9 pictures, writes
   Motion JPEG, and exposes AAC-LC, AC-3, and MPEG Layer III audio from classic sample tables.
   Motion JPEG output can write a pixel aspect ratio. [[Video.Mp4.FragmentedWriter]] separately
   writes already encoded H.264 packets as bounded fragments, optionally interleaved with up to four
@@ -107,11 +107,15 @@ The built-in formats cover these streams.
   fixed packet size or file size.
   [[Video.FramePacer]] assigns monotonic capture timestamps to exact constant-rate video slots
   and reports skipped frames without retaining pictures.
-- Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-4 Part 2, RealVideo 4, and
+- Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-4 Part 2, RealVideo 4, VP9, and
   unscaled VP8 pictures of versions 0 through 3 with stable coded dimensions and 8-bit 4:2:0
   samples. A Matroska file with sound and no picture track (`.mka`) opens with its sound tracks
   and no pictures. VP8 supports undisplayed key and prediction pictures. VP8 seeks rebuild prediction
-  from the preceding key picture, including the undisplayed references on the way. The reader
+  from the preceding key picture, including the undisplayed references on the way. VP9 is read the
+  same way here and from the classic sample tables of ISO-BMFF: Profile 0 pictures, 8-bit 4:2:0,
+  whose displayed size is the size their track declares. Packets and superframes may hold
+  undisplayed pictures or show a stored picture again; only displayed pictures are counted. A
+  picture that names no color matrix takes the one its container declares. The reader
   exposes every AAC-LC, AC-3,
   independent E-AC-3, DTS Core, FLAC, MPEG Layer III, Vorbis, and Opus audio track with up to eight
   channels that its decoder supports. A picture

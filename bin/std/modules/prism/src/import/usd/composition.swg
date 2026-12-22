@@ -61,7 +61,8 @@ func compose(root: Layer, source: IAssetSource, limits: ReadLimits = {})->Compos
         layers.report("layer \"%\": %", root.identifier, deref message)
     }
 
-    for ref field in root.metadata
+    // The composed prims are already where relocates move them.
+    for ref field in root.metadata where field.name != "layerRelocates"
     {
         composer.stage.metadata.add(Field{field.name, try composer.resolveValue(field.value, Opinion{})})
     }
@@ -152,7 +153,22 @@ private impl Composer
         // The weakest site gives the first children.
         var names: Array!{String}
         var seen:  HashSet!{String}
-        let order = index.contributors()
+        let order = index.strengthOrder()
+
+        // The moves around a site that nothing contributes to any more have no effect.
+        var isLive: Array!{bool}
+        isLive.resize(index.nodes.count)
+        for step in index.nodes.count
+        {
+            let position = index.nodes.count - 1 - step
+            let node     = ref index.nodes[position]
+            isLive[position] = isLive[position] or node.below == 0 or not node.specs.isEmpty()
+            if isLive[position] and position != 0
+            {
+                isLive[node.parent] = true
+            }
+        }
+
         for step in order.count
         {
             let position = order[order.count - 1 - step]
@@ -160,6 +176,13 @@ private impl Composer
             if not index.isShared.isEmpty() and not index.isShared[position]
             {
                 continue
+            }
+
+            let isMoving = isLive[position] and not node.isVariant
+            if isMoving
+            {
+                .moveChildren(deref node, ref names, ref seen)
+                .addMovedChildren(deref node, ref names, ref seen)
             }
 
             for reverse in node.specs.count
@@ -180,11 +203,79 @@ private impl Composer
             }
         }
 
-        for ref name in names
+        for ref name in names where not name.isEmpty()
         {
             var child = .indexer.descend(index, deref name)
             try .indexer.evaluate(ref child)
             try .composePrim(ref child, deref name, parent, depth + 1)
+        }
+    }
+
+    // Renames and removes the children that the layer stack of a site moves. A name that is
+    // removed is emptied, and stays in `seen` so that no stronger opinion brings it back.
+    mtd moveChildren(node: IndexNode, names: *Array!{String}, seen: *HashSet!{String})
+    {
+        let relocates = ref .layers.stacks[node.stack].relocates
+        let sources   = relocates.isEmpty() ? null : relocates.bySourceParent.tryFind(node.path)
+        if not sources
+        {
+            return
+        }
+
+        var places: HashTable!{String, u64}
+        for ref name, index in names
+        {
+            places.add(deref name, index, updateValue: false)
+        }
+
+        for pairIndex in sources.value
+        {
+            let pair   = ref relocates.pairs[pairIndex]
+            let name   = pathName(pair.source)
+            let place  = places.getOrDefault(name, Swag.U64.Max)
+            let target = pathName(pair.target)
+            if not .layers.childSpecs(node.stack, node.specs.toSlice(), name).isEmpty()
+            {
+                .layers.report("the opinions at <%> are ignored, since it is relocated to <%>", pair.source, pair.target)
+            }
+
+            seen.add(name)
+            if place == Swag.U64.Max
+            {
+                continue
+            }
+
+            // A prim renamed in place keeps its rank.
+            names[place].clear()
+            if parentPath(pair.target) == node.path and
+               not pair.target.isEmpty() and
+               not seen.contains(target)
+            {
+                seen.add(target)
+                names[place] = target
+            }
+        }
+    }
+
+    // Adds the children that the layer stack of a site brings from under other prims, before its own ones.
+    mtd addMovedChildren(node: IndexNode, names: *Array!{String}, seen: *HashSet!{String})
+    {
+        let relocates = ref .layers.stacks[node.stack].relocates
+        let targets   = relocates.isEmpty() ? null : relocates.byTargetParent.tryFind(node.path)
+        if not targets
+        {
+            return
+        }
+
+        for pairIndex in targets.value
+        {
+            let pair = ref relocates.pairs[pairIndex]
+            let name = pathName(pair.target)
+            if parentPath(pair.source) != node.path and not seen.contains(name)
+            {
+                seen.add(name)
+                names.add(name)
+            }
         }
     }
 

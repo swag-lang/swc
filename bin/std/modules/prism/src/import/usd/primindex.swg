@@ -8,6 +8,7 @@ enum ArcKind: u8
     Root
     Inherit
     Variant
+    Relocate     // Where the layer stack moves a prim from.
     Reference
     Payload
     Specialize
@@ -25,7 +26,7 @@ const NoIndexNode = Swag.U32.Max
 
 // The arcs of a site that are not followed yet, all those of a stage before any of the next one:
 // a class that a reference already leads to is not followed again.
-enum ArcStage: u8 { References, Inherits, Specializes, Done }
+enum ArcStage: u8 { Relocates, References, Inherits, Specializes, Done }
 
 // A site, a path in a layer stack, that contributes opinions to a prim.
 struct IndexNode
@@ -63,6 +64,9 @@ struct PrimIndex
     outer:     maybe *const PrimIndex
     outerNode: u32
     nesting:   u32
+
+    // What a class arc brings from the prims around its target has every site once.
+    isUnique: bool
 }
 
 private func isClassArc(kind: ArcKind)->bool => kind == .Inherit or kind == .Specialize
@@ -270,13 +274,14 @@ private struct ArcTarget
 #[Swag.NoCopy]
 struct Indexer
 {
-    layers:    *LayerSet
-    maps:      Array!{NamespaceMap}
-    indices:   Array!{PrimIndex}           // Indices of the prims around the targets of the arcs.
-    known:     HashTable!{String, u32}     // Index of a site in `indices`.
-    pending:   Array!{String}              // Sites whose index is being built.
-    cycles:    u64                         // Arcs refused because they come back to a pending site.
-    nodeCount: u64                         // Nodes made so far.
+    layers:     *LayerSet
+    maps:       Array!{NamespaceMap}
+    indices:    Array!{PrimIndex}           // Indices of the prims around the targets of the arcs.
+    known:      HashTable!{String, u32}     // Index of a site in `indices`.
+    extraRules: u64                         // Rules of `maps` past the usual ones.
+    pending:    Array!{String}              // Sites whose index is being built.
+    cycles:     u64                         // Arcs refused because they come back to a pending site.
+    nodeCount:  u64                         // Nodes made so far.
 }
 
 // The identity, in every table of maps.
@@ -291,8 +296,15 @@ impl Indexer
         return result
     }
 
-    private mtd addMap(map: NamespaceMap)->u32
+    private mtd addMap(map: NamespaceMap)->u32 fail
     {
+        // The usual map has two rules. Those of many relocates are what takes memory.
+        .extraRules += map.pairs.count > 2 ? map.pairs.count - 2 : 0
+        if .extraRules / 16 > .layers.limits.maxPrims
+        {
+            fail limitError("USD relocates apply to too many sites, with % namespace rules", .extraRules)
+        }
+
         .maps.add(map)
         return cast(u32, .maps.count - 1)
     }
@@ -317,12 +329,27 @@ impl Indexer
     // opinions stay, because the referencing layer stacks can have some.
     mtd const descend(parent: *const PrimIndex, name: string, keepsClasses = false)->PrimIndex
     {
-        var specs:  Array!{Array!{SiteSpec}}
-        var isKept: Array!{bool}
+        var specs:     Array!{Array!{SiteSpec}}
+        var isKept:    Array!{bool}
+        var isMoved:   Array!{bool}     // Whether something moves to the child of the site, or of one around it.
+        var isDropped: Array!{bool}
+        isDropped.resize(parent.nodes.count)
         specs.resize(parent.nodes.count)
         isKept.resize(parent.nodes.count)
+        isMoved.resize(parent.nodes.count)
         for ref node, index in parent.nodes
         {
+            // What moves to a path replaces what the arcs of its parent bring there.
+            let relocates = ref .layers.stacks[node.stack].relocates
+            let isBrought = index != 0 and (isMoved[node.parent] or (node.origin != NoIndexNode and isMoved[node.origin]))
+            isMoved[index] = isBrought or (not node.isVariant and relocates.sourceOf(childPath(node.path, name)).count != 0)
+            if isBrought
+            {
+                isDropped[index] = true
+                continue
+            }
+
+            isKept[index] = relocates.canBring(childPath(node.path, name))
             if parent.isShared.isEmpty() or parent.isShared[index]
             {
                 specs[index] = .layers.childSpecs(node.stack, node.specs.toSlice(), name)
@@ -334,8 +361,16 @@ impl Indexer
         {
             let index = parent.nodes.count - 1 - step
             let node  = ref parent.nodes[index]
+            if isDropped[index]
+            {
+                continue
+            }
+
             isKept[index] = isKept[index] or index == 0 or not specs[index].isEmpty()
-            isKept[index] = isKept[index] or (keepsClasses and node.kind == .Specialize and not node.isImplied)
+            isKept[index] = isKept[index] or
+                            (keepsClasses and
+                             not node.isImplied and
+                             (node.kind == .Specialize or (node.kind == .Inherit and node.stack == parent.nodes[0].stack)))
             if isKept[index] and index != 0
             {
                 isKept[node.parent] = true
@@ -378,10 +413,10 @@ impl Indexer
     }
 
     // Returns the index, in `indices`, of the prim `path` of `stack`, or `NoIndexNode` when it
-    // depends on itself.
-    private mtd indexOf(stack: u32, path: string)->u32 fail
+    // depends on itself. With `isUnique`, no arc adds a site that the index already has.
+    private mtd indexOf(stack: u32, path: string, isUnique = false)->u32 fail
     {
-        let key = Format.toString("%:%", stack, path)
+        let key = Format.toString("%:%:%", stack, isUnique ? 1 : 0, path)
         if let known = .known.tryFind(key)
         {
             return known.value
@@ -409,13 +444,14 @@ impl Indexer
         }
         else
         {
-            let parent = try .indexOf(stack, parentPath(path))
+            let parent = try .indexOf(stack, parentPath(path), isUnique: isUnique)
             if parent == NoIndexNode
             {
                 return NoIndexNode
             }
 
             index = .descend(ref .indices[parent], pathName(path), keepsClasses: true)
+            index.isUnique = isUnique
             try .evaluate(ref index)
         }
 
@@ -592,6 +628,7 @@ impl Indexer
     {
         switch stage
         {
+        case .Relocates:          return .References
         case .References:         return .Inherits
         case .Inherits:           return .Specializes
         case .Specializes, .Done: return .Done
@@ -601,12 +638,12 @@ impl Indexer
     // Follows the arcs of the earliest stage left on any site, and returns whether there was one.
     private mtd expandNext(index: *PrimIndex)->bool fail
     {
-        for stage in [ArcStage.References, ArcStage.Inherits, ArcStage.Specializes]
+        for stage in [ArcStage.Relocates, .References, .Inherits, .Specializes]
         {
             for node in index.nodes.count where index.nodes[node].pending == stage
             {
                 index.nodes[node].pending = nextStage(stage)
-                if not index.nodes[node].specs.isEmpty()
+                if stage == .Relocates or not index.nodes[node].specs.isEmpty()
                 {
                     try .expand(index, cast(u32, node), stage)
                 }
@@ -623,6 +660,15 @@ impl Indexer
     {
         switch stage
         {
+        case .Relocates:
+            let site   = index.nodes[node]
+            let source = site.isVariant ? "" : .layers.stacks[site.stack].relocates.sourceOf(site.path)
+            if source.count and not (index.isUnique and index.contains(site.stack, source))
+            {
+                // The arcs around the source already bring its paths to those of the target.
+                discard try .addSite(index, IndexNode{kind: .Relocate, parent: node, stack: site.stack, path: source}, withAncestors: true)
+            }
+
         case .References:
             for kind in [ArcKind.Reference, ArcKind.Payload]
             {
@@ -697,6 +743,17 @@ impl Indexer
             return
         }
 
+        if .layers.stacks[stack].relocates.isMoved(path)
+        {
+            .layers.report("layer \"%\": <%> refers to <%>, which is relocated", location, from, path)
+            return
+        }
+
+        if index.isUnique and index.contains(stack, path)
+        {
+            return
+        }
+
         // Inside a layer stack every path means something on both sides, and the offsets of its layers
         // already apply to the target.
         let source = .layers.stacks[outer].layers[target.stackLayer]
@@ -717,7 +774,7 @@ impl Indexer
         site.sibling = sibling
         site.stack   = stack
         site.path    = path
-        site.map     = .addMap(map)
+        site.map     = try .addMap(map)
         site.offset  = offset
         if not try .addSite(index, site, withAncestors: true)
         {
@@ -736,6 +793,12 @@ impl Indexer
             return
         }
 
+        if .layers.stacks[stack].relocates.isMoved(path)
+        {
+            .layers.report("prim <%> inherits from <%>, which is relocated", from, path)
+            return
+        }
+
         if index.contains(stack, path)
         {
             return
@@ -747,7 +810,7 @@ impl Indexer
         site.sibling = sibling
         site.stack   = stack
         site.path    = path
-        site.map     = .addMap(NamespaceMap.ofPair(path, from).withRootIdentity())
+        site.map     = try .addMap(NamespaceMap.ofPair(path, from).withRootIdentity())
         discard try .addSite(index, site, withAncestors: true)
     }
 
@@ -757,7 +820,8 @@ impl Indexer
     // contribute to it through the arcs of the prims around it.
     private mtd addSite(index: *PrimIndex, site: IndexNode, withAncestors: bool)->bool fail
     {
-        let parentSite = try .indexOf(site.stack, withAncestors ? parentPath(site.path) : "/")
+        let isUnique   = index.isUnique or isClassArc(site.kind)
+        let parentSite = try .indexOf(site.stack, withAncestors ? parentPath(site.path) : "/", isUnique: isUnique)
         if parentSite == NoIndexNode
         {
             .layers.report("prim <%> depends on itself", site.path)
@@ -768,12 +832,17 @@ impl Indexer
         if withAncestors
         {
             branch = .descend(ref .indices[parentSite], pathName(site.path), keepsClasses: true)
+            if site.kind == .Relocate
+            {
+                branch.nodes[0].specs.clear()
+            }
 
             // The arcs of a prim with ancestors are followed before the other ones of this index.
             if parentPath(site.path) != "/"
             {
                 branch.outer     = index
                 branch.outerNode = site.parent
+                branch.isUnique  = isUnique
                 branch.nesting   = index.nesting + 1
                 if branch.nesting > MaxArcDepth
                 {
@@ -795,8 +864,12 @@ impl Indexer
             hasOpinions = true
         }
 
-        // A class without opinions can still have some in the referencing layer stacks.
-        if not hasOpinions and branch.nodes.count == 1 and not isClassArc(site.kind)
+        // A class without opinions can still have some in the referencing layer stacks, and a site
+        // without any still moves the children that the other ones give.
+        let isEmpty = not hasOpinions and branch.nodes.count == 1
+        if isEmpty and
+           not isClassArc(site.kind) and
+           not .layers.stacks[site.stack].relocates.isConcerned(site.path)
         {
             return false
         }
@@ -828,10 +901,19 @@ impl Indexer
             }
 
             let parent = ref index.nodes[node.parent]
-            let map    = NamespaceMap.compose(.maps[parent.rootMap], .maps[node.map])
+            if order == 0 and node.kind != .Relocate
+            {
+                let outer = ref .layers.stacks[parent.stack].relocates
+                if not outer.isEmpty()
+                {
+                    node.map = try .addMap(outer.follow(.maps[node.map], parent.path))
+                }
+            }
+
+            let map = NamespaceMap.compose(.maps[parent.rootMap], .maps[node.map])
             node.offset  = composeOffsets(index.nodes[site.parent].offset, node.offset)
             node.depth   = parent.depth + 1
-            node.rootMap = .addMap(map)
+            node.rootMap = try .addMap(map)
             index.nodes.add(#move node)
         }
 
@@ -915,7 +997,7 @@ impl Indexer
                 isPresent = true
             }
 
-            if isPresent or not (stack == class.stack and path == class.path) and index.contains(stack, path)
+            if isPresent or (index.isUnique or not (stack == class.stack and path == class.path)) and index.contains(stack, path)
             {
                 continue
             }
@@ -929,7 +1011,7 @@ impl Indexer
             site.below   = 0
             site.stack   = stack
             site.path    = path
-            site.map     = .addMap(map.withRootIdentity())
+            site.map     = try .addMap(map.withRootIdentity())
 
             // The class may be the same site, reached through an arc inside the layer stack. Its
             // opinions count once, but it still has to reach the stacks further out.
@@ -1056,7 +1138,7 @@ impl Indexer
 }
 
 // Reports whether `path` is the absolute path of a prim, of at most `maxDepth` levels.
-private func isPrimPath(path: string, maxDepth: u32)->bool
+func isPrimPath(path: string, maxDepth: u32)->bool
 {
     if path.count < 2 or path[0] != '/' or path[path.count - 1] == '/'
     {

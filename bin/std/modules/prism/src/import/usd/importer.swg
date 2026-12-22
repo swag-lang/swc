@@ -51,7 +51,7 @@ Imports Universal Scene Description stages, the built-in [[Prism.ISceneImporter]
 told by content.
 
 The stage is composed first: sublayers, references, payloads, inherits, specializes, variants with
-their authored selections, and instances, which share their meshes. The files it refers to must be
+their authored selections, relocates, and instances, which share their meshes. The files it refers to must be
 inside the base directory. One that cannot be read leaves its prims out and a message in
 [[Prism.Scene.ignoredExtensions]].
 

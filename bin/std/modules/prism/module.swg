@@ -106,15 +106,19 @@ and source channel (`-imfchan`: `r`, `g`, `b`, `m` for alpha, or `l` for luminan
 
 3MF imports the build of a package: objects, nested components that share their meshes, and the
 parts of the production extension. Each facet keeps its own normal. Base materials, color groups,
-composite materials, textures and multiproperties of the materials extension are read; its
-metallic, specular and translucent display properties are not. Objects of type `other` are
-hidden. A package that requires another extension, such as beam lattices, is refused; an optional
-one is skipped and listed in [[Prism.Scene.ignoredExtensions]].
+composite materials, textures and multiproperties of the materials extension are read, with their
+metallic, specular and translucent display properties. Beam lattices are drawn as closed cones
+with their caps and balls, or as their representation mesh; their clipping mesh is not applied,
+and is listed in [[Prism.Scene.ignoredExtensions]]. Objects of type `other` are hidden. A package
+that requires another extension is refused; an optional one is skipped and listed there too.
 
 FBX imports binary and ASCII files of versions 7.0 to 7.7: the model hierarchy with its pivots,
 polygon meshes, Lambert, Phong and common physically based materials, embedded or neighboring
 textures, skins, blend shapes, animation stacks, cameras and lights. NURBS and patches are not
 read.
+
+A scene draws triangles only. The point and line primitives of glTF and OBJ files are left out and
+counted in [[Prism.Scene.skippedPrimitives]].
 
 ## Show the settings of a view
 

@@ -58,7 +58,8 @@ struct Document
     parts:          Array!{Part}
     meshNames:      Array!{String}
     points:         Array!{u32}     // Positions that `p` statements draw.
-    hasCurves:      bool            // Whether the file has lines, curves or surfaces, which are not drawn.
+    pointCount:     u64             // Number of `p` statements.
+    curveCount:     u64             // Number of lines, curves and surfaces, which are not drawn.
     needsSmoothing: bool            // Whether a corner takes its normal from a smoothing group.
 
     private
@@ -135,10 +136,11 @@ impl Document
             try .readFace(line, offset, lineNumber)
 
         case "p":
+            .pointCount += 1
             try .readPoints(line, offset, lineNumber)
 
         case "l", "curv", "curv2", "surf":
-            .hasCurves = true
+            .curveCount += 1
 
         case "s":
             .smoothing = smoothingGroup(nextToken(line, offset).value)

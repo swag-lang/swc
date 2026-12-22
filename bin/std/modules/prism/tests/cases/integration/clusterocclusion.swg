@@ -389,7 +389,7 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
                                  Matrix4x4.createTRS({0, -0.5, 0}, Quaternion.Identity, {0.4, 4, 0.4}),
                                  Matrix4x4.createTRS({0, -0.9, 0}, Quaternion.Identity, {0.4, 16, 0.4})]
 
-    var decided, undecided, classic = 0_u64
+    var decided, undecided, classic, hidden = 0_u64
     let errors: [4] f32 = [0.25, 1, 4, 16]
     for error in errors
     {
@@ -415,7 +415,10 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), Format.toString("%: hiding gated groups changes the pixels", label))
         Swag.require(kept.classic == unoccluded.classic, Format.toString("%: the gates choose otherwise", label))
         Swag.require(kept.decided + kept.undecided >= kept.hidden and kept.descended >= kept.undecided, label)
-        Swag.require(kept.visited < unoccluded.visited, Format.toString("%: hiding gated groups visits as many", label))
+
+        // An error that leaves no group to hide visits what the plain cut does.
+        Swag.require(kept.hidden ? kept.visited < unoccluded.visited : kept.visited == unoccluded.visited, Format.toString("%: hiding gated groups visits as many", label))
+        hidden    += kept.hidden != 0 ? 1 : 0
         decided   += kept.decided
         undecided += kept.undecided
         classic   += kept.classic
@@ -444,5 +447,5 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
                        uncovered.second)
     }
 
-    Swag.require(decided > 0 and undecided > 0 and classic > 0, "the waves cover neither both choices nor both ways of deciding")
+    Swag.require(hidden > 1 and decided > 0 and undecided > 0 and classic > 0, "the waves cover neither both choices nor both ways of deciding")
 }

@@ -1162,7 +1162,7 @@ internal impl View
                 {
                     catch
                     {
-                        try output.published.notifier.start(view, vulkan)
+                        try output.published.notifier.start(ref view.wake, vulkan)
                         try renderViewRequest(ref renderer,
                                               ref worlds,
                                               mirrored,
@@ -1210,7 +1210,7 @@ internal impl View
                         height = request.height
                     }
 
-                    try output.published.notifier.start(view, vulkan)
+                    try output.published.notifier.start(ref view.wake, vulkan)
                     frame.target   = target
                     frame.readback = true
                     output.published.reserveReadback()

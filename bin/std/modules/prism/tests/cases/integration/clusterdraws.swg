@@ -193,9 +193,15 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
         renderer.settings.gpuOcclusion = false
         device.waitForShaderCooks()
         device.swapCooked()
-        let expected = drawClusters(gpu, ref renderer, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.primitives[0].indexCount != 0 and
-                                                                                                                        (renderer.meshStreamingStats().drawnRegions > 0 or renderer.viewState.gpuCulling.seeded))
-        let covered = coveredPixels(expected)
+        discard drawClusters(gpu, ref renderer, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.primitives[0].indexCount != 0 and
+                                                                                                                 (renderer.meshStreamingStats().drawnRegions > 0 or renderer.viewState.gpuCulling.seeded))
+
+        // The clusters may settle before the materials they draw with are cooked.
+        device.waitForShaderCooks()
+        device.swapCooked()
+        expect renderer.render(ref world, camera, target, clear)
+        let expected = expect gpu.readTarget(target)
+        let covered  = coveredPixels(expected)
         Swag.require(covered > 0)
         if onGpu
         {

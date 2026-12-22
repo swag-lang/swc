@@ -328,6 +328,7 @@ func encodingText(encoding: SoundFileEncoding)->string
     case .Dts:      return "DTS"
     case .Flac:     return "FLAC"
     case .Mp3:      return "MP3"
+    case .Mp2:      return "MP2"
     case .Vorbis:   return "Vorbis"
     case .Opus:     return "Opus"
     case .AdpcmMs:  return "ADPCM"

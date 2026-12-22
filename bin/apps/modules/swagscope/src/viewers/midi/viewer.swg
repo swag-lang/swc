@@ -16,7 +16,7 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 // Draws the reader's opening track lanes fitted to the thumbnail.
 func renderThumbnail(fileName: string, maxSide: u32, colors: *const ThemeColors)->Image fail
 {
-    var document = try loadDocument(fileName)
+    var document = try readDocument(fileName, keepsPerformance: false)
     if not maxSide or document.notes.isEmpty() or not document.durationTicks or Swag.isCancelled()
     {
         return {}
@@ -75,6 +75,8 @@ struct ViewerSettings
     keyboardWidthMode: u32 = 1
     #[Properties.Name("Key Signature Highlight")]
     scaleHighlight: bool = false
+    #[Properties.Name("Follow Playback")]
+    followPlayback: bool = true
 }
 
 impl ViewerSettings
@@ -115,6 +117,8 @@ struct Panel
     pitchLabelMode:    PitchLabelMode = .Scientific
     keyboardWidthMode: u32  = 1
     scaleHighlight:    bool = false
+    transport:         Transport
+    playback:          ScorePlayback
     load:              Viewer.BackgroundLoad!{Document}
     services:          Viewer.HostServices
     failure:           Viewer.FailureDiagnostic
@@ -137,6 +141,7 @@ private impl Panel
     {
         .optionsButton.toolTip = appStrings().ui_Options
         .zoomLabel.toolTip     = texts().ui_ZoomMenu
+        .refreshTransport()
         if .hasRoll()
         {
             .roll.invalidate()
@@ -145,16 +150,21 @@ private impl Panel
 
     mtd publishDocument(document: *Document)
     {
+        .playback.load(document)
         .roll      = RollView.create(me, #move deref document)
         .roll.mode = .Tracks
         .roll.setPitchLabelMode(.pitchLabelMode)
         .roll.setKeyboardWidth(KeyboardWidths[.keyboardWidthMode])
         .roll.setScaleHighlight(.scaleHighlight)
+        .roll.playhead.isFollowed = g_ViewerSettings.followPlayback
+        .roll.canScrub       = .playback.isReady
         .roll.sigZoomChanged += func|view = me|(_) { view.refreshZoom() }
+        .roll.sigScrubbed    += func|view = me|(_) { view.jumpTo(view.roll.document.secondsAtTick(view.roll.playhead.tick)) }
         .applyLayout()
         .roll.refreshLayout()
         .refreshZoom()
         .refreshDetails()
+        .refreshTransport()
     }
 
     // Rebuilds the host summary in the active language and reports it.
@@ -204,9 +214,18 @@ private impl Panel
     // failure; until then everything that shows or zooms the score has nothing to act on.
     mtd hasRoll()->bool => not .isLoading() and .failure.kind == .None
 
+    // Lets go of the audio output and of the timer.
+    mtd stopPlaying()
+    {
+        .stopTimer(ref .transport.timer)
+        .playback.isPlaying = false
+        .playback.disconnect()
+    }
+
     // Requests teardown, and reports whether deferred GUI destruction may release this view.
     mtd retire()->bool
     {
+        .stopPlaying()
         return .load.retire()
     }
 }
@@ -239,6 +258,39 @@ private impl IWnd for Panel
         .services.loadingChanged(me)
     }
 
+    mtd impl onTimerEvent(evt: *TimerEvent)
+    {
+        evt.accepted = .transport.timer != null and evt.timer == .transport.timer
+        if evt.accepted
+        {
+            .tickPlayback()
+        }
+    }
+
+    mtd impl onKeyEvent(evt: *KeyEvent)
+    {
+        let command = evt.kind == .Pressed ? transportCommand(evt) : ""
+        evt.accepted = command.count != 0
+        if evt.accepted
+        {
+            .sendCommandEvent(command)
+        }
+    }
+
+    // The host keeps a viewer the reader switched away from, so a hidden score pauses.
+    mtd impl onStateEvent(evt: *StateEvent)
+    {
+        if evt.kind == .Hide and .playback.isPlaying
+        {
+            .togglePlayback()
+        }
+    }
+
+    mtd impl onDestroyEvent(_: *DestroyEvent)
+    {
+        .stopPlaying()
+    }
+
     mtd impl onNotifyEvent(evt: *NotifyEvent)
     {
         if evt.kind == .LanguageChanged
@@ -258,6 +310,7 @@ impl Panel
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         .describeOptionCommands(entries)
+        .describeTransportCommands(entries)
         const levels = [25, 50, 100, 200]
         const ids    = ["scope.midi.zoom25", "scope.midi.zoom50", "scope.midi.zoom100", "scope.midi.zoom200"]
         for level, index in levels
@@ -373,6 +426,8 @@ impl Panel
                                            detail: texts().ui_ScaleHighlightDetail)
                      },
                      icon: .theme().icon(.Appearance, themeRowIconSize(.themeMetrics())))
+
+        .describePlaybackOptions(page)
     }
 
     // Names each pitch by its note and octave, or by its MIDI number; the choice is remembered.
@@ -436,6 +491,7 @@ impl Panel
             .sigPressed += func|view = result|(_) { view.sendCommandEvent("scope.midi.zoomMenu") }
         }
 
+        result.createTransport(host)
         result.applyLayout()
         result.load.start(host.fileName(), ref loadDocument, result)
         return result

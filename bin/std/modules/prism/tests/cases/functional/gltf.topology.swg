@@ -501,3 +501,23 @@ func dracoPrimitive(mode: u32)->String
     let hostile = dracoDocument(Swag.U64.Max, 18).json(dracoPrimitive(4), "mesh.bin")
     Swag.require(decodeFailure(hostile, {deferMeshBuffers: true, maxVertices: 100}, files.directory) == "glTF scene exceeds the limit of 100 vertices")
 }
+
+// Points, lines, line loops and line strips draw no triangle: they are left out and counted, whether
+// the geometry is read at import or left in its file.
+#test
+{
+    var files    = documentFiles()
+    let document = zigzagDocument()
+    let triangles = #raw """{"attributes": {"POSITION": 0}, "mode": 5}"""
+    var mixed = String.from(triangles)
+    Swag.require((expect Scene.decode(document.json(mixed), "")).skippedPrimitives == 0)
+    for mode in 4
+    {
+        mixed += Format.toString(#raw """, {"attributes": {"POSITION": 0}, "mode": %}""", mode)
+        let scene = expect Scene.decode(document.json(mixed), "")
+        Swag.require(scene.skippedPrimitives == mode + 1 and scene.meshes[0].primitives.count == 1)
+    }
+
+    let deferred = expect Scene.load(writeDocument(ref files, document, mixed), {deferMeshBuffers: true})
+    Swag.require(deferred.skippedPrimitives == 4 and deferred.meshes[0].primitives.count == 1)
+}

@@ -135,3 +135,16 @@ private func testSourceRoot()->String
     let helpersDir = Path.directoryName(#curlocation.fileName)
     return unwrap Path.directoryName(helpersDir)
 }
+
+// Waits until the Matroska reader has indexed its sound tracks, which it does in the background.
+func waitForMatroskaAudio(reader: *Reader, count: u32)
+{
+    var attempts: u32
+    while reader.audioTrackCount() != count and attempts < 1000
+    {
+        Threading.Thread.sleep(1_ms)
+        attempts += 1
+    }
+
+    Swag.require(reader.audioTrackCount() == count)
+}

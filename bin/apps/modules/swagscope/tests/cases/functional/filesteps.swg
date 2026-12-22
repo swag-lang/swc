@@ -619,3 +619,37 @@ func createDelayedFile(host: Viewer.Host)
     Swag.require(window.currentFile == first and resumed.pdfView.pageIndex == 2)
     Swag.require(window.readingLine.fileSteps.ordinal.text() == "1/2")
 }
+
+// Opening an archive member is one wait: the card that names the file keeps its words until it
+// leaves, after the document has already arrived.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(900, 560)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(scopeTestFixturePath("zip/archive.zip"))
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    explorer.navigate(explorer.listing.path, "docs/")
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.entries.count == 1 and explorer.entries[0].name == "readme.txt")
+
+    window.queueArchiveMember(explorer.entries[0].path, explorer.entries[0].archiveIndex, false)
+    expireViewerLoadingDelay(window)
+    let overlay = window.loadingOverlay
+    Swag.require(overlay.isLocallyVisible() and overlay.label.text() == "Opening readme.txt", overlay.label.text())
+
+    var content: Array!{u8}
+    content.add("Read me\n")
+    window.finishEmbeddedContent(#move content)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.pendingMember.isEmpty() and window.currentView != null)
+
+    // Opening has no wall-clock bound: restart the shortest showing time before looking at it.
+    window.loadingShownSince = Time.monotonicMicroseconds()
+    window.updateLoadingIndicator()
+    Swag.require(overlay.label.text() == "Opening readme.txt", overlay.label.text())
+    expireViewerLoadingLinger(window)
+    Swag.require(not overlay.isLocallyVisible())
+}

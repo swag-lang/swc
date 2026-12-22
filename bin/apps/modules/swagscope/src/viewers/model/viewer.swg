@@ -697,6 +697,7 @@ struct ModelView
     nodeCount:       u64
     meshCount:       u64
     triangleCount:   u64
+    skippedCount:    u64     // Point and line primitives left out of the scene.
     sceneRadius:     f32  = 1
     hasSceneLights:  bool
     sunlight:        f32
@@ -896,6 +897,7 @@ impl ModelView
         .nodeCount      = model.summary.counts.nodes
         .meshCount      = model.summary.counts.meshes
         .triangleCount  = model.triangleCount
+        .skippedCount   = model.summary.counts.skippedPrimitives
         .hasSceneLights = model.summary.counts.lights != 0
         .sunlight       = model.sunlight
         .summary        = #move model.summary
@@ -934,7 +936,17 @@ impl ModelView
     }
 
     // Returns the line the host shows about this file.
-    mtd identity()->String => Format.toString(texts().ui_Identity, .triangleCount, .meshCount, .nodeCount)
+    mtd identity()->String
+    {
+        var result = Format.toString(texts().ui_Identity, .triangleCount, .meshCount, .nodeCount)
+        if .skippedCount
+        {
+            result += ", "
+            result += Format.toString(texts().ui_SkippedPrimitives, .skippedCount)
+        }
+
+        return result
+    }
 
     private mtd frameSettings()->Prism.RenderSettings
     {

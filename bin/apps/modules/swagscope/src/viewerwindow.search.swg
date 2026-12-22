@@ -801,7 +801,7 @@ impl ViewerWindow
             }
 
             // A viewer may reject an occurrence that no longer has a location to reveal.
-            .searchMatches.removeAt(candidate)
+            .searchMatches.removeAtOrdered(candidate)
             if .searchIndex == candidate
             {
                 .searchIndex = Swag.U64.Max

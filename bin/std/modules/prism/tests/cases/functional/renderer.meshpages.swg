@@ -401,7 +401,7 @@ func checkEdgeOwners(shape: *Primitive)
     var noise    = TestNoise{}
     var coarser  = 0_u64
     var refining = 0_u64
-    for trial in 48
+    for trial in 96
     {
         for ref cluster in partial.clusters
         {

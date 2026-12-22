@@ -370,18 +370,16 @@ ships; history lives in Git, not here.
   with multiple spans, start offsets and predictable behavior for unavailable fonts and paths.
 - Related: std.pixel.009, std.pixel.028, std.truetype.025
 
-### std.pixel.image.073 — Decode signed BC4/BC5 and expose compressed BC6H texture payloads
+### std.pixel.image.073 — Upload signed BC4/BC5 and wide ASTC payloads without decoding
 
-- Evidence: the DDS and KTX2 CPU paths reconstruct unsigned and signed BC6H as RGBF16.
-  The published DirectX MiniEngine [Atrium lighting cubemap](https://raw.githubusercontent.com/microsoft/DirectX-Graphics-Samples/f07dd946f12850a735847a3eff51e1245a2327aa/MiniEngine/ModelViewer/Textures/Atrium_diffuseIBL.dds)
-  has six faces and eight mip levels. Its samples match bcdec, including highlights above 1.
-  The compressed upload path accepts unsigned BC4/BC5 and BC7. DirectXTex also decodes
-  signed BC4/BC5 and preserves compressed BC6H.
-  [DirectXTex](https://github.com/microsoft/DirectXTex/blob/main/README.md)
-- Next: add signed normalized BC4/BC5 reconstruction and preserve the original BC6H block
-  payload on the compressed texture path when the renderer supports it.
-- Done when: signed normal-map fixtures match reference samples including odd edge blocks,
-  and BC6H uploads agree with the half-float CPU fallback at the same face and mip level.
+- Evidence: DDS and KTX2 decode every BC, ETC2, EAC and two-dimensional ASTC format on the CPU.
+  [[Pixel.CompressedTextureSource]] carries BC1 through BC7, ETC2 RGB8/RGBA8 and ASTC 4x4, so
+  signed BC4/BC5, EAC, punch-through ETC2 and the other ASTC footprints reach the renderer
+  uncompressed. OpenGL accepts signed RGTC payloads wherever it accepts BC4/BC5.
+- Next: add signed BC4/BC5 to the compressed formats, then a footprint for ASTC on devices that
+  report the extension.
+- Done when: signed normal maps and one wide ASTC texture upload unchanged, and their rendered
+  samples agree with the CPU fallback at the same face and mip level.
 - Related: std.pixel.002, std.pixel.image.042
 
 ### std.pixel.image.075 — Read deep OpenEXR data with bounded sample counts

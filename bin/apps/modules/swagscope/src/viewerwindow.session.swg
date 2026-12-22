@@ -1098,13 +1098,20 @@ impl ViewerWindow
 
             if .loadingShownSince or now - .loadingWantedSince >= LoadingShowDelayMicroseconds
             {
-                if not .loadingShownSince
+                let arriving = not .loadingShownSince
+                if arriving
                 {
                     .loadingShownSince = now
                     .loadingOverlay.reveal()
                 }
 
-                .loadingOverlay.setFile(.desiredFile())
+                // One wait keeps one title: publishing the file ends its request before the wait.
+                let file = .desiredFile()
+                if arriving or file.count or not .pendingEmpty.isEmpty()
+                {
+                    .loadingOverlay.setFile(file)
+                }
+
                 .loadingOverlay.setProgress(progress)
                 .loadingOverlay.cover(.currentView ? .currentView.position : .documentPanel.clientRect())
                 .loadingOverlay.bringToFront()
@@ -1118,8 +1125,7 @@ impl ViewerWindow
                         now - .loadingShownSince < LoadingMinVisibleMicroseconds
             if lingering
             {
-                .loadingOverlay.setFile("")
-                .loadingOverlay.setProgress({})
+                // The card stays as it was: other words would read as a second wait.
                 .loadingOverlay.cover(.currentView ? .currentView.position : .documentPanel.clientRect())
             }
             else

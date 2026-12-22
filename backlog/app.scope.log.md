@@ -3,18 +3,6 @@
 This backlog covers log event navigation, live following, queries,
 structured fields, and timelines across local logs.
 
-### app.scope.log.001 — Expand log event navigation into a dedicated view
-
-- Evidence: Basic Text offers Lens jumps between recognized events and ERROR/FATAL records in
-  bounded UTF-8 `.log` snapshots. In the public Hadoop capture, Scope and lnav locate the same
-  first error at source line 668. Event jumps preserve source offsets and skip wrapped display
-  lines. End and Ctrl+End seek to the tail. BlueGene/L facility/severity records still need a
-  format adapter. [lnav](https://github.com/tstack/lnav#readme) · [Hadoop dataset](https://github.com/logpai/loghub/tree/master/Hadoop)
-- Next: offer a dedicated event list for recognized formats, separate warning navigation,
-  incremental indexing beyond the current snapshot limit, and an explicit open-at-tail option.
-- Done when: recognizable large and multiline logs have navigable events and severity groups,
-  the reader can start at the tail, and uncertain formats retain exact searchable source.
-
 ### app.scope.log.002 — Live logs cannot follow append, truncation, or rotation
 
 - Evidence: Follow Log in the Lens seeks to the tail of a local UTF-8 log up to 1 MiB. It advances
@@ -67,8 +55,8 @@ structured fields, and timelines across local logs.
 
 ### app.scope.log.006 — Show the distribution of events over time
 
-- Evidence: Basic Text can jump through recognized events and errors. Event volume and severity
-  summaries remain open.
+- Evidence: the Log Events list of Basic Text indexes recognized events in the background with their
+  time and severity, and counts them by severity group. It does not show when they happened.
   [lnav](https://github.com/tstack/lnav#readme), with a local format definition for the public
   BlueGene/L log, renders five-minute buckets and separate normal, error, and warning counts.
   [Dataset](https://github.com/logpai/loghub/tree/master/BGL)
@@ -76,4 +64,4 @@ structured fields, and timelines across local logs.
   with separate counts for unplaced events and incomplete scanning.
 - Done when: selecting a bucket navigates to its source events, counts honor filters and severity,
   sparse and empty periods are distinguishable, and zooming the time range stays bounded.
-- Related: app.scope.log.001, app.scope.log.003, app.scope.log.005
+- Related: app.scope.log.003, app.scope.log.005

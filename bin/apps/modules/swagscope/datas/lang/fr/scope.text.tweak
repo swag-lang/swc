@@ -31,8 +31,25 @@ ui_LogFollowLimit Le suivi nécessite un fichier local UTF-8 de 1 Mio au maximum
 ui_PreviousLogEvent Événement précédent du journal
 ui_NextLogError Erreur suivante du journal
 ui_PreviousLogError Erreur précédente du journal
-ui_LogByteLimit La navigation par événement accepte les journaux de 1 Mio au maximum.
-ui_LogEventLimit Ce journal dépasse la limite de navigation par événement.
+ui_NextLogWarning Avertissement suivant du journal
+ui_PreviousLogWarning Avertissement précédent du journal
+ui_LogEvents Événements du journal
+ui_ShowLogEvents Afficher les événements du journal
+ui_GoToLogEvent Aller à un événement du journal
+ui_LogAtEnd Ouvrir les journaux à la fin
+ui_LogAll Tous les événements
+ui_LogErrors Erreurs
+ui_LogWarnings Avertissements
+ui_LogInformation Informations
+ui_LogDetails Débogage et trace
+ui_LogUnlabelled Sans gravité
+ui_LogTime Heure
+ui_LogSeverity Niveau
+ui_LogMessage Message
+ui_LogReading Lecture des événements du journal
+ui_LogNoEvents Aucun événement de journal reconnu. Le texte reste interrogeable.
+ui_LogNoneInGroup Aucun événement de cette gravité.
+ui_LogEventLimit Seuls les % premiers événements sont listés.
 ui_LogEncoding La navigation par événement nécessite du texte UTF-8.
 ui_LogUnavailable La navigation par événement est indisponible pour ce fichier.
 ui_LogChanged Le journal a changé. Rouvrez-le pour parcourir les événements actuels.

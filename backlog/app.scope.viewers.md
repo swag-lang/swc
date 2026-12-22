@@ -150,7 +150,7 @@ are separate product capabilities.
 - Done when: atomic replacement, append, truncation, deletion and permission loss are
   distinguished, reload preserves a valid logical position, and each reader states whether
   live following is supported.
-- Related: app.scope.hexa.008, app.scope.log.001
+- Related: app.scope.hexa.008
 
 ### app.scope.viewers.006 — File facts have no common host-wide inspection contract
 
@@ -550,7 +550,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | YAML | `.yaml` `.yml` | code and raw text | typed tree and paths | [app.scope.config.001](app.scope.config.md) |
 | TOML | `.toml` | Code with bounded table and key paths, typed values, exact source ranges and source fallback | collection expansion, arrays of tables, additional scalar forms, diagnostics and schemas | [app.scope.config.001](app.scope.config.md) |
 | Diff and patch | `.diff` `.patch` | Code with unified-patch highlighting and an alternate raw Text view | file and hunk navigation, old and new line numbers, intraline and side-by-side views | [app.scope.diff.001](app.scope.diff.md) |
-| Log | `.log` | streamed text, jump to end, recognized event and error jumps on bounded UTF-8 logs | structured entries, live follow, queries, fields, timelines | [app.scope.log.001](app.scope.log.md), [app.scope.log.002](app.scope.log.md) |
+| Log | `.log` | streamed text, event list with severity groups, event, error and warning jumps, optional opening at the end and bounded live follow on UTF-8 logs | rotation, queries, fields, timelines | [app.scope.log.002](app.scope.log.md), [app.scope.log.006](app.scope.log.md) |
 | Subtitles | `.srt` `.vtt` `.ass` `.ssa` `.lrc` `.sub` | searchable cue timeline, overlap markers, cue-aware copy/export with parser-loss counts, authored WebVTT IDs and timing settings | source/styled modes, media check | [app.scope.subtitle.002](app.scope.subtitle.md), [app.scope.subtitle.003](app.scope.subtitle.md) |
 | Tabular text | `.csv` `.tsv` `.tab` | progressive opening, background row-window previews, stable single-column sort and cell search, plus raw text | bounded decoding of unusually large records, cancellable analysis, dialect controls, composable filters and typed columns | [app.scope.table.001](app.scope.table.md), [app.scope.table.002](app.scope.table.md) |
 | PDF | `.pdf` | page rendering with bounded isolated transparency groups, axial and radial shadings with supported soft masks, and supported JBIG2 Huffman symbol dictionaries, bookmarks, page-label navigation, responsive page thumbnails in the outline, bounded page-range PNG export and markers for omitted content where bounds are known and cancellation on document close | opening without a full upfront copy, facing pages, region/table selection, component navigation and layer toggles | [std.gui.pdf.002](std.gui.pdf.md), [std.gui.pdf.005](std.gui.pdf.md), [std.gui.pdf.014](std.gui.pdf.md), [app.scope.pdf.006](app.scope.pdf.md), [app.scope.pdf.009](app.scope.pdf.md), [std.gui.pdf.038](std.gui.pdf.md), [std.gui.pdf.056](std.gui.pdf.md) |

@@ -26,6 +26,9 @@ private var g_Blanks: bool
 // Width of a tab stop in basic text, in spaces. The choice follows the reader from file to file.
 private var g_TabWidth: s32 = 4
 
+// Whether a log opens on its last lines. The choice follows the reader from file to file.
+private var g_LogsAtEnd: bool
+
 // Whether basic text uses its fixed-width reading face.
 private var g_Monospace: bool
 
@@ -34,6 +37,13 @@ internal func defaultMonospace()->bool => g_Monospace
 internal func setDefaultMonospace(enabled: bool)
 {
     g_Monospace = enabled
+}
+
+internal func opensLogsAtEnd()->bool => g_LogsAtEnd
+
+internal func setOpensLogsAtEnd(enabled: bool)
+{
+    g_LogsAtEnd = enabled
 }
 
 internal func defaultTabWidth()->s32 => g_TabWidth
@@ -310,7 +320,8 @@ impl Panel
                                        text: string = "",
                                        caret = true,
                                        caretColumn = Swag.U64.Max,
-                                       estimatedLine = 0_u64)->bool
+                                       estimatedLine = 0_u64,
+                                       matchLength = Swag.U64.Max)->bool
     {
         if offset > .fileSize
         {
@@ -325,7 +336,7 @@ impl Panel
             destination = .offsetOfColumn(destination, caretColumn + 1).offset
         }
 
-        if not .revealOffset(offset, text, caret: caret, caretColumn: caretColumn, estimatedLine: estimatedLine)
+        if not .revealOffset(offset, text, caret: caret, caretColumn: caretColumn, estimatedLine: estimatedLine, matchLength: matchLength)
         {
             return false
         }
@@ -1143,7 +1154,8 @@ impl Panel
         .statisticsTask.cancel()
         let lineCountStopped = .windowLineCount.retire()
         let logStopped       = .logNavigation.load.retire()
-        if not lineCountStopped or not logStopped or .statisticsTask.isPending()
+        let headingsStopped  = .logNavigation.events?.retire() orelse true
+        if not lineCountStopped or not logStopped or not headingsStopped or .statisticsTask.isPending()
         {
             return false
         }
@@ -1451,6 +1463,16 @@ impl Panel
         .pendingNavigation = .End
     }
 
+    // Returns a log that opened at its end to its start, where a restored reading places itself.
+    internal mtd leaveFileEnd()
+    {
+        if .pauseStreaming
+        {
+            .pauseStreaming = false
+            discard .revealOffset(0, "")
+        }
+    }
+
     // Applies wrapping and line numbers to the editor and to the buttons that switch them.
     mtd updateWrap()
     {
@@ -1468,6 +1490,12 @@ impl Panel
         if .blanks
         {
             flags.add(.DrawBlanks | .DrawLineEndings)
+        }
+
+        // The event list keeps the focus while it moves through the text.
+        if .isLog()
+        {
+            flags.add(.ShowFocusSel)
         }
 
         .editor.tabSize = .tabWidth
@@ -1788,6 +1816,14 @@ impl Panel
         result.createEditor()
         result.hookEvents()
         result.startReading()
+        if result.isLog()
+        {
+            result.logNavigation.events = LogEvents.create(host, result)
+            if g_LogsAtEnd and result.fileSize
+            {
+                result.seekFileEnd()
+            }
+        }
 
         result.numberWindow()
         result.setZoom(g_ZoomPercent)

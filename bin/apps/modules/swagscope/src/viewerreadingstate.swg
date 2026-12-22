@@ -390,6 +390,7 @@ impl ViewerReadingState
         switch unwrap session.view
         {
         case Viewers.PlainText.Panel as view:
+            view.leaveFileEnd()
             view.setZoom(.zoom, remember: false)
             if view.wrapping != .wrapping
             {

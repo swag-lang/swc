@@ -586,6 +586,16 @@ help_TextBookmarkPrevious  Aller au signet précédent.
 help_TextBookmarkNext  Aller au signet suivant.
 help_TextBookmarkClear  Supprimer tous les signets du texte.
 help_TextBookmarkRename  Renommer un signet du texte.
+help_TextLogFollow  Rester à la fin du journal quand de nouvelles lignes sont ajoutées.
+help_TextLogOpenAtEnd  Ouvrir les journaux sur leurs dernières lignes. Un journal repris s’ouvre toujours là où vous l’avez laissé.
+help_TextLogNextEvent  Aller à l’événement reconnu suivant du journal.
+help_TextLogPreviousEvent  Aller à l’événement reconnu précédent du journal.
+help_TextLogNextError  Aller à l’erreur suivante du journal, fatale ou non.
+help_TextLogPreviousError  Aller à l’erreur précédente du journal, fatale ou non.
+help_TextLogNextWarning  Aller à l’avertissement suivant du journal.
+help_TextLogPreviousWarning  Aller à l’avertissement précédent du journal.
+help_TextLogShow  Lister les événements du journal à côté du texte, tous ou d’une seule gravité.
+help_TextLogGoToEvent  Sélectionner un événement du journal dans son texte.
 help_TextWrap  Renvoyer les longues lignes à la largeur de la fenêtre au lieu de défiler latéralement.
 help_TextNumbers  Afficher les numéros de ligne à côté du texte.
 help_TextBlanks  Afficher les espaces et les tabulations sous forme de marques visibles.

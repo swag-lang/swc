@@ -3,34 +3,72 @@
 
 using Core, Gui
 
-private const LogByteLimit    = 1024 * 1024_u64
-private const LogEventLimit   = 32 * 1024_u64
-private const LogHeadingLimit = 256_u64
+// The first slice answers a jump near the start of a file at once; the next ones keep the number
+// of handovers low in a large one.
+private const LogFirstSliceSize = 256 * 1024_u64
+private const LogSliceSize      = 4 * 1024 * 1024_u64
+
+// A file whose beginning holds no recognized record is not read further for one.
+private const LogProbeSize = LogSliceSize
+
+// Events kept for one file, 32 bytes each.
+const LogEventLimit = 1024 * 1024_u64
+
+const LogEventsCommand = "scope.text.log.show"
+const LogEventCommand  = "scope.text.log.goToEvent"
+
+private struct LogEventsOptions
+{
+    severity: LogGroup
+}
+
+private struct LogEventOptions
+{
+    offset: u64
+}
 
 private struct LogJump
 {
-    offset:     u64
-    forward:    bool
-    errorsOnly: bool
+    offset:  u64
+    forward: bool
+    group:   LogGroup
 }
 
+// The events of the log in view, read slice by slice only while something asks for them.
 struct LogNavigation
 {
-    load:     Viewer.BackgroundLoad!{LogDocument}
-    document: LogDocument
-    failure:  Viewer.FailureDiagnostic
-    request:  LogJump
-    notice:   maybe *Toast
-    start:    u64
-    loaded:   bool
+    load:       Viewer.BackgroundLoad!{LogSlice}
+    scanFrom:   LogCursor     // Where the slice being read starts; the worker borrows it.
+    index:      LogIndex
+    start:      u64     // First byte of the text the index was built from.
+    eventLimit: u64 = LogEventLimit
+    failure:    Viewer.FailureDiagnostic
+    request:    LogJump
+    jumping:    bool     // Whether `request` still waits for events that are not read yet.
+    notice:     maybe *Toast
+    events:     maybe *LogEvents     // Event list beside the text; only a log has one.
 }
 
-// Builds one bounded index for the exact version already opened by the text viewer.
-private func indexLog(fileName, identity: string, start, size: u64)->LogDocument fail
+// Reads the slice of a log that starts at `cursor`, in the exact version the text viewer opened.
+private func readLogSlice(fileName, identity: string, cursor: LogCursor, start, size, eventLimit: u64)->LogSlice fail
 {
-    if size > LogByteLimit or start >= size
+    // Length of `bytes` without a character its end cuts in two.
+    func wholeCharacters(bytes: [..] const u8)->u64
     {
-        fail Errors.UnsupportedFormatError{texts().ui_LogByteLimit}
+        const LongestTail = 3_u64
+        for back in 1 to Math.min(LongestTail, bytes.count)
+        {
+            let lead = bytes[bytes.count - back]
+            if lead & 0xC0 == 0x80
+            {
+                continue
+            }
+
+            let width = lead >= 0xF0 ? 4_u64 : lead >= 0xE0 ? 3_u64 : lead >= 0xC0 ? 2_u64 : 1_u64
+            return width > back ? bytes.count - back : bytes.count
+        }
+
+        return bytes.count
     }
 
     var file    = try File.openReadRegular(fileName)
@@ -40,30 +78,30 @@ private func indexLog(fileName, identity: string, start, size: u64)->LogDocument
         fail Errors.InvalidFormatError{texts().ui_LogChanged}
     }
 
+    let sliceSize = cursor.offset == start ? LogFirstSliceSize : LogSliceSize
+    let last      = size - cursor.offset <= sliceSize
+
     var bytes: Array!{u8}
-    bytes.resize(size - start)
-    if not try file.readExactAt(start, bytes.toSlice()) or not version.sameVersion(try file.version())
+    bytes.resize(Math.min(size - cursor.offset, sliceSize))
+    if not try file.readExactAt(cursor.offset, bytes.toSlice()) or not version.sameVersion(try file.version())
     {
         fail Errors.InvalidFormatError{texts().ui_LogChanged}
     }
 
-    if not Utf8.isValid(bytes.toSlice())
+    let content = bytes.toSlice()[until last ? bytes.count : wholeCharacters(bytes.toSlice())]
+    if not Utf8.isValid(content)
     {
         fail Errors.InvalidFormatError{texts().ui_LogEncoding}
     }
 
-    let document = LogDocument.parse(cast(string, bytes.toSlice()), eventLimit: LogEventLimit)
-    if document.truncated
-    {
-        fail Errors.UnsupportedFormatError{texts().ui_LogEventLimit}
-    }
-
-    return document
+    return LogSlice.scan(cursor, cast(string, content), last, eventLimit)
 }
 
 impl Panel
 {
-    internal mtd const canFollowLog()->bool => Path.hasExtension(.fileName, ".log") and
+    internal mtd const isLog()->bool => Path.hasExtension(.fileName, ".log")
+
+    internal mtd const canFollowLog()->bool => .isLog() and
                                                .encoding == .Utf8 and
                                                .fileSize <= ViewerFileWatch.AppendVerificationLimit and
                                                not .fileIdentity.isEmpty()
@@ -89,13 +127,8 @@ impl Panel
         }
     }
 
-    private mtd logAvailability()->string
+    internal mtd logAvailability()->string
     {
-        if .fileSize > LogByteLimit
-        {
-            return texts().ui_LogByteLimit
-        }
-
         if .encoding != .Utf8
         {
             return texts().ui_LogEncoding
@@ -109,18 +142,65 @@ impl Panel
         return ""
     }
 
+    // Reports whether every event this view will index is known.
+    internal mtd isLogIndexed()->bool
+    {
+        let log  = ref .logNavigation
+        let read = log.index.cursor.offset
+        return log.failure.kind != .None or
+               log.index.limited or
+               read >= .fileSize or
+               (log.index.events.isEmpty() and read >= .contentStart + LogProbeSize)
+    }
+
+    // Reads the next slice of the log while a jump or the open event list needs more events.
+    internal mtd readLogEvents()
+    {
+        let log = ref .logNavigation
+        if .retiring or log.load.isPending() or .logAvailability().count
+        {
+            return
+        }
+
+        // Another encoding moves the first byte of the text past a byte-order mark, or back to it.
+        if log.start != .contentStart or not log.index.cursor.offset
+        {
+            log.start   = .contentStart
+            log.failure = {}
+            log.index   = {}
+            log.index.cursor.offset = .contentStart
+            log.events?.restart()
+        }
+
+        let wanted = log.jumping or (log.events?.toggle.isChecked orelse false)
+        if not wanted or .isLogIndexed()
+        {
+            return
+        }
+
+        log.scanFrom = log.index.cursor
+        let size  = .fileSize
+        let limit = log.eventLimit - log.index.events.count
+        log.load.start(func|view = me, size, limit|()->LogSlice fail
+        {
+            let navigation = ref view.logNavigation
+            return try readLogSlice(view.fileName, view.fileIdentity, navigation.scanFrom, navigation.start, size, limit)
+        },
+                       me)
+    }
+
     internal mtd describeLogLens(entries: *Viewer.LensEntries)
     {
-        if not Path.hasExtension(.fileName, ".log")
+        if not .isLog()
         {
             return
         }
 
         struct Command
         {
-            title, id:  string
-            forward:    bool
-            errorsOnly: bool
+            title, id: string
+            forward:   bool
+            group:     LogGroup
         }
 
         let text        = texts()
@@ -137,24 +217,95 @@ impl Panel
             row.monoDetail = false
         }
 
-        let commands: [4] Command = [{text.ui_NextLogEvent, "scope.text.log.nextEvent", true, false},
-                                     {text.ui_PreviousLogEvent, "scope.text.log.previousEvent", false, false},
-                                     {text.ui_NextLogError, "scope.text.log.nextError", true, true},
-                                     {text.ui_PreviousLogError, "scope.text.log.previousError", false, true}]
+        entries.add(text.ui_LogAtEnd,
+                    .GoTo,
+                    func() { setOpensLogsAtEnd(not opensLogsAtEnd()) },
+                    checked: opensLogsAtEnd(),
+                    bindId: "scope.text.log.openAtEnd")
+
+        let commands: [6] Command = [{text.ui_NextLogEvent, "scope.text.log.nextEvent", true, .All},
+                                     {text.ui_PreviousLogEvent, "scope.text.log.previousEvent", false, .All},
+                                     {text.ui_NextLogError, "scope.text.log.nextError", true, .Errors},
+                                     {text.ui_PreviousLogError, "scope.text.log.previousError", false, .Errors},
+                                     {text.ui_NextLogWarning, "scope.text.log.nextWarning", true, .Warnings},
+                                     {text.ui_PreviousLogWarning, "scope.text.log.previousWarning", false, .Warnings}]
         for command in commands
         {
             let forward = command.forward
-            let errors  = command.errorsOnly
+            let group   = command.group
             let icon    = forward ? ThemeIcons.ChevronRight : ThemeIcons.ChevronLeft
-            if let row = entries.add(command.title, icon, func|view = me, forward, errors|() { view.navigateLog(forward, errors) }, disabled: unavailable.count != 0, bindId: command.id)
+            if let row = entries.add(command.title, icon, func|view = me, forward, group|() { view.navigateLog(forward, group) }, disabled: unavailable.count != 0, bindId: command.id)
             {
                 row.detail     = unavailable
                 row.monoDetail = false
             }
         }
+
+        .describeLogEventCommands(entries)
     }
 
-    private mtd navigateLog(forward, errorsOnly: bool)
+    private mtd describeLogEventCommands(entries: *Viewer.LensEntries)
+    {
+        if not .logNavigation.events
+        {
+            return
+        }
+
+        let list: *LogEvents = .logNavigation.events
+        let text             = texts()
+        let unavailable      = .logAvailability().count != 0
+        entries.addArgumentCommand(LogEventsCommand,
+                                   text.ui_ShowLogEvents,
+                                   .Filter,
+                                   func|list|(arguments)
+                                   {
+                                       var options: LogEventsOptions
+                                       discard catch CommandLine.parse(ref options, arguments) { return; }
+                                       list.open(options.severity)
+                                   },
+                                   disabled: unavailable,
+                                   argumentHelp: "Use --severity with All, Errors, Warnings, Information, Details or Unlabelled. Without it every event is listed.")
+        entries.addArgumentCommand(LogEventCommand,
+                                   text.ui_GoToLogEvent,
+                                   .GoTo,
+                                   func|view = me|(arguments)
+                                   {
+                                       var options: LogEventOptions
+                                       let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+                                       if parsed.isSet(ref options.offset)
+                                       {
+                                           view.goToLogEvent(options.offset)
+                                       }
+                                   },
+                                   disabled: unavailable or .logNavigation.index.events.isEmpty(),
+                                   list: false,
+                                   argumentHelp: "Use --offset with the byte offset of an event read by the Log Events list.")
+        for group in LogGroup
+        {
+            let option = Viewer.enumOption("severity", group)
+            entries.addInvocation(LogEventsCommand,
+                                  [option.toString()],
+                                  Format.toString("% · %", text.ui_LogEvents, logGroupName(group)),
+                                  .Filter,
+                                  checked: list.toggle.isChecked and list.group == group,
+                                  disabled: unavailable)
+        }
+    }
+
+    // Reports whether the file is still the version the index describes, and says so when it is not.
+    private mtd verifyLogSource()->bool
+    {
+        if viewerFileIdentity(.fileName) == .fileIdentity
+        {
+            return true
+        }
+
+        .logNavigation.jumping = false
+        .showLogNotice(texts().ui_LogChanged, .Failure)
+        return false
+    }
+
+    private mtd navigateLog(forward: bool, group: LogGroup)
     {
         let unavailable = .logAvailability()
         if unavailable.count
@@ -163,90 +314,105 @@ impl Panel
             return
         }
 
-        if viewerFileIdentity(.fileName) != .fileIdentity
+        if not .verifyLogSource()
         {
-            .showLogNotice(texts().ui_LogChanged, .Failure)
             return
         }
 
-        let index   = ref .logNavigation
         let current = .currentByteOffset()
-        let origin  = current == Swag.U64.Max ? .residentStart : current
-        index.request = {offset: origin - Math.min(origin, .contentStart), forward: forward, errorsOnly: errorsOnly}
-        if index.load.isPending()
-        {
-            return
-        }
+        .logNavigation.request = {offset: current == Swag.U64.Max ? .residentStart : current, forward: forward, group: group}
+        .logNavigation.jumping = true
+        .readLogEvents()
+        .resolveLogJump()
+    }
 
-        if index.loaded and index.start == .contentStart
+    // Selects one event of the list in its source.
+    internal mtd goToLogEvent(offset: u64)
+    {
+        let index = ref .logNavigation.index
+        let found = index.lastStartingAt(offset)
+        if found != Swag.U64.Max and index.events[found].startOffset == offset and .verifyLogSource()
         {
-            .jumpToLogEvent()
-            return
+            .revealLogEvent(ref index.events[found])
         }
-
-        let size = .fileSize
-        let from = .contentStart
-        index.start = from
-        index.load.start(func|view = me, from, size|()->LogDocument fail => try indexLog(view.fileName, view.fileIdentity, from, size), me)
     }
 
     internal mtd finishLogNavigation(evt: *TaskEvent)->bool
     {
-        let index = ref .logNavigation
-        if not index.load.claim(evt)
+        let log = ref .logNavigation
+        if not log.load.claim(evt)
         {
             return false
         }
 
-        index.failure = index.load.finishDiagnostic(ref index.document)
-        index.loaded  = true
-        if .encoding == .Utf8 and index.start == .contentStart
+        var slice: LogSlice
+        log.failure = log.load.finishDiagnostic(ref slice)
+        if log.failure.kind == .None and log.start == .contentStart
         {
-            if viewerFileIdentity(.fileName) == .fileIdentity
-            {
-                .jumpToLogEvent()
-            }
-            else
-            {
-                .showLogNotice(texts().ui_LogChanged, .Failure)
-            }
+            log.index.append(ref slice)
         }
 
+        .resolveLogJump()
+        .readLogEvents()
+        log.events?.refresh()
         return true
     }
 
-    private mtd jumpToLogEvent()
+    // Answers the waiting jump as soon as the events read so far decide it.
+    private mtd resolveLogJump()
     {
-        let index = ref .logNavigation
-        if index.failure.kind != .None
+        let log = ref .logNavigation
+        if not log.jumping
         {
-            let reason = index.failure.detail.isEmpty() ? texts().ui_LogUnavailable : index.failure.detail.toString()
-            .showLogNotice(reason, .Failure)
             return
         }
 
-        let {offset, forward, errorsOnly} = index.request
-        let event = index.document.eventInDirection(offset, forward, errorsOnly)
-        if not event
+        let {offset, forward, group} = log.request
+        let decided = forward or log.index.cursor.offset > offset or .isLogIndexed()
+        let event   = decided ? log.index.eventInDirection(offset, forward, group) : null
+        if event
+        {
+            log.jumping = false
+            if .verifyLogSource()
+            {
+                log.notice?.hide()
+                .revealLogEvent(event)
+            }
+
+            return
+        }
+
+        if not .isLogIndexed()
+        {
+            if log.index.cursor.offset > log.start
+            {
+                .showLogNotice(texts().ui_LogReading, .None)
+            }
+
+            return
+        }
+
+        log.jumping = false
+        if log.failure.kind != .None
+        {
+            .showLogNotice(.logFailureText(), .Failure)
+        }
+        else
         {
             .showLogNotice(texts().ui_LogNoMatch, .None)
-            return
         }
+    }
 
-        let raw = index.document.eventText(event)
-        var end = Math.min(Math.min(Utf8.indexOf(raw, "\n"), raw.count), LogHeadingLimit)
-        if end and raw[end - 1] == '\r'
-        {
-            end -= 1
-        }
+    internal mtd logFailureText()->String
+    {
+        let detail = ref .logNavigation.failure.detail
+        return detail.isEmpty() ? String.from(texts().ui_LogUnavailable) : deref detail
+    }
 
-        while end and end < raw.count and (raw[end] & 0xC0) == 0x80
-        {
-            end -= 1
-        }
-
-        index.notice?.hide()
-        discard .revealLensDestination(index.start + event.startOffset, raw[until end], estimatedLine: event.line)
+    private mtd revealLogEvent(event: *const LogEvent)
+    {
+        discard .revealLensDestination(event.startOffset, estimatedLine: event.line, matchLength: event.heading)
+        .logNavigation.events?.mark(event.startOffset)
     }
 
     private mtd showLogNotice(message: string, tone: ToastTone)

@@ -47,6 +47,16 @@ func commandHelp(id: string)->string
     case "scope.text.bookmark.next":                return appStrings().help_TextBookmarkNext
     case "scope.text.bookmark.clear":               return appStrings().help_TextBookmarkClear
     case "scope.text.bookmark.rename":              return appStrings().help_TextBookmarkRename
+    case "scope.text.log.follow":                   return appStrings().help_TextLogFollow
+    case "scope.text.log.openAtEnd":                return appStrings().help_TextLogOpenAtEnd
+    case "scope.text.log.nextEvent":                return appStrings().help_TextLogNextEvent
+    case "scope.text.log.previousEvent":            return appStrings().help_TextLogPreviousEvent
+    case "scope.text.log.nextError":                return appStrings().help_TextLogNextError
+    case "scope.text.log.previousError":            return appStrings().help_TextLogPreviousError
+    case "scope.text.log.nextWarning":              return appStrings().help_TextLogNextWarning
+    case "scope.text.log.previousWarning":          return appStrings().help_TextLogPreviousWarning
+    case "scope.text.log.show":                     return appStrings().help_TextLogShow
+    case "scope.text.log.goToEvent":                return appStrings().help_TextLogGoToEvent
     case "scope.text.wrap":                         return appStrings().help_TextWrap
     case "scope.text.numbers":                      return appStrings().help_TextNumbers
     case "scope.text.blanks":                       return appStrings().help_TextBlanks

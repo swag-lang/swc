@@ -31,6 +31,9 @@ private:
     {
         uint32_t first = 0;
         uint32_t end   = 0;
+        // First instruction of the frame release that runs straight into this block's
+        // return, or the block's end when it does not return.
+        uint32_t releaseFirst = 0;
         State    entry{};
         bool     reached = false;
         bool     queued  = false;
@@ -41,7 +44,8 @@ private:
     static uint32_t dwarfRegister(uint32_t slot);
     State           initialState() const;
     void            transfer(State& state, const MicroInstr& inst, const MicroInstrOperand* ops);
-    void            emitState(const State& state, uint32_t codeOffset);
+    uint32_t        frameReleaseFirst(const Block& block) const;
+    void            emitState(const State& state, uint32_t codeOffset, bool releasing);
     static bool     merge(State& into, const State& incoming);
 
     std::vector<const MicroInstr*> instructions_;

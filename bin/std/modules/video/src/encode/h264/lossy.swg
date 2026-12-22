@@ -1477,18 +1477,6 @@ impl LossyCoder
 // Intra prediction
 // ---------------------------------------------------------------------------------------------
 
-// Sum of absolute differences of a 16-wide block.
-func lossySad16(a: [*] const u8, aStride: u64, b: [*] const u8, bStride: u64, rows: u64)->u32
-{
-    var lanes: Simd.U64x2
-    for row in rows
-    {
-        lanes += Swag.vecSumAbsDiff(Simd.load(a + row * aStride), Simd.load(b + row * bStride))
-    }
-
-    return cast(u32, Swag.vecReduceAdd(lanes))
-}
-
 // Exact SAD below a strict winner bound, or the bound itself when this candidate cannot win.
 func lossySad16Below(a: [*] const u8, aStride: u64, b: [*] const u8, bStride: u64, rows: u64, bound: u32)->u32
 {
@@ -1592,7 +1580,7 @@ func lossySatd!{Width: u64}(a: [*] const u8, aStride: u64, b: [*] const u8, bStr
 
 // Two eight-sample rows in one vector.
 #[Swag.Inline]
-private func loadLossyPair(first, second: [*] const u8)->Simd.U8x16
+func loadLossyPair(first, second: [*] const u8)->Simd.U8x16
 {
     let low  = Simd.splat(cast([*] const u64, first)[0])
     let high = Simd.splat(cast([*] const u64, second)[0])

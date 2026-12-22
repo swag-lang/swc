@@ -166,12 +166,20 @@ impl Encoder
     // Reports whether the next picture starts a new independently decodable GOP.
     internal mtd const willEncodeKeyFrame()->bool => not .hasFrame or .framesSinceKey >= .keyInterval
 
+    // Makes the next picture start a new independently decodable group.
+    internal mtd startGroup()
+    {
+        .framesSinceKey = .keyInterval
+    }
+
     // Encodes one picture and returns its MP4-ready access unit.
     //
     // The input must have the dimensions supplied to create and exactly one tightly packed
     // NV12 picture. Decode times may have gaps but cannot overlap; durations are positive.
     // The packet payload is borrowed until the next encode call. Validation failure leaves
-    // the previously encoded picture and packet intact.
+    // the previously encoded picture and packet intact. A quantized macroblock that would take
+    // more bits than its samples is stored instead, so no quantized packet outgrows one and a half
+    // times the picture by more than its headers, escape bytes included.
     mtd encode(frame: *const Nv12Frame, decodeTime: u64, duration: u32)->EncodedPacket fail
     {
         let expected = cast(u64, .width) * cast(u64, .height) * 3 / 2

@@ -142,6 +142,8 @@ func commandHelp(id: string)->string
     case "scope.html.setZoom":                      return appStrings().help_HtmlSetZoom
     case "scope.html.readerView":                   return appStrings().help_HtmlReaderView
     case "scope.html.zoomMenu":                     return appStrings().help_HtmlZoomMenu
+    case "scope.html.back":                         return appStrings().help_HtmlBack
+    case "scope.html.forward":                      return appStrings().help_HtmlForward
     case "scope.image.options":                     return appStrings().help_ImageOptions
     case "scope.image.tipPrevious":                 return appStrings().help_ImageTipPrevious
     case "scope.image.tipNext":                     return appStrings().help_ImageTipNext

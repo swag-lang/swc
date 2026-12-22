@@ -694,6 +694,8 @@ struct AppStrings
     help_HtmlSetZoom:                  string = "Set the zoom of the page to a percentage."
     help_HtmlReaderView:               string = "Show only the article of the page, without its surroundings, or the whole page."
     help_HtmlZoomMenu:                 string = "Open the menu of zoom levels."
+    help_HtmlBack:                     string = "Return to the passage left before the last followed link."
+    help_HtmlForward:                  string = "Return to the passage left by going back."
     help_ImageOptions:                 string = "Open the display options of the image."
     help_ImageTipPrevious:             string = "Show the previous image of the folder."
     help_ImageTipNext:                 string = "Show the next image of the folder."

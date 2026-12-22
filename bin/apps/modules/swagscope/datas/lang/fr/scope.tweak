@@ -681,6 +681,8 @@ help_MarkdownOptions  Ouvrir les options de lecture.
 help_HtmlSetZoom  Régler le zoom de la page sur un pourcentage.
 help_HtmlReaderView  Afficher seulement l’article de la page, sans son environnement, ou la page entière.
 help_HtmlZoomMenu  Ouvrir le menu des niveaux de zoom.
+help_HtmlBack  Revenir au passage quitté avant le dernier lien suivi.
+help_HtmlForward  Retourner au passage quitté en revenant en arrière.
 help_ImageOptions  Ouvrir les options d’affichage de l’image.
 help_ImageTipPrevious  Afficher l’image précédente du dossier.
 help_ImageTipNext  Afficher l’image suivante du dossier.

@@ -302,6 +302,32 @@ namespace PostRaPeephole
         return false;
     }
 
+    namespace
+    {
+        // `load` reads back exactly the bytes the LoadMemReg with operands `storeOps` writes.
+        bool loadsStoredSlot(const MicroInstr& load, const MicroInstrOperand* loadOps, const MicroInstrOperand* storeOps)
+        {
+            return load.op == MicroInstrOpcode::LoadRegMem && loadOps && loadOps[1].reg == storeOps[0].reg &&
+                   loadOps[2].opBits == storeOps[2].opBits && loadOps[3].valueU64 == storeOps[3].valueU64;
+        }
+
+        // False when the frame slot, its base and the stored register are the same on both sides
+        // of `inst`. A conditional jump keeps them on its fallthrough path; a label or any other
+        // control transfer does not.
+        bool mayChangeStoredValue(const Context& ctx, const MicroInstr& inst, const MicroInstrOperand* ops, const MicroInstrOperand* storeOps)
+        {
+            const MicroInstrFlags flags           = MicroInstr::info(inst.op).flags;
+            const bool            conditionalJump = flags.has(MicroInstrFlagsE::JumpInstruction) && flags.has(MicroInstrFlagsE::ConditionalJump);
+            if (inst.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::IsCallInstruction) || (MicroPassHelpers::transfersControl(inst) && !conditionalJump))
+                return true;
+            if (flags.has(MicroInstrFlagsE::WritesMemory) && !writesDisjointFrameSlot(inst, ops, storeOps[0].reg, storeOps))
+                return true;
+            if (inst.op == MicroInstrOpcode::Push || inst.op == MicroInstrOpcode::Pop)
+                return true;
+            return regTouch(ctx, inst, storeOps[0].reg, storeOps[1].reg).def;
+        }
+    }
+
     bool tryEraseStoreOfReloadedValue(Context& ctx, const MicroInstrRef storeRef, const MicroInstr& storeInst)
     {
         // The register was read from this very frame home and neither has
@@ -331,12 +357,7 @@ namespace PostRaPeephole
                 return false;
             const MicroInstrOperand* scanOps = scanInst->ops(*ctx.operands);
 
-            if (scanInst->op == MicroInstrOpcode::LoadRegMem &&
-                scanOps &&
-                scanOps[0].reg == sourceReg &&
-                scanOps[1].reg == baseReg &&
-                scanOps[2].opBits == storeOps[2].opBits &&
-                scanOps[3].valueU64 == storeOps[3].valueU64)
+            if (loadsStoredSlot(*scanInst, scanOps, storeOps) && scanOps[0].reg == sourceReg)
             {
                 if (!ctx.claimAll({storeRef, scanRef}))
                     return false;
@@ -344,15 +365,7 @@ namespace PostRaPeephole
                 return true;
             }
 
-            const MicroInstrDef& info               = MicroInstr::info(scanInst->op);
-            const bool           disjointFrameWrite = info.flags.has(MicroInstrFlagsE::WritesMemory) && writesDisjointFrameSlot(*scanInst, scanOps, baseReg, storeOps);
-            if (MicroPassHelpers::endsStraightLine(*scanInst) ||
-                (info.flags.has(MicroInstrFlagsE::WritesMemory) && !disjointFrameWrite) ||
-                scanInst->op == MicroInstrOpcode::Push ||
-                scanInst->op == MicroInstrOpcode::Pop)
-                return false;
-
-            if (regTouch(ctx, *scanInst, baseReg, sourceReg).def)
+            if (MicroPassHelpers::transfersControl(*scanInst) || mayChangeStoredValue(ctx, *scanInst, scanOps, storeOps))
                 return false;
         }
 
@@ -385,12 +398,7 @@ namespace PostRaPeephole
                 return false;
             const MicroInstrOperand* scanOps = scanInst->ops(*ctx.operands);
 
-            if (scanInst->op == MicroInstrOpcode::LoadRegMem &&
-                scanOps &&
-                scanOps[0].reg == sourceReg &&
-                scanOps[1].reg == baseReg &&
-                scanOps[2].opBits == storeOps[2].opBits &&
-                scanOps[3].valueU64 == storeOps[3].valueU64)
+            if (loadsStoredSlot(*scanInst, scanOps, storeOps) && scanOps[0].reg == sourceReg)
             {
                 // The store is claimed as well, though it is not modified: this
                 // erasure depends on `sourceReg` still carrying the stored
@@ -406,23 +414,11 @@ namespace PostRaPeephole
                 return true;
             }
 
-            const MicroInstrDef& info               = MicroInstr::info(scanInst->op);
-            const bool           conditionalJump    = info.flags.has(MicroInstrFlagsE::JumpInstruction) && info.flags.has(MicroInstrFlagsE::ConditionalJump);
-            const bool           disjointFrameWrite = info.flags.has(MicroInstrFlagsE::WritesMemory) &&
-                                            writesDisjointFrameSlot(*scanInst, scanOps, baseReg, storeOps);
-            if (scanInst->op == MicroInstrOpcode::Label ||
-                (info.flags.has(MicroInstrFlagsE::TerminatorInstruction) && !conditionalJump) ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                (info.flags.has(MicroInstrFlagsE::WritesMemory) && !disjointFrameWrite) ||
-                scanInst->op == MicroInstrOpcode::Push ||
-                scanInst->op == MicroInstrOpcode::Pop ||
-                (MicroPassHelpers::instructionReadsMemory(*scanInst) && !disjointFrameWrite))
+            if (mayChangeStoredValue(ctx, *scanInst, scanOps, storeOps))
                 return false;
 
-            if (info.flags.has(MicroInstrFlagsE::JumpInstruction) && !conditionalJump)
-                return false;
-
-            if (regTouch(ctx, *scanInst, baseReg, sourceReg).def)
+            // The only memory write left is one to another slot of the frame.
+            if (MicroPassHelpers::instructionReadsMemory(*scanInst) && !MicroInstr::info(scanInst->op).flags.has(MicroInstrFlagsE::WritesMemory))
                 return false;
         }
 
@@ -508,11 +504,7 @@ namespace PostRaPeephole
                 return false;
             const MicroInstrOperand* scanOps = scanInst->ops(*ctx.operands);
 
-            if (scanInst->op == MicroInstrOpcode::LoadRegMem &&
-                scanOps &&
-                scanOps[1].reg == baseReg &&
-                scanOps[2].opBits == storeOps[2].opBits &&
-                scanOps[3].valueU64 == storeOps[3].valueU64)
+            if (loadsStoredSlot(*scanInst, scanOps, storeOps))
             {
                 // The rewritten copy is a new read of `sourceReg`, which no
                 // other rule of this sweep can see: actions are batched, so a
@@ -531,22 +523,7 @@ namespace PostRaPeephole
                 return true;
             }
 
-            const MicroInstrDef& info               = MicroInstr::info(scanInst->op);
-            const bool           conditionalJump    = info.flags.has(MicroInstrFlagsE::JumpInstruction) && info.flags.has(MicroInstrFlagsE::ConditionalJump);
-            const bool           disjointFrameWrite = info.flags.has(MicroInstrFlagsE::WritesMemory) &&
-                                            writesDisjointFrameSlot(*scanInst, scanOps, baseReg, storeOps);
-            if (scanInst->op == MicroInstrOpcode::Label ||
-                (info.flags.has(MicroInstrFlagsE::TerminatorInstruction) && !conditionalJump) ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                (info.flags.has(MicroInstrFlagsE::WritesMemory) && !disjointFrameWrite) ||
-                scanInst->op == MicroInstrOpcode::Push ||
-                scanInst->op == MicroInstrOpcode::Pop)
-                return false;
-
-            if (info.flags.has(MicroInstrFlagsE::JumpInstruction) && !conditionalJump)
-                return false;
-
-            if (regTouch(ctx, *scanInst, baseReg, sourceReg).def)
+            if (mayChangeStoredValue(ctx, *scanInst, scanOps, storeOps))
                 return false;
         }
 

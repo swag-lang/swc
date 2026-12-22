@@ -1809,7 +1809,6 @@ namespace
         const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
         if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
             return false;
-        const uint32_t n     = cfg.instructionCount();
         const uint32_t entry = MicroPassHelpers::findSingleCfgEntry(cfg);
         if (entry == MicroPassHelpers::MicroDomTree::K_INVALID_NODE)
             return false;
@@ -1831,17 +1830,7 @@ namespace
             const uint32_t header = loop.header;
             if (!header || loop.inBody[header - 1] || std::ranges::find(cfg.addressTakenLabelIndices(), header) != cfg.addressTakenLabelIndices().end())
                 continue;
-            uint32_t externalPredCount    = 0;
-            bool     hasOtherExternalPred = false;
-            for (const uint32_t pred : cfg.predecessors(header))
-            {
-                if (pred < n && !loop.inBody[pred])
-                {
-                    ++externalPredCount;
-                    hasOtherExternalPred |= pred != header - 1;
-                }
-            }
-            if (externalPredCount != 1 || hasOtherExternalPred)
+            if (!MicroPassHelpers::entersOnlyFromAbove(cfg, loop))
                 continue;
 
             // Registers defined in the body by anything but a float clear,

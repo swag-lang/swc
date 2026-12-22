@@ -1831,34 +1831,12 @@ namespace
         loops.reserve(loopsByHeader.size());
         for (const auto& loop : loopsByHeader | std::views::values)
         {
-            const uint32_t      header            = loop.header;
-            const auto&         inBody            = loop.inBody;
-            const MicroInstrRef headerRef         = instrRefs[header];
-            uint32_t            externalPredCount = 0;
-            for (const uint32_t p : cfg.predecessors(header))
-            {
-                if (p < n && !inBody[p])
-                    ++externalPredCount;
-            }
-            if (externalPredCount != 1)
-                continue;
-
-            const MicroInstrRef prevRef = storage.findPreviousInstructionRef(headerRef);
-            if (!prevRef.isValid() || !header || instrRefs[header - 1] != prevRef || inBody[header - 1])
-                continue;
-            const MicroInstr* prevInst = storage.ptr(prevRef);
-            if (!prevInst)
-                continue;
-            const MicroInstrFlags prevFlags = MicroInstr::info(prevInst->op).flags;
-            if (prevFlags.has(MicroInstrFlagsE::TerminatorInstruction) &&
-                !prevFlags.has(MicroInstrFlagsE::ConditionalJump))
-                continue;
-            if (prevFlags.has(MicroInstrFlagsE::JumpInstruction) &&
-                !prevFlags.has(MicroInstrFlagsE::ConditionalJump))
+            const MicroInstrRef preheaderRef = MicroPassHelpers::findLoopPreheader(storage, cfg, loop, instrRefs);
+            if (!preheaderRef.isValid())
                 continue;
             // A conditional jump directly to the following header can skip
             // instructions inserted before that label on its taken edge.
-            if (prevFlags.has(MicroInstrFlagsE::JumpInstruction) && cfg.successors(header - 1).size() == 1)
+            if (MicroInstr::info(storage.ptr(preheaderRef)->op).flags.has(MicroInstrFlagsE::JumpInstruction) && cfg.successors(loop.header - 1).size() == 1)
                 continue;
             loops.push_back(&loop);
         }
@@ -2486,18 +2464,7 @@ namespace
             const uint32_t header = loop.header;
             if (!header || loop.inBody[header - 1])
                 continue;
-            uint32_t externalPredCount    = 0;
-            bool     hasOtherExternalPred = false;
-            for (const uint32_t pred : cfg.predecessors(header))
-            {
-                if (pred < n && !loop.inBody[pred])
-                {
-                    ++externalPredCount;
-                    if (pred != header - 1)
-                        hasOtherExternalPred = true;
-                }
-            }
-            if (externalPredCount != 1 || hasOtherExternalPred)
+            if (!MicroPassHelpers::entersOnlyFromAbove(cfg, loop))
                 continue;
 
             for (uint32_t i = header; i < loop.bodyEnd; ++i)
@@ -2835,18 +2802,7 @@ namespace
 
             // One preheader that falls into the header: what is inserted before
             // the header label runs once on entry and never on a back edge.
-            uint32_t externalPredCount    = 0;
-            bool     hasOtherExternalPred = false;
-            for (const uint32_t pred : cfg.predecessors(header))
-            {
-                if (pred < n && !loop.inBody[pred])
-                {
-                    ++externalPredCount;
-                    if (pred != header - 1)
-                        hasOtherExternalPred = true;
-                }
-            }
-            if (externalPredCount != 1 || hasOtherExternalPred)
+            if (!MicroPassHelpers::entersOnlyFromAbove(cfg, loop))
                 continue;
             const MicroInstr* prevInst = storage.ptr(refs[header - 1]);
             if (!prevInst)

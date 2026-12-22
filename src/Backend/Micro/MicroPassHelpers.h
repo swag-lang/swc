@@ -386,6 +386,14 @@ namespace MicroPassHelpers
     // live until the next call on this worker.
     const NaturalLoopMap& naturalLoopsFor(MicroSsaState* sharedSsa, const MicroControlFlowGraph& cfg, const MicroDomTree& dom);
 
+    // True when the only edge into the loop from outside comes from the instruction above its header.
+    bool entersOnlyFromAbove(const MicroControlFlowGraph& cfg, const NaturalLoop& loop);
+
+    // The instruction above the header, when it falls into the loop and the loop has a single edge
+    // in from outside: code inserted between the two runs once, on entry. Invalid otherwise.
+    // `instrRefs` are the instructions of the graph, in order.
+    MicroInstrRef findLoopPreheader(const MicroStorage& storage, const MicroControlFlowGraph& cfg, const NaturalLoop& loop, std::span<const MicroInstrRef> instrRefs);
+
     // The unique entry instruction of the per-instruction CFG, or
     // K_INVALID_NODE when there is no entry or more than one.
     uint32_t findSingleCfgEntry(const MicroControlFlowGraph& cfg);

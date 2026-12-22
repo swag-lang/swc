@@ -2381,6 +2381,62 @@ namespace PostRaPeephole
         }
     }
 
+    namespace
+    {
+        bool isBinaryRegImm(const MicroInstr& inst)
+        {
+            return inst.op == MicroInstrOpcode::OpBinaryRegImm && inst.numOperands >= 4;
+        }
+
+        bool isTwoOperandBinary(const MicroInstr& inst)
+        {
+            return inst.op == MicroInstrOpcode::OpBinaryRegReg || inst.op == MicroInstrOpcode::OpBinaryRegMem || inst.op == MicroInstrOpcode::OpBinaryRegAmcMem;
+        }
+
+        bool isForwardableBinary(const MicroInstr& inst)
+        {
+            return (inst.op == MicroInstrOpcode::OpBinaryRegRegReg && inst.numOperands >= 5) ||
+                   (inst.op == MicroInstrOpcode::OpBinaryRegRegMem && inst.numOperands >= 6) ||
+                   (inst.op == MicroInstrOpcode::OpBinaryRegRegAmcMem && inst.numOperands >= 8) ||
+                   (inst.op == MicroInstrOpcode::OpBinaryRegReg && inst.numOperands >= 4);
+        }
+
+        using BinaryPredicate = bool (*)(const MicroInstr& inst);
+
+        // The instruction `accepts` takes that updates the copy `dst = src` in place. Everything
+        // between leaves both registers alone and never reads `dst`, which no longer holds the
+        // value there once the copy is folded. Empty when there is none.
+        MicroPeephole::InstrView findCopyConsumer(const Context& ctx, MicroInstrRef copyRef, MicroReg dst, MicroReg src, uint32_t maxSteps, BinaryPredicate accepts)
+        {
+            MicroPeephole::InstrView view = ctx.nextView(copyRef);
+            for (uint32_t step = 0; step < maxSteps && view.inst; ++step, view = ctx.nextView(view.ref))
+            {
+                if (accepts(*view.inst) && view.ops && view.ops[0].reg == dst)
+                    return view;
+                if (MicroPassHelpers::endsStraightLine(*view.inst) || MicroPassHelpers::regTouch(*view.inst, *ctx.operands, dst, ctx.encoder, src).any())
+                    return {};
+            }
+            return {};
+        }
+
+        // The instruction `accepts` takes that computes the value copied by `dst = src`. Nothing
+        // between touches either register. Empty when there is none.
+        MicroPeephole::InstrView findCopyProducer(const Context& ctx, MicroInstrRef copyRef, MicroReg dst, MicroReg src, BinaryPredicate accepts)
+        {
+            MicroPeephole::InstrView view = ctx.previousView(copyRef);
+            for (uint32_t step = 0; step < K_MAX_COPY_FOLD_SCAN && view.inst; ++step, view = ctx.previousView(view.ref))
+            {
+                if (accepts(*view.inst) && view.ops && view.ops[0].reg == src)
+                    return view;
+                if (MicroPassHelpers::endsStraightLine(*view.inst) ||
+                    MicroPassHelpers::regTouch(*view.inst, *ctx.operands, dst, ctx.encoder).any() ||
+                    MicroPassHelpers::regTouch(*view.inst, *ctx.operands, src, ctx.encoder).any())
+                    return {};
+            }
+            return {};
+        }
+    }
+
     // An integer multiply by a constant names its destination separately too:
     //
     //     mov rax, rcx ; imul rax, 16843010    ->    imul rax, rcx, 16843010
@@ -2398,47 +2454,8 @@ namespace PostRaPeephole
 
         // The multiply that consumes the copy, with nothing in between that
         // touches either register.
-        auto scanIt = MicroStorage::Iterator{ctx.storage, copyRef};
-        ++scanIt;
-        MicroInstrRef     opRef  = scanIt.current;
-        const MicroInstr* opInst = nullptr;
-        for (uint32_t step = 0; step < K_MAX_COPY_FOLD_SCAN && scanIt.current.isValid(); ++step, ++scanIt)
-        {
-            opRef                       = scanIt.current;
-            const MicroInstr* candidate = &*scanIt;
-            if (!candidate || candidate->op == MicroInstrOpcode::Label)
-                return false;
-
-            if (candidate->op == MicroInstrOpcode::OpBinaryRegImm && candidate->numOperands >= 4)
-            {
-                const MicroInstrOperand* candidateOps = ctx.operandsFor(opRef);
-                if (candidateOps && candidateOps[0].reg == dst)
-                {
-                    opInst = candidate;
-                    break;
-                }
-            }
-
-            if (MicroPassHelpers::transfersControl(*candidate))
-                return false;
-
-            const MicroInstrUseDef useDef = candidate->collectUseDef(*ctx.operands, ctx.encoder);
-            for (const MicroReg reg : useDef.defs)
-            {
-                if (reg == dst || reg == src)
-                    return false;
-            }
-            for (const MicroReg reg : useDef.uses)
-            {
-                if (reg == dst)
-                    return false;
-            }
-        }
-
-        if (!opInst || ctx.isClaimed(opRef))
-            return false;
-        const MicroInstrOperand* mulOps = ctx.operandsFor(opRef);
-        if (!mulOps || mulOps[2].microOp != MicroOp::MultiplySigned || mulOps[1].opBits != copyBits ||
+        const auto [opRef, opInst, mulOps] = findCopyConsumer(ctx, copyRef, dst, src, K_MAX_COPY_FOLD_SCAN, isBinaryRegImm);
+        if (!opInst || ctx.isClaimed(opRef) || mulOps[2].microOp != MicroOp::MultiplySigned || mulOps[1].opBits != copyBits ||
             mulOps[3].hasWideImmediateValue())
             return false;
 
@@ -2479,44 +2496,9 @@ namespace PostRaPeephole
         const MicroOpBits copyBits = copy.bits;
 
         // The rotate that consumes the copy, with nothing in between that touches either register.
-        auto scanIt = MicroStorage::Iterator{ctx.storage, copyRef};
-        ++scanIt;
-        MicroInstrRef opRef = scanIt.current;
-        for (uint32_t step = 0;; ++step)
-        {
-            if (step == K_MAX_COPY_FOLD_SCAN || !scanIt.current.isValid())
-                return false;
-            const MicroInstr* candidate = &*scanIt;
-            if (!candidate || candidate->op == MicroInstrOpcode::Label)
-                return false;
-            if (candidate->op == MicroInstrOpcode::OpBinaryRegImm && candidate->numOperands >= 4)
-            {
-                const MicroInstrOperand* candidateOps = ctx.operandsFor(opRef);
-                if (candidateOps && candidateOps[0].reg == dst)
-                    break;
-            }
-
-            if (MicroPassHelpers::transfersControl(*candidate))
-                return false;
-            const MicroInstrUseDef useDef = candidate->collectUseDef(*ctx.operands, ctx.encoder);
-            for (const MicroReg reg : useDef.defs)
-            {
-                if (reg == dst || reg == src)
-                    return false;
-            }
-            for (const MicroReg reg : useDef.uses)
-            {
-                if (reg == dst)
-                    return false;
-            }
-            ++scanIt;
-            opRef = scanIt.current;
-        }
-
-        if (ctx.isClaimed(opRef))
-            return false;
-        const MicroInstrOperand* rotOps = ctx.operandsFor(opRef);
-        if (!rotOps || (rotOps[2].microOp != MicroOp::RotateRight && rotOps[2].microOp != MicroOp::RotateLeft) ||
+        const auto [opRef, opInst, rotOps] = findCopyConsumer(ctx, copyRef, dst, src, K_MAX_COPY_FOLD_SCAN, isBinaryRegImm);
+        if (!opInst || ctx.isClaimed(opRef) ||
+            (rotOps[2].microOp != MicroOp::RotateRight && rotOps[2].microOp != MicroOp::RotateLeft) ||
             rotOps[1].opBits != copyBits || rotOps[3].hasWideImmediateValue())
             return false;
         if (!ctx.areCpuFlagsDeadAfter(opRef))
@@ -2655,46 +2637,8 @@ namespace PostRaPeephole
 
         // The multiply that feeds the copy, with nothing in between that
         // touches either register.
-        MicroInstrRef     mulRef  = ctx.previousRef(copyRef);
-        const MicroInstr* mulInst = nullptr;
-        for (uint32_t step = 0; step < K_MAX_COPY_FOLD_SCAN; ++step)
-        {
-            const MicroInstr* candidate = ctx.instruction(mulRef);
-            if (!candidate || candidate->op == MicroInstrOpcode::Label)
-                return false;
-
-            if (candidate->op == MicroInstrOpcode::OpBinaryRegImm && candidate->numOperands >= 4)
-            {
-                const MicroInstrOperand* candidateOps = ctx.operandsFor(mulRef);
-                if (candidateOps && candidateOps[0].reg == src)
-                {
-                    mulInst = candidate;
-                    break;
-                }
-            }
-
-            if (MicroPassHelpers::transfersControl(*candidate))
-                return false;
-
-            const MicroInstrUseDef useDef = candidate->collectUseDef(*ctx.operands, ctx.encoder);
-            for (const MicroReg reg : useDef.defs)
-            {
-                if (reg == dst || reg == src)
-                    return false;
-            }
-            for (const MicroReg reg : useDef.uses)
-            {
-                if (reg == dst || reg == src)
-                    return false;
-            }
-
-            mulRef = ctx.previousRef(mulRef);
-        }
-
-        if (!mulInst || ctx.isClaimed(mulRef))
-            return false;
-        const MicroInstrOperand* mulOps = ctx.operandsFor(mulRef);
-        if (!mulOps || mulOps[2].microOp != MicroOp::MultiplySigned || mulOps[1].opBits != copyBits ||
+        const auto [mulRef, mulInst, mulOps] = findCopyProducer(ctx, copyRef, dst, src, isBinaryRegImm);
+        if (!mulInst || ctx.isClaimed(mulRef) || mulOps[2].microOp != MicroOp::MultiplySigned || mulOps[1].opBits != copyBits ||
             mulOps[3].hasWideImmediateValue())
             return false;
 
@@ -2742,49 +2686,8 @@ namespace PostRaPeephole
 
         // The operation that feeds the copy, with nothing in between that
         // touches either register.
-        MicroInstrRef     opRef  = ctx.previousRef(copyRef);
-        const MicroInstr* opInst = nullptr;
-        for (uint32_t step = 0; step < K_MAX_COPY_FOLD_SCAN; ++step)
-        {
-            const MicroInstr* candidate = ctx.instruction(opRef);
-            if (!candidate || candidate->op == MicroInstrOpcode::Label)
-                return false;
-
-            if ((candidate->op == MicroInstrOpcode::OpBinaryRegRegReg && candidate->numOperands >= 5) ||
-                (candidate->op == MicroInstrOpcode::OpBinaryRegRegMem && candidate->numOperands >= 6) ||
-                (candidate->op == MicroInstrOpcode::OpBinaryRegRegAmcMem && candidate->numOperands >= 8) ||
-                (candidate->op == MicroInstrOpcode::OpBinaryRegReg && candidate->numOperands >= 4))
-            {
-                const MicroInstrOperand* candidateOps = ctx.operandsFor(opRef);
-                if (candidateOps && candidateOps[0].reg == src)
-                {
-                    opInst = candidate;
-                    break;
-                }
-            }
-
-            if (MicroPassHelpers::transfersControl(*candidate))
-                return false;
-
-            const MicroInstrUseDef useDef = candidate->collectUseDef(*ctx.operands, ctx.encoder);
-            for (const MicroReg reg : useDef.defs)
-            {
-                if (reg == dst || reg == src)
-                    return false;
-            }
-            for (const MicroReg reg : useDef.uses)
-            {
-                if (reg == dst || reg == src)
-                    return false;
-            }
-
-            opRef = ctx.previousRef(opRef);
-        }
-
+        const auto [opRef, opInst, opOps] = findCopyProducer(ctx, copyRef, dst, src, isForwardableBinary);
         if (!opInst || ctx.isClaimed(opRef))
-            return false;
-        const MicroInstrOperand* opOps = ctx.operandsFor(opRef);
-        if (!opOps)
             return false;
 
         // The two-operand form names its destination as its own left source:
@@ -2995,51 +2898,8 @@ namespace PostRaPeephole
         if (!dst.isFloat() || !src.isFloat() || dst == src)
             return false;
 
-        auto scanIt = MicroStorage::Iterator{ctx.storage, copyRef};
-        ++scanIt;
-        MicroInstrRef     opRef  = scanIt.current;
-        const MicroInstr* opInst = nullptr;
-        for (uint32_t step = 0; step < K_MAX_COPY_FOLD_LOOKAHEAD && scanIt.current.isValid(); ++step, ++scanIt)
-        {
-            opRef                       = scanIt.current;
-            const MicroInstr* candidate = &*scanIt;
-            if (!candidate)
-                return false;
-
-            if (candidate->op == MicroInstrOpcode::OpBinaryRegImm && candidate->numOperands >= 4)
-            {
-                const MicroInstrOperand* candidateOps = ctx.operandsFor(opRef);
-                if (candidateOps && candidateOps[0].reg == dst)
-                {
-                    opInst = candidate;
-                    break;
-                }
-            }
-
-            if (candidate->op == MicroInstrOpcode::Label)
-                return false;
-
-            if (MicroPassHelpers::transfersControl(*candidate))
-                return false;
-
-            const MicroInstrUseDef useDef = candidate->collectUseDef(*ctx.operands, ctx.encoder);
-            for (const MicroReg reg : useDef.defs)
-            {
-                if (reg == dst || reg == src)
-                    return false;
-            }
-            for (const MicroReg reg : useDef.uses)
-            {
-                if (reg == dst)
-                    return false;
-            }
-        }
-
-        if (!opInst)
-            return false;
-
-        const MicroInstrOperand* shiftOps = ctx.operandsFor(opRef);
-        if (!shiftOps || shiftOps[1].opBits != MicroOpBits::B128)
+        const auto [opRef, opInst, shiftOps] = findCopyConsumer(ctx, copyRef, dst, src, K_MAX_COPY_FOLD_LOOKAHEAD, isBinaryRegImm);
+        if (!opInst || shiftOps[1].opBits != MicroOpBits::B128)
             return false;
 
         const MicroOp shiftOp = shiftOps[2].microOp;
@@ -3141,56 +3001,8 @@ namespace PostRaPeephole
         // control flow can enter from elsewhere - reaching the operation
         // without having run the copy would find a destination that never
         // received src1.
-        auto scanIt = MicroStorage::Iterator{ctx.storage, copyRef};
-        ++scanIt;
-        MicroInstrRef     opRef  = scanIt.current;
-        const MicroInstr* opInst = nullptr;
-        for (uint32_t step = 0; step < K_MAX_COPY_FOLD_LOOKAHEAD && scanIt.current.isValid(); ++step, ++scanIt)
-        {
-            opRef                       = scanIt.current;
-            const MicroInstr* candidate = &*scanIt;
-            if (!candidate)
-                return false;
-
-            if (candidate->op == MicroInstrOpcode::OpBinaryRegReg || candidate->op == MicroInstrOpcode::OpBinaryRegMem || candidate->op == MicroInstrOpcode::OpBinaryRegAmcMem)
-            {
-                const MicroInstrOperand* candidateOps = ctx.operandsFor(opRef);
-                if (candidateOps && candidateOps[0].reg == dst)
-                {
-                    opInst = candidate;
-                    break;
-                }
-            }
-
-            if (candidate->op == MicroInstrOpcode::Label)
-                return false;
-
-            if (MicroPassHelpers::transfersControl(*candidate))
-                return false;
-
-            // A write to either register breaks the chain, and so does a read of
-            // the destination: after the fold it no longer holds src1 there.
-            const MicroInstrUseDef useDef = candidate->collectUseDef(*ctx.operands, ctx.encoder);
-            for (const MicroReg reg : useDef.defs)
-            {
-                if (reg == dst || reg == src1)
-                    return false;
-            }
-            for (const MicroReg reg : useDef.uses)
-            {
-                if (reg == dst)
-                    return false;
-            }
-        }
-
+        const auto [opRef, opInst, binOps] = findCopyConsumer(ctx, copyRef, dst, src1, K_MAX_COPY_FOLD_LOOKAHEAD, isTwoOperandBinary);
         if (!opInst || opInst->numOperands < 4)
-            return false;
-
-        const MicroInstrOperand* binOps = ctx.operandsFor(opRef);
-        if (!binOps)
-            return false;
-
-        if (binOps[0].reg != dst)
             return false;
 
         const bool     indexed = opInst->op == MicroInstrOpcode::OpBinaryRegAmcMem;

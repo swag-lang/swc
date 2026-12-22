@@ -3248,22 +3248,31 @@ namespace PostRaPeephole
         return true;
     }
 
+    namespace
+    {
+        // The SETcc whose byte the zero-extension at `ref` widens over its own register. Empty when
+        // the extension is of another shape or something separates the two.
+        MicroPeephole::InstrView matchWidenedSetCond(const Context& ctx, MicroInstrRef ref, const MicroInstrOperand* ext)
+        {
+            if (!ext || !ext[0].reg.isInt() || ext[0].reg != ext[1].reg || ext[3].opBits != MicroOpBits::B8 ||
+                (ext[2].opBits != MicroOpBits::B32 && ext[2].opBits != MicroOpBits::B64) || ctx.isPrivateFrameBase(ext[0].reg))
+                return {};
+            const MicroPeephole::InstrView set = ctx.previousView(ref);
+            if (!set.inst || set.inst->op != MicroInstrOpcode::SetCondReg || !set.ops || set.ops[0].reg != ext[0].reg)
+                return {};
+            return set;
+        }
+    }
+
     // When only SUB's flags reach a widened boolean, replace its copied
     // result with CMP and clear the boolean destination before that compare.
     bool tryFoldSubtractBoolean(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         if (ctx.isClaimed(ref))
             return false;
-        const auto* result = inst.ops(*ctx.operands);
-        if (!result || !result[0].reg.isInt() || result[0].reg != result[1].reg || result[3].opBits != MicroOpBits::B8 ||
-            (result[2].opBits != MicroOpBits::B32 && result[2].opBits != MicroOpBits::B64) || ctx.isPrivateFrameBase(result[0].reg))
-            return false;
-        const MicroInstrRef setRef = ctx.previousRef(ref);
-        const MicroInstr*   set    = ctx.instruction(setRef);
-        if (!set || set->op != MicroInstrOpcode::SetCondReg)
-            return false;
-        const auto* setOps = set->ops(*ctx.operands);
-        if (!setOps || setOps[0].reg != result[0].reg)
+        const auto* result               = inst.ops(*ctx.operands);
+        const auto [setRef, set, setOps] = matchWidenedSetCond(ctx, ref, result);
+        if (!set)
             return false;
         const MicroInstrRef subRef = ctx.previousRef(setRef);
         const MicroInstr*   sub    = ctx.instruction(subRef);
@@ -3373,16 +3382,9 @@ namespace PostRaPeephole
     {
         if (ctx.isClaimed(ref))
             return false;
-        const auto* result = inst.ops(*ctx.operands);
-        if (!result || !result[0].reg.isInt() || result[0].reg != result[1].reg || result[3].opBits != MicroOpBits::B8 ||
-            (result[2].opBits != MicroOpBits::B32 && result[2].opBits != MicroOpBits::B64) || ctx.isPrivateFrameBase(result[0].reg))
-            return false;
-        const MicroInstrRef setRef = ctx.previousRef(ref);
-        const MicroInstr*   set    = ctx.instruction(setRef);
-        if (!set || set->op != MicroInstrOpcode::SetCondReg)
-            return false;
-        const auto* setOps = set->ops(*ctx.operands);
-        if (!setOps || setOps[0].reg != result[0].reg)
+        const auto* result               = inst.ops(*ctx.operands);
+        const auto [setRef, set, setOps] = matchWidenedSetCond(ctx, ref, result);
+        if (!set)
             return false;
         switch (setOps[1].cpuCond)
         {
@@ -3491,18 +3493,9 @@ namespace PostRaPeephole
     // the original full-width source and define every result bit with a shift.
     bool tryExtractSignBoolean(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        const auto* ext = inst.ops(*ctx.operands);
-        if (!ext || !ext[0].reg.isInt() || ext[0].reg != ext[1].reg ||
-            ext[3].opBits != MicroOpBits::B8 ||
-            (ext[2].opBits != MicroOpBits::B32 && ext[2].opBits != MicroOpBits::B64) ||
-            ctx.isPrivateFrameBase(ext[0].reg))
-            return false;
-        const MicroInstrRef setRef = ctx.previousRef(ref);
-        const MicroInstr*   set    = ctx.instruction(setRef);
-        if (!set || set->op != MicroInstrOpcode::SetCondReg)
-            return false;
-        const auto* setOps = set->ops(*ctx.operands);
-        if (!setOps || setOps[0].reg != ext[0].reg)
+        const auto* ext                  = inst.ops(*ctx.operands);
+        const auto [setRef, set, setOps] = matchWidenedSetCond(ctx, ref, ext);
+        if (!set)
             return false;
         const MicroCond condition = setOps[1].cpuCond;
         if (condition != MicroCond::Less && condition != MicroCond::Sign)
@@ -3538,18 +3531,9 @@ namespace PostRaPeephole
     {
         if (ctx.isClaimed(ref))
             return false;
-        const auto* ext = inst.ops(*ctx.operands);
-        if (!ext || !ext[0].reg.isInt() || ext[0].reg != ext[1].reg ||
-            ext[3].opBits != MicroOpBits::B8 ||
-            (ext[2].opBits != MicroOpBits::B32 && ext[2].opBits != MicroOpBits::B64) ||
-            ctx.isPrivateFrameBase(ext[0].reg))
-            return false;
-        const MicroInstrRef setRef = ctx.previousRef(ref);
-        const MicroInstr*   set    = ctx.instruction(setRef);
-        if (!set || set->op != MicroInstrOpcode::SetCondReg)
-            return false;
-        const auto* setOps = set->ops(*ctx.operands);
-        if (!setOps || setOps[0].reg != ext[0].reg)
+        const auto* ext                  = inst.ops(*ctx.operands);
+        const auto [setRef, set, setOps] = matchWidenedSetCond(ctx, ref, ext);
+        if (!set)
             return false;
         const MicroInstrRef cmpRef = ctx.previousRef(setRef);
         const MicroInstr*   cmp    = ctx.instruction(cmpRef);

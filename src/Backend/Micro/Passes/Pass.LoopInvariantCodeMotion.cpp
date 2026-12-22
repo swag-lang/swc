@@ -232,22 +232,7 @@ namespace
                 if (label < n && loop->inBody[label])
                     return true;
 
-            uint32_t externalPredCount = 0;
-            for (const uint32_t p : cfg.predecessors(header))
-                if (p < n && !loop->inBody[p])
-                    ++externalPredCount;
-            if (externalPredCount != 1)
-                return true;
-
-            const MicroInstrRef prevRef = storage.findPreviousInstructionRef(instrRefs[header]);
-            if (prevRef.isInvalid() || instrRefs[header - 1] != prevRef || loop->inBody[header - 1])
-                return true;
-            const MicroInstr* prevInst = storage.ptr(prevRef);
-            if (!prevInst)
-                return true;
-            const MicroInstrFlags prevFlags = MicroInstr::info(prevInst->op).flags;
-            return (prevFlags.has(MicroInstrFlagsE::JumpInstruction) || prevFlags.has(MicroInstrFlagsE::TerminatorInstruction)) &&
-                   !prevFlags.has(MicroInstrFlagsE::ConditionalJump);
+            return !MicroPassHelpers::findLoopPreheader(storage, cfg, *loop, instrRefs).isValid();
         });
         if (loops.empty())
             return false;

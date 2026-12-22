@@ -80,6 +80,20 @@ bool MicroPassHelpers::isRegisterLiveAfterInstruction(const MicroPassContext& co
 
 namespace
 {
+    bool findSingleExternalPredecessor(uint32_t& outPredecessor, const MicroControlFlowGraph& cfg, const MicroPassHelpers::NaturalLoop& loop)
+    {
+        uint32_t count = 0;
+        for (const uint32_t predecessor : cfg.predecessors(loop.header))
+        {
+            if (predecessor < cfg.instructionCount() && !loop.inBody[predecessor])
+            {
+                ++count;
+                outPredecessor = predecessor;
+            }
+        }
+        return count == 1;
+    }
+
     template<typename UseDefAt>
     MicroPassHelpers::FramePrivacy analyzeFramePrivacyImpl(const MicroPassContext& context, const std::span<const MicroInstrRef> refs, const UseDefAt& useDefAt, const FlatKeyMap<MicroPassHelpers::RegDefinitionSummary>& definitions, const bool collectEscapes)
     {
@@ -1518,6 +1532,30 @@ void MicroPassHelpers::NaturalLoop::collectBody(const MicroControlFlowGraph& cfg
             }
         }
     }
+}
+
+bool MicroPassHelpers::entersOnlyFromAbove(const MicroControlFlowGraph& cfg, const NaturalLoop& loop)
+{
+    uint32_t externalPred = MicroDomTree::K_INVALID_NODE;
+    return findSingleExternalPredecessor(externalPred, cfg, loop) && loop.header && externalPred == loop.header - 1;
+}
+
+MicroInstrRef MicroPassHelpers::findLoopPreheader(const MicroStorage& storage, const MicroControlFlowGraph& cfg, const NaturalLoop& loop, std::span<const MicroInstrRef> instrRefs)
+{
+    uint32_t externalPred = MicroDomTree::K_INVALID_NODE;
+    if (!findSingleExternalPredecessor(externalPred, cfg, loop))
+        return MicroInstrRef::invalid();
+
+    const MicroInstrRef previousRef = storage.findPreviousInstructionRef(instrRefs[loop.header]);
+    if (!previousRef.isValid() || !loop.header || instrRefs[loop.header - 1] != previousRef || loop.inBody[loop.header - 1])
+        return MicroInstrRef::invalid();
+    const MicroInstr* previous = storage.ptr(previousRef);
+    if (!previous)
+        return MicroInstrRef::invalid();
+    const MicroInstrFlags flags = MicroInstr::info(previous->op).flags;
+    if ((flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction)) && !flags.has(MicroInstrFlagsE::ConditionalJump))
+        return MicroInstrRef::invalid();
+    return previousRef;
 }
 
 MicroPassHelpers::NaturalLoopMap MicroPassHelpers::findNaturalLoops(const MicroControlFlowGraph& cfg, const MicroDomTree& dom)

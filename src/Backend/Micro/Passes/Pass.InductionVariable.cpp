@@ -374,24 +374,8 @@ namespace
             if (std::ranges::find(processedHeaders, headerRef) != processedHeaders.end())
                 return true;
 
-            uint32_t externalPredCount = 0;
-            for (const uint32_t p : cfg.predecessors(header))
-                if (p < n && !loop.inBody[p] && ++externalPredCount > 1)
-                    return true;
-            if (externalPredCount != 1)
-                return true;
-
-            const MicroInstrRef prevRef = storage.findPreviousInstructionRef(headerRef);
-            if (!prevRef.isValid() || header == 0 || instrRefs[header - 1] != prevRef || loop.inBody[header - 1])
-                return true;
-            const MicroInstr* prevInst = storage.ptr(prevRef);
-            if (!prevInst)
-                return true;
-            const MicroInstrFlags prevFlags = MicroInstr::info(prevInst->op).flags;
-            if ((prevFlags.has(MicroInstrFlagsE::JumpInstruction) || prevFlags.has(MicroInstrFlagsE::TerminatorInstruction)) &&
-                !prevFlags.has(MicroInstrFlagsE::ConditionalJump))
-                return true;
-            return !MicroPassHelpers::areCpuFlagsDeadAfter(storage, operands, prevRef, context.builder);
+            const MicroInstrRef preheaderRef = MicroPassHelpers::findLoopPreheader(storage, cfg, loop, instrRefs);
+            return !preheaderRef.isValid() || !MicroPassHelpers::areCpuFlagsDeadAfter(storage, operands, preheaderRef, context.builder);
         };
         thread_local std::vector<const NaturalLoop*> loops;
         loops.clear();

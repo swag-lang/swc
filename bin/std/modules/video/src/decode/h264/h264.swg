@@ -3,7 +3,7 @@
 
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Frames with a single field, interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Not supported: Interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Separate colour planes: CAVLC/CABAC IDR and P pictures, with full-coverage slices per plane.
 //! Role: This file owns decoder state, access units, parameter-set dispatch, and picture ordering.
 //
@@ -168,6 +168,8 @@ struct Decoder
     secondField:   bool              // The current field completes the frame its first field started.
     startsField:   bool              // The slice being read opened the second field.
     pictureSerial: s32               // Number of the next interlaced frame.
+    loneField:     u8                // The only field the last picture coded of its frame, as `Frame.structure` states it, or zero.
+    loneFrameNum:  u32               // Frame number of that field.
     fieldPoc:      [2] s32           // Order count of each field of the picture `computePoc` last saw.
     fieldContexts: Array!{Slice}     // Reconstruction state of the field macroblocks, two for each slice.
     keptPps:       Array!{*Pps}      // Sets its slices still use after another one took their identifier.
@@ -316,6 +318,7 @@ impl Decoder
         .prevPocLsb         = 0
         .prevFrameNum       = 0
         .prevFrameNumOffset = 0
+        .loneField          = 0
     }
 
     // Abandons a parsed picture when its container pipeline is flushed by a seek.
@@ -354,6 +357,8 @@ impl Decoder
         .prevFrameNum       = previous.prevFrameNum
         .prevFrameNumOffset = previous.prevFrameNumOffset
         .pictureSerial      = previous.pictureSerial
+        .loneField          = previous.loneField
+        .loneFrameNum       = previous.loneFrameNum
     }
 
     // Decodes one access unit and returns its frame, or null when the unit carries no picture.
@@ -1541,6 +1546,17 @@ impl Decoder
         case StructureBottom: return .fieldPoc[1]
         default: return Math.min(.fieldPoc[0], .fieldPoc[1])
         }
+    }
+
+    // Whether the marking just parsed restarts the picture order and the frame numbers.
+    mtd const resetsOrder()->bool
+    {
+        for operation in .mmcoOps where operation.op == 5
+        {
+            return true
+        }
+
+        return false
     }
 
     // MMCO 5 rebases both fields against their minimum. Type 0 uses the rebased

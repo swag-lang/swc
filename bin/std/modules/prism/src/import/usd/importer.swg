@@ -72,7 +72,10 @@ The scene then holds the stage at its `startTimeCode`:
   one of the control mesh, or fewer when they are dense; with creases, corners, and joints and blend
   shapes. Their authored normals are left aside, as OpenUSD asks.
 - The parametric shapes, tessellated, and point clouds, as one small tetrahedron per point.
-- Point instancers, as nodes with instances.
+- Basis and NURBS curves, as tubes, or as ribbons when they have normals. Hair with too many of them is
+  drawn with fewer and wider ones, listed as `UsdGeomBasisCurves density`.
+- Point instancers, as nodes with instances. The instances of a skinned prototype share its pose; the
+  lights, the cameras and the animated transforms of a prototype are left out, and listed.
 - Distant, sphere, rect, disk and cylinder lights, in photometric units, and cameras.
 - Dome lights, added up in [[Prism.Scene.environment]].
 - Skeletons, blend shapes with their inbetweens, and materials with their UDIM tiles. The
@@ -85,8 +88,8 @@ The scene then holds the stage at its `startTimeCode`:
   transform stack that is not a translation, a rotation and a scale is sampled, and loses its shear
   if it has one. The points of a mesh become morph targets, one per sample.
 
-Curves, patches, volumes and the other prim types without a counterpart are listed once
-in [[Prism.Scene.ignoredExtensions]], by their schema, as in `UsdGeomBasisCurves`.
+Hermite curves, patches, volumes and the other prim types without a counterpart are listed once in
+[[Prism.Scene.ignoredExtensions]], by their schema, as in `UsdGeomNurbsPatch`.
 
 Prims that are not nodes, as shaders, and decoded values are bounded too: 16 prims for each node of
 [[Prism.ImportOptions.maxNodes]] and 65536 more, and 4 times [[Prism.ImportOptions.maxInputBytes]]

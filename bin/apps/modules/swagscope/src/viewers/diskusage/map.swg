@@ -156,14 +156,19 @@ func mapTreemapColors(background: Color, colors: *const ThemeColors, shaded: boo
 
 struct Map
 {
-    using wnd:     Wnd
-    late panel:    *Panel
-    tiles:         Array!{Tile}
-    sectors:       Array!{Sector}
-    mode:          MapMode
-    geometry:      Math.Rectangle
-    bands:         BandLayout
-    hovered:       u32 = NoEntry
+    using wnd:  Wnd
+    late panel: *Panel
+    tiles:      Array!{Tile}
+    sectors:    Array!{Sector}
+    mode:       MapMode
+    geometry:   Math.Rectangle
+    bands:      BandLayout
+    hovered:    u32 = NoEntry
+
+    // The outline comes in on the entry under the pointer while it goes out of the one it left.
+    hoverPresence: f32
+    left:          u32 = NoEntry
+    leftPresence:  f32
     hoverPath:     String
     pointer:       Math.Point
     pointerInside: bool
@@ -620,6 +625,25 @@ private impl IWnd for Map
             return
         }
 
+        if evt.button == .Right and (evt.kind == .Pressed or evt.kind == .Released)
+        {
+            let target = .entryAt(.surfaceToLocal(evt.surfacePos))
+            if target == NoEntry
+            {
+                evt.accepted = false
+            }
+            else if evt.kind == .Pressed
+            {
+                .panel.selectEntry(.panel.projected.map[target].entry.id)
+            }
+            else
+            {
+                .panel.showSelectionMenu(evt.surfacePos)
+            }
+
+            return
+        }
+
         if evt.kind != .Move and ((evt.kind != .Pressed and evt.kind != .DoubleClick) or evt.button != .Left)
         {
             evt.accepted = false
@@ -631,12 +655,23 @@ private impl IWnd for Map
         let entry = .entryAt(.pointer)
         if entry == NoEntry
         {
+            if .hovered != NoEntry
+            {
+                .app().toolTip.hide()
+            }
+
             .clearHover()
             evt.accepted = false
             return
         }
 
+        // One control draws every entry, so it asks for the tip of each: the pointer enters it once.
+        let previous = .hovered
         .handleTile(entry, evt.kind)
+        if evt.kind == .Move and .hovered != previous
+        {
+            .app().toolTip.show(me, evt.surfacePos, .toolTip)
+        }
     }
 }
 
@@ -661,13 +696,96 @@ private impl Map
             return NoEntry
         }
 
-        for index in reversed(.tiles.count) where .tiles[index].rect.contains(point)
+        // A folder answers on its heading, and the gaps around its content belong to the nearest
+        // entry: crossing from one to the next never lights the folder that holds them both.
+        let reach    = .mode == .Flame ? TileGap * TileGap : Swag.F32.Max
+        var found    = NoEntry
+        var distance = reach
+        if not .clientRect().contains(point)
         {
-            let tile = ref .tiles[index]
-            return tile.remainder ? NoEntry : tile.entry
+            return found
         }
 
-        return NoEntry
+        for index in reversed(.tiles.count)
+        {
+            let tile = ref .tiles[index]
+            var rect = tile.rect
+            if not tile.headingRect.isEmpty()
+            {
+                rect.height = HeadingHeight
+            }
+
+            let dx = Math.max(rect.x - point.x, 0, point.x - rect.right())
+            let dy = Math.max(rect.y - point.y, 0, point.y - rect.bottom())
+            let d  = dx * dx + dy * dy
+            if d < distance
+            {
+                distance = d
+                found    = tile.remainder ? NoEntry : tile.entry
+                if d == 0
+                {
+                    break
+                }
+            }
+        }
+
+        return found
+    }
+
+    mtd moveHover(id: u32)
+    {
+        if id == .hovered
+        {
+            return
+        }
+
+        .left          = .hovered
+        .leftPresence  = .hoverPresence
+        .hovered       = id
+        .hoverPresence = 0
+        .invalidate()
+        if not .surface or .app().isReducedMotion()
+        {
+            .hoverPresence = 1
+            .leftPresence  = 0
+            return
+        }
+
+        var options: AnimationOptions
+        options.duration = Time.Duration.fromSeconds(.themeMetrics().motion_QuickSeconds)
+        options.easing   = .EaseOut
+        let animator = ref .app().animator
+        discard animator.animateF32(me, AnimationChannel.from("Scope.Map.Hot"), 0, 1, func(map, value) { map.hoverPresence = value }, options)
+        discard animator.animateF32(me, AnimationChannel.from("Scope.Map.Left"), .leftPresence, 0, func(map, value) { map.leftPresence = value }, options)
+    }
+
+    // Returns how present the outline of an entry is: whole when chosen, or as its hover fades.
+    mtd outlinePresence(id: u32)->f32
+    {
+        if id == .panel.query.selected
+        {
+            return 1
+        }
+
+        return id == .hovered ? .hoverPresence : (id == .left ? .leftPresence : 0)
+    }
+
+    // Outlines an entry on the very edge and corners its ground was filled with, in whole pixels.
+    mtd paintOutline(painter: *Painter, rect: Math.Rectangle, corner: f32, ink: Color, chosen: bool, presence: f32)
+    {
+        var color = ink
+        color.a = cast(u8, cast(f32, color.a) * presence)
+        let scale = .deviceScale()
+        var pen   = Pen.createSolid(color, Math.max(Math.round((chosen ? 1.5 : 1.0) * scale), 1) / scale)
+        pen.borderPos = .Inside
+        if corner > 0
+        {
+            painter.drawRoundRect(rect, corner, corner, pen)
+        }
+        else
+        {
+            painter.drawRect(rect, pen)
+        }
     }
 
     mtd syncHover()
@@ -692,10 +810,9 @@ private impl Map
     {
         if .hovered != NoEntry
         {
-            .hovered   = NoEntry
+            .moveHover(NoEntry)
             .hoverPath = {}
             .toolTip.clear()
-            .invalidate()
         }
     }
 }
@@ -738,11 +855,13 @@ private impl Map
             let entry      = ref node.entry
             let background = .tileColor(node, sector.remainder, colors)
             painter.fillPath(ref sector.path, background)
-            let chosen = entry.id == .panel.query.selected
-            if not sector.remainder and (chosen or entry.id == .hovered)
+            let chosen   = entry.id == .panel.query.selected
+            let presence = .outlinePresence(entry.id)
+            if not sector.remainder and presence > 0
             {
-                let border  = chosen ? colors.arc : colors.softText
-                var outline = Pen.createSolid(border.ensuredContrast(background, 3.0), chosen ? 1.5 : 1.0)
+                var border = (chosen ? colors.arc : colors.softText).ensuredContrast(background, 3.0)
+                border.a = cast(u8, cast(f32, border.a) * presence)
+                var outline = Pen.createSolid(border, chosen ? 1.5 : 1.0)
                 outline.borderPos = .Inside
                 painter.drawPath(ref sector.path, outline)
             }
@@ -844,13 +963,12 @@ private impl Map
             let entry      = ref node.entry
             let background = .tileColor(node, tile.remainder, colors)
             painter.fillRect(tile.rect, background)
-            let chosen = entry.id == .panel.query.selected
-            if not tile.remainder and (chosen or entry.id == .hovered)
+            let chosen   = entry.id == .panel.query.selected
+            let presence = .outlinePresence(entry.id)
+            if not tile.remainder and presence > 0
             {
-                let border  = chosen ? colors.arc : colors.softText
-                var outline = tile.rect
-                outline.applyPadding({1, 1, 1, 1})
-                painter.drawRect(outline, border.ensuredContrast(background, 3.0), chosen ? 1.5 : 1.0)
+                let border = chosen ? colors.arc : colors.softText
+                .paintOutline(painter, tile.rect, 0, border.ensuredContrast(background, 3.0), chosen, presence)
             }
 
             if tile.rect.width >= 34 and tile.rect.height >= 20
@@ -922,7 +1040,7 @@ private impl Map
             let entry      = ref node.entry
             let group      = not tile.headingRect.isEmpty()
             let chosen     = not tile.remainder and entry.id == .panel.query.selected
-            let hovered    = not tile.remainder and entry.id == .hovered
+            let presence   = tile.remainder ? 0 : .outlinePresence(entry.id)
             var background = .tileColor(node, tile.remainder, colors)
             if not tile.remainder
             {
@@ -951,7 +1069,7 @@ private impl Map
                 painter.fillRect(tile.rect, brush)
             }
 
-            if chosen or hovered
+            if presence > 0
             {
                 let ink    = chosen ? colors.arc : colors.softText
                 let edge   = ink.contrastRatio(paint.shade) < ink.contrastRatio(paint.highlight) ? paint.shade : paint.highlight
@@ -961,16 +1079,7 @@ private impl Map
                     border = paint.text
                 }
 
-                var outline = tile.rect
-                outline.applyPadding({1, 1, 1, 1})
-                if group
-                {
-                    painter.drawRoundRect(outline, corner, corner, border, chosen ? 1.5 : 1.0)
-                }
-                else
-                {
-                    painter.drawRect(outline, border, chosen ? 1.5 : 1.0)
-                }
+                .paintOutline(painter, tile.rect, group ? corner : 0, border, chosen, presence)
             }
 
             if group
@@ -1018,18 +1127,37 @@ private impl Map
         }
     }
 
+    // Names an entry in full, then says how much it takes, its share, and the files a folder holds.
+    mtd describe(index: u32)->String
+    {
+        let node  = ref .panel.projected.map[index]
+        let total = .panel.projected.allocated ? .panel.projected.root.allocated : .panel.projected.root.bytes
+        var text  = Format.toString("%\n%", node.entry.path, displaySize(node.bytes))
+        if total
+        {
+            text += Format.toString(" · %{f1}%%", 100.0 * cast(f64, node.bytes) / cast(f64, total))
+        }
+
+        if node.entry.directory
+        {
+            text += " · "
+            text += Format.toString(texts().ui_Complete, Viewer.groupThousands(node.entry.files))
+        }
+
+        return text
+    }
+
     mtd handleTile(entry: u32, kind: MouseEvent.Kind)
     {
         let item = ref .panel.projected.map[entry].entry
         if kind == .Move
         {
             let changed = .hoverPath != item.path
-            .hovered = item.id
+            .moveHover(item.id)
             if changed
             {
                 .hoverPath = item.path
-                .toolTip   = Format.toString("% · %", item.path, displaySize(.panel.projected.map[entry].bytes))
-                .invalidate()
+                .toolTip   = .describe(entry)
             }
         }
         else if kind == .DoubleClick and item.directory

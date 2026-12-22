@@ -107,11 +107,9 @@ private func reconstructBlocks!{Sample}(target: [..] Sample, component: *const P
     const MaxJobs = 16_384_u64
     let enoughPixels = cast(u64, width) * height >= 128_000
     let workers      = useWorkers and enoughPixels ? Math.min(Swag.workerCount(), 4_u32) : 1_u32
-    let allocator    = workers > 1 ? Swag.getContext().allocator : null
-    let allocatorType: typeinfo = Swag.Allocator
-    let distribute   = allocator and Swag.kindOf(allocator) == allocatorType
-    var jobs:          Array!{CoefficientJob}
-    var scratch:       CoefficientScratch
+    let allocator    = workers > 1 ? Memory.workerAllocator() : null
+    var jobs:    Array!{CoefficientJob}
+    var scratch: CoefficientScratch
     for ref res, index in component.resolutions where index <= levels
     {
         for ref band in res.bands
@@ -121,7 +119,7 @@ private func reconstructBlocks!{Sample}(target: [..] Sample, component: *const P
                 for ref block in precinct.blocks where block.passes
                 {
                     let job = CoefficientJob{block, band, res.roiShift}
-                    if distribute and jobs.count < MaxJobs
+                    if allocator and jobs.count < MaxJobs
                     {
                         jobs.add(job)
                     }
@@ -134,7 +132,7 @@ private func reconstructBlocks!{Sample}(target: [..] Sample, component: *const P
         }
     }
 
-    if not distribute or jobs.count < cast(u64, workers) * 4
+    if not allocator or jobs.count < cast(u64, workers) * 4
     {
         for job in jobs
         {
@@ -394,13 +392,11 @@ private func reconstructTiles(image: *Image, stream: *const Stream, parts: [..] 
     let budgetWorkers     = (ScratchBudget / bytesPerTilePixel) / tilePixels
     let workers           = Math.min(Math.min(cast(u64, Swag.workerCount()), MaxWorkers),
                                      Math.min(parts.count, budgetWorkers))
-    let allocator = Swag.getContext().allocator
-    let allocatorType: typeinfo = Swag.Allocator
+    let allocator = Memory.workerAllocator()
     if reduction or
        pixels < MinParallelPixels or
        workers < 2 or
-       not allocator or
-       Swag.kindOf(allocator) != allocatorType
+       not allocator
     {
         for ref part, index in parts
         {
@@ -550,11 +546,10 @@ private func reconstructSycc!{Sample}(image: *Image, stream: *const Stream, part
     }
 
     let workers   = syccWorkers(stream, parts.count, reduction, residentBytes)
-    let allocator = Swag.getContext().allocator
-    let allocatorType: typeinfo = Swag.Allocator
+    let allocator = Memory.workerAllocator()
     let work      = SyccTileWork!{Sample}{stream, parts, planes[until geometry.count], destinations}
     let job       = ref work
-    if workers < 2 or not allocator or Swag.kindOf(allocator) != allocatorType
+    if workers < 2 or not allocator
     {
         var scratch: Array!{Sample}
         for index in parts.count

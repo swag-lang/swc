@@ -4,7 +4,7 @@ using Core.Errors
 
 private func validateUtf8(value: *const String) fail
 {
-    if not Utf8.isValid((deref value).toSlice())
+    if not Utf8.isValid(value.toSlice())
     {
         fail Errors.InvalidFormatError{"file content is not valid UTF-8"}
     }

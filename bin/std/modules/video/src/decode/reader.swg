@@ -275,6 +275,7 @@ struct Reader
         keyPictureDecoder: maybe IKeyPictureDecoder             // Optional clean-point-by-time capability.
         deferred:          maybe IDeferredDecoder               // Optional deferred sample-index capability.
         programDecoder:    maybe IProgramDecoder                // Optional multiplexed-program capability.
+        container:         maybe *const ContainerInfo           // What the container describes beside its media, owned by the decoder.
         decoderType:       maybe *const Swag.TypeInfoStruct     // Concrete decoder type, used to release it.
     }
 }
@@ -537,6 +538,10 @@ impl Reader
         }
 
         .info = try .decoder.open(ref .source)
+        if not pictureOnly
+        {
+            .container = Swag.makeInterface(instance, selected.type, IContainerInfoDecoder)?.containerInfo()
+        }
     }
 
     // Releases the decoder instance and the source when the reader leaves scope.
@@ -566,6 +571,7 @@ impl Reader
             .keyPictureDecoder = null
             .deferred          = null
             .programDecoder    = null
+            .container         = null
             .decoderType       = null
         }
 
@@ -649,6 +655,88 @@ impl Reader
     // The returned track remains valid until the reader is closed. Its cues use the same media
     // timeline as [[Video.Reader.frameTimestamp]].
     mtd const subtitleTrack(index: u32)->maybe *const Subtitle.Track => .subtitleDecoder ? .subtitleDecoder.subtitleTrack(index) : null
+
+    // Returns the number of tracks the container declares, playable or not.
+    //
+    // Matroska and ISO-BMFF readers describe their tracks, chapters and attachments. The count is
+    // zero in every other format, and in a reader opened with `pictureOnly`. A malformed description
+    // is left out, and never prevents the stream from opening.
+    mtd const trackCount()->u32 => .container ? cast(u32, .container.tracks.count) : 0
+
+    // Returns the description of track `index` in container order, or `null` past the end.
+    //
+    // The description is owned by this reader, like those of the methods that follow.
+    mtd const track(index: u32)->maybe *const TrackInfo => index < .trackCount() ? ref .container!.tracks[index] : null
+
+    // Returns the description of the track behind [[Video.Reader.audioTrack]] `index`.
+    //
+    // Returns `null` past the end, when the container does not describe its tracks, and while a
+    // declared sound track holds no sound, since the others can no longer be told apart by index.
+    mtd const audioTrackInfo(index: u32)->maybe *const TrackInfo
+    {
+        // Sound tracks are published in the order of the container list, less those without a
+        // packet. A shorter list no longer says which ones it holds.
+        if not .container or
+           index >= .audioTrackCount() or
+           .audioTrackCount() != .container.soundTracks.count
+        {
+            return null
+        }
+
+        return .track(.container.soundTracks[index])
+    }
+
+    // Returns the description of the track behind [[Video.Reader.subtitleTrack]] `index`, or `null` past the end.
+    mtd const subtitleTrackInfo(index: u32)->maybe *const TrackInfo
+    {
+        if not .container or index >= .subtitleTrackCount()
+        {
+            return null
+        }
+
+        return .track(.container.subtitleTracks[index])
+    }
+
+    // Returns the number of chapters the container declares, nested ones included.
+    mtd const chapterCount()->u32 => .container ? cast(u32, .container.chapters.count) : 0
+
+    // Returns chapter `index`, or `null` past the end.
+    //
+    // Chapter times are on the timeline that sound and subtitle tracks share.
+    // [[Video.Reader.frameAtTime]] of a start is the first picture of the chapter.
+    mtd const chapter(index: u32)->maybe *const ChapterInfo => index < .chapterCount() ? ref .container!.chapters[index] : null
+
+    // Returns the number of files attached to the container.
+    mtd const attachmentCount()->u32 => .container ? cast(u32, .container.attachments.count) : 0
+
+    // Returns the description of attachment `index`, or `null` past the end.
+    //
+    // Opening a stream does not read the content of its attachments:
+    // see [[Video.Reader.readAttachment]].
+    mtd const attachment(index: u32)->maybe *const AttachmentInfo => index < .attachmentCount() ? ref .container!.attachments[index] : null
+
+    // Reads the content of attachment `index` from byte `offset`, and returns how many bytes were read.
+    //
+    // The count is smaller than `buffer` only when the content ends first, and zero at its end, so
+    // the caller's buffer bounds the memory a file can ask for. Reading leaves decoding where it
+    // is. Fails with [[Core.Errors.BadParameterError]] when there is no such attachment.
+    mtd readAttachment(index: u32, offset: u64, buffer: [..] u8)->u64 fail
+    {
+        let attached = .attachment(index)
+        if not attached
+        {
+            fail BadParameterError{"video container has no attachment at this index"}
+        }
+
+        if offset >= attached.sizeBytes
+        {
+            return 0
+        }
+
+        let count = Math.min(buffer.count, attached.sizeBytes - offset)
+        try .source.readStored(attached.offset + offset, buffer[until count])
+        return count
+    }
 
     // Returns the exact presentation time of frame `index` in seconds.
     //

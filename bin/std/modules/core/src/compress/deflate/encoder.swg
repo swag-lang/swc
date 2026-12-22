@@ -10,61 +10,70 @@ using Core.Errors, Math
 
 internal
 {
-    const PackedCodeSizeSymsSwizzle: [?] u8 = [
-        16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+    // Symbol and number of extra bits of each match length, from the shortest.
+    const LenSym = #run
+    {
+        var result: [256] u16
+        var symbol = 0_u32
+        for index in result.count
+        {
+            while symbol < 28 and LengthBase[symbol + 1] <= index + MinMatchLen
+            {
+                symbol += 1
+            }
 
-    const Bitmasks: [17] u32 = [
-        0x0000, 0x0001, 0x0003, 0x0007, 0x000F, 0x001F, 0x003F, 0x007F, 0x00FF, 0x01FF, 0x03FF, 0x07FF, 0x0FFF, 0x1FFF, 0x3FFF, 0x7FFF, 0xFFFF]
+            result[index] = cast(u16, 257 + symbol)
+        }
 
-    const LenExtra: [256] u8 = [
-        0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,
-        4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,
-        5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,
-        5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 0]
+        return result
+    }
 
-    const LenSym: [256] u16 = [
-        257, 258, 259, 260, 261, 262, 263, 264, 265, 265, 266, 266, 267, 267, 268, 268, 269, 269, 269, 269, 270, 270, 270, 270, 271, 271, 271, 271, 272, 272, 272, 272,
-        273, 273, 273, 273, 273, 273, 273, 273, 274, 274, 274, 274, 274, 274, 274, 274, 275, 275, 275, 275, 275, 275, 275, 275, 276, 276, 276, 276, 276, 276, 276, 276,
-        277, 277, 277, 277, 277, 277, 277, 277, 277, 277, 277, 277, 277, 277, 277, 277, 278, 278, 278, 278, 278, 278, 278, 278, 278, 278, 278, 278, 278, 278, 278, 278,
-        279, 279, 279, 279, 279, 279, 279, 279, 279, 279, 279, 279, 279, 279, 279, 279, 280, 280, 280, 280, 280, 280, 280, 280, 280, 280, 280, 280, 280, 280, 280, 280,
-        281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281, 281,
-        282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282, 282,
-        283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283, 283,
-        284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 284, 285]
+    const LenExtra = #run
+    {
+        var result: [256] u8
+        for index in result.count
+        {
+            result[index] = LengthExtra[LenSym[index] - 257]
+        }
 
-    const SmallDistSym: [512] u8 = [
-        0, 1, 2, 3, 4, 4, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8, 8, 8, 9, 9, 9, 9, 9, 9, 9, 9, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 11, 11, 11, 11, 11, 11,
-        11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 13,
-        13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14,
-        14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14,
-        14, 14, 14, 14, 14, 14, 14, 14, 14, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
-        15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16,
-        16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16,
-        16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16,
-        16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-        17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-        17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17,
-        17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17]
+        return result
+    }
 
-    const SmallDistExtra: [512] u8 = [
-        0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 5, 5, 5, 5, 5, 5, 5, 5,
-        5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
-        6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,
-        6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
-        7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
-        7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
-        7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
-        7, 7, 7, 7, 7, 7, 7, 7]
+    // Symbol and number of extra bits of a distance, less one: by value below 512, and by its high
+    // bits above, where every symbol covers whole groups of 256.
+    const SmallDistSym   = #run distanceSymbols!{512}(1)
+    const LargeDistSym   = #run distanceSymbols!{128}(256)
+    const SmallDistExtra = #run distanceExtraBits(SmallDistSym)
+    const LargeDistExtra = #run distanceExtraBits(LargeDistSym)
 
-    const LargeDistExtra: [128] u8 = [
-        0, 0, 8, 8, 9, 9, 9, 9, 10, 10, 10, 10, 10, 10, 10, 10, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12,
-        12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13,
-        13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13]
+    // Returns the symbol of each distance `1 + index * step`.
+    func distanceSymbols!{Count: u32}(step: u32)->[Count] u8
+    {
+        var result: #returntype
+        var symbol = 0_u32
+        for index in Count
+        {
+            while symbol < 29 and DistBase[symbol + 1] <= 1 + index * step
+            {
+                symbol += 1
+            }
 
-    const LargeDistSym: [128] u8 = [
-        0, 0, 18, 19, 20, 20, 21, 21, 22, 22, 22, 22, 23, 23, 23, 23, 24, 24, 24, 24, 24, 24, 24, 24, 25, 25, 25, 25, 25, 25, 25, 25, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26,
-        26, 26, 26, 26, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28,
-        28, 28, 28, 28, 28, 28, 28, 28, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29, 29]
+            result[index] = cast(u8, symbol)
+        }
+
+        return result
+    }
+
+    func distanceExtraBits!{Count: u32}(symbols: [Count] u8)->[Count] u8
+    {
+        var result: #returntype
+        for index in Count
+        {
+            result[index] = DistExtra[symbols[index]]
+        }
+
+        return result
+    }
 
     const DefaultMaxProbes    = 48
     const NumProbes: [11] u32 = [
@@ -152,8 +161,6 @@ internal
         savedMatchLen:  u32     // Length of the match deferred by lazy parsing, or zero.
         savedLit:       u32     // Literal to emit if the deferred match loses to the next one.
 
-        outBufOfs: u64     // Offset in the destination where the next block is written.
-
         // Frequencies for the literal/length, distance, and code-length tables.
         huffCount:     [MaxHuffTables, MaxHuffSymbols] u16
         huffCodes:     [MaxHuffTables, MaxHuffSymbols] u16     // Huffman code of each symbol, bit-reversed for output.
@@ -172,6 +179,111 @@ internal
     }
 
     #assert(Reflection.isPod(Compressor))
+
+    // Packs the code lengths of a dynamic block: a length stands for itself, 16 repeats the previous
+    // one, and 17 and 18 stand for runs of zeros. A repeat count follows each of those three.
+    struct CodeLengthPacker
+    {
+        packed:   [MaxHuffSymbols0 + MaxHuffSymbols1] u8
+        counts:   [MaxHuffSymbols2] u16     // Uses of each packed symbol, repeat counts excluded.
+        count:    u32           // Number of bytes in 'packed'.
+        previous: u8 = 0xFF     // Last length added.
+        repeats:  u32           // Repetitions of 'previous' not packed yet.
+        zeros:    u32           // Zero lengths not packed yet.
+    }
+
+    impl CodeLengthPacker
+    {
+        mtd add(length: u8)
+        {
+            if not length
+            {
+                .flushRepeats()
+                .zeros += 1
+                if .zeros == 138
+                {
+                    .flushZeros()
+                }
+            }
+            else
+            {
+                .flushZeros()
+                if length != .previous
+                {
+                    .flushRepeats()
+                    .put(length)
+                }
+                else
+                {
+                    .repeats += 1
+                    if .repeats == 6
+                    {
+                        .flushRepeats()
+                    }
+                }
+            }
+
+            .previous = length
+        }
+
+        mtd finish()
+        {
+            .flushRepeats()
+            .flushZeros()
+        }
+
+        private mtd put(symbol: u8)
+        {
+            .counts[symbol] += 1
+            .packed[.count] = symbol
+            .count += 1
+        }
+
+        private mtd putRun(symbol: u8, extra: u32)
+        {
+            .put(symbol)
+            .packed[.count] = cast(u8, extra)
+            .count += 1
+        }
+
+        private mtd flushRepeats()
+        {
+            if .repeats >= 3
+            {
+                .putRun(16, .repeats - 3)
+            }
+            else
+            {
+                for .repeats
+                {
+                    .put(.previous)
+                }
+            }
+
+            .repeats = 0
+        }
+
+        private mtd flushZeros()
+        {
+            if .zeros > 10
+            {
+                .putRun(18, .zeros - 11)
+            }
+            else if .zeros >= 3
+            {
+                .putRun(17, .zeros - 3)
+            }
+            else
+            {
+                for .zeros
+                {
+                    .put(0)
+                }
+            }
+
+            .zeros = 0
+        }
+    }
 }
 
 // Compresses data into the raw Deflate format (RFC 1951).
@@ -206,25 +318,14 @@ impl Deflate
             compFlags |= GreedyParsing
         }
 
-        if strategy == .Filtered
+        switch strategy
         {
-            compFlags |= FilterMatches
-        }
-        else if strategy == .HuffmanOnly
-        {
-            compFlags &= ~MaxProbesMask
-        }
-        else if strategy == .Fixed
-        {
-            compFlags |= ForceAllStaticBlocks
-        }
-        else if strategy == .Rle
-        {
-            compFlags |= RleMatches
-        }
-        else if strategy == .FastMatches
-        {
-            compFlags = GreedyParsing | FastMatching | NumProbes[1]
+        case .Filtered:    compFlags |= FilterMatches
+        case .HuffmanOnly: compFlags &= ~MaxProbesMask
+        case .Fixed:       compFlags |= ForceAllStaticBlocks
+        case .Rle:         compFlags |= RleMatches
+        case .FastMatches: compFlags = GreedyParsing | FastMatching | NumProbes[1]
+        case .Default:     break
         }
 
         return compFlags
@@ -246,45 +347,44 @@ impl Deflate
         }
     }
 
-    mtd recordLiteral(lit: u8)
+    mtd recordLiteral(literal: u8)
     {
-        let d = unwrap .state
-
-        d.totalLzBytes += 1
-        let lzCodeBufAddr = unwrap d.lzCodeBufAddr
-        deref lzCodeBufAddr = lit
-        d.lzCodeBufAddr     += 1
-        let lzFlags = unwrap d.lzFlags
-        deref lzFlags = cast(u8, (deref lzFlags >> 1))
-
-        d.numFlagsLeft -= 1
-        if d.numFlagsLeft == 0
-        {
-            d.numFlagsLeft  = 8
-            d.lzFlags       = d.lzCodeBufAddr
-            d.lzCodeBufAddr += 1
-        }
-
-        d.huffCount[0, lit] += 1
+        let d       = unwrap .state
+        let records = unwrap d.lzCodeBufAddr
+        records[0]              = literal
+        d.lzCodeBufAddr         += 1
+        d.totalLzBytes          += 1
+        d.huffCount[0, literal] += 1
+        .endRecord(0)
     }
 
-    mtd recordMatch(matchLen: u32, md: u32)
+    mtd recordMatch(length, distance: u32)
     {
-        var matchDist = md
         let d         = unwrap .state
+        let records   = unwrap d.lzCodeBufAddr
+        let matchLen  = length - MinMatchLen
+        let matchDist = distance - 1
+        records[0]      = cast(u8, matchLen)
+        records[1]      = Math.byteAt(matchDist, 0)
+        records[2]      = Math.byteAt(matchDist, 1)
+        d.lzCodeBufAddr += 3
+        d.totalLzBytes  += length
 
-        d.totalLzBytes += matchLen
+        let small = SmallDistSym[matchDist & 511]
+        let large = LargeDistSym[(matchDist >> 8) & 127]
+        d.huffCount[1, matchDist < 512 ? small : large] += 1
+        d.huffCount[0, LenSym[matchLen]] += 1
+        .endRecord(0x80)
+    }
 
-        let lzCodeBufAddr = unwrap d.lzCodeBufAddr
-        lzCodeBufAddr[0] = cast(u8, (matchLen - MinMatchLen))
-
-        matchDist        -= 1
-        lzCodeBufAddr[1] = Math.byteAt(matchDist, 0)
-        lzCodeBufAddr[2] = Math.byteAt(matchDist, 1)
-        d.lzCodeBufAddr  += 3
-
-        let lzFlags = unwrap d.lzFlags
-        deref lzFlags  = cast(u8, ((deref lzFlags >> 1) | 0x80))
+    // Shifts the kind of the record just written into the current flag byte, and reserves the next
+    // flag byte after each group of eight records.
+    #[Swag.Inline]
+    mtd endRecord(flag: u8)
+    {
+        let d     = unwrap .state
+        let flags = unwrap d.lzFlags
+        deref flags    = (deref flags >> 1) | flag
         d.numFlagsLeft -= 1
         if d.numFlagsLeft == 0
         {
@@ -292,11 +392,6 @@ impl Deflate
             d.lzFlags       = d.lzCodeBufAddr
             d.lzCodeBufAddr += 1
         }
-
-        let s0 = SmallDistSym[matchDist & 511]
-        let s1 = LargeDistSym[(matchDist >> 8) & 127]
-        d.huffCount[1, (matchDist < 512) ? s0 : s1]    += 1
-        d.huffCount[0, LenSym[matchLen - MinMatchLen]] += 1
     }
 
     // Fifteen consecutive chain entries can be checked together once their links are
@@ -426,29 +521,7 @@ impl Deflate
             }
 
             let candidate = current - dist
-            var probeLen: u32
-            while maxMatchLen - probeLen >= #sizeof(Simd.U8x16)
-            {
-                let equalMask = Simd.bitmask(Simd.load(current + probeLen) == Simd.load(candidate + probeLen))
-                if equalMask != 0xFFFF
-                {
-                    probeLen += Math.trailingZeros((~equalMask) & 0xFFFF)
-                    break
-                }
-
-                probeLen += #sizeof(Simd.U8x16)
-            }
-
-            while probeLen < maxMatchLen
-            {
-                if current[probeLen] != candidate[probeLen]
-                {
-                    break
-                }
-
-                probeLen += 1
-            }
-
+            let probeLen  = commonPrefixLength(current, candidate, 0, maxMatchLen)
             if probeLen > matchLen
             {
                 deref matchDistAddr = dist
@@ -550,10 +623,9 @@ impl Deflate
 
             for i in numSyms
             {
-                let offsetIndex = (curSym[i].key >> passShift) & 0xFF_u16
-                var ptr         = ref offsets[offsetIndex]
-                newSym[deref ptr] = curSym[i]
-                deref ptr         += 1
+                let offset = ref offsets[(curSym[i].key >> passShift) & 0xFF]
+                newSym[deref offset] = curSym[i]
+                deref offset         += 1
             }
 
             swap(ref curSym, ref newSym)
@@ -612,10 +684,9 @@ impl Deflate
         for var next = n - 3; cast(s32, next) >= 0; next -= 1
         {
             symFreq[next].key = cast(u16, (symFreq[symFreq[next].key].key + 1))
-
-            // Assign the available leaves at each depth their final code length.
         }
 
+        // Assign the available leaves at each depth their final code length.
         var available = 1
         var used      = 0
         var depth     = 0
@@ -735,24 +806,11 @@ impl Deflate
             nextCode[i] = j
         }
 
-        for i in tableLen
+        for i in tableLen where d.huffCodeSizes[tableNum, i]
         {
-            var revCode  = 0_u32
             let codeSize = d.huffCodeSizes[tableNum, i]
-            if codeSize == 0
-            {
-                continue
-            }
-
-            var cde = nextCode[codeSize]
-            nextCode[codeSize] += 1
-            for var l = codeSize; l > 0; l -= 1
-            {
-                revCode = (revCode << 1) | (cde & 1)
-                cde     >>= 1
-            }
-
-            d.huffCodes[tableNum, i] = cast(u16, revCode)
+            d.huffCodes[tableNum, i] = reverse16(cast(u16, nextCode[codeSize]), codeSize)
+            nextCode[codeSize]       += 1
         }
     }
 
@@ -760,228 +818,78 @@ impl Deflate
     {
         let d = unwrap .state
 
-        var i = 0
-        while i <= 143
-        {
-            d.huffCodeSizes[0, i] = 8
-            i += 1
-        }
-
-        while i <= 255
-        {
-            d.huffCodeSizes[0, i] = 9
-            i += 1
-        }
-
-        while i <= 279
-        {
-            d.huffCodeSizes[0, i] = 7
-            i += 1
-        }
-
-        while i <= 287
-        {
-            d.huffCodeSizes[0, i] = 8
-            i += 1
-        }
-
-        Memory.set(d.huffCodeSizes[1], 5, 32)
-
+        Memory.copy(ref d.huffCodeSizes[0, 0], FixedLength, #sizeof(FixedLength))
+        Memory.copy(ref d.huffCodeSizes[1, 0], FixedDist, #sizeof(FixedDist))
         .optimizeHuffmanTable(0, 288, 15, true)
         .optimizeHuffmanTable(1, 32, 15, true)
 
         .putBits(1, 2)
     }
 
-    #[Swag.Mixin]
-    mtd rlePrevCodeSize()
-    {
-        if rleRepeatCount
-        {
-            let d = unwrap .state
-            if rleRepeatCount < 3
-            {
-                d.huffCount[2, prevCodeSize] = cast(u16, (d.huffCount[2, prevCodeSize] + rleRepeatCount))
-                while rleRepeatCount
-                {
-                    packedCodeSizes[numPackedCodeSizes] = prevCodeSize
-                    numPackedCodeSizes += 1
-                    rleRepeatCount     -= 1
-                }
-            }
-            else
-            {
-                d.huffCount[2, 16]                  = cast(u16, (d.huffCount[2, 16] + 1))
-                packedCodeSizes[numPackedCodeSizes] = 16
-                numPackedCodeSizes                  += 1
-                packedCodeSizes[numPackedCodeSizes] = cast(u8, (rleRepeatCount - 3))
-                numPackedCodeSizes                  += 1
-            }
-
-            rleRepeatCount = 0
-        }
-    }
-
-    #[Swag.Mixin]
-    mtd rleZeroCodeSize()
-    {
-        if rleZCount
-        {
-            if rleZCount < 3
-            {
-                d.huffCount[2, 0] = cast(u16, (d.huffCount[2, 0] + rleZCount))
-                while rleZCount
-                {
-                    packedCodeSizes[numPackedCodeSizes] = 0
-                    numPackedCodeSizes += 1
-                    rleZCount -= 1
-                }
-            }
-            else if rleZCount <= 10
-            {
-                d.huffCount[2, 17]                  = cast(u16, (d.huffCount[2, 17] + 1))
-                packedCodeSizes[numPackedCodeSizes] = 17
-                numPackedCodeSizes                  += 1
-                packedCodeSizes[numPackedCodeSizes] = cast(u8, (rleZCount - 3))
-                numPackedCodeSizes                  += 1
-            }
-            else
-            {
-                d.huffCount[2, 18]                  = cast(u16, (d.huffCount[2, 18] + 1))
-                packedCodeSizes[numPackedCodeSizes] = 18
-                numPackedCodeSizes                  += 1
-                packedCodeSizes[numPackedCodeSizes] = cast(u8, (rleZCount - 11))
-                numPackedCodeSizes                  += 1
-            }
-
-            rleZCount = 0
-        }
-    }
-
     mtd startDynamicBlock()
     {
         let d = unwrap .state
-
-        var codeSizesToPack: [MaxHuffSymbols0 + MaxHuffSymbols1] u8
-        var packedCodeSizes: [MaxHuffSymbols0 + MaxHuffSymbols1] u8
-        var prevCodeSize = 0xFF_u8
-
         d.huffCount[0, 256] = 1
-
         .optimizeHuffmanTable(0, MaxHuffSymbols0, 15, false)
         .optimizeHuffmanTable(1, MaxHuffSymbols1, 15, false)
 
-        var numLitCodes = 286_u32
-        while numLitCodes > 257
+        // The lengths of both codes form a single sequence.
+        let numLitCodes  = usedSymbolCount(d.huffCodeSizes[0], 257, 286)
+        let numDistCodes = usedSymbolCount(d.huffCodeSizes[1], 1, 30)
+        var packer: CodeLengthPacker
+        for symbol in numLitCodes
         {
-            if d.huffCodeSizes[0, numLitCodes - 1]
-            {
-                break
-            }
-
-            numLitCodes -= 1
+            packer.add(d.huffCodeSizes[0, symbol])
         }
 
-        var numDistCodes = 30_u32
-        while numDistCodes > 1
+        for symbol in numDistCodes
         {
-            if d.huffCodeSizes[1, numDistCodes - 1]
-            {
-                break
-            }
-
-            numDistCodes -= 1
+            packer.add(d.huffCodeSizes[1, symbol])
         }
 
-        Memory.copy(ref codeSizesToPack[0], ref d.huffCodeSizes[0, 0], cast(u64, numLitCodes))
-        Memory.copy(cast([*] u8, ref codeSizesToPack[0]) + numLitCodes, ref d.huffCodeSizes[1, 0], cast(u64, numDistCodes))
-        let totalCodeSizesToPack = numLitCodes + numDistCodes
-        var numPackedCodeSizes   = 0
-        var rleZCount            = 0
-        var rleRepeatCount       = 0
-
-        Memory.clear(ref d.huffCount[2, 0], cast(u64, #sizeof(d.huffCount[2, 0])) * MaxHuffSymbols2)
-        for i in totalCodeSizesToPack
-        {
-            let codeSize = codeSizesToPack[i]
-            if not codeSize
-            {
-                .rlePrevCodeSize()
-                rleZCount += 1
-                if rleZCount == 138
-                {
-                    .rleZeroCodeSize()
-                }
-            }
-            else
-            {
-                .rleZeroCodeSize()
-                if codeSize != prevCodeSize
-                {
-                    .rlePrevCodeSize()
-                    d.huffCount[2, codeSize] = cast(u16, (d.huffCount[2, codeSize] + 1))
-                    packedCodeSizes[numPackedCodeSizes] = codeSize
-                    numPackedCodeSizes       += 1
-                }
-                else
-                {
-                    rleRepeatCount += 1
-                    if rleRepeatCount == 6
-                    {
-                        .rlePrevCodeSize()
-                    }
-                }
-            }
-
-            prevCodeSize = codeSize
-        }
-
-        if rleRepeatCount
-        {
-            .rlePrevCodeSize()
-        }
-        else
-        {
-            .rleZeroCodeSize()
-        }
-
+        packer.finish()
+        Memory.copy(ref d.huffCount[2, 0], packer.counts, #sizeof(packer.counts))
         .optimizeHuffmanTable(2, MaxHuffSymbols2, 7, false)
+
+        var numBitLengths = MaxHuffSymbols2
+        while numBitLengths > 4 and not d.huffCodeSizes[2, CodeLengthOrder[numBitLengths - 1]]
+        {
+            numBitLengths -= 1
+        }
 
         .putBits(2, 2)
         .putBits(numLitCodes - 257, 5)
         .putBits(numDistCodes - 1, 5)
-
-        var numBitLengths = 18_u32
-        while numBitLengths >= 0
-        {
-            if d.huffCodeSizes[2, PackedCodeSizeSymsSwizzle[numBitLengths]]
-            {
-                break
-            }
-
-            numBitLengths -= 1
-        }
-
-        numBitLengths = Math.max(4, numBitLengths + 1)
         .putBits(numBitLengths - 4, 4)
         for i in numBitLengths
         {
-            .putBits(cast(u32, d.huffCodeSizes[2, PackedCodeSizeSymsSwizzle[i]]), 3)
+            .putBits(cast(u32, d.huffCodeSizes[2, CodeLengthOrder[i]]), 3)
         }
 
-        var packedCodeSizesIndex = 0
-        while packedCodeSizesIndex < numPackedCodeSizes
+        var next = 0_u32
+        while next < packer.count
         {
-            let cde = packedCodeSizes[packedCodeSizesIndex]
-            packedCodeSizesIndex += 1
-            .putBits(cast(u32, d.huffCodes[2, cde]), cast(u32, d.huffCodeSizes[2, cde]))
-            if cde >= 16
+            let symbol = packer.packed[next]
+            next += 1
+            .putBits(cast(u32, d.huffCodes[2, symbol]), cast(u32, d.huffCodeSizes[2, symbol]))
+            if symbol >= 16
             {
-                const p = [2, 3, 7]
-                .putBits(cast(u32, packedCodeSizes[packedCodeSizesIndex]), cast(u32, p[cde - 16]))
-                packedCodeSizesIndex += 1
+                .putBits(cast(u32, packer.packed[next]), RepeatExtraBits[symbol - 16])
+                next += 1
             }
         }
+    }
+
+    // Returns one more than the last symbol with a code, or `minimum` when that is larger.
+    func usedSymbolCount(codeSizes: [..] const u8, minimum, maximum: u32)->u32
+    {
+        var count = maximum
+        while count > minimum and not codeSizes[count - 1]
+        {
+            count -= 1
+        }
+
+        return count
     }
 
     mtd compressLzCodes()->bool
@@ -1053,9 +961,9 @@ impl Deflate
                 let distBits  = cast(u32, d.huffCodeSizes[1, distSymbol])
                 let distStart = lenBits + lenExtra
                 let packed    = cast(u64, d.huffCodes[0, lenSymbol]) |
-                                (cast(u64, matchLen & Bitmasks[lenExtra]) << lenBits) |
+                                (cast(u64, matchLen & ((1_u32 << lenExtra) - 1)) << lenBits) |
                                 (cast(u64, d.huffCodes[1, distSymbol]) << distStart) |
-                                (cast(u64, matchDist & Bitmasks[distExtra]) << (distStart + distBits))
+                                (cast(u64, matchDist & ((1_u32 << distExtra) - 1)) << (distStart + distBits))
                 append(packed, distStart + distBits + distExtra)
             }
             else
@@ -1088,56 +996,63 @@ impl Deflate
         return .compressLzCodes()
     }
 
+    // Pads the output with zero bits up to the next byte boundary.
+    mtd alignBits()
+    {
+        let pending = (unwrap .state).bitsIn
+        if pending
+        {
+            .putBits(0, 8 - pending)
+        }
+    }
+
+    // Starts a stored block of `size` bytes, past its final-block bit.
+    mtd putStoredHeader(size: u32)
+    {
+        .putBits(0, 2)
+        .alignBits()
+        .putBits(size & 0xFFFF, 16)
+        .putBits(~size & 0xFFFF, 16)
+    }
+
+    // Codes the pending records as one block, or stores the bytes they cover when that is smaller,
+    // and appends it to `result`.
     mtd flushBlock(result: *Array!{u8}, source: [..] const u8, finish: bool, continued = false)
     {
         let d = unwrap .state
 
-        var outputBufStart: maybe [*] u8
-        if result.capacity - result.count >= OutBufSize
-        {
-            outputBufStart = result.buffer + d.outBufOfs
-        }
-        else
-        {
-            outputBufStart = ref d.outputBuf[0]
-        }
-
         // The aligned continuation can need two bytes for its header plus LEN/NLEN.
         const ContinuationBytes = 6
-        d.outputBufAddr    = outputBufStart
-        d.outputBufEndAddr = d.outputBufAddr + OutBufSize - 16 - (continued ? ContinuationBytes : 0)
+        let staged = result.capacity - result.count < OutBufSize
+        let start  = staged ? cast([*] u8, ref d.outputBuf[0]) : result.storage() + result.count
+        d.outputBufAddr    = start
+        d.outputBufEndAddr = start + OutBufSize - 16 - (continued ? ContinuationBytes : 0)
 
-        let numFlagsLeft = cast(u8, d.numFlagsLeft)
-        let lzFlags      = unwrap d.lzFlags
-        deref lzFlags   = cast(u8, (deref lzFlags >> numFlagsLeft))
-        d.lzCodeBufAddr -= (d.numFlagsLeft == 8) ? 1 : 0
+        // Complete the last flag byte, or drop it when no record uses it.
+        let flags = unwrap d.lzFlags
+        deref flags     = cast(u8, (deref flags >> cast(u8, d.numFlagsLeft)))
+        d.lzCodeBufAddr -= d.numFlagsLeft == 8 ? 1 : 0
 
         .putBits(finish and not continued ? 1 : 0, 1)
+        let blockStart = d.outputBufAddr
+        let savedBits  = d.bitBuffer
+        let savedCount = d.bitsIn
 
-        let savedOutputBuf = d.outputBufAddr
-        let savedBitBuf    = d.bitBuffer
-        let savedBitsIn    = d.bitsIn
+        #[Swag.Mixin]
+        func rewind()
+        {
+            d.outputBufAddr = blockStart
+            d.bitBuffer     = savedBits
+            d.bitsIn        = savedCount
+        }
 
-        let compBlockSucceeded = .compressBlock((d.compressFlags & ForceAllStaticBlocks) or (d.totalLzBytes < 48))
-
+        let fits = .compressBlock((d.compressFlags & ForceAllStaticBlocks) or (d.totalLzBytes < 48))
         if d.totalLzBytes and
-           (d.outputBufAddr - savedOutputBuf + 1) >= d.totalLzBytes and
+           (d.outputBufAddr - blockStart + 1) >= d.totalLzBytes and
            (d.lookaheadPos - d.lzCodeBufDictPos) <= d.dictSize
         {
-            d.outputBufAddr = savedOutputBuf
-            d.bitBuffer     = savedBitBuf
-            d.bitsIn        = savedBitsIn
-            .putBits(0, 2)
-            if d.bitsIn
-            {
-                .putBits(0, 8 - d.bitsIn)
-            }
-
-            for 2
-            {
-                .putBits(d.totalLzBytes & 0xFFFF, 16)
-                d.totalLzBytes ^= 0xFFFF
-            }
+            rewind()
+            .putStoredHeader(d.totalLzBytes)
 
             // Stored bytes are already aligned. The logical limit also applies
             // to the direct copy, just as it does to each call to putBits.
@@ -1146,56 +1061,40 @@ impl Deflate
             Memory.copy(destination, source.buffer + d.lzCodeBufDictPos, count)
             d.outputBufAddr += count
         }
-        else if not compBlockSucceeded
+        else if not fits
         {
-            d.outputBufAddr = savedOutputBuf
-            d.bitBuffer     = savedBitBuf
-            d.bitsIn        = savedBitsIn
+            rewind()
             discard .compressBlock(true)
         }
 
         if continued
         {
-            d.outputBufEndAddr += ContinuationBytes
-
             // An empty stored block ends this fragment on a byte boundary.
-            .putBits(0, 3)
-            if d.bitsIn
-            {
-                .putBits(0, 8 - d.bitsIn)
-            }
-
-            .putBits(0, 16)
-            .putBits(0xFFFF, 16)
+            d.outputBufEndAddr += ContinuationBytes
+            .putBits(0, 1)
+            .putStoredHeader(0)
         }
-        else if finish and d.bitsIn
+        else if finish
         {
-            .putBits(0, 8 - d.bitsIn)
+            .alignBits()
         }
 
         Memory.clear(ref d.huffCount[0, 0], cast(u64, #sizeof(d.huffCount[0, 0])) * MaxHuffSymbols0)
         Memory.clear(ref d.huffCount[1, 0], cast(u64, #sizeof(d.huffCount[1, 0])) * MaxHuffSymbols1)
-
         d.lzCodeBufAddr    = cast([*] u8, ref d.lzCodeBuf[0]) + 1
         d.lzFlags          = ref d.lzCodeBuf[0]
         d.numFlagsLeft     = 8
         d.lzCodeBufDictPos += d.totalLzBytes
         d.totalLzBytes     = 0
 
-        let n = cast(u64, (d.outputBufAddr - outputBufStart))
-        if n != 0
+        let written = cast(u64, (d.outputBufAddr - start))
+        if staged
         {
-            if outputBufStart == ref d.outputBuf[0]
-            {
-                result.resize(result.count + n)
-                Memory.copy(unwrap result.buffer + d.outBufOfs, d.outputBuf, cast(u64, n))
-                d.outBufOfs += n
-            }
-            else
-            {
-                d.outBufOfs  += n
-                result.count += n
-            }
+            result.add(Swag.makeSlice(start, written))
+        }
+        else
+        {
+            result.count += written
         }
     }
 
@@ -1211,10 +1110,9 @@ impl Deflate
         if d.totalLzBytes <= 31 * 1024
         {
             return false
-
-            // Flush a large block when its records no longer promise useful compression.
         }
 
+        // Flush a large block when its records no longer promise useful compression.
         let recordBytes    = cast(u32, (d.lzCodeBufAddr - cast([*] u8, ref d.lzCodeBuf[0])))
         let estimatedBytes = (recordBytes * 115) >> 7
         return estimatedBytes >= d.totalLzBytes
@@ -1311,8 +1209,8 @@ impl Deflate
 
         // Each window contains the same bytes and extends both hash chains.
         let window = cast(u32, value) * 0x01010101
-        let hash   = (window * LzHashMultiplier) >> LzHashDiscard
-        let hash3  = ((window >> 8) * LzHash3Multiplier) >> LzHashDiscard
+        let hash   = windowHash(window)
+        let hash3  = shortHash(window)
         let first  = insPos & LzDictSizeMask
         d.next[first]  = d.hash[hash]
         d.prev3[first] = d.hash3[hash3]
@@ -1345,6 +1243,14 @@ impl Deflate
         d.hash3[hash3] = last
     }
 
+    // Returns the slot of the four bytes of `window`, the first one highest.
+    #[Swag.Inline]
+    func windowHash(window: u32)->u32 => (window * LzHashMultiplier) >> LzHashDiscard
+
+    // Returns the slot of the first three bytes of `window`.
+    #[Swag.Inline]
+    func shortHash(window: u32)->u32 => ((window >> 8) * LzHash3Multiplier) >> LzHashDiscard
+
     mtd prepareMatchIndex(source: [..] const u8)
     {
         let d = unwrap .state
@@ -1353,11 +1259,9 @@ impl Deflate
             // Small streams only visit buckets named by their four-byte windows.
             for offset in Math.max(source.count, 3_u64) - 3
             {
-                let word  = Math.bigEndianToNative(cast([*] const u32, source.buffer + offset)[0])
-                let hash  = (word * LzHashMultiplier) >> LzHashDiscard
-                let hash3 = ((word >> 8) * LzHash3Multiplier) >> LzHashDiscard
-                d.hash[hash]   = 0
-                d.hash3[hash3] = 0
+                let window = Math.bigEndianToNative(cast([*] const u32, source.buffer + offset)[0])
+                d.hash[windowHash(window)] = 0
+                d.hash3[shortHash(window)] = 0
             }
         }
         else
@@ -1422,9 +1326,6 @@ impl Deflate
                 .flushBlock(result, source, finish: false)
             }
         }
-
-        d.lookaheadPos = origin
-        d.dictSize     = Math.min(origin, LzDictSize)
     }
 
     // Distance-one parsing needs no match index.
@@ -1485,16 +1386,14 @@ impl Deflate
                 .flushBlock(result, source, finish: false)
             }
         }
-
-        d.lookaheadPos = origin
-        d.dictSize     = Math.min(origin, LzDictSize)
     }
 
+    // Returns how many of the first `limit` bytes are equal, given that the first `known` are.
     #[Swag.Inline, Swag.Safety(.All, false)]
-    func quickMatchLength(current, previous: [*] const u8, lookahead: u32)->u32
+    func commonPrefixLength(current, previous: [*] const u8, known, limit: u32)->u32
     {
-        var length = 4_u32
-        while lookahead - length >= 16
+        var length = known
+        while limit - length >= #sizeof(Simd.U8x16)
         {
             let equal = Simd.bitmask(Simd.load(current + length) == Simd.load(previous + length))
             if equal != 0xFFFF
@@ -1502,10 +1401,10 @@ impl Deflate
                 return length + Math.trailingZeros((~equal) & 0xFFFF)
             }
 
-            length += 16
+            length += #sizeof(Simd.U8x16)
         }
 
-        while length < lookahead and current[length] == previous[length]
+        while length < limit and current[length] == previous[length]
         {
             length += 1
         }
@@ -1547,7 +1446,7 @@ impl Deflate
                 let mixed  = window * LzHashMultiplier
                 let key    = mixed >> LzHashDiscard
                 let tag    = (mixed >> (LzHashDiscard - TagBits)) & TagMask
-                let key3   = ((window >> 8) * LzHash3Multiplier) >> LzHashDiscard
+                let key3   = shortHash(window)
                 var heads  = matchHeads[key]
                 var tags   = Tagged ? cast(u32, d.hash[key]) : 0_u32
                 let head3  = d.hash3[key3]
@@ -1576,7 +1475,7 @@ impl Deflate
                         let candidate = current - distance
                         if cast([*] const u32, candidate)[0] == word
                         {
-                            let count = quickMatchLength(current, candidate, lookahead)
+                            let count = commonPrefixLength(current, candidate, 4, lookahead)
                             if count > length
                             {
                                 length = count
@@ -1602,7 +1501,7 @@ impl Deflate
                         let difference = Math.bigEndianToNative(cast([*] const u32, candidate)[0]) ^ window
                         if (difference >> 8) == 0
                         {
-                            length = difference ? 3 : quickMatchLength(current, candidate, lookahead)
+                            length = difference ? 3 : commonPrefixLength(current, candidate, 4, lookahead)
                             matchedDistance = shortDistance
                         }
                     }
@@ -1626,9 +1525,16 @@ impl Deflate
                 .flushBlock(result, source, finish: false)
             }
         }
+    }
 
-        d.lookaheadPos = origin
-        d.dictSize     = Math.min(origin, LzDictSize)
+    // Keeps a match until the next position shows whether a longer one starts there.
+    #[Swag.Inline]
+    mtd deferMatch(literal: u8, length, distance: u32)
+    {
+        let d = unwrap .state
+        d.savedLit       = literal
+        d.savedMatchLen  = length
+        d.savedMatchDist = distance
     }
 
     mtd compress!{DETECT_RUNS: bool}(result: *Array!{u8}, source: [..] const u8)
@@ -1656,8 +1562,8 @@ impl Deflate
             while position < limit
             {
                 let window = Math.bigEndianToNative(cast([*] const u32, input + position)[0])
-                let hash   = (window * LzHashMultiplier) >> LzHashDiscard
-                let hash3  = ((window >> 8) * LzHash3Multiplier) >> LzHashDiscard
+                let hash   = windowHash(window)
+                let hash3  = shortHash(window)
                 let slot   = position & LzDictSizeMask
 
                 // The scalar search follows full 16-bit positions directly. The
@@ -1704,9 +1610,7 @@ impl Deflate
                     }
                     else
                     {
-                        d.savedLit       = current[0]
-                        d.savedMatchDist = curMatchDist
-                        d.savedMatchLen  = curMatchLen
+                        .deferMatch(current[0], curMatchLen, curMatchDist)
                     }
                 }
                 else
@@ -1727,9 +1631,7 @@ impl Deflate
             }
             else
             {
-                d.savedLit       = current[0]
-                d.savedMatchDist = curMatchDist
-                d.savedMatchLen  = curMatchLen
+                .deferMatch(current[0], curMatchLen, curMatchDist)
             }
 
             Swag.assert(lookahead >= lenToMove)
@@ -1741,9 +1643,37 @@ impl Deflate
                 .flushBlock(result, source, finish: false)
             }
         }
+    }
 
-        d.lookaheadPos = origin
-        d.dictSize     = Math.min(origin, LzDictSize)
+    // Codes `source` with the match search that suits its contents.
+    mtd compressMatches(result: *Array!{u8}, source: [..] const u8)
+    {
+        let fast     = ((unwrap .state).compressFlags & FastMatching) != 0
+        let repeated = hasRepeatedRuns(source)
+        if fast and source.count >= 2048 and not repeated
+        {
+            // Clearing the tags costs more than it saves on small inputs.
+            if source.count >= 64 * 1024
+            {
+                .compressFastMatches!{true}(result, source)
+            }
+            else
+            {
+                .compressFastMatches!{false}(result, source)
+            }
+
+            return
+        }
+
+        .prepareMatchIndex(source)
+        if repeated
+        {
+            .compress!{true}(result, source)
+        }
+        else
+        {
+            .compress!{false}(result, source)
+        }
     }
 }
 
@@ -1834,14 +1764,10 @@ public impl Deflate
 
         var sourceCopy: Array!{u8}
         var source = src
-        if src.count and result.capacity and result.buffer
+        if overlapsStorage(result, src)
         {
-            let sourceData = src.buffer
-            if sourceData < result.buffer + result.capacity and result.buffer < sourceData + src.count
-            {
-                sourceCopy.add(src)
-                source = sourceCopy.toSlice()
-            }
+            sourceCopy.add(src)
+            source = sourceCopy.toSlice()
         }
 
         if .stored
@@ -1851,7 +1777,6 @@ public impl Deflate
         else
         {
             let d = unwrap .state
-            d.outBufOfs = result.count
             if d.compressFlags & RleMatches
             {
                 .compressRuns(result, source)
@@ -1862,35 +1787,12 @@ public impl Deflate
             }
             else
             {
-                let repeated = Deflate.hasRepeatedRuns(source)
-                if (d.compressFlags & FastMatching) and source.count >= 2048 and not repeated
-                {
-                    // Clearing the tags costs more than it saves on small inputs.
-                    if source.count >= 64 * 1024
-                    {
-                        .compressFastMatches!{true}(result, source)
-                    }
-                    else
-                    {
-                        .compressFastMatches!{false}(result, source)
-                    }
-                }
-                else
-                {
-                    .prepareMatchIndex(source)
-                    if repeated
-                    {
-                        .compress!{true}(result, source)
-                    }
-                    else
-                    {
-                        .compress!{false}(result, source)
-                    }
-                }
+                .compressMatches(result, source)
             }
 
+            d.lookaheadPos = cast(u32, source.count)
+            d.dictSize     = Math.min(d.lookaheadPos, LzDictSize)
             .flushBlock(result, source, finish: true, continued: continued)
-            Swag.assert(d.lookaheadPos == source.count)
         }
 
         if has(.initFlags, CompressionFlags.ComputeAdler32)

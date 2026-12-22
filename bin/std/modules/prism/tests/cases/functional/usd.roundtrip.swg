@@ -93,8 +93,8 @@ func requireNear(actual, expected: f32, tolerance = 1e-3_f32)
         Swag.require(read.nodes[nodeNamed(read, "Bäume")].children.count == 3)
         Swag.require(not read.nodes[nodeNamed(read, "hidden")].visible)
 
-        // The two nodes that place the leaf share it; the reader keeps one more for the instancer.
-        Swag.require(read.meshes.count == 3)
+        // The two nodes that place the leaf share it with the instancer.
+        Swag.require(read.meshes.count == 2)
         for ref result in read.meshes
         {
             let source    = ref scene.meshes[result.name == "Leaf" ? 0 : 1].primitives[0]
@@ -271,7 +271,7 @@ func track(scene: Scene, node: u32, path: AnimationPath)->*const AnimationSample
 {
     Swag.require(scene.animations.count == 1)
     let clip = ref scene.animations[0]
-    for ref channel in clip.channels where channel.node == node and channel.path == path
+    for ref channel in clip.channels where channel.target == node and channel.path == path
     {
         return ref clip.samplers[channel.sampler]
     }

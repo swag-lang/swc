@@ -21,11 +21,11 @@ func requireFormat(name, stated, extension: string)
 {
     const Fixtures = [
         {name: "ffmpeg-hevc-main444-10.mp4", extension: ".mp4"},
-        {name: "ffmpeg-h264-baseline.mp4", extension: ".mp4"},
-        {name: "ffmpeg-h264-opus.mkv", extension: ".mkv"},
-        {name: "ffmpeg-mjpeg-420.avi", extension: ".avi"},
-        {name: "ffmpeg-mpeg2-ac3.vob", extension: ".vob"},
-        {name: "ffmpeg-ts-mpeg2-ac3.ts", extension: ".ts"}]
+        {name: "ffmpeg-h264-baseline.mp4",   extension: ".mp4"},
+        {name: "ffmpeg-h264-opus.mkv",       extension: ".mkv"},
+        {name: "ffmpeg-mjpeg-420.avi",       extension: ".avi"},
+        {name: "ffmpeg-mpeg2-ac3.vob",       extension: ".vob"},
+        {name: "ffmpeg-ts-mpeg2-ac3.ts",     extension: ".ts"}]
     for fixture in Fixtures
     {
         for stated in ["clip", "clip.download", "clip.mp4", "clip.mkv", "clip.avi", "clip.h264", "clip.mjpeg"]

@@ -6,20 +6,28 @@ using Core, Core.Math
 // instances and lights it moves.
 //
 // [[Prism.AnimationInstance.create]] allocates every buffer the instance needs, so that posing it
-// allocates nothing. [[Prism.AnimationInstance.evaluate]] samples the players, blends them over
+// allocates nothing. Clips that move no node cost what they animate, whatever the size of the
+// scene. [[Prism.AnimationInstance.evaluate]] samples the players, blends them over
 // the rest pose, computes the world transform of every node from `root`, then moves what the
 // nodes place, mesh instances and lights alike, and writes the joint poses, morph weights and
 // culling boxes of the deformed instances. It writes into the render world items that
 // [[Prism.AnimationInstance.attach]] added or [[Prism.AnimationInstance.bind]] found.
 // [[Prism.Animator]] evaluates many instances in parallel.
 //
-// A clip can show and hide nodes, with their subtree ([[Prism.AnimationPath.Visibility]]). What such
-// a node places keeps its handle while hidden: an instance is collapsed to a point, which draws,
-// shadows and reflects nothing, and a light has no intensity.
-//
 // Players blend by weight: each property takes the weighted mean of the players that animate
 // it, completed by the rest pose when their weights add up to less than one. Rotations are
-// averaged on the same hemisphere and normalized.
+// averaged on the same hemisphere and normalized. A visibility is not averaged: a node is visible
+// when the players that show it, and its rest pose, hold at least half of the weight.
+//
+// A node that a clip shows gets its mesh instances and its light when it appears, and loses them
+// when it is hidden, as [[Prism.RenderWorld.refresh]] does; their handles change each time.
+//
+// Clips also animate the parameters of materials, lights and cameras. The lights an instance
+// places are its own. Materials belong to the scene, not to an instance: every copy of a scene in
+// a [[Prism.RenderWorld]] is drawn with the same ones, so the last instance evaluated sets
+// them. Give copies that must differ materials of their own in the scene. Cameras are not placed
+// in the world: read them with [[Prism.AnimationInstance.camera]] and
+// [[Prism.AnimationInstance.nodeWorld]].
 #[Swag.NoCopy]
 struct AnimationInstance
 {
@@ -29,27 +37,32 @@ struct AnimationInstance
         root:    Matrix4x4     // Placement of the scene roots in the world, for row vectors; the identity after `create`.
     }
 
-    rig:          maybe *const AnimationRig     // Set by `create`.
-    translations: Array!{Vector3}               // Pose: local translation of each node.
-    rotations:    Array!{Quaternion}            // Pose: local rotation of each node.
-    scales:       Array!{Vector3}               // Pose: local scale of each node.
-    weights:      Array!{f32}                   // Pose: morph weights of every mesh node.
-    coverage:     Array!{Vector4}               // Weight of the players that set translation, rotation, scale and morph weights of each node.
-    visibility:   Array!{Vector2}               // Pose: visibility of each node and the weight of the players that set it, empty when no node blinks.
-    shown:        Array!{bool}                  // Whether each node and its ancestors show in the pose, for the nodes that blink.
-    worlds:       Array!{Matrix4x4}             // World transform of each node.
-    poses:        Array!{Matrix4x4}             // Joint poses of the skin being written.
-    samples:      Array!{f32}                   // Morph weights of one sample.
-    items:        Array!{NodeItem}              // Render world item of each item of the rig.
-    lights:       Array!{LightState}            // What was last written of each item that is a blinking light.
-}
+    rig:           maybe *const AnimationRig     // Set by `create`.
+    translations:  Array!{Vector3}               // Pose: local translation of each node.
+    rotations:     Array!{Quaternion}            // Pose: local rotation of each node.
+    scales:        Array!{Vector3}               // Pose: local scale of each node.
+    weights:       Array!{f32}                   // Pose: morph weights of every mesh node.
+    coverage:      Array!{Vector4}               // Weight of the players that set translation, rotation, scale and morph weights of each node.
+    worlds:        Array!{Matrix4x4}             // World transform of each node.
+    poses:         Array!{Matrix4x4}             // Joint poses of the skin being written.
+    samples:       Array!{f32}                   // Morph weights of one sample.
+    items:         Array!{NodeItem}              // Render world item of each item of the rig.
+    still:         bool                          // Whether the nodes hold their rest pose under `stillRoot`.
+    stillRoot:     Matrix4x4
+    writtenWorld:  u64     // Address of the world whose items hold the still pose, while its placements are those of `writtenPlaced`.
+    writtenPlaced: u64
+    bound:         bool     // Whether the items are those the world extracted, which it finds by node.
 
-// Whether the light of a blinking node was last written lit or dark.
-private enum LightState: u8
-{
-    Unknown
-    Lit
-    Dark
+    // Pose of the other properties the clips animate, empty when they animate none.
+    values:        Array!{f32}          // Numbers of every track of the rig.
+    valueCoverage: Array!{f32}          // Weight of the players that set each track.
+    shown:         Array!{bool}         // Whether each node and the nodes above it are visible.
+    trackShows:    Array!{bool}         // Whether each visibility track shows its node.
+    showing:       bool                 // Whether `shown` was computed.
+    materials:     Array!{Material}     // Materials the clips animate, in the order of the rig's.
+    lights:        Array!{Light}        // Lights of the scene.
+    cameras:       Array!{Camera}       // Cameras of the scene.
+    toggled:       bool                 // Whether a node was shown or hidden since its items were placed.
 }
 
 impl AnimationInstance
@@ -69,32 +82,50 @@ impl AnimationInstance
         result.samples.resize(rig.restWeights.count)
         result.poses.resize(rig.maxJoints)
         result.items.resize(rig.items.count)
-        if rig.hasBlinks
+        result.players.reserve(2)
+        result.values.resize(rig.restValues.count)
+        result.valueCoverage.resize(rig.tracks.count)
+        if rig.animatesNodes
         {
-            result.visibility.resize(nodeCount)
             result.shown.resize(nodeCount)
-            result.lights.resize(rig.items.count)
+            result.trackShows.resize(rig.tracks.count)
         }
 
-        result.players.reserve(2)
+        for material in rig.materials
+        {
+            result.materials.add(material.rest)
+        }
+
+        if rig.animatesLights
+        {
+            result.lights = rig.lights
+        }
+
+        if rig.animatesCameras
+        {
+            result.cameras = rig.cameras
+        }
+
         result.pose()
         return result
     }
 
-    // Adds to `world` one instance per placement of each mesh node of the rig that is shown or that
-    // a clip can show, and one light per light such nodes place, posed by the players and `root`.
-    // `world` must draw the scene the rig was built from.
+    // Adds to `world` one instance per placement of each shown mesh node of the rig, and one light
+    // per light its shown nodes place, posed by the players and `root`. `world` must draw the scene
+    // the rig was built from.
     mtd attach(world: *RenderWorld)
     {
-        let rig = unwrap .rig
         .pose()
-        .lights.fill(.Unknown)
-        for item, index in rig.items
+        .bound        = false
+        .writtenWorld = 0
+        for item, index in (unwrap .rig).items
         {
-            .items[index] = rig.showable[item.node] ? .addItem(world, item) : NodeItem{}
+            .items[index] = .nodeShown(item.node) ? .addItem(world, item) : NodeItem{}
         }
 
         discard .write(world)
+        .settle(world)
+        world.recastShadows()
     }
 
     // Takes over the instances and lights that [[Prism.RenderWorld.extract]] made for the rig's
@@ -102,24 +133,13 @@ impl AnimationInstance
     //
     // Bind again after a [[Prism.RenderWorld.refresh]] that showed a hidden node: the instances
     // and the light it gets are new ones.
-    //
-    // The world holds nothing for the nodes hidden at rest, so what a clip can show of them is
-    // added to it, once: an instance bound again to the same world keeps what it added.
     mtd bind(world: *RenderWorld)
     {
-        let rig = unwrap .rig
-        .lights.fill(.Unknown)
-        for item, index in rig.items
+        .bound        = true
+        .writtenWorld = 0
+        for item, index in (unwrap .rig).items
         {
-            let found = world.nodeItem(item.node, item.kind, item.placement)
-            if rig.shown[item.node] or not rig.showable[item.node] or world.containsItem(found)
-            {
-                .items[index] = found
-            }
-            else if not world.containsItem(.items[index])
-            {
-                .items[index] = .addItem(world, item)
-            }
+            .items[index] = world.nodeItem(item.node, item.kind, item.placement)
         }
     }
 
@@ -145,9 +165,59 @@ impl AnimationInstance
         {
             world.notePlacementChange()
         }
+
+        .settle(world)
+        world.recastShadows()
+    }
+
+    // Writes what jobs cannot write side by side: the items that appear or go, and the materials,
+    // which the instances of a scene share.
+    internal mtd settle(world: *RenderWorld)
+    {
+        let rig = unwrap .rig
+        if .toggled
+        {
+            .toggled = false
+            for item, index in rig.items where item.toggles
+            {
+                let shown = .nodeShown(item.node)
+                if shown == world.containsItem(.items[index])
+                {
+                    continue
+                }
+
+                if shown
+                {
+                    .items[index] = .addItem(world, item)
+                }
+                else
+                {
+                    world.removeItem(.items[index])
+                    .items[index] = {}
+                }
+
+                if .bound
+                {
+                    world.setNodeItem(item.node, item.kind, item.placement, .items[index])
+                }
+            }
+
+            // The new instances take the pose of their node.
+            .writtenWorld = 0
+            discard .write(world)
+        }
+
+        for material, entry in rig.materials
+        {
+            if world.placeMaterial(material.index, ref .materials[entry], entry)
+            {
+                world.queueCasters(material.meshes.toSlice())
+            }
+        }
     }
 
     // Writes the pose and returns whether the batch needs a new placement revision.
+    // [[AnimationInstance.settle]] completes it once no other job writes the world.
     internal mtd evaluatePose(world: *RenderWorld)->bool
     {
         .pose()
@@ -169,15 +239,31 @@ impl AnimationInstance
     // Returns the world transform of node `node` in the current pose.
     mtd const nodeWorld(node: u32)->Matrix4x4 => .worlds[node]
 
-    // Reports whether node `node` and its ancestors are shown in the current pose.
-    mtd const nodeShown(node: u32)->bool
-    {
-        let rig = unwrap .rig
-        return rig.blinks[node] ? .shown[node] : rig.shown[node]
-    }
-
     // Returns the local translation, rotation and scale of node `node` in the current pose.
     mtd const nodePose(node: u32)->Transform3 => {.translations[node], .rotations[node], .scales[node]}
+
+    // Reports whether node `node` and every node above it are visible in the current pose.
+    mtd const nodeShown(node: u32)->bool => .shown.isEmpty() ? (unwrap .rig).shown[node] : .shown[node]
+
+    // Returns material `material` of the scene in the current pose, without its name, or null when
+    // no clip animates it.
+    mtd const material(material: u32)->maybe *const Material
+    {
+        for entry, index in (unwrap .rig).materials where entry.index == material
+        {
+            return ref .materials[index]
+        }
+
+        return null
+    }
+
+    // Returns light `light` of the scene in the current pose, without its name.
+    mtd const light(light: u32)->Light => .lights.isEmpty() ? (unwrap .rig).lights[light] : .lights[light]
+
+    // Returns camera `camera` of the scene in the current pose, without its name.
+    //
+    // The node that places it gives its position, with [[Prism.AnimationInstance.nodeWorld]].
+    mtd const camera(camera: u32)->Camera => .cameras.isEmpty() ? (unwrap .rig).cameras[camera] : .cameras[camera]
 
     // Returns the morph weights of the mesh of node `node` in the current pose, empty when it
     // has none.
@@ -201,11 +287,11 @@ impl AnimationInstance
 
 private impl AnimationInstance
 {
-    // Adds `item` to `world`, where the current pose places it.
+    // Adds item `item` of the rig to `world` where the pose places its node.
     mtd const addItem(world: *RenderWorld, item: RigItem)->NodeItem
     {
         let rig    = unwrap .rig
-        let placed = item.offset.multiplied(.placementOf(item.node))
+        let placed = item.offset.multiplied(.worlds[item.node])
         switch item.kind
         {
         case .Instance:
@@ -214,46 +300,120 @@ private impl AnimationInstance
             return NodeItem.of(world.addDeformed(mesh.mesh, placed, jointCount, mesh.weightCount))
 
         case .Light:
-            return NodeItem.of(world.addLight(rig.lights[item.source], placed))
+            return NodeItem.of(world.addLight(.light(item.source), placed))
         }
     }
 
-    // Returns the world transform that places what node `node` holds: its own, or one that
-    // collapses everything to a point while a clip hides the node.
-    mtd const placementOf(node: u32)->Matrix4x4
+    // Completes the numbers of every track with the rest values, then gives them to the nodes,
+    // materials, lights and cameras they belong to.
+    mtd poseTracks()
     {
-        if .nodeShown(node) or not (unwrap .rig).blinks[node]
+        let rig = unwrap .rig
+        for track, index in rig.tracks
         {
-            return .worlds[node]
+            let covered  = .valueCoverage[index]
+            let restPart = Math.max(1 - covered, 0)
+            let scale    = 1 / Math.max(covered, 1)
+            for component in track.components
+            {
+                let element = track.first + component
+
+                // An attenuation distance can be infinite at rest: it only counts when it has a part.
+                if restPart > 0
+                {
+                    .values[element] += rig.restValues[element] * restPart
+                }
+
+                .values[element] *= scale
+            }
+
+            var numbers: [*] f32
+            switch track.path.target()
+            {
+            case .Node:     continue
+            case .Material: numbers = materialNumbers(ref .materials[track.target], track.path, track.slot)
+            case .Light:    numbers = lightNumbers(ref .lights[track.target], track.path)
+            case .Camera:   numbers = cameraNumbers(ref .cameras[track.target], track.path)
+            }
+
+            for component in track.components
+            {
+                numbers[component] = clampNumber(track.path, .values[track.first + component])
+            }
         }
 
-        let world = ref .worlds[node]
-        return Matrix4x4.createTRS({world.m[3, 0], world.m[3, 1], world.m[3, 2]}, Quaternion.Identity, {})
-    }
-
-    // Lights or darkens the light of item `index` when its node was shown or hidden.
-    mtd writeLight(world: *RenderWorld, item: RigItem, index: u64)
-    {
-        let state = .shown[item.node] ? LightState.Lit : LightState.Dark
-        if .lights[index] == state or not world.containsItem(.items[index])
+        if not rig.animatesNodes
         {
             return
         }
 
-        var light = (unwrap .rig).lights[item.source]
-        if state == .Dark
+        // The nodes below follow only when a node appears or goes.
+        var changed = not .showing
+        for track, index in rig.tracks where track.path == .Visibility
         {
-            light.intensity = 0
+            let shows = .values[track.first] >= 0.5
+            changed = changed or shows != .trackShows[index]
+            .trackShows[index] = shows
         }
 
-        .lights[index] = state
-        world.setLight(.items[index].light(), light)
+        if not changed
+        {
+            return
+        }
+
+        .showing = true
+        for visible, node in rig.visible
+        {
+            .shown[node] = visible
+        }
+
+        for track, index in rig.tracks where track.path == .Visibility
+        {
+            .shown[track.target] = .trackShows[index]
+        }
+
+        for index in rig.order
+        {
+            let parent = rig.parents[index]
+            .shown[index] = .shown[index] and (parent == Swag.U32.Max or .shown[parent])
+        }
     }
 
     // Samples the players over the rest pose, then computes the world transform of every node.
     mtd pose()
     {
         let rig = unwrap .rig
+        for ref value in .values
+        {
+            deref value = 0
+        }
+
+        for ref value in .valueCoverage
+        {
+            deref value = 0
+        }
+
+        var moves = false
+        for player in .players where player.isActive() and player.clip < rig.clips.count
+        {
+            moves = moves or rig.clipMoves[player.clip]
+        }
+
+        // The nodes already hold the rest pose: only the other properties change.
+        if not moves and .still and Memory.compare(ref .root, ref .stillRoot, #sizeof(Matrix4x4)) == 0
+        {
+            for player in .players where player.isActive() and player.clip < rig.clips.count
+            {
+                .accumulate(player)
+            }
+
+            .poseTracks()
+            return
+        }
+
+        .still        = not moves
+        .stillRoot    = .root
+        .writtenWorld = 0
         for ref value in .coverage
         {
             deref value = {}
@@ -275,11 +435,6 @@ private impl AnimationInstance
         }
 
         for ref value in .scales
-        {
-            deref value = {}
-        }
-
-        for ref value in .visibility
         {
             deref value = {}
         }
@@ -326,19 +481,14 @@ private impl AnimationInstance
             }
         }
 
+        .poseTracks()
+
         // World transforms, parents before children.
         for index in rig.order
         {
             let local  = rig.usesMatrix[index] ? rig.restMatrices[index] : composeTransform(.translations[index], .rotations[index], .scales[index])
             let parent = rig.parents[index]
             .worlds[index] = local.multiplied(parent == Swag.U32.Max ? .root : .worlds[parent])
-            if rig.hasBlinks
-            {
-                let covered = .visibility[index].y
-                let rest    = rig.visible[index] ? Math.max(1 - covered, 0) : 0_f32
-                let visible = (.visibility[index].x + rest) / Math.max(covered, 1) >= 0.5
-                .shown[index] = visible and (parent == Swag.U32.Max or .shown[parent])
-            }
         }
     }
 
@@ -349,10 +499,17 @@ private impl AnimationInstance
         let clip   = ref rig.clips[player.clip]
         let weight = Math.min(player.weight, 1)
         let time   = player.time
-        for channel in clip.channels
+        for channel, index in clip.channels
         {
             let sampler = ref clip.samplers[channel.sampler]
-            let node    = channel.node
+            let track   = rig.clipTracks[player.clip][index]
+            if track != Swag.U32.Max
+            {
+                .accumulateTrack(track, sampler, time, weight)
+                continue
+            }
+
+            let node    = channel.target
             let covered = ref .coverage[node]
             switch channel.path
             {
@@ -397,11 +554,28 @@ private impl AnimationInstance
 
                 covered.w += weight
 
-            case .Visibility:
-                var value: [1] f32
-                sampleValues(sampler, time, value)
-                .visibility[node] += Vector2{value[0], 1} * weight
+            default:
+                break
             }
+        }
+    }
+
+    // Adds the value of `sampler` at `time`, times `weight`, to track `index` of the rig.
+    mtd accumulateTrack(index: u32, sampler: *const AnimationSampler, time, weight: f32)
+    {
+        let track = ref (unwrap .rig).tracks[index]
+        .valueCoverage[index] += weight
+        if track.path == .Visibility
+        {
+            .values[track.first] += sampleHeld(sampler, time) != 0 ? weight : 0
+            return
+        }
+
+        var value: [4] f32
+        sampleValues(sampler, time, value[0 until sampler.components])
+        for component in track.components
+        {
+            .values[track.first + component] += value[component] * weight
         }
     }
 
@@ -409,18 +583,34 @@ private impl AnimationInstance
     // instances of skinned and morphed meshes. Returns whether a mesh placement moved.
     mtd write(world: *RenderWorld)->bool
     {
-        let rig   = unwrap .rig
+        let rig = unwrap .rig
+        for index in rig.livelyItems
+        {
+            let item   = ref rig.items[index]
+            let placed = .items[index]
+            if item.kind == .Light and rig.animatesLights and world.containsItem(placed)
+            {
+                world.setLight(placed.light(), .lights[item.source])
+            }
+
+            if item.toggles and .nodeShown(item.node) != world.containsItem(placed)
+            {
+                .toggled = true
+            }
+        }
+
+        // The world already holds this pose, and nothing else moved its instances since.
+        if .writtenWorld == cast(u64, world) and .writtenPlaced == world.placementRevision
+        {
+            return false
+        }
+
         var moved = false
         for item, index in rig.items
         {
-            if world.placeItem(.items[index], item.offset, .placementOf(item.node))
+            if world.placeItem(.items[index], item.offset, .worlds[item.node])
             {
                 moved = true
-            }
-
-            if item.kind == .Light and rig.blinks[item.node]
-            {
-                .writeLight(world, item, index)
             }
         }
 
@@ -453,6 +643,12 @@ private impl AnimationInstance
             }
 
             world.setLocalBounds(handle, bounds)
+        }
+
+        if .still
+        {
+            .writtenWorld  = cast(u64, world)
+            .writtenPlaced = world.placementRevision
         }
 
         return moved

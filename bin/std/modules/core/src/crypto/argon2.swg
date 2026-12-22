@@ -280,11 +280,10 @@ private func fillSegment(blocks: [*] u64, lanes, passes, segmentLength, laneLeng
     if firstSlice
     {
         nextAddresses(addresses.buffer, input.buffer, zero.buffer, scratch.buffer)
-
-        // During the first pass only earlier slices are visible in other lanes.
-        // Later passes have all three previous slices available.
     }
 
+    // During the first pass only earlier slices are visible in other lanes.
+    // Later passes have all three previous slices available.
     let priorBlocks = pass ? laneLength - segmentLength : sliceStart
     let windowStart = pass and slice != Argon2SyncPoints - 1 ? sliceStart + segmentLength : 0
     let laneMask    = lanes - 1

@@ -108,7 +108,7 @@ using Swag, Core.Errors
 
 func requireWholeFileText(value: *const String, expected: string)
 {
-    Swag.require(Slice.equals((deref value).toSlice(), expected))
+    Swag.require(Slice.equals(value.toSlice(), expected))
     let buffer = value.buffer
     Swag.require(buffer and value.capacity > value.length)
     Swag.require(buffer[value.length] == 0)

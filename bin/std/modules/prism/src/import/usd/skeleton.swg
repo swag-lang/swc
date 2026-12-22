@@ -421,7 +421,7 @@ private impl SkeletonBuilder
         case .Translation: target.translation = {start[0], start[1], start[2]}
         case .Rotation:    target.rotation = {start[0], start[1], start[2], start[3]}
         case .Scale:       target.scale = {start[0], start[1], start[2]}
-        case .Weights, .Visibility: break
+        default:           break
         }
 
         if isMoving(ref sampler)

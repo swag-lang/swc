@@ -236,7 +236,7 @@ func captureTimeOf(metadata: [..] const ImageMetadata)->{found: bool, value: Tim
 // Unknown records and all other EXIF fields are preserved.
 func resetOrientation(metadata: *Array!{ImageMetadata})
 {
-    for recordIndex in (deref metadata).count
+    for recordIndex in metadata.count
     {
         let record = ref (deref metadata)[recordIndex]
         if record.signature != 1 or not record.isTag("Exif")

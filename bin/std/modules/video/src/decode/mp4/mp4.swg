@@ -1,5 +1,5 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component.
-//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, H.264, H.265, VP9, or ProRes video and AAC-LC or MPEG Layer II or III audio, classic AAC-LC or MPEG Layer II or III audio-only files, plus bounded H.264 and AAC-LC movie fragments with simple final audio edits.
+//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, H.264, H.265, VP9, or ProRes video, AAC-LC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, classic AAC-LC or MPEG Layer II or III audio-only files, plus bounded H.264 and AAC-LC movie fragments with simple final audio edits.
 //! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, multiple tracks in one movie fragment, movie fragments of pictures other than H.264, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/H.264/H.265/VP9/ProRes, and audio codecs other than AAC-LC, AC-3, or MPEG Layers II and III.
 //! Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.
 //
@@ -197,8 +197,10 @@ private struct Descriptor
 // One compressed frame in the media-data boxes.
 struct FrameEntry
 {
-    offset: u64
-    size:   u64
+    offset:      u64
+    size:        u64
+    fieldOffset: u64     // Where the second field lives when the track stores it as its own sample.
+    fieldSize:   u64     // Its size in bytes, or zero.
 }
 
 // One complete sample described by a movie fragment.
@@ -297,6 +299,11 @@ struct Track
     editList:          Box
 
     hasSyncSampleTable: bool     // Whether the classic sample table explicitly records sync samples.
+
+    properties: TrackProperties
+    infoIndex:  u32     // Entry of the track in the container description.
+    textKind:   TimedTextKind
+    textDescriptionCount: u32     // Sample entries of a text track, all of the same kind.
 }
 
 private impl Track
@@ -331,6 +338,11 @@ internal struct Layout
 {
     track:            Track
     audioTracks:      Array!{Track}
+    textTracks:       Array!{Track}
+    textSampleCount:  u64     // Samples of every kept text track together.
+    chapterStarts:    Array!{ChapterStart}     // The chapter list of the movie header.
+    trackInfos:       Array!{TrackInfo}
+    chapterTrackIds:  Array!{u32}     // Text tracks that other tracks name as their chapters.
     fragments:        Array!{FragmentSample}
     audioFragments:   Array!{AudioFragmentSamples}
     hasMovie:         bool
@@ -342,7 +354,7 @@ internal struct Layout
 }
 
 // Skips the version and flags shared by every full box and returns the version.
-private func readFullBox(source: *ByteSource)->u8 fail
+internal func readFullBox(source: *ByteSource)->u8 fail
 {
     let version = try source.readByte()
     try source.skip(3)
@@ -459,7 +471,7 @@ func readBox(source: *ByteSource, parentEnd: u64)->Box fail
 }
 
 // Returns a four-character identifier as printable text.
-private func describeId(id: u32)->String
+internal func describeId(id: u32)->String
 {
     var result: #returntype
     for shift in 4
@@ -755,6 +767,7 @@ impl Layout
             {
                 var candidate: Track
                 try candidate.parse(source, box.end)
+                .describeTrack(ref candidate)
                 if candidate.handler == VideoHandlerId or candidate.handler == PictureHandlerId
                 {
                     .hasVideo = true
@@ -777,6 +790,14 @@ impl Layout
                     var fragments: AudioFragmentSamples
                     .audioFragments.add(#move fragments)
                 }
+                else if candidate.textKind != .None
+                {
+                    .addTextTrack(ref candidate)
+                }
+            }
+            else if box.kind == UserDataId and .chapterStarts.isEmpty()
+            {
+                .chapterStarts = catch readChapterStarts(source, box.end) orelse {}
             }
             else if box.kind == MovieHeaderId
             {
@@ -989,6 +1010,7 @@ impl Track
         {
             let boxStart = source.position()
             let box      = readBox(source, end)
+            .properties.observe(source, box)
             switch box.kind
             {
             case TrackHeaderId:
@@ -1127,6 +1149,7 @@ impl Track
         while source.position() + BoxHeaderSize <= end
         {
             let box = try readBox(source, end)
+            try .properties.observe(source, box)
             switch box.kind
             {
             case MediaHeaderId:
@@ -1141,6 +1164,14 @@ impl Track
                    .handler == AudioHandlerId
                 {
                     try .parseMediaInfo(source, box.end)
+                }
+                else if .isTextHandler()
+                {
+                    // Text accompanies the pictures: one that cannot be indexed is not offered.
+                    catch .parseMediaInfo(source, box.end)
+                    {
+                        .textKind = .None
+                    }
                 }
             }
 
@@ -1250,6 +1281,12 @@ impl Track
         if not count
         {
             fail InvalidFormatError{"MP4 video track has no sample description"}
+        }
+
+        if .isTextHandler()
+        {
+            try .parseTextDescription(source, count, end)
+            return
         }
 
         let entry = try readBox(source, end)
@@ -2015,7 +2052,10 @@ impl Track
             }
 
             let mapping = .chunks[tableIndex]
-            if not mapping.samplesPerChunk or mapping.descriptionIndex != 1
+            let descriptionCount = Math.max(.textDescriptionCount, 1)
+            if not mapping.samplesPerChunk or
+               not mapping.descriptionIndex or
+               mapping.descriptionIndex > descriptionCount
             {
                 fail UnsupportedFormatError{"video decoder does not support this MP4 sample-to-chunk mapping"}
             }
@@ -2029,7 +2069,7 @@ impl Track
                 }
 
                 let size = cast(u64, .sizes[sampleIndex])
-                if not size
+                if not size and .textKind == .None
                 {
                     fail InvalidFormatError{"MP4 video sample has no payload"}
                 }
@@ -2148,6 +2188,9 @@ struct Decoder
         isCoded:               bool
         video:                 CodedPictures
         soundTracks:           Array!{SoundFile}
+        subtitleTracks:        Array!{Subtitle.Track}
+        container:             ContainerInfo
+        skipsText:             bool     // The reader exposes no subtitle track, so none is read.
         presentationTimes:     Array!{s64}
         editedPictureRanks:    Array!{u32}
         presentationTimescale: u32
@@ -2174,9 +2217,16 @@ public func openReader(fileName: string, pictureOnly = false)->Reader fail
     result.format        = (result.decoder).format()
     result.planarDecoder = decoder
     result.timedDecoder  = decoder
-    if not pictureOnly
+    if pictureOnly
     {
-        result.audioDecoder = decoder
+        let pictures: IPictureOnlyDecoder = decoder
+        pictures.skipOtherTracks()
+    }
+    else
+    {
+        result.audioDecoder    = decoder
+        result.subtitleDecoder = decoder
+        result.container       = ref decoder.container
     }
 
     result.info = try (result.decoder).open(ref result.source)
@@ -2221,6 +2271,11 @@ impl IDecoder for Decoder
                 frames = try layout.track.buildFrames(source.size())
                 times  = try layout.track.sampleTimes()
                 presentationEndTime = try layout.track.samplePresentationEnd(times.toSlice())
+            }
+
+            if layout.track.isAvc
+            {
+                try layout.track.joinFields(source, ref frames, ref times)
             }
 
             .presentationTimescale = layout.track.timescale
@@ -2361,6 +2416,7 @@ impl IDecoder for Decoder
                                                       timelineStartSeconds: Math.max(start, 0.0)}
                     let sound = try SoundFile.openPacketStream(path, PacketDecoder.aacLc(), audioTrack.sampleRate, audioTrack.channelCount, samples.count * AacFrameSamples, packets.toSlice(), audioTrack.aacConfig.toSlice(), options)
                     .soundTracks.add(#move sound)
+                    .container.soundTracks.add(audioTrack.infoIndex)
                 }
                 else
                 {
@@ -2429,6 +2485,7 @@ impl IDecoder for Decoder
                                   (audioTrack.isMpegAudio ? audioTrack.mpegDecoder() : PacketDecoder.aacLc())
                     let sound = try SoundFile.openPacketStream(path, decoder, audioTrack.sampleRate, audioTrack.channelCount, packetLayout.frameCount, packetLayout.packets.toSlice(), audioTrack.aacConfig.toSlice(), options)
                     .soundTracks.add(#move sound)
+                    .container.soundTracks.add(audioTrack.infoIndex)
                 }
             }
         }
@@ -2484,7 +2541,13 @@ impl IDecoder for Decoder
                 samples.reserve(frames.count)
                 for frame, index in frames
                 {
-                    samples.add(SampleEntry{frame.offset, frame.size, times[index], syncFlags[index] != 0})
+                    samples.add(SampleEntry{
+                        offset: frame.offset,
+                        size: frame.size,
+                        presentationTime: times[index],
+                        isSync: syncFlags[index] != 0,
+                        fieldOffset: frame.fieldOffset,
+                        fieldSize: frame.fieldSize})
                 }
 
                 if layout.track.isMpeg2
@@ -2540,6 +2603,11 @@ impl IDecoder for Decoder
             }
 
             .info.codecName = .soundTracks[0].sampleEncoding() == .AacLc ? "AAC-LC audio" : "MPEG audio"
+        }
+
+        if not .skipsText
+        {
+            .openDescriptions(source, ref layout, videoOrigin)
         }
 
         return .info

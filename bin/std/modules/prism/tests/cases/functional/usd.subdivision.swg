@@ -79,7 +79,9 @@ func countAt(primitive: *const Primitive, position: Vector3, normal: Vector3 = {
     Swag.require(each.positions.toSlice() == sharp.positions.toSlice())
 
     let worn = primitiveOf([Cube, Rim, "float[] creaseSharpnesses = [1]"])
-    Swag.require(worn.positions.count == 98 and countAt(ref worn, {0, 0, 1}) == 1 and countAt(ref worn, {2.0 / 3, 2.0 / 3, 1}) == 0)
+    Swag.require(worn.positions.count == 98 and
+                 countAt(ref worn, {0, 0, 1}) == 1 and
+                 countAt(ref worn, {2.0 / 3, 2.0 / 3, 1}) == 0)
 
     let corner = primitiveOf([Cube, "int[] cornerIndices = [6]\nfloat[] cornerSharpnesses = [10]"])
     Swag.require(countAt(ref corner, {1, 1, 1}) == 1 and countAt(ref corner, {-0.5, -0.5, -0.5}) == 1)

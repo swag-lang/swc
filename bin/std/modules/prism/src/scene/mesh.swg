@@ -2,6 +2,9 @@
 
 using Core, Core.Math
 
+// A material variant index that names no variant: every primitive keeps its own material.
+const NoVariant = Swag.U32.Max
+
 // A material index that selects the default material.
 const NoMaterial = Swag.U32.Max
 

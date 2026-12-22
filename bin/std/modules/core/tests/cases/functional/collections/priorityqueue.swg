@@ -36,7 +36,7 @@ func borrowedPriority(queue: PriorityQueue!{PriorityItem})->s32
     let popFailed          = Swag.catchPanic(func|ref queue|() { discard queue.pop() })
     let pointerFailed      = Swag.catchPanic(func|ref queue|() { discard queue.peekPtr() })
     let constQueue         = cast(*const PriorityQueue!{s32}, ref queue)
-    let constPointerFailed = Swag.catchPanic(func|constQueue|() { discard (deref constQueue).peekPtr() })
+    let constPointerFailed = Swag.catchPanic(func|constQueue|() { discard constQueue.peekPtr() })
 
     Swag.require(peekFailed.raised and popFailed.raised and pointerFailed.raised and constPointerFailed.raised)
     Swag.require(queue.isEmpty())

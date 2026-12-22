@@ -7,6 +7,21 @@ func readLe32(source: [*] const u8)->u32 => Math.littleEndianToNative(cast([*] c
 #[Swag.Inline]
 func readLe64(source: [*] const u8)->u64 => Math.littleEndianToNative(cast([*] const u64, source)[0])
 
+#[Swag.Inline]
+func writeLe32(target: [*] u8, value: u32)
+{
+    cast([*] u32, target)[0] = Math.nativeToLittleEndian(value)
+}
+
+#[Swag.Inline]
+func readBe32(source: [*] const u8)->u32 => Math.bigEndianToNative(cast([*] const u32, source)[0])
+
+#[Swag.Inline]
+func writeBe32(target: [*] u8, value: u32)
+{
+    cast([*] u32, target)[0] = Math.nativeToBigEndian(value)
+}
+
 // Indexes recent four- and eight-byte prefixes in a bounded history.
 struct LzWindowMatchFinder!{WindowLog: u32, IndexWord}
 {

@@ -6800,7 +6800,8 @@ SWC_TEST_BEGIN(PostRAPeephole_PreservesCompareAcrossWordByteSwap)
         // ROL sets CF opposite to the ordered comparison for both cases.
         std::array<uint64_t, 6> values = {below ? 0x00FFull : 0xFF00ull, below ? 0ull : 2ull, 1, 0, 0, 0};
         SWC_RESULT(executeForwardingCase(ctx, builder, values.data(), true));
-        if (values[3] != below || values[4] != below || values[5] != (below ? 0xFF00ull : 0x00FFull))
+        const uint64_t expectedFlag = below ? 1 : 0;
+        if (values[3] != expectedFlag || values[4] != expectedFlag || values[5] != (below ? 0xFF00ull : 0x00FFull))
             return Result::Error;
     }
     return Result::Continue;

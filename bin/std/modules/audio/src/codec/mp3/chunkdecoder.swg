@@ -83,7 +83,7 @@ private impl ChunkDecoder
             .codec.decodeFrame(ref entry.frame, payload)
             if index >= .warmCount
             {
-                .codec.writePcm16(.samples.storage() + at, entry.frames)
+                writePcm16(ref .codec.output, .codec.channels, .samples.storage() + at, entry.frames)
                 at += cast(u64, entry.frames) * .codec.channels
             }
         }

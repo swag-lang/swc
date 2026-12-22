@@ -105,3 +105,39 @@ func checkStreamDigest(name: string, pictures: u64, digest: string)
     discard catch reader.decodeFramePlanesInto(ref picture, 1) into rejected
     Swag.require(rejected.value() is UnsupportedFormatError)
 }
+
+// The same pictures from a transport stream, where each field is an access unit with its own
+// delimiter and time.
+#test
+{
+    checkStreamDigest("jvt-ts-hcaff1-hhi.ts", 10, "42c3043b9c15d0241d6280cbcb6c88817b65929b7b0f219517b1ac13ff7ef65f")
+    checkStreamDigest("jvt-ts-capama3-sand-f-start.ts", 3, "09b336afdf68acc2b11ea0b602f3b1c3afc420a9bf6a5190897f14adbcc06fbc")
+}
+
+// A capture that ends between two fields leaves the unfinished frame out. The second field of the
+// second frame is the fourth packet that starts a picture.
+#test
+{
+    const PacketSize = 188_u64
+    let bytes  = expect File.readAllBytes(videoFixturePath("jvt-ts-hcaff1-hhi.ts"))
+    var end    = 0_u64
+    var starts = 0_u32
+    for
+    {
+        if bytes[end + 1] == 0x41 and bytes[end + 2] == 1
+        {
+            starts += 1
+            if starts == 4
+            {
+                break
+            }
+        }
+
+        end += PacketSize
+    }
+
+    var reader = expect Reader.openMemory("cut.ts", bytes.toSlice()[until end])
+    Swag.require(reader.frameCount() == 1)
+    var picture: PlanarFrame
+    expect reader.decodeFramePlanesInto(ref picture, 0)
+}

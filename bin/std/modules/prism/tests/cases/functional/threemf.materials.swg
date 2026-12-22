@@ -144,6 +144,16 @@ func layeredGroups(pids, methods: string)->String
     Swag.require(skipped.ignoredExtensions.count == 1)
 }
 
+// A multiproperties list layers property groups. An image is none: only a group of coordinates over
+// it says where it goes, so an official sample that lists the image itself is refused by name.
+#test
+{
+    var error: Swag.Error
+    discard catch loadColored(layeredGroups("5 6", "")) into error
+    Swag.require(error.value() is Errors.InvalidFormatError)
+    Swag.require(Utf8.indexOf(Errors.message(error.value()), "declares the resource 6 as texture but uses it as property group") != Swag.U64.Max)
+}
+
 // Property references outside their group, to a missing group, or in a circle fail.
 #test
 {

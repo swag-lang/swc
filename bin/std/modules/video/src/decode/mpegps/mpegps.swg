@@ -1,5 +1,5 @@
 //! Format: MPEG program streams, and MPEG-1 and MPEG-2 video elementary streams.
-//! Supported: MPEG-1 and MPEG-2 pictures of 4:2:0 and 4:2:2 sampling from the first video stream, with the AC-3, DTS Core, MPEG Layer III and ADTS AAC sound beside it, across clock breaks and joined programs.
+//! Supported: MPEG-1 and MPEG-2 pictures of 4:2:0 and 4:2:2 sampling from the first video stream, with the AC-3, DTS Core, MPEG Layer II and III, and ADTS AAC sound beside it, across clock breaks and joined programs.
 //! Not supported: Other picture codecs, MPEG Layer I and II, linear PCM, subpictures, scrambled packets, and DVD navigation.
 //! Role: This file owns opening, seeking and media dispatch for both forms of the stream.
 //

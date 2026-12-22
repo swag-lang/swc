@@ -361,27 +361,27 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 ### std.video.048 — Complete MPEG transport stream sound and long-capture opening
 
 - Evidence: the reader indexes one program in a single pass at open, which costs the reading time
-  of the whole file before the first picture. MPEG Layer II and LATM sound have no decoder in the
-  audio module, so broadcast programs often open silent. TrueHD tracks that interleave AC-3, AAC
+  of the whole file before the first picture. LATM sound has no decoder in the audio module, so
+  some broadcast programs open silent. TrueHD tracks that interleave AC-3, AAC
   that FFmpeg stores as private data in `.m2ts`, and DVB or PGS subtitles are not offered. A
   program that changes its sequence parameters or picture track fails to open.
 - Next: decode the first pictures from a bounded prefix and finish the index in the background, as
-  the Matroska reader does. Add Layer II and LATM to the audio module, then their stream types here.
+  the Matroska reader does. Add LATM framing to the audio module, then its stream type here.
 - Done when: a capture of several gigabytes shows its first picture without a full read, and a DVB
-  broadcast with Layer II or LATM sound plays in sync.
+  broadcast with LATM sound plays in sync.
 - Related: std.video.038, std.video.049, std.video.053
 
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
 - Evidence: MPEG-1 and MPEG-2 pictures decode from program and transport streams, elementary
   streams, Matroska and ISO-BMFF, checked against FFmpeg on generated streams only: no ISO/IEC 13818-4 conformance
-  stream has been decoded. MPEG Layer II and the linear PCM of DVD video have no decoder in the
-  audio module, so such programs open silent. Opening reads the whole file before the first
+  stream has been decoded. The linear PCM of DVD video has no decoder in the audio module, so
+  such programs open silent. Opening reads the whole file before the first
   picture. AVI does not accept its MPEG-2 FourCCs, and a stream that changes its picture
   dimensions fails. The interlaced frames state no field order to a consumer.
-- Next: run the conformance streams, then add Layer II and DVD linear PCM to the audio module and
-  offer them here. Publish the field order with the frame, and finish the index in the background.
-- Done when: the conformance streams match their references, and a DVD title with Layer II or
+- Next: run the conformance streams, then add DVD linear PCM to the audio module and offer it
+  here. Publish the field order with the frame, and finish the index in the background.
+- Done when: the conformance streams match their references, and a DVD title with
   linear PCM sound plays in sync and shows its first picture without a full read.
 - Related: std.video.048, std.video.006
 

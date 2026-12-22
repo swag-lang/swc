@@ -338,6 +338,35 @@ func webpMultiplyHigh(value, coefficient: s32)->s32 => (value * coefficient) >> 
     Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 12124014753732212138_u64)
 }
 
+// Two damaged bytes dequantize a coefficient past 16 bits, which the format does not forbid.
+#test
+{
+    var bytes = expect File.readAllBytes(getTestFixturePath("vp8-row-window.webp"))
+    bytes[115]  = 10
+    bytes[1116] = 28
+    let image = expect Image.decode("damaged.webp", bytes.toSlice())
+    Swag.require(image.width == 37 and image.height == 257 and image.pixelFormat == .RGBA8)
+}
+
+// The transform of the DC coefficients accepts every stored value and wraps its results.
+#test
+{
+    var input   = [0_u8]
+    var decoder = Webp.Vp8Decoder{source: ref input[0], header: {width: 16, height: 16}, mbWidth: 1, mbHeight: 1}
+    for i in 16
+    {
+        decoder.coeff[Webp.VP8_WHT_COEFF_BASE + i] = Swag.S16.Max
+    }
+
+    // (16 * 32767 + 3) >> 3 is 65534.
+    Webp.vp8InverseWht(ref decoder)
+    Swag.require(decoder.coeff[0] == -2)
+    for i in 1 until 16
+    {
+        Swag.require(decoder.coeff[i * 16] == 0)
+    }
+}
+
 // Packed conversion and its odd tail keep scalar rounding, clipping, and alpha.
 #test
 {

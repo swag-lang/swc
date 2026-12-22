@@ -67,3 +67,24 @@ func facesOutward(primitive: *const Primitive)->bool
 
     return true
 }
+
+// Encodes `scene`, reads it back through the whole importer, and checks what must survive.
+func roundTripUsd(scene: Scene, format: Usd.FileFormat, options: Usd.ExportOptions = {})->Scene
+{
+    let bytes = expect Usd.encode(scene, format, options)
+    if format == .Package
+    {
+        var source = expect Usd.PackageSource.open(bytes.toSlice())
+        let name   = source.package.defaultLayer()
+        let layer  = expect Usd.readLayer(unwrap source.package.read(name), name)
+        let stage  = expect Usd.compose(layer, ref source)
+        Swag.require(stage.missing.isEmpty())
+        return expect Usd.buildScene(stage.layer, ref source, {})
+    }
+
+    var source = Usd.FileSource.create(null, Swag.U64.Max, 0)
+    let layer  = expect Usd.readLayer(bytes.toSlice(), "scene.usd")
+    let stage  = expect Usd.compose(layer, ref source)
+    Swag.require(stage.missing.isEmpty())
+    return expect Usd.buildScene(stage.layer, ref source, {})
+}

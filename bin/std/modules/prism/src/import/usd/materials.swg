@@ -5,6 +5,9 @@ using Core, Core.Math
 // Reflectance at normal incidence of a dielectric of index 1.5, the unit of the specular color.
 private const DielectricReflectance = 0.04_f32
 
+// Output of a material for every renderer that has none of its own.
+private const UniversalOutput = "outputs:surface"
+
 // Creates the materials of a scene from the ones the prims of its stage are bound to.
 //
 // A material enters the scene the first time a prim uses it. A gprim says whether its back
@@ -102,22 +105,28 @@ private impl MaterialAssembly
         }
 
         let plain = Surface{}
-        surface.baseColor          = .usable(surface.baseColor, plain.baseColor)
-        surface.opacity            = .usable(surface.opacity, plain.opacity)
-        surface.metallic           = .usable(surface.metallic, plain.metallic)
-        surface.roughness          = .usable(surface.roughness, plain.roughness)
-        surface.emissive           = .usable(surface.emissive, plain.emissive)
-        surface.normal             = .usable(surface.normal, plain.normal)
-        surface.occlusion          = .usable(surface.occlusion, plain.occlusion)
-        surface.reflectance        = .usable(surface.reflectance, plain.reflectance)
-        surface.specular           = .usable(surface.specular, plain.specular)
-        surface.specularColor      = .usable(surface.specularColor, plain.specularColor)
-        surface.clearcoat          = .usable(surface.clearcoat, plain.clearcoat)
-        surface.clearcoatRoughness = .usable(surface.clearcoatRoughness, plain.clearcoatRoughness)
-        surface.clearcoatNormal    = .usable(surface.clearcoatNormal, plain.clearcoatNormal)
-        surface.sheenColor         = .usable(surface.sheenColor, plain.sheenColor)
-        surface.sheenRoughness     = .usable(surface.sheenRoughness, plain.sheenRoughness)
-        surface.transmission       = .usable(surface.transmission, plain.transmission)
+        surface.baseColor                = .usable(surface.baseColor, plain.baseColor)
+        surface.opacity                  = .usable(surface.opacity, plain.opacity)
+        surface.metallic                 = .usable(surface.metallic, plain.metallic)
+        surface.roughness                = .usable(surface.roughness, plain.roughness)
+        surface.emissive                 = .usable(surface.emissive, plain.emissive)
+        surface.normal                   = .usable(surface.normal, plain.normal)
+        surface.occlusion                = .usable(surface.occlusion, plain.occlusion)
+        surface.reflectance              = .usable(surface.reflectance, plain.reflectance)
+        surface.specular                 = .usable(surface.specular, plain.specular)
+        surface.specularColor            = .usable(surface.specularColor, plain.specularColor)
+        surface.clearcoat                = .usable(surface.clearcoat, plain.clearcoat)
+        surface.clearcoatRoughness       = .usable(surface.clearcoatRoughness, plain.clearcoatRoughness)
+        surface.clearcoatNormal          = .usable(surface.clearcoatNormal, plain.clearcoatNormal)
+        surface.sheenColor               = .usable(surface.sheenColor, plain.sheenColor)
+        surface.sheenRoughness           = .usable(surface.sheenRoughness, plain.sheenRoughness)
+        surface.transmission             = .usable(surface.transmission, plain.transmission)
+        surface.iridescence              = .usable(surface.iridescence, plain.iridescence)
+        surface.filmThickness            = .usable(surface.filmThickness, plain.filmThickness)
+        surface.thickness                = .usable(surface.thickness, plain.thickness)
+        surface.anisotropyMap            = .usable(surface.anisotropyMap, plain.anisotropyMap)
+        surface.diffuseTransmission      = .usable(surface.diffuseTransmission, plain.diffuseTransmission)
+        surface.diffuseTransmissionColor = .usable(surface.diffuseTransmissionColor, plain.diffuseTransmissionColor)
 
         .placeBaseColor(surface)
         .placeMetallicRoughness(surface)
@@ -128,49 +137,110 @@ private impl MaterialAssembly
         .placeLayers(surface)
     }
 
-    // Reads the first surface output whose shader is known: the universal one, then the ones of
-    // render contexts such as MaterialX.
+    // Reads the surface of material `prim`.
+    //
+    // The universal output comes first: a file made for real-time viewers keeps there the look they
+    // can draw. The output of a render context such as MaterialX is preferred when it describes a
+    // layer that `UsdPreviewSurface` has no input for, and every node it uses is understood.
     mtd readSurface(prim: u32)->Surface
     {
         var outputs: Array!{String}
-        outputs.add("outputs:surface")
         for ref property in .reader.builder.stage.prims[prim].properties
         {
-            if property.name.startsWith("outputs:") and property.name.endsWith(":surface")
+            if property.name != UniversalOutput and
+               property.name.startsWith("outputs:") and
+               property.name.endsWith(":surface")
             {
                 outputs.add(property.name)
             }
         }
 
-        var unknown: String
+        let universal = .findShader(prim, UniversalOutput)
         for output in outputs
         {
-            let shader = .graph.outputShader(prim, output.toString())
+            let shader = .findShader(prim, output.toString())
             if shader == NoPrim
             {
                 continue
             }
 
-            let id   = shaderId(ref .reader.builder.stage.prims[shader])
-            let name = surfaceIdentifier(id)
-            if Surface.canRead(name)
+            var graph   = ShaderGraph{builder: .reader.builder}
+            var surface = Surface.read(ref graph, shader, .shaderName(shader))
+            if universal != NoPrim
             {
-                return Surface.read(ref .graph, shader, name)
+                if not surface.exceedsPreview() and not graph.readsDisplayColor
+                {
+                    continue
+                }
+
+                if graph.unknown.count
+                {
+                    graph.report()
+                    continue
+                }
             }
 
-            if unknown.isEmpty()
+            .graph = graph
+            if universal != NoPrim
             {
-                unknown = id.isEmpty() ? String.from("USD shader without an id") : id
+                .completeFromPreview(ref surface, universal)
             }
+
+            .graph.report()
+            return surface
         }
 
-        if not unknown.isEmpty()
+        if universal != NoPrim
         {
-            .reader.builder.ignore(unknown)
+            let surface = Surface.read(ref .graph, universal, .shaderName(universal))
+            .graph.report()
+            return surface
         }
 
+        .reportUnknownShader(prim, outputs.toSlice())
         .graph.readsDisplayColor = true
         return {}
+    }
+
+    // Takes from the preview surface `shader` what the shader of a render context has no input for.
+    mtd completeFromPreview(surface: *Surface, shader: u32)
+    {
+        if .shaderName(shader) == PreviewSurfaceId and not surface.occlusion.isTextured()
+        {
+            surface.occlusion = .graph.scalarInput(shader, "occlusion", 1)
+        }
+    }
+
+    mtd const shaderName(shader: u32)->String
+    {
+        let id = shaderId(ref .reader.builder.stage.prims[shader])
+        return surfaceIdentifier(id)
+    }
+
+    // Returns the shader that `output` of material `prim` gives, or `NoPrim` when it has none that
+    // can be read.
+    mtd const findShader(prim: u32, output: string)->u32
+    {
+        let shader = .graph.outputShader(prim, output)
+        return shader != NoPrim and Surface.canRead(.shaderName(shader)) ? shader : NoPrim
+    }
+
+    // Names the first surface shader of material `prim`, none of which can be read.
+    mtd reportUnknownShader(prim: u32, outputs: [..] const String)
+    {
+        var names: Array!{String}
+        names.add(UniversalOutput)
+        names.add(outputs)
+        for name in names
+        {
+            let shader = .graph.outputShader(prim, name.toString())
+            if shader != NoPrim
+            {
+                let id = shaderId(ref .reader.builder.stage.prims[shader])
+                .reader.builder.ignore(id.isEmpty() ? "USD shader without an id" : id.toString())
+                return
+            }
+        }
     }
 
     // Returns `signal`, or the constant that stands in for its texture when that is unusable: the
@@ -252,12 +322,13 @@ private impl MaterialAssembly
                a.coordinates.toTextureTransform() == b.coordinates.toTextureTransform()
     }
 
-    // Places the scalar `signal` in one channel of `slot` and returns its factor.
-    mtd placeScalar(slot: TextureSlot, channel: u32, signal: Signal)->f32
+    // Places the scalar `signal` in one channel of `slot` and returns its factor, at most
+    // `maximum` when a texture gives the rest.
+    mtd placeScalar(slot: TextureSlot, channel: u32, signal: Signal, maximum = 1_f32)->f32
     {
         var terms: [4] TexelTerm
         terms[channel] = .term(signal, 0, false)
-        let factor = splitFactor(ref terms[channel], 1)
+        let factor = splitFactor(ref terms[channel], maximum)
         if terms[channel].source != NoImage
         {
             discard .place(slot, terms, signal.read, false)
@@ -476,11 +547,52 @@ private impl MaterialAssembly
             .material.sheen.roughness = .placeScalar(.SheenRoughness, 3, surface.sheenRoughness)
         }
 
-        .material.transmission        = .placeScalar(.Transmission, 0, surface.transmission)
-        .material.volume              = surface.volume
-        .material.iridescence         = surface.iridescence
-        .material.anisotropy.strength = Math.saturate(surface.anisotropy)
-        .material.dispersion          = surface.dispersion
+        .material.transmission               = .placeScalar(.Transmission, 0, surface.transmission)
+        .material.dispersion                 = surface.dispersion
+        .material.volume.thickness           = .placeScalar(.Thickness, 1, surface.thickness, Swag.F32.Max)
+        .material.volume.attenuationDistance = surface.attenuationDistance
+        .material.volume.attenuationColor    = surface.attenuationColor
+        .material.anisotropy                 = {Math.saturate(surface.anisotropy), surface.anisotropyRotation}
+        if surface.anisotropyMap.isTextured()
+        {
+            var terms: [4] TexelTerm
+            for i in 3_u32
+            {
+                terms[i] = .term(surface.anisotropyMap, i, false)
+            }
+
+            discard .place(.Anisotropy, terms, surface.anisotropyMap.read, false)
+        }
+
+        if surface.iridescence.isTextured() or surface.iridescence.offset[0] > 0
+        {
+            .material.iridescence.factor = .placeScalar(.Iridescence, 0, surface.iridescence)
+            .material.iridescence.ior    = surface.filmIor
+            .placeFilm(surface.filmThickness)
+        }
+
+        if surface.diffuseTransmission.isTextured() or surface.diffuseTransmission.offset[0] > 0
+        {
+            let color = .placeColor(.DiffuseTransmissionColor, surface.diffuseTransmissionColor)
+            .material.diffuseTransmission.factor = .placeScalar(.DiffuseTransmission, 3, surface.diffuseTransmission)
+            .material.diffuseTransmission.color  = color
+        }
+    }
+
+    // Places the thickness of the thin film, whose texture goes from the minimum to the maximum.
+    mtd placeFilm(signal: Signal)
+    {
+        let film = ref .material.iridescence
+        var terms: [4] TexelTerm
+        terms[1] = .term(signal, 0, false)
+        film.thicknessMinimum = terms[1].offset
+        film.thicknessMaximum = terms[1].offset + terms[1].scale
+        if terms[1].source != NoImage
+        {
+            terms[1].scale  = 1
+            terms[1].offset = 0
+            discard .place(.IridescenceThickness, terms, signal.read, false)
+        }
     }
 }
 

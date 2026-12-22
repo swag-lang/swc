@@ -68,10 +68,11 @@ The scene then holds the stage at its `startTimeCode`:
 - The parametric shapes, tessellated, and point clouds, as one small tetrahedron per point.
 - Point instancers, as nodes with instances.
 - Distant, sphere, rect, disk and cylinder lights, in photometric units, and cameras.
-- Materials, skeletons and blend shapes.
-- The animation of transforms, skeletons, blend shapes and mesh points, as one clip. A transform stack
-  that is not a translation, a rotation and a scale is sampled, and loses its shear if it has one.
-  The points of a mesh become morph targets, one per sample.
+- Skeletons, blend shapes and materials. The `UsdPreviewSurface` network of a material is read,
+  unless its MaterialX network says more and holds only known nodes.
+- The animation of transforms, skeletons, blend shapes and mesh points, as one clip. A transform
+  stack that is not a translation, a rotation and a scale is sampled, and loses its shear if it has
+  one. The points of a mesh become morph targets, one per sample.
 
 Curves, patches, volumes, dome lights and the other prim types without a counterpart are listed once
 in [[Prism.Scene.ignoredExtensions]], by their schema, as in `UsdGeomBasisCurves`.

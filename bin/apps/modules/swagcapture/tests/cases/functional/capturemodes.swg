@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core, Gui
+using Swag, Core, Gui, Pixel
 
 // Timed preparation cannot annotate, even outside the zone or through editor commands.
 // Returning to Picture restores the draft without deleting its forms.
@@ -77,5 +77,41 @@ using Swag, Core, Gui
         {
             Swag.require(capture.isFormShown(form))
         }
+    }
+}
+
+// Both save shortcuts of the in-place editor write the zone alone, from the main window's worker,
+// and close the editor. The document commands of a linked picture have nothing to act on there.
+#test
+{
+    for modifiers in [Input.KeyModifiers.Control, Input.KeyModifiers.CtrlShift]
+    {
+        var host: Gui.Testing.HeadlessHost
+        let editor = testSetupInPlace(ref host, dark: true)
+        defer
+        {
+            g_Main?.libWnd.requestClose()
+            host.shutdown()
+            g_Main = null
+        }
+
+        Swag.require(editor.newMain.sendComputeCommandStateEvent(ActionFile.UpdateLinkedImage).disabled)
+        Swag.require(editor.newMain.sendComputeCommandStateEvent(ActionFile.SaveAsLinkedImage).disabled)
+
+        let target = Testing.tempFilePath("capture-in-place-", ".png")
+        defer discard catch File.delete(target)
+        g_Exit = false
+        host.acceptModalFileDialog(target)
+        host.shortcut(.S, modifiers)
+        Swag.require(host.autoHandled and g_Exit and not g_GrabDone)
+        Swag.require(editor.newMain.imageWriteJob == null)
+        if let job = editor.source.imageWriteJob
+        {
+            job.task.wait()
+        }
+
+        host.pump()
+        let saved = expect Image.load(target)
+        Swag.require(saved.width == 440 and saved.height == 240)
     }
 }

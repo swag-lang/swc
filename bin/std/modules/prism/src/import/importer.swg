@@ -88,8 +88,8 @@ public struct ImportOptions
         // [[Prism.Renderer.upload]] streams it: such a primitive keeps its material and the box
         // the file gives, and [[Prism.Primitive.deferred]] says where its arrays are read. A file
         // is a buffer file next to the document, or the binary chunk of a GLB file read by
-        // [[Prism.Scene.load]]. Skinned and morphed primitives, sparse accessors, buffers held in
-        // data URIs and positions without the box the glTF specification requires are still read.
+        // [[Prism.Scene.load]]. Skinned and morphed primitives, Draco strips, sparse accessors,
+        // buffers held in data URIs and positions without the box the glTF specification requires are still read.
         deferMeshBuffers: bool
 
         // Enables both deferral options for glTF when the document and its local buffer and image
@@ -166,7 +166,7 @@ private func builtinImporterFormat!{T}()->SceneFormat
 #[Swag.Macro]
 private func builtinImporter!{T}()->RegisteredImporter => {#run builtinImporterFormat!{T}(), #typeof(T)}
 
-private const BuiltinImporters = [builtinImporter!{Gltf.Importer}(), builtinImporter!{Obj.Importer}(), builtinImporter!{Stl.Importer}(), builtinImporter!{Ply.Importer}()]
+private const BuiltinImporters = [builtinImporter!{Gltf.Importer}(), builtinImporter!{Obj.Importer}(), builtinImporter!{Stl.Importer}(), builtinImporter!{Ply.Importer}(), builtinImporter!{ThreeMf.Importer}()]
 
 // Returns the lowercase, dot-prefixed extension of `fileName`, or an empty string.
 private func lowercaseExtension(fileName: string)->String

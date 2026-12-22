@@ -1,6 +1,6 @@
 # graph/effect.upscaling.temporal
-graph: 26 resources, 15 passes (15 live, 0 dropped)
-  transient: 9 resources, 9 placed, 89088 bytes alone, peak 78080, taken 78080
+graph: 27 resources, 16 passes (16 live, 0 dropped)
+  transient: 10 resources, 10 placed, 71680 bytes alone, peak 60416, taken 60416
 resources
   scene color target 32x32 Rgba16Float s1 sampled, transient
   display target 64x64 Rgba8 s1, imported
@@ -17,9 +17,10 @@ resources
   ambient occlusion history#2 texture 32x32 Rgba16Float storage, history previous
   ambient occlusion history length texture 32x32 Rg32Float storage, history
   ambient occlusion history length#2 texture 32x32 Rg32Float storage, history previous
-  reflection rays texture 32x32 Rgba32Float storage, transient
-  reflection resolve texture 32x32 Rgba16Float storage, transient
-  reflection hit distance texture 32x32 R32Float storage, transient
+  reflection rays texture 16x16 Rgba32Float storage, transient
+  half-resolution signal guide texture 16x16 Rgba32Float storage, transient
+  reflection resolve texture 16x16 Rgba16Float storage, transient
+  reflection hit distance texture 16x16 R32Float storage, transient
   reflections texture 32x32 Rgba16Float storage, history
   reflections#2 texture 32x32 Rgba16Float storage, history previous
   reflection history length texture 32x32 Rg32Float storage, history
@@ -37,7 +38,7 @@ passes
     P1: 1 draws, 108 triangles
     P2: 1 draws, 2 triangles
     barriers 2
-      g-buffer ShaderRead->ColorTarget stages Compute->All discard
+      g-buffer ShaderRead->ColorTarget stages Vertex | Fragment | Compute->All discard
       g-buffer depth DepthRead->DepthWrite discard
   pass 1 "depth copy" Graphics, queue Graphics
     uses g-buffer:DepthRead, scene color:ColorTarget
@@ -47,8 +48,8 @@ passes
     P3: 1 draws, 1 triangles
     barriers 3
       g-buffer depth DepthWrite->DepthRead
-      scene color ShaderRead->ColorTarget stages Vertex | Fragment | Compute->All discard aliased
-      scene color depth DepthWrite->DepthWrite discard aliased
+      scene color ShaderRead->ColorTarget stages Vertex | Fragment | Compute->All discard
+      scene color depth DepthWrite->DepthWrite discard
   pass 2 "hierarchical depth" Compute, queue Graphics
     uses g-buffer:DepthRead, linear depth:StorageWrite, hierarchical depth:StorageWrite
     dispatches 1 (groups 4), indirect dispatches 0
@@ -56,7 +57,7 @@ passes
     P4: 1 dispatches
     barriers 2
       linear depth ShaderRead->ShaderWrite stages Compute->Compute discard
-      hierarchical depth ShaderRead->ShaderWrite stages Compute->Compute discard aliased
+      hierarchical depth ShaderRead->ShaderWrite stages Compute->Compute discard
   pass 3 "hierarchical depth" Compute, queue Graphics
     uses hierarchical depth:StorageWrite
     dispatches 1 (groups 1), indirect dispatches 0
@@ -79,14 +80,14 @@ passes
     push constants 1, bytes 128, sizes 128
     P6: 1 dispatches
     barriers 1
-      ambient occlusion ShaderRead->ShaderWrite stages Compute->Compute discard aliased
+      ambient occlusion ShaderRead->ShaderWrite stages Compute->Compute discard
   pass 6 "signal guide" Compute, queue Graphics
     uses g-buffer:Sampled, g-buffer:DepthRead, signal guide:StorageWrite
     dispatches 1 (groups 16), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P7: 1 dispatches
     barriers 1
-      signal guide ShaderRead->ShaderWrite stages Compute->Compute discard
+      signal guide ShaderRead->ShaderWrite stages Compute->Compute discard aliased
   pass 7 "ambient occlusion history" Compute, queue Graphics
     uses g-buffer:Sampled, g-buffer:DepthRead, ambient occlusion:Sampled, signal guide:Sampled, ambient occlusion history#2:Sampled, linear depth#2:Sampled, ambient occlusion history length#2:Sampled, camera cut:Sampled, ambient occlusion history:StorageWrite, ambient occlusion history length:StorageWrite
     dispatches 1 (groups 16), indirect dispatches 0
@@ -102,24 +103,32 @@ passes
       ambient occlusion history length ShaderRead->ShaderWrite stages Compute->Compute discard
   pass 8 "reflection trace" Compute, queue Graphics
     uses g-buffer:Sampled, g-buffer:DepthRead, hierarchical depth:Sampled, reflection rays:StorageWrite
-    dispatches 1 (groups 16), indirect dispatches 0
+    dispatches 1 (groups 4), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P9: 1 dispatches
     barriers 2
       hierarchical depth ShaderWrite->ShaderRead stages Compute->Compute
       reflection rays ShaderRead->ShaderWrite stages Compute->Compute discard aliased
-  pass 9 "reflection resolve" Compute, queue Graphics
-    uses g-buffer:Sampled, signal guide:Sampled, reflection rays:Sampled, lit scene#2:Sampled, linear depth#2:Sampled, camera cut:Sampled, reflection resolve:StorageWrite, reflection hit distance:StorageWrite
-    dispatches 1 (groups 16), indirect dispatches 0
+  pass 9 "half-resolution signal guide" Compute, queue Graphics
+    uses g-buffer:Sampled, g-buffer:DepthRead, half-resolution signal guide:StorageWrite
+    dispatches 1 (groups 4), indirect dispatches 0
+    push constants 1, bytes 128, sizes 128
+    P7: 1 dispatches
+    barriers 1
+      half-resolution signal guide ShaderRead->ShaderWrite stages Compute->Compute discard aliased
+  pass 10 "reflection resolve" Compute, queue Graphics
+    uses g-buffer:Sampled, half-resolution signal guide:Sampled, reflection rays:Sampled, lit scene#2:Sampled, linear depth#2:Sampled, camera cut:Sampled, reflection resolve:StorageWrite, reflection hit distance:StorageWrite
+    dispatches 1 (groups 4), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P10: 1 dispatches
-    barriers 4
+    barriers 5
+      half-resolution signal guide ShaderWrite->ShaderRead stages Compute->Compute
       reflection rays ShaderWrite->ShaderRead stages Compute->Compute
       lit scene#2 ColorTarget->ShaderRead stages All->Compute
       reflection resolve ShaderRead->ShaderWrite stages Compute->Compute discard aliased
-      reflection hit distance ShaderRead->ShaderWrite stages Compute->Compute discard
-  pass 10 "reflections" Compute, queue Graphics
-    uses g-buffer:Sampled, g-buffer:DepthRead, reflection resolve:Sampled, signal guide:Sampled, reflection hit distance:Sampled, reflections#2:Sampled, linear depth#2:Sampled, reflection history length#2:Sampled, camera cut:Sampled, reflections:StorageWrite, reflection history length:StorageWrite
+      reflection hit distance ShaderRead->ShaderWrite stages Compute->Compute discard aliased
+  pass 11 "reflections" Compute, queue Graphics
+    uses g-buffer:Sampled, g-buffer:DepthRead, reflection resolve:Sampled, half-resolution signal guide:Sampled, reflection hit distance:Sampled, reflections#2:Sampled, linear depth#2:Sampled, reflection history length#2:Sampled, camera cut:Sampled, reflections:StorageWrite, reflection history length:StorageWrite
     dispatches 1 (groups 16), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P11: 1 dispatches
@@ -130,7 +139,7 @@ passes
       reflection history length#2 ShaderWrite->ShaderRead stages Compute->Compute
       reflections ShaderRead->ShaderWrite stages All->Compute discard
       reflection history length ShaderRead->ShaderWrite stages All->Compute discard
-  pass 11 "forward" Graphics, queue Graphics, split 10
+  pass 12 "forward" Graphics, queue Graphics, split 10
     uses scene color:Sampled, ambient occlusion history:Sampled, reflections:Sampled, scene color:ColorTarget
     pass into scene color, keep color, keep depth
     draws 2 (indexed 2), instances 10, triangles 110
@@ -142,18 +151,19 @@ passes
       scene color depth DepthWrite->DepthWrite
       ambient occlusion history ShaderWrite->ShaderRead stages Compute->Vertex | Fragment
       reflections ShaderWrite->ShaderRead stages Compute->Vertex | Fragment
-  pass 12 "lit scene copy" Graphics, queue Graphics
-    uses scene color:Sampled, lit scene:ColorTarget
+  pass 13 "lit scene copy" Graphics, queue Graphics
+    uses scene color:Sampled, g-buffer:Sampled, lit scene:ColorTarget
     texture pass into lit scene, images 1, level 0, clear 0.0000,0.0000,0.0000,0.0000
     draws 1 (indexed 0), instances 1, triangles 1; copies 0, mip builds 1, structure builds 0
-    push constants 1, bytes 24, sizes 24
+    push constants 1, bytes 28, sizes 28
     P14: 1 draws, 1 triangles
-    barriers 4
+    barriers 5
       scene color ColorTarget->ShaderRead stages All->Vertex | Fragment
+      g-buffer ShaderRead->ShaderRead stages Compute->Vertex | Fragment
       lit scene ShaderRead->ColorTarget stages Compute->All discard
       lit scene ColorTarget->CopyDest
       lit scene CopyDest->ColorTarget
-  pass 13 "temporal upscale" Compute, queue Graphics
+  pass 14 "temporal upscale" Compute, queue Graphics
     uses g-buffer:Sampled, g-buffer:DepthRead, scene color:Sampled, upscaled scene#2:Sampled, upscale weights#2:Sampled, linear depth#2:Sampled, camera cut:Sampled, upscaled scene:StorageWrite, upscale weights:StorageWrite
     dispatches 1 (groups 64), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
@@ -164,7 +174,7 @@ passes
       upscale weights#2 ShaderWrite->ShaderRead stages Compute->Compute
       upscaled scene ShaderRead->ShaderWrite stages Vertex | Fragment | Compute->Compute discard
       upscale weights ShaderRead->ShaderWrite stages Compute->Compute discard
-  pass 14 "output" Graphics, queue Graphics
+  pass 15 "output" Graphics, queue Graphics
     uses upscaled scene:Sampled, display:ColorTarget
     pass into display, clear 0.0000,0.0000,0.0000,1.0000, depth 1.0000
     draws 1 (indexed 0), instances 1, triangles 1
@@ -191,5 +201,5 @@ pipelines
   P14: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
   P15: compute
   P16: graphics, cull None, front CounterClockwise, depth off, blend Opaque, bias 0.0000/0.0000, color write, a2c off, target Rgba8x1+depth
-totals: 15 live passes, 7 draws, 223 triangles, 10 dispatches
-  queries: 30 timestamps, 15 resets (a pass has two timestamps and one reset unless listed)
+totals: 16 live passes, 7 draws, 223 triangles, 11 dispatches
+  queries: 32 timestamps, 16 resets (a pass has two timestamps and one reset unless listed)

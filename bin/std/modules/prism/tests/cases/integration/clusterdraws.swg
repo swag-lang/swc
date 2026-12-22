@@ -54,10 +54,10 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let target = expect gpu.createTarget({width: 96, height: 96})
+    let target       = expect gpu.createTarget({width: 96, height: 96})
     defer gpu.destroyTarget(target)
-    let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
-    let clear  = Vector4{0, 0, 0, 1}
+    let camera    = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
+    let clear     = Vector4{0, 0, 0, 1}
     var files     = documentFiles()
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
@@ -79,8 +79,7 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
         renderer.viewState.gpuCulling.cut.cameraGates = false
         if paged
         {
-            discard drawClusters(gpu, ref renderer, ref world, camera, target, 4,
-                                 func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
+            discard drawClusters(gpu, ref renderer, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
         }
 
         expect renderer.render(ref world, camera, target, clear)
@@ -112,10 +111,10 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let target = expect gpu.createTarget({width: 96, height: 96})
+    let target       = expect gpu.createTarget({width: 96, height: 96})
     defer gpu.destroyTarget(target)
-    let clear  = Vector4{0, 0, 0, 1}
-    let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(60)}
+    let clear     = Vector4{0, 0, 0, 1}
+    let camera    = OrbitCamera{target: {0, 0, 0}, distance: 1.5, sceneRadius: 2, pitch: Angle.fromDegrees(60)}
     var files     = documentFiles()
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
@@ -127,9 +126,8 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
                            Matrix4x4.createLookAt({0, 0, 0}, {0.4, -1, 0.2}, {0, 1, 0}).inverted())
 
     var renderer = clusterRenderer(gpu, ref scene, directory.toString(), false, 1)
-    let expected = drawClusters(gpu, ref renderer, ref world, camera, target, 4,
-                               func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0 and
-                                                                  renderer.primitives[0].indexCount != 0)
+    let expected = drawClusters(gpu, ref renderer, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.meshStreamingStats().drawnRegions > 0 and
+                                                                                                                    renderer.primitives[0].indexCount != 0)
     Swag.require(coveredPixels(expected) > 0)
     let hit = expect renderer.pickPixel(ref world, camera, 96, 96, 48, 48)
     Swag.require(hit.isValid(), "the settled cut has no surface at the pick pixel")
@@ -168,10 +166,10 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let target = expect gpu.createTarget({width: 96, height: 96})
+    let target       = expect gpu.createTarget({width: 96, height: 96})
     defer gpu.destroyTarget(target)
-    let clear  = Vector4{0, 0, 0, 1}
-    let camera = OrbitCamera{target: {1, 0, 0}, distance: 0.25, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
+    let clear     = Vector4{0, 0, 0, 1}
+    let camera    = OrbitCamera{target: {1, 0, 0}, distance: 0.25, sceneRadius: 2, pitch: Angle.fromDegrees(75)}
     var files     = documentFiles()
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
@@ -191,14 +189,19 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
         }
 
         var renderer = clusterRenderer(gpu, ref scene, directory.toString(), onGpu, 0, deferMaterialPipelines: true)
-        renderer.settings.meshShaders = false
+        renderer.settings.meshShaders  = false
         renderer.settings.gpuOcclusion = false
         device.waitForShaderCooks()
         device.swapCooked()
-        let expected = drawClusters(gpu, ref renderer, ref world, camera, target, 4,
-                                   func(renderer: *Renderer)->bool => renderer.primitives[0].indexCount != 0 and
-                                                                      (renderer.meshStreamingStats().drawnRegions > 0 or renderer.viewState.gpuCulling.seeded))
-        let covered = coveredPixels(expected)
+        discard drawClusters(gpu, ref renderer, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.primitives[0].indexCount != 0 and
+                                                                                                                 (renderer.meshStreamingStats().drawnRegions > 0 or renderer.viewState.gpuCulling.seeded))
+
+        // The clusters may settle before the materials they draw with are cooked.
+        device.waitForShaderCooks()
+        device.swapCooked()
+        expect renderer.render(ref world, camera, target, clear)
+        let expected = expect gpu.readTarget(target)
+        let covered  = coveredPixels(expected)
         Swag.require(covered > 0)
         if onGpu
         {
@@ -221,7 +224,7 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
             }
         }
 
-        let handle = renderer.pipelines.handle(paged)
+        let handle    = renderer.pipelines.handle(paged)
         let reflected = expect renderer.pipelineFor(primitive, .Depth, true, false, paged: true)
         Swag.require(reflected != paged and renderer.pipelines.canonicalIndex(reflected) == paged)
         scope
@@ -235,7 +238,7 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
             let before = device.stats()
             expect renderer.render(ref world, camera, target, clear)
             let fallback = expect gpu.readTarget(target)
-            let frame = ref renderer.frameSlots[renderer.frameSlot]
+            let frame    = ref renderer.frameSlots[renderer.frameSlot]
             var classic: [2] u32
             for key in frame.keys
             {
@@ -912,8 +915,7 @@ func coveredPixels(image: Pixel.Image)->u32
 
     var renderer = clusterRenderer(gpu, ref scene, directory.toString(), true, 1)
     renderer.settings.gpuOcclusion = false
-    let image = drawClusters(gpu, ref renderer, ref world, camera, target, 4,
-                             func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.seeded and renderer.primitives[0].indexCount != 0)
+    let image   = drawClusters(gpu, ref renderer, ref world, camera, target, 4, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.seeded and renderer.primitives[0].indexCount != 0)
     let covered = coveredPixels(image)
     Swag.require(covered > 0 and cameraDrawsOf(ref renderer, 0) == 0, "the camera must draw from its seed list")
 

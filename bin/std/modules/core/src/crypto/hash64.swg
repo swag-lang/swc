@@ -49,12 +49,6 @@ private struct NativeStringView
 
 #assert(#sizeof(NativeStringView) == #sizeof(string))
 
-private struct OwnedStringView
-{
-    buffer: maybe [*] u8
-    length: u64
-}
-
 // Hash dynamic identity fields and strings by their values instead of their storage addresses.
 #[ConstExpr, Safety(.All, false)]
 internal func hashDynamicStorage(type: typeinfo, data: [*] const u8)->u64
@@ -65,28 +59,11 @@ internal func hashDynamicStorage(type: typeinfo, data: [*] const u8)->u64
         return hashDynamicStorage(info.rawType, data)
     }
 
-    if Reflection.isString(type)
+    if Reflection.isString(type) or type == Core.String
     {
         var value: NativeStringView = {buffer: null, count: 0}
         Memory.copy(cast([*] void, ref value), cast([*] const void, data), #sizeof(value))
-        if not value.count
-        {
-            return murmur3(data, 0, 0)
-        }
-
-        return murmur3(unwrap value.buffer, value.count, 0)
-    }
-
-    if type == Core.String
-    {
-        var value: OwnedStringView = {buffer: null, length: 0}
-        Memory.copy(cast([*] void, ref value), cast([*] const void, data), #sizeof(value))
-        if not value.length
-        {
-            return murmur3(data, 0, 0)
-        }
-
-        return murmur3(unwrap value.buffer, value.length, 0)
+        return murmur3(value.count ? unwrap value.buffer : data, value.count, 0)
     }
 
     if not Reflection.hasDynamicStorage(type) and not containsContentString(type)

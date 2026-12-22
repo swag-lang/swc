@@ -318,7 +318,7 @@ impl Explorer
         not .treeMode and
         .listingMatchesRequest and
         not .listing.path.isEmpty() and
-        not .listing.isContainer() and
+        not .listing.isArchive and
         not .listing.isFileStore
 
     mtd wantsSearchBelow()->bool => .search.below and .canSearchBelow() and .filter.text().count != 0

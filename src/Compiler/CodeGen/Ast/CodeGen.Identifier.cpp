@@ -209,12 +209,7 @@ namespace
         if (!receiverType.isPointerOrReference())
             return false;
 
-        MicroReg baseAddressReg = receiverPayload.reg;
-        if (receiverPayload.isAddress())
-        {
-            baseAddressReg = codeGen.nextVirtualIntRegister();
-            codeGen.builder().emitLoadRegMem(baseAddressReg, receiverPayload.reg, 0, MicroOpBits::B64);
-        }
+        const MicroReg baseAddressReg = codeGen.valueReg(receiverPayload);
 
         outPayload.typeRef = resolvedField.typeRef();
         outPayload.reg     = codeGen.nextVirtualIntRegister();
@@ -399,6 +394,29 @@ namespace
         }
     }
 
+    // Gives a variable its own register, copied from the value or the address of its initializer.
+    void bindVariableToPayload(CodeGen& codeGen, const SymbolVariable& symVar, const CodeGenNodePayload& initPayload)
+    {
+        CodeGenNodePayload symbolPayload;
+        symbolPayload.typeRef     = symVar.typeRef();
+        symbolPayload.storageKind = initPayload.storageKind;
+
+        MicroBuilder& builder = codeGen.builder();
+        if (initPayload.isAddress())
+        {
+            symbolPayload.reg = codeGen.nextVirtualIntRegister();
+            builder.emitLoadRegReg(symbolPayload.reg, initPayload.reg, MicroOpBits::B64);
+        }
+        else
+        {
+            const MicroOpBits copyBits = identifierPayloadCopyBits(codeGen, symVar.typeRef());
+            symbolPayload.reg          = codeGen.nextVirtualRegisterForType(symVar.typeRef());
+            builder.emitLoadRegReg(symbolPayload.reg, initPayload.reg, copyBits);
+        }
+
+        codeGen.setVariablePayload(symVar, symbolPayload);
+    }
+
     void materializeSingleVarFromPayload(CodeGen& codeGen, const SymbolVariable& symVar, const CodeGenNodePayload& initPayload)
     {
         if (symVar.hasGlobalStorage())
@@ -419,24 +437,7 @@ namespace
             return;
         }
 
-        CodeGenNodePayload symbolPayload;
-        symbolPayload.typeRef     = symVar.typeRef();
-        symbolPayload.storageKind = initPayload.storageKind;
-
-        MicroBuilder& builder = codeGen.builder();
-        if (initPayload.isAddress())
-        {
-            symbolPayload.reg = codeGen.nextVirtualIntRegister();
-            builder.emitLoadRegReg(symbolPayload.reg, initPayload.reg, MicroOpBits::B64);
-        }
-        else
-        {
-            const MicroOpBits copyBits = identifierPayloadCopyBits(codeGen, symVar.typeRef());
-            symbolPayload.reg          = codeGen.nextVirtualRegisterForType(symVar.typeRef());
-            builder.emitLoadRegReg(symbolPayload.reg, initPayload.reg, copyBits);
-        }
-
-        codeGen.setVariablePayload(symVar, symbolPayload);
+        bindVariableToPayload(codeGen, symVar, initPayload);
     }
 
     // Caller return slots and stack locals receive a copy; register bindings
@@ -539,12 +540,7 @@ namespace
     MicroReg moveReferencePointeeReg(CodeGen& codeGen, AstNodeRef referenceRef)
     {
         const CodeGenNodePayload& payload = codeGen.payload(referenceRef);
-        if (!payload.isAddress())
-            return payload.reg;
-
-        const MicroReg pointeeReg = codeGen.nextVirtualIntRegister();
-        codeGen.builder().emitLoadRegMem(pointeeReg, payload.reg, 0, MicroOpBits::B64);
-        return pointeeReg;
+        return codeGen.valueReg(payload);
     }
 
     Result emitVarInitPostCopy(CodeGen& codeGen, const SymbolVariable& symVar, AstNodeRef initRef, const CodeGenNodePayload& initPayload, const CodeGenNodePayload& symbolPayload)
@@ -708,25 +704,7 @@ namespace
             return Result::Continue;
         }
 
-        const CodeGenNodePayload& initPayload = codeGen.payload(initRef);
-
-        CodeGenNodePayload symbolPayload;
-        symbolPayload.typeRef     = symVar.typeRef();
-        symbolPayload.storageKind = initPayload.storageKind;
-
-        if (initPayload.isAddress())
-        {
-            symbolPayload.reg = codeGen.nextVirtualIntRegister();
-            builder.emitLoadRegReg(symbolPayload.reg, initPayload.reg, MicroOpBits::B64);
-        }
-        else
-        {
-            const MicroOpBits copyBits = identifierPayloadCopyBits(codeGen, symVar.typeRef());
-            symbolPayload.reg          = codeGen.nextVirtualRegisterForType(symVar.typeRef());
-            builder.emitLoadRegReg(symbolPayload.reg, initPayload.reg, copyBits);
-        }
-
-        codeGen.setVariablePayload(symVar, symbolPayload);
+        bindVariableToPayload(codeGen, symVar, codeGen.payload(initRef));
         return Result::Continue;
     }
 

@@ -52,7 +52,6 @@ private:
     void   finishImage(LinkImage& image, LinkWin32ApplicationConfig&& win32Config) const;
     void   collectDebugInfo(LinkJob& outJob) const;
     bool   canPrepareLinkInParallel() const;
-    bool   shouldCollectDebugInfo() const;
 };
 
 SWC_END_NAMESPACE();

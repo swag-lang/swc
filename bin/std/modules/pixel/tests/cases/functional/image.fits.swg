@@ -97,7 +97,7 @@ func fitsBytes(cards: [..] const string, samples: [..] const u8)->Array!{u8}
                                  0x7F, 0xC0, 0, 0, 0x7F, 0x80, 0, 0]
     let bytes = fitsBytes(Cards, Samples)
     let raw   = expect Image.decode("physical.fits", bytes.toSlice())
-    let view  = expect Image.decode("display.fits", bytes.toSlice(), {useFitsDisplayRange: true})
+    let view  = expect Image.decode("display.fits", bytes.toSlice(), {useDisplayRange: true})
     let words = cast([*] const u32, raw.pixels.storage())
     Swag.require(words[0] == 0xFF7F_FFFF and
                  words[2] == 0x7F7F_FFFF and
@@ -107,11 +107,11 @@ func fitsBytes(cards: [..] const string, samples: [..] const u8)->Array!{u8}
     let pixels = cast([*] const f32, view.pixels.storage())
     Swag.require(pixels[0] == 0 and pixels[1] == 0.5 and pixels[2] == 1 and pixels[3] == 0 and pixels[4] == 0)
     var low, high: f32
-    Swag.require(not Fits.readDisplayRange(raw.metadata.toSlice(), ref low, ref high))
-    Swag.require(Fits.readDisplayRange(view.metadata.toSlice(), ref low, ref high))
+    Swag.require(not readDisplayRange(raw.metadata.toSlice(), ref low, ref high))
+    Swag.require(readDisplayRange(view.metadata.toSlice(), ref low, ref high))
     Swag.require(low == -Swag.F32.Max and high == Swag.F32.Max)
 
-    let untagged = expect Image.decode("display.fits", bytes.toSlice(), {useFitsDisplayRange: true, decodeMetadata: false})
+    let untagged = expect Image.decode("display.fits", bytes.toSlice(), {useDisplayRange: true, decodeMetadata: false})
     Swag.require(untagged.metadata.isEmpty() and Slice.equals(untagged.pixels.toSlice(), view.pixels.toSlice()))
 }
 

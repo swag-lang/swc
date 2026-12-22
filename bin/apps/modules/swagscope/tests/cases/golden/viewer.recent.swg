@@ -6,10 +6,10 @@ using Core, Gui, Pixel
 #test
 {
     var host: Testing.HeadlessHost
-    let image  = scopeTestFixturePath("webp/synthetic-review.webp")
+    let image  = expect Path.absolute(scopeTestFixturePath("webp/synthetic-review.webp"))
     let window = openFramedViewerWindow(ref host, image, false)
     let key    = window.recentViewerKey()
-    window.rememberViewerRecent(scopeTestFixturePath("png/title.png"), key)
+    window.rememberViewerRecent(expect Path.absolute(scopeTestFixturePath("png/title.png")), key)
     window.rememberViewerRecent(image, key)
     for ref entry in window.viewerRecent
     {

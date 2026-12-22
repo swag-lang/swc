@@ -1,7 +1,6 @@
 #pragma once
 #include "Backend/ABI/CallConv.h"
 #include "Backend/Encoder/EncoderDebugInfo.h"
-#include "Backend/Encoder/EncoderTypes.h"
 #include "Backend/Micro/MicroReg.h"
 #include "Backend/Micro/MicroTypes.h"
 #include "Backend/RuntimeBackendConfig.h"
@@ -234,8 +233,6 @@ public:
     }
 
 protected:
-    static void addSymbolRelocation(uint32_t, uint32_t, uint16_t);
-
     virtual void onInstructionEncoded(const MicroInstr& inst, const MicroInstrOperand* ops, uint32_t codeStartOffset, uint32_t codeEndOffset)
     {
         SWC_UNUSED(inst);
@@ -246,9 +243,6 @@ protected:
 
     TaskContext*                         ctx_ = nullptr;
     PagedStore                           store_{PagedStore::K_DEFAULT_PAGE_SIZE, PagedStore::ReverseLookup::Disabled};
-    uint32_t                             textSectionOffset_ = 0;
-    uint32_t                             symCsIndex_        = 0;
-    EncoderFunction*                     cpuFct_            = nullptr;
     Runtime::BuildCfgBackend             backendBuildCfg_{};
     std::vector<EncoderDebugSourceRange> debugSourceRanges_;
 };

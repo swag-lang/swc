@@ -655,6 +655,12 @@ SymbolFunction::~SymbolFunction()
     heapDelete(caches);
 }
 
+TokenId SymbolFunction::intrinsicId() const
+{
+    const auto* fnDecl = decl() ? decl()->safeCast<AstFunctionDecl>() : nullptr;
+    return fnDecl ? fnDecl->intrinsicId : TokenId::Invalid;
+}
+
 SymbolFunction::BorrowEffects& SymbolFunction::ensureBorrowEffects() noexcept
 {
     return SymbolGenericData::ensure(borrowEffects_);
@@ -687,42 +693,6 @@ void SymbolFunction::setRtAttributeFlags(const RtAttributeFlags attr)
     }
 
     rtAttributeBitIndex_ = bitIndex;
-}
-
-Utf8 SymbolFunction::computeName(const TaskContext& ctx) const
-{
-    Utf8 out;
-    out += hasExtraFlag(SymbolFunctionFlagsE::Method) ? "mtd" : "func";
-    out += hasExtraFlag(SymbolFunctionFlagsE::Closure) ? "||" : "";
-    out += "(";
-
-    for (size_t i = 0; i < parameters_.size(); ++i)
-    {
-        if (i != 0)
-            out += ", ";
-
-        if (parameters_[i]->idRef().isValid())
-        {
-            out += parameters_[i]->name(ctx);
-            out += ": ";
-        }
-
-        const TypeInfo& paramType = ctx.typeMgr().get(parameters_[i]->typeRef());
-        out += paramType.toName(ctx);
-    }
-
-    out += ")";
-
-    if (returnType_ != ctx.typeMgr().typeVoid())
-    {
-        out += "->";
-        const TypeInfo& returnType = ctx.typeMgr().get(returnType_);
-        out += returnType.toName(ctx);
-    }
-
-    out += hasExtraFlag(SymbolFunctionFlagsE::Fallible) ? " fail" : "";
-
-    return out;
 }
 
 Utf8 SymbolFunction::computePublicApiBaseSymbolName(const TaskContext& ctx) const

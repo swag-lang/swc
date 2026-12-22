@@ -14,7 +14,7 @@ private const CfbMiniSectorSize = 64_u64
 private const CfbEndOfChain     = 0xFFFF_FFFE_u32
 private const CfbNoStream       = 0xFFFF_FFFF_u32
 private const CfbFatSector      = 0xFFFF_FFFD_u32
-private const CfbMsiClass       = "000C1084-0000-0000-C000-000000000046"
+const CfbMsiClass       = "000C1084-0000-0000-C000-000000000046"
 private const CfbMsiTablePrefix = "\u4840"
 private const CfbMsiAlphabet    = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._"
 
@@ -22,7 +22,7 @@ func isCompoundFile(image: *BinaryImage)->bool => image.matches(0, CfbMagic)
 
 // MSI packs pairs of characters from its 64-character alphabet starting at U+3800,
 // single characters at U+4800, and prefixes table names with U+4840.
-private func msiDirectoryAlias(name: string)->{name: String, table: bool}
+func msiDirectoryAlias(name: string)->{name: String, table: bool}
 {
     var result: #returntype
     result.table = Utf8.startsWith(name, CfbMsiTablePrefix)
@@ -104,15 +104,30 @@ impl CfbDirectory
             fail Errors.InvalidFormatError{texts().cfb_InvalidAllocation}
         }
 
-        if fatCount > CfbInlineFatLimit or .image.u32At(72)
+        // The header lists the first allocation sectors. A larger file lists the others in a chain
+        // of sectors, each ending with the number of the next one.
+        var seen:  HashSet!{u32}
+        var table  = 76_u64
+        var slots  = cast(u64, CfbInlineFatLimit)
+        var next   = .image.u32At(68)
+        var slot   = 0_u64
+        for cast(u64, fatCount)
         {
-            fail Errors.UnsupportedFormatError{texts().cfb_ExtendedFat}
-        }
+            if slot == slots
+            {
+                table = try .sectorOffset(next)
+                if seen.contains(next)
+                {
+                    fail Errors.InvalidFormatError{texts().cfb_InvalidAllocation}
+                }
 
-        var seen: HashSet!{u32}
-        for index in cast(u64, fatCount)
-        {
-            let sector = .image.u32At(76 + index * 4)
+                seen.add(next)
+                slots = .sectorSize / 4 - 1
+                next  = .image.u32At(table + slots * 4)
+                slot  = 0
+            }
+
+            let sector = .image.u32At(table + slot * 4)
             discard try .sectorOffset(sector)
             if seen.contains(sector)
             {
@@ -121,6 +136,7 @@ impl CfbDirectory
 
             seen.add(sector)
             .fat.add(sector)
+            slot += 1
         }
 
         for sector in .fat
@@ -285,11 +301,19 @@ impl CfbDirectory
     // inspection never holds more than the amount it asked for.
     mtd readStream(id: u32, limit: u64)->Array!{u8} fail
     {
-        let size = try .streamSize(id)
-        if size > limit
+        if try .streamSize(id) > limit
         {
             fail Errors.OverflowError{}
         }
+
+        return try .readStreamHead(id, limit)
+    }
+
+    // Reads at most the first `limit` bytes of a regular or mini stream.
+    mtd readStreamHead(id: u32, limit: u64)->Array!{u8} fail
+    {
+        let length = try .streamSize(id)
+        let size   = Math.min(length, limit)
 
         var result: #returntype
         if not size
@@ -301,7 +325,7 @@ impl CfbDirectory
         var sector = .image.u32At(entry + 116)
         var steps  = 0_u64
         result.reserve(size)
-        if size < CfbMiniCutoff
+        if length < CfbMiniCutoff
         {
             try .prepareMini()
             while result.count < size
@@ -471,6 +495,31 @@ impl CfbDirectory
         report.rows[0].value = Format.toString("%", .visited.count - 1)
         return report
     }
+}
+
+// Opens the directory of a compound file for a reader that needs its streams and no report.
+func openCompoundFile(image: *BinaryImage)->CfbDirectory fail
+{
+    image.bigEndian = false
+    let sectorShift = image.u16At(30)
+    let version     = image.u16At(26)
+    if not isCompoundFile(image) or
+       not image.has(0, CfbHeaderSize) or
+       image.u32At(56) != CfbMiniCutoff or
+       not ((version == 3 and sectorShift == 9) or (version == 4 and sectorShift == 12))
+    {
+        fail Errors.UnsupportedFormatError{texts().cfb_UnsupportedHeader}
+    }
+
+    let sectorSize = 1_u64 << sectorShift
+    if image.fileSize < sectorSize
+    {
+        fail Errors.InvalidFormatError{texts().cfb_InvalidAllocation}
+    }
+
+    var result: #returntype = {image, sectorSize, physicalSectors: image.fileSize / sectorSize - 1, version}
+    try result.load(image.u32At(44), image.u32At(40), image.u32At(48))
+    return #move result
 }
 
 // The directory is a catalog of authored sizes and record locations; it does not open streams.

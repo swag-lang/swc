@@ -608,7 +608,6 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
     var session:         ViewerSession = {}
     with var pluginHost: ViewerPluginHost
     {
-        .sourceContent   = null
         .thumbnail       = false
         .embedded        = false
         .session         = ref session

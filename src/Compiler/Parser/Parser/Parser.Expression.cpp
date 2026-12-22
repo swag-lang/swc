@@ -503,18 +503,22 @@ AstNodeRef Parser::parseGenericArgumentSuffix(AstNodeRef nodeRef)
 AstNodeRef Parser::parseDynamicTypeTarget()
 {
     const TokenRef startRef = ref();
-    AstNodeRef     typeRef  = parsePostFixExpression();
-    if (is(TokenId::SymQuestion) && !tok().flags.has(TokenFlagsE::BlankBefore))
-    {
-        const TokenRef questionRef     = consume();
-        auto [qualifiedRef, qualified] = ast_->makeNode<AstNodeId::QualifiedType>(questionRef);
-        qualified->nodeTypeRef         = typeRef;
-        qualified->addFlag(AstQualifiedTypeFlagsE::Nullable);
-        typeRef = qualifiedRef;
-        reportNullableSuffix(startRef, questionRef);
-    }
+    return parseNullableSuffix(startRef, parsePostFixExpression());
+}
 
-    return typeRef;
+// Wraps 'typeRef' in a nullable type when the old '?' suffix follows it, and reports the suffix.
+// It is deliberately adjacent, so ordinary ternaries retain their spaced spelling.
+AstNodeRef Parser::parseNullableSuffix(const TokenRef startRef, const AstNodeRef typeRef)
+{
+    if (!is(TokenId::SymQuestion) || tok().flags.has(TokenFlagsE::BlankBefore))
+        return typeRef;
+
+    const TokenRef questionRef     = consume();
+    auto [qualifiedRef, qualified] = ast_->makeNode<AstNodeId::QualifiedType>(questionRef);
+    qualified->nodeTypeRef         = typeRef;
+    qualified->addFlag(AstQualifiedTypeFlagsE::Nullable);
+    reportNullableSuffix(startRef, questionRef);
+    return qualifiedRef;
 }
 
 AstNodeRef Parser::parseIdentifier()
@@ -917,21 +921,7 @@ AstNodeRef Parser::parsePrimaryExpression()
         case TokenId::Identifier:
         {
             const TokenRef startRef = ref();
-            AstNodeRef     nodeRef  = parseIdentifierWithGenericArguments();
-
-            // The old '?' suffix on a type value still parses so that it can be reported. It is
-            // deliberately adjacent, so ordinary ternaries retain their spaced spelling.
-            if (is(TokenId::SymQuestion) && !tok().flags.has(TokenFlagsE::BlankBefore))
-            {
-                const TokenRef questionRef      = consume();
-                auto [nullableRef, nullablePtr] = ast_->makeNode<AstNodeId::QualifiedType>(questionRef);
-                nullablePtr->nodeTypeRef        = nodeRef;
-                nullablePtr->addFlag(AstQualifiedTypeFlagsE::Nullable);
-                nodeRef = nullableRef;
-                reportNullableSuffix(startRef, questionRef);
-            }
-
-            return nodeRef;
+            return parseNullableSuffix(startRef, parseIdentifierWithGenericArguments());
         }
         case TokenId::KwdMe:
         case TokenId::CompilerUniq0:

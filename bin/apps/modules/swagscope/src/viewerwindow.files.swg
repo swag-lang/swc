@@ -56,7 +56,7 @@ impl ViewerWindow
 
     mtd isArchivePreview()->bool => not .isExploring() and
                                     .explorer and
-                                    .explorer.listing.isContainer() and
+                                    .explorer.listing.isArchive and
                                     not .committedMember.isEmpty()
 
     // Writes the details a viewer reports on the faint line of readings, with the size of the
@@ -416,7 +416,7 @@ impl ViewerWindow
     internal mtd createFileActionsMenu(fileName: string = "")->*MenuCtrl
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
-        .addFileActions(menu)
+        .addFileActions(menu, fileName)
         if fileName.count
         {
             setPathMenuArguments(menu, fileName)
@@ -425,7 +425,8 @@ impl ViewerWindow
         return menu
     }
 
-    internal mtd addFileActions(menu: *MenuCtrl, archiveMember = false)
+    // `fileName` decides whether the file has contents to explore.
+    internal mtd addFileActions(menu: *MenuCtrl, fileName: string, archiveMember = false)
     {
         bindPathMenu(menu)
         let texts = appStrings()
@@ -437,6 +438,11 @@ impl ViewerWindow
         else
         {
             .addOpenItemAction(menu)
+        }
+
+        if Viewers.Archive.contentsKind(fileName) != .None
+        {
+            .addPathAction(menu, texts.cmd_ExploreContents, ViewerCommands.ExploreContents)
         }
 
         .addPathAction(menu, texts.ui_MenuOpenDefault, ViewerCommands.OpenDefault)
@@ -460,13 +466,13 @@ impl ViewerWindow
         .addPathAction(menu, texts.ui_MenuCopyName, ViewerCommands.CopyName)
     }
 
-    internal mtd createArchiveEntryActionsMenu(readable, extract, canOpen: bool, openName: string, archive = true)->*MenuCtrl
+    internal mtd createArchiveEntryActionsMenu(readable, extract, canOpen: bool, openName, fileName: string)->*MenuCtrl
     {
         let menu  = MenuCtrl.createPopup(me, owner: me)
         let texts = appStrings()
         if readable
         {
-            .addFileActions(menu, archiveMember: true)
+            .addFileActions(menu, fileName, archiveMember: true)
         }
         else
         {
@@ -477,7 +483,7 @@ impl ViewerWindow
                 .addOpenItemAction(menu)
             }
 
-            .addPathAction(menu, archive ? texts.explore_RevealArchive : texts.ui_MenuLocate, ViewerCommands.RevealArchive)
+            .addPathAction(menu, texts.explore_RevealArchive, ViewerCommands.RevealArchive)
             menu.addSeparator()
             .addPathAction(menu, texts.ui_MenuCopyPath, ViewerCommands.CopyPath)
             .addPathAction(menu, texts.ui_MenuCopyName, ViewerCommands.CopyName)
@@ -594,6 +600,9 @@ impl ViewerWindow
         {
         case TabCommands.OpenItem:
             .workspace?.openDocument(fileName, newTab: true)
+
+        case ViewerCommands.ExploreContents:
+            .openExplorer(fileName)
 
         case ViewerCommands.Locate, ViewerCommands.RevealArchive:
             if not Env.showInFileExplorer(fileName)
@@ -914,6 +923,7 @@ internal func pathActionGlyph(id: WndId)->ThemeIcons
     switch id
     {
     case TabCommands.OpenItem:                                        return .Duplicate
+    case ViewerCommands.ExploreContents:                              return .ExploreFolder
     case ViewerCommands.Locate, ViewerCommands.ShowInItsFolder:       return .ParentFolder
     case ViewerCommands.OpenDefault, ViewerCommands.OpenSystemFolder: return .OpenExternal
     case ViewerCommands.OpenWith:                                     return .Options
@@ -926,7 +936,7 @@ internal func pathActionGlyph(id: WndId)->ThemeIcons
 
 internal func isPathMenuAction(id: WndId)->bool
 {
-    return Slice.contains([TabCommands.OpenItem, ViewerCommands.OpenPlace, ViewerCommands.PinFolder, ViewerCommands.ShowInItsFolder, ViewerCommands.Locate, ViewerCommands.OpenDefault,
+    return Slice.contains([TabCommands.OpenItem, ViewerCommands.ExploreContents, ViewerCommands.OpenPlace, ViewerCommands.PinFolder, ViewerCommands.ShowInItsFolder, ViewerCommands.Locate, ViewerCommands.OpenDefault,
                            ViewerCommands.OpenWith, ViewerCommands.CopyPath, ViewerCommands.CopyName,
                            ViewerCommands.CopyLocation, ViewerCommands.OpenSystemFolder,
                            ViewerCommands.RevealArchive],

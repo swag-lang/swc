@@ -4,6 +4,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroRelocation.h"
@@ -194,10 +195,7 @@ namespace
         MicroInstrOperand test[3]  = {{}, original[1], original[2]};
         test[0].reg                = reg;
         storage.insertDerivedBefore(operands, before, MicroInstrOpcode::CmpRegImm, test);
-        MicroInstrOperand branch[3] = {};
-        branch[0].cpuCond           = condition;
-        branch[1].opBits            = MicroOpBits::B32;
-        branch[2].valueU64          = label;
+        const auto branch = MicroOperands::jump(condition, MicroOpBits::B32, label);
         storage.insertDerivedBefore(operands, before, MicroInstrOpcode::JumpCond, branch);
     }
 
@@ -214,24 +212,15 @@ namespace
         const MicroReg      value    = storage.ptr(nested.result)->ops(operands)[0].reg;
 
         insertNestedGuard(context, before, nested.compare, inner, nested.baseCondition, exitId);
-        MicroInstrOperand label[1] = {};
-        label[0].valueU64          = topId;
+        auto label = MicroOperands::value(topId);
         storage.insertDerivedBefore(operands, before, MicroInstrOpcode::Label, label);
 
-        MicroInstrOperand address[4] = {};
-        address[0].reg               = nextArgument;
-        address[1].reg               = inner;
-        address[2].opBits            = MicroOpBits::B64;
-        address[3].valueU64          = static_cast<uint64_t>(nested.first.adjustment);
+        auto address = MicroOperands::regMem(nextArgument, inner, MicroOpBits::B64, static_cast<uint64_t>(nested.first.adjustment));
         storage.insertDerivedBefore(operands, before, MicroInstrOpcode::LoadAddrRegMem, address);
         storage.ptr(before)->ops(operands)[1].reg = nextArgument;
 
-        const MicroInstrRef after  = storage.findNextInstructionRef(nested.result);
-        MicroInstrOperand   add[4] = {};
-        add[0].reg                 = accumulator;
-        add[1].reg                 = value;
-        add[2].opBits              = MicroOpBits::B64;
-        add[3].microOp             = MicroOp::Add;
+        const MicroInstrRef after = storage.findNextInstructionRef(nested.result);
+        auto                add   = MicroOperands::regRegOp(accumulator, value, MicroOpBits::B64, MicroOp::Add);
         storage.insertDerivedBefore(operands, after, MicroInstrOpcode::OpBinaryRegReg, add);
         address[0].reg      = inner;
         address[3].valueU64 = static_cast<uint64_t>(nested.second.adjustment);
@@ -532,13 +521,9 @@ Result MicroAccumulateRecursionPass::run(MicroPassContext& context)
 
     const uint64_t loopId = context.builder->createLabel().get();
     {
-        MicroInstrOperand init[3] = {};
-        init[0].reg               = accumulator;
-        init[1].opBits            = accumulateBits;
-        init[2].setImmediateValue(ApInt(identity, getNumBits(accumulateBits)));
+        const auto init = MicroOperands::regImm(accumulator, accumulateBits, ApInt(identity, getNumBits(accumulateBits)));
         storage.insertDerivedBefore(operands, bodyRef, MicroInstrOpcode::LoadRegImm, init);
-        MicroInstrOperand label[1] = {};
-        label[0].valueU64          = loopId;
+        const auto label = MicroOperands::value(loopId);
         storage.insertDerivedBefore(operands, bodyRef, MicroInstrOpcode::Label, label);
     }
 
@@ -561,16 +546,9 @@ Result MicroAccumulateRecursionPass::run(MicroPassContext& context)
             def[2].opBits = accumulateBits;
             storage.insertDerivedBefore(operands, p.defRef, MicroInstrOpcode::LoadRegReg, def);
         }
-        MicroInstrOperand combine[4] = {};
-        combine[0].reg               = value;
-        combine[1].reg               = accumulator;
-        combine[2].opBits            = accumulateBits;
-        combine[3].microOp           = accumulateOp;
+        const auto combine = MicroOperands::regRegOp(value, accumulator, accumulateBits, accumulateOp);
         storage.insertDerivedBefore(operands, p.defRef, MicroInstrOpcode::OpBinaryRegReg, combine);
-        MicroInstrOperand copy[3] = {};
-        copy[0].reg               = ret;
-        copy[1].reg               = value;
-        copy[2].opBits            = accumulateBits;
+        const auto copy = MicroOperands::regReg(ret, value, accumulateBits);
         storage.insertDerivedBefore(operands, p.defRef, MicroInstrOpcode::LoadRegReg, copy);
         storage.erase(p.defRef);
     }
@@ -579,16 +557,9 @@ Result MicroAccumulateRecursionPass::run(MicroPassContext& context)
     auto& relocs = context.builder->codeRelocations();
     for (const RecursiveReturn& r : recursive)
     {
-        MicroInstrOperand combine[4] = {};
-        combine[0].reg               = accumulator;
-        combine[1].reg               = r.accumulated;
-        combine[2].opBits            = accumulateBits;
-        combine[3].microOp           = accumulateOp;
+        const auto combine = MicroOperands::regRegOp(accumulator, r.accumulated, accumulateBits, accumulateOp);
         storage.insertDerivedBefore(operands, r.opRef, MicroInstrOpcode::OpBinaryRegReg, combine);
-        MicroInstrOperand jump[3] = {};
-        jump[0].cpuCond           = MicroCond::Unconditional;
-        jump[1].opBits            = MicroOpBits::B32;
-        jump[2].valueU64          = loopId;
+        const auto jump = MicroOperands::jump(MicroCond::Unconditional, MicroOpBits::B32, loopId);
         storage.insertDerivedBefore(operands, r.opRef, MicroInstrOpcode::JumpCond, jump);
 
         std::erase_if(relocs, [&](const MicroRelocation& reloc) { return reloc.instructionRef == r.callRef; });

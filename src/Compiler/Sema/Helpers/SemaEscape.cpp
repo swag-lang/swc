@@ -12,6 +12,7 @@
 #include "Compiler/Sema/Helpers/SemaSpecOp.h"
 #include "Compiler/Sema/Symbol/Symbol.Impl.h"
 #include "Compiler/Sema/Symbol/Symbol.Interface.h"
+#include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Compiler/Sema/Type/TypeGen.h"
 #include "Compiler/Sema/Type/TypeManager.h"
 #include "Main/CompilerInstance.h"
@@ -2583,11 +2584,10 @@ namespace
                     if (!indirect && info.borrowedGlobalPointer)
                     {
                         SemaEscapeSummaryEdge edge;
-                        edge.caller                              = sema.currentFunction();
-                        edge.callee                              = summaryFn;
-                        edge.calleeParamIndex                    = static_cast<uint32_t>(summaryParam);
-                        edge.callerGlobalPointer                 = info.borrowedGlobalPointer;
-                        edge.callerGlobalWasWrittenBeforeRelease = edge.caller->hasWrittenGlobal(*info.borrowedGlobalPointer);
+                        edge.caller              = sema.currentFunction();
+                        edge.callee              = summaryFn;
+                        edge.calleeParamIndex    = static_cast<uint32_t>(summaryParam);
+                        edge.callerGlobalPointer = info.borrowedGlobalPointer;
                         outCapture.edges.push_back(edge);
                     }
                     continue;
@@ -6858,7 +6858,7 @@ namespace SemaEscape
                 return !(source->summary.borrows & bit) || !(source->summary.storage & bit) || (source->summary.payload & bit);
             });
             if (!ineligible)
-                forwardings.push_back({edge.caller, edge.callee, edge.callerParamIndex, edge.calleeParamIndex, edge.callerIndirect, edge.calleeIndirect, edge.callerGlobalPointer, edge.callerGlobalWasWrittenBeforeRelease});
+                forwardings.emplace_back(edge);
         });
 
         applyFreesForwardings(forwardings);

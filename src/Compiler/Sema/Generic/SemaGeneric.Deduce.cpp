@@ -133,12 +133,7 @@ namespace
         if (paramRef.isInvalid())
             return;
 
-        const AstNode* paramNode = &sema.node(paramRef);
-        while (paramNode->is(AstNodeId::AttributeList))
-        {
-            paramRef  = paramNode->cast<AstAttributeList>().nodeBodyRef;
-            paramNode = &sema.node(paramRef);
-        }
+        const AstNode* paramNode = &sema.node(SemaHelpers::skipAttributeLists(sema.ast(), paramRef));
 
         if (paramNode->is(AstNodeId::VarDeclList))
         {

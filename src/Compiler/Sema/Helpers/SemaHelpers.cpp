@@ -65,6 +65,13 @@ const Ast* SemaHelpers::owningAst(Sema& sema, const AstNode& node)
     return sourceFile ? &sourceFile->ast() : nullptr;
 }
 
+AstNodeRef SemaHelpers::skipAttributeLists(const Ast& ast, AstNodeRef nodeRef)
+{
+    while (const auto* attributes = ast.node(nodeRef).safeCast<AstAttributeList>())
+        nodeRef = attributes->nodeBodyRef;
+    return nodeRef;
+}
+
 bool SemaHelpers::isVariadicTypeNode(Sema& sema, AstNodeRef typeNodeRef)
 {
     if (typeNodeRef.isInvalid())

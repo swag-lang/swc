@@ -372,21 +372,27 @@ namespace PostRaPeephole
         return false;
     }
 
+    namespace
+    {
+        // The operands of an unclaimed store to the private frame, null for any other one.
+        const MicroInstrOperand* privateFrameStoreOperands(const Context& ctx, const MicroInstrRef storeRef, const MicroInstr& storeInst)
+        {
+            if (ctx.isClaimed(storeRef))
+                return nullptr;
+            const MicroInstrOperand* storeOps = storeInst.ops(*ctx.operands);
+            return storeOps && ctx.isPrivateFrameBase(storeOps[0].reg) ? storeOps : nullptr;
+        }
+    }
+
     bool tryEraseRedundantStoreReload(Context& ctx, const MicroInstrRef storeRef, const MicroInstr& storeInst)
     {
         // The stored physical register still contains the same value when it
         // has not been redefined. Conditional jumps are safe here: the reload
         // only belongs to their fallthrough path, while labels stop the scan.
-        if (ctx.isClaimed(storeRef))
-            return false;
-        const MicroInstrOperand* storeOps = storeInst.ops(*ctx.operands);
+        const MicroInstrOperand* storeOps = privateFrameStoreOperands(ctx, storeRef, storeInst);
         if (!storeOps)
             return false;
-
-        const MicroReg baseReg   = storeOps[0].reg;
         const MicroReg sourceReg = storeOps[1].reg;
-        if (!ctx.isPrivateFrameBase(baseReg))
-            return false;
 
         auto scanIt = MicroStorage::Iterator{ctx.storage, storeRef};
         ++scanIt;
@@ -483,16 +489,10 @@ namespace PostRaPeephole
         // equal-width reload. Unlike the dead-reload rule above, intervening
         // memory reads are harmless; writes can alias the frame slot and stop
         // the scan conservatively.
-        if (ctx.isClaimed(storeRef))
-            return false;
-        const MicroInstrOperand* storeOps = storeInst.ops(*ctx.operands);
+        const MicroInstrOperand* storeOps = privateFrameStoreOperands(ctx, storeRef, storeInst);
         if (!storeOps)
             return false;
-
-        const MicroReg baseReg   = storeOps[0].reg;
         const MicroReg sourceReg = storeOps[1].reg;
-        if (!ctx.isPrivateFrameBase(baseReg))
-            return false;
 
         auto scanIt = MicroStorage::Iterator{ctx.storage, storeRef};
         ++scanIt;

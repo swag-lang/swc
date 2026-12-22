@@ -415,6 +415,12 @@ inline bool isScalarShiftOp(const MicroOp op)
     }
 }
 
+// The scalar shifts that drop the bits they push out, so not the rotations.
+inline bool isScalarDroppingShiftOp(const MicroOp op)
+{
+    return op == MicroOp::ShiftLeft || op == MicroOp::ShiftArithmeticLeft || op == MicroOp::ShiftRight || op == MicroOp::ShiftArithmeticRight;
+}
+
 // True for the scalar integer operations whose result does not depend on the
 // order of their two operands (the low half of a product included).
 inline bool isCommutativeIntMicroOp(const MicroOp op)

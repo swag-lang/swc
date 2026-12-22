@@ -2707,16 +2707,8 @@ namespace PostRaPeephole
             first[0].reg != common || first[1].reg != common || !first[2].reg.isInt() ||
             (first[3].opBits != MicroOpBits::B32 && first[3].opBits != MicroOpBits::B64))
             return false;
-        switch (first[4].microOp)
-        {
-            case MicroOp::ShiftLeft:
-            case MicroOp::ShiftArithmeticLeft:
-            case MicroOp::ShiftRight:
-            case MicroOp::ShiftArithmeticRight:
-                break;
-            default:
-                return false;
-        }
+        if (!isScalarDroppingShiftOp(first[4].microOp))
+            return false;
         const MicroReg    firstCount = first[2].reg;
         const MicroOpBits bits       = first[3].opBits;
 
@@ -2793,16 +2785,8 @@ namespace PostRaPeephole
         if (!firstShift || firstShift->op != MicroInstrOpcode::OpBinaryRegRegReg || !first ||
             first[2].reg != firstCount || (first[3].opBits != MicroOpBits::B32 && first[3].opBits != MicroOpBits::B64))
             return false;
-        switch (first[4].microOp)
-        {
-            case MicroOp::ShiftLeft:
-            case MicroOp::ShiftArithmeticLeft:
-            case MicroOp::ShiftRight:
-            case MicroOp::ShiftArithmeticRight:
-                break;
-            default:
-                return false;
-        }
+        if (!isScalarDroppingShiftOp(first[4].microOp))
+            return false;
         const MicroReg    result = first[0].reg;
         const MicroReg    common = first[1].reg;
         const MicroOpBits bits   = first[3].opBits;
@@ -2880,16 +2864,8 @@ namespace PostRaPeephole
         if (!firstShift || firstShift->op != MicroInstrOpcode::OpBinaryRegRegReg || !first ||
             (first[3].opBits != MicroOpBits::B32 && first[3].opBits != MicroOpBits::B64))
             return false;
-        switch (first[4].microOp)
-        {
-            case MicroOp::ShiftLeft:
-            case MicroOp::ShiftArithmeticLeft:
-            case MicroOp::ShiftRight:
-            case MicroOp::ShiftArithmeticRight:
-                break;
-            default:
-                return false;
-        }
+        if (!isScalarDroppingShiftOp(first[4].microOp))
+            return false;
         const MicroReg    result     = first[0].reg;
         const MicroReg    common     = first[1].reg;
         const MicroReg    firstCount = first[2].reg;
@@ -2978,16 +2954,8 @@ namespace PostRaPeephole
             first[0].reg != alternate || first[1].reg != countReg ||
             (first[2].opBits != MicroOpBits::B8 && first[2].opBits != MicroOpBits::B16))
             return false;
-        switch (first[3].microOp)
-        {
-            case MicroOp::ShiftLeft:
-            case MicroOp::ShiftArithmeticLeft:
-            case MicroOp::ShiftRight:
-            case MicroOp::ShiftArithmeticRight:
-                break;
-            default:
-                return false;
-        }
+        if (!isScalarDroppingShiftOp(first[3].microOp))
+            return false;
         const MicroOpBits narrowBits = first[2].opBits;
 
         const auto [secondCountMoveRef, secondCountMove, secondCountMoveOps] = ctx.nextView(firstShiftRef);

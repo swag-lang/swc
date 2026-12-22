@@ -360,13 +360,16 @@ namespace
             return std::ranges::find(state.items, pieceIndex) != state.items.end();
         }
 
-        void inspectList(ListState& state) const
+        // Whether the construct may be edited, and whether its lines may be joined: not over a comment,
+        // a frozen gap, or a line break `ownsBreak` does not recognize as the construct's own.
+        template<typename STATE, typename OWNS_BREAK>
+        void inspectConstruct(STATE& state, uint32_t firstPiece, uint32_t lastPiece, const OWNS_BREAK& ownsBreak) const
         {
-            state.editable = FormatPassUtil::canEditPiece(*model_, state.openPiece) &&
-                             FormatPassUtil::canEditPiece(*model_, state.closePiece);
+            state.editable = FormatPassUtil::canEditPiece(*model_, firstPiece) &&
+                             FormatPassUtil::canEditPiece(*model_, lastPiece);
             state.canJoin = state.editable;
 
-            for (uint32_t i = state.openPiece + 1; i <= state.closePiece; ++i)
+            for (uint32_t i = firstPiece + 1; i <= lastPiece; ++i)
             {
                 const FormatPiece& piece = model_->piece(i);
                 if (piece.removed)
@@ -384,9 +387,14 @@ namespace
                     state.canJoin  = false;
                 }
 
-                if (model_->gapHasNewline(i) && i != state.closePiece && !isItemStart(state, i))
+                if (model_->gapHasNewline(i) && !ownsBreak(i))
                     state.canJoin = false;
             }
+        }
+
+        void inspectList(ListState& state) const
+        {
+            inspectConstruct(state, state.openPiece, state.closePiece, [&](uint32_t i) { return i == state.closePiece || isItemStart(state, i); });
         }
 
         // Keep preceding items on the opening line when only the final item is a
@@ -617,31 +625,7 @@ namespace
 
         void inspectLogicalExpression(LogicalState& state) const
         {
-            state.editable = FormatPassUtil::canEditPiece(*model_, state.firstPiece) &&
-                             FormatPassUtil::canEditPiece(*model_, state.lastPiece);
-            state.canJoin = state.editable;
-
-            for (uint32_t i = state.firstPiece + 1; i <= state.lastPiece; ++i)
-            {
-                const FormatPiece& piece = model_->piece(i);
-                if (piece.removed)
-                    continue;
-
-                if (piece.isComment)
-                {
-                    state.hasComment = true;
-                    state.canJoin    = false;
-                }
-
-                if (piece.frozen || model_->gapBefore(i).frozen)
-                {
-                    state.editable = false;
-                    state.canJoin  = false;
-                }
-
-                if (model_->gapHasNewline(i) && !isLogicalBoundaryGap(state, i))
-                    state.canJoin = false;
-            }
+            inspectConstruct(state, state.firstPiece, state.lastPiece, [&](uint32_t i) { return isLogicalBoundaryGap(state, i); });
         }
 
         bool firstLogicalOperandsShareSourceLine(const LogicalState& state) const

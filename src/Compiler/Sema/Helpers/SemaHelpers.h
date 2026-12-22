@@ -37,6 +37,9 @@ namespace SemaHelpers
     void keepFunctionAttributesOutOfBody(AttributeList& bodyAttributes);
     bool isVariadicTypeNode(Sema& sema, AstNodeRef typeNodeRef);
 
+    // The declaration under any attribute lists written in front of it.
+    AstNodeRef skipAttributeLists(const Ast& ast, AstNodeRef nodeRef);
+
     // The AST that holds `node`: the current one, or the one of the file the node was written in.
     // Null when the node's source view belongs to no file.
     const Ast* owningAst(Sema& sema, const AstNode& node);

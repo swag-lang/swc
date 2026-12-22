@@ -63,6 +63,15 @@ namespace CodeGenFunctionHelpers
     // clone that carries the same slot or name. Null when 'symVar' already is the canonical one.
     const SymbolVariable* resolveCanonicalParameter(const SymbolFunction& symbolFunc, const SymbolVariable& symVar);
 
+    // The size and alignment a value of this type takes on the stack. False when it takes none.
+    bool tryGetSizedTypeLayout(uint32_t& outSize, uint32_t& outAlignment, CodeGen& codeGen, const TypeInfo& typeInfo);
+
+    // Appends the variable to the frame, and grows `frameSize` past it.
+    void assignLocalStackSlot(SymbolVariable& symVar, uint64_t& frameSize, uint32_t size, uint32_t alignment);
+
+    // Appends every local of the function that needs a place of its own in the frame.
+    void assignLocalStackSlots(CodeGen& codeGen, uint64_t& frameSize, uint32_t& frameAlignment);
+
     // Opens the local stack frame: reserves it on the stack and pins its base in a virtual
     // register constrained to a callee-saved one, so the base survives every call the body makes.
     void emitLocalStackFramePrologue(CodeGen& codeGen, CallConvKind callConvKind);

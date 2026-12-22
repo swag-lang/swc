@@ -531,6 +531,16 @@ namespace
         return scan.hiddenJump ? nullptr : &scan;
     }
 
+    // The same scan, for a transform whose shape needs both a setcc and a conditional jump. Null
+    // without the cost of the scan when the layout lacks one of them.
+    BranchScan* ensureSetConditionBranchScan(BranchScanCache& scanCache, MicroStorage& storage, MicroOperandStorage& operands)
+    {
+        scanCache.ensureLayout(storage, operands);
+        if (!scanCache.scan.layout.hasSetCondition || !scanCache.scan.layout.hasConditionalJump)
+            return nullptr;
+        return ensureBranchScan(scanCache, storage, operands);
+    }
+
     // The next free virtual integer register index. Answering it walks every instruction and
     // every register operand of the function, and a transform needs it only once it actually
     // rewrites something - which is the rare case - so it is computed on the first request
@@ -4464,13 +4474,7 @@ namespace
         using MicroOptimizationLimits::BranchSimplify::K_MAX_BODY;
         using MicroOptimizationLimits::BranchSimplify::K_MAX_LINKS;
 
-        if (!context.builder)
-            return false;
-        scanCache.ensureLayout(storage, operands);
-        if (!scanCache.scan.layout.hasSetCondition || !scanCache.scan.layout.hasConditionalJump)
-            return false;
-
-        BranchScan* scanPtr = ensureBranchScan(scanCache, storage, operands);
+        BranchScan* scanPtr = context.builder ? ensureSetConditionBranchScan(scanCache, storage, operands) : nullptr;
         if (!scanPtr)
             return false;
         const ProgramLayout& layout          = scanPtr->layout;
@@ -4844,13 +4848,7 @@ namespace
 
     bool convertThreeWaySignDiamonds(MicroStorage& storage, MicroOperandStorage& operands, MicroPassContext& context, BranchScanCache& scanCache, RelocationRefCache& relocationCache)
     {
-        if (!context.builder)
-            return false;
-        scanCache.ensureLayout(storage, operands);
-        if (!scanCache.scan.layout.hasSetCondition || !scanCache.scan.layout.hasConditionalJump)
-            return false;
-
-        BranchScan* scanPtr = ensureBranchScan(scanCache, storage, operands);
+        BranchScan* scanPtr = context.builder ? ensureSetConditionBranchScan(scanCache, storage, operands) : nullptr;
         if (!scanPtr)
             return false;
         const ProgramLayout& layout          = scanPtr->layout;
@@ -6105,6 +6103,13 @@ namespace
         }
     }
 
+    // How often `counts` saw this register: never, when it does not name it.
+    uint32_t mentionCount(const RetainedCountTable& counts, const MicroReg reg)
+    {
+        const uint32_t* count = counts.find(reg.index());
+        return count ? *count : 0;
+    }
+
     bool convertShortCircuitBooleans(MicroStorage& storage, MicroOperandStorage& operands, MicroPassContext& context, const BranchScanCache& scanCache)
     {
         if (!context.builder)
@@ -6309,20 +6314,15 @@ namespace
             }
             countSeededMentions(counts, storage, operands);
         }
-        const auto mentionCount = [&](const MicroReg reg) {
-            const uint32_t* count = mentions->find(reg.index());
-            return count ? *count : 0u;
-        };
-
         bool               changed = false;
         LazyVirtualIntRegs nextVirtualIntRegs{context};
         for (const Candidate& candidate : candidates)
         {
             // The setcc, the optional self-widening and the merge only.
-            if (mentionCount(candidate.rhs) != candidate.mentions)
+            if (mentionCount(*mentions, candidate.rhs) != candidate.mentions)
                 continue;
             if (candidate.skippedDecrement.isValid() &&
-                (mentionCount(candidate.skippedDecrement) != 3 || mentionCount(candidate.skippedMask) != 3))
+                (mentionCount(*mentions, candidate.skippedDecrement) != 3 || mentionCount(*mentions, candidate.skippedMask) != 3))
                 continue;
 
             const RangeMerge range{.leftCmpRef = candidate.leftCmpRef, .rightCmpRef = candidate.rightCmpRef, .rightSetRef = candidate.rightSetRef, .leftCond = candidate.leftCond};
@@ -6452,16 +6452,11 @@ namespace
                 counts.getOrInsert(candidate.rhs.index()) = 0;
             countSeededMentions(counts, storage, operands);
         }
-        const auto mentionCount = [&](const MicroReg reg) {
-            const uint32_t* count = mentions->find(reg.index());
-            return count ? *count : 0u;
-        };
-
         bool               changed = false;
         LazyVirtualIntRegs nextVirtualIntRegs{context};
         for (const Candidate& candidate : candidates)
         {
-            if (mentionCount(candidate.rhs) != candidate.mentions)
+            if (mentionCount(*mentions, candidate.rhs) != candidate.mentions)
                 continue;
             if (!tryFoldRangeMerge(storage, operands, candidate.range, nextVirtualIntRegs.index()))
                 continue;
@@ -8068,8 +8063,7 @@ namespace
             const auto [jumpIt, jumpRef, jump, jumpOps] = instrAfter(it, operands);
             if (!jump)
                 continue;
-            if (jump->op != MicroInstrOpcode::JumpCond || !jumpOps ||
-                jumpOps[0].cpuCond == MicroCond::Unconditional || !conditionSupportsConditionalMove(jumpOps[0].cpuCond) ||
+            if (jump->op != MicroInstrOpcode::JumpCond || !jumpOps || !conditionSupportsConditionalMove(jumpOps[0].cpuCond) ||
                 scan.relocated->contains(jumpRef.get()))
                 continue;
 
@@ -8180,8 +8174,7 @@ namespace
             const auto [jumpIt, jumpRef, jump, jumpOps] = instrAfter(it, operands);
             if (!jump)
                 continue;
-            if (jump->op != MicroInstrOpcode::JumpCond || !jumpOps ||
-                jumpOps[0].cpuCond == MicroCond::Unconditional || !conditionSupportsConditionalMove(jumpOps[0].cpuCond) ||
+            if (jump->op != MicroInstrOpcode::JumpCond || !jumpOps || !conditionSupportsConditionalMove(jumpOps[0].cpuCond) ||
                 scan.relocated->contains(jumpRef.get()))
                 continue;
 
@@ -8704,8 +8697,7 @@ namespace
             const auto [jumpIt, jumpRef, jump, jumpOps] = instrAfter(it, operands);
             if (!jump)
                 continue;
-            if (jump->op != MicroInstrOpcode::JumpCond || !jumpOps ||
-                jumpOps[0].cpuCond == MicroCond::Unconditional || !conditionSupportsConditionalMove(jumpOps[0].cpuCond) ||
+            if (jump->op != MicroInstrOpcode::JumpCond || !jumpOps || !conditionSupportsConditionalMove(jumpOps[0].cpuCond) ||
                 scan.relocated->contains(jumpRef.get()))
                 continue;
 

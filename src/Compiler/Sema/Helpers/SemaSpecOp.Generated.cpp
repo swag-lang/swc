@@ -622,10 +622,7 @@ namespace
         if (params.empty())
             return false;
 
-        const AstNode* paramNode = &declAst->node(params[0]);
-        while (const auto* attrList = paramNode->safeCast<AstAttributeList>())
-            paramNode = &declAst->node(attrList->nodeBodyRef);
-        const auto* param = paramNode->safeCast<AstSingleVarDecl>();
+        const auto* param = declAst->node(SemaHelpers::skipAttributeLists(*declAst, params[0])).safeCast<AstSingleVarDecl>();
         if (!param || param->nodeTypeRef.isInvalid())
             return false;
 

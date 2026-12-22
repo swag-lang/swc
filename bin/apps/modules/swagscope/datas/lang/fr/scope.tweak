@@ -393,7 +393,7 @@ explore_File Fichier
 explore_FilterByType Filtrer par type
 explore_ActionFailed Action impossible : %.
 explore_FilterCount % filtres
-explore_FilterSyntax Ajoutez ext:pdf, size:>=1MB ou modified:>=2024-01-01. Les unités de taille sont binaires : KB, MB, GB et TB.
+explore_FilterSyntax Combinez des mots, a|b, !exclu, "expression exacte" ou *.pdf. Ajoutez ext:pdf, size:>=1MB ou modified:>=2024-01-01. Les unités de taille sont binaires : KB, MB, GB et TB.
 explore_FilterSyntaxError Utilisez ext:pdf, size:>=1MB ou modified:>=2024-01-01.
 explore_PinFolder Épingler ce dossier
 explore_UnpinFolder Désépingler ce dossier

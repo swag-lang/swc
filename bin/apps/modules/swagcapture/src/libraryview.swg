@@ -828,34 +828,26 @@ impl LibraryView
         }
     }
 
-    // Case-insensitive substring test used by the library search box. Matches the file name, and
-    // for a capture its title, its linked image, where it was taken, and its tags, so the user can
+    // Case-insensitive filter used by the library search box. Its words look in the file name, and
+    // for a capture in its title, its linked image, where it was taken, and its tags, so the user can
     // find a capture by any of the names it is known under.
-    mtd const matchSearch(it: *LibraryItem, capture: maybe *Capture, search: string, matcher: *Text.NameMatcher)->bool
+    mtd const matchSearch(it: *LibraryItem, capture: maybe *Capture, filter: *Text.NameFilter)->bool
     {
-        if not search.count or matcher.isMatch(Path.fileName(it.fi.fullName) orelse "")
-        {
-            return true
-        }
-
+        let fileName = Path.fileName(it.fi.fullName) orelse ""
         if not capture
         {
-            return false
+            return filter.isMatch(fileName)
         }
 
-        let names = [capture.title.toSlice(), capture.linkedImage.toSlice(), capture.sourceApplication.toSlice(),
-                     capture.sourceExecutable.toSlice(), capture.sourceWindowTitle.toSlice(), capture.sourceWindowClass.toSlice()]
-        for name in names where matcher.isMatch(cast(string, name))
+        var names: Array!{string}
+        names.add([fileName, capture.title.toString(), capture.linkedImage.toString(), capture.sourceApplication.toString(),
+                   capture.sourceExecutable.toString(), capture.sourceWindowTitle.toString(), capture.sourceWindowClass.toString()])
+        for ref tag in capture.tags
         {
-            return true
+            names.add(tag.toString())
         }
 
-        for tag in capture.tags where matcher.isMatch(tag.toString())
-        {
-            return true
-        }
-
-        return false
+        return filter.isMatch(names.toSlice())
     }
 
     // Returns the files of the selected and focused cells.
@@ -959,7 +951,7 @@ impl LibraryView
 
     // Whether the library shows `it`: its date, kind, linked image, favorite, rating, application,
     // tag, and text all pass the filters. `byDate` says whether the date filter applies.
-    mtd accepts(it: *LibraryItem, capture: maybe *Capture, loaded: bool, search: string, matcher: *Text.NameMatcher, byDate: bool)->bool
+    mtd accepts(it: *LibraryItem, capture: maybe *Capture, loaded: bool, filter: *Text.NameFilter, byDate: bool)->bool
     {
         let lib = .libWnd
         if byDate and not .matchesDate(it)
@@ -979,7 +971,7 @@ impl LibraryView
         // are not padded with unloaded, possibly non-matching, captures.
         if not loaded
         {
-            return search.count == 0 and
+            return filter.isEmpty() and
                    lib.contentFilter != .ScreenCaptures and
                    lib.contentFilter != .ImportedCaptures and
                    lib.contentFilter != .Animations and
@@ -996,7 +988,7 @@ impl LibraryView
 
         if it.kind == .Image
         {
-            return not lib.filtersMetadata() and .matchSearch(it, null, search, matcher)
+            return not lib.filtersMetadata() and .matchSearch(it, null, filter)
         }
 
         if not capture
@@ -1045,7 +1037,7 @@ impl LibraryView
             return false
         }
 
-        return .matchSearch(it, capture, search, matcher)
+        return .matchSearch(it, capture, filter)
     }
 
     // Rebuilds the shown items from every item the filters accept, in the order the library is
@@ -1054,8 +1046,7 @@ impl LibraryView
     {
         let selection = .rememberSelection()
         .items.clear()
-        let search  = .libWnd.searchText.toString()
-        var matcher = assume Text.NameMatcher.create(search)
+        var filter = assume Text.NameFilter.create(.libWnd.searchText, wildcards: true)
 
         // Both folders are resolved once for the whole pass. They do not change while it runs,
         // and asking for them per item is a path build — and, for the default library, a shell
@@ -1070,7 +1061,7 @@ impl LibraryView
             let itemLoaded = itn.loaded
             .mutexLoaded.unlock()
 
-            itn.filtered = not .accepts(itn, capture, itemLoaded, search, ref matcher, dateFilterApplies)
+            itn.filtered = not .accepts(itn, capture, itemLoaded, ref filter, dateFilterApplies)
             if not itn.filtered
             {
                 .items.add(itn)

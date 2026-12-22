@@ -1193,3 +1193,17 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   draws throughout the fade, including when neither primitive
   has classic mesh levels.
 - Related: std.prism.geometry.084
+
+### std.prism.materials.017 — Carry textured and tinted dielectric reflection into ray hits
+
+- Evidence: `evaluateMaterial` reads the scalar specular map's alpha,
+  the specular color and its RGB map. `RayScene.tracedMaterial` uploads
+  only the scalar factor. Switching from screen hits to scene hits can
+  restore a reflection masked out by a texture or remove its tint.
+- Next: compare a split specular mask and tinted dielectric in direct
+  view and in an off-screen mirror. Include a second UV set and a
+  texture promotion. Carry the inputs through the traced material and
+  preserve colored F0 across ReSTIR receiver storage.
+- Done when: both traversals preserve the mask and tint, including
+  the distinction between a black F0 and zero specular weight at
+  grazing incidence. A metal should remain unaffected.

@@ -54,7 +54,10 @@ vec3 gatherScatter(inout TraceSurface s, inout TraceRandom random)
     }
 
     float specular = (0.085 - 0.068 * s.roughness) * s.specular;
-    return mix(s.baseColor * 0.956 + specular, s.baseColor, s.metallic) * (1.0 - gatherPolish(s));
+    // A screen hit already carries diffuse reflectance and sets the
+    // weight to zero. Only take Fresnel loss for the lobe we add.
+    vec3 dielectric = s.baseColor * (1.0 - 0.044 * s.specular) + specular;
+    return mix(dielectric, s.baseColor, s.metallic) * (1.0 - gatherPolish(s));
 }
 
 // Octahedral coordinates of a unit vector in one word, and back.

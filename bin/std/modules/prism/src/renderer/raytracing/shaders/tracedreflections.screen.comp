@@ -91,10 +91,7 @@ void main()
             vec3 position = worldPosition(view, texelCenter(p, view.viewport.xy), d);
             vec3 v = normalize(view.camera.xyz - position);
             vec3 n = surface.normal;
-            mat3 frameT = tangentFrame(n);
-            float alpha = max(surface.roughness * surface.roughness, TracedMinAlpha);
-            vec3 local = sampleVisibleNormal(transpose(frameT) * v, alpha, reflectionNoise(ivec2(cell), uint(view.camera.w), 7u));
-            direction = reflect(-v, frameT * local);
+            direction = sampleReflectionDirection(surface, v, TracedMinAlpha, ivec2(cell), uint(view.camera.w), 7u);
             if (dot(direction, n) > 0.0)
             {
                 if (hasScreenRay && fetchTexel(pc.cut, ivec2(0), 0).x <= 0.5)

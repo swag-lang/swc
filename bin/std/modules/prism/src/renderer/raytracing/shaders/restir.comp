@@ -107,12 +107,12 @@ bool loadSurface(uint table, uint pixel, out TraceSurface s)
         return false;
     uvec4 r     = restirRecord(receiverMaterials, pixel);
     vec2  blue  = unpackHalf2x16(r.z);
-    vec2  lobes = unpackUnorm2x16(r.w);
     s.geometric = unpackDirection(r.x);
     s.baseColor = vec3(unpackHalf2x16(r.y), blue.x);
-    s.specular  = blue.y;
-    s.roughness = lobes.x;
-    s.metallic  = lobes.y;
+    s.iorF0     = blue.y;
+    s.roughness = float(r.w & 4095u) / 4095.0;
+    s.metallic  = float((r.w >> 12u) & 1023u) / 1023.0;
+    s.specular  = float(r.w >> 22u) / 1023.0;
     s.front     = true;
     s.unlit     = false;
     s.emission  = vec3(0.0);
@@ -125,10 +125,14 @@ void storeSurface(uint table, uint pixel, bool hit, TraceSurface s)
     restirRecord(table, pixel) = uvec4(floatBitsToUint(s.position), hit ? packDirection(s.normal) : NoSurface);
     if (!hit)
         return;
+    // Equal F0 does not imply equal grazing reflectance. Keep the weight
+    // separate in the same 16 bytes, with 12/10/10 bits for the three factors.
+    vec3 factors = clamp(vec3(s.roughness, s.metallic, s.specular), 0.0, 1.0);
+    uvec3 lobes = uvec3(round(factors * vec3(4095.0, 1023.0, 1023.0)));
     restirRecord(receiverMaterials, pixel) = uvec4(packDirection(s.geometric),
                                                  packHalf2x16(s.baseColor.rg),
-                                                 packHalf2x16(vec2(s.baseColor.b, traceDielectricF0(s))),
-                                                 packUnorm2x16(vec2(s.roughness, s.metallic)));
+                                                 packHalf2x16(vec2(s.baseColor.b, s.iorF0)),
+                                                 lobes.x | (lobes.y << 12u) | (lobes.z << 22u));
 }
 
 // A reservoir: the chosen light point, the sum of the weights, the count, and the weight W of
@@ -283,7 +287,8 @@ bool drawnSurface(ivec2 pixel, out TraceSurface s, out bool sky)
     s.normal    = normalize(n);
     s.geometric = s.normal;
     s.baseColor = reflectance.rgb / 0.96;     // Its diffuse albedo under the 4 % a dielectric reflects.
-    s.specular  = 0.04;
+    s.iorF0     = 0.04;
+    s.specular  = 1.0;
     s.roughness = shape.z;
     s.metallic  = 0.0;
     s.front     = true;

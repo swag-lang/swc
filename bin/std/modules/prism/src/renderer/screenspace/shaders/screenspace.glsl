@@ -397,9 +397,12 @@ mat3 tangentFrame(vec3 n)
 // GGX distribution of the half vector at `nh`, for `alpha` the square of the perceptual roughness.
 float ggxDistribution(float nh, float alpha)
 {
-    float a2 = alpha * alpha;
-    float f  = nh * nh * (a2 - 1.0) + 1.0;
-    return a2 / (Pi * f * f);
+    // Match distributionGgx even if the normalized dot rounds above one.
+    nh = min(nh, 1.0);
+    float a = nh * alpha;
+    float f = (1.0 - nh) * (1.0 + nh) + a * a;
+    float d = alpha / f;
+    return d * d / Pi;
 }
 
 // Smith masking of one direction at cosine `nx` for GGX.
@@ -434,6 +437,21 @@ vec3 sampleVisibleNormal(vec3 v, float alpha, vec2 u)
     p2 = (1.0 - s) * sqrt(1.0 - p1 * p1) + s * p2;
     vec3 nh = p1 * t1 + p2 * t2 + sqrt(max(0.0, 1.0 - p1 * p1 - p2 * p2)) * vh;
     return normalize(vec3(alpha * nh.x, alpha * nh.y, max(0.0, nh.z)));
+}
+
+// The finite density used to weight glossy samples must not spread a
+// perfect mirror over a different cone each frame. The G-buffer already
+// includes roughness from unresolved geometry and normal maps.
+vec3 sampleReflectionDirection(GBufferSample surface, vec3 v, float minAlpha, ivec2 cell, uint frame, uint stream)
+{
+    vec3 n = surface.normal;
+    if (surface.roughness == 0.0)
+        return reflect(-v, n);
+
+    mat3 frameT = tangentFrame(n);
+    float alpha = max(surface.roughness * surface.roughness, minAlpha);
+    vec3 local = sampleVisibleNormal(transpose(frameT) * v, alpha, reflectionNoise(cell, frame, stream));
+    return reflect(-v, frameT * local);
 }
 
 // Density of a reflected direction `l` drawn by `sampleVisibleNormal`, per solid angle.

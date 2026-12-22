@@ -2520,3 +2520,16 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   and full-chain acceptance decisions and cooked bytes match the
   current path, and cold cooking is faster on BC1-heavy inputs.
 - Related: std.prism.streaming.001
+
+### std.prism.streaming.156 — Explain inconsistent cluster coverage on a warm camera replay
+
+- Evidence: two High Vulkan runs of the Bistro streaming clip with the same
+  read-only cook cache and 825 warm-up frames reported 9,180 and 11,629
+  mesh regions at the first pose. Both had 1,591 resident primitives,
+  4,313 levels and 274 complete images. The orange bollard had different
+  silhouettes at 35.03 s. Only shading code differed between builds.
+- Next: replay one binary twice. Compare pack keys, header acceptance,
+  fallback selection and cluster counts per primitive at the first pose.
+  Follow the first differing primitive through the cut and draw lists.
+- Done when: repeated warm loads of the same cooked scene agree on the
+  available hierarchies and preserve near-field silhouettes along the route.

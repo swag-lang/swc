@@ -562,3 +562,91 @@ func fold(flat: bool)->Prism.Scene
         }
     }
 }
+
+// Evaluate the same receiver on a ray hit and after ReSTIR stores it for spatial reuse.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not TracedReflections.supports(gpu.features()) or not RayScene.isSupported(gpu)
+    {
+        return
+    }
+
+    var code = String.from("#version 450\n#define TRACE_PASS_EXTRA\n#define TRACE_RESTIR_HISTORY\n")
+    code += cast(string, RayScene.ShaderSource)
+    code += "\n#define main restirMain\n"
+    code += cast(string, EmissiveLighting.Shader)
+    code += """
+
+        #undef main
+        void main()
+        {
+            uint i = gl_LocalInvocationIndex;
+            if (i >= 4u)
+                return;
+            vec3 ray = vec3(0, 0, -1);
+            TraceHit hit = traceScene(vec3(0.2, 0.1, 1.0), ray, 2.0, false);
+            if (hit.instance == TraceNone)
+            {
+                restirRecord(passTables.y, i) = uvec4(0u);
+                return;
+            }
+            TraceSurface s = traceSurface(hit, ray);
+            s.specular = i == 0u ? 0.0 : (i == 1u ? 0.5 : 1.0);
+            s.metallic = i == 3u ? 0.5 : 0.0;
+            vec3 v = i == 3u ? s.normal : vec3(sqrt(0.96), 0.0, 0.2);
+            vec3 l = reflect(-v, s.normal);
+            vec3 a, b, storedA, storedB;
+            traceEvaluateLobes(s, v, l, a, b);
+            storeSurface(passTables.x, i, true, s);
+            memoryBarrierBuffer();
+            if (!loadSurface(passTables.x, i, s))
+            {
+                restirRecord(passTables.y, i) = uvec4(0u);
+                return;
+            }
+            traceEvaluateLobes(s, v, l, storedA, storedB);
+            restirRecord(passTables.y, i) = floatBitsToUint(vec4(a.r, b.r, storedA.r, storedB.r));
+        }
+        """
+    let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code, name: "test.tracedLobes"},
+                                                     pushConstantBytes: cast(u32, #sizeof(EmissiveLightingConstants))})
+    defer gpu.destroyPipeline(pipeline)
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.screenSpace.enabled       = true
+    renderer.settings.tracedReflections.enabled = true
+    var scene = square(Material{baseColor: {1, 1, 1, 1}, roughness: 0.5, ior: 1.5})
+    discard expect drawn(gpu, ref renderer, ref scene)
+    var surfaces = expect EmissiveBuffer.create(gpu, 64)
+    defer surfaces.release(gpu)
+    var materials = expect EmissiveBuffer.create(gpu, 64)
+    defer materials.release(gpu)
+    var output = expect EmissiveBuffer.create(gpu, 64)
+    defer output.release(gpu)
+    var constants = EmissiveLightingConstants{trace: renderer.rayScene.constants(), materials: materials.entry.index}
+    constants.trace.passTables[0] = surfaces.entry.index
+    constants.trace.passTables[1] = output.entry.index
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(output.buffer, .AnyRead, .ShaderWrite))
+    commands.setPipeline(pipeline)
+    commands.setPushConstants(constants)
+    commands.dispatch(1)
+    commands.barrier(Barrier.ofBuffer(output.buffer, .ShaderWrite, .AnyRead))
+    discard expect submitList(gpu, ref commands)
+
+    let result = readFloats(gpu, output.buffer, 0, 16)
+
+    // Each row holds diffuse and specular, then the same pair from storage.
+    // At N.V = 0.2, Schlick gives 0.04 + 0.96 * 0.8^5 for the full dielectric.
+    // At normal incidence the half-metal retains half of 1 - 0.04 as diffuse.
+    for offset in [0, 2]
+    {
+        Swag.require(result[offset] == 1 and result[offset + 1] == 0)
+        Swag.require(Math.abs(result[offset + 8] - 0.6454272) < 0.0001)
+        Swag.require(result[offset + 9] > 0 and Math.abs(result[offset + 5] / result[offset + 9] - 0.5) < 0.001)
+        Swag.require(Math.abs(result[offset + 12] - 0.48) < 0.001)
+    }
+}

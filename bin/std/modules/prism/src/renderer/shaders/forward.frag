@@ -277,7 +277,7 @@ void main()
     // Emissive hits need the previous frame's light, which includes their own emission.
     // Reserve full alpha for the compact ReSTIR dielectric receiver. A
     // different Fresnel term needs the material record, but still accepts probes.
-    bool standard = all(lessThanEqual(abs(m.f0Dielectric * m.specularWeight - 0.04), vec3(1e-6)));
+    bool standard = m.specularWeight == 1.0 && all(lessThanEqual(abs(m.f0Dielectric - 0.04), vec3(1e-6)));
     // 255/254 for opaque reflection, 253/252 for a diffuse back lobe.
     float eligible = ((standard ? 255.0 : 254.0) - (m.diffuseTransmissionFactor > 0.0 ? 2.0 : 0.0)) / 255.0;
     reflectance = vec4(albedo, any(greaterThan(m.emissive, vec3(0.0))) ? 0.0 : eligible);

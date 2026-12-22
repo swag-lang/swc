@@ -1038,6 +1038,7 @@ struct TraceSurface
     vec3  baseColor;
     float metallic;
     float roughness;
+    float iorF0;           // Normal incidence reflectance before the specular factor.
     float specular;        // KHR_materials_specular factor.
     vec3  emission;        // Emitted radiance toward the ray, zero from the back of a one-sided surface.
     bool  unlit;
@@ -1141,6 +1142,9 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
 #if defined(PROBE_TRACES) || defined(TRACE_DIFFUSE_TRANSMISSION)
     s.diffuseTransmission = (flags & TraceDiffuseTransmission) != 0u ? traceDiffuseTransmission(s.material, flags, coords) : vec4(0.0);
 #endif
+    float ior = traceMaterialIor(s.material);
+    float ratio = (ior - 1.0) / (ior + 1.0);
+    s.iorF0     = ratio * ratio;
     s.baseColor = base.rgb;
     s.metallic  = surface.x;
     s.roughness = surface.y;
@@ -1276,11 +1280,13 @@ vec3 traceGlassLightVisibility(vec3 origin, vec3 direction, float distance)
 
 float traceGgx(float alpha, float nh)
 {
-    float a2 = alpha * alpha;
-    // Unit vectors can round above one at a mirror highlight.
+    // Match distributionGgx. Subtracting one from alpha squared loses
+    // the low bits that determine the height of a mirror highlight.
     nh = min(nh, 1.0);
-    float d  = nh * nh * (a2 - 1.0) + 1.0;
-    return a2 / (TracePi * d * d);
+    float a = nh * alpha;
+    float f = (1.0 - nh) * (1.0 + nh) + a * a;
+    float d = alpha / f;
+    return d * d / TracePi;
 }
 
 float traceVisibility(float alpha, float nl, float nv)
@@ -1292,20 +1298,7 @@ float traceVisibility(float alpha, float nl, float nv)
     return sum > 0.0 ? 0.5 / sum : 0.0;
 }
 
-float traceIorF0(uint material)
-{
-    float ior = traceMaterialIor(material);
-    float ratio = (ior - 1.0) / (ior + 1.0);
-    return ratio * ratio;
-}
-
-float traceDielectricF0(TraceSurface s)
-{
-    // ReSTIR's compact receivers already store the dielectric reflectance.
-    return s.material == TraceNone ? s.specular : traceIorF0(s.material) * s.specular;
-}
-
-vec3 traceF0(TraceSurface s) { return mix(vec3(traceDielectricF0(s)), s.baseColor, s.metallic); }
+vec3 traceF0(TraceSurface s) { return mix(vec3(s.iorF0 * s.specular), s.baseColor, s.metallic); }
 
 // Evaluates the two lobes of f(wo, wi) cos(wi) for the unit directions toward the viewer and the light:
 // `specular` with the cosine, and `albedo`, the diffuse part times Pi and without the cosine.
@@ -1320,8 +1313,13 @@ float traceEvaluateLobes(TraceSurface s, vec3 wo, vec3 wi, out vec3 albedo, out 
         return 0.0;
     vec3 h     = normalize(wo + wi);
     float alpha = traceAlpha(s.roughness);
-    vec3 F     = traceFresnel(traceF0(s), dot(wo, h));
-    albedo   = (1.0 - F) * s.baseColor * (1.0 - s.metallic);
+    // As in shadeLight, the specular factor scales both ends of the
+    // dielectric Fresnel curve. Only the dielectric has a diffuse lobe.
+    float grazing = pow(1.0 - clamp(dot(wo, h), 0.0, 1.0), 5.0);
+    float dielectric = s.specular * mix(s.iorF0, 1.0, grazing);
+    vec3 metal = mix(s.baseColor, vec3(1.0), grazing);
+    vec3 F = mix(vec3(dielectric), metal, s.metallic);
+    albedo   = (1.0 - dielectric) * s.baseColor * (1.0 - s.metallic);
     specular = F * traceGgx(alpha, max(dot(s.normal, h), 0.0)) * traceVisibility(alpha, nl, nv) * nl;
     return nl;
 }

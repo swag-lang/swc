@@ -114,6 +114,10 @@ func warmFileIndex(path: string)
             g_FileIndexes.enqueue({path: String.from(path), warm: true})
         }
     }
+    else
+    {
+        discard path
+    }
 }
 
 func startFileIndex(root: string, refresh: bool) fail

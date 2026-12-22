@@ -492,14 +492,14 @@ using Swag, Core, File
             let item = popup.itemAt(cast(u32, idx))
             if item.name.text.toString() == strings().browser_Downloads
             {
-                Swag.require((item.id orelse "") == (deref downloads).toString())
+                Swag.require((item.id orelse "") == downloads.toString())
                 found = true
             }
         }
 
         Swag.require(found)
         deref opened = true
-        popup.setEndModal((deref downloads).toString())
+        popup.setEndModal(downloads.toString())
     }
 
     let moreButton = unwrap places.moreButton

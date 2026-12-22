@@ -553,11 +553,10 @@ public impl Poly1305
         if .initialized
         {
             .clear()
-
-            // The first half of the key is clamped: the masks are what keep every
-            // partial product inside the range the limb arithmetic below assumes.
         }
 
+        // The first half of the key is clamped: the masks are what keep every
+        // partial product inside the range the limb arithmetic below assumes.
         let t0 = load32Le(key.buffer)
         let t1 = load32Le(key.buffer + 4)
         let t2 = load32Le(key.buffer + 8)

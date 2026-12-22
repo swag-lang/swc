@@ -191,6 +191,10 @@ func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
         var burst: CookWriteBurst
         defer gate.release()
         let cache = unwrap renderer.cookCache
+
+        // The renderer publishes its BRDF table from the shared pool. Behind the gate, that
+        // write would hold a worker that the cook needs.
+        renderer.baker.cache.wait()
         cache.beforeLocalWrite = func|ref gate|(name: string) { gate.hold(name) }
         renderer.settings.shadows.enabled = false
         expect renderer.upload(ref scene)

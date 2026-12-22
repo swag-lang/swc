@@ -459,3 +459,12 @@ acting on an entry that proposes a boundary change.
   their observable behavior, and append, growth and teardown timings show no
   regression across trivial and managed element types.
 - Related: compiler.optimization.119
+
+### std.core.072 — Compare arrays by their elements
+
+- Evidence: `==` between two `Array!{s32}` that both hold 1, 2 and 3 returns false, while `==`
+  between their slices returns true. `Array` has no `opEquals`, so the operator compares its raw
+  fields, the buffer address included, without a diagnostic. `BitArray` compares its content.
+- Next: decide whether `Array` compares its elements or refuses `==`, then check the other
+  collections for the same trap.
+- Done when: `==` on a collection either compares its content or does not compile.

@@ -38,24 +38,34 @@ using Core
         queue.work.wait()
     }
 
-    let inside  = ref entered
-    let outside = ref resume
-    queue.work.submit(func|inside, outside|()
+    // An executor has no thread under the JIT and runs its work inside the submission, so no
+    // worker can be occupied there: the header is then superseded before the first batch.
+    let occupied = scheduler.executor.isStarted()
+    if occupied
     {
-        inside.signal()
-        let released = expect outside.waitFor(Time.Duration.fromMilliseconds(5000))
-        Swag.require(released)
-    },
-                      executor: ref scheduler.executor)
-    let busy = expect entered.waitFor(Time.Duration.fromMilliseconds(5000))
-    Swag.require(busy)
+        let inside  = ref entered
+        let outside = ref resume
+        queue.work.submit(func|inside, outside|()
+        {
+            inside.signal()
+            let released = expect outside.waitFor(Time.Duration.fromMilliseconds(5000))
+            Swag.require(released)
+        },
+                          executor: ref scheduler.executor)
+        let busy = expect entered.waitFor(Time.Duration.fromMilliseconds(5000))
+        Swag.require(busy)
+    }
 
     streaming.meshes[0].preparingHead = stale
     streaming.meshes[1].preparingHead = live
     queue.waiting.add(MeshPackHeader{mesh: 0, request: stale})
     queue.waiting.add(MeshPackHeader{mesh: 1, request: live})
-    queue.dispatch(streaming, ref scheduler)
-    Swag.require(queue.waiting.count == 2)
+    if occupied
+    {
+        queue.dispatch(streaming, ref scheduler)
+        Swag.require(queue.waiting.count == 2)
+    }
+
     streaming.meshes[0].preparingHead = {}
     resume.signal()
     queue.work.wait()

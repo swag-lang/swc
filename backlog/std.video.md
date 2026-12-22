@@ -56,18 +56,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   fixtures, with exact conformance and reference planes.
 - Related: std.video.001, std.video.009, compiler.codegen.005
 
-### std.video.006 — H.264 field pairs split over container samples are refused
-
-- Evidence: `decode/h264/interlaced.swg` decodes a frame from the access units of one sample, and
-  `annexb.swg` joins both fields before decoding. FFmpeg writes each field of a raw field-coded
-  stream as an MP4 or Matroska sample of its own, which fails with "does not support H.264 access
-  units with a single field". A frame that really has one field fails the same way.
-- Next: pair the samples of two complementary fields when a container track is indexed, keeping
-  timestamps and seek points per frame, then define what a lone field displays.
-- Done when: a field-coded stream remuxed by FFmpeg into MP4 and Matroska gives the frames and
-  timestamps of the Annex B stream, and a lone field matches FFmpeg's output.
-- Related: std.video.049
-
 ### std.video.009 — Extend H.265 range extensions beyond jointly coded planes
 
 - Evidence: existing progressive fixtures cover jointly coded 8-, 10- and 12-bit YCbCr and
@@ -336,31 +324,35 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 ### std.video.046 — Preserve decoded precision and HDR color information
 
 - Evidence: `PlanarFrame` stores 8-bit samples with a range and matrix. H.265 decodes higher
-  precision internally and narrows it for the public frame. The HEIF path rejects PQ and HLG
-  transfer characteristics on color items. The ISO-BMFF AVC reader exposes the initially declared
-  range, primaries, transfer and matrix from the AVC sequence parameter set. FFmpeg publishes
-  pixel format, primaries, transfer, matrix, range and coded side data in decoded frames.
+  precision internally and narrows it for the public frame. ProRes does the same with its 10 bits in
+  4:2:2 and 12 bits in 4:4:4. `PlanarFrame` has no alpha plane either: the alpha of ProRes 4444
+  reaches `Reader.decodeFrame` as 8-bit RGBA, and a player that draws planes shows the picture opaque.
+  The HEIF path rejects PQ and HLG transfer characteristics on color items. The ISO-BMFF AVC reader
+  exposes the initially declared range, primaries, transfer and matrix from the AVC sequence
+  parameter set. FFmpeg publishes pixel format, primaries, transfer, matrix, range and coded side
+  data in decoded frames.
   [FFmpeg frame contract](https://github.com/FFmpeg/FFmpeg/blob/master/libavutil/frame.h)
-- Next: add a high-depth planar output alongside existing 8-bit decoded frames. Extend color
-  declarations to each decoded frame and other codec/configuration sources. Carry chroma location,
-  mastering and content-light metadata through MP4, Matroska and Annex B and define the conversion
-  boundary with Pixel.
+- Next: add a high-depth planar output with optional alpha alongside existing 8-bit decoded frames.
+  Extend color declarations to each decoded frame and other codec/configuration sources. Carry
+  chroma location, mastering and content-light metadata through MP4, Matroska and Annex B and define
+  the conversion boundary with Pixel.
 - Done when: 10-bit PQ and HLG clips retain reference samples and declared color metadata, and
   an SDR conversion matches a reference chart with documented defaults for unspecified values.
 - Related: std.video.009, std.pixel.001, std.pixel.003, app.scope.video.007
 
-### std.video.047 — Probe video containers and tracks before choosing a decoder
+### std.video.047 — Report playable tracks before choosing a decoder
 
-- Evidence: `Reader.findDecoder` selects by extension. The Matroska reader can probe track
-  support and open playable sound when an enabled picture codec is unavailable. FFmpeg probes
-  container headers and exposes stream information separately from opening a decoder.
+- Evidence: `Reader.open` selects a container by its first bytes, whatever the extension says.
+  `Reader.tryDetectFormat` still answers only for an MP4 or Matroska whose track descriptions fit
+  its 4096-byte prefix, and `canOpen` by extension alone. The Matroska reader can probe track
+  support and open playable sound when an enabled picture codec is unavailable; ISO BMFF cannot.
+  FFmpeg probes container headers and exposes stream information separately from opening a decoder.
   [FFmpeg demuxing API](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/avformat.h)
-- Next: define a bounded probe that prefers strong signatures, uses extensions for ambiguous
-  inputs and reports per-track codec and playback availability. Let callers open a supported
-  audio track when the picture is unavailable, including audio-only ISO BMFF.
-- Done when: an extensionless MP4 or Matroska is recognized, renamed data is classified
-  consistently, and an unsupported picture track leaves supported sound playable with a
-  clear reason for the picture limitation.
+- Next: define a bounded probe over a file that reports per-track codec and playback
+  availability. Let callers open a supported audio track when the picture is unavailable,
+  including audio-only ISO BMFF.
+- Done when: renamed data is classified consistently before opening, and an unsupported picture
+  track leaves supported sound playable with a clear reason for the picture limitation.
 - Related: std.audio.025, app.scope.video.020
 
 ### std.video.048 — Complete MPEG transport stream sound and long-capture opening
@@ -386,18 +378,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Next: run the conformance streams, then publish the field order with the frame, and finish the index in the background.
 - Done when: the conformance streams match their references, and a DVD title
   shows its first picture without a full read.
-- Related: std.video.048, std.video.006
+- Related: std.video.048
 
-### std.video.050 — Decode ProRes picture tracks in QuickTime files
+### std.video.050 — Check ProRes decoding against Apple-encoded material
 
-- Evidence: the ISO BMFF reader advertises `.mov`. It handles JPEG, AVC and HEVC descriptions
-  and has no ProRes picture decoder. FFmpeg recognizes ProRes FourCCs and decodes the picture
-  precision and optional alpha.
-  [FFmpeg ProRes decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/proresdec.c)
-- Next: decode one independently encoded 10-bit ProRes 422 track, retaining frame boundaries
-  and full precision. Add 4:4:4 and optional alpha once the plane representation can carry them.
-- Done when: ProRes 422 and 4444 fixtures open and seek in `.mov` with matching planes and alpha
-  when present, and unsupported ProRes variants report a codec limitation.
+- Evidence: the 422 and 4444 profiles decode from QuickTime and Matroska, checked bit for bit
+  against FFmpeg on streams its own encoders and a random bitstream writer produced. No stream of an
+  Apple encoder or camera has been decoded. A field picture takes its macroblock rows from the rounded
+  up half height, as FFmpeg does; for a bottom field that is one row too many when the height is one
+  more than a multiple of 32, if an encoder counts the lines of that field alone.
+- Next: decode redistributable Apple-encoded clips, progressive and interlaced, 4444 with alpha
+  included. Read the field height rule in SMPTE RDD 36 before changing the row count.
+- Done when: those clips match FFmpeg's planes, and an interlaced frame of height 33 follows RDD 36.
 - Related: std.video.046, std.video.047
 
 ### std.video.051 — Expose chapters, track dispositions and container attachments

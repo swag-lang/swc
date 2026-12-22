@@ -67,7 +67,8 @@ impl Panel
             .filesList.setFocusedIndex(row.value, ensureVisible: .request.query.reveal)
             .filesList.selectLine(row.value)
         }
-
+        .filesList.updateFlags(add: .projected.mode == .Tree ? .ReserveExpandMargin : .None,
+                               remove: .projected.mode == .Tree ? .None : .ReserveExpandMargin)
         .filesList.listView.invalidate()
 
         if .typesList.isVirtual
@@ -467,7 +468,8 @@ func fillFileRow(list: *ListCtrl, line: maybe *ListLine, index: u32)
     }
     else if entry.directory
     {
-        title = Format.toString("% %", row.expanded ? "⌄" : "›", entry.name)
+        line.forceExpandMark = row.expandable
+        line.expanded        = row.expanded
     }
 
     line.level = row.depth

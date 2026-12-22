@@ -1,0 +1,411 @@
+//! Format: AV1 frame filters.
+//! Role: Walks the edges, blocks and units of a decoded frame and smooths them in place.
+//
+#global namespace Av1
+#global internal
+
+using Core, Core.Math
+
+// Planes the filters write to, which trade places with those of the picture.
+struct FilterPlanes
+{
+    planes: [3] Array!{u8}
+}
+
+struct FrameFilters
+{
+    private
+    {
+        spares: [3] FilterPlanes
+        levels: [4, 8, 8, 2] u8     // By edge kind, segment, reference and whether the block has motion of its own.
+    }
+}
+
+impl FrameFilters
+{
+    // Applies every filter the header of a frame chooses.
+    mtd filter!{T}(state: *FrameState)
+    {
+        let header   = ref state.header
+        let picture  = unwrap state.picture
+        let restores = header.restoration.enabled
+        var enhanced: bool
+        if header.deblock.levels[0] or header.deblock.levels[1]
+        {
+            .prepareLevels(header)
+            for plane in picture.planeCount where not plane or header.deblock.levels[plane + 1]
+            {
+                .deblockEdges!{T}(state, plane, false)
+                .deblockEdges!{T}(state, plane, true)
+            }
+        }
+
+        // The first spare then holds the picture before its enhancement, which restoration reads too.
+        if header.directional.enabled
+        {
+            .prepareSpare(picture, 0, true)
+            enhanceRows!{T}(state, ref .spares[0], 0, header.rows)
+            swapPlanes(picture, ref .spares[0])
+            enhanced = true
+        }
+
+        if header.upscaledWidth != header.width
+        {
+            .prepareSpare(picture, 1, false)
+            for plane in picture.planeCount
+            {
+                widenPlane!{T}(state, plane, .spares[1].planes[plane].storage(), picture.planes[plane].storage())
+            }
+
+            swapPlanes(picture, ref .spares[1])
+            if enhanced and restores
+            {
+                for plane in picture.planeCount
+                {
+                    widenPlane!{T}(state, plane, .spares[1].planes[plane].storage(), .spares[0].planes[plane].storage())
+                    Core.swap(ref .spares[0].planes[plane], ref .spares[1].planes[plane])
+                }
+            }
+        }
+
+        if restores
+        {
+            .prepareSpare(picture, 2, true)
+            for plane in picture.planeCount where header.restoration.kinds[plane] != .None
+            {
+                let original = enhanced ? .spares[0].planes[plane].storage() : picture.planes[plane].storage()
+                restorePlane!{T}(state, plane, .spares[2].planes[plane].storage(), original)
+            }
+
+            swapPlanes(picture, ref .spares[2])
+        }
+    }
+
+    // Sizes spare planes for a picture, whose samples they can start from.
+    private mtd prepareSpare(picture: *const Picture, index: u32, copies: bool)
+    {
+        for plane in picture.planeCount
+        {
+            let source = ref picture.planes[plane]
+            let target = ref .spares[index].planes[plane]
+            target.resize(source.count)
+            if copies
+            {
+                Memory.copy(target.storage(), source.storage(), source.count)
+            }
+        }
+    }
+
+    private mtd prepareLevels(header: *const FrameHeader)
+    {
+        for edge in 4_u32
+        {
+            for segment in 8_u32
+            {
+                for reference in 8_u32
+                {
+                    for moves in 2_u32
+                    {
+                        .levels[edge, segment, reference, moves] = cast(u8, edgeLevel(header, edge, segment, reference, moves, 0))
+                    }
+                }
+            }
+        }
+    }
+
+    #[Swag.Inline]
+    private mtd const level(header: *const FrameHeader, block: *const BlockInfo, edge: u32)->u32
+    {
+        let reference = cast(u32, max(block.references[0], IntraReference))
+        let moves     = cast(u32,
+                             block.mode >= NearestMotion and
+                             block.mode != GlobalMotionMode and
+                             block.mode != GlobalGlobalMotion and
+                             reference != 0)
+        if header.filterDeltas
+        {
+            return edgeLevel(header, edge, block.segment, reference, moves, block.filterDeltas[header.filterDeltasPerEdge ? edge : 0])
+        }
+
+        return .levels[edge, block.segment, reference, moves]
+    }
+
+    // Filters the edges of a plane in one direction: between columns, or between rows when `horizontal`.
+    private mtd deblockEdges!{T}(state: *FrameState, plane: u32, horizontal: bool)
+    {
+        let header  = ref state.header
+        let picture = unwrap state.picture
+        let grid    = ref state.grid
+        let shiftX  = plane ? picture.shiftX : 0
+        let shiftY  = plane ? picture.shiftY : 0
+        let edge    = plane ? plane + 1 : cast(u32, horizontal)
+        let stride  = picture.strides[plane]
+        let columns = ((header.width + 3) / 4 + shiftX) >> shiftX
+        let rows    = ((header.height + 3) / 4 + shiftY) >> shiftY
+        let backX   = horizontal ? 0_u32 : 1_u32 << shiftX
+        let backY   = horizontal ? 1_u32 << shiftY : 0_u32
+        let origin  = picture.planeAt!{T}(plane)
+        for row in cast(u32, horizontal) until rows
+        {
+            let cellY = (row << shiftY) | shiftY
+            for column in horizontal ? 0_u32 : 1_u32 until columns
+            {
+                let cellX  = (column << shiftX) | shiftX
+                let block  = grid.at(cellX, cellY)
+                let size   = cast(u32, transformAt(state, block, plane, cellX, cellY))
+                let side   = cast(u32, horizontal ? TransformHeightLog2[size] : TransformWidthLog2[size])
+                let across = horizontal ? row : column
+                if across & ((1_u32 << (side - 2)) - 1)
+                {
+                    continue
+                }
+
+                if block.skip and block.usesReferences()
+                {
+                    let planeSize = plane ? planeBlockSize(block.size, shiftX, shiftY) : block.size
+                    let cells     = 1_u32 << (horizontal ? BlockRowsLog2[planeSize] : BlockColumnsLog2[planeSize])
+                    if across & (cells - 1)
+                    {
+                        continue
+                    }
+                }
+
+                let before = grid.at(cellX - backX, cellY - backY)
+                var level  = .level(header, block, edge)
+                if not level
+                {
+                    level = .level(header, before, edge)
+                    if not level
+                    {
+                        continue
+                    }
+                }
+
+                let previous = cast(u32, transformAt(state, before, plane, cellX - backX, cellY - backY))
+                let shorter  = min(side, cast(u32, horizontal ? TransformHeightLog2[previous] : TransformWidthLog2[previous]))
+                let length   = shorter == 2 ? LoopFilterLength.Taps4 : (plane ? LoopFilterLength.Taps6 : (shorter == 3 ? LoopFilterLength.Taps8 : LoopFilterLength.Taps14))
+                let samples  = origin + cast(u64, row * 4) * stride + column * 4
+                filterLoopEdge!{T}(samples, horizontal ? stride : 1, horizontal ? 1 : stride, 4, length, loopThresholds(level, header.deblock.sharpness), picture.bitDepth)
+            }
+        }
+    }
+}
+
+private func swapPlanes(picture: *Picture, spare: *FilterPlanes)
+{
+    for plane in picture.planeCount
+    {
+        Core.swap(ref picture.planes[plane], ref spare.planes[plane])
+    }
+}
+
+// Returns the size of the transform that covers a cell of luma, in a plane.
+#[Swag.Inline]
+private func transformAt(state: *FrameState, block: *const BlockInfo, plane, column, row: u32)->TransformSize
+{
+    if not plane
+    {
+        return state.transforms[cast(u64, row) * state.grid.columns + column]
+    }
+
+    return state.header.lossless[block.segment] ? .Size4x4 : chromaTransformSize(block.size, state.sequence.shiftX, state.sequence.shiftY)
+}
+
+// Returns how strongly to filter an edge: vertical and horizontal ones of luma, then those of the chroma planes.
+private func edgeLevel(header: *const FrameHeader, edge, segment, reference, moves: u32, delta: s8)->u32
+{
+    const Most     = 63_s32
+    const Features = [SegmentFeature.VerticalLumaFilter, .HorizontalLumaFilter, .ChromaBFilter, .ChromaRFilter]
+    let deblock = ref header.deblock
+    var level   = clamp(cast(s32, deblock.levels[edge]) + delta, 0, Most)
+    if header.segmentFeature(segment, Features[edge])
+    {
+        level = clamp(level + header.segmentValue(segment, Features[edge]), 0, Most)
+    }
+
+    if deblock.usesDeltas
+    {
+        let scale  = 1_s32 << cast(u8, level >> 5)
+        var change = deblock.referenceDeltas[reference]
+        if reference
+        {
+            change += deblock.modeDeltas[moves]
+        }
+
+        level = clamp(level + change * scale, 0, Most)
+    }
+
+    return cast(u32, level)
+}
+
+// Enhances the blocks of `rows` rows of cells from `first` on, from the picture to `target`.
+private func enhanceRows!{T}(state: *FrameState, target: *FilterPlanes, first, rows: u32)
+{
+    let header  = ref state.header
+    let filter  = ref header.directional
+    let picture = unwrap state.picture
+    let grid    = ref state.grid
+    let depth   = picture.bitDepth
+    let extra   = depth - 8
+    let wide    = (header.columns + 15) >> 4
+    var row     = first
+    while row < first + rows
+    {
+        var column: u32
+        while column < header.columns
+        {
+            let index = state.directionalIndices[cast(u64, row >> 4) * wide + (column >> 4)]
+            if index < 0
+            {
+                column = (column | 15) + 1
+                continue
+            }
+
+            let x = column
+            column += 2
+            if grid.at(x, row).skip and
+               grid.at(x + 1, row).skip and
+               grid.at(x, row + 1).skip and
+               grid.at(x + 1, row + 1).skip
+            {
+                continue
+            }
+
+            var sides: BlockSides
+            if x
+            {
+                sides |= .Left
+            }
+
+            if x + 2 < header.columns
+            {
+                sides |= .Right
+            }
+
+            if row
+            {
+                sides |= .Top
+            }
+
+            if row + 2 < header.rows
+            {
+                sides |= .Bottom
+            }
+
+            let found = findDirection!{T}(picture.planeAt!{T}(0) + cast(u64, row * 4) * picture.strides[0] + x * 4, picture.strides[0], depth)
+            for plane in picture.planeCount
+            {
+                let shiftX    = plane ? picture.shiftX : 0
+                let shiftY    = plane ? picture.shiftY : 0
+                let primary   = (plane ? filter.chromaPrimary[index] : filter.lumaPrimary[index]) << extra
+                let secondary = (plane ? filter.chromaSecondary[index] : filter.lumaSecondary[index]) << extra
+                if not primary and not secondary
+                {
+                    continue
+                }
+
+                let direction = not primary ? 0 : (plane ? chromaDirection(found.direction, shiftX, shiftY) : found.direction)
+                let strength  = plane ? primary : adjustLumaStrength(primary, found.variance)
+                let stride    = picture.strides[plane]
+                let offset    = cast(u64, (row * 4) >> shiftY) * stride + ((x * 4) >> shiftX)
+                filterDirectional!{T}(cast([*] T, target.planes[plane].storage()) + offset,
+                                      stride,
+                                      picture.planeAt!{T}(plane) + offset,
+                                      stride,
+                                      8 >> shiftX,
+                                      8 >> shiftY,
+                                      strength,
+                                      secondary,
+                                      filter.damping + extra - cast(u32, plane != 0),
+                                      direction,
+                                      sides,
+                                      depth)
+            }
+        }
+
+        row += 2
+    }
+}
+
+private func widenPlane!{T}(state: *FrameState, plane: u32, target: [*] u8, source: [*] const u8)
+{
+    let header  = ref state.header
+    let picture = unwrap state.picture
+    let shiftX  = plane ? picture.shiftX : 0
+    let shiftY  = plane ? picture.shiftY : 0
+    let stride  = picture.strides[plane]
+    upscaleRows!{T}(cast([*] T, target),
+                    stride,
+                    cast([*] const T, source),
+                    stride,
+                    (header.upscaledWidth + shiftX) >> shiftX,
+                    (header.width + shiftX) >> shiftX,
+                    ((header.columns * 4) >> shiftX) - 1,
+                    (header.height + shiftY) >> shiftY,
+                    picture.bitDepth)
+}
+
+// Restores a plane from the picture to `target`. `original` holds the samples before their enhancement.
+private func restorePlane!{T}(state: *FrameState, plane: u32, target: [*] u8, original: [*] const u8)
+{
+    let header   = ref state.header
+    let picture  = unwrap state.picture
+    let grid     = ref state.restoration[plane]
+    let shiftX   = plane ? picture.shiftX : 0
+    let shiftY   = plane ? picture.shiftY : 0
+    let width    = (header.upscaledWidth + shiftX) >> shiftX
+    let height   = (header.height + shiftY) >> shiftY
+    let sizeLog2 = header.restoration.unitSizeLog2[plane]
+    let stride   = picture.strides[plane]
+    let source   = picture.planeAt!{T}(plane)
+    let around   = cast([*] const T, original)
+    let output   = cast([*] T, target)
+    let offset   = 8_u32 >> shiftY
+    let step     = 64_u32 >> shiftY
+    let scratch  = Memory.new!{RestorationScratch}()
+    defer Memory.delete(scratch)
+    var top: u32
+    while top < height
+    {
+        // Stripes start eight rows of luma higher than the superblocks.
+        let bottom  = min(((top + offset) / step + 1) * step - offset, height)
+        let unitRow = min((top + offset) >> sizeLog2, grid.rows - 1)
+        for unitColumn in grid.columns
+        {
+            let left  = unitColumn << sizeLog2
+            let right = unitColumn + 1 == grid.columns ? width : left + (1_u32 << sizeLog2)
+            let unit  = ref grid.units[cast(u64, unitRow) * grid.columns + unitColumn]
+            if unit.kind == .None
+            {
+                continue
+            }
+
+            var stripe = RestorationStripe{
+                samples: cast([*] const u8, source + cast(u64, top) * stride + left),
+                stride: stride,
+                width: right - left,
+                height: bottom - top,
+                columnsBefore: left,
+                columnsAfter: width - right}
+            for line in 2_u32
+            {
+                let above = top ? around + cast(u64, top - 1 - line) * stride : source
+                let below = bottom == height ? source + cast(u64, height - 1) * stride : around + cast(u64, min(bottom + line, height - 1)) * stride
+                stripe.above[line] = cast([*] const u8, above + left)
+                stripe.below[line] = cast([*] const u8, below + left)
+            }
+
+            let place = output + cast(u64, top) * stride + left
+            if unit.kind == .Wiener
+            {
+                restoreWiener!{T}(place, stride, ref stripe, unit.filter, picture.bitDepth, scratch)
+            }
+            else
+            {
+                restoreGuided!{T}(place, stride, ref stripe, unit.set, unit.weights[0], unit.weights[1], picture.bitDepth, scratch)
+            }
+        }
+
+        top = bottom
+    }
+}

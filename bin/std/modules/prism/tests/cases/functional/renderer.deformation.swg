@@ -538,3 +538,124 @@ using Core, Core.Math
     Swag.require(world.deformationData().count == 22)
     Swag.require(world.deformationData()[secondRange.weights].x == 0.25)
 }
+
+// Returns the constants of every deformed draw `device` submitted since `start`.
+func deformedDraws(device: *RecordingDevice, start: u64)->Array!{DeformUniforms}
+{
+    var result: #returntype
+    for ref submission in device.submissions.toSlice()[start until device.submissions.count]
+    {
+        for command in submission.commands where command.kind == .SetPushConstants and command.dataSize == #sizeof(DeformedConstants)
+        {
+            result.add(cast(*const DeformedConstants, ref submission.uniforms[command.dataOffset]).deform)
+        }
+    }
+
+    return result
+}
+
+// Every camera of a batch draws the poses of the batch and measures their motion from those of the
+// batch before, and the palette pass completes the shared joints only once.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.solarSky.enabled = false
+    let scene = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
+    expect renderer.upload(ref scene)
+    let rig = AnimationRig.create(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var instance = AnimationInstance.create(ref rig)
+    instance.players.add(AnimationPlayer{clip: 0, time: 0.25})
+    instance.attach(ref world)
+
+    let first  = expect gpu.createTarget({width: 32, height: 24})
+    let second = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(first)
+    defer gpu.destroyTarget(second)
+    var camera: OrbitCamera
+    camera.fit(world.bounds())
+    var views: [2] RenderView = [
+        {view: renderer.createView(), camera: camera, target: first,  settings: renderer.settings},
+        {view: renderer.createView(), camera: camera, target: second, settings: renderer.settings}]
+
+    var previous = 0_u32
+    for batch in 3
+    {
+        let start = device.submissions.count
+        expect renderer.renderViews(ref world, views)
+        let current = renderer.deformation.frameArray().elements.descriptor.index
+        let draws   = deformedDraws(ref device, start)
+        Swag.require(draws.count >= 2)
+        for uniforms in draws
+        {
+            Swag.require(uniforms.buffers[0] == current, "a camera draws other poses than the batch")
+            Swag.require(not batch or uniforms.buffers[2] == previous, "a camera lost the poses of the last batch")
+        }
+
+        var palettes = 0_u32
+        var pipeline = 0_u32
+        for ref submission in device.submissions.toSlice()[start until device.submissions.count]
+        {
+            for command in submission.commands
+            {
+                if command.kind == .SetPipeline
+                {
+                    pipeline = command.pipeline.id
+                }
+                else if command.kind == .Dispatch and pipeline == renderer.deformation.palettePipeline.id
+                {
+                    palettes += 1
+                }
+            }
+        }
+
+        Swag.require(palettes == 1, "the batch completes its shared joints more than once")
+        previous = current
+    }
+}
+
+// An instance added between two frames extends the pose array: the instances that were there keep
+// their previous poses, and the draws know where the older array ends. The poses of another world
+// are never taken for previous ones.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
+    let scene           = expect Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    expect renderer.deformation.uploadFrame(gpu, ref world)
+    expect renderer.deformation.uploadFrame(gpu, ref world)
+    let before = renderer.deformation.captured()
+    let held   = cast(u32, world.deformationData().count)
+    Swag.require(held != 0 and before.previous != before.frame and before.shared == held)
+
+    let rig      = AnimationRig.create(ref scene)
+    var instance = AnimationInstance.create(ref rig)
+    instance.players.add(AnimationPlayer{clip: 0, time: 0.25})
+    instance.attach(ref world)
+    Swag.require(world.deformationData().count > held)
+    expect renderer.deformation.uploadFrame(gpu, ref world)
+    let grown = renderer.deformation.captured()
+    Swag.require(grown.previous == before.frame, "a new instance dropped the previous poses of the others")
+    Swag.require(grown.shared == held)
+
+    var other: RenderWorld
+    other.extract(ref scene)
+    for 2
+    {
+        var added = AnimationInstance.create(ref rig)
+        added.players.add(AnimationPlayer{clip: 0, time: 0.5})
+        added.attach(ref other)
+    }
+
+    Swag.require(other.deformationData().count > world.deformationData().count)
+    expect renderer.deformation.uploadFrame(gpu, ref other)
+    let replaced = renderer.deformation.captured()
+    Swag.require(replaced.previous == replaced.frame, "the poses of another world became previous ones")
+}

@@ -392,26 +392,6 @@ func encodeComponent(bytes: [..] const u8)->String
 // copied without interpreting or validating UTF-8.
 func decodeComponent(text: string)->Array!{u8} fail
 {
-    func hexValue(c: u8)->u8 fail
-    {
-        if c >= '0' and c <= '9'
-        {
-            return c - '0'_u8
-        }
-
-        if c >= 'A' and c <= 'F'
-        {
-            return c - 'A'_u8 + 10
-        }
-
-        if c >= 'a' and c <= 'f'
-        {
-            return c - 'a'_u8 + 10
-        }
-
-        fail Errors.InvalidFormatError{}
-    }
-
     var result: #returntype
     var index = 0_u64
     while index < text.count
@@ -429,8 +409,13 @@ func decodeComponent(text: string)->Array!{u8} fail
             fail Errors.InvalidFormatError{}
         }
 
-        let high = try hexValue(text[index + 1])
-        let low  = try hexValue(text[index + 2])
+        let high = Latin1.hexValue(text[index + 1])
+        let low  = Latin1.hexValue(text[index + 2])
+        if high == 0xFF or low == 0xFF
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
         result.add((high << 4) | low)
         index += 3
     }

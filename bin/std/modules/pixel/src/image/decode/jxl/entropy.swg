@@ -6,7 +6,6 @@
 
 using Swag, Core, Core.Errors
 
-const MaximumTreeNodes          = 4096
 internal const PropertyCount    = 32
 const MinimumLzSymbol: [4] Tier = [{0, 224}, {0, 512}, {0, 4096}, {15, 8}]
 const MinimumLzLength: [4] Tier = [{0, 3}, {0, 4}, {2, 5}, {8, 9}]
@@ -76,86 +75,61 @@ internal func readValue(input: *BitInput, coding: *const EntropyCode, state: *En
     return try readInteger(input, try readToken(input, coding, state, cluster), coding.configs[cluster])
 }
 
-internal func readEntropy(input: *BitInput, contextCount: u32, allowLz: bool, allowCompressedMap = true)->EntropyCode fail
+// Reads one cluster index per context and returns the number of clusters.
+internal func readContextMap(input: *BitInput, contexts: *Array!{u32})->u32 fail
 {
-    var result: EntropyCode
-    let lz = try input.read(1) != 0
-    if lz
+    if try input.read(1)
     {
-        if not allowLz
+        let width = try input.read(2)
+        for ref context in contexts
         {
-            fail UnsupportedFormatError{"JPEG XL tree tokens cannot use LZ77 in this profile"}
+            deref context = try input.read(width)
         }
-
-        result.lzSymbol = try input.tier(MinimumLzSymbol)
-        result.lzLength = try input.tier(MinimumLzLength)
-        result.lzConfig = try readHybrid(input, 8)
     }
-
-    let total = contextCount + cast(u32, lz)
-    result.contexts.resize(total)
-    if total > 1
+    else
     {
-        if try input.read(1)
+        let mtf     = try input.read(1) != 0
+        let total   = cast(u32, contexts.count)
+        let mapCode = try readEntropy(input, 1, total > 2)
+        var run     = ResidualRun{state: try beginEntropy(input, ref mapCode)}
+        run.init(ref mapCode, total, 0)
+        var alphabet: [256] u8
+        for i in 256
         {
-            let width = try input.read(2)
-            for c in total
-            {
-                result.contexts[c] = try input.read(width)
-            }
+            alphabet[i] = cast(u8, i)
         }
-        else
+
+        for ref context in contexts
         {
-            if not allowCompressedMap
+            let index = try run.readUnsigned(input, ref mapCode, 0, total)
+            if index > 255
             {
-                fail UnsupportedFormatError{"JPEG XL nested entropy context maps are unsupported"}
+                fail InvalidFormatError{"JPEG XL context map index is invalid"}
             }
 
-            let mtf      = try input.read(1) != 0
-            let mapCode  = try readEntropy(input, 1, false, false)
-            var mapState = try beginEntropy(input, ref mapCode)
-            var alphabet: [256] u8
-            if mtf
+            if not mtf
             {
-                for i in 256
-                {
-                    alphabet[i] = cast(u8, i)
-                }
+                deref context = index
+                continue
             }
 
-            for c in total
+            let symbol = alphabet[index]
+            for i in index
             {
-                let index = try readValue(input, ref mapCode, ref mapState, 0)
-                if index > 255
-                {
-                    fail InvalidFormatError{"JPEG XL context map index is invalid"}
-                }
-
-                if mtf
-                {
-                    let symbol = alphabet[index]
-                    for i in index
-                    {
-                        alphabet[index - i] = alphabet[index - i - 1]
-                    }
-
-                    alphabet[0]        = symbol
-                    result.contexts[c] = symbol
-                }
-                else
-                {
-                    result.contexts[c] = index
-                }
+                alphabet[index - i] = alphabet[index - i - 1]
             }
 
-            try finishEntropy(mapState, ref mapCode)
+            alphabet[0]   = symbol
+            deref context = symbol
         }
+
+        try finishEntropy(run.state, ref mapCode)
     }
 
     var clusters = 1_u32
     var present: [256] bool
     var seen:    u32
-    for cluster in result.contexts
+    for cluster in contexts
     {
         clusters = Math.max(clusters, cluster + 1)
         if not present[cluster]
@@ -170,6 +144,28 @@ internal func readEntropy(input: *BitInput, contextCount: u32, allowLz: bool, al
         fail InvalidFormatError{"JPEG XL context map omits a histogram"}
     }
 
+    return clusters
+}
+
+internal func readEntropy(input: *BitInput, contextCount: u32, allowLz = true)->EntropyCode fail
+{
+    var result: EntropyCode
+    let lz = try input.read(1) != 0
+    if lz
+    {
+        if not allowLz
+        {
+            fail InvalidFormatError{"JPEG XL nested context map cannot repeat values"}
+        }
+
+        result.lzSymbol = try input.tier(MinimumLzSymbol)
+        result.lzLength = try input.tier(MinimumLzLength)
+        result.lzConfig = try readHybrid(input, 8)
+    }
+
+    let total = contextCount + cast(u32, lz)
+    result.contexts.resize(total)
+    let clusters = total > 1 ? try readContextMap(input, ref result.contexts) : 1_u32
     result.prefix = try input.read(1) != 0
     let bits = result.prefix ? cast(u32, MaximumPrefixBits) : 5 + try input.read(2)
     result.configs.resize(clusters)
@@ -285,33 +281,24 @@ internal struct ResidualPlan
     references:        u32
 }
 
-internal func readGlobalTree(input: *BitInput, large: bool)->ResidualPlan fail
+internal func readPredictionPlan(input: *BitInput, nodeLimit: u64, large: bool)->ResidualPlan fail
 {
-    try input.ensure(1, 1)     // Default DC quantization.
-    if not try input.read(1)
-    {
-        return {}
-    }
-
-    return try readPredictionPlan(input, large)
-}
-
-internal func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fail
-{
-    let treeCodes = try readEntropy(input, 6, false)
-    var treeState = try beginEntropy(input, ref treeCodes)
+    const TokenLimit = Swag.U32.Max
+    let treeCodes = try readEntropy(input, 6)
+    var tokens    = ResidualRun{state: try beginEntropy(input, ref treeCodes)}
+    tokens.init(ref treeCodes, TokenLimit, 0)
     var result: ResidualPlan
-    var todo      = 1_u32
+    var todo = 1_u32
     var leaves: u32
     while todo
     {
-        if result.nodes.count >= MaximumTreeNodes
+        if result.nodes.count >= nodeLimit
         {
-            fail UnsupportedFormatError{"JPEG XL prediction tree exceeds the supported node count"}
+            fail InvalidFormatError{"JPEG XL prediction tree exceeds its node limit"}
         }
 
         todo -= 1
-        let property = try readValue(input, ref treeCodes, ref treeState, 1)
+        let property = try tokens.readUnsigned(input, ref treeCodes, 1, TokenLimit)
         if property
         {
             if property > PropertyCount
@@ -327,17 +314,17 @@ internal func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fa
                 result.references = Math.max(result.references, (property - 17) / 4 + 1)
             }
 
-            let split = unzigzag(try readValue(input, ref treeCodes, ref treeState, 0))
+            let split = unzigzag(try tokens.readUnsigned(input, ref treeCodes, 0, TokenLimit))
             let child = cast(u32, result.nodes.count) + todo + 1
             result.nodes.add({property: property, child: child, split: split})
             todo += 2
             continue
         }
 
-        let predictor = try readValue(input, ref treeCodes, ref treeState, 2)
-        let offset    = unzigzag(try readValue(input, ref treeCodes, ref treeState, 3))
-        let shift     = try readValue(input, ref treeCodes, ref treeState, 4)
-        let extra     = try readValue(input, ref treeCodes, ref treeState, 5)
+        let predictor = try tokens.readUnsigned(input, ref treeCodes, 2, TokenLimit)
+        let offset    = unzigzag(try tokens.readUnsigned(input, ref treeCodes, 3, TokenLimit))
+        let shift     = try tokens.readUnsigned(input, ref treeCodes, 4, TokenLimit)
+        let extra     = try tokens.readUnsigned(input, ref treeCodes, 5, TokenLimit)
         if shift >= 31 or extra >= (1_u32 << (31 - shift)) - 1
         {
             fail InvalidFormatError{"JPEG XL prediction multiplier is invalid"}
@@ -345,7 +332,7 @@ internal func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fa
 
         if predictor >= 14
         {
-            fail UnsupportedFormatError{"JPEG XL prediction tree needs an unsupported predictor"}
+            fail InvalidFormatError{"JPEG XL prediction tree needs a reserved predictor"}
         }
 
         result.weighted = result.weighted or predictor == 6
@@ -356,8 +343,8 @@ internal func readPredictionPlan(input: *BitInput, large: bool)->ResidualPlan fa
         leaves += 1
     }
 
-    try finishEntropy(treeState, ref treeCodes)
-    result.coding = try readEntropy(input, leaves, true)
+    try finishEntropy(tokens.state, ref treeCodes)
+    result.coding = try readEntropy(input, leaves)
     if large and
        not result.spatial and
        not result.weighted and

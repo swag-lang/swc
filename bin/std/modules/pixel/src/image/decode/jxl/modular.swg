@@ -1,115 +1,18 @@
 //! Format: JPEG XL modular reversible color and explicit palette transforms.
-//! Role: Reads transform parameters and reconstructs display samples from modular planes.
+//! Role: Selects prediction trees, reconstructs integer planes, and reverses the component transform.
 
 #global namespace Jxl
 #global private
 
 using Swag, Core, Core.Errors
 
-internal const ChannelTiers: [4] Tier = [{3, 0}, {6, 8}, {10, 72}, {13, 1096}]
-const RctTiers:              [4] Tier = [{0, 6}, {2, 0}, {4, 2}, {6, 10}]
-const PaletteChannels:       [4] Tier = [{0, 1}, {0, 3}, {0, 4}, {13, 1}]
-internal const PaletteSizes: [4] Tier = [{8, 0}, {10, 256}, {12, 1280}, {16, 5376}]
-const DeltaSizes:            [4] Tier = [{0, 0}, {8, 1}, {10, 257}, {16, 1281}]
+internal const ChannelTiers:    [4] Tier = [{3, 0}, {6, 8}, {10, 72}, {13, 1096}]
+internal const RctTiers:        [4] Tier = [{0, 6}, {2, 0}, {4, 2}, {6, 10}]
+internal const PaletteChannels: [4] Tier = [{0, 1}, {0, 3}, {0, 4}, {13, 1}]
+internal const PaletteSizes:    [4] Tier = [{8, 0}, {10, 256}, {12, 1280}, {16, 5376}]
+internal const DeltaSizes:      [4] Tier = [{0, 0}, {8, 1}, {10, 257}, {16, 1281}]
 
-enum TransformKind
-{
-    None
-    Color
-    Palette
-}
-
-internal struct ModularTransform
-{
-    kind: TransformKind
-    first, count, value: u32
-    deltas, predictor:   u32
-}
-
-const MaximumColorTransforms = 16
-
-internal struct GroupTransforms
-{
-    palette:    ModularTransform
-    colors:     [MaximumColorTransforms] ModularTransform
-    beforePalette, colorCount: u32
-    weights:    Weights
-    sharedTree: bool
-    squeezes:   Array!{SqueezeStep}
-}
-
-internal func readGroupHeader(input: *BitInput, channels: u32, width = 0_u32, height = 0_u32)->GroupTransforms fail
-{
-    const CountTiers: [4] Tier = [{0, 0}, {0, 1}, {4, 2}, {8, 18}]
-    let sharesTree = try input.read(1) != 0
-    var result     = GroupTransforms{weights: try readWeights(input), sharedTree: sharesTree}
-    let transforms = try input.tier(CountTiers)
-    if transforms > MaximumColorTransforms
-    {
-        fail UnsupportedFormatError{"JPEG XL group exceeds its supported transform count"}
-    }
-
-    var planes = channels
-    for operation in transforms
-    {
-        let kind = try input.read(2)
-        if kind == 2
-        {
-            if not width or
-               not height or
-               result.palette.kind == .Palette or
-               result.squeezes.count or
-               operation + 1 != transforms
-            {
-                fail UnsupportedFormatError{"JPEG XL squeeze requires a single group followed by no transforms"}
-            }
-
-            result.squeezes = try readSqueezes(input, width, height, planes)
-            continue
-        }
-
-        if kind == 3
-        {
-            fail InvalidFormatError{"JPEG XL group declares a reserved modular transform"}
-        }
-
-        let first = try input.tier(ChannelTiers)
-        if kind == 0
-        {
-            let type = try input.tier(RctTiers)
-            if first + 3 > planes or (not first and result.palette.kind == .Palette) or type >= 42
-            {
-                fail InvalidFormatError{"JPEG XL reversible color transform is invalid"}
-            }
-
-            result.colors[result.colorCount] = {.Color, first, 3, type}
-            result.colorCount += 1
-            continue
-        }
-
-        let count     = try input.tier(PaletteChannels)
-        let colors    = try input.tier(PaletteSizes)
-        let deltas    = try input.tier(DeltaSizes)
-        let predictor = try input.read(4)
-        if first + count > planes or not count or not (colors + deltas) or predictor >= 14
-        {
-            fail InvalidFormatError{"JPEG XL palette transform is invalid"}
-        }
-
-        if result.palette.kind == .Palette
-        {
-            fail UnsupportedFormatError{"JPEG XL group uses several palette transforms"}
-        }
-
-        result.palette       = {.Palette, first, count, colors + deltas, deltas, predictor}
-        result.beforePalette = result.colorCount
-        planes               = planes + 2 - count
-    }
-
-    return result
-}
-
-internal func selectGroupTree(input: *BitInput, shared: *const ResidualPlan, local: *ResidualPlan, usesShared, large: bool)->*const ResidualPlan fail
+internal func selectGroupTree(input: *BitInput, shared: *const ResidualPlan, local: *ResidualPlan, usesShared: bool, samples: u64)->*const ResidualPlan fail
 {
     if usesShared
     {
@@ -121,41 +24,12 @@ internal func selectGroupTree(input: *BitInput, shared: *const ResidualPlan, loc
         return shared
     }
 
-    deref local = #move try readPredictionPlan(input, large)
+    deref local = #move try readPredictionPlan(input, Math.min(1024 + samples, 1_u64 << 20), samples >= 16_384)
     return local
 }
 
-internal func combineTransforms(sharedTransforms, local: *const GroupTransforms)->GroupTransforms fail
-{
-    var result = deref sharedTransforms
-    result.weights = local.weights
-    let inherited = sharedTransforms.palette.kind == .Palette
-    if local.palette.kind == .Palette
-    {
-        if inherited
-        {
-            fail UnsupportedFormatError{"JPEG XL group uses both a shared and a local palette"}
-        }
-
-        result.palette       = local.palette
-        result.beforePalette = sharedTransforms.colorCount + local.beforePalette
-    }
-
-    if result.colorCount + local.colorCount > MaximumColorTransforms
-    {
-        fail UnsupportedFormatError{"JPEG XL combined group exceeds its supported transform count"}
-    }
-
-    for i in local.colorCount
-    {
-        var operation = local.colors[i]
-        operation.first   += cast(u32, inherited)
-        result.colors[result.colorCount] = operation
-        result.colorCount += 1
-    }
-
-    return result
-}
+// Preceding planes of the same size, nearest first.
+internal alias ReferencePlanes = [(PropertyCount - 16) / 4] maybe [*] const s32
 
 internal struct Neighbors
 {
@@ -344,7 +218,7 @@ func readWeightedContexts(input: *BitInput, plan: *const ResidualPlan, run: *Res
     }
 }
 
-internal func readPlane(input: *BitInput, plan: *const ResidualPlan, run: *ResidualRun, samples: [..] s32, width, height, channel, groupIndex, capacity: u32, weights: *const Weights, references: *const ([4] maybe [*] const s32)) fail
+internal func readPlane(input: *BitInput, plan: *const ResidualPlan, run: *ResidualRun, samples: [..] s32, width, height, channel, groupIndex, capacity: u32, weights: *const Weights, references: *const ReferencePlanes) fail
 {
     var properties: [PropertyCount] s32
     properties[0] = cast(s32, channel)
@@ -472,263 +346,53 @@ internal func readPlane(input: *BitInput, plan: *const ResidualPlan, run: *Resid
     }
 }
 
-func reverseColor(planes: *[5] Array!{s32}, transform: ModularTransform, area: u32)
+// Reverses one component transform. Damaged chains of transforms can leave the sample range, so the sums wrap.
+internal func reverseColor(first, second, third: *Array!{s32}, value: u32, area: u64)
 {
-    let first = transform.first
-    let a     = (deref planes)[first].storage()
-    let b     = (deref planes)[first + 1].storage()
-    let c     = (deref planes)[first + 2].storage()
-    let mode  = transform.value % 7
+    let a    = first.storage()
+    let b    = second.storage()
+    let c    = third.storage()
+    let mode = value % 7
     if mode == 6
     {
         for i in area
         {
-            let partial = a[i] - (c[i] >> 1)
-            let blue    = partial - (b[i] >> 1)
-            let red     = blue + b[i]
-            b[i] = partial + c[i]
+            let partial = a[i] - #wrap (c[i] >> 1)
+            let blue    = partial - #wrap (b[i] >> 1)
+            let red     = blue + #wrap b[i]
+            b[i] = partial + #wrap c[i]
             a[i] = red
             c[i] = blue
         }
     }
     else if mode
     {
-        let third  = mode & 1
-        let second = mode >> 1
+        let addsThird  = mode & 1
+        let addsSecond = mode >> 1
         for i in area
         {
-            let firstSample = a[i]
-            if third
+            let sample = a[i]
+            if addsThird
             {
-                c[i] += firstSample
+                c[i] = c[i] + #wrap sample
             }
 
-            if second
+            if addsSecond
             {
-                b[i] += second == 1 ? firstSample : (firstSample + c[i]) >> 1
+                b[i] = b[i] + #wrap (addsSecond == 1 ? sample : (sample + #wrap c[i]) >> 1)
             }
         }
     }
 
-    let permutation = transform.value / 7
+    let permutation = value / 7
     if permutation
     {
         var channels: [3] Array!{s32}
-        for c in 3_u32
-        {
-            channels[c] = #move (deref planes)[first + c]
-        }
-
-        (deref planes)[first + permutation % 3] = #move channels[0]
-        (deref planes)[first + (permutation + 1 + permutation / 3) % 3] = #move channels[1]
-        (deref planes)[first + (permutation + 2 - permutation / 3) % 3] = #move channels[2]
+        channels[permutation % 3]                         = #move deref first
+        channels[(permutation + 1 + permutation / 3) % 3] = #move deref second
+        channels[(permutation + 2 - permutation / 3) % 3] = #move deref third
+        deref first                                       = #move channels[0]
+        deref second                                      = #move channels[1]
+        deref third                                       = #move channels[2]
     }
-}
-
-internal struct SampleLayout
-{
-    channels, depth, alphaDepth: u32
-    wide: bool
-}
-
-#[Swag.Inline]
-func toDisplay!{T}(sample: s32, maximum: u32)->T fail
-{
-    let value = cast(u32, sample)
-    if value > maximum
-    {
-        fail InvalidFormatError{"JPEG XL display sample is outside its bit depth"}
-    }
-
-    const Full = (1_u32 << (8 * #sizeof(T))) - 1
-    if maximum == Full
-    {
-        return cast(T, value)
-    }
-
-    return cast(T, (value * Full + (maximum >> 1)) / maximum)
-}
-
-internal func writeGroupPixels!{T}(image: *Image, planes: *const ([5] Array!{s32}), transform: ModularTransform, left, top, width, height: u32, layout: SampleLayout, shared: [..] const s32) fail
-{
-    let data     = image.pixels.storage()
-    let stride   = cast(u64, image.rowStride)
-    let channels = layout.channels
-    let palette  = transform.kind == .Palette
-    var maximum: [4] u32
-    for c in channels
-    {
-        let depth = layout.alphaDepth and c + 1 == channels ? layout.alphaDepth : layout.depth
-        maximum[c] = (1_u32 << depth) - 1
-    }
-
-    for y in height
-    {
-        let offset = cast(u64, cast(u32, image.height) - 1 - top - y) * stride + cast(u64, left) * channels * #sizeof(T)
-        let row    = cast([*] T, data + offset)
-        let base   = y * width
-        for c in channels
-        {
-            if palette and c >= transform.first and c < transform.first + transform.count
-            {
-                let indices = (deref planes)[1 + transform.first].storage() + base
-                let table   = shared.count ? shared.buffer : (deref planes)[0].storage()
-                let colors  = table + (c - transform.first) * transform.value
-                for x in width
-                {
-                    let index = indices[x]
-                    var sample: s32
-                    if cast(u32, index) < transform.value
-                    {
-                        sample = colors[index]
-                    }
-                    else if transform.count == 1 and not transform.deltas and not transform.predictor
-                    {
-                        sample = colors[Math.clamp(index, 0_s32, cast(s32, transform.value) - 1)]
-                    }
-                    else
-                    {
-                        let entry = paletteValue(colors, index, transform.value, c - transform.first, layout.depth)
-                        sample = Math.clamp(entry, 0_s32, cast(s32, maximum[c]))
-                    }
-
-                    row[x * channels + c] = try toDisplay!{T}(sample, maximum[c])
-                }
-            }
-            else
-            {
-                let channel = not palette ? c : (c < transform.first ? c + 1 : c + 2 - transform.count)
-                let source  = (deref planes)[channel].storage() + base
-                for x in width
-                {
-                    row[x * channels + c] = try toDisplay!{T}(source[x], maximum[c])
-                }
-            }
-        }
-    }
-}
-
-internal func clampDisplayPlanes(planes: *[5] Array!{s32}, layout: SampleLayout)
-{
-    for c in layout.channels
-    {
-        let depth   = layout.alphaDepth and c + 1 == layout.channels ? layout.alphaDepth : layout.depth
-        let maximum = cast(s32, (1_u32 << depth) - 1)
-        for ref sample in (deref planes)[c]
-        {
-            deref sample = Math.clamp(deref sample, 0_s32, maximum)
-        }
-    }
-}
-
-func expandPalette(planes: *[5] Array!{s32}, palette: ModularTransform, width, height: u32, layout: SampleLayout, shared: [..] const s32, weights: *const Weights) fail
-{
-    let table   = shared.count ? shared.buffer : (deref planes)[0].storage()
-    let indices = (deref planes)[1 + palette.first].storage()
-    var restored: [5] Array!{s32}
-    for c in layout.channels
-    {
-        if c < palette.first or c >= palette.first + palette.count
-        {
-            let source = c < palette.first ? c + 1 : c + 2 - palette.count
-            restored[c] = #move (deref planes)[source]
-            continue
-        }
-
-        let colors = table + (c - palette.first) * palette.value
-        restored[c].resize(cast(u64, width) * height)
-        try restorePalettePlane(restored[c].toSlice(), indices, colors, palette, width, height, c - palette.first, layout.depth, weights)
-    }
-
-    deref planes = #move restored
-}
-
-internal func undoColorRange(planes: *[5] Array!{s32}, transforms: *const GroupTransforms, first, end, area: u32)
-{
-    var index = end
-    while index > first
-    {
-        index -= 1
-        reverseColor(planes, transforms.colors[index], area)
-    }
-}
-
-internal func readGroup(input: *BitInput, plan: *const ResidualPlan, image: *Image, transforms: *const GroupTransforms, left, top, width, height: u32, layout: SampleLayout, groupIndex: u32, shared: [..] const s32 = []) fail
-{
-    let channels       = layout.channels
-    var transform      = transforms.palette
-    let palette        = transform.kind == .Palette
-    let count          = palette ? channels + 2 - transform.count : channels
-    let area           = width * height
-    let inherited      = cast(u32, shared.count != 0)
-    let paletteSamples = palette and not inherited ? transform.count * transform.value : 0_u32
-    let capacity       = area * (count - cast(u32, palette)) + paletteSamples
-    var run            = ResidualRun{state: try beginEntropy(input, ref plan.coding)}
-    run.init(ref plan.coding, capacity, paletteSamples ? Math.max(width, transform.value) : width)
-    var planes: [5] Array!{s32}
-
-    for plane in inherited until count
-    {
-        let metadata = palette and not plane
-        let w        = metadata ? transform.value : width
-        let h        = metadata ? transform.count : height
-        planes[plane].reserve(cast(u64, w) * h)
-        planes[plane].count = cast(u64, w) * h
-        var references: [4] maybe [*] const s32
-        let first = cast(u32, palette)
-        if plane > first
-        {
-            for i in Math.min(plan.references, plane - first)
-            {
-                references[i] = planes[plane - 1 - i].storage()
-            }
-        }
-
-        try readPlane(input, plan, ref run, planes[plane].toSlice(), w, h, plane - inherited, groupIndex, capacity, ref transforms.weights, ref references)
-    }
-
-    try finishEntropy(run.state, ref plan.coding)
-    try input.align()
-    if (input.offset >> 3) != input.source.count
-    {
-        fail InvalidFormatError{"JPEG XL modular group has unexpected trailing bytes"}
-    }
-
-    let preceding = palette ? transforms.beforePalette : 0_u32
-    undoColorRange(ref planes, transforms, preceding, transforms.colorCount, area)
-    if preceding or transform.predictor
-    {
-        try expandPalette(ref planes, transform, width, height, layout, shared, ref transforms.weights)
-        undoColorRange(ref planes, transforms, 0, preceding, area)
-        if transform.predictor or transform.deltas
-        {
-            clampDisplayPlanes(ref planes, layout)
-        }
-
-        transform = {}
-    }
-
-    if layout.wide
-    {
-        try writeGroupPixels!{u16}(image, ref planes, transform, left, top, width, height, layout, shared)
-    }
-    else
-    {
-        try writeGroupPixels!{u8}(image, ref planes, transform, left, top, width, height, layout, shared)
-    }
-}
-
-internal func readGlobalPalette(input: *BitInput, plan: *const ResidualPlan, transforms: *const GroupTransforms)->Array!{s32} fail
-{
-    var result: Array!{s32}
-    let transform = transforms.palette
-    let count     = transform.count * transform.value
-    result.reserve(count)
-    result.count = count
-    var run = ResidualRun{state: try beginEntropy(input, ref plan.coding)}
-    run.init(ref plan.coding, count, transform.value)
-    var references: [4] maybe [*] const s32
-    try readPlane(input, plan, ref run, result.toSlice(), transform.value, transform.count, 0, 0, count, ref transforms.weights, ref references)
-    try finishEntropy(run.state, ref plan.coding)
-    return #move result
 }

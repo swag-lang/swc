@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Frames with a single field, interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns CABAC arithmetic contexts and syntax decoding.
 //
 #global namespace H264
@@ -48,9 +48,10 @@ const CabacLastAt           = 832_u64     // Table 9-43 frame coding, last-coeff
 const CabacLevel1At         = 896_u64     // Context of a level's first bin, per level node.
 const CabacLevelGtAt        = 904_u64     // Context of a level's later bins, per level node.
 const CabacNodeAt           = 912_u64     // The level node after a level of one, then after a larger level.
-const CabacTables: [928] u8 = #run buildCabacTables()
+const CabacFieldSigAt       = 928_u64     // Table 9-43 field coding, significance context per 8x8 scan position.
+const CabacTables: [992] u8 = #run buildCabacTables()
 
-func buildCabacTables()->[928] u8
+func buildCabacTables()->[992] u8
 {
     var result: #returntype
 
@@ -61,8 +62,9 @@ func buildCabacTables()->[928] u8
 
     for scan in 63_u64
     {
-        result[CabacSigAt + scan]  = SigCoeffCtx8x8[scan]
-        result[CabacLastAt + scan] = LastCoeffCtx8x8[scan]
+        result[CabacSigAt + scan]      = SigCoeffCtx8x8[scan]
+        result[CabacLastAt + scan]     = LastCoeffCtx8x8[scan]
+        result[CabacFieldSigAt + scan] = SigCoeffCtx8x8Field[scan]
     }
 
     for node in 8_u64
@@ -160,6 +162,11 @@ const CabacCbfBase:  [14] u32 = [85, 89, 93, 97, 101, 1012, 460, 464, 468, 1016,
 const CabacSigBase:  [14] u32 = [105, 120, 134, 149, 152, 402, 484, 499, 513, 660, 528, 543, 557, 718]
 const CabacLastBase: [14] u32 = [166, 181, 195, 210, 213, 417, 572, 587, 601, 690, 616, 631, 645, 748]
 const CabacAbsBase:  [14] u32 = [227, 237, 247, 257, 266, 426, 952, 962, 972, 708, 982, 992, 1002, 766]
+
+// The significance and last-coefficient bases of the same categories in field coding. The coded
+// flags and the levels of a field block share the contexts of frame coding.
+const CabacFieldSigBase:  [14] u32 = [277, 292, 306, 321, 324, 436, 776, 791, 805, 675, 820, 835, 849, 733]
+const CabacFieldLastBase: [14] u32 = [338, 353, 367, 382, 385, 451, 864, 879, 893, 699, 908, 923, 937, 757]
 
 // Residual categories of one colour plane, luma first: the Intra_16x16 DC, the Intra_16x16 AC,
 // the 4x4 block, then the 8x8 block.
@@ -372,12 +379,12 @@ impl Slice
         if intraSlice
         {
             var ctx = 0_u32
-            if .neighbors.a.available and .neighbors.a.info!.class == MbClassIntra16x16
+            if .neighbors.a.available and (.neighbors.a.info!.class == MbClassIntra16x16 or .neighbors.a.info.class == MbClassIPcm)
             {
                 ctx += 1
             }
 
-            if .neighbors.b.available and .neighbors.b.info!.class == MbClassIntra16x16
+            if .neighbors.b.available and (.neighbors.b.info!.class == MbClassIntra16x16 or .neighbors.b.info.class == MbClassIPcm)
             {
                 ctx += 1
             }
@@ -753,18 +760,18 @@ impl Slice
         }
 
         let info = unwrap neighbor.info
-        if info.class != MbClassInter
+        if info.class != MbClassInter and not info.composed
         {
             return false
         }
 
-        if .header.type == SliceTypeP and info.skipped
+        if info.compact
         {
             return false
         }
 
         let dec   = unwrap .dec
-        let index = (neighbor.blockBase + cast(u64, ((ry & 3) * (dec.sps!.mbWidth * 4) + (rx & 3)))) & dec.motionContextMask
+        let index = (neighbor.blockBase + cast(u64, ry & 3) * dec.gridPitch + cast(u64, rx & 3)) & dec.motionContextMask
         if .header.type == SliceTypeB and dec.directFlags[index] != 0
         {
             return false
@@ -1082,7 +1089,7 @@ impl Slice
 
     // The scan closed in its first positions, so no dense list of scan indices is needed.
     #[Swag.NoInline]
-    private func finishResidual8Prefix!{DcOnly: bool}(me, coeffs: [*] s16, scale: [*] const u32, absStates: [*] u8, inputRange, inputLow, prefix: u32)->u32
+    private func finishResidual8Prefix!{DcOnly: bool, Field: bool}(me, coeffs: [*] s16, scale: [*] const u32, absStates: [*] u8, inputRange, inputLow, prefix: u32)->u32
     {
         var range = inputRange
         var low   = inputLow
@@ -1109,7 +1116,7 @@ impl Slice
                 positions ^= 1_u32 << scan
                 .residualCabacMagnitude(absStates, false)
                 .binSign(magnitude)
-                let raster = cast(u64, ResidualOrder[ResidualOrder8x8 + cast(u64, scan)])
+                let raster = cast(u64, ResidualOrder[ResidualOrder8x8 + (Field ? ResidualFieldOrders : 0) + cast(u64, scan)])
                 coeffs[raster] = dequantLevel(level, scale[raster], 6)
                 count += 1
             }
@@ -1131,10 +1138,12 @@ impl Slice
     // stream carries each get a body whose bounds, table choice and store are folded, and only
     // the values the loops read stay live across them. The shape also fixes the scan and the
     // dequantization shift, so neither is a value the level loop has to keep.
-    func residualCabac!{MaxCoeffs: u32, IsDc: bool}(me, mb: *Mb, cat: u32, coeffs: [*] s16, nzA, nzB: s32, scale: maybe [*] const u32)->u32
+    func residualCabac!{MaxCoeffs: u32, IsDc: bool, Field: bool}(me, mb: *Mb, cat: u32, coeffs: [*] s16, nzA, nzB: s32, scale: maybe [*] const u32)->u32
     {
-        const Order = IsDc ? ResidualOrderDc : MaxCoeffs == 64 ? ResidualOrder8x8 : MaxCoeffs == 15 ? ResidualOrderAc : ResidualOrder4x4
-        const Shift = MaxCoeffs == 64 ? 6_u32 : 4_u32
+        const FrameOrder = IsDc ? ResidualOrderDc : MaxCoeffs == 64 ? ResidualOrder8x8 : MaxCoeffs == 15 ? ResidualOrderAc : ResidualOrder4x4
+        const Order      = FrameOrder + (Field ? ResidualFieldOrders : 0)
+        const Sig8x8At   = Field ? CabacFieldSigAt : CabacSigAt
+        const Shift      = MaxCoeffs == 64 ? 6_u32 : 4_u32
 
         var range = .cabac.range
         var low   = .cabac.low
@@ -1170,17 +1179,18 @@ impl Slice
         // Significance map: the scan positions of the coefficients, in scan order. The 8x8
         // categories and the 2x4 chroma DC block map scan positions to their contexts.
         const Chroma422DcContexts = [0_u64, 0, 1, 1, 2, 2, 2]
-        let sigStates  = .cabac.contexts.buffer + cast(u64, CabacSigBase[cat])
-        let lastStates = .cabac.contexts.buffer + cast(u64, CabacLastBase[cat])
+        let sigStates  = .cabac.contexts.buffer + cast(u64, (Field ? CabacFieldSigBase[cat] : CabacSigBase[cat]))
+        let lastStates = .cabac.contexts.buffer + cast(u64, (Field ? CabacFieldLastBase[cat] : CabacLastBase[cat]))
         var scan       = 0_u64
         const PrefixCount = 3_u64
         var prefix: u32
         #static if MaxCoeffs == 64 and not IsDc
         {
-            // Table 9-43 starts with significance contexts 0, 1, 2 and last contexts 0, 1, 1.
+            // Table 9-43 starts with significance contexts 0, 1, 2 in frame coding and 0, 1, 1 in
+            // field coding, and with last contexts 0, 1, 1.
             for position in PrefixCount
             {
-                .binDecisionAt(sigStates + position)
+                .binDecisionAt(sigStates + (Field ? Math.min(position, 1_u64) : position))
                 if (binState & 1) != 0
                 {
                     prefix |= 1_u32 << cast(u32, position)
@@ -1190,10 +1200,10 @@ impl Slice
                         let prefixAbsStates = .cabac.contexts.buffer + cast(u64, CabacAbsBase[cat])
                         if prefix == 1
                         {
-                            return .finishResidual8Prefix!{true}(coeffs, unwrap scale, prefixAbsStates, range, low, prefix)
+                            return .finishResidual8Prefix!{true, Field}(coeffs, unwrap scale, prefixAbsStates, range, low, prefix)
                         }
 
-                        return .finishResidual8Prefix!{false}(coeffs, unwrap scale, prefixAbsStates, range, low, prefix)
+                        return .finishResidual8Prefix!{false, Field}(coeffs, unwrap scale, prefixAbsStates, range, low, prefix)
                     }
                 }
             }
@@ -1219,7 +1229,7 @@ impl Slice
         while scan < MaxCoeffs - 1
         {
             let context = MaxCoeffs == 8 ? Chroma422DcContexts[scan] : scan
-            .binDecisionAt(sigStates + (MaxCoeffs == 64 ? cast(u64, CabacTables[CabacSigAt + scan]) : context))
+            .binDecisionAt(sigStates + (MaxCoeffs == 64 ? cast(u64, CabacTables[Sig8x8At + scan]) : context))
             if (binState & 1) != 0
             {
                 indices[count] = cast(u8, scan)
@@ -1273,7 +1283,21 @@ impl Slice
     }
 
     // Parses every residual block of the macroblock with CABAC coding.
+    #[Swag.Inline]
     mtd parseResidualCabac(mb: *Mb)
+    {
+        if .fieldScan
+        {
+            .parseResidualCabacAs!{true}(mb)
+        }
+        else
+        {
+            .parseResidualCabacAs!{false}(mb)
+        }
+    }
+
+    // Field blocks scan their coefficients in an order and with contexts of their own.
+    func parseResidualCabacAs!{Field: bool}(me, mb: *Mb)
     {
         let dec = unwrap .dec
 
@@ -1282,7 +1306,7 @@ impl Slice
         let planes = dec.sps!.is444() ? 3_u32 : 1_u32
         for plane in planes
         {
-            .parsePlaneResidualCabac(mb, plane)
+            .parsePlaneResidualCabac!{Field}(mb, plane)
         }
 
         if planes > 1 or mb.cbpChroma == 0
@@ -1293,22 +1317,22 @@ impl Slice
         if dec.sps.is422()
         {
             let residual = cast(*MbResidual422, unwrap mb.extraResidual)
-            .parseChromaResidualCabac!{8}(mb, residual.dc.buffer, residual.ac.buffer)
+            .parseChromaResidualCabac!{8, Field}(mb, residual.dc.buffer, residual.ac.buffer)
         }
         else
         {
             let residual = unwrap mb.residual
-            .parseChromaResidualCabac!{4}(mb, residual.chromaDc.buffer, residual.chromaAc.buffer)
+            .parseChromaResidualCabac!{4, Field}(mb, residual.chromaDc.buffer, residual.chromaAc.buffer)
         }
     }
 
-    func parseChromaResidualCabac!{Blocks: u32}(me, mb: *Mb, dc, ac: [*] s16)
+    func parseChromaResidualCabac!{Blocks: u32, Field: bool}(me, mb: *Mb, dc, ac: [*] s16)
     {
         for plane in 2_s32
         {
             let nzA   = .dcFlagNeighbor(mb, -1, 0, 1 + plane)
             let nzB   = .dcFlagNeighbor(mb, 0, -1, 1 + plane)
-            let count = .residualCabac!{Blocks, true}(mb, 3, dc + cast(u64, plane) * Blocks, nzA, nzB, null)
+            let count = .residualCabac!{Blocks, true, Field}(mb, 3, dc + cast(u64, plane) * Blocks, nzA, nzB, null)
             mb.dcFlags[cast(u64, (1 + plane))] = count > 0 ? 1 : 0
         }
 
@@ -1323,7 +1347,7 @@ impl Slice
                     // A neighbor inside the macroblock is its own count, decoded just before.
                     let nzA   = block & 1 ? cast(s32, counts[cast(u64, block) - 1]) : .chromaBlockNz(mb, cast(u32, plane), -1, block >> 1)
                     let nzB   = block >> 1 ? cast(s32, counts[cast(u64, block) - 2]) : .chromaBlockNz(mb, cast(u32, plane), block & 1, -1)
-                    let count = .residualCabac!{15, false}(mb, 4, ac + (cast(u64, plane) * Blocks + cast(u64, block)) * 16, nzA, nzB, scale)
+                    let count = .residualCabac!{15, false, Field}(mb, 4, ac + (cast(u64, plane) * Blocks + cast(u64, block)) * 16, nzA, nzB, scale)
                     if plane == 0
                     {
                         mb.nzCb[cast(u64, block)] = cast(u8, count)
@@ -1343,7 +1367,7 @@ impl Slice
     // Only luma feeds the deblocking strength: the boundary filter reads the luma transform
     // coefficients whatever the chroma format, so a colour plane writes its nonzero counts for
     // the entropy contexts and nothing else.
-    mtd parsePlaneResidualCabac(mb: *Mb, plane: u32)
+    func parsePlaneResidualCabac!{Field: bool}(me, mb: *Mb, plane: u32)
     {
         let storage = .planeResidual(mb, plane)
         let isLuma  = plane == 0
@@ -1351,7 +1375,7 @@ impl Slice
         {
             let nzA   = .dcFlagNeighbor(mb, -1, 0, cast(s32, plane))
             let nzB   = .dcFlagNeighbor(mb, 0, -1, cast(s32, plane))
-            let count = .residualCabac!{16, true}(mb, CatPlaneDc[cast(u64, plane)], storage.dc, nzA, nzB, null)
+            let count = .residualCabac!{16, true, Field}(mb, CatPlaneDc[cast(u64, plane)], storage.dc, nzA, nzB, null)
             mb.dcFlags[cast(u64, plane)] = count > 0 ? 1 : 0
             if count > 0 and isLuma
             {
@@ -1387,7 +1411,7 @@ impl Slice
                 let first = (quad >> 1) * 8 + (quad & 1) * 2
                 let nzA   = codesFlag8x8 ? .blockNz8x8(mb, plane, (first & 3) - 1, first >> 2) : 0
                 let nzB   = codesFlag8x8 ? .blockNz8x8(mb, plane, first & 3, (first >> 2) - 1) : 0
-                let count = .residualCabac!{64, false}(mb, CatPlane8x8[cast(u64, plane)], storage.t8 + cast(u64, quad) * 64, nzA, nzB, scale)
+                let count = .residualCabac!{64, false, Field}(mb, CatPlane8x8[cast(u64, plane)], storage.t8 + cast(u64, quad) * 64, nzA, nzB, scale)
 
                 // In 4:4:4 the block states a coded flag of its own, so a quadrant the pattern
                 // named can still hold nothing.
@@ -1417,11 +1441,11 @@ impl Slice
                 var count: u32
                 if mb.class == MbClassIntra16x16
                 {
-                    count = .residualCabac!{15, false}(mb, CatPlaneI16Ac[cast(u64, plane)], storage.ac + cast(u64, raster) * 16, nzA, nzB, scale)
+                    count = .residualCabac!{15, false, Field}(mb, CatPlaneI16Ac[cast(u64, plane)], storage.ac + cast(u64, raster) * 16, nzA, nzB, scale)
                 }
                 else
                 {
-                    count = .residualCabac!{16, false}(mb, CatPlane4x4[cast(u64, plane)], storage.ac + cast(u64, raster) * 16, nzA, nzB, scale)
+                    count = .residualCabac!{16, false, Field}(mb, CatPlane4x4[cast(u64, plane)], storage.ac + cast(u64, raster) * 16, nzA, nzB, scale)
                 }
 
                 storage.nz[cast(u64, raster)] = cast(u8, count)
@@ -1443,7 +1467,7 @@ impl Slice
             return -1
         }
 
-        if neighbor.info!.skipped
+        if neighbor.info!.compact
         {
             return 0
         }

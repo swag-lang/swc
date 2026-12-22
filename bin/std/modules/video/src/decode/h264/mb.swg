@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Frames with a single field, interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns macroblock syntax, residuals, motion data, and reconstruction scheduling.
 //
 #global namespace H264
@@ -113,8 +113,10 @@ struct PlaneResidual
 // state remains compact; the large residual payload is cold for skipped inter macroblocks.
 struct Mb
 {
-    mbX, mbY:     s32
+    mbX, mbY:     s32     // Position in the picture it is reconstructed into.
     sliceIndex:   u32     // Reconstruction context in Decoder.pictureSlices.
+    structure:    u8      // In an adaptive frame, what a macroblock covers, as `Frame.structure`.
+    intraEdges:   u8      // In an adaptive frame, the edges intra prediction can read.
     class:        u8
     skipped:      bool
     transform8x8: bool
@@ -162,6 +164,15 @@ struct NeighborMotion
     mvY:       s16
 }
 
+// What spatial direct prediction takes from the neighbors of a macroblock.
+struct DirectSpatial
+{
+    refIdx: [2] s32
+    mv0:    [2] s16
+    mv1:    [2] s16
+    zero:   bool     // No neighbor has a reference: both lists use their first one, without motion.
+}
+
 // One macroblock next to the one being parsed: whether this slice decoded it, its summary, and
 // where its blocks sit on the picture grids.
 struct MbNeighbor
@@ -182,7 +193,14 @@ struct MbNeighbor
 struct MbNeighbors
 {
     a, b, c, d: MbNeighbor     // Left, top, top-right, top-left.
+    mbIndex:    u64            // Index of the current macroblock's own records.
     blockBase:  u64            // Grid index of the current macroblock's top-left 4x4 block.
+    chromaBase: u64            // Chroma grid index of its top-left chroma block.
+
+    // Beside a pair of the other kind the rows left of a block do not follow each other, so the
+    // blocks above and to the left of the ones at the left edge are resolved on their own.
+    splitLeft: bool
+    e:         MbNeighbor
 }
 
 impl Slice
@@ -200,11 +218,13 @@ impl Slice
         let mbY       = .mbY
         let sliceId   = .sliceId
         let index     = cast(u64, (mbY * mbWidth + mbX))
-        let block     = cast(u64, (mbY * 4 * (mbWidth * 4) + mbX * 4))
+        let block     = cast(u64, mbY * 4) * dec.gridPitch + cast(u64, mbX * 4)
         let row       = cast(u64, mbWidth)
         let chromaRow = cast(u64, dec.sps.chromaBlockRows()) * row * 2
         let chroma    = cast(u64, mbY) * chromaRow + cast(u64, mbX * 2)
-        .neighbors.blockBase = block
+        .neighbors.mbIndex    = index
+        .neighbors.blockBase  = block
+        .neighbors.chromaBase = chroma
 
         // An unavailable neighbor's indexes wrap below zero and are never read.
         fillNeighbor(ref .neighbors.a, mbX > 0, mbInfo, sliceId, index - #wrap 1, block - #wrap 4, chroma - #wrap 2)
@@ -247,7 +267,7 @@ impl Slice
     {
         let dec = unwrap .dec
         let sps = unwrap dec.sps
-        if mbX < 0 or mbY < 0 or mbX >= sps.mbWidth or mbY >= sps.mbHeight
+        if mbX < 0 or mbY < 0 or mbX >= sps.mbWidth
         {
             return false
         }
@@ -274,7 +294,6 @@ impl Slice
     {
         var result: #returntype
         let dec = unwrap .dec
-        let gw  = dec.sps!.mbWidth * 4
 
         var neighbor: maybe *const MbNeighbor
         if ry < 0
@@ -312,7 +331,7 @@ impl Slice
                 return result
             }
 
-            index = .neighbors.blockBase + cast(u64, (ry * gw + rx))
+            index = .neighbors.blockBase + cast(u64, ry) * dec.gridPitch + cast(u64, rx)
         }
         else
         {
@@ -323,7 +342,7 @@ impl Slice
             }
 
             let info = unwrap other.info
-            if info.class != MbClassInter
+            if info.class != MbClassInter and not info.composed
             {
                 result.available = true
                 result.intra     = true
@@ -331,7 +350,7 @@ impl Slice
                 return result
             }
 
-            if .header.type == SliceTypeP and info.skipped
+            if info.compact
             {
                 // A P-skip refers to the first picture of list 0 and to nothing in list 1
                 // (deriveSkipP), and its vector is in the compact lanes it published for the
@@ -345,7 +364,7 @@ impl Slice
                 return result
             }
 
-            index = other.blockBase + cast(u64, ((ry & 3) * gw + (rx & 3)))
+            index = other.blockBase + cast(u64, ry & 3) * dec.gridPitch + cast(u64, rx & 3)
         }
 
         index &= dec.motionContextMask
@@ -373,7 +392,7 @@ impl Slice
                 return result
             }
 
-            index = .neighbors.blockBase + cast(u64, (ry * (dec.sps!.mbWidth * 4) + rx))
+            index = .neighbors.blockBase + cast(u64, ry) * dec.gridPitch + cast(u64, rx)
         }
         else
         {
@@ -384,12 +403,12 @@ impl Slice
             }
 
             let info = unwrap other.info
-            if info.class != MbClassInter or (.header.type == SliceTypeP and info.skipped)
+            if (info.class != MbClassInter and not info.composed) or info.compact
             {
                 return result
             }
 
-            index = other.blockBase + cast(u64, ((ry & 3) * (dec.sps!.mbWidth * 4) + (rx & 3)))
+            index = other.blockBase + cast(u64, ry & 3) * dec.gridPitch + cast(u64, rx & 3)
         }
 
         let diffs = list == 0 ? dec.mvdL0.storage() : dec.mvdL1.storage()
@@ -411,7 +430,14 @@ impl Slice
         var c = .motionAt(mb, list, x4 + w4, y4 - 1)
         if not c.available
         {
-            c = .motionAt(mb, list, x4 - 1, y4 - 1)
+            if .neighbors.splitLeft and x4 == 0 and y4 > 0
+            {
+                c = .splitLeftMotion(list, y4 - 1)
+            }
+            else
+            {
+                c = .motionAt(mb, list, x4 - 1, y4 - 1)
+            }
         }
 
         // Directional shortcuts for the two-partition shapes.
@@ -483,8 +509,8 @@ impl Slice
     mtd assignMotion(mb: *Mb, list: u32, x4, y4, w4, h4: s32, refIdx: s32, mv: [2] s16, mvd: [2] s16, isDirect: bool)
     {
         let dec   = unwrap .dec
-        let gw    = cast(u64, (dec.sps!.mbWidth * 4))
-        let refId = refIdx >= 0 ? .refs[list, refIdx].identity : NoReferenceIdentity
+        let gw    = dec.gridPitch
+        let refId = refIdx >= 0 ? .activeRef(list, refIdx).identity : NoReferenceIdentity
         let entry = packedMotion(mv, cast(s8, refIdx), refId)
         let diff  = cast(u32, cast #bit (u16, mvd[0])) | (cast(u32, cast #bit (u16, mvd[1])) << 16)
         let flag  = isDirect ? 1_u8 : 0_u8
@@ -492,7 +518,7 @@ impl Slice
         let diffs = cast([*] u32, (list == 0 ? dec.mvdL0.storage() : dec.mvdL1.storage()))
         let flags = dec.directFlags.storage()
         let width = cast(u64, w4)
-        var index = cast(u64, ((mb.mbY * 4 + y4) * cast(s32, gw) + mb.mbX * 4 + x4))
+        var index = .neighbors.blockBase + cast(u64, y4) * gw + cast(u64, x4)
         if width == 4
         {
             // A full row is two stores of a record pair and one of four difference pairs.
@@ -551,9 +577,9 @@ impl Slice
     mtd assignSkipMotion(mb: *Mb, x4, y4, w4, h4: s32, refIdx: [2] s8, mv0, mv1: [2] s16, isDirect: bool)
     {
         let dec    = unwrap .dec
-        let gw     = dec.sps!.mbWidth * 4
-        let id0    = refIdx[0] >= 0 ? .refs[0, cast(u64, refIdx[0])].identity : NoReferenceIdentity
-        let id1    = refIdx[1] >= 0 ? .refs[1, cast(u64, refIdx[1])].identity : NoReferenceIdentity
+        let gw     = dec.gridPitch
+        let id0    = refIdx[0] >= 0 ? .activeRef(0, cast(u64, refIdx[0])).identity : NoReferenceIdentity
+        let id1    = refIdx[1] >= 0 ? .activeRef(1, cast(u64, refIdx[1])).identity : NoReferenceIdentity
         let entry0 = BlockMotion{mvX: mv0[0], mvY: mv0[1], refIdx: refIdx[0], refId: id0}
         let entry1 = BlockMotion{mvX: mv1[0], mvY: mv1[1], refIdx: refIdx[1], refId: id1}
         if x4 == 0 and y4 == 0 and w4 == 4 and h4 == 4
@@ -568,7 +594,7 @@ impl Slice
             let direct  = Simd.splat(isDirect ? 1_u8 : 0)
             for row in 4_u64
             {
-                let index   = cast(u64, ((mb.mbY * 4 + cast(s32, row)) * gw + mb.mbX * 4))
+                let index   = .neighbors.blockBase + row * gw
                 let context = index & dec.motionContextMask
                 let grid0   = cast([*] u64, (dec.motionL0.storage() + context))
                 let grid1   = cast([*] u64, (dec.motionL1.storage() + context))
@@ -590,7 +616,7 @@ impl Slice
         {
             for column in cast(u64, w4)
             {
-                let index   = cast(u64, ((mb.mbY * 4 + y4 + cast(s32, row)) * gw + mb.mbX * 4 + x4 + cast(s32, column)))
+                let index   = .neighbors.blockBase + (cast(u64, y4) + row) * gw + cast(u64, x4) + column
                 let context = index & dec.motionContextMask
                 dec.motionL0[context]      = entry0
                 dec.motionL1[context]      = entry1
@@ -683,7 +709,11 @@ impl Slice
     // `quad` selects one 8x8 quadrant, or -1 for the whole macroblock.
     mtd deriveDirect(mb: *Mb, quad: s32)
     {
-        if .header.directSpatial
+        if .dec!.interlaced
+        {
+            .deriveDirectInterlaced(mb, quad)
+        }
+        else if .header.directSpatial
         {
             .deriveDirectSpatial(mb, quad)
         }
@@ -694,22 +724,15 @@ impl Slice
     }
 
     // Returns the co-located 4x4 block index of the first list-1 reference for one block.
-    mtd const colBlockIndex(mb: *Mb, x4, y4: s32)->u64
-    {
-        let dec = unwrap .dec
-        let gw  = dec.sps!.mbWidth * 4
-        return cast(u64, ((mb.mbY * 4 + y4) * gw + mb.mbX * 4 + x4))
-    }
+    mtd const colBlockIndex(_: *Mb, x4, y4: s32)->u64 => .neighbors.blockBase + cast(u64, y4) * .dec!.gridPitch + cast(u64, x4)
 
     // Returns the macroblock's index in the picture, which the co-located records are kept by.
-    mtd const colMbIndex(mb: *Mb)->u64 => cast(u64, (mb.mbY * .dec!.sps!.mbWidth + mb.mbX))
+    mtd const colMbIndex(_: *Mb)->u64 => .neighbors.mbIndex
 
-    // Spatial direct prediction, section 8.4.1.2.2.
-    mtd deriveDirectSpatial(mb: *Mb, quad: s32)
+    // Predicts the references and vectors every block of a spatial direct region starts from.
+    #[Swag.Inline]
+    mtd predictDirectSpatial(mb: *Mb)->DirectSpatial
     {
-        let dec = unwrap .dec
-        let col = unwrap .refs[1, 0].frame
-
         // One reference pair and one prediction for the whole macroblock.
         var refL0 = -1_s32
         var refL1 = -1_s32
@@ -776,6 +799,25 @@ impl Slice
             }
         }
 
+        return {[refL0, refL1], mvL0, mvL1, zeroPred}
+    }
+
+    // Spatial direct prediction, section 8.4.1.2.2.
+    mtd deriveDirectSpatial(mb: *Mb, quad: s32)
+    {
+        let dec = unwrap .dec
+        let col = unwrap .refs[1, 0].frame
+
+        // A co-located block only stands still for a reference that is short-term now.
+        let colIsShort = not .refs[1, 0].isLong
+
+        let prediction = .predictDirectSpatial(mb)
+        let refL0      = prediction.refIdx[0]
+        let refL1      = prediction.refIdx[1]
+        let mvL0       = prediction.mv0
+        let mvL1       = prediction.mv1
+        let zeroPred   = prediction.zero
+
         // A whole direct macroblock normally uses the same co-located zero decision in all four
         // quadrants. Publish and compensate it as one 16x16 region instead of constructing four
         // identical 8x8 jobs that reconstruction would merge again later.
@@ -792,7 +834,7 @@ impl Slice
                 {
                     let colIndex = .colBlockIndex(mb, (q & 1) * 3, (q >> 1) * 3)
                     let motion   = col.colMotion(.colMbIndex(mb), colIndex)
-                    if motion.refIdx == 0 and motion.isShort
+                    if motion.refIdx == 0 and colIsShort
                     {
                         let cx = cast(s32, motion.mv[0])
                         let cy = cast(s32, motion.mv[1])
@@ -865,7 +907,7 @@ impl Slice
                 {
                     let colIndex = .colBlockIndex(mb, colX, colY)
                     let motion   = col.colMotion(.colMbIndex(mb), colIndex)
-                    if motion.refIdx == 0 and motion.isShort
+                    if motion.refIdx == 0 and colIsShort
                     {
                         let cx = cast(s32, motion.mv[0])
                         let cy = cast(s32, motion.mv[1])
@@ -1011,24 +1053,31 @@ impl Slice
     #[Swag.Inline]
     mtd decodeData(endMb: u32 = 0) fail
     {
-        try .decodeSliceData!{false}(endMb)
+        try .decodeSliceData!{false, false}(endMb)
     }
 
     #[Swag.Inline]
     mtd decodeDataWithRowProgress(endMb: u32) fail
     {
-        try .decodeSliceData!{true}(endMb)
+        try .decodeSliceData!{true, false}(endMb)
     }
 
-    private func decodeSliceData!{PublishRows: bool}(me, endMb: u32) fail
+    // Decodes the slice of a field, or of a frame that codes no field macroblock.
+    mtd decodeInterlacedData() fail
+    {
+        try .decodeSliceData!{false, true}(0)
+    }
+
+    private func decodeSliceData!{PublishRows: bool, Interlaced: bool}(me, endMb: u32) fail
     {
         let dec            = unwrap .dec
         let sps            = unwrap dec.sps
-        let pictureMbCount = cast(u32, (sps.mbWidth * sps.mbHeight))
+        let pictureMbCount = cast(u32, (sps.mbWidth * (Interlaced ? dec.current!.mbHeight : sps.mbHeight)))
         let mbLimit        = endMb != 0 ? endMb : pictureMbCount
-        .mbAddr = .header.firstMb
-        .mbX    = cast(s32, (.mbAddr % cast(u32, sps.mbWidth)))
-        .mbY    = cast(s32, (.mbAddr / cast(u32, sps.mbWidth)))
+        .activeRefs = cast([*] RefPic, ref .refs[0, 0])
+        .mbAddr     = .header.firstMb
+        .mbX        = cast(s32, (.mbAddr % cast(u32, sps.mbWidth)))
+        .mbY        = cast(s32, (.mbAddr / cast(u32, sps.mbWidth)))
         if .mbAddr >= mbLimit
         {
             fail InvalidFormatError{"H.264 slice starts past the end of the picture"}
@@ -1036,15 +1085,7 @@ impl Slice
 
         if .isCabac
         {
-            // The slice data starts at the next byte boundary.
-            while .bits.bitPos & 7 != 0
-            {
-                discard .bits.bit()
-            }
-
-            let offset = .bits.bitPos >> 3
-            .cabac.initContexts(.qp, .header.type, .header.cabacInitIdc)
-            .cabac.start(unwrap .bits.data + offset, .bits.size - offset)
+            .startCabacData()
         }
 
         let inter = .header.type != SliceTypeI
@@ -1077,7 +1118,15 @@ impl Slice
                         }
                     }
 
-                    .resolveNeighbors()
+                    #static if Interlaced
+                    {
+                        .resolvePictureNeighbors()
+                    }
+                    else
+                    {
+                        .resolveNeighbors()
+                    }
+
                     try .decodeSkipMb(dec.inlineRecon ? ref .scratchMb : ref dec.parsedMbs[.mbAddr])
                     skipRun -= 1
                 }
@@ -1102,7 +1151,15 @@ impl Slice
                 }
             }
 
-            .resolveNeighbors()
+            #static if Interlaced
+            {
+                .resolvePictureNeighbors()
+            }
+            else
+            {
+                .resolveNeighbors()
+            }
+
             let mb = dec.inlineRecon ? ref .scratchMb : ref dec.parsedMbs[.mbAddr]
             if inter and .isCabac and .decodeSkipFlagCabac()
             {
@@ -1167,6 +1224,23 @@ impl Slice
         {
             dec.completeInlinePicture()
         }
+    }
+
+    // Returns an entry of the reference lists the current macroblock uses.
+    #[Swag.Inline]
+    mtd const activeRef(list, index: u64)->*RefPic => unwrap .activeRefs + list * 32 + index
+
+    // Starts the arithmetic decoder on the slice data, at the next byte boundary.
+    mtd startCabacData()
+    {
+        while .bits.bitPos & 7 != 0
+        {
+            discard .bits.bit()
+        }
+
+        let offset = .bits.bitPos >> 3
+        .cabac.initContexts(.qp, .header.type, .header.cabacInitIdc)
+        .cabac.start(unwrap .bits.data + offset, .bits.size - offset)
     }
 
     // Direct prediction reads only the first list-1 reference's current macroblock row.
@@ -1334,7 +1408,7 @@ impl Slice
     mtd decodeSkipMb(mb: *Mb) fail
     {
         let dec = unwrap .dec
-        if .header.type == SliceTypeP
+        if .header.type == SliceTypeP and not dec.interlaced
         {
             // A P-skip never reads residual, intra, sub-partition, or per-block bookkeeping
             // from the parsed macroblock. Initialize only the compact state its motion,
@@ -1363,7 +1437,17 @@ impl Slice
             mb.skipped = true
             mb.shape   = Shape16x16
             mb.qp      = .qp
-            .deriveDirect(mb, -1)
+            if .header.type == SliceTypeB
+            {
+                .deriveDirect(mb, -1)
+            }
+            else
+            {
+                // Neighbors of an interlaced picture read every motion from the grids.
+                var zero: [2] s16
+                .deriveSkipP(mb)
+                .assignSkipMotion(mb, 0, 0, 4, 4, [0_s8, -1], [mb.firstJob.mv[0, 0], mb.firstJob.mv[0, 1]], zero, false)
+            }
         }
 
         .lastQpDelta = 0
@@ -1684,32 +1768,42 @@ impl Slice
             return -1
         }
 
-        let dec = unwrap .dec
-        let neighborClass = neighbor.info!.class
-        if neighborClass == MbClassInter and dec.pps!.constrainedIntra
+        let dec  = unwrap .dec
+        let info = unwrap neighbor.info
+        let neighborClass = info.class
+        if not info.composed
         {
-            return -1
+            if neighborClass == MbClassInter and dec.pps!.constrainedIntra
+            {
+                return -1
+            }
+
+            if neighborClass != MbClassIntra4x4 and neighborClass != MbClassIntra8x8
+            {
+                return cast(s32, IntraDc)
+            }
         }
 
-        if neighborClass != MbClassIntra4x4 and neighborClass != MbClassIntra8x8
-        {
-            return cast(s32, IntraDc)
-        }
-
-        return cast(s32, dec.intraModes[neighbor.blockBase + cast(u64, ((ry & 3) * (dec.sps!.mbWidth * 4) + (rx & 3)))])
+        return cast(s32, dec.intraModes[neighbor.blockBase + cast(u64, ry & 3) * dec.gridPitch + cast(u64, rx & 3)])
     }
 
     // Reads the raw samples of an I_PCM macroblock.
     mtd parsePcm(mb: *Mb) fail
     {
         let dec   = unwrap .dec
-        let frame = unwrap dec.current
+        var frame = unwrap dec.current
+        if .pair.isField
+        {
+            frame = unwrap frame.fields[.pair.isBottom ? 1 : 0]
+        }
 
         if .isCabac
         {
-            // PCM samples are byte-aligned raw bits even in CABAC slices; the engine restarts
-            // after them.
-            fail UnsupportedFormatError{"video decoder does not support H.264 PCM macroblocks in CABAC slices"}
+            // PCM samples are raw bits even in CABAC slices. They start at the byte boundary after
+            // the last bit in the arithmetic decoder's offset, which the encoder's flush ended on.
+            let start    = cast(u64, unwrap .cabac.data - unwrap .bits.data)
+            let consumed = .cabac.position * 8 + cast(u64, Swag.trailingZeros(.cabac.low)) - 16
+            .bits.bitPos = start * 8 + ((consumed + 7) & ~7_u64)
         }
 
         while .bits.bitPos & 7 != 0
@@ -1768,6 +1862,17 @@ impl Slice
         for ref value in mb.codedBlocks
         {
             deref value = 1
+        }
+
+        // The entropy contexts of its neighbors read every block of it as coded.
+        mb.cbpLuma   = 15
+        mb.cbpChroma = dec.sps.hasSubsampledChroma() ? 2 : 0
+        mb.dcFlags   = [1, 1, 1]
+        .lastQpDelta = 0
+        if .isCabac
+        {
+            let offset = .bits.bitPos >> 3
+            .cabac.start(unwrap .bits.data + offset, .bits.size - offset)
         }
 
         // I_PCM uses QP zero for deblocking. The next coded macroblock inherits the slice QP.
@@ -2299,7 +2404,7 @@ impl Slice
     mtd bookkeepMb(mb: *Mb)
     {
         let dec  = unwrap .dec
-        let info = .mbInfoAt(mb.mbX, mb.mbY)
+        let info = ref dec.mbInfo[.neighbors.mbIndex]
         info.class        = mb.class
         info.cbpLuma      = cast(u8, mb.cbpLuma)
         info.cbpChroma    = cast(u8, mb.cbpChroma)
@@ -2314,15 +2419,15 @@ impl Slice
         info.betaOffset   = cast(s8, .header.betaOffset)
         info.uniform      = mb.class == MbClassInter and mb.jobCount == 1 and mb.cbpLuma == 0
         info.innerMotion  = .innerMotionOf(mb)
+        info.compact      = mb.skipped and .header.type == SliceTypeP and not dec.interlaced
 
-        if mb.skipped and .header.type == SliceTypeP
+        if info.compact
         {
             .bookkeepSkippedPMb(mb)
             return
         }
 
-        let gw    = dec.sps!.mbWidth * 4
-        let mbIdx = cast(u64, (mb.mbY * dec.sps.mbWidth + mb.mbX))
+        let mbIdx = .neighbors.mbIndex
 
         // The per-block state the next macroblocks' contexts and the filter read. A grid row of
         // four blocks is one 32-bit word, and the macroblock's own arrays are laid out the same
@@ -2335,8 +2440,8 @@ impl Slice
 
         // The grids are addressed from the macroblock's first block, a row further each time;
         // their storage is read once rather than on every row.
-        let firstBlock = cast(u64, (mb.mbY * 4 * gw + mb.mbX * 4))
-        let rowStep    = cast(u64, gw)
+        let firstBlock = .neighbors.blockBase
+        let rowStep    = dec.gridPitch
         let modesGrid  = dec.intraModes.storage() + firstBlock
         let nzGrid     = dec.nonZeroLuma.storage() + firstBlock
         let codedGrid  = dec.codedLuma.storage()
@@ -2350,21 +2455,21 @@ impl Slice
 
         // A 4:4:4 colour plane has one block per luma block, and its counts go out on the
         // luma grid so the entropy contexts of the next macroblock read them there.
-        if dec.sps.is444()
+        if dec.sps!.is444()
         {
-            for block in 16_s32
+            for block in 16_u64
             {
-                let index = cast(u64, ((mb.mbY * 4 + (block >> 2)) * gw + mb.mbX * 4 + (block & 3)))
-                dec.nonZeroCb[index] = mb.nzCb[cast(u64, block)]
-                dec.nonZeroCr[index] = mb.nzCr[cast(u64, block)]
+                let index = firstBlock + (block >> 2) * rowStep + (block & 3)
+                dec.nonZeroCb[index] = mb.nzCb[block]
+                dec.nonZeroCr[index] = mb.nzCr[block]
             }
         }
         else if dec.sps.chromaArrayType != 0
         {
             // Two chroma blocks of a row are adjacent in both grids: one 16-bit word each.
-            let cw       = cast(u64, (dec.sps.mbWidth * 2))
+            let cw       = dec.chromaPitch
             let rows     = cast(u64, dec.sps.chromaBlockRows())
-            let index    = cast(u64, mb.mbY) * rows * cw + cast(u64, (mb.mbX * 2))
+            let index    = .neighbors.chromaBase
             let countsCb = cast([*] u16, ref mb.nzCb[0])
             let countsCr = cast([*] u16, ref mb.nzCr[0])
             let targetCb = dec.nonZeroCb.storage()
@@ -2413,8 +2518,8 @@ impl Slice
             frame.colMbMv[mbIdx * 2]     = job.mv[list, 0]
             frame.colMbMv[mbIdx * 2 + 1] = job.mv[list, 1]
             frame.colMbRef[mbIdx]        = referenceIndex
-            frame.colMbPoc[mbIdx]        = referenceIndex >= 0 ? .refs[list, cast(u64, referenceIndex)].poc : 0
-            frame.colMbShort[mbIdx]      = referenceIndex >= 0 and not .refs[list, cast(u64, referenceIndex)].isLong ? 1 : 0
+            frame.colMbPoc[mbIdx]        = referenceIndex >= 0 ? .activeRef(list, cast(u64, referenceIndex)).key : 0
+            frame.colMbShort[mbIdx]      = referenceIndex >= 0 and not .activeRef(list, cast(u64, referenceIndex)).isLong ? 1 : 0
             return
         }
 
@@ -2428,7 +2533,7 @@ impl Slice
         let colMv    = cast([*] u32, frame.colMv.storage())
         let colPoc   = frame.colPoc.storage()
         let colShort = frame.colShort.storage()
-        var rowIndex = cast(u64, (mb.mbY * 4 * gw + mb.mbX * 4))
+        var rowIndex = firstBlock
         for 4
         {
             for column in 4_u64
@@ -2448,8 +2553,8 @@ impl Slice
                 colMv[index]  = cast(u32, cast #bit (u16, entry.mvX)) | (cast(u32, cast #bit (u16, entry.mvY)) << 16)
                 if referenceIndex >= 0
                 {
-                    let picture = ref .refs[list, cast(u64, referenceIndex)]
-                    colPoc[index]   = picture.poc
+                    let picture = .activeRef(list, cast(u64, referenceIndex))
+                    colPoc[index]   = picture.key
                     colShort[index] = picture.isLong ? 0 : 1
                 }
                 else
@@ -2459,7 +2564,7 @@ impl Slice
                 }
             }
 
-            rowIndex += cast(u64, gw)
+            rowIndex += rowStep
         }
     }
 
@@ -2470,13 +2575,13 @@ impl Slice
         let job   = ref mb.firstJob
         let referenceIndex = job.refIdx[0]
         let poc   = referenceIndex >= 0 ? .refs[0, cast(u64, referenceIndex)].poc : 0
-        let gw    = dec.sps!.mbWidth * 4
+        let gw    = dec.gridPitch
         let zeros = Simd.splat(0_u8)
-        let first = cast(u64, (mb.mbY * 4 * gw + mb.mbX * 4))
+        let first = .neighbors.blockBase
         let coded = dec.codedLuma.storage()
         for row in 4_u64
         {
-            Simd.storeLow4(coded + ((first + row * cast(u64, gw)) & dec.motionContextMask), zeros)
+            Simd.storeLow4(coded + ((first + row * gw) & dec.motionContextMask), zeros)
         }
 
         // The lanes the deblocking filter compares for every block of this macroblock: each
@@ -2484,7 +2589,7 @@ impl Slice
         let ref1  = job.refIdx[1]
         let id0   = referenceIndex >= 0 ? .refs[0, cast(u64, referenceIndex)].identity : NoReferenceIdentity
         let id1   = ref1 >= 0 ? .refs[1, cast(u64, ref1)].identity : NoReferenceIdentity
-        let mbIdx = cast(u64, (mb.mbY * dec.sps.mbWidth + mb.mbX))
+        let mbIdx = .neighbors.mbIndex
 
         // Two packed halves rather than a vector assembled lane by lane through memory.
         let lanes = cast([*] u64, dec.skipMotion.storage()) + mbIdx * 2
@@ -2497,14 +2602,13 @@ impl Slice
             return
         }
 
-        let frame        = unwrap dec.current
-        let compactIndex = cast(u64, (mb.mbY * dec.sps.mbWidth + mb.mbX))
-        frame.colKind[compactIndex]         = .Uniform
-        frame.colMbMv[compactIndex * 2]     = job.mv[0, 0]
-        frame.colMbMv[compactIndex * 2 + 1] = job.mv[0, 1]
-        frame.colMbRef[compactIndex]        = referenceIndex
-        frame.colMbPoc[compactIndex]        = poc
-        frame.colMbShort[compactIndex]      = referenceIndex >= 0 and not .refs[0, cast(u64, referenceIndex)].isLong ? 1 : 0
+        let frame = unwrap dec.current
+        frame.colKind[mbIdx]         = .Uniform
+        frame.colMbMv[mbIdx * 2]     = job.mv[0, 0]
+        frame.colMbMv[mbIdx * 2 + 1] = job.mv[0, 1]
+        frame.colMbRef[mbIdx]        = referenceIndex
+        frame.colMbPoc[mbIdx]        = poc
+        frame.colMbShort[mbIdx]      = referenceIndex >= 0 and not .refs[0, cast(u64, referenceIndex)].isLong ? 1 : 0
     }
 
     // Parses every residual block of the macroblock with CAVLC coding, section 7.3.5.3.
@@ -2557,7 +2661,7 @@ impl Slice
                     let count = try residualCavlc!{15}(ref .bits, nC, levels.buffer)
                     if count
                     {
-                        storeLevels!{15}(ref levels, ac + (plane * Blocks + cast(u64, block)) * 16, ResidualOrderAc, scale, 4)
+                        storeLevels!{15}(ref levels, ac + (plane * Blocks + cast(u64, block)) * 16, ResidualOrderAc + .scanOrders, scale, 4)
                     }
 
                     if plane == 0
@@ -2621,7 +2725,7 @@ impl Slice
                     count = try residualCavlc!{15}(ref .bits, nC, levels.buffer)
                     if count
                     {
-                        storeLevels!{15}(ref levels, storage.ac + cast(u64, raster) * 16, ResidualOrderAc, scale4, 4)
+                        storeLevels!{15}(ref levels, storage.ac + cast(u64, raster) * 16, ResidualOrderAc + .scanOrders, scale4, 4)
                     }
                 }
                 else if mb.transform8x8
@@ -2638,7 +2742,7 @@ impl Slice
                             continue
                         }
 
-                        let position = cast(u64, ResidualOrder[ResidualOrder8x8 + coefficient * 4 + cast(u64, cell)])
+                        let position = cast(u64, ResidualOrder[ResidualOrder8x8 + .scanOrders + coefficient * 4 + cast(u64, cell)])
                         block[position] = dequantLevel(level, scale8[position], 6)
                     }
                 }
@@ -2647,7 +2751,7 @@ impl Slice
                     count = try residualCavlc!{16}(ref .bits, nC, levels.buffer)
                     if count
                     {
-                        storeLevels!{16}(ref levels, storage.ac + cast(u64, raster) * 16, ResidualOrder4x4, scale4, 4)
+                        storeLevels!{16}(ref levels, storage.ac + cast(u64, raster) * 16, ResidualOrder4x4 + .scanOrders, scale4, 4)
                     }
                 }
 
@@ -2750,8 +2854,13 @@ impl Slice
             return value
         }
 
-        let neighbor = rx < 0 ? ref .neighbors.a : ref .neighbors.b
-        return neighbor.info!.transform8x8 ? value : 0
+        let info = rx < 0 ? unwrap .neighbors.a.info : unwrap .neighbors.b.info
+        if info.composed
+        {
+            return info.composedTransforms & (1_u8 << cast(u32, ry >> 1)) ? value : 0
+        }
+
+        return info.transform8x8 ? value : 0
     }
 
     // Predicted nonzero count for the block of one colour plane at macroblock-relative
@@ -2799,13 +2908,13 @@ impl Slice
             return -1
         }
 
-        if neighbor.info!.skipped
+        if neighbor.info!.compact
         {
             return 0
         }
 
         let dec   = unwrap .dec
-        let index = neighbor.blockBase + cast(u64, ((ry & 3) * (dec.sps!.mbWidth * 4) + (rx & 3)))
+        let index = neighbor.blockBase + cast(u64, ry & 3) * dec.gridPitch + cast(u64, rx & 3)
         if plane == 0
         {
             return cast(s32, dec.nonZeroLuma[index])
@@ -2853,13 +2962,13 @@ impl Slice
             return -1
         }
 
-        if neighbor.info!.skipped
+        if neighbor.info!.compact
         {
             return 0
         }
 
         let dec   = unwrap .dec
-        let index = neighbor.chromaBase + cast(u64, ((ry & (dec.sps!.chromaBlockRows() - 1)) * (dec.sps.mbWidth * 2) + (rx & 1)))
+        let index = neighbor.chromaBase + cast(u64, ry & (dec.sps!.chromaBlockRows() - 1)) * dec.chromaPitch + cast(u64, rx & 1)
         return cast(s32, (plane == 0 ? dec.nonZeroCb[index] : dec.nonZeroCr[index]))
     }
 }

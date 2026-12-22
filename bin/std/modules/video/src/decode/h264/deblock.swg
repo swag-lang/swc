@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Frames with a single field, interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns normative in-loop edge filtering.
 //
 
@@ -135,7 +135,7 @@ private func deblockJobMotion(dec: *Decoder, mbIndex: u64)->Simd.S16x8 => dec.sk
 // The lanes of one block published in the grid, whose two lists `grid0` and `grid1` hold one
 // `BlockMotion` record per block.
 #[Swag.Inline]
-private func deblockGridMotion(grid0, grid1: [*] const u64, blockIndex: u64)->Simd.S16x8
+func deblockGridMotion(grid0, grid1: [*] const u64, blockIndex: u64)->Simd.S16x8
 {
     return cast #bit(Simd.S16x8, Simd.interleaveLow(Simd.splat(grid0[blockIndex]), Simd.splat(grid1[blockIndex])))
 }
@@ -245,7 +245,7 @@ private func codedEdgeStrengths(dec: *Decoder, pFirst, qFirst, step: u64, streng
 // One when the motion of two blocks does not match as [[deblockMotionMatches]] reads it, zero
 // when it does, as a value rather than a branch.
 #[Swag.Inline]
-private func deblockMotionDiffers(p, q: Simd.S16x8)->u32
+func deblockMotionDiffers(p, q: Simd.S16x8)->u32
 {
     const Compared = cast(Simd.U16x8, [0xFFFF_u16, 0xFFFF, 0xFF00, 0, 0xFFFF, 0xFFFF, 0xFF00, 0])
     let difference = (cast #bit(Simd.U16x8, q) & Compared) - (cast #bit(Simd.U16x8, p) & Compared) + 3
@@ -665,7 +665,7 @@ func deblockMb(dec: *Decoder, mbX, mbY: s32)
     }
 }
 
-private struct IntraThreshold
+struct IntraThreshold
 {
     indexA: s32
     alpha:  s32
@@ -673,7 +673,7 @@ private struct IntraThreshold
 }
 
 #[Swag.Inline]
-private func intraThreshold(qp: s32, info: *const MbInfo)->IntraThreshold
+func intraThreshold(qp: s32, info: *const MbInfo)->IntraThreshold
 {
     let indexA = Math.clamp(qp + cast(s32, info.alphaOffset), 0, 51)
     let indexB = Math.clamp(qp + cast(s32, info.betaOffset), 0, 51)
@@ -794,7 +794,7 @@ private func filterIntra420Chroma!{Vertical: bool, Outer: bool}(frame: *Frame, x
 // Handle distinct Cb and Cr quantizers, including the sixteen-row vertical edge in 4:2:2.
 // The full-size chroma planes of a joint 4:4:4 picture use luma's filter kernels.
 #[Swag.NoInline]
-private func filterChromaEdgeByPlane!{Vertical: bool, Format: u32}(dec: *Decoder, frame: *Frame, info: *const MbInfo, strengths: *const EdgeStrength, x, y, qpP: s32)
+func filterChromaEdgeByPlane!{Vertical: bool, Format: u32}(dec: *Decoder, frame: *Frame, info: *const MbInfo, strengths: *const EdgeStrength, x, y, qpP: s32)
 {
     for plane in 2_u32
     {
@@ -1297,7 +1297,7 @@ private func chromaQpAt(dec: *Decoder, mbX, mbY: s32)->s32
 
 // Maps a luma QP through the selected chroma plane's PPS offset.
 #[Swag.Inline]
-private func chromaQpAtLevel(dec: *Decoder, qp: s32, plane = 0_u32)->s32 => cast(s32, ChromaQp[cast(u64, Math.clamp(qp + dec.pps!.chromaQpOffset[plane], 0, 51))])
+func chromaQpAtLevel(dec: *Decoder, qp: s32, plane = 0_u32)->s32 => cast(s32, ChromaQp[cast(u64, Math.clamp(qp + dec.pps!.chromaQpOffset[plane], 0, 51))])
 
 // Filters one luma line across an edge; `pix` sits on the first q sample, `step` walks
 // across the edge and `lineStride` along it.

@@ -667,6 +667,18 @@ python tools/tool.py apps test swagcapture -bc devmode --test-file drawandundo.s
 python tools/tool.py std test gui -bc release --test-file presentation.win32.swg --test-tag integration.host.windows --run-timeout 60
 ```
 
+On Linux, run `integration.desktop.input` on a private display. WSLg does not give the keyboard
+focus to a window that a test opens, so those scenarios fail there:
+
+```sh
+Xvfb :77 -screen 0 1920x1200x24 +extension GLX +extension COMPOSITE &
+export DISPLAY=:77 XDG_SESSION_TYPE=x11
+unset WAYLAND_DISPLAY
+openbox &
+picom --backend xrender &
+python3 tools/tool.py tests integrations -bc release --keep-going
+```
+
 These commands show real windows and may take focus. Application journeys call input handlers;
 desktop input journeys send operating-system pointer and keyboard input. Keep native presentation,
 monitor configuration, and ordinary window

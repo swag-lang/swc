@@ -103,7 +103,8 @@ Execution order
 5. Run python tools/tool.py wsl sync. Verify python tools/tool.py wsl exec git rev-parse HEAD against the
    validated Windows commit. Start Linux validation only after all required Windows checks
    pass in both release and devmode.
-6. On native Linux, run shared steps A and B, resolve failures and run Linux integrations.
+6. On native Linux, run shared steps A and B, resolve failures and run Linux integrations
+   on the private display described in tools/README.md, since WSLg gives test windows no focus.
    Stage the current Release Linux compiler as `bin/published/linux/swc`. Copy each shipped app
    executable to `bin/published/linux/<technical-stem>`, with any required app-specific sidecars
    beside it and prefixed by the stem. Do not

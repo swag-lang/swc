@@ -641,3 +641,28 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   stored views and operands evaluated under `catch`.
 - Done when: both reduced calls destroy the temporary exactly once on success and failure,
   and native consumers preserve the ownership of stored results and borrowed views.
+
+### compiler.codegen.038 — Give a struct returned in a register its copy hook and its drop
+
+- Evidence: a struct of at most eight bytes returns in a register, and `emitFunctionReturn` runs no
+  hook on that path. `return entry.receipt`, `=> .field`, `return deref pointer` and a by-value
+  parameter returned as is all hand over the bits without `opPostCopy`, in every configuration and
+  in the JIT, while the result is dropped later. A reference counted handle loses one reference per
+  call. A struct returned through caller storage copies as it should.
+- Evidence: this freed the `Cook.Publication` of a Prism mesh cook early. `worldstreaming.swg:145` and
+  `renderer.tracedproxy.swg:341` faulted in `Allocator.allocate` in about a quarter of the runs, and
+  `Swag.AllocatorSafety` reported it in most of them. `Loader.publication` now copies through a
+  local, as `Deque.front` does.
+- Evidence: the caller's side is missing too. With `rc()` returning such a struct, `discard rc()`,
+  `take(rc())` and `rc().field` never drop the result, and `value = rc()` runs `opPostCopy` where a
+  move is due. The same expressions balance for a wider struct.
+- Evidence: running `opPostCopy` on a stack slot when `expressionBorrowsStorage` holds fixed every
+  return, and passed a native case covering fields, elements, pointees, parameters, globals,
+  conditionals and deferred actions. It was not kept: `discard owner.field()` and
+  `value = owner.field()` balance today because both sides are missing, and would leak.
+- Next: give the call result a runtime storage with a registered drop when its type has one, as for
+  an indirect return, let its consumers cancel that drop, then run the hook on the return side in the
+  same change. Follow the ownership rules compiler.codegen.037 records.
+- Done when: a native case holds the count of a narrow handle through every return source and every
+  use of a call result, and the module suites pass.
+- Related: compiler.codegen.037.

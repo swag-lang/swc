@@ -15,6 +15,7 @@ struct ByteArray
     ByteArray& operator=(const ByteArray&)     = default;
     ByteArray& operator=(ByteArray&&) noexcept = default;
 
+    ByteArray(std::initializer_list<std::byte> bytes);
     explicit ByteArray(size_t count);
     ByteArray(size_t count, std::byte value);
     explicit ByteArray(Storage bytes);

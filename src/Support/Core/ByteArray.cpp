@@ -37,6 +37,11 @@ namespace
     }
 }
 
+ByteArray::ByteArray(const std::initializer_list<std::byte> bytes) :
+    storage_(bytes)
+{
+}
+
 ByteArray::ByteArray(const size_t count) :
     storage_(count)
 {

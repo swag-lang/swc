@@ -516,6 +516,12 @@ impl WorldStreaming
                     return false
                 }
 
+                // A cell can lose its resources during the fade, while the other side still draws.
+                if not .sideReady(proxy, children, detailed, readiness)
+                {
+                    return false
+                }
+
                 .finishFade(proxy, detailed)
                 return true
             }
@@ -615,6 +621,12 @@ impl WorldStreaming
             let next = active.value.share + (detailed ? step : -step)
             if next <= 0 or next >= 1
             {
+                // Hold both sides until the requested one can cover the view alone.
+                if not .sideReady(proxy, children, detailed, readiness)
+                {
+                    return false
+                }
+
                 .finishFade(proxy, detailed)
                 return true
             }
@@ -639,6 +651,25 @@ impl WorldStreaming
         }
 
         return false
+    }
+
+    // Reports whether the proxy, or with `detailed` every child, has what it draws.
+    private mtd const sideReady(proxy: u64, children: [..] const u64, detailed: bool, readiness: WorldCellReadiness)->bool
+    {
+        if not detailed
+        {
+            return .isReady(proxy, readiness)
+        }
+
+        for child in children
+        {
+            if not .isReady(child, readiness)
+            {
+                return false
+            }
+        }
+
+        return true
     }
 
     private mtd const canFade(proxy: u64, children: [..] const u64, detailed: bool, readiness: WorldCellReadiness)->bool

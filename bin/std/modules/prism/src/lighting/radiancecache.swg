@@ -41,7 +41,8 @@ internal impl RadianceCacheCell
         return value
     }
 
-    // Quantizes nonnegative radiance to the shader's fixed-point cache representation.
+    // Quantizes nonnegative radiance to the shader's fixed-point cache representation. The shader
+    // dithers the rounding, so that the mean of many samples below a step survives.
     func quantize(radiance: Vector3)->[3] u32
     {
         return [cast(u32, Math.round(Math.clamp(radiance.x, 0, 64) * RadianceScale)),

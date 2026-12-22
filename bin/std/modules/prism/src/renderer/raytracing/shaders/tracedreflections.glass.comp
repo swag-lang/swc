@@ -131,6 +131,12 @@ bool glassFilmVisible(TraceGlassFilm film, TraceHit target, bool sampledTail)
     return film.hit.instance != TraceNone && (film.hit.t < target.t || (sampledTail && film.hit.t == target.t));
 }
 
+// The low bit marks a deforming instance. The other bits name the light of an emissive one.
+bool glassTargetDeforms(uint instance)
+{
+    return (floatBitsToUint(traceInstance(instance * 7u + 6u).w) & 1u) != 0u;
+}
+
 // Each film sees the tint of the sheets in front of it. The background passes through every
 // sheet and through the uncovered fraction of every retained film.
 vec3 compositeGlassFilms(TraceHit target, bool sampledTail, vec3 direction, out vec3 transmission)
@@ -229,7 +235,7 @@ vec4 traceGlassReflection(uvec2 cell, out vec4 motion)
     // The light visibility rays reuse the sheet records after the reflected layers are composed.
     vec3 reflectionTransmission;
     vec3 filmRadiance = compositeGlassFilms(target, sampledTail, reflected, reflectionTransmission);
-    if (temporal && hasFilm && floatBitsToUint(traceInstance(traceGlassFirstFilm.hit.instance * 7u + 6u).w) == 0u)
+    if (temporal && hasFilm && !glassTargetDeforms(traceGlassFirstFilm.hit.instance))
     {
         vec3 position = start + traceGlassFirstFilm.hit.t * reflected;
         motion = glassReprojection(receiver, glassVirtualPoint(receiver, position), identity, traceGlassFirstFilm.hit.instance);
@@ -245,7 +251,7 @@ vec4 traceGlassReflection(uvec2 cell, out vec4 motion)
     else
     {
         TraceSurface surface = traceSurface(target, reflected);
-        if (temporal && !hasFilm && floatBitsToUint(traceInstance(target.instance * 7u + 6u).w) == 0u)
+        if (temporal && !hasFilm && !glassTargetDeforms(target.instance))
         {
             // Project the virtual image behind the glass. Its motion differs from the pane's,
             // even when the camera and both placements see no change at the center of the pane.

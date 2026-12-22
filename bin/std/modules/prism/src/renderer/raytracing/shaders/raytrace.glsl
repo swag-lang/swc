@@ -1471,6 +1471,18 @@ vec3 traceOffset(vec3 position, vec3 geometric, vec3 direction)
     return position + geometric * (dot(geometric, direction) >= 0.0 ? error : -error);
 }
 
+// Aims `light` from `origin`, the biased start of its shadow ray at `position`, and returns the
+// reach of that ray, which stops just short of a punctual light.
+float traceLightSegment(vec3 position, vec3 origin, inout TraceLightSample light)
+{
+    if (light.distance >= 1e30)
+        return light.distance;
+    vec3  delta    = light.direction * light.distance - (origin - position);
+    float distance = max(length(delta), 1e-6);
+    light.direction = delta / distance;
+    return uintBitsToFloat(floatBitsToUint(distance) - 16u);
+}
+
 // Keep the target relative to the receiver, even after shifting the ray origin.
 bool traceMeshVisible(vec3 position, vec3 geometric, vec3 delta)
 {

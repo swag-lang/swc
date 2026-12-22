@@ -31,6 +31,7 @@ func gatherSurfaceResult(body: string, cacheBytes: u64)->Array!{f32}
     shader += """
         uvec4 probeVolumeTexel(uint index) { return uvec4(0u); }
         vec4 probeParams() { return vec4(0.0); }
+        uint probeLightingEdit() { return 0u; }
         vec2 probeCascadeSpacing(uint cascade) { return vec2(1.0); }
         """
     shader += cast(string, SurfaceSource)

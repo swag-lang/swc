@@ -77,7 +77,7 @@ void main()
         writeSchedule(probeDirectionBase() + ray, floatBitsToUint(vec4(base, 0.0)));
     }
     uint  slots  = probesPerCascade() * counts.w;
-    uint  edit   = max(probeVolumeTexel(16u).y, uint(probeParams().w));
+    uint  edit   = max(probeVolumeTexel(16u).y, probeLightingEdit());
     if (slots != probes && rays.w == edit)
     {
         // The active probes can respond to the edit on their next update. Cached

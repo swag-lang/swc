@@ -309,6 +309,15 @@ impl ScreenLightingInputs
     }
 }
 
+// Settings the light of the reflections depends on besides the lights and the environment. Any
+// change shortens their histories.
+struct ReflectionInputs
+{
+    headlight:      f32     // Irradiance of the headlight that stands in for the lights, zero when a light shines.
+    probeIntensity: f32     // Scale of the probes' light, negative without probes.
+    reach:          f32     // Length of the rays traced through the scene, zero without them.
+}
+
 // The scene traced from a screen receiver for occlusion or diffuse lighting.
 // Software traversal needs only the tables. Ray queries also read the top level.
 struct ScreenTracing
@@ -744,13 +753,14 @@ impl ScreenSpaceLighting
         .prepared       = true
     }
 
-    // Fog is used only when every stage of the selected column layout is ready.
+    // Fog is used only when every stage of the selected column layout is ready, but for the stage
+    // that marks the pages of virtual shadow maps: without it, the injection marks them itself.
     mtd const fogReady(slices: u32)->bool
     {
         let sharesReach = slices >= FogSharedReachSlices
         for pipeline, i in .fogPipelines where i == FogTilePipeline or fogSharesReach(i) == sharesReach
         {
-            if not pipeline.isValid()
+            if not pipeline.isValid() and i != FogMarkPipeline and i != FogCachedMarkPipeline
             {
                 return false
             }
@@ -1079,6 +1089,23 @@ impl ScreenSpaceLighting
         .prepared = false
     }
 
+    // Drops the light the gather keeps at world cells, which another scene cannot reuse. The next
+    // gather starts from an empty table.
+    mtd forgetSurfaces(device: IDevice)
+    {
+        if not .surfaceCache.isValid()
+        {
+            return
+        }
+
+        device.destroyDescriptor(.surfaceEntry)
+        device.destroyBuffer(.surfaceCache)
+        .surfaceEntry = {}
+        .surfaceCache = {}
+        .surfaceFrame = 0
+        .claimParity  = 0
+    }
+
     // Returns the description of the G-buffer of a frame of `width` by `height` pixels.
     func gbufferDesc(width, height: u32, reflectance: bool, visibility: bool = false)->TargetDesc
     {
@@ -1094,15 +1121,16 @@ impl ScreenSpaceLighting
         return result
     }
 
-    // Reflections can run without GI. Track the lights and environment
-    // independently of the probe schedule and of camera motion.
-    mtd updateReflectionAge(world: *const RenderWorld, environment: *const EnvironmentRecord, sun: RenderLight)
+    // Reflections can run without GI. Track the lights, the environment and the other inputs
+    // of their light independently of the probe schedule and of camera motion.
+    mtd updateReflectionAge(world: *const RenderWorld, environment: *const EnvironmentRecord, sun: RenderLight, inputs: ReflectionInputs)
     {
         let records = world.lights.records.toSlice()
         let lights  = Swag.makeSlice(cast([*] const u8, records.buffer), records.count * #sizeof(RenderLight))
         let sky     = Swag.makeSlice(cast([*] const u8, environment), #sizeof(EnvironmentRecord))
         let direct  = Swag.makeSlice(cast([*] const u8, ref sun), #sizeof(RenderLight))
-        let hash    = Hash.xxHash64(lights, Hash.xxHash64(sky, Hash.xxHash64(direct)))
+        let others  = Swag.makeSlice(cast([*] const u8, ref inputs), #sizeof(ReflectionInputs))
+        let hash    = Hash.xxHash64(lights, Hash.xxHash64(sky, Hash.xxHash64(direct, Hash.xxHash64(others))))
         .reflectionAge  = hash == .reflectionHash ? Math.min(.reflectionAge + 1, 65535) : 0
         .reflectionHash = hash
     }

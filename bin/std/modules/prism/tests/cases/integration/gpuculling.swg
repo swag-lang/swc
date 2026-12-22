@@ -436,3 +436,85 @@ func compareShadowCulling(gpu: Prism.IDevice, screenSpace: bool)
     compareCulling(device, false, true)
     compareCulling(device, true, true)
 }
+
+// A level of the tree can keep more nodes, over every shadow view, than a dispatch takes groups in
+// one dimension: its workgroups are then folded into rows, and every view keeps all its casters.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+
+    var scene:     Prism.Scene
+    var primitive: Prism.Primitive
+    let corners:   [3] Vector3 = [{0, 0, 0}, {0.01, 0, 0}, {0, 0, 0.01}]
+    let indices:   [3] u32     = [0, 1, 2]
+    primitive.positions.add(corners)
+    primitive.indices.add(indices)
+    var mesh: Prism.Mesh
+    mesh.primitives.add(#move primitive)
+    scene.meshes.add(#move mesh)
+
+    var renderer = cullingRenderer(gpu, ref scene, false, true)
+    renderer.settings.solarSky.enabled     = false
+    renderer.settings.shadows.enabled      = true
+    renderer.settings.shadows.softShadows  = false
+    renderer.settings.shadows.localMaxSize = 128
+    const Side  = 300_u32
+    const Views = 48_u32
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    for index in Side * Side
+    {
+        discard world.add(0, Matrix4x4.createTranslation({cast(f32, index % Side) * 0.01 - 1.5, 0, cast(f32, index / Side) * 0.01 - 1.5}))
+    }
+
+    for index in Views
+    {
+        let eye = Vector3{0.01 * cast(f32, index), 6, 0.01}
+        discard world.addLight(Prism.Light{kind: .Spot, intensity: 10, range: 30}, Matrix4x4.createLookAt(eye, {}, {0, 0, 1}).inverted())
+    }
+
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    let camera = Prism.OrbitCamera{distance: 8, pitch: Angle.fromDegrees(60), sceneRadius: 8}
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+
+    let culling = ref renderer.viewState.shadowCulling
+    Swag.require(renderer.shadows.viewCount == Views and culling.pass.constants.viewCount == Views)
+    let source   = ref culling.buffers[culling.current]
+    let size     = source.outputCapacity * 4
+    let readback = expect gpu.createBuffer({size: size, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+    var commands: Prism.CommandList
+    commands.barrier(Prism.Barrier.ofBuffer(source.output, .AnyRead, .CopySource))
+    commands.copyBuffer(source.output, 0, readback, 0, size)
+    commands.barrier(Prism.Barrier.ofBuffer(source.output, .CopySource, .AnyRead))
+    let lists: [1] *const Prism.CommandList = [ref commands]
+    let ticket = expect gpu.submit(Prism.SubmitDesc{lists: lists})
+    expect gpu.wait(ticket)
+    expect gpu.invalidateBuffer(readback, 0, size)
+    let words = cast([*] const u32, (expect gpu.mapBuffer(readback)).buffer)
+
+    var folded = false
+    for level in culling.pass.levels - 1
+    {
+        let arguments = words + culling.pass.constants.scratch + 2 + level * 4
+        Swag.require(arguments[0] <= 65535 and arguments[1] <= 65535, "a level of the tree takes more groups than a dispatch allows")
+        folded = folded or arguments[1] > 1
+    }
+
+    Swag.require(folded, "the scene keeps too few nodes to fold a level")
+    for view in Views
+    {
+        let draws = culling.drawsOf(view)
+        var count = 0_u32
+        for bucket in draws.buckets
+        {
+            count += words[draws.arguments + bucket.index * 5 + 1]
+        }
+
+        Swag.require(count == Side * Side, Format.toString("view % keeps % of % casters", view, count, Side * Side))
+    }
+}

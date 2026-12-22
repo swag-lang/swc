@@ -345,21 +345,6 @@ private func htmlColorFromColorSpace(space: string, c1, c2, c3, alpha: f32)->{ c
     return result
 }
 
-private func htmlHexDigit(character: u8)->{ value: u32, matched: bool }
-{
-    var result: #returntype
-    result.matched = true
-    switch
-    {
-    case character >= '0' and character <= '9': result.value = cast(u32, (character - '0'))
-    case character >= 'a' and character <= 'f': result.value = cast(u32, (character - 'a')) + 10
-    case character >= 'A' and character <= 'F': result.value = cast(u32, (character - 'A')) + 10
-    default: result.matched = false
-    }
-
-    return result
-}
-
 // Parses a hexadecimal color in its three, four, six, and eight digit forms.
 private func htmlParseHexColor(text: string)->HtmlColorValue
 {
@@ -373,13 +358,13 @@ private func htmlParseHexColor(text: string)->HtmlColorValue
 
     for index in count
     {
-        let digit = htmlHexDigit(text[index])
-        if not digit.matched
+        let digit = Latin1.hexValue(text[index])
+        if digit == 0xFF
         {
             return result
         }
 
-        digits[index] = digit.value
+        digits[index] = digit
     }
 
     var r, g, b: u32

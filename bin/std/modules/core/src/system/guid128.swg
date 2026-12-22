@@ -22,25 +22,8 @@ struct Guid128
 
 impl Guid128
 {
-    private func hexDigit(character: u8)->{ value: u8, valid: bool }
-    {
-        if character >= '0' and character <= '9'
-        {
-            return {value: character - '0'_u8, valid: true}
-        }
-
-        if character >= 'a' and character <= 'f'
-        {
-            return {value: character - 'a'_u8 + 10, valid: true}
-        }
-
-        if character >= 'A' and character <= 'F'
-        {
-            return {value: character - 'A'_u8 + 10, valid: true}
-        }
-
-        return {value: 0, valid: false}
-    }
+    // Position of each byte in the canonical form, which has a dash after the bytes 3, 5, 7 and 9.
+    private const DigitOffsets: [16] u8 = [0, 2, 4, 6, 9, 11, 14, 16, 19, 21, 24, 26, 28, 30, 32, 34]
 
     // Returns whether both identifiers have the same bits.
     mtd const opEquals(other: Guid128)->bool => .words[0] == other.words[0] and .words[1] == other.words[1]
@@ -94,46 +77,13 @@ impl Guid128
 
         const Tbl = "0123456789abcdef"
 
-        result[0] = Tbl[(.bytes[0] >> 4)]
-        result[1] = Tbl[(.bytes[0] & 0xF)]
-        result[2] = Tbl[(.bytes[1] >> 4)]
-        result[3] = Tbl[(.bytes[1] & 0xF)]
-        result[4] = Tbl[(.bytes[2] >> 4)]
-        result[5] = Tbl[(.bytes[2] & 0xF)]
-        result[6] = Tbl[(.bytes[3] >> 4)]
-        result[7] = Tbl[(.bytes[3] & 0xF)]
-        result[8] = '-'
-
-        result[9]  = Tbl[(.bytes[4] >> 4)]
-        result[10] = Tbl[(.bytes[4] & 0xF)]
-        result[11] = Tbl[(.bytes[5] >> 4)]
-        result[12] = Tbl[(.bytes[5] & 0xF)]
-        result[13] = '-'
-
-        result[14] = Tbl[(.bytes[6] >> 4)]
-        result[15] = Tbl[(.bytes[6] & 0xF)]
-        result[16] = Tbl[(.bytes[7] >> 4)]
-        result[17] = Tbl[(.bytes[7] & 0xF)]
-        result[18] = '-'
-
-        result[19] = Tbl[(.bytes[8] >> 4)]
-        result[20] = Tbl[(.bytes[8] & 0xF)]
-        result[21] = Tbl[(.bytes[9] >> 4)]
-        result[22] = Tbl[(.bytes[9] & 0xF)]
-        result[23] = '-'
-
-        result[24] = Tbl[(.bytes[10] >> 4)]
-        result[25] = Tbl[(.bytes[10] & 0xF)]
-        result[26] = Tbl[(.bytes[11] >> 4)]
-        result[27] = Tbl[(.bytes[11] & 0xF)]
-        result[28] = Tbl[(.bytes[12] >> 4)]
-        result[29] = Tbl[(.bytes[12] & 0xF)]
-        result[30] = Tbl[(.bytes[13] >> 4)]
-        result[31] = Tbl[(.bytes[13] & 0xF)]
-        result[32] = Tbl[(.bytes[14] >> 4)]
-        result[33] = Tbl[(.bytes[14] & 0xF)]
-        result[34] = Tbl[(.bytes[15] >> 4)]
-        result[35] = Tbl[(.bytes[15] & 0xF)]
+        result[8], result[13], result[18], result[23] = '-'_u8
+        for byte, index in .bytes
+        {
+            let offset = DigitOffsets[index]
+            result[offset]     = Tbl[byte >> 4]
+            result[offset + 1] = Tbl[byte & 0xF]
+        }
     }
 
     // Returns the canonical lowercase UUID representation.
@@ -163,34 +113,23 @@ impl Guid128
     // Hexadecimal digits are accepted in either case. `result` is unchanged on failure.
     func tryParse(str: string, result: *Guid128)->bool
     {
-        if str.count != 36
+        if str.count != 36 or str[8] != '-' or str[13] != '-' or str[18] != '-' or str[23] != '-'
         {
             return false
         }
 
         var parsed: Guid128
-        var sourceIndex = 0_u64
-        for byteIndex in 16
+        for index in 16
         {
-            if sourceIndex == 8 or sourceIndex == 13 or sourceIndex == 18 or sourceIndex == 23
-            {
-                if str[sourceIndex] != '-'
-                {
-                    return false
-                }
-
-                sourceIndex += 1
-            }
-
-            let {value: high, valid: highValid} = hexDigit(str[sourceIndex])
-            let {value: low, valid: lowValid}   = hexDigit(str[sourceIndex + 1])
-            if not highValid or not lowValid
+            let offset = DigitOffsets[index]
+            let high   = Latin1.hexValue(str[offset])
+            let low    = Latin1.hexValue(str[offset + 1])
+            if high == 0xFF or low == 0xFF
             {
                 return false
             }
 
-            parsed.bytes[byteIndex] = (high << 4) | low
-            sourceIndex += 2
+            parsed.bytes[index] = (high << 4) | low
         }
 
         deref result = parsed

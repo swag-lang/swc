@@ -320,10 +320,10 @@ func decodePizHuffman(packed: [..] const u8, output: [..] u16, scratch: *PizScra
         fail InvalidFormatError{"OpenEXR Huffman header is truncated"}
     }
 
-    let firstSymbol  = readU32(packed.buffer)
-    let repeatSymbol = readU32(packed.buffer + 4)
-    let tableBytes   = cast(u64, readU32(packed.buffer + 8))
-    let payloadBits  = cast(u64, readU32(packed.buffer + 12))
+    let firstSymbol  = Math.readLittleEndian!{u32}(packed.buffer)
+    let repeatSymbol = Math.readLittleEndian!{u32}(packed.buffer + 4)
+    let tableBytes   = cast(u64, Math.readLittleEndian!{u32}(packed.buffer + 8))
+    let payloadBits  = cast(u64, Math.readLittleEndian!{u32}(packed.buffer + 12))
     let payloadBytes = (payloadBits + 7) >> 3
     if firstSymbol >= repeatSymbol or
        repeatSymbol > PizWordValues or
@@ -580,8 +580,8 @@ func decodePizScanlines(packed: [..] const u8, expected: u64, planes: [..] const
         fail InvalidFormatError{"OpenEXR PIZ header is truncated"}
     }
 
-    let firstByte   = cast(u64, readU16(packed.buffer))
-    let lastByte    = cast(u64, readU16(packed.buffer + 2))
+    let firstByte   = cast(u64, Math.readLittleEndian!{u16}(packed.buffer))
+    let lastByte    = cast(u64, Math.readLittleEndian!{u16}(packed.buffer + 2))
     let bitmapBytes = firstByte <= lastByte ? lastByte - firstByte + 1 : 0
     if lastByte >= PizBitmapBytes or bitmapBytes > packed.count - 8
     {
@@ -589,7 +589,7 @@ func decodePizScanlines(packed: [..] const u8, expected: u64, planes: [..] const
     }
 
     let huffmanStart = 8 + bitmapBytes
-    let huffmanBytes = readU32(packed.buffer + 4 + bitmapBytes)
+    let huffmanBytes = Math.readLittleEndian!{u32}(packed.buffer + 4 + bitmapBytes)
     if huffmanBytes != packed.count - huffmanStart
     {
         fail InvalidFormatError{"OpenEXR PIZ Huffman data has an invalid size"}

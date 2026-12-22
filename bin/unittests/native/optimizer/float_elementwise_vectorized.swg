@@ -115,6 +115,17 @@ func rowAxpyAt(buffer: [..] f32, outStart, rowStart, count: u64, scale: u64)
     rowAxpy(buffer[outStart until outStart + count], buffer[rowStart until rowStart + count], buffer[scale])
 }
 
+#[Swag.NoInline]
+func rowAxpyReread(buffer: [..] f32, outStart, rowStart, count: u64, scale: u64)
+{
+    let out = buffer[outStart until outStart + count]
+    let row = buffer[rowStart until rowStart + count]
+    for j in out.count
+    {
+        out[j] += buffer[scale] * row[j]
+    }
+}
+
 func fill(values: [*] f64, count: u64, seed: s64)
 {
     for i in count
@@ -341,6 +352,7 @@ func fill(values: [*] f32, count: u64, seed: s64)
 #test
 {
     // Slices of one buffer that overlap, touch or are apart; the factor sits inside or outside.
+    // A factor passed by value is read once, before the loop writes over it.
     for count in 40_u64
     {
         for rowStart in 4_u64
@@ -355,17 +367,23 @@ func fill(values: [*] f32, count: u64, seed: s64)
                     expected[i] = values[i]
                 }
 
-                let outStart = cast(u64, 70) + rowStart * 3
-                let at       = scaleAt * 25
+                let outStart       = cast(u64, 70) + rowStart * 3
+                let at             = scaleAt * 25
+                var reread         = values
+                var expectedReread = expected
+                let factor         = expected[at]
                 for j in count
                 {
-                    expected[outStart + j] += expected[at] * expected[rowStart * 2 + j]
+                    expected[outStart + j]       += factor * expected[rowStart * 2 + j]
+                    expectedReread[outStart + j] += expectedReread[at] * expectedReread[rowStart * 2 + j]
                 }
 
                 rowAxpyAt(values[0 until 160], outStart, rowStart * 2, count, at)
+                rowAxpyReread(reread[0 until 160], outStart, rowStart * 2, count, at)
                 for i in 160
                 {
                     Swag.require(values[i] == expected[i])
+                    Swag.require(reread[i] == expectedReread[i])
                 }
             }
         }

@@ -28,6 +28,7 @@ struct Texts
     cmd_ForgetSkies:               string = "Forget Recent Skies"
     ui_Sky:                        string = "Sky"
     ui_BuiltInSky:                 string = "Overcast (Built-in)"     // The HDR sky Scope ships, named in the light options.
+    ui_ModelSky:                   string = "Model sky"     // The environment a model brings, named in the light options.
     ui_RecentSkies:                string = "Recent"        // Heading of the HDR skies chosen lately.
     ui_SkyNotFound:                string = "Not found"     // Detail of a recent sky whose file is gone.
     ui_CameraControls:             string = "% · Left drag to orbit · Right drag to look · Middle drag to pan · Scroll to zoom at the pointer"

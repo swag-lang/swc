@@ -172,6 +172,24 @@ impl Theme
         return result
     }
 
+    // Returns the glyph that stands for the kind of file `name` says it is, from its extension alone.
+    //
+    // A paged document has no glyph of its own: like a file of an unknown kind, it is
+    // [[Gui.ThemeIcons]] `File`, told apart by the color [[Gui.Theme.fileGlyph]] gives it.
+    func fileIcon(name: string)->ThemeIcons
+    {
+        let ext = Path.extension(name) orelse ""
+        switch
+        {
+        case isExtensionOf(ext, ImageExtensions):   return .FileImage
+        case isExtensionOf(ext, CodeExtensions):    return .FileCode
+        case isExtensionOf(ext, AudioExtensions):   return .FileAudio
+        case isExtensionOf(ext, VideoExtensions):   return .FileVideo
+        case isExtensionOf(ext, ArchiveExtensions): return .FileArchive
+        default: return .File
+        }
+    }
+
     // Returns the line glyph of a file named `name` at `size` logical pixels: a folder, or a page
     // marked with the kind its extension says — a picture, code, a sound, a film, a paged
     // document, an archive.
@@ -187,31 +205,11 @@ impl Theme
             return .icon(.Folder, size)
         }
 
-        var result: #returntype
-        let ext = Path.extension(name) orelse ""
-        switch
+        let kind   = fileIcon(name)
+        var result = .icon(kind, size)
+        if kind == .File and isExtensionOf(Path.extension(name) orelse "", DocumentExtensions)
         {
-        case isExtensionOf(ext, ImageExtensions):
-            result = .icon(.FileImage, size)
-
-        case isExtensionOf(ext, CodeExtensions):
-            result = .icon(.FileCode, size)
-
-        case isExtensionOf(ext, AudioExtensions):
-            result = .icon(.FileAudio, size)
-
-        case isExtensionOf(ext, VideoExtensions):
-            result = .icon(.FileVideo, size)
-
-        case isExtensionOf(ext, ArchiveExtensions):
-            result = .icon(.FileArchive, size)
-
-        case isExtensionOf(ext, DocumentExtensions):
-            result       = .icon(.File, size)
             result.color = .colors.fileKind_Document
-
-        default:
-            result = .icon(.File, size)
         }
 
         return result

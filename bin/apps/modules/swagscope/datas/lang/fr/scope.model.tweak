@@ -22,6 +22,7 @@ cmd_ResetSky      Utiliser le ciel HDR intégré
 cmd_ForgetSkies   Oublier les ciels récents
 ui_Sky            Ciel
 ui_BuiltInSky     Couvert (intégré)
+ui_ModelSky       Ciel du modèle
 ui_RecentSkies    Récents
 ui_SkyNotFound    Introuvable
 ui_CameraControls % · Bouton gauche pour orbiter · Bouton droit pour regarder · Bouton central pour déplacer · Molette pour zoomer au pointeur

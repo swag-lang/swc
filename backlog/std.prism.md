@@ -1233,10 +1233,16 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   tiles or set a constant occlusion are left out by name, and the size of a light keeps the scale
   its node has at the start. A variant set that changes more than material bindings stays with its
   selection. The shear of a moving instanced node is lost. Loop subdivision takes triangles only.
-  Composition does not apply value clips or variable expressions in asset paths, and 18 of 400
-  dense random scenes without reference cycles differ from OpenUSD, mostly where `specializes`
-  combines with other arcs.
-- Next: apply variable expressions, then value clips.
+  `interpolateMissingClipValues` is not applied, nor array edits over an attribute that has value
+  clips; both are listed. The samples of an edited array are held.
+- Evidence: composition differs from OpenUSD on 16 of about 830 random scenes without reference
+  cycles, and on 39 with cycles. Ten of the 16 follow OpenUSD behaviors left out on purpose:
+  instance proxies that depend on which instance became the prototype, and opinions brought by
+  arcs that are refused. Six have no explanation: the strength order around `specializes`
+  (`/L/C` before the class that leads to it), one doubled class under a reference, and one
+  reference added under an inherited class that a variant already reaches.
+- Next: reduce one of the six to a minimal scene for `usd.arcorder.swg`, and read how `Pcp` skips
+  a class already reached.
 - Done when: a stage using each feature renders like `usdview`, or names what it lost.
 - Related: std.prism.006
 

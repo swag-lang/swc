@@ -1,7 +1,7 @@
 //! Format: OpenEXR scanline encoder.
 //! Supported: Single-part, Y, YA, RGB, and RGBA scanlines in half or full float, with every
-//!            compression up to B44A and Zstandard.
-//! Not supported: DWAA, DWAB, HTJ2K, tiles, deep data, or previews. `encodeChannels` writes other channels and parts.
+//!            compression except HTJ2K.
+//! Not supported: HTJ2K, tiles, deep data, or previews. `encodeChannels` writes other channels and parts.
 //! Role: This file writes fast, lossless HDR interchange from every packed Pixel image.
 //
 #global namespace Exr
@@ -556,6 +556,7 @@ private struct BlockJob
     height:    u64
     blockRows: u64
     options:   EncodeOptions
+    dwa:       *const DwaPlan
 }
 
 private impl BlockJob
@@ -578,7 +579,7 @@ private impl BlockJob
 
             catch
             {
-                let packed = try compressBlock(ref scratch, .planes, rows, .options)
+                let packed = try compressBlock(ref scratch, .planes, rows, .options, .dwa)
                 .blocks[block].bytes.add(packed)
             } into .blocks[block].error
         }
@@ -586,23 +587,30 @@ private impl BlockJob
 }
 
 // Compresses stored rows in blocks, and writes their offset table and data in file order.
-private func writeCompressedBlocks(result: *ConcatBuffer, stored: [..] const u8, rowBytes, height, channels: u64, pixelType: u32, options: EncodeOptions) fail
+private func writeCompressedBlocks(result: *ConcatBuffer, stored: [..] const u8, rowBytes, height: u64, names: [..] const string, pixelType: u32, options: EncodeOptions) fail
 {
     let blockRows = scanlinesPerChunk(cast(u8, options.compression))
     let count     = (height + blockRows - 1) / blockRows
     var blocks: Array!{CompressedBlock}
     blocks.resize(count)
     let sampleBytes = pixelType == HalfSamples ? 2_u64 : 4_u64
-    let width       = rowBytes / channels / sampleBytes
+    let width       = rowBytes / names.count / sampleBytes
     var planes: Array!{ChunkPlane}
-    for index in channels
+    var dwa:    DwaPlan
+    for name, index in names
     {
+        dwa.channels.add({name: name, pixelType: pixelType})
         planes.add({pixelType: pixelType, ySampling: 1, sampleBytes: sampleBytes, width: width, rows: blockRows, firstRow: 0, offset: index * width * sampleBytes, stride: rowBytes})
+    }
+
+    if isDwa(cast(u8, options.compression))
+    {
+        try planDwa(ref dwa, options.dwaLevel)
     }
 
     const ParallelBytes = 128_u64 * 1024
     let workers        = Swag.workerCount()
-    let work: BlockJob = {blocks.toSlice(), stored, planes.toSlice(), rowBytes, height, blockRows, options}
+    let work: BlockJob = {blocks.toSlice(), stored, planes.toSlice(), rowBytes, height, blockRows, options, ref dwa}
     if workers > 1 and count >= 2 and height * rowBytes >= ParallelBytes
     {
         // Several batches per worker balance blocks of unequal cost.
@@ -774,6 +782,6 @@ internal impl IImageEncoder for Encoder
         stored.grow(scanlineBytes)
         stored.count = scanlineBytes
         try writeStoredScanlines(stored.storage(), source, 0, integerInput, fullFloat)
-        try writeCompressedBlocks(result, stored.toSlice(), rowBytes, cast(u64, source.height), names.count, pixelType, userOptions)
+        try writeCompressedBlocks(result, stored.toSlice(), rowBytes, cast(u64, source.height), names, pixelType, userOptions)
     }
 }

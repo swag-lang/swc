@@ -50,7 +50,7 @@ enum MeshCookOwner
         defer
         {
             resume.signal()
-            Memory.delete(streaming)
+            MeshStreaming.close(streaming)
         }
 
         var outcome: {cancelled: bool, bytes: u64}

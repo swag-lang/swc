@@ -49,6 +49,7 @@ struct IndexNode
     variantSet: String
     variant:    String
     isVariant:  bool         // Whether the site is in the content of a variant.
+    hasClips:   bool         // Whether value clips are there, or around: they can replace weaker opinions without having a prim.
     pending:    ArcStage     // Arcs authored here that are still to follow.
     isImplied:  bool         // Whether a class is carried on to the referencing layer stacks.
 }
@@ -420,7 +421,7 @@ impl Indexer
                 continue
             }
 
-            isKept[index] = isKept[index] or index == 0 or not specs[index].isEmpty()
+            isKept[index] = isKept[index] or index == 0 or node.hasClips or not specs[index].isEmpty()
             isKept[index] = isKept[index] or
                             (keepsClasses and
                              not node.isImplied and
@@ -460,6 +461,7 @@ impl Indexer
             child.specs     = #move specs[index]
             child.isImplied = node.isImplied
             child.isVariant = node.isVariant
+            child.hasClips  = node.hasClips
             result.nodes.add(#move child)
         }
 
@@ -637,7 +639,7 @@ impl Indexer
     }
 
     // Returns the references or the payloads of a site, strongest first.
-    private mtd const siteTargets(node: IndexNode, kind: ArcKind)->Array!{ArcTarget}
+    private mtd siteTargets(node: IndexNode, kind: ArcKind)->Array!{ArcTarget}
     {
         var targets: HashTable!{String, ArcTarget}
         var keys:    Array!{String}
@@ -651,14 +653,21 @@ impl Indexer
                 continue
             }
 
-            let anchor = .layers.layer(.layers.stacks[node.stack].layers[spec.stackLayer].layer).identifier.toString()
-            let toKeys = func|ref targets, anchor, spec|(items: Array!{Reference})->Array!{String}
+            let layers    = .layers
+            let layer     = layers.stacks[node.stack].layers[spec.stackLayer].layer
+            let variables = layers.stacks[node.stack].variables
+            let toKeys    = func|ref targets, layers, layer, variables, spec|(items: Array!{Reference})->Array!{String}
             {
                 var result: Array!{String}
                 for ref item in items
                 {
-                    let asset = anchorAsset(anchor, item.asset)
-                    let key   = Format.toString("%\n%\n%\n%", asset, item.primPath, item.offset.offset, item.offset.scale)
+                    let asset = layers.assetPath(item.asset, variables, layer)
+                    if asset.isEmpty() and not item.asset.isEmpty()
+                    {
+                        continue
+                    }
+
+                    let key = Format.toString("%\n%\n%\n%", asset, item.primPath, item.offset.offset, item.offset.scale)
                     targets.add(key, ArcTarget{asset, item.primPath, item.offset, spec.stackLayer})
                     result.add(key)
                 }
@@ -774,7 +783,7 @@ impl Indexer
                 return
             }
 
-            stack = try .layers.stackOf(layer)
+            stack = try .layers.stackOf(layer, .layers.stacks[outer].variables)
         }
 
         // The default prim is the one that the strongest layer of the stack names.
@@ -1256,7 +1265,7 @@ impl Indexer
     }
 
     // Returns the variant that the strongest opinion selects for `set`, empty for none.
-    private mtd const selectionOf(index: *const PrimIndex, order: [..] const u32, set: string)->String
+    private mtd selectionOf(index: *const PrimIndex, order: [..] const u32, set: string)->String
     {
         for node in order
         {
@@ -1265,7 +1274,13 @@ impl Indexer
                 let prim = .primOf(index.nodes[node].stack, deref spec)
                 for ref selection in prim.variantSelections where selection.variantSet == set
                 {
-                    return selection.variant
+                    // The next opinion counts instead of an expression that is not valid.
+                    let stack = ref .layers.stacks[index.nodes[node].stack]
+                    var name: String
+                    if .layers.evaluate(selection.variant, stack.variables, stack.layers[spec.stackLayer].layer, ref name)
+                    {
+                        return name
+                    }
                 }
             }
         }

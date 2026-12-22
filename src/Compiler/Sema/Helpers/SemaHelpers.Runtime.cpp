@@ -651,7 +651,9 @@ namespace
         const SymbolFunction* source = payload.sourceFunction;
         if (!source || !source->decl() || source->srcViewRef() != symVar.srcViewRef())
             return false;
-        if (sema.ast().srcView().ref() != source->srcViewRef())
+        // While an expression is cloned, the view of the current file is the view it was cloned
+        // from. Only the owner of the declaration tells which tree its node references index.
+        if (source->decl()->sourceAst(sema.ctx()) != &sema.ast())
             return false;
         if (!payload.sourceEndRef.isValid())
             payload.sourceEndRef = source->decl()->tokRefEnd(sema.ast());

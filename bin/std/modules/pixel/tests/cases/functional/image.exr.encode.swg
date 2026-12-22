@@ -134,3 +134,64 @@ func exrTestImage(width, height: s32, format: PixelFormat, pattern: u64)->Image
     discard catch image.encode("image.exr", options) into outcome
     Swag.require(outcome.value() is BadParameterError)
 }
+
+// DWA methods keep color close, keep alpha and named data channels exact, and follow the level.
+#test
+{
+    for size in [[1_s32, 1_s32], [9, 7], [131, 66], [64, 300]]
+    {
+        for formats in [[PixelFormat.RGBAF32, .RGBAF16], [PixelFormat.RGBF32, .RGBF32], [PixelFormat.GrayAlphaF32, .GrayAlphaF16], [PixelFormat.GrayF32, .GrayF32]]
+        {
+            // Smooth values with a sharp edge. The error grows with the value above one.
+            let format   = formats[1]
+            var source   = Image.create(size[0], size[1], formats[0])
+            let channels = cast(u64, format.channels())
+            for index in source.byteCount / 4
+            {
+                let x     = cast(f32, index / channels % cast(u64, size[0]))
+                let y     = cast(f32, index / channels / cast(u64, size[0]))
+                let value = 0.2 + x / 90 + y / 200 + cast(f32, index % channels) * 0.1 + (x > 40 ? 1.5_f32 : 0.0_f32)
+                cast([*] f32, source.pixels.storage())[index] = value
+            }
+
+            let image    = source.convertedTo(format)
+            let original = image.convertedTo(formats[0])
+
+            for method in [Exr.Compression.Dwaa, .Dwab]
+            {
+                var sizes: [2] u64
+                for level, pass in [45.0_f32, 2000]
+                {
+                    let encoded = expect Exr.encode(image, {compression: method, dwaLevel: level})
+                    let decoded = expect Image.decode("dwa.exr", encoded.toArray().toSlice())
+                    assertImage(decoded, size[0], size[1], format)
+                    sizes[pass] = encoded.count()
+
+                    // Alpha is the last channel.
+                    let result = decoded.convertedTo(formats[0])
+                    let actual = cast([*] const f32, result.pixels.storage())
+                    let wanted = cast([*] const f32, original.pixels.storage())
+                    for index in result.byteCount / 4
+                    {
+                        let alpha = format.hasAlpha() and index % channels == channels - 1
+                        Swag.require(Math.abs(actual[index] - wanted[index]) <= (alpha ? 0.0_f32 : 0.05 * level / 45))
+                    }
+                }
+
+                Swag.require(sizes[1] <= sizes[0])
+            }
+        }
+    }
+
+    // Integer and depth channels are exact, and invalid levels are refused.
+    let depth:    [6] f32               = [1.5, 2.25, 1000000, 3, -7, 0.001]
+    let ids:      [6] u32               = [1, 0xFFFF_FFFF, 3, 70000, 5, 6]
+    let channels: [2] Exr.ChannelSource = [{"Z", .Float, Swag.makeSlice(cast([*] const u8, depth.buffer), 24)}, {"id", .Uint, Swag.makeSlice(cast([*] const u8, ids.buffer), 24)}]
+    let part:     [1] Exr.PartSource    = [{"", {{0, 0, 2, 1}, {0, 0, 2, 1}}, channels, {compression: .Dwaa}}]
+    let reader                          = expect Exr.ChannelReader.decode((expect Exr.encodeChannels(part)).toArray().toSlice())
+    let read                            = expect reader.read(0, ["Z", "id"])
+    Swag.require(Slice.equals(read[0].bytes.toSlice(), channels[0].bytes) and Slice.equals(read[1].bytes.toSlice(), channels[1].bytes))
+    var outcome: Swag.Error
+    discard catch Exr.encode(exrTestImage(4, 4, .RGBF16, 0), {compression: .Dwaa, dwaLevel: -1}) into outcome
+    Swag.require(outcome.value() is BadParameterError)
+}

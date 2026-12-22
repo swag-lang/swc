@@ -121,16 +121,7 @@ struct FrameSource
 internal struct Decoder { bytes: maybe [..] const u8; parts: Array!{Part}; frames: Array!{FrameSource}; multipart: bool }
 
 #[Swag.Inline]
-func readU16(source: [*] const u8)->u16 => Math.littleEndianToNative(cast([*] const u16, source)[0])
-
-#[Swag.Inline]
-func readU32(source: [*] const u8)->u32 => Math.littleEndianToNative(cast([*] const u32, source)[0])
-
-#[Swag.Inline]
-func readU64(source: [*] const u8)->u64 => Math.littleEndianToNative(cast([*] const u64, source)[0])
-
-#[Swag.Inline]
-func readF32(source: [*] const u8)->f32 => cast #bit (f32, readU32(source))
+func readF32(source: [*] const u8)->f32 => cast #bit (f32, Math.readLittleEndian!{u32}(source))
 
 // The inclusive bounds of an OpenEXR window in top-left file coordinates.
 public struct Window
@@ -159,10 +150,10 @@ impl Window
 }
 
 func readWindow(source: [*] const u8)->Window =>
-{cast #bit(s32, readU32(source)),
- cast #bit(s32, readU32(source + 4)),
- cast #bit(s32, readU32(source + 8)),
- cast #bit(s32, readU32(source + 12))}
+{cast #bit(s32, Math.readLittleEndian!{u32}(source)),
+ cast #bit(s32, Math.readLittleEndian!{u32}(source + 4)),
+ cast #bit(s32, Math.readLittleEndian!{u32}(source + 8)),
+ cast #bit(s32, Math.readLittleEndian!{u32}(source + 12))}
 
 // Copies the original OpenEXR bounds from metadata produced with [[Pixel.DecodeOptions.decodeMetadata]].
 // The same bounds are returned for data-window and display-window decoding. Returns false when the
@@ -260,9 +251,9 @@ func parseChannels(payload: [..] const u8)->Array!{Channel} fail
             fail InvalidFormatError{"OpenEXR channel entry is truncated"}
         }
 
-        let pixelType = readU32(payload.buffer + offset)
-        let xSampling = readU32(payload.buffer + offset + 8)
-        let ySampling = readU32(payload.buffer + offset + 12)
+        let pixelType = Math.readLittleEndian!{u32}(payload.buffer + offset)
+        let xSampling = Math.readLittleEndian!{u32}(payload.buffer + offset + 8)
+        let ySampling = Math.readLittleEndian!{u32}(payload.buffer + offset + 12)
         if pixelType > FloatSamples
         {
             fail InvalidFormatError{"OpenEXR channel type is invalid"}
@@ -509,11 +500,11 @@ func readColorSample!{T}(source: [*] const u8)->T
 {
     #static if T == u16
     {
-        return canonicalHalf(readU16(source))
+        return canonicalHalf(Math.readLittleEndian!{u16}(source))
     }
     else
     {
-        return readU32(source)
+        return Math.readLittleEndian!{u32}(source)
     }
 }
 
@@ -627,10 +618,10 @@ func readMixedColorSample(source: [*] const u8, sampleBytes: u64)->u32
 {
     if sampleBytes == 2
     {
-        return cast #bit(u32, halfToFloat(readU16(source)))
+        return cast #bit(u32, halfToFloat(Math.readLittleEndian!{u16}(source)))
     }
 
-    return readU32(source)
+    return Math.readLittleEndian!{u32}(source)
 }
 
 func writeMixedColorRow!{ALPHA: bool}(source: [*] const u8, offsets, sampleBytes: [4] u64, target: [*] u8, width: u64)
@@ -751,10 +742,10 @@ func writeGrayHalfRow!{ALPHA: bool}(gray, alpha: [*] const u8, target: [*] u8, w
     while x < width
     {
         let destination = cast([*] u16, target + x * PixelBytes)
-        destination[0] = canonicalHalf(readU16(gray + x * 2))
+        destination[0] = canonicalHalf(Math.readLittleEndian!{u16}(gray + x * 2))
         #static if ALPHA
         {
-            destination[1] = canonicalHalf(readU16(alpha + x * 2))
+            destination[1] = canonicalHalf(Math.readLittleEndian!{u16}(alpha + x * 2))
         }
 
         x += 1
@@ -942,7 +933,7 @@ impl Part
                 fail InvalidFormatError{"OpenEXR attribute size is truncated"}
             }
 
-            let size = cast(u64, readU32(buffer.buffer + deref offset))
+            let size = cast(u64, Math.readLittleEndian!{u32}(buffer.buffer + deref offset))
             deref offset += 4
             if size > buffer.count - deref offset
             {
@@ -988,7 +979,7 @@ impl Part
                     fail InvalidFormatError{"OpenEXR chunk count has an invalid size"}
                 }
 
-                declaredChunks = readU32(payload.buffer)
+                declaredChunks = Math.readLittleEndian!{u32}(payload.buffer)
                 hasChunkCount  = true
             }
             else if name == "name" and type == "string"
@@ -1021,8 +1012,8 @@ impl Part
                     fail InvalidFormatError{"OpenEXR tile description has an invalid size"}
                 }
 
-                tileDescription.width    = readU32(payload.buffer)
-                tileDescription.height   = readU32(payload.buffer + 4)
+                tileDescription.width    = Math.readLittleEndian!{u32}(payload.buffer)
+                tileDescription.height   = Math.readLittleEndian!{u32}(payload.buffer + 4)
                 tileDescription.mode     = payload[8] & 0x0F
                 tileDescription.rounding = payload[8] >> 4
                 if not tileDescription.width or
@@ -1204,7 +1195,7 @@ impl Part
     #[Swag.Inline]
     mtd const readScanlineChunk(buffer: [..] const u8, chunkIndex: u64, index: u32, multipart: bool, linesPerChunk: u64, seenRows: *Array!{bool}, maxDecodedBytes: u64)->ScanlineChunk fail
     {
-        var chunkOffset = readU64(buffer.buffer + .tableOffset + chunkIndex * 8)
+        var chunkOffset = Math.readLittleEndian!{u64}(buffer.buffer + .tableOffset + chunkIndex * 8)
         let headerSize  = multipart ? 12_u64 : 8_u64
         if chunkOffset > buffer.count or headerSize > buffer.count - chunkOffset
         {
@@ -1213,7 +1204,7 @@ impl Part
 
         if multipart
         {
-            if readU32(buffer.buffer + chunkOffset) != index
+            if Math.readLittleEndian!{u32}(buffer.buffer + chunkOffset) != index
             {
                 fail InvalidFormatError{"OpenEXR chunk belongs to another part"}
             }
@@ -1221,8 +1212,8 @@ impl Part
             chunkOffset += 4
         }
 
-        let firstY     = cast #bit(s32, readU32(buffer.buffer + chunkOffset))
-        let packedSize = cast(u64, readU32(buffer.buffer + chunkOffset + 4))
+        let firstY     = cast #bit(s32, Math.readLittleEndian!{u32}(buffer.buffer + chunkOffset))
+        let packedSize = cast(u64, Math.readLittleEndian!{u32}(buffer.buffer + chunkOffset + 4))
         if packedSize > buffer.count - chunkOffset - 8
         {
             fail InvalidFormatError{"OpenEXR chunk is truncated"}
@@ -1276,7 +1267,7 @@ impl Part
     #[Swag.Inline]
     mtd const readTileChunk(buffer: [..] const u8, level: Level, chunkIndex: u64, index: u32, multipart: bool, seenTiles: *Array!{bool}, maxDecodedBytes: u64)->ScanlineChunk fail
     {
-        var chunkOffset = readU64(buffer.buffer + .tableOffset + (level.firstChunk + chunkIndex) * 8)
+        var chunkOffset = Math.readLittleEndian!{u64}(buffer.buffer + .tableOffset + (level.firstChunk + chunkIndex) * 8)
         let headerSize  = multipart ? 24_u64 : 20_u64
         if chunkOffset < .tableOffset + .tableChunkCount * 8 or
            chunkOffset > buffer.count or
@@ -1287,7 +1278,7 @@ impl Part
 
         if multipart
         {
-            if readU32(buffer.buffer + chunkOffset) != index
+            if Math.readLittleEndian!{u32}(buffer.buffer + chunkOffset) != index
             {
                 fail InvalidFormatError{"OpenEXR tile chunk belongs to another part"}
             }
@@ -1295,11 +1286,11 @@ impl Part
             chunkOffset += 4
         }
 
-        let tileX      = cast(u64, readU32(buffer.buffer + chunkOffset))
-        let tileY      = cast(u64, readU32(buffer.buffer + chunkOffset + 4))
-        let levelX     = readU32(buffer.buffer + chunkOffset + 8)
-        let levelY     = readU32(buffer.buffer + chunkOffset + 12)
-        let packedSize = cast(u64, readU32(buffer.buffer + chunkOffset + 16))
+        let tileX      = cast(u64, Math.readLittleEndian!{u32}(buffer.buffer + chunkOffset))
+        let tileY      = cast(u64, Math.readLittleEndian!{u32}(buffer.buffer + chunkOffset + 4))
+        let levelX     = Math.readLittleEndian!{u32}(buffer.buffer + chunkOffset + 8)
+        let levelY     = Math.readLittleEndian!{u32}(buffer.buffer + chunkOffset + 12)
+        let packedSize = cast(u64, Math.readLittleEndian!{u32}(buffer.buffer + chunkOffset + 16))
         chunkOffset += 20
         if tileX >= level.tilesX or tileY >= level.tilesY
         {
@@ -1516,7 +1507,8 @@ impl Part
                 if packed and
                    entry.rows == chunk.rows and
                    packed.count == packedSize and
-                   (smallBlock or readU32(packed.buffer + packedSize - 4) == readU32(chunk.pixels.buffer + packedSize - 4)) and
+                   (smallBlock or
+                    Math.readLittleEndian!{u32}(packed.buffer + packedSize - 4) == Math.readLittleEndian!{u32}(chunk.pixels.buffer + packedSize - 4)) and
                    Memory.compare(packed.buffer, chunk.pixels.buffer, packedSize) == 0
                 {
                     let rowBytes = cast(u64, image.rowStride)
@@ -1958,12 +1950,12 @@ impl Part
 
 func readVersion(buffer: [..] const u8)->u32 fail
 {
-    if buffer.count < 9 or readU32(buffer.buffer) != Magic
+    if buffer.count < 9 or Math.readLittleEndian!{u32}(buffer.buffer) != Magic
     {
         fail InvalidFormatError{"OpenEXR signature or header is truncated"}
     }
 
-    let version = readU32(buffer.buffer + 4)
+    let version = Math.readLittleEndian!{u32}(buffer.buffer + 4)
     if (version & 0xFF) != 2
     {
         fail UnsupportedFormatError{"OpenEXR file version is not 2"}

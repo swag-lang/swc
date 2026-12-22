@@ -16,6 +16,9 @@ public const Sha512_224DigestSize = 28
 // SHA-512/256 digest size in bytes.
 public const Sha512_256DigestSize = 32
 
+// The 128-bit message length fills the end of the last block.
+private const Sha512LengthOffset = 112_u64
+
 private const Sha512Constants: [80] u64 = [
     0x428A2F98D728AE22, 0x7137449123EF65CD, 0xB5C0FBCFEC4D3B2F, 0xE9B5DBA58189DBBC,
     0x3956C25BF348B538, 0x59F111F1B605D019, 0x923F82A4AF194F9B, 0xAB1C5ED5DA6D8118,
@@ -37,6 +40,22 @@ private const Sha512Constants: [80] u64 = [
     0x06F067AA72176FBA, 0x0A637DC5A2C898A6, 0x113F9804BEF90DAE, 0x1B710B35131C471B,
     0x28DB77F523047D84, 0x32CAAB7B40C72493, 0x3C9EBE0A15C9BEBC, 0x431D67C49C100D4C,
     0x4CC5D4BECB3E42B6, 0x597F299CFC657E2A, 0x5FCB6FAB3AD6FAEC, 0x6C44198C4A475817]
+
+internal const Sha512InitialState: [8] u64 = [
+    0x6A09E667F3BCC908, 0xBB67AE8584CAA73B, 0x3C6EF372FE94F82B, 0xA54FF53A5F1D36F1,
+    0x510E527FADE682D1, 0x9B05688C2B3E6C1F, 0x1F83D9ABFB41BD6B, 0x5BE0CD19137E2179]
+
+private const Sha384InitialState: [8] u64 = [
+    0xCBBB9D5DC1059ED8, 0x629A292A367CD507, 0x9159015A3070DD17, 0x152FECD8F70E5939,
+    0x67332667FFC00B31, 0x8EB44A8768581511, 0xDB0C2E0D64F98FA7, 0x47B5481DBEFA4FA4]
+
+private const Sha512_224InitialState: [8] u64 = [
+    0x8C3D37C819544DA2, 0x73E1996689DCD4D6, 0x1DFAB7AE32FF9C82, 0x679DD514582F9FCF,
+    0x0F6D2B697BD44DA8, 0x77E36F7304C48942, 0x3F9D85A86A1D36C8, 0x1112E6AD91D692A1]
+
+private const Sha512_256InitialState: [8] u64 = [
+    0x22312194FC2BF72C, 0x9F555FA3C84C64C2, 0x2393B86B6F53B151, 0x963877195940EABD,
+    0x96283EE2A88EFFE3, 0xBE5E1E2553863992, 0x2B0199FC2C85B8AA, 0x0EB72DDC81C52CA2]
 
 // Retaining one schedule window keeps the dependencies close to each round.
 private const Sha512ScheduleWords = 16
@@ -223,39 +242,16 @@ private struct Sha512Core
     dataLength:    u64
     bitLengthLow:  u64
     bitLengthHigh: u64
-    digestSize:    u64
+    initialized:   bool
 }
 
 impl Sha512Core
 {
-    mtd reset(digestSize: u64, variant: u32)
+    mtd reset(initialState: [8] u64)
     {
         Swag.init(me, 1)
-        .digestSize = digestSize
-        if variant == 1
-        {
-            .state = [
-                0xCBBB9D5DC1059ED8, 0x629A292A367CD507, 0x9159015A3070DD17, 0x152FECD8F70E5939,
-                0x67332667FFC00B31, 0x8EB44A8768581511, 0xDB0C2E0D64F98FA7, 0x47B5481DBEFA4FA4]
-        }
-        else if variant == 2
-        {
-            .state = [
-                0x8C3D37C819544DA2, 0x73E1996689DCD4D6, 0x1DFAB7AE32FF9C82, 0x679DD514582F9FCF,
-                0x0F6D2B697BD44DA8, 0x77E36F7304C48942, 0x3F9D85A86A1D36C8, 0x1112E6AD91D692A1]
-        }
-        else if variant == 3
-        {
-            .state = [
-                0x22312194FC2BF72C, 0x9F555FA3C84C64C2, 0x2393B86B6F53B151, 0x963877195940EABD,
-                0x96283EE2A88EFFE3, 0xBE5E1E2553863992, 0x2B0199FC2C85B8AA, 0x0EB72DDC81C52CA2]
-        }
-        else
-        {
-            .state = [
-                0x6A09E667F3BCC908, 0xBB67AE8584CAA73B, 0x3C6EF372FE94F82B, 0xA54FF53A5F1D36F1,
-                0x510E527FADE682D1, 0x9B05688C2B3E6C1F, 0x1F83D9ABFB41BD6B, 0x5BE0CD19137E2179]
-        }
+        .state       = initialState
+        .initialized = true
     }
 
     mtd update(data: [..] const u8)
@@ -302,12 +298,7 @@ impl Sha512Core
 
     mtd clear()
     {
-        Crypto.secureClear(.data)
-        Crypto.secureClear(.state)
-        .dataLength    = 0
-        .bitLengthLow  = 0
-        .bitLengthHigh = 0
-        .digestSize    = 0
+        Crypto.secureClear(me)
     }
 
     mtd finalize()->[8] u64
@@ -320,7 +311,7 @@ impl Sha512Core
     #[Swag.Inline]
     mtd computeFresh(data: [..] const u8)
     {
-        if data.count < 112
+        if data.count < Sha512LengthOffset
         {
             if data.count
             {
@@ -328,8 +319,7 @@ impl Sha512Core
             }
 
             .data[data.count] = 0x80
-            let lowLength = cast([*] u64, .data.buffer + 120)
-            lowLength[0] = Math.nativeToBigEndian(data.count * 8)
+            Math.writeBigEndian!{u64}(.data.buffer + Sha512LengthOffset + #sizeof(u64), data.count * 8)
             .transformBlocks(.data)
         }
         else
@@ -354,29 +344,22 @@ impl Sha512Core
     #[Swag.Inline]
     mtd finalizeBlocks()
     {
-        let oldLow = .bitLengthLow
-        .bitLengthLow += .dataLength * 8
-        if .bitLengthLow < oldLow
-        {
-            .bitLengthHigh += 1
-        }
-
+        .countBits(.dataLength * 8)
         let finalLow  = .bitLengthLow
         let finalHigh = .bitLengthHigh
 
         .data[.dataLength] = 0x80
         .dataLength        += 1
-        if .dataLength > 112
+        if .dataLength > Sha512LengthOffset
         {
             Swag.memset(.data.buffer + .dataLength, 0, Sha512BlockSize - .dataLength)
             .transformBlocks(.data)
             .dataLength = 0
         }
 
-        Swag.memset(.data.buffer + .dataLength, 0, 112 - .dataLength)
-        let lengthWords = cast([*] u64, .data.buffer + 112)
-        lengthWords[0] = Math.nativeToBigEndian(finalHigh)
-        lengthWords[1] = Math.nativeToBigEndian(finalLow)
+        Swag.memset(.data.buffer + .dataLength, 0, Sha512LengthOffset - .dataLength)
+        Math.writeBigEndian!{u64}(.data.buffer + Sha512LengthOffset, finalHigh)
+        Math.writeBigEndian!{u64}(.data.buffer + Sha512LengthOffset + #sizeof(u64), finalLow)
         .transformBlocks(.data)
         .dataLength = 0
     }
@@ -384,22 +367,20 @@ impl Sha512Core
     // The keyed prefix occupies one block and the outer input is one digest.
     mtd finishHmacOuter!{DigestWords: u64}(digest: [*] const u64)->[*] const u64
     {
-        const DigestSize   = DigestWords * #sizeof(u64)
-        const LengthOffset = 112
-        const BitLength    = (cast(u64, Sha512BlockSize) + DigestSize) * 8_u64
+        const DigestSize = DigestWords * #sizeof(u64)
+        const BitLength  = (cast(u64, Sha512BlockSize) + DigestSize) * 8_u64
         Crypto.writeSha512HmacDigest!{DigestWords}(digest, .data.buffer)
         .data[DigestSize] = 0x80
-        Swag.memset(.data.buffer + DigestSize + 1, 0, LengthOffset - DigestSize - 1)
-        let lengthWords = cast([*] u64, .data.buffer + LengthOffset)
-        lengthWords[0] = 0
-        lengthWords[1] = Math.nativeToBigEndian(BitLength)
+        Swag.memset(.data.buffer + DigestSize + 1, 0, Sha512LengthOffset - DigestSize - 1)
+        Math.writeBigEndian!{u64}(.data.buffer + Sha512LengthOffset, 0)
+        Math.writeBigEndian!{u64}(.data.buffer + Sha512LengthOffset + #sizeof(u64), BitLength)
         .transformBlocks(.data)
         return .state.buffer
     }
 
-    mtd countBlocks(blockCount: u64)
+    #[Swag.Inline]
+    mtd countBits(bits: u64)
     {
-        let bits = blockCount * Sha512BlockSize * 8
         .bitLengthLow += bits
         if .bitLengthLow < bits
         {
@@ -503,7 +484,7 @@ impl Sha512Core
                 .compressScheduled(cast([*] const u64, quads.buffer) + 1)
             }
 
-            .countBlocks(pairedCount)
+            .countBits(pairedCount * Sha512BlockSize * 8)
         }
 
         // Mirror the window so an odd pair spanning its boundary stays contiguous.
@@ -574,7 +555,7 @@ impl Sha512Core
             compressGroup!{72, true}()
 
             addRoundState()
-            .countBlocks(1)
+            .countBits(Sha512BlockSize * 8)
         }
     }
 }
@@ -640,12 +621,12 @@ public impl Sha512
     alias Digest = [8] u64
 
     // Resets the sequence to the standard SHA-512 initial state.
-    mtd reset() => .core.reset(Sha512DigestSize, 0)
+    mtd reset() => .core.reset(Sha512InitialState)
 
     // Includes `data` in the running digest.
     mtd update(data: [..] const u8)
     {
-        if not .core.digestSize
+        if not .core.initialized
         {
             .reset()
         }
@@ -659,7 +640,7 @@ public impl Sha512
     // Finalizes the current sequence and returns its 512-bit digest.
     mtd finalize()->Digest
     {
-        if not .core.digestSize
+        if not .core.initialized
         {
             .reset()
         }
@@ -705,12 +686,12 @@ public impl Sha384
     alias Digest = [6] u64
 
     // Resets the sequence to the standard SHA-384 initial state.
-    mtd reset() => .core.reset(Sha384DigestSize, 1)
+    mtd reset() => .core.reset(Sha384InitialState)
 
     // Includes `data` in the running digest.
     mtd update(data: [..] const u8)
     {
-        if not .core.digestSize
+        if not .core.initialized
         {
             .reset()
         }
@@ -724,7 +705,7 @@ public impl Sha384
     // Finalizes the current sequence and returns its 384-bit digest.
     mtd finalize()->Digest
     {
-        if not .core.digestSize
+        if not .core.initialized
         {
             .reset()
         }
@@ -755,12 +736,12 @@ public impl Sha512_224
     alias Digest = [7] u32
 
     // Resets the sequence to the SHA-512/224 initial state.
-    mtd reset() => .core.reset(Sha512_224DigestSize, 2)
+    mtd reset() => .core.reset(Sha512_224InitialState)
 
     // Includes `data` in the running digest.
     mtd update(data: [..] const u8)
     {
-        if not .core.digestSize
+        if not .core.initialized
         {
             .reset()
         }
@@ -774,7 +755,7 @@ public impl Sha512_224
     // Finalizes the current sequence and returns its 224-bit digest.
     mtd finalize()->Digest
     {
-        if not .core.digestSize
+        if not .core.initialized
         {
             .reset()
         }
@@ -805,12 +786,12 @@ public impl Sha512_256
     alias Digest = [4] u64
 
     // Resets the sequence to the SHA-512/256 initial state.
-    mtd reset() => .core.reset(Sha512_256DigestSize, 3)
+    mtd reset() => .core.reset(Sha512_256InitialState)
 
     // Includes `data` in the running digest.
     mtd update(data: [..] const u8)
     {
-        if not .core.digestSize
+        if not .core.initialized
         {
             .reset()
         }
@@ -824,7 +805,7 @@ public impl Sha512_256
     // Finalizes the current sequence and returns its 256-bit digest.
     mtd finalize()->Digest
     {
-        if not .core.digestSize
+        if not .core.initialized
         {
             .reset()
         }

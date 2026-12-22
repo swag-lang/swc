@@ -274,6 +274,14 @@ internal impl ImageStreaming
         return result
     }
 
+    // Waits for the loads in flight, then frees `streaming`.
+    func close(streaming: *ImageStreaming)
+    {
+        streaming.clear()
+        streaming.loader.stop()
+        Memory.delete(streaming)
+    }
+
     // Either order of destruction works: the source completes the reads it was given before its
     // threads stop, and the loader waits for the reads in flight.
     mtd opDrop()

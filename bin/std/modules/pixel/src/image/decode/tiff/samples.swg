@@ -228,45 +228,18 @@ private func convertCmykRow!{T}(source: [*] const T, target: [*] T, pixels: u64,
     }
 }
 
-private const SrgbSteps = 16384
-
-// Linear light in [0, 1] to encoded sRGB bytes.
-#[Swag.Compiler]
-private func buildSrgbBytes()->[SrgbSteps + 1] u8
-{
-    var result: #returntype
-    for ref value, index in result
-    {
-        let light = cast(f32, index) / cast(f32, SrgbSteps)
-        deref value = cast(u8, Math.round(Math.saturate(Icc.linearToSrgb(light)) * 255.0))
-    }
-
-    return result
-}
-
-private const SrgbBytes = #run buildSrgbBytes()
-
 // CIE L*a*b* stores signed chroma. ICC L*a*b* adds an offset of 128 instead.
 private func convertLabRow(source: [*] const u8, target: [*] u8, pixels: u64, samples: u32, signedChroma: bool)
 {
-    #[Swag.Inline]
-    func fromLab(value: f32)->f32 => value > 6.0 / 29.0 ? value * value * value : (value - 4.0 / 29.0) * (108.0 / 841.0)
-
     for x in pixels
     {
-        let lab = source + x * samples
-        let a   = signedChroma ? cast(s32, cast #bit(s8, lab[1])) : cast(s32, lab[1]) - 128
-        let b   = signedChroma ? cast(s32, cast #bit(s8, lab[2])) : cast(s32, lab[2]) - 128
-
-        // The D50 white point matches the ICC connection space.
-        let fy    = (cast(f32, lab[0]) * (100.0 / 255.0) + 16.0) / 116.0
-        let color = Math.Vector3{0.9642 * fromLab(fy + cast(f32, a) / 500.0),
-                                 fromLab(fy),
-                                 0.8249 * fromLab(fy - cast(f32, b) / 200.0)}
-        let light = Icc.XyzD50ToSrgb.transformVector(color)
-        target[x * 3]     = SrgbBytes[cast(u64, Math.saturate(light.x) * cast(f32, SrgbSteps) + 0.5)]
-        target[x * 3 + 1] = SrgbBytes[cast(u64, Math.saturate(light.y) * cast(f32, SrgbSteps) + 0.5)]
-        target[x * 3 + 2] = SrgbBytes[cast(u64, Math.saturate(light.z) * cast(f32, SrgbSteps) + 0.5)]
+        let lab   = source + x * samples
+        let a     = signedChroma ? cast(s32, cast #bit(s8, lab[1])) : cast(s32, lab[1]) - 128
+        let b     = signedChroma ? cast(s32, cast #bit(s8, lab[2])) : cast(s32, lab[2]) - 128
+        let light = Icc.labToLinearSrgb(cast(f32, lab[0]) * (100.0 / 255.0), cast(f32, a), cast(f32, b))
+        target[x * 3]     = Icc.linearToSrgbByte(light.x)
+        target[x * 3 + 1] = Icc.linearToSrgbByte(light.y)
+        target[x * 3 + 2] = Icc.linearToSrgbByte(light.z)
     }
 }
 

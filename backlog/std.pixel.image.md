@@ -297,35 +297,20 @@ ships; history lives in Git, not here.
   old-style JPEG file with separate tables decodes.
 - Related: std.pixel.image.044
 
-### std.pixel.image.067 — Read PSB and ZIP-compressed Photoshop data
+### std.pixel.image.068 — Preserve Photoshop layer masks and blend state
 
-- Evidence: the PSD reader exposes version-1 RGB or grayscale composites in 8-, 16- and
-  32-bit samples with raw or PackBits channels. The published 32-bit road photograph
-  `psd_rgb_32.psd` matches psd-tools sample for sample. The 8- and 16-bit layer reader
-  also accepts ZIP channels, while PSB and ZIP composites remain unsupported.
-  [Published 32-bit Photoshop file](https://raw.githubusercontent.com/OpenImageIO/oiio-images/d13e98f92b4e75ae7cd949cc5aa1df219560fb93/psd/psd_rgb_32.psd)
-  [ImageMagick PSD reader](https://github.com/ImageMagick/ImageMagick/blob/main/coders/psd.c)
-- Next: add PSB field sizes and ZIP/ZIP-prediction channel reconstruction, keeping the
-  composite and layer payloads separately addressable.
-- Done when: independent PSB and ZIP PSD fixtures expose the reference composite and raster
-  layers, with 8- and 16-bit samples and correct bounds around partially clipped layers.
-- Related: std.pixel.image.036, std.pixel.image.038
-
-### std.pixel.image.068 — Preserve Photoshop layer masks and color-model information
-
-- Evidence: the layer selector exposes independent 8- and 16-bit rasters. The merged
-  8-bit RGB reader removes the white matte when the file marks a composite transparency
-  channel, as in the [RetroArch Ozone cursor](https://raw.githubusercontent.com/libretro/retroarch-assets/b44ba03e1b9191d290f5d64ab474e18bc6b261f8/src/ozone/cursor_static_dark.psd).
-  Floating-point layers, PSD layer masks, Photoshop color modes beyond RGB/gray, layer blend state and
-  effects are outside the current decoder contract. ImageMagick reads opacity masks and
-  CMYK layers.
+- Evidence: `Psd.Decoder` exposes every raster layer with its own transparency, and skips the mask
+  channels -2 and -3, the blend mode, the opacity and the visibility flag of each layer record.
+  Spot channels and effects are ignored without a descriptor. CMYK converts without the embedded
+  profile. Only 8-bit RGB composites lose the white matte of a marked transparency channel, as in the
+  [RetroArch Ozone cursor](https://raw.githubusercontent.com/libretro/retroarch-assets/b44ba03e1b9191d290f5d64ab474e18bc6b261f8/src/ozone/cursor_static_dark.psd).
   [ImageMagick PSD reader](https://github.com/ImageMagick/ImageMagick/blob/main/coders/psd.c)
 - Next: expose layer visibility, masks and blend information as descriptors, then decode a
   masked RGB layer and an ICC-tagged CMYK composite.
 - Done when: an inspector can select a layer or its mask and read original bounds and blend
   state, a tagged CMYK preview matches the reference conversion within tolerance, and
   unsupported effects remain visible as unsupported descriptors.
-- Related: std.pixel.image.019, std.pixel.image.067
+- Related: std.pixel.image.019
 
 ### std.pixel.image.069 — Expose and select OpenEXR channel groups and samples
 

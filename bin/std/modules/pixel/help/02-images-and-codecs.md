@@ -391,10 +391,11 @@ BC1 through BC5 and BC7 block-compressed textures, and KTX2 also reads ETC2 RGB8
 ASTC 4x4 LDR blocks. Other general-purpose codecs convert to
 the nearest supported 8-bit RGB/RGBA representation.
 
-The PSD decoder imports the flattened composite from PSD version 1 RGB or grayscale files with
-8- or 16-bit raw or PackBits channel data, and [[Pixel.ImageReader]] also indexes their raster
-layers. An optional alpha channel is retained. PSB files and indexed, CMYK, or Lab color modes
-are rejected instead of being misinterpreted; layer effects and masks are not rendered.
+The PSD decoder imports the flattened composite of PSD and PSB files, and [[Pixel.ImageReader]]
+also indexes their raster layers. It reads bitmap, grayscale, duotone, indexed, RGB, CMYK and Lab
+documents in raw, PackBits or ZIP form. Grayscale and RGB keep 8-, 16- and 32-bit samples. CMYK
+converts without its embedded profile, and duotone shows its gray plane. An optional alpha channel is
+retained. Multichannel documents are rejected; layer effects and masks are not rendered.
 
 ## Encoding options
 

@@ -607,7 +607,7 @@ namespace
             preload[2].reg                           = forward.index;
             preload[5].valueU64                      = forward.scale;
             preload[6].valueU64                      = forward.disp;
-            if (forward.scale == 1 || forward.scale == 2 || forward.scale == 4 || forward.scale == 8)
+            if (isAmcScale(forward.scale))
             {
                 preload[0].reg    = carried;
                 preload[3].opBits = forward.bits;

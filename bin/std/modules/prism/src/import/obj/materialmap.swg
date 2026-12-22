@@ -2,7 +2,7 @@
 
 using Core, Core.Math
 
-private enum MapChannel
+enum MapChannel
 {
     Luminance
     Red
@@ -221,7 +221,7 @@ private func scalarChannel(color: Pixel.Color, channel: MapChannel)->u8
     }
 }
 
-private func scalarImage(image: *const Pixel.Image, channel: MapChannel)->Pixel.Image
+func scalarImage(image: *const Pixel.Image, channel: MapChannel)->Pixel.Image
 {
     var scalar = Pixel.Image.create(image.width, image.height, .Gray8)
     for row in image.height
@@ -254,7 +254,7 @@ private func edgePixel(index, size: s32, clamp: bool)->s32
 
 private func normalByte(value: f32)->u8 => cast(u8, Math.round(127.5 * (1 + value)))
 
-private func normalImage(height: *const Pixel.Image, map: *const MaterialMap)->Pixel.Image
+func normalImage(height: *const Pixel.Image, map: *const MaterialMap)->Pixel.Image
 {
     var normal = Pixel.Image.create(height.width, height.height, .RGB8)
     let stepU  = Math.sign(map.transform.scale.x) * cast(f32, height.width) / 510

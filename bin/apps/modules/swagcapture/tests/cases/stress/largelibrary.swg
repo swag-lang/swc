@@ -41,8 +41,23 @@ using Swag, Core, Pixel
     Swag.require(image.isValid())
 
     library.setSearch("")
-    Swag.require(view.items.count == 800)
+    Swag.require(view.items.count == 800 and view.items[0].fi.size == 800)
     library.invertSort = true
     view.sort()
     Swag.require(view.items[0].fi.size == 1)
+
+    // Every other capture leaves in one batch: the page follows once, in order.
+    library.beginRemovals()
+    for index in 400
+    {
+        library.onLibraryFileDeleted(Format.toString("capture%.scc", index * 2))
+        Swag.require(view.items.count == 800)
+    }
+
+    library.endRemovals()
+    Swag.require(view.items.count == 400 and view.allItems.count == 400)
+    for item, index in view.items
+    {
+        Swag.require(item.fi.size == (cast(u64, index) + 1) * 2)
+    }
 }

@@ -37,6 +37,10 @@ namespace SemaHelpers
     void keepFunctionAttributesOutOfBody(AttributeList& bodyAttributes);
     bool isVariadicTypeNode(Sema& sema, AstNodeRef typeNodeRef);
 
+    // The AST that holds `node`: the current one, or the one of the file the node was written in.
+    // Null when the node's source view belongs to no file.
+    const Ast* owningAst(Sema& sema, const AstNode& node);
+
     Result materializeMovedValue(Sema& sema, SemaNodeView& view);
     bool   ownsExpressionValue(Sema& sema, AstNodeRef nodeRef);
     bool   expressionBorrowsStorage(Sema& sema, AstNodeRef nodeRef);
@@ -236,6 +240,9 @@ namespace SemaHelpers
     bool       isDirectCallerLocationDefault(const Sema& sema, const SymbolVariable& param);
 
     AstNodeRef unwrapCallCalleeRef(Sema& sema, AstNodeRef nodeRef);
+
+    // The expression a node stands for once substitutions and parentheses are looked through.
+    AstNodeRef stripParens(const Sema& sema, AstNodeRef ref);
 
     void pushConstExprRequirement(Sema& sema, AstNodeRef childRef);
 

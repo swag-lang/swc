@@ -57,8 +57,8 @@ no longer needs the answer.
 
 [[Prism.Scene.load]] picks an importer from the file content, then from its extension. glTF 2.0
 (`.gltf`, `.glb`), Universal Scene Description (`.usd`, `.usda`, `.usdc`, `.usdz`), Wavefront OBJ
-(`.obj`), STL (`.stl`) and PLY (`.ply`) are built in. [[Prism.Scene.registerImporter]] adds a
-format the same way `std/pixel` adds an image codec.
+(`.obj`), STL (`.stl`), PLY (`.ply`), 3MF (`.3mf`) and Autodesk FBX (`.fbx`) are built in.
+[[Prism.Scene.registerImporter]] adds a format the same way `std/pixel` adds an image codec.
 
 USD imports the composed stage: sublayers, references, payloads, variants and instances, then
 meshes, basic shapes, `UsdPreviewSurface` and common MaterialX surfaces, lights, cameras, skeletons
@@ -68,9 +68,21 @@ out. [[Prism.Usd.save]] writes a scene of any origin as a USD text, binary or pa
 
 STL imports binary and ASCII triangle meshes with one unshared vertex per corner and the facet
 normals. PLY imports ASCII and binary meshes of either byte order, with shared vertices, normals,
-vertex colors and texture coordinates, and fans polygons into triangles; a PLY without faces (a
+vertex colors and texture coordinates, and cuts polygons into triangles; a PLY without faces (a
 point cloud) is drawn as a small tetrahedron on each point, sized from the spacing of the cloud,
 because a scene holds triangles only.
+
+3MF imports the build of a package: objects, nested components that share their meshes, and the
+parts of the production extension. Each facet keeps its own normal. Base materials, color groups,
+composite materials, textures and multiproperties of the materials extension are read; its
+metallic, specular and translucent display properties are not. Objects of type `other` are
+hidden. A package that requires another extension, such as beam lattices, is refused; an optional
+one is skipped and listed in [[Prism.Scene.ignoredExtensions]].
+
+FBX imports binary and ASCII files of versions 7.0 to 7.7: the model hierarchy with its pivots,
+polygon meshes, Lambert, Phong and common physically based materials, embedded or neighboring
+textures, skins, blend shapes, animation stacks, cameras and lights. NURBS and patches are not
+read.
 
 OBJ imports polygon geometry, normals, texture coordinates, and MTL materials. Prism converts OBJ
 texture coordinates to its top-origin convention. MTL supports diffuse (`map_Kd`), specular color
@@ -98,7 +110,7 @@ grid.addStruct(options, "Renderer")
 
 ## Animate a scene
 
-glTF animations, skins and morph targets import with the scene. [[Prism.View.setAnimation]] poses
+glTF and FBX animations, skins and morph targets import with the scene. [[Prism.View.setAnimation]] poses
 the scene of a view with [[Prism.AnimationPlayer]]s, advanced by their owner:
 
 ```swag
@@ -126,7 +138,9 @@ too, from the metallic-roughness core to every ratified `KHR_materials_*` extens
 combination of features has its own shaders. Interactive views build these in the background.
 
 glTF coordinates are right-handed, Y up, and measured in meters. OBJ leaves axes and units to the
-exporter, so its coordinates are preserved as authored. Colors in materials are linear. A
+exporter, so its coordinates are preserved as authored, as are those of STL and PLY. 3MF declares
+both: it is converted from Z up and its unit to Y up and meters. FBX declares its axes and unit too,
+and is converted the same way. Colors in materials are linear. A
 [[Prism.View]] owns its graphics context and must be used from one thread at a time. Importers and
 backends report malformed input and driver failures through `fail`.
 

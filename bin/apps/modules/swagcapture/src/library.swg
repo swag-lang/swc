@@ -188,22 +188,20 @@ impl Library
         return dst
     }
 
-    // Copy+delete because the filesystem module has no atomic move; on any failure we
-    // leave the source untouched and remove the partial copy, so a capture is never lost.
-    // A timed capture moves with its frame file.
+    // Moves `srcFile` to a free name of `dstFolder` and returns it, empty when the move failed
+    // and the source stayed. The files are renamed, which costs nothing whatever the length of a
+    // recording, and copied when the folder is on another file system. A timed capture moves with
+    // its frame file.
     func moveFile(dstFolder: String, srcFile: String)->String
     {
         let dst = uniqueName(dstFolder, srcFile)
 
-        catch Capture.duplicateFiles(dst, srcFile)
+        catch Capture.renameFiles(dst, srcFile)
         {
-            return ""
-        }
-
-        catch Capture.deleteFiles(srcFile)
-        {
-            discard catch Capture.deleteFiles(dst)
-            return ""
+            catch Capture.transferFiles(dst, srcFile)
+            {
+                return ""
+            }
         }
 
         return dst

@@ -42,7 +42,7 @@ namespace InstructionCombine
             const auto end = ctx.storage->view().end();
             for (uint32_t step = 0; step < K_MAX_SLP_STORE_WINDOW && forward != end; ++step, ++forward)
             {
-                if (isControlOrCall(*forward))
+                if (MicroPassHelpers::endsStraightLine(*forward))
                     break;
                 noteStore(*forward);
                 if (stores >= 4)
@@ -54,7 +54,7 @@ namespace InstructionCombine
             for (uint32_t step = 0; step < K_MAX_SLP_STORE_WINDOW && backward != begin; ++step)
             {
                 --backward;
-                if (isControlOrCall(*backward))
+                if (MicroPassHelpers::endsStraightLine(*backward))
                     break;
                 noteStore(*backward);
                 if (stores >= 4)
@@ -226,7 +226,7 @@ namespace InstructionCombine
                 return true;
             }
 
-            if (isControlOrCall(w) || writesMemory(w))
+            if (MicroPassHelpers::endsStraightLine(w) || writesMemory(w))
                 return false;
 
             const auto* useDef   = ctx.ssa->instrUseDef(walker.current);
@@ -280,7 +280,7 @@ namespace InstructionCombine
         bool isLoadedValue(const Context& ctx, MicroReg reg, MicroInstrRef atRef)
         {
             const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
-            if (!def.valid() || def.isPhi || !def.inst)
+            if (!def.isInstruction())
                 return false;
             switch (def.inst->op)
             {

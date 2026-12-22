@@ -162,6 +162,30 @@ impl Scene
         return result
     }
 
+    // Returns a scene that holds only the mesh that node `node` places, where this scene places it.
+    //
+    // The result owns copies of the geometry, the materials, their textures and the skin of that
+    // mesh, the instances of the node, and the nodes that place them: the ancestors of `node`, and
+    // the joints of the skin. A clip keeps the channels that move these nodes or change these
+    // materials, and one left without channels is dropped. The children of `node`, the other meshes,
+    // the lights, the cameras and the environment stay out.
+    //
+    // The mesh is always shown: neither a hidden node nor an animated visibility is kept. `node`
+    // must place a mesh, and the scene must be valid, as an importer returns it.
+    //
+    // ```swag
+    // let scene = try Prism.Scene.load("kitchen.glb")
+    // for node, index in scene.nodes where node.mesh != Prism.NoMesh
+    // {
+    //     let bytes = try Prism.Usd.encode(scene.isolatedObject(cast(u32, index)), .Package)
+    // }
+    // ```
+    mtd const isolatedObject(node: u32)->Scene
+    {
+        Swag.assert(node < .nodes.count and .nodes[node].mesh != NoMesh, "the node must place a mesh")
+        return ObjectIsolation.run(me, node)
+    }
+
     // Returns the number of triangles drawn, counting a mesh once per placement: per node that
     // places it, and per instance of such a node. Primitives whose geometry stays in its files
     // ([[Prism.Primitive.deferred]]) count the triangles their files hold.

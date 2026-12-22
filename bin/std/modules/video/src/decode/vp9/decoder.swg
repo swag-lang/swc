@@ -264,7 +264,7 @@ private func surfaceFormat(header: *const ParsedFrameHeader, current: SurfaceFor
     case 0, 1, 3: result.matrix = .Bt601
     case 2:       result.matrix = .Bt709
     case 5:       result.matrix = .Bt2020
-    case 7:       fail UnsupportedFormatError{"VP9 decoding does not support RGB pictures"}
+    case 7:       result.matrix = .Identity
     default:      fail UnsupportedFormatError{"VP9 decoding does not support this color space"}
     }
 
@@ -284,7 +284,8 @@ private func decodeTiles(state: *FrameState, bytes: [..] const u8) fail
         deref span = try cursor.next(bytes)
     }
 
-    let workers = min(layout.tileColumns, Swag.workerCount())
+    // The calling thread decodes too, even where the runtime has no worker.
+    let workers = min(layout.tileColumns, max(Swag.workerCount(), 1))
     let tiles   = cast([*] Tile, Memory.alloc(cast(u64, workers) * #sizeof(Tile), alignment: #alignof(Tile)))
     for worker in workers
     {

@@ -154,8 +154,15 @@ impl ViewerWorkspace
         let input = Lens.splitPrefix(query)
         if document.lens.isOpen() and input.prefix == .File
         {
-            let search = FileSearchQuery.create(input.rest)
-            if search.leafStart == 0 or document.privacy.mayRemember(search.text.toString()[until search.leafStart])
+            let search    = FileSearchQuery.create(input.rest)
+            var remembers = true
+            for folder in search.folders() where not document.privacy.mayRemember(folder.toString())
+            {
+                remembers = false
+                break
+            }
+
+            if remembers
             {
                 state.query = query
                 let caret = document.lens.querySelection()

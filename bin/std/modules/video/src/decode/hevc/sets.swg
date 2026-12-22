@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns video, sequence, and picture parameter-set parsing and capability checks.
 //
 #global namespace Hevc
@@ -11,6 +11,9 @@ using Core, Core.Errors
 // The largest coding tree block the format allows, and the smallest coding block, in luma samples.
 const MaxCtbLog2SizeY      = 6_u32
 const MinCbLog2SizeAllowed = 3_u32
+
+// The first profile whose streams use the extension fields of the parameter sets.
+private const ProfileRangeExtensions = 4_u32
 
 // A short-term reference picture set holds at most sixteen pictures, clause 7.4.8.
 const MaxRefPics = 16_u32
@@ -276,6 +279,8 @@ struct Sps
     implicitRdpcm:            bool
     explicitRdpcm:            bool
     extendedPrecision:        bool
+    hasExtensions:            bool     // The profile gives a meaning to the extension fields.
+    residualExtensions:       bool     // One of the tools that change how residuals are read or rebuilt.
     intraSmoothingDisabled:   bool
     highPrecisionOffsets:     bool
     persistentRiceAdaptation: bool
@@ -307,14 +312,16 @@ impl Sps
     mtd const visibleHeight()->u32 => .height - (.cropTop + .cropBottom) * .subHeightC
 
     // Reads one sequence parameter set, clause 7.3.2.2.1.
-    mtd read(reader: *BitReader, allowIdentityMatrix = false) fail
+    mtd read(reader: *BitReader) fail
     {
         .sampleAspectWidth  = 1
         .sampleAspectHeight = 1
         .vpsId = reader.read(4)
         let maxSubLayersMinus1 = reader.read(3)
         discard reader.bit()
-        try readProfileTierLevel(reader, maxSubLayersMinus1)
+
+        // The first profiles leave the extension bits, and whatever follows them, without a meaning.
+        .hasExtensions = (try readProfileTierLevel(reader, maxSubLayersMinus1)) >= ProfileRangeExtensions
 
         discard reader.ue()
         .chromaFormatIdc = reader.ue()
@@ -417,7 +424,12 @@ impl Sps
             .pcmLog2MinSize        = reader.ue() + 3
             .pcmLog2MaxSize        = .pcmLog2MinSize + reader.ue()
             .pcmLoopFilterDisabled = reader.bit() != 0
-            fail UnsupportedFormatError{"HEVC pulse code modulation blocks are not supported"}
+            if .pcmBitDepthLuma > .bitDepthLuma or
+               .pcmBitDepthChroma > .bitDepthChroma or
+               .pcmLog2MaxSize > Math.min(.ctbLog2Size, 5)
+            {
+                fail InvalidFormatError{"HEVC sequence declares impossible raw blocks"}
+            }
         }
 
         .numShortTermRps = reader.ue()
@@ -460,11 +472,11 @@ impl Sps
         if reader.bit()
         {
             let rangeExtension = reader.bit() != 0
-            let multilayer     = reader.bit() != 0
-            let extension3d    = reader.bit() != 0
-            let screenContent  = reader.bit() != 0
+            discard reader.read(2)
+            let screenContent = reader.bit() != 0
             discard reader.read(4)
-            if rangeExtension
+
+            if rangeExtension and .hasExtensions
             {
                 .transformSkipRotation    = reader.bit() != 0
                 .transformSkipContext     = reader.bit() != 0
@@ -477,24 +489,23 @@ impl Sps
                 .cabacBypassAlignment     = reader.bit() != 0
             }
 
-            if multilayer or extension3d or screenContent
+            // The multilayer and 3D extensions say nothing about the base layer.
+            if screenContent and .hasExtensions
             {
-                fail UnsupportedFormatError{"HEVC multilayer, 3D and screen content extensions are not supported"}
+                fail UnsupportedFormatError{"HEVC screen content extensions are not supported"}
             }
 
-            let otherRangeTools = .transformSkipRotation or
+            if .extendedPrecision
+            {
+                fail UnsupportedFormatError{"HEVC extended precision processing is not supported"}
+            }
+
+            .residualExtensions = .transformSkipRotation or
                                   .transformSkipContext or
                                   .implicitRdpcm or
-                                  .intraSmoothingDisabled or
-                                  .highPrecisionOffsets
-            if .extendedPrecision or
-               .persistentRiceAdaptation or
-               (.explicitRdpcm and .chromaArrayType != 3) or
-               .cabacBypassAlignment or
-               ((.bitDepthLuma == 12 or .explicitRdpcm) and otherRangeTools)
-            {
-                fail UnsupportedFormatError{"HEVC range extension tools are not supported"}
-            }
+                                  .explicitRdpcm or
+                                  .persistentRiceAdaptation or
+                                  .cabacBypassAlignment
         }
 
         if reader.overran
@@ -503,7 +514,7 @@ impl Sps
         }
 
         .derive()
-        try .validate(allowIdentityMatrix)
+        try .validate()
         .valid = true
     }
 
@@ -524,13 +535,8 @@ impl Sps
     }
 
     // Rejects a sequence this decoder cannot reconstruct.
-    private mtd const validate(allowIdentityMatrix: bool) fail
+    private mtd const validate() fail
     {
-        if .chromaFormatIdc == 3 and .matrixCoefficients == 0 and not allowIdentityMatrix
-        {
-            fail UnsupportedFormatError{"HEVC 4:4:4 video requires YCbCr color"}
-        }
-
         if not .width or not .height
         {
             fail InvalidFormatError{"HEVC sequence declares an empty picture"}
@@ -608,6 +614,7 @@ struct Pps
     crQpOffsetList:            [6] s32
     log2SaoOffsetScaleLuma:    u32
     log2SaoOffsetScaleChroma:  u32
+    extendedContexts:          bool     // The slices read syntax only the range extensions have.
 
     scalingLists: ScalingLists
 
@@ -734,11 +741,10 @@ impl Pps
         if reader.bit()
         {
             let rangeExtension = reader.bit() != 0
-            let multilayer     = reader.bit() != 0
-            let extension3d    = reader.bit() != 0
-            let screenContent  = reader.bit() != 0
+            discard reader.read(2)
+            let screenContent = reader.bit() != 0
             discard reader.read(4)
-            if rangeExtension
+            if rangeExtension and sps.hasExtensions
             {
                 if .transformSkipEnabled
                 {
@@ -757,9 +763,9 @@ impl Pps
                 {
                     .diffCuChromaQpOffsetDepth = reader.ue()
                     .chromaQpOffsetListLen     = reader.ue() + 1
-                    if .chromaQpOffsetListLen > 6
+                    if .chromaQpOffsetListLen > 6 or .diffCuChromaQpOffsetDepth > sps.ctbLog2Size - sps.minCbLog2Size
                     {
-                        fail InvalidFormatError{"HEVC chroma quantization offset list is too long"}
+                        fail InvalidFormatError{"HEVC chroma quantization offset list is out of range"}
                     }
 
                     for index in .chromaQpOffsetListLen
@@ -773,23 +779,14 @@ impl Pps
                 .log2SaoOffsetScaleChroma = reader.ue()
             }
 
-            if multilayer or extension3d or screenContent
+            if screenContent and sps.hasExtensions
             {
-                fail UnsupportedFormatError{"HEVC multilayer, 3D and screen content extensions are not supported"}
+                fail UnsupportedFormatError{"HEVC screen content extensions are not supported"}
             }
 
-            if .crossComponentPrediction or .chromaQpOffsetListEnabled
+            if .crossComponentPrediction and sps.chromaArrayType != 3
             {
-                fail UnsupportedFormatError{"HEVC cross-component prediction and per-unit chroma offsets are not supported"}
-            }
-
-            if sps.bitDepthLuma == 12
-            {
-                let maximumSkipLog2Size = sps.chromaArrayType == 3 ? 3_u32 : 2_u32
-                if .log2MaxTransformSkipSize > maximumSkipLog2Size
-                {
-                    fail UnsupportedFormatError{"HEVC 12-bit transform skip supports up to 8x8 for 4:4:4 and 4x4 for other layouts"}
-                }
+                fail InvalidFormatError{"HEVC cross-component prediction needs 4:4:4 sampling"}
             }
 
             // The decoder requires matching luma and chroma bit depths.
@@ -810,6 +807,7 @@ impl Pps
             fail InvalidFormatError{"HEVC initial quantization parameter is out of range"}
         }
 
+        .extendedContexts = sps.explicitRdpcm or .crossComponentPrediction or .chromaQpOffsetListEnabled
         try .deriveTiles(sps)
         .valid = true
     }
@@ -894,13 +892,13 @@ impl Pps
 
 // Reads and discards one `profile_tier_level` structure, clause 7.3.3.
 //
-// Nothing below the level identifier changes how a conforming stream decodes, and the structure
-// has a fixed length whatever the profile, so it is skipped rather than interpreted.
-func readProfileTierLevel(reader: *BitReader, maxSubLayersMinus1: u32) fail
+// Returns the profile, which says whether the extensions of the parameter sets mean anything. The
+// rest does not change how a conforming stream decodes, and is skipped.
+func readProfileTierLevel(reader: *BitReader, maxSubLayersMinus1: u32)->u32 fail
 {
     // The profile, tier and constraint flags take eighty-eight bits whatever the profile, and the
     // level identifier eight more.
-    discard reader.read(32)
+    let profile = (reader.read(32) >> 24) & 31
     discard reader.read(32)
     discard reader.read(24)
     discard reader.read(8)
@@ -939,6 +937,8 @@ func readProfileTierLevel(reader: *BitReader, maxSubLayersMinus1: u32) fail
     {
         fail InvalidFormatError{"HEVC profile, tier and level structure is truncated"}
     }
+
+    return profile
 }
 
 // Reads one short-term reference picture set into `sets[index]`, clause 7.3.7.

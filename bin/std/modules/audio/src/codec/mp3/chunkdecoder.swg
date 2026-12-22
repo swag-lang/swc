@@ -273,12 +273,14 @@ func decodeParallel(sound: *const SoundFile, firstFrame, frameCount: u64, consum
         return false
     }
 
-    // Arbitrary packet streams may include padding or long timestamp gaps. Leave those
+    // Arbitrary packet streams may include padding, omitted samples, or long timestamp gaps. Leave those
     // to the serial path so every parallel lane stays within the MPEG frame bounds.
     for i in endPacket
     {
         let packet = sound.packets[i]
-        if packet.byteSize > MaxFrameBytes or packet.sampleFrameCount > MaxFrameSamples
+        if packet.byteSize > MaxFrameBytes or
+           packet.sampleFrameCount > MaxFrameSamples or
+           packet.isTrimmed()
         {
             return false
         }

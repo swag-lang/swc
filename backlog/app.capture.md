@@ -319,14 +319,3 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 - Done when: readers can copy the recognized text in reading order, return to its source region,
   and cancel an extraction. Missing providers and uncertain or empty results have distinct states.
 - Related: platform.portability.069
-
-### app.capture.050 — Rank a very large library by similarity on a worker
-
-- Evidence: ordering 5,000 captures by similarity takes about 0.6 s in a headless Release run, down
-  from 16 s, on the interface thread and with the lock of the loader held. Every image is still
-  compared with all those left, so the time grows with the square of the library. The order is
-  computed again when a capture joins the library.
-- Next: rank on the loading thread, which already owns the items while it runs, and place a new
-  capture beside the one it resembles instead of ranking the others again.
-- Done when: ordering 20,000 captures by similarity does not hold the interface thread, and closing
-  the library or leaving the order stops the work.

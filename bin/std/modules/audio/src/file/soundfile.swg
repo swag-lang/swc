@@ -15,6 +15,7 @@ private enum SoundFileLoader
     Mp3
     Mp2
     Aac
+    Latm
     Ac3
     Eac3
     Dts
@@ -33,6 +34,7 @@ private impl SoundFileLoader
         case .Mp3:  return Audio.Mp3.matchesFileHeader(bytes)
         case .Mp2:  return Audio.Mp2.matchesFileHeader(bytes)
         case .Aac:  return Audio.Aac.matchesFileHeader(bytes)
+        case .Latm: return Audio.Aac.matchesLatmFileHeader(bytes)
         case .Ac3:  return Dolby.matchesAc3FileHeader(bytes)
         case .Eac3: return Dolby.matchesEac3FileHeader(bytes)
         case .Dts:  return Audio.Dts.matchesFileHeader(bytes)
@@ -47,13 +49,14 @@ private struct SoundFileFormatSpec
     loader:     SoundFileLoader
 }
 
-private const SoundFileFormats: [10] SoundFileFormatSpec = [
+private const SoundFileFormats: [11] SoundFileFormatSpec = [
     SoundFileFormatSpec{[".wav"], .Wav},
     SoundFileFormatSpec{[".aiff", ".aif", ".aifc"], .Aiff},
     SoundFileFormatSpec{[".flac"], .Flac},
     SoundFileFormatSpec{[".mp3"], .Mp3},
     SoundFileFormatSpec{[".mp2", ".m2a", ".mpa"], .Mp2},
     SoundFileFormatSpec{[".aac"], .Aac},
+    SoundFileFormatSpec{[".latm", ".loas"], .Latm},
     SoundFileFormatSpec{[".ac3"], .Ac3},
     SoundFileFormatSpec{[".eac3", ".ec3"], .Eac3},
     SoundFileFormatSpec{[".dts"], .Dts},
@@ -102,8 +105,8 @@ private func maxPacketChannelCount(encoding: SoundFileEncoding)->u32
 {
     switch encoding
     {
-    case .AacLc, .Ac3, .Eac3, .Dts: return 6
-    case .Flac, .Vorbis, .PcmDvd:   return 8
+    case .AacLc, .AacLatm, .Ac3, .Eac3, .Dts:    return 6
+    case .Flac, .Vorbis, .PcmDvd: return 8
     case .AdpcmMs, .AdpcmIma, .Mp3, .Mp2, .Opus: return 2
     default: return 0
     }
@@ -151,6 +154,7 @@ enum SoundFileEncoding
     Pcm16Be      // Signed, uncompressed 16-bit big-endian PCM.
     Pcm24Be      // Signed, uncompressed 24-bit big-endian PCM.
     PcmDvd       // Linear PCM of DVD video, whose deep samples come in groups of four.
+    AacLatm      // AAC Low Complexity access units inside MPEG-4 LATM multiplex elements.
 }
 
 // Configures an indexed compressed sound stream.
@@ -179,6 +183,9 @@ struct PacketStreamOptions
 // sample frames contributed by the packet, across all interleaved channels.
 // Packet order is playback order. A packet without payload is that many frames of
 // silence: a container states one where its timestamps leave a gap in the sound.
+//
+// A container can ask for some of the frames a packet decodes to be left out, at its beginning, at
+// its end, or both. The packet then decodes to the sum of the three counts.
 struct SoundPacket
 {
     public
@@ -186,6 +193,55 @@ struct SoundPacket
         sourceOffset:     u64     // Absolute byte offset of the packet payload in the source file.
         byteSize:         u32     // Packet or chunk payload size in bytes.
         sampleFrameCount: u32     // Decoded sample frames contributed by this packet.
+        omittedBefore:    u32     // Decoded sample frames left out before the contributed ones.
+        omittedAfter:     u32     // Decoded sample frames left out after the contributed ones.
+    }
+}
+
+internal impl SoundPacket
+{
+    // Returns whether some of what the packet decodes to is not part of the sound.
+    mtd const isTrimmed()->bool => .omittedBefore != 0 or .omittedAfter != 0
+
+    // Returns the number of sample frames the decoder produces.
+    mtd const decodedFrames()->u64 => cast(u64, .omittedBefore) + .sampleFrameCount + .omittedAfter
+
+    // Decodes `payload`, which takes `bytesPerFrame` for each output frame, and writes the
+    // contributed frames. `whole` holds the whole packet when some frames are left out.
+    //
+    // Returns the number of bytes written. As for the decoder itself, a packet read without its
+    // history can give fewer than expected, and the missing ones are the first.
+    mtd const decode(codec: IPacketCodec,
+                     payload: [..] const u8,
+                     bytesPerFrame: u64,
+                     whole: *Array!{u8},
+                     destination: [*] u8)->u64 fail
+    {
+        let keptBytes = .sampleFrameCount * bytesPerFrame
+        if not .isTrimmed()
+        {
+            return try codec.decodePacket(destination, keptBytes, payload)
+        }
+
+        let wholeBytes = .decodedFrames() * bytesPerFrame
+        whole.resize(wholeBytes)
+        let produced = try codec.decodePacket(whole.storage(), wholeBytes, payload)
+        if produced > wholeBytes
+        {
+            fail InvalidFormatError{"compressed sound packet decoded to an unexpected size"}
+        }
+
+        let missing = wholeBytes - produced
+        let first   = .omittedBefore * bytesPerFrame
+        let begin   = Math.max(first, missing)
+        let end     = first + keptBytes
+        if begin >= end
+        {
+            return 0
+        }
+
+        Memory.copy(destination, whole.storage() + (begin - missing), end - begin)
+        return end - begin
     }
 }
 
@@ -312,6 +368,29 @@ impl SoundFile
         }
 
         return low
+    }
+
+    // Returns the last packet before `index` that a decoder takes, or `index` when there is none or
+    // when the silence between the two is too long to pass over.
+    //
+    // Transform codecs overlap a packet with the one decoded before it, whatever the silence
+    // between them.
+    internal mtd const packetBefore(index: u64)->u64
+    {
+        for previous in reversed(index)
+        {
+            if .packetStarts[index] - .packetStarts[previous] > Swag.U32.Max / 2
+            {
+                break
+            }
+
+            if .packets[previous].byteSize
+            {
+                return previous
+            }
+        }
+
+        return index
     }
 
     // Returns the number of indexed packets or chunks in this source.
@@ -464,6 +543,7 @@ impl SoundFile
         case .Mp3:  return Mp3.openFile(path)
         case .Mp2:  return Mp2.openFile(path)
         case .Aac:  return Aac.openFile(path)
+        case .Latm: return Aac.openLatmFile(path)
         case .Ac3:  return Dolby.openElementaryStream(path, .Ac3)
         case .Eac3: return Dolby.openElementaryStream(path, .Eac3)
         case .Dts:  return Dts.openElementaryStream(path)

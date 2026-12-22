@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Pixel
+using Core, Pixel, Threading
 
 // Coefficients on each side of the coarse corner that is compared before the whole image.
 private const SimilarCorner = 8_u64
@@ -81,7 +81,9 @@ private func similarityBound(a, b: *const SimilarOutline)->f32
 // Every image is compared with all those left. Most are ruled out by the bound of their coarse
 // corners, and nearly all the others by a quick product: only those that could still win are
 // compared exactly, so the order is the one of the exact comparisons.
-func orderBySimilarity(features: [..] *const ImageStatistics.HaarFeatures)->Array!{u64}
+//
+// When `thread` is asked to end, the order is left incomplete.
+func orderBySimilarity(features: [..] *const ImageStatistics.HaarFeatures, thread: maybe *const Thread = null)->Array!{u64}
 {
     var result: #returntype
     result.reserve(features.count)
@@ -100,6 +102,11 @@ func orderBySimilarity(features: [..] *const ImageStatistics.HaarFeatures)->Arra
     var last = Swag.U64.Max
     while not remaining.isEmpty()
     {
+        if thread and thread.requestEnd.isRaised()
+        {
+            break
+        }
+
         var bestSlot: u64
         if last != Swag.U64.Max and features[last].size != 0
         {

@@ -29,7 +29,7 @@ using Core, Gui, Pixel
     Swag.require(visible.end - visible.first < 100 and explorer.shown.count == 20_000)
     explorer.setMode(.Details)
     Swag.require(explorer.selected == 1234 and explorer.list.focusIndex == 1234)
-    explorer.filter.setText("File 1234.txt")
+    explorer.filter.setText("\"File 1234.txt\"")
     Swag.require(explorer.shown.count == 1 and explorer.shown[0] == 1234)
 }
 

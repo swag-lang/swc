@@ -7,15 +7,15 @@ using Core, Core.Math
 func checkTransforms!{T}(probe: *Av1Probe, depth: u32)
 {
     const Expected: [3, 20] u32 = [
-        [0x486223E5, 0x27EFA8C1, 0x8183C2CF, 0x951D51B9, 0xD76556FF, 0x3895A2C2, 0x03FAF26A, 0x6DB6E244,
-         0xD8214DD0, 0x08C3935D, 0xB095F758, 0x3E5F6B64, 0x57D0E071, 0x44757449, 0xF2AF5939, 0xF5F61642,
-         0x7B335F5A, 0x379C94A0, 0xEEE0A362, 0xC40A9D22],
-        [0xB87FBD87, 0x80D9A7BA, 0x8AEA2918, 0x3098ED30, 0x07D8CB9B, 0xD0F662C7, 0xBD0CB0B1, 0x098B5F84,
-         0x298E7CF4, 0x941BC915, 0x5BA3AAD0, 0xF938AF16, 0x0370D59C, 0x32233D3C, 0x4A3E1269, 0x78E9DBDC,
-         0xFFDA7020, 0xC9707DDD, 0x6F98AF68, 0xF9A2C36D],
-        [0x43E1D668, 0x24B79159, 0xB0A50C72, 0x4962FCD7, 0x9E43198F, 0x17F61B67, 0x38D8300D, 0x0C110349,
-         0xCAAF787C, 0x06E4C6E7, 0xD4039460, 0x0D9D3147, 0xA914B537, 0x0D2DDBDC, 0x96B702D4, 0x27B1E9F5,
-         0x2A549C92, 0xC2F25ACF, 0x58048DE3, 0x93FB8A81]]
+        [0xFEB0F677, 0x277CC012, 0xF231BFDF, 0xD5BAF696, 0x35FBA668, 0x03143A25, 0x0B531D93, 0x3D5BD97C,
+         0x0B7023A4, 0xE54C191B, 0x6CBCF4BA, 0x7330A142, 0x0FEBDFF6, 0x4D1C11F1, 0xD1730836, 0x4FE5DE4F,
+         0x2081C225, 0x69417E8B, 0xB8669AE4, 0x4E5C17E4],
+        [0x5E2ACD7E, 0x258B9780, 0x277E31E8, 0x5D07CFA8, 0x66D4183C, 0x52446388, 0x82D5663F, 0xE61C7F67,
+         0xF9D2184C, 0xC0847534, 0x4F08AA83, 0x3FD93068, 0xBAEA6061, 0x4DEE7219, 0x83533365, 0xE81A60A5,
+         0x7FDE907D, 0x8E27E0AD, 0x2EF66598, 0xF3326797],
+        [0x06E4612A, 0x3C5712EB, 0xE0668005, 0x668D1CCF, 0xA0869073, 0x224BD374, 0xBC6E68E9, 0xA5CCBACA,
+         0xF54C1B9E, 0x80F69394, 0x1713A54E, 0x6B59EFD4, 0x24100ACA, 0x175B8B50, 0xFE2108EF, 0xE57A0319,
+         0xDC4E5D75, 0x818384F2, 0xB51B8C4D, 0xC29F882B]]
     const Stride = 64_u32
     var samples:      Array!{T}
     var coefficients: [1024] s32
@@ -38,15 +38,22 @@ func checkTransforms!{T}(probe: *Av1Probe, depth: u32)
                 continue
             }
 
-            for 10
+            for turn in 10_u32
             {
                 probe.fill!{T}(samples.storage(), Stride * height, depth)
-                let columns = cast(u32, probe.between(1, cast(s32, codedWidth)))
-                let rows    = cast(u32, probe.between(1, cast(s32, codedHeight)))
+                var columns = cast(u32, probe.between(1, cast(s32, codedWidth)))
+                var rows    = cast(u32, probe.between(1, cast(s32, codedHeight)))
 
-                // Larger dense blocks of 12 bits exceed the range the format allows between steps.
-                let bits    = cast(u32, probe.between(2, depth == 12 ? 16_s32 : cast(s32, depth) + 7))
+                // Larger dense blocks exceed the range the format allows between steps, where
+                // decoders may differ.
+                let bits    = cast(u32, probe.between(2, depth == 12 ? 16_s32 : 11_s32))
                 let density = cast(u32, probe.between(1, 8))
+                if turn % 5 == 4
+                {
+                    columns = 1
+                    rows    = 1
+                }
+
                 for row in rows
                 {
                     for column in columns

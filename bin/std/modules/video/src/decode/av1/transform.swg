@@ -72,477 +72,499 @@ private const RowTransforms: [16] LineTransform = [
 // Bits dropped between the two passes, by transform size.
 private const RowShifts: [19] u8 = [0, 1, 2, 2, 2, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2]
 
-// 4096 times the cosine of index * pi / 128.
-private const Cosines: [65] s32 = [
-    4096, 4095, 4091, 4085, 4076, 4065, 4052, 4036, 4017, 3996, 3973, 3948, 3920, 3889, 3857, 3822,
-    3784, 3745, 3703, 3659, 3612, 3564, 3513, 3461, 3406, 3349, 3290, 3229, 3166, 3102, 3035, 2967,
-    2896, 2824, 2751, 2675, 2598, 2520, 2440, 2359, 2276, 2191, 2106, 2019, 1931, 1842, 1751, 1660,
-    1567, 1474, 1380, 1285, 1189, 1092, 995, 897, 799, 700, 601, 501, 401, 301, 201, 101, 0]
-
-private func cosine(angle: s32)->s32
+// Transforms a side of four lines by the asymmetric sine.
+private func inverseAdst4!{V}(at: [*] const V)->[4] V
 {
-    let turn = angle & 255
-    if turn <= 64
+    // 4096 times the sines of the format.
+    const Sin1 = 1321_s32
+    const Sin2 = 2482_s32
+    const Sin3 = 3344_s32
+    const Sin4 = 3803_s32
+    #static if V == Simd.S32x8
     {
-        return Cosines[turn]
+        let first  = at[0] * Sin1 + at[2] * Sin4 + at[3] * Sin2
+        let second = at[0] * Sin2 - at[2] * Sin1 - at[3] * Sin4
+        let middle = at[1] * Sin3
+        let third  = (at[0] - at[2] + at[3]) * Sin3
+        return [(first + middle + 2048) >> 12, (second + middle + 2048) >> 12, (third + 2048) >> 12, (first + second - middle + 2048) >> 12]
     }
-
-    return turn <= 192 ? -Cosines[abs(turn - 128)] : Cosines[256 - turn]
+    else
+    {
+        return [
+            sumFour!{V, Sin1, Sin3, Sin4, Sin2}(at), sumFour!{V, Sin2, Sin3, -Sin1, -Sin4}(at),
+            sumFour!{V, Sin3, 0, -Sin3, Sin3}(at), sumFour!{V, Sin4, -Sin3, Sin2, -Sin1}(at)]
+    }
 }
 
-private func reverseBits(count: u32, value: s32)->s32
+// Rounds the sum of four lines of words weighed by factors in units of 1 / 4096.
+#[Swag.Inline]
+private func sumFour!{V, A: s32, B: s32, C: s32, D: s32}(at: [*] const V)->V
 {
-    var result = 0_s32
-    for bit in count
+    const Outer = (A & 0xFFFF) | (B << 16)
+    const Inner = (C & 0xFFFF) | (D << 16)
+    #static if V == Simd.S16x16
     {
-        result = (result << 1) | ((value >> bit) & 1)
+        let outer = cast #bit(V, Simd.splatWide(Outer))
+        let inner = cast #bit(V, Simd.splatWide(Inner))
+        let half  = Simd.splatWide(2048_s32)
+        let zero  = cast #bit(Simd.U16x16, at[0])
+        let one   = cast #bit(Simd.U16x16, at[1])
+        let two   = cast #bit(Simd.U16x16, at[2])
+        let three = cast #bit(Simd.U16x16, at[3])
+        let low   = Simd.mulAddPairs(cast #bit(V, Simd.interleaveLow(zero, one)), outer) + Simd.mulAddPairs(cast #bit(V, Simd.interleaveLow(two, three)), inner)
+        let high  = Simd.mulAddPairs(cast #bit(V, Simd.interleaveHigh(zero, one)), outer) + Simd.mulAddPairs(cast #bit(V, Simd.interleaveHigh(two, three)), inner)
+        return Simd.packSigned((low + half) >> 12, (high + half) >> 12)
     }
-
-    return result
+    else
+    {
+        let outer = cast #bit(V, Simd.splat(Outer))
+        let inner = cast #bit(V, Simd.splat(Inner))
+        let half  = Simd.splat(2048_s32)
+        let zero  = cast #bit(Simd.U16x8, at[0])
+        let one   = cast #bit(Simd.U16x8, at[1])
+        let two   = cast #bit(Simd.U16x8, at[2])
+        let three = cast #bit(Simd.U16x8, at[3])
+        let low   = Simd.mulAddPairs(cast #bit(V, Simd.interleaveLow(zero, one)), outer) + Simd.mulAddPairs(cast #bit(V, Simd.interleaveLow(two, three)), inner)
+        let high  = Simd.mulAddPairs(cast #bit(V, Simd.interleaveHigh(zero, one)), outer) + Simd.mulAddPairs(cast #bit(V, Simd.interleaveHigh(two, three)), inner)
+        return Simd.packSigned((low + half) >> 12, (high + half) >> 12)
+    }
 }
 
-// Four lines of a transform side by side. Sums past 32 bits wrap, which only corrupt streams reach.
-private struct Lines
+// Adds a line to itself. Words saturate.
+#[Swag.Inline]
+private func doubleLanes!{V}(value: V)->V
 {
-    at:   [64] Simd.S32x4
-    low:  Simd.S32x4
-    high: Simd.S32x4
+    #static if V == Simd.S32x8
+    {
+        return value + value
+    }
+    else
+    {
+        return Simd.addSaturating(value, value)
+    }
 }
 
-private impl Lines
+#[Swag.Inline]
+private func copyLines!{V, Size: u32}(at: [*] V, lines: [Size] V)
 {
-    mtd rotate(a, b, angle: s32, exchange = false)
+    for index in Size
     {
-        let cos    = cosine(angle)
-        let sin    = cosine(angle - 64)
-        let first  = (.at[a] * cos - .at[b] * sin + 2048) >> 12
-        let second = (.at[a] * sin + .at[b] * cos + 2048) >> 12
-        .at[a] = exchange ? second : first
-        .at[b] = exchange ? first : second
+        at[index] = lines[index]
     }
+}
 
-    mtd combine(a, b: s32, exchange = false)
+private func transformLines!{V, Size: u32}(at: [*] V, kind: LineTransform, active: u32, limits: *const LaneLimits)
+{
+    switch kind
     {
-        let sum        = .limit(.at[a] + .at[b])
-        let difference = .limit(exchange ? .at[b] - .at[a] : .at[a] - .at[b])
-        .at[a] = exchange ? difference : sum
-        .at[b] = exchange ? sum : difference
-    }
-
-    #[Swag.Inline]
-    mtd const limit(value: Simd.S32x4)->Simd.S32x4 => max(min(value, .high), .low)
-
-    mtd dct(n: u32)
-    {
-        let input = .at
-        for index in 1_s32 << n
+    case .Dct:
+        #static if Size == 4
         {
-            .at[index] = input[reverseBits(n, index)]
+            copyLines!{V, 4}(at, inverseDct!{V, 4, 4}(at, 1, limits))
         }
-
-        if n == 6
+        else if Size == 8
         {
-            for i in 16_s32
-            {
-                .rotate(32 + i, 63 - i, 63 - 4 * reverseBits(4, i))
-            }
-        }
-
-        if n >= 5
-        {
-            for i in 8_s32
-            {
-                .rotate(16 + i, 31 - i, 6 + (reverseBits(3, 7 - i) << 3))
-            }
-        }
-
-        if n == 6
-        {
-            for i in 16_s32
-            {
-                .combine(32 + i * 2, 33 + i * 2, (i & 1) != 0)
-            }
-        }
-
-        if n >= 4
-        {
-            for i in 4_s32
-            {
-                .rotate(8 + i, 15 - i, 12 + (reverseBits(2, 3 - i) << 4))
-            }
-        }
-
-        if n >= 5
-        {
-            for i in 8_s32
-            {
-                .combine(16 + 2 * i, 17 + 2 * i, (i & 1) != 0)
-            }
-        }
-
-        if n == 6
-        {
-            for i in 4_s32
-            {
-                for j in 2_s32
-                {
-                    .rotate(62 - i * 4 - j, 33 + i * 4 + j, 60 - 16 * reverseBits(2, i) + 64 * j, true)
-                }
-            }
-        }
-
-        if n >= 3
-        {
-            for i in 2_s32
-            {
-                .rotate(4 + i, 7 - i, 56 - 32 * i)
-            }
-        }
-
-        if n >= 4
-        {
-            for i in 4_s32
-            {
-                .combine(8 + 2 * i, 9 + 2 * i, (i & 1) != 0)
-            }
-        }
-
-        if n >= 5
-        {
-            for i in 2_s32
-            {
-                for j in 2_s32
-                {
-                    .rotate(30 - 4 * i - j, 17 + 4 * i + j, 24 + (j << 6) + ((1 - i) << 5), true)
-                }
-            }
-        }
-
-        if n == 6
-        {
-            for i in 8_s32
-            {
-                for j in 2_s32
-                {
-                    .combine(32 + i * 4 + j, 35 + i * 4 - j, (i & 1) != 0)
-                }
-            }
-        }
-
-        for i in 2_s32
-        {
-            .rotate(2 * i, 2 * i + 1, 32 + 16 * i, i == 0)
-        }
-
-        if n >= 3
-        {
-            for i in 2_s32
-            {
-                .combine(4 + 2 * i, 5 + 2 * i, i != 0)
-            }
-        }
-
-        if n >= 4
-        {
-            for i in 2_s32
-            {
-                .rotate(14 - i, 9 + i, 48 + 64 * i, true)
-            }
-        }
-
-        if n >= 5
-        {
-            for i in 4_s32
-            {
-                for j in 2_s32
-                {
-                    .combine(16 + 4 * i + j, 19 + 4 * i - j, (i & 1) != 0)
-                }
-            }
-        }
-
-        if n == 6
-        {
-            for i in 2_s32
-            {
-                for j in 4_s32
-                {
-                    .rotate(61 - i * 8 - j, 34 + i * 8 + j, 56 - i * 32 + (j >> 1) * 64, true)
-                }
-            }
-        }
-
-        for i in 2_s32
-        {
-            .combine(i, 3 - i)
-        }
-
-        if n >= 3
-        {
-            .rotate(6, 5, 32, true)
-        }
-
-        if n >= 4
-        {
-            for i in 2_s32
-            {
-                for j in 2_s32
-                {
-                    .combine(8 + 4 * i + j, 11 + 4 * i - j, i != 0)
-                }
-            }
-        }
-
-        if n >= 5
-        {
-            for i in 4_s32
-            {
-                .rotate(29 - i, 18 + i, 48 + (i >> 1) * 64, true)
-            }
-        }
-
-        if n == 6
-        {
-            for i in 4_s32
-            {
-                for j in 4_s32
-                {
-                    .combine(32 + 8 * i + j, 39 + 8 * i - j, (i & 1) != 0)
-                }
-            }
-        }
-
-        if n >= 3
-        {
-            for i in 4_s32
-            {
-                .combine(i, 7 - i)
-            }
-        }
-
-        if n >= 4
-        {
-            for i in 2_s32
-            {
-                .rotate(13 - i, 10 + i, 32, true)
-            }
-        }
-
-        if n >= 5
-        {
-            for i in 2_s32
-            {
-                for j in 4_s32
-                {
-                    .combine(16 + i * 8 + j, 23 + i * 8 - j, i != 0)
-                }
-            }
-        }
-
-        if n == 6
-        {
-            for i in 8_s32
-            {
-                .rotate(59 - i, 36 + i, i < 4 ? 48 : 112, true)
-            }
-        }
-
-        if n >= 4
-        {
-            for i in 8_s32
-            {
-                .combine(i, 15 - i)
-            }
-        }
-
-        if n >= 5
-        {
-            for i in 4_s32
-            {
-                .rotate(27 - i, 20 + i, 32, true)
-            }
-        }
-
-        if n == 6
-        {
-            for i in 8_s32
-            {
-                .combine(32 + i, 47 - i)
-                .combine(48 + i, 63 - i, true)
-            }
-        }
-
-        if n >= 5
-        {
-            for i in 16_s32
-            {
-                .combine(i, 31 - i)
-            }
-        }
-
-        if n == 6
-        {
-            for i in 8_s32
-            {
-                .rotate(55 - i, 40 + i, 32, true)
-            }
-
-            for i in 32_s32
-            {
-                .combine(i, 63 - i)
-            }
-        }
-    }
-
-    mtd adst4()
-    {
-        const Sin1 = 1321_s32
-        const Sin2 = 2482_s32
-        const Sin3 = 3344_s32
-        const Sin4 = 3803_s32
-        let first  = .at[0] * Sin1 + .at[2] * Sin4 + .at[3] * Sin2
-        let second = .at[0] * Sin2 - .at[2] * Sin1 - .at[3] * Sin4
-        let middle = .at[1] * Sin3
-        let third  = (.at[0] - .at[2] + .at[3]) * Sin3
-        .at[0] = (first + middle + 2048) >> 12
-        .at[1] = (second + middle + 2048) >> 12
-        .at[2] = (third + 2048) >> 12
-        .at[3] = (first + second - middle + 2048) >> 12
-    }
-
-    mtd adst(n: u32)
-    {
-        if n == 2
-        {
-            .adst4()
-            return
-        }
-
-        let count = 1_s32 << n
-        var copy  = .at
-        for index in count
-        {
-            .at[index] = copy[index & 1 ? index - 1 : count - index - 1]
-        }
-
-        if n == 3
-        {
-            for i in 4_s32
-            {
-                .rotate(2 * i, 2 * i + 1, 60 - 16 * i, true)
-            }
-
-            for i in 4_s32
-            {
-                .combine(i, 4 + i)
-            }
-
-            for i in 2_s32
-            {
-                .rotate(4 + 3 * i, 5 + i, 48 - 32 * i, true)
-            }
+            copyLines!{V, 8}(at, inverseDct!{V, 8, 8}(at, 1, limits))
         }
         else
         {
-            for i in 8_s32
+            if active <= 8
             {
-                .rotate(2 * i, 2 * i + 1, 62 - 8 * i, true)
+                copyLines!{V, Size}(at, inverseDct!{V, Size, 8}(at, 1, limits))
             }
-
-            for i in 8_s32
+            else if Size == 16 or active <= 16
             {
-                .combine(i, 8 + i)
+                copyLines!{V, Size}(at, inverseDct!{V, Size, 16}(at, 1, limits))
             }
-
-            for i in 2_s32
+            else
             {
-                .rotate(8 + 2 * i, 9 + 2 * i, 56 - 32 * i, true)
-                .rotate(13 + 2 * i, 12 + 2 * i, 8 + 32 * i, true)
-            }
-
-            for j in 2_s32
-            {
-                for i in 4_s32
+                #static if Size >= 32
                 {
-                    .combine(8 * j + i, 4 + 8 * j + i)
-                }
-
-                for i in 2_s32
-                {
-                    .rotate(4 + 8 * j + 3 * i, 5 + 8 * j + i, 48 - 32 * i, true)
+                    copyLines!{V, Size}(at, inverseDct!{V, Size, 32}(at, 1, limits))
                 }
             }
         }
 
-        for j in count / 4
+    case .Adst, .FlipAdst:
+        #static if Size == 4
         {
-            for i in 2_s32
-            {
-                .combine(4 * j + i, 2 + 4 * j + i)
-            }
-
-            .rotate(2 + 4 * j, 3 + 4 * j, 32, true)
+            copyLines!{V, 4}(at, inverseAdst4!{V}(at))
+        }
+        else if Size == 8
+        {
+            copyLines!{V, 8}(at, adstLines8Of8!{V}(at, limits))
+        }
+        else if Size == 16
+        {
+            copyLines!{V, 16}(at, active <= 8 ? adstLines16Of8!{V}(at, limits) : adstLines16Of16!{V}(at, limits))
         }
 
-        copy = .at
-        for i in count
+    case .Identity:
+        for index in active
         {
-            let a      = (i >> 3) & 1
-            let b      = ((i >> 2) ^ (i >> 3)) & 1
-            let c      = ((i >> 1) ^ (i >> 2)) & 1
-            let d      = (i ^ (i >> 1)) & 1
-            let source = ((d << 3) | (c << 2) | (b << 1) | a) >> (4 - n)
-            .at[i] = i & 1 ? -copy[source] : copy[source]
+            let value = at[index]
+            #static if Size == 4
+            {
+                at[index] = value + scaleLanes!{V, 1697}(value)
+            }
+            else if Size == 8
+            {
+                at[index] = doubleLanes!{V}(value)
+            }
+            else if Size == 16
+            {
+                at[index] = doubleLanes!{V}(value) + scaleLanes!{V, 3394}(value)
+            }
+            else
+            {
+                at[index] = doubleLanes!{V}(doubleLanes!{V}(value))
+            }
         }
     }
+}
 
-    mtd identity(n: u32)
+// Replaces lines by their transform. Only the first `active` ones may differ from zero. `Side` is the
+// longest side of the block rounded to 8, 16 or 64, which limits the storage and the code of small ones.
+private func transformSide!{V, Side: u32}(at: [*] V, kind: LineTransform, sizeLog2, active: u32, limits: *const LaneLimits)
+{
+    #static if Side == 8
     {
-        for index in 1_u32 << n
+        if sizeLog2 == 2
         {
-            let value = .at[index]
-            switch n
-            {
-            // The multiples of 4096 stay out of the products, which fit 32 bits at every depth.
-            case 2:  .at[index] = value + ((value * 1697 + 2048) >> 12)
-            case 3:  .at[index] = value + value
-            case 4:  .at[index] = value + value + ((value * 3394 + 2048) >> 12)
-            default: .at[index] = value << 2
-            }
+            transformLines!{V, 4}(at, kind, active, limits)
+        }
+        else
+        {
+            transformLines!{V, 8}(at, kind, active, limits)
         }
     }
-
-    mtd hadamard(shift: u8)
+    else if Side == 16
     {
-        var a = .at[0] >> shift
-        var c = .at[1] >> shift
-        var d = .at[2] >> shift
-        var b = .at[3] >> shift
+        switch sizeLog2
+        {
+        case 2:  transformLines!{V, 4}(at, kind, active, limits)
+        case 3:  transformLines!{V, 8}(at, kind, active, limits)
+        default: transformLines!{V, 16}(at, kind, active, limits)
+        }
+    }
+    else
+    {
+        switch sizeLog2
+        {
+        case 3:  transformLines!{V, 8}(at, kind, active, limits)
+        case 4:  transformLines!{V, 16}(at, kind, active, limits)
+        case 5:  transformLines!{V, 32}(at, kind, active, limits)
+        default: transformLines!{V, 64}(at, kind, active, limits)
+        }
+    }
+}
+
+// Exchanges the rows and columns of eight by eight words or double words.
+#[Swag.Inline]
+private func turnLanes!{V}(lines: *[8] V)
+{
+    #static if V == Simd.S16x8
+    {
+        Simd.transpose8x8(cast(*[8] Simd.U16x8, lines))
+    }
+    else
+    {
+        var pairs: [8] Simd.U64x4
+        for index in 4_u32
+        {
+            let first  = cast #bit(Simd.U32x8, (deref lines)[2 * index])
+            let second = cast #bit(Simd.U32x8, (deref lines)[2 * index + 1])
+            pairs[2 * index]     = cast #bit(Simd.U64x4, Simd.interleaveLow(first, second))
+            pairs[2 * index + 1] = cast #bit(Simd.U64x4, Simd.interleaveHigh(first, second))
+        }
+
+        // Each half holds rows 0 to 3, then 4 to 7, of the columns `index` and `index` + 4.
+        const Lows:  Simd.U64x4 = [0, 1, 4, 5]
+        const Highs: Simd.U64x4 = [2, 3, 6, 7]
+        for index in 2_u32
+        {
+            let topLow     = Simd.interleaveLow(pairs[index], pairs[index + 2])
+            let topHigh    = Simd.interleaveHigh(pairs[index], pairs[index + 2])
+            let bottomLow  = Simd.interleaveLow(pairs[index + 4], pairs[index + 6])
+            let bottomHigh = Simd.interleaveHigh(pairs[index + 4], pairs[index + 6])
+            (deref lines)[2 * index]     = cast #bit(V, Simd.permute2(topLow, bottomLow, Lows))
+            (deref lines)[2 * index + 1] = cast #bit(V, Simd.permute2(topHigh, bottomHigh, Lows))
+            (deref lines)[2 * index + 4] = cast #bit(V, Simd.permute2(topLow, bottomLow, Highs))
+            (deref lines)[2 * index + 5] = cast #bit(V, Simd.permute2(topHigh, bottomHigh, Highs))
+        }
+    }
+}
+
+// The shape of one block for both passes.
+private struct TransformJob
+{
+    widthLog2:  u32
+    heightLog2: u32
+    columns:    u32     // The leading ones that may differ from zero, a multiple of 8 or the whole side.
+    rows:       u32
+    rowShift:   u32
+    rowKind:    LineTransform
+    columnKind: LineTransform
+    bitDepth:   u32
+}
+
+private func laneLimits(bits: u32)->LaneLimits
+{
+    return {Simd.splatWide(-(1_s32 << (bits - 1))), Simd.splatWide((1_s32 << (bits - 1)) - 1)}
+}
+
+// Transforms the rows of a block, eight at a time as `V`, into the `C` values the columns start with.
+private func transformRows!{V, C, Side: u32}(passed: [*] C, coefficients: [*] s32, job: TransformJob)
+{
+    let width      = 1_u32 << job.widthLog2
+    let codedWidth = min(width, 32_u32)
+    let skewed     = job.widthLog2 + 1 == job.heightLog2 or job.heightLog2 + 1 == job.widthLog2
+    let limits     = laneLimits(job.bitDepth + 8)
+    let limits2    = laneLimits(max(job.bitDepth + 6, 16_u32))
+    let codedRows  = min(1_u32 << job.heightLog2, 8_u32)
+    var at: [Side] V
+    for group in (job.rows + 7) / 8
+    {
+        let source = coefficients + group * 8 * codedWidth
+        var start  = 0_u32
+        while start < job.columns
+        {
+            var lines: [8] V
+            for row in codedRows
+            {
+                let line = source + row * codedWidth + start
+                var values: Simd.S32x8
+                if codedWidth == 4
+                {
+                    values = Simd.join(Simd.load(line), Simd.splat(0_s32))
+                }
+                else
+                {
+                    values = Simd.loadWide(line)
+                }
+
+                #static if V == Simd.S16x8
+                {
+                    lines[row] = Simd.packSigned(values)
+                }
+                else
+                {
+                    lines[row] = values
+                }
+            }
+
+            turnLanes!{V}(ref lines)
+            for index in min(width, 8_u32)
+            {
+                at[start + index] = skewed ? scaleLanes!{V, 2896}(lines[index]) : lines[index]
+            }
+
+            start += 8
+        }
+
+        for index in job.columns until codedWidth
+        {
+            at[index] = splatLanes!{V}(0)
+        }
+
+        transformSide!{V, Side}(at.buffer, job.rowKind, job.widthLog2, job.columns, ref limits)
+
+        // A flipped transform stores its results backwards.
+        let half = splatLanes!{V}(job.rowShift ? 1_s32 << (job.rowShift - 1) : 0_s32)
+        start = 0
+        while start < width
+        {
+            var lines: [8] C
+            for index in min(width, 8_u32)
+            {
+                let value = at[job.rowKind == .FlipAdst ? width - 1 - start - index : start + index]
+                #static if V == Simd.S16x8
+                {
+                    lines[index] = Simd.addSaturating(value, half) >> job.rowShift
+                }
+                else if C == Simd.S16x8
+                {
+                    lines[index] = Simd.packSigned((value + half) >> job.rowShift)
+                }
+                else
+                {
+                    lines[index] = max(min((value + half) >> job.rowShift, limits2.high), limits2.low)
+                }
+            }
+
+            turnLanes!{C}(ref lines)
+            for row in codedRows
+            {
+                passed[(group * 8 + row) * (Side / 8) + start / 8] = lines[row]
+            }
+
+            start += 8
+        }
+    }
+}
+
+// Transforms the columns of a block, as many as `V` holds at a time, and adds them to the samples.
+private func transformColumns!{T, V, Side: u32}(destination: [*] T, stride: u32, passed: [*] const u8, job: TransformJob)
+{
+    const Lanes = V == Simd.S16x16 ? 16_u32 : 8_u32
+    const Bytes = V == Simd.S32x8 ? 4_u32 : 2_u32     // Those of one value of `passed`.
+    let width   = 1_u32 << job.widthLog2
+    let height  = 1_u32 << job.heightLog2
+    let limits  = laneLimits(max(job.bitDepth + 6, 16_u32))
+    let maximum = maximumSample!{T}(job.bitDepth)
+    var at: [Side] V
+    var start   = 0_u32
+    while start < width
+    {
+        let input = passed + start * Bytes
+        for row in job.rows
+        {
+            at[row] = cast([*] const V, input + row * Side * Bytes)[0]
+        }
+
+        for row in job.rows until min(height, 32_u32)
+        {
+            at[row] = splatLanes!{V}(0)
+        }
+
+        transformSide!{V, Side}(at.buffer, job.columnKind, job.heightLog2, job.rows, ref limits)
+        for row in height
+        {
+            let line  = destination + cast(u64, row) * stride + start
+            let value = at[job.columnKind == .FlipAdst ? height - 1 - row : row]
+            #static if V == Simd.S16x16
+            {
+                addResidual!{T}(line, Simd.addSaturating(value, Simd.splatWide(8_s16)) >> 4, 16, maximum)
+            }
+            else if V == Simd.S16x8
+            {
+                addResidual!{T}(line, Simd.addSaturating(value, Simd.splat(8_s16)) >> 4, min(width, 8_u32), maximum)
+            }
+            else
+            {
+                addResidual!{T}(line, Simd.packSigned((value + 8) >> 4), min(width, 8_u32), maximum)
+            }
+        }
+
+        start += Lanes
+    }
+}
+
+// Adds `count` differences to samples: 4 or 8.
+#[Swag.Inline]
+private func addResidual!{T}(line: [*] T, residual: Simd.S16x8, count: u32, maximum: s32)
+{
+    #static if T == u8
+    {
+        if count == 4
+        {
+            let before = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u32, line)[0]))
+            let sum    = Simd.addSaturating(cast #bit(Simd.S16x8, Simd.widenLow(before)), residual)
+            Simd.storeLow4(line, Simd.packUnsigned(sum, sum))
+        }
+        else
+        {
+            let before = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, line)[0]))
+            let sum    = Simd.addSaturating(cast #bit(Simd.S16x8, Simd.widenLow(before)), residual)
+            Simd.storeLow8(line, Simd.packUnsigned(sum, sum))
+        }
+    }
+    else
+    {
+        let before = count == 4 ? cast #bit(Simd.S16x8, Simd.splat(cast([*] const u64, line)[0])) : cast #bit(Simd.S16x8, Simd.load(line))
+        let sum    = max(min(Simd.addSaturating(before, residual), Simd.splat(cast(s16, maximum))), Simd.splat(0_s16))
+        if count == 4
+        {
+            Simd.storeLow8(cast([*] u8, line), cast #bit(Simd.U8x16, sum))
+        }
+        else
+        {
+            Simd.store(line, cast #bit(Simd.U16x8, sum))
+        }
+    }
+}
+
+// Adds sixteen differences to samples.
+#[Swag.Inline]
+private func addResidual!{T}(line: [*] T, residual: Simd.S16x16, count: u32, maximum: s32)
+{
+    #static if T == u8
+    {
+        let before = cast #bit(Simd.S16x16, Simd.widen(Simd.load(line)))
+        Simd.store(line, Simd.packUnsigned(Simd.addSaturating(before, residual)))
+    }
+    else
+    {
+        let before = cast #bit(Simd.S16x16, Simd.loadWide(line))
+        let sum    = max(min(Simd.addSaturating(before, residual), Simd.splatWide(cast(s16, maximum))), Simd.splatWide(0_s16))
+        Simd.store(line, cast #bit(Simd.U16x16, sum))
+    }
+}
+
+// Adds the transform of a lone first coefficient, the same difference for the whole block.
+private func addFlatTransform!{T}(destination: [*] T, stride: u32, coefficient: s32, job: TransformJob)
+{
+    #[Swag.Inline]
+    func scale(value: s32)->s32 => cast(s32, (cast(s64, value) * 2896 + 2048) >> 12)
+
+    let bits    = max(job.bitDepth + 6, 16_u32)
+    let maximum = maximumSample!{T}(job.bitDepth)
+    let width   = 1_u32 << job.widthLog2
+    let height  = 1_u32 << job.heightLog2
+    let skewed  = job.widthLog2 + 1 == job.heightLog2 or job.heightLog2 + 1 == job.widthLog2
+    let across  = roundShift(scale(skewed ? scale(coefficient) : coefficient), job.rowShift)
+    let value   = roundShift(scale(clamp(across, -(1_s32 << (bits - 1)), (1_s32 << (bits - 1)) - 1)), 4)
+    let wide    = Simd.splatWide(cast(s16, clamp(value, -32768, 32767)))
+    for row in height
+    {
+        let line = destination + cast(u64, row) * stride
+        if width <= 8
+        {
+            addResidual!{T}(line, Simd.lowHalf(wide), width, maximum)
+            continue
+        }
+
+        for group in width / 16
+        {
+            addResidual!{T}(line + group * 16, wide, 16, maximum)
+        }
+    }
+}
+
+// Adds the residual of a lossless block, which goes through a Hadamard transform.
+private func addLosslessTransform!{T}(destination: [*] T, stride: u32, coefficients: [*] const s32, bitDepth: u32)
+{
+    #[Swag.Inline]
+    func turn(values: [4] s32, shift: u32)->[4] s32
+    {
+        var a = values[0] >> shift
+        var c = values[1] >> shift
+        var d = values[2] >> shift
+        var b = values[3] >> shift
         a += c
         d -= b
         let e = (a - d) >> 1
-        b      = e - b
-        c      = e - c
-        .at[0] = a - b
-        .at[1] = b
-        .at[2] = c
-        .at[3] = d + c
+        b = e - b
+        c = e - c
+        return [a - b, b, c, d + c]
     }
 
-    mtd apply(kind: LineTransform, n: u32)
+    var rows: [4, 4] s32
+    for row in 4_u32
     {
-        switch kind
+        let line = coefficients + row * 4
+        rows[row] = turn([line[0], line[1], line[2], line[3]], 2)
+    }
+
+    let maximum = maximumSample!{T}(bitDepth)
+    for column in 4_u32
+    {
+        let values = turn([rows[0, column], rows[1, column], rows[2, column], rows[3, column]], 0)
+        for row in 4_u32
         {
-        case .Dct:             .dct(n)
-        case .Adst, .FlipAdst: .adst(n)
-        case .Identity:        .identity(n)
+            let output = destination + cast(u64, row) * stride + column
+            output[0] = cast(T, clamp(cast(s32, output[0]) + values[row], 0, maximum))
         }
-    }
-
-    mtd setRange(bits: u32)
-    {
-        .low  = Simd.splat(-(1_s32 << (bits - 1)))
-        .high = Simd.splat((1_s32 << (bits - 1)) - 1)
     }
 }
 
@@ -552,100 +574,81 @@ private impl Lines
 // A row holds min(32, width) of them, as sides of 64 samples only code their first 32.
 // `columns` and `rows` count the leading ones that may differ from zero, from 1 to 32: the smaller,
 // the faster. A lossless block is always 4x4 and ignores `kind`.
+//
+// Blocks whose sums between two steps leave the range the format allows saturate in some way.
 func addInverseTransform!{T}(destination: [*] T, stride: u32, coefficients: [*] s32, size: TransformSize, kind: TransformType, lossless: bool, columns, rows, bitDepth: u32)
 {
     let widthLog2  = cast(u32, TransformWidthLog2[cast(u32, size)])
     let heightLog2 = cast(u32, TransformHeightLog2[cast(u32, size)])
-    let width      = 1_u32 << widthLog2
-    let height     = 1_u32 << heightLog2
-    let codedWidth = min(width, 32_u32)
-    let codedRows  = min((rows + 3) & ~3_u32, height)
-    let rowKind    = RowTransforms[cast(u32, kind)]
-    let columnKind = ColumnTransforms[cast(u32, kind)]
-    let skewed     = widthLog2 + 1 == heightLog2 or heightLog2 + 1 == widthLog2
-    let rowShift   = lossless ? 0_u32 : cast(u32, RowShifts[cast(u32, size)])
-    let columnBits = max(bitDepth + 6, 16_u32)
-
-    // Four rows go through the lines at a time, a lane each. The block keeps them turned, so that
-    // four consecutive values are a column of the group.
-    var lines:  Lines
-    var passed: [16, 64] Simd.S32x4
-    lines.setRange(bitDepth + 8)
-    let columnLow  = Simd.splat(-(1_s32 << (columnBits - 1)))
-    let columnHigh = Simd.splat((1_s32 << (columnBits - 1)) - 1)
-    for group in codedRows / 4
+    let codedWidth = min(1_u32 << widthLog2, 32_u32)
+    let codedRows  = min((rows + 7) & ~7_u32, 1_u32 << heightLog2)
+    if lossless
     {
-        let source = coefficients + group * 4 * codedWidth
-        for column in width
-        {
-            var line = Simd.splat(0_s32)
-            if column < columns
-            {
-                line = [source[column], source[codedWidth + column], source[2 * codedWidth + column], source[3 * codedWidth + column]]
-            }
+        addLosslessTransform!{T}(destination, stride, coefficients, bitDepth)
+        Memory.clear(coefficients, 16 * #sizeof(s32))
+        return
+    }
 
-            lines.at[column] = skewed ? (line * 2896 + 2048) >> 12 : line
-        }
+    let job = TransformJob{
+        widthLog2: widthLog2, heightLog2: heightLog2, columns: min((columns + 7) & ~7_u32, codedWidth), rows: codedRows,
+        rowShift: RowShifts[cast(u32, size)], rowKind: RowTransforms[cast(u32, kind)], columnKind: ColumnTransforms[cast(u32, kind)], bitDepth: bitDepth}
+    if columns == 1 and rows == 1 and kind == .DctDct
+    {
+        addFlatTransform!{T}(destination, stride, coefficients[0], job)
+        coefficients[0] = 0
+        return
+    }
 
-        if lossless
-        {
-            lines.hadamard(2)
-        }
-        else
-        {
-            lines.apply(rowKind, widthLog2)
-        }
-
-        let half = Simd.splat(rowShift ? 1_s32 << (rowShift - 1) : 0_s32)
-        for column in width
-        {
-            let value = (lines.at[column] + half) >> cast(u8, rowShift)
-            passed[group, column] = max(min(value, columnHigh), columnLow)
-        }
+    let side = max(widthLog2, heightLog2)
+    if side <= 3
+    {
+        addShapedTransform!{T, 8}(destination, stride, coefficients, job)
+    }
+    else if side == 4
+    {
+        addShapedTransform!{T, 16}(destination, stride, coefficients, job)
+    }
+    else
+    {
+        addShapedTransform!{T, 64}(destination, stride, coefficients, job)
     }
 
     Memory.clear(coefficients, codedRows * codedWidth * #sizeof(s32))
+}
 
-    lines.setRange(columnBits)
-    let maximum   = maximumSample!{T}(bitDepth)
-    let flipRows  = not lossless and columnKind == .FlipAdst
-    let flipWidth = not lossless and rowKind == .FlipAdst
-    for group in width / 4
+private func addShapedTransform!{T, Side: u32}(destination: [*] T, stride: u32, coefficients: [*] s32, job: TransformJob)
+{
+    // Between both passes a row holds `Side` values, as whole vectors for the columns.
+    const Vectors = min(Side, 32_u32) * Side / 8
+    #static if T == u16
     {
-        for row in height / 4
+        if job.bitDepth > 10
         {
-            var square: [4] Simd.U32x4
-            for column in 4_u32
-            {
-                square[column] = cast #bit(Simd.U32x4, passed[row, group * 4 + column])
-            }
+            var deep: [Vectors] Simd.S32x8
+            transformRows!{Simd.S32x8, Simd.S32x8, Side}(deep.buffer, coefficients, job)
+            transformColumns!{T, Simd.S32x8, Side}(destination, stride, cast([*] const u8, deep.buffer), job)
+            return
+        }
+    }
 
-            Simd.transpose4x4(ref square)
-            for index in 4_u32
-            {
-                lines.at[row * 4 + index] = cast #bit(Simd.S32x4, square[index])
-            }
-        }
+    var passed: [Vectors] Simd.S16x8
+    #static if T == u8
+    {
+        transformRows!{Simd.S16x8, Simd.S16x8, Side}(passed.buffer, coefficients, job)
+    }
+    else
+    {
+        transformRows!{Simd.S32x8, Simd.S16x8, Side}(passed.buffer, coefficients, job)
+    }
 
-        if lossless
-        {
-            lines.hadamard(0)
-        }
-        else
-        {
-            lines.apply(columnKind, heightLog2)
-        }
+    if job.widthLog2 <= 3
+    {
+        transformColumns!{T, Simd.S16x8, Side}(destination, stride, cast([*] const u8, passed.buffer), job)
+        return
+    }
 
-        for row in height
-        {
-            let line     = destination + cast(u64, flipRows ? height - 1 - row : row) * stride
-            let residual = lossless ? lines.at[row] : (lines.at[row] + 8) >> 4
-            for lane in 4_u32
-            {
-                let column = group * 4 + lane
-                let output = line + (flipWidth ? width - 1 - column : column)
-                output[0] = cast(T, clamp(cast(s32, output[0]) + residual[lane], 0, maximum))
-            }
-        }
+    #static if Side > 8
+    {
+        transformColumns!{T, Simd.S16x16, Side}(destination, stride, cast([*] const u8, passed.buffer), job)
     }
 }

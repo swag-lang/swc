@@ -60,7 +60,7 @@ private const TemplateHeight = 73_u32
 struct GrainScratch
 {
     templates: [3, TemplateWidth * TemplateHeight] s16
-    curves:    [3, 256] u8
+    curves:    [3, 256] s32     // The scale of a sample of eight bits, then how much the next one adds in the high half.
 }
 
 private struct GrainRandom
@@ -94,32 +94,50 @@ private func fillNoise(template: [*] s16, width, height, seed, shift: u32)
 // Correlates the noise of a plane with its neighbours, and chroma with luma.
 private func correlateNoise(template, luma: [*] s16, chroma: bool, grain: *const FilmGrain, coefficients: [*] const s8, width, height, subsamplingX, subsamplingY, bitDepth: u32)
 {
-    let lag    = cast(s32, grain.lag)
-    let lowest = -(128_s32 << (bitDepth - 8))
+    let lag     = grain.lag
+    let side    = 2 * lag + 1
+    let lowest  = -(128_s32 << (bitDepth - 8))
+    let current = coefficients + lag * side
     for row in 3_u32 until height
     {
-        for column in 3_u32 until width - 3
+        // The rows above are complete, unlike the noise on the left of a value.
+        let line   = template + row * TemplateWidth
+        var sums: [TemplateWidth + 14] s32
+        var column = 3_u32
+        while column < width - 3
         {
-            let output = template + row * TemplateWidth + column
-            var sum    = 0_s32
-            var index  = 0_u32
-            for y in -lag until 1
+            var low, high: Simd.S32x8
+            for y in lag
             {
-                for x in -lag until lag + 1
+                let source = line + column - (lag - y) * TemplateWidth - lag
+                var x      = 0_u32
+                while x < side
                 {
-                    if not y and not x
-                    {
-                        break
-                    }
-
-                    sum   += cast(s32, (output + y * cast(s32, TemplateWidth) + x)[0]) * coefficients[index]
-                    index += 1
+                    let last    = x + 1 == side
+                    let weights = pairLanes(coefficients[y * side + x], last ? 0_s32 : cast(s32, coefficients[y * side + x + 1]))
+                    let pair    = mulPairs(Simd.loadWide(source + x), Simd.loadWide(source + x + (last ? 0_u32 : 1_u32)), weights)
+                    low  += pair.low
+                    high += pair.high
+                    x    += 2
                 }
+            }
+
+            Simd.store(sums.buffer + column - 3, Simd.join(Simd.lowHalf(low), Simd.lowHalf(high)))
+            Simd.store(sums.buffer + column + 5, Simd.join(Simd.highHalf(low), Simd.highHalf(high)))
+            column += 16
+        }
+
+        for index in 3_u32 until width - 3
+        {
+            var sum = sums[index - 3]
+            for x in lag
+            {
+                sum += cast(s32, line[index - lag + x]) * current[x]
             }
 
             if chroma and grain.lumaPointCount
             {
-                let source = luma + (((row - 3) << subsamplingY) + 3) * TemplateWidth + ((column - 3) << subsamplingX) + 3
+                let source = luma + (((row - 3) << subsamplingY) + 3) * TemplateWidth + ((index - 3) << subsamplingX) + 3
                 var total  = 0_s32
                 for y in subsamplingY + 1
                 {
@@ -129,19 +147,20 @@ private func correlateNoise(template, luma: [*] s16, chroma: bool, grain: *const
                     }
                 }
 
-                sum += roundShift(total, subsamplingX + subsamplingY) * coefficients[index]
+                sum += roundShift(total, subsamplingX + subsamplingY) * current[lag]
             }
 
-            output[0] = cast(s16, clamp(output[0] + roundShift(sum, grain.coefficientShift), lowest, -lowest - 1))
+            line[index] = cast(s16, clamp(line[index] + roundShift(sum, grain.coefficientShift), lowest, -lowest - 1))
         }
     }
 }
 
-private func fillCurve(curve: [*] u8, points: [*] const GrainPoint, count: u32)
+private func fillCurve(output: [*] s32, points: [*] const GrainPoint, count: u32)
 {
+    var curve: [256] u8
     if not count
     {
-        Memory.clear(curve, 256)
+        Memory.clear(output, 256 * #sizeof(s32))
         return
     }
 
@@ -172,20 +191,32 @@ private func fillCurve(curve: [*] u8, points: [*] const GrainPoint, count: u32)
     {
         curve[value] = points[count - 1].scaling
     }
+
+    for value in 256_u32
+    {
+        output[value] = (cast(s32, curve[min(value + 1, 255_u32)]) - curve[value]) * 65536 + curve[value]
+    }
 }
 
+// The scales of sixteen samples, which grow with the bits below the top eight ones.
 #[Swag.Inline]
-private func scaleNoise(curve: [*] const u8, sample, bitDepth: u32)->s32
+private func scaleSamples(curve: [*] const s32, samples: Simd.S16x16, bitDepth: u32)->Simd.S16x16
 {
-    let shift = bitDepth - 8
-    let index = sample >> shift
-    let first = cast(s32, curve[index])
-    if not shift or index == 255
+    #[Swag.Inline]
+    func scaleHalf(curve: [*] const s32, samples: Simd.S32x8, shift: u32)->Simd.S32x8
     {
-        return first
+        let steps = cast #bit(Simd.S16x16, Simd.gather(curve, cast #bit(Simd.U32x8, samples >> shift)))
+        if not shift
+        {
+            return cast #bit(Simd.S32x8, steps) & 255
+        }
+
+        let parts = ((samples & ((1_s32 << shift) - 1)) << 16) | (1_s32 << shift)
+        return (Simd.mulAddPairs(steps, cast #bit(Simd.S16x16, parts)) + (1_s32 << (shift - 1))) >> shift
     }
 
-    return first + roundShift((cast(s32, curve[index + 1]) - first) * cast(s32, sample & ((1_u32 << shift) - 1)), shift)
+    let shift = bitDepth - 8
+    return Simd.join(Simd.packSigned(scaleHalf(curve, Simd.widen(Simd.lowHalf(samples)), shift)), Simd.packSigned(scaleHalf(curve, Simd.widen(Simd.highHalf(samples)), shift)))
 }
 
 // Where a block of 32 luma samples a side takes its noise in the templates, from 0 to 15.
@@ -212,52 +243,163 @@ private struct GrainBlock
 
 private impl GrainBlock
 {
+    // Where the noise of a row of a block starts.
     #[Swag.Inline]
-    mtd const read(offsets: GrainOffsets, column, row: u32)->s32
+    mtd const place(offsets: GrainOffsets, row: u32)->[*] const s16
     {
         let x = .halfX ? 6 + offsets.x : 9 + 2 * offsets.x
         let y = .halfY ? 6 + offsets.y : 9 + 2 * offsets.y
-        return .template[(y + row) * TemplateWidth + x + column]
+        return .template + (y + row) * TemplateWidth + x
     }
 
+    // Loads a row of noise, blended with that of the block on its left.
     #[Swag.Inline]
-    mtd const mix(before, after: s32, step: u32, half: bool)->s32
+    mtd const loadRow(output: [*] s16, own, beside: GrainOffsets, row: u32)
     {
-        var sum: s32
-        if half
+        let source = .place(own, row)
+        Simd.store(output, Simd.loadWide(source))
+        Simd.store(output + 16, Simd.loadWide(source + 16))
+        if not .overLeft
         {
-            sum = before * 23 + after * 22
-        }
-        else
-        {
-            sum = step ? before * 17 + after * 27 : before * 27 + after * 17
+            return
         }
 
-        return clamp((sum + 16) >> 5, .lowest, -.lowest - 1)
+        let before = .place(beside, row) + (.halfX ? 16_u32 : 32_u32)
+        for column in .halfX ? 1_u32 : 2_u32
+        {
+            let weights = blendWeights(column, .halfX)
+            output[column] = cast(s16, clamp((before[column] * weights.before + source[column] * weights.after + 16) >> 5, .lowest, -.lowest - 1))
+        }
     }
 
-    // The noise of a row of the block, blended with the block on its left.
-    #[Swag.Inline]
-    mtd const across(own, beside: GrainOffsets, column, row: u32)->s32
+    // Loads a row of noise, blended with that of the blocks on the left and above.
+    mtd const load(output: [*] s16, row: u32)
     {
-        let noise = .read(own, column, row)
-        if not .overLeft or column >= (.halfX ? 1_u32 : 2_u32)
-        {
-            return noise
-        }
-
-        return .mix(.read(beside, column + (.halfX ? 16_u32 : 32_u32), row), noise, column, .halfX)
-    }
-
-    mtd const at(column, row: u32)->s32
-    {
-        let noise = .across(.current, .left, column, row)
+        .loadRow(output, .current, .left, row)
         if not .overTop or row >= (.halfY ? 1_u32 : 2_u32)
         {
-            return noise
+            return
         }
 
-        return .mix(.across(.above, .corner, column, row + (.halfY ? 16_u32 : 32_u32)), noise, row, .halfY)
+        var before: [32] s16
+        .loadRow(before.buffer, .above, .corner, row + (.halfY ? 16_u32 : 32_u32))
+        let weights = blendWeights(row, .halfY)
+        for half in 2_u32
+        {
+            let line  = output + half * 16
+            let sums  = mulPairs(Simd.loadWide(before.buffer + half * 16), Simd.loadWide(line), pairLanes(weights.before, weights.after))
+            let noise = roundLanes(sums.low, sums.high, {16, 5})
+            Simd.store(line, max(min(noise, Simd.splatWide(cast(s16, -.lowest - 1))), Simd.splatWide(cast(s16, .lowest))))
+        }
+    }
+}
+
+private struct BlendWeights
+{
+    before: s32
+    after:  s32
+}
+
+// The weights of two blocks, out of 32, where they overlap by one or two samples.
+#[Swag.Inline]
+private func blendWeights(step: u32, half: bool)->BlendWeights
+{
+    if half
+    {
+        return {23, 22}
+    }
+
+    return step ? BlendWeights{17, 27} : BlendWeights{27, 17}
+}
+
+// Loads up to 32 samples of a line as words, repeating the last one beyond.
+#[Swag.Inline]
+private func loadSome!{T}(output: [*] s16, source: [*] const T, count: u32)
+{
+    if count >= 32
+    {
+        Simd.store(output, loadLanes!{T}(source, 16))
+        Simd.store(output + 16, loadLanes!{T}(source + 16, 16))
+        return
+    }
+
+    for index in 32_u32
+    {
+        output[index] = cast(s16, source[min(index, count - 1)])
+    }
+}
+
+// The samples of a row of luma that chroma follows, averaged when it has half of them.
+#[Swag.Inline]
+private func followLuma!{T}(output: [*] s16, source: [*] const T, count: u32, half: bool)
+{
+    loadSome!{T}(output, source, count)
+    if half
+    {
+        let ones  = Simd.splatWide(1_s16)
+        let first = (Simd.mulAddPairs(Simd.loadWide(output), ones) + 1) >> 1
+        let last  = (Simd.mulAddPairs(Simd.loadWide(output + 16), ones) + 1) >> 1
+        Simd.store(output, Simd.join(Simd.packSigned(first), Simd.packSigned(last)))
+    }
+}
+
+// The range of the samples of a plane.
+private struct GrainRange
+{
+    lowest:  s32
+    highest: s32
+}
+
+// Adds the noise of one block to a plane. `luma` holds the first luma sample of the block, with
+// `lumaCount` ones in a row, for a plane of chroma whose scales follow it.
+private func addBlockNoise!{T, Chroma: bool}(output: [*] T, stride: u32, luma: [*] const T, lumaStride, lumaCount, width, height: u32, block: *const GrainBlock, curve: [*] const s32, grain: *const FilmGrain, chroma: *const GrainChroma, range: GrainRange, bitDepth: u32)
+{
+    let unit    = 1_s32 << (bitDepth - 8)
+    let lowest  = Simd.splatWide(cast(s16, range.lowest))
+    let highest = Simd.splatWide(cast(s16, range.highest))
+    let largest = Simd.splatWide(cast(s16, 256 * unit - 1))
+    let weights = pairLanes(chroma.lumaMultiplier, chroma.multiplier)
+    let offset  = Simd.splatWide(cast(s16, chroma.offset * unit))
+    var known, noise, followed: [32] s16
+    for row in height
+    {
+        let line = output + cast(u64, row) * stride
+        block.load(noise.buffer, row)
+        loadSome!{T}(known.buffer, line, width)
+        #static if Chroma
+        {
+            followLuma!{T}(followed.buffer, luma + cast(u64, row) * lumaStride, lumaCount, block.halfX)
+        }
+
+        var column = 0_u32
+        while column < width
+        {
+            let sample = Simd.loadWide(known.buffer + column)
+            var place  = sample
+            #static if Chroma
+            {
+                place = Simd.loadWide(followed.buffer + column)
+                if not grain.chromaFromLuma
+                {
+                    let sums = mulPairs(place, sample, weights)
+                    place = Simd.packSigned(sums.low >> 6, sums.high >> 6)
+                    place = max(min(Simd.addSaturating(place, offset), largest), Simd.splatWide(0_s16))
+                }
+            }
+
+            // Scales hold eight bits, so the shift moves into the factor.
+            let scale = scaleSamples(curve, place, bitDepth) << (15 - grain.scalingShift)
+            let value = sample + Swag.vecMulRoundQ15(Simd.loadWide(noise.buffer + column), scale)
+            storeSome!{T}(line + column, max(min(value, highest), lowest), width - column)
+            column += 16
+        }
+    }
+
+    #static if not Chroma
+    {
+        discard luma
+        discard lumaStride
+        discard lumaCount
     }
 }
 
@@ -348,31 +490,17 @@ func applyFilmGrain!{T}(picture: *const GrainPicture, grain: *const FilmGrain, s
                 let block  = GrainBlock{
                     template: templates + plane * TemplateWidth * TemplateHeight, current: current, left: left, above: above, corner: corner,
                     overLeft: grain.overlap and group > 0, overTop: grain.overlap and stripe > 0, halfX: subX != 0, halfY: subY != 0, lowest: -128 * unit}
-                for row in height
+                let line   = cast([*] T, unwrap picture.planes[plane]) + cast(u64, top) * picture.strides[plane] + start
+                let stride = picture.strides[plane]
+                if not plane
                 {
-                    let line = cast([*] T, unwrap picture.planes[plane]) + cast(u64, top + row) * picture.strides[plane] + start
-                    let luma = cast([*] const T, unwrap picture.planes[0]) + (cast(u64, top + row) << subY) * picture.strides[0]
-                    for column in width
-                    {
-                        let sample = cast(s32, line[column])
-                        var place  = cast(u32, sample)
-                        if plane
-                        {
-                            let at    = (start + column) << subX
-                            let other = subX ? (cast(u32, luma[at]) + luma[min(at + 1, picture.width - 1)] + 1) >> 1 : cast(u32, luma[at])
-                            place = other
-                            if not grain.chromaFromLuma
-                            {
-                                let chroma   = ref grain.chroma[plane - 1]
-                                let combined = cast(s32, other) * chroma.lumaMultiplier + sample * chroma.multiplier
-                                place = cast(u32, clamp((combined >> 6) + chroma.offset * unit, 0, 256 * unit - 1))
-                            }
-                        }
-
-                        let value = roundShift(scaleNoise(curve, place, bitDepth) * block.at(column, row), grain.scalingShift)
-                        line[column] = cast(T, clamp(sample + value, lowest, plane ? highestChroma : highestLuma))
-                    }
+                    addBlockNoise!{T, false}(line, stride, line, stride, width, width, height, ref block, curve, grain, ref grain.chroma[0], {lowest, highestLuma}, bitDepth)
+                    continue
                 }
+
+                let lumaStride = picture.strides[0] << subY
+                let luma       = cast([*] const T, unwrap picture.planes[0]) + cast(u64, top) * lumaStride + group * 32
+                addBlockNoise!{T, true}(line, stride, luma, lumaStride, min(32_u32, picture.width - group * 32), width, height, ref block, curve, grain, ref grain.chroma[plane - 1], {lowest, highestChroma}, bitDepth)
             }
         }
     }

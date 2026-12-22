@@ -49,20 +49,49 @@ func distanceWeights(firstDistance, secondDistance: u32)->PartWeights
     return {first: Shares[index, order], second: Shares[index, 1 - order]}
 }
 
-private func blendParts!{T}(destination: [*] T, stride: u32, first, second: [*] const s16, width, height: u32, weights: PartWeights, weightShift, bitDepth: u32)
+// `Count` is 16 for blocks at least that wide, or 0 for one vector a row.
+private func blendPartsLines!{T, Count: u32}(destination: [*] T, stride: u32, first, second: [*] const s16, width, height: u32, weights: PartWeights, weightShift, bitDepth: u32)
 {
-    let maximum = maximumSample!{T}(bitDepth)
-    let shift   = weightShift + compoundExtra(bitDepth)
-    let bias    = compoundBias!{T}() << weightShift
+    let maximum  = maximumSample!{T}(bitDepth)
+    let shift    = weightShift + compoundExtra(bitDepth)
+    let rounding = Rounding{(compoundBias!{T}() << weightShift) + (1_s32 << (shift - 1)), shift}
+    let count    = Count ? Count : width
+    let shares   = Simd.splatWide(cast(s16, weights.first))
+    let rest     = Simd.splatWide(cast(s16, weights.second))
     for row in height
     {
-        let line = destination + cast(u64, row) * stride
-        for column in width
+        let line   = destination + cast(u64, row) * stride
+        var column = 0_u32
+        while column < width
         {
-            let at  = row * width + column
-            let sum = cast(s32, first[at]) * weights.first + cast(s32, second[at]) * weights.second + bias
-            line[column] = cast(T, clamp(roundShift(sum, shift), 0, maximum))
+            let one = loadLanes!{s16}(first + row * width + column, count)
+            let two = loadLanes!{s16}(second + row * width + column, count)
+            #static if T == u8
+            {
+                // The sum of two parts of bytes fits a word.
+                if weightShift == 1
+                {
+                    storeLanes!{T}(line + column, (one + two + 16) >> 5, count)
+                    column += 16
+                    continue
+                }
+            }
+
+            storeLanes!{T}(line + column, limitLanes!{T}(weighLanes(one, two, shares, rest, rounding), maximum), count)
+            column += 16
         }
+    }
+}
+
+private func blendParts!{T}(destination: [*] T, stride: u32, first, second: [*] const s16, width, height: u32, weights: PartWeights, weightShift, bitDepth: u32)
+{
+    if width >= 16
+    {
+        blendPartsLines!{T, 16}(destination, stride, first, second, width, height, weights, weightShift, bitDepth)
+    }
+    else
+    {
+        blendPartsLines!{T, 0}(destination, stride, first, second, width, height, weights, weightShift, bitDepth)
     }
 }
 
@@ -78,18 +107,55 @@ func weighParts!{T}(destination: [*] T, stride: u32, first, second: [*] const s1
     blendParts!{T}(destination, stride, first, second, width, height, weights, 4, bitDepth)
 }
 
-// The weight of a sample, out of 64, from a mask at the resolution of luma.
+// The weights of up to sixteen samples, out of 64, from a mask at the resolution of luma.
 #[Swag.Inline]
-private func maskWeight(mask: [*] const u8, maskStride, column, row, subsamplingX, subsamplingY: u32)->s32
+private func maskLanes(mask: [*] const u8, maskStride, column, row, count, subsamplingX, subsamplingY: u32)->Simd.S16x16
 {
     let line = mask + cast(u64, row << subsamplingY) * maskStride + (column << subsamplingX)
     if not subsamplingX
     {
-        return line[0]
+        return loadLanes!{u8}(line, count)
     }
 
-    let sum = cast(s32, line[0]) + line[1]
-    return subsamplingY ? (sum + line[maskStride] + line[maskStride + 1] + 2) >> 2 : (sum + 1) >> 1
+    #[Swag.Inline]
+    func addPairs(line: [*] const u8, count: u32)->Simd.S16x16
+    {
+        var bytes: Simd.U8x32
+        switch count
+        {
+        case 16: bytes = Simd.loadWide(line)
+        case 8:  bytes = Simd.join(Simd.load(line), Simd.splat(0_u8))
+        case 4:  bytes = cast #bit(Simd.U8x32, Simd.splatWide(cast([*] const u64, line)[0]))
+        default: bytes = cast #bit(Simd.U8x32, Simd.splatWide(cast([*] const u32, line)[0]))
+        }
+
+        return Simd.mulAddPairs(bytes, Simd.splatWide(1_s8))
+    }
+
+    let sum = addPairs(line, count)
+    return subsamplingY ? (sum + addPairs(line + maskStride, count) + 2) >> 2 : (sum + 1) >> 1
+}
+
+// `Count` is 16 for blocks at least that wide, or 0 for one vector a row.
+private func maskPartsLines!{T, Count: u32}(destination: [*] T, stride: u32, first, second: [*] const s16, width, height: u32, mask: [*] const u8, maskStride, subsamplingX, subsamplingY, bitDepth: u32)
+{
+    let maximum  = maximumSample!{T}(bitDepth)
+    let shift    = 6 + compoundExtra(bitDepth)
+    let rounding = Rounding{(compoundBias!{T}() << 6) + (1_s32 << (shift - 1)), shift}
+    let count    = Count ? Count : width
+    for row in height
+    {
+        let line   = destination + cast(u64, row) * stride
+        var column = 0_u32
+        while column < width
+        {
+            let weights = maskLanes(mask, maskStride, column, row, count, subsamplingX, subsamplingY)
+            let one     = loadLanes!{s16}(first + row * width + column, count)
+            let two     = loadLanes!{s16}(second + row * width + column, count)
+            storeLanes!{T}(line + column, limitLanes!{T}(weighLanes(one, two, weights, Simd.splatWide(64_s16) - weights, rounding), maximum), count)
+            column += 16
+        }
+    }
 }
 
 // Joins both parts of a compound block by a mask of weights of the first one, out of 64.
@@ -97,18 +163,30 @@ private func maskWeight(mask: [*] const u8, maskStride, column, row, subsampling
 // The mask has the resolution of luma, which `subsamplingX` and `subsamplingY` relate to the block.
 func maskParts!{T}(destination: [*] T, stride: u32, first, second: [*] const s16, width, height: u32, mask: [*] const u8, maskStride, subsamplingX, subsamplingY, bitDepth: u32)
 {
-    let maximum = maximumSample!{T}(bitDepth)
-    let shift   = 6 + compoundExtra(bitDepth)
-    let bias    = compoundBias!{T}() << 6
+    if width >= 16
+    {
+        maskPartsLines!{T, 16}(destination, stride, first, second, width, height, mask, maskStride, subsamplingX, subsamplingY, bitDepth)
+    }
+    else
+    {
+        maskPartsLines!{T, 0}(destination, stride, first, second, width, height, mask, maskStride, subsamplingX, subsamplingY, bitDepth)
+    }
+}
+
+// `Count` is 16 for blocks at least that wide, or 0 for one vector a row.
+private func blendInterIntraLines!{T, Count: u32}(destination: [*] T, stride: u32, inter: [*] const T, interStride, width, height: u32, mask: [*] const u8, maskStride, subsamplingX, subsamplingY: u32)
+{
+    let count = Count ? Count : width
     for row in height
     {
-        let line = destination + cast(u64, row) * stride
-        for column in width
+        let line   = destination + cast(u64, row) * stride
+        let other  = inter + cast(u64, row) * interStride
+        var column = 0_u32
+        while column < width
         {
-            let at     = row * width + column
-            let weight = maskWeight(mask, maskStride, column, row, subsamplingX, subsamplingY)
-            let sum    = first[at] * weight + second[at] * (64 - weight) + bias
-            line[column] = cast(T, clamp(roundShift(sum, shift), 0, maximum))
+            let weights = maskLanes(mask, maskStride, column, row, count, subsamplingX, subsamplingY)
+            storeLanes!{T}(line + column, mixLanes(loadLanes!{T}(line + column, count), loadLanes!{T}(other + column, count), weights), count)
+            column += 16
         }
     }
 }
@@ -118,15 +196,13 @@ func maskParts!{T}(destination: [*] T, stride: u32, first, second: [*] const s16
 // of luma.
 func blendInterIntra!{T}(destination: [*] T, stride: u32, inter: [*] const T, interStride, width, height: u32, mask: [*] const u8, maskStride, subsamplingX, subsamplingY: u32)
 {
-    for row in height
+    if width >= 16
     {
-        let line  = destination + cast(u64, row) * stride
-        let other = inter + cast(u64, row) * interStride
-        for column in width
-        {
-            let weight = cast(u32, maskWeight(mask, maskStride, column, row, subsamplingX, subsamplingY))
-            line[column] = cast(T, (line[column] * weight + other[column] * (64 - weight) + 32) >> 6)
-        }
+        blendInterIntraLines!{T, 16}(destination, stride, inter, interStride, width, height, mask, maskStride, subsamplingX, subsamplingY)
+    }
+    else
+    {
+        blendInterIntraLines!{T, 0}(destination, stride, inter, interStride, width, height, mask, maskStride, subsamplingX, subsamplingY)
     }
 }
 
@@ -135,14 +211,38 @@ func blendInterIntra!{T}(destination: [*] T, stride: u32, inter: [*] const T, in
 func blendOverlap!{T}(destination: [*] T, stride: u32, neighbour: [*] const T, neighbourStride, width, height: u32, above: bool)
 {
     let weights = cast([*] const u8, OverlapWeights.buffer) + (above ? height : width) - 2
+    let count   = min(width, 16_u32)
     for row in height
     {
-        let line  = destination + cast(u64, row) * stride
-        let other = neighbour + cast(u64, row) * neighbourStride
-        for column in width
+        let line   = destination + cast(u64, row) * stride
+        let other  = neighbour + cast(u64, row) * neighbourStride
+        var column = 0_u32
+        while column < width
         {
-            let weight = cast(u32, weights[above ? row : column])
-            line[column] = cast(T, (line[column] * weight + other[column] * (64 - weight) + 32) >> 6)
+            let shares = above ? Simd.splatWide(cast(s16, weights[row])) : loadLanes!{u8}(weights + column, count)
+            storeLanes!{T}(line + column, mixLanes(loadLanes!{T}(line + column, count), loadLanes!{T}(other + column, count), shares), count)
+            column += 16
+        }
+    }
+}
+
+// `Count` is 16 for blocks at least that wide, or 0 for one vector a row.
+private func fillDifferenceMaskLines!{T, Count: u32}(mask: [*] u8, maskStride: u32, first, second: [*] const s16, width, height: u32, inverse: bool, bitDepth: u32)
+{
+    let shift = bitDepth - 8 + compoundExtra(bitDepth)
+    let half  = Simd.splatWide(1_u16 << (shift - 1))
+    let count = Count ? Count : width
+    for row in height
+    {
+        var column = 0_u32
+        while column < width
+        {
+            let one        = loadLanes!{s16}(first + row * width + column, count)
+            let two        = loadLanes!{s16}(second + row * width + column, count)
+            let difference = cast #bit(Simd.U16x16, max(one, two)) - cast #bit(Simd.U16x16, min(one, two))
+            let weights    = min(cast #bit(Simd.S16x16, (difference + half) >> (shift + 4)) + 38, Simd.splatWide(64_s16))
+            storeLanes!{u8}(mask + row * maskStride + column, inverse ? Simd.splatWide(64_s16) - weights : weights, count)
+            column += 16
         }
     }
 }
@@ -150,16 +250,13 @@ func blendOverlap!{T}(destination: [*] T, stride: u32, neighbour: [*] const T, n
 // Fills the mask of a luma block with weights that grow with the difference of its two parts.
 func fillDifferenceMask!{T}(mask: [*] u8, maskStride: u32, first, second: [*] const s16, width, height: u32, inverse: bool, bitDepth: u32)
 {
-    let shift = bitDepth - 8 + compoundExtra(bitDepth)
-    for row in height
+    if width >= 16
     {
-        for column in width
-        {
-            let at         = row * width + column
-            let difference = roundShift(abs(cast(s32, first[at]) - second[at]), shift)
-            let weight     = min(38 + difference / 16, 64_s32)
-            mask[row * maskStride + column] = cast(u8, inverse ? 64 - weight : weight)
-        }
+        fillDifferenceMaskLines!{T, 16}(mask, maskStride, first, second, width, height, inverse, bitDepth)
+    }
+    else
+    {
+        fillDifferenceMaskLines!{T, 0}(mask, maskStride, first, second, width, height, inverse, bitDepth)
     }
 }
 
@@ -269,14 +366,15 @@ func fillWedgeMask(mask: [*] u8, maskStride, width, height, index: u32, sign: bo
         sum += master[row * 64]
     }
 
+    // Eight weights at a time: none exceeds 64, so no byte borrows from the next one.
     let around  = width + height - 1
     let flipped = (sum + around / 2) / around < 32
     for row in height
     {
-        for column in width
+        for group in width / 8
         {
-            let weight = master[row * 64 + column]
-            mask[row * maskStride + column] = flipped == sign ? weight : 64 - weight
+            let weights = cast([*] const u64, master + row * 64 + group * 8)[0]
+            cast([*] u64, mask + row * maskStride + group * 8)[0] = flipped == sign ? weights : 0x4040404040404040 - weights
         }
     }
 }

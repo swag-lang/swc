@@ -20,23 +20,52 @@ func upscaleRows!{T}(destination: [*] T, stride: u32, source: [*] const T, sourc
     let first  = ((-(target - origin) * (Unit / 2) + target / 2) / target + 128 - error / 2) & (Unit - 1)
 
     let maximum = maximumSample!{T}(bitDepth)
-    for row in rows
+    for group in (width + 7) / 8
     {
-        let output   = destination + cast(u64, row) * stride
-        let input    = source + cast(u64, row) * sourceStride
-        var position = first - Unit
-        for column in width
+        // Eight samples of every row share the places they come from.
+        let column   = group * 8
+        let count    = min(width - column, 8_u32)
+        var position = first - Unit + cast(s64, column) * step
+        let start    = (position >> 14) - 3
+        var kernels: [8] Simd.S16x8
+        var offsets: [8] u32
+        for index in 8_u32
         {
-            let kernel = cast([*] const s16, UpscaleKernels.buffer) + cast(u32, (position & (Unit - 1)) >> 8) * 8
-            let start  = (position >> 14) - 3
-            var sum    = 64_s32
-            for tap in 8_s64
+            kernels[index] = Simd.load(cast([*] const s16, UpscaleKernels.buffer) + cast(u32, (position & (Unit - 1)) >> 8) * 8)
+            offsets[index] = cast(u32, (position >> 14) - 3 - start)
+            position       += step
+        }
+
+        let inside = start >= 0 and start + offsets[7] + 8 <= cast(s64, lastColumn) + 1
+        for row in rows
+        {
+            let line  = source + cast(u64, row) * sourceStride
+            var input = line + start
+            var window: [24] T
+            if not inside
             {
-                sum += cast(s32, input[cast(u64, clamp(start + tap, 0, cast(s64, lastColumn)))]) * kernel[tap]
+                for index in offsets[7] + 8
+                {
+                    window[index] = line[cast(u64, clamp(start + index, 0, cast(s64, lastColumn)))]
+                }
+
+                input = window.buffer
             }
 
-            output[column] = cast(T, clamp(sum >> 7, 0, maximum))
-            position       += step
+            #[Swag.Inline]
+            func weigh(input: [*] const T, kernels: *const ([8] Simd.S16x8), offsets: *const ([8] u32), index: u32)->Simd.S32x8
+            {
+                let near = Simd.lowHalf(loadLanes!{T}(input + (deref offsets)[index], 8))
+                let far  = Simd.lowHalf(loadLanes!{T}(input + (deref offsets)[index + 4], 8))
+                return Simd.mulAddPairs(Simd.join(near, far), Simd.join((deref kernels)[index], (deref kernels)[index + 4]))
+            }
+
+            let sums = addLaneSums(weigh(input, ref kernels, ref offsets, 0),
+                                   weigh(input, ref kernels, ref offsets, 1),
+                                   weigh(input, ref kernels, ref offsets, 2),
+                                   weigh(input, ref kernels, ref offsets, 3))
+            let values = Simd.packSigned((sums + 64) >> 7)
+            storeSome!{T}(destination + cast(u64, row) * stride + column, limitLanes!{T}(Simd.join(values, values), maximum), count)
         }
     }
 }

@@ -571,7 +571,8 @@ private impl TextReader
             // A string without a name is the comment.
             if try .scanner.isAtString()
             {
-                let comment = Value.ofString(.String, try .scanner.readString("a comment"))
+                let text    = try .scanner.readString("a comment")
+                let comment = Value.ofString(.String, text)
                 try .setField(owner, prim, property, "comment", comment)
                 continue
             }
@@ -860,7 +861,8 @@ private impl TextReader
             entry.name     = try .scanner.readString("a substitution")
             entry.typeName = "string"
             try .scanner.require(':', "substitutions")
-            entry.value = Value.ofString(.String, try .scanner.readString("a substitution"))
+            let target = try .scanner.readString("a substitution")
+            entry.value = Value.ofString(.String, target)
             result.entries.add(#move entry)
             if not try .scanner.accept(',')
             {

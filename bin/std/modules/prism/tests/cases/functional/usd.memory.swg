@@ -31,12 +31,14 @@ func requireNoKeptBlock(action: func||())
 // Names longer than a string stores in place, so that each copy of one takes a block.
 const Stage = """#usda 1.0
 (
+    "a comment that is long enough to need a block"
     defaultPrim = "TheRootOfTheWholeStage"
     metersPerUnit = 1
     customLayerData = { string aLongNameForAnEntry = "a long text that needs a block" }
     expressionVariables = { string aLongVariableName = "TheGivenPrototype" }
     relocates = { </TheRootOfTheWholeStage/TheFirstInstance/TheOriginalChild>: </TheRootOfTheWholeStage/TheFirstInstance/TheRelocatedChild> }
 )
+class "TheClassOfTheInstances" { custom string aPropertyOfTheClass = "a long text that needs a block" }
 def "TheGivenPrototype"
 {
     def Xform "TheOriginalChild"
@@ -68,7 +70,12 @@ def Xform "TheRootOfTheWholeStage" (
     prepend variantSets = "theLongSetOfVariants"
 )
 {
-    def "TheFirstInstance" (prepend references = </TheGivenPrototype>) {}
+    def "TheFirstInstance" (
+        "a comment that is long enough to need a block"
+        prepend references = </TheGivenPrototype>
+        prepend inherits = </TheClassOfTheInstances>
+        prefixSubstitutions = { "TheLongLeftPrefix": "TheLongRightPrefix" }
+    ) {}
     def Mesh "TheMeshOfTheStage" (prepend apiSchemas = ["MaterialBindingAPI"])
     {
         int[] faceVertexCounts = [3]

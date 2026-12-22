@@ -123,27 +123,6 @@ namespace LinuxDrag
         return .None
     }
 
-    func modifiers(mask: u16)->Input.KeyModifiers
-    {
-        var result: #returntype
-        if mask & 1
-        {
-            result |= .Shift
-        }
-
-        if mask & 4
-        {
-            result |= .Control
-        }
-
-        if mask & 8
-        {
-            result |= .Alt
-        }
-
-        return result
-    }
-
     func hexadecimal(byte: u8)->s32
     {
         if byte >= '0' and byte <= '9'
@@ -455,7 +434,7 @@ internal func dispatchDragNativeEvent(surface: *Surface, event: *Linux.xcb_gener
         {
             let formats = LinuxDrag.property(context, target.source, catch LinuxDesktop.atom(context, "XdndTypeList") orelse 0)
             if formats.valid and
-               formats.type == 4 and
+               formats.type == Linux.XCB_ATOM_ATOM and
                formats.format == 32 and
                formats.bytes.count % 4 == 0
             {
@@ -472,7 +451,7 @@ internal func dispatchDragNativeEvent(surface: *Surface, event: *Linux.xcb_gener
 
         let actions = LinuxDrag.property(context, target.source, catch LinuxDesktop.atom(context, "XdndActionList") orelse 0)
         if actions.valid and
-           actions.type == 4 and
+           actions.type == Linux.XCB_ATOM_ATOM and
            actions.format == 32 and
            actions.bytes.count % 4 == 0
         {
@@ -508,7 +487,7 @@ internal func dispatchDragNativeEvent(surface: *Surface, event: *Linux.xcb_gener
                                                       null)
         if pointer
         {
-            target.modifiers = LinuxDrag.modifiers(pointer.mask)
+            target.modifiers = LinuxDesktop.keyModifiers(pointer.mask)
             Linux.free(pointer)
         }
 
@@ -734,7 +713,10 @@ namespace LinuxDrag
         for 64
         {
             let aware = property(context, window, awareAtom)
-            if aware.valid and aware.type == 4 and aware.format == 32 and aware.bytes.count >= 4
+            if aware.valid and
+               aware.type == Linux.XCB_ATOM_ATOM and
+               aware.format == 32 and
+               aware.bytes.count >= 4
             {
                 let version = cast([*] const u32, aware.bytes.storage())[0]
                 if version >= 3
@@ -744,14 +726,14 @@ namespace LinuxDrag
                     result.version = Math.min(version, 5_u32)
                     let proxy = property(context, window, proxyAtom)
                     if proxy.valid and
-                       proxy.type == 33 and
+                       proxy.type == Linux.XCB_ATOM_WINDOW and
                        proxy.format == 32 and
                        proxy.bytes.count == 4
                     {
                         let id     = cast([*] const u32, proxy.bytes.storage())[0]
                         let verify = property(context, id, proxyAtom)
                         if verify.valid and
-                           verify.type == 33 and
+                           verify.type == Linux.XCB_ATOM_WINDOW and
                            verify.format == 32 and
                            verify.bytes.count == 4 and
                            cast([*] const u32, verify.bytes.storage())[0] == id
@@ -1163,7 +1145,7 @@ impl Wnd
                 source.status = false
             }
 
-            let action = LinuxDrag.effectAtom(context, pickDropEffect(allowed, LinuxDrag.modifiers(mask)))
+            let action = LinuxDrag.effectAtom(context, pickDropEffect(allowed, LinuxDesktop.keyModifiers(mask)))
             if source.target and not awaiting and (position != sentPosition or action != sentAction)
             {
                 source.effect = .None
@@ -1178,7 +1160,7 @@ impl Wnd
                 deadline     = now + 1000
             }
 
-            if (mask & ((1 << 8) | (1 << 10))) == 0 and not released
+            if (mask & (Linux.XCB_BUTTON_MASK_1 | Linux.XCB_BUTTON_MASK_3)) == 0 and not released
             {
                 released        = true
                 releaseChild    = child

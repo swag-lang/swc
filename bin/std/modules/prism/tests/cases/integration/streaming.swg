@@ -598,3 +598,39 @@ func streamedSquare(path: string)->Prism.Scene
     Swag.require(not renderer.imageStreaming!.vulkanBc7!.opened)
     requireSameFrame(cold, warm)
 }
+
+// An image streamed whole from a file without levels, by a renderer without a cache, gets every
+// smaller level its sampler reads: they hold what the device builds for an image uploaded with
+// the scene.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let directory = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("prism-levels-%{X016}", Guid64.random().value))
+    defer catch Directory.delete(directory, true)
+    let path   = writeCookFile(directory, 300, 200)
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var streamed = streamedSquare(path)
+    expect renderer.upload(ref streamed)
+    discard drawUntil(gpu, ref renderer, ref streamed, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1)
+
+    var reference = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var uploaded  = texturedSquare({})
+    uploaded.images.add(expect Pixel.Image.decode((expect File.readAllBytes(path.toString())).toSlice()))
+    expect reference.upload(ref uploaded)
+    discard drawFrame(gpu, ref reference, ref uploaded, target)
+    for level in 9_u32
+    {
+        let actual   = expect gpu.readTexture({renderer.colorTextures[0], level})
+        let expected = expect gpu.readTexture({reference.colorTextures[0], level})
+        Swag.require(actual.width == Math.max(300 >> level, 1) and
+                     actual.width == expected.width and
+                     actual.height == expected.height)
+        Swag.require(actual.pixels.toSlice() == expected.pixels.toSlice(), Format.toString("level % of the streamed image differs", level))
+    }
+}

@@ -3,7 +3,7 @@
 using Swag, Core.Errors
 
 // Reject overflow before touching the destination, and return the consumed byte count.
-private func storeParsedNumber!{T}(destination: *u8, parsed: {value: T, eat: u32, ovf: bool})->u32 fail
+private func storeParsedNumber!{T}(destination: *void, parsed: {value: T, eat: u32, ovf: bool})->u32 fail
 {
     if parsed.ovf
     {
@@ -39,6 +39,104 @@ private func storeEnumBits(destination: *void, size: u32, bits: u64)
     }
 }
 
+// Parses one array element into `slot`, and returns the text after it and its trailing blanks.
+private func parseArrayElement(slot: *void, elementType: typeinfo, text: string)->string fail
+{
+    let rest = try parseValue(slot, elementType, text)
+    if rest.count >= text.count
+    {
+        fail InvalidFormatError{"array value parser did not consume input"}
+    }
+
+    return Tokenize.eatSpaces(rest)
+}
+
+// Parses an enum value, or '|'-separated flags for an enum with `Swag.EnumFlags`.
+private func parseEnumValue(addr: *void, enumType: *const TypeInfoEnum, text: string)->string fail
+{
+    let rawType = unwrap enumType.rawType
+    if rawType != string and enumType.sizeof > 8
+    {
+        fail UnsupportedFormatError{Errors.mkString(Format.toString("unsupported enum type [[%]]", rawType.name))}
+    }
+
+    let enumFlags = Reflection.hasAttribute(enumType, EnumFlags)
+    var rest      = text
+    var bits      = 0_u64
+    for
+    {
+        rest = Tokenize.eatSpaces(rest)
+        let id    = try parseIdentifier(rest)
+        let value = Reflection.enumValue(enumType, id)
+        if not value
+        {
+            fail InvalidFormatError{Errors.mkString(Format.toString("unknown enum value [[%]]", id))}
+        }
+
+        let enumValue = unwrap value.value
+        rest = Tokenize.eatCount(rest, id.count)
+        if rawType == string
+        {
+            deref cast(*string, addr) = deref cast(*const string, enumValue)
+            return rest
+        }
+
+        bits |= loadEnumBits(enumValue, enumType.sizeof)
+        if not enumFlags
+        {
+            break
+        }
+
+        rest = Tokenize.eatSpaces(rest)
+        if not rest.count or rest[0] == '#'
+        {
+            break
+        }
+
+        if rest[0] != '|'
+        {
+            fail InvalidFormatError{"invalid enum flags format"}
+        }
+
+        rest = Tokenize.eatCount(rest, 1)
+    }
+
+    storeEnumBits(addr, enumType.sizeof, bits)
+    return rest
+}
+
+// Parses a brace-enclosed list of field values in declaration order.
+private func parseStruct(addr: *void, structType: *const TypeInfoStruct, text: string)->string fail
+{
+    if not text.count or text[0] != '{'
+    {
+        fail InvalidFormatError{Errors.mkString(Format.toString("missing [[{]] for struct [[%]]", structType.name))}
+    }
+
+    var rest = Tokenize.eatSpaces(text[1 to])
+    for field in structType.fields
+    {
+        if not rest.count or rest[0] == '}'
+        {
+            break
+        }
+
+        rest = try parseValue(cast([*] u8, addr) + field.offset, unwrap field.pointedType(), rest)
+        rest = Tokenize.eatSpaces(rest)
+        if rest.count and rest[0] == ','
+        {
+            rest = Tokenize.eatSpaces(rest[1 to])
+        }
+    }
+
+    if not rest.count or rest[0] != '}'
+    {
+        fail InvalidFormatError{Errors.mkString(Format.toString("missing [[}]] for struct [[%]]", structType.name))}
+    }
+
+    return rest[1 to]
+}
+
 // Parses a value of type `type` from the start of `buf` into `addr`, and returns the rest of `buf`.
 //
 // `addr` must point to initialized storage that can hold a `type`. Accepted types are:
@@ -54,165 +152,67 @@ private func storeEnumBits(destination: *void, size: u32, bits: u64)
 // separated with blanks, up to its end or a '#'. Each array element parser must consume input.
 public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
 {
-    let patch = cast(*u8, addr)
-    var one   = Tokenize.eatSpaces(buf)
+    var text = Tokenize.eatSpaces(buf)
 
     // Dynamic Core.Array
-    let valueType = Reflection.dynamicArrayElementType(type)
-    if valueType
+    let elementType = Reflection.dynamicArrayElementType(type)
+    if elementType
     {
-        let safeValueType = valueType
-        while one.count and one[0] != '#'
+        while text.count and text[0] != '#'
         {
-            let addrVal       = Reflection.appendDynamicArrayElement(addr, safeValueType)
-            let previousCount = one.count
-            one = try parseValue(addrVal, safeValueType, one)
-            if one.count >= previousCount
-            {
-                fail InvalidFormatError{"array value parser did not consume input"}
-            }
-
-            one = Tokenize.eatSpaces(one)
+            let slot = Reflection.appendDynamicArrayElement(addr, elementType)
+            text = try parseArrayElement(slot, elementType, text)
         }
 
-        return one
+        return text
     }
 
     // Static array
     if Reflection.isStaticArray(type)
     {
         let arrayType = assume cast(*const TypeInfoArray, type)
-        var addrVal   = cast([*] u8, addr)
-        var cpt       = 0_u64
-        while one.count and one[0] != '#'
+        var slot      = cast([*] u8, addr)
+        var count     = 0_u64
+        while text.count and text[0] != '#'
         {
-            if cpt == arrayType.totalCount
+            if count == arrayType.totalCount
             {
                 fail InvalidFormatError{"too many static array values"}
             }
 
-            let previousCount = one.count
-            one = try parseValue(addrVal, arrayType.finalType, one)
-            if one.count >= previousCount
-            {
-                fail InvalidFormatError{"array value parser did not consume input"}
-            }
-
-            one     = Tokenize.eatSpaces(one)
-            addrVal += arrayType.finalType.sizeof
-            cpt     += 1
+            text  = try parseArrayElement(slot, arrayType.finalType, text)
+            slot  += arrayType.finalType.sizeof
+            count += 1
         }
 
-        return one
+        return text
     }
 
-    // Enum
     if Reflection.isEnum(type)
     {
-        let enumType = assume cast(*const TypeInfoEnum, type)
-        let rawType  = unwrap enumType.rawType
-        if rawType != string and enumType.sizeof > 8
-        {
-            fail UnsupportedFormatError{Errors.mkString(Format.toString("unsupported enum type [[%]]", rawType.name))}
-        }
-
-        let enumFlags = Reflection.hasAttribute(enumType, EnumFlags)
-        var bits      = 0_u64
-        for
-        {
-            one = Tokenize.eatSpaces(one)
-            let id = try parseIdentifier(one)
-            let v  = Reflection.enumValue(type, id)
-            if not v
-            {
-                fail InvalidFormatError{Errors.mkString(Format.toString("unknown enum value [[%]]", id))}
-            }
-
-            let enumValue = unwrap v.value
-            one = Tokenize.eatCount(one, id.count)
-            if rawType == string
-            {
-                deref cast(*string, patch) = deref cast(*const string, enumValue)
-                return one
-            }
-
-            bits |= loadEnumBits(enumValue, enumType.sizeof)
-            if not enumFlags
-            {
-                break
-            }
-
-            one = Tokenize.eatSpaces(one)
-            if not one.count or one[0] == '#'
-            {
-                break
-            }
-
-            if one[0] != '|'
-            {
-                fail InvalidFormatError{"invalid enum flags format"}
-            }
-
-            one = Tokenize.eatCount(one, 1)
-        }
-
-        storeEnumBits(patch, enumType.sizeof, bits)
-        return one
+        return try parseEnumValue(addr, assume cast(*const TypeInfoEnum, type), text)
     }
 
     // Decode interface
     if let itf = Swag.makeInterface(addr, type, IPokeValue)
     {
-        return try itf.poke(one)
+        return try itf.poke(text)
     }
 
-    // Struct: a brace-enclosed list of field values in declaration order. 'Core.String' is
-    // excluded because it decodes as a quoted literal below, and a type with a poke interface
-    // was already given the whole text above.
+    // 'Core.String' decodes as a quoted literal below.
     if Reflection.isStruct(type) and type != String
     {
-        let structType = assume cast(*const TypeInfoStruct, type)
-        if not one.count or one[0] != '{'
-        {
-            fail InvalidFormatError{Errors.mkString(Format.toString("missing [[{]] for struct [[%]]", type.name))}
-        }
-
-        one = Tokenize.eatCount(one, 1)
-        one = Tokenize.eatSpaces(one)
-
-        for field in structType.fields
-        {
-            if not one.count or one[0] == '}'
-            {
-                break
-            }
-
-            one = try parseValue(cast([*] u8, addr) + field.offset, unwrap field.pointedType(), one)
-            one = Tokenize.eatSpaces(one)
-            if one.count and one[0] == ','
-            {
-                one = Tokenize.eatCount(one, 1)
-                one = Tokenize.eatSpaces(one)
-            }
-        }
-
-        if not one.count or one[0] != '}'
-        {
-            fail InvalidFormatError{Errors.mkString(Format.toString("missing [[}]] for struct [[%]]", type.name))}
-        }
-
-        one = Tokenize.eatCount(one, 1)
-        return one
+        return try parseStruct(addr, assume cast(*const TypeInfoStruct, type), text)
     }
 
     // Basic types. A native type reaching this function from another module is a
-    // different typeinfo instance, so the dispatch reads the native kind instead of
+    // different typeinfo instance, so the disaddr reads the native kind instead of
     // switching on typeinfo identity.
     var eat = 0_u32
     if type == String
     {
-        eat = try parseString(cast(*String, patch), one)
-        return Tokenize.eatCount(one, cast(u64, eat))
+        eat = try parseString(cast(*String, addr), text)
+        return Tokenize.eatCount(text, cast(u64, eat))
     }
 
     if not Reflection.isNative(type)
@@ -224,41 +224,41 @@ public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
     switch nativeType.nativeKind
     {
     case .S8:
-        eat = try storeParsedNumber(patch, try parseS8(one))
+        eat = try storeParsedNumber(addr, try parseS8(text))
 
     case .S16:
-        eat = try storeParsedNumber(patch, try parseS16(one))
+        eat = try storeParsedNumber(addr, try parseS16(text))
 
     case .S32:
-        eat = try storeParsedNumber(patch, try parseS32(one))
+        eat = try storeParsedNumber(addr, try parseS32(text))
 
     case .S64:
-        eat = try storeParsedNumber(patch, try parseS64(one))
+        eat = try storeParsedNumber(addr, try parseS64(text))
 
     case .U8:
-        eat = try storeParsedNumber(patch, try parseU8(one))
+        eat = try storeParsedNumber(addr, try parseU8(text))
 
     case .U16:
-        eat = try storeParsedNumber(patch, try parseU16(one))
+        eat = try storeParsedNumber(addr, try parseU16(text))
 
     case .U32:
-        eat = try storeParsedNumber(patch, try parseU32(one))
+        eat = try storeParsedNumber(addr, try parseU32(text))
 
     case .U64:
-        eat = try storeParsedNumber(patch, try parseU64(one))
+        eat = try storeParsedNumber(addr, try parseU64(text))
 
     case .F32:
-        eat = try storeParsedNumber(patch, try parseF32(one))
+        eat = try storeParsedNumber(addr, try parseF32(text))
 
     case .F64:
-        eat = try storeParsedNumber(patch, try parseF64(one))
+        eat = try storeParsedNumber(addr, try parseF64(text))
 
-    case .Bool: {value: deref cast(*bool, patch), eat} = try parseBool(one)
-    case .Rune: {value: deref cast(*rune, patch), eat} = try parseRune(one)
+    case .Bool: {value: deref cast(*bool, addr), eat} = try parseBool(text)
+    case .Rune: {value: deref cast(*rune, addr), eat} = try parseRune(text)
 
     default:
         fail UnsupportedFormatError{Errors.mkString(Format.toString("unsupported type [[%]]", type.name))}
     }
 
-    return Tokenize.eatCount(one, cast(u64, eat))
+    return Tokenize.eatCount(text, cast(u64, eat))
 }

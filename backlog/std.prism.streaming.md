@@ -1113,20 +1113,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   memory.
 - Related: std.prism.streaming.010
 
-### std.prism.streaming.023 — Avoid counting GPU demand after a view returns to CPU culling
-
-- Evidence: `measureViewDemand` measures the current CPU draw list
-  and then adds cached GPU demand independently of whether that view
-  still uses GPU culling. Turning GPU culling off can count the same
-  coverage from a current CPU draw and a previous GPU sample. A draw
-  covering 30 percent of the view then contributes about 60 percent.
-- Next: hold the camera fixed while switching between culling modes
-  with GPU samples still in flight. Validate the GPU demand source
-  against the current view's draw ownership before merging it.
-- Done when: coverage and priorities agree with the CPU control on
-  the first fallback frame, and stable GPU views still use readbacks.
-- Related: std.prism.geometry.007, std.prism.streaming.017
-
 ### std.prism.streaming.024 — Keep mixed manual and automatic budgets within the device share
 
 - Evidence: `applyDeviceMemory` computes the usual one-third geometry
@@ -1187,22 +1173,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Related: std.prism.streaming.003, std.prism.streaming.015,
   std.prism.streaming.021
 
-### std.prism.streaming.029 — Initialize fallback texture mips before Vulkan publication
-
-- Evidence: a whole-image fallback can provide only base pixels.
-  Vulkan prepares an image with a full mip chain, but the
-  prepared-handle branch of `raiseResidency` writes only mip zero
-  and then publishes the descriptor. The synchronous
-  `createTexture` path generates the remaining levels.
-- Next: stream a cache-disabled image through asynchronous Vulkan
-  and compare minified reads against eager upload. Generate the
-  missing mip levels inside the transfer or choose a preparation
-  path that performs the same generation before publication.
-- Done when: every sampled mip is initialized before the texture
-  replaces its placeholder and both upload paths agree under
-  minification.
-- Related: std.prism.streaming.001, std.prism.streaming.003
-
 ### std.prism.streaming.030 — Keep urgent memory trim active across busy planner passes
 
 - Evidence: a denied visible base upload sets `streamTrim` so the
@@ -1219,20 +1189,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   reclamation, and the visible tail can use the space once its
   retirements complete.
 - Related: std.prism.streaming.003, std.prism.streaming.021
-
-### std.prism.streaming.031 — Validate the current admission settings on completed image plans
-
-- Evidence: `takeImagePlan` only compares the residency budget.
-  A plan built with background prefetch enabled can still
-  upload off-screen detail after switching to view-only demand.
-  A plan built with a larger upload budget can also admit
-  several transfers after that budget is lowered.
-- Next: switch to view-only service or lower the upload budget
-  while a plan is in flight. Validate the settings when taking
-  the plan or rerank under the new constraints.
-- Done when: admission follows the current demand policy and
-  upload budget, including the first-upload progress exception.
-- Related: std.prism.streaming.003
 
 ### std.prism.streaming.032 — Recover fine classic levels after an in-memory cook loses residency
 
@@ -1382,7 +1338,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: budget changes take effect at application, retained
   pages survive an abandoned trim and already queued transfers
   preserve correct ownership until they finish.
-- Related: std.prism.streaming.030, std.prism.streaming.031, std.prism.streaming.041
+- Related: std.prism.streaming.030, std.prism.streaming.041
 
 ### std.prism.streaming.047 — Read replaced source files through current file handles
 
@@ -1413,7 +1369,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the base-level-only binding can reach the same
   sampled level as the resident image while normal mipmapped
   bindings retain their footprint-based residency policy.
-- Related: std.prism.streaming.006, std.prism.streaming.031
+- Related: std.prism.streaming.006
 
 ### std.prism.streaming.050 — Admit urgent mesh deliveries before draining an older batch
 
@@ -1555,7 +1511,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   retaining the carry into the high word.
 - Done when: small placements retain their combined coverage and
   the GPU's read priorities agree with the CPU control.
-- Related: std.prism.streaming.017, std.prism.streaming.023
+- Related: std.prism.streaming.017
 
 ### std.prism.streaming.063 — Retry cache lookup when a raw fallback is reactivated
 
@@ -1584,21 +1540,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the two lookups share source verification, the CPU
   pack remains preferred and normal maps skip the redundant lookup.
 - Related: std.prism.streaming.060, std.prism.streaming.061
-
-### std.prism.streaming.065 — Recheck residency before committing an active HLOD transition
-
-- Evidence: `trySetDetail` normally checks the requested side's
-  readiness. During an active fade it commits immediately.
-  If a Vulkan allocation refusal drops a child texture to its
-  placeholder during the fade, the call can hide the still-ready
-  proxy and report success before that texture is drawable again.
-- Next: reject or defer completion while the requested side
-  is no longer ready. Force a child-only texture to lose its
-  tail during a fade and then restore its residency.
-- Done when: a completed transition follows the same readiness
-  contract as an immediate switch and resumes when the target
-  side becomes ready again.
-- Related: std.prism.streaming.030, std.prism.geometry.027
 
 ### std.prism.streaming.066 — Admit smaller image uploads when the first delivery is blocked
 
@@ -1648,22 +1589,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the first pass reserves a tail read for each
   eligible texture in the fixture, then uses the remaining
   admission slots for detail.
-- Related: std.prism.streaming.031, std.prism.streaming.050
-
-### std.prism.streaming.071 — Keep streaming placeholders neutral for each material slot
-
-- Evidence: placeholders are shared by all color or data slots
-  of an image. An image used for both a normal map and
-  metallic-roughness gets white data, which tilts the normal.
-  A shared base-color and emissive image gets white color,
-  which can make a material glow while the image is missing.
-- Next: render both slot pairings before the image arrives and
-  after it is deactivated. Assign each binding its own neutral
-  placeholder and continue sharing the resident image copies.
-- Done when: the normal is flat and emission is dark while the
-  image is absent, and both bindings switch to the resident
-  texture when the image returns.
-- Related: std.prism.streaming.018, std.prism.streaming.065
+- Related: std.prism.streaming.050
 
 ### std.prism.streaming.072 — Publish image raises that fit during an unrelated drop
 
@@ -1832,7 +1758,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: textures and cluster pages from the last view
   advance without another draw and service reaches idle after
   consuming its final feedback.
-- Related: std.prism.streaming.055, std.prism.geometry.034
+- Related: std.prism.streaming.055
 
 ### std.prism.streaming.087 — Reject stale GPU demand after a view discontinuity
 
@@ -1848,7 +1774,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   view's extent and demand generation in each readback.
 - Done when: obsolete feedback cannot raise demand after the
   discontinuity and valid feedback from the fixed view survives.
-- Related: std.prism.streaming.023, std.prism.streaming.086
+- Related: std.prism.streaming.086
 
 ### std.prism.streaming.088 — Finish retiring idle pack sources during deferred service
 
@@ -2118,7 +2044,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   cell without placing the child early.
 - Done when: the child reaches readiness and the transition
   starts while the proxy continues covering pending geometry.
-- Related: std.prism.streaming.050, std.prism.streaming.065
+- Related: std.prism.streaming.050
 
 ### std.prism.streaming.120 — Keep new mesh reads moving behind a destination that cannot fit
 
@@ -2242,21 +2168,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the committed bytes fall and the renderer can then settle.
 - Related: std.prism.streaming.028, std.prism.streaming.104
 
-### std.prism.streaming.135 — Keep a texture tail through recoverable native allocation failures
-
-- Evidence: the image preparation worker stores native creation
-  failures as text. Admission receives a generic error where it
-  handles only a streaming memory budget refusal. A transient
-  Vulkan allocation failure while raising detail can stop service
-  even though the old texture is still drawable.
-- Next: inject one recoverable native allocation failure when a
-  coarse resident texture requests detail. Preserve the failure
-  kind and route pressure through the existing retry or trim policy.
-  Include a device-loss control.
-- Done when: the tail stays bound, detail can arrive once
-  allocation recovers and device loss is still reported.
-- Related: std.prism.streaming.021, std.prism.streaming.066
-
 ### std.prism.streaming.139 — Reuse the single-image path during HLOD prefetch
 
 - Evidence: tracking required texture roles now allocates a
@@ -2371,7 +2282,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   recover the tail without treating that as a fine-mip request.
 - Done when: the temporary refusal cannot strand a paused
   texture on a placeholder and hard memory limits still hold.
-- Related: std.prism.streaming.037, std.prism.streaming.135
+- Related: std.prism.streaming.037
 
 ### std.prism.streaming.152 — Preserve a repaired texture pack when an old mip read fails
 

@@ -794,8 +794,14 @@ namespace
             return Result::Continue;
 
         bool result = false;
-        if (type.isString() || type.isSlice())
+        if (type.isString())
             result = true;
+        else if (type.isSlice())
+        {
+            // Lowering compares the elements in place, so their type has to be complete as well.
+            SWC_RESULT(typeCompareNeedsContentHelperRec(sema, result, type.payloadTypeRef(), visiting));
+            result = true;
+        }
         else if (type.isArray())
             SWC_RESULT(typeCompareNeedsContentHelperRec(sema, result, type.payloadArrayElemTypeRef(), visiting));
         else if (type.isStruct())
@@ -808,9 +814,9 @@ namespace
                 {
                     if (!field)
                         continue;
-                    SWC_RESULT(typeCompareNeedsContentHelperRec(sema, result, field->typeRef(), visiting));
-                    if (result)
-                        break;
+                    bool fieldNeedsHelper = false;
+                    SWC_RESULT(typeCompareNeedsContentHelperRec(sema, fieldNeedsHelper, field->typeRef(), visiting));
+                    result = result || fieldNeedsHelper;
                 }
             }
         }
@@ -818,9 +824,9 @@ namespace
         {
             for (const TypeRef memberTypeRef : type.payloadAggregate().types)
             {
-                SWC_RESULT(typeCompareNeedsContentHelperRec(sema, result, memberTypeRef, visiting));
-                if (result)
-                    break;
+                bool memberNeedsHelper = false;
+                SWC_RESULT(typeCompareNeedsContentHelperRec(sema, memberNeedsHelper, memberTypeRef, visiting));
+                result = result || memberNeedsHelper;
             }
         }
 

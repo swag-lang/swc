@@ -80,8 +80,8 @@ public struct ImportOptions
         // [[Prism.Scene.imageFiles]] and their entry of [[Prism.Scene.images]] left empty, so that
         // [[Prism.Renderer.upload]] streams them. This includes plain image buffer views in GLB
         // files opened by path. Data URIs and images needing a registered decoder are still
-        // decoded at import, as are MTL maps that need channel extraction
-        // or conversion from height to normals.
+        // decoded at import, as are MTL maps that need another form: a
+        // channel, packed roughness and metalness, or normals made from heights.
         deferImageFiles: bool
 
         // Whether the geometry of primitives stored in files is left there, so that
@@ -137,8 +137,8 @@ public interface ISceneImporter
 
     // Imports one complete file held in `bytes`.
     //
-    // Files the scene refers to are read from `baseDirectory`; when it is null, such a reference
-    // fails. The importer enforces `options` and validates every index it stores in the scene.
+    // Files the scene refers to are read from `baseDirectory`. When it is null, a file the format
+    // cannot do without fails, and an optional material or texture is left out. The importer enforces `options` and validates every index it stores in the scene.
     // It observes [[Swag.isCancelled]] between the parts of the file it reads, and fails with
     // [[Prism.ImportCancelledError]] once the work running it is asked to stop.
     mtd load(bytes: [..] const u8, baseDirectory: maybe string, options: ImportOptions)->Scene fail
@@ -345,7 +345,8 @@ public impl Scene
     // Imports a 3D scene file held in memory.
     //
     // `fileName` is only an extension hint and can be empty. Files the scene refers to are read
-    // from `baseDirectory`; when it is null, such a reference fails.
+    // from `baseDirectory`. When it is null, a required file fails, and an optional material or
+    // texture is left out.
     func decode(bytes: [..] const u8, fileName: string, baseDirectory: maybe string = null, options: ImportOptions = {})->Scene fail
     {
         let importer = try selectImporter(fileName, bytes)

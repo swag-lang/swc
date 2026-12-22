@@ -3613,6 +3613,64 @@ SWC_TEST_BEGIN(BranchSimplify_WideSwitchBecomesLookupTable)
 }
 SWC_TEST_END()
 
+// `case 'a' to 'z'` enters its arm on the value inside and falls to the next case otherwise: one
+// unsigned compare of the offset. Two bounds of another order or another register stay.
+SWC_TEST_BEGIN(BranchSimplify_RangeThatEntersAnArmIsOneCompare)
+{
+    enum class Kind : uint8_t
+    {
+        LowFirst,
+        HighFirst,
+        Signed,
+        Empty,
+        OtherRegister,
+    };
+    for (const Kind kind : {Kind::LowFirst, Kind::HighFirst, Kind::Signed, Kind::Empty, Kind::OtherRegister})
+    {
+        const MicroReg base  = MicroReg::virtualIntReg(9);
+        const MicroReg key   = MicroReg::virtualIntReg(10);
+        const MicroReg other = MicroReg::virtualIntReg(11);
+        MicroBuilder   builder(ctx);
+        const auto     arm  = builder.createLabel();
+        const auto     next = builder.createLabel();
+
+        builder.emitLoadRegMem(key, base, 0, MicroOpBits::B32);
+        builder.emitLoadRegMem(other, base, 4, MicroOpBits::B32);
+        const bool highFirst = kind == Kind::HighFirst;
+        builder.emitCmpRegImm(key, ApInt(highFirst || kind == Kind::Empty ? 'z' : 'a', 64), MicroOpBits::B32);
+        builder.emitJumpToLabel(kind == Kind::Signed ? MicroCond::Less : highFirst ? MicroCond::Above
+                                                                                   : MicroCond::Below,
+                                MicroOpBits::B32, next);
+        builder.emitCmpRegImm(kind == Kind::OtherRegister ? other : key, ApInt(highFirst || kind == Kind::Empty ? 'a' : 'z', 64), MicroOpBits::B32);
+        builder.emitJumpToLabel(kind == Kind::Signed ? MicroCond::LessOrEqual : highFirst ? MicroCond::AboveOrEqual
+                                                                                          : MicroCond::BelowOrEqual,
+                                MicroOpBits::B32, arm);
+        builder.placeLabel(next);
+        builder.emitLoadMemReg(base, 8, other, MicroOpBits::B32);
+        builder.placeLabel(arm);
+        builder.emitLoadMemReg(base, 12, key, MicroOpBits::B32);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+        const uint32_t jumps = countConditionalJumps(builder);
+        uint32_t       subs  = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            if (inst.op == MicroInstrOpcode::OpBinaryRegImm && inst.ops(builder.operands())[2].microOp == MicroOp::Subtract)
+                ++subs;
+        }
+        const bool     folds = kind == Kind::LowFirst || kind == Kind::HighFirst || kind == Kind::Signed;
+        if (folds && (jumps != 1 || subs != 1))
+            return Result::Error;
+        if (!folds && subs != 0)
+            return Result::Error;
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // `case 3, 4, 5` lowered as a range joins the table.
 SWC_TEST_BEGIN(BranchSimplify_SwitchWithCaseRangeBecomesPackedTable)
 {

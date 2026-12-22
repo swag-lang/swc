@@ -393,7 +393,7 @@ impl Vector4
     // The result is NaN when either vector is zero.
     mtd const angleTo(other: Vector4)->f32
     {
-        // A NaN is outside the domain that acos checks.
+        // The cosine is NaN for a zero vector, which acos rejects in a build with safety checks.
         if .isZero() or other.isZero()
         {
             return Swag.F32.NaN

@@ -5526,7 +5526,7 @@ impl ExplorerGrid
         case "archive", "binary", "hex", "subtitle":       return .Whole
 
         case "pdf", "docx", "odt", "rtf", "html", "markdown", "notebook", "epub", "comic",
-             "xlsx", "ods", "table", "pptx", "odp", "odg", "sound", "font", "midi":
+             "xlsx", "ods", "table", "pptx", "odp", "odg", "sound", "font", "midi", "shortcut":
             return .Whole
 
         default: return .Fill

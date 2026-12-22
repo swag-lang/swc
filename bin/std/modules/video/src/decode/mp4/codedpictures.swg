@@ -9,6 +9,7 @@ internal struct CodedPictures
     avc:                H264.AvcStream
     hevc:               Hevc.HevcStream
     mpeg2:              Mpeg2.Mpeg2Stream
+    mpeg4:              Mpeg4.Mpeg4Stream
     vp9:                Vp9.Stream
     prores:             ProRes.Stream
     kind:               u32 = PictureAvc

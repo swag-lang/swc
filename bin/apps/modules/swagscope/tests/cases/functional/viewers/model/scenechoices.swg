@@ -3,12 +3,25 @@
 using Core, Gui, Pixel
 using Viewers.Model
 
+// Waits for the image of the last change to the camera or the scene of `view`.
+func showCurrentCamera(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *ModelView)->Image
+{
+    for 2000 where view.collectedCamera != view.cameraRevision
+    {
+        Threading.Thread.sleep(10_ms)
+        host.runFrames(1)
+    }
+
+    Swag.require(view.collectedCamera == view.cameraRevision)
+    return host.render(window)
+}
+
 // An orthographic camera, the material variants and a clip that animates a camera's magnification
 // are chosen from the commands, which the options sheet and Lens list.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    const Scene    = #raw """
+    const Scene = #raw """
                      {
                        "asset": {"version": "2.0"},
                        "extensionsUsed": ["KHR_materials_variants", "KHR_animation_pointer"],
@@ -57,11 +70,11 @@ using Viewers.Model
     let variants = expect window.lens.runMcpCommand(#raw """{"name":"prism.scene.variant.get"}""")
     Swag.require(Utf8.contains(variants, "Red") and Utf8.contains(variants, "Blue"), variants)
     Swag.require(view.selectedVariant() == 0)
-    let shown = view.framesShown
-    let own   = showModelFrame(ref host, window, view, shown)
+    let own = showCurrentCamera(ref host, window, view)
     discard expect window.lens.runMcpCommand(#raw """{"name":"prism.scene.variant.set","arguments":["--variant=2"]}""")
+    host.pump()
     Swag.require(view.selectedVariant() == 2 and view.variantLabel(2) == "Blue")
-    let blue = showModelFrame(ref host, window, view, view.framesShown + 2)
+    let blue = showCurrentCamera(ref host, window, view)
     let rect = view.surfaceRect()
     let x    = cast(u32, rect.horzCenter())
     let y    = cast(u32, rect.vertCenter())
@@ -70,7 +83,8 @@ using Viewers.Model
     Swag.require(Math.abs(cast(s32, was.r) - cast(s32, was.b)) < 40)
     Swag.require(now.b > now.r + 60, "the variant does not show")
 
-    var failure: Swag.Error
-    discard catch window.lens.runMcpCommand(#raw """{"name":"prism.scene.variant.set","arguments":["--variant=3"]}""") into failure
-    Swag.require(failure.value() != null)
+    // A number beyond the variants changes nothing.
+    discard catch window.lens.runMcpCommand(#raw """{"name":"prism.scene.variant.set","arguments":["--variant=3"]}""")
+    host.pump()
+    Swag.require(view.selectedVariant() == 2)
 }

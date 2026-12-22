@@ -225,16 +225,17 @@ impl IActionUI for ModelCommands
             return true
         }
 
+        // A command refused here is handled all the same: the window would send it back to this view.
         switch cxt.id
         {
-        case .MoveCamera, .SetCamera, .SelectCamera, .SelectVariant, .ReplayAnimation: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
-        case .FrameTimings:                                                            catch view.showFrameTimings() { return false }
+        case .MoveCamera, .SetCamera, .SelectCamera, .SelectVariant, .ReplayAnimation: catch view.runViewCommand(cxt.id, cxt.arguments) { return true }
+        case .FrameTimings:                                                            catch view.showFrameTimings() { return true }
         case .ToggleProfile:                                                           view.toggleProfile(cxt.arguments)
-        case .OpenProfileReport, .OpenProfileTimeline, .RevealProfileTimeline:         catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
-        case .Animation:                                                               catch view.setAnimationCommand(cxt.arguments) { return false }
-        case .Diagnostic:                                                              catch view.setDiagnosticCommand(cxt.arguments) { return false }
-        case .Reset, .LoadSky, .ResetSky, .ForgetSkies:                                catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
-        case .RenderMode:                                                              catch view.setRenderModeCommand(cxt.arguments) { return false }
+        case .OpenProfileReport, .OpenProfileTimeline, .RevealProfileTimeline:         catch view.runViewCommand(cxt.id, cxt.arguments) { return true }
+        case .Animation:                                                               catch view.setAnimationCommand(cxt.arguments) { return true }
+        case .Diagnostic:                                                              catch view.setDiagnosticCommand(cxt.arguments) { return true }
+        case .Reset, .LoadSky, .ResetSky, .ForgetSkies:                                catch view.runViewCommand(cxt.id, cxt.arguments) { return true }
+        case .RenderMode:                                                              catch view.setRenderModeCommand(cxt.arguments) { return true }
         case .Options:                                                                 view.showOptions()
         case .RenderModes:                                                             view.showRenderModeMenu()
         case .Recenter:                                                                view.resetCamera()

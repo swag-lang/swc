@@ -747,6 +747,9 @@ impl IImageSetDecoder for Decoder
 
             let probe = try .decodePage(file, probeOptions, offset)
             result.frames.add({kind: ImageFrameKind.Page, width: probe.width, height: probe.height, pixelFormat: probe.pixelFormat})
+            var directory: Directory
+            try directory.init(file, offset)
+            result.frames[result.frames.count - 1].name = try directory.readText(file, TAG_PAGE_NAME)
             .directories.add(offset)
             try .addCapabilities(file, offset, options)
             offset = try file.nextDirectory(offset)

@@ -2,7 +2,7 @@
 //! Supported: Little-endian grayscale and RGB with optional alpha, as 8- or 16-bit integers and 16- or 32-bit floating point.
 //! Supported compression: None, PackBits, LZW and Deflate, in one strip.
 //! Supported metadata: ICC profiles.
-//! Not supported: Big-endian, planar, tiled, multi-page, BigTIFF, and JPEG output.
+//! Not supported: Big-endian, planar, tiled, BigTIFF, and JPEG output. `PageWriter` writes several pages.
 //! Role: This file owns IFD and strip emission, sample packing, and top-level encoding.
 //
 #global namespace Tiff
@@ -11,6 +11,11 @@ using Core, Core.Errors
 
 // Encodes little-endian TIFF images.
 internal struct Encoder {}
+
+const HeaderBytes = 8_u64
+
+// Directory entries and sample arrays of a page without its name and profile.
+private const MaxDirectoryBytes = 256_u64
 
 // Selects the strip compression used by the TIFF encoder.
 public enum Compression
@@ -179,39 +184,105 @@ private func encodePackBitsRows(output: *Array!{u8}, image: Image, rowBytes: u64
     }
 }
 
-internal impl IImageEncoder for Encoder
+// One compressed page, ready to be placed at any even offset of a file.
+struct EncodedPage
 {
-    mtd impl format()->ImageFormat => {"TIFF - Tagged Image File Format", ".tif;.tiff"}
+    data:           Array!{u8}     // Compressed strip, or empty when the pixels are stored as they are.
+    storedBytes:    u64
+    rowBytes:       u64
+    compressionTag: u32
+    predictor:      u32
+    name:           string = ""     // Borrows the caller's text.
+    paged:          bool
+    number:         u32     // Position in a file of several pages.
+}
 
-    // Encode a little-endian, single-strip TIFF.
-    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
+// Checks the image and compresses its strip.
+func compressPage(image: Image, options: EncodeOptions)->EncodedPage fail
+{
+    if image.width <= 0 or
+       image.height <= 0 or
+       not image.isValid() or
+       image.pixels.count != image.byteCount
     {
-        var userOptions: EncodeOptions
-        if options.buffer != null
-        {
-            if Swag.kindOf(options) != EncodeOptions
-            {
-                fail BadParameterError{"TIFF encoder options must be Tiff.EncodeOptions"}
-            }
+        fail InvalidFormatError{"invalid image"}
+    }
 
-            userOptions = deref cast(*const EncodeOptions, unwrap options.buffer)
+    if not image.pixelFormat.isPacked()
+    {
+        fail UnsupportedFormatError{"unsupported pixel format"}
+    }
+
+    let samples    = cast(u32, image.pixelFormat.channels())
+    let bits       = cast(u32, image.pixelFormat.bitDepth())
+    let floating   = image.pixelFormat.isFloat()
+    let height     = cast(u64, image.height)
+    let rowBytes   = cast(u64, image.width) * samples * bits / 8
+    let rawDataLen = rowBytes * height
+    if rawDataLen > Swag.U32.Max
+    {
+        fail UnsupportedFormatError{"image is too big"}
+    }
+
+    var result = EncodedPage{}
+    result.rowBytes       = rowBytes
+    result.storedBytes    = rawDataLen
+    result.compressionTag = COMPRESSION_NONE
+    result.predictor      = 1
+    if options.compression == .Lzw or options.compression == .Deflate
+    {
+        var rawData: Array!{u8}
+        rawData.reserve(rawDataLen)
+        let raw = rawData.storage()
+        encodeFileRows(image, raw, rowBytes)
+        result.predictor = floating ? 3 : 2
+        if floating
+        {
+            applyFloatPredictor(raw, rowBytes, height, samples, cast(u64, bits) / 8)
+        }
+        else if bits == 16
+        {
+            applyWordPredictor(raw, rowBytes, height, samples)
+        }
+        else
+        {
+            applyHorizontalPredictor(raw, rowBytes, height, samples)
         }
 
-        if image.width <= 0 or
-           image.height <= 0 or
-           not image.isValid() or
-           image.pixels.count != image.byteCount
+        if options.compression == .Lzw
         {
-            fail InvalidFormatError{"invalid image"}
+            packLzw(ref result.data, raw, rawDataLen)
+            result.compressionTag = COMPRESSION_LZW
+        }
+        else
+        {
+            var zlib: Compress.ZLib
+            var parts = #move try zlib.compressParallelChunks(Swag.makeSlice(raw, rawDataLen))
+            result.data = #move parts.moveToArray()
+            result.compressionTag = COMPRESSION_ADOBE_DEFLATE
         }
 
-        if not image.pixelFormat.isPacked()
-        {
-            fail UnsupportedFormatError{"unsupported pixel format"}
-        }
+        result.storedBytes = result.data.count
+    }
+    else if options.compression == .PackBits
+    {
+        encodePackBitsRows(ref result.data, image, rowBytes)
+        result.storedBytes    = result.data.count
+        result.compressionTag = COMPRESSION_PACKBITS
+    }
 
-        let width     = image.width
-        let height    = image.height
+    return result
+}
+
+impl EncodedPage
+{
+    // Offset of the directory in a page that starts at `start`.
+    mtd const directoryOffset(start: u64)->u64 => start + .storedBytes + (.storedBytes & 1)
+
+    // Appends the strip, the directory and its values, and returns the offset of the field that
+    // locates the next directory. `start` is the even file offset of the first appended byte.
+    mtd const write(result: *ConcatBuffer, image: Image, start: u64)->u64 fail
+    {
         let hasAlpha  = image.pixelFormat.hasAlpha()
         let samples   = cast(u32, image.pixelFormat.channels())
         let grayscale = samples <= 2
@@ -219,120 +290,81 @@ internal impl IImageEncoder for Encoder
         let floating  = image.pixelFormat.isFloat()
         let icc       = findIccProfile(image)
 
-        let rowBytes   = cast(u64, width) * samples * bits / 8
-        let rawDataLen = rowBytes * cast(u64, height)
-        if rawDataLen > Swag.U32.Max
-        {
-            fail UnsupportedFormatError{"image is too big"}
-        }
-
-        var packedData: Array!{u8}
-        var storedLen      = rawDataLen
-        var compressionTag = COMPRESSION_NONE
-        var predictor      = 1_u32
-        if userOptions.compression == .Lzw or userOptions.compression == .Deflate
-        {
-            var rawData: Array!{u8}
-            rawData.reserve(rawDataLen)
-            let raw = rawData.storage()
-            encodeFileRows(image, raw, rowBytes)
-            predictor = floating ? 3 : 2
-            if floating
-            {
-                applyFloatPredictor(raw, rowBytes, cast(u64, height), samples, cast(u64, bits) / 8)
-            }
-            else if bits == 16
-            {
-                applyWordPredictor(raw, rowBytes, cast(u64, height), samples)
-            }
-            else
-            {
-                applyHorizontalPredictor(raw, rowBytes, cast(u64, height), samples)
-            }
-
-            if userOptions.compression == .Lzw
-            {
-                packLzw(ref packedData, raw, rawDataLen)
-                compressionTag = COMPRESSION_LZW
-            }
-            else
-            {
-                var zlib: Compress.ZLib
-                var parts = #move try zlib.compressParallelChunks(Swag.makeSlice(raw, rawDataLen))
-                packedData     = #move parts.moveToArray()
-                compressionTag = COMPRESSION_ADOBE_DEFLATE
-            }
-
-            storedLen = packedData.count
-        }
-        else if userOptions.compression == .PackBits
-        {
-            encodePackBitsRows(ref packedData, image, rowBytes)
-            storedLen      = packedData.count
-            compressionTag = COMPRESSION_PACKBITS
-        }
-
-        // Layout: header(8) | pixel data | IFD | BitsPerSample array | SampleFormat array | ICC profile.
-        // One or two SHORT values fit in the entry itself.
-        let dataPad    = storedLen & 1
-        let ifdOffset  = 8 + storedLen + dataPad
+        // Layout: pixel data | IFD | BitsPerSample array | SampleFormat array | page name | ICC profile.
+        // One or two SHORT values fit in the entry itself, like names of up to three bytes.
+        let ifdOffset  = .directoryOffset(start)
         let iccBytes   = icc ? icc.value.count : 0_u64
         let arrayBytes = samples > 2 ? cast(u64, samples) * 2 : 0_u64
+        let nameBytes  = .name.count ? .name.count + 1 : 0_u64
         var numEntries = 9_u32
-        for present in [hasAlpha, predictor != 1, floating, iccBytes != 0]
+        for present in [hasAlpha, .predictor != 1, floating, iccBytes != 0, .paged, .paged, nameBytes != 0]
         {
             numEntries += cast(u32, present)
         }
 
-        let ifdLen    = 2_u64 + cast(u64, numEntries) * 12 + 4
-        let bpsOffset = ifdOffset + ifdLen
-        let formatsAt = bpsOffset + arrayBytes
-        let iccOffset = formatsAt + (floating ? arrayBytes : 0)
-        let fileSize  = iccOffset + iccBytes
-        if fileSize > Swag.U32.Max
+        let ifdLen     = 2_u64 + cast(u64, numEntries) * 12 + 4
+        let bpsOffset  = ifdOffset + ifdLen
+        let formatsAt  = bpsOffset + arrayBytes
+        let nameOffset = formatsAt + (floating ? arrayBytes : 0)
+        let nameStored = nameBytes > 4 ? nameBytes + (nameBytes & 1) : 0_u64
+        let iccOffset  = nameOffset + nameStored
+        let end        = iccOffset + iccBytes
+        if end > Swag.U32.Max
         {
             fail UnsupportedFormatError{"image is too big"}
         }
 
-        // A single output bucket can be moved to the byte-array API without a copy.
-        if compressionTag == COMPRESSION_NONE and fileSize > result.granularity and not result.count()
+        if .compressionTag == COMPRESSION_NONE
         {
-            result.grow(fileSize)
-        }
-
-        // Header
-        result.addNative(0x4949_u16)     // "II" little-endian
-        result.addNative(42_u16)         // magic
-        result.addNative(cast(u32, ifdOffset))     // offset to first IFD
-
-        if compressionTag == COMPRESSION_NONE
-        {
-            encodeFileRows(image, result.reserveInPlace(storedLen), rowBytes)
+            encodeFileRows(image, result.reserveInPlace(.storedBytes), .rowBytes)
         }
         else
         {
-            result.addBytes(packedData.toSlice())
+            result.addBytes(.data.toSlice())
         }
 
-        if dataPad
+        if .storedBytes & 1
         {
             result.addNative(0_u8)
         }
 
         // IFD (entries must be in ascending tag order)
         result.addNative(cast(u16, numEntries))
-        addEntry(result, TAG_IMAGE_WIDTH, TYPE_LONG, 1, cast(u32, width))
-        addEntry(result, TAG_IMAGE_LENGTH, TYPE_LONG, 1, cast(u32, height))
-        addEntry(result, TAG_BITS_PER_SAMPLE, TYPE_SHORT, samples, samples > 2 ? cast(u32, bpsOffset) : bits * (samples == 2 ? 0x10001 : 1))
-        addEntry(result, TAG_COMPRESSION, TYPE_SHORT, 1, compressionTag)
-        addEntry(result, TAG_PHOTOMETRIC, TYPE_SHORT, 1, grayscale ? PHOTO_BLACK_IS_ZERO : PHOTO_RGB)
-        addEntry(result, TAG_STRIP_OFFSETS, TYPE_LONG, 1, 8)
-        addEntry(result, TAG_SAMPLES_PER_PIXEL, TYPE_SHORT, 1, samples)
-        addEntry(result, TAG_ROWS_PER_STRIP, TYPE_LONG, 1, cast(u32, height))
-        addEntry(result, TAG_STRIP_BYTE_COUNTS, TYPE_LONG, 1, cast(u32, storedLen))
-        if predictor != 1
+        if .paged
         {
-            addEntry(result, TAG_PREDICTOR, TYPE_SHORT, 1, predictor)
+            const OnePageOfSeveral = 2_u32
+            addEntry(result, TAG_NEW_SUBFILE_TYPE, TYPE_LONG, 1, OnePageOfSeveral)
+        }
+
+        addEntry(result, TAG_IMAGE_WIDTH, TYPE_LONG, 1, cast(u32, image.width))
+        addEntry(result, TAG_IMAGE_LENGTH, TYPE_LONG, 1, cast(u32, image.height))
+        addEntry(result, TAG_BITS_PER_SAMPLE, TYPE_SHORT, samples, samples > 2 ? cast(u32, bpsOffset) : bits * (samples == 2 ? 0x10001 : 1))
+        addEntry(result, TAG_COMPRESSION, TYPE_SHORT, 1, .compressionTag)
+        addEntry(result, TAG_PHOTOMETRIC, TYPE_SHORT, 1, grayscale ? PHOTO_BLACK_IS_ZERO : PHOTO_RGB)
+        addEntry(result, TAG_STRIP_OFFSETS, TYPE_LONG, 1, cast(u32, start))
+        addEntry(result, TAG_SAMPLES_PER_PIXEL, TYPE_SHORT, 1, samples)
+        addEntry(result, TAG_ROWS_PER_STRIP, TYPE_LONG, 1, cast(u32, image.height))
+        addEntry(result, TAG_STRIP_BYTE_COUNTS, TYPE_LONG, 1, cast(u32, .storedBytes))
+        if nameBytes
+        {
+            var inside: u32
+            for index in .name.count where nameBytes <= 4
+            {
+                inside |= cast(u32, .name[index]) << cast(u32, index * 8)
+            }
+
+            addEntry(result, TAG_PAGE_NAME, TYPE_ASCII, cast(u32, nameBytes), nameStored ? cast(u32, nameOffset) : inside)
+        }
+
+        if .paged
+        {
+            // The total of zero means unknown, because pages are written one at a time.
+            addEntry(result, TAG_PAGE_NUMBER, TYPE_SHORT, 2, Math.min(.number, 65535))
+        }
+
+        if .predictor != 1
+        {
+            addEntry(result, TAG_PREDICTOR, TYPE_SHORT, 1, .predictor)
         }
 
         if hasAlpha
@@ -367,9 +399,62 @@ internal impl IImageEncoder for Encoder
             }
         }
 
+        if nameStored
+        {
+            result.addBytes(.name)
+            for nameStored - .name.count
+            {
+                result.addNative(0_u8)
+            }
+        }
+
         if icc and iccBytes
         {
             result.addBytes(icc.value.toSlice())
         }
+
+        return ifdOffset + ifdLen - 4
+    }
+}
+
+func writeHeader(result: *ConcatBuffer, firstDirectory: u64)
+{
+    result.addNative(0x4949_u16)     // "II" little-endian
+    result.addNative(42_u16)         // magic
+    result.addNative(cast(u32, firstDirectory))
+}
+
+internal impl IImageEncoder for Encoder
+{
+    mtd impl format()->ImageFormat => {"TIFF - Tagged Image File Format", ".tif;.tiff"}
+
+    // Encode a little-endian, single-strip TIFF.
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
+    {
+        var userOptions: EncodeOptions
+        if options.buffer != null
+        {
+            if Swag.kindOf(options) != EncodeOptions
+            {
+                fail BadParameterError{"TIFF encoder options must be Tiff.EncodeOptions"}
+            }
+
+            userOptions = deref cast(*const EncodeOptions, unwrap options.buffer)
+        }
+
+        let page = try compressPage(image, userOptions)
+
+        // A single output bucket can be moved to the byte-array API without a copy.
+        let icc      = findIccProfile(image)
+        let expected = page.directoryOffset(HeaderBytes) + MaxDirectoryBytes + (icc ? icc.value.count : 0_u64)
+        if page.compressionTag == COMPRESSION_NONE and
+           expected > result.granularity and
+           not result.count()
+        {
+            result.grow(expected)
+        }
+
+        writeHeader(result, page.directoryOffset(HeaderBytes))
+        discard try page.write(result, image, HeaderBytes)
     }
 }

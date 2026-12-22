@@ -364,6 +364,10 @@ PNG frames. Supply one canvas image and a positive duration in milliseconds per 
 [[Pixel.Mng.AnimationWriter.end]] after the final frame. To write a still MNG image,
 save with the `.mng` extension and optional [[Pixel.Png.EncodeOptions]].
 
+Use [[Pixel.Tiff.PageWriter]] to write several images to one TIFF file. Pages can differ in size,
+format and compression, and each can carry the name that [[Pixel.ImageReader]] lists. Call
+[[Pixel.Tiff.PageWriter.end]] to close the file.
+
 Use [[Pixel.Webp.AnimationWriter]] to stream full-canvas VP8L or VP8 frames
 to an animated WebP file. Supply one canvas image and a duration in milliseconds
 per frame. [[Pixel.Webp.AnimationOptions]] selects the loop count and compression.

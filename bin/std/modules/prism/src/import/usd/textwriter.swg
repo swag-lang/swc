@@ -5,12 +5,15 @@ using Core, Core.Errors
 // Nesting of prims and dictionaries the writer follows, beyond what a reader accepts.
 private const MaxWrittenDepth = 1024_u32
 
+private const OutputBucketBytes = 64 * 1024_u64
+
 private struct TextWriter
 {
     output:       ConcatBuffer
     layer:        *const Layer
     minorVersion: u8     // Version 1.x of the format the constructs written so far need.
     primCount:    u64
+    numbers:      NumberText     // Storage of the numbers being written.
 }
 
 // Writes `layer` as a USDA document that reads back as the same layer.
@@ -19,6 +22,7 @@ private struct TextWriter
 func writeText(layer: Layer)->String fail
 {
     var writer = TextWriter{layer: ref layer}
+    writer.output.setBucketSize(OutputBucketBytes)
     writer.put("#usda 1.0\n")
     try writer.writeLayer()
 
@@ -34,6 +38,91 @@ private func isTextType(type: ValueType)->bool
     {
     case .String, .Token, .AssetPath, .PathExpression, .StringVector, .TokenVector: return true
     default: return false
+    }
+}
+
+// Writes the packed elements from `first` until `end` of an array, with their parentheses, and a
+// comma before each one but the first of the array.
+#[Swag.Safety(.BoundCheck | .Overflow, false)]
+private func putNumbers(output: *NumberText, value: Value, layout: ElementLayout, first, end: u64)
+{
+    // Writes one scalar.
+    #[Swag.Inline]
+    func putNumber(output: *NumberText, bytes: [*] const u8, kind: ComponentKind)
+    {
+        #[Swag.Inline]
+        func load!{T}(from: [*] const u8)->T => cast([*] const T, from)[0]
+
+        #[Swag.Inline]
+        func putSigned(output: *NumberText, value: s64)
+        {
+            let bits = cast #bit(u64, value)
+            output.putInteger(value < 0 ? ~bits + #wrap 1 : bits, value < 0)
+        }
+
+        switch kind
+        {
+        case .None:         break
+        case .Bool, .UChar: output.putInteger(bytes[0], false)
+        case .UInt:         output.putInteger(load!{u32}(bytes), false)
+        case .UInt64:       output.putInteger(load!{u64}(bytes), false)
+        case .Int:          putSigned(output, load!{s32}(bytes))
+        case .Int64:        putSigned(output, load!{s64}(bytes))
+        case .Half:         output.putSingle(halfToFloat(load!{u16}(bytes)))
+        case .Float:        output.putSingle(load!{f32}(bytes))
+        case .Double:       output.putDouble(load!{f64}(bytes))
+        }
+    }
+
+    // Text writes the real part of a quaternion first; the packed form ends with it.
+    let type         = value.type
+    let isQuaternion = type == .Quath or type == .Quatf or type == .Quatd
+    let rows         = type == .Matrix2d ? 2_u32 : type == .Matrix3d ? 3_u32 : type == .Matrix4d ? 4_u32 : 1_u32
+    let columns      = layout.count / rows
+    let size         = componentSize(layout.kind)
+    let stride       = cast(u64, layout.count * size)
+    for index in first until end
+    {
+        // The separators take less than one more number for each row and one for the element.
+        output.reserve((layout.count + rows + 1) * (MaxNumberText + 2))
+        if index
+        {
+            output.putText(", ")
+        }
+
+        let bytes = value.bytes.storage() + index * stride
+        if layout.count == 1
+        {
+            putNumber(output, bytes, layout.kind)
+            continue
+        }
+
+        if rows > 1
+        {
+            output.putText("( ")
+        }
+
+        for row in rows
+        {
+            output.putText(row ? ", (" : "(")
+            for column in columns
+            {
+                if column
+                {
+                    output.putText(", ")
+                }
+
+                let source = isQuaternion ? (column + 3) % 4 : row * columns + column
+                putNumber(output, bytes + source * size, layout.kind)
+            }
+
+            output.put(')')
+        }
+
+        if rows > 1
+        {
+            output.putText(" )")
+        }
     }
 }
 
@@ -154,77 +243,52 @@ private impl TextWriter
         .putAll("<", path, ">")
     }
 
-    // Writes scalar `index` of packed numbers.
-    #[Swag.Inline]
-    mtd putNumber(bytes: [*] const u8, kind: ComponentKind)
+    // Writes a number with the fewest digits.
+    mtd putDouble(value: f64)
     {
-        func load!{T}(from: [*] const u8)->T
-        {
-            var result: T
-            Memory.copy(cast([*] u8, ref result), from, #sizeof(T))
-            return result
-        }
-
-        func putSigned(output: *ConcatBuffer, value: s64)
-        {
-            let bits = cast #bit(u64, value)
-            appendInteger(output, value < 0 ? ~bits + 1 : bits, value < 0)
-        }
-
-        let output = ref .output
-        switch kind
-        {
-        case .None:         break
-        case .Bool, .UChar: appendInteger(output, bytes[0], false)
-        case .UInt:         appendInteger(output, load!{u32}(bytes), false)
-        case .UInt64:       appendInteger(output, load!{u64}(bytes), false)
-        case .Int:          putSigned(output, load!{s32}(bytes))
-        case .Int64:        putSigned(output, load!{s64}(bytes))
-        case .Half:         appendSingle(output, halfToFloat(load!{u16}(bytes)))
-        case .Float:        appendSingle(output, load!{f32}(bytes))
-        case .Double:       appendDouble(output, load!{f64}(bytes))
-        }
+        .numbers.bytes.count = 0
+        .numbers.reserve(MaxNumberText)
+        .numbers.putDouble(value)
+        .put(cast(string, .numbers.bytes.toSlice()))
     }
 
-    // Writes one element of a numeric type, with its parentheses.
-    mtd putElement(type: ValueType, layout: ElementLayout, bytes: [*] const u8)
+    // Writes `count` packed elements of a numeric type, separated by commas. Long arrays are cut in
+    // runs of elements written in parallel, then put together in order.
+    mtd putElements(value: Value, layout: ElementLayout, count: u64) fail
     {
-        let size = componentSize(layout.kind)
-        if layout.count == 1
+        const RunElements = 4096_u64
+        const BatchRuns   = 64_u64
+
+        let runs = (count + RunElements - 1) / RunElements
+        if runs <= 1
         {
-            .putNumber(bytes, layout.kind)
+            .numbers.bytes.count = 0
+            putNumbers(ref .numbers, value, layout, 0, count)
+            .put(cast(string, .numbers.bytes.toSlice()))
             return
         }
 
-        // Text writes the real part of a quaternion first; the packed form ends with it.
-        let isQuaternion = type == .Quath or type == .Quatf or type == .Quatd
-        let rows         = type == .Matrix2d ? 2_u32 : type == .Matrix3d ? 3_u32 : type == .Matrix4d ? 4_u32 : 1_u32
-        let columns      = layout.count / rows
-        if rows > 1
+        // A batch bounds how much text waits to be put together.
+        var texts: Array!{NumberText}
+        texts.resize(Math.min(runs, BatchRuns))
+        for batch in (runs + BatchRuns - 1) / BatchRuns
         {
-            .put("( ")
-        }
-
-        for row in rows
-        {
-            .put(row ? ", (" : "(")
-            for column in columns
+            let first     = batch * BatchRuns
+            let batchRuns = Math.min(runs - first, BatchRuns)
+            parallel for |ref texts, ref value, layout, first, count| index in batchRuns
             {
-                if column
-                {
-                    .put(", ")
-                }
-
-                let source = isQuaternion ? (column + 3) % 4 : row * columns + column
-                .putNumber(bytes + source * size, layout.kind)
+                let text  = ref texts[index]
+                let start = (first + index) * RunElements
+                text.bytes.count = 0
+                putNumbers(text, value, layout, start, Math.min(start + RunElements, count))
             }
 
-            .put(")")
-        }
+            for index in batchRuns
+            {
+                .put(cast(string, texts[index].bytes.toSlice()))
+            }
 
-        if rows > 1
-        {
-            .put(" )")
+            try checkImportCancellation("USD")
         }
     }
 
@@ -285,19 +349,19 @@ private impl TextWriter
             .put("[")
         }
 
-        let stride = layout.count * componentSize(layout.kind)
-        for index in count
+        if layout.count
+        {
+            try .putElements(value, layout, count)
+        }
+
+        for index in layout.count ? 0 : count
         {
             if index
             {
                 .put(", ")
             }
 
-            if layout.count
-            {
-                .putElement(value.type, layout, ref value.bytes[index * stride])
-            }
-            else if declared.type == .AssetPath
+            if declared.type == .AssetPath
             {
                 try .putAsset(value.strings[index])
             }
@@ -584,14 +648,14 @@ private impl TextWriter
         if offset.offset != 0
         {
             .putAll(separator, "offset = ")
-            appendDouble(ref .output, offset.offset)
+            .putDouble(offset.offset)
             separator = "; "
         }
 
         if offset.scale != 1
         {
             .putAll(separator, "scale = ")
-            appendDouble(ref .output, offset.scale)
+            .putDouble(offset.scale)
             separator = "; "
         }
 
@@ -1001,7 +1065,7 @@ private impl TextWriter
                 }
 
                 .indent(depth + 1)
-                appendDouble(ref .output, time)
+                .putDouble(time)
                 .put(": ")
                 try .putAttributeValue(property, property.samples.values[index], typeName, depth)
                 .put(",\n")

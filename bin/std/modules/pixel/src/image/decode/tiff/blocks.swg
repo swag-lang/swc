@@ -116,6 +116,7 @@ struct BlockReader
     offsets:      Values
     counts:       Values
     embedded:     [..] const u8  = []     // Complete stream of a page stored outside its strips.
+    rebuilt:      Array!{u8}     // Storage of an old-style JPEG stream assembled from its parts.
     jpegTables:   [..] const u8  = []
     palette:      [..] const u32 = []
     samples:      SampleLayout

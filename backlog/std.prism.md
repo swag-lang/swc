@@ -1280,16 +1280,6 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Done when: the measured callers share the set and none is slower, or the measurements reject it.
 - Related: std.prism.025
 
-### std.prism.197 — Compute the tangents of independent primitives together
-
-- Evidence: `Scene.generateTangents` (`scene/geometry/mikktspace.swg`) takes one primitive after
-  another. On a generated FBX file of 300 meshes it is about 260 of the 540 ms the import takes with
-  four threads, now that the meshes themselves are built together.
-- Next: run the primitives through a `Swag.TaskGroup`, keep the cancellation of the import, and
-  report the error of the first primitive in scene order. OBJ and FBX share the function.
-- Done when: a scene has the same tangents with one thread and with several, and the time of the
-  file above falls.
-
 ### std.prism.198 — Finish the points and lines of a scene
 
 - Evidence: `Mesh.marks` holds the points and lines of glTF, OBJ, FBX and colored point clouds,

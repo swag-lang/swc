@@ -144,7 +144,9 @@ impl PrimitiveRecipe
         if .tangentSet != Missing and result.tangents.count != result.positions.count
         {
             result.tangents.clear()
-            result.generateTangents(.tangentSet)
+
+            // Streaming decodes primitives side by side in background tasks: each keeps to its thread.
+            discard result.makeTangents(.tangentSet, 1)
         }
 
         return result

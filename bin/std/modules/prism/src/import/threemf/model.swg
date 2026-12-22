@@ -1106,6 +1106,12 @@ private impl ModelReader
 
     mtd const parseU32(token, name: string)->u32 fail
     {
+        let plain = plainInteger(token, 0)
+        if plain.end and plain.end == token.count and token[0] != '-' and plain.value <= Swag.U32.Max
+        {
+            return cast(u32, plain.value)
+        }
+
         return catch StrConv.toU32(token)
         {
             fail invalidError("3MF model \"%\" has the invalid % \"%\" in a <%> element", .model.path, name, token, .xml.name)
@@ -1114,6 +1120,12 @@ private impl ModelReader
 
     mtd const parseF32(token, name: string)->f32 fail
     {
+        let plain = plainF32(token, 0)
+        if plain.end and plain.end == token.count
+        {
+            return plain.value
+        }
+
         let parsed = catch StrConv.parseF32Invariant(token) orelse {0, 0, true}
         if parsed.eat != token.count or parsed.ovf or not Math.isFinite(parsed.value)
         {

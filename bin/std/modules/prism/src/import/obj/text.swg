@@ -193,6 +193,12 @@ func textOf(bytes: string)->String
 // Reads a whole token as a finite number; the value is zero when it is not one.
 func parseNumber(token: string)->{value: f32, valid: bool}
 {
+    let plain = plainF32(token, 0)
+    if plain.end and plain.end == token.count
+    {
+        return {plain.value, true}
+    }
+
     let parsed = catch StrConv.parseF32Invariant(token) { return {0, false} }
     if parsed.eat != token.count or parsed.ovf or not Math.isFinite(parsed.value)
     {

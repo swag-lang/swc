@@ -291,87 +291,6 @@ private func countNumbers(text: [..] const u8)->u64
     return result
 }
 
-// Reads the number at `start` when its digits and its power of ten are both exact as an `f64`: one
-// operation on them then rounds correctly. Returns where the number ends, or zero for any other
-// token and for a negative zero.
-#[Swag.Inline]
-private func plainNumber(text: [..] const u8, start: u64)->{value: f64, end: u64}
-{
-    const Pow10: [?] f64 = [
-        1e0_f64, 1e1_f64, 1e2_f64, 1e3_f64, 1e4_f64, 1e5_f64, 1e6_f64, 1e7_f64, 1e8_f64, 1e9_f64, 1e10_f64, 1e11_f64,
-        1e12_f64, 1e13_f64, 1e14_f64, 1e15_f64, 1e16_f64, 1e17_f64, 1e18_f64, 1e19_f64, 1e20_f64, 1e21_f64, 1e22_f64]
-    const MaxPower    = cast(s64, Pow10.count - 1)
-    const MaxDigits   = 19_u64     // Any number so long fits a `u64`.
-    const MaxMantissa = 1_u64 << 53
-    let isSigned = text[start] == '-'
-    var position = isSigned ? start + 1 : start
-    let first    = position
-    var mantissa = 0_u64
-    var point    = Swag.U64.Max
-    while position < text.count and position - first < MaxDigits
-    {
-        let c = text[position]
-        if Latin1.isDigit(c)
-        {
-            mantissa = mantissa * 10 + (c - '0')
-        }
-        else if c == '.' and point == Swag.U64.Max
-        {
-            point = position
-        }
-        else
-        {
-            break
-        }
-
-        position += 1
-    }
-
-    let hasPoint = point != Swag.U64.Max
-    if position - first == (hasPoint ? 1_u64 : 0) or mantissa > MaxMantissa
-    {
-        return {0, 0}
-    }
-
-    var power = hasPoint ? cast(s64, point + 1) - cast(s64, position) : 0
-    if position < text.count and text[position] | 0x20 == 'e'
-    {
-        position += 1
-        let isNegative = position < text.count and text[position] == '-'
-        if isNegative or (position < text.count and text[position] == '+')
-        {
-            position += 1
-        }
-
-        let digits   = position
-        var exponent = 0_s64
-        while position < text.count and Latin1.isDigit(text[position]) and position - digits < 3
-        {
-            exponent = exponent * 10 + (text[position] - '0')
-            position += 1
-        }
-
-        if position == digits
-        {
-            return {0, 0}
-        }
-
-        power += isNegative ? -exponent : exponent
-    }
-
-    if (position < text.count and not isSeparator(text[position])) or
-       power < -MaxPower or
-       power > MaxPower or
-       (isSigned and mantissa == 0)
-    {
-        return {0, 0}
-    }
-
-    let digits = cast(f64, cast(s64, mantissa))
-    let value  = power < 0 ? digits / Pow10[cast(u64, -power)] : digits * Pow10[cast(u64, power)]
-    return {isSigned ? -value : value, position}
-}
-
 // Fills `output` with the numbers in `text`, which holds as many. Fails on a number to refuse with
 // an error that does not name the first of them.
 private func readNumbers!{T}(output: [..] T, text: [..] const u8, name: string) fail
@@ -386,39 +305,32 @@ private func readNumbers!{T}(output: [..] T, text: [..] const u8, name: string) 
         }
 
         // The digits of a common number end at a separator. Another token is read on its own.
-        let start    = offset
-        let isSigned = text[start] == '-'
-        var position = isSigned ? start + 1 : start
+        let start = offset
         #static if T == s64
         {
-            const MaxDigits = 18_u64     // Any such number fits.
-            let first     = position
-            var magnitude = 0_s64
-            while position < text.count and
-                  Latin1.isDigit(text[position]) and
-                  position - first < MaxDigits
+            let plain = plainInteger(text, start)
+            if plain.end and (plain.end == text.count or isSeparator(text[plain.end]))
             {
-                magnitude = magnitude * 10 + (text[position] - '0')
-                position  += 1
-            }
-
-            if position > first and (position == text.count or isSeparator(text[position]))
-            {
-                deref value = isSigned ? -magnitude : magnitude
-                offset      = position
+                deref value = plain.value
+                offset      = plain.end
                 continue
             }
         }
         else
         {
-            let plain = plainNumber(text, start)
-            if plain.end
+            // A negative zero is left to `parseNumber`, which drops the sign of an integer.
+            let plain = plainF64(text, start)
+            if plain.end and
+               (plain.end == text.count or isSeparator(text[plain.end])) and
+               (plain.value != 0 or text[start] != '-')
             {
                 deref value = cast(T, plain.value)
                 offset      = plain.end
                 continue
             }
 
+            let isSigned = text[start] == '-'
+            var position = isSigned ? start + 1 : start
             if position < text.count and Latin1.isDigit(text[position])
             {
                 let number = catch StrConv.Atod.parse(text[start to], format) orelse {value: 0, eat: 0, ovf: false}

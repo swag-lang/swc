@@ -15,8 +15,9 @@ struct PolygonCutter
 
     private
     {
-        points: Array!{Vector2}     // Corners projected along the polygon normal, relative to the first one.
-        active: Array!{u32}         // Corners the ears already cut have not removed.
+        offsets: Array!{Vector3}     // Corners relative to the first one, scaled to the unit cube.
+        points:  Array!{Vector2}     // The same projected along the polygon normal.
+        active:  Array!{u32}         // Corners the ears already cut have not removed.
     }
 }
 
@@ -39,13 +40,26 @@ impl PolygonCutter
             return
         }
 
-        if .isConvex()
+        // The winding of a triangle settles it alone.
+        let count = .points.count
+        if count == 3 ? turn(.points[0], .points[1], .points[2]) > 0 : .isConvex()
         {
-            .addFan()
+            let triangles = cast(u32, count) - 2
+            let output    = .triangles.emplaceAddress(triangles * 3)
+            for index in triangles
+            {
+                output[index * 3]     = 0
+                output[index * 3 + 1] = index + 1
+                output[index * 3 + 2] = index + 2
+            }
+
             return
         }
 
-        .clipEars()
+        if count > 3
+        {
+            .clipEars()
+        }
     }
 
     private mtd addTriangle(a, b, c: u32)
@@ -60,12 +74,19 @@ impl PolygonCutter
     {
         // Offsets keep the precision of a small polygon far from the origin, and their scale keeps
         // the products of a large one finite.
+        let count  = corners.count
         let origin = corners[0]
         var extent = 0_f32
-        for corner in corners
+        .offsets.reserve(count)
+        .offsets.count = count
+        for ref offset, index in .offsets
         {
-            let offset = corner - origin
-            extent = Math.max(extent, Math.max(Math.abs(offset.x), Math.max(Math.abs(offset.y), Math.abs(offset.z))))
+            // Whole vectors would go through a temporary, which costs more than the subtraction.
+            let corner = ref corners[index]
+            offset.x = corner.x - origin.x
+            offset.y = corner.y - origin.y
+            offset.z = corner.z - origin.z
+            extent   = Math.max(extent, Math.max(Math.abs(offset.x), Math.max(Math.abs(offset.y), Math.abs(offset.z))))
         }
 
         if extent == 0 or not Math.isFinite(extent)
@@ -73,12 +94,15 @@ impl PolygonCutter
             return false
         }
 
-        var normal: Vector3
-        for index in 1 until corners.count - 1
+        for ref offset in .offsets
         {
-            let a = (corners[index] - origin) / extent
-            let b = (corners[index + 1] - origin) / extent
-            normal += a.cross(b)
+            deref offset /= extent
+        }
+
+        var normal: Vector3
+        for index in 1 until count - 1
+        {
+            normal += .offsets[index].cross(.offsets[index + 1])
         }
 
         let size = Vector3{Math.abs(normal.x), Math.abs(normal.y), Math.abs(normal.z)}
@@ -87,27 +111,19 @@ impl PolygonCutter
             return false
         }
 
-        .points.clear()
-        .active.clear()
-        for corner, index in corners
-        {
-            let offset = (corner - origin) / extent
-            var point: Vector2
-            if size.x >= size.y and size.x >= size.z
-            {
-                point = normal.x > 0 ? {offset.y, offset.z} : {offset.z, offset.y}
-            }
-            else if size.y >= size.z
-            {
-                point = normal.y > 0 ? {offset.z, offset.x} : {offset.x, offset.z}
-            }
-            else
-            {
-                point = normal.z > 0 ? {offset.x, offset.y} : {offset.y, offset.x}
-            }
+        .points.reserve(count)
+        .points.count = count
 
-            .points.add(point)
-            .active.add(cast(u32, index))
+        // Drop the axis along which the normal is longest, and keep the winding.
+        let dropped = size.x >= size.y and size.x >= size.z ? 0_u64 : size.y >= size.z ? 1_u64 : 2_u64
+        let isAhead = (dropped == 0 ? normal.x : dropped == 1 ? normal.y : normal.z) > 0
+        let across  = (dropped + (isAhead ? 1_u64 : 2_u64)) % 3
+        let up      = (dropped + (isAhead ? 2_u64 : 1_u64)) % 3
+        let offsets = cast([*] const f32, .offsets.storage())
+        for ref point, index in .points
+        {
+            point.x = offsets[index * 3 + across]
+            point.y = offsets[index * 3 + up]
         }
 
         return true
@@ -125,9 +141,10 @@ impl PolygonCutter
             }
         }
 
-        for index in count
+        for index in 1 until count
         {
-            if turn(.points[index], .points[(index + 1) % count], .points[(index + 2) % count]) <= 0
+            let next = index + 1 < count ? index + 1 : 0
+            if turn(.points[index], .points[next], .points[next + 1 < count ? next + 1 : 0]) <= 0
             {
                 return false
             }
@@ -147,6 +164,14 @@ impl PolygonCutter
 
     private mtd clipEars()
     {
+        let corners = .points.count
+        .active.reserve(corners)
+        .active.count = corners
+        for ref corner, index in .active
+        {
+            deref corner = cast(u32, index)
+        }
+
         var tests = 0_u64
         var slot  = 0_u64
         while .active.count > 3

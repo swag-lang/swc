@@ -238,6 +238,7 @@ ui_DefaultViewerChoice % (par défaut)
 lens_Playback Lecture
 lens_Folder Dossier
 lens_InFolder Dans ce dossier
+lens_IndexedFiles Fichiers indexés
 menu_ThisFile Ce fichier
 cmd_Open Ouvrir…
 cmd_Explore Explorer le dossier

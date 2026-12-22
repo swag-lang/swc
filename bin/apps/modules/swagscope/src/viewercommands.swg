@@ -999,6 +999,15 @@ impl ViewerWindow
 
         let texts = appStrings()
         let limit = alone ? LensFilesAlone : LensFilesBeside
+        if alone and not results.query.isEmpty() and not results.collectingCommands and not results.collectingShortcuts
+        {
+            .fileLensSearch.request(me, results.query)
+            if not .fileLensSearch.paths.isEmpty()
+            {
+                .addFileSection(results, texts.lens_IndexedFiles, .fileLensSearch.paths.toSlice(), limit, remember: true)
+                return
+            }
+        }
         .addFileSection(results, texts.ui_Recent, .historyWindow().recent.toSlice(), limit, remember: true)
         if not .acceptsViewCommands()
         {

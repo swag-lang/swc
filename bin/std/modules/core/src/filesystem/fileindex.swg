@@ -925,15 +925,15 @@ impl Index
 
     // Finds names containing the query, ignoring Latin case. Results are entry identifiers.
     //
-    // The limit bounds returned identifiers; the returned count includes all matches.
-    mtd const search(query: string, results: *Array!{u32}, limit = Swag.U64.Max)->u64
+    // The limit bounds returned identifiers. Set `countAll` to false to stop at the limit.
+    mtd const search(query: string, results: *Array!{u32}, limit = Swag.U64.Max, countAll = true)->u64
     {
         results.clear()
         let folded = String.toLower(query)
         var matches: u64
         for ref item, id in .entries
         {
-            if Swag.isCancelled()
+            if Swag.isCancelled() or (not countAll and matches == limit)
             {
                 break
             }

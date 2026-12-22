@@ -34,6 +34,16 @@ private impl FileIndexSnapshot
         }
     }
 
+    mtd const retain()->FileIndexSnapshot
+    {
+        let storage = .storage
+        if storage
+        {
+            Atomic.add(ref storage.references, 1)
+        }
+        return {storage}
+    }
+
     mtd opDrop()
     {
         if let storage = .storage where Atomic.add(ref storage.references, -1) == 1
@@ -98,6 +108,7 @@ private struct FileIndexService
     realtime: u32
     started: bool
     stopping: bool
+    revision: u64
     worker: Swag.Task
     executor: Swag.Executor
 }
@@ -149,7 +160,7 @@ func readIndexedVolumeMetadata(index: *FileIndex.Index, root: string)->bool
     return snapshot.storage and index.tryVolumeMetadata(ref snapshot.storage.index, stamp)
 }
 
-func searchIndexedFiles(text: string, limit: u64, root: string)->SearchResults fail
+func searchIndexedFiles(text: string, limit: u64, root: string, countAll = true)->SearchResults fail
 {
     let snapshot = g_FileIndexes.snapshot(root)
     let storage  = snapshot.storage
@@ -159,10 +170,45 @@ func searchIndexedFiles(text: string, limit: u64, root: string)->SearchResults f
     }
 
     var ids: Array!{u32}
-    var result = SearchResults{count: storage.index.search(text, ref ids, limit)}
+    var result = SearchResults{count: storage.index.search(text, ref ids, limit, countAll)}
     for id in ids
     {
         result.paths.add(storage.index.path(id))
+    }
+    return result
+}
+
+func fileIndexRevision()->u64
+{
+    g_FileIndexes.mutex.lock()
+    defer g_FileIndexes.mutex.unlock()
+    return g_FileIndexes.revision
+}
+
+func findPublishedFiles(text: string, limit: u64)->Array!{String}
+{
+    let roots = g_FileIndexes.publishedRoots()
+    var result: #returntype
+    for root in roots
+    {
+        let matches = catch searchIndexedFiles(text, limit, root.toString(), countAll: false) orelse {}
+        for path in matches.paths
+        {
+            var duplicate: bool
+            for existing in result where Path.equals(existing.toString(), path.toString())
+            {
+                duplicate = true
+                break
+            }
+            if not duplicate
+            {
+                result.addBorrowed(path)
+                if result.count >= limit
+                {
+                    return result
+                }
+            }
+        }
     }
     return result
 }
@@ -274,15 +320,31 @@ private impl FileIndexService
         .mutex.lock()
         defer .mutex.unlock()
         let location = .find(root.count ? root : .selected.toString())
+        if not location
+        {
+            return {}
+        }
         if stamp
         {
-            if not location or location.stale
+            if location.stale
             {
                 return {}
             }
             deref stamp = location.stamp
         }
-        return location?.snapshot orelse {}
+        return location.snapshot.retain()
+    }
+
+    mtd publishedRoots()->Array!{String}
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        var result: #returntype
+        for location in .locations where location!.snapshot.storage
+        {
+            result.addBorrowed(ref location.root)
+        }
+        return result
     }
 
     mtd status(root: string)->IndexStatus
@@ -522,6 +584,7 @@ private impl FileIndexService
         {
             previous = #move location.snapshot
             location.loaded = false
+            .revision += 1
         }
         if request.warm
         {
@@ -632,6 +695,7 @@ private impl FileIndexService
         .mutex.lock()
         previous = #move location.snapshot
         location.snapshot = #move snapshot
+        .revision += 1
         location.loaded   = loaded
         if select
         {

@@ -293,6 +293,7 @@ struct ViewerWindow
     lensEncoding:     Text.Encoding
     lensContentStart: u64             // Source bytes skipped before the first decoded character.
     lensLineStarts:   Array!{u64}     // Offset in `lensBytes` of the start of each line.
+    fileLensSearch:   FileLensSearch
     viewerBarTimer:   maybe *Timer
     pointerPosition:  Math.Point
     searchShown:      bool
@@ -737,6 +738,11 @@ impl IWnd for ViewerWindow
             .concealViewerBar()
             return
         }
+        if evt.timer == .fileLensSearch.timer
+        {
+            .fileLensSearch.tick(me)
+            return
+        }
 
         if evt.timer != .startupTimer
         {
@@ -750,6 +756,10 @@ impl IWnd for ViewerWindow
     // The classification of a queued file ended.
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if .fileLensSearch.finish(me, evt)
+        {
+            return
+        }
         if .privacy.scan.claim(evt)
         {
             .privacy.finishScan()
@@ -799,6 +809,7 @@ impl IWnd for ViewerWindow
         }
 
         .stopSearch()
+        .fileLensSearch.close(me)
         .stopLoadingIndicator()
         .stopSlide()
         .stopTimer(ref .privacyTimer)

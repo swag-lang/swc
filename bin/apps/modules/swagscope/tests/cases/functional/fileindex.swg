@@ -160,4 +160,36 @@ using Core, Gui, Swag, Viewers.DiskUsage
         Swag.require(results.count == 1 and results.paths.count == 1)
         Swag.require(Path.equals(results.paths[0], Path.combine(folder.toString(), index == 0 ? "one.txt" : "two.txt")))
     }
+
+    let indexed = findPublishedFiles(".txt", 64)
+    var foundFirst, foundSecond: bool
+    for path in indexed
+    {
+        foundFirst = foundFirst or Path.equals(path.toString(), Path.combine(first, "one.txt"))
+        foundSecond = foundSecond or Path.equals(path.toString(), Path.combine(second, "two.txt"))
+    }
+    Swag.require(foundFirst and foundSecond)
+    Swag.require(findPublishedFiles(".txt", 1).count == 1)
+
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.lens.open("/two.txt")
+    let lensDeadline = Time.monotonicMicroseconds() + 10_000_000
+    while window.fileLensSearch.load.started
+    {
+        Swag.require(Time.monotonicMicroseconds() < lensDeadline)
+        host.pump()
+        Threading.Thread.sleep(1_ms)
+    }
+
+    var displayed: bool
+    for section in window.lens.results.sections where section!.label == appStrings().lens_IndexedFiles
+    {
+        for ref entry in section.entries where entry.title == "two.txt"
+        {
+            Swag.require(entry.id == ViewerCommands.Open and Path.equals(entry.detail, second))
+            displayed = true
+        }
+    }
+    Swag.require(displayed)
+    window.destroy()
 }

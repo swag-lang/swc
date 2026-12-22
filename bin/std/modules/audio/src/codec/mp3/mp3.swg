@@ -1,6 +1,6 @@
 //! Format: MPEG-1, MPEG-2, and MPEG-2.5 Layer III packet decoder component.
 //! Supported: Layer III at every sampling frequency and bit rate of the three versions, mono, dual channel, joint stereo with mid/side and intensity coupling, long, short and mixed blocks, and the bit reservoir.
-//! Not supported: Layer I and Layer II, free-format streams, and the CRC the frame header may carry.
+//! Not supported: Layer I, free-format streams, and the CRC the frame header may carry.
 //! Role: This file owns frame headers, side information, the bit reservoir, scalefactors, entropy decoding, requantization, stereo, and PCM output.
 //
 #global namespace Mp3
@@ -88,7 +88,7 @@ func readHeader(bytes: [..] const u8)->FrameHeader fail
 
     if layer != 1
     {
-        fail UnsupportedFormatError{"audio decoder reads MPEG Layer III only"}
+        fail UnsupportedFormatError{"MPEG audio frame is not Layer III"}
     }
 
     let rate = cast(u32, (bytes[2] >> 2)) & 3
@@ -468,6 +468,9 @@ func prepareFrame(packet: [..] const u8, destinationSize: u64, sampleRate, chann
     return result
 }
 
+// The samples one frame decodes to, one plane a channel.
+alias FrameSamples = [2, 1152] f32
+
 // Decodes one Layer III elementary stream, one frame at a time.
 //
 // The instance belongs to one voice: a frame reaches back into the main data of the frames before
@@ -488,7 +491,7 @@ struct Codec
     scalefac:      [2, 40] u8     // The previous granule's, for the bands `scfsi` shares.
     intensityPos:  [40] u8        // Intensity stereo takes positions from the right channel.
     bandGain:      [2, 40] f32
-    output:        [2, 1152] f32
+    output:        FrameSamples
     ready:         bool
 }
 
@@ -1370,31 +1373,6 @@ impl Codec
         let consumed = Math.min((reader.bitPos + 7) / 8, .mainData.count)
         .reservoirSize = Math.min(.mainData.count - consumed, ReservoirBytes)
     }
-
-    mtd const writePcm16(samples: [*] s16, frames: u32)
-    {
-        let groups = cast(u64, frames) / 8
-        if .channels == 1
-        {
-            for index in groups
-            {
-                let at = index * 8
-                Math.Simd.store(samples + at, packPcm16(ref .output[0, at]))
-            }
-        }
-        else
-        {
-            using Math.Simd
-            for index in groups
-            {
-                let at    = index * 8
-                let left  = cast #bit(U16x8, packPcm16(ref .output[0, at]))
-                let right = cast #bit(U16x8, packPcm16(ref .output[1, at]))
-                store(samples + 2 * at, cast #bit(S16x8, interleaveLow(left, right)))
-                store(samples + 2 * at + 8, cast #bit(S16x8, interleaveHigh(left, right)))
-            }
-        }
-    }
 }
 
 #[Swag.Inline]
@@ -1404,6 +1382,32 @@ private func packPcm16(source: [*] const f32)->Math.Simd.S16x8
     let low  = Math.clamp(load(source) * 32767.0, splat(-32768.0_f32), splat(32767.0_f32))
     let high = Math.clamp(load(source + 4) * 32767.0, splat(-32768.0_f32), splat(32767.0_f32))
     return packSigned(truncateToS32(low), truncateToS32(high))
+}
+
+// Interleaves decoded planes of one or two channels as PCM16, eight sample frames at a time.
+func writePcm16(output: *const FrameSamples, channels: u32, samples: [*] s16, frames: u32)
+{
+    let groups = cast(u64, frames) / 8
+    if channels == 1
+    {
+        for index in groups
+        {
+            let at = index * 8
+            Math.Simd.store(samples + at, packPcm16(ref (deref output)[0, at]))
+        }
+    }
+    else
+    {
+        using Math.Simd
+        for index in groups
+        {
+            let at    = index * 8
+            let left  = cast #bit(U16x8, packPcm16(ref (deref output)[0, at]))
+            let right = cast #bit(U16x8, packPcm16(ref (deref output)[1, at]))
+            store(samples + 2 * at, cast #bit(S16x8, interleaveLow(left, right)))
+            store(samples + 2 * at + 8, cast #bit(S16x8, interleaveHigh(left, right)))
+        }
+    }
 }
 
 impl IPacketCodec for Codec
@@ -1431,7 +1435,7 @@ impl IPacketCodec for Codec
     {
         let frame = try prepareFrame(packet, destinationSize, .sampleRate, .channels)
         .decodeFrame(ref frame, packet[frame.payloadOffset until frame.header.frameBytes])
-        .writePcm16(cast([*] s16, destination), frame.header.frameSamples)
+        writePcm16(ref .output, .channels, cast([*] s16, destination), frame.header.frameSamples)
         return cast(u64, frame.header.frameSamples) * .channels * #sizeof(s16)
     }
 }

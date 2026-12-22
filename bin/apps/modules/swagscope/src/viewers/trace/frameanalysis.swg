@@ -7,19 +7,19 @@ private const FrameQuantiles = [0.50_f64, 0.95_f64, 1.0_f64]
 
 struct FrameAnalysisOptions
 {
-    budgetMs: f64 = 1000.0 / 60.0
+    budgetMs:   f64 = 1000.0 / 60.0
     overBudget: bool
 }
 
 struct FrameTimingReading
 {
-    frameIndex: s64 = -1
-    location: Location
+    frameIndex:    s64 = -1
+    location:      Location
     startUs, periodUs, durationUs: f64
     submissionEnd: bool
-    measuredGpu: bool
+    measuredGpu:   bool
     gpuStartUs, gpuEndUs, gpuExtentUs, gpuBusyUs: f64
-    clock: FrameClock
+    clock:         FrameClock
 }
 
 private func frameTimingReading(frame: *const FrameTiming)->FrameTimingReading
@@ -33,11 +33,11 @@ private func frameTimingReading(frame: *const FrameTiming)->FrameTimingReading
 
 struct FrameAnalysisReport
 {
-    budgetUs: f64
-    overBudgetOnly: bool
+    budgetUs:           f64
+    overBudgetOnly:     bool
     periodCount, overBudgetCount: u32
     median, p95, worst: FrameTimingReading
-    frames: Array!{FrameTimingReading}
+    frames:             Array!{FrameTimingReading}
 }
 
 private struct FramePeriodChart
@@ -53,17 +53,17 @@ struct FrameAnalysisPane
 
     late
     {
-        timeline: *Timeline
-        chart: *FramePeriodChart
-        list: *ListCtrl
-        budget: *EditBox
+        timeline:           *Timeline
+        chart:              *FramePeriodChart
+        list:               *ListCtrl
+        budget:             *EditBox
         budgetLabel, limit: *Label
-        overBudget: *CheckButton
-        close: *IconButton
+        overBudget:         *CheckButton
+        close:              *IconButton
     }
 
     readings: Array!{*PushButton}
-    options: FrameAnalysisOptions
+    options:  FrameAnalysisOptions
 }
 
 impl FrameAnalysisPane
@@ -78,15 +78,15 @@ impl FrameAnalysisPane
         header.dockStyle = .Top
         with pane.close = Viewer.createReadingButton(header, .WndClose)
         {
-            .dockStyle = .Right
+            .dockStyle  = .Right
             .sigPressed += func|pane|(_) { pane.sendCommandEvent(TraceCommands.ToggleFrameAnalysis) }
         }
 
         let words = texts()
         with pane.overBudget = CheckButton.create(header, words.ui_OverBudget)
         {
-            .dockStyle = .Left
-            .margin.z  = size.action_Gap
+            .dockStyle  = .Left
+            .margin.z   = size.action_Gap
             .sigChanged += func|pane|(_)
             {
                 pane.sendCommandEvent(TraceCommands.SetFrameBudget, [pane.overBudget.isChecked() ? "--over-budget=true" : "--over-budget=false"])
@@ -101,8 +101,8 @@ impl FrameAnalysisPane
 
         with pane.budget = EditBox.create(header, "", {0, 0, size.inspector_LabelWidth * 0.7, 0}, "scope.trace.frameAnalysis.budget")
         {
-            .dockStyle = .Left
-            .margin.z  = size.action_Gap
+            .dockStyle   = .Left
+            .margin.z    = size.action_Gap
             .hookOnEvent = func|pane|(_, evt)
             {
                 switch evt
@@ -129,8 +129,8 @@ impl FrameAnalysisPane
         {
             with let button = PushButton.create(summary, "", form: .Flat)
             {
-                .dockStyle = .Left
-                .margin.z  = size.action_Gap
+                .dockStyle  = .Left
+                .margin.z   = size.action_Gap
                 .sigPressed += func|pane, index|(_)
                 {
                     if let frame = pane.timeline.document.frameStats.quantile(FrameQuantiles[index])
@@ -139,19 +139,20 @@ impl FrameAnalysisPane
                     }
                 }
             }
+
             pane.readings.add(button)
         }
 
         with pane.chart = Wnd.create!{FramePeriodChart}(pane, "scope.trace.frameAnalysis.chart", {0, 0, 0, 2.5 * size.list_LineHeight})
         {
-            .pane = pane
+            .pane      = pane
             .dockStyle = .Top
-            .margin.w = size.action_Gap
+            .margin.w  = size.action_Gap
         }
 
         with pane.list = ListCtrl.createMultiColumns(pane, {}, "scope.trace.frameAnalysis.rows")
         {
-            .dockStyle = .Center
+            .dockStyle       = .Center
             .backgroundStyle = .Transparent
             .updateFlags(.HotTrack | .Ellipsis | .StretchFirstColumn)
             .setSelectionMode(.Single)
@@ -172,7 +173,11 @@ impl FrameAnalysisPane
                 }
             }
 
-            .sigLeftDoubleClicked += func|pane|(_, _) { pane.openRow() }
+            .sigLeftDoubleClicked += func|pane|(_, _)
+            {
+                pane.openRow()
+            }
+
             .sigKeyPressed += func|pane|(_, evt)
             {
                 if evt.key == .Return
@@ -195,7 +200,7 @@ impl FrameAnalysisPane
 
     private mtd applyBudget()
     {
-        let arg = Format.toString("--budget-ms=%", .budget.text())
+        let arg  = Format.toString("--budget-ms=%", .budget.text())
         let view = unwrap .ancestorByType!{Panel}()
         var failure: Swag.Error
         catch view.runCommand(TraceCommands.SetFrameBudget, [arg.toString()]) into failure
@@ -208,8 +213,8 @@ impl FrameAnalysisPane
     mtd translate()
     {
         let words = texts()
-        .close.toolTip      = words.cmd_ToggleFrameAnalysis
-        .budget.toolTip     = words.ui_FrameBudget
+        .close.toolTip  = words.cmd_ToggleFrameAnalysis
+        .budget.toolTip = words.ui_FrameBudget
         .budgetLabel.setText(words.ui_BudgetUnit)
         .overBudget.name.set(words.ui_OverBudget)
         .overBudget.invalidateLayout()
@@ -247,9 +252,9 @@ impl FrameAnalysisPane
 
     mtd report()->FrameAnalysisReport
     {
-        let stats = ref .timeline.document.frameStats
+        let stats  = ref .timeline.document.frameStats
         let budget = .options.budgetMs * 1000
-        let count = stats.overBudget(budget)
+        let count  = stats.overBudget(budget)
         var result = FrameAnalysisReport{budgetUs: budget, overBudgetOnly: .options.overBudget,
                                          periodCount: stats.periodCount, overBudgetCount: count}
         if let frame = stats.quantile(0.50)
@@ -278,8 +283,8 @@ impl FrameAnalysisPane
 
     private mtd fillRow(line: *ListLine, index: u32)
     {
-        let stats = ref .timeline.document.frameStats
-        let frame = ref stats.samples[stats.ranked[index]]
+        let stats   = ref .timeline.document.frameStats
+        let frame   = ref stats.samples[stats.ranked[index]]
         let unknown = texts().ui_TimingUnavailable
         line.setItem(0, .timeline.document.eventName(frame.location))
         let types = [timeText(frame.startUs),
@@ -316,10 +321,10 @@ impl FramePeriodChart
 {
     mtd graph()->Math.Rectangle
     {
-        let box = .clientRect()
-        let size = .themeMetrics()
+        let box   = .clientRect()
+        let size  = .themeMetrics()
         let inset = size.action_Gap
-        let band = cast(f32, size.keycap_FontSize) + 2 * inset
+        let band  = cast(f32, size.keycap_FontSize) + 2 * inset
         return {box.x + inset, box.y + inset, Math.max(0, box.width - 2 * inset), Math.max(0, box.height - inset - band)}
     }
 }
@@ -328,11 +333,11 @@ private impl IWnd for FramePeriodChart
 {
     mtd impl onPaint(evt: *PaintEvent)
     {
-        let box = .clientRect()
-        let graph = .graph()
+        let box      = .clientRect()
+        let graph    = .graph()
         let timeline = .pane.timeline
-        let stats = ref timeline.document.frameStats
-        let worst = stats.quantile(1.0)
+        let stats    = ref timeline.document.frameStats
+        let worst    = stats.quantile(1.0)
         if graph.isEmpty() or not worst
         {
             return
@@ -347,7 +352,7 @@ private impl IWnd for FramePeriodChart
         let painter = evt.paintContext.painter
         painter.fillRoundRect(box, size.corner_Chip, size.corner_Chip, colors.surface)
         let baseline = graph.bottom() - 1
-        let budgetY = baseline - cast(f32, budget / highest) * (graph.height - 2)
+        let budgetY  = baseline - cast(f32, budget / highest) * (graph.height - 2)
         painter.fillRect({graph.x, budgetY, graph.width, 1}, colors.strongLine)
         painter.fillRect({graph.x, baseline, graph.width, 1}, colors.line)
         let selected = timeline.selection
@@ -360,19 +365,20 @@ private impl IWnd for FramePeriodChart
                 active = timing.location
             }
         }
+
         for bin, index in stats.peaks where bin
         {
-            let sample = ref stats.samples[bin - 1]
+            let sample   = ref stats.samples[bin - 1]
             let exceeded = sample.periodUs > budget
             if .pane.options.overBudget and not exceeded
             {
                 continue
             }
 
-            let height = Math.max(1, cast(f32, sample.periodUs / highest) * (graph.height - 2))
+            let height   = Math.max(1, cast(f32, sample.periodUs / highest) * (graph.height - 2))
             let isActive = active.track == sample.location.track and active.event == sample.location.event
-            let ink = isActive ? colors.signature : exceeded ? colors.caution : colors.arc
-            let x = graph.x + step * cast(f32, index)
+            let ink      = isActive ? colors.signature : exceeded ? colors.caution : colors.arc
+            let x        = graph.x + step * cast(f32, index)
             painter.fillRect({x, baseline - height, Math.min(graph.right() - x, Math.max(2, step)), height}, ink)
         }
 
@@ -381,8 +387,8 @@ private impl IWnd for FramePeriodChart
         painter.drawString(graph.right() - Painter.measureString(end, font).width, graph.bottom() + 1, end, font, colors.softText)
         let limit = timeText(budget)
         let width = Painter.measureString(limit, font).width
-        let top = Math.max(graph.y, budgetY - font.height)
-        let left = graph.right() - width
+        let top   = Math.max(graph.y, budgetY - font.height)
+        let left  = graph.right() - width
         painter.fillRect({left - 2, top, width + 2, font.height}, colors.surface)
         painter.drawString(left, top, limit, font, colors.softText)
     }
@@ -390,27 +396,29 @@ private impl IWnd for FramePeriodChart
     mtd impl onMouseEvent(evt: *MouseEvent)
     {
         evt.accepted = false
-        let box = .graph()
+        let box   = .graph()
         let point = .surfaceToLocal(evt.surfacePos)
         if not box.contains(point) or box.width <= 0
         {
             return
         }
 
-        let stats = ref .pane.timeline.document.frameStats
-        let bin = Math.min(OverviewBins - 1, cast(u32, (point.x - box.x) / box.width * OverviewBins))
-        let radius = cast(u32, Math.ceil(3 * OverviewBins / box.width))
-        let first = bin - Math.min(bin, radius)
-        let last  = Math.min(OverviewBins - 1, bin + radius)
+        let stats    = ref .pane.timeline.document.frameStats
+        let bin      = Math.min(OverviewBins - 1, cast(u32, (point.x - box.x) / box.width * OverviewBins))
+        let radius   = cast(u32, Math.ceil(3 * OverviewBins / box.width))
+        let first    = bin - Math.min(bin, radius)
+        let last     = Math.min(OverviewBins - 1, bin + radius)
         var best: u32
         var distance = radius + 1
         for index in first to last
         {
-            let peak = stats.peaks[index]
+            let peak  = stats.peaks[index]
             let delta = Math.max(index, bin) - Math.min(index, bin)
-            if peak and delta < distance and (not .pane.options.overBudget or stats.samples[peak - 1].periodUs > .pane.options.budgetMs * 1000)
+            if peak and
+               delta < distance and
+               (not .pane.options.overBudget or stats.samples[peak - 1].periodUs > .pane.options.budgetMs * 1000)
             {
-                best = peak
+                best     = peak
                 distance = delta
             }
         }

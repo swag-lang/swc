@@ -390,8 +390,7 @@ impl Book
                 return {}
             }
 
-            chapter.mediaOverlay = try readMediaOverlay(fileName, ref archive,
-                                                        chapter.mediaOverlayPath, chapter.path)
+            chapter.mediaOverlay = try readMediaOverlay(fileName, ref archive, chapter.mediaOverlayPath, chapter.path)
             if result.sourceVersion.sameFile(result.sourceVersion)
             {
                 for ref cue in chapter.mediaOverlay.cues
@@ -433,9 +432,9 @@ impl Book
                 }
 
                 audio.value = .Indexed
-                var name    = Format.toString("%", result.deferredAudio.count)
-                name        += Path.extension(entry.path) orelse ""
-                let path    = Path.combine(audioCache, name)
+                var name = Format.toString("%", result.deferredAudio.count)
+                name += Path.extension(entry.path) orelse ""
+                let path = Path.combine(audioCache, name)
                 result.deferredAudio.add(DeferredAudio{deref entry, path})
                 eagerBytes -= entry.uncompressedSize
             }
@@ -1027,7 +1026,8 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
         }
 
         if Utf8.startsWith(item.mediaType, "audio/") and
-           item.path != "mimetype" and item.path != entry.path and
+           item.path != "mimetype" and
+           item.path != entry.path and
            not Utf8.startsWith(item.path, "META-INF/")
         {
             result.audioPaths.add(item.path, .Declared, updateValue: false)
@@ -1064,7 +1064,8 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
     if not result.audioPaths.isEmpty()
     {
         for ref item in items where not Utf8.startsWith(item.mediaType, "audio/") or
-                                    item.path == result.navPath or item.path == result.coverPath
+                                    item.path == result.navPath or
+                                    item.path == result.coverPath
         {
             if let audio = result.audioPaths.tryFind(item.path)
             {

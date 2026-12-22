@@ -217,27 +217,7 @@ public impl Xml
 
     internal mtd getError(val: string)->SyntaxError
     {
-        var err: #returntype
-        err.message = Errors.mkString(val)
-        err.seek    = .stream.seek
-        err.line    = 1
-        err.col     = 1
-
-        let data = .stream.data()
-        for i in err.seek
-        {
-            if data[i] == '\n'
-            {
-                err.line += 1
-                err.col  = 1
-            }
-            else
-            {
-                err.col += 1
-            }
-        }
-
-        return err
+        return textSyntaxError(val, .stream.data(), .stream.position())
     }
 
     internal mtd zapBlanks()
@@ -411,31 +391,19 @@ public impl Xml
     // Reads a decimal prefix in bulk. The scalar path handles all other accepted spellings.
     private mtd readDecimalSequence!{NT}(values: *Array!{NT}, length: u64)
     {
-        const Signed      = NT == s8 or NT == s16 or NT == s32 or NT == s64
-        const Bits        = #sizeof(NT) * 8
-        const PositiveMax = Swag.U64.Max >> (64 - Bits + (Signed ? 1 : 0))
-        const NegativeMax = Signed ? 1_u64 << (Bits - 1) : 0_u64
         let start = .stream.remainingBytes().buffer
         let end   = start + length
         var next  = skipAsciiBlanks(start, end)
         while next < end
         {
-            let token  = scanDecimalInteger(next, end, PositiveMax, NegativeMax, false)
+            let token  = scanTypedInteger!{NT}(next, end, false)
             let suffix = token.end
             if not suffix or (suffix < end and not isAsciiBlank(deref suffix))
             {
                 break
             }
 
-            #static if Signed
-            {
-                values.add(cast(NT, signedDecimalValue(token.value, token.negative)))
-            }
-            else
-            {
-                values.add(cast(NT, token.value))
-            }
-
+            values.add(token.value)
             next = skipAsciiBlanks(suffix, end)
         }
 
@@ -491,25 +459,8 @@ public impl Xml
             }
             else
             {
-                #static if NT == f32
-                {
-                    let size   = cast(u32, suffix - next)
-                    let source = Swag.makeSlice(next, cast(u64, size))
-                    if Math.abs(token.value) > Swag.F32.Max
-                    {
-                        .stream.setPosition(origin + cast(u64, next - start))
-                        values.add(try .roundFloatingValue(token.value, source, size))
-                    }
-                    else
-                    {
-                        values.add(try StrConv.Atod.roundF32(token.value, source, size, {}))
-                    }
-                }
-                else
-                {
-                    values.add(token.value)
-                }
-
+                .stream.setPosition(origin + cast(u64, next - start))
+                values.add(try .narrowDecimal!{NT}(token.value, next, cast(u32, suffix - next)))
                 next = suffix
             }
 
@@ -610,16 +561,7 @@ public impl Xml
         }
 
         deref count = values.count
-        if values.count <= destination.capacity
-        {
-            destination.clear()
-            destination.add(values.toSlice())
-        }
-        else
-        {
-            destination.free()
-            deref destination = #nodrop #move values
-        }
+        replaceArray(destination, ref values)
     }
 
     // Begins a sequence and returns whether it read a complete native array.
@@ -729,18 +671,25 @@ public impl Xml
         return parsed.value
     }
 
-    // Implementation entry point for the published generic native reader.
-    #[Swag.NoDoc]
-    mtd roundFloatingValue(value: f64, source: [..] const u8, length: u32)->f32 fail
+    // Converts `value`, scanned from the `length` bytes at `source`, to `NT`.
+    #[Swag.Inline]
+    private mtd narrowDecimal!{NT}(value: f64, source: [*] const u8, length: u32)->NT fail
     {
-        var overflow: bool
-        let rounded = try StrConv.Atod.roundF32WithOverflow(value, source, length, ref overflow)
-        if overflow
+        #static if NT == f32
         {
-            fail .getError("XML number is outside the range of its type")
-        }
+            var overflow: bool
+            let result = try StrConv.Atod.roundF32WithOverflow(value, Swag.makeSlice(source, length), length, ref overflow)
+            if overflow
+            {
+                fail .getError("XML number is outside the range of its type")
+            }
 
-        return rounded
+            return result
+        }
+        else
+        {
+            return value
+        }
     }
 
     private mtd readFloatingValue!{NT}()->NT fail
@@ -749,59 +698,27 @@ public impl Xml
         let bytes   = .stream.remainingBytes()
         let end     = bytes.buffer + bytes.count
         let decimal = scanDecimalFloat(bytes.buffer, end)
-        let suffix  = decimal.end
-        if suffix and (suffix == end or deref suffix == '<' or isAsciiBlank(deref suffix))
+        if decimal.end and isValueDelimiter(unwrap decimal.end, end)
         {
-            let length = cast(u32, suffix - bytes.buffer)
-            var value: NT
-            #static if NT == f32
-            {
-                if Math.abs(decimal.value) > Swag.F32.Max
-                {
-                    value = try .roundFloatingValue(decimal.value, bytes, length)
-                }
-                else
-                {
-                    value = try StrConv.Atod.roundF32(decimal.value, bytes, length, {})
-                }
-            }
-            else
-            {
-                value = decimal.value
-            }
-
+            let length = cast(u32, decimal.end - bytes.buffer)
+            let value  = try .narrowDecimal!{NT}(decimal.value, bytes.buffer, length)
             .stream.advance(length)
             return value
         }
 
-        var length = 0_u64
-        while length < bytes.count
+        var next = bytes.buffer
+        while not isValueDelimiter(next, end)
         {
-            let byte = bytes[length]
-            if byte == '<' or byte == ' ' or byte == '\t' or byte == '\n' or byte == '\r'
-            {
-                break
-            }
-
-            length += 1
+            next += 1
         }
 
-        let parsed = try StrConv.parseF64Invariant(Swag.makeString(bytes.buffer, length))
+        let parsed = try StrConv.parseF64Invariant(Swag.makeString(bytes.buffer, cast(u64, next - bytes.buffer)))
         if parsed.ovf
         {
             fail .getError("XML number is outside the range of its type")
         }
 
-        var value: NT
-        #static if NT == f32
-        {
-            value = try .roundFloatingValue(parsed.value, bytes, parsed.eat)
-        }
-        else
-        {
-            value = parsed.value
-        }
-
+        let value = try .narrowDecimal!{NT}(parsed.value, bytes.buffer, parsed.eat)
         .stream.advance(parsed.eat)
         return value
     }
@@ -811,6 +728,65 @@ public impl Xml
 
     #[Swag.NoDoc]
     mtd readF64Value()->f64 fail => try .readFloatingValue!{f64}()
+
+    // Reads the text that runs to the next tag, decoding its entities.
+    #[Swag.NoDoc]
+    mtd readText()->Core.String fail
+    {
+        var result: #returntype
+        let origin = .stream.position()
+        let bytes  = .stream.remainingBytes()
+        var next   = 0_u64
+        while next < bytes.count
+        {
+            let special = Math.min(bytes.count, Utf8.indexOfAny(bytes, "<&\r]", next))
+            result.append(Swag.makeString(bytes.buffer + next, special - next))
+            next = special
+            if next == bytes.count or bytes[next] == '<'
+            {
+                break
+            }
+
+            let c = bytes[next]
+            if Utf8.startsWith(bytes[next to], "]]>")
+            {
+                .stream.setPosition(origin + next)
+                fail .getError("XML text contains the forbidden CDATA terminator")
+            }
+
+            next += 1
+            if c == '\r'
+            {
+                // XML normalizes CR and CRLF line endings to LF before parsing text.
+                result += '\n'
+                if next < bytes.count and bytes[next] == '\n'
+                {
+                    next += 1
+                }
+            }
+            else if c == '&'
+            {
+                .stream.setPosition(origin + next)
+                let decoded = try .readEntity()
+                next = .stream.position() - origin
+                if decoded < 0x80
+                {
+                    result.append(cast(u8, decoded))
+                }
+                else
+                {
+                    result.append(decoded)
+                }
+            }
+            else
+            {
+                result += c
+            }
+        }
+
+        .stream.setPosition(origin + next)
+        return result
+    }
 
     // Reads a native value at the current XML position.
     mtd readNative!{NT}()->NT fail
@@ -824,62 +800,7 @@ public impl Xml
             return val.value
 
         case Core.String:
-            var result: #returntype
-            let origin = .stream.position()
-            let bytes  = .stream.remainingBytes()
-            var next   = 0_u64
-            while next < bytes.count
-            {
-                let special = Math.min(bytes.count, Utf8.indexOfAny(bytes, "<&\r]", next))
-                result.append(Swag.makeString(bytes.buffer + next, special - next))
-                next = special
-                if next == bytes.count or bytes[next] == '<'
-                {
-                    break
-                }
-
-                let c = bytes[next]
-                if c == ']' and bytes.count - next >= 3
-                {
-                    if bytes[next + 1] == ']' and bytes[next + 2] == '>'
-                    {
-                        .stream.setPosition(origin + next)
-                        fail .getError("XML text contains the forbidden CDATA terminator")
-                    }
-                }
-
-                next += 1
-                if c == '\r'
-                {
-                    // XML normalizes CR and CRLF line endings to LF before parsing text.
-                    result += '\n'
-                    if next < bytes.count and bytes[next] == '\n'
-                    {
-                        next += 1
-                    }
-                }
-                else if c == '&'
-                {
-                    .stream.setPosition(origin + next)
-                    let decoded = try .readEntity()
-                    next = .stream.position() - origin
-                    if decoded < 0x80
-                    {
-                        result.append(cast(u8, decoded))
-                    }
-                    else
-                    {
-                        result.append(decoded)
-                    }
-                }
-                else
-                {
-                    result += c
-                }
-            }
-
-            .stream.setPosition(origin + next)
-            return result
+            return try .readText()
 
         case f32:
             return try .readF32Value()

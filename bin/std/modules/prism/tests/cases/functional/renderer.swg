@@ -1724,11 +1724,11 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
 // A neutral glass shadow must still choose the dielectric transmission path.
 #test
 {
-    let glass = ShaderKey.ofMaterial(Material{transmission: 1}, 0)
-    let clear = ShaderKey.forPass(glass, .ShadowFilter, false, false)
+    let glass   = ShaderKey.ofMaterial(Material{transmission: 1}, 0)
+    let clear   = ShaderKey.forPass(glass, .ShadowFilter, false, false)
     let diffuse = ShaderKey.forPass(0, .ShadowFilter, false, false)
-    let pane = ShaderKey.forPass(glass, .Transparent, false, false)
-    let blend = ShaderKey.ofMaterial(Material{transmission: 1, alphaMode: .Blend}, 0)
+    let pane    = ShaderKey.forPass(glass, .Transparent, false, false)
+    let blend   = ShaderKey.ofMaterial(Material{transmission: 1, alphaMode: .Blend}, 0)
     Swag.require(pane.fallback().features() & .Transmission)
     Swag.require(not (ShaderKey.forPass(blend, .Transparent, false, false).fallback().features() & .Transmission))
     Swag.require(not (ShaderKey.forPass(glass, .Opaque, false, false).fallback().features() & .Transmission))

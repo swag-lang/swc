@@ -40,13 +40,8 @@ public impl Plan
 
         // Reserve before borrowing keys from the fields, including inline string storage.
         .fields.reserve(structType.fields.count)
-        for field in structType.fields
+        for field in structType.fields where not isExcludedField(field)
         {
-            if Reflection.hasAttribute(field, NoSerialize) or Reflection.hasAttribute(field.pointedType(), NoSerialize)
-            {
-                continue
-            }
-
             Swag.assert(field.pointedType() != null)
 
             with var planned: PlanField

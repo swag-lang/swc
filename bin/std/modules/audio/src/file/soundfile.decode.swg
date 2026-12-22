@@ -47,7 +47,7 @@ impl SoundFile
     //
     // `firstFrame` and `frameCount` exclude codec priming and padding and must fit
     // [[Audio.SoundFile.sampleFrameCount]]. An empty range makes no callback. Fixed-width samples seek directly.
-    // Built-in FLAC starts at the containing packet, and indexed AAC starts one packet
+    // Built-in FLAC starts at the containing packet, and indexed AAC and Layer II start one packet
     // earlier for transform preroll. Other packet codecs decode preceding history as needed.
     // No audio engine is needed.
     //
@@ -532,7 +532,7 @@ private impl SoundFile
         var decodedBytes: Array!{u8}
         var firstPacket   = 0_u64
         let decodedTarget = .leadingTrim + firstFrame
-        if .encoding == .AacLc
+        if .encoding == .AacLc or .encoding == .Mp2
         {
             let containing = .packetAtDecodedFrame(decodedTarget)
             firstPacket = containing ? containing - 1 : 0

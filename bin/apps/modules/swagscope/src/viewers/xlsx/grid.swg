@@ -1874,7 +1874,7 @@ impl Grid
                 {
                     let rect      = .cellRect({row, cell.column}, {row, cell.column})
                     var available = rect.width
-                    let look = sheet.namedLook({row, cell.column}, cell.style, .styles, includeFont: false)
+                    let look      = sheet.namedLook({row, cell.column}, cell.style, .styles, includeFont: false)
                     if canSpillRight(cell, ref look)
                     {
                         let size  = Math.max(.totalWidth(), .originX + client.width - .headerWidth())

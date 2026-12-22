@@ -6,7 +6,7 @@ using Core, Gui, Pixel
 // A small opening viewport of the hex grid, including its offset and character lanes.
 func renderThumbnail(path: string, side: u32, colors: *const ThemeColors)->Image fail
 {
-    const Rows = 15
+    const Rows        = 15
     const BytesPerRow = 16_u64
     var doc: Document
     if not side or not doc.open(path)
@@ -20,7 +20,7 @@ func renderThumbnail(path: string, side: u32, colors: *const ThemeColors)->Image
         return {}
     }
 
-    var canvas   = try ImageCanvas.create(720, 540)
+    var canvas = try ImageCanvas.create(720, 540)
     canvas.clear(colors.view_Bk)
     let painter  = ref canvas.painter
     let face     = try embeddedTypeFace(true, .Regular)
@@ -40,13 +40,12 @@ func renderThumbnail(path: string, side: u32, colors: *const ThemeColors)->Image
         for column in count
         {
             let value = data[base + column]
-            let x = hexLeft + cast(f32, column) * cell + (column >= DefaultGroupSize ? GroupGap : 0)
+            let x     = hexLeft + cast(f32, column) * cell + (column >= DefaultGroupSize ? GroupGap : 0)
             painter.drawString(x, y, formatDigits(value, 2), font, value ? colors.text : faint)
             let printable = isPrintable(value)
             var glyph: String
             glyph += printable ? cast(rune, value) : '·'_rune
-            painter.drawString(textLeft + cast(f32, column) * advance, y, glyph, font,
-                               printable ? colors.softText : colors.faintText)
+            painter.drawString(textLeft + cast(f32, column) * advance, y, glyph, font, printable ? colors.softText : colors.faintText)
         }
     }
 

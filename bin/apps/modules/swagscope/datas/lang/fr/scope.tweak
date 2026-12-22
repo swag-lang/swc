@@ -288,6 +288,9 @@ cmd_SortName Trier par nom
 cmd_SortType Trier par type
 cmd_SortSize Trier par taille
 cmd_SortModified Trier par date de modification
+cmd_SortPacked Trier par taille compressée
+cmd_SortMethod Trier par méthode
+cmd_SortPermissions Trier par permissions
 cmd_SortAscending Ordre croissant
 cmd_SortDescending Ordre décroissant
 sort_Name Par nom
@@ -536,6 +539,7 @@ scene_HintNavigate  vue voisine
 scene_ViewLimit    Une scène peut contenir jusqu’à 16 vues.
 scene_TabLimit     La fenêtre peut contenir jusqu’à 32 scènes.
 options_KeySignatureHighlight Mettre en évidence la tonalité
+options_FollowPlayback Suivre la lecture
 
 # What each command is for.
 help_Open  Ouvrir un fichier dans Swag Scope.
@@ -690,6 +694,20 @@ help_MidiZoomPitchOut  Réduire l’axe des hauteurs.
 help_MidiFit  Ajuster tout le morceau à la fenêtre.
 help_MidiZoomMenu  Ouvrir le menu des niveaux de zoom.
 help_MidiTempoMarks  Afficher ou masquer les changements de tempo.
+help_MidiPlayPause  Lire la partition, ou la mettre en pause.
+help_MidiStop  Arrêter la lecture et revenir au début de la partition.
+help_MidiSeekBackward  Reculer de dix secondes dans la partition.
+help_MidiSeekForward  Avancer de dix secondes dans la partition.
+help_MidiGoToBeginning  Aller au début de la partition.
+help_MidiGoToTime  Aller à un instant de la partition.
+help_MidiMute  Couper le son de la partition, ou le rétablir.
+help_MidiVolumeUp  Augmenter le volume de la partition.
+help_MidiVolumeDown  Baisser le volume de la partition.
+help_MidiFollow  Faire suivre la tête de lecture par la vue, ou laisser la vue immobile.
+help_MidiPlayMode  Choisir ce qui suit la fin de la partition.
+help_MidiMuteTrack  Couper une piste de la partition, ou la rétablir.
+help_MidiSoloTrack  Écouter une piste de la partition sans les autres.
+help_MidiHearAllTracks  Annuler toutes les pistes muettes et en solo.
 help_SoundGoToLandmark  Aller à un repère du son.
 help_SoundGoToTime  Aller à un instant du son.
 help_SoundPlayPause  Lancer ou mettre en pause le son.
@@ -840,6 +858,11 @@ help_ExploreSortName  Trier les fichiers par nom.
 help_ExploreSortType  Trier les fichiers par type.
 help_ExploreSortSize  Trier les fichiers par taille.
 help_ExploreSortModified  Trier les fichiers par date de modification.
+help_ExploreColumnsFit  Ajuster les colonnes visibles à la largeur de la fenêtre.
+help_ExploreColumnsReset  Rendre aux colonnes leur largeur d’origine.
+help_ExploreSortPacked  Trier les fichiers de l’archive par taille compressée.
+help_ExploreSortMethod  Trier les fichiers de l’archive par méthode de compression.
+help_ExploreSortPermissions  Trier les fichiers de l’archive par permissions.
 help_ExploreSortAscending  Trier par ordre croissant.
 help_ExploreSortDescending  Trier par ordre décroissant.
 help_ExploreFilterAll  Afficher tous les types de fichiers.

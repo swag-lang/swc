@@ -8,25 +8,25 @@ struct Panel
 {
     using wnd: Wnd
 
-    load:          Viewer.BackgroundLoad!{Document}
-    services:      Viewer.HostServices
-    commandTarget: String
-    timeline:      maybe *Timeline
-    inspector:     maybe *Inspector
-    searchNames:   Array!{u8}
-    navigation:    maybe *Navigation
-    late zoomLabel: *IconButton
+    load:                Viewer.BackgroundLoad!{Document}
+    services:            Viewer.HostServices
+    commandTarget:       String
+    timeline:            maybe *Timeline
+    inspector:           maybe *Inspector
+    searchNames:         Array!{u8}
+    navigation:          maybe *Navigation
+    late zoomLabel:      *IconButton
     late navigationHint: *Label
-    overview:      maybe *Overview
-    body:          maybe *Wnd
-    trackFinder:   maybe *Wnd
-    trackFilterBox: maybe *EditBox
-    fileVersion:    File.Version
-    analysis:      maybe *RangeAnalysisPane
-    occurrences:   maybe *OccurrencePane
-    frameAnalysis: maybe *FrameAnalysisPane
-    occurrenceFilters: OccurrenceFilters
-    searchMeasurement: TraceInterval
+    overview:            maybe *Overview
+    body:                maybe *Wnd
+    trackFinder:         maybe *Wnd
+    trackFilterBox:      maybe *EditBox
+    fileVersion:         File.Version
+    analysis:            maybe *RangeAnalysisPane
+    occurrences:         maybe *OccurrencePane
+    frameAnalysis:       maybe *FrameAnalysisPane
+    occurrenceFilters:   OccurrenceFilters
+    searchMeasurement:   TraceInterval
 }
 
 impl Panel
@@ -38,8 +38,8 @@ impl Panel
             .services        = host.services()
             .backgroundStyle = .View
             .commandTarget   = Guid128.random().toString()
-            let inset        = .themeMetrics().floating_Inset
-            .padding         = {inset, 0, inset, .themeMetrics().inspector_RowGap}
+            let inset = .themeMetrics().floating_Inset
+            .padding = {inset, 0, inset, .themeMetrics().inspector_RowGap}
         }
 
         result.navigation = Navigation.create(result, host.fileName())
@@ -51,6 +51,7 @@ impl Panel
         }
 
         result.refreshNavigationHint()
+
         // The information group follows the footer layout used by other Scope viewers.
         const TraceZoomWidth = 72.0
         let info = host.createInfoGroup(TraceZoomWidth + result.themeMetrics().action_Gap)
@@ -63,7 +64,7 @@ impl Panel
 
         with result.body = Wnd.create!{Wnd}(result, "scope.trace.body")
         {
-            .dockStyle = .Center
+            .dockStyle   = .Center
             .hookOnEvent = func|result|(_, evt)
             {
                 if evt is ResizeEvent
@@ -93,7 +94,7 @@ impl Panel
 
     mtd openAnalysis()
     {
-        let body = unwrap .body
+        let body     = unwrap .body
         let timeline = unwrap .timeline
         .hideFrameAnalysis()
         if let pane = .occurrences where pane.isLocallyVisible()
@@ -124,9 +125,9 @@ impl Panel
         }
 
         let navigationHeight = .navigation!.position.height
-        let overviewHeight = .overview and .overview.isLocallyVisible() ? .overview.position.height : 0
-        let hintHeight = .navigationHint.isLocallyVisible() ? .navigationHint.position.height : 0
-        let height = Math.max(0, .clientRect().height - navigationHeight - overviewHeight - hintHeight)
+        let overviewHeight   = .overview and .overview.isLocallyVisible() ? .overview.position.height : 0
+        let hintHeight       = .navigationHint.isLocallyVisible() ? .navigationHint.position.height : 0
+        let height           = Math.max(0, .clientRect().height - navigationHeight - overviewHeight - hintHeight)
         .occurrences?.arrange(height)
     }
 
@@ -234,7 +235,7 @@ impl Panel
         let events   = timeline.document.count
         let frames   = timeline.document.frameStats.samples.count
         let summary  = frames ? Format.toString(texts().ui_TotalFrames, duration, tracks, frames, events) :
-                               Format.toString(texts().ui_Total, duration, tracks, events)
+                       Format.toString(texts().ui_Total, duration, tracks, events)
         .services.showDetails(me, summary)
     }
 
@@ -255,8 +256,8 @@ impl Panel
         if timeline.document.count
         {
             let percent = timeline.document.duration / timeline.span * 100
-            let label = percent < 10_000 ? Format.toString("% %", cast(u32, Math.round(percent)), "%") :
-                        Format.toString("%{g3}×", percent / 100)
+            let label   = percent < 10_000 ? Format.toString("% %", cast(u32, Math.round(percent)), "%") :
+                          Format.toString("%{g3}×", percent / 100)
             if .zoomLabel.text() != label
             {
                 .zoomLabel.setText(label)
@@ -267,15 +268,14 @@ impl Panel
     mtd showZoomMenu()
     {
         let timeline = unwrap .timeline
-        let menu = MenuCtrl.createPopup(me, owner: me)
-        let size = themeRowIconSize(.themeMetrics())
+        let menu     = MenuCtrl.createPopup(me, owner: me)
+        let size     = themeRowIconSize(.themeMetrics())
         for id in [TraceCommands.Fit, TraceCommands.ZoomIn, TraceCommands.ZoomOut]
         {
-            let info = commandInfo(id)
+            let info     = commandInfo(id)
             let disabled = id == TraceCommands.ZoomIn ? timeline.span <= timeline.minimumSpan() :
                            id == TraceCommands.ZoomOut and timeline.span >= timeline.document.duration
-            menu.addItem(info.title, id, .theme().icon(info.glyph, size), disabled: disabled,
-                         checked: id == TraceCommands.Fit and timeline.span == timeline.document.duration)
+            menu.addItem(info.title, id, .theme().icon(info.glyph, size), disabled: disabled, checked: id == TraceCommands.Fit and timeline.span == timeline.document.duration)
         }
 
         discard menu.doModal(.zoomLabel, autoDestroy: true)
@@ -285,7 +285,7 @@ impl Panel
     {
         if let inspector = .inspector
         {
-            let width = .clientRect().width - .padding.x - .padding.z
+            let width  = .clientRect().width - .padding.x - .padding.z
             let target = Math.min(.themeMetrics().inspector_Width, Math.max(1, width * 0.42))
             inspector.resize(target, inspector.position.height, computeLayout: false)
         }
@@ -295,7 +295,7 @@ impl Panel
     {
         let timeline  = unwrap .timeline
         let inspector = unwrap .inspector
-        let visible = timeline.document.contains(timeline.selection)
+        let visible   = timeline.document.contains(timeline.selection)
         if inspector.isLocallyVisible() != visible
         {
             inspector.show(visible)
@@ -315,7 +315,10 @@ impl Panel
                 presentation.placeholder    = texts().ui_Find
                 presentation.useTextOptions = false
             },
-            clear: func|view = me|() { view.occurrences?.clearRows() },
+            clear: func|view = me|()
+            {
+                view.occurrences?.clearRows()
+            },
             collectMatches: func|view = me|(query, options, progress, matches) => view.find(query, options, progress, matches),
             revealMatch: func|view = me|(match, _) => view.reveal(match)}
     }
@@ -335,8 +338,8 @@ impl Panel
 
         var matcher  = catch Viewer.createNameMatcher(query, options) { return true }
         let document = ref timeline.document
-        let filters   = ref .occurrenceFilters
-        let range     = timeline.measurement
+        let filters  = ref .occurrenceFilters
+        let range    = timeline.measurement
         if filters.measuredRange and not range.hasDuration()
         {
             return true
@@ -358,7 +361,7 @@ impl Panel
         var processed: u64
         while trackIndex < document.tracks.count and processed < PerPass and matches.count < MatchLimit
         {
-            let track = ref document.tracks[trackIndex]
+            let track   = ref document.tracks[trackIndex]
             let display = ref timeline.tracks[trackIndex]
             if eventIndex >= track.events.count or (filters.selectedTracks and (not display.shown or not display.selected))
             {
@@ -368,7 +371,7 @@ impl Panel
                 continue
             }
 
-            let event  = ref track.events[eventIndex]
+            let event = ref track.events[eventIndex]
             if filters.measuredRange and event.start >= range.endUs
             {
                 trackIndex += 1
@@ -378,8 +381,9 @@ impl Panel
             }
 
             let duration = event.end - event.start
-            let inRange = not filters.measuredRange or event.end > range.startUs or
-                          (duration == 0 and event.start == range.startUs)
+            let inRange  = not filters.measuredRange or
+                           event.end > range.startUs or
+                           (duration == 0 and event.start == range.startUs)
             if not inRange or duration < filters.minDurationUs or duration > filters.maxDurationUs
             {
                 eventIndex += 1
@@ -472,15 +476,23 @@ private impl IWnd for Panel
         }
 
         // The inspector joins the docking layout only while an event is selected.
-        let body   = unwrap .body
+        let body     = unwrap .body
         let timeline = Timeline.create(body, #move document)
         .timeline  = timeline
         .inspector = Inspector.create(body, timeline)
         .sizeInspector()
-        .overview  = Overview.create(me, timeline)
+        .overview = Overview.create(me, timeline)
         .overview.show(timeline.document.count != 0)
-        timeline.sigSelection += func|view = me|(_) { view.refreshSelection() }
-        timeline.sigAnalysisInput += func|view = me, timeline|(_) { view.searchInputsChanged(timeline) }
+        timeline.sigSelection += func|view = me|(_)
+        {
+            view.refreshSelection()
+        }
+
+        timeline.sigAnalysisInput += func|view = me, timeline|(_)
+        {
+            view.searchInputsChanged(timeline)
+        }
+
         timeline.sigViewport += func|view = me, timeline|(_)
         {
             view.refreshZoom(timeline)

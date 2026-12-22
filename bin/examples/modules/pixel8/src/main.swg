@@ -1,9 +1,9 @@
 using Core, Pixel
 
-const W          = 1320
-const H          = 900
-const TestFrames = 4
-const Margin     = 28.0
+const W              = 1320
+const H              = 900
+const TestFrames     = 4
+const Margin         = 28.0
 const CardBackground = Argb.White
 
 struct FormulaExample
@@ -124,7 +124,7 @@ func drawScene(painter: *Pixel.Painter)
     painter.drawString(Margin + 2, 67, Subtitle, g_SubtitleFont, Argb.DimGray)
 
     const Columns = 2
-    const Rows = (Examples.count + Columns - 1) / Columns
+    const Rows    = (Examples.count + Columns - 1) / Columns
     let top   = 104.0
     let gap   = 18.0
     let cardW = (cast(f32, W) - Margin * 2 - gap * (Columns - 1)) / Columns

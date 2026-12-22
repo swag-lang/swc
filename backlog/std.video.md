@@ -56,16 +56,17 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   fixtures, with exact conformance and reference planes.
 - Related: std.video.001, std.video.009, compiler.codegen.005
 
-### std.video.006 — Interlaced H.264 is not decoded
+### std.video.006 — H.264 field pairs split over container samples are refused
 
-- Evidence: `decode/h264/sets.swg` refuses a sequence set with a cleared `frame_mbs_only_flag`.
-  Field-coded and MBAFF content need a separate reconstruction path.
-  [FFmpeg H.264 picture decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/h264_slice.c)
-- Next: implement field coding — `field_pic_flag`, pictures built from two fields with their
-  own reference lists and picture order counts, and field deblocking and prediction rules —
-  starting from a redistributable interlaced fixture.
-- Done when: an interlaced fixture decodes byte-exact against FFmpeg and progressive fixtures
-  keep their output.
+- Evidence: `decode/h264/interlaced.swg` decodes a frame from the access units of one sample, and
+  `annexb.swg` joins both fields before decoding. FFmpeg writes each field of a raw field-coded
+  stream as an MP4 or Matroska sample of its own, which fails with "does not support H.264 access
+  units with a single field". A frame that really has one field fails the same way.
+- Next: pair the samples of two complementary fields when a container track is indexed, keeping
+  timestamps and seek points per frame, then define what a lone field displays.
+- Done when: a field-coded stream remuxed by FFmpeg into MP4 and Matroska gives the frames and
+  timestamps of the Annex B stream, and a lone field matches FFmpeg's output.
+- Related: std.video.049
 
 ### std.video.009 — Extend H.265 range extensions beyond jointly coded planes
 
@@ -360,27 +361,27 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 ### std.video.048 — Complete MPEG transport stream sound and long-capture opening
 
 - Evidence: the reader indexes one program in a single pass at open, which costs the reading time
-  of the whole file before the first picture. MPEG Layer II and LATM sound have no decoder in the
-  audio module, so broadcast programs often open silent. TrueHD tracks that interleave AC-3, AAC
+  of the whole file before the first picture. LATM sound has no decoder in the audio module, so
+  some broadcast programs open silent. TrueHD tracks that interleave AC-3, AAC
   that FFmpeg stores as private data in `.m2ts`, and DVB or PGS subtitles are not offered. A
   program that changes its sequence parameters or picture track fails to open.
 - Next: decode the first pictures from a bounded prefix and finish the index in the background, as
-  the Matroska reader does. Add Layer II and LATM to the audio module, then their stream types here.
+  the Matroska reader does. Add LATM framing to the audio module, then its stream type here.
 - Done when: a capture of several gigabytes shows its first picture without a full read, and a DVB
-  broadcast with Layer II or LATM sound plays in sync.
+  broadcast with LATM sound plays in sync.
 - Related: std.video.038, std.video.049, std.video.053
 
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
 - Evidence: MPEG-1 and MPEG-2 pictures decode from program and transport streams, elementary
   streams, Matroska and ISO-BMFF, checked against FFmpeg on generated streams only: no ISO/IEC 13818-4 conformance
-  stream has been decoded. MPEG Layer II and the linear PCM of DVD video have no decoder in the
-  audio module, so such programs open silent. Opening reads the whole file before the first
+  stream has been decoded. The linear PCM of DVD video has no decoder in the audio module, so
+  such programs open silent. Opening reads the whole file before the first
   picture. AVI does not accept its MPEG-2 FourCCs, and a stream that changes its picture
   dimensions fails. The interlaced frames state no field order to a consumer.
-- Next: run the conformance streams, then add Layer II and DVD linear PCM to the audio module and
-  offer them here. Publish the field order with the frame, and finish the index in the background.
-- Done when: the conformance streams match their references, and a DVD title with Layer II or
+- Next: run the conformance streams, then add DVD linear PCM to the audio module and offer it
+  here. Publish the field order with the frame, and finish the index in the background.
+- Done when: the conformance streams match their references, and a DVD title with
   linear PCM sound plays in sync and shows its first picture without a full read.
 - Related: std.video.048, std.video.006
 

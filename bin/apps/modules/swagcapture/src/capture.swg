@@ -508,7 +508,7 @@ impl CaptureSaveQueue
         }
 
         let job = .metadataWaiting[0]
-        .metadataWaiting.removeAt(0)
+        .metadataWaiting.removeAtOrdered(0)
         .metadataPending = job
         job.owner.startMetadataTask(job)
     }

@@ -81,7 +81,7 @@ impl AstcBlock
     mtd const decode()->[16] u32
     {
         var result: #returntype
-        TextureBlocks.decodeAstcBlock(cast([*] const u8, ref .bytes), ref result)
+        TextureBlocks.decodeAstcBlock!{false}(cast([*] const u8, ref .bytes), cast([*] u8, ref result), {})
         return result
     }
 }
@@ -509,7 +509,7 @@ func nextRandom(state: *u64)->u64
         }
 
         var texels: [16] u32
-        TextureBlocks.decodeAstcBlock(cast([*] const u8, ref block), ref texels)
+        TextureBlocks.decodeAstcBlock!{false}(cast([*] const u8, ref block), cast([*] u8, ref texels), {})
 
         var etc: [16] u32
         TextureBlocks.decodeEtc2Block(cast([*] const u8, ref block), ref etc)

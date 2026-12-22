@@ -462,21 +462,21 @@ private func filterOddRows(image: *const Pixel.Image, curve: maybe *const SrgbCu
     let source = image.pixels.toSlice().buffer
     for y in begin until end
     {
-        let top = y * height
+        let top    = y * height
         let bottom = top + height
         for x in targetW
         {
-            let left = x * width
+            let left  = x * width
             let right = left + width
             var codes: [4] u64
             var light: [3] f64
             for row in top / targetH until (bottom + targetH - 1) / targetH
             {
                 let pixels = source + row * cast(u64, image.rowStride)
-                let dy = Math.min(bottom, (row + 1) * targetH) - Math.max(top, row * targetH)
+                let dy     = Math.min(bottom, (row + 1) * targetH) - Math.max(top, row * targetH)
                 for col in left / targetW until (right + targetW - 1) / targetW
                 {
-                    let dx = Math.min(right, (col + 1) * targetW) - Math.max(left, col * targetW)
+                    let dx     = Math.min(right, (col + 1) * targetW) - Math.max(left, col * targetW)
                     let weight = dx * dy
                     for channel in 3
                     {
@@ -499,7 +499,7 @@ private func filterOddRows(image: *const Pixel.Image, curve: maybe *const SrgbCu
             for channel in 3
             {
                 let code = curve ? cast(u32, curve.toCode[cast(u64, light[channel] * 4096 / cast(f64, area) + 0.5)]) :
-                                   cast(u32, (codes[channel] + area / 2) / area)
+                           cast(u32, (codes[channel] + area / 2) / area)
                 pixel |= code << cast(u32, channel * 8)
             }
 
@@ -684,7 +684,7 @@ internal impl ImageStreaming
         if lookup.isHit()
         {
             // A cook may have published the pack over a file the source still holds open.
-            image.cookPath = lookup.path
+            image.cookPath  = lookup.path
             image.localCook = (unwrap .cache).lookupUsesLocalFile(ref lookup)
             .source.reopen(image.cookPath)
             .requestCookedHead(image, Streaming.Pack.Alignment)

@@ -67,15 +67,17 @@ using Core.Math
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let features = gpu.features()
-    if not Renderer.supportsInstanceCulling(features) or not features.storageTextures or
-       not features.sampledDepth or not Swag.workerCount()
+    let features     = gpu.features()
+    if not Renderer.supportsInstanceCulling(features) or
+       not features.storageTextures or
+       not features.sampledDepth or
+       not Swag.workerCount()
     {
         return
     }
 
     var renderer = expect Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
-    var scene = texturedSquares(1, {})
+    var scene    = texturedSquares(1, {})
     scene.materials[0] = Material{unlit: true, baseColor: {0.8, 0.3, 0.1, 1}}
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -89,12 +91,12 @@ using Core.Math
     var camera: OrbitCamera
     camera.fit(squareBounds(0))
     var settings = RenderSettings{toneMapper: .Clamp, samples: 1}
-    settings.shadows.enabled      = false
-    settings.screenSpace.enabled  = false
-    settings.gpuCulling           = false
-    settings.gpuOcclusion         = false
+    settings.shadows.enabled     = false
+    settings.screenSpace.enabled = false
+    settings.gpuCulling          = false
+    settings.gpuOcclusion        = false
     var views: [2] RenderView = [
-        {view: renderer.createView(), camera: camera, target: first, settings: settings},
+        {view: renderer.createView(), camera: camera, target: first,  settings: settings},
         {view: renderer.createView(), camera: camera, target: second, settings: settings}]
 
     Renderer.prepareVisibilityPipelines(device)
@@ -133,9 +135,9 @@ using Core.Math
         break
     }
 
-    settings.gpuCulling    = true
-    settings.gpuOcclusion  = true
-    renderer.settings      = settings
+    settings.gpuCulling   = true
+    settings.gpuOcclusion = true
+    renderer.settings     = settings
     let pending = unwrap pyramid
     scope
     {
@@ -145,7 +147,7 @@ using Core.Math
         defer
         {
             device.preparedQueued = false
-            pending.started = true
+            pending.started       = true
         }
 
         expect renderer.render(ref world, camera, first, {})
@@ -171,17 +173,20 @@ using Core.Math
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let features = gpu.features()
-    if not features.primitiveIds or not features.fragmentInt64Atomics or
-       not features.sampledDepth or not features.storageTextures or not features.indirectCount
+    let features     = gpu.features()
+    if not features.primitiveIds or
+       not features.fragmentInt64Atomics or
+       not features.sampledDepth or
+       not features.storageTextures or
+       not features.indirectCount
     {
         return
     }
 
     var renderer = expect Renderer.create(gpu, {quality: .Reference})
-    var files = documentFiles()
-    let path  = writeMaskedWavesDocument(ref files, 32, 0.02, false)
-    var scene = expect Scene.load(path.toString())
+    var files    = documentFiles()
+    let path     = writeMaskedWavesDocument(ref files, 32, 0.02, false)
+    var scene    = expect Scene.load(path.toString())
     scene.materials[0].unlit = true
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -200,10 +205,10 @@ using Core.Math
 
     let texture: [1] ViewTexture = [{material: 0, slot: .BaseColor, target: feed}]
     var settings = RenderSettings{toneMapper: .Clamp, samples: 1, visibilityBuffer: true, gpuCulling: true, gpuOcclusion: true}
-    settings.shadows.enabled = false
+    settings.shadows.enabled     = false
     settings.screenSpace.enabled = false
     var views: [2] RenderView = [
-        {view: renderer.createView(), camera: remote, target: feed, settings: settings, background: {0.25, 0.65, 0.15, 1}},
+        {view: renderer.createView(), camera: remote, target: feed,   settings: settings, background: {0.25, 0.65, 0.15, 1}},
         {view: renderer.createView(), camera: camera, target: output, settings: settings, textures: texture}]
 
     expect renderer.renderViews(ref world, views)
@@ -217,7 +222,7 @@ using Core.Math
 
     var phases = 0_u32
     for pass in renderer.graph.passes where pass.live and
-        (pass.name == "visibility raster" or pass.name == "visibility raster, second phase")
+                                            (pass.name == "visibility raster" or pass.name == "visibility raster, second phase")
     {
         var samples = false
         for access in renderer.graph.accesses[pass.firstAccess until pass.firstAccess + pass.accessCount]
@@ -247,7 +252,7 @@ using Core.Math
     }
 
     var renderer = expect Renderer.create(gpu, {quality: .Reference})
-    var scene = texturedSquares(1, {})
+    var scene    = texturedSquares(1, {})
     expect renderer.upload(ref scene)
     var world: RenderWorld
     world.extract(ref scene)
@@ -257,13 +262,13 @@ using Core.Math
     camera.fit(squareBounds(0))
     var settings = RenderSettings{samples: 1}
     settings.screenSpace.enabled = true
-    settings.screenSpace.occlusion.enabled = true
+    settings.screenSpace.occlusion.enabled   = true
     settings.screenSpace.reflections.enabled = false
     var request: [1] RenderView = [{view: renderer.createView(), camera: camera, target: target, settings: settings}]
     let first = request[0].view
     expect renderer.renderViews(ref world, request)
     let hzb = renderer.screenSpace.hzbPipeline.id
-    let ao = renderer.screenSpace.gtaoPipeline.id
+    let ao  = renderer.screenSpace.gtaoPipeline.id
     Swag.require(hzb != 0 and ao != 0)
     request[0].view = renderer.createView()
     request[0].settings.screenSpace.reflections.enabled = true

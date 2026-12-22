@@ -294,19 +294,6 @@ ships; history lives in Git, not here.
   unsupported effects remain visible as unsupported descriptors.
 - Related: std.pixel.image.019
 
-### std.pixel.image.070 — Decode OpenEXR HTJ2K chunks
-
-- Evidence: the OpenEXR decoder reads every lossless and lossy method up to DWAB for flat parts, with
-  every sample type, subsampling and tiled level. OpenEXR 3.4 added HTJ2K256 and
-  HTJ2K32, which store each chunk as a high-throughput JPEG 2000 codestream. Pixel reads
-  high-throughput code blocks in JPEG 2000 files, but not from EXR chunks.
-  [OpenEXR header API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfHeader.h)
-- Next: map EXR chunks and their channel header to the high-throughput JPEG 2000 decoder, which already
-  reads `.jph` files. It needs more than five components, 32-bit samples and the type 3 nonlinearity.
-- Done when: HTJ2K scanline and tiled parts match libOpenEXR's samples exactly, and `.jph` files
-  decode through the same block decoder.
-- Related: std.pixel.image.036
-
 ### std.pixel.image.071 — Develop Fujifilm X-Trans RAF sensor data
 
 - Evidence: the native developed RAF preview reads Bayer data for supported cameras.

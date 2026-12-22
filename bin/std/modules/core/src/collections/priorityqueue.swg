@@ -46,6 +46,69 @@ impl PriorityQueue
     #[Inline]
     mtd const isEmpty()->bool => .count == 0
 
+    // Returns whether both queues hold equal elements, whatever order they were pushed in.
+    //
+    // The comparators do not count.
+    mtd const opEquals(other: PriorityQueue)->bool
+    {
+        if .count != other.count
+        {
+            return false
+        }
+
+        if .items == other.items
+        {
+            return true
+        }
+
+        // Equal elements have one priority, so ordering both sides leaves only equal priorities to match.
+        let left  = .itemsByPriority(ref .items)
+        var right = .itemsByPriority(ref other.items)
+        var first = 0_u64
+        while first < .count
+        {
+            var last = first + 1
+            while last < .count and .compareItems(deref left[first], deref left[last]) == 0
+            {
+                last += 1
+            }
+
+            for index in first until last
+            {
+                var match = index
+                while match < last and not Slice.equalValues(deref left[index], deref right[match])
+                {
+                    match += 1
+                }
+
+                if match == last
+                {
+                    return false
+                }
+
+                right.swap(index, match)
+            }
+
+            first = last
+        }
+
+        return true
+    }
+
+    private mtd const itemsByPriority(source: *const Array!{T})->Array!{*const T}
+    {
+        var result: #returntype
+        result.reserve(source.count)
+        for ref item in deref source
+        {
+            result.add(item)
+        }
+
+        let compare = cast(func(*const T, *const T)->s32, unwrap .comparator)
+        result.sort(func|compare|(left, right) => compare(left, right))
+        return result
+    }
+
     // Returns the number of elements that fit without allocating.
     #[Inline]
     mtd const capacity()->u64 => .items.capacity

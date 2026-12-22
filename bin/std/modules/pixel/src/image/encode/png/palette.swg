@@ -194,23 +194,23 @@ struct CandidateGroup
 //
 // The color space is cut into cells. The first search in a cell lists the colors that are the
 // nearest one of some point of that cell, and later searches only visit this short list.
-struct PaletteSearch
+internal struct PaletteSearch
 {
-    cells:  Array!{u32}                // First group and group count of a visited cell, or zero.
+    cells:  Array!{u32}     // First group and group count of a visited cell, or zero.
     groups: Array!{CandidateGroup}     // All colors, then the list of every visited cell.
-    all:    u32                        // Groups holding all colors.
+    all:    u32             // Groups holding all colors.
 }
 
-impl PaletteSearch
+internal impl PaletteSearch
 {
-    const ColorSteps  = 32_u32
-    const AlphaSteps  = 4_u32
-    const CellCount   = ColorSteps * ColorSteps * ColorSteps * AlphaSteps
-    const CountBits   = 6_u32
-    const MaxGroups   = 65_536_u64
-    const Unreachable = 1e9_f32
-    const CellSize:    F32x4 = [0.75 / 32, 1.0 / 32, 0.6 / 32, 1.0 / 4]
-    const CellScale:   F32x4 = [32 / 0.75, 32, 32 / 0.6, 4]
+    const ColorSteps       = 32_u32
+    const AlphaSteps       = 4_u32
+    const CellCount        = ColorSteps * ColorSteps * ColorSteps * AlphaSteps
+    const CountBits        = 6_u32
+    const MaxGroups        = 65_536_u64
+    const Unreachable      = 1e9_f32
+    const CellSize:  F32x4 = [0.75 / 32, 1.0 / 32, 0.6 / 32, 1.0 / 4]
+    const CellScale: F32x4 = [32 / 0.75, 32, 32 / 0.6, 4]
 
     mtd open(points: [..] const F32x4)
     {
@@ -318,10 +318,10 @@ impl PaletteSearch
             var mask = Simd.bitmask(closest[i] <= limit)
             while mask
             {
-                let lane   = Math.trailingZeros(mask)
-                let source = .groups.storage() + i
+                let lane         = Math.trailingZeros(mask)
+                let source       = .groups.storage() + i
                 let point: F32x4 = [source.axes[0][lane], source.axes[1][lane], source.axes[2][lane], source.axes[3][lane]]
-                let index = source.indexes[lane]
+                let index        = source.indexes[lane]
                 .push(ref group, ref used, point, index)
                 mask &= mask - 1
             }
@@ -575,16 +575,16 @@ func ditherPixels(result: *IndexedPixels, pixels: [..] const u32, width: u32, po
             let index = search.nearest(wish)
             let gap   = wish - points[index]
             target[x] = cast(u8, index)
-            let place = current + x
-            let below = next + x
+            let place   = current + x
+            let below   = next + x
             var ahead0  = (place + ahead)[0]
             var behind1 = (below - ahead)[0]
             var under1  = below[0]
             var ahead1  = (below + ahead)[0]
-            ahead0  += gap * Simd.splat(0.4375_f32)
-            behind1 += gap * Simd.splat(0.1875_f32)
-            under1  += gap * Simd.splat(0.3125_f32)
-            ahead1  += gap * Simd.splat(0.0625_f32)
+            ahead0             += gap * Simd.splat(0.4375_f32)
+            behind1            += gap * Simd.splat(0.1875_f32)
+            under1             += gap * Simd.splat(0.3125_f32)
+            ahead1             += gap * Simd.splat(0.0625_f32)
             (place + ahead)[0] = ahead0
             (below - ahead)[0] = behind1
             below[0]           = under1

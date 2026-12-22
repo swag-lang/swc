@@ -1101,6 +1101,26 @@ The CRC-32 values in `vp9.container.swg` are those of the planes FFmpeg 6.1.1 de
 `vp9-intra-only.webm` only the 96×64 pictures are compared, since FFmpeg scales the others.
 All six files are covered by this repository's licence.
 
+`vp9-inter.webm` holds 48 displayed 96×64 Profile 0 pictures at 25 fps in groups of 16. Each group
+hides two alternate references in superframes, before its second and ninth pictures. FFmpeg 6.1.1
+encoded `testsrc2=size=96x64:rate=25:duration=1.92` as `yuv420p` in two passes with
+`libvpx-vp9 -threads 1 -deadline good -cpu-used 0 -g 16 -keyint_min 16 -b:v 60k -lag-in-frames 25
+-auto-alt-ref 1`, bit-exact flags and a 400-millisecond cluster limit.
+Its 14,437 bytes have SHA-256
+`936b01d2969ef564e8ea2d83d937b54e581c37fdda76265a704b197e46687e1f`.
+
+`vp9-inter.mp4` holds the same packets, copied by FFmpeg 6.1.1 with `-c copy -movflags +faststart`
+and bit-exact flags. Its 14,608 bytes have SHA-256
+`8cb518f7cfa49d3358afa54c80a70551554354251e2285cc9a3889621e3107db`.
+
+`vp9-inter-hidden-blocks.webm` splits every superframe, so each hidden picture has a block of its
+own at the time of the displayed picture after it. The EBML writer described above laid out
+the 54 blocks, seven to a cluster. Its 14,837 bytes have SHA-256
+`f49dedbdd164ea9e58cf007910ff83000164aeec16d3006cdc6452e5e166c540`.
+
+FFmpeg 6.1.1 decodes identical planes from the three files; `vp9.inter.swg` holds their CRC-32
+values. The files are covered by this repository's licence.
+
 `vp9-profile0.ivf` is one lossless 96×64 profile-zero VP9 key picture generated
 from FFmpeg 7.1.5 `testsrc2=size=96x64:rate=1` with libvpx-vp9, one frame,
 one worker, no lookahead, and alternate references disabled. Its 2,549 bytes

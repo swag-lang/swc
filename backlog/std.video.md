@@ -189,12 +189,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: remaining prediction, residual, reconstruction and deblocking choices are
   measured, byte-exact, and fit the maintained pixel budget. Close if none is profitable.
 
-### std.video.035 — Matroska signed discard padding is not trimmed per packet
-
-- Evidence: negative `DiscardPadding` is ignored, and positive padding is subtracted only from the last lace even when it spans earlier audio packets. The audio packet contract exposes only stream-edge trims, so the current video module cannot skip decoded samples at an arbitrary packet edge.
-- Next: add leading and trailing decoded-frame trims to the packetized audio contract, apply them in the Matroska packet table, and verify positive and negative padding across laced and later blocks against decoded PCM references.
-- Done when: signed padding removes the stated samples from each affected block without changing the timeline of surrounding audio.
-
 ### std.video.038 — Index additional Annex B parameter changes across seeks
 
 - Evidence: replacement PPS and existing reset/access-point fixtures provide a reference for

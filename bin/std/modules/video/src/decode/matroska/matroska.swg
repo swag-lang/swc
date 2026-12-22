@@ -41,6 +41,10 @@ private const OpusOutputRate = 48_000.0
 // with silence so later sound stays on its timestamps. Smaller differences are timestamp rounding.
 private const AudioGapNanoseconds = 100_000_000.0
 
+// The same limit once the container has asked for samples to be left out: the time they took stays
+// in the timestamps of the sound after them.
+private const TrimmedGapNanoseconds = 2_000_000.0
+
 // The longest silence one gap packet stands for, so a long gap never needs one large buffer.
 private const AudioGapPacketFrames = 4096_u64
 
@@ -199,6 +203,7 @@ internal struct Track
     durationProbe:         Audio.PacketDurationProbe     // Measures audio packets once the first arrives.
     hasProbe:              bool
     audioFrameCount:       u64
+    hasOmittedSound:       bool     // Whether samples were left out since the last filled gap.
     audioStart:            s64
     hasAudioStart:         bool
 }
@@ -298,11 +303,12 @@ private impl Track
         let rate = .decodedSampleRate()
         let end  = cast(f64, .audioStart) + cast(f64, .audioFrameCount) * 1_000_000_000.0 / rate
         let gap  = cast(f64, timestamp) - end
-        if gap <= AudioGapNanoseconds
+        if gap <= (.hasOmittedSound ? TrimmedGapNanoseconds : AudioGapNanoseconds)
         {
             return
         }
 
+        .hasOmittedSound = false
         var frames = cast(u64, Math.round(gap * rate / 1_000_000_000.0))
         if .audioFrameCount > Swag.U64.Max - frames
         {
@@ -578,16 +584,32 @@ private impl Track
         return cast(u64, Math.round(frames))
     }
 
-    // Converts the discard padding a block declares to the sample frames it removes from the
-    // end of that block's packets; a padding that runs the other way is not something to remove.
-    mtd const discardPaddingFrames(nanoseconds: s64)->u64
+    // Leaves out the samples a block declares as padding: at the end of the block for a positive
+    // duration, and at its beginning for a negative one. A duration longer than one packet goes on
+    // into the next ones of the block, which starts at packet `first`.
+    mtd applyDiscardPadding(first: u64, nanoseconds: s64)
     {
-        if nanoseconds <= 0
+        let count  = .audioPackets.count - first
+        let stated = Math.abs(cast(f64, nanoseconds)) * .decodedSampleRate() / 1_000_000_000.0
+        var frames = cast(u64, Math.min(Math.round(stated), cast(f64, Swag.U32.Max)))
+        for step in count
         {
-            return 0
-        }
+            let packet = ref .audioPackets[first + (nanoseconds < 0 ? step : count - 1 - step)]
+            let part   = cast(u32, Math.min(frames, cast(u64, packet.sampleFrameCount)))
+            if nanoseconds < 0
+            {
+                packet.omittedBefore = part
+            }
+            else
+            {
+                packet.omittedAfter = part
+            }
 
-        return cast(u64, Math.round(cast(f64, nanoseconds) * .decodedSampleRate() / 1_000_000_000.0))
+            packet.sampleFrameCount -= part
+            .audioFrameCount        -= part
+            frames -= part
+            .hasOmittedSound        = .hasOmittedSound or part != 0
+        }
     }
 
     mtd const speakerMask(bytes: [..] const u8)->u32 fail
@@ -1103,6 +1125,7 @@ private impl Layout
             track.realVideoClock        = {}
             track.audioPackets.clear()
             track.subtitleSamples.clear()
+            track.hasOmittedSound = false
             track.audioFrameCount = 0
             track.audioStart      = 0
             track.hasAudioStart   = false
@@ -2516,7 +2539,10 @@ private impl Layout
             return
         }
 
-        let timestamp = try .timestampNanoseconds(clusterTimestamp, relative)
+        // The timestamp is the one of the first sample of the block, before any is left out.
+        let declared  = try .timestampNanoseconds(clusterTimestamp, relative)
+        let timestamp = declared - Math.min(discardPadding, 0)
+        track.hasOmittedSound = track.hasOmittedSound or discardPadding < 0
         if not track.hasAudioStart
         {
             track.audioStart    = timestamp
@@ -2533,22 +2559,16 @@ private impl Layout
             track.hasProbe = true
         }
 
-        var offset = payload
-        for size, laceIndex in .laceSizes
+        let firstPacket = track.audioPackets.count
+        var offset      = payload
+        for size in .laceSizes
         {
             if size > Swag.U32.Max
             {
                 fail InvalidFormatError{"Matroska audio packet exceeds the supported size"}
             }
 
-            var frameCount = try .audioPacketFrames(cursor.bytes, offset, size, track)
-            if laceIndex + 1 == .laceSizes.count
-            {
-                // The padding trims the end of the block, which is the end of its last packet.
-                let discarded = track.discardPaddingFrames(discardPadding)
-                frameCount = discarded < frameCount ? frameCount - cast(u32, discarded) : 0
-            }
-
+            let frameCount = try .audioPacketFrames(cursor.bytes, offset, size, track)
             track.audioPackets.add(SoundPacket{offset, cast(u32, size), frameCount})
             if track.audioFrameCount > Swag.U64.Max - frameCount
             {
@@ -2558,6 +2578,8 @@ private impl Layout
             track.audioFrameCount += frameCount
             offset += size
         }
+
+        track.applyDiscardPadding(firstPacket, discardPadding)
     }
 
     mtd audioPacketFrames(bytes: [..] const u8, offset, size: u64, track: *Track)->u32 fail

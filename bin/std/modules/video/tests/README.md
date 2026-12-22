@@ -3230,3 +3230,29 @@ picture of the alpha the stream was made from, rounded to 8 bits.
 | `generated-prores-4444.mov` | 41x30, 6 frames with 8-bit alpha | 3,830 | `894d4713b0f43eb6007dc5de29e42e29283cacba634832e9f26fd914e2ec0518` |
 
 All of them are synthetic and use the license of this repository.
+
+### Matroska discard padding
+
+FFmpeg 6.1.1 encoded the sound and its small picture track:
+
+```sh
+A="aevalsrc=0.4*sin(2*PI*(200+600*t)*t)+0.1*sin(2*PI*900*t):s=16000:d=0.8"
+ffmpeg -f lavfi -i testsrc2=s=32x32:r=5:d=0.8 -f lavfi -i "$A" -c:v mpeg4 -q:v 25 \
+  -c:a flac -frame_size 320 -sample_fmt s16 -bitexact flac.mkv
+ffmpeg -f lavfi -i testsrc2=s=32x32:r=5:d=0.8 -f lavfi -i "$A" -c:v mpeg4 -q:v 25 \
+  -c:a aac -aac_pns 0 -b:a 48k -bitexact aac.mkv
+```
+
+A script then stored the unchanged sound packets again, one or three (`-laced`, Xiph lacing) to a
+block group, and added a `DiscardPadding` to the groups the test names. The `.pcm` files are
+FFmpeg's decode of `flac.mkv` and `aac.mkv`, without padding. FFmpeg's decode of the two padded files
+with one packet to a block drops the same samples and keeps the times of the others. It applies the
+padding of a laced block to every packet of it, where the Matroska specification pads the block.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `ffmpeg-flac-padding.mkv` | 9866 | `0857d5c3ea9e74c12f8c5077697243abd3189155eb348f780f284896a08d2698` |
+| `ffmpeg-flac-padding-laced.mkv` | 9624 | `fd119f38aa91b1f97a6afd2c2d54089a97bab34ce1b9c58142a6d8360dbb2032` |
+| `ffmpeg-aac-padding.mkv` | 5701 | `ef5c8a06df4bbd55a0a383d0820f9d61657bbde35382605c9c8e15e280a4ec82` |
+| `ffmpeg-flac-padding.pcm` | 25600 | `958f8d35ed9bcff6ec8de241d1cbefd4cb50565880183664798837d112fc3d2e` |
+| `ffmpeg-aac-padding.pcm` | 28672 | `ede17d895a39db5ab91c512775a069dd48a10eb9befb05b3b8f95b8fd91a3ea4` |

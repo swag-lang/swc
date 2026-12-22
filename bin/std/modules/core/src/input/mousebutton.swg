@@ -21,14 +21,9 @@ public func mouseButtonFromStorageIndex(index: u64)->MouseButton
         Swag.panic("invalid mouse button storage index", #curlocation)
     }
 
-    let typeEnum = assume cast(*const TypeInfoEnum, #typeof(MouseButton))
-    let value    = cast(s32, index)
-    for ref caseInfo in typeEnum.values where caseInfo.value
+    for button in MouseButton where cast(u64, button) == index
     {
-        if deref cast(*const s32, caseInfo.value) == value
-        {
-            return deref cast(*const MouseButton, caseInfo.value)
-        }
+        return button
     }
 
     Swag.panic("mouse button enum values do not match storage indexes", #curlocation)

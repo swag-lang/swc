@@ -370,6 +370,7 @@ struct ExplorerPreview
     archivePath:     String
     archiveBudget:   Viewers.Archive.PreviewBudget
     archiveVersion:  File.Version
+    archiveRecord:   u64
     archivePool:     maybe *Viewers.Archive.PreviewPool
     archiveRange:    Viewers.Archive.MemberRange
     linkTarget:      String

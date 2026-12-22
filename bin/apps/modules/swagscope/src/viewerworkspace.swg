@@ -936,7 +936,17 @@ impl ViewerWorkspace
         .storeComparisonState()
         .comparisonScene = null
         .closeComparisonSheet()
-        let keepViews = not closing and scene.explorerPaneIndex() != Swag.U64.Max
+        var keepViews = not closing and scene.explorerPaneIndex() != Swag.U64.Max
+        if not closing and not keepViews
+        {
+            for ref view in scene.views where view.document and
+                                             (not view.document.committedMember.isEmpty() or
+                                              (view.sessionExplorer()?.listing.isArchive orelse false))
+            {
+                keepViews = true
+                break
+            }
+        }
         for ref view in scene.views
         {
             let document = view.document

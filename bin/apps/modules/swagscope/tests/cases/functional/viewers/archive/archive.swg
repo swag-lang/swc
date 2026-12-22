@@ -110,6 +110,50 @@ func buildZipLinkFixture()->Array!{u8}
     return buildZipEntries(entries[0 until entries.count])
 }
 
+// The tab command opens the targeted member without replacing the archive tab.
+#test
+{
+    let path = writeZipFixture()
+    defer discard catch File.delete(path)
+    var host: Testing.HeadlessHost
+    host.setup(920, 680)
+    defer host.shutdown()
+    let workspace = ViewerWorkspace.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    let archiveWindow = workspace.primary
+    archiveWindow.openExplorer(path)
+    let archive = unwrap archiveWindow.explorer
+    completeExplorer(ref host, archive)
+    archive.navigate(path, "docs/")
+    completeExplorer(ref host, archive)
+
+    var clicked: bool
+    host.app.sigFrame += func|host = ref host, ref clicked|(_)
+    {
+        if host.capturedPopupMenu() and not clicked
+        {
+            clicked = host.clickPopupMenuItem(TabCommands.OpenItem)
+            Swag.require(clicked)
+        }
+    }
+    archive.showEntryMenu(0, archive.surfaceRect().center())
+    host.app.sigFrame.clear()
+    host.pump()
+    Swag.require(clicked)
+    Swag.require(workspace.scenes.count == 2)
+    Swag.require(archiveWindow.explorerActive)
+    let document = workspace.activeDocument()
+    let destination = unwrap document.explorer
+    completeExplorer(ref host, destination)
+    completeArchiveMemberOpen(ref host, destination)
+    completeQueuedViewerFile(ref host, document)
+
+    Swag.require(document != archiveWindow and document.logicalFile() == Format.toString("%/docs/readme.txt", path))
+    Swag.require(archive.listing.path == path and archive.folder == "docs/")
+    workspace.selectScene(0)
+    workspace.selectScene(1)
+    Swag.require(workspace.activeDocument() == document and not document.isExploring())
+}
+
 private struct ArchiveFailureCapture
 {
     kind:   Viewer.FailureKind

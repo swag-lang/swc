@@ -427,6 +427,7 @@ impl ViewerWindow
         if archiveMember
         {
             .addPathAction(menu, texts.cmd_OpenChosen, ViewerCommands.OpenChosen)
+            .addOpenItemAction(menu)
         }
         else
         {
@@ -447,7 +448,7 @@ impl ViewerWindow
         .addPathAction(menu, texts.ui_MenuCopyName, ViewerCommands.CopyName)
     }
 
-    internal mtd createArchiveEntryActionsMenu(readable, extract: bool, openName: string)->*MenuCtrl
+    internal mtd createArchiveEntryActionsMenu(readable, extract, canOpen: bool, openName: string)->*MenuCtrl
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
         let texts = appStrings()
@@ -459,6 +460,10 @@ impl ViewerWindow
         {
             bindPathMenu(menu)
             .addPathAction(menu, openName, ViewerCommands.OpenChosen)
+            if canOpen
+            {
+                .addOpenItemAction(menu)
+            }
             .addPathAction(menu, texts.explore_RevealArchive, ViewerCommands.RevealArchive)
             menu.addSeparator()
             .addPathAction(menu, texts.ui_MenuCopyPath, ViewerCommands.CopyPath)

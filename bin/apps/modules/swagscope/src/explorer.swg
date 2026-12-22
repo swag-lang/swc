@@ -174,6 +174,8 @@ struct ExplorerTemporary
     file:    String
     title:   String
     archive: String
+    parentFile: String
+    record:  u64
     child:   Viewers.Archive.VirtualChild
     external: bool    // An external application may still need the prepared copy.
 }
@@ -269,6 +271,8 @@ struct Explorer
     pendingOpen:           u64                   = Swag.U64.Max
     pendingOpenAction:     maybe WndId
     temporaryFiles:        Array!{ExplorerTemporary}
+    openingSource:         ExplorerSource
+    sourceStep:            u64
     cached:                Array!{u64}
     sortColumn:            u32
     descending:            bool
@@ -1762,6 +1766,7 @@ impl Explorer
 
     mtd navigate(path: string, folder: string = "", remember = true, restore: maybe *const ExplorerFolderState = null)
     {
+        .openingSource = {}
         .clearFileDrag()
         .rememberView()
         let fromPlaces = .showingPlaces()
@@ -2389,7 +2394,8 @@ impl Explorer
         var ancestors: Array!{String}
         let root   = changing ? .requested.toString() : .listing.path.toString()
         let folder = changing ? "" : .folder.toString()
-        var path   = root
+        let native = .sourceArchivePath(root)
+        var path   = native
         while path.count
         {
             ancestors.add(path)
@@ -2407,20 +2413,14 @@ impl Explorer
         {
             let full     = ancestor.toString()
             let name     = Path.fileName(full) orelse full
-            let hasArrow = full != root or folder.count != 0
+            let hasArrow = full != native or native != root or folder.count != 0
             breadcrumb.addItem(name.count ? name : full, hasArrow: hasArrow, tag: Format.toString("%\n", full))
         }
 
+        .appendContainerBreadcrumbs(root)
         if .listing.isArchive and not changing
         {
-            var begin: u64
-            for offset in .folder.length where .folder[offset] == '/'_u8
-            {
-                breadcrumb.addItem(.folder.toString()[begin until offset],
-                                   hasArrow: offset + 1 < .folder.length,
-                                   tag: Format.toString("%\n%", .listing.path, .folder.toString()[0 until offset + 1]))
-                begin = offset + 1
-            }
+            .appendArchiveFolders(.listing.path, .folder, followedByMember: false)
         }
 
         .address.setText(.locationText())
@@ -2526,7 +2526,11 @@ impl Explorer
         }
         else
         {
-            if .listing.isArchive and .history.canGoBack()
+            if let parent = .containerParent(.listing.path) where .listing.isArchive
+            {
+                .navigate(parent.parentFile, ExplorerSourceMember{path: parent.child.member.path}.folder())
+            }
+            else if .listing.isArchive and .history.canGoBack()
             {
                 .goBack()
             }
@@ -3749,9 +3753,14 @@ impl Explorer
         let workspace = .window.workspace
         if not workspace or
            index >= .entries.count or
-           .entries[index].path.isEmpty() or
-           .listing.isArchive
+           .entries[index].path.isEmpty()
         {
+            return
+        }
+
+        if .listing.isArchive
+        {
+            .openArchiveEntryTab(index)
             return
         }
 
@@ -4165,6 +4174,7 @@ impl Explorer
         if .listing.isArchive
         {
             preview.entry          = .listing.archive.entries[entry.archiveIndex]
+            preview.archiveRecord  = entry.archiveIndex
             preview.archiveBudget  = .archiveBudgetFor(.listing.path)
             preview.archiveVersion = .listing.archive.sourceVersion
         }
@@ -4372,6 +4382,7 @@ impl IWnd for Explorer
             .updateFolderSpinner(Time.monotonicMicroseconds())
             .requestListingDetails()
             .releasePreviews()
+            .continueSource()
         }
         else if .details.claim(evt)
         {
@@ -4424,7 +4435,9 @@ impl IWnd for Explorer
                         file: #move preview.temporary,
                         title: title,
                         archive: archive,
-                        external: preview.openAction != null,
+                        parentFile: preview.archivePath,
+                        record: preview.archiveRecord,
+                        external: preview.openAction != null and preview.openAction != TabCommands.OpenItem,
                         child: {
                             path: path,
                             parentPath: String.from(parent),
@@ -4453,7 +4466,11 @@ impl IWnd for Explorer
 
                     if preview.opening
                     {
-                        if let action = preview.openAction
+                        if preview.openAction == TabCommands.OpenItem
+                        {
+                            .finishSource(extracted and preview.error.isEmpty() ? .temporaryFiles.back().file.toString() : "", preview.error)
+                        }
+                        else if let action = preview.openAction
                         {
                             if preview.error.isEmpty() and extracted
                             {

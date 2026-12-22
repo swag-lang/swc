@@ -11,7 +11,7 @@ struct ArchiveEntryOptions
 
 func isArchiveEntryAction(id: WndId)->bool
 {
-    return Slice.contains([ViewerCommands.OpenChosen, ViewerCommands.OpenDefault, ViewerCommands.OpenWith,
+    return Slice.contains([TabCommands.OpenItem, ViewerCommands.OpenChosen, ViewerCommands.OpenDefault, ViewerCommands.OpenWith,
                            ViewerCommands.Locate, ViewerCommands.CopyPath, ViewerCommands.CopyName, ViewerCommands.ExtractChosen], id)
 }
 
@@ -21,7 +21,8 @@ impl Explorer
     {
         let entry = ref .entries[index]
         let extract = not entry.archiveLink and not .listing.archive.isDebian()
-        let menu = .window.createArchiveEntryActionsMenu(.archiveEntryCanOpenExternally(index), extract, .openActionName())
+        let canOpen = not entry.archiveLink and not .listing.archive.isDebian()
+        let menu = .window.createArchiveEntryActionsMenu(.archiveEntryCanOpenExternally(index), extract, canOpen, .openActionName())
         setPathMenuArguments(menu, "", archive: .nativeArchivePath())
 
         let member  = Format.toString("--member=%", entry.path)
@@ -68,6 +69,9 @@ impl Explorer
 
         switch id
         {
+        case TabCommands.OpenItem:
+            .openInNewTab(index)
+
         case ViewerCommands.OpenChosen:
             .activate(index)
 

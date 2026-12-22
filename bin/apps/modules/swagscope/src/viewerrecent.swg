@@ -7,7 +7,7 @@ struct ViewerRecentFile
     opened: u64
 }
 
-const ViewerRecentLifetime = 30 * Time.TicksPerDay
+const ViewerRecentLifetime          = 30 * Time.TicksPerDay
 private const RecentCaptionMinWidth = 600.0_f32
 private const RecentDateWidth       = 104.0_f32
 
@@ -134,7 +134,7 @@ impl ViewerWindow
 
         let pane = .createViewerRecentPanel()
         .recentPanel = pane
-        .recentKey = viewer
+        .recentKey   = viewer
         history.recentPopupOwner = me
         .refreshViewerRecent()
         pane.panel.bringToFront()
@@ -242,14 +242,14 @@ impl ViewerWindow
                 }
 
                 pane.paths.add(entry.path)
-                let count  = names.tryFind(String.toLower(name))
-                let folder = count and count.value > 1 ? Path.directoryName(entry.path) orelse "" : ""
-                let label  = folder.count ? Format.toString("% · %", name, folder) : String.from(name)
-                let icon   = .theme().fileGlyph(entry.path, false, themeRowIconSize(.themeMetrics()))
-                let line   = pane.list.createLine(label, icon)
+                let count     = names.tryFind(String.toLower(name))
+                let folder    = count and count.value > 1 ? Path.directoryName(entry.path) orelse "" : ""
+                let label     = folder.count ? Format.toString("% · %", name, folder) : String.from(name)
+                let icon      = .theme().fileGlyph(entry.path, false, themeRowIconSize(.themeMetrics()))
+                let line      = pane.list.createLine(label, icon)
                 with let date = line.setItem(1, ViewerHome.openedText(entry.opened, now))
                 {
-                    .mono = true
+                    .mono    = true
                     .colorFg = me.themeColors().softText
                 }
             }
@@ -272,23 +272,23 @@ impl ViewerWindow
             return
         }
 
-        let pane    = unwrap .recentPanel
-        let metrics = .themeMetrics()
-        let root    = .topView()
-        let room    = root.clientRect()
-        let inset   = metrics.menuPopup_AnchorGap
-        let anchor  = .recentCaptionButton.isLocallyVisible() ? .recentCaptionButton : .commandsCaptionButton
+        let pane     = unwrap .recentPanel
+        let metrics  = .themeMetrics()
+        let root     = .topView()
+        let room     = root.clientRect()
+        let inset    = metrics.menuPopup_AnchorGap
+        let anchor   = .recentCaptionButton.isLocallyVisible() ? .recentCaptionButton : .commandsCaptionButton
         let anchored = anchor.isLocallyVisible()
         let rect     = anchor.surfaceRect()
         let origin   = root.surfaceToLocal({rect.horzCenter(), rect.bottom()})
         let top      = anchored ? origin.y + inset : inset
-        let width   = Math.min(420.0_f32, Math.max(0, room.width - 2 * inset))
-        let rows    = cast(f32, Math.clamp(pane.paths.count, 1, 7))
+        let width    = Math.min(420.0_f32, Math.max(0, room.width - 2 * inset))
+        let rows     = cast(f32, Math.clamp(pane.paths.count, 1, 7))
         let controls = themeActionButtonSize(metrics) * 3 + pane.padding.y + pane.padding.w
-        let padding = pane.panel.padding.y + pane.panel.padding.w + 2 * metrics.list_Padding
-        let height  = Math.min(controls + padding + pane.list.lineHeight() * rows, Math.max(0, room.height - top - inset))
-        let right   = Math.max(inset, room.right() - inset - width)
-        let left    = anchored ? Math.clamp(origin.x - width * 0.5, inset, right) : right
+        let padding  = pane.panel.padding.y + pane.panel.padding.w + 2 * metrics.list_Padding
+        let height   = Math.min(controls + padding + pane.list.lineHeight() * rows, Math.max(0, room.height - top - inset))
+        let right    = Math.max(inset, room.right() - inset - width)
+        let left     = anchored ? Math.clamp(origin.x - width * 0.5, inset, right) : right
         pane.panel.setPosition({left, top, width, height})
         pane.panel.applyLayout()
         pane.list.setColumnWidth(0, Math.max(0, pane.list.listView.clientRect().width - RecentDateWidth))
@@ -301,10 +301,10 @@ impl ViewerWindow
         let metrics = .themeMetrics()
         let side    = themeActionButtonSize(metrics)
         let inset   = metrics.floating_Inset * 0.5
-        pane.panel = popup
-        pane.dockStyle = .Center
-        pane.backgroundStyle = .Transparent
-        pane.padding = {inset, inset, inset, inset}
+        pane.panel            = popup
+        pane.dockStyle        = .Center
+        pane.backgroundStyle  = .Transparent
+        pane.padding          = {inset, inset, inset, inset}
         pane.hookOnChildEvent = func|window = me|(_, evt)
         {
             if evt is KeyEvent as key where key.kind == .Pressed and key.key == .Escape
@@ -325,8 +325,16 @@ impl ViewerWindow
         {
             .dockStyle = .Top
             .setIcon(me.commandGlyph(.Search))
-            .sigTextChanged += func|window = me|(_) { window.refreshViewerRecent() }
-            .sigSubmitted   += func|window = me, pane|(_) { window.activateViewerRecent(pane.list.focusIndex) }
+            .sigTextChanged += func|window = me|(_)
+            {
+                window.refreshViewerRecent()
+            }
+
+            .sigSubmitted += func|window = me, pane|(_)
+            {
+                window.activateViewerRecent(pane.list.focusIndex)
+            }
+
             .hookOnEvent = func|pane|(_, evt)
             {
                 if evt is KeyEvent as key where key.kind == .Pressed and key.key == .Down and pane.paths.count
@@ -343,7 +351,7 @@ impl ViewerWindow
         footer.dockStyle = .Bottom
         with pane.clear = IconButton.createQuiet(footer, menu: false)
         {
-            .dockStyle = .Left
+            .dockStyle  = .Left
             .sigPressed += func|window = me|(_) { window.postCommandEvent(ViewerCommands.ClearViewerRecent) }
         }
 
@@ -360,7 +368,7 @@ impl ViewerWindow
 
         with pane.list = ListCtrl.createMultiColumns(pane, {}, "scope.viewer.recent.list")
         {
-            .dockStyle = .Center
+            .dockStyle       = .Center
             .backgroundStyle = .Transparent
             .listView.backgroundStyle = .Transparent
             .scrollWnd.updateFlags(.DisableHorizontal)

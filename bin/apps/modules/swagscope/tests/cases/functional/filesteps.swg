@@ -367,7 +367,7 @@ func selectedPath(explorer: *Explorer)->string
     let folder = fileStepTestFolder()
     defer discard catch Directory.delete(folder, recurse: true)
     let neighbor = fileStepText(folder, "Neighbor.txt", "Neighbor")
-    let archive = Path.combine(folder, "Documents.zip")
+    let archive  = Path.combine(folder, "Documents.zip")
     var members: [2] ZipFixtureEntry
     for name, index in ["A.txt", "B.txt"]
     {
@@ -384,15 +384,18 @@ func selectedPath(explorer: *Explorer)->string
     left.openExplorer(folder)
     completeExplorer(ref host, unwrap left.explorer)
     Swag.require(workspace.toggleExplorerPane(left))
-    let scene = unwrap workspace.scene()
-    let right = unwrap scene.views[scene.viewInCell(1)].document
+    let scene   = unwrap workspace.scene()
+    let right   = unwrap scene.views[scene.viewInCell(1)].document
     let listing = left.explorer
     listing.revealReader(archive)
     listing.activate(listing.selected)
     completeQueuedViewerFile(ref host, right)
     let rightExplorer = unwrap right.explorer
     completeExplorer(ref host, rightExplorer)
-    Swag.require(left.isExploring() and right.isExploring() and rightExplorer.listing.isArchive and right.linkedFileSource == left)
+    Swag.require(left.isExploring() and
+                 right.isExploring() and
+                 rightExplorer.listing.isArchive and
+                 right.linkedFileSource == left)
     workspace.selectView(scene.viewInCell(1))
     rightExplorer.activate(rightExplorer.shown[0])
     completeArchiveMemberOpen(ref host, rightExplorer)
@@ -431,7 +434,7 @@ func selectedPath(explorer: *Explorer)->string
     var drop = DragDropEvent{kind: .Drop, data: ref data, surfacePos: destination.surfaceRect().center(), allowed: .Copy}
     Swag.require(workspace.dropFiles(ref drop) and drop.effect == .Copy)
     listing.draggingFile = false
-    listing.dragEntry = Swag.U64.Max
+    listing.dragEntry    = Swag.U64.Max
     completeArchiveMemberOpen(ref host, replay)
     completeQueuedViewerFile(ref host, destination)
     Swag.require(destination.linkedFileSource == left and Utf8.endsWith(destination.logicalFile(), "/A.txt"))
@@ -469,8 +472,8 @@ func createDelayedFile(host: Viewer.Host)
 {
     let folder = fileStepTestFolder()
     defer discard catch Directory.delete(folder, recurse: true)
-    let slow  = fileStepText(folder, "A.slow", "Wait for a simulated renderer")
-    let other = fileStepText(folder, "B.txt", "Keep this cell")
+    let slow      = fileStepText(folder, "A.slow", "Wait for a simulated renderer")
+    let other     = fileStepText(folder, "B.txt", "Keep this cell")
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
@@ -489,7 +492,9 @@ func createDelayedFile(host: Viewer.Host)
     expireViewerLoadingDelay(document)
     Swag.require(document.currentFile.isEmpty() and document.openingFile.absoluteFileName == slow)
     Swag.require(document.loadingOverlay.isLocallyVisible())
-    Swag.require(caption.parent == document.readingLine and caption.close.isVisible() and caption.title.text() == "A.slow")
+    Swag.require(caption.parent == document.readingLine and
+                 caption.close.isVisible() and
+                 caption.title.text() == "A.slow")
 
     host.clickWnd(caption.close)
     let scene = unwrap workspace.scene()
@@ -613,4 +618,115 @@ func createDelayedFile(host: Viewer.Host)
     let resumed = assume cast(*Viewers.PdfDocument.Panel, window.currentView)
     Swag.require(window.currentFile == first and resumed.pdfView.pageIndex == 2)
     Swag.require(window.readingLine.fileSteps.ordinal.text() == "1/2")
+}
+
+// Opening an archive member is one wait: the card that names the file keeps its words until it
+// leaves, after the document has already arrived.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(900, 560)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(scopeTestFixturePath("zip/archive.zip"))
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    explorer.navigate(explorer.listing.path, "docs/")
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.entries.count == 1 and explorer.entries[0].name == "readme.txt")
+
+    window.queueArchiveMember(explorer.entries[0].path, explorer.entries[0].archiveIndex, false)
+    expireViewerLoadingDelay(window)
+    let overlay = window.loadingOverlay
+    Swag.require(overlay.isLocallyVisible() and overlay.label.text() == "Opening readme.txt", overlay.label.text())
+
+    var content: Array!{u8}
+    content.add("Read me\n")
+    window.finishEmbeddedContent(#move content)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.pendingMember.isEmpty() and window.currentView != null)
+
+    // Opening has no wall-clock bound: restart the shortest showing time before looking at it.
+    window.loadingShownSince = Time.monotonicMicroseconds()
+    window.updateLoadingIndicator()
+    Swag.require(overlay.label.text() == "Opening readme.txt", overlay.label.text())
+    expireViewerLoadingLinger(window)
+    Swag.require(not overlay.isLocallyVisible())
+}
+
+// The arrows of a picture read from an archive walk the pictures of the archive, past its other
+// files, and come round like those of a folder.
+#test
+{
+    let title  = expect File.readAllBytes(scopeTestFixturePath("png/title.png"))
+    let sample = expect File.readAllBytes(scopeTestFixturePath("png/sample.png"))
+    let path   = Testing.tempFilePath("scope-archive-pictures-", ".zip")
+    defer discard catch File.delete(path)
+    let bytes = storedZipBytes([StoredZipFile{"a.png", title.toSlice()},
+                                StoredZipFile{"b.txt", "Not a picture"},
+                                StoredZipFile{"c.png", sample.toSlice()},
+                                StoredZipFile{"d.png", title.toSlice()}])
+    expect File.writeAllBytes(path, bytes.toSlice())
+
+    var host: Testing.HeadlessHost
+    host.setup(900, 560)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(path)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+
+    func member(window: *ViewerWindow)->string => unwrap Path.fileName(window.committedMember)
+
+    func finish(host: *Testing.HeadlessHost, window: *ViewerWindow)
+    {
+        host.pumpPostedEvents()
+        completeArchiveMemberOpen(host, unwrap window.explorer)
+        completeQueuedViewerFile(host, window)
+    }
+
+    openArchiveMember(ref host, explorer, 0)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(member(window) == "a.png" and window.currentView is Viewers.Picture.Panel)
+
+    window.viewerFocusTarget()?.setFocus()
+    host.keyPress(.Right)
+    finish(ref host, window)
+    Swag.require(member(window) == "c.png", window.committedMember)
+    window.navigateImage(1)
+    finish(ref host, window)
+    Swag.require(member(window) == "d.png", window.committedMember)
+    window.navigateImage(1)
+    finish(ref host, window)
+    Swag.require(member(window) == "a.png", window.committedMember)
+    window.navigateImage(-1)
+    finish(ref host, window)
+    Swag.require(member(window) == "d.png", window.committedMember)
+
+    // A folder play mode reads on through the same pictures.
+    window.setPlayMode(.Folder)
+    Swag.require(window.slideTimer != null)
+    Swag.require(reportViewerFinished(unwrap window.currentView) == .Next)
+    finish(ref host, window)
+    Swag.require(member(window) == "a.png", window.committedMember)
+    host.fireTimer(window.slideTimer)
+    finish(ref host, window)
+    Swag.require(member(window) == "c.png", window.committedMember)
+
+    // The shuffle gives every other picture its turn, then starts a round with another one.
+    window.setPlayMode(.Shuffle)
+    var seen: Array!{String}
+    seen.add(member(window))
+    for 2
+    {
+        Swag.require(window.continueFile(.Shuffle))
+        finish(ref host, window)
+        Swag.require(not seen.contains(String.from(member(window))) and member(window) != "b.txt")
+        seen.add(member(window))
+    }
+
+    let last = String.from(member(window))
+    Swag.require(window.continueFile(.Shuffle))
+    finish(ref host, window)
+    Swag.require(member(window) != last.toString())
 }

@@ -447,6 +447,7 @@ bool MicroPassHelpers::instructionCpuFlagsDependOnOperands(const MicroInstr& ins
         case MicroInstrOpcode::OpBinaryRegMem:
         case MicroInstrOpcode::OpBinaryMemReg:
         case MicroInstrOpcode::OpBinaryRegRegReg:
+        case MicroInstrOpcode::OpBinaryRegRegImm:
         case MicroInstrOpcode::OpBinaryRegAmcMem:
         case MicroInstrOpcode::OpBinaryAmcMemReg:
         case MicroInstrOpcode::OpUnaryAmcMem:
@@ -490,6 +491,9 @@ bool MicroPassHelpers::instructionActuallyDefinesCpuFlags(const MicroInstr& inst
         case MicroInstrOpcode::OpBinaryRegRegReg:
             // Of the three-register forms, only BMI1 ANDN changes EFLAGS.
             return ops[4].microOp == MicroOp::AndNot;
+        case MicroInstrOpcode::OpBinaryRegRegImm:
+            // IMUL is the only flag writer here: the rotate is RORX.
+            return ops[3].microOp == MicroOp::MultiplySigned;
         case MicroInstrOpcode::OpBinaryRegAmcMem:
         case MicroInstrOpcode::OpBinaryAmcMemReg:
         case MicroInstrOpcode::OpUnaryAmcMem:
@@ -1829,6 +1833,21 @@ bool MicroPassHelpers::amcLayoutFor(AmcLayout& out, MicroInstrOpcode op)
         default:
             return false;
     }
+}
+
+bool MicroPassHelpers::formsAddressFrom(const MicroInstr& inst, const MicroInstrOperand* ops, const MicroReg reg)
+{
+    if (!ops)
+        return false;
+    const MicroInstrDef& info        = MicroInstr::info(inst.op);
+    const auto           modes       = info.resolvedRegModes(ops);
+    const bool           plainAccess = info.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) && inst.op != MicroInstrOpcode::LoadAddrRegMem;
+    for (size_t i = 0; i < modes.size(); ++i)
+    {
+        if (modes[i] != MicroInstrRegMode::None && ops[i].reg == reg && !(plainAccess && i == info.memBaseOperandIndex))
+            return true;
+    }
+    return false;
 }
 
 bool MicroPassHelpers::dereferenceBaseOperandIndex(uint8_t& outIndex, MicroInstrOpcode op, const MicroInstrDef& def)

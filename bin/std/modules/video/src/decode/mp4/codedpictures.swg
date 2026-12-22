@@ -2,13 +2,15 @@
 
 using Core, Pixel
 
-// The coded track of an ISO-BMFF video. Its sample entries select AVC, HEVC or VP9.
+// The coded track of an ISO-BMFF video. Its sample entries select the codec.
 #[Swag.NoCopy]
 internal struct CodedPictures
 {
     avc:                H264.AvcStream
     hevc:               Hevc.HevcStream
+    mpeg2:              Mpeg2.Mpeg2Stream
     vp9:                Vp9.Stream
+    prores:             ProRes.Stream
     kind:               u32 = PictureAvc
     sampleAspectWidth:  u32 = 1
     sampleAspectHeight: u32 = 1
@@ -31,10 +33,19 @@ impl CodedPictures
 
             try .vp9.open(frames.toSlice(), [], declared, track.width, track.height)
 
+        case PictureProRes:
+            let declared = track.colorDescription.kind != .None ? track.colorDescription.matrix : Vp9.UnspecifiedMatrix
+            try .prores.open(config, frames.toSlice(), [], declared)
+
         case PictureHevc:
             try .hevc.open(config, #move frames)
             .sampleAspectWidth  = .hevc.sampleAspectWidth
             .sampleAspectHeight = .hevc.sampleAspectHeight
+
+        case PictureMpeg2:
+            try .mpeg2.open(config, #move frames)
+            .sampleAspectWidth  = .mpeg2.sampleAspectWidth
+            .sampleAspectHeight = .mpeg2.sampleAspectHeight
 
         default:
             try .avc.open(config, #move frames)
@@ -47,9 +58,11 @@ impl CodedPictures
     {
         switch .kind
         {
-        case PictureVp9:  return .vp9.width
-        case PictureHevc: return .hevc.width
-        default:          return .avc.width
+        case PictureVp9:    return .vp9.width
+        case PictureMpeg2:  return .mpeg2.width
+        case PictureProRes: return .prores.width
+        case PictureHevc:   return .hevc.width
+        default:            return .avc.width
         }
     }
 
@@ -57,9 +70,11 @@ impl CodedPictures
     {
         switch .kind
         {
-        case PictureVp9:  return .vp9.height
-        case PictureHevc: return .hevc.height
-        default:          return .avc.height
+        case PictureVp9:    return .vp9.height
+        case PictureMpeg2:  return .mpeg2.height
+        case PictureProRes: return .prores.height
+        case PictureHevc:   return .hevc.height
+        default:            return .avc.height
         }
     }
 
@@ -74,9 +89,11 @@ impl CodedPictures
     {
         switch .kind
         {
-        case PictureVp9:  return .vp9.packets.syncRankAt(rank)
-        case PictureHevc: return .hevc.syncRankAt(rank)
-        default:          return .avc.syncRankAt(rank)
+        case PictureVp9:    return .vp9.packets.syncRankAt(rank)
+        case PictureMpeg2:  return .mpeg2.syncRankAt(rank)
+        case PictureProRes: return .prores.syncRankAt(rank)
+        case PictureHevc:   return .hevc.syncRankAt(rank)
+        default:            return .avc.syncRankAt(rank)
         }
     }
 
@@ -84,9 +101,11 @@ impl CodedPictures
     {
         switch .kind
         {
-        case PictureVp9:  return cast(u32, .vp9.packets.displayed[rank])
-        case PictureHevc: return .hevc.sampleAtRank[rank]
-        default:          return .avc.sampleAtRank[rank]
+        case PictureVp9:    return cast(u32, .vp9.packets.displayed[rank])
+        case PictureMpeg2:  return .mpeg2.sampleAtRank[rank]
+        case PictureProRes: return cast(u32, .prores.packets.displayed[rank])
+        case PictureHevc:   return .hevc.sampleAtRank[rank]
+        default:            return .avc.sampleAtRank[rank]
         }
     }
 
@@ -94,9 +113,11 @@ impl CodedPictures
     {
         switch .kind
         {
-        case PictureVp9:  .vp9.packets.seekTo(rank)
-        case PictureHevc: .hevc.seekTo(rank)
-        default:          .avc.seekTo(rank)
+        case PictureVp9:    .vp9.packets.seekTo(rank)
+        case PictureMpeg2:  .mpeg2.seekTo(rank)
+        case PictureProRes: .prores.packets.seekTo(rank)
+        case PictureHevc:   .hevc.seekTo(rank)
+        default:            .avc.seekTo(rank)
         }
     }
 
@@ -104,9 +125,11 @@ impl CodedPictures
     {
         switch .kind
         {
-        case PictureVp9:  try .vp9.decodeNext(source, target)
-        case PictureHevc: try .hevc.decodeNext(source, target)
-        default:          try .avc.decodeNext(source, target)
+        case PictureVp9:    try .vp9.decodeNext(source, target)
+        case PictureMpeg2:  try .mpeg2.decodeNext(source, target)
+        case PictureProRes: try .prores.decodeNext(source, target)
+        case PictureHevc:   try .hevc.decodeNext(source, target)
+        default:            try .avc.decodeNext(source, target)
         }
     }
 
@@ -114,9 +137,11 @@ impl CodedPictures
     {
         switch .kind
         {
-        case PictureVp9:  try .vp9.decodeNextPlanes(source, target)
-        case PictureHevc: try .hevc.decodeNextPlanes(source, target)
-        default:          try .avc.decodeNextPlanes(source, target)
+        case PictureVp9:    try .vp9.decodeNextPlanes(source, target)
+        case PictureMpeg2:  try .mpeg2.decodeNextPlanes(source, target)
+        case PictureProRes: try .prores.decodeNextPlanes(source, target)
+        case PictureHevc:   try .hevc.decodeNextPlanes(source, target)
+        default:            try .avc.decodeNextPlanes(source, target)
         }
     }
 }

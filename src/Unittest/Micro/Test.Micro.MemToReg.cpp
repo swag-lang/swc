@@ -797,6 +797,43 @@ SWC_TEST_BEGIN(MemToReg_VectorReadByLanesSplits)
 }
 SWC_TEST_END()
 
+// The float fields of a record copied as one vector are read from that vector: a load, an
+// arithmetic operand, and a three-operand one. A field another store writes keeps the slot.
+SWC_TEST_BEGIN(MemToReg_VectorReadByFloatLanesSplits)
+{
+    for (uint32_t variant = 0; variant < 3; ++variant)
+    {
+        const bool         wide   = variant == 1;
+        const MicroOpBits  bits   = wide ? MicroOpBits::B64 : MicroOpBits::B32;
+        const uint32_t     bytes  = wide ? 8 : 4;
+        const MicroReg     sp     = CallConv::get(CallConvKind::Swag).stackPointer;
+        constexpr MicroReg frame  = MicroReg::virtualIntReg(1);
+        constexpr MicroReg vector = MicroReg::virtualFloatReg(1);
+        constexpr MicroReg first  = MicroReg::virtualFloatReg(2);
+        constexpr MicroReg second = MicroReg::virtualFloatReg(3);
+        MicroBuilder       builder(ctx);
+        builder.emitLoadAddressRegMem(frame, sp, 0, MicroOpBits::B64);
+        builder.emitLoadRegMem(vector, MicroReg::intReg(2), 0, MicroOpBits::B128);
+        builder.emitLoadMemReg(frame, 0x20, vector, MicroOpBits::B128);
+        if (variant == 2)
+            builder.emitLoadMemImm(frame, 0x24, ApInt(7, 32), MicroOpBits::B32);
+        builder.emitLoadRegMem(first, frame, 0x20, bits);
+        builder.emitOpBinaryRegMem(first, frame, 0x20 + bytes, MicroOp::FloatMultiply, bits);
+        builder.emitOpBinaryRegRegMem(second, first, frame, 0x30 - bytes, MicroOp::FloatAdd, bits);
+        builder.emitLoadMemReg(MicroReg::intReg(3), 0, second, bits);
+        builder.emitRet();
+
+        SWC_RESULT(runMemToRegPass(builder));
+
+        const uint32_t frameReads = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegMem) + Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegRegMem);
+        if (frameReads != (variant == 2 ? 2u : 0u))
+            return Result::Error;
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(MemToReg_WideVectorHalvesUseStoredValue)
 {
     enum class SlotCase

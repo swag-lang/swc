@@ -170,6 +170,7 @@ impl Decoder
         if not header.dependent
         {
             try .applyReferencePictureSet(ref header, sps)
+            .sliceParams[.sliceIndex].refPoc = .refList.poc
         }
 
         if deferPicture
@@ -851,13 +852,6 @@ impl Decoder
         worker.edgeFlags.count      = .edgeFlags.count
         worker.sao.buffer           = .sao.buffer
         worker.sao.count            = .sao.count
-
-        for index in 32_u32 * 32
-        {
-            worker.transformMatrix[index] = .transformMatrix[index]
-        }
-
-        worker.transformMatrixReady = true
     }
 
     // Removes borrowed array headers before normal Decoder destruction sees the worker.

@@ -32,7 +32,7 @@ impl VulkanImagePreparation
         let vk = unwrap .device
         for desc, index in .descs where desc.width
         {
-            var info  = try vk.textureInfo(desc)
+            var info     = try vk.textureInfo(desc)
             let families = vk.graphicsComputeFamilies()
             if families[0] != families[1]
             {

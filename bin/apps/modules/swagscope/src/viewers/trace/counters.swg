@@ -25,7 +25,7 @@ impl CounterBounds
         {
             .minimum = Math.min(.minimum, value)
             .maximum = Math.max(.maximum, value)
-            .count += 1
+            .count   += 1
         }
     }
 
@@ -35,25 +35,25 @@ impl CounterBounds
         {
             .minimum = Math.min(.minimum, bounds.minimum)
             .maximum = Math.max(.maximum, bounds.maximum)
-            .count += bounds.count
+            .count   += bounds.count
         }
     }
 }
 
 struct CounterSeries
 {
-    field, unit: String
+    field, unit:   String
     interpolation: CounterInterpolation
     unitConflict, interpolationSet, interpolationConflict: bool
-    base: u64
-    envelopes: Array!{CounterBounds}
+    base:          u64
+    envelopes:     Array!{CounterBounds}
 }
 
 struct CounterSeriesInfo
 {
-    track: u32
+    track:             u32
     name, field, unit: String
-    interpolation: CounterInterpolation
+    interpolation:     CounterInterpolation
 }
 
 struct CounterSeriesList
@@ -63,9 +63,9 @@ struct CounterSeriesList
 
 struct CounterRangeReport
 {
-    series: CounterSeriesInfo
-    interval: TraceInterval
-    samples: u64
+    series:           CounterSeriesInfo
+    interval:         TraceInterval
+    samples:          u64
     minimum, maximum: f64
 }
 
@@ -109,7 +109,7 @@ impl Track
 
     mtd const counterIndex(time: f64, after = false)->u64
     {
-        var low = 0_u64
+        var low  = 0_u64
         var high = .events.count
         while low < high
         {
@@ -131,9 +131,10 @@ impl Track
     mtd const counterBounds(first, end: u64)->CounterBounds
     {
         var result: CounterBounds
+
         // At most two partial blocks need individual values. The rest are indexed envelopes.
         let alignedFirst = Math.min(end, ((first + SamplesPerBlock - 1) / SamplesPerBlock) * SamplesPerBlock)
-        let alignedEnd = Math.max(alignedFirst, (end / SamplesPerBlock) * SamplesPerBlock)
+        let alignedEnd   = Math.max(alignedFirst, (end / SamplesPerBlock) * SamplesPerBlock)
         for index in first until alignedFirst
         {
             result.add(.events[index].value)
@@ -144,7 +145,7 @@ impl Track
             result.add(.events[index].value)
         }
 
-        var left = alignedFirst / SamplesPerBlock + .counter.base
+        var left  = alignedFirst / SamplesPerBlock + .counter.base
         var right = alignedEnd / SamplesPerBlock + .counter.base
         while left < right
         {
@@ -160,7 +161,7 @@ impl Track
                 result.merge(ref .counter.envelopes[right])
             }
 
-            left /= 2
+            left  /= 2
             right /= 2
         }
 

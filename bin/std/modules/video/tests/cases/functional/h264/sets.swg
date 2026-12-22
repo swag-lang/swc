@@ -98,3 +98,12 @@ private func assertInvalidFrameNumberSize(payload: [..] const u8)
     discard catch sps.parse(OverflowCrop) into rejected
     Swag.require(rejected.value() is InvalidFormatError)
 }
+
+// Only the low byte of a scaling-list difference counts, and a damaged set can state any of them.
+#test
+{
+    const LargestDifference = [0x64_u8, 0x00, 0x0A, 0xAD, 0x80, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0xFE, 0xFF, 0xFE, 0x02, 0xD3, 0xC8]
+    var sps: H264.Sps
+    expect sps.parse(LargestDifference)
+    Swag.require(sps.scaling4[0] == 7 and sps.scaling4[15] == 7)
+}

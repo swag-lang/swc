@@ -300,7 +300,8 @@ impl Renderer
         .visibilityRecords.clear()
         .visibilityGroups.clear()
         let range = .device.features().maxStorageBufferBytes
-        .visibilityRaster.beginFrame(not .visibilityInGBuffer and .softwareRasterFor(ref .settings) and
+        .visibilityRaster.beginFrame(not .visibilityInGBuffer and
+                                     .softwareRasterFor(ref .settings) and
                                      cast(u64, width) * height <= range / #sizeof(u64))
 
         // Returns what the resolve `resolve` reads of a draw of `gpu`, of the buffers of its level
@@ -482,7 +483,8 @@ impl Renderer
         }
 
         if not VisibilityTiles.fits(width, height, .visibilityGroups.count, range) or
-           .visibilityRecords.count > range / #sizeof(VisibilityDraw) or blocks.count > range / #sizeof(u32)
+           .visibilityRecords.count > range / #sizeof(VisibilityDraw) or
+           blocks.count > range / #sizeof(u32)
         {
             .leaveVisibilityBuffer()
             return

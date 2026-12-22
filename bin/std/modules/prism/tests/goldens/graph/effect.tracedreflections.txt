@@ -1,6 +1,6 @@
 # graph/effect.tracedreflections
-graph: 32 resources, 18 passes (18 live, 0 dropped)
-  transient: 14 resources, 14 placed, 535552 bytes alone, peak 344320, taken 344320
+graph: 27 resources, 18 passes (18 live, 0 dropped)
+  transient: 13 resources, 13 placed, 343296 bytes alone, peak 240640, taken 257280
 resources
   scene color target 64x64 Rgba16Float s1 sampled, transient
   display target 64x64 Rgba8 s1, imported
@@ -18,17 +18,12 @@ resources
   ambient occlusion history#2 texture 64x64 Rgba16Float storage, history previous
   ambient occlusion history length texture 64x64 Rg32Float storage, history
   ambient occlusion history length#2 texture 64x64 Rg32Float storage, history previous
-  reflection rays texture 64x64 Rgba32Float storage, transient
-  reflection resolve texture 64x64 Rgba16Float storage, transient
-  reflection hit distance texture 64x64 R32Float storage, transient
-  reflections texture 64x64 Rgba16Float storage, history
-  reflections#2 texture 64x64 Rgba16Float storage, history previous
-  reflection history length texture 64x64 Rg32Float storage, history
-  reflection history length#2 texture 64x64 Rg32Float storage, history previous
-  traced reflection rays texture 64x64 Rgba32Float storage, transient
-  traced reflection light texture 64x64 Rgba16Float storage, transient
-  traced reflection resolve texture 64x64 Rgba16Float storage, transient
-  traced reflection hit distance texture 64x64 R32Float storage, transient
+  traced reflection rays texture 32x32 Rgba32Float storage, transient
+  traced reflection light texture 32x32 Rgba16Float storage, transient
+  reflection screen misses buffer 16400 bytes Storage | Indirect, transient
+  half-resolution signal guide texture 32x32 Rgba32Float storage, transient
+  traced reflection resolve texture 32x32 Rgba16Float storage, transient
+  traced reflection hit distance texture 32x32 R32Float storage, transient
   traced reflections texture 64x64 Rgba16Float storage, history
   traced reflections#2 texture 64x64 Rgba16Float storage, history previous
   traced reflections history length texture 64x64 Rg32Float storage, history
@@ -43,7 +38,7 @@ passes
     P1: 1 draws, 108 triangles
     P2: 1 draws, 2 triangles
     barriers 2
-      g-buffer ShaderRead->ColorTarget stages Compute->All discard
+      g-buffer ShaderRead->ColorTarget stages Vertex | Fragment | Compute->All discard
       g-buffer depth DepthRead->DepthWrite discard
   pass 1 "depth copy" Graphics, queue Graphics
     uses g-buffer:DepthRead, scene color:ColorTarget
@@ -62,7 +57,7 @@ passes
     P4: 1 dispatches
     barriers 2
       linear depth ShaderRead->ShaderWrite stages All->Compute discard
-      hierarchical depth Undefined->ShaderWrite stages All->Compute discard aliased
+      hierarchical depth Undefined->ShaderWrite stages All->Compute discard
   pass 3 "hierarchical depth" Compute, queue Graphics
     uses hierarchical depth:StorageWrite
     dispatches 1 (groups 1), indirect dispatches 0
@@ -85,7 +80,7 @@ passes
     push constants 1, bytes 128, sizes 128
     P6: 1 dispatches
     barriers 1
-      ambient occlusion ShaderRead->ShaderWrite stages Compute->Compute discard aliased
+      ambient occlusion ShaderRead->ShaderWrite stages Compute->Compute discard
   pass 6 "signal guide" Compute, queue Graphics
     uses g-buffer:Sampled, g-buffer:DepthRead, signal guide:StorageWrite
     dispatches 1 (groups 64), indirect dispatches 0
@@ -106,57 +101,56 @@ passes
       camera cut ShaderWrite->ShaderRead stages Compute->Compute
       ambient occlusion history ShaderRead->ShaderWrite stages All->Compute discard
       ambient occlusion history length ShaderRead->ShaderWrite stages All->Compute discard
-  pass 8 "reflection trace" Compute, queue Graphics
-    uses g-buffer:Sampled, g-buffer:DepthRead, hierarchical depth:Sampled, reflection rays:StorageWrite
-    dispatches 1 (groups 64), indirect dispatches 0
+  pass 8 "clear reflection misses" Compute, queue Graphics
+    uses reflection screen misses:StorageWrite
+    dispatches 1 (groups 1), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P9: 1 dispatches
-    barriers 2
-      hierarchical depth ShaderWrite->ShaderRead stages Compute->Compute
-      reflection rays ShaderRead->ShaderWrite stages Compute->Compute discard aliased
-  pass 9 "reflection resolve" Compute, queue Graphics
-    uses g-buffer:Sampled, signal guide:Sampled, reflection rays:Sampled, lit scene#2:Sampled, linear depth#2:Sampled, camera cut:Sampled, reflection resolve:StorageWrite, reflection hit distance:StorageWrite
-    dispatches 1 (groups 64), indirect dispatches 0
+    barriers 1
+      reflection screen misses AnyRead->ShaderWrite stages All->Compute discard
+  pass 9 "traced reflection screen" Compute, queue Graphics
+    uses g-buffer:Sampled, g-buffer:DepthRead, reflection screen misses:StorageRead, reflection screen misses:StorageWrite, hierarchical depth:Sampled, lit scene#2:Sampled, linear depth#2:Sampled, camera cut:Sampled, traced reflection rays:StorageWrite, traced reflection light:StorageWrite
+    dispatches 1 (groups 16), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P10: 1 dispatches
-    barriers 4
-      reflection rays ShaderWrite->ShaderRead stages Compute->Compute
+    barriers 5
+      reflection screen misses ShaderWrite->ShaderWrite stages Compute->Compute
+      hierarchical depth ShaderWrite->ShaderRead stages Compute->Compute
       lit scene#2 ColorTarget->ShaderRead stages All->Compute
-      reflection resolve ShaderRead->ShaderWrite stages Compute->Compute discard aliased
-      reflection hit distance Undefined->ShaderWrite stages All->Compute discard aliased
-  pass 10 "reflections" Compute, queue Graphics
-    uses g-buffer:Sampled, g-buffer:DepthRead, reflection resolve:Sampled, signal guide:Sampled, reflection hit distance:Sampled, reflections:StorageWrite, reflection history length:StorageWrite
-    dispatches 1 (groups 64), indirect dispatches 0
-    push constants 1, bytes 128, sizes 128
+      traced reflection rays ShaderRead->ShaderWrite stages Compute->Compute discard aliased
+      traced reflection light ShaderRead->ShaderWrite stages Compute->Compute discard aliased
+  pass 10 "traced reflection trace" Compute, queue Graphics
+    uses g-buffer:Sampled, g-buffer:DepthRead, reflection screen misses:StorageRead, reflection screen misses:IndirectArgument, top level:AccelerationRead, traced reflection rays:StorageRead, traced reflection light:StorageRead, traced reflection rays:StorageWrite, traced reflection light:StorageWrite
+    dispatches 0 (groups 0), indirect dispatches 1
+    push constants 1, bytes 96, sizes 96
     P11: 1 dispatches
-    barriers 4
-      reflection resolve ShaderWrite->ShaderRead stages Compute->Compute
-      reflection hit distance ShaderWrite->ShaderRead stages Compute->Compute
-      reflections ShaderRead->ShaderWrite stages All->Compute discard
-      reflection history length ShaderRead->ShaderWrite stages All->Compute discard
-  pass 11 "traced reflection trace" Compute, queue Graphics
-    uses g-buffer:Sampled, g-buffer:DepthRead, top level:AccelerationRead, traced reflection rays:StorageWrite, traced reflection light:StorageWrite
-    dispatches 1 (groups 64), indirect dispatches 0
-    push constants 1, bytes 80, sizes 80
-    P12: 1 dispatches
-    barriers 2
-      reflection rays ShaderRead->ShaderWrite stages Compute->Compute discard aliased
-      reflection resolve ShaderRead->ShaderWrite stages Compute->Compute discard aliased
+    barriers 3
+      reflection screen misses ShaderWrite->AnyRead stages Compute->All
+      traced reflection rays ShaderWrite->ShaderWrite stages Compute->Compute
+      traced reflection light ShaderWrite->ShaderWrite stages Compute->Compute
+  pass 11 "half-resolution signal guide" Compute, queue Graphics
+    uses g-buffer:Sampled, g-buffer:DepthRead, half-resolution signal guide:StorageWrite
+    dispatches 1 (groups 16), indirect dispatches 0
+    push constants 1, bytes 128, sizes 128
+    P7: 1 dispatches
+    barriers 1
+      half-resolution signal guide ShaderRead->ShaderWrite stages Compute->Compute discard aliased
   pass 12 "traced reflection resolve" Compute, queue Graphics
-    uses signal guide:Sampled, traced reflection rays:Sampled, traced reflection light:Sampled, traced reflection resolve:StorageWrite, traced reflection hit distance:StorageWrite
+    uses half-resolution signal guide:Sampled, traced reflection rays:Sampled, traced reflection light:Sampled, traced reflection resolve:StorageWrite, traced reflection hit distance:StorageWrite
+    dispatches 1 (groups 16), indirect dispatches 0
+    push constants 1, bytes 128, sizes 128
+    P12: 1 dispatches
+    barriers 5
+      half-resolution signal guide ShaderWrite->ShaderRead stages Compute->Compute
+      traced reflection rays ShaderWrite->ShaderRead stages Compute->Compute
+      traced reflection light ShaderWrite->ShaderRead stages Compute->Compute
+      traced reflection resolve ShaderRead->ShaderWrite stages Compute->Compute discard aliased
+      traced reflection hit distance ShaderRead->ShaderWrite stages Compute->Compute discard aliased
+  pass 13 "traced reflections" Compute, queue Graphics
+    uses g-buffer:Sampled, g-buffer:DepthRead, traced reflection resolve:Sampled, half-resolution signal guide:Sampled, traced reflection hit distance:Sampled, traced reflections#2:Sampled, linear depth#2:Sampled, traced reflections history length#2:Sampled, camera cut:Sampled, traced reflections:StorageWrite, traced reflections history length:StorageWrite
     dispatches 1 (groups 64), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P13: 1 dispatches
-    barriers 4
-      reflection rays ShaderWrite->ShaderRead stages Compute->Compute
-      reflection resolve ShaderWrite->ShaderRead stages Compute->Compute
-      traced reflection resolve ShaderRead->ShaderWrite stages Compute->Compute discard aliased
-      traced reflection hit distance ShaderRead->ShaderWrite stages Compute->Compute discard
-  pass 13 "traced reflections" Compute, queue Graphics
-    uses g-buffer:Sampled, g-buffer:DepthRead, traced reflection resolve:Sampled, signal guide:Sampled, traced reflection hit distance:Sampled, traced reflections#2:Sampled, linear depth#2:Sampled, traced reflections history length#2:Sampled, camera cut:Sampled, traced reflections:StorageWrite, traced reflections history length:StorageWrite
-    dispatches 1 (groups 64), indirect dispatches 0
-    push constants 1, bytes 128, sizes 128
-    P11: 1 dispatches
     barriers 5
       traced reflection resolve ShaderWrite->ShaderRead stages Compute->Compute
       traced reflection hit distance ShaderWrite->ShaderRead stages Compute->Compute
@@ -164,13 +158,12 @@ passes
       traced reflections ShaderRead->ShaderWrite stages All->Compute discard
       traced reflections history length ShaderRead->ShaderWrite stages All->Compute discard
   pass 14 "traced reflection composition" Compute, queue Graphics
-    uses g-buffer:Sampled, g-buffer:DepthRead, traced reflections:Sampled, reflections:Sampled, composed reflections:StorageWrite
+    uses g-buffer:Sampled, g-buffer:DepthRead, traced reflections:Sampled, composed reflections:StorageWrite
     dispatches 1 (groups 64), indirect dispatches 0
     push constants 1, bytes 128, sizes 128
     P14: 1 dispatches
-    barriers 3
+    barriers 2
       traced reflections ShaderWrite->ShaderRead stages Compute->Compute
-      reflections ShaderWrite->ShaderRead stages Compute->Compute
       composed reflections ShaderRead->ShaderWrite stages Vertex | Fragment->Compute discard aliased
   pass 15 "forward" Graphics, queue Graphics, split 10
     uses scene color:Sampled, ambient occlusion history:Sampled, composed reflections:Sampled, scene color:ColorTarget
@@ -185,13 +178,14 @@ passes
       ambient occlusion history ShaderWrite->ShaderRead stages Compute->Vertex | Fragment
       composed reflections ShaderWrite->ShaderRead stages Compute->Vertex | Fragment
   pass 16 "lit scene copy" Graphics, queue Graphics
-    uses scene color:Sampled, lit scene:ColorTarget
+    uses scene color:Sampled, g-buffer:Sampled, lit scene:ColorTarget
     texture pass into lit scene, images 1, level 0, clear 0.0000,0.0000,0.0000,0.0000
     draws 1 (indexed 0), instances 1, triangles 1; copies 0, mip builds 1, structure builds 0
-    push constants 1, bytes 24, sizes 24
+    push constants 1, bytes 28, sizes 28
     P17: 1 draws, 1 triangles
-    barriers 4
+    barriers 5
       scene color ColorTarget->ShaderRead stages All->Vertex | Fragment
+      g-buffer ShaderRead->ShaderRead stages Compute->Vertex | Fragment
       lit scene ShaderRead->ColorTarget discard
       lit scene ColorTarget->CopyDest
       lit scene CopyDest->ColorTarget

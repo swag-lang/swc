@@ -17,7 +17,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   measuring the decoder thread and caller.
 - Done when: serial decode is at most four-thirds of single-threaded FFmpeg on the same fixtures,
   with exact Baseline, Main, High and 4:4:4 planes and unchanged truncated-input handling.
-- Related: std.video.013, compiler.codegen.005, std.video.018
+- Related: std.video.013, compiler.codegen.005
 
 ### std.video.002 — Refreshing a bounded sound window interrupts playback
 
@@ -44,38 +44,17 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 - Evidence: a one-worker comparison with equal packed output gives Swag/FFmpeg 9.1 CPU times
   of 40.29/31.43 ms for camera Main10 4K and 48.49/28.45 ms for synthetic 3840 × 2076.
-  Significance contexts, 16-bit plane traffic and per-block entry overhead remain candidates.
-  Callgrind's cache simulation of a 1080p extract decoded on one worker counts 53.6 million
-  first-level data misses over 48 pictures, half of them writes, which is eleven passes over
-  the 6.2 MB of 16-bit planes a picture: the offset pass that swaps each plane with a scratch
-  one and rewrites it whole takes 10.6 million, reference reads 8.5, the reduction to eight bits
-  for output 7.0, deblocking 6.2, and block and motion state 5.5, a third of it the clears
-  that open a picture. Strides are an odd number of cache lines at 1280, 1920 and 3840 wide.
-  Filtering row by row on a lone worker, as overlapped lanes do, gave the same pictures 5 percent
-  slower over thirty runs, with 60.3 million misses and a simulated 2 MB second level barely
-  relieved (38.8 against 39.8 million): the row copy to the scratch plane costs more than the
-  whole-picture swap.
-- Next: apply offsets in place from two rolling line copies, so the pass reads and writes each
-  line once and needs no scratch plane; the kernels now take one source with a stride and would
-  take three row pointers. Measure significance context selection on motion, all-intra and WPP
-  clips. Out-of-line
-  significance runs used fewer instructions but took more time. Keep interpolation at 128 bits
+  Those times predate in-place sample offsets, row-by-row filtering on a lone worker, inline
+  significance runs and packed small transforms, which together take 14.7 percent of the
+  instructions off a 1080p extract. What remains is spread over luma and chroma interpolation,
+  luma edge filtering and neighbour availability.
+- Next: remeasure the camera and synthetic 4K streams on a quiet host. Measure significance
+  context selection on motion, all-intra and WPP clips. Keep interpolation at 128 bits
   unless a wider version beats the observed pack, unpack and shuffle bottleneck. Compare warmed
   forward runs and measure the threads doing decode work.
 - Done when: serial Main10 decode costs at most four-thirds of FFmpeg on identical output and
   fixtures, with exact conformance and reference planes.
 - Related: std.video.001, std.video.009, compiler.codegen.005
-
-### std.video.006 — Interlaced H.264 is not decoded
-
-- Evidence: `decode/h264/sets.swg` refuses a sequence set with a cleared `frame_mbs_only_flag`.
-  Field-coded and MBAFF content need a separate reconstruction path.
-  [FFmpeg H.264 picture decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/h264_slice.c)
-- Next: implement field coding — `field_pic_flag`, pictures built from two fields with their
-  own reference lists and picture order counts, and field deblocking and prediction rules —
-  starting from a redistributable interlaced fixture.
-- Done when: an interlaced fixture decodes byte-exact against FFmpeg and progressive fixtures
-  keep their output.
 
 ### std.video.009 — Extend H.265 range extensions beyond jointly coded planes
 
@@ -93,16 +72,15 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.010 — Decode the remaining VP9 profiles and track layouts
 
-- Evidence: profile 0 matches libvpx on its conformance vectors and plays from Matroska, WebM and
-  classic MP4. Profiles 1 through 3 are refused: other chroma samplings, RGB and 10 or 12 bits per
-  sample. A displayed picture of another size than its track, a hidden picture after the displayed
-  one in a superframe, and VP9 in fragmented MP4 are refused too. Reading coefficients takes about
-  half of the instructions of a noisy 1080p clip.
+- Evidence: every profile matches libvpx on its conformance vectors and plays from Matroska, WebM
+  and MP4, classic or fragmented. RGB pictures are refused, because planar pictures only name YUV
+  matrices. A movie fragment that holds more than one track, as FFmpeg writes video with sound, is
+  refused for H.264 and VP9 alike. Reading coefficients takes about half of the instructions of a
+  noisy 1080p clip.
   [FFmpeg VP9 decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/vp9.c)
-- Next: generalize reconstruction and the loop filter over chroma sampling and sample depth,
-  reusing the deep planes of H.264 and HEVC.
-- Done when: the profile 1 through 3 libvpx vectors match, tracks that change size present each
-  picture at its size, and fragmented VP9 MP4 seeks against reference planes.
+- Next: read every track of a movie fragment, then choose how planar output names RGB samples.
+- Done when: the RGB fixtures match reference planes, and a fragmented MP4 with sound seeks against
+  the classic one.
 - Related: std.video.011, std.video.046, app.scope.binary.011
 
 ### std.video.011 — Decode timed AV1 in Matroska, WebM and MP4
@@ -140,21 +118,26 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: the new slice forms match reference planes, incomplete sets fail before publishing,
   and common-mode pictures remain exact.
 
-### std.video.015 — Improve H.264 bit allocation and 1080p60/4K60 capture throughput
+### std.video.015 — Reach 1080p60/4K60 capture throughput and narrow the H.264 rate gap to x264
 
-- Evidence: `Mp4.SoftwareRecording` still needs scene-cut detection and a packet bound for
-  PCM fallback at QP 51. On the scene transition, Swag measures 43.34 dB luma
-  PSNR at 1.502 Mbit/s and x264 44.52 dB at 1.421 Mbit/s. A codec-only slice benchmark favored
-  eight slices, while a live two-screen run lost more slots under a different capture load.
-- Next: profile region estimation, motion search, and intra scoring on the same mixed 1080p input.
-  Compare slice waves with estimation before writing, remaining packed estimator/forward 4×4 work,
-  8×8/16×8 partitions, and trellis or adaptive dead-zone choices. Reuse motion search for exact QP 0.
-  Zero-residual guards stayed in control noise and scalar unrolling spilled. If CABAC is selected,
-  plan Main-profile support. Add scene-cut input to rate control and preserve target-rate accuracy.
-  Choose the slice count after measuring concurrent capture and readback at 1080p60 and
-  4K60. Expose per-frame encode latency and dropped-slot counters.
+- Evidence: at equal luma PSNR over six generated sources, x264 (Constrained Baseline, medium, one
+  reference) still needs about 6 percent fewer bits than `H264.Encoder`, 17 percent fewer on
+  scrolling screen content. One 1080p picture takes about 150 million instructions on scrolling
+  screen content and 670 million on moving camera content, a quarter more than before
+  partitions on the latter. No capture rate was measured on idle hardware. A codec-only slice
+  benchmark favored eight slices, while a live two-screen run lost more slots under a different
+  capture load.
+- Next: measure concurrent capture and readback at 1080p60 and 4K60 with
+  `Mp4.SoftwareRecording.peakVideoEncodeLatency` and `droppedFrameCount`, then choose the slice
+  count. Profile whole-block transformed distances, coefficient weighing and Intra_4x4 scoring,
+  the largest costs left, and compare slice waves. Reuse the motion search for exact QP 0.
+  Rate control still overshoots by about 13 percent on a two-second clip its key picture
+  dominates.
+  `Mp4.trimSoftwareRecording` copies packets beside newly encoded ones and requires the exact
+  AVC configuration of the encoder. CABAC and the 8×8 transform need a Main or High configuration,
+  so trimming must first accept both the old and the new one.
 - Done when: both capture rates produce playable files at useful bitrates in the native decoder
-  and a reference player, with measurable rate, latency and dropped frames. Consider a platform
+  and a reference player, with measured rate, latency and dropped frames. Consider a platform
   encoder only if the software path cannot meet the required profile.
 - Related: app.capture.011, std.video.016, platform.portability.099
 
@@ -184,24 +167,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: kept ranges retain byte-identical compressed interiors, continuous timestamps and
   sample-exact audible joins while keeping bounded memory and publishing only complete output.
 - Related: std.video.016, app.capture.037
-
-### std.video.018 — H.264 strong chroma deblocking remains scalar vertically
-
-- Evidence: weak luma/chroma in both orientations, strong luma in both orientations and
-  strong horizontal chroma are packed in `h264/deblock.swg`. `filterChromaStrongVertical`
-  still filters two-line scalar segments through `filterChroma`. A transposed-tile
-  vertical strong-chroma kernel, built the way `filterLumaVertical` is, was slower than
-  the scalar segments on the Release microkernel. A later direct two-row SIMD prototype
-  avoided the tile but added unconditional stack traffic and saved-register work on weak
-  and zero-strength segments; isolating the helper still spilled values across its call.
-- Next: find a vertical strong-chroma layout cheaper than the rejected transpose and scalar
-  `bs=4` specialization. The scalar specialization matches the generic filter and FFmpeg but
-  five 4K A/B/A triplets do not show a reliable gain. Confirm retained packed deblocking kernels
-  in a complete 1080p decode profile.
-- Done when: decoded frames remain byte-exact, a profitable strong vertical chroma kernel is
-  retained or ruled out with an end-to-end profile, and the 1080p profile confirms the
-  other gains.
-- Related: compiler.codegen.022, std.video.001
 
 ### std.video.019 — Irregular H.264 directional intra prediction still needs a measured packed strategy
 
@@ -294,9 +259,8 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   dequantized coefficients match; an independent IDCT matches Swag. FFmpeg post-IDCT samples are
   still needed to locate the gap.
 - Next: time the last two passes on whole streams on a quiet host. A predicted block that codes
-  nothing still pays a call that saves five registers. Storing two reconstructed rows at a time
-  needs a store of the high half of a 128-bit vector and was estimated at one percent. Measure
-  the fixtures' actual error against FFmpeg and tighten the stream test tolerances to it.
+  nothing still pays a call that saves five registers. Measure the fixtures' actual error
+  against FFmpeg and tighten the stream test tolerances to it.
   Capture FFmpeg's actual post-IDCT QPEL samples before changing motion compensation, and add a
   B-picture QPEL fixture.
 - Done when: the same inputs approach single-worker FFmpeg while maintaining conformance and
@@ -359,80 +323,83 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 ### std.video.046 — Preserve decoded precision and HDR color information
 
 - Evidence: `PlanarFrame` stores 8-bit samples with a range and matrix. H.265 decodes higher
-  precision internally and narrows it for the public frame. The HEIF path rejects PQ and HLG
-  transfer characteristics on color items. The ISO-BMFF AVC reader exposes the initially declared
-  range, primaries, transfer and matrix from the AVC sequence parameter set. FFmpeg publishes
-  pixel format, primaries, transfer, matrix, range and coded side data in decoded frames.
+  precision internally and narrows it for the public frame. ProRes does the same with its 10 bits in
+  4:2:2 and 12 bits in 4:4:4. `PlanarFrame` has no alpha plane either: the alpha of ProRes 4444
+  reaches `Reader.decodeFrame` as 8-bit RGBA, and a player that draws planes shows the picture opaque.
+  The HEIF path rejects PQ and HLG transfer characteristics on color items. The ISO-BMFF AVC reader
+  exposes the initially declared range, primaries, transfer and matrix from the AVC sequence
+  parameter set. FFmpeg publishes pixel format, primaries, transfer, matrix, range and coded side
+  data in decoded frames.
   [FFmpeg frame contract](https://github.com/FFmpeg/FFmpeg/blob/master/libavutil/frame.h)
-- Next: add a high-depth planar output alongside existing 8-bit decoded frames. Extend color
-  declarations to each decoded frame and other codec/configuration sources. Carry chroma location,
-  mastering and content-light metadata through MP4, Matroska and Annex B and define the conversion
-  boundary with Pixel.
+- Next: add a high-depth planar output with optional alpha alongside existing 8-bit decoded frames.
+  Extend color declarations to each decoded frame and other codec/configuration sources. Carry
+  chroma location, mastering and content-light metadata through MP4, Matroska and Annex B and define
+  the conversion boundary with Pixel.
 - Done when: 10-bit PQ and HLG clips retain reference samples and declared color metadata, and
   an SDR conversion matches a reference chart with documented defaults for unspecified values.
 - Related: std.video.009, std.pixel.001, std.pixel.003, app.scope.video.007
 
-### std.video.047 — Probe video containers and tracks before choosing a decoder
+### std.video.047 — Report playable tracks before choosing a decoder
 
-- Evidence: `Reader.findDecoder` selects by extension. The Matroska reader can probe track
-  support and open playable sound when an enabled picture codec is unavailable. FFmpeg probes
-  container headers and exposes stream information separately from opening a decoder.
+- Evidence: `Reader.open` selects a container by its first bytes, whatever the extension says.
+  `Reader.tryDetectFormat` still answers only for an MP4 or Matroska whose track descriptions fit
+  its 4096-byte prefix, and `canOpen` by extension alone. The Matroska reader can probe track
+  support and open playable sound when an enabled picture codec is unavailable; ISO BMFF cannot.
+  FFmpeg probes container headers and exposes stream information separately from opening a decoder.
   [FFmpeg demuxing API](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/avformat.h)
-- Next: define a bounded probe that prefers strong signatures, uses extensions for ambiguous
-  inputs and reports per-track codec and playback availability. Let callers open a supported
-  audio track when the picture is unavailable, including audio-only ISO BMFF.
-- Done when: an extensionless MP4 or Matroska is recognized, renamed data is classified
-  consistently, and an unsupported picture track leaves supported sound playable with a
-  clear reason for the picture limitation.
+- Next: define a bounded probe over a file that reports per-track codec and playback
+  availability. Let callers open a supported audio track when the picture is unavailable,
+  including audio-only ISO BMFF.
+- Done when: renamed data is classified consistently before opening, and an unsupported picture
+  track leaves supported sound playable with a clear reason for the picture limitation.
 - Related: std.audio.025, app.scope.video.020
 
 ### std.video.048 — Complete MPEG transport stream sound and long-capture opening
 
 - Evidence: the reader indexes one program in a single pass at open, which costs the reading time
-  of the whole file before the first picture. MPEG Layer II and LATM sound have no decoder in the
-  audio module, so broadcast programs often open silent. TrueHD tracks that interleave AC-3, AAC
+  of the whole file before the first picture. LATM sound has no decoder in the audio module, so
+  some broadcast programs open silent. TrueHD tracks that interleave AC-3, AAC
   that FFmpeg stores as private data in `.m2ts`, and DVB or PGS subtitles are not offered. A
   program that changes its sequence parameters or picture track fails to open.
 - Next: decode the first pictures from a bounded prefix and finish the index in the background, as
-  the Matroska reader does. Add Layer II and LATM to the audio module, then their stream types here.
+  the Matroska reader does. Add LATM framing to the audio module, then its stream type here.
 - Done when: a capture of several gigabytes shows its first picture without a full read, and a DVB
-  broadcast with Layer II or LATM sound plays in sync.
+  broadcast with LATM sound plays in sync.
 - Related: std.video.038, std.video.049, std.video.053
 
-### std.video.049 — Decode MPEG-2 video for program and transport streams
+### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
-- Evidence: `std/video` includes MPEG-4 Part 2 and lacks an MPEG-2 picture decoder. FFmpeg
-  handles MPEG-2 frame and field pictures, alternate scans and presentation order.
-  [FFmpeg MPEG-1/2 decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/mpeg12dec.c)
-- Next: implement progressive MPEG-2 intra, predicted and bidirectional pictures, then connect
-  transport and program-stream inputs. Add field pictures using the same presentation contract.
-- Done when: representative MPEG-2 TV and DVD-compatible files match reference planes and
-  presentation order and seek correctly across GOPs, including explicit handling of field order.
-- Related: std.video.048, std.video.006
+- Evidence: MPEG-1 and MPEG-2 pictures decode from program and transport streams, elementary
+  streams, Matroska and ISO-BMFF, checked against FFmpeg on generated streams only: no ISO/IEC 13818-4 conformance
+  stream has been decoded. Opening reads the whole file before the first
+  picture. AVI does not accept its MPEG-2 FourCCs, and a stream that changes its picture
+  dimensions fails. The interlaced frames state no field order to a consumer.
+- Next: run the conformance streams, then publish the field order with the frame, and finish the index in the background.
+- Done when: the conformance streams match their references, and a DVD title
+  shows its first picture without a full read.
+- Related: std.video.048
 
-### std.video.050 — Decode ProRes picture tracks in QuickTime files
+### std.video.050 — Check ProRes decoding against Apple-encoded material
 
-- Evidence: the ISO BMFF reader advertises `.mov`. It handles JPEG, AVC and HEVC descriptions
-  and has no ProRes picture decoder. FFmpeg recognizes ProRes FourCCs and decodes the picture
-  precision and optional alpha.
-  [FFmpeg ProRes decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/proresdec.c)
-- Next: decode one independently encoded 10-bit ProRes 422 track, retaining frame boundaries
-  and full precision. Add 4:4:4 and optional alpha once the plane representation can carry them.
-- Done when: ProRes 422 and 4444 fixtures open and seek in `.mov` with matching planes and alpha
-  when present, and unsupported ProRes variants report a codec limitation.
+- Evidence: the 422 and 4444 profiles decode from QuickTime and Matroska, checked bit for bit
+  against FFmpeg on streams its own encoders and a random bitstream writer produced. No stream of an
+  Apple encoder or camera has been decoded. A field picture takes its macroblock rows from the rounded
+  up half height, as FFmpeg does; for a bottom field that is one row too many when the height is one
+  more than a multiple of 32, if an encoder counts the lines of that field alone.
+- Next: decode redistributable Apple-encoded clips, progressive and interlaced, 4444 with alpha
+  included. Read the field height rule in SMPTE RDD 36 before changing the row count.
+- Done when: those clips match FFmpeg's planes, and an interlaced frame of height 33 follows RDD 36.
 - Related: std.video.046, std.video.047
 
-### std.video.051 — Expose chapters, track dispositions and container attachments
+### std.video.051 — Play Matroska editions and find late container lists
 
-- Evidence: the decoder interface exposes playable audio and text tracks, with no chapter,
-  edition, attachment or unified stream-descriptor API. FFmpeg's Matroska and MOV readers
-  publish chapters and stream metadata through their demuxing interface.
+- Evidence: readers publish track descriptions, chapters and attachments. Ordered editions are listed
+  in file order and not played, and a chapter that names another segment is left out. A chapter or
+  attachment list behind the first cluster is found only through a seek table.
   [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: publish bounded read-only descriptors for stable track identity, language and dispositions,
-  chapter edits, and attachments as byte ranges. Begin with Matroska chapters and attachments,
-  then map equivalent MP4 and MOV metadata.
-- Done when: nested chapters and default or forced track flags retain original identity and times,
-  and a caller can inspect an attachment's name, type and declared size before reading its bytes.
+- Next: publish whether an edition is ordered, then map its chapters onto one presentation timeline.
+- Done when: an ordered edition plays in its stated order or is flagged to callers, and a list stored
+  after the media without a seek table is found once the background index has walked the file.
 - Related: std.video.047, app.scope.video.004
 
 ### std.video.052 — Preserve timed-text source ranges, roles and authored presentation
@@ -450,15 +417,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   placement fixture matches reference layout, and unavailable syntax has a source-linked diagnostic.
 - Related: app.scope.subtitle.002, app.scope.subtitle.005, app.scope.video.008
 
-### std.video.053 — Read embedded MP4 subtitles and bitmap subtitle tracks
+### std.video.053 — Read bitmap subtitle tracks and the remaining embedded text
 
-- Evidence: Matroska exposes SRT and ASS/SSA-family text. The MP4 reader exposes no subtitle
-  track, and bitmap subtitles cannot use `Subtitle.Track`'s string payload.
+- Evidence: Matroska exposes SRT and ASS/SSA-family text, and classic MP4 sample tables expose
+  `tx3g` and `wvtt`. Bitmap subtitles cannot use `Subtitle.Track`'s string payload. A movie
+  fragment that holds text fails the whole file, and Matroska `S_TEXT/WEBVTT` and MP4 `stpp`
+  tracks are left out. MP4 text is read sample by sample at open, which costs one round trip per
+  cue across a network share.
   [FFmpeg MOV demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mov.c), [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: connect MP4 timed text (`tx3g` and `wvtt`) to the subtitle timeline. Specify an optional
-  bounded bitmap presentation and validate one Matroska PGS track before adding DVB subtitles.
-- Done when: independent text and bitmap fixtures expose the correct track, overlay content and
-  time range after linear playback and a random seek, without decoding unrelated attachments.
+- Next: specify an optional bounded bitmap presentation and validate one Matroska PGS track before
+  adding DVB subtitles. Then read `S_TEXT/WEBVTT` through the WebVTT cue path MP4 uses.
+- Done when: bitmap fixtures expose the correct track, overlay content and time range after linear
+  playback and a random seek, and a fragmented MP4 with text plays with its cues.
 - Related: std.video.051, std.video.052, app.scope.video.008
 
 ### std.video.054 — Open video from caller-owned byte streams

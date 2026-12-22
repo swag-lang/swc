@@ -379,8 +379,8 @@ private func seedHmacSha3Sponges(inner, outer: *[25] u64, key: [..] const u8, ra
 
 internal func resetHmacSha3Sponges(inner, outer: *Sha3, key: [..] const u8, rate, digestSize: u64)
 {
-    (deref inner).clear()
-    (deref outer).clear()
+    inner.clear()
+    outer.clear()
     inner.rate       = rate
     outer.rate       = rate
     inner.digestSize = digestSize
@@ -429,8 +429,8 @@ internal func finalizeHmacSha3Sponges(inner, outer: *Sha3, destination: [..] u8)
     let rate = inner.rate
     finalizeKeccak(ref inner.state, inner.buffer[until inner.bufferSize], rate, 0x06)
     finalizeHmacSha3Outer(ref inner.state, ref outer.state, rate, destination)
-    (deref inner).clear()
-    (deref outer).clear()
+    inner.clear()
+    outer.clear()
 }
 
 #[Swag.Inline]

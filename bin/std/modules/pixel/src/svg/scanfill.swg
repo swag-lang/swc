@@ -480,9 +480,8 @@ private impl ScanFill
             return
         }
 
-        let allocator = Swag.getContext().allocator
-        let allocatorType: typeinfo = Swag.Allocator
-        if not allocator or Swag.kindOf(allocator) != allocatorType
+        let allocator = Memory.workerAllocator()
+        if not allocator
         {
             return
         }

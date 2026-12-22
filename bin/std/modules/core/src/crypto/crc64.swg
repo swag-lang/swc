@@ -73,10 +73,9 @@ private impl Crc64
                 for 8
                 {
                     value = value >> 63 ? (value << 1) ^ polynomial : value << 1
-
-                    // Store ECMA-182 with its next byte's index in the low bits as well.
                 }
 
+                // Store ECMA-182 with its next byte's index in the low bits as well.
                 value = Swag.byteSwap(value)
             }
 

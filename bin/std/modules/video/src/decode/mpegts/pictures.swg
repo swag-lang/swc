@@ -28,6 +28,7 @@ struct PictureHeader
     crossesSync:    bool     // Its references can precede the last sync picture when it is shown before it.
     isHidden:       bool     // It is decoded and never shown.
     isWhole:        bool     // The unit that described it holds its first block.
+    needsField:     bool     // One of its two fields has not been read.
 }
 
 // Recognizes the pictures of one codec in its coded units.
@@ -125,7 +126,7 @@ impl PictureIndex
             }
             else
             {
-                try .finishPicture(unit.payload + unit.size)
+                try .finishPicture(.splitter.position)
             }
         }
 
@@ -142,7 +143,8 @@ impl PictureIndex
         let role = try .parser!.readUnit(unit, cast(u32, .frames.count), ref .header, ref next)
         if role != .Part and .hasPicture
         {
-            try .finishPicture(unit.start)
+            // The zeros before the start code can end the last slice.
+            try .finishPicture(unit.code())
         }
 
         if not .hasUnits
@@ -208,6 +210,14 @@ impl PictureIndex
         if .needsSync and not (picture.isSync and picture.isWhole)
         {
             .dropped += 1
+            return
+        }
+
+        if picture.needsField
+        {
+            // The pictures that refer to it cannot be decoded either.
+            .dropped   += 1
+            .needsSync = true
             return
         }
 

@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns sequence and picture parameter-set parsing and capability checks.
 //
 
@@ -20,6 +20,9 @@ const Zigzag8: [64] u8 = [
     44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47,
     55, 62, 63]
 
+// 4x4 field scan, used by field macroblocks: scan position to raster position.
+const FieldScan4: [16] u8 = [0, 4, 1, 8, 12, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15]
+
 // Where each coefficient a residual block codes lands in its block, by the shape of the block.
 //
 // The entropy decoders store every level at its raster position, already dequantized, so the
@@ -28,12 +31,13 @@ const Zigzag8: [64] u8 = [
 // its second position, the first being the DC that reconstruction adds. A 4x4 or 8x8 block is
 // stored transposed, column after column, as FFmpeg stores it: the packed transforms then find
 // the columns their row pass needs already in their vectors, and transpose once instead of
-// twice.
+// twice. The orders of the field scans follow the frame ones, [[ResidualFieldOrders]] further.
 const ResidualOrderDc         = 0_u64
 const ResidualOrder4x4        = 16_u64
 const ResidualOrderAc         = 32_u64
 const ResidualOrder8x8        = 48_u64
-const ResidualOrder: [112] u8 = [
+const ResidualFieldOrders     = 112_u64
+const ResidualOrder: [224] u8 = [
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
     0, 4, 1, 2, 5, 8, 12, 9, 6, 3, 7, 10, 13, 14, 11, 15,
     4, 1, 2, 5, 8, 12, 9, 6, 3, 7, 10, 13, 14, 11, 15, 0,
@@ -41,7 +45,14 @@ const ResidualOrder: [112] u8 = [
     33, 26, 19, 12, 5, 6, 13, 20, 27, 34, 41, 48, 56, 49, 42,
     35, 28, 21, 14, 7, 15, 22, 29, 36, 43, 50, 57, 58, 51, 44,
     37, 30, 23, 31, 38, 45, 52, 59, 60, 53, 46, 39, 47, 54, 61,
-    62, 55, 63]
+    62, 55, 63,
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+    0, 1, 4, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+    1, 4, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0,
+    0, 1, 2, 8, 9, 3, 4, 10, 16, 11, 5, 6, 7, 12, 17, 24,
+    18, 13, 14, 15, 19, 25, 32, 26, 20, 21, 22, 23, 27, 33, 40, 34,
+    28, 29, 30, 31, 35, 41, 48, 42, 36, 37, 38, 39, 43, 49, 50, 44,
+    45, 46, 47, 51, 56, 57, 52, 53, 54, 55, 58, 59, 60, 61, 62, 63]
 
 // Scales one coefficient level by its factor, sections 8.5.12.1 and 8.5.13.1: `shift` is 4
 // for a 4x4 block and 6 for an 8x8 one.
@@ -71,10 +82,11 @@ func storeLevels!{COUNT: u32}(levels: *const ([16] s16), coeffs: [*] s16, order:
     }
 }
 
-// One sequence parameter set, reduced to what a progressive 8-bit decoder uses.
+// One sequence parameter set, reduced to what an 8-bit decoder uses.
 struct Sps
 {
     valid:   bool
+    payload: Array!{u8}     // The set as coded, which tells a repeated set from a changed one.
     profile: u8
 
     // `chroma_format_idc`: 1 for 4:2:0, 2 for 4:2:2, and 3 for 4:4:4. It determines the
@@ -94,8 +106,9 @@ struct Sps
     maxRefFrames:         u32
     gapsAllowed:          bool
     mbWidth:              s32     // Coded width, in macroblocks.
-    mbHeight:             s32     // Coded height, in macroblocks.
+    mbHeight:             s32     // Coded height of a frame, in macroblocks.
     frameMbsOnly:         bool
+    mbAdaptive:           bool     // Every macroblock pair of a frame picture chooses frame or field coding.
     direct8x8Inference:   bool
     cropLeft:             s32     // Cropping, in luma pixels.
     cropRight:            s32
@@ -124,6 +137,7 @@ struct Sps
 struct Pps
 {
     valid:                  bool
+    payload:                Array!{u8}     // The set as coded, which tells a repeated set from a changed one.
     spsId:                  u32
     cabac:                  bool
     picOrderPresent:        bool
@@ -156,7 +170,8 @@ private func parseScalingList(bits: *BitReader, list: [..] u8)->bool
         if nextScale != 0
         {
             let delta = bits.se()
-            nextScale = (lastScale + delta + 256) % 256
+            // Only the low byte counts, and a damaged list can state any difference.
+            nextScale = (lastScale + (delta & 0xFF)) & 0xFF
             if index == 0 and nextScale == 0
             {
                 useDefault = true
@@ -185,9 +200,10 @@ private func setList(list: [..] u8, values: [..] const u8)
 // because its Cb and Cr planes take the 8x8 transform as luma does and so need an intra and an
 // inter 8x8 list of their own.
 //
-// `fromSps` selects the fall-back rule: an absent sequence list falls back to the default
-// matrices, while an absent picture list falls back to the active sequence lists.
-private func parseScalingMatrices(bits: *BitReader, sps: *Sps, scaling4: [..] u8, scaling8: [..] u8, fromSps: bool, listCount: u64)
+// `toDefaults` selects the fall-back rule: an absent sequence list falls back to the default
+// matrices, and so does an absent picture list when the sequence set carries no lists, while
+// one that carries them lends its own.
+private func parseScalingMatrices(bits: *BitReader, sps: *Sps, scaling4: [..] u8, scaling8: [..] u8, toDefaults: bool, listCount: u64)
 {
     for listIndex in listCount
     {
@@ -215,7 +231,7 @@ private func parseScalingMatrices(bits: *BitReader, sps: *Sps, scaling4: [..] u8
         switch
         {
         case listIndex == 0 or listIndex == 3:
-            if useDefault or fromSps
+            if useDefault or toDefaults
             {
                 setList(list4, defaults4)
             }
@@ -225,7 +241,7 @@ private func parseScalingMatrices(bits: *BitReader, sps: *Sps, scaling4: [..] u8
             }
 
         case listIndex == 6 or listIndex == 7:
-            if useDefault or fromSps
+            if useDefault or toDefaults
             {
                 setList(list8, defaults8)
             }
@@ -339,7 +355,7 @@ impl Sps
             .hasScaling = bits.bit() != 0
             if .hasScaling
             {
-                parseScalingMatrices(ref bits, me, .scaling4, .scaling8, fromSps: true, listCount: chromaFormat == 3 ? 12 : 8)
+                parseScalingMatrices(ref bits, me, .scaling4, .scaling8, toDefaults: true, listCount: chromaFormat == 3 ? 12 : 8)
             }
         }
 
@@ -397,25 +413,39 @@ impl Sps
         let widthInMbs       = bits.ue() + 1
         let heightInMapUnits = bits.ue() + 1
         .frameMbsOnly = bits.bit() != 0
+        .mbAdaptive   = false
         if not .frameMbsOnly
         {
-            fail UnsupportedFormatError{"video decoder does not support interlaced H.264 streams"}
+            if .separateColourPlanes
+            {
+                fail UnsupportedFormatError{"video decoder does not support interlaced H.264 streams with separate colour planes"}
+            }
+
+            .mbAdaptive = bits.bit() != 0
         }
 
-        if widthInMbs > 1024 or heightInMapUnits > 1024
+        // A map unit of a stream that can code fields is one macroblock row of each field.
+        let rowsPerUnit = .frameMbsOnly ? 1_u32 : 2_u32
+        if widthInMbs > 1024 or heightInMapUnits > 1024 / rowsPerUnit
         {
             fail UnsupportedFormatError{"H.264 frame size exceeds the decoder's limits"}
         }
 
         .mbWidth  = cast(s32, widthInMbs)
-        .mbHeight = cast(s32, heightInMapUnits)
+        .mbHeight = cast(s32, heightInMapUnits * rowsPerUnit)
 
         .direct8x8Inference = bits.bit() != 0
+        if not .frameMbsOnly and not .direct8x8Inference
+        {
+            fail InvalidFormatError{"H.264 interlaced sequence set disables direct 8x8 inference"}
+        }
+
         if bits.bit()
         {
-            // Monochrome and separate colour planes use luma units for a progressive crop.
+            // Monochrome and separate colour planes use luma units. A stream that can code fields
+            // crops whole lines of both.
             let unitX       = .chromaArrayType == 0 ? 1_u64 : 1_u64 << .chromaShift()
-            let unitY       = .chromaArrayType == 0 ? 1_u64 : 1_u64 << .chromaShiftY()
+            let unitY       = (.chromaArrayType == 0 ? 1_u64 : 1_u64 << .chromaShiftY()) * rowsPerUnit
             let cropLeft    = cast(u64, bits.ue()) * unitX
             let cropRight   = cast(u64, bits.ue()) * unitX
             let cropTop     = cast(u64, bits.ue()) * unitY
@@ -684,7 +714,7 @@ impl Pps
                     listCount += sps.chromaFormat == 3 ? 6 : 2
                 }
 
-                parseScalingMatrices(ref bits, sps, scaling4, scaling8, fromSps: false, listCount: listCount)
+                parseScalingMatrices(ref bits, sps, scaling4, scaling8, toDefaults: not sps.hasScaling, listCount: listCount)
             }
 
             .chromaQpOffset[1] = bits.se()

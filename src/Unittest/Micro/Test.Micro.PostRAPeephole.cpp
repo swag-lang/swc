@@ -6478,6 +6478,47 @@ SWC_TEST_BEGIN(PostRAPeephole_CopyIntoIntegerMultiply_TakesThreeOperands)
 }
 SWC_TEST_END()
 
+// A comparison repeated after a join goes when every path still carries its flags. The
+// three-operand multiply writes them, unlike a load, so the comparison must stay.
+SWC_TEST_BEGIN(PostRAPeephole_MultiplyBeforeJoin_KeepsRepeatedCompare)
+{
+    constexpr MicroReg rax = MicroReg::intReg(0);
+    constexpr MicroReg rcx = MicroReg::intReg(1);
+    constexpr MicroReg rdx = MicroReg::intReg(2);
+    constexpr MicroReg rbx = MicroReg::intReg(3);
+    constexpr MicroReg r8  = MicroReg::intReg(8);
+
+    for (const bool multiplies : {false, true})
+    {
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef labelElse = builder.createLabel();
+        const MicroLabelRef labelJoin = builder.createLabel();
+        builder.emitCmpRegImm(rax, ApInt(uint64_t{0}, 32), MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, labelElse);
+        builder.emitLoadRegMem(rcx, r8, 0, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, labelJoin);
+        builder.placeLabel(labelElse);
+        if (multiplies)
+            builder.emitOpBinaryRegRegImm(rcx, rbx, ApInt(uint64_t{0x38}, 64), MicroOp::MultiplySigned, MicroOpBits::B64);
+        else
+            builder.emitLoadRegMem(rcx, r8, 8, MicroOpBits::B64);
+        builder.placeLabel(labelJoin);
+        builder.emitCmpRegImm(rax, ApInt(uint64_t{0}, 32), MicroOpBits::B32);
+        builder.emitSetCondReg(rdx, MicroCond::Equal);
+        builder.emitLoadMemReg(r8, 16, rcx, MicroOpBits::B64);
+        builder.emitLoadMemReg(r8, 24, rdx, MicroOpBits::B8);
+        builder.emitRet();
+
+        X64Encoder encoder(ctx);
+        SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegImm) != (multiplies ? 2u : 1u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // An immediate past a signed dword has no three-operand form.
 SWC_TEST_BEGIN(PostRAPeephole_WideMultiplyImmediate_Kept)
 {
@@ -11484,6 +11525,55 @@ SWC_TEST_BEGIN(PostRAPeephole_NarrowsBooleanOrBeforeRebuiltByte)
         SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
         const bool narrowed = hasBinaryRegRegDst(builder, second, MicroOp::Or, MicroOpBits::B8);
         if (narrowed != (next == Next::Rebuilt) || hasBinaryRegRegDst(builder, first, MicroOp::Or, MicroOpBits::B64) == narrowed)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// The vectorizer interleaves up to four copies of a loop: their products, then the loads of
+// their accumulators, then their sums. Every product still contracts with its own sum, in few
+// sweeps, unless a factor or the product is written in between.
+SWC_TEST_BEGIN(PostRAPeephole_InterleavedPackedProductsContract)
+{
+    constexpr uint32_t K_COPIES = 4;
+    for (uint32_t variant = 0; variant < 3; ++variant)
+    {
+        const MicroReg           base   = MicroReg::intReg(1);
+        const MicroReg           factor = MicroReg::floatReg(0);
+        MicroBuilder             builder(ctx);
+        Runtime::BuildCfgBackend config{};
+        config.math.fma   = variant != 1;
+        config.math.noNaN = true;
+        config.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2;
+        builder.setBackendBuildCfg(config);
+        builder.emitLoadVecRegMem(factor, base, 512, MicroOpBits::B256);
+        for (uint32_t copy = 0; copy < K_COPIES; ++copy)
+            builder.emitLoadVecRegMem(MicroReg::floatReg(1 + copy), base, copy * 32, MicroOpBits::B256);
+        for (uint32_t copy = 0; copy < K_COPIES; ++copy)
+            builder.emitOpBinaryRegRegReg(MicroReg::floatReg(1 + copy), factor, MicroReg::floatReg(1 + copy), MicroOp::VecMulF32, MicroOpBits::B256);
+        if (variant == 2)
+            builder.emitLoadVecRegMem(factor, base, 544, MicroOpBits::B256);
+        for (uint32_t copy = 0; copy < K_COPIES; ++copy)
+            builder.emitLoadVecRegMem(MicroReg::floatReg(6 + copy), base, 256 + copy * 32, MicroOpBits::B256);
+        for (uint32_t copy = 0; copy < K_COPIES; ++copy)
+            builder.emitOpBinaryRegRegReg(MicroReg::floatReg(1 + copy), MicroReg::floatReg(6 + copy), MicroReg::floatReg(1 + copy), MicroOp::VecAddF32, MicroOpBits::B256);
+        for (uint32_t copy = 0; copy < K_COPIES; ++copy)
+            builder.emitStoreVecMemReg(base, 256 + copy * 32, MicroReg::floatReg(1 + copy), MicroOpBits::B256);
+        builder.emitRet();
+
+        X64Encoder              encoder(ctx);
+        MicroPostRaPeepholePass pass;
+        MicroPassManager        passManager;
+        passManager.addPostRaOptimPass(pass);
+        MicroPassContext passContext;
+        passContext.callConvKind = CallConvKind::Swag;
+        SWC_RESULT(builder.runPasses(passManager, &encoder, passContext));
+
+        uint32_t fused = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+            fused += inst.op == MicroInstrOpcode::OpTernaryRegRegReg || inst.op == MicroInstrOpcode::OpTernaryRegRegMem ? 1 : 0;
+        if (fused != (variant == 0 ? K_COPIES : 0))
             return Result::Error;
     }
     return Result::Continue;

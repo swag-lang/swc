@@ -74,7 +74,6 @@ public struct FastRecord
     usesValueNodes: bool           // Whether the record, or one below it, holds a `ValueNode` field.
     hintBase:       u64
     hintCount:      u64     // Number of hint slots in this record and below (root only).
-    building:       bool
 }
 
 private
@@ -103,12 +102,11 @@ const FastMaxDepth = 32_u64
 
 private func fastIsPlainStruct(type: maybe typeinfo)->bool
 {
-    if not type or not Reflection.isStruct(type) or Reflection.isTuple(type)
-    {
-        return false
-    }
-
-    if type == Core.String or Reflection.dynamicArrayElementType(type)
+    if not type or
+       not Reflection.isStruct(type) or
+       Reflection.isTuple(type) or
+       type == Core.String or
+       Reflection.dynamicArrayElementType(type)
     {
         return false
     }
@@ -120,12 +118,7 @@ private func fastIsPlainStruct(type: maybe typeinfo)->bool
 // general path.
 private func fastScalarKind(type: maybe typeinfo, kind: *FastKind)->bool
 {
-    if not type or Reflection.isEnum(type) or type.flags & .Nullable
-    {
-        return false
-    }
-
-    if type.kind != .Native
+    if not type or type.kind != .Native or type.flags & .Nullable
     {
         return false
     }
@@ -176,6 +169,14 @@ private func fastPackedKind(type: maybe typeinfo, kind: *FastKind)->bool
     return true
 }
 
+// Returns the enum whose declared values a reader must enforce, or null when `type` accepts others.
+private func fastClosedEnum(type: typeinfo)->maybe typeinfo
+{
+    let isOpen = Reflection.hasAttribute(type, Serialization.EnumFlags) or
+                 Reflection.hasAttribute(type, Serialization.Incomplete)
+    return isOpen ? null : type
+}
+
 // Short names are almost always ASCII: scan them inline and leave the SIMD validator for the rest.
 internal func fastIsValidText(bytes: [..] const u8)->bool
 {
@@ -191,18 +192,6 @@ internal func fastIsValidText(bytes: [..] const u8)->bool
     }
 
     return accumulated < 0x80 or Utf8.isValid(bytes)
-}
-
-private func fastAppendVarint(output: *Array!{u8}, value: u64)
-{
-    var current = value
-    while current >= 0x80
-    {
-        output.add(cast(u8, (current & 0x7F) | 0x80))
-        current >>= 7
-    }
-
-    output.add(cast(u8, current))
 }
 
 // Classifies the element type of an array field, dynamic or static.
@@ -224,12 +213,7 @@ private func fastArrayKind(element: typeinfo, field: *FastField, hintCursor: *u6
             return false
         }
 
-        if not Reflection.hasAttribute(element, Serialization.EnumFlags) and
-           not Reflection.hasAttribute(element, Serialization.Incomplete)
-        {
-            field.enumType = element
-        }
-
+        field.enumType = fastClosedEnum(element)
         return true
     }
 
@@ -278,23 +262,20 @@ private func fastHasZeroDefault(type: typeinfo)->bool
         return true
     }
 
-    var image: Array!{u8}
-    image.resize(type.sizeof)
-    if not image.count
+    if not type.sizeof
     {
         return true
     }
 
-    let bytes = unwrap image.buffer
+    var image: Array!{u8}
+    image.resize(type.sizeof)
+    let bytes = image.storage()
     Memory.clear(bytes, image.count)
     Memory.defaultInit(bytes, type)
-    for index in image.count
+    for byte in image where byte != 0
     {
-        if bytes[index]
-        {
-            Memory.dropType(bytes, type)
-            return false
-        }
+        Memory.dropType(bytes, type)
+        return false
     }
 
     return true
@@ -315,12 +296,7 @@ private func fastFieldKind(fieldType: typeinfo, field: *FastField, hintCursor: *
             return false
         }
 
-        if not Reflection.hasAttribute(fieldType, Serialization.EnumFlags) and
-           not Reflection.hasAttribute(fieldType, Serialization.Incomplete)
-        {
-            field.enumType = fieldType
-        }
-
+        field.enumType = fastClosedEnum(fieldType)
         return true
     }
 
@@ -347,7 +323,7 @@ private func fastFieldKind(fieldType: typeinfo, field: *FastField, hintCursor: *
     if Reflection.isStaticArray(fieldType)
     {
         let arrayType = assume cast(*const Swag.TypeInfoArray, fieldType)
-        if not arrayType.count or arrayType.count > Serialization.TagBin.MaxItems
+        if not arrayType.count or arrayType.count > MaxItems
         {
             return false
         }
@@ -439,13 +415,7 @@ private func fastBuildRecord(type: *const Swag.TypeInfoStruct, record: *FastReco
         field.offset    = planned.value.offset
         field.hintIndex = record.hintBase + cast(u64, record.fields.count) * FastHintStride
 
-        var encodedId: Array!{u8}
-        fastAppendVarint(ref encodedId, planned.id)
-        field.idWidth = encodedId.count
-        for byte, index in encodedId
-        {
-            field.idBytes |= cast(u64, byte) << (index * 8)
-        }
+        field.idWidth = putVarint(cast([*] u8, ref field.idBytes), planned.id)
 
         if not planned.value.pointedType
         {
@@ -470,7 +440,7 @@ private func fastBuildRecord(type: *const Swag.TypeInfoStruct, record: *FastReco
     // Nested record prefix: type ID and schema version. The field count follows it, because a
     // sidecar adds a per-value number of unknown fields.
     record.header.add(record.typeId.bytes)
-    fastAppendVarint(ref record.header, record.version)
+    discard putVarint(record.header.emplaceAddress(cast(u32, varintWidth(record.version))), record.version)
     return true
 }
 
@@ -478,13 +448,11 @@ private func fastBuildRecord(type: *const Swag.TypeInfoStruct, record: *FastReco
 private func fastPlanForNested(type: *const Swag.TypeInfoStruct, hintCursor: *u64)->maybe *const FastRecord fail
 {
     let nested = g_FastPool.addNew()
-    nested.building = true
     if not try fastBuildRecord(type, nested, hintCursor)
     {
         return null
     }
 
-    nested.building = false
     return nested
 }
 

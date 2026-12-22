@@ -8,8 +8,9 @@ private const CancellationPrims = 256_u64
 // A composed stage.
 struct Composition
 {
-    layer:   Layer     // Plain prims without any arc, only the ones that are defined and active.
-    missing: Array!{String}     // What the stage does without, one message each: unreadable layers, missing prims, cycles.
+    layer:    Layer     // Plain prims without any arc, only the ones that are defined and active.
+    missing:  Array!{String}     // What the stage does without, one message each: unreadable layers, missing prims, cycles.
+    variants: Array!{MaterialVariant}     // Its other looks, from the variant sets that only choose materials.
 }
 
 // Reads a layer in any format, recognized by its content.
@@ -69,7 +70,33 @@ func compose(root: Layer, source: IAssetSource, limits: ReadLimits = {})->Compos
 
     let index = composer.indexer.rootIndex(stack)
     try composer.composeChildren(ref index, 0, 0)
-    return {#move composer.stage, #move layers.missing}
+
+    var variants: Array!{MaterialVariant}
+    for ref choice in composer.indexer.choices where not choice.isDefault
+    {
+        if (variants.count + 1) * composer.stage.prims.count > limits.maxPrims
+        {
+            layers.report("USD material variants beyond the first %", variants.count)
+            break
+        }
+
+        var other = Composer{layers: ref layers, indexer: Indexer.create(ref layers), limits: limits, readsLook: true}
+        other.stage = Layer.create()
+        other.indexer.forced = deref choice
+        try other.composeChildren(ref index, 0, 0)
+
+        // Two sets can have variants of one name.
+        var name = choice.name
+        for ref known in variants where known.name == name
+        {
+            name = String.join(choice.variantSet, ":", choice.name)
+            break
+        }
+
+        variants.add(MaterialVariant{name, changedBindings(ref composer.stage, ref other.stage)})
+    }
+
+    return {#move composer.stage, #move layers.missing, #move variants}
 }
 
 // The specification of a prim in one layer, seen from the stage.
@@ -107,6 +134,7 @@ private struct Composer
     prototypes:    HashTable!{String, u32}     // First instance of each content.
     propertyCount: u64
     valueBytes:    u64
+    readsLook:     bool     // Whether only the properties that choose materials matter.
 }
 
 private impl Composer
@@ -346,7 +374,11 @@ private impl Composer
         }
 
         let position = .stage.addPrim(parent, name, typeName)
-        try .composeFields(opinions.toSlice(), position)
+        if not .readsLook
+        {
+            try .composeFields(opinions.toSlice(), position)
+        }
+
         try .composeProperties(opinions.toSlice(), position)
 
         if not index.isShared.isEmpty()
@@ -489,6 +521,11 @@ private impl Composer
         {
             for ref property, index in .primOf(deref opinion).properties
             {
+                if .readsLook and not isMaterialProperty(property.name)
+                {
+                    continue
+                }
+
                 let link  = links.count
                 let known = chains.tryFind(property.name)
                 links.add(PropertyOpinion{rank, index})

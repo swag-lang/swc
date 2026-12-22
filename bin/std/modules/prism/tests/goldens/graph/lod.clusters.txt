@@ -2,13 +2,13 @@
 source: 41472 triangles
 hierarchy: 434 clusters, 56 groups
 views of the surface seen from above (pitch 75), an error of one pixel on a 64 pixel target
-distance 0.1200: cut draws 7 clusters, 1344 triangles; 12 groups refined
-  streamed at once: 1 plans, 89 clusters read; one cluster of the largest size per plan: 85 plans, 85 clusters read, 35 released
-distance 0.3000: cut draws 8 clusters, 1521 triangles; 7 groups refined
-  streamed at once: 1 plans, 49 clusters read; one cluster of the largest size per plan: 49 plans, 49 clusters read, 19 released
-distance 0.8000: cut draws 10 clusters, 1863 triangles; 4 groups refined
-  streamed at once: 1 plans, 25 clusters read; one cluster of the largest size per plan: 25 plans, 25 clusters read, 7 released
-distance 2.0000: cut draws 7 clusters, 1294 triangles; 2 groups refined
-  streamed at once: 1 plans, 11 clusters read; one cluster of the largest size per plan: 11 plans, 11 clusters read, 0 released
-distance 5.0000: cut draws 4 clusters, 646 triangles; 1 groups refined
-  streamed at once: 1 plans, 4 clusters read; one cluster of the largest size per plan: 4 plans, 4 clusters read, 0 released
+distance 0.1200: cut draws 4 clusters, 741 triangles; 3 groups refined
+  streamed at once: 1 plans, 17 clusters read; one cluster of the largest size per plan: 17 plans, 17 clusters read, 3 released
+distance 0.3000: cut draws 5 clusters, 931 triangles; 3 groups refined
+  streamed at once: 1 plans, 17 clusters read; one cluster of the largest size per plan: 17 plans, 17 clusters read, 3 released
+distance 0.8000: cut draws 6 clusters, 1115 triangles; 3 groups refined
+  streamed at once: 1 plans, 17 clusters read; one cluster of the largest size per plan: 17 plans, 17 clusters read, 3 released
+distance 2.0000: cut draws 10 clusters, 1842 triangles; 3 groups refined
+  streamed at once: 1 plans, 17 clusters read; one cluster of the largest size per plan: 17 plans, 17 clusters read, 3 released
+distance 5.0000: cut draws 10 clusters, 1842 triangles; 3 groups refined
+  streamed at once: 1 plans, 17 clusters read; one cluster of the largest size per plan: 17 plans, 17 clusters read, 3 released

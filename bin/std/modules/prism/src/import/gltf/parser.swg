@@ -72,7 +72,7 @@ private func isLocalFile(path: string)->bool
 }
 
 // Extensions the importer reads itself, whatever decoders are registered.
-private const BuiltinExtensions: [18] string = [
+private const BuiltinExtensions: [19] string = [
     "KHR_materials_emissive_strength",
     "KHR_materials_ior",
     "KHR_materials_specular",
@@ -90,7 +90,8 @@ private const BuiltinExtensions: [18] string = [
     "KHR_lights_punctual",
     "KHR_mesh_quantization",
     "EXT_mesh_gpu_instancing",
-    "KHR_node_visibility"]
+    "KHR_node_visibility",
+    "KHR_animation_pointer"]
 
 // glTF sampler filter and wrap codes.
 private const FilterNearest              = 9728_u32
@@ -171,7 +172,7 @@ impl Parser
             result.variants.add(variant.name)
         }
 
-        result.meshes = try .importMeshes()
+        result.meshes = try .importMeshes(ref result.skippedPrimitives)
         result.generateTangents()     // glTF asks for MikkTSpace tangents where a file has none.
         try .importNodes(ref result)
         result.skins      = try .importSkins(ref result)
@@ -1187,7 +1188,8 @@ impl Parser
         return result
     }
 
-    mtd importMeshes()->Array!{Mesh} fail
+    // Imports every mesh, and counts in `skipped` the primitives that a scene cannot draw.
+    mtd importMeshes(skipped: *u64)->Array!{Mesh} fail
     {
         var result: #returntype
         for mesh, meshIndex in .document.meshes
@@ -1207,6 +1209,7 @@ impl Parser
                 // A scene draws triangles: points and lines are skipped.
                 if primitive.mode < TrianglesMode
                 {
+                    deref skipped += 1
                     continue
                 }
 

@@ -13,8 +13,8 @@ SWC_BEGIN_NAMESPACE();
 // recursive function paid for the locals of the branches its constant arguments had
 // folded away. The pass runs once on the converged pre-RA IR:
 // it maps every surviving frame access to its object, drops the objects nothing reaches,
-// packs the rest in their original order, and rewrites the displacements, the entry
-// subtract and the releases. A body whose base definition died with the last local it
+// packs the rest with the most accesses per byte first, where displacements are short, and
+// rewrites the displacements, the entry subtract and the releases. A body whose base definition died with the last local it
 // addressed is read through the stack pointer alone; when nothing reaches the frame any
 // more, the entry subtract and the releases go. An access it cannot explain - a
 // stack-pointer use at an unknown displacement, a frame address redefined by arithmetic,

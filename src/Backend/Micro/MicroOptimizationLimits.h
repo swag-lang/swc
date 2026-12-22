@@ -81,6 +81,9 @@ namespace MicroOptimizationLimits
         // [analysis-budget] Bound equality-chain discovery; a single word holds the resulting bit test.
         inline constexpr uint32_t K_MAX_CHAIN = 64;
 
+        // [analysis-budget] Bound the copies read before an equality chain to find the value it tests.
+        inline constexpr size_t K_MAX_CHAIN_COPIES = 4;
+
         // [profitability-policy] Limit speculative work when replacing an OR chain with unconditional Boolean computation.
         inline constexpr uint32_t K_MAX_LINKS = 4;
 
@@ -581,8 +584,9 @@ namespace MicroOptimizationLimits
         // [analysis-budget] Bound forward reader checks before redirecting a floating-point producer.
         inline constexpr uint32_t K_MAX_COPY_FOLD_LOOKAHEAD = 12;
 
-        // [analysis-budget] Bound the multiply-to-accumulate distance when folding a memory operand.
-        inline constexpr uint32_t K_MAX_PRODUCT_GAP = 6;
+        // [analysis-budget] Bound the multiply-to-accumulate distance when contracting a product. The
+        // widest loop the vectorizer interleaves holds four products and four loads between the two.
+        inline constexpr uint32_t K_MAX_PRODUCT_GAP = 12;
 
         // [analysis-budget] Bound the forward search for a consumer that can take a memory operand.
         inline constexpr uint32_t K_LOAD_CONSUMER_SCAN = 12;
@@ -674,6 +678,13 @@ namespace MicroOptimizationLimits
         // [search-window] Instructions scanned past a copy for the commutative operation that overwrites it, when
         // commuting the copy toward the operand that dies there.
         inline constexpr uint32_t K_COMMUTE_COPY_DISTANCE = 4;
+
+        // [search-window] Instructions scanned on each side of a copy for the definition and the last read of
+        // its source, when the source can be computed in the copy's destination.
+        inline constexpr uint32_t K_COPY_DESTINATION_DISTANCE = 32;
+
+        // [analysis-budget] Bound the rounds of that rewrite, which each rebuild allocation analyses.
+        inline constexpr uint32_t K_MAX_COPY_DESTINATION_ROUNDS = 4;
 
         // [profitability-policy] Estimate repeated call-crossing spill cost inside a loop.
         inline constexpr uint8_t K_LOOP_CALL_WEIGHT = 10u;

@@ -86,11 +86,11 @@ private func csvCell(field: string)->string
 
 func parsePerfettoCsv(source: string)->Document fail
 {
-    var builder:    Builder
-    var lineNumber: u64
+    var builder:     Builder
+    var lineNumber:  u64
     var header, hasUnit, hasNodes: bool
     var connections: Array!{FlowConnection}
-    var origin:     s64
+    var origin:      s64
     for line in Tokenize.splitLines(source)
     {
         if not (lineNumber & 1023)
@@ -111,13 +111,13 @@ func parsePerfettoCsv(source: string)->Document fail
                 fail InvalidFormatError{texts().err_Invalid}
             }
 
-            hasUnit = Utf8.contains(line, "unit_hex")
+            hasUnit  = Utf8.contains(line, "unit_hex")
             hasNodes = Utf8.contains(line, "node_id")
-            header = true
+            header   = true
             continue
         }
 
-        var fields: [9] string = ["", "", "", "", "", "", "", "", ""]
+        var fields:   [9] string = ["", "", "", "", "", "", "", "", ""]
         let columns = hasNodes ? 9 : hasUnit ? 8 : 7
         var position: u64
         for index in columns - 1

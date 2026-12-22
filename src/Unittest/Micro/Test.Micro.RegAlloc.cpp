@@ -3499,6 +3499,136 @@ SWC_TEST_BEGIN(RegAlloc_KeepsCopyBeforeOrderedOrNarrowOperation)
 }
 SWC_TEST_END()
 
+namespace
+{
+    enum class CarriedCopyKind : uint8_t
+    {
+        LoadThenCopy,          // t = [c + 8]; c = t
+        ChainThenCopy,         // t = [c + 8]; t ^= 1; c = t
+        ChainReadsCarried,     // t = [c + 8]; t ^= c; c = t
+        PartialResult,         // t = [c + 8] b64; c = t b32
+        ReadAfterRoundTrip,    // t = c; t += [sp + 16]; c = t; store t
+        ChangedAfterRoundTrip, // t = c; t += [sp + 16]; c = t; t ^= 1; store t
+    };
+
+    // One loop carrying a value through a temporary. Returns the copies left
+    // once registers are assigned.
+    Result countCarriedCopies(uint32_t& outMoves, TaskContext& ctx, const CallConvKind callConvKind, const CarriedCopyKind kind)
+    {
+        const CallConv&    conv    = CallConv::get(callConvKind);
+        constexpr MicroReg carried = MicroReg::virtualIntReg(9600);
+        constexpr MicroReg temp    = MicroReg::virtualIntReg(9601);
+
+        MicroBuilder builder(ctx);
+        builder.setBackendBuildCfg({.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2});
+        const MicroLabelRef header = builder.createLabel();
+        builder.emitLoadRegMem(carried, conv.stackPointer, 32, MicroOpBits::B64);
+        builder.placeLabel(header);
+        if (kind == CarriedCopyKind::ReadAfterRoundTrip || kind == CarriedCopyKind::ChangedAfterRoundTrip)
+        {
+            builder.emitLoadRegReg(temp, carried, MicroOpBits::B64);
+            builder.emitOpBinaryRegMem(temp, conv.stackPointer, 16, MicroOp::Add, MicroOpBits::B64);
+        }
+        else
+        {
+            builder.emitLoadRegMem(temp, carried, 8, MicroOpBits::B64);
+            if (kind == CarriedCopyKind::ChainThenCopy)
+                builder.emitOpBinaryRegImm(temp, ApInt(1, 64), MicroOp::Xor, MicroOpBits::B64);
+            if (kind == CarriedCopyKind::ChainReadsCarried)
+                builder.emitOpBinaryRegReg(temp, carried, MicroOp::Xor, MicroOpBits::B64);
+        }
+
+        builder.emitLoadRegReg(carried, temp, kind == CarriedCopyKind::PartialResult ? MicroOpBits::B32 : MicroOpBits::B64);
+        if (kind == CarriedCopyKind::ChangedAfterRoundTrip)
+            builder.emitOpBinaryRegImm(temp, ApInt(1, 64), MicroOp::Xor, MicroOpBits::B64);
+        if (kind == CarriedCopyKind::ReadAfterRoundTrip || kind == CarriedCopyKind::ChangedAfterRoundTrip)
+            builder.emitLoadMemReg(conv.stackPointer, 48, temp, MicroOpBits::B64);
+        builder.emitCmpRegImm(carried, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, header);
+        builder.emitLoadMemReg(conv.stackPointer, 64, carried, MicroOpBits::B64);
+        builder.emitRet();
+
+        MicroRegisterAllocationPass regAllocPass;
+        MicroPassManager            passes;
+        passes.addStartPass(regAllocPass);
+        MicroPassContext passCtx;
+        passCtx.callConvKind = callConvKind;
+        SWC_RESULT(builder.runPasses(passes, nullptr, passCtx));
+        SWC_RESULT(Backend::Unittest::assertNoVirtualRegs(builder));
+        SWC_RESULT(verifyCallConvConformity(builder, conv));
+        outMoves = Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadRegReg);
+        return Result::Continue;
+    }
+
+    Result runCarriedCopy(TaskContext& ctx, const CarriedCopyKind kind, const bool keepsCopy)
+    {
+        for (const auto callConvKind : testedCallConvs())
+        {
+            uint32_t moves = 0;
+            SWC_RESULT(countCarriedCopies(moves, ctx, callConvKind, kind));
+            if (keepsCopy == (moves == 0))
+                return Result::Error;
+        }
+
+        return Result::Continue;
+    }
+}
+
+SWC_TEST_BEGIN(RegAlloc_ComputesIntoCarriedValue)
+{
+    SWC_RESULT(runCarriedCopy(ctx, CarriedCopyKind::LoadThenCopy, false));
+    SWC_RESULT(runCarriedCopy(ctx, CarriedCopyKind::ChainThenCopy, false));
+    SWC_RESULT(runCarriedCopy(ctx, CarriedCopyKind::ReadAfterRoundTrip, false));
+}
+SWC_TEST_END()
+
+// A multiply-add writes its first operand before it reads the addend: a value that is both a
+// factor and the addend keeps the copy that separates them.
+SWC_TEST_BEGIN(RegAlloc_KeepsMultiplyAddDestinationApartFromAddend)
+{
+    for (const bool packed : {false, true})
+    {
+        const CallConv&    conv  = CallConv::swag();
+        const MicroOpBits  bits  = packed ? MicroOpBits::B128 : MicroOpBits::B64;
+        constexpr MicroReg value = MicroReg::virtualFloatReg(9610);
+        constexpr MicroReg sum   = MicroReg::virtualFloatReg(9611);
+
+        MicroBuilder builder(ctx);
+        builder.setBackendBuildCfg({.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2});
+        builder.emitLoadRegMem(value, conv.stackPointer, 32, bits);
+        builder.emitLoadRegReg(sum, value, MicroOpBits::B128);
+        builder.emitOpTernaryRegRegReg(sum, value, value, packed ? MicroOp::VecMultiplyAddF64 : MicroOp::MultiplyAdd, bits);
+        builder.emitLoadMemReg(conv.stackPointer, 64, sum, bits);
+        builder.emitRet();
+
+        MicroRegisterAllocationPass regAllocPass;
+        MicroPassManager            passes;
+        passes.addStartPass(regAllocPass);
+        MicroPassContext passCtx;
+        passCtx.callConvKind = CallConvKind::Swag;
+        SWC_RESULT(builder.runPasses(passes, nullptr, passCtx));
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::OpTernaryRegRegReg && ops[0].reg == ops[2].reg)
+                return Result::Error;
+        }
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(RegAlloc_KeepsCarriedCopyOfAnotherValue)
+{
+    // The old carried value is still an input after the temporary is defined,
+    // the copy truncates, or the two values part after the copy.
+    SWC_RESULT(runCarriedCopy(ctx, CarriedCopyKind::ChainReadsCarried, true));
+    SWC_RESULT(runCarriedCopy(ctx, CarriedCopyKind::PartialResult, true));
+    SWC_RESULT(runCarriedCopy(ctx, CarriedCopyKind::ChangedAfterRoundTrip, true));
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

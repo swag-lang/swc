@@ -6,15 +6,15 @@ using Core, Gui, Pixel
 func configureTimingPane(pane: *Wnd)
 {
     let size = pane.themeMetrics()
-    pane.dockStyle = .Bottom
-    pane.margin.y = 2 * size.action_Gap
-    pane.padding = {size.inspector_LabelGap, 2 * size.action_Gap, size.inspector_LabelGap, 2 * size.action_Gap}
+    pane.dockStyle       = .Bottom
+    pane.margin.y        = 2 * size.action_Gap
+    pane.padding         = {size.inspector_LabelGap, 2 * size.action_Gap, size.inspector_LabelGap, 2 * size.action_Gap}
     pane.backgroundStyle = .Transparent
 }
 
 func paintTimingPane(pane: *Wnd, painter: *Painter)
 {
-    let box = pane.clientRect()
+    let box    = pane.clientRect()
     let colors = pane.themeColors()
     let radius = pane.themeMetrics().corner_Control
     painter.fillRoundRect(box, radius, radius, colors.surface)
@@ -47,13 +47,13 @@ impl RangeAnalysisPane
     {
         let size = parent.themeMetrics()
         let pane = Wnd.create!{RangeAnalysisPane}(parent, "scope.trace.analysis", {0, 0, 0, 6 * size.list_LineHeight})
-        pane.timeline        = timeline
+        pane.timeline = timeline
         configureTimingPane(pane)
         let header = Wnd.create!{Wnd}(pane, "scope.trace.analysis.header", {0, 0, 0, size.control_InspectorHeight})
         header.dockStyle = .Top
         with pane.close = Viewer.createReadingButton(header, .WndClose)
         {
-            .dockStyle = .Right
+            .dockStyle  = .Right
             .sigPressed += func|pane|(_) { pane.sendCommandEvent(TraceCommands.CloseAnalysis) }
         }
 
@@ -66,7 +66,7 @@ impl RangeAnalysisPane
 
         with pane.list = ListCtrl.createMultiColumns(pane, {}, "scope.trace.analysis.rows")
         {
-            .dockStyle = .Center
+            .dockStyle       = .Center
             .backgroundStyle = .Transparent
             .updateFlags(.HotTrack | .Ellipsis | .StretchFirstColumn)
             .setSelectionMode(.Single)
@@ -87,13 +87,17 @@ impl RangeAnalysisPane
 
             .header.sigColumnClicked += func|pane|(_, column)
             {
-                let key = RangeColumns[column]
+                let key        = RangeColumns[column]
                 let descending = pane.order.column == key ? not pane.order.descending : key >= .Occurrences
-                let arg = Format.toString("--column=%", column)
+                let arg        = Format.toString("--column=%", column)
                 pane.sendCommandEvent(TraceCommands.SortAnalysis, [arg.toString(), descending ? "--descending=true" : "--descending=false"])
             }
 
-            .sigLeftDoubleClicked += func|pane|(_, _) { pane.reveal() }
+            .sigLeftDoubleClicked += func|pane|(_, _)
+            {
+                pane.reveal()
+            }
+
             .sigKeyPressed += func|pane|(_, evt)
             {
                 if evt.key == .Return
@@ -166,16 +170,16 @@ impl RangeAnalysisPane
         }
 
         let trackScope = .report.allVisible ? words.ui_AnalysisVisibleTracks : words.ui_AnalysisSelectedTracks
-        let elapsed = timeText(.report.interval.endUs - .report.interval.startUs)
-        let totals = .report.failed ? String.from(words.ui_AnalysisFailed) :
-                     .report.ready ? Format.toString(words.ui_AnalysisTotals, timeText(.report.inclusiveUs), timeText(.report.selfUs), .report.occurrences) :
-                     String.from(words.ui_AnalysisPending)
+        let elapsed    = timeText(.report.interval.endUs - .report.interval.startUs)
+        let totals     = .report.failed ? String.from(words.ui_AnalysisFailed) :
+                         .report.ready ? Format.toString(words.ui_AnalysisTotals, timeText(.report.inclusiveUs), timeText(.report.selfUs), .report.occurrences) :
+                         String.from(words.ui_AnalysisPending)
         let summary = Format.toString(words.ui_AnalysisSummary, elapsed, totals, trackScope, .report.tracks.count)
         var tooltip = summary
         for ref track in .report.tracks
         {
             let detail = .timeline.document.tracks[track.track].displayDetail()
-            let label = track.group.isEmpty() or track.group == track.label ? track.label : Format.toString("% / %", track.group, track.label)
+            let label  = track.group.isEmpty() or track.group == track.label ? track.label : Format.toString("% / %", track.group, track.label)
             tooltip += Format.toString("\n%", label)
             if not detail.isEmpty()
             {
@@ -249,7 +253,7 @@ impl RangeAnalysisPane
         {
             let cancelled = .task.isCancelled()
             var failure: Swag.Error
-            var result = catch .task.take() into failure orelse {}
+            var result    = catch .task.take() into failure orelse {}
             if not cancelled and not .queued and .isLocallyVisible()
             {
                 .report.failed = not failure.isEmpty()

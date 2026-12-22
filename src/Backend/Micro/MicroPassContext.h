@@ -86,6 +86,11 @@ struct MicroPassContext
     bool keepLocalStackBase   = false;
     bool localStackBaseFolded = false;
 
+    // Once the base is folded: the displacement where the locals start, and whether every address
+    // formed from the stack pointer names a local. The final layout can then move the locals.
+    uint64_t foldedLocalsOffset          = 0;
+    bool     foldedLocalsOwnAllAddresses = false;
+
     // The displacement of the local-stack base above the stack pointer once stack adjustment
     // normalization has merged the call frames into the entry subtract: they sit below the locals.
     // The base definition records it while it lives; this keeps it for a frame whose base became dead.

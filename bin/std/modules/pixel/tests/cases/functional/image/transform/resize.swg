@@ -119,7 +119,7 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
     let needsPremultiply = source.pixelFormat.hasAlpha() and source.alphaMode == .Straight
     if needsPremultiply
     {
-        convertedSource = (deref source).convertedTo(.RGBAF32)
+        convertedSource = source.convertedTo(.RGBAF32)
         convertedSource.convertAlphaTo(.Premultiplied)
         workSource = ref convertedSource
     }
@@ -258,7 +258,7 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
     let sourcePointer  = ref source
     let zeroDimensions = Swag.catchPanic(func|sourcePointer|()
     {
-        discard (deref sourcePointer).resized(0, 0)
+        discard sourcePointer.resized(0, 0)
     })
     Swag.require(zeroDimensions.raised)
 }

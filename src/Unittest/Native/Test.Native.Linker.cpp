@@ -2043,6 +2043,67 @@ SWC_FILESYSTEM_TEST_BEGIN(ELFImage_FunctionFoldingPreservesAddressesStorageAndUn
 }
 SWC_TEST_END()
 
+// One section per function or object is an input convention: the image keeps the group only.
+SWC_TEST_BEGIN(ELFImage_JoinsSectionsNamedAfterTheirSymbol)
+{
+    constexpr EnumFlags<LinkSectionFlagsE> code     = LinkSectionFlagsE::Code | LinkSectionFlagsE::Read | LinkSectionFlagsE::Execute;
+    constexpr EnumFlags<LinkSectionFlagsE> constant = LinkSectionFlagsE::Read;
+    constexpr EnumFlags<LinkSectionFlagsE> writable = LinkSectionFlagsE::Read | LinkSectionFlagsE::Write;
+    struct Input
+    {
+        const char*                  section;
+        const char*                  group;
+        const char*                  symbol;
+        EnumFlags<LinkSectionFlagsE> flags;
+    };
+    constexpr std::array inputs = {
+        Input{".text", ".text", "first", code},
+        Input{".text._ZN5firstEv", ".text", "second", code},
+        Input{".text.unlikely._ZN5firstEv", ".text.unlikely", "third", code},
+        Input{".rodata._ZTS5first", ".rodata", "fourth", constant},
+        Input{".rodata.cst16", ".rodata", "fifth", constant},
+        Input{".data.rel.ro._ZTV5first", ".data.rel.ro", "sixth", writable},
+        Input{".data._ZN5valueE", ".data", "seventh", writable},
+        Input{".database", ".database", "eighth", writable},
+    };
+    LinkImage image;
+    for (const Input& input : inputs)
+    {
+        LinkSection section;
+        section.name  = input.section;
+        section.flags = input.flags;
+        section.bytes.appendLe64(image.sections.size() + 1);
+        image.symbols.push_back({.name = input.symbol, .sectionIndex = static_cast<uint32_t>(image.sections.size())});
+        image.sections.push_back(std::move(section));
+    }
+    LinkJob job;
+    job.output     = LinkJob::Output::SharedLibrary;
+    job.outputPath = "sections.so";
+    job.archiveMembers.resize(1);
+    Diagnostic diagnostic;
+    if (!buildElfObject(job.archiveMembers[0].bytes, diagnostic, image))
+        return Result::Error;
+    ByteArray bytes;
+    Utf8      error;
+    if (!buildElfImage(bytes, error, job))
+        return Result::Error;
+    ELF::File linked;
+    if (!linked.read(error, bytes.span()))
+        return Result::Error;
+    for (size_t index = 0; index < inputs.size(); ++index)
+    {
+        const auto symbol = std::ranges::find(linked.symbols, std::string(inputs[index].symbol), &ELF::Symbol::name);
+        if (symbol == linked.symbols.end() || !symbol->section || symbol->section >= linked.sections.size())
+            return Result::Error;
+        const ELF::Section& section = linked.sections[symbol->section];
+        if (section.name != inputs[index].group || bytes.readLe64(section.offset + symbol->value - section.address) != index + 1)
+            return Result::Error;
+        if (std::ranges::count(linked.sections, section.name, &ELF::Section::name) != 1)
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(ELFImage_ResolvesWeakCommonAndStrongDefinitions)
 {
     LinkImage   image;

@@ -123,10 +123,9 @@ private func p256MontgomeryMultiply!{IsField: bool}(left, right: [4] u64)->[4] u
     for index in 4
     {
         result[index] = (difference[index] & mask) | (temporary[index] & ~mask)
-
-        // These local words are aligned. Atomic stores survive dead-store elimination.
     }
 
+    // These local words are aligned. Atomic stores survive dead-store elimination.
     for word in 4
     {
         Swag.atomicStore(ref temporary[word], 0)
@@ -345,10 +344,9 @@ private func p256OrderInverse(value: P256Field)->P256Field
     for index in 2 until powers.count
     {
         powers[index] = p256OrderMultiply(powers[index - 1], value)
-
-        // Every table index comes from the public exponent n - 2.
     }
 
+    // Every table index comes from the public exponent n - 2.
     var result = powers[P256OrderInverseExponent[3] >> 60]
     for window in 63
     {

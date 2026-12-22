@@ -203,9 +203,10 @@ impl HevcStream
 
         // Several lanes overlap pictures that predict from each other, which needs every picture
         // to publish its rows as they become final.
+        // A lone worker filters row by row as well, while the rows are still in its caches.
         for lane in .laneCount
         {
-            .decoders[lane].publishRowProgress = .laneCount > 1
+            .decoders[lane].publishRowProgress = .laneCount > 1 or Swag.workerCount() <= 1
         }
 
         try .installFrames(#move frames)

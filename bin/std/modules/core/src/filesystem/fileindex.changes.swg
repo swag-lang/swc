@@ -35,6 +35,7 @@ impl VolumeChanges
             {
                 return false
             }
+
             if .deleted.contains(record.id)
             {
                 continue
@@ -45,18 +46,22 @@ impl VolumeChanges
                 deref record = #move update.value
                 .updated.remove(record.id)
             }
+
             if next != index
             {
                 records[next] = #move deref record
             }
+
             next += 1
         }
+
         records.resize(next)
         for ref identity, update in .updated
         {
             discard identity
             records.add(#move deref update)
         }
+
         return true
     }
 }

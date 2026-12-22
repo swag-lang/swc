@@ -479,15 +479,15 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
 
     let negativeStart = Swag.catchPanic(func|viewPointer, targetPointer|()
     {
-        (deref viewPointer).convertRowsToRgb(targetPointer, -1, 2)
+        viewPointer.convertRowsToRgb(targetPointer, -1, 2)
     })
     let reversedRange = Swag.catchPanic(func|viewPointer, targetPointer|()
     {
-        (deref viewPointer).convertRowsToRgb(targetPointer, 3, 2)
+        viewPointer.convertRowsToRgb(targetPointer, 3, 2)
     })
     let pastEnd = Swag.catchPanic(func|viewPointer, targetPointer|()
     {
-        (deref viewPointer).convertRowsToRgb(targetPointer, 0, 5)
+        viewPointer.convertRowsToRgb(targetPointer, 0, 5)
     })
     Swag.require(negativeStart.raised and reversedRange.raised and pastEnd.raised)
 
@@ -495,14 +495,14 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
     let wrongTargetPointer = ref wrongTarget
     let rejectedFormat     = Swag.catchPanic(func|viewPointer, wrongTargetPointer|()
     {
-        (deref viewPointer).convertRowsToRgb(wrongTargetPointer, 0, 4)
+        viewPointer.convertRowsToRgb(wrongTargetPointer, 0, 4)
     })
     Swag.require(rejectedFormat.raised)
 
     wrongTarget = Image.create(2, 2, .RGB8)
     let rejectedSize = Swag.catchPanic(func|viewPointer, wrongTargetPointer|()
     {
-        (deref viewPointer).convertRowsToRgb(wrongTargetPointer, 0, 4)
+        viewPointer.convertRowsToRgb(wrongTargetPointer, 0, 4)
     })
     Swag.require(rejectedSize.raised)
 
@@ -511,7 +511,7 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
     let truncatedTargetPointer = ref truncatedTarget
     let rejectedStorage        = Swag.catchPanic(func|viewPointer, truncatedTargetPointer|()
     {
-        (deref viewPointer).convertRowsToRgb(truncatedTargetPointer, 0, 4)
+        viewPointer.convertRowsToRgb(truncatedTargetPointer, 0, 4)
     })
     Swag.require(rejectedStorage.raised)
 }

@@ -145,7 +145,7 @@ impl IRenderPass for TransmissionCopyPass
         let levels = 32 - Math.leadingZeros(Math.max(.width, .height))
         var width  = .width
         var height = .height
-        var level = 1_u32
+        var level  = 1_u32
         while level < levels
         {
             let nextWidth  = Math.max(width >> 1, 1)
@@ -153,12 +153,17 @@ impl IRenderPass for TransmissionCopyPass
             region = region.downsampled(width, height, nextWidth, nextHeight)
             let source      = graph.storageDescriptor(.copy, level - 1)
             let destination = graph.storageDescriptor(.copy, level)
+
             // A whole, aligned tile can produce two further levels locally. Keep
             // cropped updates on the single-level path to preserve their padded borders.
             var constants = DownsampleConstants{source.index, destination.index, 0, 0, region}
-            var count = 1_u32
-            if region.left == 0 and region.top == 0 and region.right == nextWidth and region.bottom == nextHeight and
-               width % 4 == 0 and height % 4 == 0
+            var count     = 1_u32
+            if region.left == 0 and
+               region.top == 0 and
+               region.right == nextWidth and
+               region.bottom == nextHeight and
+               width % 4 == 0 and
+               height % 4 == 0
             {
                 constants.second = graph.storageDescriptor(.copy, level + 1).index
                 count = 2

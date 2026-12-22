@@ -1,10 +1,10 @@
 /*
 Audio streams decoded sound through a process-wide audio engine. It loads PCM, floating-point,
-G.711 A-law and mu-law, and ADPCM WAVE. It also reads `.flac`, `.mp3`, `.aac`, `.ac3`, `.eac3`,
+G.711 A-law and mu-law, and ADPCM WAVE. It also reads `.flac`, `.mp3`, `.mp2`, `.aac`, `.ac3`, `.eac3`,
 `.dts`, `.ogg`, `.oga`, and `.opus` files directly.
 The Ogg reader plays Vorbis, Opus, and FLAC.
 [[Audio.SoundFile.tryDetectFormat]] identifies a supported sound format from a bounded prefix.
-Container readers can expose indexed AAC-LC, AC-3, E-AC-3, DTS Core, FLAC, Layer III, Vorbis, and
+Container readers can expose indexed AAC-LC, AC-3, E-AC-3, DTS Core, FLAC, MPEG Layers II and III, DVD linear PCM, Vorbis, and
 Opus access units or scattered PCM chunks without copying their media payload. Opening a packet
 format walks its frame headers and the audio stays on disk. The compressed decoders are
 implemented in Swag and add no platform codec dependency.
@@ -20,6 +20,9 @@ default Windows backend is XAudio2; Linux uses FAudio through the SDL audio devi
 playable file prefix on every flush, fills silence gaps, and can resume from that prefix after an
 interruption.
 [[Audio.Flac.Writer]] compresses PCM16 recordings into resumable native FLAC files.
+[[Audio.SoundFile.fromSource]] makes a sound of samples computed while they play, through
+[[Audio.ISampleSource]]. [[Audio.Midi.Synthesizer]] is a small General MIDI synthesizer without a
+sound bank, and [[Audio.Midi.SequencePlayer]] plays timed MIDI messages through it.
 [[Audio.Resampler]] converts streaming PCM between sample rates and adjusts its ratio for clock drift.
 [[Audio.Aac.Encoder]] encodes mono or stereo PCM16 to AAC-LC packets in full or voice bandwidth.
 [[Audio.Aac.StreamEncoder]] buffers arbitrary PCM16 chunks into packets and reports the 1024-frame priming delay.

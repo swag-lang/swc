@@ -5,6 +5,7 @@ using Core, Core.Math, Core.Math.Geometry
 private var g_PlacementRevision: Swag.AtomicValue!{u64}
 private var g_LightingRevision:  Swag.AtomicValue!{u64}
 private var g_ChangeOrigin:      Swag.AtomicValue!{u64}
+private var g_MaterialRevision:  Swag.AtomicValue!{u64}
 
 // A node index that names no node.
 private const NoNode = Swag.U32.Max
@@ -71,15 +72,15 @@ internal impl WorldBox
 
         // Match the rounded products of forward.vert. Transforming the
         // center separately loses the low bits of thin, translated boxes.
-        let m  = transform.m
-        let lo = .center - .extent
-        let hi = .center + .extent
-        let x  = Vector3{m[0, 0], m[0, 1], m[0, 2]}
-        let y  = Vector3{m[1, 0], m[1, 1], m[1, 2]}
-        let z  = Vector3{m[2, 0], m[2, 1], m[2, 2]}
-        let t  = Vector3{m[3, 0], m[3, 1], m[3, 2]}
-        let low  = Vector3.min(x * lo.x, x * hi.x) + Vector3.min(y * lo.y, y * hi.y) + Vector3.min(z * lo.z, z * hi.z) + t
-        let high = Vector3.max(x * lo.x, x * hi.x) + Vector3.max(y * lo.y, y * hi.y) + Vector3.max(z * lo.z, z * hi.z) + t
+        let m      = transform.m
+        let lo     = .center - .extent
+        let hi     = .center + .extent
+        let x      = Vector3{m[0, 0], m[0, 1], m[0, 2]}
+        let y      = Vector3{m[1, 0], m[1, 1], m[1, 2]}
+        let z      = Vector3{m[2, 0], m[2, 1], m[2, 2]}
+        let t      = Vector3{m[3, 0], m[3, 1], m[3, 2]}
+        let low    = Vector3.min(x * lo.x, x * hi.x) + Vector3.min(y * lo.y, y * hi.y) + Vector3.min(z * lo.z, z * hi.z) + t
+        let high   = Vector3.max(x * lo.x, x * hi.x) + Vector3.max(y * lo.y, y * hi.y) + Vector3.max(z * lo.z, z * hi.z) + t
         let middle = low * 0.5 + high * 0.5
         return {middle, Vector3.max(middle - low, high - middle)}
     }
@@ -192,6 +193,20 @@ internal impl NodeItem
     mtd const light()->LightHandle => {.slot, .generation}
 }
 
+// A scene material whose values differ from the authored ones in a [[Prism.RenderWorld]].
+internal struct WorldMaterial
+{
+    index: u32          // Index in the scene's materials.
+    value: Material     // Current values, without a name.
+}
+
+// The instances that place one mesh whose materials let light through.
+private struct MeshCasters
+{
+    slots:  Array!{u32}     // Their slots.
+    queued: bool            // Whether their shadows must be drawn again.
+}
+
 // Where a reader of the change log of a [[Prism.RenderWorld]] stands: the log it read, and the
 // serial of the first entry it has not read.
 internal struct ChangeCursor
@@ -283,10 +298,23 @@ struct RenderWorld
     nodeReached:      Array!{bool}
     deformedNodes:    Array!{u32}      // Nodes whose instance is deformed.
     nodeShown:        Array!{bool}     // Whether the node and its ancestors are visible.
+    nodeRefreshes:    Array!{u64}      // Value of `refreshes` when each node was last placed.
+    refreshes:        u64              // Refreshes since the extraction.
 
     lights:           WorldLights         // Lights placed by nodes or added, see `lights.swg`.
     fogVolumes:       WorldFogVolumes     // Fog volumes added, see `fogvolumes.swg`.
     lightingRevision: u64                 // Identifies the current light and fog volume state.
+
+    // Materials of the scene that a pose changed, with their current values.
+    materials:        Array!{WorldMaterial}
+    materialRevision: u64     // Identifies the current values of `materials`, zero for the authored ones.
+
+    // The instances whose shadows follow an animated material.
+    casters:           Array!{MeshCasters}
+    casterEntries:     HashTable!{u32, u32}     // Entry of `casters` of each mesh.
+    castersOrigin:     u64         // Value of `instancesRevision` the lists follow.
+    castersQueued:     bool        // Whether a list waits for `recastShadows`.
+    instancesRevision: u64 = 1     // Grows when an instance comes or goes.
 
     // Log of the instance slots placed, deformed, added or removed, numbered by serials that only
     // grow and kept in a ring of a power of two entries, at least four per slot. Readers keep a
@@ -330,6 +358,7 @@ impl RenderWorld
         .nodeWorlds.resize(nodeCount)
         .nodeReached.resize(nodeCount)
         .nodeShown.resize(nodeCount)
+        .nodeRefreshes.resize(nodeCount)
         .lights.nodeLights.resize(nodeCount)
         for ref parent in .nodeParents
         {
@@ -370,13 +399,15 @@ impl RenderWorld
     //
     // Only those instances are touched, so the cost follows the number of moved nodes, not the
     // size of the scene. A change of hierarchy, mesh or node count needs a new
-    // [[Prism.RenderWorld.extract]]. Returns the number of instances updated.
+    // [[Prism.RenderWorld.extract]]. Skins follow the refreshed joints wherever their node is, and
+    // changed morph weights apply to any node. Returns the number of instances updated.
     #[Swag.Discardable]
     mtd refresh(scene: *const Scene, nodes: [..] const u32)->u64
     {
         Swag.assert(scene.nodes.count == .nodeWorlds.count, "the scene is not the one extracted")
         var result:  u64
         var pending: Array!{u32}
+        .refreshes += 1
         for node in nodes where .nodeReached[node]
         {
             pending.add(node)
@@ -463,6 +494,7 @@ impl RenderWorld
         .reserveDeformation(slot, jointCount, weightCount)
 
         .generations[slot] += 1
+        .instancesRevision += 1
         .liveCount         += 1
         .depthRevision     += 1
         .place(slot, transform)
@@ -484,10 +516,11 @@ impl RenderWorld
     {
         Swag.assert(.contains(instance), "the instance was removed")
         let slot = instance.slot
-        .cellFades[slot] = 0
-        .moving[slot]    = false
-        .meshes[slot]    = NoMesh
-        .boxes[slot]     = WorldBox.from({})
+        .cellFades[slot]   = 0
+        .moving[slot]      = false
+        .meshes[slot]      = NoMesh
+        .instancesRevision += 1
+        .boxes[slot]       = WorldBox.from({})
         .logChange(slot)
         .pushFreeSlot(slot)
         .liveCount -= 1
@@ -600,12 +633,20 @@ impl RenderWorld
         .nodeWorlds.clear()
         .nodeReached.clear()
         .nodeShown.clear()
+        .nodeRefreshes.clear()
+        .refreshes = 0
         .lights.clear()
         .fogVolumes.records.clear()
         .fogVolumes.generations.clear()
         .fogVolumes.freeSlots.clear()
         .fogVolumes.liveCount = 0
         .lightingRevision     = 0
+        .materials.clear()
+        .materialRevision = 0
+        .casters.clear()
+        .casterEntries.clear()
+        .castersQueued     = false
+        .instancesRevision += 1
         .changeRing.clear()
         .restartChanges()
     }
@@ -870,6 +911,128 @@ internal impl RenderWorld
         }
     }
 
+    // Records `item` as what node `node` of the extracted scene places, as [[RenderWorld.nodeItem]]
+    // returns it.
+    mtd setNodeItem(node: u32, kind: NodeItemKind, placement: u32, item: NodeItem)
+    {
+        switch kind
+        {
+        case .Instance: .placements[.nodePlacements[node] + placement] = item.instance()
+        case .Light:    .lights.nodeLights[node] = item.light()
+        }
+    }
+
+    // Gives material `index` of the scene the values of `value`, which has no name. `entry` is where
+    // it stands in `materials` when one rig animates them all; another place is searched. Returns
+    // whether the material changed.
+    mtd placeMaterial(index: u32, value: *const Material, entry: u64)->bool
+    {
+        var place = entry
+        if place >= .materials.count or .materials[place].index != index
+        {
+            place = 0
+            while place < .materials.count and .materials[place].index != index
+            {
+                place += 1
+            }
+        }
+
+        if place < .materials.count
+        {
+            let current = ref .materials[place].value
+            if sameMaterial(current, value)
+            {
+                return false
+            }
+
+            deref current = deref value
+        }
+        else
+        {
+            .materials.add(WorldMaterial{index, deref value})
+        }
+
+        .materialRevision = g_MaterialRevision.add(1) + 1
+        return true
+    }
+
+    // Asks [[RenderWorld.recastShadows]] to draw the shadows of the instances of `meshes` again,
+    // whose materials let another light through.
+    mtd queueCasters(meshes: [..] const u32)
+    {
+        for mesh in meshes
+        {
+            if let entry = .casterEntries.tryFind(mesh)
+            {
+                .casters[entry.value].queued = true
+                continue
+            }
+
+            // A mesh without a list yet has every list made again.
+            .castersOrigin = 0
+            discard .casterEntries.add(mesh, cast(u32, .casters.count))
+            .casters.add(MeshCasters{queued: true})
+        }
+
+        .castersQueued = .castersQueued or meshes.count != 0
+    }
+
+    // Draws the queued shadows again, once however many poses queued them: their casters join the
+    // moving ones, as those of a deformed instance do. The instances of a mesh are listed when
+    // instances came or went since, so a steady playback visits only those it changes.
+    mtd recastShadows()
+    {
+        if not .castersQueued
+        {
+            return
+        }
+
+        .castersQueued = false
+        if .castersOrigin != .instancesRevision
+        {
+            .castersOrigin = .instancesRevision
+            for ref casters in .casters
+            {
+                casters.slots.clear()
+            }
+
+            for mesh, slot in .meshes where mesh != NoMesh
+            {
+                if let entry = .casterEntries.tryFind(mesh)
+                {
+                    .casters[entry.value].slots.add(cast(u32, slot))
+                }
+            }
+        }
+
+        for ref casters in .casters where casters.queued
+        {
+            casters.queued = false
+            for slot in casters.slots
+            {
+                .noteMotion(slot)
+                .logChange(slot)
+            }
+        }
+    }
+
+    // Returns the current values of material `index` of the scene, or null when no pose changed it.
+    // `entry` is where it stands in `materials` when one rig animates them all.
+    mtd const material(index: u32, entry: u64 = 0)->maybe *const Material
+    {
+        if entry < .materials.count and .materials[entry].index == index
+        {
+            return ref .materials[entry].value
+        }
+
+        for ref material in .materials where material.index == index
+        {
+            return ref material.value
+        }
+
+        return null
+    }
+
     // Moves the live item `item` to `offset` then the node world transform `nodeWorld`, for row
     // vectors, and does nothing when `item` names nothing live. `offset` places an instance of
     // `EXT_mesh_gpu_instancing` relative to its node, and is the identity for other items.
@@ -1010,8 +1173,9 @@ private impl RenderWorld
         let local  = node.localTransform()
         let world  = parent == NoNode ? local : local.multiplied(.nodeWorlds[parent])
         let shown  = node.visible and (parent == NoNode or .nodeShown[parent])
-        .nodeWorlds[index] = world
-        .nodeShown[index]  = shown
+        .nodeWorlds[index]    = world
+        .nodeShown[index]     = shown
+        .nodeRefreshes[index] = .refreshes
         .placeNodeLight(scene, index, world, shown)
         if node.mesh == NoMesh or node.mesh >= .meshBoxes.count
         {
@@ -1068,14 +1232,20 @@ private impl RenderWorld
     // Sets the transform of slot `slot` and everything derived from it.
     mtd place(slot: u32, transform: Matrix4x4)
     {
-        let determinant       = transform.determinant()
-        .transforms[slot]      = transform
+        let determinant = transform.determinant()
+        .transforms[slot]     = transform
         .normalMatrices[slot] = rasterNormalMatrix(transform, determinant)
         .mirrored[slot]       = determinant < 0
         .singular[slot]       = determinant == 0
         .boxes[slot]          = .localBoxes[slot].transformed(transform)
         .logChange(slot)
     }
+}
+
+// Reports whether two unnamed materials hold the same values.
+internal func sameMaterial(a, b: *const Material)->bool
+{
+    return Memory.compare(ref a.textures, ref b.textures, #sizeof(Material) - #offsetof(Material.textures)) == 0
 }
 
 // A rank-two affine transform still maps oriented areas to its surviving plane. Its
@@ -1087,9 +1257,9 @@ internal func rasterNormalMatrix(transform: Matrix4x4, determinant: f32)->Matrix
         return transform.inverted().transposed()
     }
 
-    let x = Vector3{transform.m[0, 0], transform.m[0, 1], transform.m[0, 2]}
-    let y = Vector3{transform.m[1, 0], transform.m[1, 1], transform.m[1, 2]}
-    let z = Vector3{transform.m[2, 0], transform.m[2, 1], transform.m[2, 2]}
+    let x      = Vector3{transform.m[0, 0], transform.m[0, 1], transform.m[0, 2]}
+    let y      = Vector3{transform.m[1, 0], transform.m[1, 1], transform.m[1, 2]}
+    let z      = Vector3{transform.m[2, 0], transform.m[2, 1], transform.m[2, 2]}
     let area: [3] Vector3 = [y.cross(z), z.cross(x), x.cross(y)]
     var result = Matrix4x4.createIdentity()
     for normal, row in area

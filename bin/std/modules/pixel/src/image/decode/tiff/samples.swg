@@ -1,5 +1,5 @@
 //! Format: Tagged Image File Format (TIFF) decoder component.
-//! Supported: Unsigned samples from 1 to 16 bits, 16-, 32- and 64-bit floating-point samples, and every TIFF predictor.
+//! Supported: Unsigned samples from 1 to 16 bits, larger and signed integers, 16- to 64-bit floating-point samples, and every TIFF predictor.
 //! Supported colors: Grayscale, palette, RGB, CMYK, CIE L*a*b* and ICC L*a*b*, with an optional alpha channel.
 //! Role: This file converts one row of stored samples to the pixels of the decoded image.
 //
@@ -253,6 +253,8 @@ struct SampleLayout
     predictor:    u32
     photometric:  u32
     littleEndian: bool
+    integers:     bool     // `F32` storage holds converted integers.
+    signed:       bool
 }
 
 impl SampleLayout
@@ -261,6 +263,7 @@ impl SampleLayout
     mtd const isBaseline()->bool
     {
         return .bits == 8 and
+               .storage == .U8 and
                .predictor != 3 and
                .samples == .channels and
                .photometric <= PHOTO_PALETTE
@@ -276,6 +279,12 @@ impl SampleLayout
         if .predictor == 3
         {
             .restoreFloatRow(source, target, count, stride, scratch)
+            return
+        }
+
+        if .integers
+        {
+            .convertIntegers(source, cast([*] f32, target), count, stride, scratch)
             return
         }
 
@@ -297,6 +306,12 @@ impl SampleLayout
 
         case 32:
             normalizeWords!{u32}(source, cast([*] u32, target), count, stride, swapped, predicted)
+
+        case 24:
+            for i in count
+            {
+                cast([*] u32, target)[i] = expandFloat24(.readTriplet(source + i * 3))
+            }
 
         case 64:
             scratch.reserve(count * 8)
@@ -387,6 +402,7 @@ impl SampleLayout
         case .F32:
             let values = cast([*] f32, target)
             copyChannels!{f32}(cast([*] const f32, source), values, pixels, .samples, .channels)
+            .scaleIntegers(values, pixels)
             if whiteIsZero
             {
                 for x in pixels
@@ -398,8 +414,120 @@ impl SampleLayout
     }
 }
 
+// Rebuilds a binary32 value from one sign bit, 7 exponent bits and 16 fraction bits.
+private func expandFloat24(value: u32)->u32
+{
+    let sign     = (value >> 23) << 31
+    let exponent = (value >> 16) & 0x7F
+    let fraction = value & 0xFFFF
+    if exponent == 0x7F
+    {
+        return sign | 0x7F80_0000 | (fraction << 7)
+    }
+
+    if exponent
+    {
+        return sign | ((exponent + 64) << 23) | (fraction << 7)
+    }
+
+    // The smallest exponent holds fractions of 2^-62.
+    return sign | cast #bit(u32, cast(f32, fraction) * cast #bit(f32, 49_u32 << 23))
+}
+
+private func integersToFloats!{T}(words: [*] const T, target: [*] f32, count: u64)
+{
+    for i in count
+    {
+        target[i] = cast(f32, words[i])
+    }
+}
+
 private impl SampleLayout
 {
+    mtd const readTriplet(bytes: [*] const u8)->u32
+    {
+        let low  = cast(u32, bytes[.littleEndian ? 0 : 2])
+        let high = cast(u32, bytes[.littleEndian ? 2 : 0])
+        return low | (cast(u32, bytes[1]) << 8) | (high << 16)
+    }
+
+    // Undoes prediction on the stored width, then converts each integer to the nearest float.
+    mtd const convertIntegers(source: [*] const u8, target: [*] f32, count, stride: u64, scratch: *Array!{u8})
+    {
+        let swapped   = .littleEndian == BIG_ENDIAN
+        let predicted = .predictor == 2
+        scratch.reserve(count * 8)
+        let words = scratch.storage()
+        switch .bits
+        {
+        case 8:
+            if predicted
+            {
+                PackedPixel.restoreHorizontalDeltas(source, words, count, stride)
+            }
+            else
+            {
+                Memory.copy(words, source, count)
+            }
+
+            integersToFloats!{s8}(cast([*] const s8, words), target, count)
+
+        case 16:
+            normalizeWords!{u16}(source, cast([*] u16, words), count, stride, swapped, predicted)
+            integersToFloats!{s16}(cast([*] const s16, words), target, count)
+
+        case 24:
+            for i in count
+            {
+                let value = .readTriplet(source + i * 3)
+                target[i] = .signed ? cast(f32, cast #bit(s32, value << 8) >> 8) : cast(f32, value)
+            }
+
+        case 32:
+            normalizeWords!{u32}(source, cast([*] u32, words), count, stride, swapped, predicted)
+            if .signed
+            {
+                integersToFloats!{s32}(cast([*] const s32, words), target, count)
+            }
+            else
+            {
+                integersToFloats!{u32}(cast([*] const u32, words), target, count)
+            }
+
+        default:
+            normalizeWords!{u64}(source, cast([*] u64, words), count, stride, swapped, predicted)
+            if .signed
+            {
+                integersToFloats!{s64}(cast([*] const s64, words), target, count)
+            }
+            else
+            {
+                integersToFloats!{u64}(cast([*] const u64, words), target, count)
+            }
+        }
+    }
+
+    // Grayscale integers are measurements that keep their value. RGB and alpha integers are
+    // fractions of the largest value.
+    mtd const scaleIntegers(values: [*] f32, pixels: u64)
+    {
+        let first = .channels >= 3 ? 0_u32 : 1_u32
+        if not .integers or first == .channels
+        {
+            return
+        }
+
+        let largest = Swag.U64.Max >> cast(u32, 64 - .bits + (.signed ? 1 : 0))
+        let scale   = 1 / cast(f32, largest)
+        for x in pixels
+        {
+            for channel in first until .channels
+            {
+                values[x * .channels + channel] *= scale
+            }
+        }
+    }
+
     // The floating-point predictor stores byte differences grouped by significance.
     // The most significant bytes come first, whatever the byte order of the file.
     mtd const restoreFloatRow(source: [*] const u8, target: [*] u8, count, stride: u64, scratch: *Array!{u8})
@@ -419,6 +547,7 @@ private impl SampleLayout
             switch .bits
             {
             case 16: cast([*] u16, target)[i] = cast(u16, word)
+            case 24: cast([*] u32, target)[i] = expandFloat24(cast(u32, word))
             case 32: cast([*] u32, target)[i] = cast(u32, word)
             default: cast([*] f32, target)[i] = cast(f32, cast #bit(f64, word))
             }

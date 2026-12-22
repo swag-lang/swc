@@ -56,6 +56,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Midi)
         .create       = ref createViewer
+        .realtime     = true
         .options      = ref addViewerOptions
         .probe        = ref pluginProbe
         .thumbnail    = ref loadThumbnail

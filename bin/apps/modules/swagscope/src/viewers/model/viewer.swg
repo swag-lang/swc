@@ -15,6 +15,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas      = viewerIcons()
         .iconIndex      = cast(s32, ViewerIcons.Model)
         .create         = ref createViewer
+        .realtime       = true
         .options        = ref addRendererOptions
         .viewOptions    = ref addViewOptions
         .endViewOptions = ref endViewOptions

@@ -37,6 +37,7 @@ struct ViewerSession
     details:             String
     failureReason:       String
     failureDiagnostic:   Viewer.FailureDiagnostic
+    indexPause:          FileIndexPause
 }
 
 impl ViewerSession
@@ -60,6 +61,11 @@ impl ViewerSession
     // Creates one selected plugin and verifies the common session contract.
     mtd create(plugin: *const Viewer.Plugin, host: Viewer.Host) fail
     {
+        if plugin.realtime and not host.isThumbnail()
+        {
+            .indexPause.acquire()
+        }
+
         plugin.create(host)
         if .view and not .failureReason.isEmpty()
         {

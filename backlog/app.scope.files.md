@@ -34,9 +34,10 @@ belong to platform.portability.108 and platform.portability.109.
 
 ### app.scope.files.003 — Keep the shared index current
 
-- Evidence: Scope serves saved snapshots immediately and checks the volume journal
-  cursor. Changed or unverifiable snapshots are rebuilt in the background. The index
-  does not yet apply individual filesystem changes.
+- Evidence: Explorer warms one shared index per local NTFS volume. Scope serves saved
+  snapshots while a single throttled worker checks the volume journal cursor, and pauses
+  that worker while a realtime viewer is open. Changed or unverifiable snapshots are rebuilt
+  in the background. The index does not yet apply individual filesystem changes.
 - Next: Replay the NTFS journal from a saved cursor through platform.portability.108. On Linux
   use platform.portability.109 and reconcile changes made while Scope was closed. Update
   affected directory totals and searchable entries without rebuilding the whole index.

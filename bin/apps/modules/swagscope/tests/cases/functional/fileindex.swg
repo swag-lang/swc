@@ -1,6 +1,6 @@
 #global private
 
-using Core, Swag, Viewers.DiskUsage
+using Core, Gui, Swag, Viewers.DiskUsage
 
 // Indexing and searching use the same commands exposed to external tools.
 #test
@@ -90,4 +90,74 @@ using Core, Swag, Viewers.DiskUsage
                            deref result = try cast(SearchResults, value)
                        })
     Swag.require(results.count == 1)
+}
+
+// Each open realtime session holds a pause. Pending roots remain independent after resuming.
+#test
+{
+    let scratch = Testing.tempFilePath("scope-index-pause-", "")
+    let first   = Path.combine(scratch, "first")
+    let second  = Path.combine(scratch, "second")
+    expect Directory.create(first, recurse: true)
+    expect Directory.create(second)
+    defer discard catch Directory.delete(scratch, recurse: true)
+    expect File.writeAllText(Path.combine(first, "one.txt"), "one")
+    expect File.writeAllText(Path.combine(second, "two.txt"), "two")
+
+    var host: Testing.HeadlessHost
+    host.setup(480, 320)
+    defer host.shutdown()
+    let plugin = Viewer.Plugin{key: "realtimeFixture",
+                               realtime: true,
+                               create: func(host) { host.attachView(Wnd.create!{Wnd}(host.contentParent())) }}
+    var firstSession, secondSession, preview: ViewerSession
+    func openSession(session: *ViewerSession, plugin: *const Viewer.Plugin, parent: *Wnd, thumbnail = false)
+    {
+        var pluginHost = ViewerPluginHost{session: session, thumbnail: thumbnail,
+                                          documentParent: parent, sidePanelParent: parent,
+                                          actionParent: parent, infoParent: parent, commandParent: parent,
+                                          sourceFileName: "", pluginIcon: {}, hostServices: {},
+                                          sideSplitter: null, sidePaneIndex: 0, window: null}
+        expect session.create(plugin, ref pluginHost)
+    }
+
+    openSession(ref preview, ref plugin, ref host.surfaceWnd, thumbnail: true)
+    Swag.require(not fileIndexStatus("").paused)
+    openSession(ref firstSession, ref plugin, ref host.surfaceWnd)
+    openSession(ref secondSession, ref plugin, ref host.surfaceWnd)
+
+    var catalog: Commands.Catalog
+    expect registerFileIndexCommands(ref catalog)
+    for folder in [first, second]
+    {
+        expect catalog.run("scope.files", "scope.files.index", ["--root", folder.toString(), "--refresh"])
+        var status: IndexStatus
+        expect catalog.run("scope.files", "scope.files.indexStatus", ["--root", folder.toString()],
+                           receive: func|result = ref status|(value) fail { deref result = try cast(IndexStatus, value) })
+        Swag.require(status.paused and status.running and status.entries == 0)
+    }
+
+    firstSession.destroyWindows()
+    firstSession = {}
+    Swag.require(fileIndexStatus(first).paused and fileIndexStatus(first).running)
+    secondSession.destroyWindows()
+    secondSession = {}
+    preview.destroyWindows()
+    preview = {}
+
+    let deadline = Time.monotonicMicroseconds() + 10_000_000
+    while fileIndexStatus(first).running or fileIndexStatus(second).running
+    {
+        Swag.require(Time.monotonicMicroseconds() < deadline)
+        Threading.Thread.sleep(1_ms)
+    }
+    Swag.require(not fileIndexStatus("").paused)
+    for folder, index in [first, second]
+    {
+        var results: SearchResults
+        expect catalog.run("scope.files", "scope.files.search", ["--root", folder.toString(), "--text", ".txt"],
+                           receive: func|result = ref results|(value) fail { deref result = try cast(SearchResults, value) })
+        Swag.require(results.count == 1 and results.paths.count == 1)
+        Swag.require(Path.equals(results.paths[0], Path.combine(folder.toString(), index == 0 ? "one.txt" : "two.txt")))
+    }
 }

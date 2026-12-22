@@ -21,6 +21,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Video)
         .create       = ref createViewer
+        .realtime     = true
         .options      = ref addViewerOptions
         .thumbnail    = ref loadThumbnail
         .smokeFixture = "mp4/glint-aac-mjpeg.mp4"

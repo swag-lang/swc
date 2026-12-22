@@ -1244,6 +1244,16 @@ impl Explorer
         {
             .showMediaInfo()
             .requestPreview()
+            .warmListingIndex()
+        }
+    }
+
+    private mtd warmListingIndex()
+    {
+        if .folderVisitOpen and not .showingPlaces() and .listingMatchesRequest and not .listing.path.isEmpty() and
+           not .privateView and not .listing.isArchive and not .listing.isFileStore
+        {
+            warmFileIndex(.listing.path)
         }
     }
 
@@ -4191,6 +4201,7 @@ impl IWnd for Explorer
             .listingMatchesRequest = true
             .listingRevision       += 1
             .publish(keepPreviews)
+            .warmListingIndex()
             .updateFolderSpinner(Time.monotonicMicroseconds())
             .requestListingDetails()
             .releasePreviews()

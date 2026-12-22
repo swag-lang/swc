@@ -15,6 +15,7 @@
 #include "Compiler/Sema/Constant/ConstantManager.h"
 #include "Main/TaskContext.h"
 #include "Support/Math/ApInt.h"
+#include "Support/Math/Fold.h"
 #include "Support/Report/Assert.h"
 
 // Pre-RA branch simplification and CFG cleanup.

@@ -1,5 +1,7 @@
 #include "pch.h"
 #include "Backend/RuntimeTypeInfo.h"
+#include "Compiler/Sema/Helpers/SemaSpecOpKind.h"
+#include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Support/Report/Assert.h"
 
 #include "Compiler/Sema/Cast/Cast.h"

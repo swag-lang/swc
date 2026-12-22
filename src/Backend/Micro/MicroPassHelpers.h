@@ -4,7 +4,6 @@
 #include "Backend/Micro/MicroStorage.h"
 #include "Support/Core/PointerSet.h"
 #include "Support/Core/RefTypes.h"
-#include "Support/Math/Fold.h"
 
 SWC_BEGIN_NAMESPACE();
 
@@ -13,6 +12,11 @@ struct MicroFrameObject;
 class MicroControlFlowGraph;
 class MicroBuilder;
 class MicroSsaState;
+
+namespace Math
+{
+    enum class FoldStatus : uint8_t;
+}
 
 namespace MicroPassHelpers
 {

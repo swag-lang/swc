@@ -3,7 +3,8 @@
 #include "Backend/Micro/MachineCode.h"
 #include "Backend/Micro/MicroInstr.h"
 #include "Backend/Micro/MicroReg.h"
-#include "Compiler/Parser/Ast/AstNodes.h"
+#include "Compiler/Parser/Ast/AstNode.h"
+#include "Compiler/Sema/Core/AttributeList.h"
 #include "Compiler/Sema/Generic/GenericInstanceKey.h"
 #include "Compiler/Sema/Generic/GenericInstanceOrigin.h"
 #include "Compiler/Sema/Helpers/SemaCloneTypes.h"
@@ -29,6 +30,8 @@ class JITPatchJob;
 class NativeBackendBuilder;
 class TaskContext;
 struct SemaLexicalScope;
+enum class AstFunctionFlagsE : AstNode::ParserFlags;
+enum class TokenId : uint16_t;
 
 enum class SymbolFunctionFlagsE : uint16_t
 {
@@ -84,11 +87,7 @@ public:
         return codeRef();
     }
 
-    TokenId intrinsicId() const
-    {
-        const auto* fnDecl = decl() ? decl()->safeCast<AstFunctionDecl>() : nullptr;
-        return fnDecl ? fnDecl->intrinsicId : TokenId::Invalid;
-    }
+    TokenId intrinsicId() const;
 
     void setReturnTypeRef(TypeRef typeRef) { returnType_ = typeRef; }
 

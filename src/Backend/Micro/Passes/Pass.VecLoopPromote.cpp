@@ -9,6 +9,7 @@
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroSsaState.h"
 #include "Backend/Micro/MicroStorage.h"
+#include "Support/Core/PagedStore.h"
 #include "Support/Core/SmallVector.h"
 #include "Support/Report/Assert.h"
 

@@ -9,6 +9,7 @@
 #include "Compiler/Sema/Constant/ConstantManager.h"
 #include "Main/TaskContext.h"
 #include "Support/Core/PointerSet.h"
+#include "Support/Math/Fold.h"
 #include "Support/Report/Assert.h"
 
 // Pre-RA constant folding driven by SSA reaching definitions.

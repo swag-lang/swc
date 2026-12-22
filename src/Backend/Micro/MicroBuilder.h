@@ -7,7 +7,6 @@
 #include "Backend/Micro/MicroStorage.h"
 #include "Backend/RuntimeBackendConfig.h"
 #include "Compiler/Lexer/SourceCodeRange.h"
-#include "Support/Core/DataSegment.h"
 #include "Support/Core/Flags.h"
 #include "Support/Core/RefTypes.h"
 #include "Support/Core/Result.h"
@@ -24,6 +23,7 @@ class Encoder;
 class WarningPolicy;
 class MicroPassManager;
 struct MicroPassContext;
+enum class DataSegmentKind : uint8_t;
 
 enum class MicroBuilderFlagsE : uint8_t
 {

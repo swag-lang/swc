@@ -8,6 +8,7 @@
 #include "Compiler/Sema/Helpers/SemaClone.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
+#include "Compiler/Sema/Helpers/SemaInlineFrames.h"
 #include "Compiler/Sema/Symbol/Symbol.Enum.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Impl.h"
@@ -157,7 +158,7 @@ namespace SemaGeneric
 
             // Visit nested inline instances from the inside out so bindings prefer
             // the most local instantiation context.
-            SemaHelpers::visitFrameInlinePayloads(sema, [&](const SemaInlinePayload& inlinePayload) {
+            SemaInline::visitFramePayloads(sema, [&](const SemaInlinePayload& inlinePayload) {
                 if (const SymbolFunction* function = genericFunctionInstanceOrNull(inlinePayload.sourceFunction))
                     appendUnique(function);
 

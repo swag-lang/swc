@@ -15,6 +15,7 @@
 #include "Main/TaskContext.h"
 #include "Support/Core/SmallVector.h"
 #include "Support/Math/ApsInt.h"
+#include "Support/Math/Fold.h"
 
 SWC_BEGIN_NAMESPACE();
 

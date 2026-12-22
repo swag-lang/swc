@@ -4,7 +4,6 @@
 #include "Compiler/Sema/Constant/ConstantValue.h"
 #include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Sema/Core/SemaNodeView.h"
-#include "Compiler/Sema/Helpers/SemaInline.h"
 #include "Compiler/Sema/Symbol/Symbol.Alias.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
 #include "Compiler/Sema/Symbol/SymbolMap.h"
@@ -20,6 +19,7 @@ SWC_BEGIN_NAMESPACE();
 class SymbolFunction;
 class SymbolStruct;
 struct AstNode;
+struct SemaInlinePayload;
 struct CodeGenLoweringPayload;
 
 namespace SemaHelpers
@@ -204,31 +204,6 @@ namespace SemaHelpers
     bool typeHasLifecycle(TaskContext& ctx, TypeRef typeRef);
 
     const SemaInlinePayload* effectiveInlinePayload(const Sema& sema);
-
-    // Visit inline chains from the innermost frame, skipping adjacent duplicate
-    // payloads, until the visitor returns true.
-    template<typename F>
-    bool visitFrameInlinePayloads(const Sema& sema, F&& visit)
-    {
-        const SemaInlinePayload* previousPayload = nullptr;
-
-        for (size_t i = sema.frames().size(); i > 0; --i)
-        {
-            const SemaInlinePayload* inlinePayload = sema.frames()[i - 1].currentInlinePayload();
-            if (inlinePayload == previousPayload)
-                continue;
-
-            previousPayload = inlinePayload;
-
-            for (; inlinePayload; inlinePayload = inlinePayload->parentInlinePayload)
-            {
-                if (visit(*inlinePayload))
-                    return true;
-            }
-        }
-
-        return false;
-    }
 
     // Ordinary inline bodies already passed use-site nullability checks. Clones
     // lack the original flow facts, so rechecking their live types can reject

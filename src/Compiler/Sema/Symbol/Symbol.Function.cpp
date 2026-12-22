@@ -655,6 +655,12 @@ SymbolFunction::~SymbolFunction()
     heapDelete(caches);
 }
 
+TokenId SymbolFunction::intrinsicId() const
+{
+    const auto* fnDecl = decl() ? decl()->safeCast<AstFunctionDecl>() : nullptr;
+    return fnDecl ? fnDecl->intrinsicId : TokenId::Invalid;
+}
+
 SymbolFunction::BorrowEffects& SymbolFunction::ensureBorrowEffects() noexcept
 {
     return SymbolGenericData::ensure(borrowEffects_);

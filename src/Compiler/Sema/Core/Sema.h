@@ -26,6 +26,7 @@ class SymbolFunction;
 class SymbolVariable;
 class SymbolImpl;
 class SymbolInterface;
+class SymbolMap;
 class MatchContext;
 class IdentifierManager;
 class Sema;

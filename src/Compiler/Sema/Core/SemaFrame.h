@@ -1,7 +1,6 @@
 #pragma once
 #include "Compiler/Parser/Ast/AstNode.h"
 #include "Compiler/Sema/Core/AttributeList.h"
-#include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Compiler/Sema/Symbol/Symbol.h"
 #include "Support/Core/Flags.h"
 #include "Support/Core/RefTypes.h"
@@ -10,6 +9,11 @@ SWC_BEGIN_NAMESPACE();
 
 class SymbolEnum;
 class SemaScope;
+class SymbolFunction;
+class SymbolImpl;
+class SymbolInterface;
+class SymbolMap;
+class SymbolVariable;
 class Ast;
 struct SemaInlinePayload;
 

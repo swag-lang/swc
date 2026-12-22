@@ -17,6 +17,10 @@ const MaxFormShadowDim = 1536
 const FormShadowMargin = 8
 const FormShadowRadius = 8.0_f32
 
+// A gesture that reshapes a form bakes its shadow again at every move. Its mask is held to this
+// size until the gesture ends; the blur hides most of what the smaller mask loses.
+const GestureFormShadowDim = 512
+
 // Ceiling of one retained form rendering, in device texels per axis, supersampling
 // included; a form drawn larger falls back to the direct, view-clipped path so a
 // pathological extent can never pin a giant texture.
@@ -37,6 +41,7 @@ struct FormCache
     layer:       Layer              // Retained sharp content at the current view zoom.
     shadow:      Layer              // Blurred mask retained across view zooms.
     shadowScale: f32                // Capture-to-mask scale used for the shadow bake.
+    shadowDraft: bool               // The mask was baked smaller during a gesture; bake it again at rest.
     zoom:        f32                // View zoom the content was rendered at.
     scale:       f32                // Painter content scale the content was rendered at.
     samples:     s32                // Samples per pixel the content was rendered with.

@@ -131,11 +131,10 @@ private func detectProgramSource(bytes: [..] const u8)->{ source: OutlineSource,
     if bytes.count < 4
     {
         return result
-
-        // A bare CFF opens with its format version, followed by a header size of at least four
-        // and an offset size of one to four; no sfnt signature can be mistaken for it.
     }
 
+    // A bare CFF opens with its format version, followed by a header size of at least four
+    // and an offset size of one to four; no sfnt signature can be mistaken for it.
     if bytes[0] == 1 and bytes[1] == 0 and bytes[2] >= 4 and bytes[3] >= 1 and bytes[3] <= 4
     {
         result.source = .Cff

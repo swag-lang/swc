@@ -100,6 +100,7 @@ internal impl Renderer
             renderer.lodEye    = eye
             renderer.lodDepth  = cameraLodDepth(frame.viewProjection)
             renderer.lodPixels = viewPixels(camera, frame.outputHeight)
+            renderer.applyWorldMaterials(world)
             let mark = profiler.beginJob("prepare draws")
             defer profiler.endJob(mark)
             try renderer.prepareDraws(world, eye, forward, frame.viewProjection, frame.width, frame.height, picking, frame.screenSpace, frame: frame)
@@ -230,6 +231,7 @@ internal impl Renderer
             if renderer.rayScene.uploaded
             {
                 let mark = profiler.beginJob("traced placements")
+                renderer.rayScene.applyMaterials(renderer)
                 renderer.rayScene.place(world)
                 profiler.endJob(mark)
             }
@@ -282,6 +284,11 @@ internal impl Renderer
 
         result.trace = trace
         jobs.precede(prepared.draws, result.uploads)
+        if not .animatedMaterials.isEmpty()
+        {
+            jobs.precede(prepared.draws, result.places)
+        }
+
         jobs.precede(result.uploads, trace)
         jobs.precede(result.places, trace)
         if prepared.tracedShadowPlan.isValid()

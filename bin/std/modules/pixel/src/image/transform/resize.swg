@@ -784,7 +784,7 @@ namespace ResizeTools
             }
             else
             {
-                premultipliedSource = (deref srcImage).convertedTo(.RGBAF32)
+                premultipliedSource = srcImage.convertedTo(.RGBAF32)
                 premultipliedSource.convertAlphaTo(.Premultiplied)
             }
 

@@ -2215,7 +2215,7 @@ impl IWnd for ViewerHome
             let place = .placeAt(pos)
             if place < .places.count
             {
-                .window.showLocationMenu(.places[place].folder, evt.surfacePos, directory: true, place: true)
+                .window.showLocationMenu(.places[place].folder, evt.surfacePos, directory: true)
             }
 
         case .DoubleClick where evt.button == .Left and .explorer:

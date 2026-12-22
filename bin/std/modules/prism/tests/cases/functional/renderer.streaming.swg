@@ -560,7 +560,8 @@ const LevelBytes = 262_144_u64
 // Within a memory budget that holds both tails and one level zero, the image the camera sees
 // gets its level zero and the other keeps its tail. When the camera turns to the other image,
 // the first drops its level zero to make room, and gains it again when the camera comes back,
-// its header read again. Each change writes only the material records that changed.
+// its header read again. Each change writes only the material records that changed, and the
+// tables of both passes then hold the records of the renderer.
 #test
 {
     let first  = writeLevelsFile(0)
@@ -586,11 +587,16 @@ const LevelBytes = 262_144_u64
     world.extract(ref scene)
     let target = expect gpu.createTarget({width: 8, height: 8})
     defer gpu.destroyTarget(target)
-    let uploaded = device.bufferWrites.count
 
+    // The first levels may arrive before the first frame creates the draw table, which then holds
+    // them from its creation. Every later change has to be written.
+    let uploaded = device.bufferWrites.count
     var camera: OrbitCamera
     camera.fit(squareBounds(0))
     drawViewUntil(ref renderer, ref world, camera, target, budget, func(renderer: *Renderer)->bool => streamed(renderer, 0).stage == .Complete and streamed(renderer, 1).resident == 1)
+    Swag.require(renderer.rayScene.uploaded and renderer.rayScene.materials.count == 3)
+    checkMaterialTables(ref renderer, ref device)
+    discard changedMaterialWrites(ref renderer, ref device, uploaded)
     var stats = renderer.imageStreamingStats()
     Swag.require(streamed(ref renderer, 1).target == 1 and stats.evicted == 0)
     Swag.require(stats.resident == 2 * TailBytes + LevelBytes and
@@ -598,14 +604,22 @@ const LevelBytes = 262_144_u64
                  stats.visibleSettled == 1 and
                  stats.settled == 2)
 
+    var turned = device.bufferWrites.count
     camera.fit(squareBounds(1))
     drawViewUntil(ref renderer, ref world, camera, target, budget, func(renderer: *Renderer)->bool => streamed(renderer, 1).stage == .Complete)
+    checkMaterialTables(ref renderer, ref device)
+    var writes = changedMaterialWrites(ref renderer, ref device, turned)
+    Swag.require(writes[0] >= 1 and writes[1] >= 1)
     stats = renderer.imageStreamingStats()
     Swag.require(streamed(ref renderer, 0).resident == 1 and streamed(ref renderer, 0).stage == .Levels)
     Swag.require(stats.evicted == 1 and stats.resident == 2 * TailBytes + LevelBytes)
 
+    turned = device.bufferWrites.count
     camera.fit(squareBounds(0))
     drawViewUntil(ref renderer, ref world, camera, target, budget, func(renderer: *Renderer)->bool => streamed(renderer, 0).stage == .Complete)
+    checkMaterialTables(ref renderer, ref device)
+    writes = changedMaterialWrites(ref renderer, ref device, turned)
+    Swag.require(writes[0] >= 1 and writes[1] >= 1)
     stats = renderer.imageStreamingStats()
     Swag.require(streamed(ref renderer, 1).resident == 1)
     Swag.require(stats.evicted == 2 and stats.resident == 2 * TailBytes + LevelBytes)
@@ -613,29 +627,47 @@ const LevelBytes = 262_144_u64
     // The textures hold the levels their images keep.
     Swag.require(device.texture(renderer.colorTextures[0].id).levels == LevelsFileLevels)
     Swag.require(device.texture(renderer.colorTextures[1].id).levels == LevelsFileLevels - 1)
+}
 
-    // After the upload, the material tables are written one changed record at a time, or two
-    // neighbors when both images changed in a frame: never the default material's record.
+// Requires the material tables of the raster and traced passes to hold the renderer's records.
+func checkMaterialTables(renderer: *Renderer, device: *RecordingDevice)
+{
+    func holds(device: *RecordingDevice, buffer: BufferHandle, records: [..] const Vector4)->bool
+    {
+        let bytes = device.contents[buffer.id - 1].toSlice()
+        let size  = records.count * #sizeof(Vector4)
+        return size <= bytes.count and Memory.compare(bytes.buffer, records.buffer, size) == 0
+    }
+
+    let table = renderer.materialBuffers[renderer.drawTableSlot].buffer
+    Swag.require(holds(device, table, elementsOf(renderer.materialTable.toSlice())))
+    Swag.require(holds(device, renderer.rayScene.materialArray.buffer, elementsOf(renderer.rayScene.materials.toSlice())))
+}
+
+// Counts the writes of the raster and traced material tables from write `first` on. Each covers
+// one changed record, or two neighbors when both images changed in a frame: never the default
+// material's record.
+func changedMaterialWrites(renderer: *Renderer, device: *RecordingDevice, first: u64)->[2] u32
+{
     let table  = renderer.materialBuffers[renderer.drawTableSlot].buffer.id
     let traced = renderer.rayScene.materialArray.buffer.id
-    Swag.require(renderer.rayScene.uploaded and renderer.rayScene.materials.count == 3)
-    var written: [2] u32
-    for index in uploaded until device.bufferWrites.count
+    var result: #returntype
+    for index in first until device.bufferWrites.count
     {
         let write = device.bufferWrites[index]
         if write.buffer == table
         {
             Swag.require(write.offset % #sizeof(MaterialRecord) == 0 and write.offset + write.size <= 2 * #sizeof(MaterialRecord))
-            written[0] += 1
+            result[0] += 1
         }
         else if write.buffer == traced
         {
             Swag.require(write.offset % #sizeof(TracedMaterial) == 0 and write.offset + write.size <= 2 * #sizeof(TracedMaterial))
-            written[1] += 1
+            result[1] += 1
         }
     }
 
-    Swag.require(written[0] >= 3 and written[1] >= 3)
+    return result
 }
 
 // Color and data copies share one upload budget. Both passes read the new descriptor only after
@@ -671,10 +703,18 @@ const LevelBytes = 262_144_u64
     Swag.require(renderer.rayScene.materials[0].textures[0] == color)
     Swag.require(renderer.rayScene.materials[0].textures[2] == data)
 
-    waitForStreamLoader(ref streaming.loader)
-    expect renderer.pumpImages()
-    waitForStreamLoader(ref streaming.loader)
-    expect renderer.pumpImages()
+    // The levels are read once a pass has seen their header. Under the JIT a read ends inside its
+    // request, so the first pass can publish an image.
+    for 2
+    {
+        waitForStreamLoader(ref streaming.loader)
+        expect renderer.pumpImages()
+        if streaming.changes
+        {
+            break
+        }
+    }
+
     Swag.require(streaming.changes == 1 and streaming.residentBytes == 2 * TailBytes)
     Swag.require(renderer.colorEntries[0].index != color and renderer.dataEntries[0].index != data)
     Swag.require(renderer.colorEntries[1].index == waiting)

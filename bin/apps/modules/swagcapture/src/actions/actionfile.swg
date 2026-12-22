@@ -31,8 +31,9 @@ impl ActionFile
     const FileDetails         = "capture.file.fileDetails"
 }
 
-// Saves a rendered image using the same options for editor and background library exports.
-internal func saveCaptureImageFile(img: *Image, source: String, target: String) fail
+// Saves a rendered image using the same options for editor and background library exports. The
+// picture of a private `origin` is published only while its mount is there.
+internal func saveCaptureImageFile(img: *Image, source: String, target: String, origin: CapturePrivateOrigin = {}) fail
 {
     let ext = Path.lowercaseExtension(target)
     var optImg: maybe any = null
@@ -64,6 +65,11 @@ internal func saveCaptureImageFile(img: *Image, source: String, target: String) 
     defer discard catch File.delete(temporary)
     var encoded = try CaptureImages.encode(img, target, optImg)
     try File.writeAllBytes(temporary, encoded)
+    if not origin.isAvailable()
+    {
+        fail InvalidFormatError{"the private source is no longer available"}
+    }
+
     try File.move(target, temporary)
 }
 
@@ -636,44 +642,6 @@ impl MainWnd
         }
     }
 
-    // Writes `img` to `nameFile` in the format its extension names, tuning the PNG and JPEG
-    // encoders, then offers to show the file, or reports why it could not be written.
-    mtd doSaveImage(capture: *Capture, img: *Image, nameFile: String)
-    {
-        if capture.isPrivate() and not capture.privateSourceAvailable()
-        {
-            return
-        }
-
-        catch saveCaptureImageFile(img, capture.file, nameFile) as e
-        {
-            MessageDlg.error(unwrap .surface, appStrings().msg_FailedSaveFile, e)
-            return
-        }
-
-        // Writing the linked image brings the capture in step with it. An export to another file
-        // leaves a stale linked image stale.
-        if Path.equals(nameFile, capture.linkedImage)
-        {
-            capture.changed        = true
-            capture.linkedUpToDate = true
-        }
-
-        if capture.isPrivate()
-        {
-            .confirm(appStrings().msg_Saved)
-            return
-        }
-
-        .saveCapture(capture)
-        if .recentWnd != null
-        {
-            .recentWnd.updateRecent()
-        }
-
-        .confirmSaved(nameFile)
-    }
-
     // Removes the link of `capture` to its image. The editor's copy of the same file takes the
     // change when it holds one. A capture the library shows is only its preview, so otherwise the
     // link leaves the model of its file and the stored pictures stay as they are.
@@ -708,7 +676,6 @@ impl MainWnd
     // Says that `nameFile` was saved, with a way to show it in the file explorer.
     mtd confirmSaved(nameFile: String)
     {
-        // The window that saved may be the in-place editor, which closes: the main window says it.
         let main = g_Main orelse me
         main.savedPaths.add(nameFile)
         let index = main.savedPaths.count - 1
@@ -866,29 +833,13 @@ impl MainWnd
         }
 
         // The picture is encoded and written on a worker, and becomes the linked image once it is
-        // there. The in-place editor closes after its save, and a private picture must not be
-        // written after its source left: both finish here.
-        if not capture.isPrivate() and not .inPlaceEdit
-        {
-            .saveCapture(capture)
-            .startImageWrite(capture, fileName, linked: linked or Path.equals(fileName, capture.linkedImage))
-            return
-        }
-
-        Cursor.activateWait()
-        var image = capture.toImage()
-        if linked
-        {
-            capture.linkedImage = fileName
-        }
-
-        .doSaveImage(capture, ref image, fileName)
+        // there.
+        .saveCapture(capture)
+        .startImageWrite(capture, fileName, linked: linked or Path.equals(fileName, capture.linkedImage))
     }
 
-    // Replaces the linked media with the kept part of the recording and its annotations.
-    //
-    // A private recording is its own document: its readers close and the result is opened again,
-    // so its replacement finishes here, before another edit.
+    // Replaces the linked media with the kept part of the recording and its annotations. A private
+    // recording is replaced itself, then opened again from the result.
     mtd updateLinkedTimedMedia(capture: *Capture, target: String)
     {
         if capture.isPrivate() and (not Path.equals(target, capture.linkedImage) or not capture.privateSourceAvailable())
@@ -896,48 +847,7 @@ impl MainWnd
             return
         }
 
-        if not capture.isPrivate()
-        {
-            .startMediaExport(capture, target, .Linked)
-            return
-        }
-
-        Cursor.activateWait()
-        let temporary = captureExportTemporaryPath(target)
-        defer discard catch File.delete(temporary)
-        catch
-        {
-            if capture.media == .Video
-            {
-                try capture.exportVideo(temporary)
-            }
-            else
-            {
-                try capture.exportAnimation(temporary)
-            }
-
-            if not capture.privateSourceAvailable()
-            {
-                return
-            }
-
-            // The document reads the original. Release its readers before replacing it.
-            .timeline?.forgetPrivateCapture()
-            capture.closeMedia()
-            try File.move(target, temporary)
-        } as e
-        {
-            if not capture.frames
-            {
-                capture.openMedia()
-            }
-
-            MessageDlg.error(unwrap .surface, appStrings().msg_FailedSaveFile, e)
-            return
-        }
-
-        .loadExternalMedia(target)
-        .confirm(appStrings().msg_Saved)
+        .startMediaExport(capture, target, .Linked)
     }
 
     // Asks for a size and creates a blank capture of it.

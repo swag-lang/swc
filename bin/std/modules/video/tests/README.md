@@ -2988,9 +2988,17 @@ eight-bit samples written by FFmpeg 6.1.1 (`ffmpeg -i <stream> -f rawvideo -`).
 | `jvt-capama3-sand-f-start.h264` | `CAPAMA3_Sand_F` | A field pair among adaptive frames, first 3 frames | 42 016 | `2374b2e61633ae10876b08990bebc6dd93b8d50394a3be55f2e4f3fe7eb30471` |
 | `jvt-ts-hcaff1-hhi.ts` | `HCAFF1_HHI` | The pictures of `jvt-hcaff1-hhi.h264` in a transport stream | 22,184 | `47b87cc00d9a023b856a0a0b87d5514786bc055f94470b55bc7409dfb5450906` |
 | `jvt-ts-capama3-sand-f-start.ts` | `CAPAMA3_Sand_F` | The pictures of `jvt-capama3-sand-f-start.h264` in a transport stream | 43,804 | `f5c41a179cd1fd19400cafdf387893b89574999a93a416787c78e363a4d42e46` |
+| `jvt-fields-hcaff1-hhi.mp4` | `HCAFF1_HHI` | Each field of `jvt-hcaff1-hhi.h264` as an MP4 sample of its own | 20,801 | `c446077eac982d98a876d7c73845842714fa61856d69ef0febf31cd6eab646e8` |
+| `jvt-fields-hcaff1-hhi-fragmented.mp4` | `HCAFF1_HHI` | The same in MP4 fragments of five samples | 20,996 | `e0d51bc28f4d9d1c66305bb43caebd0a16299e8b5258e92551e1642cf8d257a6` |
+| `jvt-fields-hcaff1-hhi-twice.mkv` | `HCAFF1_HHI` | The stream twice in Matroska, with clusters that start on a second field | 40,893 | `03672ca0d04919f4f5059dcdfbb03fd3c855420aa0fb7eb9d33db1dc2e23ef5d` |
+| `jvt-fields-hcaff1-hhi-lone.mp4` | `HCAFF1_HHI` | Each field as an MP4 sample, without the second fields of pictures 1 and 5 | 19,537 | `06ad7b3724d814e6b32c0383dd2037624bb4318bc7b521c17ea98e4f98d8ca58` |
 
 The two transport streams were written by a script for this repository. Each field or frame has its
 own PES packet, which starts with an access unit delimiter and states its time.
+
+The fragmented and the lone-field `jvt-fields-` files were written by a script for this repository, which takes the times
+of the pictures from their order counts. FFmpeg 6.1.1 remuxed files of that script into the other
+two with `-c copy`, and `-cluster_time_limit 90` for Matroska.
 
 `conformance.swg` checks one generated stream the same way. `ffmpeg-h264-default-scaling.h264` (1 692
 bytes, SHA-256 `c5f7f21fe93d8d7137444a48b1d976ccd51d007f2c7785fbf15fbeaa68db4565`) states its
@@ -3093,5 +3101,30 @@ three planes as `ffmpeg -flags bitexact -idct simple` decodes them.
 | `ffmpeg-mpeg2-pcm24-stereo.pcm` | FFmpeg's decode of that sound, PCM16 | 23,040 | `bc5162cc7e7ff5fb9745ca25b96ec8b02afb5bc13fd4d7128f15bac304366a13` |
 | `ffmpeg-mpeg2-pcm16-5.1.vob` | Six pictures of `ffmpeg-mpeg2.mkv` with 0.12 s of sines, `-c:a pcm_dvd -sample_fmt s16`, 5.1 | 73,728 | `532fd619e522d41e274a2d6ba31f61aa8f286b02e3bfeb3f0faa9f72a9240b64` |
 | `ffmpeg-mpeg2-pcm16-5.1.pcm` | FFmpeg's decode of that sound, PCM16 | 69,120 | `b2624abca831296e55f68e431c4491784e7f6cbb41d9baa67ea9d259039523c4` |
+
+All of them are synthetic and use the license of this repository.
+
+## Apple ProRes video
+
+The `generated-prores-*.mov` streams come from a random bitstream writer: it draws coefficients,
+quantisation matrices, quantisers, slice widths, slice header forms and alpha runs, with every
+coefficient sum inside the range of the transform. Their frames are progressive, top field first and
+bottom field first in turn. The `ffmpeg-prores-*` files are FFmpeg 6.1.1 encodings of its `testsrc2`
+picture at 25 fps.
+
+Each `.sha256` file holds one digest a picture, of its three planes as FFmpeg decodes them:
+little-endian 16-bit samples of 10 bits for 4:2:2 and 12 bits for 4:4:4. The frame without chroma has
+its chroma at 512 rather than at the 511 of FFmpeg. The `-alpha.sha256` files hold one digest a
+picture of the alpha the stream was made from, rounded to 8 bits.
+
+| Local file | What it holds | Size | SHA-256 |
+| --- | --- | --- | --- |
+| `ffmpeg-prores-422.mov` | `-c:v prores_ks -profile:v 2 -vendor apl0 -pix_fmt yuv422p10le`, 66x34, 4 frames | 7,586 | `cc611474a58b96e5a78d9d41d6cc4752895cdccf94311d31dff103e490672604` |
+| `ffmpeg-prores-422.mkv` | The same frames, copied: no atom header, and the profile in the private data | 7,386 | `ff066a4ee9a96c881b9736c4468eef800ea75b7e68ac5a2f56920f9d288c65fa` |
+| `ffmpeg-prores-pcm-96khz.mov` | The same frames, copied beside `sine=r=96000` in `pcm_s24le`: a version 2 sound description | 13,899 | `eb68ad07613046c856fcdba93d825c4bd40ae610aa0866ffbdc1a4c777e80760` |
+| `ffmpeg-prores-interlaced.mov` | `-vf setfield=bff -c:v prores_ks -flags:v +ildct -profile:v 3 -pix_fmt yuv422p10le`, 66x34, 3 frames | 9,283 | `96fd5c1a7d6fdb848114bab864b99b9b6f07ea656b87b327e4e9653e7ad091fe` |
+| `ffmpeg-prores-4444.mov` | `-c:v prores_ks -profile:v 4 -alpha_bits 16 -pix_fmt yuva444p10le`, 50x34, 3 frames whose alpha is a moving ramp | 29,791 | `6bce05826da267fe732748e92f4883839c8e4f132300c5bc56fc0a64aeac6871` |
+| `generated-prores-422.mov` | 54x37, 6 frames, one of them without chroma | 5,073 | `dda72ee7f8f77b41cfe7ddaa0381e849bcedab8fc4a72fa926260889cdc3449a` |
+| `generated-prores-4444.mov` | 41x30, 6 frames with 8-bit alpha | 3,830 | `894d4713b0f43eb6007dc5de29e42e29283cacba634832e9f26fd914e2ec0518` |
 
 All of them are synthetic and use the license of this repository.

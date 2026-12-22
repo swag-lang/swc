@@ -126,9 +126,9 @@ private struct OlympusCarryState
 #[Swag.Inline]
 private func decodeOlympusParitySample(reader: *OlympusBitReader, table: [4096] const u16, state: *OlympusCarryState, rowLine, northLine: [*] u16, row, col: u32) fail
 {
-    let i     = (deref state).count < 3 ? 2_u32 : 0_u32
+    let i     = state.count < 3 ? 2_u32 : 0_u32
     var nbits = 2 + i
-    while cast(u16, (deref state).residual) >> (nbits + i)
+    while cast(u16, state.residual) >> (nbits + i)
     {
         nbits += 1
     }
@@ -142,10 +142,10 @@ private func decodeOlympusParitySample(reader: *OlympusBitReader, table: [4096] 
         high = try readOlympusBits(reader, 16 - nbits) >> 1
     }
 
-    (deref state).residual = (high << nbits) | try readOlympusBits(reader, nbits)
-    let diff = ((deref state).residual ^ cast(u32, sign)) + cast(u32, (deref state).correction)
-    (deref state).correction = cast(s32, (cast(s32, diff) * 3 + (deref state).correction) >> 5)
-    (deref state).count      = (deref state).residual > 16 ? 0 : (deref state).count + 1
+    state.residual = (high << nbits) | try readOlympusBits(reader, nbits)
+    let diff = (state.residual ^ cast(u32, sign)) + cast(u32, state.correction)
+    state.correction = cast(s32, (cast(s32, diff) * 3 + state.correction) >> 5)
+    state.count      = state.residual > 16 ? 0 : state.count + 1
 
     var predictor: s32
     if row < 2 and col < 2

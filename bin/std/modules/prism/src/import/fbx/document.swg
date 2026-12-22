@@ -183,6 +183,13 @@ impl Document
     // Reports whether the objects of the document are known by name, as versions 6.x write them.
     mtd const isNamed()->bool => .version < FirstNumberedVersion
 
+    // Reports whether Blender wrote the document.
+    mtd const isFromBlender()->bool
+    {
+        return Utf8.startsWith(.text(.child(0, "Creator")), "Blender") or
+               Utf8.startsWith(.text(.child(.child(0, "FBXHeaderExtension"), "Creator")), "Blender")
+    }
+
     // Returns the element listing the properties of `element`, or `Missing`.
     mtd const propertiesOf(element: u32)->u32 => .child(element, .isNamed() ? "Properties60" : "Properties70")
 

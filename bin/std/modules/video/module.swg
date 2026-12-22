@@ -1,8 +1,8 @@
 /*
 Video reads and writes timed sequences of [[Pixel.Image]] frames. File-backed AVI, ISO-BMFF,
 Matroska, and MPEG program and transport stream readers also expose streamed sound tracks through
-[[Audio.SoundFile]], and Matroska readers expose timed text through [[Video.Subtitle.Track]]. Standalone subtitle documents use the same track
-and cue model.
+[[Audio.SoundFile]], and Matroska and ISO-BMFF readers expose timed text through [[Video.Subtitle.Track]].
+Standalone subtitle documents use the same track and cue model.
 
 Reading and writing are streamed: [[Video.Reader]] opens a stream by reading its
 metadata and decodes one frame at a time, and [[Video.Writer]] encodes one frame
@@ -62,7 +62,7 @@ The built-in formats cover these streams.
   MPEG-4 Part 2 seeks to a preceding sync picture and reconstructs prediction dependencies
   through the requested frame.
 - ISO-BMFF (`.mp4`, `.m4v`, and `.mov`) reads Motion JPEG, MPEG-1, MPEG-2,
-  H.264, H.265, and VP9 pictures, writes
+  H.264, H.265, VP9, and ProRes pictures, writes
   Motion JPEG, and exposes AAC-LC, AC-3, and MPEG Layer II and III audio from classic sample tables.
   Motion JPEG output can write a pixel aspect ratio. [[Video.Mp4.FragmentedWriter]] separately
   writes already encoded H.264 packets as bounded fragments, optionally interleaved with up to four
@@ -88,7 +88,12 @@ The built-in formats cover these streams.
   write and rebuild that index using temporary disk storage. [[Video.Reader]] reads samples
   by scanning fragment headers and
   recovers complete fragments after an
-  interrupted final write. The classic reader expands compact sample tables into direct packet
+  interrupted final write. 3GPP timed text (`tx3g`) and WebVTT (`wvtt`) tracks with classic
+  sample tables are read at open into subtitle tracks on the picture timeline, following their
+  edit lists, with the default track first. A text track whose tables are malformed or whose
+  edits change its speed is left out of the list, and a damaged text sample counts as a
+  discarded cue; the pictures play either way. Chapters come from every chapter track, or from the
+  `chpl` list of the movie when there is none. The classic reader expands compact sample tables into direct packet
   offsets while payloads remain in the file. Exact composition timestamps are retained for
   variable-rate playback and coded display reordering.
   [[Video.H264.AnnexBAccessUnit]] converts start-code-delimited H.264 encoder output into the
@@ -110,8 +115,12 @@ The built-in formats cover these streams.
   reports how long its pictures take to encode and how many slots the capture missed.
   [[Video.FramePacer]] assigns monotonic capture timestamps to exact constant-rate video slots
   and reports skipped frames without retaining pictures.
+- ISO-BMFF and Matroska readers describe every declared track ([[Video.TrackInfo]]) and chapter
+  ([[Video.ChapterInfo]]). Matroska also lists attached files ([[Video.AttachmentInfo]]), read on
+  demand through [[Video.Reader.readAttachment]]. A malformed chapter or attachment list is left
+  out whole, and the media plays without it. Ordered Matroska editions are listed and not played.
 - Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-1, MPEG-2,
-  MPEG-4 Part 2, RealVideo 4, VP9, and
+  MPEG-4 Part 2, RealVideo 4, ProRes, VP9, and
   unscaled VP8 pictures of versions 0 through 3 with stable coded dimensions and 8-bit 4:2:0
   samples. A Matroska file with sound and no picture track (`.mka`) opens with its sound tracks
   and no pictures. VP8 supports undisplayed key and prediction pictures. VP8 seeks rebuild prediction
@@ -157,6 +166,12 @@ The built-in formats cover these streams.
   alternate lines. A picture that is damaged, incomplete, or whose reference is missing fails
   instead of being concealed, and so does a change of the picture dimensions.
 
+- Apple ProRes video decodes every 422 and 4444 profile, progressive or interlaced. Both fields of
+  an interlaced picture share one frame, on alternate lines. Every picture is a seek point. Planes
+  are reduced to 8 bits, in 4:2:2 or 4:4:4. A 4444 picture that carries alpha gives an RGBA image
+  with straight alpha; planes leave alpha out. ProRes RAW is refused, and so are a damaged or
+  incomplete picture and a change of the picture dimensions.
+
 - MPEG transport streams (`.ts`, `.m2ts`, `.mts`, and `.m2t`) read one program with H.264, H.265,
   MPEG-1, or MPEG-2 pictures and expose its ADTS AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer II and III sound tracks.
   Packets of 188, 192, and 204 bytes are recognized from their content.
@@ -173,7 +188,7 @@ The built-in formats cover these streams.
   constant dimensions. Each picture is a seek point. The reader indexes the picture boundaries
   at open and assumes 25 frames per second because the stream carries no timestamps.
 
-- H.264 Annex B (`.h264` and `.264`) indexes frames and field pairs in a file or memory
+- H.264 Annex B (`.h264` and `.264`) indexes frames, field pairs and lone fields in a file or memory
   stream. Opening scans start codes and slice headers. Seek and planar decode use the
   AVC picture order and preceding IDR. The stream begins at an IDR and uses a stable SPS.
   Memory management control operation 5 (MMCO 5) can restart picture order in any of the three POC types.
@@ -283,8 +298,10 @@ Planar output preserves the decoded chroma layout. Monochrome output provides ne
 chroma planes and retains the source luma range.
 
 Interlaced H.264 streams give whole frames that interleave the lines of their two fields, without
-deinterlacing. Field pairs and macroblock-adaptive frames are both supported. A frame with one field
-is refused, and so is a container sample that holds one field of a pair.
+deinterlacing. Field pairs and macroblock-adaptive frames are both supported. MP4 and Matroska may
+store the two fields of a frame in one sample or in two consecutive ones: either way they are one
+frame, at the time of its first field. A frame with one field shows each row of it twice, except in
+MPEG transport streams, which leave it out as damaged by a lost packet.
 
 [[Video.Subtitle.Track.loadOwned]] decodes SubRip (`.srt`), WebVTT (`.vtt`), ASS/SSA (`.ass` and
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252

@@ -360,7 +360,7 @@ impl VulkanDevice
 
         if .instance != cast(VkInstance, 0)
         {
-            .vki.vkDestroyInstance(.instance, null)
+            closeInstance(ref .vki, .instance)
         }
     }
 }

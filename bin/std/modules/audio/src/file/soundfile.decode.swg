@@ -738,11 +738,10 @@ private impl SoundFile
         if count < SoundAacMinBatchPackets
         {
             return 0
-
-            // Borrow one bounded compressed span. Each access unit may leave gaps between
-            // payloads, but all slices remain valid until the batch joins.
         }
 
+        // Borrow one bounded compressed span. Each access unit may leave gaps between
+        // payloads, but all slices remain valid until the batch joins.
         try source.seek(start)
         let bytes = try source.peek(length)
         var packetSlices: Array!{AacPacketBytes}

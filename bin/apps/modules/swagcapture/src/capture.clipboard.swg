@@ -17,7 +17,6 @@ impl MainWnd
                 }
 
                 try .copyPrivateCapture(capture)
-                .confirm(appStrings().msg_Copied)
             }
             else
             {
@@ -58,49 +57,49 @@ impl MainWnd
 
     private mtd copyPrivateCapture(capture: *Capture) fail
     {
-        Cursor.activateWait()
         if not capture.isTimed()
         {
+            Cursor.activateWait()
             if not Clipboard.addImage(capture.toImage(), remember: false)
             {
                 fail InvalidFormatError{}
             }
 
             .checkPrivateClipboard()
+            .confirm(appStrings().msg_Copied)
             return
         }
 
-        let source    = capture.mediaFile()
-        let temporary = not capture.canCopyOriginalVideo()
-        var path      = String.from(source)
-        if temporary
+        let source = capture.mediaFile()
+        if capture.canCopyOriginalVideo()
         {
-            // The file clipboard needs a path that survives until paste. Keep the payload on
-            // the same protected mount and retire it when the clipboard is replaced.
-            let ext  = capture.media == .Video ? ".mp4" : ".gif"
-            var name = Format.toString(".swag-clipboard-%", Guid128.random())
-            name += ext
-            path = Path.combine(Path.directoryName(source), name)
+            try .offerPrivateFile(source, source, capture.privateSource, temporary: false)
+            return
         }
 
+        if .mediaExportJob
+        {
+            fail InvalidFormatError{"another recording is being exported"}
+        }
+
+        // The file clipboard needs a path that survives until paste. Keep the payload on
+        // the same protected mount and retire it when the clipboard is replaced.
+        var name = Format.toString(".swag-clipboard-%", Guid128.random())
+        name += capture.media == .Video ? ".mp4" : ".gif"
+        .reportProgress(appStrings().msg_CopyingRecording)
+        .startMediaExport(capture, Path.combine(Path.directoryName(source), name), .Clipboard)
+    }
+
+    // Puts `path` on the clipboard for as long as the mount of `source` stays there. A `temporary`
+    // file is deleted when another copy replaces it, and when it cannot be offered.
+    internal mtd offerPrivateFile(source, path: String, policy: File.MountPrivacy, temporary: bool) fail
+    {
         defer #fail if temporary
         {
             discard catch File.delete(path)
         }
 
-        if temporary
-        {
-            if capture.media == .Video
-            {
-                try capture.exportVideo(path)
-            }
-            else
-            {
-                try capture.exportAnimation(path)
-            }
-        }
-
-        if not capture.privateSourceAvailable() or not Clipboard.setFiles([path], remember: false)
+        if not Clipboard.setFiles([path], remember: false)
         {
             fail InvalidFormatError{}
         }
@@ -108,9 +107,13 @@ impl MainWnd
         .checkPrivateClipboard()
         .privateClipboardSource    = source
         .privateClipboardPath      = path
-        .privateClipboardPolicy    = capture.privateSource
+        .privateClipboardPolicy    = policy
         .privateClipboardVersion   = temporary ? (catch File.version(path) orelse File.Version{}) : {}
         .privateClipboardTemporary = temporary
+
+        // The capture may be closed by now: the payload is watched all the same.
+        .refreshPrivacyIndicator(.editWnd.getCapture())
+        .confirm(appStrings().msg_Copied)
     }
 
     mtd checkPrivateClipboard(closing = false)

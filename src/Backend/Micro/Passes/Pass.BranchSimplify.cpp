@@ -4193,12 +4193,256 @@ namespace
         return changed;
     }
 
+    // How many instructions write each virtual integer register. Only a chain that
+    // copies its value asks, so the walk waits for the first question.
+    struct LazyDefinitionCounts
+    {
+        std::optional<CountTable> counts;
+
+        bool isDefinedOnce(MicroStorage& storage, const MicroOperandStorage& operands, const MicroReg reg)
+        {
+            if (!counts)
+            {
+                counts.emplace();
+                for (const MicroInstr& inst : storage.view())
+                {
+                    const MicroInstrOperand* ops = inst.ops(operands);
+                    if (!ops)
+                        continue;
+                    const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
+                    for (size_t i = 0; i < modes.size(); ++i)
+                    {
+                        if ((modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef) && ops[i].reg.isVirtualInt())
+                            ++counts->getOrInsert(ops[i].reg.index());
+                    }
+                }
+            }
+
+            const uint32_t* count = counts->find(reg.index());
+            return count && *count == 1;
+        }
+    };
+
+    // The one value an equality chain tests, whichever register a link names it by.
+    // The links read copies of the value and zero extensions of those copies until the
+    // copies settle: `cmp.b8 X, 9` and, once `Y = zext.b8 X`, `cmp.b32 Y, 10` ask about
+    // the same eight bits.
+    struct EqualityChainValue
+    {
+        struct Alias
+        {
+            MicroReg reg;
+            uint32_t knownBits = 0; // Low bits equal to the value's own.
+            uint32_t zeroBits  = 0; // Width up to which the bits above those are zero.
+        };
+
+        MicroReg              reg;
+        MicroOpBits           bits = MicroOpBits::Zero;
+        SmallVector<Alias, 8> aliases;
+
+        const Alias* find(const MicroReg other) const
+        {
+            for (const Alias& alias : aliases)
+            {
+                if (alias.reg == other)
+                    return &alias;
+            }
+            return nullptr;
+        }
+
+        static bool isCopy(const MicroInstr* inst, const MicroInstrOperand* ops)
+        {
+            return inst && (inst->op == MicroInstrOpcode::LoadRegReg || inst->op == MicroInstrOpcode::LoadZeroExtRegReg) &&
+                   ops[0].reg.isVirtualInt() && ops[1].reg.isVirtualInt();
+        }
+
+        // What a copy of the value, or of one of its aliases, still knows of it.
+        bool tryGetCopy(Alias& outAlias, const MicroInstr& inst, const MicroInstrOperand* ops) const
+        {
+            const bool     zeroExtend = inst.op == MicroInstrOpcode::LoadZeroExtRegReg;
+            const uint32_t copiedBits = getNumBits(ops[zeroExtend ? 3 : 2].opBits);
+            Alias          source     = {.reg = reg, .knownBits = 64, .zeroBits = 0};
+            if (ops[1].reg != reg)
+            {
+                const Alias* alias = find(ops[1].reg);
+                if (!alias)
+                    return false;
+                source = *alias;
+            }
+
+            outAlias.reg       = ops[0].reg;
+            outAlias.knownBits = std::min(source.knownBits, copiedBits);
+            outAlias.zeroBits  = 0;
+            if (copiedBits <= source.knownBits || copiedBits <= source.zeroBits)
+                outAlias.zeroBits = zeroExtend ? getNumBits(ops[2].opBits) : copiedBits;
+            return true;
+        }
+
+        // Takes the value the compare at `at` tests from the copies made right before it.
+        void start(const MicroStorage& storage, const MicroOperandStorage& operands, const ProgramLayout& layout, const size_t at)
+        {
+            using MicroOptimizationLimits::BranchSimplify::K_MAX_CHAIN_COPIES;
+
+            const MicroInstrOperand* cmpOps = storage.ptr(layout.order[at])->ops(operands);
+            const MicroReg           tested = cmpOps[0].reg;
+            size_t                   first  = at;
+            reg                             = tested;
+            while (first && at - first < K_MAX_CHAIN_COPIES)
+            {
+                const MicroInstr*        copy = storage.ptr(layout.order[first - 1]);
+                const MicroInstrOperand* ops  = copy ? copy->ops(operands) : nullptr;
+                if (!isCopy(copy, ops))
+                    break;
+                if (ops[0].reg == reg)
+                    reg = ops[1].reg;
+                --first;
+            }
+
+            for (; first < at; ++first)
+            {
+                const MicroInstr*        copy = storage.ptr(layout.order[first]);
+                const MicroInstrOperand* ops  = copy->ops(operands);
+                Alias                    alias;
+                if (ops[0].reg == reg || find(ops[0].reg))
+                {
+                    // A register written twice here names two values.
+                    reg = tested;
+                    aliases.clear();
+                    break;
+                }
+                if (tryGetCopy(alias, *copy, ops))
+                    aliases.push_back(alias);
+            }
+
+            bits               = cmpOps[1].opBits;
+            const Alias* alias = find(tested);
+            if (!alias || getNumBits(bits) <= alias->knownBits)
+                return;
+            if (getNumBits(bits) <= alias->zeroBits)
+            {
+                bits = alias->knownBits == 8 ? MicroOpBits::B8 : alias->knownBits == 16 ? MicroOpBits::B16
+                                                                                        : MicroOpBits::B32;
+                return;
+            }
+            reg = tested;
+            aliases.clear();
+        }
+
+        // A copy between two links stays in place while the exits that skipped it go, so it
+        // now runs on every path. Nothing can tell when it is the register's only definition.
+        bool tryAddCopy(MicroStorage& storage, const MicroOperandStorage& operands, LazyDefinitionCounts& definitions, const MicroInstr& inst)
+        {
+            const MicroInstrOperand* ops = inst.ops(operands);
+            Alias                    alias;
+            if (!isCopy(&inst, ops) || ops[0].reg == reg || find(ops[0].reg) || !tryGetCopy(alias, inst, ops) ||
+                !definitions.isDefinedOnce(storage, operands, alias.reg))
+                return false;
+            aliases.push_back(alias);
+            return true;
+        }
+
+        // The constant a compare holds the value against, at the chain's width.
+        bool tryGetConstant(uint64_t& outConstant, const MicroInstrOperand* cmpOps) const
+        {
+            if (cmpOps[2].hasWideImmediateValue())
+                return false;
+            const uint32_t chainBits   = getNumBits(bits);
+            const uint32_t compareBits = getNumBits(cmpOps[1].opBits);
+            const Alias*   alias       = cmpOps[0].reg == reg ? nullptr : find(cmpOps[0].reg);
+            if (cmpOps[0].reg != reg && (!alias || alias->knownBits < chainBits))
+                return false;
+            outConstant = cmpOps[2].valueU64 & getBitsMask(cmpOps[1].opBits);
+            if (compareBits == chainBits)
+                return true;
+
+            // A wider compare reads the zeros above the value, so the constant must have them too.
+            return alias && alias->knownBits == chainBits && compareBits > chainBits && compareBits <= alias->zeroBits &&
+                   outConstant <= getBitsMask(bits);
+        }
+    };
+
+    // The constants of an equality chain as one word: bit `C - low` is set for each constant C.
+    struct EqualityChainMask
+    {
+        uint64_t low  = UINT64_MAX;
+        uint64_t high = 0;
+
+        void add(const uint64_t constant)
+        {
+            low  = std::min(low, constant);
+            high = std::max(high, constant);
+        }
+
+        // Constants under a word need no offset.
+        bool fitsWord()
+        {
+            if (high < 64)
+                low = 0;
+            return high - low < 64;
+        }
+
+        uint64_t bitOf(const uint64_t constant) const
+        {
+            return 1ULL << (constant - low);
+        }
+    };
+
+    // I = X [- LO]; cmp I, HI - LO, inserted before `beforeRef`. Returns I.
+    MicroReg emitEqualityChainRangeCompare(MicroStorage& storage, MicroOperandStorage& operands, LazyVirtualIntRegs& nextVirtualIntRegs, const MicroInstrRef beforeRef, const EqualityChainValue& value, const EqualityChainMask& mask)
+    {
+        const uint32_t numBits = getNumBits(value.bits);
+        MicroReg       index   = value.reg;
+        if (mask.low)
+        {
+            index = nextVirtualIntRegs.take();
+            MicroInstrOperand copyOps[3];
+            copyOps[0].reg    = index;
+            copyOps[1].reg    = value.reg;
+            copyOps[2].opBits = value.bits;
+            storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::LoadRegReg, copyOps);
+            MicroInstrOperand subOps[4];
+            subOps[0].reg     = index;
+            subOps[1].opBits  = value.bits;
+            subOps[2].microOp = MicroOp::Subtract;
+            subOps[3].setImmediateValue(ApInt(mask.low, numBits));
+            storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::OpBinaryRegImm, subOps);
+        }
+
+        MicroInstrOperand cmpOps[3];
+        cmpOps[0].reg    = index;
+        cmpOps[1].opBits = value.bits;
+        cmpOps[2].setImmediateValue(ApInt(mask.high - mask.low, numBits));
+        storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::CmpRegImm, cmpOps);
+        return index;
+    }
+
+    // M = MASK; R = M >> I, inserted before `beforeRef`. Returns R, whose low bit is the answer.
+    // The shift leaves the mask alone, so a loop can keep it in a register.
+    MicroReg emitEqualityChainTableShift(MicroStorage& storage, MicroOperandStorage& operands, LazyVirtualIntRegs& nextVirtualIntRegs, const MicroInstrRef beforeRef, const MicroReg index, const uint64_t bitMask)
+    {
+        const MicroReg    table  = nextVirtualIntRegs.take();
+        const MicroReg    result = nextVirtualIntRegs.take();
+        MicroInstrOperand tableOps[3];
+        tableOps[0].reg    = table;
+        tableOps[1].opBits = MicroOpBits::B64;
+        tableOps[2].setImmediateValue(ApInt(bitMask, 64));
+        storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::LoadRegImm, tableOps);
+        MicroInstrOperand shiftOps[5];
+        shiftOps[0].reg     = result;
+        shiftOps[1].reg     = table;
+        shiftOps[2].reg     = index;
+        shiftOps[3].opBits  = MicroOpBits::B64;
+        shiftOps[4].microOp = MicroOp::ShiftRight;
+        storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::OpBinaryRegRegReg, shiftOps);
+        return result;
+    }
+
     // A chain of equality tests of one value against constants, as `c == ' '
     // or c == '\t' or c == '\n'` leaves it once its exits are threaded:
     //
     //     cmp X, C1; sete T1; D = T1; je .END        I = X [- LO]
     //     cmp X, C2; sete T2; D = T2; je .END        cmp I, HI - LO; setbe R
-    //     ...                                  ->    M = MASK; M >>= I
+    //     ...                                  ->    M = MASK >> I
     //     cmp X, Cn; sete Tn; D = Tn                 R &= M
     //     .END:                                      D = R
     //
@@ -4226,14 +4470,10 @@ namespace
         auto&                labelReferences = scanPtr->labelReferences;
         auto&                mentions        = scanPtr->mentions;
 
-        struct Link
-        {
-            uint64_t value = 0;
-        };
-
-        bool               changed = false;
-        LazyVirtualIntRegs nextVirtualIntRegs{context};
-        size_t             ordinal = 0;
+        bool                 changed = false;
+        LazyVirtualIntRegs   nextVirtualIntRegs{context};
+        LazyDefinitionCounts definitions;
+        size_t               ordinal = 0;
         while (ordinal < layout.order.size())
         {
             const size_t start = ordinal++;
@@ -4244,70 +4484,57 @@ namespace
                 continue;
 
             // One link: cmp X, C; setcc T; D = T; then a je to the end or the end label itself.
-            MicroReg             value;
-            MicroReg             result;
-            MicroOpBits          bits      = MicroOpBits::Zero;
-            MicroCond            setCond   = MicroCond::Unconditional;
-            uint64_t             valueMask = 0;
-            uint32_t             endId     = 0;
-            bool                 hasEnd    = false;
-            bool                 closed    = false;
-            SmallVector<Link, 8> links;
-            size_t               bodyEnd = start;
-            size_t               at      = start;
-            uint64_t             lo      = UINT64_MAX;
-            uint64_t             hi      = 0;
+            EqualityChainValue             value;
+            EqualityChainMask              mask;
+            MicroReg                       result;
+            MicroCond                      setCond = MicroCond::Unconditional;
+            uint32_t                       endId   = 0;
+            bool                           hasEnd  = false;
+            bool                           closed  = false;
+            SmallVector<uint64_t, 8>       links;
+            SmallVector<MicroInstrRef, 32> chainRefs;
+            size_t                         bodyEnd = start;
+            size_t                         at      = start;
             while (at + 3 < layout.order.size() && links.size() < K_MAX_CHAIN)
             {
-                // A link may test a copy of the value made for it alone.
-                MicroReg          alias;
-                const MicroInstr* first = at == start ? firstInst : storage.ptr(layout.order[at]);
-                const MicroInstr* cmp   = first;
-                if (first && first->op == MicroInstrOpcode::LoadRegReg && at + 4 < layout.order.size())
-                {
-                    const MicroInstrOperand* aliasOps = first->ops(operands);
-                    if (links.empty() || aliasOps[1].reg != value || !aliasOps[0].reg.isVirtualInt() ||
-                        getNumBits(aliasOps[2].opBits) < getNumBits(bits) || lookupCount(mentions, aliasOps[0].reg.index()) != 2)
-                        break;
-                    alias = aliasOps[0].reg;
-                    ++at;
-                    cmp = storage.ptr(layout.order[at]);
-                }
-
+                const MicroInstr* cmp  = storage.ptr(layout.order[at]);
                 const MicroInstr* set  = storage.ptr(layout.order[at + 1]);
                 const MicroInstr* copy = storage.ptr(layout.order[at + 2]);
                 const MicroInstr* next = storage.ptr(layout.order[at + 3]);
+                if (!links.empty() && cmp && value.tryAddCopy(storage, operands, definitions, *cmp))
+                {
+                    ++at;
+                    continue;
+                }
                 if (!cmp || !set || !copy || !next || cmp->op != MicroInstrOpcode::CmpRegImm || set->op != MicroInstrOpcode::SetCondReg ||
                     copy->op != MicroInstrOpcode::LoadRegReg)
                     break;
                 const MicroInstrOperand* cmpOps  = cmp->ops(operands);
                 const MicroInstrOperand* setOps  = set->ops(operands);
                 const MicroInstrOperand* copyOps = copy->ops(operands);
-                if (alias.isValid() && cmpOps[0].reg != alias)
-                    break;
-                const MicroReg tested = alias.isValid() ? value : cmpOps[0].reg;
-                if (!cmpOps[0].reg.isVirtualInt() || cmpOps[2].hasWideImmediateValue() ||
+                if (links.empty())
+                    value.start(storage, operands, layout, at);
+                uint64_t constant = 0;
+                if (!cmpOps[0].reg.isVirtualInt() || !value.tryGetConstant(constant, cmpOps) ||
                     (setOps[1].cpuCond != MicroCond::Equal && setOps[1].cpuCond != MicroCond::NotEqual) ||
                     !setOps[0].reg.isVirtualInt() || copyOps[1].reg != setOps[0].reg || copyOps[2].opBits != MicroOpBits::B8 ||
-                    !copyOps[0].reg.isVirtualInt() || copyOps[0].reg == tested || lookupCount(mentions, setOps[0].reg.index()) != 2)
+                    !copyOps[0].reg.isVirtualInt() || copyOps[0].reg == value.reg || value.find(copyOps[0].reg) ||
+                    lookupCount(mentions, setOps[0].reg.index()) != 2)
                     break;
                 if (links.empty())
                 {
-                    value                   = tested;
-                    bits                    = cmpOps[1].opBits;
-                    setCond                 = setOps[1].cpuCond;
-                    result                  = copyOps[0].reg;
-                    const uint32_t bitCount = getNumBits(bits);
-                    valueMask               = bitCount == 64 ? UINT64_MAX : (1ULL << bitCount) - 1;
+                    setCond = setOps[1].cpuCond;
+                    result  = copyOps[0].reg;
                 }
-                else if (tested != value || cmpOps[1].opBits != bits || setOps[1].cpuCond != setCond || copyOps[0].reg != result)
+                else if (setOps[1].cpuCond != setCond || copyOps[0].reg != result)
                     break;
 
-                const uint64_t linkValue = cmpOps[2].valueU64 & valueMask;
-                links.push_back({.value = linkValue});
-                lo      = std::min(lo, linkValue);
-                hi      = std::max(hi, linkValue);
+                links.push_back(constant);
+                mask.add(constant);
                 bodyEnd = at + 2;
+                chainRefs.push_back(layout.order[at]);
+                chainRefs.push_back(layout.order[at + 1]);
+                chainRefs.push_back(layout.order[at + 2]);
 
                 uint32_t labelId = 0;
                 if (next->op == MicroInstrOpcode::JumpCond)
@@ -4318,6 +4545,7 @@ namespace
                     endId   = labelId;
                     hasEnd  = true;
                     bodyEnd = at + 3;
+                    chainRefs.push_back(layout.order[at + 3]);
                     at += 4;
                     continue;
                 }
@@ -4331,59 +4559,25 @@ namespace
             if (relocationCache.get(context).contains(layout.order[bodyEnd + 1].get()))
                 continue;
 
-            if (hi < 64)
-                lo = 0;
-            if (hi - lo >= 64)
+            if (!mask.fitsWord())
                 continue;
             const MicroInstrRef lastRef = layout.order[bodyEnd];
             if (!MicroPassHelpers::areCpuFlagsDeadAfterInCfg(*context.builder, lastRef))
                 continue;
 
             uint64_t bitMask = 0;
-            for (const Link& link : links)
-                bitMask |= 1ULL << (link.value - lo);
+            for (const uint64_t constant : links)
+                bitMask |= mask.bitOf(constant);
 
             const MicroInstrRef firstRef = layout.order[start];
-            MicroReg            index    = value;
-            if (lo)
-            {
-                index = nextVirtualIntRegs.take();
-                MicroInstrOperand copyOps[3];
-                copyOps[0].reg    = index;
-                copyOps[1].reg    = value;
-                copyOps[2].opBits = bits;
-                storage.insertDerivedBefore(operands, firstRef, MicroInstrOpcode::LoadRegReg, copyOps);
-                MicroInstrOperand subOps[4];
-                subOps[0].reg     = index;
-                subOps[1].opBits  = bits;
-                subOps[2].microOp = MicroOp::Subtract;
-                subOps[3].setImmediateValue(ApInt(lo, getNumBits(bits)));
-                storage.insertDerivedBefore(operands, firstRef, MicroInstrOpcode::OpBinaryRegImm, subOps);
-            }
-
-            const MicroReg    inRange = nextVirtualIntRegs.take();
-            MicroInstrOperand cmpOps[3];
-            cmpOps[0].reg    = index;
-            cmpOps[1].opBits = bits;
-            cmpOps[2].setImmediateValue(ApInt(hi - lo, getNumBits(bits)));
-            storage.insertDerivedBefore(operands, firstRef, MicroInstrOpcode::CmpRegImm, cmpOps);
-            MicroInstrOperand setOps[2];
+            const MicroReg      index    = emitEqualityChainRangeCompare(storage, operands, nextVirtualIntRegs, firstRef, value, mask);
+            const MicroReg      inRange  = nextVirtualIntRegs.take();
+            MicroInstrOperand   setOps[2];
             setOps[0].reg     = inRange;
             setOps[1].cpuCond = MicroCond::BelowOrEqual;
             storage.insertDerivedBefore(operands, firstRef, MicroInstrOpcode::SetCondReg, setOps);
 
-            const MicroReg    table = nextVirtualIntRegs.take();
-            MicroInstrOperand tableOps[3];
-            tableOps[0].reg    = table;
-            tableOps[1].opBits = MicroOpBits::B64;
-            tableOps[2].setImmediateValue(ApInt(bitMask, 64));
-            storage.insertDerivedBefore(operands, firstRef, MicroInstrOpcode::LoadRegImm, tableOps);
-            MicroInstrOperand shiftOps[4];
-            shiftOps[0].reg     = table;
-            shiftOps[1].reg     = index;
-            shiftOps[2].opBits  = MicroOpBits::B64;
-            shiftOps[3].microOp = MicroOp::ShiftRight;
-            storage.insertDerivedBefore(operands, firstRef, MicroInstrOpcode::OpBinaryRegReg, shiftOps);
+            const MicroReg    table = emitEqualityChainTableShift(storage, operands, nextVirtualIntRegs, firstRef, index, bitMask);
             MicroInstrOperand andOps[4];
             andOps[0].reg     = inRange;
             andOps[1].reg     = table;
@@ -4405,12 +4599,177 @@ namespace
             resultOps[2].opBits = MicroOpBits::B8;
             storage.insertDerivedBefore(operands, firstRef, MicroInstrOpcode::LoadRegReg, resultOps);
 
-            // Every accepted link contributes adjacent instructions, including
-            // its optional alias copy, so the matched body is one layout range.
-            for (size_t bodyIndex = start; bodyIndex <= bodyEnd; ++bodyIndex)
-                storage.erase(layout.order[bodyIndex]);
+            for (const MicroInstrRef ref : chainRefs)
+                storage.erase(ref);
             changed = true;
             ordinal = bodyEnd + 1;
+        }
+
+        if (changed)
+            context.builder->invalidateControlFlowGraph();
+        return changed;
+    }
+
+    // The same chain once its exits reach the code they select, as an `if` or a
+    // `switch` case over single constants leaves it:
+    //
+    //     cmp X, C1; je .T                          I = X [- LO]
+    //     cmp X, C2; je .T                          cmp I, HI - LO; ja .F
+    //     ...                                  ->   R = MASK >> I; R &= 1
+    //     cmp X, Cn; jne .F                         cmp R, 0; je .F
+    //   .T:                                       .T:
+    //
+    // The range test leaves first: most values of a scanner fall outside the
+    // span and pay one compare. When the last link also jumps to .T, the code
+    // after it is .F, which takes a label of its own.
+    bool convertEqualityBranchesToBitTests(MicroStorage& storage, MicroOperandStorage& operands, MicroPassContext& context, BranchScanCache& scanCache, RelocationRefCache& relocationCache)
+    {
+        using MicroOptimizationLimits::BranchSimplify::K_MAX_CHAIN;
+        using MicroOptimizationLimits::BranchSimplify::K_MIN_CHAIN;
+
+        if (!context.builder)
+            return false;
+        scanCache.ensureLayout(storage, operands);
+        const ProgramLayout& layout = scanCache.scan.layout;
+        if (!layout.hasImmediateCompare || !layout.hasConditionalJump)
+            return false;
+
+        const auto instAt = [&](const size_t ordinal) -> const MicroInstr* {
+            return ordinal < layout.order.size() ? storage.ptr(layout.order[ordinal]) : nullptr;
+        };
+
+        // Labels at one address are one target.
+        constexpr size_t K_NO_TARGET = std::numeric_limits<size_t>::max();
+        const auto       targetOf    = [&](const uint32_t labelId) -> size_t {
+            const auto* ordinal = layout.labelOrdinalById.find(labelId);
+            if (!ordinal)
+                return K_NO_TARGET;
+            size_t first = *ordinal;
+            while (first)
+            {
+                const MicroInstr* previous = instAt(first - 1);
+                if (!previous || previous->op != MicroInstrOpcode::Label)
+                    break;
+                --first;
+            }
+            return first;
+        };
+
+        bool                 changed = false;
+        LazyVirtualIntRegs   nextVirtualIntRegs{context};
+        LazyDefinitionCounts definitions;
+        for (size_t start = 0; start + 1 < layout.order.size(); ++start)
+        {
+            const MicroInstr* firstCmp = instAt(start);
+            if (!firstCmp || firstCmp->op != MicroInstrOpcode::CmpRegImm || !firstCmp->ops(operands)[0].reg.isVirtualInt())
+                continue;
+
+            EqualityChainValue             value;
+            EqualityChainMask              mask;
+            SmallVector<uint64_t, 8>       constants;
+            SmallVector<MicroInstrRef, 16> chainRefs;
+            MicroInstrOperand              takenOps[3];
+            size_t                         target         = K_NO_TARGET;
+            size_t                         last           = start;
+            bool                           exitsWhenOther = false;
+            value.start(storage, operands, layout, start);
+            for (size_t at = start; constants.size() < K_MAX_CHAIN;)
+            {
+                const MicroInstr* cmp = instAt(at);
+                if (cmp && !constants.empty() && value.tryAddCopy(storage, operands, definitions, *cmp))
+                {
+                    ++at;
+                    continue;
+                }
+
+                const MicroInstr* jump = instAt(at + 1);
+                if (!cmp || !jump || cmp->op != MicroInstrOpcode::CmpRegImm || jump->op != MicroInstrOpcode::JumpCond)
+                    break;
+                const MicroInstrOperand* jumpOps  = jump->ops(operands);
+                uint64_t                 constant = 0;
+                uint32_t                 labelId  = 0;
+                if (!value.tryGetConstant(constant, cmp->ops(operands)) || !tryGetJumpTargetLabelId(labelId, *jump, jumpOps))
+                    break;
+
+                const MicroCond cond    = jumpOps[0].cpuCond;
+                const bool      onEqual = cond == MicroCond::Equal || cond == MicroCond::Zero;
+                if (onEqual)
+                {
+                    const size_t linkTarget = targetOf(labelId);
+                    if (linkTarget == K_NO_TARGET || (!constants.empty() && linkTarget != target))
+                        break;
+                    target = linkTarget;
+                }
+                else
+                {
+                    // The closing link leaves on any other value and falls into the target.
+                    if ((cond != MicroCond::NotEqual && cond != MicroCond::NotZero) || constants.empty() || target != at + 2)
+                        break;
+                    exitsWhenOther = true;
+                }
+
+                std::copy_n(jumpOps, 3, takenOps);
+                constants.push_back(constant);
+                mask.add(constant);
+                chainRefs.push_back(layout.order[at]);
+                chainRefs.push_back(layout.order[at + 1]);
+                last = at + 1;
+                if (exitsWhenOther)
+                    break;
+                at += 2;
+            }
+
+            if (constants.size() < K_MIN_CHAIN || !mask.fitsWord() || last + 1 >= layout.order.size())
+                continue;
+            if (std::ranges::any_of(chainRefs, [&](const MicroInstrRef ref) { return relocationCache.get(context).contains(ref.get()); }))
+                continue;
+            if (!MicroPassHelpers::areCpuFlagsDeadAfterInCfg(*context.builder, layout.order[last]))
+                continue;
+
+            uint64_t bitMask = 0;
+            for (const uint64_t constant : constants)
+                bitMask |= mask.bitOf(constant);
+            // A repeated constant makes the chain shorter than it looks.
+            if (static_cast<uint32_t>(std::popcount(bitMask)) < K_MIN_CHAIN)
+                continue;
+
+            uint64_t otherLabelId = takenOps[2].valueU64;
+            if (!exitsWhenOther)
+            {
+                otherLabelId = context.builder->createLabel().get();
+                MicroInstrOperand labelOps[1];
+                labelOps[0].valueU64 = otherLabelId;
+                storage.insertDerivedBefore(operands, layout.order[last + 1], MicroInstrOpcode::Label, labelOps);
+            }
+
+            // The copies between the links stay ahead of the test: .F may read them.
+            const MicroInstrRef insertRef = layout.order[last - 1];
+            const MicroReg      index     = emitEqualityChainRangeCompare(storage, operands, nextVirtualIntRegs, insertRef, value, mask);
+            MicroInstrOperand   rangeJumpOps[3];
+            rangeJumpOps[0].cpuCond  = MicroCond::Above;
+            rangeJumpOps[1].opBits   = takenOps[1].opBits;
+            rangeJumpOps[2].valueU64 = otherLabelId;
+            storage.insertDerivedBefore(operands, insertRef, MicroInstrOpcode::JumpCond, rangeJumpOps);
+
+            const MicroReg    table = emitEqualityChainTableShift(storage, operands, nextVirtualIntRegs, insertRef, index, bitMask);
+            MicroInstrOperand andOps[4];
+            andOps[0].reg     = table;
+            andOps[1].opBits  = MicroOpBits::B32;
+            andOps[2].microOp = MicroOp::And;
+            andOps[3].setImmediateValue(ApInt(1, 32));
+            storage.insertDerivedBefore(operands, insertRef, MicroInstrOpcode::OpBinaryRegImm, andOps);
+            MicroInstrOperand testOps[3];
+            testOps[0].reg    = table;
+            testOps[1].opBits = MicroOpBits::B32;
+            testOps[2].setImmediateValue(ApInt(uint64_t{0}, 32));
+            storage.insertDerivedBefore(operands, insertRef, MicroInstrOpcode::CmpRegImm, testOps);
+            takenOps[0].cpuCond = exitsWhenOther ? MicroCond::Equal : MicroCond::NotEqual;
+            storage.insertDerivedBefore(operands, insertRef, MicroInstrOpcode::JumpCond, takenOps);
+
+            for (const MicroInstrRef ref : chainRefs)
+                storage.erase(ref);
+            changed = true;
+            start   = last;
         }
 
         if (changed)
@@ -10303,6 +10662,7 @@ Result MicroBranchSimplifyPass::run(MicroPassContext& context)
         context.builder->invalidateControlFlowGraph();
     rewrote(convertEqualityChainsToBitTests(storage, operands, context, scanCache, relocationCache));
     rewrote(convertSwitchesToPackedTables(storage, operands, context, scanCache, relocationCache));
+    rewrote(convertEqualityBranchesToBitTests(storage, operands, context, scanCache, relocationCache));
     // A range exit pair needs immediate compares and conditional jumps.
     // Reuse the current layout when the earlier transforms left it intact.
     if (!scanCache.layoutBuilt || (scanCache.scan.layout.hasImmediateCompare && scanCache.scan.layout.hasConditionalJump))

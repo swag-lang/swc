@@ -214,11 +214,10 @@ private
         if tail == 0
         {
             return reduceFolded!{Polynomial}(value)
-
-            // The last 16 bytes are already in bounds because at least one full
-            // block preceded the tail. Keep only the still-unprocessed bytes.
         }
 
+        // The last 16 bytes are already in bounds because at least one full
+        // block preceded the tail. Keep only the still-unprocessed bytes.
         let leftMask  = Math.Simd.load(ShiftMasks.buffer + tail)
         let rightMask = Math.Simd.load(ShiftMasks.buffer + tail + 16)
         let bytes     = cast #bit(Math.Simd.U8x16, value)

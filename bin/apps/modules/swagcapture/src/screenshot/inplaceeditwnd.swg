@@ -129,9 +129,13 @@ impl InPlaceEditWnd
         with let newMain = Wnd.create!{MainWnd}(main.parent, {})
         {
             .registerAction!{InPlaceRecordingActions}()
+            .registerAction!{InPlaceDocumentActions}()
             .registerActions()
             .registerShortcuts()
             .inPlaceEdit = true
+
+            // Its commands and its context menu show the icons of the application.
+            .icons.setup(main.app().renderer, captureIcons())
         }
 
         with let frame = Wnd.create!{InPlaceEditWnd}(parent)
@@ -868,6 +872,71 @@ impl IActionUI for InPlaceRecordingActions
     }
 
     mtd impl execute(_: ActionContext)->bool => true
+}
+
+// The families of commands that need what the in-place editor does not have: a document of its
+// own, a recent strip, a library, the panels of the main window.
+const InPlaceUnavailableFamilies: [..] const string = [
+    ActionCapture.CommandPrefix,
+    ActionCaptureDelay.CommandPrefix,
+    ActionFile.CommandPrefix,
+    ActionFlatten.CommandPrefix,
+    ActionGlobal.CommandPrefix,
+    ActionImage.CommandPrefix,
+    ActionMenus.CommandPrefix,
+    ActionOptions.CommandPrefix,
+    ActionRecentSize.CommandPrefix,
+    ActionView.CommandPrefix]
+
+// Keeps those commands away from the zone, whichever shortcut asks for them. Saving writes the
+// zone and closes, and quitting only leaves the editor.
+struct InPlaceDocumentActions {}
+
+impl IActionUI for InPlaceDocumentActions
+{
+    mtd impl accept(cxt: ActionContext)->bool
+    {
+        if not mainWndOf(cxt).inPlaceEdit
+        {
+            return false
+        }
+
+        for family in InPlaceUnavailableFamilies where acceptsCommandFamily(cxt.id, family)
+        {
+            return true
+        }
+
+        return false
+    }
+
+    mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
+    {
+        if cxt.id == ActionFile.SaveAsImage or cxt.id == ActionGlobal.Exit
+        {
+            return false
+        }
+
+        evt.disabled      = true
+        evt.updatedFields |= .Disabled
+        return true
+    }
+
+    mtd impl execute(cxt: ActionContext)->bool
+    {
+        switch cxt.id
+        {
+        case ActionFile.SaveAsImage:
+            if mainWndOf(cxt).editWnd.parent is InPlaceEditWnd as editor
+            {
+                editor.save()
+            }
+
+        case ActionGlobal.Exit:
+            InPlaceEditWnd.exitWithResult(false)
+        }
+
+        return true
+    }
 }
 
 impl IWnd for InPlaceEditWnd

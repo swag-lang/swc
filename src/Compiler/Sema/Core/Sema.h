@@ -371,7 +371,6 @@ public:
     // Assign the next with-subject rank; see SemaScope::AutoMemberBinding::order.
     static uint64_t nextAutoMemberOrder();
 
-
     SemaFrame&                 frame() { return frames_.back(); }
     const SemaFrame&           frame() const { return frames_.back(); }
     std::span<const SemaFrame> frames() const { return frames_; }

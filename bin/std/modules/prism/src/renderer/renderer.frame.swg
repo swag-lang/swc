@@ -108,8 +108,16 @@ impl Renderer
         .lodEye    = eye
         .lodDepth  = cameraLodDepth(projection)
         .lodPixels = viewPixels(camera, height)
-        try .prepareDraws(world, eye, (camera.target - eye).normalized(), projection, TileSize, TileSize,
-                          picking: true, screenSpace: false, advanceLevels: false)
+        .applyWorldMaterials(world)
+        try .prepareDraws(world,
+                          eye,
+                          (camera.target - eye).normalized(),
+                          projection,
+                          TileSize,
+                          TileSize,
+                          picking: true,
+                          screenSpace: false,
+                          advanceLevels: false)
         try .preparePickingTarget(TileSize, TileSize)
         try .uploadDrawTable(world)
         try .deformation.uploadFrame(.device, world)
@@ -533,7 +541,9 @@ private impl Renderer
         let serviceAfterHandover = inFlight and (.meshStreaming or .imageStreaming)
         if not prepareScene and
            not inFlight and
-           (.hasStreamingDemand() or .hasTracedStreamingWork() or (not picking and .awaitsInstanceCulling(ref request.settings)))
+           (.hasStreamingDemand() or
+            .hasTracedStreamingWork() or
+            (not picking and .awaitsInstanceCulling(ref request.settings)))
         {
             discard try .advanceStreaming(ref .frameProfiler, viewDemandOnly)
         }

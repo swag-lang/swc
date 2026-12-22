@@ -15,8 +15,10 @@ impl View
                 {
                     .input.setFocus()
                 }
+
                 button.hide()
             }
+
             return
         }
 
@@ -24,8 +26,12 @@ impl View
         {
             with .noticeButton = PushButton.create(me, "")
             {
-                .dockStyle = .Float
-                .sigPressed += func|lens = me|(_) { lens.runNotice() }
+                .dockStyle  = .Float
+                .sigPressed += func|lens = me|(_)
+                {
+                    lens.runNotice()
+                }
+
                 .hookOnEvent = func|lens = me|(_, evt)->bool
                 {
                     if evt is KeyEvent as key where key.kind == .Pressed and (key.key == .Tab or key.key == .Escape)
@@ -33,6 +39,7 @@ impl View
                         key.accepted = lens.handleKey(key.key, key.modifiers)
                         return key.accepted
                     }
+
                     return false
                 }
             }
@@ -42,7 +49,7 @@ impl View
         button.setText(.results.notice.action)
         button.show()
         let font = .escapeLabel().font
-        .noticeTextWidth = Math.ceil(Painter.measureString(.results.notice.text, font).width)
+        .noticeTextWidth   = Math.ceil(Painter.measureString(.results.notice.text, font).width)
         .noticeActionWidth = button.measure({}).preferred.x
     }
 
@@ -58,8 +65,10 @@ impl View
             {
                 button.setFocus()
             }
+
             return true
         }
+
         return false
     }
 
@@ -82,8 +91,8 @@ impl View
     private mtd noticeStacks(width: f32)->bool
     {
         let metrics = .themeMetrics()
-        let room = width - 2 * metrics.lens_TextInset
-        let needed = .noticeTextWidth + .noticeActionWidth + metrics.menuPopup_IconSize + metrics.iconText_Margin + metrics.hintLine_GroupGap
+        let room    = width - 2 * metrics.lens_TextInset
+        let needed  = .noticeTextWidth + .noticeActionWidth + metrics.menuPopup_IconSize + metrics.iconText_Margin + metrics.hintLine_GroupGap
         return needed > room
     }
 
@@ -103,10 +112,10 @@ impl View
     {
         if let button = .noticeButton where button.isLocallyVisible()
         {
-            let body = .body()
+            let body    = .body()
             let metrics = .themeMetrics()
-            let width = Math.min(.noticeActionWidth, Math.max(body.width - 2 * metrics.lens_TextInset, 0))
-            let bottom = body.y + metrics.lens_InputHeight + .noticeHeight(body.width)
+            let width   = Math.min(.noticeActionWidth, Math.max(body.width - 2 * metrics.lens_TextInset, 0))
+            let bottom  = body.y + metrics.lens_InputHeight + .noticeHeight(body.width)
             button.setPosition({body.right() - metrics.lens_TextInset - width, bottom - metrics.lens_RowInset - metrics.btnPush_Height,
                                 width, metrics.btnPush_Height})
         }
@@ -119,19 +128,19 @@ impl View
             return
         }
 
-        let theme = .theme()
+        let theme   = .theme()
         let metrics = .themeMetrics()
-        let colors = .themeColors()
-        let height = .noticeHeight(body.width)
-        let top = body.y + metrics.lens_InputHeight + metrics.separator_HairlineSize
-        let bottom = top + height
+        let colors  = .themeColors()
+        let height  = .noticeHeight(body.width)
+        let top     = body.y + metrics.lens_InputHeight + metrics.separator_HairlineSize
+        let bottom  = top + height
         painter.fillRect({body.x, top, body.width, bottom - top}, colors.raised)
         painter.fillRect({body.x, bottom - metrics.separator_HairlineSize, body.width, metrics.separator_HairlineSize}, colors.line)
 
         let stacked = .noticeStacks(body.width)
         let centerY = top + metrics.lens_RowInset + (stacked ? metrics.quiet_Height : metrics.btnPush_Height) * 0.5
-        let left = body.x + metrics.lens_TextInset
-        var icon = theme.icon(.Warning, metrics.menuPopup_IconSize)
+        let left    = body.x + metrics.lens_TextInset
+        var icon    = theme.icon(.Warning, metrics.menuPopup_IconSize)
         icon.color = colors.caution
         icon.paint(painter, left, centerY - icon.sizeY * 0.5)
         let textX = left + icon.sizeX + metrics.iconText_Margin

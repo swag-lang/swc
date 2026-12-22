@@ -171,8 +171,8 @@ impl Decoder
 
             // A bit at the scan position marks each coefficient that needs a level.
             let isLast      = index == lastSubBlock
-            var significant = isLast ? 1_u32 << lastScanPos : 0_u32
-            let first       = isLast ? cast(s32, lastScanPos) - 1 : 15_s32
+            var significant = isLast ? 1_u32 : 0_u32
+            let codedFlags  = isLast ? lastScanPos : 16_u32
 
             // The whole sub-block shares its context but for the position inside it, and the
             // first coefficient of the block is the one exception the clause carves out.
@@ -188,27 +188,19 @@ impl Decoder
 
             let contexts = cast([*] const u8, ref SigCtxScan[pattern, scanIdx, 0])
             let flagBase = CtxSigCoeffFlag + base
-            var position = first
-            while position > 0
+            if codedFlags
             {
-                let scanPos = cast(u32, position)
-                let context = flagBase + cast(u32, contexts[scanPos])
-                significant |= .cabac.decision(context) << scanPos
-                position    -= 1
-            }
+                significant = .cabac.decisionRun(flagBase, contexts + 1, codedFlags - 1, significant)
 
-            if first >= 0
-            {
-                let context = dcBlock ? dcContext : base + cast(u32, contexts[0])
+                // A sub-block coded without any other coefficient has its first one.
+                var hasFirst = 1_u32
+                if significant or not inferDcSignificant
+                {
+                    let context = dcBlock ? dcContext : base + cast(u32, contexts[0])
+                    hasFirst = .cabac.decision(CtxSigCoeffFlag + context)
+                }
 
-                if inferDcSignificant and not significant
-                {
-                    significant = 1
-                }
-                else
-                {
-                    significant |= .cabac.decision(CtxSigCoeffFlag + context)
-                }
+                significant = (significant << 1) | hasFirst
             }
 
             if not significant

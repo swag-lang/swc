@@ -68,7 +68,7 @@ func visitStructListReverse(values: *List!{ListStructProbe})->s32
 func assertConstReversedListBorrows(values: *const List!{s32})->s32
 {
     var total = 0
-    for ref item, node, index in (deref values).reversed()
+    for ref item, node, index in values.reversed()
     {
         #assert(#typeof(item) == *const s32)
         #assert(#typeof(node) == *const ListEntry!{s32})

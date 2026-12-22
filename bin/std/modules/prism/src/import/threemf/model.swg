@@ -41,16 +41,20 @@ struct Look
     textureLayer: u32 = NoProperty     // Layer of a multiproperties group read as its texture.
     hasColors:    bool
     hasTexCoords: bool
+    isPainted:    bool     // Whether something shows over the first layer of a multiproperties group.
     isResolved:   bool
 }
 
 // A resource whose members triangles name by index.
 struct PropertyGroup
 {
+    id:         u32     // Resource identifier.
     kind:       PropertyKind
     names:      Array!{String}      // Name of each base material.
     colors:     Array!{Vector4}     // Linear color of each base material or color.
-    materials:  Array!{u32}         // Scene material of each base material, created at its first use.
+    display:    u32                 // Identifier of the display properties of the members, or `NoResource`.
+    displays:   Array!{u32}         // Identifiers that some base materials give for themselves, or empty.
+    materials:  Array!{u32}         // Scene materials created for single members, at their first use.
     texCoords:  Array!{Vector2}     // Coordinates with a top origin, as the scene stores them.
     texture:    u32                 // Identifier of the texture that `texCoords` read.
     layers:     Array!{u32}         // Identifier of the group each layer reads, bottom first.
@@ -61,6 +65,21 @@ struct PropertyGroup
 
 impl PropertyGroup
 {
+    // Returns where the identifier of the display properties of member `index` is.
+    mtd displayPlace(index: u32)->*u32
+        => index < .displays.count and .displays[index] != NoResource ? ref .displays[index] : ref .display
+
+    // Returns the scene material of member `index` of `count`, `NoMaterial` before its first use.
+    mtd materialPlace(index: u32, count: u64)->*u32
+    {
+        while .materials.count < count
+        {
+            .materials.add(NoMaterial)
+        }
+
+        return ref .materials[index]
+    }
+
     mtd const count()->u64
     {
         switch #complete .kind
@@ -75,10 +94,11 @@ impl PropertyGroup
 // An image a texture coordinate group reads.
 struct TextureResource
 {
-    path:     String     // Name of the image in the package.
-    sampler:  Sampler
-    material: u32 = NoMaterial     // Scene material that shows the image, created at its first use.
-    image:    u32 = NoImage
+    path:      String     // Name of the image in the package.
+    filtering: Sampler
+    material:  u32 = NoMaterial     // Scene material that shows the image, created at its first use.
+    image:     u32 = NoImage        // Scene image and sampler of that material.
+    sampler:   u32 = NoSampler
 }
 
 // Three vertices, with the property of each corner. `group` and `properties` are absent when
@@ -110,7 +130,11 @@ struct Object
     triangles:   Array!{Triangle}
     group:       u32 = NoResource     // Property group of the triangles that name none.
     property:    u32 = NoProperty
-    mesh:        u32 = NoMesh     // Scene mesh, once built.
+    lattice:     BeamLattice
+    isKept:      bool                     // Whether a lattice shows the mesh, which then outlives its own scene mesh.
+    mesh:        u32 = NoMesh             // Scene mesh, once built.
+    thickness:   f32 = -1                 // Mean distance light travels through the solid, once measured.
+    glasses:     HashTable!{u64, u32}     // Scene material of each translucent member used, by group and index.
     isBuilt:     bool
     isPlacing:   bool     // Whether its components are being placed, to detect cycles.
 }
@@ -120,6 +144,18 @@ private enum ResourceKind
     Object
     Group
     Texture
+    Display
+}
+
+private func kindName(kind: ResourceKind)->string
+{
+    switch #complete kind
+    {
+    case .Object:  return "object"
+    case .Group:   return "property group"
+    case .Texture: return "texture"
+    case .Display: return "display properties"
+    }
 }
 
 private struct ResourceRef
@@ -136,6 +172,7 @@ struct Model
     objects:   Array!{Object}
     groups:    Array!{PropertyGroup}
     textures:  Array!{TextureResource}
+    displays:  Array!{Array!{DisplayProperty}}     // Display properties, one entry per member, or one of a textured kind.
     items:     Array!{Placement}
     resources: HashTable!{u32, ResourceRef}
 }
@@ -144,20 +181,37 @@ impl Model
 {
     // Returns the index in `objects` of the object `id`, or fails.
     mtd const objectIndex(id: u32)->u32 fail
-        => try .resourceIndex(id, .Object, "object")
+        => try .resourceIndex(id, .Object)
 
     mtd groupOf(id: u32)->*PropertyGroup fail
-        => ref .groups[try .resourceIndex(id, .Group, "property group")]
+        => ref .groups[try .resourceIndex(id, .Group)]
 
     mtd textureOf(id: u32)->*TextureResource fail
-        => ref .textures[try .resourceIndex(id, .Texture, "texture")]
+        => ref .textures[try .resourceIndex(id, .Texture)]
 
-    private mtd const resourceIndex(id: u32, kind: ResourceKind, label: string)->u32 fail
+    // Returns the display properties `id` give the member `index` of a group, or null.
+    mtd displayOf(id, index: u32)->maybe *DisplayProperty
     {
         let found = .resources.tryFind(id)
-        if not found or found.value.kind != kind
+        if not found or found.value.kind != .Display or index >= .displays[found.value.index].count
         {
-            fail invalidError("3MF model \"%\" has no % with the identifier %", .path, label, id)
+            return null
+        }
+
+        return ref .displays[found.value.index][index]
+    }
+
+    private mtd const resourceIndex(id: u32, kind: ResourceKind)->u32 fail
+    {
+        let found = .resources.tryFind(id)
+        if not found
+        {
+            fail invalidError("3MF model \"%\" has no % with the identifier %", .path, kindName(kind), id)
+        }
+
+        if found.value.kind != kind
+        {
+            fail invalidError("3MF model \"%\" declares the resource % as % but uses it as %", .path, id, kindName(found.value.kind), kindName(kind))
         }
 
         return found.value.index
@@ -268,7 +322,10 @@ private impl ModelReader
 
             switch space
             {
-            case CoreNamespace, MaterialsNamespace, ProductionNamespace, TriangleSetsNamespace: break
+            case CoreNamespace, MaterialsNamespace, ProductionNamespace,
+                 TriangleSetsNamespace, BeamLatticeNamespace, BallsNamespace:
+                break
+
             default: fail unsupportedError("3MF model \"%\" requires the extension \"%\", which Prism does not read", .model.path, space)
             }
 
@@ -321,6 +378,26 @@ private impl ModelReader
             {
                 try .readMultiProperties()
             }
+            else if isMaterials and .xml.name == "pbmetallicdisplayproperties"
+            {
+                try .readDisplayProperties(.Metallic, "pbmetallic")
+            }
+            else if isMaterials and .xml.name == "pbspeculardisplayproperties"
+            {
+                try .readDisplayProperties(.Specular, "pbspecular")
+            }
+            else if isMaterials and .xml.name == "translucentdisplayproperties"
+            {
+                try .readDisplayProperties(.Translucent, "translucent")
+            }
+            else if isMaterials and .xml.name == "pbmetallictexturedisplayproperties"
+            {
+                try .readDisplayTextures(.MetallicTexture)
+            }
+            else if isMaterials and .xml.name == "pbspeculartexturedisplayproperties"
+            {
+                try .readDisplayTextures(.SpecularTexture)
+            }
             else
             {
                 .ignoreElement()
@@ -346,9 +423,9 @@ private impl ModelReader
     }
 
     // Publishes a group once it is complete, so that it cannot refer to itself.
-    mtd addGroup(id: u32, group: #move PropertyGroup)
+    mtd addGroup(group: #move PropertyGroup)
     {
-        .model.resources.add(id, ResourceRef{.Group, cast(u32, .model.groups.count)})
+        .model.resources.add(group.id, ResourceRef{.Group, cast(u32, .model.groups.count)})
         .model.groups.add(#move group)
     }
 
@@ -407,6 +484,10 @@ private impl ModelReader
             else if .xml.isElement(CoreNamespace, "triangles")
             {
                 try .readTriangles(object)
+            }
+            else if .xml.isElement(BeamLatticeNamespace, "beamlattice")
+            {
+                try .readLattice(object)
             }
             else
             {
@@ -472,6 +553,160 @@ private impl ModelReader
         }
     }
 
+    // Reads the beams and balls of a mesh. Beam sets only group them, and change nothing to see.
+    mtd readLattice(object: *Object) fail
+    {
+        with var lattice: BeamLattice
+        {
+            .minLength  = try me.readLength("minlength", 0)
+            .radius     = try me.readLength("radius", 0)
+            .cap        = try me.readCap("cap", .Sphere)
+            .ballMode   = try me.readBallMode()
+            .ballRadius = try me.readLength("ballradius", 0)
+            .group      = me.xml.attribute("pid") ? try me.readU32("pid") : object.group
+            .property   = me.xml.attribute("pindex") ? try me.readU32("pindex") : object.property
+        }
+
+        // An official sample spells the mode `clipping`.
+        let clipping = .xml.attribute("clippingmode") orelse .xml.attribute("clipping") orelse "none"
+        if clipping != "none"
+        {
+            ignoreFeature(.ignored, Format.toString("%/clippingmesh", BeamLatticeNamespace))
+        }
+
+        if .xml.attribute("representationmesh")
+        {
+            lattice.representation = try .readU32("representationmesh")
+            let shown = ref .model.objects[try .model.objectIndex(lattice.representation)]
+            if shown.isComposite or
+               not shown.lattice.beams.isEmpty() or
+               shown.lattice.representation != NoResource
+            {
+                fail invalidError("3MF object % of model \"%\" shows its beam lattice with the object %, which is not a plain mesh",
+                                  object.id,
+                                  .model.path,
+                                  lattice.representation)
+            }
+
+            shown.isKept = true
+        }
+
+        let depth = .xml.depth()
+        while try .xml.nextChild(depth)
+        {
+            if .xml.isElement(BeamLatticeNamespace, "beams")
+            {
+                try .readBeams(ref lattice)
+            }
+            else if .xml.name == "balls" and (.xml.space == BallsNamespace or .xml.space == BeamLatticeNamespace)
+            {
+                try .readBalls(ref lattice)
+            }
+        }
+
+        object.lattice = #move lattice
+    }
+
+    mtd readBeams(lattice: *BeamLattice) fail
+    {
+        let depth = .xml.depth()
+        while try .xml.nextChild(depth)
+        {
+            if not .xml.isElement(BeamLatticeNamespace, "beam")
+            {
+                continue
+            }
+
+            let firstRadius   = try .readLength("r1", lattice.radius)
+            let firstProperty = .xml.attribute("p1") ? try .readU32("p1") : lattice.property
+            with var beam: Beam
+            {
+                .vertices   = [try me.readU32("v1"), try me.readU32("v2")]
+                .radii      = [firstRadius, try me.readLength("r2", firstRadius)]
+                .caps       = [try me.readCap("cap1", lattice.cap), try me.readCap("cap2", lattice.cap)]
+                .group      = me.xml.attribute("pid") ? try me.readU32("pid") : lattice.group
+                .properties = [firstProperty, me.xml.attribute("p2") ? try me.readU32("p2") : firstProperty]
+            }
+
+            lattice.beams.add(beam)
+            if lattice.beams.count % CancellationElements == 0
+            {
+                try checkImportCancellation("3MF")
+            }
+        }
+    }
+
+    mtd readBalls(lattice: *BeamLattice) fail
+    {
+        let depth = .xml.depth()
+        while try .xml.nextChild(depth)
+        {
+            if .xml.name != "ball"
+            {
+                continue
+            }
+
+            with var ball: Ball
+            {
+                .vertex   = try me.readU32("vindex")
+                .radius   = try me.readLength("r", lattice.ballRadius)
+                .group    = me.xml.attribute("pid") ? try me.readU32("pid") : lattice.group
+                .property = me.xml.attribute("p") ? try me.readU32("p") : lattice.property
+            }
+
+            lattice.balls.add(ball)
+        }
+    }
+
+    mtd const readCap(name: string, fallback: BeamCap)->BeamCap fail
+    {
+        let cap = .xml.attribute(name)
+        if not cap
+        {
+            return fallback
+        }
+
+        switch cap
+        {
+        case "butt":       return .Butt
+        case "hemisphere": return .Hemisphere
+        case "sphere":     return .Sphere
+        }
+
+        fail invalidError("3MF model \"%\" has the unknown beam cap \"%\"", .model.path, cap)
+    }
+
+    mtd const readBallMode()->BallMode fail
+    {
+        let mode = .xml.attribute("ballmode") orelse .xml.attribute("ballmode", BallsNamespace) orelse "none"
+        switch mode
+        {
+        case "none":  return .None
+        case "mixed": return .Mixed
+        case "all":   return .All
+        }
+
+        fail invalidError("3MF model \"%\" has the unknown ball mode \"%\"", .model.path, mode)
+    }
+
+    // Reads a size, which the extension for balls prefixes on the element of another namespace.
+    mtd const readLength(name: string, fallback: f32)->f32 fail
+    {
+        let text = .xml.attribute(name) orelse .xml.attribute(name, BallsNamespace)
+        if not text
+        {
+            return fallback
+        }
+
+        let value = try .parseF32(text, name)
+        if value < 0
+        {
+            fail invalidError("3MF model \"%\" has the negative % % in a <%> element", .model.path, name, text, .xml.name)
+        }
+
+        return value
+    }
+
     // Reads the components of an object or the items of the build, elements named `name`.
     mtd readPlacements(name: string, placements: *Array!{Placement}) fail
     {
@@ -528,9 +763,8 @@ private impl ModelReader
 
     mtd readBaseMaterials() fail
     {
-        let id = try .newId()
-        .ignoreDisplayProperties()
-        var group = PropertyGroup{kind: .Base}
+        let id    = try .newId()
+        var group = PropertyGroup{id: id, kind: .Base, display: try .readDisplayId()}
         let depth = .xml.depth()
         while try .xml.nextChild(depth)
         {
@@ -538,18 +772,17 @@ private impl ModelReader
             {
                 group.names.add(try .readName(.xml.attribute("name") orelse ""))
                 group.colors.add(try .readColor("displaycolor"))
-                group.materials.add(NoMaterial)
+                group.displays.add(try .readDisplayId())
             }
         }
 
-        .addGroup(id, #move group)
+        .addGroup(#move group)
     }
 
     mtd readColors() fail
     {
-        let id = try .newId()
-        .ignoreDisplayProperties()
-        var group = PropertyGroup{kind: .Colors}
+        let id    = try .newId()
+        var group = PropertyGroup{id: id, kind: .Colors, display: try .readDisplayId()}
         let depth = .xml.depth()
         while try .xml.nextChild(depth)
         {
@@ -559,14 +792,13 @@ private impl ModelReader
             }
         }
 
-        .addGroup(id, #move group)
+        .addGroup(#move group)
     }
 
     mtd readTexCoords() fail
     {
-        let id = try .newId()
-        .ignoreDisplayProperties()
-        var group = PropertyGroup{kind: .TexCoords, texture: try .readU32("texid")}
+        let id    = try .newId()
+        var group = PropertyGroup{id: id, kind: .TexCoords, display: try .readDisplayId(), texture: try .readU32("texid")}
         let depth = .xml.depth()
         while try .xml.nextChild(depth)
         {
@@ -577,14 +809,13 @@ private impl ModelReader
             }
         }
 
-        .addGroup(id, #move group)
+        .addGroup(#move group)
     }
 
     // Mixes the display colors of base materials, the only look a composite has on a screen.
     mtd readComposites() fail
     {
-        let id = try .newId()
-        .ignoreDisplayProperties()
+        let id   = try .newId()
         let base = try .model.groupOf(try .readU32("matid"))
         if base.kind != .Base
         {
@@ -607,7 +838,7 @@ private impl ModelReader
             fail invalidError("3MF model \"%\" has composite materials without base materials", .model.path)
         }
 
-        var group = PropertyGroup{kind: .Colors}
+        var group = PropertyGroup{id: id, kind: .Colors, display: try .readDisplayId()}
         let depth = .xml.depth()
         while try .xml.nextChild(depth)
         {
@@ -617,7 +848,7 @@ private impl ModelReader
             }
         }
 
-        .addGroup(id, #move group)
+        .addGroup(#move group)
     }
 
     // Returns the average of `colors` weighted by the list `values`, in which missing weights are
@@ -652,7 +883,7 @@ private impl ModelReader
     mtd readMultiProperties() fail
     {
         let id    = try .newId()
-        var group = PropertyGroup{kind: .Multi}
+        var group = PropertyGroup{id: id, kind: .Multi}
         group.layers = try .parseIndices(try .requireAttribute("pids"), "pids", MaxPropertyLayers)
         if group.layers.isEmpty()
         {
@@ -691,7 +922,7 @@ private impl ModelReader
             }
         }
 
-        .addGroup(id, #move group)
+        .addGroup(#move group)
     }
 
     mtd readTexture() fail
@@ -706,12 +937,12 @@ private impl ModelReader
         with var texture: TextureResource
         {
             .path = partName(try me.requireAttribute("path"))
-            .sampler.wrapS = try me.wrapMode("tilestyleu")
-            .sampler.wrapT = try me.wrapMode("tilestylev")
+            .filtering.wrapS = try me.wrapMode("tilestyleu")
+            .filtering.wrapT = try me.wrapMode("tilestylev")
             if (me.xml.attribute("filter") orelse "auto") == "nearest"
             {
-                .sampler.magFilter = .Nearest
-                .sampler.minFilter = .Nearest
+                .filtering.magFilter = .Nearest
+                .filtering.minFilter = .Nearest
             }
         }
 
@@ -735,12 +966,114 @@ private impl ModelReader
         fail invalidError("3MF model \"%\" has the unknown tile style \"%\"", .model.path, style)
     }
 
-    mtd ignoreDisplayProperties()
+    // Returns the display properties the current element refers to, or `NoResource`. They can be
+    // declared after it.
+    mtd const readDisplayId()->u32 fail
     {
-        if .xml.attribute("displaypropertiesid") or .xml.attribute("displaypropertiesid", MaterialsNamespace)
+        let id = .xml.attribute("displaypropertiesid") orelse .xml.attribute("displaypropertiesid", MaterialsNamespace)
+        return id ? try .parseU32(id, "displaypropertiesid") : NoResource
+    }
+
+    mtd addDisplay(id: u32, properties: #move Array!{DisplayProperty})
+    {
+        .model.resources.add(id, ResourceRef{.Display, cast(u32, .model.displays.count)})
+        .model.displays.add(#move properties)
+    }
+
+    // Reads the elements named `name`, one for each member of the groups that refer to them.
+    //
+    // Their name is enough: official samples give them a prefix that no namespace declares.
+    mtd readDisplayProperties(kind: DisplayKind, name: string) fail
+    {
+        let id    = try .newId()
+        var properties: Array!{DisplayProperty}
+        let depth = .xml.depth()
+        while try .xml.nextChild(depth)
         {
-            ignoreFeature(.ignored, Format.toString("%/displaypropertiesid", MaterialsNamespace))
+            if .xml.name != name
+            {
+                continue
+            }
+
+            with var property = DisplayProperty{kind: kind}
+            {
+                .name = try me.readName(me.xml.attribute("name") orelse "")
+                switch kind
+                {
+                case .Metallic:
+                    .metallic  = try me.readShare("metallicness", 0)
+                    .roughness = try me.readShare("roughness", 1)
+
+                case .Specular:
+                    .reflectance = try me.readReflectance("specularcolor", "#383838")
+                    .roughness   = 1 - try me.readShare("glossiness", 0)
+
+                default:
+                    .attenuation = try me.readTriple("attenuation", 0)
+                    .refraction  = try me.readTriple("refractiveindex", 1)
+                    .roughness   = try me.readShare("roughness", 0)
+                }
+            }
+
+            properties.add(#move property)
         }
+
+        .addDisplay(id, #move properties)
+    }
+
+    // Reads display properties held in images, which cover a whole group.
+    mtd readDisplayTextures(kind: DisplayKind) fail
+    {
+        let id = try .newId()
+        with var property = DisplayProperty{kind: kind}
+        {
+            .name = try me.readName(me.xml.attribute("name") orelse "")
+            if kind == .MetallicTexture
+            {
+                .textures  = [try me.readU32("metallictextureid"), try me.readU32("roughnesstextureid")]
+                .baseColor = try me.readColor("basecolorfactor", "#FFFFFF")
+                .metallic  = try me.readShare("metallicfactor", 1)
+                .roughness = try me.readShare("roughnessfactor", 1)
+            }
+            else
+            {
+                .textures    = [try me.readU32("speculartextureid"), try me.readU32("glossinesstextureid")]
+                .baseColor   = try me.readColor("diffusefactor", "#FFFFFF")
+                .reflectance = try me.readReflectance("specularfactor", "#FFFFFF")
+                .roughness   = try me.readShare("glossinessfactor", 1)
+            }
+        }
+
+        var properties: Array!{DisplayProperty}
+        properties.add(#move property)
+        .addDisplay(id, #move properties)
+    }
+
+    // Reads a factor from 0 to 1. One outside is brought back to its range.
+    mtd const readShare(name: string, fallback: f32)->f32 fail
+        => .xml.attribute(name) ? Math.saturate(try .readF32(name)) : fallback
+
+    mtd const readReflectance(name, fallback: string)->Vector3 fail
+    {
+        let color = try .readColor(name, fallback)
+        return {color.x, color.y, color.z}
+    }
+
+    // Reads one value per color channel, none under `least`, the default of all.
+    mtd const readTriple(name: string, least: f32)->Vector3 fail
+    {
+        var values: [3] f32 = [least, least, least]
+        if let list = .xml.attribute(name)
+        {
+            var word = nextWord(list, 0)
+            for ref value in values
+            {
+                deref value = Math.max(least, try .parseF32(word.value, name))
+                word        = nextWord(list, word.next)
+            }
+        }
+
+        return {values[0], values[1], values[2]}
     }
 }
 
@@ -808,10 +1141,11 @@ private impl ModelReader
         return result
     }
 
-    // Returns the linear value of an sRGB color written `#RRGGBB` or `#RRGGBBAA`.
-    mtd const readColor(name: string)->Vector4 fail
+    // Returns the linear value of an sRGB color written `#RRGGBB` or `#RRGGBBAA`. An attribute with
+    // a `fallback` is optional.
+    mtd const readColor(name: string, fallback: maybe string = null)->Vector4 fail
     {
-        let text     = try .requireAttribute(name)
+        let text     = .xml.attribute(name) orelse fallback orelse try .requireAttribute(name)
         var channels = [0_u8, 0, 0, 255]
         var isValid  = (text.count == 7 or text.count == 9) and text[0] == '#'
         if isValid

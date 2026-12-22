@@ -278,21 +278,38 @@ func vp8PredictLarge(decoder: *Vp8Decoder, y, x, size: s32, predictor: u8)
         }
     }
 
+    // The samples above the block, a row that one register holds.
+    #[Swag.Inline]
+    func sumAbove(decoder: *Vp8Decoder, y, x, size: s32)->u32
+    {
+        let above = cast([*] const u8, ref decoder.ybr[y - 1][x])
+        let bytes = size == 16 ? load(above) : cast #bit(U8x16, cast(U64x2, [cast([*] const u64, above)[0], 0_u64]))
+        return sumAbsoluteDifferences(bytes, splat(0_u8))
+    }
+
+    // The samples left of the block, one per row.
+    #[Swag.Inline]
+    func sumLeft(decoder: *Vp8Decoder, y, x, size: s32)->u32
+    {
+        const Stride = #sizeof(decoder.ybr[0])
+        var left  = cast([*] const u8, ref decoder.ybr[y][x - 1])
+        var total = 0_u32
+        for size / 4
+        {
+            total += cast(u32, left[0]) + left[Stride] + left[2 * Stride] + left[3 * Stride]
+            left  += 4 * Stride
+        }
+
+        return total
+    }
+
+    // Averages divide by a power of two: the block has eight or sixteen samples a side.
+    let sizeLog2 = size == 16 ? 4_u32 : 3_u32
     switch predictor
     {
     case VP8_PRED_DC:
-        var total = size
-        for i in size
-        {
-            total += decoder.ybr[y - 1][x + i]
-        }
-
-        for i in size
-        {
-            total += decoder.ybr[y + i][x - 1]
-        }
-
-        let value = cast(u8, (total / (2 * size)))
+        let total = cast(u32, size) + sumAbove(decoder, y, x, size) + sumLeft(decoder, y, x, size)
+        let value = cast(u8, (total >> (sizeLog2 + 1)))
         fillBlock(decoder, y, x, size, value)
 
     case VP8_PRED_TM:
@@ -323,23 +340,13 @@ func vp8PredictLarge(decoder: *Vp8Decoder, y, x, size: s32, predictor: u8)
         }
 
     case VP8_PRED_DC_TOP:
-        var total = size / 2
-        for i in size
-        {
-            total += decoder.ybr[y + i][x - 1]
-        }
-
-        let value = cast(u8, (total / size))
+        let total = cast(u32, size) / 2 + sumLeft(decoder, y, x, size)
+        let value = cast(u8, (total >> sizeLog2))
         fillBlock(decoder, y, x, size, value)
 
     case VP8_PRED_DC_LEFT:
-        var total = size / 2
-        for i in size
-        {
-            total += decoder.ybr[y - 1][x + i]
-        }
-
-        let value = cast(u8, (total / size))
+        let total = cast(u32, size) / 2 + sumAbove(decoder, y, x, size)
+        let value = cast(u8, (total >> sizeLog2))
         fillBlock(decoder, y, x, size, value)
 
     case VP8_PRED_DC_NONE:

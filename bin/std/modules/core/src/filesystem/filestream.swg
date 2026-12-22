@@ -26,12 +26,12 @@ struct FileStream
     }
 
     // Platform handle of the open file, owned by the stream and closed with it.
-    internal handle:       FileHandle
-    internal liveRead:     bool
-    internal livePosition: u64
-    internal memoryBytes: SharedBytes
+    internal handle:        FileHandle
+    internal liveRead:      bool
+    internal livePosition:  u64
+    internal memoryBytes:   SharedBytes
     internal memoryVersion: Version
-    internal memoryOpen: bool
+    internal memoryOpen:    bool
 }
 
 impl FileStream
@@ -90,6 +90,7 @@ impl FileStream
                 Memory.copy(buffer, .memoryBytes.toSlice().buffer + .livePosition, count)
                 .livePosition += count
             }
+
             return count
         }
 
@@ -170,9 +171,9 @@ impl FileStream
     private mtd takeHandle()->FileHandle
     {
         let owned = .handle
-        .handle       = null
-        .liveRead     = false
-        .livePosition = 0
+        .handle        = null
+        .liveRead      = false
+        .livePosition  = 0
         .memoryBytes   = {}
         .memoryVersion = {}
         .memoryOpen    = false
@@ -257,6 +258,7 @@ impl FileStream
                 {
                     fail Errors.BadParameterError{"seek before the start of the memory file"}
                 }
+
                 .livePosition = base - count
             }
             else
@@ -265,8 +267,10 @@ impl FileStream
                 {
                     fail Errors.BadParameterError{"memory file seek exceeds the supported range"}
                 }
+
                 .livePosition = base + offset
             }
+
             return
         }
 

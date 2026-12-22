@@ -305,3 +305,67 @@ impl MemoryArrayDropProbe
         }
     }
 }
+
+struct ExclusiveAllocator {}
+
+impl Swag.IAllocator for ExclusiveAllocator
+{
+    mtd impl alloc(request: *Swag.AllocatorRequest) { request.address = null }
+    mtd impl realloc(request: *Swag.AllocatorRequest) { request.address = null }
+    mtd impl free(_: *Swag.AllocatorRequest) {}
+}
+
+// Workers share the runtime allocator, never one that a thread installed for itself.
+#test
+{
+    let previous = Swag.getContext().allocator
+    var runtime:   Swag.Allocator
+    var exclusive: ExclusiveAllocator
+    Memory.withAllocator(runtime)
+    {
+        Swag.require(Memory.workerAllocator() != null)
+    }
+
+    Memory.withAllocator(exclusive)
+    {
+        Swag.require(Memory.workerAllocator() == null)
+    }
+
+    Memory.withAllocator(null)
+    {
+        Swag.require(Memory.workerAllocator() == null)
+    }
+
+    Swag.require(Swag.getContext().allocator == previous)
+}
+
+func failWith(allocator: maybe Swag.IAllocator) fail
+{
+    Memory.withAllocator(allocator)
+    {
+        fail Errors.InvalidFormatError{"inside"}
+    }
+}
+
+func failWithTemporary() fail
+{
+    Memory.withTemporaryAllocator()
+    {
+        fail Errors.InvalidFormatError{"inside"}
+    }
+}
+
+// An error that leaves the statement reaches the caller, and the previous allocator comes back.
+#test
+{
+    let previous = Swag.getContext().allocator
+    var error: Swag.Error
+    catch failWith(previous) into error
+    Swag.require(error.value() is Errors.InvalidFormatError)
+    Swag.require(Swag.getContext().allocator == previous)
+
+    var temporary: Swag.Error
+    catch failWithTemporary() into temporary
+    Swag.require(temporary.value() is Errors.InvalidFormatError)
+    Swag.require(Swag.getContext().allocator == previous)
+}

@@ -33,6 +33,10 @@
 //       allocator-owned spills above its unused prefix without moving ABI
 //       argument slots.
 //
+//   layOutFrameByUse
+//       Places the most used allocator homes near the stack pointer, below the
+//       locals, so that more frame accesses fit a one-byte displacement.
+//
 //   reserveBodyCallFrame
 //       Keeps one ABI call area below a local frame's saved stack base, then
 //       restores the original stack address before the final argument frame.
@@ -772,6 +776,232 @@ namespace
             context.instructions->ptr(access.ref)->ops(*context.operands)[access.offsetIndex].valueU64 -= delta;
         context.instructions->ptr(frameRef)->ops(*context.operands)[3].setImmediateValue(ApInt(frameSize - delta, 64));
         context.instructions->ptr(releaseRef)->ops(*context.operands)[3].setImmediateValue(ApInt(frameSize - delta, 64));
+        return true;
+    }
+
+    // The allocator reserves its homes above the locals, where most displacements need four
+    // bytes. Gather the most used homes just below the locals instead, as many as let the
+    // largest number of accesses use a one-byte displacement, and sort the homes by use.
+    // Outgoing arguments, incoming arguments and saved registers keep their place, and the
+    // locals move as one block, so an address that walks from one local to its end stays valid.
+    bool layOutFrameByUse(const MicroPassContext& context, const CallConv& conv)
+    {
+        constexpr uint64_t blockSize = 16;
+        constexpr uint64_t cellSize  = 8;
+        constexpr uint64_t nearEnd   = 128;
+        if (context.forceFramePointer || context.debugStackBasePhysReg.isValid() || context.debugStackBaseVirtualReg.isValid() || context.spillFrameEntryLo >= context.spillFrameEntryHi)
+            return false;
+        if (context.localStackBaseFolded && !context.foldedLocalsOwnAllAddresses)
+            return false;
+
+        // The entry: register saves, then the allocations. The body starts after the last one.
+        const MicroReg stackPointer = conv.stackPointer;
+        MicroInstrRef  frameRef     = MicroInstrRef::invalid();
+        uint64_t       depth        = 0;
+        uint64_t       frameSize    = 0;
+        for (auto it = context.instructions->view().begin(), endIt = context.instructions->view().end(); it != endIt; ++it)
+        {
+            const MicroInstr&        inst   = *it;
+            const MicroInstrOperand* ops    = inst.ops(*context.operands);
+            uint64_t                 adjust = 0;
+            if (inst.op == MicroInstrOpcode::Push)
+                depth += conv.stackSlotSize();
+            else if (isStackAdjustWithOp(inst, ops, stackPointer, MicroOp::Subtract, adjust))
+            {
+                depth += adjust;
+                frameSize = adjust;
+                frameRef  = it.current;
+            }
+            else if (inst.op != MicroInstrOpcode::Nop && (inst.op != MicroInstrOpcode::LoadMemReg || ops[0].reg != stackPointer || !ops[1].reg.isFloat()))
+                break;
+        }
+        if (frameRef.isInvalid() || depth > INT32_MAX)
+            return false;
+
+        const int64_t homesLo = context.spillFrameEntryLo + static_cast<int64_t>(depth);
+        const int64_t homesHi = context.spillFrameEntryHi + static_cast<int64_t>(depth);
+        if (homesLo < 0 || homesHi > static_cast<int64_t>(frameSize) || (homesHi - homesLo) % blockSize)
+            return false;
+        const auto homesOffset  = static_cast<uint64_t>(homesLo);
+        const auto homesEnd     = static_cast<uint64_t>(homesHi);
+        const auto localsOffset = context.localStackBaseFolded ? context.foldedLocalsOffset : homesOffset;
+        // Every home and local keeps its alignment when it moves by whole blocks.
+        if (localsOffset > homesOffset || (homesOffset - localsOffset) % blockSize)
+            return false;
+
+        struct Access
+        {
+            MicroInstrRef ref;
+            uint8_t       offsetIndex = 0;
+            bool          home        = false;
+            bool          local       = false;
+        };
+        struct Block
+        {
+            // The cells the block takes over, in order.
+            uint32_t cells[2] = {};
+            uint32_t uses     = 0;
+        };
+        SmallVector<Access>   accesses;
+        SmallVector<uint32_t> cellUses;
+        SmallVector<bool>     pairedCells;
+        cellUses.resize((homesEnd - homesOffset) / cellSize, 0);
+        pairedCells.resize(cellUses.size() / 2, false);
+
+        bool inRelease = false;
+        auto it        = MicroStorage::Iterator{context.instructions, frameRef};
+        for (++it; it.current.isValid(); ++it)
+        {
+            const MicroInstr& inst = *it;
+            if (inst.op == MicroInstrOpcode::Nop)
+                continue;
+            const MicroInstrOperand* ops    = inst.ops(*context.operands);
+            uint64_t                 adjust = 0;
+            if (inRelease)
+            {
+                if (inst.op == MicroInstrOpcode::Ret)
+                    inRelease = false;
+                else if (inst.op != MicroInstrOpcode::Pop && !isStackAdjustWithOp(inst, ops, stackPointer, MicroOp::Add, adjust) &&
+                         (inst.op != MicroInstrOpcode::LoadRegMem || ops[1].reg != stackPointer || !ops[0].reg.isFloat()))
+                    return false;
+                continue;
+            }
+            if (isStackAdjustWithOp(inst, ops, stackPointer, MicroOp::Add, adjust))
+            {
+                if (adjust != frameSize)
+                    return false;
+                inRelease = true;
+                continue;
+            }
+            if (inst.op == MicroInstrOpcode::Push || inst.op == MicroInstrOpcode::Pop || inst.op == MicroInstrOpcode::Ret)
+                return false;
+            if (!ops)
+                continue;
+
+            const MicroInstrDef&        info  = MicroInstr::info(inst.op);
+            const auto                  modes = info.resolvedRegModes(ops);
+            MicroPassHelpers::AmcLayout amcLayout;
+            const bool                  amc         = MicroPassHelpers::amcLayoutFor(amcLayout, inst.op);
+            const bool                  memForm     = info.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands);
+            const uint8_t               baseIndex   = amc ? amcLayout.baseIdx : info.memBaseOperandIndex;
+            const uint8_t               offsetIndex = amc ? amcLayout.addIdx : info.memOffsetOperandIndex;
+            for (size_t i = 0; i < modes.size(); ++i)
+            {
+                if (modes[i] == MicroInstrRegMode::None || ops[i].reg != stackPointer)
+                    continue;
+                if (modes[i] != MicroInstrRegMode::Use || (!amc && !memForm) || i != baseIndex)
+                    return false;
+
+                const uint64_t offset = ops[offsetIndex].valueU64;
+                if (amc || inst.op == MicroInstrOpcode::LoadAddrRegMem)
+                {
+                    // Only locals have their address taken, whatever negative bias it carries.
+                    // Past their end, it may also be the address of an incoming argument.
+                    if (!context.localStackBaseFolded || static_cast<int64_t>(offset) > static_cast<int64_t>(homesOffset))
+                        return false;
+                    accesses.push_back({.ref = it.current, .offsetIndex = offsetIndex, .local = true});
+                    continue;
+                }
+
+                uint64_t width = std::max<uint64_t>(info.fixedMemoryBytes, info.flags.has(MicroInstrFlagsE::Fixed128BitOperands) ? 16 : 0);
+                for (uint32_t remaining = info.opBitsMask; remaining; remaining &= remaining - 1)
+                    width = std::max<uint64_t>(width, getNumBytes(ops[std::countr_zero(remaining)].opBits));
+                if (!width || offset > INT32_MAX)
+                    return false;
+                if (offset >= homesEnd || offset + width <= localsOffset)
+                    continue;
+                if (offset >= localsOffset && offset + width <= homesOffset)
+                {
+                    accesses.push_back({.ref = it.current, .offsetIndex = offsetIndex, .local = true});
+                    continue;
+                }
+                if (offset < homesOffset || offset + width > homesEnd)
+                    return false;
+
+                const uint64_t first = (offset - homesOffset) / cellSize;
+                const uint64_t last  = (offset - homesOffset + width - 1) / cellSize;
+                if (first != last)
+                {
+                    if (first % 2 || last != first + 1)
+                        return false;
+                    pairedCells[first / 2] = true;
+                }
+                ++cellUses[first];
+                accesses.push_back({.ref = it.current, .offsetIndex = offsetIndex, .home = true});
+            }
+        }
+        if (inRelease || accesses.empty())
+            return false;
+
+        // A 16-byte home is one block; the others pair up in order of use.
+        SmallVector<Block>    blocks;
+        SmallVector<uint32_t> singles;
+        for (uint32_t block = 0; block < pairedCells.size(); ++block)
+        {
+            const uint32_t cell = block * 2;
+            if (pairedCells[block])
+                blocks.push_back({.cells = {cell, cell + 1}, .uses = cellUses[cell] + cellUses[cell + 1]});
+            else
+            {
+                singles.push_back(cell);
+                singles.push_back(cell + 1);
+            }
+        }
+        std::ranges::stable_sort(singles, std::ranges::greater{}, [&](const uint32_t cell) { return cellUses[cell]; });
+        for (size_t i = 0; i < singles.size(); i += 2)
+            blocks.push_back({.cells = {singles[i], singles[i + 1]}, .uses = cellUses[singles[i]] + cellUses[singles[i + 1]]});
+        std::ranges::stable_sort(blocks, std::ranges::greater{}, &Block::uses);
+
+        // Try every number of blocks below the locals that can still leave one of them near.
+        const uint64_t localsSize  = homesOffset - localsOffset;
+        const auto     blockOffset = [&](const size_t index, const size_t below) {
+            return localsOffset + index * blockSize + (index < below ? 0 : localsSize);
+        };
+        const auto operandOf = [&](const Access& access) -> MicroInstrOperand& {
+            return context.instructions->ptr(access.ref)->ops(*context.operands)[access.offsetIndex];
+        };
+        size_t currentShort = 0;
+        for (const Access& access : accesses)
+            currentShort += static_cast<int64_t>(operandOf(access).valueU64) < static_cast<int64_t>(nearEnd);
+        size_t       bestShort = currentShort;
+        size_t       bestBelow = 0;
+        bool         found     = false;
+        const size_t maxBelow  = localsSize ? std::min<size_t>(blocks.size(), nearEnd / blockSize) : 0;
+        for (size_t below = 0; below <= maxBelow; ++below)
+        {
+            size_t shortCount = 0;
+            for (const Access& access : accesses)
+                shortCount += access.local && static_cast<int64_t>(operandOf(access).valueU64 + below * blockSize) < static_cast<int64_t>(nearEnd);
+            for (size_t i = 0; i < blocks.size() && blockOffset(i, below) < nearEnd; ++i)
+            {
+                shortCount += cellUses[blocks[i].cells[0]];
+                if (blockOffset(i, below) + cellSize < nearEnd)
+                    shortCount += cellUses[blocks[i].cells[1]];
+            }
+            if (shortCount <= bestShort)
+                continue;
+            bestShort = shortCount;
+            bestBelow = below;
+            found     = true;
+        }
+        if (!found)
+            return false;
+
+        SmallVector<uint64_t> cellOffsets;
+        cellOffsets.resize(cellUses.size(), 0);
+        for (size_t i = 0; i < blocks.size(); ++i)
+        {
+            for (uint32_t half = 0; half < 2; ++half)
+                cellOffsets[blocks[i].cells[half]] = blockOffset(i, bestBelow) + half * cellSize;
+        }
+        for (const Access& access : accesses)
+        {
+            uint64_t& offset = operandOf(access).valueU64;
+            if (access.home)
+                offset = cellOffsets[(offset - homesOffset) / cellSize] + (offset - homesOffset) % cellSize;
+            else
+                offset += bestBelow * blockSize;
+        }
         return true;
     }
 
@@ -2329,6 +2559,7 @@ Result MicroPrologEpilogSanitizePass::run(MicroPassContext& context)
     const bool      changedUnusedSaves        = eraseUnusedRegisterSaves(context, conv);
     const bool      changedUnusedFrame        = trimUnusedStackFrame(context, conv);
     const bool      changedCompactFrame       = compactUnusedStackPrefix(context, conv);
+    const bool      changedFrameLayout        = layOutFrameByUse(context, conv);
     const bool      changedReservedCallFrame  = reserveBodyCallFrame(context, conv);
     const bool      changedLoopCallFrame      = hoistLoopCallFrame(context, conv);
     const bool      changedStackProbeProlog   = expandLargePrologueStackAdjustments(context, conv);
@@ -2337,7 +2568,7 @@ Result MicroPrologEpilogSanitizePass::run(MicroPassContext& context)
     const bool      changedShrinkWrap         = sinkPrologueBelowEarlyExit(context, conv);
     const bool      changedReturnTails        = shareIdenticalReturnTails(context, conv);
     const bool      changedLoopExitCopies     = sinkLoopExitCopies(context, conv);
-    const bool      changed                   = changedFramePointerProlog || changedStackProlog || changedStackProbeProlog || changedStackProbeBody || changedStackEpilogue || changedUnusedSaves || changedUnusedFrame || changedCompactFrame || changedReservedCallFrame || changedLoopCallFrame || changedTailCall || changedShrinkWrap || changedReturnTails || changedLoopExitCopies;
+    const bool      changed                   = changedFramePointerProlog || changedStackProlog || changedStackProbeProlog || changedStackProbeBody || changedStackEpilogue || changedUnusedSaves || changedUnusedFrame || changedCompactFrame || changedFrameLayout || changedReservedCallFrame || changedLoopCallFrame || changedTailCall || changedShrinkWrap || changedReturnTails || changedLoopExitCopies;
     context.passChanged                       = changed;
     return Result::Continue;
 }

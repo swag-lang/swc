@@ -589,7 +589,9 @@ using Swag, Core
         discard catch Directory.delete(folder)
     }
 
-    expect lib.exportCapture(source, folder)
+    var files: Array!{String}
+    files.add(source)
+    f.exportLibraryFiles(lib, files, folder)
     Swag.require(File.exists(exported))
     let image = expect Image.load(exported)
     Swag.require(image.width == 24)
@@ -636,20 +638,7 @@ using Swag, Core
     var files: Array!{String}
     files.add(firstPath)
     files.add(secondPath)
-    library.beginExport(files, folder)
-    Swag.require(library.exporting and library.exportJob != null)
-    for 4
-    {
-        if not library.exporting
-        {
-            break
-        }
-
-        Swag.require(library.exportJob != null)
-        library.exportJob.task.wait()
-        f.gui.pump()
-    }
-
+    f.exportLibraryFiles(library, files, folder)
     Swag.require(not library.exporting and library.exportJob == null)
 
     let firstImage  = expect Image.load(Path.combine(folder, Format.toString("%.png", Path.fileNameWithoutExtension(firstPath) orelse "capture")))
@@ -700,4 +689,29 @@ using Swag, Core
     f.gui.pump()
     let image = Clipboard.getImage()
     Swag.require(image.width == 20 and image.height == 14)
+}
+
+// Metadata edits made faster than they are written land in the order they were asked: the file
+// keeps the last rating.
+#test
+{
+    var f: HeadlessFixture
+    f.setup()
+    defer f.shutdown()
+
+    let path = testTempCapturePath()
+    defer discard catch File.delete(path)
+    f.capture.file    = path
+    f.capture.changed = true
+    expect f.capture.save()
+
+    for value in [1_u8, 2, 3, 5, 4]
+    {
+        f.main.queueCaptureMetadata(path, rating: ref value)
+    }
+
+    Swag.require(g_CaptureSaves.flush(path).isEmpty())
+    let loaded = expect Capture.load(path)
+    defer Memory.delete(loaded)
+    Swag.require(loaded.rating == 4)
 }

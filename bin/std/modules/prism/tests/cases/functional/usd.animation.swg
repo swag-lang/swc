@@ -4,7 +4,7 @@ using Core, Core.Math
 
 func samplerOf(scene: *const Scene, node: u32, path: AnimationPath)->maybe *const AnimationSampler
 {
-    for channel in scene.animations[0].channels where channel.node == node and channel.path == path
+    for channel in scene.animations[0].channels where channel.target == node and channel.path == path
     {
         return ref scene.animations[0].samplers[channel.sampler]
     }

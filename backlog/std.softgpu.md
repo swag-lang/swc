@@ -65,7 +65,7 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.009 — Make the module error text thread-safe
 
-- Evidence: rejected SPIR-V text is kept in the global `g_rejection` in `src/spirv/decoder.swg`.
+- Evidence: rejected SPIR-V text is kept in the global `g_rejection` in `src/device/cpu/softgpu/spirv/decoder.swg`.
   Concurrent parse failures can overwrite one another.
 - Next: carry the message in the error value or guard it, then test concurrent rejected parses.
 - Done when: concurrent failures return their own messages.

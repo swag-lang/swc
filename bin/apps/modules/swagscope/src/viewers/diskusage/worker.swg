@@ -24,56 +24,56 @@ struct WorkRequest
 
 struct WorkResult
 {
-    projection: Projection
-    hasMore:    bool
-    resultsPending: bool
-    exported:   bool
-    revealed:   bool
-    path:       String
-    failure:    Viewer.FailureDiagnostic
-    cached:     bool
-    volumeMetadata: bool
-    folderScan: bool
-    live:       LiveState
-    liveMore:   bool
-    liveWatching: bool
+    projection:       Projection
+    hasMore:          bool
+    resultsPending:   bool
+    exported:         bool
+    revealed:         bool
+    path:             String
+    failure:          Viewer.FailureDiagnostic
+    cached:           bool
+    volumeMetadata:   bool
+    folderScan:       bool
+    live:             LiveState
+    liveMore:         bool
+    liveWatching:     bool
     selectionRemoved: bool
-    restoring: bool
-    upgradePending: bool
-    preview: FileIndex.SnapshotInfo
+    restoring:        bool
+    upgradePending:   bool
+    preview:          FileIndex.SnapshotInfo
 }
 
 struct Worker
 {
-    model:           Model
-    paths:           Array!{String}
-    expanded:        HashSet!{u32}
+    model:            Model
+    paths:            Array!{String}
+    expanded:         HashSet!{u32}
     collapsedMatches: HashSet!{u32}
-    duplicates:      DuplicateScan
-    largest:         LargestScan
-    live:            LiveScan
-    liveProject:     bool
-    currentLive:     bool
-    restoreUntil:    u64
-    restored:        bool
+    duplicates:       DuplicateScan
+    largest:          LargestScan
+    live:             LiveScan
+    liveProject:      bool
+    currentLive:      bool
+    restoreUntil:     u64
+    restored:         bool
     restoreProjected: bool
-    upgradePending:  bool
-    replaced:        bool
-    preview:         FileIndex.SnapshotInfo
-    previewed:      bool
-    nextProjection:  u64
-    breakdown:       BreakdownCache
-    index:           FileIndex.Index
-    entryMap:        Array!{u32}
-    rootPath:        String
-    initialized:     bool
-    allowCache:      bool
-    cached:          bool
-    pendingSave:     bool
-    usedVolume: bool
-    usedFolders: bool
-    disableCache:    bool
-    cursor:          u64
+    upgradePending:   bool
+    replaced:         bool
+    preview:          FileIndex.SnapshotInfo
+    previewed:        bool
+    nextProjection:   u64
+    breakdown:        BreakdownCache
+    index:            FileIndex.Index
+    entryMap:         Array!{u32}
+    rootPath:         String
+    initialized:      bool
+    allowCache:       bool
+    cached:           bool
+    pendingSave:      bool
+    usedVolume:       bool
+    usedFolders:      bool
+    disableCache:     bool
+    cursor:           u64
 }
 
 impl Worker
@@ -93,6 +93,7 @@ impl Worker
         {
             .advance()
         }
+
         if follow and not .scanPending()
         {
             result.liveMore = .live.poll(ref .model) or .scanPending()
@@ -104,27 +105,29 @@ impl Worker
 
         if .live.dirty
         {
-            .live.dirty = false
+            .live.dirty  = false
             .liveProject = true
-            .cached = false
-            .largest = {}
-            .breakdown = {}
+            .cached      = false
+            .largest     = {}
+            .breakdown   = {}
         }
+
         for id in .live.changed
         {
             .duplicates.invalidate(ref .model, id)
         }
+
         .live.changed.clear()
 
-        result.hasMore = .scanPending()
-        result.cached = .cached
+        result.hasMore        = .scanPending()
+        result.cached         = .cached
         result.volumeMetadata = .usedVolume
-        result.folderScan = .usedFolders
-        result.live = .live.state()
-        result.liveWatching = .live.watching()
-        result.restoring = .restoreUntil != 0 or (.preview.hasTotals and .scanPending())
+        result.folderScan     = .usedFolders
+        result.live           = .live.state()
+        result.liveWatching   = .live.watching()
+        result.restoring      = .restoreUntil != 0 or (.preview.hasTotals and .scanPending())
         result.upgradePending = .upgradePending
-        result.preview = .preview
+        result.preview        = .preview
         let showRestoring = result.restoring and not .restoreProjected and .cursor >= 512
         if Swag.isCancelled() or (result.restoring and not showRestoring)
         {
@@ -132,20 +135,25 @@ impl Worker
         }
 
         var query = request.query
-        if .replaced or query.visibleRoot >= .model.entries.count or .model.entries[query.visibleRoot].removed
+        if .replaced or
+           query.visibleRoot >= .model.entries.count or
+           .model.entries[query.visibleRoot].removed
         {
             query.visibleRoot = 0
         }
+
         result.selectionRemoved = .replaced or (query.selected < .model.entries.count and .model.entries[query.selected].removed)
         if result.selectionRemoved
         {
             query.selected = NoEntry
         }
+
         var resultsChanged: bool
         switch #complete query.mode
         {
         case .Tree:
             break
+
         case .Duplicates:
             resultsChanged = .duplicates.hasMore(ref .model)
             if resultsChanged
@@ -153,11 +161,12 @@ impl Worker
                 .duplicates.advance(ref .model)
                 result.resultsPending = .duplicates.hasMore(ref .model)
             }
+
         case .Largest:
             let before = .largest.cursor
             .largest.advance(ref .model, ref query)
             result.resultsPending = .largest.cursor < .model.entries.count
-            resultsChanged = before != .largest.cursor
+            resultsChanged        = before != .largest.cursor
         }
 
         if not request.exportPath.isEmpty() and not Swag.isCancelled()
@@ -205,19 +214,24 @@ impl Worker
 
         let now = Time.monotonicMicroseconds()
         let scanningUpdate = request.scan and (not result.hasMore or now >= .nextProjection)
-        let resultsUpdate = resultsChanged and (now >= .nextProjection or (not request.scan and not result.resultsPending))
-        if not Swag.isCancelled() and (showRestoring or .restored or request.project or resultsUpdate or scanningUpdate or (.liveProject and now >= .nextProjection))
+        let resultsUpdate  = resultsChanged and (now >= .nextProjection or (not request.scan and not result.resultsPending))
+        if not Swag.isCancelled() and
+           (showRestoring or
+            .restored or
+            request.project or
+            resultsUpdate or
+            scanningUpdate or
+            (.liveProject and now >= .nextProjection))
         {
             var builder = ProjectionBuilder{model: ref .model,
                                             query: ref query,
                                             result: ref result.projection,
                                             expanded: ref .expanded,
                                             collapsedMatches: ref .collapsedMatches}
-            builder.build(ref .duplicates, query.mode == .Duplicates and not result.resultsPending,
-                          ref .largest, ref .breakdown)
+            builder.build(ref .duplicates, query.mode == .Duplicates and not result.resultsPending, ref .largest, ref .breakdown)
             let finish = Time.monotonicMicroseconds()
-            .nextProjection = finish + Math.max(280_000, (finish - now) * 2)
-            .liveProject = not result.projection.ready
+            .nextProjection   = finish + Math.max(280_000, (finish - now) * 2)
+            .liveProject      = not result.projection.ready
             .restoreProjected = .restoreProjected or (showRestoring and result.projection.ready)
         }
 
@@ -225,7 +239,11 @@ impl Worker
     }
 
     private mtd const scanPending()->bool
-        => .upgradePending or .index.scanning() or .cursor < .index.count() or .pendingSave or not .model.pending.isEmpty()
+        => .upgradePending or
+           .index.scanning() or
+           .cursor < .index.count() or
+           .pendingSave or
+           not .model.pending.isEmpty()
 
     mtd const saveProgress()
     {
@@ -251,9 +269,10 @@ impl Worker
                 .replaced = true
             }
         }
+
         const EntriesPerTurn = 512_u64
         let untilTime = Time.monotonicMicroseconds() + 40_000
-        let budget = .restoreUntil or .index.usesVolumeMetadata() ? 16_384_u64 : EntriesPerTurn
+        let budget    = .restoreUntil or .index.usesVolumeMetadata() ? 16_384_u64 : EntriesPerTurn
         for budget
         {
             if Swag.isCancelled() or Time.monotonicMicroseconds() >= untilTime
@@ -265,7 +284,7 @@ impl Worker
             {
                 if .index.scanning()
                 {
-                    let visit = func|self = me|(path: string) => not self.model.mountPoints.contains(String.from(path))
+                    let visit  = func|self = me|(path: string) => not self.model.mountPoints.contains(String.from(path))
                     let failed = func|self = me|(id: u32, message: string)
                     {
                         if id < self.entryMap.count
@@ -273,10 +292,12 @@ impl Worker
                             self.model.publishFolder(self.entryMap[id], false, {}, message)
                         }
                     }
+
                     if .index.advanceBatch(visit, failed)
                     {
                         continue
                     }
+
                     if Swag.isCancelled()
                     {
                         break
@@ -289,8 +310,9 @@ impl Worker
                     {
                         try FileIndexCache.save(ref .index, .rootPath)
                         FileIndexCache.clearDiskProgress(.rootPath)
-                            warmFileIndex(.rootPath, cacheChanged: true)
+                        warmFileIndex(.rootPath, cacheChanged: true)
                     }
+
                     .pendingSave = false
                 }
 
@@ -306,32 +328,36 @@ impl Worker
                     {
                         continue
                     }
+
                     folder.path = .model.entries[folder.entry].path
                 }
+
                 if .allowCache and not folder.live and .paths.count == 1 and not .previewed
                 {
                     .previewed = true
-                    .preview = .readCachedSummary(folder.path)
+                    .preview   = .readCachedSummary(folder.path)
                     if .preview.hasTotals
                     {
                         .model.pending.add(#move folder)
                         return
                     }
                 }
+
                 .index = #move upgrade
                 .entryMap.clear()
-                .cursor   = 0
-                .rootPath = folder.path
+                .cursor      = 0
+                .rootPath    = folder.path
                 .currentLive = folder.live
                 if not folder.live
                 {
                     .live.watch(ref .model, folder.entry)
                 }
+
                 var legacy: bool
                 let loaded = .allowCache and not folder.live and .loadDiskIndex(folder.path, ref legacy)
                 if loaded
                 {
-                    .cached = true
+                    .cached       = true
                     .restoreUntil = .index.count()
                     .live.resume(ref .model, folder.entry, .index.journalStamp())
                     .pendingSave = .index.scanning() or legacy
@@ -340,6 +366,7 @@ impl Worker
                         let volume = FileIndex.volumeLocation(folder.path)
                         .upgradePending = Path.equals(volume.root, folder.path)
                     }
+
                     if not .index.includesAllocations()
                     {
                         let allocated = .index.readAllocations()
@@ -348,9 +375,10 @@ impl Worker
                 }
                 else
                 {
-                    if folder.live or (not .index.count() and
-                       not (.allowCache and readIndexedVolumeMetadata(ref .index, folder.path)) and
-                       not .tryVolume(ref .index, folder.path))
+                    if folder.live or
+                       (not .index.count() and
+                        not (.allowCache and readIndexedVolumeMetadata(ref .index, folder.path)) and
+                        not .tryVolume(ref .index, folder.path))
                     {
                         .preview = {}
                         catch .index.begin(folder.path, allocations: true) as error
@@ -363,6 +391,7 @@ impl Worker
                     {
                         .restoreUntil = .index.count()
                     }
+
                     .pendingSave = not folder.live and not .disableCache
                 }
 
@@ -370,6 +399,7 @@ impl Worker
                 {
                     .model.failures += .index.failures()
                 }
+
                 if .index.usesVolumeMetadata()
                 {
                     .usedVolume = true
@@ -386,22 +416,24 @@ impl Worker
                     let space = catch Directory.volumeSpace(folder.path) orelse {}
                     .model.publishFolder(folder.entry, true, space, "")
                 }
+
                 if .restoreUntil == .cursor
                 {
                     .restoreUntil = 0
-                    .preview = {}
-                    .restored = true
+                    .preview      = {}
+                    .restored     = true
                     break
                 }
+
                 continue
             }
 
-            let item = .index.entry(cast(u32, .cursor))
-            let id = cast(u32, .cursor)
+            let item   = .index.entry(cast(u32, .cursor))
+            let id     = cast(u32, .cursor)
             let parent = .entryMap[item.parent]
-            let path = Path.combine(.model.entries[parent].path, .index.name(id))
-            var info = File.FileInfo{fullName: path, attributes: item.attributes, size: item.size}
-            let next = cast(u32, .model.entries.count)
+            let path   = Path.combine(.model.entries[parent].path, .index.name(id))
+            var info   = File.FileInfo{fullName: path, attributes: item.attributes, size: item.size}
+            let next   = cast(u32, .model.entries.count)
             .model.publishEntry(parent, ref info, ref item)
             .live.track(ref .model, next, resolveDirectory: not .restoreUntil)
             .live.dirty = .live.dirty or .currentLive
@@ -410,8 +442,8 @@ impl Worker
             if .restoreUntil == .cursor
             {
                 .restoreUntil = 0
-                .preview = {}
-                .restored = true
+                .preview      = {}
+                .restored     = true
                 break
             }
         }
@@ -430,6 +462,7 @@ impl Worker
         {
             catch { return try FileIndex.snapshotInfo(path.toString()) }
         }
+
         return {}
     }
 
@@ -439,6 +472,7 @@ impl Worker
         {
             return false
         }
+
         var triedVolume: bool
         for path in cachePaths(root) where path.count
         {
@@ -453,6 +487,7 @@ impl Worker
                         return false
                     }
                 }
+
                 try FileIndexCache.load(ref .index, path.toString(), func()->bool => not Swag.isCancelled())
                 if not .index.isNamesOnly() and .index.count() and Path.equals(.index.path(0), root)
                 {
@@ -461,6 +496,7 @@ impl Worker
                 }
             }
         }
+
         .index = {}
         return false
     }
@@ -480,36 +516,38 @@ impl Worker
                     {
                         path = shared
                     }
+
                     try Directory.create(Path.directoryName(path) orelse "", recurse: true)
                     progress = path
                 }
             }
         }
+
         return index.tryVolumeMetadata(root, progress)
     }
 
     private mtd reset()
     {
-        .allowCache = not .initialized and not .disableCache
+        .allowCache  = not .initialized and not .disableCache
         .initialized = true
-        .cached = false
-        .usedVolume = false
+        .cached      = false
+        .usedVolume  = false
         .usedFolders = false
         .pendingSave = false
-        .index          = {}
+        .index       = {}
         .entryMap.clear()
-        .rootPath       = {}
-        .cursor         = 0
-        .nextProjection = 0
-        .breakdown      = {}
-        .live           = {}
-        .liveProject    = false
-        .currentLive    = false
-        .restoreUntil   = 0
+        .rootPath         = {}
+        .cursor           = 0
+        .nextProjection   = 0
+        .breakdown        = {}
+        .live             = {}
+        .liveProject      = false
+        .currentLive      = false
+        .restoreUntil     = 0
         .restoreProjected = false
-        .upgradePending = false
-        .preview        = {}
-        .previewed      = false
+        .upgradePending   = false
+        .preview          = {}
+        .previewed        = false
         .model.reset(.paths.toSlice())
         .expanded.clear()
         .collapsedMatches.clear()

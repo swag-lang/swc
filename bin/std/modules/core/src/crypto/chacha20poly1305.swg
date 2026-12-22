@@ -160,11 +160,10 @@ public func chacha20Poly1305Seal(key, nonce, plaintext, associatedData: [..] con
     if ciphertext.count != plaintext.count
     {
         fail Errors.BadParameterError{"ChaCha20-Poly1305 needs matching plaintext and ciphertext lengths"}
-
-        // Block zero produced the one-time authentication key, so the payload starts
-        // at block one.
     }
 
+    // Block zero produced the one-time authentication key, so the payload starts
+    // at block one.
     if chacha20HasPartialOverlap(plaintext, ciphertext) or
        chacha20BuffersOverlap(key, ciphertext) or
        chacha20BuffersOverlap(nonce, ciphertext) or

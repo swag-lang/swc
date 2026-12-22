@@ -102,6 +102,14 @@ func sampleValues(sampler: *const AnimationSampler, time: f32, result: [..] f32)
     }
 }
 
+// Returns the value of `sampler`, a sampler of one component, at the last keyframe `time` reached,
+// whatever its interpolation: a visibility jumps from one keyframe to the next.
+func sampleHeld(sampler: *const AnimationSampler, time: f32)->f32
+{
+    let key = findSpan(sampler.times.toSlice(), time).key
+    return sampler.values[sampler.interpolation == .CubicSpline ? key * 3 + 1 : key]
+}
+
 // Returns the rotation of `sampler`, a sampler of four components, at `time`, as a unit
 // quaternion.
 //

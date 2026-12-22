@@ -83,7 +83,7 @@ private impl ChunkDecoder
             .codec.decodeFrame(ref entry.frame, payload)
             if index >= .warmCount
             {
-                .codec.writePcm16(.samples.storage() + at, entry.frames)
+                writePcm16(ref .codec.output, .codec.channels, .samples.storage() + at, entry.frames)
                 at += cast(u64, entry.frames) * .codec.channels
             }
         }
@@ -271,11 +271,10 @@ func decodeParallel(sound: *const SoundFile, firstFrame, frameCount: u64, consum
     if lanes < 2
     {
         return false
-
-        // Arbitrary packet streams may include padding or long timestamp gaps. Leave those
-        // to the serial path so every parallel lane stays within the MPEG frame bounds.
     }
 
+    // Arbitrary packet streams may include padding or long timestamp gaps. Leave those
+    // to the serial path so every parallel lane stays within the MPEG frame bounds.
     for i in endPacket
     {
         let packet = sound.packets[i]

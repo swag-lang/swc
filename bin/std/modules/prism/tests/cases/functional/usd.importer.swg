@@ -90,7 +90,7 @@ func checkIndices(scene: *const Scene)
     {
         for channel in animation.channels
         {
-            Swag.require(channel.node < scene.nodes.count and channel.sampler < animation.samplers.count)
+            Swag.require(channel.target < scene.nodes.count and channel.sampler < animation.samplers.count)
         }
 
         for sampler in animation.samplers

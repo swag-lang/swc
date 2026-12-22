@@ -861,8 +861,8 @@ using Core, Gui, Pixel
         Swag.require(entry.texture.width == picture.width and entry.texture.height == picture.height)
     }
 
-    let grid = explorer.grid
-    let tile = grid.tileRect(0)
+    let grid    = explorer.grid
+    let tile    = grid.tileRect(0)
     let metrics = grid.themeMetrics()
     let inset   = metrics.fileTile_FolderInset + metrics.fileTile_Inset + 4
     let middle  = tile.vertCenter() + metrics.fileTile_FolderTab * 0.5

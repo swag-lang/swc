@@ -1,6 +1,6 @@
 //! Format: Audio Video Interleave (AVI/RIFF) decoder component.
 //! Supported: Motion JPEG, MPEG-4 Part 2, 16-bit RGB555 under BI_RGB or BI_BITFIELDS, and
-//! 16-bit RGB565 under BI_BITFIELDS. Also reads 24-/32-bit RGB video, integer PCM, and MPEG Layer III
+//! 16-bit RGB565 under BI_BITFIELDS. Also reads 24-/32-bit RGB video, integer PCM, and MPEG Layer II and III
 //! audio with complete frames in each AVI chunk, plus classic idx1 and OpenDML indexes across RIFF AVIX continuations.
 //! Not supported: RGB BI_BITFIELDS masks other than RGB555 and RGB565 or video codecs other than Motion JPEG, MPEG-4 Part 2, or uncompressed RGB.
 //! Role: This file owns RIFF chunks, stream indexes, frame/audio packet lookup, and top-level decode.
@@ -41,6 +41,7 @@ private const OpenDmlNonKeyFlag = 0x8000_0000_u32
 // WAVE format tag used by uncompressed integer PCM streams.
 private const PcmFormatTag = 1_u16
 private const Mp3FormatTag = 0x55_u16
+private const Mp2FormatTag = 0x50_u16
 
 // Identifier of the list an OpenDML file groups its frames into.
 private const RecordListId = fourCc('r'_u32, 'e'_u32, 'c'_u32, ' '_u32)
@@ -227,8 +228,9 @@ private struct AudioTrack
 // Packet locations for a playable audio stream, gathered in movie-chunk order.
 private struct AudioPackets
 {
-    format:  AudioFormat
-    packets: Array!{SoundPacket}
+    format:   AudioFormat
+    encoding: SoundFileEncoding     // Layer of MPEG audio, from the first frame.
+    packets:  Array!{SoundPacket}
 }
 
 // What walking the container found, before it is turned into a stream description.
@@ -529,6 +531,9 @@ private impl Layout
 
 private impl AudioFormat
 {
+    // Reports whether chunks hold MPEG audio frames, whose headers state the layer.
+    mtd const isMpeg()->bool => .formatTag == Mp3FormatTag or .formatTag == Mp2FormatTag
+
     // Reports whether std/audio can stream this interleaved AVI format without conversion.
     mtd const isPlayable()->bool
     {
@@ -537,7 +542,7 @@ private impl AudioFormat
             return false
         }
 
-        if .formatTag == Mp3FormatTag
+        if .isMpeg()
         {
             return .channels <= 2
         }
@@ -889,7 +894,7 @@ private impl Decoder
         for ref track in tracks where not track.packets.isEmpty()
         {
             let packets = track.packets.toSlice()
-            if track.format.formatTag == Mp3FormatTag
+            if track.format.isMpeg()
             {
                 var frames = 0_u64
                 for packet in packets
@@ -897,7 +902,7 @@ private impl Decoder
                     frames += packet.sampleFrameCount
                 }
 
-                let sound = try SoundFile.openPacketStream(path, .Mp3, track.format.sampleRate, track.format.channels, frames, packets, [])
+                let sound = try SoundFile.openPacketStream(path, track.encoding, track.format.sampleRate, track.format.channels, frames, packets, [])
                 .soundTracks.add(#move sound)
             }
             else
@@ -931,7 +936,7 @@ private impl Decoder
             return trackForStream[(tens - '0'_u32) * 10 + (ones - '0'_u32)]
         }
 
-        func addChunk(source: *ByteSource, chunk: *const Chunk, format: *const AudioFormat, packets: *Array!{SoundPacket}) fail
+        func addChunk(source: *ByteSource, chunk: *const Chunk, format: *const AudioFormat, encoding: *SoundFileEncoding, packets: *Array!{SoundPacket}) fail
         {
             if not chunk.size
             {
@@ -955,19 +960,24 @@ private impl Decoder
             {
                 if end - position < 4
                 {
-                    fail InvalidFormatError{"AVI Layer III chunk ends inside a frame header"}
+                    fail InvalidFormatError{"AVI MPEG audio chunk ends inside a frame header"}
                 }
 
                 try source.seek(position)
-                let frame = try Audio.mp3FrameInfo(try source.peek(4))
+                if packets.isEmpty()
+                {
+                    deref encoding = Audio.mpegAudioEncoding(try source.peek(4))
+                }
+
+                let frame = try Audio.elementaryFrame(deref encoding, try source.peek(4))
                 if frame.byteSize > end - position
                 {
-                    fail InvalidFormatError{"AVI Layer III chunk ends inside a frame"}
+                    fail InvalidFormatError{"AVI MPEG audio chunk ends inside a frame"}
                 }
 
                 if frame.sampleRate != format.sampleRate or frame.channels != format.channels
                 {
-                    fail InvalidFormatError{"AVI Layer III frame differs from the track sample rate or channel count"}
+                    fail InvalidFormatError{"AVI MPEG audio frame differs from the track sample rate or channel count"}
                 }
 
                 packets.add(SoundPacket{position, frame.byteSize, frame.sampleFrames})
@@ -986,7 +996,7 @@ private impl Decoder
                 if index
                 {
                     let track = ref tracks[index - 1]
-                    try addChunk(source, ref chunk, ref track.format, ref track.packets)
+                    try addChunk(source, ref chunk, ref track.format, ref track.encoding, ref track.packets)
                 }
                 else if chunk.id == ListId and
                         chunk.size >= FourCcSize and
@@ -1002,7 +1012,7 @@ private impl Decoder
                         if nestedIndex
                         {
                             let track = ref tracks[nestedIndex - 1]
-                            try addChunk(source, ref nested, ref track.format, ref track.packets)
+                            try addChunk(source, ref nested, ref track.format, ref track.encoding, ref track.packets)
                         }
 
                         nestedPosition = nested.next

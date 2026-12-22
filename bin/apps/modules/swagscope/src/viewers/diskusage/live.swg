@@ -12,27 +12,27 @@ enum LiveState
 
 struct LiveVolume
 {
-    mount: FileIndex.VolumeLocation
-    cursor: FileIndex.JournalStamp
-    directories: HashTable!{u64, u32}
-    links: HashTable!{u64, String}
-    changes: Array!{FileIndex.JournalChange}
-    seen: HashSet!{String}
-    seenReferences: HashSet!{u64}
-    resolved: HashTable!{u64, String}
-    unknownParents: HashSet!{u32}
-    state: LiveState
-    more: bool
-    incomplete: bool
+    mount:           FileIndex.VolumeLocation
+    cursor:          FileIndex.JournalStamp
+    directories:     HashTable!{u64, u32}
+    links:           HashTable!{u64, String}
+    changes:         Array!{FileIndex.JournalChange}
+    seen:            HashSet!{String}
+    seenReferences:  HashSet!{u64}
+    resolved:        HashTable!{u64, String}
+    unknownParents:  HashSet!{u32}
+    state:           LiveState
+    more:            bool
+    incomplete:      bool
     lazyDirectories: bool
 }
 
 struct LiveScan
 {
-    volumes: Array!{LiveVolume}
-    next: u64
-    changed: HashSet!{u32}
-    dirty: bool
+    volumes:     Array!{LiveVolume}
+    next:        u64
+    changed:     HashSet!{u32}
+    dirty:       bool
     unmonitored: bool
 }
 
@@ -54,11 +54,13 @@ impl LiveScan
             index = cast(u32, id)
             break
         }
+
         if index == .volumes.count
         {
             let cursor = FileIndex.openJournal(mount.root)
             .volumes.add({mount: mount, cursor: cursor, state: cursor.isValid() ? LiveState.Following : LiveState.Unavailable})
         }
+
         if .volumes[index].state == .Following
         {
             entry.journal = index
@@ -89,19 +91,25 @@ impl LiveScan
         {
             return
         }
+
         let volume = ref .volumes[entry.journal]
-        if entry.parent != 0 and not volume.lazyDirectories and not model.entries[entry.parent].reference
+        if entry.parent != 0 and
+           not volume.lazyDirectories and
+           not model.entries[entry.parent].reference
         {
             volume.incomplete = true
         }
+
         if not entry.directory
         {
             if entry.reference and entry.linkKey.count
             {
                 discard volume.links.add(entry.reference, entry.linkKey)
             }
+
             return
         }
+
         if not entry.reference
         {
             if resolveDirectory
@@ -113,6 +121,7 @@ impl LiveScan
                 volume.lazyDirectories = true
             }
         }
+
         if entry.reference
         {
             discard volume.directories.add(entry.reference, id)
@@ -133,9 +142,11 @@ impl LiveScan
             {
                 return .Stale
             }
-            following = following or volume.state == .Following
+
+            following   = following or volume.state == .Following
             unavailable = unavailable or volume.state == .Unavailable
         }
+
         return following ? (unavailable ? .Stale : .Following) : .Unavailable
     }
 
@@ -145,6 +156,7 @@ impl LiveScan
         {
             return true
         }
+
         return false
     }
 
@@ -164,6 +176,7 @@ impl LiveScan
             {
                 continue
             }
+
             if volume.changes.isEmpty()
             {
                 volume.seen.clear()
@@ -174,11 +187,13 @@ impl LiveScan
                 if result == .Gap or result == .Unavailable
                 {
                     volume.state = .Stale
-                    volume.more = false
+                    volume.more  = false
                     continue
                 }
+
                 volume.more = result == .More
             }
+
             .apply(model, cast(u32, index), limit: 128)
         }
 
@@ -189,12 +204,14 @@ impl LiveScan
                 return true
             }
         }
+
         return false
     }
 
     mtd apply(model: *Model, index: u32, limit: u64)
     {
         let deadline = Time.monotonicMicroseconds() + 16_000
+
         // Inspect the newest name first so an in-scope rename can keep its existing subtree.
         for Math.min(.volumes[index].changes.count, limit)
         {
@@ -202,6 +219,7 @@ impl LiveScan
             {
                 break
             }
+
             let change = .volumes[index].changes.popBack()
             let parent = .findJournalDirectory(model, index, change.parentIdentity)
             var path: String
@@ -241,7 +259,7 @@ impl LiveScan
                 {
                     if let group = model.linkGroups.tryFind(linked.value) where not group.value.isEmpty()
                     {
-                        let entry = ref model.entries[group.value[0]]
+                        let entry       = ref model.entries[group.value[0]]
                         let currentPath = entry.path
                         .reconcileOnce(model, index, entry.parent, currentPath, change.identity)
                     }
@@ -262,6 +280,7 @@ impl LiveScan
         {
             return found.value
         }
+
         if not volume.lazyDirectories or not reference
         {
             return NoEntry
@@ -269,7 +288,7 @@ impl LiveScan
 
         let resolved = knownPath.count ? String{} : .resolveJournalPath(index, reference)
         var ancestors: Array!{string}
-        var current = knownPath.count ? knownPath : resolved.toString()
+        var current  = knownPath.count ? knownPath : resolved.toString()
         while current.count
         {
             let root = findChild(model, 0, current)
@@ -283,29 +302,35 @@ impl LiveScan
                     {
                         return NoEntry
                     }
+
                     let entry = ref model.entries[id]
                     if not entry.directory or entry.link or entry.mountPoint or entry.removed
                     {
                         return NoEntry
                     }
                 }
+
                 let entry = ref model.entries[id]
                 if entry.reference and entry.reference != reference
                 {
                     return NoEntry
                 }
+
                 entry.reference = reference
                 discard volume.directories.add(reference, id)
                 return id
             }
+
             ancestors.add(current)
             let next = Path.directoryName(current) orelse ""
             if next == current
             {
                 break
             }
+
             current = next
         }
+
         return NoEntry
     }
 
@@ -316,6 +341,7 @@ impl LiveScan
         {
             return found.value
         }
+
         let path = FileIndex.journalPath(state.mount.root, reference)
         discard state.resolved.add(reference, path)
         return path
@@ -325,7 +351,7 @@ impl LiveScan
     // verify the old names still present in the model against the filesystem.
     private mtd applyReference(model: *Model, volume, parent: u32, change: *const FileIndex.JournalChange)->String
     {
-        var known: Array!{u32}
+        var known:   Array!{u32}
         var unknown: Array!{u32}
         for id in model.entries[parent].children
         {
@@ -347,9 +373,9 @@ impl LiveScan
             if current.count
             {
                 let directory = Path.directoryName(current) orelse ""
-                let name = Path.fileName(current) orelse ""
-                let owner = Path.equals(directory, model.entries[parent].path) ? parent :
-                            .findJournalDirectory(model, volume, FileIndex.directoryReference(directory), directory)
+                let name      = Path.fileName(current) orelse ""
+                let owner     = Path.equals(directory, model.entries[parent].path) ? parent :
+                                .findJournalDirectory(model, volume, FileIndex.directoryReference(directory), directory)
                 if owner != NoEntry and name.count
                 {
                     let local = Path.combine(model.entries[owner].path, name)
@@ -387,6 +413,7 @@ impl LiveScan
                 }
             }
         }
+
         return current
     }
 
@@ -410,10 +437,13 @@ impl LiveScan
                 forms = group.value
             }
         }
+
         if forms.isEmpty()
         {
-            for ref entry, id in model.entries where not entry.removed and not entry.directory and
-                                                    entry.journal == volume and entry.reference == reference
+            for ref entry, id in model.entries where not entry.removed and
+                                                     not entry.directory and
+                                                     entry.journal == volume and
+                                                     entry.reference == reference
             {
                 forms.add(cast(u32, id))
             }
@@ -421,14 +451,16 @@ impl LiveScan
 
         for id in forms
         {
-            let entry = ref model.entries[id]
+            let entry       = ref model.entries[id]
             let currentPath = entry.path
             if source.isEmpty() or not File.exists(source)
             {
                 source = currentPath
             }
+
             .reconcileOnce(model, volume, entry.parent, currentPath, reference)
         }
+
         if source.isEmpty() or not File.exists(source)
         {
             return
@@ -438,20 +470,23 @@ impl LiveScan
         {
             return
         }
+
         if not version.hardLinkKey().count
         {
             return
         }
+
         var aliases: Array!{String}
         if not FileIndex.hardLinkPaths(source, ref aliases)
         {
             .volumes[volume].incomplete = true
             return
         }
+
         for ref path in aliases
         {
-            let owner = Path.directoryName(path.toString()) orelse ""
-            let name = Path.fileName(path.toString()) orelse ""
+            let owner  = Path.directoryName(path.toString()) orelse ""
+            let name   = Path.fileName(path.toString()) orelse ""
             let parent = .findJournalDirectory(model, volume, FileIndex.directoryReference(owner), owner)
             if parent != NoEntry
             {
@@ -464,9 +499,9 @@ impl LiveScan
     private mtd reconcile(model: *Model, parent: u32, path: string, reference: u64)
     {
         let volume = ref .volumes[model.entries[parent].journal]
-        let id = findChild(model, parent, path)
+        let id     = findChild(model, parent, path)
         var error: Swag.Error
-        let info = catch File.info(path) into error orelse File.FileInfo{}
+        let info   = catch File.info(path) into error orelse File.FileInfo{}
         if not error.isEmpty()
         {
             if error.value() is Errors.FileNotFoundError
@@ -480,12 +515,13 @@ impl LiveScan
             {
                 volume.incomplete = true
             }
+
             return
         }
 
         var metadata = FileIndex.Entry{identity: reference}
         var measured = info
-        let link = info.attributes.has(.ReparsePoint)
+        let link     = info.attributes.has(.ReparsePoint)
         if info.isDirectory() and not link
         {
             metadata.identity = FileIndex.directoryReference(path)
@@ -494,6 +530,7 @@ impl LiveScan
                 volume.incomplete = true
                 return
             }
+
             if let tracked = volume.directories.tryFind(metadata.identity)
             {
                 let existing = tracked.value
@@ -501,6 +538,7 @@ impl LiveScan
                 {
                     return
                 }
+
                 if model.entries[existing].parent != 0
                 {
                     if model.containsEntry(existing, parent)
@@ -508,10 +546,12 @@ impl LiveScan
                         volume.incomplete = true
                         return
                     }
+
                     if id != NoEntry and id != existing
                     {
                         .removeTree(model, id)
                     }
+
                     .moveDirectory(model, existing, parent, path)
                     return
                 }
@@ -527,19 +567,23 @@ impl LiveScan
                     {
                         .removeTree(model, id)
                     }
+
                     return
                 }
+
                 volume.incomplete = true
                 return
             }
-            measured.size = version.size()
+
+            measured.size     = version.size()
             metadata.identity = FileIndex.fileReference(version)
             if not metadata.identity
             {
                 metadata.identity = reference
             }
+
             metadata.allocationKnown = version.allocatedSize(ref metadata.allocated)
-            metadata.linkKey = version.hardLinkKey()
+            metadata.linkKey         = version.hardLinkKey()
         }
 
         if id != NoEntry and not model.entries[id].directory and not info.isDirectory()
@@ -547,10 +591,12 @@ impl LiveScan
             .setFile(model, id, path, measured.size, link, ref metadata)
             return
         }
+
         if id != NoEntry
         {
             .removeTree(model, id)
         }
+
         let added = cast(u32, model.entries.count)
         model.publishEntry(parent, ref measured, ref metadata)
         .track(model, added)
@@ -558,6 +604,7 @@ impl LiveScan
         {
             model.pending.add({entry: added, path: String.from(path), live: true})
         }
+
         .dirty = true
     }
 
@@ -574,15 +621,17 @@ impl LiveScan
                     model.adjustAncestors(item, add: false)
                     if linked == id
                     {
-                        item.path = path
-                        item.name = Path.fileName(path) orelse path
+                        item.path      = path
+                        item.name      = Path.fileName(path) orelse path
                         item.extension = String.toLower(Path.extension(item.name))
                     }
-                    item.bytes = bytes
+
+                    item.bytes     = bytes
                     item.allocated = item.sharedAllocation ? 0 : metadata.allocated
                     model.adjustAncestors(item, add: true)
                     .changed.add(linked)
                 }
+
                 .dirty = true
                 return
             }
@@ -593,10 +642,11 @@ impl LiveScan
         {
             .changed.add(promoted)
         }
-        entry.path = path
-        entry.name = Path.fileName(path) orelse path
+
+        entry.path      = path
+        entry.name      = Path.fileName(path) orelse path
         entry.extension = String.toLower(Path.extension(entry.name))
-        entry.link = link
+        entry.link      = link
         entry.reference = metadata.identity
         model.attachFile(id, bytes, metadata)
         .track(model, id)
@@ -614,6 +664,7 @@ impl LiveScan
             subtree.add(model.entries[subtree[cursor]].children.toSlice())
             cursor += 1
         }
+
         let parent = model.entries[root].parent
         model.removeChild(ref model.entries[parent].children, root)
         for id in reversed(subtree.toSlice())
@@ -628,6 +679,7 @@ impl LiveScan
                         .volumes[entry.journal].directories.remove(entry.reference)
                     }
                 }
+
                 if entry.failure.count
                 {
                     model.failures -= 1
@@ -640,10 +692,13 @@ impl LiveScan
                 {
                     .changed.add(promoted)
                 }
+
                 .changed.add(id)
             }
+
             deref entry = {parent: parent, removed: true}
         }
+
         .dirty = true
     }
 
@@ -654,8 +709,8 @@ impl LiveScan
         model.removeChild(ref model.entries[entry.parent].children, id)
         model.entries[parent].children.add(id)
         entry.parent = parent
-        entry.path = path
-        entry.name = Path.fileName(path) orelse path
+        entry.path   = path
+        entry.name   = Path.fileName(path) orelse path
         model.adjustAncestors(entry, add: true)
         var folders: Array!{u32}
         folders.add(id)
@@ -672,6 +727,7 @@ impl LiveScan
                 }
             }
         }
+
         .dirty = true
     }
 }
@@ -685,10 +741,12 @@ private func findChild(model: *const Model, parent: u32, path: string)->u32
         {
             return id
         }
+
         if Path.equals(model.entries[id].path, path)
         {
             match = id
         }
     }
+
     return match
 }

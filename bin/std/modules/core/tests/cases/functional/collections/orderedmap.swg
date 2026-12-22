@@ -10,7 +10,7 @@ func assertOrderedMapBorrowTypes(map: *OrderedMap!{s32, String})
         #assert(#typeof(value) == *String)
     }
 
-    for ref key, value in (deref map).reversed()
+    for ref key, value in map.reversed()
     {
         #assert(#typeof(key) == *const s32)
         #assert(#typeof(value) == *String)
@@ -19,11 +19,11 @@ func assertOrderedMapBorrowTypes(map: *OrderedMap!{s32, String})
 
 func assertConstOrderedMapBorrowTypes(map: *const OrderedMap!{s32, String})
 {
-    for ref key, value in (deref map).reversed()
+    for ref key, value in map.reversed()
     {
         #assert(#typeof(key) == *const s32)
         #assert(#typeof(value) == *const String)
-        Swag.require((deref map).find(deref key).value == deref value)
+        Swag.require(map.find(deref key).value == deref value)
     }
 }
 

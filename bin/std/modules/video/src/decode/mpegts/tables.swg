@@ -154,7 +154,7 @@ struct Track
 impl Track
 {
     mtd const isPicture()->bool => .codec == .Avc or .codec == .Hevc or .codec == .MpegVideo or .codec == .UnsupportedVideo
-    mtd const isSupportedPicture()->bool => .codec == .Avc or .codec == .Hevc
+    mtd const isSupportedPicture()->bool => .codec == .Avc or .codec == .Hevc or .codec == .MpegVideo
 }
 
 struct Program

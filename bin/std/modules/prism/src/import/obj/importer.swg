@@ -16,12 +16,15 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
 
     var document = try Document.read(bytes, baseDirectory, options)
     var scene: Scene
+    scene.skippedPrimitives = document.curveCount
     if document.faces.isEmpty()
     {
         try addPointCloud(ref scene, ref document)
         return scene
     }
 
+    // Points only show in a file without faces.
+    scene.skippedPrimitives += document.pointCount
     document.publishMaterials(ref scene)
 
     // Loading the maps stops early when cancelled, leaving the materials incomplete.
@@ -42,7 +45,7 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
 private func addPointCloud(scene: *Scene, document: *const Document) fail
 {
     var cloud: Primitive
-    if document.points.isEmpty() or document.hasCurves
+    if document.points.isEmpty() or document.curveCount
     {
         cloud.positions = document.positions
         cloud.colors    = document.colors

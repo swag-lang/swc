@@ -38,24 +38,34 @@ using Core
         queue.work.wait()
     }
 
-    let inside  = ref entered
-    let outside = ref resume
-    queue.work.submit(func|inside, outside|()
+    // An executor has no thread under the JIT and runs its work inside the submission, so no
+    // worker can be occupied there: the header is then superseded before the first batch.
+    let occupied = scheduler.executor.isStarted()
+    if occupied
     {
-        inside.signal()
-        let released = expect outside.waitFor(Time.Duration.fromMilliseconds(5000))
-        Swag.require(released)
-    },
-                      executor: ref scheduler.executor)
-    let busy = expect entered.waitFor(Time.Duration.fromMilliseconds(5000))
-    Swag.require(busy)
+        let inside  = ref entered
+        let outside = ref resume
+        queue.work.submit(func|inside, outside|()
+        {
+            inside.signal()
+            let released = expect outside.waitFor(Time.Duration.fromMilliseconds(5000))
+            Swag.require(released)
+        },
+                          executor: ref scheduler.executor)
+        let busy = expect entered.waitFor(Time.Duration.fromMilliseconds(5000))
+        Swag.require(busy)
+    }
 
     streaming.meshes[0].preparingHead = stale
     streaming.meshes[1].preparingHead = live
     queue.waiting.add(MeshPackHeader{mesh: 0, request: stale})
     queue.waiting.add(MeshPackHeader{mesh: 1, request: live})
-    queue.dispatch(streaming, ref scheduler)
-    Swag.require(queue.waiting.count == 2)
+    if occupied
+    {
+        queue.dispatch(streaming, ref scheduler)
+        Swag.require(queue.waiting.count == 2)
+    }
+
     streaming.meshes[0].preparingHead = {}
     resume.signal()
     queue.work.wait()
@@ -77,16 +87,16 @@ using Core
     let bytes = writer.finish()
     var files: Streaming.MemorySource
     files.add("last", bytes.toSlice())
-    let index = expect Streaming.Pack.Index.parse(bytes.toSlice())
+    let index     = expect Streaming.Pack.Index.parse(bytes.toSlice())
     let streaming = MeshStreaming.create(null, false)
     defer Memory.delete(streaming)
     streaming.meshes.resize(65)
     let mesh = ref streaming.meshes[64]
     mesh.stage = .Header
     var header = MeshPackHeader{mesh: 64}
-    let pack = Memory.new!{Streaming.Pack.Source}()
+    let pack   = Memory.new!{Streaming.Pack.Source}()
     pack.open(index, "last", ref files, localCook: false, directLocalRead: false)
-    header.pack = pack
+    header.pack     = pack
     mesh.proxyBound = 0
     for 3
     {
@@ -94,7 +104,9 @@ using Core
     }
 
     streaming.installHeader(ref header)
-    Swag.require(mesh.target == 0 and not mesh.levels[0].request.isValid() and not mesh.levels[1].request.isValid())
+    Swag.require(mesh.target == 0 and
+                 not mesh.levels[0].request.isValid() and
+                 not mesh.levels[1].request.isValid())
     let request = mesh.levels[2].request
     Swag.require(request.isValid())
     streaming.loader.waitFor(request)

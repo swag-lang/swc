@@ -49,18 +49,6 @@ func webmTrackPrefix(kind: u8, codec: string, enabled: bool)->Array!{u8}
     Swag.require(format.matches("clip.mkv"))
 }
 
-func waitForMatroskaAudio(reader: *Reader, count: u32)
-{
-    var attempts: u32
-    while reader.audioTrackCount() != count and attempts < 1000
-    {
-        Threading.Thread.sleep(1_ms)
-        attempts += 1
-    }
-
-    Swag.require(reader.audioTrackCount() == count)
-}
-
 func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 {
     var attempts: u32

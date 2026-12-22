@@ -207,8 +207,8 @@ internal struct MenuCommand
 // A source registered on a [[Gui.Lens.View]].
 internal struct Source
 {
-    prefix:  Prefix
-    provide: Provider
+    prefix:   Prefix
+    provide:  Provider
     showLink: maybe func||()->bool
 }
 
@@ -388,7 +388,7 @@ impl IWnd for View
             let row = .rowAt(pos)
             if row != Swag.U64.Max and .rows[row].entry < .rows[row].section.entries.count
             {
-                .chosen = row
+                .chosen      = row
                 evt.accepted = .showChosenMenu(evt.surfacePos)
             }
 
@@ -1168,7 +1168,9 @@ impl View
         for row, index in .rows where row.entry < row.section.entries.count and .isSelectable(index)
         {
             let entry = ref row.section.entries[row.entry]
-            if entry.commandId() == id and entry.arguments.count and entry.arguments[0] == firstArgument
+            if entry.commandId() == id and
+               entry.arguments.count and
+               entry.arguments[0] == firstArgument
             {
                 .chosen        = index
                 .chosenPicture = 0
@@ -1177,6 +1179,7 @@ impl View
                 return true
             }
         }
+
         return false
     }
 
@@ -1342,9 +1345,10 @@ private impl View
             {
                 return false
             }
+
             .revealChosen()
-            let list = .listRect()
-            let row = .rows[.chosen]
+            let list   = .listRect()
+            let row    = .rows[.chosen]
             let bottom = Math.clamp(list.y + row.top + row.height - .scroll, list.y, list.bottom())
             return .showChosenMenu(.localToSurface(Math.Point{list.x + .themeMetrics().lens_TextInset, bottom}))
         }
@@ -1418,6 +1422,7 @@ private impl View
         {
             .input.setFocus()
         }
+
         return true
     }
 
@@ -1776,14 +1781,14 @@ private impl View
     // Returns the visible floating card in local coordinates, excluding its backdrop.
     public mtd body()->Math.Rectangle
     {
-        let parent   = .parent
-        let metrics  = .themeMetrics()
-        let bounds   = .clientRect()
-        let inset    = metrics.floating_Inset
-        let width    = Math.min(metrics.lens_Width, bounds.width - 2 * inset)
-        let top      = parent ? restingTop(parent, bounds.height) : inset
-        let fixed    = metrics.lens_InputHeight + metrics.lens_FooterHeight + 2 * metrics.separator_HairlineSize + .noticeHeight(width)
-        let room     = Math.max(Math.min(bounds.height * metrics.lens_MaxHeightRatio, bounds.height - inset - top), fixed)
+        let parent  = .parent
+        let metrics = .themeMetrics()
+        let bounds  = .clientRect()
+        let inset   = metrics.floating_Inset
+        let width   = Math.min(metrics.lens_Width, bounds.width - 2 * inset)
+        let top     = parent ? restingTop(parent, bounds.height) : inset
+        let fixed   = metrics.lens_InputHeight + metrics.lens_FooterHeight + 2 * metrics.separator_HairlineSize + .noticeHeight(width)
+        let room    = Math.max(Math.min(bounds.height * metrics.lens_MaxHeightRatio, bounds.height - inset - top), fixed)
         if .results.prefix == .File
         {
             return {Math.round(bounds.horzCenter() - width * 0.5), top, width, room}
@@ -1798,14 +1803,14 @@ private impl View
     // The results, between the input band and the footer.
     mtd listRect()->Math.Rectangle
     {
-        let metrics   = .themeMetrics()
-        let body      = .body()
-        let top       = body.y + metrics.lens_InputHeight + metrics.separator_HairlineSize + .noticeHeight(body.width)
-        let bottom    = body.bottom() - metrics.lens_FooterHeight - metrics.separator_HairlineSize
-        let available = Math.max(bottom - top, 0)
+        let metrics       = .themeMetrics()
+        let body          = .body()
+        let top           = body.y + metrics.lens_InputHeight + metrics.separator_HairlineSize + .noticeHeight(body.width)
+        let bottom        = body.bottom() - metrics.lens_FooterHeight - metrics.separator_HairlineSize
+        let available     = Math.max(bottom - top, 0)
         let roomForPaging = available >= metrics.lens_RowHeight + metrics.quiet_Height
-        let paging = .results.prefix == .File ? (roomForPaging ? metrics.quiet_Height : 0) :
-                     (.contentHeight() > available or .hasSourcePaging()) ? metrics.quiet_Height : 0
+        let paging        = .results.prefix == .File ? (roomForPaging ? metrics.quiet_Height : 0) :
+                            (.contentHeight() > available or .hasSourcePaging()) ? metrics.quiet_Height : 0
         return {body.x, top, body.width, Math.max(available - paging, 0)}
     }
 
@@ -2035,6 +2040,7 @@ private impl View
             .chosen = .rows.count
             .moveChoice(-1)
         }
+
         return true
     }
 
@@ -2044,6 +2050,7 @@ private impl View
         {
             return false
         }
+
         return .changeSourcePage(forward: direction > 0)
     }
 
@@ -2455,9 +2462,9 @@ private impl View
         }
 
         // Selection changes only the ground; shortcuts keep the same trailing edge.
-        let small    = theme.createDefaultFont(metrics.defaultFontSize - 1)
+        let small     = theme.createDefaultFont(metrics.defaultFontSize - 1)
         let titleLeft = leadLeft + metrics.lens_LeadWidth
-        var trailing = ground.right() - metrics.lens_TextInset + metrics.lens_RowInset
+        var trailing  = ground.right() - metrics.lens_TextInset + metrics.lens_RowInset
 
         // A choice in force carries its check in Arc, at the end of the row.
         if entry.checked
@@ -2470,8 +2477,8 @@ private impl View
 
         if not entry.detail.isEmpty()
         {
-            let font = entry.monoDetail ? theme.createDefaultFontFs(metrics.defaultFontSize - 2) : small
-            let column = Math.round(titleLeft + (trailing - titleLeft) * 0.5)
+            let font       = entry.monoDetail ? theme.createDefaultFontFs(metrics.defaultFontSize - 2) : small
+            let column     = Math.round(titleLeft + (trailing - titleLeft) * 0.5)
             let detailLeft = trailing - Painter.measureString(entry.detail, font).width
             if not entry.pathDetail and detailLeft >= column
             {
@@ -2491,6 +2498,7 @@ private impl View
                 {
                     discard paintTextLine(painter, column, centerY, entry.detail, font, colors.faintText, width)
                 }
+
                 painter.popClippingRect()
                 trailing = column - metrics.hintLine_GroupGap
             }
@@ -2519,14 +2527,14 @@ private impl View
             var spans         = entry.spans.toSlice()
             var matchedBytes  = original.count
             var spanTextBytes = original.count
-            var fitted: String
+            var fitted:  String
             var matches: Match
             if entry.pathDetail and Painter.measureString(original, font).width > titleRoom
             {
-                fitted = Painter.elideStringMiddle(original, font, titleRoom)
-                title = fitted
-                matches = match(.results.folded, title)
-                spans = matches.spans.toSlice()
+                fitted        = Painter.elideStringMiddle(original, font, titleRoom)
+                title         = fitted
+                matches       = match(.results.folded, title)
+                spans         = matches.spans.toSlice()
                 matchedBytes  = title.count
                 spanTextBytes = title.count
             }

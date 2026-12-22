@@ -53,10 +53,7 @@ func sampleLod(texture: *const Texture, sampler: *const Sampler, u, v: f32, lod:
 }
 
 // Loads a texture and its reference texels, then interleaves them for the block checks.
-func loadBlockFixture(name, extension: string,
-                      headerBytes, blockBytes, texelBytes, count: u64,
-                      referenceName = "",
-                      loc: Swag.SourceCodeLocation = #callerlocation)->Array!{u8}
+func loadBlockFixture(name, extension: string, headerBytes, blockBytes, texelBytes, count: u64, referenceName = "", loc: Swag.SourceCodeLocation = #callerlocation)->Array!{u8}
 {
     let texturePath = Prism.testFixturePath(Format.toString("%.%", name, extension), loc)
     let answerName  = referenceName.count ? referenceName : name

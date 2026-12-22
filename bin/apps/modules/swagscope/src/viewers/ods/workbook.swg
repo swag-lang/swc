@@ -545,7 +545,7 @@ private impl Reader
                         skip = depth
                         if token.isElement("annotation") and
                            .cellPresent and
-                               not token.empty
+                           not token.empty
                         {
                             // The note stays outside the cell's displayed value, beside its address.
                             .noteDepth    = depth

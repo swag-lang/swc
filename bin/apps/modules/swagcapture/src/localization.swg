@@ -184,6 +184,8 @@ struct AppStrings
     msg_FailedSaveMetadata:       string = "Cannot save capture metadata"
     msg_FailedExportCaptures:     string = "Cannot export the selected captures"
     msg_ExportingCaptures:        string = "Exporting selected captures…"
+    msg_RecordingEdited:          string = "The file was not replaced: the recording was edited meanwhile"
+    msg_CopyingRecording:         string = "Preparing the recording to copy…"
     msg_ExportedCaptures:         string = "Selected captures exported"
     msg_FailedMoveCaptures:       string = "Some captures could not be moved. They are still where they were."
     msg_FailedDeleteCaptures:     string = "Some captures could not be deleted. They are still in the recycle bin."
@@ -317,6 +319,7 @@ struct AppStrings
     ui_KeptDuration:              string = "Keep %"
     ui_ExportingCut:              string = "Exporting the cut…"
     ui_ExportingVideo:            string = "Converting video: % / % frames"
+    ui_ExportingAnimation:        string = "Exporting animation: % / % frames"
     ui_CopyingVideo:              string = "Copying video: % / % bytes"
     ui_PreservingVideo:           string = "Keeping video passages: % / % frames"
     act_KeepAll:                  string = "Keep the Whole Recording"     // Undoes the trimming of an animation.

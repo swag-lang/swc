@@ -47,6 +47,19 @@ struct PuMotion
     predFlags: u8     // Bit 0 for list 0, bit 1 for list 1.
 }
 
+impl PuMotion
+{
+    // Reports whether two records are identical, including what their unused list holds.
+    #[Swag.Inline]
+    mtd const isSame(other: *const PuMotion)->bool
+    {
+        #assert(#sizeof(.mv) == #sizeof(u64) and #sizeof(.refIdx) == #sizeof(u16))
+        return cast([*] const u64, ref .mv)[0] == cast([*] const u64, ref other.mv)[0] and
+               cast([*] const u16, ref .refIdx)[0] == cast([*] const u16, ref other.refIdx)[0] and
+               .predFlags == other.predFlags
+    }
+}
+
 // The reference pictures one slice predicts from, resolved to entries of the decoded picture
 // buffer, clause 8.3.4.
 struct RefPicList
@@ -153,22 +166,19 @@ struct Decoder
     cbfLuma:    Array!{u8}
     motion:     Array!{PuMotion}
     edgeFlags:  Array!{u8}     // Bit 0 a transform edge, bit 1 a prediction edge.
-    // Sample adaptive offset parameters, and the deblocked picture the filter reads.
-    sao:              Array!{SaoParameters}
-    saoUsed:          bool
-    saoSource:        Array!{u16}
-    saoSourceChromaB: Array!{u16}
-    saoSourceChromaR: Array!{u16}
+    // Sample adaptive offset parameters, and what the filter keeps while it works in place.
+    sao:      Array!{SaoParameters}
+    saoUsed:  bool
+    saoLines: Array!{u16}        // Deblocked lines of each component.
+    saoRuns:  Array!{SaoRun}     // Blocks of the row being filtered, for each half of the picture.
 
     // Coefficient and prediction scratch, reused by every transform block.
-    coefficients:         [32 * 32] s16
-    coefficientRows:      [32] u32     // Significant coefficient rows, one bitset per column.
-    coefficientColumns:   u32          // Columns that contain at least one significant coefficient.
-    residual:             [32 * 32] s32
-    predSamples:          [64 * 67] u16        // Also holds the chroma intermediate and its filter taps.
-    predBuffer:           [2, 64 * 64] s16     // Intermediate inter prediction, one per list.
-    transformMatrix:      [32 * 32] s16
-    transformMatrixReady: bool
+    coefficients:       [32 * 32] s16
+    coefficientRows:    [32] u32     // Significant coefficient rows, one bitset per column.
+    coefficientColumns: u32          // Columns that contain at least one significant coefficient.
+    residual:           [32 * 32] s32
+    predSamples:        [64 * 67] u16        // Also holds the chroma intermediate and its filter taps.
+    predBuffer:         [2, 64 * 64] s16     // Intermediate inter prediction, one per list.
 
     // Slice-scoped decoding state.
     splitChromaModes: [3] u8     // Modes of the remaining intra PUs at the CU root.
@@ -182,7 +192,7 @@ struct Decoder
     ctbAddrRs:        u32
     sliceIndex:       u32
 
-    // The large inverse DCT fills and reads only the columns in coefficientColumns.
+    // First-pass lines of the large inverse DCT, for the pairs that hold an active column.
     transformIntermediate: [32 * 32] s16
 }
 
@@ -348,19 +358,6 @@ impl Decoder
     // Rebuilds the scan and availability tables of a newly activated picture parameter set.
     mtd activate(sps: *const Sps, pps: *const Pps) fail
     {
-        if not .transformMatrixReady
-        {
-            for basis in 32_u32
-            {
-                for sample in 32_u32
-                {
-                    .transformMatrix[basis * 32 + sample] = TransMatrix32[basis, sample]
-                }
-            }
-
-            .transformMatrixReady = true
-        }
-
         if .activeSps == sps and .activePps == pps
         {
             return
@@ -467,29 +464,27 @@ impl Decoder
     // Builds the z-scan order array of clause 6.5.2.
     private mtd buildZScan(sps: *const Sps)
     {
+        // The order inside a coding tree block interleaves the bits of both coordinates, so each
+        // one contributes on its own.
         let depth = sps.ctbLog2Size - MinBlockLog2
+        let side  = 1_u32 << depth
+        var spread: [1 << (MaxCtbLog2SizeY - MinBlockLog2)] u32
+        for position in side
+        {
+            for bit in depth
+            {
+                spread[position] |= ((position >> bit) & 1) << (2 * bit)
+            }
+        }
+
         for y in .gridHeight
         {
+            let line   = .zScan.storage() + cast(u64, y) * cast(u64, .gridWidth)
+            let ctbRow = (y >> depth) * sps.widthInCtbs
+            let rowZ   = 2 * spread[y & (side - 1)]
             for x in .gridWidth
             {
-                let ctbX    = (x << MinBlockLog2) >> sps.ctbLog2Size
-                let ctbY    = (y << MinBlockLog2) >> sps.ctbLog2Size
-                var address = .ctbRsToTs[ctbY * sps.widthInCtbs + ctbX] << (depth * 2)
-                for bit in depth
-                {
-                    let mask = 1_u32 << bit
-                    if mask & x
-                    {
-                        address += mask * mask
-                    }
-
-                    if mask & y
-                    {
-                        address += 2 * mask * mask
-                    }
-                }
-
-                .zScan[cast(u64, y) * cast(u64, .gridWidth) + cast(u64, x)] = address
+                line[x] = (.ctbRsToTs[ctbRow + (x >> depth)] << (depth * 2)) + rowZ + spread[x & (side - 1)]
             }
         }
     }

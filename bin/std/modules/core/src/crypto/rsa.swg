@@ -23,12 +23,12 @@ private struct RsaMontgomery
 
 private func rsaMontgomeryClear(context: *RsaMontgomery)
 {
-    Crypto.secureClear((deref context).modulus)
-    Crypto.secureClear((deref context).one)
-    Crypto.secureClear((deref context).r2)
-    (deref context).limbCount = 0
-    (deref context).byteCount = 0
-    (deref context).n0Inverse = 0
+    Crypto.secureClear(context.modulus)
+    Crypto.secureClear(context.one)
+    Crypto.secureClear(context.r2)
+    context.limbCount = 0
+    context.byteCount = 0
+    context.n0Inverse = 0
 }
 
 private func rsaReadWords(bytes: [..] const u8)->[64] u64
@@ -58,14 +58,14 @@ private func rsaDoubleModulo(value: *[64] u64, context: *RsaMontgomery)
     var difference: [64] u64
     var carry  = 0_u64
     var borrow = 0_u64
-    for index in (deref context).limbCount
+    for index in context.limbCount
     {
         let word    = (deref value)[index]
         let doubled = (word << 1) | carry
         (deref value)[index] = doubled
         carry = word >> 63
 
-        let modulus    = (deref context).modulus[index]
+        let modulus    = context.modulus[index]
         let subtracted = doubled - modulus
         difference[index] = subtracted - borrow
         borrow = cast(u64, doubled < modulus) | cast(u64, subtracted < borrow)
@@ -73,7 +73,7 @@ private func rsaDoubleModulo(value: *[64] u64, context: *RsaMontgomery)
 
     if carry != 0 or borrow == 0
     {
-        Swag.memcpy(ref (deref value)[0], ref difference[0], cast(u64, (deref context).limbCount) * 8)
+        Swag.memcpy(ref (deref value)[0], ref difference[0], cast(u64, context.limbCount) * 8)
     }
 }
 
@@ -148,7 +148,7 @@ private func rsaMontgomeryCreate(modulus: [..] const u8)->RsaMontgomery fail
 
 private func rsaDecodeNumber(bytes: [..] const u8, context: *RsaMontgomery)->[64] u64 fail
 {
-    if bytes.count != (deref context).byteCount
+    if bytes.count != context.byteCount
     {
         fail Errors.BadParameterError{"RSA integer must match the modulus width"}
     }
@@ -156,18 +156,18 @@ private func rsaDecodeNumber(bytes: [..] const u8, context: *RsaMontgomery)->[64
     let result          = rsaReadWords(bytes)
     var lessThanModulus = false
     var equalToModulus  = true
-    var index           = (deref context).limbCount
+    var index           = context.limbCount
     while index
     {
         index -= 1
-        if result[index] < (deref context).modulus[index]
+        if result[index] < context.modulus[index]
         {
             lessThanModulus = true
             equalToModulus  = false
             break
         }
 
-        if result[index] > (deref context).modulus[index]
+        if result[index] > context.modulus[index]
         {
             equalToModulus = false
             break
@@ -192,7 +192,7 @@ private func rsaMultiplyAdd(left, right, addend, carry: u64)->{word: u64, carry:
 
 private func rsaMontgomeryMultiply(left, right: [64] u64, context: *RsaMontgomery)->[64] u64
 {
-    let words = (deref context).limbCount
+    let words = context.limbCount
     var temporary: [65] u64
     for index in words
     {
@@ -207,11 +207,11 @@ private func rsaMontgomeryMultiply(left, right: [64] u64, context: *RsaMontgomer
 
         let productTop   = temporary[words] + carry
         let productCarry = cast(u64, productTop < carry)
-        let reduction    = temporary[0] * (deref context).n0Inverse
-        carry = rsaMultiplyAdd(reduction, (deref context).modulus[0], temporary[0], 0).carry
+        let reduction    = temporary[0] * context.n0Inverse
+        carry = rsaMultiplyAdd(reduction, context.modulus[0], temporary[0], 0).carry
         for word in 1 until words
         {
-            let product = rsaMultiplyAdd(reduction, (deref context).modulus[word], temporary[word], carry)
+            let product = rsaMultiplyAdd(reduction, context.modulus[word], temporary[word], carry)
             temporary[word - 1] = product.word
             carry = product.carry
         }
@@ -232,7 +232,7 @@ private func rsaReduceWords(value: [..] const u64, high: u64, context: *RsaMontg
     var borrow = 0_u64
     for index in value.count
     {
-        let modulus = (deref context).modulus[index]
+        let modulus = context.modulus[index]
         let word    = value[index] - modulus
         difference[index] = word - borrow
         borrow = cast(u64, value[index] < modulus) | cast(u64, word < borrow)
@@ -252,7 +252,7 @@ private func rsaReduceWords(value: [..] const u64, high: u64, context: *RsaMontg
 
 private func rsaMontgomerySquare(value: [64] u64, context: *RsaMontgomery)->[64] u64
 {
-    let words = cast(u64, (deref context).limbCount)
+    let words = cast(u64, context.limbCount)
     var temporary: [128] u64
 
     // Accumulate one triangle of cross products before doubling it.
@@ -294,12 +294,12 @@ private func rsaMontgomerySquare(value: [64] u64, context: *RsaMontgomery)->[64]
     var extra = 0_u64
     for row in words
     {
-        let reduction = temporary[row] * (deref context).n0Inverse
+        let reduction = temporary[row] * context.n0Inverse
         carry = 0
         for column in words
         {
             let position = row + column
-            let product  = rsaMultiplyAdd(reduction, (deref context).modulus[column], temporary[position], carry)
+            let product  = rsaMultiplyAdd(reduction, context.modulus[column], temporary[position], carry)
             temporary[position] = product.word
             carry = product.carry
         }
@@ -324,7 +324,7 @@ private func rsaExponentBit(exponent: [..] const u8, bit: u64)->u32
 private func rsaPrivatePower(base: [64] u64, exponent: [..] const u8, context: *RsaMontgomery)->[64] u64
 {
     var powers: [16][64] u64
-    powers[0] = (deref context).one
+    powers[0] = context.one
     powers[1] = base
     for digit in 2 until powers.count
     {
@@ -333,8 +333,8 @@ private func rsaPrivatePower(base: [64] u64, exponent: [..] const u8, context: *
 
     defer Crypto.secureClear(Swag.makeSlice(ref powers, 1))
 
-    var result = (deref context).one
-    for step in (deref context).byteCount * 2
+    var result = context.one
+    for step in context.byteCount * 2
     {
         for 4
         {
@@ -350,7 +350,7 @@ private func rsaPrivatePower(base: [64] u64, exponent: [..] const u8, context: *
         for index in powers.count
         {
             let mask = 0_u64 - cast(u64, index == digit)
-            for limb in (deref context).limbCount
+            for limb in context.limbCount
             {
                 selected[limb] |= powers[index][limb] & mask
             }
@@ -376,7 +376,7 @@ private func rsaPublicPower(base: [64] u64, exponent: [..] const u8, context: *R
 
     if not bits
     {
-        return (deref context).one
+        return context.one
     }
 
     var result = base
@@ -486,10 +486,10 @@ private func rsa52AccumulateProduct(low, high: [*] u64, factor, modulus: [*] con
 
 private func rsa52Product!{Square: bool}(output: *Rsa52Digits, left, right: *const Rsa52Digits, context: *const Rsa52Context, temporary: *Rsa52Temporary)
 {
-    let count     = (deref context).words
+    let count     = context.words
     let pairWords = (count + 1) & ~1_u64
-    let low       = (deref temporary).low.buffer
-    let high      = (deref temporary).high.buffer
+    let low       = temporary.low.buffer
+    let high      = temporary.high.buffer
     let clearSize = (count * 2 + 3) * #sizeof(u64)
     Swag.memset(low, 0, clearSize)
     Swag.memset(high, 0, clearSize)
@@ -525,19 +525,19 @@ private func rsa52Product!{Square: bool}(output: *Rsa52Digits, left, right: *con
         let least = low[index] + high[index]
         #static if Square
         {
-            let reduction = (least * (deref context).inverse) & Rsa52Mask
-            rsa52Accumulate(low + index, high + index + 1, (deref context).modulus.buffer, reduction, pairWords)
+            let reduction = (least * context.inverse) & Rsa52Mask
+            rsa52Accumulate(low + index, high + index + 1, context.modulus.buffer, reduction, pairWords)
         }
         else
         {
             // The product's high half starts one word above the current column.
             let digit     = (deref right)[index]
             let product   = ((deref left)[0] * digit) & Rsa52Mask
-            let reduction = ((least + product) * (deref context).inverse) & Rsa52Mask
+            let reduction = ((least + product) * context.inverse) & Rsa52Mask
             rsa52AccumulateProduct(low + index,
                                    high + index + 1,
                                    (deref left).buffer,
-                                   (deref context).modulus.buffer,
+                                   context.modulus.buffer,
                                    digit,
                                    reduction,
                                    pairWords)
@@ -554,7 +554,7 @@ private func rsa52Product!{Square: bool}(output: *Rsa52Digits, left, right: *con
         carry = value >> Rsa52Bits
         let word = value & Rsa52Mask
         (deref output)[index] = word
-        let difference = word - (deref context).modulus[index] - borrow
+        let difference = word - context.modulus[index] - borrow
         borrow     = difference >> 63
         low[index] = difference & Rsa52Mask
     }
@@ -573,13 +573,13 @@ private func rsa52Double(value: *Rsa52Digits, context: *const Rsa52Context)
     var difference: Rsa52Digits
     var carry  = 0_u64
     var borrow = 0_u64
-    for index in (deref context).words
+    for index in context.words
     {
         let doubled = ((deref value)[index] << 1) | carry
         carry = doubled >> Rsa52Bits
         let word = doubled & Rsa52Mask
         (deref value)[index] = word
-        let reduced = word - (deref context).modulus[index] - borrow
+        let reduced = word - context.modulus[index] - borrow
         borrow = reduced >> 63
         difference[index] = reduced & Rsa52Mask
     }
@@ -592,43 +592,43 @@ private func rsa52Double(value: *Rsa52Digits, context: *const Rsa52Context)
 
 private func rsa52Initialize(result: *Rsa52Context, source: *const RsaMontgomery, temporary: *Rsa52Temporary)
 {
-    let bits    = cast(u64, (deref source).byteCount) * 8
+    let bits    = cast(u64, source.byteCount) * 8
     let count   = (bits + Rsa52Bits - 1) / Rsa52Bits
     let padding = count * Rsa52Bits - bits
-    (deref result).words   = count
-    (deref result).inverse = (deref source).n0Inverse & Rsa52Mask
-    rsa52Pack(ref (deref source).modulus, (deref source).limbCount, ref (deref result).modulus, count)
+    result.words   = count
+    result.inverse = source.n0Inverse & Rsa52Mask
+    rsa52Pack(ref source.modulus, source.limbCount, ref result.modulus, count)
 
     // The modulus is full width. Subtract it from 2^bits and extend to R.
     var borrow = 0_u64
     for index in count
     {
-        let word = 0_u64 - (deref result).modulus[index] - borrow
+        let word = 0_u64 - result.modulus[index] - borrow
         borrow = word >> 63
-        (deref result).one[index] = word & Rsa52Mask
+        result.one[index] = word & Rsa52Mask
     }
 
-    (deref result).one[count - 1] &= Rsa52Mask >> padding
+    result.one[count - 1] &= Rsa52Mask >> padding
     for padding
     {
-        rsa52Double(ref (deref result).one, result)
+        rsa52Double(ref result.one, result)
     }
 
-    var seed = (deref result).one
+    var seed = result.one
     for Rsa52Bits
     {
         rsa52Double(ref seed, result)
     }
 
     // Raise 2^52 to the public word count in the Montgomery domain.
-    (deref result).r2 = seed
+    result.r2 = seed
     let highest = 63_u64 - Swag.leadingZeros(count)
     for step in highest
     {
-        rsa52Product!{true}(ref (deref result).r2, ref (deref result).r2, ref (deref result).r2, result, temporary)
+        rsa52Product!{true}(ref result.r2, ref result.r2, ref result.r2, result, temporary)
         if (count >> (highest - step - 1)) & 1
         {
-            rsa52Product!{false}(ref (deref result).r2, ref (deref result).r2, ref seed, result, temporary)
+            rsa52Product!{false}(ref result.r2, ref result.r2, ref seed, result, temporary)
         }
     }
 }
@@ -649,7 +649,7 @@ private func rsa52PrivatePower(input: *const ([64] u64), exponent: [..] const u8
     rsa52Initialize(ref context, source, ref scratch.temporary)
 
     scratch.powers[0] = context.one
-    rsa52Pack(input, (deref source).limbCount, ref scratch.powers[1], context.words)
+    rsa52Pack(input, source.limbCount, ref scratch.powers[1], context.words)
     rsa52Product!{false}(ref scratch.powers[1], ref scratch.powers[1], ref context.r2, ref context, ref scratch.temporary)
     for digit in 2 until scratch.powers.count
     {
@@ -657,7 +657,7 @@ private func rsa52PrivatePower(input: *const ([64] u64), exponent: [..] const u8
     }
 
     scratch.working = context.one
-    for step in (deref source).byteCount * 2
+    for step in source.byteCount * 2
     {
         for 4
         {
@@ -682,7 +682,7 @@ private func rsa52PrivatePower(input: *const ([64] u64), exponent: [..] const u8
     var one: Rsa52Digits
     one[0] = 1
     rsa52Product!{false}(ref scratch.working, ref scratch.working, ref one, ref context, ref scratch.temporary)
-    return rsa52Unpack(ref scratch.working, context.words, (deref source).limbCount)
+    return rsa52Unpack(ref scratch.working, context.words, source.limbCount)
 }
 
 private func rsaModularPower(base: [64] u64, exponent: [..] const u8, fixedTime: bool, context: *RsaMontgomery)->[64] u64
@@ -694,7 +694,7 @@ private func rsaModularPower(base: [64] u64, exponent: [..] const u8, fixedTime:
 
     var one: [64] u64
     one[0] = 1
-    var baseMontgomery = rsaMontgomeryMultiply(base, (deref context).r2, context)
+    var baseMontgomery = rsaMontgomeryMultiply(base, context.r2, context)
     defer Crypto.secureClear(baseMontgomery)
     var result = fixedTime ? rsaPrivatePower(baseMontgomery, exponent, context) : rsaPublicPower(baseMontgomery, exponent, context)
     defer Crypto.secureClear(result)
@@ -704,15 +704,15 @@ private func rsaModularPower(base: [64] u64, exponent: [..] const u8, fixedTime:
 private func rsaEncodeNumber(value: [64] u64, context: *RsaMontgomery)->[512] u8
 {
     var result: #returntype
-    let fullWords = (deref context).byteCount / 8
+    let fullWords = context.byteCount / 8
     for index in fullWords
     {
-        let offset = (deref context).byteCount - (cast(u32, index + 1) * 8)
+        let offset = context.byteCount - (cast(u32, index + 1) * 8)
         let word   = Swag.byteSwap(value[index])
         Swag.memcpy(ref result[offset], ref word, 8)
     }
 
-    if (deref context).byteCount % 8
+    if context.byteCount % 8
     {
         let word = cast(u32, value[fullWords])
         result[0] = Math.byteAt(word, 3)

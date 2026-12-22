@@ -6478,6 +6478,47 @@ SWC_TEST_BEGIN(PostRAPeephole_CopyIntoIntegerMultiply_TakesThreeOperands)
 }
 SWC_TEST_END()
 
+// A comparison repeated after a join goes when every path still carries its flags. The
+// three-operand multiply writes them, unlike a load, so the comparison must stay.
+SWC_TEST_BEGIN(PostRAPeephole_MultiplyBeforeJoin_KeepsRepeatedCompare)
+{
+    constexpr MicroReg rax = MicroReg::intReg(0);
+    constexpr MicroReg rcx = MicroReg::intReg(1);
+    constexpr MicroReg rdx = MicroReg::intReg(2);
+    constexpr MicroReg rbx = MicroReg::intReg(3);
+    constexpr MicroReg r8  = MicroReg::intReg(8);
+
+    for (const bool multiplies : {false, true})
+    {
+        MicroBuilder        builder(ctx);
+        const MicroLabelRef labelElse = builder.createLabel();
+        const MicroLabelRef labelJoin = builder.createLabel();
+        builder.emitCmpRegImm(rax, ApInt(uint64_t{0}, 32), MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, labelElse);
+        builder.emitLoadRegMem(rcx, r8, 0, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, labelJoin);
+        builder.placeLabel(labelElse);
+        if (multiplies)
+            builder.emitOpBinaryRegRegImm(rcx, rbx, ApInt(uint64_t{0x38}, 64), MicroOp::MultiplySigned, MicroOpBits::B64);
+        else
+            builder.emitLoadRegMem(rcx, r8, 8, MicroOpBits::B64);
+        builder.placeLabel(labelJoin);
+        builder.emitCmpRegImm(rax, ApInt(uint64_t{0}, 32), MicroOpBits::B32);
+        builder.emitSetCondReg(rdx, MicroCond::Equal);
+        builder.emitLoadMemReg(r8, 16, rcx, MicroOpBits::B64);
+        builder.emitLoadMemReg(r8, 24, rdx, MicroOpBits::B8);
+        builder.emitRet();
+
+        X64Encoder encoder(ctx);
+        SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegImm) != (multiplies ? 2u : 1u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // An immediate past a signed dword has no three-operand form.
 SWC_TEST_BEGIN(PostRAPeephole_WideMultiplyImmediate_Kept)
 {

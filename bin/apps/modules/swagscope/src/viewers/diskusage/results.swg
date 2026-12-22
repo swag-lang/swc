@@ -48,6 +48,7 @@ impl Panel
         {
             .filesList.setVirtualCount(cast(u32, .projected.rows.count))
         }
+
         .filesList.scrollWnd.setScrollPos(scroll.x, scroll.y)
         .filesList.header.clearSortIndicator()
         if .projected.mode == .Duplicates
@@ -59,12 +60,15 @@ impl Panel
             .filesList.header.updateFlags(.Clickable)
             .filesList.header.setSortIndicator(.query.sortColumn, .query.descending ? .Descending : .Ascending)
         }
+
         .filesList.unselectAll()
         if let row = .projected.rowIndex.tryFind(.query.selected)
         {
             .filesList.setFocusedIndex(row.value, ensureVisible: .request.query.reveal)
             .filesList.selectLine(row.value)
         }
+        .filesList.updateFlags(add: .projected.mode == .Tree ? .ReserveExpandMargin : .None,
+                               remove: .projected.mode == .Tree ? .None : .ReserveExpandMargin)
         .filesList.listView.invalidate()
 
         if .typesList.isVirtual
@@ -75,6 +79,7 @@ impl Panel
         {
             .typesList.setVirtualCount(cast(u32, .projected.types.count))
         }
+
         .typesList.header.clearSortIndicator()
         .typesList.header.setSortIndicator(cast(u32, .query.typeSort), .query.typeDescending ? .Descending : .Ascending)
         .updateTypeSelection()
@@ -83,12 +88,12 @@ impl Panel
 
     mtd refreshReadings()
     {
-        let labels  = texts()
-        let root    = ref .projected.root
-        let usage = .visibleUsage()
+        let labels    = texts()
+        let root      = ref .projected.root
+        let usage     = .visibleUsage()
         let allocated = .preview.hasTotals ? .query.allocated : .projected.allocated
-        let measure = allocated and usage.filesWithoutAllocation ? labels.ui_Unknown :
-                      displaySize(allocated ? usage.allocatedBytes : usage.logicalBytes).toString()
+        let measure   = allocated and usage.filesWithoutAllocation ? labels.ui_Unknown :
+                        displaySize(allocated ? usage.allocatedBytes : usage.logicalBytes).toString()
         let ready = .preview.hasTotals or (.projected.ready and not .awaitingFirstProjection)
         .summary.setText(ready ? Format.toString(labels.ui_Amount, measure) : "")
         let paths = root.id ? root.path.toString() :
@@ -107,6 +112,7 @@ impl Panel
             let icon = .state == .Paused ? ThemeIcons.Play : ThemeIcons.Pause
             .pause.setIcon(.theme().icon(icon, themeRowIconSize(.themeMetrics())))
         }
+
         .pause.show(.state == .Paused or .state == .Running)
         .stop.show(.state == .Paused or .state == .Running or .resultsPending)
         .refreshButton.show(.state == .Complete or .state == .Stopped)
@@ -117,16 +123,23 @@ impl Panel
     private mtd refreshStatus()
     {
         let labels = texts()
-        let usage = .visibleUsage()
+        let usage  = .visibleUsage()
         let files  = Viewer.groupThousands(.awaitingFirstProjection and not .preview.hasTotals ? 0_u64 : usage.files)
         var scan: String
         switch #complete .state
         {
-        case .Running:  scan = .preview.hasTotals ? Format.toString(labels.ui_Cached, files) :
-                              .restoring ? String.from(labels.ui_Restoring) : Format.toString(labels.ui_Scanning, files)
-        case .Paused:   scan = Format.toString(labels.ui_Paused, files)
-        case .Stopped:  scan = Format.toString(labels.ui_Stopped, files)
-        case .Complete: scan = Format.toString(.cached ? labels.ui_Cached : labels.ui_Complete, files)
+        case .Running:
+            scan = .preview.hasTotals ? Format.toString(labels.ui_Cached, files) :
+                   .restoring ? String.from(labels.ui_Restoring) : Format.toString(labels.ui_Scanning, files)
+
+        case .Paused:
+            scan = Format.toString(labels.ui_Paused, files)
+
+        case .Stopped:
+            scan = Format.toString(labels.ui_Stopped, files)
+
+        case .Complete:
+            scan = Format.toString(.cached ? labels.ui_Cached : labels.ui_Complete, files)
         }
 
         if .state == .Running and .upgradePending
@@ -161,6 +174,7 @@ impl Panel
         {
             empty = labels.ui_FindingLargest
         }
+
         .filesList.setEmptyText(empty)
 
         let showScanInDetails = status != scan
@@ -169,6 +183,7 @@ impl Panel
             status += " · "
             status += Format.toString(labels.ui_Partial, Viewer.groupThousands(.projected.failures))
         }
+
         if .state == .Complete and .live == .Stale
         {
             status += " · "
@@ -184,16 +199,19 @@ impl Panel
                 details += labels.ui_CachedHint
             }
         }
+
         if .query.mode == .Duplicates and .projected.duplicateSkipped
         {
             details += "\n"
             details += Format.toString(labels.ui_DuplicateSkipped, Viewer.groupThousands(.projected.duplicateSkipped))
         }
+
         if not .awaitingFirstProjection and .projected.omittedRows
         {
             details += "\n"
             details += Format.toString(labels.ui_OmittedRows, Viewer.groupThousands(.projected.omittedRows))
         }
+
         .appendCapacityDetails(ref details)
         if not .nextPath.isEmpty()
         {
@@ -216,7 +234,8 @@ impl Panel
 
         details.append('\n'_u8)
         details.append(Format.toString(texts().ui_Capacity, displaySize(capacity.free), displaySize(capacity.capacity)))
-        if .state == .Complete and not .cached and
+        if .state == .Complete and
+           not .cached and
            not .projected.failures and
            not root.unknownAllocation and
            not Path.directoryName(.paths[0]) and
@@ -320,7 +339,7 @@ impl Panel
     private mtd filterType(arguments: [..] const string) fail
     {
         var options: TypeFilterOptions
-        let parsed = try CommandLine.parse(ref options, arguments)
+        let parsed    = try CommandLine.parse(ref options, arguments)
         let extension = options.extension.toLower()
         if not parsed.isSet(ref options.extension) or not .projected.typeIndex.tryFind(extension)
         {
@@ -353,6 +372,7 @@ impl Panel
             return {.preview.logicalBytes, .preview.allocatedBytes, .preview.filesWithoutAllocation,
                     .preview.files, .preview.failedDirectories, true, .live}
         }
+
         let root = ref .projected.root
         return {root.bytes, root.allocated, root.unknownAllocation, root.files, .projected.failures,
                 .state != .Complete or .cached or .projected.failures != 0 or .live == .Stale, .live}
@@ -395,25 +415,25 @@ impl Panel
                                              argumentType: TypeFilterOptions},
                                       invoke: func|panel = me|(_, arguments, _) fail { try panel.filterType(arguments) }}
         let sortTypes = Commands.Binding{spec: {name: TypeSortAction,
-                                                 title: texts().ui_SortTypes,
-                                                 description: "Order the file type table and reverse the direction when the column is selected again.",
-                                                 argumentHelp: "Use --column with Extension, Size, or Files.",
-                                                 argumentRequired: true,
-                                                 argumentType: TypeSortOptions},
-                                          invoke: func|panel = me|(_, arguments, _) fail
-                                          {
-                                              var options: TypeSortOptions
-                                              let parsed = try CommandLine.parse(ref options, arguments)
-                                              if not parsed.isSet(ref options.column)
-                                              {
-                                                  fail BadParameterError{"Sorting file types needs a column"}
-                                              }
+                                                title: texts().ui_SortTypes,
+                                                description: "Order the file type table and reverse the direction when the column is selected again.",
+                                                argumentHelp: "Use --column with Extension, Size, or Files.",
+                                                argumentRequired: true,
+                                                argumentType: TypeSortOptions},
+                                         invoke: func|panel = me|(_, arguments, _) fail
+                                         {
+                                             var options: TypeSortOptions
+                                             let parsed = try CommandLine.parse(ref options, arguments)
+                                             if not parsed.isSet(ref options.column)
+                                             {
+                                                 fail BadParameterError{"Sorting file types needs a column"}
+                                             }
 
-                                              panel.query.typeDescending = panel.query.typeSort == options.column ?
-                                                                           not panel.query.typeDescending : options.column != .Extension
-                                              panel.query.typeSort = options.column
-                                              panel.requestProjection()
-                                          }}
+                                             panel.query.typeDescending = panel.query.typeSort == options.column ?
+                                         not panel.query.typeDescending : options.column != .Extension
+                                             panel.query.typeSort = options.column
+                                             panel.requestProjection()
+                                         }}
         try catalog.join(.usageTarget(), label, [summary, filter, byType, sortTypes])
     }
 }
@@ -444,12 +464,14 @@ func fillFileRow(list: *ListCtrl, line: maybe *ListLine, index: u32)
     {
         let directory = Path.directoryName(entry.path) orelse ""
         title = row.group ? Format.toString("% · % · %", row.group, entry.name, directory) :
-                            Format.toString("% · %", entry.name, directory)
+                Format.toString("% · %", entry.name, directory)
     }
     else if entry.directory
     {
-        title = Format.toString("% %", row.expanded ? "⌄" : "›", entry.name)
+        line.forceExpandMark = row.expandable
+        line.expanded        = row.expanded
     }
+
     line.level = row.depth
     line.setItem(0, title, glyph)
     let allocated = panel.projected.allocated

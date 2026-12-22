@@ -1,5 +1,5 @@
 //! Format: Matroska/EBML container decoder component.
-//! Supported: H.264, H.265, MPEG-4 Part 2, RealVideo 4, VP8 version 0 through 3 and VP9 picture tracks, the last two with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layer III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
+//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, ProRes, VP8 version 0 through 3 and VP9 picture tracks, the last two with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layers II and III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
 //! Not supported: Other picture codecs, laced video without declared timing, bitmap subtitles, invisible pictures of the other codecs, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
 //! Role: This file owns tracks, clusters, cues, timestamps, progressive indexing, and media dispatch.
 //
@@ -7,9 +7,9 @@
 
 using Core, Core.Errors, Pixel, Audio
 
-private const VideoTrackType    = 1_u64
-internal const AudioTrackType   = 2_u64
-private const SubtitleTrackType = 17_u64
+internal const VideoTrackType    = 1_u64
+internal const AudioTrackType    = 2_u64
+internal const SubtitleTrackType = 17_u64
 
 private const AvcCodecId          = "V_MPEG4/ISO/AVC"
 private const HevcCodecId         = "V_MPEGH/ISO/HEVC"
@@ -19,10 +19,14 @@ private const Eac3CodecId         = "A_EAC3"
 private const DtsCodecId          = "A_DTS"
 private const FlacCodecId         = "A_FLAC"
 private const Mp3CodecId          = "A_MPEG/L3"
+private const Mp2CodecId          = "A_MPEG/L2"
 private const VorbisCodecId       = "A_VORBIS"
 internal const OpusCodecId        = "A_OPUS"
 private const Mpeg4CodecId        = "V_MPEG4/ISO/ASP"
+private const Mpeg2CodecId        = "V_MPEG2"
+private const Mpeg1CodecId        = "V_MPEG1"
 private const RealVideoCodecId    = "V_REAL/RV40"
+private const ProResCodecId       = "V_PRORES"
 private const Vp8CodecId          = "V_VP8"
 private const Vp9CodecId          = "V_VP9"
 private const VfwCodecId          = "V_MS/VFW/FOURCC"
@@ -175,9 +179,16 @@ internal struct Track
     bitsPerSample:         u32
     isEnabled:             bool = true
     isDefault:             bool = true
+    isForced:              bool
+    uid:                   u64            // Identity the track keeps when it is copied into another file.
     hasEncodings:          bool           // The track states an encoding this reader does not undo.
     headerStrip:           Array!{u8}     // Bytes a writer took off the front of every frame.
     videoSamples:          Array!{SampleEntry}
+    fields:                H264.FieldPairing     // Recognizes the blocks that hold one field of an H.264 frame.
+    knowsFields:           bool
+    joinsFields:           bool            // Two blocks were joined into one picture.
+    waitingField:          SampleEntry     // A first field, held back until the block with the other one.
+    hasWaitingField:       bool
     matrixCoefficients:    u16  = Vp9.UnspecifiedMatrix     // H.273 code the track declares for its pictures.
     undisplayed:           Array!{SampleEntry}     // Packets that show no picture, in decode order.
     pendingUndisplayed:    u32     // Those not yet followed by a displayed picture.
@@ -200,6 +211,82 @@ private impl Track
     // The undisplayed packets that a displayed picture already follows.
     mtd const attachedUndisplayed()->[..] const SampleEntry
         => .undisplayed.toSlice()[until .undisplayed.count - cast(u64, .pendingUndisplayed)]
+
+    // Joins the two fields of an H.264 frame stored as two blocks. Returns whether `sample`, the
+    // next one in decoding order, belongs to a picture that is not complete without it.
+    mtd takeField(bytes: [..] const u8, sample: SampleEntry)->bool fail
+    {
+        if not .knowsFields
+        {
+            try .fields.configure(.codecPrivate.toSlice())
+            .knowsFields = true
+        }
+
+        if not .fields.codesFields()
+        {
+            return false
+        }
+
+        var source  = ByteSource.openMemory(bytes)
+        let content = .fields.readSample(ref source, sample, .headerStrip.toSlice())
+        if content == .SecondField
+        {
+            .waitingField.fieldOffset = sample.offset
+            .waitingField.fieldSize   = sample.size
+            .joinsFields = true
+            .flushField()
+            return true
+        }
+
+        .flushField()
+        if content == .FirstField
+        {
+            .waitingField    = sample
+            .hasWaitingField = true
+        }
+
+        return .hasWaitingField
+    }
+
+    // Indexes the picture held back by [[takeField]], whether or not it got its second field.
+    mtd flushField()
+    {
+        if .hasWaitingField
+        {
+            .videoSamples.add(.waitingField)
+            .hasWaitingField = false
+        }
+    }
+
+    // Returns how long a picture lasts when `observed` is what its timestamps show on average.
+    //
+    // `DefaultDuration` is that of one block. When fields have their own, it is half a picture, or
+    // an average over fields and frames that says nothing about either.
+    mtd const pictureDuration(observed: u64)->u64
+    {
+        if not .defaultDuration
+        {
+            return observed
+        }
+
+        if not .joinsFields or not observed
+        {
+            return .defaultDuration
+        }
+
+        // Timestamps rounded to milliseconds stay well within this distance of the exact duration.
+        let tolerance = observed / 50
+        for blocks in 1 to 2
+        {
+            let duration = .defaultDuration * cast(u64, blocks)
+            if duration + tolerance >= observed and duration <= observed + tolerance
+            {
+                return duration
+            }
+        }
+
+        return observed
+    }
 
     // Adds the silence between the end of the sound indexed so far and a block starting at
     // `timestamp`, when the two are further apart than rounding explains.
@@ -303,10 +390,25 @@ private impl Track
             return not .codecPrivate.isEmpty()
         }
 
-        return .hasUndisplayedPackets() or .isVfwMpeg4()
+        return .hasUndisplayedPackets() or .isMpeg2() or .isVfwMpeg4() or .proResName() != null
     }
 
     mtd const isHevcVideo()->bool => .codecId == HevcCodecId
+
+    // Whether the track names MPEG-2 video, or MPEG-1, which the same decoder reads.
+    mtd const isMpeg2()->bool => .codecId == Mpeg2CodecId or .codecId == Mpeg1CodecId
+
+    // The profile of a ProRes track, which its private data names as QuickTime does. Null for any
+    // other track, ProRes RAW included.
+    mtd const proResName()->maybe string
+    {
+        if .codecId != ProResCodecId or .codecPrivate.count < 4
+        {
+            return null
+        }
+
+        return ProRes.codecName(Math.make32(.codecPrivate[0], .codecPrivate[1], .codecPrivate[2], .codecPrivate[3]))
+    }
 
     mtd const isPlayableSubtitle()->bool => .isEnabled and
                                             not .hasEncodings and
@@ -333,7 +435,7 @@ private impl Track
     {
         if .codecId != VfwCodecId
         {
-            return .codecPrivate.toSlice()
+            return .needsInlineSetup() ? .setup.toSlice() : .codecPrivate.toSlice()
         }
 
         if .codecPrivate.count > Video.BitmapInfoHeaderSize
@@ -346,7 +448,9 @@ private impl Track
     }
 
     // Whether the setup headers have to be taken from the first sample.
-    mtd const needsInlineSetup()->bool => .codecId == VfwCodecId and .codecPrivate.count <= Video.BitmapInfoHeaderSize
+    mtd const needsInlineSetup()->bool => (.codecId == VfwCodecId and .codecPrivate.count <= Video.BitmapInfoHeaderSize) or
+                                          (.isMpeg2() and .codecPrivate.isEmpty()) or
+                                          .codecId == ProResCodecId
 
     // Which coded picture format this track names.
     mtd const pictureKind()->u32
@@ -369,6 +473,16 @@ private impl Track
         if .codecId == HevcCodecId
         {
             return PictureHevc
+        }
+
+        if .isMpeg2()
+        {
+            return PictureMpeg2
+        }
+
+        if .codecId == ProResCodecId
+        {
+            return PictureProRes
         }
 
         if .codecId == Mpeg4CodecId or .codecId == VfwCodecId
@@ -409,6 +523,11 @@ private impl Track
         if .codecId == Mp3CodecId
         {
             return .Mp3
+        }
+
+        if .codecId == Mp2CodecId
+        {
+            return .Mp2
         }
 
         if .codecId == VorbisCodecId
@@ -642,6 +761,7 @@ private impl Layout
     {
         .indexPictures = indexPictures
         var container = try .openContainer(bytes)
+        .segment = container.segment
         if not (try .parseSegment(ref container.cursor, container.segment, cancelled))
         {
             return false
@@ -661,6 +781,11 @@ private impl Layout
         }
 
         let video = ref .tracks[.selectedVideo]
+        if not .audioOnly
+        {
+            video.flushField()
+        }
+
         if indexPictures and not .audioOnly and video.videoSamples.isEmpty()
         {
             fail InvalidFormatError{"Matroska video track has no blocks"}
@@ -808,6 +933,7 @@ private impl Layout
         {
             .scanPosition  = .segment.end
             .indexComplete = true
+            .tracks[.selectedVideo].flushField()
             if .indexPictures and not .tracks[.selectedVideo].videoSamples.count
             {
                 fail InvalidFormatError{"Matroska video track has no blocks"}
@@ -969,6 +1095,8 @@ private impl Layout
         for ref track in .tracks
         {
             track.videoSamples.clear()
+            track.fields.restart()
+            track.hasWaitingField = false
             track.undisplayed.clear()
             track.pendingUndisplayed    = 0
             track.pendingUndisplayedKey = false
@@ -1594,8 +1722,10 @@ private impl Layout
             {
             case TrackNumberId:              track.number = cursor.readUnsigned(element)
             case TrackTypeId:                track.kind = cursor.readUnsigned(element)
+            case TrackUidId:                 track.uid = cursor.readUnsigned(element)
             case FlagEnabledId:              track.isEnabled = cursor.readUnsigned(element) != 0
             case FlagDefaultId:              track.isDefault = cursor.readUnsigned(element) != 0
+            case FlagForcedId:               track.isForced = cursor.readUnsigned(element) != 0
             case DefaultDurationId:          track.defaultDuration = cursor.readUnsigned(element)
             case NameId:                     track.name = cursor.readString(element)
             case LanguageId, LanguageIetfId: track.language = cursor.readString(element)
@@ -2334,11 +2464,33 @@ private impl Layout
                     track.pendingUndisplayedKey = false
                 }
 
+                if track.codecId == AvcCodecId and (try track.takeField(cursor.bytes, sample))
+                {
+                    frameOffset += size
+                    continue
+                }
+
                 track.videoSamples.add(sample)
                 if track.videoSamples.count == 1 and track.needsInlineSetup()
                 {
-                    let end = Math.min(frameOffset + size, cursor.bytes.count)
-                    track.setup.add(Video.inlineSetupHeaders(cursor.bytes[frameOffset until end]))
+                    let end    = Math.min(frameOffset + size, cursor.bytes.count)
+                    let stored = cursor.bytes[frameOffset until end]
+                    if track.isMpeg2()
+                    {
+                        // Any bytes the track strips belong to the headers this looks for.
+                        track.setup.add(track.headerStrip.toSlice())
+                        track.setup.add(stored)
+                        track.setup.resize(Mpeg2.setupHeaders(track.setup.toSlice()).count)
+                    }
+                    else if track.codecId == ProResCodecId
+                    {
+                        track.setup.add(track.headerStrip.toSlice())
+                        track.setup.add(stored[until Math.min(stored.count, ProRes.MaxSetupSize)])
+                    }
+                    else
+                    {
+                        track.setup.add(Video.inlineSetupHeaders(stored))
+                    }
                 }
 
                 frameOffset += size
@@ -2695,7 +2847,7 @@ private func buildSoundIndex(index: *FileIndex) fail
 }
 
 // Reads Matroska files carrying supported picture tracks and AAC-LC, AC-3, E-AC-3, DTS Core,
-// FLAC, or MPEG Layer III sound tracks.
+// FLAC, or MPEG Layer II or III sound tracks.
 //
 // Opening reads seek, track, and cue metadata plus the first audio-bearing cluster. Decoding
 // advances one demux cursor through complete clusters on demand. Time-based key seeks use cue
@@ -2721,11 +2873,13 @@ struct Decoder
         resumeSoundIndexAfterDecode: bool
         soundWindowAttempt:          s64     // Earliest picture time the next window extension may be built at.
         memorySubtitleTracks:        Array!{Subtitle.Track}
+        container:                   ContainerInfo
         sawVideoSync:                bool     // A sample the container marks as a clean decode point was seen.
         syncScanAt:                  u64      // How far the search for one has read.
         keyWindow:                   bool     // The window holds a key picture read alone, which the next frame seek replaces.
         pictureOnly:                 bool     // The reader exposes no sound or subtitle track, so none is indexed.
         variableVideoTiming:         bool     // Indexed picture ranks cannot be estimated from one frame rate.
+        codesFields:                 bool     // An H.264 picture can be stored as two blocks.
         countsPictures:              bool     // Packets without a picture make ranks countable from the first cluster alone.
     }
 }
@@ -2782,6 +2936,26 @@ private impl Decoder
             .info.width  = size.width
             .info.height = size.height
         }
+        else if video.pictureKind() == PictureMpeg2
+        {
+            var probe: Mpeg2.Decoder
+            try probe.configure(video.videoConfiguration())
+            .info.codecName = Mpeg2.codecName(probe.sequence.isMpeg1)
+            .info.width     = cast(s32, probe.sequence.width)
+            .info.height    = cast(s32, probe.sequence.height)
+
+            let aspect = probe.sequence.sampleAspect()
+            aspectWidth  = aspect.width
+            aspectHeight = aspect.height
+        }
+        else if let name = video.proResName()
+        {
+            var header: ProRes.FrameHeader
+            discard try header.read(ProRes.frameContent(video.videoConfiguration()))
+            .info.codecName = name
+            .info.width     = cast(s32, header.width)
+            .info.height    = cast(s32, header.height)
+        }
         else if video.pictureKind() == PictureMpeg4
         {
             .info.codecName = "MPEG-4 Part 2"
@@ -2822,6 +2996,7 @@ private impl Decoder
             .info.height = sps.height()
             aspectWidth  = sps.sampleAspectWidth
             aspectHeight = sps.sampleAspectHeight
+            .codesFields = not sps.frameMbsOnly
         }
 
         let display = video.displaySize(.info.width, .info.height)
@@ -2866,13 +3041,8 @@ private impl Decoder
         .presentationOrigin     = .video.presentationTimeAtRank(0)
         let lastTimestamp = .video.presentationTimeAtRank(.info.frameCount - 1)
         let timestampSpan = cast(u64, (lastTimestamp - .presentationOrigin))
-        var frameDuration = video.defaultDuration
-        if not frameDuration and .info.frameCount > 1
-        {
-            frameDuration = Math.max(timestampSpan / (.info.frameCount - 1), 1)
-        }
-
-        .info.frameRate = try frameRateFromDuration(frameDuration)
+        let observed      = .info.frameCount > 1 ? Math.max(timestampSpan / (.info.frameCount - 1), 1) : 0
+        .info.frameRate = try frameRateFromDuration(video.pictureDuration(observed))
         let period = cast(f64, .info.frameRate.denominator()) / cast(f64, .info.frameRate.numerator())
         .durationSeconds = cast(f64, .info.frameCount) * period
         if .streamUndisplayedCount
@@ -3166,6 +3336,27 @@ private impl Decoder
         }
     }
 
+    // Returns the time between two pictures of the window that no other picture comes between.
+    //
+    // A window that ends inside a reordered group misses pictures, which inflates `average`. The
+    // shortest distance is free of those gaps. It only gives way to the average when rounding to
+    // milliseconds explains the difference.
+    mtd shortestSpacing(average: u64)->u64
+    {
+        var shortest = average
+        for rank in 1 until .streamSampleCount
+        {
+            let spacing = .video.presentationTimeAtRank(rank) - .video.presentationTimeAtRank(rank - 1)
+            if spacing > 0
+            {
+                shortest = Math.min(shortest, cast(u64, spacing))
+            }
+        }
+
+        const RoundingNanoseconds = 1_000_000_u64
+        return average - shortest <= RoundingNanoseconds ? average : shortest
+    }
+
     // Replaces a declared frame duration the pictures themselves contradict.
     //
     // `DefaultDuration` is what a track states about itself, and a muxer can state anything: one
@@ -3187,7 +3378,15 @@ private impl Decoder
             return
         }
 
-        let observed  = Math.max(span / (.streamSampleCount - 1), 1)
+        var observed = Math.max(span / (.streamSampleCount - 1), 1)
+        let layout   = unwrap .fileIndex!.progressive
+        let track    = ref layout.tracks[layout.selectedVideo]
+        if track.joinsFields and track.defaultDuration
+        {
+            observed        = track.pictureDuration(.shortestSpacing(observed))
+            .info.frameRate = catch frameRateFromDuration(observed) orelse {}
+        }
+
         let declared  = .info.frameRate.isValid() ? cast(u64, Math.round(1_000_000_000.0 * cast(f64, .info.frameRate.denominator()) / cast(f64, .info.frameRate.numerator()))) : 0
         let reference = declared ? declared : observed
         for rank in 1 until .streamSampleCount
@@ -3409,6 +3608,12 @@ impl IVideoSignatureProbe for Decoder
     }
 }
 
+impl IVideoContainerProbe for Decoder
+{
+    // The tracks lie past the prefix when long headers or attachments come first.
+    mtd impl matchesContainer(bytes: [..] const u8)->bool => bytes.count >= 4 and Slice.equals(bytes[until 4], [0x1A, 0x45, 0xDF, 0xA3])
+}
+
 impl IDecoder for Decoder
 {
     mtd impl format()->StreamFormat => {"Matroska multimedia container", ".mkv;.webm;.mka"}
@@ -3424,6 +3629,11 @@ impl IDecoder for Decoder
             .fileIndex.progressive = Memory.new!{Layout}()
             try .fileIndex.progressive.parseMetadata(.fileIndex.region.bytes())
             .fileIndex.path = path
+            if not .pictureOnly
+            {
+                .container = .fileIndex.progressive.describeContainer(.fileIndex.region.bytes())
+            }
+
             if .fileIndex.progressive.audioOnly
             {
                 // The sound of a file without pictures is its whole content, so its packets are
@@ -3447,6 +3657,11 @@ impl IDecoder for Decoder
             }
 
             try .configureMetadata(.fileIndex.progressive)
+            if .codesFields
+            {
+                // The declared duration can be that of one field. Only the first blocks tell.
+                try .ensureFrames(0)
+            }
 
             // The opening window reads a minute of interleaved clusters and the complete scan reads
             // the whole file. A reader that wants pictures alone needs neither: across a network
@@ -3487,6 +3702,7 @@ impl IDecoder for Decoder
 
         if not .pictureOnly
         {
+            .container = layout.describeContainer(bytes)
             try buildSubtitleTracks(bytes, ref layout, ref .memorySubtitleTracks)
         }
 

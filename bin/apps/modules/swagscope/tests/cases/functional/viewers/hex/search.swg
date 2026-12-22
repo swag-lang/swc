@@ -256,3 +256,33 @@ func openHexSearchWindow(host: *Testing.HeadlessHost, fileName: string)->*Viewer
     Swag.require(window.searchIncomplete and window.searchCountLabel.text() == "")
     Swag.require(not window.searchNext.isEnabled() and not window.searchTimer)
 }
+
+// A result the viewer cannot reveal leaves the list, and the others keep their file order: the next
+// one is the next place in the file, and the marks of the grid stay sorted.
+#test
+{
+    let fileName = Testing.tempFilePath("scope-hex-search-rejected-", ".bin")
+    defer discard catch File.delete(fileName)
+    var bytes: [64] u8
+    let places = [10_u64, 20, 30, 40, 50]
+    for place in places
+    {
+        bytes[place] = 0xAA
+    }
+
+    expect File.writeAllBytes(fileName, bytes)
+    var host: Testing.HeadlessHost
+    let window = openHexSearchWindow(ref host, fileName)
+    window.searchBox.setText("AA")
+    completeViewerSearch(ref host, window)
+    Swag.require(window.searchMatches.count == 5 and window.searchMatch == 10)
+
+    window.instances[window.activeChoiceIndex].revealMatch = func(match, _) => match.offset != 20
+    window.findNext()
+    Swag.require(window.searchIndex == 1 and window.searchMatch == 30)
+    Swag.require(window.searchMatches.count == 4)
+    for place, index in [10_u64, 30, 40, 50]
+    {
+        Swag.require(window.searchMatches[index].offset == place)
+    }
+}

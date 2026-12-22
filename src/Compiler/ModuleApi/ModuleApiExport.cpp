@@ -63,36 +63,12 @@ namespace
     ModuleApiFileInfo analyzeModuleApiFile(const SourceFile& file, std::string_view moduleNamespace)
     {
         ModuleApiFileInfo result;
-        const AstNodeRef  rootRef = file.ast().root();
-        if (rootRef.isInvalid())
-            return result;
-
-        const AstNode& rootNode = file.ast().node(rootRef);
-        if (rootNode.isNot(AstNodeId::File))
-            return result;
-
         result.wholeFileExported = isWholeFileExported(file);
 
-        const auto& fileNode = rootNode.cast<AstFile>();
-
-        SmallVector<AstNodeRef> globalRefs;
-        file.ast().appendNodes(globalRefs, fileNode.spanGlobalsRef);
-
-        for (auto globalRef : globalRefs)
+        for (const SpanRef namespaceRef : ModuleApi::globalNamespaceNames(file.ast()))
         {
-            if (globalRef.isInvalid())
-                continue;
-
-            const AstNode& globalNode = file.ast().node(globalRef);
-            if (globalNode.isNot(AstNodeId::CompilerGlobal))
-                continue;
-
-            const auto& global = globalNode.cast<AstCompilerGlobal>();
-            if (global.mode != AstCompilerGlobal::Mode::Namespace)
-                continue;
-
             SmallVector<TokenRef> nameRefs;
-            file.ast().appendTokens(nameRefs, global.spanNameRef);
+            file.ast().appendTokens(nameRefs, namespaceRef);
             if (nameRefs.size() != 1)
                 continue;
 

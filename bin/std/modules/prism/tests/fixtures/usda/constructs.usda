@@ -1,0 +1,105 @@
+#usda 1.0
+(
+    """A long
+comment"""
+    defaultPrim = "Root"
+    doc = "it's \"both\""
+    startTimeCode = -5.5
+    customLayerData = {
+        dictionary a = {
+            dictionary b = {
+                double3[] "x:y" = [(1, 2, 3), (4, 5, 6)]
+                bool t = 1
+                asset[] f = [@a@, @b@]
+                quatf q = (1, 2, 3, 4)
+                matrix2d m = ((1, 2), (3, 4))
+                timecode tc = 3
+            }
+        }
+    }
+    relocates = { </Root/A>: </Root/B>, </Root/C>: <> }
+    subLayers = [ @./a.usda@ (offset = 1.5), @./bc.usda@ , @@@x@y@@@ (scale = 0.5) ]
+)
+reorder rootPrims = ["Root", "_c"]
+def Xform "Root" (
+    assetInfo = { string name = "x" }
+    clips = { dictionary default = { asset[] assetPaths = [@c.usda@] ; double2[] times = [(0, 0), (1, 1)] } }
+    prepend clipSets = ["a"]
+    append clipSets = ["b"]
+    delete apiSchemas = ["X"]
+    prepend apiSchemas = ["A", "B:inst"]
+    append references = [@r.usd@ (offset = 2; scale = 3; customData = { int z = 1 })]
+    prepend payload = </Internal>
+    add inherits = [</_c>, <../_d>]
+    delete specializes = </_e>
+    reorder specializes = [</_f>]
+    variants = { string v = "a"; string w = "" }
+    prepend variantSets = ["v", "w"]
+    instanceable = false
+    prefixSubstitutions = { "$L": "Left", "a b": "c" }
+    permission = private
+    symmetryFunction = mirror
+    foo = { int x = 1 }
+    delete bar = [1, "z", (1,2)]
+    zed = [1, [2, 3]]
+)
+{
+    reorder nameChildren = ["B", "A"]
+    reorder properties = ["b", "a"]
+    custom uniform token[] a = ["x", "y"] (
+        "comment"
+        allowedTokens = ["x", "y"]
+        customData = { int a = 1 }
+        doc = "d"
+        displayGroup = "g"
+        elementSize = 3
+        weight = 0.1
+        limits = { dictionary soft = { double minimum = 0.1 } }
+        hidden = true
+    )
+    uniform string b.connect = </X.y>
+    prepend uniform string b.connect = [<A.outputs:z>, <../Y.q>]
+    float3 c.timeSamples = { -1.5: (1, 2, 3), 0: None, 1e10: (0.1, inf, nan) }
+    float3 c.connect = None
+    append float3 c.connect = <A.b>
+    string s.timeSamples = { 0: "a", 1: """b
+c""" }
+    int[] arr.timeSamples = { 0: [], 1: [1,2,3] }
+    double sp = 3
+    double sp.spline = {
+        bezier,
+        pre: linear,
+        1: 5; pre (1, 2); post curve (3, 4),
+        2: 6; post held,
+    }
+    half4 h4 = (0.1, 65504, -0.00006, 1e-7)
+    color4d c4 = (1e300, 1e-300, 0.1, 1)
+    frame4d fr = ((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))
+    plugType foo = (1, "a", @x@)
+    float[] ed = edit [append 1; prepend 2]
+    delete rel r = [</Z>]
+    add rel r = <A>
+    custom rel r2 = [<A>, <.a>] ( noLoadHint = true ; bindMaterialAs = "strongerThanDescendants" )
+    rel r3 = <.r2[/A/B].attr>
+    def "A" {
+ def Mesh "é_世" { }
+ }
+    over "B" { }
+    class "K" { }
+    variantSet "v" = {
+        "a" ( prepend references = @v.usda@ ; kind = "group" ) {
+            int inner = 1
+            def "Sub" {
+ rel up = <../../X>
+ }
+            variantSet "w" = {
+ "1-x" {
+ float z = 1
+ }
+ ".d" { }
+ }
+        }
+        "b" { }
+    }
+}
+class "_c" { }

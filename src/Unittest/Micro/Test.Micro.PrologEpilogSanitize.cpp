@@ -1166,6 +1166,60 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_CompactsUnusedStackPrefix)
 }
 SWC_TEST_END()
 
+// The busiest allocator home moves below the locals, within reach of a one-byte displacement.
+// An address that may lie outside the locals keeps the frame as allocated.
+SWC_TEST_BEGIN(MicroPrologEpilogSanitize_PlacesUsedHomesBelowLocals)
+{
+    constexpr MicroReg rsp       = MicroReg::intReg(4);
+    constexpr MicroReg rax       = MicroReg::intReg(0);
+    constexpr uint64_t frameSize = 0x140;
+    constexpr uint64_t locals    = 0x20;
+    constexpr uint64_t homes     = 0x120;
+
+    for (uint32_t variant = 0; variant < 4; ++variant)
+    {
+        MicroBuilder builder(ctx);
+        builder.emitOpBinaryRegImm(rsp, ApInt(frameSize, 64), MicroOp::Subtract, MicroOpBits::B64);
+        // An outgoing argument, a local, its address, then the homes and an incoming argument.
+        builder.emitLoadMemReg(rsp, 8, rax, MicroOpBits::B64);
+        builder.emitLoadMemReg(rsp, locals, rax, MicroOpBits::B64);
+        builder.emitLoadAddressRegMem(rax, rsp, variant == 1 ? frameSize + 8 : homes, MicroOpBits::B64);
+        builder.emitLoadMemReg(rsp, homes, rax, MicroOpBits::B64);
+        for (uint32_t use = 0; use < 3; ++use)
+            builder.emitLoadRegMem(rax, rsp, homes + 0x18, MicroOpBits::B64);
+        builder.emitLoadRegMem(rax, rsp, frameSize + 8, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(rsp, ApInt(frameSize, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitRet();
+
+        MicroPrologEpilogSanitizePass pass;
+        MicroPassManager              passManager;
+        passManager.addStartPass(pass);
+        MicroPassContext passContext;
+        passContext.callConvKind                = CallConvKind::Swag;
+        passContext.localStackBaseFolded        = variant != 2;
+        passContext.foldedLocalsOffset          = locals;
+        passContext.foldedLocalsOwnAllAddresses = variant != 3;
+        passContext.spillAreaLo                 = homes;
+        passContext.spillAreaHi                 = frameSize;
+        passContext.spillFrameEntryLo           = static_cast<int64_t>(homes) - static_cast<int64_t>(frameSize);
+        passContext.spillFrameEntryHi           = 0;
+        SWC_RESULT(builder.runPasses(passManager, nullptr, passContext));
+
+        // The block of the two used cells sits below the locals, the busiest cell first.
+        const bool                    moved    = variant == 0;
+        const std::array<uint64_t, 8> expected = moved ? std::array<uint64_t, 8>{8, locals + 16, homes + 16, locals + 8, locals, locals, locals, frameSize + 8}
+                                                       : std::array<uint64_t, 8>{8, locals, variant == 1 ? frameSize + 8 : homes, homes, homes + 0x18, homes + 0x18, homes + 0x18, frameSize + 8};
+        for (uint32_t index = 0; index < expected.size(); ++index)
+        {
+            const MicroInstr* inst = instructionAt(builder, index + 1);
+            if (!inst || inst->ops(builder.operands())[MicroInstr::info(inst->op).memOffsetOperandIndex].valueU64 != expected[index])
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(MicroPrologEpilogSanitize_TrimsEmptyCallFrameForCalleeConvention)
 {
     constexpr MicroReg rsp = MicroReg::intReg(4);

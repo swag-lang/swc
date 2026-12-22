@@ -1216,11 +1216,16 @@ func filterLumaVertical(pix: [*] u8, stride: u64, strengths: *const EdgeStrength
     }
 }
 
-// Filters one complete vertical weak chroma edge the same way: eight lines of p1 p0 q0 q1
-// are transposed into four registers, one per sample position, as FFmpeg's TRANSPOSE_8x4B
-// does, the weak chroma kernel runs on them, and the two positions it changed come back as
-// one word per line. Nothing goes through memory between the loads and the stores.
-func filterChromaWeakVertical(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
+// The four sample positions around one vertical chroma edge, over eight lines.
+private struct ChromaColumns
+{
+    p1, p0, q0, q1: Simd.S16x8
+}
+
+// Reads eight lines of p1 p0 q0 q1 and transposes them into four registers, one per sample
+// position, as FFmpeg's TRANSPOSE_8x4B does. Nothing goes through memory on the way.
+#[Swag.Inline]
+private func loadChromaColumns(pix: [*] const u8, stride: u64)->ChromaColumns
 {
     let r0 = Simd.load(pix - 2)
     let r1 = Simd.load(pix - 2 + stride)
@@ -1238,20 +1243,21 @@ func filterChromaWeakVertical(pix: [*] u8, stride: u64, strengths: *const EdgeSt
     let b0 = cast #bit(Simd.U32x4, Simd.interleaveLow(a0, a1))
     let b1 = cast #bit(Simd.U32x4, Simd.interleaveLow(a2, a3))
 
-    // c0 carries p1 then p0 in its two halves, c1 carries q0 then q1; the kernel reads eight
+    // c0 carries p1 then p0 in its two halves, c1 carries q0 then q1; the kernels read eight
     // lanes from the low half of each tile row, so each half lands in a row of its own.
     let c0 = cast #bit(Simd.U64x2, Simd.interleaveLow(b0, b1))
     let c1 = cast #bit(Simd.U64x2, Simd.interleaveHigh(b0, b1))
+    return {cast #bit(Simd.S16x8, Simd.widenLow(cast #bit(Simd.U8x16, c0))),
+            cast #bit(Simd.S16x8, Simd.widenLow(cast #bit(Simd.U8x16, Simd.interleaveHigh(c0, c0)))),
+            cast #bit(Simd.S16x8, Simd.widenLow(cast #bit(Simd.U8x16, c1))),
+            cast #bit(Simd.S16x8, Simd.widenLow(cast #bit(Simd.U8x16, Simd.interleaveHigh(c1, c1))))}
+}
 
-    let p1    = cast #bit(Simd.S16x8, Simd.widenLow(cast #bit(Simd.U8x16, c0)))
-    let p0    = cast #bit(Simd.S16x8, Simd.widenLow(cast #bit(Simd.U8x16, Simd.interleaveHigh(c0, c0))))
-    let q0    = cast #bit(Simd.S16x8, Simd.widenLow(cast #bit(Simd.U8x16, c1)))
-    let q1    = cast #bit(Simd.S16x8, Simd.widenLow(cast #bit(Simd.U8x16, Simd.interleaveHigh(c1, c1))))
-    let delta = chromaWeakDelta(p1, p0, q0, q1, strengths, indexA, alpha, beta)
-
-    // Only p0 q0 change: the new p0 of the eight lines, then their q0, paired into one word
-    // per line, four lines to a quadword.
-    let packed = cast #bit(Simd.U64x2, Simd.packUnsigned(p0 + delta, q0 - delta))
+// Writes back p0 and q0, the only positions a chroma filter changes, as one word per line.
+#[Swag.Inline]
+private func storeChromaColumns(pix: [*] u8, stride: u64, p0, q0: Simd.S16x8)
+{
+    let packed = cast #bit(Simd.U64x2, Simd.packUnsigned(p0, q0))
     let words  = cast #bit(Simd.U64x2, Simd.interleaveLow(cast #bit(Simd.U8x16, packed), cast #bit(Simd.U8x16, Simd.interleaveHigh(packed, packed))))
     let low    = words[0]
     let high   = words[1]
@@ -1265,12 +1271,37 @@ func filterChromaWeakVertical(pix: [*] u8, stride: u64, strengths: *const EdgeSt
     cast([*] u16, (pix - 1 + 7 * stride))[0] = cast #wrap(u16, (high >> 48))
 }
 
-// Filters one vertical chroma edge that carries an intra strength, segment by segment, two lines
-// per segment. It stays a call, as its horizontal twin is, so the edge loop of
-// [[deblockMb]] does not carry the inlined line filter and the values it keeps live.
+// Filters one complete vertical weak chroma edge.
+func filterChromaWeakVertical(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
+{
+    let edge  = loadChromaColumns(pix, stride)
+    let delta = chromaWeakDelta(edge.p1, edge.p0, edge.q0, edge.q1, strengths, indexA, alpha, beta)
+    storeChromaColumns(pix, stride, edge.p0 + delta, edge.q0 - delta)
+}
+
+// Filters one vertical chroma edge that carries an intra strength. It stays a call, as its
+// horizontal twin is, so the edge loop of [[deblockMb]] does not carry the inlined line filter
+// and the values it keeps live.
 #[Swag.NoInline]
 func filterChromaStrongVertical(pix: [*] u8, stride: u64, strengths: *const EdgeStrength, indexA, alpha, beta: s32)
 {
+    // The class of a macroblock decides for its whole edge, so every segment is strong unless
+    // several macroblocks share it.
+    if strengths.bs[0] == 4 and
+       strengths.bs[1] == 4 and
+       strengths.bs[2] == 4 and
+       strengths.bs[3] == 4
+    {
+        let edge   = loadChromaColumns(pix, stride)
+        let active = (Math.abs(edge.p0 - edge.q0) < Simd.splat(cast(s16, alpha))) &
+                     (Math.abs(edge.p1 - edge.p0) < Simd.splat(cast(s16, beta))) &
+                     (Math.abs(edge.q1 - edge.q0) < Simd.splat(cast(s16, beta)))
+        let newP0 = Simd.select(active, (2 * edge.p1 + edge.p0 + edge.q1 + 2) >> 2, edge.p0)
+        let newQ0 = Simd.select(active, (2 * edge.q1 + edge.q0 + edge.p1 + 2) >> 2, edge.q0)
+        storeChromaColumns(pix, stride, newP0, newQ0)
+        return
+    }
+
     var line = pix
     for segment in 4_u64
     {

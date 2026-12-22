@@ -49,16 +49,21 @@ namespace SemaGeneric
             return nullptr;
         }
 
+        SpanRef genericStructParamSpan(const AstNode& declNode)
+        {
+            if (const auto* structDecl = declNode.safeCast<AstStructDecl>())
+                return structDecl->spanGenericParamsRef;
+
+            if (const auto* unionDecl = declNode.safeCast<AstUnionDecl>())
+                return unionDecl->spanGenericParamsRef;
+
+            return SpanRef::invalid();
+        }
+
         SpanRef genericStructParamSpan(const SymbolStruct& root)
         {
             const AstNode* decl = genericStructDeclNode(root);
-            if (!decl)
-                return SpanRef::invalid();
-
-            if (const auto* structDecl = decl->safeCast<AstStructDecl>())
-                return structDecl->spanGenericParamsRef;
-
-            return decl->cast<AstUnionDecl>().spanGenericParamsRef;
+            return decl ? genericStructParamSpan(*decl) : SpanRef::invalid();
         }
 
         AstNodeRef genericDeclNodeRef(const Symbol& root)
@@ -365,15 +370,15 @@ namespace SemaGeneric
 
     namespace Internal
     {
-        Sema* tryCreateSemaForGenericDecl(Sema& sema, const Symbol& root, std::unique_ptr<Sema>& ownedSema)
+        Sema& semaForGenericDecl(Sema& sema, const Symbol& root, std::unique_ptr<Sema>& ownedSema)
         {
             const auto* function = root.safeCast<SymbolFunction>();
             Sema*       result   = sema.tryCreateDeclSema(ownedSema, root.srcViewRef(), root.decl(), genericDeclNodeRef(root), function ? function->declNodePayloadContext() : nullptr);
             if (!result)
-                return nullptr;
+                return sema;
 
             prepareGenericDeclSemaContext(*ownedSema, sema, root);
-            return result;
+            return *result;
         }
     }
 

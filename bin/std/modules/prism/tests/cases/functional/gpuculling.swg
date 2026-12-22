@@ -675,3 +675,75 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     Swag.require(renderer.shadows.virtual.fallbackCasters.contains(4))
     Swag.require(not renderer.shadows.virtual.redrawAll)
 }
+
+// The CPU casters stay listed in slot order as slots join and leave, and the list is built again
+// only then: moving or posing an instance of the set keeps it.
+#test
+{
+    var scene = screenCube()
+    var world: RenderWorld
+    world.extract(ref scene)
+    var handles: Array!{InstanceHandle}
+    for index in 40
+    {
+        let place = Matrix4x4.createTranslation({cast(f32, index), 0, 0})
+        handles.add(index % 3 ? world.add(0, place) : world.addDeformed(0, place, 0, 2))
+    }
+
+    var culling: ShadowCulling
+    culling.active   = true
+    culling.revision = 1
+    culling.primitives.add(true)
+    culling.meshes.add(true)
+
+    func requireSelected(culling: *ShadowCulling, world: *const RenderWorld)
+    {
+        var expected: Array!{u32}
+        for slot in world.slotCount() where world.meshes[slot] != NoMesh and (world.isDeformed(slot) or world.isMoving(slot))
+        {
+            expected.add(cast(u32, slot))
+        }
+
+        Swag.require(culling.select(world).slots == expected.toSlice(), "the casters are not those of the set, in slot order")
+    }
+
+    requireSelected(ref culling, ref world)
+    let first = culling.cpuSlots.membership
+
+    // Moving and posing members of the set.
+    world.setMorphWeights(handles[3], [0.5_f32, 0.25])
+    world.setTransform(handles[9], Matrix4x4.createTranslation({0, 5, 0}))
+    requireSelected(ref culling, ref world)
+    Swag.require(culling.cpuSlots.membership == first and culling.orderedAt == first)
+
+    // A still instance starts to move and joins.
+    world.setTransform(handles[1], Matrix4x4.createTranslation({0, 6, 0}))
+    requireSelected(ref culling, ref world)
+    Swag.require(culling.cpuSlots.membership != first)
+
+    // One leaves, and its slot goes to one that stays out, then one from the end leaves.
+    world.remove(handles[6])
+    requireSelected(ref culling, ref world)
+    discard world.add(0, Matrix4x4.createIdentity())
+    requireSelected(ref culling, ref world)
+    world.remove(handles[39])
+    requireSelected(ref culling, ref world)
+
+    // One leaves as another joins between two selections: the count stays, the list does not.
+    let count = culling.ordered.count
+    world.remove(handles[0])
+    world.setTransform(handles[22], Matrix4x4.createTranslation({0, 7, 0}))
+    requireSelected(ref culling, ref world)
+    Swag.require(culling.ordered.count == count)
+
+    // After a release, the next selection starts over.
+    var device: RecordingDevice
+    culling.release(ref device)
+    Swag.require(culling.ordered.isEmpty())
+    requireSelected(ref culling, ref world)
+
+    // A new filter leaves the still instances of a mesh the GPU does not draw to the CPU.
+    culling.meshes[0] = false
+    culling.revision  = 2
+    Swag.require(culling.select(ref world).slots.count == world.instanceCount())
+}

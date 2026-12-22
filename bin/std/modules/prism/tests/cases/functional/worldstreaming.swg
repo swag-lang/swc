@@ -472,3 +472,47 @@ impl Streaming.ISource for CatalogReadSource
     Swag.require(not cells.advanceDetail(10, [11], true, 0.125) and world.instanceCount() == 2)
     Swag.require(cells.advanceDetail(10, [11], true, 0.125) and world.instanceCount() == 1)
 }
+
+// A pack opened by a relative path keeps reading its own file once the current directory has
+// changed, and one that is really missing fails to open.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var files = documentFiles()
+    discard writeWorldPack(ref files, "relative.swagpack", 4, 30)
+    let previous = expect Directory.currentPath()
+    var pack:    WorldPack
+    var missing: Swag.Error
+    scope
+    {
+        defer expect Directory.setCurrentPath(previous)
+        expect Directory.setCurrentPath(files.directory)
+        pack = expect WorldPack.open("relative.swagpack")
+        discard catch WorldPack.open("absent.swagpack") into missing
+    }
+
+    Swag.require(not missing.isEmpty() and Path.isRooted(pack.path))
+    Swag.require(not File.exists("relative.swagpack"), "the test needs a directory without the pack")
+    var scene: Scene
+    var world: RenderWorld
+    world.extract(ref scene)
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
+    expect renderer.upload(ref scene)
+    var cells = expect WorldStreaming.create(ref renderer, ref world)
+    let mount = expect cells.mountPack(ref pack)
+    let cell: [1] StreamCellPlacement = [{mount.firstMesh, Matrix4x4.createIdentity()}]
+    expect cells.prefetch(1, cell)
+    cells.setVisible(1, true)
+    let target = expect gpu.createTarget({width: 16, height: 16})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().drawable == 1 and renderer.meshStreamingStats().resident == 1)
+    Swag.require(cells.isReady(1))
+}

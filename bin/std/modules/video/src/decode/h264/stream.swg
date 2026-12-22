@@ -69,13 +69,8 @@ private struct DecodedAvcSample
     rank:  u64
 }
 
-// One PPS that becomes effective at an indexed Annex B IDR.
-internal struct AvcAnnexPictureSet
-{
-    offset: u64
-    sample: u32
-    size:   u16
-}
+// One PPS that becomes effective at an indexed Annex B sync sample.
+internal alias AvcAnnexPictureSet = AnnexPictureSet
 
 // Drives an indexed H.264 stream independently of its container.
 //
@@ -116,6 +111,8 @@ struct AvcStream
     decodeLimit:        u64 = Swag.U64.Max     // Exclusive decode-order ceiling during seek preroll.
     nextDecode:         u64                    // Next sample to hand a frame context.
     nextRank:           u64                    // Display rank the next decode call returns.
+    startSample:        u64                    // Sync sample the decode in progress started from.
+    lastSync:           u64                    // Latest sync sample handed to a frame context.
     width:              s32
     height:             s32
     sampleAspectWidth:  u32 = 1
@@ -207,6 +204,7 @@ impl AvcStream
         }
 
         .nextDecode  = 0
+        .startSample = 0
         .nextRank    = 0
         .skipBefore  = 0
         .decodeLimit = Swag.U64.Max
@@ -400,8 +398,9 @@ impl AvcStream
             sync -= 1
         }
 
-        .nextDecode = sync
-        .skipBefore = .nextRank
+        .nextDecode  = sync
+        .startSample = sync
+        .skipBefore  = .nextRank
     }
 
     mtd opDrop()
@@ -451,7 +450,11 @@ impl AvcStream
         var wanted = rank
         var sample = cast(u64, .sampleAtRank[wanted])
         var sync   = sample
-        while sync > 0 and .syncFlags[sync] == 0
+
+        // A leading picture follows its sync sample in the stream and precedes it on screen. Its
+        // references lie before that sample, so its decode starts at the one before.
+        let isLeading = .frames[sample].needsBeforeSync
+        while sync > 0 and (.syncFlags[sync] == 0 or (isLeading and .rankOfSample[sync] > wanted))
         {
             sync -= 1
         }
@@ -486,8 +489,9 @@ impl AvcStream
                 decoder.restart()
             }
 
-            .nextDecode = sync
-            .reachedEnd = false
+            .nextDecode  = sync
+            .startSample = sync
+            .reachedEnd  = false
         }
         else
         {
@@ -670,6 +674,24 @@ impl AvcStream
         while .nextDecode < .frames.count and .nextDecode < .decodeLimit
         {
             let entry = .frames[.nextDecode]
+            if .syncFlags[.nextDecode]
+            {
+                .lastSync = .nextDecode
+            }
+
+            // The references of these pictures were not decoded, and the position the decode was
+            // started for comes after them on screen.
+            if entry.needsBeforeSync and .lastSync == .startSample
+            {
+                .nextDecode += 1
+                continue
+            }
+
+            if entry.startsSequence
+            {
+                decoder.restart()
+            }
+
             if .annexPpsChanges.count
             {
                 try .installAnnexPictureSet(source, .nextDecode, lane)

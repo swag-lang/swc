@@ -470,11 +470,12 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
         {
             if let menu = host.capturedPopupMenu() where not chosen
             {
-                Swag.require(menu.items.count >= 3)
+                Swag.require(menu.items.count >= 4)
                 let last = menu.items.count - 1
                 Swag.require(menu.items[last]!.id == Analyze)
                 Swag.require(menu.items[last - 1]!.separator)
-                Swag.require(menu.items[last - 2]!.id == ViewerCommands.CopyLocation)
+                Swag.require(menu.items[last - 2]!.id == ViewerCommands.PinFolder)
+                Swag.require(menu.items[last - 3]!.id == ViewerCommands.CopyLocation)
                 chosen = true
                 Swag.require(host.clickPopupMenuItem(Analyze))
             }
@@ -780,7 +781,14 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     Swag.require(result.projection.types[binary.value].bytes == 20)
     Swag.require(worker.model.pending.isEmpty())
 
-    Swag.require(worker.model.entries[fileId].path == first and worker.model.entries[fileId].reference != 0)
+    Swag.require(worker.model.entries[fileId].path == first)
+    #static if not WINDOWS
+    {
+        // Only NTFS reads a file reference back; the removal below still needs one to match.
+        worker.model.entries[fileId].reference = 200
+    }
+
+    Swag.require(worker.model.entries[fileId].reference != 0)
     expect File.delete(first)
     Swag.require(not File.exists(first))
     worker.live.volumes[0].seen.clear()

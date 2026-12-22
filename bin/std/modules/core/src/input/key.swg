@@ -218,14 +218,9 @@ public func keyFromStorageIndex(index: u64)->Key
         Swag.panic("invalid keyboard storage index", #curlocation)
     }
 
-    let typeEnum = assume cast(*const TypeInfoEnum, #typeof(Key))
-    let value    = cast(s32, index)
-    for ref caseInfo in typeEnum.values where caseInfo.value
+    for key in Key where cast(u64, key) == index
     {
-        if deref cast(*const s32, caseInfo.value) == value
-        {
-            return deref cast(*const Key, caseInfo.value)
-        }
+        return key
     }
 
     Swag.panic("keyboard enum values do not match storage indexes", #curlocation)
@@ -238,35 +233,19 @@ public func keyFromStorageIndex(index: u64)->Key
 public func formatKeyShortcut(modifiers: KeyModifiers, key: Key)->String
 {
     var result: #returntype
-
     if modifiers & .Alt
     {
-        result += "Alt"
+        result += "Alt "
     }
 
     if modifiers & .Control
     {
-        if not result.isEmpty()
-        {
-            result += " "
-        }
-
-        result += "Ctrl"
+        result += "Ctrl "
     }
 
     if modifiers & .Shift
     {
-        if not result.isEmpty()
-        {
-            result += " "
-        }
-
-        result += "Shift"
-    }
-
-    if not result.isEmpty()
-    {
-        result += " "
+        result += "Shift "
     }
 
     var k = key

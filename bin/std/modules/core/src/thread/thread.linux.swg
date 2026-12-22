@@ -5,19 +5,7 @@ using Core.Errors, Math, Time
 
 internal func sleepNative(milliseconds: u32)
 {
-    var deadline: Linux.timespec
-    if Linux.clock_gettime(Linux.CLOCK_MONOTONIC, ref deadline) != 0
-    {
-        Swag.panic("cannot read the monotonic clock", #curlocation)
-    }
-
-    deadline.tv_sec  += cast(s64, milliseconds / 1000)
-    deadline.tv_nsec += cast(s64, milliseconds % 1000) * 1_000_000
-    if deadline.tv_nsec >= 1_000_000_000
-    {
-        deadline.tv_nsec -= 1_000_000_000
-        deadline.tv_sec  += 1
-    }
+    let deadline = Time.monotonicDeadline(milliseconds)
 
     // Retrying the same absolute deadline avoids drift when signals interrupt the wait.
     for

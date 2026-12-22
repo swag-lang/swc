@@ -14,6 +14,19 @@ func completeTableWindow(host: *Testing.HeadlessHost, view: *Table.Panel)
     Swag.require(not view.windowLoad.isPending())
 }
 
+// A large table answers its filters and its sort keys on a worker, one request at a time.
+func completeTableOrder(host: *Testing.HeadlessHost, view: *Table.Panel)
+{
+    for 8 where view.orderLoad.isPending()
+    {
+        view.orderLoad.task.wait()
+        host.pump()
+    }
+
+    Swag.require(not view.orderLoad.isPending())
+    completeTableWindow(host, view)
+}
+
 // A UTF-8 table above the old 32 MiB cap retains an escaped quote split across reads.
 #[Swag.TestTag("stress")]
 #test
@@ -153,7 +166,7 @@ func completeTableWindow(host: *Testing.HeadlessHost, view: *Table.Panel)
 
     completeViewerBackgroundLoad(ref host, ref view.load)
     view.hookOnEvent = handleProgress
-    completeTableWindow(ref host, view)
+    completeTableOrder(ref host, view)
     Swag.require(sortRequested and view.list.focusIndex == 2_000)
     Swag.require(view.document.rowCount() == 20_001 and view.list.isVirtual)
     Swag.require(view.list.lineCount() == 20_001)
@@ -172,6 +185,8 @@ func completeTableWindow(host: *Testing.HeadlessHost, view: *Table.Panel)
     Swag.require(view.list.focusIndex == 40 and latest.itemAt(0).name.text == "row40")
 
     view.sortBy(1)
+    Swag.require(view.orderLoad.isPending() and view.order[0] == 0)
+    completeTableOrder(ref host, view)
     Swag.require(view.descending and view.order[0] == 20_000)
 
     var matches: Array!{Viewer.SearchMatch}
@@ -188,4 +203,37 @@ func completeTableWindow(host: *Testing.HeadlessHost, view: *Table.Panel)
                  Utf8.endsWith(copied, "end-of-cell\n") and copied.count > Table.CellPreviewBytes)
     var image = host.render(ref host.root)
     Swag.require(image.isValid())
+
+    // Filters are answered on the worker too. A second one supersedes the first while the lines on
+    // screen stay as they were, and lifting it gives back the rows the first one keeps.
+    Swag.require(view.addFilter(1, ">=19000") and view.orderLoad.isPending() and view.lineCount() == 20_001)
+    Swag.require(view.addFilter(0, "target") and view.orderLoad.task.isCancelled())
+    completeTableOrder(ref host, view)
+    Swag.require(view.lineCount() == 1 and view.documentRow(0) == 20_000 and view.focusedRow() == 20_000)
+    view.removeFilter(1)
+    completeTableOrder(ref host, view)
+    Swag.require(view.lineCount() == 1_001 and view.documentRow(0) == 20_000 and view.documentRow(1_000) == 19_000)
+
+    // The export streams those rows from the file, in the order shown.
+    let written = Testing.tempFilePath("scope-table-large-export-", ".csv")
+    defer discard catch File.delete(written)
+    view.sendCommandEvent("scope.table.exportRows", ["--path", written.toString()])
+    completeViewerBackgroundLoad(ref host, ref view.exportLoad)
+    let kept = expect Table.parseDocument(expect File.readAllText(written), ',')
+    Swag.require(kept.rowCount() == 1_001 and kept.cell(kept.row(0), 1) == "20000" and kept.cell(kept.row(1_000), 1) == "19000")
+
+    // A stopped export leaves nothing at its destination.
+    expect File.delete(written)
+    view.sendCommandEvent("scope.table.exportRows", ["--path", written.toString()])
+    view.sendCommandEvent("scope.table.stopExport")
+    let stopped = view.exportLoad.task.isCancelled()
+    view.exportLoad.task.wait()
+    host.pump()
+    Swag.require(stopped and not view.exportLoad.isPending() and not File.exists(written))
+
+    // Closing the view retires a request still being answered.
+    view.clearFilters()
+    Swag.require(view.orderLoad.isPending())
+    discard view.retire()
+    Swag.require(view.orderLoad.task.isCancelled())
 }

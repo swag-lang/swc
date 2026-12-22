@@ -2,10 +2,9 @@
 // own leave it null.
 var g_Main: maybe *MainWnd
 
-const ClipboardFormat        = "Swag.Capture"
 const CaptureFileMetadataTag = "Swag.Capture.File"
-const IconsSvg               = #include("../datas/icons.svg")
-const AppIcon                = #include("../datas/appicon.png")
+const IconsSvg = #include("../datas/icons.svg")
+const AppIcon  = #include("../datas/appicon.png")
 
 // The editor tool, which decides what a drag on the capture creates.
 enum EditMode { Shape, Arrow, Line, Polygon, Text, Favorites, Draw, Highlight, Selection, Step, Image, PixSel, Callout }

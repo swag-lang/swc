@@ -118,9 +118,15 @@ void X64DwarfFrame::saveRegister(const uint32_t reg, const int32_t cfaOffset)
 
 void X64DwarfFrame::restoreRegister(const uint32_t reg)
 {
-    // Same-value is explicit: the CIE has no saved-register rules beyond RIP.
-    instructions_.pushBack(std::byte{0x08}); // DW_CFA_same_value
-    Dwarf::appendUnsignedLeb128(instructions_, reg);
+    // The CIE has no saved-register rules beyond RIP, so its initial rule for any other
+    // register says that the register still holds the caller's value.
+    if (reg < 64)
+        instructions_.pushBack(static_cast<std::byte>(0xc0 | reg)); // DW_CFA_restore
+    else
+    {
+        instructions_.pushBack(std::byte{0x08}); // DW_CFA_same_value
+        Dwarf::appendUnsignedLeb128(instructions_, reg);
+    }
 }
 
 void X64DwarfFrame::rememberState()
@@ -190,7 +196,7 @@ bool X64DwarfFrame::trimObjectInstructions(std::span<const std::byte>& instructi
             ++saved;
         else if (op == 0x0b && saved) // restore_state
             --saved;
-        else
+        else if ((op & 0xc0) != 0xc0) // restore names its register in the opcode
             return false;
 
         for (size_t operand = 0; operand < operands; ++operand)

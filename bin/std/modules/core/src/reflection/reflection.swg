@@ -56,65 +56,32 @@ using Swag
     // Returns whether `t` is an enum marked with `#[Swag.EnumFlags]`.
     func isFlagsEnum(t: maybe typeinfo)->bool => Reflection.isEnum(t) and Reflection.hasAttribute(t, EnumFlags)
 
-    // Returns whether `t` is a native type other than `any` and `string`.
-    func isSimpleNative(t: maybe typeinfo)->bool
+    // Returns whether `t` is the native type `kind`.
+    func isNativeKind(t: maybe typeinfo, kind: TypeInfoNativeKind)->bool
     {
-        if not Reflection.isNative(t)
+        if not isNative(t)
         {
             return false
         }
 
-        let tt = assume cast(*const TypeInfoNative, t)
-        return tt.nativeKind != .Any and tt.nativeKind != .String
+        let typeNative = assume cast(*const TypeInfoNative, t)
+        return typeNative.nativeKind == kind
     }
+
+    // Returns whether `t` is a native type other than `any` and `string`.
+    func isSimpleNative(t: maybe typeinfo)->bool => isNative(t) and not isAny(t) and not isString(t)
 
     // Returns whether `t` is the native `rune` type.
-    func isRune(t: maybe typeinfo)->bool
-    {
-        if not Reflection.isNative(t)
-        {
-            return false
-        }
-
-        let tt = assume cast(*const TypeInfoNative, t)
-        return tt.nativeKind == .Rune
-    }
+    func isRune(t: maybe typeinfo)->bool => isNativeKind(t, .Rune)
 
     // Returns whether `t` is the native `any` type.
-    func isAny(t: maybe typeinfo)->bool
-    {
-        if not Reflection.isNative(t)
-        {
-            return false
-        }
-
-        let tt = assume cast(*const TypeInfoNative, t)
-        return tt.nativeKind == .Any
-    }
+    func isAny(t: maybe typeinfo)->bool => isNativeKind(t, .Any)
 
     // Returns whether `t` is the native `bool` type.
-    func isBool(t: maybe typeinfo)->bool
-    {
-        if not Reflection.isNative(t)
-        {
-            return false
-        }
-
-        let tt = assume cast(*const TypeInfoNative, t)
-        return tt.nativeKind == .Bool
-    }
+    func isBool(t: maybe typeinfo)->bool => isNativeKind(t, .Bool)
 
     // Returns whether `t` is the native `string` type.
-    func isString(t: maybe typeinfo)->bool
-    {
-        if not Reflection.isNative(t)
-        {
-            return false
-        }
-
-        let tt = assume cast(*const TypeInfoNative, t)
-        return tt.nativeKind == .String
-    }
+    func isString(t: maybe typeinfo)->bool => isNativeKind(t, .String)
 }
 
 // Returns whether `type` can be initialized to its declared default value.
@@ -325,52 +292,39 @@ private func registerTypeNoLock(type: maybe typeinfo)->bool
     // defining module where TypeKey is available.
     registerStableTypeKeyNoLock(type)
 
-    if type.crc and g_HashCrcToType.contains(type.crc)
-    {
-        return false
-    }
-
-    if not type.crc
-    {
-        if type.fullname != null and type.fullname != "" and g_HashNameToType.contains(type.fullname)
-        {
-            return false
-        }
-
-        if (type.fullname == null or type.fullname == "") and
-           type.name != null and
-           type.name != "" and
-           g_HashNameToType.contains(type.name)
-        {
-            return false
-        }
-    }
-
+    let fullName = type.fullname orelse ""
+    let bareName = type.name orelse ""
+    let name     = fullName.count ? fullName : bareName
     if type.crc
     {
+        if g_HashCrcToType.contains(type.crc)
+        {
+            return false
+        }
+
         g_HashCrcToType.add(type.crc, type)
     }
 
-    if type.fullname != null and type.fullname != "" and not g_HashNameToType.contains(type.fullname)
+    if name.count
     {
-        g_HashNameToType.add(type.fullname, type)
-    }
-    else if (type.fullname == null or type.fullname == "") and
-            type.name != null and
-            type.name != "" and
-            not g_HashNameToType.contains(type.name)
-    {
-        g_HashNameToType.add(type.name, type)
-    }
-
-    if type.fullname != null and type.fullname != ""
-    {
-        addCrcTypeIdentity(Hash.Crc32.compute(type.fullname), type)
+        if not g_HashNameToType.contains(name)
+        {
+            g_HashNameToType.add(name, type)
+        }
+        else if not type.crc
+        {
+            return false
+        }
     }
 
-    if type.name != null and type.name != ""
+    if fullName.count
     {
-        addBareNameCrcTypeIdentity(Hash.Crc32.compute(type.name), type)
+        addCrcTypeIdentity(Hash.Crc32.compute(fullName), type)
+    }
+
+    if bareName.count
+    {
+        addBareNameCrcTypeIdentity(Hash.Crc32.compute(bareName), type)
     }
 
     return true

@@ -236,6 +236,7 @@ func __hostSetThreadName(handle: maybe *void, name: string)->bool
     {
         return false
     }
+
     defer __bootstrapFree(memory)
 
     let text  = cast([*] u16, memory)
@@ -482,21 +483,9 @@ func __hostPageDecommit(address: maybe *void, size: u64)
     discard __Win32RT.VirtualFree(address, size, __Win32RT.MEM_DECOMMIT)
 }
 
-func __hostPageRelease(address: maybe *void, size: u64)
-{
-    #static if #safety(Swag.SafetyWhat.ValueBorrow)
-    {
-        if address
-        {
-            let location = #curlocation
-            Swag.__valueBorrowWrite(address, size, ref location)
-        }
-    }
+func __hostPageRelease(address: maybe *void, size: u64) => allocatorHostPageRelease(address, size, size)
 
-    discard size
-    discard __Win32RT.VirtualFree(address, 0, __Win32RT.MEM_RELEASE)
-}
-
+// Releases a whole reservation, of which only the first 'committedSize' bytes can still be borrowed.
 func allocatorHostPageRelease(address: maybe *void, reservedSize, committedSize: u64)
 {
     #static if #safety(Swag.SafetyWhat.ValueBorrow)
@@ -792,19 +781,7 @@ func __raiseException666(message: maybe string, loc: Swag.SourceCodeLocation, ki
     let hostedPanic = cxt.compilerRaise and (kind == .Panic or kind == .Safety)
     if not Swag.jit() and not hostedPanic
     {
-        var msg = message
-        if not msg
-        {
-            switch kind
-            {
-            case .Assert: msg = "assertion does not hold"
-            case .Safety: msg = "runtime safety contract does not hold"
-            case .Check:  msg = "check does not hold"
-            default:      msg = "runtime error"
-            }
-        }
-
-        Swag.panic(msg, loc)
+        Swag.panic(message ? message : __defaultPanicText(kind), loc)
     }
 
     cxt.exceptionLoc       = loc
@@ -838,14 +815,9 @@ func __exitError()
 
 // Windows context recovery for the common native #test runner. A failed test is abandoned without
 // unwinding, matching the process-abort semantics a native panic had before tests could continue.
-private var g_TestContextBuf: [1360] u8
+private var g_TestContextBuf: [HostResumeStorageSize] u8
 
-private func __hostTestResumeContext()->*void
-{
-    // RtlCaptureContext/RtlRestoreContext require a 16-byte aligned CONTEXT.
-    let addr = cast(u64, ref g_TestContextBuf[0])
-    return cast(*void, ((addr + 15) & 0xFFFF_FFFF_FFFF_FFF0))
-}
+private func __hostTestResumeContext()->*void => __hostAlignResume(ref g_TestContextBuf[0])
 
 #[Swag.NoReturn]
 func __hostTestResume()
@@ -932,8 +904,8 @@ private func __hostTestUnhandledFilter(exceptionPointers: *void)->s32
 {
     if not g_TestRunning or __hostCurrentThreadId() != g_TestThreadId
     {
-        return 0
-    }     // EXCEPTION_CONTINUE_SEARCH
+        return 0     // EXCEPTION_CONTINUE_SEARCH
+    }
 
     let pointers = cast(*const __HostExceptionPointers, exceptionPointers)
     let record   = pointers.record
@@ -1077,7 +1049,7 @@ func __hostDecodeDebugSection(section: [*] u8, sectionSize: u64, decodedSizeOut:
     }
 
     deref decodedSizeOut = 0
-    if sectionSize < 16 or __peU32(section, 0) != 0x4244_5753
+    if sectionSize < Swag.SwagDebugHeaderSize or __peU32(section, 0) != Swag.SwagDebugMagic
     {
         return null
     }

@@ -2430,13 +2430,13 @@ impl PdfParser
                 decoded = #move try decodeRunLength(input)
 
             case .CcittFax:
-                var ccitt: CcittParameters
+                var ccitt: Ccitt.Parameters
                 ccitt.k         = .integer(.dict(parameters, "K"), 0)
                 ccitt.columns   = .integer(.dict(parameters, "Columns"), 1728)
                 ccitt.rows      = .integer(.dict(parameters, "Rows"), .integer(.dict(id, "Height"), 0))
                 ccitt.blackIs1  = .boolean(.dict(parameters, "BlackIs1"), false)
                 ccitt.byteAlign = .boolean(.dict(parameters, "EncodedByteAlign"), false)
-                decoded         = #move try decodeCcittFax(input, ccitt)
+                decoded         = #move try Ccitt.decodeFax(input, ccitt)
 
             case .Jbig2:
                 var sharedBytes: Array!{u8}

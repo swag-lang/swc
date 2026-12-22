@@ -62,7 +62,7 @@ private struct TraceColorStats
 //
 // ```swag
 // let image = try Image.load("icon.png")
-// let doc   = Svg.trace(&image)
+// let doc   = Svg.trace(ref image)
 // try doc.save("icon.svg")
 // ```
 func trace(image: *const Image, options: TraceOptions = {})->Document

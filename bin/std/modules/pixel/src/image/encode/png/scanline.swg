@@ -1,6 +1,6 @@
 //! Format: Portable Network Graphics (PNG) encoder component.
-//! Supported: 8- or 16-bit grayscale and RGB images with optional alpha, PNG filters, Deflate compression, and optional Adam7 interlacing.
-//! Not supported: APNG animation and palette generation.
+//! Supported: 8- or 16-bit grayscale and RGB images with optional alpha, packed palette indexes, PNG filters, Deflate compression, and optional Adam7 interlacing.
+//! Not supported: APNG animation.
 //! Role: This file owns PNG scanline packing and Adam7 pass traversal.
 //
 // @LICENCE: BSD-2-Clause
@@ -44,6 +44,24 @@ private func gatherAdam7Row!{PixelBytes: u64, Swap16: bool = false, SwapRedBlue:
 
         src += inputStep
         dst += PixelBytes
+    }
+}
+
+// Packs samples stored one per byte, starting with the high bits.
+private func packSamples(source: [*] const u8, target: [*] u8, width, step: u32, bitDepth: u8)
+{
+    let perByte = 8_u32 / bitDepth
+    var x: u32
+    for cell in (width + perByte - 1) / perByte
+    {
+        var packed: u32
+        for perByte
+        {
+            packed = (packed << bitDepth) | (x < width ? source[x * step] : 0_u8)
+            x      += 1
+        }
+
+        target[cell] = cast(u8, packed)
     }
 }
 
@@ -169,44 +187,17 @@ impl Encoder
     {
         let pass = .rowInfo.pass
 
+        if .ihdr.bitDepth < 8
+        {
+            let start = .ihdr.interlaceMethod ? Adam7StartX[pass] : 0
+            let step  = .ihdr.interlaceMethod ? Adam7DeltaX[pass] : 1
+            packSamples(row + start, unwrap .scanline, .subimage[pass].width, step, .ihdr.bitDepth)
+            return try .encodeScanLine(.scanline)
+        }
+
         if not .ihdr.interlaceMethod or pass == 6
         {
             return try .encodeScanLine(row, native16Rows)
-        }
-
-        let bitDepth = .ihdr.bitDepth
-        if bitDepth < 8
-        {
-            let samplesPerByte = 8 / bitDepth
-            let mask           = cast(u8, ((1 << bitDepth) - 1))
-            let initialShift   = 8 - bitDepth
-            var shiftAmount    = initialShift
-
-            var scanline = unwrap .scanline
-            Memory.clear(cast([*] u8, scanline), cast(u64, .subimage[pass].scanlineWidth))
-
-            for k in .subimage[pass].width
-            {
-                let ioffset = Adam7StartX[pass] + k * Adam7DeltaX[pass]
-
-                var sample = row[ioffset / samplesPerByte]
-                sample = sample >> (initialShift - ioffset * bitDepth % 8)
-                sample = sample & mask
-                sample = sample << shiftAmount
-
-                scanline[0] |= sample
-
-                shiftAmount -= bitDepth
-
-                if shiftAmount > 7
-                {
-                    shiftAmount = initialShift
-                    scanline    += 1
-                    .scanline   += 1
-                }
-            }
-
-            return try .encodeScanLine(cast([*] u8, scanline))
         }
 
         let inputStep = Adam7DeltaX[pass] * .pixelSize

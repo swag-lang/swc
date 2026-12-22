@@ -210,8 +210,13 @@ namespace Swag
     // struct Tree
     // {
     //     #[Swag.Owns]
-    //     root:   *Node    // released by the tree
-    //     parent: *Tree    // a back-reference, not owned
+    //     root:   maybe *Node     // Released by the tree.
+    //     parent: maybe *Tree     // A back-reference, not owned.
+    // }
+    //
+    // impl Tree
+    // {
+    //     mtd opDrop() { Core.Memory.delete(.root) }
     // }
     // ```
     // The field must be a pointer, and the struct must declare an `opDrop`: that is where
@@ -373,10 +378,12 @@ namespace Swag
     // tells a container accessor apart from a factory handing back an object that keeps a
     // back-reference. Emitted automatically in generated module APIs so summaries cross
     // module boundaries; can also be written manually on a [[Foreign]] function.
+    //
     // Bit 'i' of 'returnsStorage' means the result aliases parameter #i's storage,
     // rather than carrying a reference to it in a separate allocation. It only applies
     // to bits also set in 'returns'. Its default preserves the direct-alias assumption
     // of annotations that omit it; generated APIs emit the computed mask explicitly.
+    //
     // 'observesExternal' means the call may observe application borrowed storage through
     // globals, thread-local state, hidden aliases, or callbacks. Its default is conservative.
     // A manual 'false' on a [[Foreign]] declaration promises that the native operation
@@ -397,7 +404,7 @@ namespace Swag
     // parameter #i's pointee, without releasing the box holding that pointer.
     // Its zero default preserves summaries generated before this mask existed.
     // Deeper indirection without a separate proof remains conservative.
-    #[AttrUsage(AttributeUsage.Function)]
+    //
     // 'returnsFields' lists first-level returned fields that borrow a parameter.
     // Each entry is a parameter index, a colon, and the field name in UTF-8 hex;
     // entries are separated by semicolons. Generated module APIs write this form.
@@ -405,12 +412,36 @@ namespace Swag
     // parameter whose old value the call invalidates. 'resetsFields' lists the fields
     // the callee also reassigns before returning: reading the field after the call is
     // safe, while copies of its old value remain invalid.
+    //
     // 'returnsGlobals' lists globals whose pointer value may be returned. 'freesGlobals'
     // lists globals whose pointer values may be released, and 'writesGlobals' lists the
     // globals the callee may reassign. Each entry is a fully scoped symbol name in
     // UTF-8 hex; entries are separated by semicolons. Generated module APIs use this
     // encoding so an importer can match a returned alias with a later global release.
-    attr BorrowSummary(returns: u64, stores: u64 = 0, into: u64 = 0, frees: u64 = 0, reallocates: u64 = 0, returnsPayload: u64 = 0, returnsStorage: u64 = 0xFFFFFFFFFFFFFFFF, observesExternal: bool = true, returnsIndirect: u64 = 0, storesIndirect: u64 = 0, intoIndirect: u64 = 0, freesIndirect: u64 = 0, returnsFields: string = "", freesFields: string = "", resetsFields: string = "", writesFields: string = "", writesFieldsComplete: bool = false, returnsGlobals: string = "", freesGlobals: string = "", writesGlobals: string = "", resetsGlobals: string = "", writesNothing: bool = false, earlyReadParams: u64 = 0)
+    #[AttrUsage(AttributeUsage.Function)]
+    attr BorrowSummary(returns: u64,
+                       stores: u64 = 0,
+                       into: u64 = 0,
+                       frees: u64 = 0,
+                       reallocates: u64 = 0,
+                       returnsPayload: u64 = 0,
+                       returnsStorage: u64 = 0xFFFFFFFFFFFFFFFF,
+                       observesExternal: bool = true,
+                       returnsIndirect: u64 = 0,
+                       storesIndirect: u64 = 0,
+                       intoIndirect: u64 = 0,
+                       freesIndirect: u64 = 0,
+                       returnsFields: string = "",
+                       freesFields: string = "",
+                       resetsFields: string = "",
+                       writesFields: string = "",
+                       writesFieldsComplete: bool = false,
+                       returnsGlobals: string = "",
+                       freesGlobals: string = "",
+                       writesGlobals: string = "",
+                       resetsGlobals: string = "",
+                       writesNothing: bool = false,
+                       earlyReadParams: u64 = 0)
 
     // Safety checks, selected by [[Safety]] at runtime and by [[Sanity]] at compile time.
     #[Swag.EnumFlags]

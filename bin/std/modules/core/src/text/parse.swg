@@ -3,115 +3,100 @@
 
 using Globalization, Swag, Errors
 
+// Returns the length of a numeric token as its parser reports it.
+private func tokenLength(byteCount: u64)->u32 fail
+{
+    if byteCount > Swag.U32.Max
+    {
+        fail OverflowError{"numeric token exceeds the supported length"}
+    }
+
+    return cast(u32, byteCount)
+}
+
+// Reads the hexadecimal (`Bits` is 4) or binary (`Bits` is 1) digits at the start of `str`.
+//
+// Once a digit no longer fits, `ovf` is set and `value` keeps the digits read before it.
+private func parseBinaryDigits!{Bits: u32}(str: string)->{ value: u64, eat: u32, ovf: bool } fail
+{
+    #[Swag.Inline]
+    func isAccepted(c: u8)->bool => Bits == 4 ? Latin1.isHexDigit(c) : Latin1.isBinDigit(c)
+
+    var value    = 0_u64
+    var overflow = false
+    var count    = 0_u64
+    while count < str.count and isAccepted(str[count])
+    {
+        if value >> (64 - Bits)
+        {
+            overflow = true
+        }
+        else
+        {
+            // A letter has bit 6 set, and its low bits count from 1.
+            let c     = str[count]
+            let digit = (c & 0xF) + (c & 0x40 ? 9 : 0)
+            value = value << Bits | digit
+        }
+
+        count += 1
+    }
+
+    if not count
+    {
+        fail SyntaxError{}
+    }
+
+    return {value, try tokenLength(count), overflow}
+}
+
+// Reads the decimal digits at the start of `digits`. Once the value exceeds `maximum`, `overflow`
+// is set and `value` stays at `maximum`, which must need at least 19 digits.
+private func readDecimal(digits: string, maximum: u64)->{ value: u64, count: u64, overflow: bool }
+{
+    const UncheckedDigits = 18_u64
+    let unchecked = Math.min(digits.count, UncheckedDigits)
+    var value     = 0_u64
+    var count     = 0_u64
+    while count < unchecked and Latin1.isDigit(digits[count])
+    {
+        value = value * 10 + cast(u64, digits[count] - '0')
+        count += 1
+    }
+
+    var overflow = false
+    while count < digits.count and Latin1.isDigit(digits[count])
+    {
+        let digit = cast(u64, digits[count] - '0')
+        if value > (maximum - digit) / 10
+        {
+            value    = maximum
+            overflow = true
+        }
+        else
+        {
+            value = value * 10 + digit
+        }
+
+        count += 1
+    }
+
+    return {value, count, overflow}
+}
+
 // Parses the hexadecimal digits at the start of `str` as an unsigned integer.
 //
 // Returns the value, the number of bytes consumed in `eat`, and `ovf` set when the value does not
 // fit in a `u64`; the remaining digits are consumed all the same. Fails with
 // [[Core.Errors.SyntaxError]] when `str` does not start with a hexadecimal digit.
-func parseX64(str: string)->{ value: u64, eat: u32, ovf: bool } fail
-{
-    var result: #returntype
-
-    let byteCount = str.count
-    if not byteCount
-    {
-        fail SyntaxError{}
-    }
-
-    var buffer        = str.buffer
-    var consumedBytes = 0_u32
-    var value         = 0_u64
-
-    if not Latin1.isHexDigit(deref buffer)
-    {
-        fail SyntaxError{}
-    }
-
-    while consumedBytes < byteCount and Latin1.isHexDigit(deref buffer)
-    {
-        if consumedBytes == Swag.U32.Max
-        {
-            fail OverflowError{"numeric token exceeds the supported length"}
-        }
-
-        if value & 0xF0000000_00000000
-        {
-            result.ovf = true
-        }
-        else
-        {
-            value <<= 4
-            let character = deref buffer
-            if Latin1.isDigit(character)
-            {
-                value += cast(u64, (character - '0'_u8))
-            }
-            else if character <= 'F'_u8
-            {
-                value += 10_u64 + (character - 'A'_u8)
-            }
-            else
-            {
-                value += 10_u64 + (character - 'a'_u8)
-            }
-        }
-
-        buffer, consumedBytes += 1
-    }
-
-    result.value = value
-    result.eat   = consumedBytes
-    return result
-}
+func parseX64(str: string)->{ value: u64, eat: u32, ovf: bool } fail => try parseBinaryDigits!{4}(str)
 
 // Parses the binary digits at the start of `str` as an unsigned integer.
 //
 // Returns the value, the number of bytes consumed in `eat`, and `ovf` set when the value does not
 // fit in a `u64`; the remaining digits are consumed all the same. Fails with
 // [[Core.Errors.SyntaxError]] when `str` does not start with '0' or '1'.
-func parseB64(str: string)->{ value: u64, eat: u32, ovf: bool } fail
-{
-    var result: #returntype
-
-    let byteCount = str.count
-    if not byteCount
-    {
-        fail SyntaxError{}
-    }
-
-    var buffer        = str.buffer
-    var consumedBytes = 0_u32
-    var value         = 0_u64
-
-    if not Latin1.isBinDigit(deref buffer)
-    {
-        fail SyntaxError{}
-    }
-
-    while consumedBytes < byteCount and Latin1.isBinDigit(deref buffer)
-    {
-        if consumedBytes == Swag.U32.Max
-        {
-            fail OverflowError{"numeric token exceeds the supported length"}
-        }
-
-        if value & 0x80000000_00000000
-        {
-            result.ovf = true
-        }
-        else
-        {
-            value <<= 1
-            value += cast(u64, (deref buffer - '0'_u8))
-        }
-
-        buffer, consumedBytes += 1
-    }
-
-    result.value = value
-    result.eat   = consumedBytes
-    return result
-}
+func parseB64(str: string)->{ value: u64, eat: u32, ovf: bool } fail => try parseBinaryDigits!{1}(str)
 
 private func parseNarrowUnsigned!{T}(str: string, maximum: T)->{ value: T, eat: u32, ovf: bool } fail
 {
@@ -128,25 +113,19 @@ private func parseNarrowUnsigned!{T}(str: string, maximum: T)->{ value: T, eat: 
 //
 // A value above `Swag.U8.Max` saturates to it and sets `ovf`.
 func parseU8(str: string)->{ value: u8, eat: u32, ovf: bool } fail
-{
-    return try parseNarrowUnsigned(str, Swag.U8.Max)
-}
+    => try parseNarrowUnsigned(str, Swag.U8.Max)
 
 // Parses the unsigned integer at the start of `str` as a `u16`, like [[Core.StrConv.parseU64]].
 //
 // A value above `Swag.U16.Max` saturates to it and sets `ovf`.
 func parseU16(str: string)->{ value: u16, eat: u32, ovf: bool } fail
-{
-    return try parseNarrowUnsigned(str, Swag.U16.Max)
-}
+    => try parseNarrowUnsigned(str, Swag.U16.Max)
 
 // Parses the unsigned integer at the start of `str` as a `u32`, like [[Core.StrConv.parseU64]].
 //
 // A value above `Swag.U32.Max` saturates to it and sets `ovf`.
 func parseU32(str: string)->{ value: u32, eat: u32, ovf: bool } fail
-{
-    return try parseNarrowUnsigned(str, Swag.U32.Max)
-}
+    => try parseNarrowUnsigned(str, Swag.U32.Max)
 
 // Parses the unsigned integer at the start of `str`.
 //
@@ -155,87 +134,23 @@ func parseU32(str: string)->{ value: u32, eat: u32, ovf: bool } fail
 // fit in a `u64`. Fails with [[Core.Errors.SyntaxError]] when `str` does not start with a digit.
 func parseU64(str: string)->{ value: u64, eat: u32, ovf: bool } fail
 {
-    var result: #returntype
-
-    let byteCount = str.count
-    if not byteCount
-    {
-        fail SyntaxError{}
-    }
-
-    // Detect 0x for hexadecimal, 0b for binary.
-    if byteCount >= 2 and str[0] == '0'_u8
+    if str.count >= 2 and str[0] == '0'
     {
         let prefix = str[1] | 32
-        if prefix == 'x'_u8
+        if prefix == 'x' or prefix == 'b'
         {
-            {value: result.value, eat: result.eat, ovf: result.ovf} = try parseX64(str[2 to])
-            if result.eat > Swag.U32.Max - 2
-            {
-                fail OverflowError{"numeric token exceeds the supported length"}
-            }
-
-            result.eat += 2
-            return result
-        }
-
-        if prefix == 'b'_u8
-        {
-            {value: result.value, eat: result.eat, ovf: result.ovf} = try parseB64(str[2 to])
-            if result.eat > Swag.U32.Max - 2
-            {
-                fail OverflowError{"numeric token exceeds the supported length"}
-            }
-
-            result.eat += 2
-            return result
+            let {value, eat, ovf} = prefix == 'x' ? try parseX64(str[2 to]) : try parseB64(str[2 to])
+            return {value, try tokenLength(cast(u64, eat) + 2), ovf}
         }
     }
 
-    var buffer        = str.buffer
-    var consumedBytes = 0_u32
-    var value         = 0_u64
-    let maxValue      = Swag.U64.Max
-    let maxQuotient   = maxValue / 10
-    let maxRemainder  = maxValue % 10
-
-    if not Latin1.isDigit(deref buffer)
+    let {value, count, overflow} = readDecimal(str, Swag.U64.Max)
+    if not count
     {
         fail SyntaxError{}
     }
 
-    // Nineteen decimal digits always fit in a u64, so they need no overflow test.
-    let uncheckedBytes = byteCount < 19 ? cast(u32, byteCount) : 19_u32
-    while consumedBytes < uncheckedBytes and Latin1.isDigit(deref buffer)
-    {
-        value = value * 10 + cast(u64, (deref buffer - '0'_u8))
-        buffer, consumedBytes += 1
-    }
-
-    while consumedBytes < byteCount and Latin1.isDigit(deref buffer)
-    {
-        if consumedBytes == Swag.U32.Max
-        {
-            fail OverflowError{"numeric token exceeds the supported length"}
-        }
-
-        let digit = cast(u64, (deref buffer - '0'_u8))
-        if value > maxQuotient or (value == maxQuotient and digit > maxRemainder)
-        {
-            result.ovf = true
-            value      = maxValue
-        }
-        else
-        {
-            value = value * 10 + digit
-        }
-
-        buffer, consumedBytes += 1
-    }
-
-    result.value = value
-    result.eat   = consumedBytes
-    return result
+    return {value, try tokenLength(count), overflow}
 }
 
 private func parseNarrowSigned!{T}(str: string, minimum, maximum: T)->{ value: T, eat: u32, ovf: bool } fail
@@ -258,25 +173,19 @@ private func parseNarrowSigned!{T}(str: string, minimum, maximum: T)->{ value: T
 //
 // A value outside the `s8` range saturates to the nearest bound and sets `ovf`.
 func parseS8(str: string)->{ value: s8, eat: u32, ovf: bool } fail
-{
-    return try parseNarrowSigned(str, Swag.S8.Min, Swag.S8.Max)
-}
+    => try parseNarrowSigned(str, Swag.S8.Min, Swag.S8.Max)
 
 // Parses the signed decimal integer at the start of `str` as an `s16`, like [[Core.StrConv.parseS64]].
 //
 // A value outside the `s16` range saturates to the nearest bound and sets `ovf`.
 func parseS16(str: string)->{ value: s16, eat: u32, ovf: bool } fail
-{
-    return try parseNarrowSigned(str, Swag.S16.Min, Swag.S16.Max)
-}
+    => try parseNarrowSigned(str, Swag.S16.Min, Swag.S16.Max)
 
 // Parses the signed decimal integer at the start of `str` as an `s32`, like [[Core.StrConv.parseS64]].
 //
 // A value outside the `s32` range saturates to the nearest bound and sets `ovf`.
 func parseS32(str: string)->{ value: s32, eat: u32, ovf: bool } fail
-{
-    return try parseNarrowSigned(str, Swag.S32.Min, Swag.S32.Max)
-}
+    => try parseNarrowSigned(str, Swag.S32.Min, Swag.S32.Max)
 
 // Parses the signed decimal integer at the start of `str`.
 //
@@ -286,9 +195,7 @@ func parseS32(str: string)->{ value: s32, eat: u32, ovf: bool } fail
 // [[Core.Errors.ParseIncompleteError]] when `str` holds only a sign, and with
 // [[Core.Errors.SyntaxError]] when no digit follows.
 func parseS64(str: string)->{ value: s64, eat: u32, ovf: bool } fail
-{
-    return try parseS64WithSigns(str, g_CultureInfo.numberFormat.negativeSign, g_CultureInfo.numberFormat.positiveSign)
-}
+    => try parseS64WithSigns(str, g_CultureInfo.numberFormat.negativeSign, g_CultureInfo.numberFormat.positiveSign)
 
 // Parses XML's ASCII signs or the localized signs written by earlier encoders.
 internal func parseS64ForXml(str: string)->{ value: s64, eat: u32, ovf: bool } fail
@@ -303,107 +210,34 @@ internal func parseS64ForXml(str: string)->{ value: s64, eat: u32, ovf: bool } f
 
 private func parseS64WithSigns(str: string, negativeSign, positiveSign: u8)->{ value: s64, eat: u32, ovf: bool } fail
 {
-    var result: #returntype
-
-    let byteCount = str.count
-    if not byteCount
+    if not str.count
     {
         fail SyntaxError{}
     }
 
-    var buffer        = str.buffer
-    var value         = 0_u64
-    var consumedBytes = 0_u32
-
-    // An optional sign comes first.
-    var negative      = false
-    let signCharacter = str[0]
-    var maxValue      = cast(u64, Swag.S64.Max)
-    if signCharacter == negativeSign
+    let isNegative = str[0] == negativeSign
+    let signBytes  = isNegative or str[0] == positiveSign ? 1_u64 : 0_u64
+    if signBytes == str.count
     {
-        buffer, consumedBytes += 1
-        negative = true
-        maxValue += 1
-        if consumedBytes == byteCount
-        {
-            fail ParseIncompleteError{}
-        }
-    }
-    else if signCharacter == positiveSign
-    {
-        buffer, consumedBytes += 1
-        if consumedBytes == byteCount
-        {
-            fail ParseIncompleteError{}
-        }
+        fail ParseIncompleteError{}
     }
 
-    // Accumulate the magnitude, continuing through overflowing digits.
-    if not Latin1.isDigit(deref buffer)
+    const MinMagnitude = cast(u64, Swag.S64.Max) + 1
+    let maximum = isNegative ? MinMagnitude : cast(u64, Swag.S64.Max)
+    let {value: magnitude, count, overflow} = readDecimal(str[signBytes to], maximum)
+    if not count
     {
         fail SyntaxError{}
     }
 
-    // Eighteen decimal digits always fit below either signed bound, so they need no overflow test.
-    let uncheckedBytes = byteCount - consumedBytes < 18 ? cast(u32, byteCount) : consumedBytes + 18
-    while consumedBytes < uncheckedBytes and Latin1.isDigit(deref buffer)
+    let eat = try tokenLength(signBytes + count)
+    if magnitude == MinMagnitude
     {
-        value = value * 10 + cast(u64, (deref buffer - '0'_u8))
-        buffer, consumedBytes += 1
+        return {Swag.S64.Min, eat, overflow}
     }
 
-    let maxQuotient  = maxValue / 10
-    let maxRemainder = maxValue % 10
-    while consumedBytes < byteCount and Latin1.isDigit(deref buffer)
-    {
-        if consumedBytes == Swag.U32.Max
-        {
-            fail OverflowError{"numeric token exceeds the supported length"}
-        }
-
-        let digit = cast(u64, (deref buffer - '0'_u8))
-        if value > maxQuotient or (value == maxQuotient and digit > maxRemainder)
-        {
-            result.ovf = true
-            value      = Swag.U64.Max
-        }
-        else
-        {
-            value = value * 10 + digit
-        }
-
-        buffer, consumedBytes += 1
-    }
-
-    if not result.ovf
-    {
-        if negative
-        {
-            if value == maxValue
-            {
-                result.value = Swag.S64.Min
-            }
-            else
-            {
-                result.value = -cast(s64, value)
-            }
-        }
-        else
-        {
-            result.value = cast(s64, value)
-        }
-    }
-    else if negative
-    {
-        result.value = Swag.S64.Min
-    }
-    else
-    {
-        result.value = Swag.S64.Max
-    }
-
-    result.eat = consumedBytes
-    return result
+    let value = cast(s64, magnitude)
+    return {isNegative ? -value : value, eat, overflow}
 }
 
 // Parses the floating-point number at the start of `str` as an `f32`, like [[Core.StrConv.parseF64]].
@@ -423,12 +257,7 @@ private func parseF32WithFormat(str: string, numberFormat: NumberFormatInfo)->{ 
     let {value, eat, ovf} = try Atod.parse(str, numberFormat)
     if Math.abs(value) > Swag.F32.Max
     {
-        if value < 0
-        {
-            return {value: -Swag.F32.Max, eat: eat, ovf: true}
-        }
-
-        return {value: Swag.F32.Max, eat: eat, ovf: true}
+        return {value: value < 0 ? -Swag.F32.Max : Swag.F32.Max, eat: eat, ovf: true}
     }
 
     return {value: try Atod.roundF32(value, str, eat, numberFormat), eat: eat, ovf: ovf}
@@ -547,44 +376,24 @@ func parseRune(str: string)->{ value: rune, eat: u32 } fail
 // `str` does not start with one.
 func parseIdentifier(str: string)->string fail
 {
-    let byteCount = str.count
-    if not byteCount
+    var endByte = 0_u64
+    while endByte < str.count
     {
-        fail SyntaxError{}
-    }
-
-    let {c: first, eat: firstBytes} = Utf8.decodeRune(str)
-    if first != '_'_rune
-    {
-        if not Unicode.isLatin1(first)
+        let {c, eat}   = Utf8.decodeRune(str[endByte to])
+        let isAccepted = c == '_' or
+                         (Unicode.isLatin1(c) and
+                          (endByte ? Latin1.isLetterOrDigit(cast(u8, c)) : Latin1.isLetter(cast(u8, c))))
+        if not isAccepted
         {
-            fail SyntaxError{}
-        }
-
-        if not Latin1.isLetter(cast(u8, first))
-        {
-            fail SyntaxError{}
-        }
-    }
-
-    var endByte = firstBytes
-    while endByte < byteCount
-    {
-        let {c, eat} = Utf8.decodeRune(str[endByte to])
-        if c != '_'_rune
-        {
-            if not Unicode.isLatin1(c)
-            {
-                break
-            }
-
-            if not Latin1.isLetterOrDigit(cast(u8, c))
-            {
-                break
-            }
+            break
         }
 
         endByte += eat
+    }
+
+    if not endByte
+    {
+        fail SyntaxError{}
     }
 
     return str[until endByte]
@@ -597,78 +406,54 @@ func parseIdentifier(str: string)->string fail
 // [[Core.Errors.ParseIncompleteError]] when the closing quote is missing.
 func parseString(result: *String, str: string)->u32 fail
 {
-    let byteCount = str.count
-    if not byteCount
+    if not str.count
     {
         fail SyntaxError{}
     }
 
     result.clear()
 
-    var isQuoted      = false
-    var consumedBytes = 0_u64
-    if str[0] == '"'_u8
+    let isQuoted = str[0] == '"'
+    var index    = isQuoted ? 1_u64 : 0_u64
+    while index < str.count and not (isQuoted and str[index] == '"')
     {
-        isQuoted      = true
-        consumedBytes += 1
-    }
-
-    while consumedBytes < byteCount
-    {
-        if consumedBytes >= Swag.U32.Max
+        var c = str[index]
+        if c == '\\'
         {
-            fail OverflowError{"string token exceeds the supported length"}
-        }
-
-        if str[consumedBytes] == '"'_u8 and isQuoted
-        {
-            break
-        }
-
-        if str[consumedBytes] == '\\'_u8
-        {
-            consumedBytes += 1
-            if consumedBytes >= Swag.U32.Max
-            {
-                fail OverflowError{"string token exceeds the supported length"}
-            }
-
-            if consumedBytes == byteCount
+            index += 1
+            if index == str.count
             {
                 fail SyntaxError{}
             }
 
-            switch str[consumedBytes]
+            switch str[index]
             {
-            case 't'_u8: deref result += '\t'_u8
-            case 'n'_u8: deref result += '\n'_u8
-            default:     deref result += str[consumedBytes]
+            case 't': c = '\t'
+            case 'n': c = '\n'
+            default:  c = str[index]
             }
         }
-        else
-        {
-            deref result += str[consumedBytes]
-        }
 
-        consumedBytes += 1
-    }
-
-    if consumedBytes == byteCount and isQuoted
-    {
-        fail ParseIncompleteError{}
+        deref result += c
+        index        += 1
     }
 
     if isQuoted
     {
-        consumedBytes += 1
+        if index == str.count
+        {
+            fail ParseIncompleteError{}
+        }
+
+        index += 1
     }
 
-    if consumedBytes > Swag.U32.Max
+    if index > Swag.U32.Max
     {
         fail OverflowError{"string token exceeds the supported length"}
     }
 
-    return cast(u32, consumedBytes)
+    return cast(u32, index)
 }
 
 // Parses the text at the start of `str` and returns it with the number of bytes consumed.
@@ -701,64 +486,34 @@ private func requireCompleteNumber!{T}(parsed: {value: T, eat: u32, ovf: bool}, 
 //
 // Fails with [[Core.Errors.OverflowError]] when the value does not fit, and with
 // [[Core.Errors.SyntaxError]] when `str` holds anything after the number.
-func toS8(str: string)->s8 fail
-{
-    return try requireCompleteNumber(try parseS8(str), str.count)
-}
+func toS8(str: string)->s8 fail => try requireCompleteNumber(try parseS8(str), str.count)
 
 // Converts the whole of `str` to an `s16`, like [[Core.StrConv.toS8]].
-func toS16(str: string)->s16 fail
-{
-    return try requireCompleteNumber(try parseS16(str), str.count)
-}
+func toS16(str: string)->s16 fail => try requireCompleteNumber(try parseS16(str), str.count)
 
 // Converts the whole of `str` to an `s32`, like [[Core.StrConv.toS8]].
-func toS32(str: string)->s32 fail
-{
-    return try requireCompleteNumber(try parseS32(str), str.count)
-}
+func toS32(str: string)->s32 fail => try requireCompleteNumber(try parseS32(str), str.count)
 
 // Converts the whole of `str` to an `s64`, like [[Core.StrConv.toS8]].
-func toS64(str: string)->s64 fail
-{
-    return try requireCompleteNumber(try parseS64(str), str.count)
-}
+func toS64(str: string)->s64 fail => try requireCompleteNumber(try parseS64(str), str.count)
 
 // Converts the whole of `str` to a `u8`, like [[Core.StrConv.toS8]].
-func toU8(str: string)->u8 fail
-{
-    return try requireCompleteNumber(try parseU8(str), str.count)
-}
+func toU8(str: string)->u8 fail => try requireCompleteNumber(try parseU8(str), str.count)
 
 // Converts the whole of `str` to a `u16`, like [[Core.StrConv.toS8]].
-func toU16(str: string)->u16 fail
-{
-    return try requireCompleteNumber(try parseU16(str), str.count)
-}
+func toU16(str: string)->u16 fail => try requireCompleteNumber(try parseU16(str), str.count)
 
 // Converts the whole of `str` to a `u32`, like [[Core.StrConv.toS8]].
-func toU32(str: string)->u32 fail
-{
-    return try requireCompleteNumber(try parseU32(str), str.count)
-}
+func toU32(str: string)->u32 fail => try requireCompleteNumber(try parseU32(str), str.count)
 
 // Converts the whole of `str` to a `u64`, like [[Core.StrConv.toS8]].
-func toU64(str: string)->u64 fail
-{
-    return try requireCompleteNumber(try parseU64(str), str.count)
-}
+func toU64(str: string)->u64 fail => try requireCompleteNumber(try parseU64(str), str.count)
 
 // Converts the whole of `str` to an `f32`, like [[Core.StrConv.toS8]].
-func toF32(str: string)->f32 fail
-{
-    return try requireCompleteNumber(try parseF32(str), str.count)
-}
+func toF32(str: string)->f32 fail => try requireCompleteNumber(try parseF32(str), str.count)
 
 // Converts the whole of `str` to an `f64`, like [[Core.StrConv.toS8]].
-func toF64(str: string)->f64 fail
-{
-    return try requireCompleteNumber(try parseF64(str), str.count)
-}
+func toF64(str: string)->f64 fail => try requireCompleteNumber(try parseF64(str), str.count)
 
 // Converts the whole of `str` to the integer or floating-point type `T`.
 //

@@ -137,7 +137,7 @@ impl Frame
         // already stale and nothing has to be cleared here.
         if .lastGen >= 0xFFFF_0000
         {
-            for var i = 0_u64; i < program.insts.count; i += 1
+            for i in program.insts.count
             {
                 .visited[i] = 0
             }
@@ -164,7 +164,7 @@ impl Frame
             // already running started earlier and so outranks it.
             if not matched and (not anchored or pos == start)
             {
-                for var s = 0_u64; s < .slotCount; s += 1
+                for s in .slotCount
                 {
                     .work[s] = NoSlot
                 }
@@ -188,7 +188,7 @@ impl Frame
             let livePcs   = .pcs[currentList]
             let liveSlots = .slots[currentList]
 
-            for var i = 0_u64; i < liveCount; i += 1
+            for i in liveCount
             {
                 // Only the fields the step needs are read: a branch that does not match the
                 // byte costs two loads and a comparison.
@@ -201,7 +201,7 @@ impl Frame
                     }
 
                     matched = true
-                    for var s = 0_u64; s < .slotCount; s += 1
+                    for s in .slotCount
                     {
                         matchSlots[s] = liveSlots[i * .slotCount + s]
                     }
@@ -216,7 +216,7 @@ impl Frame
                     continue
                 }
 
-                for var s = 0_u64; s < .slotCount; s += 1
+                for s in .slotCount
                 {
                     .work[s] = liveSlots[i * .slotCount + s]
                 }
@@ -315,7 +315,7 @@ impl Frame
                 let index = .counts[list]
                 .pcs[list][index] = stepCode
                 let slotOffset = index * .slotCount
-                for var s = 0_u64; s < .slotCount; s += 1
+                for s in .slotCount
                 {
                     .slots[list][slotOffset + s] = .work[s]
                 }

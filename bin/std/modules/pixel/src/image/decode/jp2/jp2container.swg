@@ -1,4 +1,4 @@
-//! Format: JPEG 2000 Part 1 boxes, main headers and tile-part ranges.
+//! Format: JPEG 2000 Part 1 and Part 15 boxes, main headers and tile-part ranges.
 //! Role: Validates component and tile geometry before packet and coefficient decoding.
 //
 
@@ -202,6 +202,9 @@ internal struct Coding
 }
 
 internal const DirectChannel = Swag.U32.Max
+
+// Code block style of Part 15 high-throughput coding.
+internal const HighThroughput = 0x40_u8
 
 internal struct Palette
 {
@@ -617,7 +620,8 @@ private func readCodingParameters(input: *Cursor, result: *Coding, explicit: boo
         fail InvalidFormatError{"JPEG 2000 coding style is invalid"}
     }
 
-    if style & 0xC0
+    // High-throughput blocks replace every other mode except vertically causal contexts.
+    if (style & 0x80) or ((style & HighThroughput) and (style & ~(HighThroughput | 8)))
     {
         fail UnsupportedFormatError{"JPEG 2000 coding style needs an unimplemented code block mode"}
     }
@@ -922,9 +926,19 @@ internal func readStream(input: [..] const u8, options: DecodeOptions, cmyk = fa
             try checkProgressionRecords(segment)
             result.progression = segment
 
-        case 0xFF55, 0xFF57, 0xFF64:
+        case 0xFF50:
+
+            // Part 15 is the only extension. Its own field repeats what the coding style tells.
+            var capabilities = Cursor{segment}
+            if (try capabilities.long()) != 0x0002_0000
+            {
+                fail UnsupportedFormatError{"JPEG 2000 codestream requires unsupported capabilities"}
+            }
+
+        case 0xFF55, 0xFF56, 0xFF57, 0xFF59, 0xFF64:
 
             // Tile/packet lengths are verified from the tile-part bounds and packet headers.
+            // Profiles only restrict what the other markers may hold.
             discard segment
 
         default:
@@ -940,6 +954,11 @@ internal func readStream(input: [..] const u8, options: DecodeOptions, cmyk = fa
     for c in result.geometry.count where not quantization[c].count
     {
         quantization[c] = defaultQuant
+    }
+
+    if roiSeen and (result.coding.style & HighThroughput)
+    {
+        fail UnsupportedFormatError{"JPEG 2000 high-throughput blocks do not support regions of interest"}
     }
 
     result.quantization = quantization

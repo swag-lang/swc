@@ -235,6 +235,47 @@ namespace InstructionCombine
         return true;
     }
 
+    namespace
+    {
+        // The indexed `lea` that forms the address of one access and nothing else.
+        struct SingleUseIndexedAddress
+        {
+            MicroInstrRef instRef;
+            MicroReg      base;
+            MicroReg      index;
+            uint64_t      scale  = 0;
+            uint64_t      offset = 0; // Displacement of the access from the scaled sum, sign-extended from 32 bits
+        };
+
+        // Matches when the access at `ref` can form `[address + accessAt]` itself: base and index
+        // still hold what the `lea` read. The caller checks that it can encode the scale.
+        bool matchSingleUseIndexedAddress(SingleUseIndexedAddress& outAddress, Context& ctx, MicroInstrRef ref, MicroReg address, uint64_t accessAt)
+        {
+            const auto lea = ctx.ssa->reachingDef(address, ref);
+            if (!lea.isInstruction(MicroInstrOpcode::LoadAddrAmcRegMem) || ctx.isClaimed(lea.instRef))
+                return false;
+            const MicroInstrOperand* leaOps = lea.inst->ops(*ctx.operands);
+            if (!leaOps || leaOps[0].reg != address || leaOps[3].opBits != MicroOpBits::B64 || leaOps[4].opBits != MicroOpBits::B64)
+                return false;
+            if (ctx.ssa->transitiveInstructionUseCount(lea.valueId, 2) != 1)
+                return false;
+
+            const MicroReg base  = leaOps[1].reg;
+            const MicroReg index = leaOps[2].reg;
+            if (!ctx.ssa->sameValueAt(base, lea.instRef, ref) || !ctx.ssa->sameValueAt(index, lea.instRef, ref))
+                return false;
+            if (keepAccessScalar(ctx, ref, base))
+                return false;
+
+            const int64_t offset = static_cast<int64_t>(leaOps[6].valueU64 + accessAt);
+            if (offset != static_cast<int64_t>(static_cast<int32_t>(offset)))
+                return false;
+
+            outAddress = {.instRef = lea.instRef, .base = base, .index = index, .scale = leaOps[5].valueU64, .offset = static_cast<uint64_t>(offset)};
+            return true;
+        }
+    }
+
     // An access whose address is a single-use indexed `lea` reads through
     // that address directly: `add T, [lea]` becomes `add T, [B + I*S + d]`,
     // `mov T, [lea]` an indexed load. A memory operand scales by 1, 2, 4 or
@@ -285,35 +326,17 @@ namespace InstructionCombine
         else if (!dst.isVirtual())
             return false;
 
-        const auto lea = ctx.ssa->reachingDef(address, ref);
-        if (!lea.isInstruction(MicroInstrOpcode::LoadAddrAmcRegMem) || ctx.isClaimed(lea.instRef))
+        SingleUseIndexedAddress lea;
+        if (!matchSingleUseIndexedAddress(lea, ctx, ref, address, accessAt) || !lea.base.isVirtualInt() || !lea.index.isVirtualInt())
             return false;
-        const MicroInstrOperand* leaOps = lea.inst->ops(*ctx.operands);
-        if (!leaOps || leaOps[0].reg != address || leaOps[3].opBits != MicroOpBits::B64 || leaOps[4].opBits != MicroOpBits::B64 ||
-            !leaOps[1].reg.isVirtualInt() || !leaOps[2].reg.isVirtualInt())
-            return false;
-
-        const MicroReg base  = leaOps[1].reg;
-        const MicroReg index = leaOps[2].reg;
-        const uint64_t scale = leaOps[5].valueU64;
+        const uint64_t scale = lea.scale;
         const bool     fits  = isAmcScale(scale);
         if (!fits && (scale < 16 || scale > (uint64_t{1} << 30) || !std::has_single_bit(scale)))
-            return false;
-        if (ctx.ssa->transitiveInstructionUseCount(lea.valueId, 2) != 1)
-            return false;
-
-        if (!ctx.ssa->sameValueAt(base, lea.instRef, ref) || !ctx.ssa->sameValueAt(index, lea.instRef, ref))
-            return false;
-        if (keepAccessScalar(ctx, ref, base))
-            return false;
-
-        const int64_t offset = static_cast<int64_t>(leaOps[6].valueU64 + accessAt);
-        if (offset != static_cast<int64_t>(static_cast<int32_t>(offset)))
             return false;
         if (!ctx.claimAll({ref, lea.instRef}))
             return false;
 
-        MicroReg scaledIndex = index;
+        MicroReg scaledIndex = lea.index;
         if (!fits)
         {
             if (!ctx.ensureAvailableVirtualIntReg())
@@ -322,7 +345,7 @@ namespace InstructionCombine
 
             MicroInstrOperand copy[3] = {};
             copy[0].reg               = scaledIndex;
-            copy[1].reg               = index;
+            copy[1].reg               = lea.index;
             copy[2].opBits            = MicroOpBits::B64;
             ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadRegReg, copy);
             MicroInstrOperand shift[4] = {};
@@ -335,12 +358,12 @@ namespace InstructionCombine
 
         MicroInstrOperand access[8] = {};
         access[0].reg               = dst;
-        access[1].reg               = base;
+        access[1].reg               = lea.base;
         access[2].reg               = scaledIndex;
         access[3].opBits            = bits;
         access[4].opBits            = MicroOpBits::B64;
         access[5].valueU64          = fits ? scale : 1;
-        access[6].valueU64          = static_cast<uint64_t>(offset);
+        access[6].valueU64          = lea.offset;
         if (isLoad)
         {
             ctx.emitRewrite(ref, MicroInstrOpcode::LoadAmcRegMem, std::span{access, 7}, true);
@@ -801,42 +824,21 @@ namespace InstructionCombine
                       (bits == MicroOpBits::B64 && !X64Immediate::canEncodeSigned32(ops[3].valueU64))))
             return false;
 
-        const auto lea = ctx.ssa->reachingDef(address, ref);
-        if (!lea.isInstruction(MicroInstrOpcode::LoadAddrAmcRegMem) || ctx.isClaimed(lea.instRef))
-            return false;
-        const MicroInstrOperand* leaOps = lea.inst->ops(*ctx.operands);
-        if (!leaOps || leaOps[0].reg != address || leaOps[3].opBits != MicroOpBits::B64 || leaOps[4].opBits != MicroOpBits::B64 ||
-            !leaOps[1].reg.isVirtualInt() || !leaOps[2].reg.isVirtualInt())
-            return false;
-
-        const MicroReg base  = leaOps[1].reg;
-        const MicroReg index = leaOps[2].reg;
-        const uint64_t scale = leaOps[5].valueU64;
-        if (!isAmcScale(scale))
-            return false;
-        if (ctx.ssa->transitiveInstructionUseCount(lea.valueId, 2) != 1)
-            return false;
-        if (!ctx.ssa->sameValueAt(base, lea.instRef, ref) || !ctx.ssa->sameValueAt(index, lea.instRef, ref))
-            return false;
-        if (keepAccessScalar(ctx, ref, base))
-            return false;
-
-        const int64_t offset = static_cast<int64_t>(leaOps[6].valueU64 + accessAt);
-        if (offset != static_cast<int64_t>(static_cast<int32_t>(offset)))
-            return false;
-        if (!ctx.claimAll({ref, lea.instRef}))
+        SingleUseIndexedAddress lea;
+        if (!matchSingleUseIndexedAddress(lea, ctx, ref, address, accessAt) || !lea.base.isVirtualInt() || !lea.index.isVirtualInt() ||
+            !isAmcScale(lea.scale) || !ctx.claimAll({ref, lea.instRef}))
             return false;
 
         MicroInstrOperand compare[7] = {};
-        compare[0].reg               = base;
-        compare[1].reg               = index;
+        compare[0].reg               = lea.base;
+        compare[1].reg               = lea.index;
         if (isImm)
         {
             // CmpAmcImm: [base, index, cmpBits, addrBits, mul, add, imm].
             compare[2].opBits   = bits;
             compare[3].opBits   = MicroOpBits::B64;
-            compare[4].valueU64 = scale;
-            compare[5].valueU64 = static_cast<uint64_t>(offset);
+            compare[4].valueU64 = lea.scale;
+            compare[5].valueU64 = lea.offset;
             compare[6]          = ops[3];
             ctx.emitRewrite(ref, MicroInstrOpcode::CmpAmcImm, std::span{compare, 7}, true);
         }
@@ -846,8 +848,8 @@ namespace InstructionCombine
             compare[2].reg      = rhs;
             compare[3].opBits   = MicroOpBits::B64;
             compare[4].opBits   = bits;
-            compare[5].valueU64 = scale;
-            compare[6].valueU64 = static_cast<uint64_t>(offset);
+            compare[5].valueU64 = lea.scale;
+            compare[6].valueU64 = lea.offset;
             ctx.emitRewrite(ref, MicroInstrOpcode::CmpAmcReg, std::span{compare, 7}, true);
         }
         ctx.emitErase(lea.instRef);
@@ -870,34 +872,14 @@ namespace InstructionCombine
         if (!vt.isVirtualInt() || !address.isVirtualInt() || vt == address || !valueHasSingleUse(*ctx.ssa, vt, loadRef))
             return false;
 
-        const auto reaching = ctx.ssa->reachingDef(address, loadRef);
-        if (!reaching.isInstruction(MicroInstrOpcode::LoadAddrAmcRegMem) ||
-            ctx.ssa->transitiveInstructionUseCount(reaching.valueId, 2) != 1)
-            return false;
-
-        const MicroInstrOperand* addressOps = reaching.inst->ops(*ctx.operands);
-        if (!addressOps || addressOps[0].reg != address || addressOps[3].opBits != MicroOpBits::B64 || addressOps[4].opBits != MicroOpBits::B64)
-            return false;
-
         // A memory operand only scales by 1, 2, 4 or 8: the address of a wider
         // element stays a separate computation the legalizer can split.
-        const uint64_t scale = addressOps[5].valueU64;
-        if (!isAmcScale(scale))
-            return false;
-
-        const MicroReg base  = addressOps[1].reg;
-        const MicroReg index = addressOps[2].reg;
-        if (!ctx.ssa->sameValueAt(base, reaching.instRef, loadRef) || !ctx.ssa->sameValueAt(index, reaching.instRef, loadRef))
-            return false;
-        if (keepAccessScalar(ctx, loadRef, base))
-            return false;
-
-        const int64_t offset = static_cast<int64_t>(addressOps[6].valueU64 + loadOps[3].valueU64);
-        if (offset != static_cast<int64_t>(static_cast<int32_t>(offset)))
+        SingleUseIndexedAddress lea;
+        if (!matchSingleUseIndexedAddress(lea, ctx, loadRef, address, loadOps[3].valueU64) || !isAmcScale(lea.scale))
             return false;
 
         MicroStorage::Iterator walker;
-        if (!findLoadedValueReference(walker, ctx, loadRef, vt, {base, index}))
+        if (!findLoadedValueReference(walker, ctx, loadRef, vt, {lea.base, lea.index}))
             return false;
         const MicroInstr& w = *walker;
 
@@ -908,21 +890,21 @@ namespace InstructionCombine
             return false;
 
         const MicroInstrRef opRef = walker.current;
-        if (!ctx.claimAll({reaching.instRef, loadRef, opRef}))
+        if (!ctx.claimAll({lea.instRef, loadRef, opRef}))
             return false;
 
         MicroInstrOperand newOps[8] = {};
         newOps[0].reg               = wOps[0].reg;
-        newOps[1].reg               = base;
-        newOps[2].reg               = index;
+        newOps[1].reg               = lea.base;
+        newOps[2].reg               = lea.index;
         newOps[3].opBits            = wOps[2].opBits;
         newOps[4].opBits            = MicroOpBits::B64;
-        newOps[5].valueU64          = addressOps[5].valueU64;
-        newOps[6].valueU64          = static_cast<uint64_t>(offset);
+        newOps[5].valueU64          = lea.scale;
+        newOps[6].valueU64          = lea.offset;
         newOps[7].microOp           = wOps[3].microOp;
         ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegAmcMem, newOps, /*allocNewBlock=*/true);
         ctx.emitErase(loadRef);
-        ctx.emitErase(reaching.instRef);
+        ctx.emitErase(lea.instRef);
         return true;
     }
 

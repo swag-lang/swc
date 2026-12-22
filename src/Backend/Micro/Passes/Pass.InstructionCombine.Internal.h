@@ -245,6 +245,15 @@ namespace InstructionCombine
         return skipSingleUseIntCopy(ctx, def, copiedReg, copyRef, bits, width);
     }
 
+    // True when `def` is the unary `op` at width `bits`, and only one instruction reads it.
+    inline bool isSingleUseUnary(const Context& ctx, const MicroSsaState::ReachingDef& def, MicroOp op, MicroOpBits bits)
+    {
+        if (!def.isInstruction(MicroInstrOpcode::OpUnaryReg) || ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
+            return false;
+        const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
+        return ops && ops[1].opBits == bits && ops[2].microOp == op;
+    }
+
     bool        isSameOpBitsInt(MicroOpBits a, MicroOpBits b);
     bool        isRightIdentity(MicroOp op, MicroOpBits opBits, uint64_t imm);
     bool        isRightAbsorbing(MicroOp op, MicroOpBits opBits, uint64_t imm, uint64_t& outResult);

@@ -38,6 +38,26 @@ SWC_BEGIN_NAMESPACE();
 
 namespace
 {
+    // One past the highest virtual integer register the function names, ignoring any whose index
+    // is out of range.
+    uint32_t firstFreeVirtualIntIndex(const MicroPassContext& context, const MicroStorage& storage, const MicroOperandStorage& operands)
+    {
+        uint32_t nextIndex = std::max<uint32_t>(1, context.builder->nextVirtualIntRegIndexHint());
+        for (const MicroInstr& inst : storage.view())
+        {
+            const MicroInstrOperand* ops = inst.ops(operands);
+            if (!ops)
+                continue;
+            const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
+            for (size_t i = 0; i < modes.size(); ++i)
+            {
+                if (modes[i] != MicroInstrRegMode::None && ops[i].reg.isVirtualInt() && ops[i].reg.index() < MicroReg::K_MAX_INDEX)
+                    nextIndex = std::max(nextIndex, ops[i].reg.index() + 1);
+            }
+        }
+        return nextIndex;
+    }
+
     struct SlotAccess
     {
         MicroInstrRef ref     = MicroInstrRef::invalid();
@@ -1695,19 +1715,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
 
         if (!recordSplits.empty())
         {
-            uint32_t nextIntReg = std::max<uint32_t>(1, context.builder->nextVirtualIntRegIndexHint());
-            for (const MicroInstr& inst : storage.view())
-            {
-                const MicroInstrOperand* ops = inst.ops(operands);
-                if (!ops)
-                    continue;
-                const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-                for (size_t i = 0; i < modes.size(); ++i)
-                {
-                    if (modes[i] != MicroInstrRegMode::None && ops[i].reg.isVirtualInt() && ops[i].reg.index() < MicroReg::K_MAX_INDEX)
-                        nextIntReg = std::max(nextIntReg, ops[i].reg.index() + 1);
-                }
-            }
+            uint32_t nextIntReg = firstFreeVirtualIntIndex(context, storage, operands);
 
             for (const RecordSplit& split : recordSplits)
             {
@@ -1856,19 +1864,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
 
         if (!narrowings.empty())
         {
-            uint32_t nextIntReg = std::max<uint32_t>(1, context.builder->nextVirtualIntRegIndexHint());
-            for (const MicroInstr& inst : storage.view())
-            {
-                const MicroInstrOperand* ops = inst.ops(operands);
-                if (!ops)
-                    continue;
-                const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-                for (size_t i = 0; i < modes.size(); ++i)
-                {
-                    if (modes[i] != MicroInstrRegMode::None && ops[i].reg.isVirtualInt() && ops[i].reg.index() < MicroReg::K_MAX_INDEX)
-                        nextIntReg = std::max(nextIntReg, ops[i].reg.index() + 1);
-                }
-            }
+            uint32_t nextIntReg = firstFreeVirtualIntIndex(context, storage, operands);
 
             for (const VectorNarrowing& narrowing : narrowings)
             {

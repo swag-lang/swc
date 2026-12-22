@@ -645,6 +645,13 @@ namespace
         }
     }
 
+    bool tryGetKnownDefinition(KnownValue& outValue, const MicroSsaState& ssaState, const std::vector<KnownValue>& knownValues, const std::vector<uint8_t>& knownFlags, MicroReg reg, MicroInstrRef instRef)
+    {
+        uint32_t valueId = MicroSsaState::K_INVALID_VALUE;
+        return ssaState.defValue(reg, instRef, valueId) &&
+               tryGetSsaValue<KnownValue, KnownValueTraits>(outValue, knownValues, knownFlags, valueId);
+    }
+
     bool tryFoldCopyFromKnown(const MicroSsaState& ssaState, const std::vector<KnownValue>& knownValues, const std::vector<uint8_t>& knownFlags, MicroInstrRef instRef, MicroInstr& inst, MicroInstrOperand* ops)
     {
         if (inst.op != MicroInstrOpcode::LoadRegReg)
@@ -673,12 +680,8 @@ namespace
         if (!ops || !ops[0].reg.isVirtualInt())
             return false;
 
-        uint32_t valueId = MicroSsaState::K_INVALID_VALUE;
-        if (!ssaState.defValue(ops[0].reg, instRef, valueId))
-            return false;
-
         KnownValue resultValue;
-        if (!tryGetSsaValue<KnownValue, KnownValueTraits>(resultValue, knownValues, knownFlags, valueId))
+        if (!tryGetKnownDefinition(resultValue, ssaState, knownValues, knownFlags, ops[0].reg, instRef))
             return false;
 
         // An address computation leaves the flags alone, as a load does.
@@ -699,14 +702,10 @@ namespace
         if (!ops[0].reg.isVirtualInt())
             return false;
 
-        uint32_t valueId = MicroSsaState::K_INVALID_VALUE;
-        if (!ssaState.defValue(ops[0].reg, instRef, valueId))
-            return false;
-
         // Inference already evaluated this definition with the same operands
         // and width. Flags still depend on the current instruction stream.
         KnownValue resultValue;
-        if (!tryGetSsaValue<KnownValue, KnownValueTraits>(resultValue, knownValues, knownFlags, valueId))
+        if (!tryGetKnownDefinition(resultValue, ssaState, knownValues, knownFlags, ops[0].reg, instRef))
             return false;
 
         if (!MicroPassHelpers::areCpuFlagsDeadAfter(*context.instructions, *context.operands, instRef, context.builder))
@@ -757,12 +756,8 @@ namespace
         if (!ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt())
             return false;
 
-        uint32_t valueId = MicroSsaState::K_INVALID_VALUE;
-        if (!ssaState.defValue(ops[0].reg, instRef, valueId))
-            return false;
-
         KnownValue resultValue;
-        if (!tryGetSsaValue<KnownValue, KnownValueTraits>(resultValue, knownValues, knownFlags, valueId))
+        if (!tryGetKnownDefinition(resultValue, ssaState, knownValues, knownFlags, ops[0].reg, instRef))
             return false;
 
         if (!MicroPassHelpers::areCpuFlagsDeadAfter(*context.instructions, *context.operands, instRef, context.builder))
@@ -784,12 +779,8 @@ namespace
         if (!ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt())
             return false;
 
-        uint32_t valueId = MicroSsaState::K_INVALID_VALUE;
-        if (!ssaState.defValue(ops[0].reg, instRef, valueId))
-            return false;
-
         KnownValue resultValue;
-        if (!tryGetSsaValue<KnownValue, KnownValueTraits>(resultValue, knownValues, knownFlags, valueId))
+        if (!tryGetKnownDefinition(resultValue, ssaState, knownValues, knownFlags, ops[0].reg, instRef))
             return false;
 
         inst.op          = MicroInstrOpcode::LoadRegImm;

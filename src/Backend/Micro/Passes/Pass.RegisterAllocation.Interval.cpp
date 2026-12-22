@@ -2319,6 +2319,24 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
         return it != trampolines.end() && it->jumpIndex == jumpIndex ? &*it : nullptr;
     };
 
+    // Jump to the original target, then the label the inverted jcc lands on.
+    const auto closeTrampoline = [&](const MicroInstrRef beforeRef, const uint32_t jumpIndex) {
+        const Trampoline* trampoline = trampolineFor(jumpIndex);
+        SWC_ASSERT(trampoline);
+        PendingInsert jumpInst;
+        jumpInst.op              = MicroInstrOpcode::JumpCond;
+        jumpInst.numOps          = 3;
+        jumpInst.ops[0].cpuCond  = MicroCond::Unconditional;
+        jumpInst.ops[1].opBits   = trampoline->opBits;
+        jumpInst.ops[2].valueU64 = trampoline->origTarget;
+        insertPending(beforeRef, jumpInst);
+        PendingInsert labelInst;
+        labelInst.op              = MicroInstrOpcode::Label;
+        labelInst.numOps          = 1;
+        labelInst.ops[0].valueU64 = trampoline->newLabel.get();
+        insertPending(beforeRef, labelInst);
+    };
+
     size_t   nextConnector  = 0;
     size_t   nextTrampoline = 0;
     uint32_t idx            = 0;
@@ -2344,22 +2362,7 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
 
             if (connector.trampJump != openTrampoline && openTrampoline != std::numeric_limits<uint32_t>::max())
             {
-                // Close the trampoline: jump to the original target, then
-                // the label the inverted jcc lands on.
-                const Trampoline* trampoline = trampolineFor(openTrampoline);
-                SWC_ASSERT(trampoline);
-                PendingInsert jumpInst;
-                jumpInst.op              = MicroInstrOpcode::JumpCond;
-                jumpInst.numOps          = 3;
-                jumpInst.ops[0].cpuCond  = MicroCond::Unconditional;
-                jumpInst.ops[1].opBits   = trampoline->opBits;
-                jumpInst.ops[2].valueU64 = trampoline->origTarget;
-                insertPending(instructionRef, jumpInst);
-                PendingInsert labelInst;
-                labelInst.op              = MicroInstrOpcode::Label;
-                labelInst.numOps          = 1;
-                labelInst.ops[0].valueU64 = trampoline->newLabel.get();
-                insertPending(instructionRef, labelInst);
+                closeTrampoline(instructionRef, openTrampoline);
                 openTrampoline = std::numeric_limits<uint32_t>::max();
             }
             if (connector.trampJump != std::numeric_limits<uint32_t>::max())
@@ -2459,20 +2462,7 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
         }
         if (openTrampoline != std::numeric_limits<uint32_t>::max())
         {
-            const Trampoline* trampoline = trampolineFor(openTrampoline);
-            SWC_ASSERT(trampoline);
-            PendingInsert jumpInst;
-            jumpInst.op              = MicroInstrOpcode::JumpCond;
-            jumpInst.numOps          = 3;
-            jumpInst.ops[0].cpuCond  = MicroCond::Unconditional;
-            jumpInst.ops[1].opBits   = trampoline->opBits;
-            jumpInst.ops[2].valueU64 = trampoline->origTarget;
-            insertPending(instructionRef, jumpInst);
-            PendingInsert labelInst;
-            labelInst.op              = MicroInstrOpcode::Label;
-            labelInst.numOps          = 1;
-            labelInst.ops[0].valueU64 = trampoline->newLabel.get();
-            insertPending(instructionRef, labelInst);
+            closeTrampoline(instructionRef, openTrampoline);
         }
 
         MicroInstrOperand* ops = it->ops(*operands_);

@@ -316,17 +316,13 @@ namespace InstructionCombine
         MicroInstrRef copyRef;
         if (!skipSingleUseIntCopy(ctx, def, copyRef, bits))
             return false;
-        if (!def.isInstruction(MicroInstrOpcode::OpUnaryReg) ||
-            ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
-            return false;
-        const auto* unary = def.inst->ops(*ctx.operands);
-        if (!unary || unary[1].opBits != bits || unary[2].microOp != MicroOp::BitwiseNot ||
+        if (!isSingleUseUnary(ctx, def, MicroOp::BitwiseNot, bits) ||
             !ctx.areCpuFlagsDeadAfter(def.instRef) ||
             !ctx.areCpuFlagsDeadAfter(ref) ||
             !ctx.claimAll({ref, def.instRef, copyRef.isValid() ? copyRef : ref}))
             return false;
         MicroInstrOperand negate[3];
-        negate[0].reg     = unary[0].reg;
+        negate[0].reg     = def.inst->ops(*ctx.operands)[0].reg;
         negate[1].opBits  = bits;
         negate[2].microOp = MicroOp::Negate;
         ctx.emitRewrite(def.instRef, MicroInstrOpcode::OpUnaryReg, negate);
@@ -714,13 +710,9 @@ namespace InstructionCombine
             MicroInstrRef complementCopy;
             if (!skipSingleUseIntCopy(ctx, complement, complementCopy, bits))
                 continue;
-            if (!complement.isInstruction(MicroInstrOpcode::OpUnaryReg) ||
-                ctx.ssa->transitiveInstructionUseCount(complement.valueId, 2) != 1)
+            if (!isSingleUseUnary(ctx, complement, MicroOp::BitwiseNot, bits))
                 continue;
-            const auto* inverted = complement.inst->ops(*ctx.operands);
-            if (!inverted || inverted[1].opBits != bits || inverted[2].microOp != MicroOp::BitwiseNot)
-                continue;
-            const auto original = ctx.ssa->reachingDef(inverted[0].reg, complement.instRef);
+            const auto original = ctx.ssa->reachingDef(complement.inst->ops(*ctx.operands)[0].reg, complement.instRef);
             if (!original.isInstruction(MicroInstrOpcode::LoadRegReg))
                 continue;
             const auto* copied = original.inst->ops(*ctx.operands);

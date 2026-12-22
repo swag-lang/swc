@@ -2170,6 +2170,24 @@ namespace
             }
             return splatOperand(info);
         };
+        // The statement computes a new lane, which `reg` holds from here on.
+        const auto defineLaneFrom = [&](MicroReg reg, Statement statement, uint32_t position) {
+            lanes.push_back({position, position});
+            statement.lane = static_cast<uint32_t>(lanes.size() - 1);
+            statements.push_back(statement);
+            FloatInfo result;
+            result.kind = FloatKind::Lane;
+            result.lane = statement.lane;
+            defineLane(reg, result);
+        };
+        const auto defineBinaryLane = [&](MicroReg reg, MicroOp op, const FloatInfo& lhs, const FloatInfo& rhs, uint32_t position) {
+            Statement statement;
+            statement.kind = Statement::Kind::Binary;
+            statement.op   = op;
+            statement.lhs  = operandOf(lhs, position);
+            statement.rhs  = operandOf(rhs, position);
+            defineLaneFrom(reg, statement, position);
+        };
         const auto accumulate = [&](uint32_t reduction, const FloatInfo& value, uint32_t position) {
             if (value.kind != FloatKind::Lane)
                 return false;
@@ -2385,6 +2403,19 @@ namespace
             }
         };
 
+        // The packed form of a float operation on 32-bit or 64-bit lanes.
+        const auto floatVectorOp = [](MicroOp operation, MicroOpBits width, MicroOp& out) {
+            const bool wide = width == MicroOpBits::B64;
+            switch (operation)
+            {
+                case MicroOp::FloatAdd: out = wide ? MicroOp::VecAddF64 : MicroOp::VecAddF32; return true;
+                case MicroOp::FloatSubtract: out = wide ? MicroOp::VecSubF64 : MicroOp::VecSubF32; return true;
+                case MicroOp::FloatMultiply: out = wide ? MicroOp::VecMulF64 : MicroOp::VecMulF32; return true;
+                case MicroOp::FloatDivide: out = wide ? MicroOp::VecDivF64 : MicroOp::VecDivF32; return true;
+                default: return false;
+            }
+        };
+
         // The packed form of an integer operation of any lane width, wrapping in that width.
         const auto laneVectorOp = [](MicroOp operation, MicroOpBits width, MicroOp& out) {
             switch (operation)
@@ -2531,18 +2562,7 @@ namespace
                         if (!dataInfo(destination, target) || !dataInfo(other, compared) || target.kind != compared.kind || target.root != compared.root || target.ordinal != compared.ordinal ||
                             target.lane != compared.lane || (target.kind != FloatKind::Lane && value.kind != FloatKind::Lane))
                             return false;
-                        Statement statement;
-                        statement.kind = Statement::Kind::Binary;
-                        statement.op   = vectorOp;
-                        statement.lhs  = operandOf(target, position);
-                        statement.rhs  = operandOf(value, position);
-                        lanes.push_back({position, position});
-                        statement.lane = static_cast<uint32_t>(lanes.size() - 1);
-                        statements.push_back(statement);
-                        FloatInfo result;
-                        result.kind = FloatKind::Lane;
-                        result.lane = statement.lane;
-                        defineLane(destination, result);
+                        defineBinaryLane(destination, vectorOp, target, value, position);
                     }
                     selectEnd = position + 1;
                     break;
@@ -2696,18 +2716,7 @@ namespace
                         FloatInfo lhs, rhs;
                         if (!dataInfo(ops[0].reg, lhs) || !dataInfo(ops[1].reg, rhs))
                             return false;
-                        Statement statement;
-                        statement.kind = Statement::Kind::Binary;
-                        statement.op   = vectorOp;
-                        statement.lhs  = operandOf(lhs, position);
-                        statement.rhs  = operandOf(rhs, position);
-                        lanes.push_back({position, position});
-                        statement.lane = static_cast<uint32_t>(lanes.size() - 1);
-                        statements.push_back(statement);
-                        FloatInfo result;
-                        result.kind = FloatKind::Lane;
-                        result.lane = statement.lane;
-                        defineLane(ops[0].reg, result);
+                        defineBinaryLane(ops[0].reg, vectorOp, lhs, rhs, position);
                         break;
                     }
                     if (ops[0].reg.isVirtualInt())
@@ -2744,32 +2753,15 @@ namespace
                     // Float arithmetic: dst = dst op src.
                     FloatInfo lhs, rhs;
                     MicroOp   vectorOp = MicroOp::Add;
-                    switch (ops[3].microOp)
-                    {
-                        case MicroOp::FloatAdd: vectorOp = ops[2].opBits == MicroOpBits::B64 ? MicroOp::VecAddF64 : MicroOp::VecAddF32; break;
-                        case MicroOp::FloatSubtract: vectorOp = ops[2].opBits == MicroOpBits::B64 ? MicroOp::VecSubF64 : MicroOp::VecSubF32; break;
-                        case MicroOp::FloatMultiply: vectorOp = ops[2].opBits == MicroOpBits::B64 ? MicroOp::VecMulF64 : MicroOp::VecMulF32; break;
-                        case MicroOp::FloatDivide: vectorOp = ops[2].opBits == MicroOpBits::B64 ? MicroOp::VecDivF64 : MicroOp::VecDivF32; break;
-                        default: return false;
-                    }
+                    if (!floatVectorOp(ops[3].microOp, ops[2].opBits, vectorOp))
+                        return false;
                     if (!ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualFloat() || !setBits(ops[2].opBits) || !floatInfo(ops[0].reg, lhs) || !floatInfo(ops[1].reg, rhs))
                         return false;
                     if (lhs.kind != FloatKind::Lane && rhs.kind != FloatKind::Lane)
                         return false;
                     if (ops[3].microOp == MicroOp::FloatMultiply)
                         hasMulAdd = true;
-                    Statement statement;
-                    statement.kind = Statement::Kind::Binary;
-                    statement.op   = vectorOp;
-                    statement.lhs  = operandOf(lhs, position);
-                    statement.rhs  = operandOf(rhs, position);
-                    lanes.push_back({position, position});
-                    statement.lane = static_cast<uint32_t>(lanes.size() - 1);
-                    statements.push_back(statement);
-                    FloatInfo result;
-                    result.kind = FloatKind::Lane;
-                    result.lane = statement.lane;
-                    defineLane(ops[0].reg, result);
+                    defineBinaryLane(ops[0].reg, vectorOp, lhs, rhs, position);
                     break;
                 }
                 case MicroInstrOpcode::OpBinaryRegRegReg:
@@ -2782,32 +2774,15 @@ namespace
                     }
                     // dst = a op b on floats: the three-operand form of the arithmetic above.
                     MicroOp vectorOp = MicroOp::Add;
-                    switch (ops[4].microOp)
-                    {
-                        case MicroOp::FloatAdd: vectorOp = ops[3].opBits == MicroOpBits::B64 ? MicroOp::VecAddF64 : MicroOp::VecAddF32; break;
-                        case MicroOp::FloatSubtract: vectorOp = ops[3].opBits == MicroOpBits::B64 ? MicroOp::VecSubF64 : MicroOp::VecSubF32; break;
-                        case MicroOp::FloatMultiply: vectorOp = ops[3].opBits == MicroOpBits::B64 ? MicroOp::VecMulF64 : MicroOp::VecMulF32; break;
-                        case MicroOp::FloatDivide: vectorOp = ops[3].opBits == MicroOpBits::B64 ? MicroOp::VecDivF64 : MicroOp::VecDivF32; break;
-                        default: return false;
-                    }
+                    if (!floatVectorOp(ops[4].microOp, ops[3].opBits, vectorOp))
+                        return false;
                     FloatInfo lhs, rhs;
                     if (!ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualFloat() || !ops[2].reg.isVirtualFloat() || !setBits(ops[3].opBits) || floats.contains(ops[0].reg.packed) ||
                         !floatInfo(ops[1].reg, lhs) || !floatInfo(ops[2].reg, rhs) || (lhs.kind != FloatKind::Lane && rhs.kind != FloatKind::Lane))
                         return false;
                     if (ops[4].microOp == MicroOp::FloatMultiply)
                         hasMulAdd = true;
-                    Statement statement;
-                    statement.kind = Statement::Kind::Binary;
-                    statement.op   = vectorOp;
-                    statement.lhs  = operandOf(lhs, position);
-                    statement.rhs  = operandOf(rhs, position);
-                    lanes.push_back({position, position});
-                    statement.lane = static_cast<uint32_t>(lanes.size() - 1);
-                    statements.push_back(statement);
-                    FloatInfo result;
-                    result.kind = FloatKind::Lane;
-                    result.lane = statement.lane;
-                    defineLane(ops[0].reg, result);
+                    defineBinaryLane(ops[0].reg, vectorOp, lhs, rhs, position);
                     break;
                 }
                 case MicroInstrOpcode::OpBinaryRegMem:
@@ -2868,13 +2843,7 @@ namespace
                     statement.lhs             = source;
                     statement.rhs             = Operand{true, load.lane};
                     lanes[load.lane].lastUsed = position;
-                    lanes.push_back({position, position});
-                    statement.lane = static_cast<uint32_t>(lanes.size() - 1);
-                    statements.push_back(statement);
-                    FloatInfo result;
-                    result.kind = FloatKind::Lane;
-                    result.lane = statement.lane;
-                    defineLane(ops[0].reg, result);
+                    defineLaneFrom(ops[0].reg, statement, position);
                     break;
                 }
                 case MicroInstrOpcode::OpBinaryRegImm:
@@ -2929,13 +2898,7 @@ namespace
                             statement.kind = Statement::Kind::Binary;
                             statement.rhs  = splatImmediate(value);
                         }
-                        lanes.push_back({position, position});
-                        statement.lane = static_cast<uint32_t>(lanes.size() - 1);
-                        statements.push_back(statement);
-                        FloatInfo result;
-                        result.kind = FloatKind::Lane;
-                        result.lane = statement.lane;
-                        defineLane(ops[0].reg, result);
+                        defineLaneFrom(ops[0].reg, statement, position);
                         break;
                     }
                     IntInfo lhs;

@@ -17,8 +17,8 @@ using Core, Gui, Pixel
     let explorer = Explorer.create(window.documentPanel, window)
     window.explorer       = explorer
     window.explorerActive = true
-    explorer.entries.add({name: "Blade Runner.mkv", attempted: true,
-                          movie: {title: "Blade Runner", imdbRating: "8.1/10", director: "Ridley Scott", actors: "Harrison Ford"}})
+    explorer.entries.add({name: "Blade Runner.mkv", attempted: true})
+    explorer.entries[0].media.setMovie({title: "Blade Runner", imdbRating: "8.1/10", director: "Ridley Scott", actors: "Harrison Ford"})
     explorer.entries.add({name: "notes.txt", attempted: true})
     let artwork = expect Image.load(Path.combine(testSourceRoot(#curlocation), "fixtures", "png/title.png"))
     explorer.entries[0].texture = host.app.renderer.addImage(ref artwork)
@@ -35,23 +35,27 @@ using Core, Gui, Pixel
 
     discard expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
-    explorer.entries[0].movie = {title: "Blade Runner", imdbRating: "8.1/10", director: "Ridley Scott", actors: "Harrison Ford"}
+    explorer.entries[0].media.setMovie({title: "Blade Runner", imdbRating: "8.1/10", director: "Ridley Scott", actors: "Harrison Ford"})
     explorer.showMediaInfo()
     Swag.require(Utf8.contains(window.infoSheet.text(), "8.1 IMDb"))
     Swag.require(Utf8.contains(window.infoSheet.text(), "Distribution\nHarrison Ford"))
-    explorer.entries[0].movie.imdbRating = "8.2/10"
-    explorer.entries[0].movie.date       = "1982-06-25"
-    explorer.entries[0].movie.overview   = "Un détective dans le futur."
+    with let film = ref explorer.entries[0].media.edit().movie
+    {
+        .imdbRating = "8.2/10"
+        .date       = "1982-06-25"
+        .overview   = "Un détective dans le futur."
+    }
+
     explorer.showMediaInfo()
     Swag.require(Utf8.contains(window.infoSheet.text(), "8.2 IMDb"))
     Swag.require(Utf8.contains(window.infoSheet.text(), "1982"))
     Swag.require(Utf8.contains(window.infoSheet.text(), "Un détective dans le futur."))
-    explorer.entries[1].music = {title: "Discovery", artist: "Daft Punk", date: "2001-03-12"}
+    explorer.entries[1].media.setMusic({title: "Discovery", artist: "Daft Punk", date: "2001-03-12"})
     explorer.grid.select(1)
     Swag.require(Utf8.contains(window.infoSheet.text(), "Discovery"))
     Swag.require(Utf8.contains(window.infoSheet.text(), "Daft Punk"))
     Swag.require(Utf8.contains(window.infoSheet.text(), "2001-03-12"))
-    explorer.entries[1].music = {}
+    explorer.entries[1].media.setMusic({})
     explorer.showMediaInfo()
     Swag.require(Utf8.contains(window.infoSheet.text(), "notes.txt"))
 }
@@ -69,8 +73,8 @@ using Core, Gui, Pixel
     let explorer = Explorer.create(window.documentPanel, window)
     window.explorer       = explorer
     window.explorerActive = true
-    explorer.entries.add({name: "Northbound.mp4", size: 82_000_000, attempted: true,
-                          movie: {title: "Northbound", date: "2024"}})
+    explorer.entries.add({name: "Northbound.mp4", size: 82_000_000, attempted: true})
+    explorer.entries[0].media.setMovie({title: "Northbound", date: "2024"})
     with let technical = ref explorer.entries[0].technical
     {
         .add(.Format, "MPEG-4")

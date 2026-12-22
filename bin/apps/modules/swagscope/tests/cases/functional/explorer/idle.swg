@@ -75,11 +75,11 @@ using Core, Gui, Pixel
     Swag.require(grid.nameTimer == null)
     grid.board   = .Posters
     grid.posters = true
-    explorer.entries[0].movie.title = "Short title"
+    explorer.entries[0].media.edit().movie.title = "Short title"
     grid.select(0)
     Swag.require(grid.nameTimer == null)
 
-    explorer.entries[0].movie.title = "A catalogue title that is far too long to fit inside this poster tile"
+    explorer.entries[0].media.edit().movie.title = "A catalogue title that is far too long to fit inside this poster tile"
     grid.select(0)
     Swag.require(grid.nameTimer != null)
 

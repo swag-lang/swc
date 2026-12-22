@@ -208,11 +208,13 @@ internal impl PaletteSearch
     const CellCount        = ColorSteps * ColorSteps * ColorSteps * AlphaSteps
     const CountBits        = 6_u32
     const MaxGroups        = 65_536_u64
+    const MinSearches      = 16_384_u64
     const Unreachable      = 1e9_f32
     const CellSize:  F32x4 = [0.75 / 32, 1.0 / 32, 0.6 / 32, 1.0 / 4]
     const CellScale: F32x4 = [32 / 0.75, 32, 32 / 0.6, 4]
 
-    mtd open(points: [..] const F32x4)
+    // Prepares the colors for about `searches` calls of `nearest`.
+    mtd open(points: [..] const F32x4, searches: u64)
     {
         .groups.clear()
         var group = emptyGroup()
@@ -232,9 +234,9 @@ internal impl PaletteSearch
         .flush(ref group, ref used)
         .all = cast(u32, .groups.count)
 
-        // A short list gains nothing from the cells.
+        // Neither a short list nor a few searches pay for the cells.
         .cells.clear()
-        if .all > 2
+        if .all > 2 and searches >= MinSearches
         {
             .cells.resize(CellCount)
         }
@@ -522,7 +524,7 @@ func choosePoints(samples: [..] ColorSample, limit: u32)->Array!{F32x4}
     var search: PaletteSearch
     for Rounds
     {
-        search.open(points.toSlice())
+        search.open(points.toSlice(), samples.count)
         sums.clear()
         sums.resize(points.count)
         for sample in samples
@@ -545,7 +547,7 @@ func choosePoints(samples: [..] ColorSample, limit: u32)->Array!{F32x4}
 func ditherPixels(result: *IndexedPixels, pixels: [..] const u32, width: u32, points: [..] const F32x4)
 {
     var search: PaletteSearch
-    search.open(points)
+    search.open(points, pixels.count)
     var errors: [2] Array!{F32x4}
     for ref line in errors
     {
@@ -616,7 +618,7 @@ internal func buildQuantizedPalette(result: *IndexedPixels, pixels: [..] const u
     else
     {
         var search: PaletteSearch
-        search.open(points.toSlice())
+        search.open(points.toSlice(), pixels.count)
         let target   = result.indexes.storage()
         var previous = ~pixels[0]
         var index: u32

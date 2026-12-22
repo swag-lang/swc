@@ -102,7 +102,7 @@ func checkChunks(encoded: [..] const u8)->u32
     const Extent: F32x4 = [0.75, 1, 0.6, 1]
     const Steps:  F32x4 = [7, 7, 7, 7]
     var state = 5_u32
-    for count in [1_u32, 7, 16, 17, 100, 255, 256]
+    for count in [1_u32, 7, 16, 17, 100, 254, 255, 256]
     {
         var points: Array!{F32x4}
         for index in count
@@ -115,7 +115,7 @@ func checkChunks(encoded: [..] const u8)->u32
         }
 
         var search: Png.PaletteSearch
-        search.open(points.toSlice())
+        search.open(points.toSlice(), count % 2 ? 0 : 20_000)
         for step in 20_000_u32
         {
             state = state * #wrap 1_664_525_u32 + #wrap 1_013_904_223_u32

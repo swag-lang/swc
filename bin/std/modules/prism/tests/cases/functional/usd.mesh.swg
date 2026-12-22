@@ -3,7 +3,8 @@
 using Core, Core.Math
 
 // The numbers of two triangles of a unit square, in the XY plane.
-const Square = """int[] faceVertexCounts = [4]
+const Square = """uniform token subdivisionScheme = "none"
+                  int[] faceVertexCounts = [4]
                   int[] faceVertexIndices = [0, 1, 2, 3]
                   point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]"""
 
@@ -82,23 +83,22 @@ func areaOf(primitive: *const Primitive)->f32
     Swag.require(faded[0] == Vector4{1, 1, 1, 0.25})
 }
 
-// A left-handed mesh faces the way its winding turns clockwise; normals follow, except when
-// authored.
+// A left-handed mesh faces the way its winding turns clockwise.
 #test
 {
     let right = primitiveOfUsda(Square)
     let left  = primitiveOfUsda(joined(Square, "\nuniform token orientation = \"leftHanded\""))
     Swag.require(isEqual(areaOf(ref right), 1) and isEqual(areaOf(ref left), -1))
-    Swag.require(right.normals[0] == Vector3{0, 0, 1} and left.normals[0] == Vector3{0, 0, -1})
 }
 
-// A subdivision surface without normals is smooth, a polygonal mesh is left faceted.
+// A mesh too dense to be subdivided is drawn as it is, smooth; a polygonal mesh is left faceted.
 #test
 {
     const Ridge = """int[] faceVertexCounts = [4, 4]
                      int[] faceVertexIndices = [0, 1, 4, 3, 1, 2, 5, 4]
                      point3f[] points = [(0, 0, 0), (1, 0, 1), (2, 0, 0), (0, 1, 0), (1, 1, 1), (2, 1, 0)]"""
-    let smooth = primitiveOfUsda(Ridge)
+    let scene  = expect sceneOfUsda(Format.toString("def Mesh \"Body\" { % }", Ridge), options: {maxIndices: 12})
+    let smooth = scene.meshes[0].primitives[0]
     Swag.require(smooth.positions.count == 6 and isNear(smooth.normals[1], {0, 0, 1}))
     Swag.require(primitiveOfUsda(joined(Ridge, "\nuniform token subdivisionScheme = \"none\"")).normals.isEmpty())
 }
@@ -107,13 +107,15 @@ func areaOf(primitive: *const Primitive)->f32
 // corners draw nothing.
 #test
 {
-    let arrow = primitiveOfUsda("""int[] faceVertexCounts = [4]
+    let arrow = primitiveOfUsda("""uniform token subdivisionScheme = "none"
+                                   int[] faceVertexCounts = [4]
                                    int[] faceVertexIndices = [0, 1, 2, 3]
                                    point3f[] points = [(0, 0, 0), (2, 1, 0), (0, 2, 0), (1.5, 1, 0)]""")
     Swag.require(arrow.triangleCount() == 2 and isEqual(areaOf(ref arrow), 0.5))
 
     // A square ring, cut open by a bridge that runs twice along the same edge.
-    let ring = primitiveOfUsda("""int[] faceVertexCounts = [10]
+    let ring = primitiveOfUsda("""uniform token subdivisionScheme = "none"
+                                  int[] faceVertexCounts = [10]
                                   int[] faceVertexIndices = [0, 1, 2, 3, 0, 4, 7, 6, 5, 4]
                                   point3f[] points = [(0, 0, 0), (3, 0, 0), (3, 3, 0), (0, 3, 0), (1, 1, 0), (2, 1, 0), (2, 2, 0), (1, 2, 0)]""")
     Swag.require(ring.triangleCount() == 8 and isEqual(areaOf(ref ring), 8))
@@ -125,7 +127,8 @@ func areaOf(primitive: *const Primitive)->f32
         Swag.require((b - a).cross(c - a).z >= 0)
     }
 
-    let holes = primitiveOfUsda("""int[] faceVertexCounts = [3, 2, 3]
+    let holes = primitiveOfUsda("""uniform token subdivisionScheme = "none"
+                                   int[] faceVertexCounts = [3, 2, 3]
                                    int[] faceVertexIndices = [0, 1, 2, 0, 1, 0, 2, 3]
                                    int[] holeIndices = [0, 9]
                                    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]""")
@@ -137,6 +140,7 @@ func areaOf(primitive: *const Primitive)->f32
 {
     let scene      = expect sceneOfUsda("""def Mesh "Body"
                                       {
+                                          uniform token subdivisionScheme = "none"
                                           int[] faceVertexCounts = [3, 3, 3]
                                           int[] faceVertexIndices = [0, 1, 2, 0, 2, 3, 0, 3, 1]
                                           point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]

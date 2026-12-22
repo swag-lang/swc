@@ -3,7 +3,7 @@
 
 using Core
 
-func predictIntraDc8(dst: [*] u8, stride: u64, width, height: u32, above, left: [..] const u8)
+func predictIntraDc!{T}(dst: [*] T, stride: u64, width, height: u32, above, left: [..] const T, bitDepth: u32)
 {
     Swag.assert((not above.count or above.count == width) and (not left.count or left.count == height))
     let count = cast(u32, above.count + left.count)
@@ -19,26 +19,26 @@ func predictIntraDc8(dst: [*] u8, stride: u64, width, height: u32, above, left: 
     }
 
     // The top-left block has no reconstructed edges and uses the half-range sample.
-    let dc = count ? cast(u8, (sum + count / 2) / count) : 128_u8
+    let dc = cast(T, count ? (sum + count / 2) / count : 1_u32 << (bitDepth - 1))
     for row in height
     {
-        Memory.set(dst + row * stride, dc, width)
+        fillSamples!{T}(dst + row * stride, dc, width)
     }
 }
 
 #[Swag.Inline]
-private func interpolate2(a, b: u8)->u8
+private func interpolate2!{T}(a, b: T)->T
 {
-    return cast(u8, (cast(u32, a) + b + 1) >> 1)
+    return cast(T, (cast(u32, a) + b + 1) >> 1)
 }
 
 #[Swag.Inline]
-private func interpolate3(a, b, c: u8)->u8
+private func interpolate3!{T}(a, b, c: T)->T
 {
-    return cast(u8, (cast(u32, a) + 2 * cast(u32, b) + c + 2) >> 2)
+    return cast(T, (cast(u32, a) + 2 * cast(u32, b) + c + 2) >> 2)
 }
 
-private func predictIntraSample!{Size: u32}(mode: IntraMode, edge: [*] const u8, x, y: s32)->u8
+private func predictIntraSample!{T, Size: u32}(mode: IntraMode, edge: [*] const T, x, y, maximum: s32)->T
 {
     // The corner sits between the reversed left edge and the top edge.
     let last = cast(s32, Size) - 1
@@ -47,7 +47,7 @@ private func predictIntraSample!{Size: u32}(mode: IntraMode, edge: [*] const u8,
     switch mode
     {
     case .TrueMotion:
-        return cast(u8, Math.clamp(cast(s32, top[x]) + left[-y] - edge[Size], 0, 255))
+        return cast(T, Math.clamp(cast(s32, top[x]) + left[-y] - edge[Size], 0, maximum))
 
     case .D45:
         let at = x + y
@@ -81,73 +81,78 @@ private func predictIntraSample!{Size: u32}(mode: IntraMode, edge: [*] const u8,
     }
 }
 
-func predictIntraSquare!{Size: u32}(dst: [*] u8, stride, availableWidth, availableHeight: u32, mode: IntraMode, hasAbove, hasLeft, hasRight: bool)
+func predictIntraSquare!{T, Size: u32}(dst: [*] T, stride, availableWidth, availableHeight: u32, mode: IntraMode, hasAbove, hasLeft, hasRight: bool, bitDepth: u32)
 {
-    if mode == .Dc and hasAbove and hasLeft and availableWidth >= Size and availableHeight >= Size
+    #static if T == u8
     {
-        let source = dst - stride
-        var sum: u32
-        #static if Size == 4
+        if mode == .Dc and hasAbove and hasLeft and availableWidth >= Size and availableHeight >= Size
         {
-            let pixels: Math.Simd.U32x4 = [cast([*] const u32, source)[0], 0, 0, 0]
-            sum = Math.Simd.sumWide(cast #bit(Math.Simd.U8x16, pixels))
-        }
-        else if Size == 8
-        {
-            let pixels: Math.Simd.U64x2 = [cast([*] const u64, source)[0], 0]
-            sum = Math.Simd.sumWide(cast #bit(Math.Simd.U8x16, pixels))
-        }
-        else if Size == 16
-        {
-            sum = Math.Simd.sumWide(Math.Simd.load(source))
-        }
-        else
-        {
-            sum = Math.Simd.sumWide(Math.Simd.load(source)) + Math.Simd.sumWide(Math.Simd.load(source + 16))
-        }
+            let source = dst - stride
+            var sum: u32
+            #static if Size == 4
+            {
+                let pixels: Math.Simd.U32x4 = [cast([*] const u32, source)[0], 0, 0, 0]
+                sum = Math.Simd.sumWide(cast #bit(Math.Simd.U8x16, pixels))
+            }
+            else if Size == 8
+            {
+                let pixels: Math.Simd.U64x2 = [cast([*] const u64, source)[0], 0]
+                sum = Math.Simd.sumWide(cast #bit(Math.Simd.U8x16, pixels))
+            }
+            else if Size == 16
+            {
+                sum = Math.Simd.sumWide(Math.Simd.load(source))
+            }
+            else
+            {
+                sum = Math.Simd.sumWide(Math.Simd.load(source)) + Math.Simd.sumWide(Math.Simd.load(source + 16))
+            }
 
-        for row in Size
-        {
-            sum += (dst + cast(u64, row) * stride - 1)[0]
-        }
+            for row in Size
+            {
+                sum += (dst + cast(u64, row) * stride - 1)[0]
+            }
 
-        let dc = cast(u8, (sum + Size) / (Size * 2))
-        for row in Size
-        {
-            Memory.set(dst + cast(u64, row) * stride, dc, Size)
-        }
+            let dc = cast(u8, (sum + Size) / (Size * 2))
+            for row in Size
+            {
+                Memory.set(dst + cast(u64, row) * stride, dc, Size)
+            }
 
-        return
+            return
+        }
     }
 
-    var edge: [3 * Size + 1] u8
-    let above = edge.buffer + (Size + 1)
-    let left  = edge.buffer + (Size - 1)
+    // Missing edges use values around the middle of the range.
+    let middle = 1_u32 << (T == u8 ? 7_u32 : bitDepth - 1)
+    var edge: [3 * Size + 1] T
+    let above  = edge.buffer + (Size + 1)
+    let left   = edge.buffer + (Size - 1)
     if hasAbove
     {
         let width = Size == 4 ? (hasRight ? 8_u32 : 4_u32) : Math.min(availableWidth, Size)
-        Memory.copy(above, dst - stride, width)
+        Memory.copy(above, dst - stride, width * #sizeof(T))
         if width < Size * 2
         {
-            Memory.set(above + width, above[width - 1], Size * 2 - width)
+            fillSamples!{T}(above + width, above[width - 1], Size * 2 - width)
         }
     }
     else
     {
-        Memory.set(above, 127, Size * 2)
+        fillSamples!{T}(above, cast(T, middle - 1), Size * 2)
     }
 
     for y in cast(s32, Size)
     {
         let availableY = Size == 4 ? cast(u64, y) : Math.min(cast(u64, y), availableHeight - 1)
-        left[-y] = hasLeft ? (dst + availableY * stride - 1)[0] : 129_u8
+        left[-y] = hasLeft ? (dst + availableY * stride - 1)[0] : cast(T, middle + 1)
     }
 
     if mode == .Dc
     {
-        let top      = Swag.makeSlice(cast([*] const u8, above), hasAbove ? cast(u64, Size) : 0_u64)
-        let leftEdge = Swag.makeSlice(cast([*] const u8, edge.buffer), hasLeft ? cast(u64, Size) : 0_u64)
-        predictIntraDc8(dst, stride, Size, Size, top, leftEdge)
+        let top      = Swag.makeSlice(cast([*] const T, above), hasAbove ? cast(u64, Size) : 0_u64)
+        let leftEdge = Swag.makeSlice(cast([*] const T, edge.buffer), hasLeft ? cast(u64, Size) : 0_u64)
+        predictIntraDc!{T}(dst, stride, Size, Size, top, leftEdge, bitDepth)
         return
     }
 
@@ -158,23 +163,24 @@ func predictIntraSquare!{Size: u32}(dst: [*] u8, stride, availableWidth, availab
             let row = dst + cast(u64, y) * stride
             if mode == .Horizontal
             {
-                Memory.set(row, left[-y], Size)
+                fillSamples!{T}(row, left[-y], Size)
             }
             else
             {
-                Memory.copy(row, above, Size)
+                Memory.copy(row, above, Size * #sizeof(T))
             }
         }
 
         return
     }
 
-    edge[Size] = hasAbove ? (hasLeft ? (dst - stride - 1)[0] : 129_u8) : 127_u8
+    let maximum = maximumSample!{T}(bitDepth)
+    edge[Size] = hasAbove ? (hasLeft ? (dst - stride - 1)[0] : cast(T, middle + 1)) : cast(T, middle - 1)
     for y in cast(s32, Size)
     {
         for x in cast(s32, Size)
         {
-            dst[cast(u64, y) * stride + cast(u64, x)] = predictIntraSample!{Size}(mode, edge.buffer, x, y)
+            dst[cast(u64, y) * stride + cast(u64, x)] = predictIntraSample!{T, Size}(mode, edge.buffer, x, y, maximum)
         }
     }
 }

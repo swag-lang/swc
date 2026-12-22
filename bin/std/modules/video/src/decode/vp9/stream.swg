@@ -1,6 +1,6 @@
 //! Format: VP9 picture track of a container.
-//! Supported: Single and superframe packets, packets that show no picture, repeated pictures, seeks from key packets, `vpcC` records and WebM codec features.
-//! Not supported: Displayed pictures whose coded size differs from their track, and packets that decode a hidden picture after the displayed one.
+//! Supported: Every profile, single and superframe packets, packets that show no picture, repeated pictures, seeks from key packets, `vpcC` records and WebM codec features.
+//! Not supported: RGB.
 //! Role: This file joins stored packets to the VP9 decoder and presents its pictures by display rank.
 //
 #global namespace Vp9
@@ -26,9 +26,16 @@ impl Configuration
     // Without a declaration the first picture carries the same answer in its header.
     mtd const checkSupported() fail
     {
-        if .profile != 0
+        const RgbMatrix = 0_u16
+        if .profile > 3
         {
-            fail UnsupportedFormatError{Errors.mkString(Format.toString("video decoder does not support VP9 profile % with %-bit samples", .profile, .bitDepth))}
+            fail UnsupportedFormatError{Errors.mkString(Format.toString("video decoder does not support VP9 profile %", .profile))}
+        }
+
+        // The even profiles cannot code RGB, so their pictures correct a container that claims it.
+        if .matrixCoefficients == RgbMatrix and (.profile & 1) != 0
+        {
+            fail UnsupportedFormatError{"video decoder does not support VP9 RGB pictures"}
         }
     }
 }
@@ -111,15 +118,12 @@ private struct FrameTag
 {
     isKey:   bool
     isShown: bool
-    unspecifiedMatrix: bool     // A key picture leaves the matrix to its container.
 }
 
 // Reads the marker, profile, kind and display flag, which the first byte holds whole.
 private func readFrameTag(bytes: [..] const u8)->FrameTag fail
 {
-    const FrameMarker      = 2_u8
-    const KeyColorByte     = 4_u64
-    const UnspecifiedColor = 0_u8
+    const FrameMarker = 2_u8
     if not bytes.count or (bytes[0] >> 6) != FrameMarker
     {
         fail InvalidFormatError{"VP9 packet has an invalid frame marker"}
@@ -132,14 +136,6 @@ private func readFrameTag(bytes: [..] const u8)->FrameTag fail
     var tag: FrameTag
     tag.isShown = showsExisting or (flags & 1) != 0
     tag.isKey   = not showsExisting and (flags & 2) == 0
-    if tag.isKey and bytes.count > KeyColorByte
-    {
-        // The colour space follows the sync code, after a bit-depth flag in the upper two profiles.
-        let hasDepthFlag = (bytes[0] & 0x10) != 0
-        let shift        = 5_u8 - cast(u8, hasDepthFlag) - cast(u8, isProfile3)
-        tag.unspecifiedMatrix = ((bytes[KeyColorByte] >> shift) & 7) == UnspecifiedColor
-    }
-
     return tag
 }
 
@@ -172,12 +168,12 @@ func summarizePacket(bytes: [..] const u8)->PacketSummary
 #[Swag.NoCopy]
 struct Stream
 {
-    decoder:            Decoder
-    packets:            PacketTrack
-    width:              s32
-    height:             s32
+    decoder:   Decoder
+    packets:   PacketTrack
+    width:     s32
+    height:    s32
     matrixCoefficients: u16 = UnspecifiedMatrix
-    inferMatrix:        bool     // The current key picture leaves its matrix unspecified.
+    converted: PlanarFrame     // Holds the pictures whose samples are not 8-bit planar YUV.
 }
 
 impl Stream
@@ -198,9 +194,8 @@ impl Stream
     private mtd submitPacket(data: [..] const u8, restarts: bool)->maybe *const DecodedPicture fail
     {
         let packet = try indexPacket(data)
-        var picture: maybe *const DecodedPicture
-        var shown:   bool
-        var offset:  u64
+        var shown:  maybe *const DecodedPicture
+        var offset: u64
         for frame in packet.frameCount
         {
             let end   = offset + packet.frameSizes[frame]
@@ -212,25 +207,20 @@ impl Stream
                 fail InvalidFormatError{"VP9 packet marked as a key does not start with a key picture"}
             }
 
-            picture = try .decoder.decodeFrame(bytes)
-            shown   = shown or picture != null
-            if tag.isKey
+            // The shown picture survives the hidden ones after it.
+            let picture = try .decoder.decodeFrame(bytes)
+            if picture
             {
-                .inferMatrix = tag.unspecifiedMatrix
+                shown = picture
             }
 
             offset = end
         }
 
-        if shown and not picture
-        {
-            fail UnsupportedFormatError{"VP9 packets with a hidden picture after the displayed one are not supported"}
-        }
-
-        return picture
+        return shown
     }
 
-    private mtd decodePicture(source: *ByteSource)->YuvPlanarView fail
+    private mtd decodePicture(source: *ByteSource)->*const Surface fail
     {
         let range = try .packets.nextPackets()
         defer #fail .packets.forgetHistory()
@@ -247,25 +237,19 @@ impl Stream
             fail InvalidFormatError{"VP9 packet shows no picture at its presentation time"}
         }
 
-        var view: #returntype = picture.frame().view()
-        if view.width != .width or view.height != .height
-        {
-            fail UnsupportedFormatError{"VP9 pictures with a coded size other than their track's are not supported"}
-        }
-
-        if .inferMatrix
-        {
-            view.matrix = .containerMatrix()
-        }
-
         .packets.advance()
-        return view
+        return picture.frame()
     }
 
-    // Returns the matrix of pictures that name none: the one the container declares, or the
-    // usual one for their size.
-    private mtd const containerMatrix()->YuvMatrix
+    // Returns the matrix of a picture. One that names none takes the matrix its container declares, or the
+    // usual one for its size.
+    private mtd const matrix(surface: *const Surface)->YuvMatrix
     {
+        if surface.format.namesMatrix
+        {
+            return surface.format.matrix
+        }
+
         switch .matrixCoefficients
         {
         case 1:     return .Bt709
@@ -277,13 +261,16 @@ impl Stream
 
     mtd decodeNext(source: *ByteSource, target: *Image) fail
     {
-        let view = try .decodePicture(source)
+        let surface = try .decodePicture(source)
+        var view    = surface.view(ref .converted)
+        view.matrix = .matrix(surface)
         view.convertToRgb(target)
     }
 
     mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
-        let view = try .decodePicture(source)
-        target.copyView(ref view)
+        let surface = try .decodePicture(source)
+        surface.copyTo(target)
+        target.matrix = .matrix(surface)
     }
 }

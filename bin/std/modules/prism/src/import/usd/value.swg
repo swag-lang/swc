@@ -101,11 +101,15 @@ struct DictionaryEntry
 // `reorder`, each an array value, and only the ones present exist (an explicit empty list has an
 // empty `explicit` entry). `Unregistered` keeps the source text in `strings`.
 //
+// An edit of an array has its literals in place of the elements, and its instructions in the only
+// entry; [[Prism.Usd.applyArrayEdit]] applies it. A composed stage has none.
+//
 // `ValueBlock` is the authored `None`, which hides weaker opinions. `Invalid` means no value.
 struct Value
 {
     type:    ValueType
     isArray: bool
+    isEdit:  bool
     bytes:   Array!{u8}
     strings: Array!{String}
     entries: Array!{DictionaryEntry}

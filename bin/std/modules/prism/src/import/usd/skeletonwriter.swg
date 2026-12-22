@@ -31,10 +31,24 @@ impl SceneWriter
         let shown = .scene.reachedNodes()
         for skin in cast(u32, .scene.skins.count)
         {
-            var placed: Array!{u32}
+            var placed:    Array!{u32}
+            var instanced: Array!{u32}
             for index in .skinned where .skinOf(index) == skin
             {
-                placed.add(index)
+                let list = .scene.nodes[index].instances.isEmpty() ? ref placed : ref instanced
+                list.add(index)
+            }
+
+            if placed.isEmpty() and instanced.isEmpty()
+            {
+                continue
+            }
+
+            try checkExportCancellation()
+            let joints = try .skeletonJoints(skin)
+            for index in instanced
+            {
+                try .writeSkinnedInstances(index, skin, joints.toSlice())
             }
 
             if placed.isEmpty()
@@ -42,8 +56,6 @@ impl SceneWriter
                 continue
             }
 
-            try checkExportCancellation()
-            let joints   = try .skeletonJoints(skin)
             let skelRoot = .addPrim(.root, .scene.skins[skin].name, "Skin", "SkelRoot")
             let skeleton = .addSkeleton(skelRoot, joints.toSlice())
             var morphs: Array!{MorphPlacement}
@@ -66,6 +78,98 @@ impl SceneWriter
 
             .writeSkelAnimation(skelRoot, skeleton, joints.toSlice(), morphs.toSlice())
         }
+    }
+
+    // Writes the instances of node `index`, whose mesh `skin` deforms, as prims under the one of
+    // the node that share a `SkelRoot`.
+    //
+    // The joints give the pose in the space of the scene and each instance places it in the space
+    // of the node, so the shared root has the inverse of the transform of the node.
+    private mtd writeSkinnedInstances(index, skin: u32, joints: [..] const SkeletonJoint) fail
+    {
+        let node      = ref .scene.nodes[index]
+        let mesh      = ref .scene.meshes[node.mesh]
+        let prototype = .addPrototype(mesh.name)
+        let skelRoot  = .addPrim(prototype, .scene.skins[skin].name, "Skin", "SkelRoot")
+        try .writeInverseTransform(skelRoot, index)
+
+        let skeleton = .addSkeleton(skelRoot, joints)
+        var morphs: Array!{MorphPlacement}
+        if mesh.targetCount()
+        {
+            morphs.add(MorphPlacement{node: index})
+        }
+
+        discard .placeGeometry(skelRoot, node.mesh, skin, "")
+        .writeSkelAnimation(skelRoot, skeleton, joints, morphs.toSlice())
+
+        let path = .layer.pathOf(prototype)
+        for ref instance, position in node.instances
+        {
+            if position % 4096 == 0
+            {
+                try checkExportCancellation()
+            }
+
+            let result = .addPrim(.nodePrims[index], mesh.name, "Mesh", "Xform")
+            let prim   = ref .layer.prims[result]
+            prim.references.prepended.add(Reference{primPath: path})
+            prim.metadata.add(Field{"instanceable", scalarValue!{bool}(.Bool, true)})
+            prim.author("xformOp:translate", "double3", vector3dValue(instance.position))
+            prim.author("xformOp:orient", "quatf", scalarValue!{Quaternion}(.Quatf, instance.rotation.normalized()))
+            prim.author("xformOp:scale", "float3", scalarValue!{Vector3}(.Vec3f, instance.scale))
+            let operations: [?] String = [String.from("xformOp:translate"), "xformOp:orient", "xformOp:scale"]
+            prim.author("xformOpOrder", "token[]", tokensValue(operations)).uniform = true
+        }
+    }
+
+    // Gives `prim` the transform from the space of the scene to the one of node `index`, at every
+    // time code while the clip moves the node.
+    private mtd writeInverseTransform(prim, index: u32) fail
+    {
+        var times: Array!{f32}
+        var ancestor = index
+        while ancestor != NoNode
+        {
+            for path in [AnimationPath.Translation, .Rotation, .Scale]
+            {
+                if let sampler = .clip.sampler(ancestor, path)
+                {
+                    .clip.addDenseTimes(ref times, sampler)
+                }
+            }
+
+            ancestor = .tree.parents[ancestor]
+        }
+
+        ClipTracks.order(ref times)
+        let world = .scene.worldTransforms()[index]
+        if not hasInverse(world)
+        {
+            fail invalidError("USD cannot store node %: it instances a skinned mesh, and its transform has no inverse", index)
+        }
+
+        let property = .layer.prims[prim].author("xformOp:transform", "matrix4d", matricesValue([world.inverted()], isArray: false))
+        for time in times
+        {
+            var moved = Matrix4x4.createIdentity()
+            ancestor = index
+            while ancestor != NoNode
+            {
+                moved    = moved.multiplied(.clip.localTransform(.scene.nodes[ancestor], ancestor, time))
+                ancestor = .tree.parents[ancestor]
+            }
+
+            // A node scaled to nothing shows nothing, whatever the pose.
+            if hasInverse(moved)
+            {
+                property.samples.times.add(.clip.timeCode(time))
+                property.samples.values.add(matricesValue([moved.inverted()], isArray: false))
+            }
+        }
+
+        let operations: [?] String = [String.from("xformOp:transform")]
+        .layer.prims[prim].author("xformOpOrder", "token[]", tokensValue(operations)).uniform = true
     }
 
     // Writes the rigid mesh of node `index`, whose morph targets need a skeleton, under `parent`.
@@ -453,6 +557,12 @@ impl SceneWriter
     }
 
     private mtd const targetCount(node: u32)->u64 => .scene.meshes[.scene.nodes[node].mesh].targetCount()
+}
+
+private func hasInverse(matrix: Matrix4x4)->bool
+{
+    let determinant = matrix.determinant()
+    return determinant != 0 and Math.isFinite(determinant)
 }
 
 private func targetName(prefix: string, target: u64)->String => Format.toString("%target_%", prefix, target)

@@ -118,9 +118,9 @@ using Core, Core.Math
                                           }
                                           def Cube "Off" (active = false) {}
                                           def Scope "Looks" { def Material "Red" {} }
-                                          def BasisCurves "HairA" {}
-                                          def BasisCurves "HairB" {}
-                                          def DomeLight "Sky" {}
+                                          def HermiteCurves "HairA" {}
+                                          def HermiteCurves "HairB" {}
+                                          def GeometryLight "Sky" {}
                                       }
 
                                       class Cube "Template" {}""")
@@ -134,7 +134,7 @@ using Core, Core.Math
     }
 
     Swag.require(scene.ignoredExtensions.count == 2)
-    Swag.require(scene.ignoredExtensions[0] == "UsdGeomBasisCurves" and scene.ignoredExtensions[1] == "UsdLuxDomeLight")
+    Swag.require(scene.ignoredExtensions[0] == "UsdGeomHermiteCurves" and scene.ignoredExtensions[1] == "UsdLuxGeometryLight")
 }
 
 // Limits hold, and so does the depth of the hierarchy.

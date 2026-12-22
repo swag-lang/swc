@@ -176,8 +176,8 @@ struct VulkanDevice
     imageExecutor:     Swag.Executor
     imagePreparations: Array!{maybe *VulkanImagePreparation}
     imageRetirements:  Array!{maybe *VulkanImageRetirement}
-    cookDispatcher:   Swag.Executor     // Admits exact material cooks to the shared background pool.
-    cookDispatched:   Sync.Event        // The current admission leaves the pool queue at worker entry.
+    cookDispatcher:    Swag.Executor     // Admits exact material cooks to the shared background pool.
+    cookDispatched:    Sync.Event        // The current admission leaves the pool queue at worker entry.
     baseCookThread:    Swag.Executor     // The first drawable variants bypass the exact cook queue.
     pipelineProfile:   maybe *ProfileSnapshot
     cookJobs:          Array!{*VulkanCookJob}
@@ -251,7 +251,7 @@ impl VulkanDevice
         result.parallelCommands = ParallelEncodeCommands
         result.cacheDirectory   = options.cacheDirectory.count ? String.from(options.cacheDirectory) : defaultCacheDirectory()
         var stageStart = profile ? snapshotNow() : 0
-        let endStage = func|profile, ref stageStart|(name: string)
+        let endStage   = func|profile, ref stageStart|(name: string)
         {
             if let capture = profile
             {
@@ -269,7 +269,7 @@ impl VulkanDevice
             // The adapter and driver identify the cache as soon as the physical device is selected.
             let cachePath = result.pipelineCachePath()
             var pipelineData: Array!{u8}
-            var cacheRead: Swag.Work
+            var cacheRead:    Swag.Work
             cacheRead.submit(func|path = cachePath.toString(), profile, ref pipelineData|()
             {
                 let start = profile ? snapshotNow() : 0
@@ -409,7 +409,7 @@ internal impl VulkanDevice
     mtd createInstance(profile: maybe *ProfileSnapshot) fail
     {
         var stageStart = profile ? snapshotNow() : 0
-        .loader = try Loader.process()
+        .loader    = try Loader.process()
         stageStart = profile?.recordStartupWork("Load Vulkan runtime", stageStart) orelse 0
         if .loader.instanceVersion() < VK_API_VERSION_1_3
         {
@@ -478,7 +478,7 @@ internal impl VulkanDevice
         stageStart = profile?.recordStartupWork("Query Vulkan instance capabilities", stageStart) orelse 0
         try check(globalTable.vkCreateInstance(ref info, null, ref .instance), "vkCreateInstance")
         stageStart = profile?.recordStartupWork("Call vkCreateInstance", stageStart) orelse 0
-        .vki = try .loader.loadInstance(.instance)
+        .vki       = try .loader.loadInstance(.instance)
         if .options.validation
         {
             try check(.vki.vkCreateDebugUtilsMessengerEXT!(.instance, ref messengerInfo, null, ref .messenger), "vkCreateDebugUtilsMessengerEXT")

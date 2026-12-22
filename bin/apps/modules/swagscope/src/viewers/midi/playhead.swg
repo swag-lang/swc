@@ -10,9 +10,9 @@ private const AxisReach     = 12.0     // Distance above the bar numbers from wh
 // The play head of the roll: where it stands, how the view follows it, and the pointer that moves it.
 struct Playhead
 {
-    tick:        f64  = -1     // Place in the score; negative while the score rests at its start.
-    isScrubbing: bool          // Whether the pointer holds it.
-    isFollowed:  bool = true   // Whether the view turns its page when the play head leaves it.
+    tick:        f64  = -1       // Place in the score; negative while the score rests at its start.
+    isScrubbing: bool            // Whether the pointer holds it.
+    isFollowed:  bool = true     // Whether the view turns its page when the play head leaves it.
 }
 
 impl RollView

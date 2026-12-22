@@ -14,14 +14,14 @@ func renderSourceThumbnail(path: string, side: u32, colors: *const ThemeColors, 
     const Width  = 480
     const Height = 360
     const Inset  = 16.0
-    var canvas   = try ImageCanvas.create(Width, Height)
+    var canvas = try ImageCanvas.create(Width, Height)
     canvas.clear(colors.richEdit_Bk)
     let painter = ref canvas.painter
     let face    = try embeddedTypeFace(highlight, .Regular)
     let font    = painter.renderer().fontCache().createFont(face, Viewer.ProseFontSize, .Bitmap)
     if not highlight
     {
-        var rich: RichString = String.from(source)
+        var rich:   RichString = String.from(source)
         var format: RichStringFormat
         format.font.regular  = font
         format.palette       = [colors.richEdit_Text, colors.richEdit_Text, colors.richEdit_Text, colors.richEdit_Text]
@@ -47,12 +47,12 @@ func renderSourceThumbnail(path: string, side: u32, colors: *const ThemeColors, 
         language = .PlainText
     }
 
-    var generic: Viewers.Code.GenericLexer
+    var generic:   Viewers.Code.GenericLexer
     var swagLexer: RichEditLexerSwag
-    var lexer: IRichEditLexer
+    var lexer:     IRichEditLexer
     let genericColors = Viewers.Code.sourceSyntaxColors(colors)
     let swagColors    = RichEditLexerSwag.syntaxColors(colors.richEdit_Bk, colors.richEdit_Text)
-    let ink = swag ? swagColors[0 until swagColors.count] : genericColors[0 until genericColors.count]
+    let ink           = swag ? swagColors[0 until swagColors.count] : genericColors[0 until genericColors.count]
     if swag
     {
         swagLexer.initialize()
@@ -64,8 +64,8 @@ func renderSourceThumbnail(path: string, side: u32, colors: *const ThemeColors, 
         lexer = ref generic
     }
 
-    let lines = Tokenize.splitLines(source)
-    let pitch = cast(f32, Viewer.ProseFontSize) * Viewer.CodePitch
+    let lines  = Tokenize.splitLines(source)
+    let pitch  = cast(f32, Viewer.ProseFontSize) * Viewer.CodePitch
     let pitchX = Painter.measureStringSnapped("0", font)
     let gutter = Inset + 4 * pitchX
     var previous: RichEditLine
@@ -74,17 +74,17 @@ func renderSourceThumbnail(path: string, side: u32, colors: *const ThemeColors, 
     {
         var current = RichEditLine.fromText(line)
         lexer.compute(ref previous, ref current, null)
-        var x = gutter
-        let y = Inset + cast(f32, row) * pitch
+        var x      = gutter
+        let y      = Inset + cast(f32, row) * pitch
         let number = Format.toString("%", row + 1)
         let left   = gutter - 2 * pitchX - Painter.measureStringSnapped(number, font)
         painter.drawString(left, y, number, font, colors.richEdit_TextSpecial)
-        var token: String
+        var token:  String
         var active: RichEditStyleRef
         var column: u64
         for index in current.length()
         {
-            let item = current.runeAt(index)
+            let item  = current.runeAt(index)
             let style = current.styleAt(index)
             if style != active or item == '\t'_rune
             {
@@ -102,7 +102,7 @@ func renderSourceThumbnail(path: string, side: u32, colors: *const ThemeColors, 
             }
             else
             {
-                token += item
+                token  += item
                 column += 1
             }
         }
@@ -126,7 +126,8 @@ func finishReaderThumbnail(canvas: *ImageCanvas, side: u32)->Image fail
     if scale < 1
     {
         image.resize(Math.max(1, cast(s32, cast(f32, image.width) * scale)),
-                     Math.max(1, cast(s32, cast(f32, image.height) * scale)), .Bilinear)
+                     Math.max(1, cast(s32, cast(f32, image.height) * scale)),
+                     .Bilinear)
     }
 
     return image

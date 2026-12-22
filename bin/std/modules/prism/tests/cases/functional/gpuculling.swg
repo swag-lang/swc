@@ -581,7 +581,7 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     Swag.require(dag.clusters[0].needed == 0 and dag.clusters[2].needed == 0)
     Swag.require(dag.clusters[1].needed == streaming.plans and dag.clusters[1].priority == 2)
 
-    report[0] = 0
+    report[0]       = 0
     streaming.plans += 1
     renderer.readSeedFeedback(ref frame, header, report)
     Swag.require(dag.clusters[1].needed == streaming.plans - 1)

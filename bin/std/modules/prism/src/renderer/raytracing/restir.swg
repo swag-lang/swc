@@ -41,7 +41,7 @@ impl EmissiveHistory
         .surfaces.release(device)
         .reservoirs.release(device)
         .filtered.release(device)
-        .size = [0, 0]
+        .size     = [0, 0]
         .capacity = 0
     }
 }
@@ -136,7 +136,7 @@ impl EmissiveLighting
             return [width, height]
         }
 
-        let scale = Math.sqrt(cast(f64, budget) / cast(f64, pixels))
+        let scale   = Math.sqrt(cast(f64, budget) / cast(f64, pixels))
         let columns = Math.clamp(cast(u64, width * scale), 1, budget)
         let rows    = Math.clamp(cast(u64, height * scale), 1, budget / columns)
         return [cast(u32, columns), cast(u32, rows)]
@@ -145,9 +145,9 @@ impl EmissiveLighting
     // Resizes the bank this frame writes, leaving the bank it reads intact.
     mtd prepare(device: IDevice, width, height: u32) fail
     {
-        let size          = gridSize(width, height, device.features().maxStorageBufferBytes)
-        let pixels        = cast(u64, size[0]) * size[1]
-        let next          = ref .history[1 - .current]
+        let size   = gridSize(width, height, device.features().maxStorageBufferBytes)
+        let pixels = cast(u64, size[0]) * size[1]
+        let next   = ref .history[1 - .current]
         if pixels > next.capacity
         {
             var bank = EmissiveHistory{capacity: pixels}
@@ -183,7 +183,7 @@ impl EmissiveLighting
     {
         if .lightRevision != scene.lightRevision
         {
-            .frame = 0
+            .frame         = 0
             .lightRevision = scene.lightRevision
         }
 

@@ -26,7 +26,7 @@ using Core, Gui, Viewers
     defer discard catch File.delete(path)
     discard expect File.writeAllText(path, "1\n00:00:00,000 --> 00:00:01,000\nCafé on the ridge.\n", .Utf16Le, includeBom: true)
     let track = expect Captions.loadPreviewTrack(path)
-    let cue = Latin1.trim(track.cueContent(0))
+    let cue   = Latin1.trim(track.cueContent(0))
     Swag.require(cue == "Café on the ridge.")
 }
 
@@ -46,7 +46,7 @@ using Core, Gui, Viewers
 
     discard expect File.writeAllText(path, source.moveToString())
     let track = expect Captions.loadPreviewTrack(path)
-    let cue = Latin1.trim(track.cueContent(0))
+    let cue   = Latin1.trim(track.cueContent(0))
     Swag.require(cue == "A complete earlier record.")
 }
 

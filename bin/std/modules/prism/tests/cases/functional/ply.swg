@@ -502,6 +502,75 @@ const SquareCorners = "end_header\n0 0 0\n1 0 0\n1 1 0\n0 1 0\n"
                  single.materials[0].texture(.BaseColor).isPresent())
 }
 
+// The samples of a range scan make a surface: cells of three samples give one triangle, and none
+// joins two depths. The grid can come before the vertices.
+#test
+{
+    const Vertices = "element vertex 11\nproperty float x\nproperty float y\nproperty float z\n"
+    const Grid     = "element range_grid 12\nproperty list uchar int vertex_indices\n"
+    const Points   = "0 0 0\n1 0 0\n2 0 0\n3 0 50\n0 1 0\n1 1 0\n2 1 0\n3 1 50\n0 2 0\n1 2 0\n3 2 50\n"
+
+    // The third sample of the last row measured nothing.
+    const Samples = "1 0\n1 1\n1 2\n1 3\n1 4\n1 5\n1 6\n1 7\n1 8\n1 9\n0\n1 10\n"
+    const Size    = "obj_info is_mesh 0\nobj_info num_cols 4\nobj_info num_rows 3\n"
+    for text in [join(Size, Vertices, Grid, "end_header\n", Points, Samples), join(Size, Grid, Vertices, "end_header\n", Samples, Points)]
+    {
+        let scene = expect decodeText(text.toString())
+        let part  = ref scene.meshes[0].primitives[0]
+        Swag.require(scene.triangleCount() == 7 and part.positions.count == 11)
+        for triangle in 7
+        {
+            let a = part.positions[part.indices[triangle * 3]]
+            let b = part.positions[part.indices[triangle * 3 + 1]]
+            let c = part.positions[part.indices[triangle * 3 + 2]]
+            Swag.require(a.z == b.z and b.z == c.z and (b - a).cross(c - a).z > 0)
+        }
+    }
+
+    // A grid of an unknown or another size, or without a cell, leaves a cloud.
+    for size in ["", "obj_info num_cols 4\n", "obj_info num_cols 0\nobj_info num_rows 0\n", "obj_info num_cols 5\nobj_info num_rows 3\n", "obj_info num_cols 12\nobj_info num_rows 1\n", "obj_info num_cols 4x\nobj_info num_rows 3\n"]
+    {
+        let cloud = expect decodeText(join(size, Vertices, Grid, "end_header\n", Points, Samples))
+        Swag.require(cloud.triangleCount() == 44, size)
+    }
+
+    requireFailure!{Errors.InvalidFormatError}(join(Size, Vertices, Grid, "end_header\n", Points, "1 11\n1 1\n1 2\n1 3\n1 4\n1 5\n1 6\n1 7\n1 8\n1 9\n0\n1 10\n"), "found index 11")
+}
+
+// Faces select one of the materials of the file, wherever it stores them. Colors of their own
+// replace the one of the material, and a number without a material gives none.
+#test
+{
+    const Materials = "element material 2\nproperty uchar ambient_red\nproperty uchar diffuse_red\nproperty uchar diffuse_green\nproperty uchar diffuse_blue\nproperty float opacity\nproperty float specular_power\n"
+    const Rows      = "9 255 0 0 1 0\n9 0 0 255 0.5 30\n"
+    let faces    = Format.toString("%property int material_index\n", Square)
+    let corners  = "0 0 0\n1 0 0\n1 1 0\n0 1 0\n"
+    let selected = "3 0 1 2 1\n3 0 2 3 0\n"
+    for text in [join(faces, Materials, "end_header\n", corners, selected, Rows), join(Materials, faces, "end_header\n", Rows, corners, selected)]
+    {
+        let scene = expect decodeText(text.toString())
+        let parts = ref scene.meshes[0].primitives
+        Swag.require(parts.count == 2 and scene.materials.count == 2)
+        let red  = ref scene.materials[parts[0].material]
+        let blue = ref scene.materials[parts[1].material]
+        Swag.require(parts[0].positions[1] == Vector3{1, 1, 0} and parts[1].positions[1] == Vector3{1, 0, 0})
+        Swag.require(red.baseColor == Vector4{1, 0, 0, 1} and red.alphaMode == .Opaque and red.metallic == 0)
+        Swag.require(blue.baseColor == Vector4{0, 0, 1, 0.5} and blue.alphaMode == .Blend)
+        requireNear(red.roughness, 1)
+        requireNear(blue.roughness, 0.5)
+    }
+
+    let stray = expect decodeText(join(faces, Materials, "end_header\n", corners, "3 0 1 2 1\n3 0 2 3 -1\n", Rows))
+    Swag.require(stray.meshes[0].primitives.count == 2 and stray.materials.count == 1)
+    Swag.require(stray.meshes[0].primitives[1].material == NoMaterial)
+
+    let painted = Format.toString("%property int material_index\nproperty uchar red\nproperty uchar green\nproperty uchar blue\n", Square)
+    let scene   = expect decodeText(join(painted, Materials, "end_header\n", corners, "3 0 1 2 1 0 255 0\n3 0 2 3 1 0 255 0\n", Rows))
+    let part    = ref scene.meshes[0].primitives[0]
+    Swag.require(part.colors[0] == Vector4{0, 1, 0, 1} and scene.materials[part.material].baseColor == Vector4{1, 1, 1, 1})
+    requireFailure!{Errors.OverflowError}("element material 5000\nproperty uchar red\nend_header\n", "4096 materials")
+}
+
 // An import run by a cancelled task stops, even in elements the scene does not use.
 #test
 {

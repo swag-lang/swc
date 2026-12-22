@@ -434,6 +434,7 @@ impl VulkanDevice
 
             Swag.atomicStore(ref .streamCompleted, batch.sequence)
             .streamBatches.removeAtOrdered(0)
+
             // Releasing retained reads can acquire a loader mutex. Keep
             // that wait on a different worker from recording and submission.
             if not .streamRetireExecutor.isStarted()

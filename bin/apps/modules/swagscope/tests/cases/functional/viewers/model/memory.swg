@@ -39,7 +39,7 @@ using Viewers.Model
 // The packed panorama preserves the source radiance and metadata.
 #test
 {
-    let source = expect Path.absolute(Path.combine(testSourceRoot(), "..", "datas", "overcast-sky.hdr"))
+    let source   = expect Path.absolute(Path.combine(testSourceRoot(), "..", "datas", "overcast-sky.hdr"))
     let expected = expect readSky(source)
     let actual   = expect builtInSky()
 

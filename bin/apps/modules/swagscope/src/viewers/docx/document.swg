@@ -388,7 +388,7 @@ impl PageLayout
     {
         var result: #returntype
         var scan      = Package.Scanner.create(source)
-        var token: Package.Token
+        var token:  Package.Token
         var inSection = false
         while scan.next(ref token)
         {
@@ -442,7 +442,7 @@ impl PageLayout
 
     mtd readMargins(token: *const Package.Token)->bool
     {
-        let gutter = catch StrConv.toS32(token.attribute("gutter") orelse "0") orelse -1
+        let gutter    = catch StrConv.toS32(token.attribute("gutter") orelse "0") orelse -1
         var supported = gutter == 0
 
         let names: [4] string = ["top", "right", "bottom", "left"]
@@ -705,8 +705,7 @@ impl Document
 
     func loadProjection(fileName: string, showMarkup: bool)->Document fail
     {
-        func finishProjection(reader: *Reader, bodySource: string, parts: *const Package.PartReader,
-                              relationships: [..] const Package.Relationship) fail
+        func finishProjection(reader: *Reader, bodySource: string, parts: *const Package.PartReader, relationships: [..] const Package.Relationship) fail
         {
             var scan = Package.Scanner.create(bodySource)
             var token: Package.Token

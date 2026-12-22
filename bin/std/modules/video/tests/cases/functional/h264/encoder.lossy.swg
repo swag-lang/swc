@@ -132,7 +132,7 @@ func lossyLumaError(source: *const Nv12Frame, decoded: *const PlanarFrame)->f64
     // Most of the picture is predicted from a displaced block. The stripes repeat, so more than
     // one vector fits them and the vectors themselves are not compared.
     var followers = 0_u32
-    for ref mb in encoder.lossy.mbs where mb.inter and (mb.mvX != 0 or mb.mvY != 0)
+    for ref mb in encoder.lossy.mbs where mb.inter and not (mb.motion[0] == {})
     {
         followers += 1
     }
@@ -197,7 +197,7 @@ func lossyLumaError(source: *const Nv12Frame, decoded: *const PlanarFrame)->f64
     var scrolledBlocks = 0_u32
 
     // Pictures are stored bottom-up, so the sign of the vector is not what the fixture reads as.
-    for ref mb in encoder.lossy.mbs where mb.inter and mb.mvX == 0 and Math.abs(cast(s32, mb.mvY)) == 36 * 4
+    for ref mb in encoder.lossy.mbs where mb.inter and mb.motion[0].x == 0 and Math.abs(mb.motion[0].y) == 36 * 4
     {
         scrolledBlocks += 1
     }

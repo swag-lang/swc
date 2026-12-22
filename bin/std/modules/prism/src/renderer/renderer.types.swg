@@ -330,11 +330,11 @@ internal impl FrameJobs
 // The jobs that prepare the draws, the light grid and the shadow views of a view.
 internal struct PreparationJobs
 {
-    first:            [2] Threading.TaskNode     // The jobs that start it: the camera draws, then the light grid when the view is lit.
-    draws:            Threading.TaskNode         // The preparation of the camera draws.
-    lists:            Threading.TaskNode         // The last job that adds draws: the shadow casters, or the camera draws.
-    sort:             Threading.TaskNode
-    tracedShadowPlan: Threading.TaskNode         // The shadow plan, when it needs the traced scene's readiness.
+    first: [2] Threading.TaskNode     // The jobs that start it: the camera draws, then the light grid when the view is lit.
+    draws: Threading.TaskNode         // The preparation of the camera draws.
+    lists: Threading.TaskNode         // The last job that adds draws: the shadow casters, or the camera draws.
+    sort:  Threading.TaskNode
+    tracedShadowPlan: Threading.TaskNode     // The shadow plan, when it needs the traced scene's readiness.
 }
 
 // One frame of the renderer's own view: the graph of its jobs and what they share, kept until

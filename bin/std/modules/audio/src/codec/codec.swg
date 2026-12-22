@@ -61,7 +61,7 @@ public func isPacketEncoding(encoding: SoundFileEncoding)->bool
 {
     switch encoding
     {
-    case .AacLc, .Ac3, .Eac3, .Dts, .Flac, .Mp3, .Mp2, .AdpcmMs, .AdpcmIma, .Vorbis, .Opus: return true
+    case .AacLc, .Ac3, .Eac3, .Dts, .Flac, .Mp3, .Mp2, .AdpcmMs, .AdpcmIma, .Vorbis, .Opus, .PcmDvd: return true
     default: return false
     }
 }
@@ -69,12 +69,13 @@ public func isPacketEncoding(encoding: SoundFileEncoding)->bool
 // Returns whether packets of `encoding` need the decoder configuration their container carries.
 //
 // That configuration travels beside the stream: the AAC audio-specific config, the FLAC stream
-// information, the Vorbis headers, the Opus identification header.
+// information, the Vorbis headers, the Opus identification header, the sample description of DVD
+// linear PCM.
 public func packetEncodingNeedsConfig(encoding: SoundFileEncoding)->bool
 {
     switch encoding
     {
-    case .AacLc, .Flac, .Vorbis, .Opus: return true
+    case .AacLc, .Flac, .Vorbis, .Opus, .PcmDvd: return true
     default: return false
     }
 }

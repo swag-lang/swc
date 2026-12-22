@@ -200,15 +200,15 @@ namespace
     {
         static constexpr std::array K_REGISTERS = {std::pair{REG_RBX, 3}, std::pair{REG_RBP, 6}, std::pair{REG_R12, 12}, std::pair{REG_R13, 13}, std::pair{REG_R14, 14}, std::pair{REG_R15, 15}};
 
-        uintptr_t                               begin = 0;
-        uintptr_t                               end   = 0;
+        uintptr_t                                begin = 0;
+        uintptr_t                                end   = 0;
         std::array<uint64_t, K_REGISTERS.size()> caller{};
-        uint64_t                                returnAddress = 0;
-        uint32_t                                steps         = 0;
-        uint32_t                                failures      = 0;
-        bool                                    inGenerated   = false;
-        bool                                    checked       = false;
-        bool                                    stop          = false;
+        uint64_t                                 returnAddress = 0;
+        uint32_t                                 steps         = 0;
+        uint32_t                                 failures      = 0;
+        bool                                     inGenerated   = false;
+        bool                                     checked       = false;
+        bool                                     stop          = false;
     };
     thread_local SingleStep* singleStep = nullptr;
 

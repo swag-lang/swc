@@ -111,6 +111,7 @@ func version(fileName: string)->Version fail
     {
         return memory.version
     }
+
     return try versionNative(fileName)
 }
 

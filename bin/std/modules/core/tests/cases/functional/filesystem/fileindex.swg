@@ -9,17 +9,17 @@ using Swag
     {
         // A V2 packet containing a rename followed by a deletion of a different reference.
         var buffer: [136] u8
-        let bytes = cast([*] u8, ref buffer[0])
+        let bytes        = cast([*] u8, ref buffer[0])
         let recordLength = 64_u32
         let majorVersion = 2_u16
-        let renamed = 21_u64
-        let deleted = 22_u64
-        let parent = 20_u64
-        let renameNew = 0x00002000_u32
-        let fileDelete = 0x00000200_u32
-        let nameLength = 2_u16
-        let nameOffset = 60_u16
-        let name = cast(u16, 'x')
+        let renamed      = 21_u64
+        let deleted      = 22_u64
+        let parent       = 20_u64
+        let renameNew    = 0x00002000_u32
+        let fileDelete   = 0x00000200_u32
+        let nameLength   = 2_u16
+        let nameOffset   = 60_u16
+        let name         = cast(u16, 'x')
         Memory.copy(bytes + 8, ref recordLength, #sizeof(u32))
         Memory.copy(bytes + 12, ref majorVersion, #sizeof(u16))
         Memory.copy(bytes + 16, ref renamed, #sizeof(u64))
@@ -89,9 +89,8 @@ using Swag
         Swag.require(not Path.equals(directory, original))
         return true
     }
-    while restored.advanceBatch(skipPreviouslyRead)
-    {
-    }
+
+    while restored.advanceBatch(skipPreviouslyRead) {}
     var found: Array!{u32}
     Swag.require(restored.count() == 4 and restored.search("after.txt", ref found) == 1)
 }
@@ -138,7 +137,7 @@ using Swag
 #test
 {
     let root = CoreTests.makeFilesystemTestPath("core_fileindex")
-    let sub = Path.combine(root, "sub")
+    let sub  = Path.combine(root, "sub")
     defer discard catch Directory.delete(root, recurse: true)
     expect Directory.create(sub, recurse: true)
     let data: [3] u8 = [1, 2, 3]
@@ -148,9 +147,7 @@ using Swag
     var index: FileIndex.Index
     expect index.begin(root)
     Swag.require(not index.tryVolumeNames(root))
-    while index.advance()
-    {
-    }
+    while index.advance() {}
 
     Swag.require(index.count() == 4)
     Swag.require(index.failures() == 0)
@@ -171,9 +168,7 @@ using Swag
 
     var parallelIndex: FileIndex.Index
     expect parallelIndex.begin(root, allocations: true)
-    while parallelIndex.advanceBatch()
-    {
-    }
+    while parallelIndex.advanceBatch() {}
     Swag.require(parallelIndex.count() == index.count() and parallelIndex.failures() == 0)
     Swag.require(parallelIndex.search(".txt", ref results) == 2)
     Swag.require(parallelIndex.includesAllocations() and parallelIndex.entry(results[0]).allocationKnown)
@@ -203,11 +198,10 @@ using Swag
         stops += 1
         return stops < 4
     }
+
     var other: FileIndex.Index
     expect other.begin(sub)
-    while other.advance()
-    {
-    }
+    while other.advance() {}
     var interrupted: Swag.Error
     catch other.save(snapshot, stopDuringSnapshot) into interrupted
     Swag.require(not interrupted.isEmpty() and stops == 4)
@@ -238,13 +232,13 @@ using Swag
     defer discard catch Directory.delete(root, recurse: true)
     expect Directory.create(root, recurse: true)
     let path = Path.combine(root, "checkpoint")
-    let first: [8] u8 = [8, 7, 6, 5, 4, 3, 2, 1]
-    let second: [8] u8 = [1, 2, 3, 4, 5, 6, 7, 8]
+    let first:    [8] u8 = [8, 7, 6, 5, 4, 3, 2, 1]
+    let second:   [8] u8 = [1, 2, 3, 4, 5, 6, 7, 8]
     var progress: FileIndex.VolumeProgress
     expect progress.open(path, {123, 80}, 0)
     expect progress.append(first)
     expect progress.append(second)
-    let completeSize = expect progress.stream.size()
+    let completeSize    = expect progress.stream.size()
     let partial: [2] u8 = [8, 0]
     expect progress.stream.writeAll(partial)
     progress.stream.close()

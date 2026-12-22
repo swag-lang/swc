@@ -55,8 +55,8 @@ func keyHertz(key: f64)->f64 => 440 * Math.pow(2.0_f64, (key - 69) / 12)
 func requirePitch(samples: [..] const s16, hertz: f64, label: string)
 {
     const Semitone = 1.0594630943592953_f64
-    let   wanted   = powerAt(samples, hertz)
-    let   beside   = Math.max(powerAt(samples, hertz * Semitone), powerAt(samples, hertz / Semitone))
+    let wanted = powerAt(samples, hertz)
+    let beside = Math.max(powerAt(samples, hertz * Semitone), powerAt(samples, hertz / Semitone))
     Swag.require(wanted > 8 * beside, Format.toString("%: % Hz has power %, beside %", label, hertz, wanted, beside))
 }
 

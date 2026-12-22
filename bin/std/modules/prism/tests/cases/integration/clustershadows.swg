@@ -100,7 +100,7 @@ func shadowClusterDraws(gpu: IDevice, renderer: *Renderer)->u64 => shadowCutDraw
 func cpuCasters(renderer: *const Renderer)->u64
 {
     let submitted = ref renderer.frameSlots[renderer.frameSlot]
-    var result = 0_u64
+    var result    = 0_u64
     for index in renderer.shadows.viewCount
     {
         result += submitted.shadowKeys[index * 3].count

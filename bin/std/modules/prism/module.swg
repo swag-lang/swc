@@ -75,10 +75,11 @@ STL imports binary and ASCII files with one unshared vertex per corner. Each `so
 becomes a named mesh. The facet normal is kept when it agrees with the winding, which decides the
 front side. Binary facet colors follow the VisCAM and Magics conventions.
 
-PLY imports ASCII and binary files of either byte order: polygons, triangle strips and points, with
-normals, colors and texture coordinates. Faces can carry their own colors, texture coordinates and
-texture number, and `comment TextureFile` names an image next to the model. Vertices with a position
-that is not finite are left out. A Gaussian splat file shows the colored centres of its splats.
+PLY imports ASCII and binary files of either byte order: polygons, triangle strips, range scans and
+points, with normals, colors and texture coordinates. Faces can carry their own colors, texture
+coordinates and texture or material number, and `comment TextureFile` names an image next to the
+model. A `range_grid` becomes a surface, open where the depth jumps. Vertices with a position that
+is not finite are left out. A Gaussian splat file shows the colored centres of its splats.
 
 OBJ imports each object as a named mesh, or each group when the file names no object. Smoothing
 groups give the normals the file does not have. A file without faces shows its vertices. Prism

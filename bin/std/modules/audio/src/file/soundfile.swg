@@ -103,7 +103,7 @@ private func maxPacketChannelCount(encoding: SoundFileEncoding)->u32
     switch encoding
     {
     case .AacLc, .Ac3, .Eac3, .Dts: return 6
-    case .Flac, .Vorbis: return 8
+    case .Flac, .Vorbis, .PcmDvd:   return 8
     case .AdpcmMs, .AdpcmIma, .Mp3, .Mp2, .Opus: return 2
     default: return 0
     }
@@ -150,6 +150,7 @@ enum SoundFileEncoding
     Float64      // IEEE 64-bit floating-point samples.
     Pcm16Be      // Signed, uncompressed 16-bit big-endian PCM.
     Pcm24Be      // Signed, uncompressed 24-bit big-endian PCM.
+    PcmDvd       // Linear PCM of DVD video, whose deep samples come in groups of four.
 }
 
 // Configures an indexed compressed sound stream.
@@ -204,13 +205,13 @@ struct SoundFile
         packetStarts:        Array!{u64}             // Decoded sample-frame start of every packet.
         decoderConfig:       Array!{u8}              // Codec initialization bytes copied from the container.
         packetCodecResolver: maybe PacketCodecResolver
-        sampleSource:        maybe ISampleSource    // Computes the samples of a sound that stores none.
-        layout:              maybe IByteLayout     // Mapping of the payload offsets onto the file, when they differ.
-        mediaName:           Array!{u8}            // Human-readable track name copied from the container.
-        mediaLanguage:       Array!{u8}            // Media language code copied from the container.
-        leadingTrim:         u64                   // Decoded priming frames before audible frame zero.
-        trailingTrim:        u64                   // Decoded padding frames after the audible stream.
-        timelineStart:       f64                   // Position of frame zero on an enclosing media timeline.
+        sampleSource:        maybe ISampleSource     // Computes the samples of a sound that stores none.
+        layout:              maybe IByteLayout       // Mapping of the payload offsets onto the file, when they differ.
+        mediaName:           Array!{u8}              // Human-readable track name copied from the container.
+        mediaLanguage:       Array!{u8}              // Media language code copied from the container.
+        leadingTrim:         u64                     // Decoded priming frames before audible frame zero.
+        trailingTrim:        u64                     // Decoded padding frames after the audible stream.
+        timelineStart:       f64                     // Position of frame zero on an enclosing media timeline.
 
         frameCount: u64     // Number of sample frames across all channels.
         dataSize:   u64     // Payload size in bytes.
@@ -517,8 +518,8 @@ impl SoundFile
     // never the compressed media payload. `frameCount` is validated against the sum of packet
     // durations. `options.timelineStartSeconds` locates frame zero on an enclosing media timeline;
     // voice seeking and playback positions remain local to this sound. AAC, AC-3, E-AC-3, and DTS
-    // support up to six channels; MP3, MP2, Opus, and WAVE ADPCM support up to two; FLAC and Vorbis
-    // support up to eight. The optional display name and language are copied from `options` and
+    // support up to six channels; MP3, MP2, Opus, and WAVE ADPCM support up to two; FLAC, Vorbis, and
+    // DVD linear PCM support up to eight. The optional display name and language are copied from `options` and
     // remain valid for this value's lifetime.
     func openPacketStream(path: string,
                           encoding: SoundFileEncoding,

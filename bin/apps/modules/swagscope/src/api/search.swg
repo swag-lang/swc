@@ -176,6 +176,20 @@ func createNameMatcher(query: string, options: SearchOptions)->Text.NameMatcher 
                                        options.expression)
 }
 
+// Prepares the shared list filter with the viewer search options.
+//
+// Words can match in any order; see [[Core.Text.NameFilter]] for the syntax. Enable `wildcards` when
+// the filtered texts are file names. Invalid regular expressions fail.
+func createNameFilter(query: string, options: SearchOptions, wildcards = false)->Text.NameFilter fail
+{
+    return try Text.NameFilter.create(query,
+                                      {
+                                          matchCase: options.matchCase,
+                                          wholeWord: options.wholeWord,
+                                          regularExpression: options.regularExpression},
+                                      wildcards)
+}
+
 // Appends every non-overlapping match in one text container.
 func collectTextMatches(source, query: string, options: SearchOptions, major, minor, baseOffset: u64, result: *Array!{SearchMatch})
 {

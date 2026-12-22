@@ -199,13 +199,7 @@ impl ExplorerListingLoad
         return false
     }
 
-    mtd sortEntries()
-    {
-        let column     = .sortColumn
-        let descending = .descending
-        let archive    = ref .result.archive
-        .result.entries.sort(func|column, descending, archive|(a, b)->s32 => a.compareForSort(ref b, column, descending, archive))
-    }
+    mtd sortEntries() => sortExplorerEntries(.result.entries.toSlice(), .sortColumn, .descending, ref .result.archive)
 
     mtd finish(result: *ExplorerListing)->String
     {

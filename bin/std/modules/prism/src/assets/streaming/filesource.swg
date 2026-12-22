@@ -97,9 +97,14 @@ impl FileSource
         result.options         = options
         result.options.threads = Math.max(options.threads, 1)
 
-        // A compile-time run has no threads to run a ring on.
-        if options.backend == .Threads or Swag.jit()
+        if options.backend == .Threads
         {
+            return result
+        }
+
+        if Swag.jit()
+        {
+            result.ringError = "the I/O ring is unavailable: a compile-time run has no thread to drive it"
             return result
         }
 

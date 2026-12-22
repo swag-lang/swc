@@ -1790,7 +1790,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">880</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">881</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Prism_AccelerationInstance_from">AccelerationInstance.from</a></li>
@@ -2465,6 +2465,7 @@
 <li><a href="#Prism_Scene_generateTangents">Scene.generateTangents</a></li>
 <li><a href="#Prism_Scene_imageOf">Scene.imageOf</a></li>
 <li><a href="#Prism_Scene_importableFormats">Scene.importableFormats</a></li>
+<li><a href="#Prism_Scene_isolatedObject">Scene.isolatedObject</a></li>
 <li><a href="#Prism_Scene_load">Scene.load</a></li>
 <li><a href="#Prism_Scene_loadHlodLevel">Scene.loadHlodLevel</a></li>
 <li><a href="#Prism_Scene_morphWeights">Scene.morphWeights</a></li>
@@ -6894,6 +6895,8 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <tr><td class="code-type"><a href="#Prism_Scene_imageOf">Scene.imageOf</a></td><td><p>Returns the index in <span class="code-inline">images</span> of the image that <span class="code-inline">reference</span> reads, or <span class="code-inline">NoImage</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_Scene_importableFormats">Scene.importableFormats</a></td><td><p>Returns the format read by each registered importer, built-in ones first.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_Scene_isolatedObject">Scene.isolatedObject</a></td><td><p>Returns a scene that holds only the mesh that node <span class="code-inline">node</span> places, where this scene places it.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_Scene_load">Scene.load</a></td><td><p>Loads the 3D scene file <span class="code-inline">fileName</span> with the importer its content selects.</p>
 </td></tr>
@@ -15955,6 +15958,8 @@ profiler.<span class="SFct">endJob</span>(extract)
 <tr><td class="code-type"><a href="#Prism_Scene_imageOf">imageOf</a></td><td><p>Returns the index in <span class="code-inline">images</span> of the image that <span class="code-inline">reference</span> reads, or <span class="code-inline">NoImage</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_Scene_importableFormats">importableFormats</a></td><td><p>Returns the format read by each registered importer, built-in ones first.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_Scene_isolatedObject">isolatedObject</a></td><td><p>Returns a scene that holds only the mesh that node <span class="code-inline">node</span> places, where this scene places it.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_Scene_load">load</a></td><td><p>Loads the 3D scene file <span class="code-inline">fileName</span> with the importer its content selects.</p>
 </td></tr>
@@ -35230,7 +35235,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">fromEv100</span>(ev100: <span class="STpe">f32</span>)-&gt;<span class="SCst"><a href="#Prism_Exposure">Exposure</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Streaming_FileSource_backend" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileSource.backend</span> <a class="api-item-permalink" href="#Prism_Streaming_FileSource_backend" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/filesource.swg#L154">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Streaming_FileSource_backend" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileSource.backend</span> <a class="api-item-permalink" href="#Prism_Streaming_FileSource_backend" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/filesource.swg#L159">src</a></div>
 <p>Returns how the reads are performed: <span class="code-inline">Ring</span> or <span class="code-inline">Threads</span>, never <span class="code-inline">Automatic</span>.</p>
 <p>A source created for <span class="code-inline">Ring</span> where the ring is unavailable answers <span class="code-inline">Ring</span>, and fails its reads.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">backend</span>()-&gt;<span class="SCst"><a href="#Prism_Streaming_FileSourceBackend">FileSourceBackend</a></span></span></div>
@@ -35242,12 +35247,12 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(options: <span class="SCst"><a href="#Prism_Streaming_FileSourceOptions">FileSourceOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Prism_Streaming_FileSource">FileSource</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Streaming_FileSource_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileSource.opDrop</span> <a class="api-item-permalink" href="#Prism_Streaming_FileSource_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/filesource.swg#L116">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Streaming_FileSource_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileSource.opDrop</span> <a class="api-item-permalink" href="#Prism_Streaming_FileSource_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/filesource.swg#L121">src</a></div>
 <p>Stops the ring or the I/O threads once they have completed the reads they were given.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Streaming_FileSource_reopen" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileSource.reopen</span> <a class="api-item-permalink" href="#Prism_Streaming_FileSource_reopen" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/filesource.swg#L135">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Streaming_FileSource_reopen" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FileSource.reopen</span> <a class="api-item-permalink" href="#Prism_Streaming_FileSource_reopen" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/filesource.swg#L140">src</a></div>
 <p>Makes the reads submitted from now on open the file <span class="code-inline">name</span> again, instead of reading the file kept open under that name: a file another writer replaced, as a cache that publishes a new file over an old one does, is then read as it is on disk. Reads already submitted may read either file.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">reopen</span>(name: <span class="STpe">string</span>)</span></div>
 </section>
@@ -38031,6 +38036,18 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">importableFormats</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Prism_SceneFormat">SceneFormat</a></span>}</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Prism_Scene_isolatedObject" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.isolatedObject</span> <a class="api-item-permalink" href="#Prism_Scene_isolatedObject" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/scene/scene.swg#L182">src</a></div>
+<p>Returns a scene that holds only the mesh that node <span class="code-inline">node</span> places, where this scene places it.</p>
+<p>The result owns copies of the geometry, the materials, their textures and the skin of that mesh, the instances of the node, and the nodes that place them: the ancestors of <span class="code-inline">node</span>, and the joints of the skin. A clip keeps the channels that move these nodes or change these materials, and one left without channels is dropped. The children of <span class="code-inline">node</span>, the other meshes, the lights, the cameras and the environment stay out.</p>
+<p>The mesh is always shown: neither a hidden node nor an animated visibility is kept. <span class="code-inline">node</span> must place a mesh, and the scene must be valid, as an importer returns it.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">let</span> scene = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Prism">Prism</a></span>.<span class="SCst"><a href="#Prism_Scene">Scene</a></span>.<span class="SFct">load</span>(<span class="SStr">"kitchen.glb"</span>)
+<span class="SLgc">for</span> node, index <span class="SLgc">in</span> scene.nodes <span class="SLgc">where</span> node.mesh != <span class="SCst"><a href="#namespace_Prism">Prism</a></span>.<span class="SCst"><a href="#Prism_NoMesh">NoMesh</a></span>
+{
+    <span class="SKwd">let</span> bytes = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Prism">Prism</a></span>.<span class="SCst"><a href="#namespace_Prism_Usd">Usd</a></span>.<span class="SFct">encode</span>(scene.<span class="SFct">isolatedObject</span>(<span class="SKwd">cast</span>(<span class="STpe">u32</span>, index)), .<span class="SCst"><a href="#Prism_Usd_FileFormat_Package">Package</a></span>)
+}</span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isolatedObject</span>(node: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Prism_Scene">Scene</a></span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Prism_Scene_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.load</span> <a class="api-item-permalink" href="#Prism_Scene_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/import/importer.swg#L322">src</a></div>
 <p>Loads the 3D scene file <span class="code-inline">fileName</span> with the importer its content selects.</p>
 <p>The extension breaks ties and is the fallback for content no importer recognizes. Files the scene refers to are read from the directory of <span class="code-inline">fileName</span>. Fails with <span class="code-inline">UnsupportedFormatError</span> when no importer accepts the file, and with the importer's error when the file is malformed or exceeds <span class="code-inline">options</span>. Run as a <a href="swag.runtime.html#Swag_Task">Swag.Task</a>, the load fails with <a href="#Prism_ImportCancelledError">Prism.ImportCancelledError</a> soon after the task is cancelled.</p>
@@ -38063,7 +38080,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">samplerOf</span>(reference: <span class="SCst"><a href="#Prism_TextureRef">TextureRef</a></span>)-&gt;<span class="SCst"><a href="#Prism_Sampler">Sampler</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Scene_triangleCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.triangleCount</span> <a class="api-item-permalink" href="#Prism_Scene_triangleCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/scene/scene.swg#L167">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Scene_triangleCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.triangleCount</span> <a class="api-item-permalink" href="#Prism_Scene_triangleCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/scene/scene.swg#L191">src</a></div>
 <p>Returns the number of triangles drawn, counting a mesh once per placement: per node that places it, and per instance of such a node. Primitives whose geometry stays in its files (<a href="#Prism_Primitive_deferred">Prism.Primitive.deferred</a>) count the triangles their files hold.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">triangleCount</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
@@ -47963,6 +47980,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 "f|Prism.PrimitiveFile.isEmpty|Prism_PrimitiveFile_isEmpty|Returns whether the primitive is not deferred.",
 "f|Prism.Scene.bounds|Prism_Scene_bounds|Returns the world-space box of every mesh the hierarchy places, every instance included.",
 "f|Prism.Scene.imageOf|Prism_Scene_imageOf|Returns the index in images of the image that reference reads, or NoImage.",
+"f|Prism.Scene.isolatedObject|Prism_Scene_isolatedObject|Returns a scene that holds only the mesh that node node places, where this scene places it.",
 "f|Prism.Scene.morphWeights|Prism_Scene_morphWeights|Returns the morph target weights that node node gives its mesh: its own, else the",
 "f|Prism.Scene.samplerOf|Prism_Scene_samplerOf|Returns the sampler that reference reads with, the defaults when it names none.",
 "f|Prism.Scene.triangleCount|Prism_Scene_triangleCount|Returns the number of triangles drawn, counting a mesh once per placement: per node that",

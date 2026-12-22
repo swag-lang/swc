@@ -72,16 +72,15 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.010 — Decode the remaining VP9 profiles and track layouts
 
-- Evidence: profile 0 matches libvpx on its conformance vectors and plays from Matroska, WebM and
-  classic MP4. Profiles 1 through 3 are refused: other chroma samplings, RGB and 10 or 12 bits per
-  sample. A displayed picture of another size than its track, a hidden picture after the displayed
-  one in a superframe, and VP9 in fragmented MP4 are refused too. Reading coefficients takes about
-  half of the instructions of a noisy 1080p clip.
+- Evidence: every profile matches libvpx on its conformance vectors and plays from Matroska, WebM
+  and MP4, classic or fragmented. RGB pictures are refused, because planar pictures only name YUV
+  matrices. A movie fragment that holds more than one track, as FFmpeg writes video with sound, is
+  refused for H.264 and VP9 alike. Reading coefficients takes about half of the instructions of a
+  noisy 1080p clip.
   [FFmpeg VP9 decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/vp9.c)
-- Next: generalize reconstruction and the loop filter over chroma sampling and sample depth,
-  reusing the deep planes of H.264 and HEVC.
-- Done when: the profile 1 through 3 libvpx vectors match, tracks that change size present each
-  picture at its size, and fragmented VP9 MP4 seeks against reference planes.
+- Next: read every track of a movie fragment, then choose how planar output names RGB samples.
+- Done when: the RGB fixtures match reference planes, and a fragmented MP4 with sound seeks against
+  the classic one.
 - Related: std.video.011, std.video.046, app.scope.binary.011
 
 ### std.video.011 — Decode timed AV1 in Matroska, WebM and MP4

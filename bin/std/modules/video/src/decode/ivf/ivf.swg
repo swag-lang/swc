@@ -1,5 +1,5 @@
 //! Format: IVF, the elementary container of the WebM and AV1 reference tools.
-//! Supported: VP8 and VP9 pictures, undisplayed reference pictures, timestamps, seeking, and a frame cut short at the end of the file.
+//! Supported: VP8, VP9 and AV1 pictures, undisplayed reference pictures, timestamps, seeking, and a frame cut short at the end of the file.
 //! Not supported: Sound, which the format cannot carry, and pictures of other codecs.
 //! Role: This file indexes the frames and feeds the decoder of the stated codec.
 //
@@ -11,6 +11,7 @@ using Core, Core.Errors, Pixel
 private const Signature = 0x4649_4B44_u32     // `DKIF`
 private const CodecVp8  = 0x3038_5056_u32     // `VP80`
 private const CodecVp9  = 0x3039_5056_u32     // `VP90`
+private const CodecAv1  = 0x3130_5641_u32     // `AV01`
 
 private const HeaderSize      = 32_u64
 private const FrameHeaderSize = 12_u64
@@ -61,7 +62,14 @@ impl Decoder
             var sample = SampleEntry{offset: position, size: size, presentationTime: time}
             position += size
 
-            let summary = kind == PictureVp9 ? Vp9.summarizePacket(data[until size]) : PacketSummary{showsPicture: (data[0] & 0x10) != 0, startsWithKey: (data[0] & 1) == 0}
+            var summary: PacketSummary
+            switch kind
+            {
+            case PictureVp9: summary = Vp9.summarizePacket(data[until size])
+            case PictureAv1: summary = Av1.summarizePacket(data[until size])
+            default:         summary = {showsPicture: (data[0] & 0x10) != 0, startsWithKey: (data[0] & 1) == 0}
+            }
+
             sample.isSync = summary.startsWithKey
             if not summary.showsPicture
             {
@@ -89,7 +97,7 @@ impl Decoder
 
 impl IDecoder for Decoder
 {
-    mtd impl format()->StreamFormat => {"IVF - VP8 and VP9 video", ".ivf"}
+    mtd impl format()->StreamFormat => {"IVF - VP8, VP9 and AV1 video", ".ivf"}
 
     mtd impl open(source: *ByteSource)->StreamInfo fail
     {
@@ -110,9 +118,23 @@ impl IDecoder for Decoder
             fail InvalidFormatError{"IVF header is malformed"}
         }
 
-        let kind = codec == CodecVp8 ? PictureVp8 : PictureVp9
-        if codec != CodecVp8 and codec != CodecVp9
+        var kind: u32
+        var name: string
+        switch codec
         {
+        case CodecVp8:
+            kind = PictureVp8
+            name = "VP8"
+
+        case CodecVp9:
+            kind = PictureVp9
+            name = "VP9"
+
+        case CodecAv1:
+            kind = PictureAv1
+            name = "AV1"
+
+        default:
             fail UnsupportedFormatError{"video decoder does not support the codec of this IVF stream"}
         }
 
@@ -137,7 +159,7 @@ impl IDecoder for Decoder
         return {
             width: width,
             height: height,
-            codecName: kind == PictureVp8 ? "VP8" : "VP9",
+            codecName: name,
             frameRate: .rate,
             frameCount: .video.frameCount()}
     }

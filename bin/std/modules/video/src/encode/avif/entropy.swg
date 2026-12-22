@@ -140,33 +140,6 @@ impl SymbolWriter
     }
 }
 
-impl SymbolReader
-{
-    #[Swag.Inline]
-    mtd readModel!{Adaptive: bool}(fixed: [..] const u16, model: *AdaptiveCdf)->u32 fail
-    {
-        #static if Adaptive
-        {
-            return try .readAdaptive(model)
-        }
-        else
-        {
-            return try .readSymbol(fixed)
-        }
-    }
-}
-
-impl SymbolReader
-{
-    #[Swag.Inline]
-    mtd readAdaptive(model: *AdaptiveCdf)->u32 fail
-    {
-        let decoded = try .readSymbol(model.bounds[0 until model.symbols])
-        model.update(decoded)
-        return decoded
-    }
-}
-
 impl SymbolWriter
 {
     #[Swag.Inline]
@@ -174,26 +147,5 @@ impl SymbolWriter
     {
         .writeSymbol(symbol, model.bounds[0 until model.symbols])
         model.updateMap(symbol, Math.Simd.load(model.bounds))
-    }
-}
-
-impl SymbolReader
-{
-    #[Swag.Inline]
-    mtd readAdaptiveMap(model: *AdaptiveCdf, offsets: *const ([8] u16))->u32 fail
-    {
-        using Math.Simd
-        let cdf     = load(model.bounds)
-        let unit    = splat(cast(u16, .width & 0xFF00))
-        let factors = ((splat(32768_u16) - cdf) >> 6) << 7
-        let limits  = mulHigh(unit, factors) + load(deref offsets)
-        let value   = splat(cast(u16, .code >> 48))
-        let symbol  = Math.trailingZeros(bitmask(value >= limits))
-        let bounds  = cast #bit([8] u16, limits)
-        let lower   = cast(u32, bounds[symbol])
-        let upper   = symbol ? cast(u32, bounds[symbol - 1]) : .width
-        try .normalize(lower, upper - lower)
-        model.updateMap(symbol, cdf)
-        return symbol
     }
 }

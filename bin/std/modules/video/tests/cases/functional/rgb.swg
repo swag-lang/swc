@@ -17,7 +17,9 @@ const Cases = [
     RgbCase{"x265-gbr-10.mp4", 98, 66, 4, "D4E5B8ECCE6880046FDFD31409C964C9"},
     RgbCase{"vp9-profile1-rgb.ivf", 96, 64, 1, "70E5BAA9E218193830C0428D50DB76D2"},
     RgbCase{"vp9-profile3-rgb-10.ivf", 96, 64, 1, "CE967BEEFC94C833137E78FC3FA7F6F4"},
-    RgbCase{"vp9-profile3-rgb-12.ivf", 96, 64, 1, "09128E9B2504C1DE6B9D2FEED00AB033"}]
+    RgbCase{"vp9-profile3-rgb-12.ivf", 96, 64, 1, "09128E9B2504C1DE6B9D2FEED00AB033"},
+    RgbCase{"av1-rgb.ivf", 98, 66, 6, "3DB96B4B0BFE81AEC0616FF8EEED47E0"},
+    RgbCase{"av1-rgb-10bit.ivf", 98, 66, 6, "87E335491E8D9E35A1EAF0036838D2B0"}]
 
 // A stream coded in RGB gives its samples as they are, whether they are asked as an image or as
 // planes that a renderer converts.

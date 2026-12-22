@@ -173,18 +173,15 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 - Done when: the combined call survives repeated runs from the maximized mixed-DPI state with a
   regression test at the owning boundary, or the current `Surface` is shown not to reproduce it.
 
-### app.capture.021 — Move the exports of private recordings off the interface thread
+### app.capture.021 — Encode the linked pictures of the in-place editor off the interface thread
 
-- Evidence: every other export of a recording (save, linked update, library export, copy) runs on
-  its own cancellable thread from a detached copy of the document, and borrows the interface only
-  to compose a frame that shows an annotation. Updating the source of a private recording and
-  copying a private recording still encode on the interface thread, as do the pictures of private
-  captures and the linked pictures of the in-place editor.
-- Next: replace a private source from a job that keeps its editor closed to edits until the
-  result is opened again, and check the mount before publication; then give the private clipboard
-  copy the same job, with the file removed when the clipboard or the mount changes.
-- Done when: these paths leave the interface responsive, and cancel, failure, a lost mount and
-  window-close leave neither a partial file nor a private copy outside its mount.
+- Evidence: every other export runs on a worker, private captures included. The in-place editor
+  still encodes and writes a linked picture on the interface thread, because its window closes
+  right after the save and would wait for its own worker.
+- Next: hand the composed picture to the main window's image writes, which outlive the in-place
+  editor, and report its result there.
+- Done when: saving a full-screen capture in place closes the editor without waiting for the
+  encoder, and a failed write is still reported.
 - Related: app.capture.025, app.capture.037, language.parallelism.001
 
 ### app.capture.025 — Capture image chunks have no measured alternative to deflate

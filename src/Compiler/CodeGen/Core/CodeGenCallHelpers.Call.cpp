@@ -1553,6 +1553,22 @@ namespace
         out.args.push_back(variadicPreparedArg);
         return Result::Continue;
     }
+
+    // Give back the frame a packed variadic slice took below the call.
+    void releaseTransientStack(CodeGen& codeGen, const CallConv& callConv, const PreparedCallArguments& preparedArgs)
+    {
+        if (preparedArgs.transientStackSize)
+            codeGen.builder().emitOpBinaryRegImm(callConv.stackPointer, ApInt(preparedArgs.transientStackSize, 64), MicroOp::Add, MicroOpBits::B64);
+    }
+
+    // Drop the '#move' argument temporaries: a no-op when the callee consumed them.
+    Result emitPostCallDrops(CodeGen& codeGen, const PreparedCallArguments& preparedArgs)
+    {
+        for (const PostCallTemporaryDrop& drop : preparedArgs.postCallDrops)
+            SWC_RESULT(codeGen.emitLifecycle(drop.typeRef, CodeGenLifecycleKind::Drop, drop.addressReg));
+
+        return Result::Continue;
+    }
 }
 
 void CodeGenCallHelpers::isolatePreparedRegisterArgSources(CodeGen& codeGen, const CallConv& callConv, SmallVector<ABICall::PreparedArg>& args)
@@ -1573,33 +1589,6 @@ void CodeGenCallHelpers::emitPreparedCall(CodeGen& codeGen, const SymbolFunction
         ABICall::callLocal(builder, callConvKind, &function, preparedCall);
 }
 
-Result CodeGenCallHelpers::emitRuntimeCallWithDirectArgsToReg(CodeGen& codeGen, const SymbolFunction& runtimeFunction, std::span<const MicroReg> argRegs, MicroReg resultReg)
-{
-    codeGen.function().addCallDependency(&runtimeFunction);
-
-    const CallConvKind                callConvKind = runtimeFunction.callConvKind();
-    const CallConv&                   callConv     = CallConv::get(callConvKind);
-    SmallVector<ABICall::PreparedArg> preparedArgs;
-    preparedArgs.reserve(argRegs.size());
-
-    const auto& params = runtimeFunction.parameters();
-    SWC_ASSERT(params.size() == argRegs.size());
-    for (size_t i = 0; i < argRegs.size(); ++i)
-    {
-        SWC_ASSERT(params[i] != nullptr);
-        appendDirectPreparedArg(preparedArgs, codeGen, callConv, params[i]->typeRef(), argRegs[i]);
-    }
-
-    emitPreparedCall(codeGen, runtimeFunction, callConv, preparedArgs);
-
-    MicroBuilder&                          builder       = codeGen.builder();
-    const ABITypeNormalize::NormalizedType normalizedRet = ABITypeNormalize::normalize(codeGen.ctx(), callConv, codeGen.typeMgr().get(runtimeFunction.returnTypeRef()), ABITypeNormalize::Usage::Return);
-    SWC_ASSERT(!normalizedRet.isVoid);
-    SWC_ASSERT(!normalizedRet.isIndirect);
-    ABICall::materializeReturnToReg(builder, resultReg, callConvKind, normalizedRet);
-    return Result::Continue;
-}
-
 Result CodeGenCallHelpers::emitRuntimeCallWithDirectArgs(CodeGen& codeGen, const SymbolFunction& runtimeFunction, std::span<const MicroReg> argRegs)
 {
     codeGen.function().addCallDependency(&runtimeFunction);
@@ -1618,6 +1607,18 @@ Result CodeGenCallHelpers::emitRuntimeCallWithDirectArgs(CodeGen& codeGen, const
     }
 
     emitPreparedCall(codeGen, runtimeFunction, callConv, preparedArgs);
+    return Result::Continue;
+}
+
+Result CodeGenCallHelpers::emitRuntimeCallWithDirectArgsToReg(CodeGen& codeGen, const SymbolFunction& runtimeFunction, std::span<const MicroReg> argRegs, MicroReg resultReg)
+{
+    SWC_RESULT(emitRuntimeCallWithDirectArgs(codeGen, runtimeFunction, argRegs));
+
+    const CallConvKind                     callConvKind  = runtimeFunction.callConvKind();
+    const ABITypeNormalize::NormalizedType normalizedRet = ABITypeNormalize::normalize(codeGen.ctx(), CallConv::get(callConvKind), codeGen.typeMgr().get(runtimeFunction.returnTypeRef()), ABITypeNormalize::Usage::Return);
+    SWC_ASSERT(!normalizedRet.isVoid);
+    SWC_ASSERT(!normalizedRet.isIndirect);
+    ABICall::materializeReturnToReg(codeGen.builder(), resultReg, callConvKind, normalizedRet);
     return Result::Continue;
 }
 
@@ -1809,15 +1810,12 @@ Result CodeGenCallHelpers::codeGenCallExprCommon(CodeGen& codeGen, AstNodeRef ca
     else if (usesDirectReturnStorage)
         nodePayload.setRuntimeStorageSymbol(directReturnStorageSym);
     emitFunctionCall(codeGen, *calledFunction, preparedCall, callTargetReg);
-    if (preparedArgs.transientStackSize)
-        builder.emitOpBinaryRegImm(callConv.stackPointer, ApInt(preparedArgs.transientStackSize, 64), MicroOp::Add, MicroOpBits::B64);
+    releaseTransientStack(codeGen, callConv, preparedArgs);
 
     ABICall::materializeReturnToReg(builder, nodePayload.reg, callConvKind, normalizedRet, resultStorageReg);
     setPayloadStorageKind(nodePayload, needsResultStorage);
 
-    // Drop the '#move' argument temporaries: a no-op when the callee consumed them.
-    for (const PostCallTemporaryDrop& drop : preparedArgs.postCallDrops)
-        SWC_RESULT(codeGen.emitLifecycle(drop.typeRef, CodeGenLifecycleKind::Drop, drop.addressReg));
+    SWC_RESULT(emitPostCallDrops(codeGen, preparedArgs));
 
     if (calledFunction->isFallible())
     {
@@ -1851,25 +1849,12 @@ Result CodeGenCallHelpers::emitCallWithResolvedArgsToReg(CodeGen& codeGen, AstNo
 
     PreparedCallArguments preparedArgs;
     SWC_RESULT(buildPreparedABIArguments(preparedArgs, codeGen, callRef, calledFunction, MicroReg::invalid(), args));
-    isolatePreparedRegisterArgSources(codeGen, callConv, preparedArgs.args);
+    emitPreparedCall(codeGen, calledFunction, callConv, preparedArgs.args);
+    releaseTransientStack(codeGen, callConv, preparedArgs);
 
-    MicroBuilder&               builder      = codeGen.builder();
-    const ABICall::PreparedCall preparedCall = ABICall::prepareArgs(builder, callConvKind, preparedArgs.args.span());
-    if (calledFunction.isForeign())
-        ABICall::callExtern(builder, callConvKind, &calledFunction, preparedCall);
-    else
-        ABICall::callLocal(builder, callConvKind, &calledFunction, preparedCall);
+    ABICall::materializeReturnToReg(codeGen.builder(), resultReg, callConvKind, normalizedRet);
 
-    if (preparedArgs.transientStackSize)
-        builder.emitOpBinaryRegImm(callConv.stackPointer, ApInt(preparedArgs.transientStackSize, 64), MicroOp::Add, MicroOpBits::B64);
-
-    ABICall::materializeReturnToReg(builder, resultReg, callConvKind, normalizedRet);
-
-    // Drop the '#move' argument temporaries: a no-op when the callee consumed them.
-    for (const PostCallTemporaryDrop& drop : preparedArgs.postCallDrops)
-        SWC_RESULT(codeGen.emitLifecycle(drop.typeRef, CodeGenLifecycleKind::Drop, drop.addressReg));
-
-    return Result::Continue;
+    return emitPostCallDrops(codeGen, preparedArgs);
 }
 
 Result CodeGenCallHelpers::emitCallWithResolvedArgs(CodeGen& codeGen, AstNodeRef callRef, const SymbolFunction& calledFunction, std::span<const ResolvedCallArgument> args)
@@ -1883,22 +1868,9 @@ Result CodeGenCallHelpers::emitCallWithResolvedArgs(CodeGen& codeGen, AstNodeRef
 
     PreparedCallArguments preparedArgs;
     SWC_RESULT(buildPreparedABIArguments(preparedArgs, codeGen, callRef, calledFunction, MicroReg::invalid(), args));
-    isolatePreparedRegisterArgSources(codeGen, callConv, preparedArgs.args);
+    emitPreparedCall(codeGen, calledFunction, callConv, preparedArgs.args);
+    releaseTransientStack(codeGen, callConv, preparedArgs);
 
-    MicroBuilder&               builder      = codeGen.builder();
-    const ABICall::PreparedCall preparedCall = ABICall::prepareArgs(builder, callConvKind, preparedArgs.args.span());
-    if (calledFunction.isForeign())
-        ABICall::callExtern(builder, callConvKind, &calledFunction, preparedCall);
-    else
-        ABICall::callLocal(builder, callConvKind, &calledFunction, preparedCall);
-
-    if (preparedArgs.transientStackSize)
-        builder.emitOpBinaryRegImm(callConv.stackPointer, ApInt(preparedArgs.transientStackSize, 64), MicroOp::Add, MicroOpBits::B64);
-
-    // Drop the '#move' argument temporaries: a no-op when the callee consumed them.
-    for (const PostCallTemporaryDrop& drop : preparedArgs.postCallDrops)
-        SWC_RESULT(codeGen.emitLifecycle(drop.typeRef, CodeGenLifecycleKind::Drop, drop.addressReg));
-
-    return Result::Continue;
+    return emitPostCallDrops(codeGen, preparedArgs);
 }
 SWC_END_NAMESPACE();

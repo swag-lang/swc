@@ -757,6 +757,19 @@ namespace
         return Result::Continue;
     }
 
+    // The constant array a cast source evaluates to, in storage that outlives the function.
+    // Invalid when the source is not a constant array.
+    ConstantRef staticArrayConstant(CodeGen& codeGen, AstNodeRef srcNodeRef)
+    {
+        const SemaNodeView srcConstView = codeGen.viewConstant(srcNodeRef);
+        if (!srcConstView.hasConstant() || !srcConstView.cst()->isArray())
+            return ConstantRef::invalid();
+
+        const ConstantRef safeArrayCstRef = CodeGenConstantHelpers::ensureStaticPayloadConstant(codeGen, srcConstView.cstRef(), srcConstView.cst()->typeRef());
+        SWC_ASSERT(safeArrayCstRef.isValid());
+        return safeArrayCstRef;
+    }
+
     Result emitArrayToSliceCast(CodeGen& codeGen, AstNodeRef srcNodeRef, TypeRef dstTypeRef, const TypeInfo& srcType, const TypeInfo& dstType)
     {
         SWC_ASSERT(dstType.isSlice());
@@ -767,24 +780,17 @@ namespace
         MicroBuilder&            builder    = codeGen.builder();
         const CodeGenNodePayload srcPayload = sourcePayloadForCast(codeGen, srcNodeRef);
 
-        const SemaNodeView srcConstView = codeGen.viewConstant(srcNodeRef);
-        if (srcConstView.hasConstant())
+        const ConstantRef safeArrayCstRef = staticArrayConstant(codeGen, srcNodeRef);
+        if (safeArrayCstRef.isValid())
         {
-            const ConstantValue& srcConst = *srcConstView.cst();
-            if (srcConst.isArray())
-            {
-                const ConstantRef safeArrayCstRef = CodeGenConstantHelpers::ensureStaticPayloadConstant(codeGen, srcConstView.cstRef(), srcConst.typeRef());
-                SWC_ASSERT(safeArrayCstRef.isValid());
+            const ConstantValue& safeArrayCst    = codeGen.cstMgr().get(safeArrayCstRef);
+            const ConstantRef    runtimeSliceRef = CodeGenConstantHelpers::materializeRuntimeBufferConstant(codeGen, dstTypeRef, safeArrayCst.getArray().data(), elementCount);
+            SWC_ASSERT(runtimeSliceRef.isValid());
 
-                const ConstantValue& safeArrayCst    = codeGen.cstMgr().get(safeArrayCstRef);
-                const ConstantRef    runtimeSliceRef = CodeGenConstantHelpers::materializeRuntimeBufferConstant(codeGen, dstTypeRef, safeArrayCst.getArray().data(), elementCount);
-                SWC_ASSERT(runtimeSliceRef.isValid());
-
-                const ConstantValue&      runtimeSliceCst = codeGen.cstMgr().get(runtimeSliceRef);
-                const CodeGenNodePayload& dstPayload      = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
-                builder.emitLoadRegPtrReloc(dstPayload.reg, reinterpret_cast<uint64_t>(runtimeSliceCst.getStruct().data()), runtimeSliceRef);
-                return Result::Continue;
-            }
+            const ConstantValue&      runtimeSliceCst = codeGen.cstMgr().get(runtimeSliceRef);
+            const CodeGenNodePayload& dstPayload      = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
+            builder.emitLoadRegPtrReloc(dstPayload.reg, reinterpret_cast<uint64_t>(runtimeSliceCst.getStruct().data()), runtimeSliceRef);
+            return Result::Continue;
         }
 
         const MicroReg runtimeValueReg = codeGen.runtimeStorageAddressReg(codeGen.curNodeRef());
@@ -806,22 +812,15 @@ namespace
         MicroBuilder&            builder    = codeGen.builder();
         const CodeGenNodePayload srcPayload = sourcePayloadForCast(codeGen, srcNodeRef);
 
-        const SemaNodeView srcConstView = codeGen.viewConstant(srcNodeRef);
-        if (srcConstView.hasConstant())
+        const ConstantRef safeArrayCstRef = staticArrayConstant(codeGen, srcNodeRef);
+        if (safeArrayCstRef.isValid())
         {
-            const ConstantValue& srcConst = *srcConstView.cst();
-            if (srcConst.isArray())
-            {
-                const ConstantRef safeArrayCstRef = CodeGenConstantHelpers::ensureStaticPayloadConstant(codeGen, srcConstView.cstRef(), srcConst.typeRef());
-                SWC_ASSERT(safeArrayCstRef.isValid());
+            const ConstantValue& safeArrayCst = codeGen.cstMgr().get(safeArrayCstRef);
 
-                const ConstantValue& safeArrayCst = codeGen.cstMgr().get(safeArrayCstRef);
-
-                CodeGenNodePayload& dstPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
-                builder.emitLoadRegPtrReloc(dstPayload.reg, reinterpret_cast<uint64_t>(safeArrayCst.getArray().data()), safeArrayCstRef);
-                dstPayload.markMaterializedPointerLikeValue();
-                return Result::Continue;
-            }
+            CodeGenNodePayload& dstPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
+            builder.emitLoadRegPtrReloc(dstPayload.reg, reinterpret_cast<uint64_t>(safeArrayCst.getArray().data()), safeArrayCstRef);
+            dstPayload.markMaterializedPointerLikeValue();
+            return Result::Continue;
         }
 
         CodeGenNodePayload& dstPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);

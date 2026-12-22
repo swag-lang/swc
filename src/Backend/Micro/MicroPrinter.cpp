@@ -1643,6 +1643,25 @@ namespace
         SWC_UNREACHABLE();
     }
 
+    // A target known only by its address, or by its offset in one of the program segments.
+    Utf8 relocationTargetAddressText(const MicroRelocation& relocation)
+    {
+        if (relocation.kind == MicroRelocation::Kind::CompilerAddress)
+            return std::format("compiler+0x{:X}", relocation.targetAddress);
+        if (relocation.kind == MicroRelocation::Kind::GlobalZeroAddress)
+            return std::format("global_zero+0x{:X}", relocation.targetAddress);
+        if (relocation.kind == MicroRelocation::Kind::GlobalInitAddress)
+            return std::format("global_init+0x{:X}", relocation.targetAddress);
+
+        if (relocation.targetAddress == MicroRelocation::K_SELF_ADDRESS)
+            return "<self>";
+
+        if (relocation.targetAddress)
+            return std::format("0x{:X}", relocation.targetAddress);
+
+        return "<unknown>";
+    }
+
     Utf8 relocationTargetDebugValue(const TaskContext& ctx, const MicroRelocation& relocation)
     {
         if (relocation.constantRef.isValid())
@@ -1660,20 +1679,7 @@ namespace
         if (relocation.targetSymbol)
             return relocation.targetSymbol->name(ctx);
 
-        if (relocation.kind == MicroRelocation::Kind::CompilerAddress)
-            return std::format("compiler+0x{:X}", relocation.targetAddress);
-        if (relocation.kind == MicroRelocation::Kind::GlobalZeroAddress)
-            return std::format("global_zero+0x{:X}", relocation.targetAddress);
-        if (relocation.kind == MicroRelocation::Kind::GlobalInitAddress)
-            return std::format("global_init+0x{:X}", relocation.targetAddress);
-
-        if (relocation.targetAddress == MicroRelocation::K_SELF_ADDRESS)
-            return "<self>";
-
-        if (relocation.targetAddress)
-            return std::format("0x{:X}", relocation.targetAddress);
-
-        return "<unknown>";
+        return relocationTargetAddressText(relocation);
     }
 
     Utf8 clampPreview(const Utf8& value, const uint32_t maxChars = K_CONSTANT_PREVIEW_MAX_CHARS)
@@ -1770,20 +1776,7 @@ namespace
             return relocation.targetSymbol->name(ctx);
         }
 
-        if (relocation.kind == MicroRelocation::Kind::CompilerAddress)
-            return std::format("compiler+0x{:X}", relocation.targetAddress);
-        if (relocation.kind == MicroRelocation::Kind::GlobalZeroAddress)
-            return std::format("global_zero+0x{:X}", relocation.targetAddress);
-        if (relocation.kind == MicroRelocation::Kind::GlobalInitAddress)
-            return std::format("global_init+0x{:X}", relocation.targetAddress);
-
-        if (relocation.targetAddress == MicroRelocation::K_SELF_ADDRESS)
-            return "<self>";
-
-        if (relocation.targetAddress)
-            return std::format("0x{:X}", relocation.targetAddress);
-
-        return "<unknown>";
+        return relocationTargetAddressText(relocation);
     }
 
     Utf8 relocationTargetCallAddressValue(const MicroRelocation& relocation)

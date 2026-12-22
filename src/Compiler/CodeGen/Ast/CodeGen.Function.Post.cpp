@@ -1167,8 +1167,8 @@ namespace
 
             const MicroReg returnValueReg = codeGen.nextVirtualRegisterForType(returnTypeRef, returnTypeInfo);
             const TypeRef  exprTypeRef    = returnTypeInfo.isReference() ? codeGen.viewType(exprRef).typeRef() : TypeRef::invalid();
-            if (!delayReturnMaterialization)
-            {
+
+            const auto materializeReturnValue = [&]() -> Result {
                 if (returnTypeInfo.isReference())
                 {
                     const MicroReg referenceReg = materializeReferenceValueReg(codeGen, exprPayload, exprTypeRef);
@@ -1186,7 +1186,11 @@ namespace
                 // A register return transfers the bits and runs no hook; the moved place is still reset.
                 if (movedPlaceRef.isValid())
                     SWC_RESULT(resetMovedReturnPlace(codeGen, returnTypeRef, exprRef, movedPlaceRef));
-            }
+                return Result::Continue;
+            };
+
+            if (!delayReturnMaterialization)
+                SWC_RESULT(materializeReturnValue());
 
             // Capture the result before destroying operand temporaries. Their
             // generic post-node flush would execute after the return instruction.
@@ -1198,24 +1202,7 @@ namespace
             SWC_RESULT(deferredResult);
 
             if (delayReturnMaterialization)
-            {
-                if (returnTypeInfo.isReference())
-                {
-                    const MicroReg referenceReg = materializeReferenceValueReg(codeGen, exprPayload, exprTypeRef);
-                    if (referenceReg != returnValueReg)
-                        builder.emitLoadRegReg(returnValueReg, referenceReg, MicroOpBits::B64);
-                }
-                else if (exprPayload.isAddress())
-                {
-                    const ScopedDebugSource source(builder, exprPayload);
-                    builder.emitLoadRegMem(returnValueReg, exprPayload.reg, 0, retBits);
-                }
-                else
-                    builder.emitLoadRegReg(returnValueReg, exprPayload.reg, retBits);
-
-                if (movedPlaceRef.isValid())
-                    SWC_RESULT(resetMovedReturnPlace(codeGen, returnTypeRef, exprRef, movedPlaceRef));
-            }
+                SWC_RESULT(materializeReturnValue());
 
             ABICall::materializeValueToReturnRegs(builder, callConvKind, returnValueReg, false, normalizedRet);
         }

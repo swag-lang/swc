@@ -20,6 +20,7 @@
 #include "Compiler/Sema/Constant/ConstantValue.h"
 #include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
+#include "Compiler/Sema/Helpers/SemaHelpers.h"
 #include "Compiler/Sema/Helpers/SemaInline.h"
 #include "Compiler/Sema/Helpers/SemaRuntime.h"
 #include "Compiler/Sema/Symbol/IdentifierManager.h"
@@ -479,6 +480,24 @@ namespace
         return exprPayload.runtimeStorageSym == nullptr && codeGen.viewConstant(exprRef).hasConstant() && CodeGenFunctionHelpers::isFreshAggregateLiteral(codeGen, exprRef);
     }
 
+    // The result slot owns what the fallback puts there, as it owns what the call returns.
+    Result assignFallbackResult(CodeGen& codeGen, const CodeGenNodePayload& dstPayload, AstNodeRef fallbackRef, TypeRef typeRef)
+    {
+        const CodeGenNodePayload& fallback = codeGen.payload(fallbackRef);
+        assignFallibleExprResult(codeGen, dstPayload, fallback, typeRef);
+        if (!dstPayload.isAddress() || returnSourceIsConstantLiteral(codeGen, fallbackRef, fallback))
+            return Result::Continue;
+
+        const bool borrows  = !fallback.ownsValue && SemaHelpers::expressionBorrowsStorage(codeGen.sema(), fallbackRef);
+        const auto postKind = borrows ? CodeGen::LifecycleKind::PostCopy : CodeGen::LifecycleKind::PostMove;
+        if (codeGen.hasLifecycle(typeRef, postKind))
+            SWC_RESULT(codeGen.emitLifecycle(typeRef, postKind, dstPayload.reg));
+        if (!borrows && fallback.runtimeStorageSym && codeGen.hasTemporaryDrop(*fallback.runtimeStorageSym))
+            codeGen.cancelTemporaryDrop(*fallback.runtimeStorageSym);
+
+        return Result::Continue;
+    }
+
     const AstUnaryExpr* returnedMoveExpr(CodeGen& codeGen, AstNodeRef exprRef)
     {
         while (const auto* paren = codeGen.node(exprRef).safeCast<AstParenExpr>())
@@ -765,6 +784,7 @@ namespace
         }
 
         SWC_RESULT(codeGen.flushTemporaryDrops(codeGen.curNodeRef()));
+        SWC_RESULT(codeGen.emitTemporaryDropsForInlineReturn(inlinePayload.inlineRootRef));
 
         const SymbolVariable* previousMoveOutVar = codeGen.returnMoveOutVar();
         codeGen.setReturnMoveOutVar(moveOutVar);
@@ -1031,6 +1051,7 @@ namespace
         {
             // Void returns only need control transfer; ABI return registers are irrelevant.
             SWC_RESULT(codeGen.flushTemporaryDrops(codeGen.curNodeRef()));
+            SWC_RESULT(codeGen.emitTemporaryDropsForExit(0));
             SWC_RESULT(codeGen.emitDeferredActionsForReturn());
 
             const ScopedDebugNoStep noStep(builder, true);
@@ -1121,6 +1142,7 @@ namespace
             // Capture the result before destroying operand temporaries. Their
             // generic post-node flush would execute after the return instruction.
             SWC_RESULT(codeGen.flushTemporaryDrops(codeGen.curNodeRef()));
+            SWC_RESULT(codeGen.emitTemporaryDropsForExit(0));
 
             codeGen.setReturnMoveOutVar(moveOutVar);
             codeGen.setReturnReplacedLocal(replacedLocal);
@@ -1188,6 +1210,7 @@ namespace
             // Capture the result before destroying operand temporaries. Their
             // generic post-node flush would execute after the return instruction.
             SWC_RESULT(codeGen.flushTemporaryDrops(codeGen.curNodeRef()));
+            SWC_RESULT(codeGen.emitTemporaryDropsForExit(0));
 
             codeGen.setReturnMoveOutVar(moveOutVar);
             const Result deferredResult = codeGen.emitDeferredActionsForReturn();
@@ -1236,6 +1259,7 @@ namespace
         }
 
         SWC_RESULT(codeGen.flushTemporaryDrops(codeGen.curNodeRef()));
+        SWC_RESULT(codeGen.emitTemporaryDropsForExit(0));
         SWC_RESULT(codeGen.emitDeferredActionsForReturn());
         {
             const ScopedDebugNoStep noStep(builder, true);
@@ -1801,11 +1825,11 @@ Result CodeGenFunctionHelpers::emitFallibleWrapperPostNode(CodeGen& codeGen, Ast
     // paths.
     if (fallbackRef.isValid())
     {
-        SWC_RESULT(codeGen.emitNodeNow(fallbackRef));
+        SWC_RESULT(codeGen.emitNodeNow(fallbackRef, true));
         if (isDiscarded && writesFallback)
             SWC_RESULT(emitDiscardedCallResult(codeGen, fallbackRef, resultType));
         else if (writesFallback)
-            assignFallibleExprResult(codeGen, codeGen.payload(nodeRef), codeGen.payload(fallbackRef), resultType);
+            SWC_RESULT(assignFallbackResult(codeGen, codeGen.payload(nodeRef), fallbackRef, resultType));
     }
 
     // 'catch e { H }': the anonymous lazy handler runs here (failure path only).
@@ -1822,6 +1846,20 @@ Result CodeGenFunctionHelpers::emitFallibleWrapperPostNode(CodeGen& codeGen, Ast
 
     builder.placeLabel(payload->fallibleDoneLabel);
     clearFallibleWrapperPayload(*payload);
+
+    // Both paths left a value in the slot of the call. The consumer takes it, or it ends here.
+    if (hasResult && !isDiscarded && kind == FallibleHandlerKind::Catch && expression && codeGen.hasLifecycle(resultType, CodeGen::LifecycleKind::Drop))
+    {
+        CodeGenNodePayload& resultPayload = codeGen.payload(nodeRef);
+        SymbolVariable*     resultStorage = codeGen.payload(expression->nodeExprRef).runtimeStorageSym;
+        if (resultPayload.isAddress() && resultStorage && resultStorage->hasExtraFlag(SymbolVariableFlagsE::RuntimeStorage) &&
+            CodeGenFunctionHelpers::isOwnedCallResult(codeGen, expression->nodeExprRef))
+        {
+            resultPayload.setRuntimeStorageSymbol(resultStorage);
+            codeGen.registerTemporaryDrop(nodeRef, resultType, *resultStorage);
+        }
+    }
+
     return Result::Continue;
 }
 

@@ -874,20 +874,22 @@ namespace
         return Cast::castIfNeeded(sema, floatView, f64, CastKind::Promotion);
     }
 
-    void convertOrderedEnumOperand(Sema& sema, AstNodeRef& operandRef, SemaNodeView& view)
+    // Orders an enum by its storage. Only the view changes: another job can clone the body of an
+    // inline function while this one analyzes it, so an operand replaced in the tree would reach the
+    // clone on one side only. Code generation reads an enum operand through its storage type.
+    void readOrderedEnumOperand(Sema& sema, SemaNodeView& view)
     {
         const SymbolEnum* symEnum = SemaHelpers::enumSymbolFromTypeRef(sema, view.typeRef());
         if (!symEnum)
             return;
 
-        // A generic constraint can revisit the same expression after a semantic pause.
-        // Keep the enum-typed member intact; an underlying constant on that shared node
-        // would make the next visit compare the enum against its integer representation.
-        const AstNodeRef castRef = Cast::createCastNode(sema, symEnum->underlyingTypeRef(), operandRef);
+        view.typeRef() = symEnum->underlyingTypeRef();
+        view.type()    = &sema.typeMgr().get(view.typeRef());
         if (view.cstRef().isValid())
-            sema.setConstant(castRef, view.cst()->getEnumValue());
-        operandRef = castRef;
-        view       = sema.viewNodeTypeConstant(castRef);
+        {
+            view.cstRef() = view.cst()->getEnumValue();
+            view.cst()    = &sema.cstMgr().get(view.cstRef());
+        }
     }
 
     // A signature can name an enum before its storage type is known. The comparison depends on it:
@@ -900,7 +902,7 @@ namespace
         return type.isEnum() ? sema.waitTyped(&type.payloadSymEnum(), view.node()->codeRef()) : Result::Continue;
     }
 
-    Result promote(Sema& sema, TokenId op, AstRelationalExpr& node, SemaNodeView& nodeLeftView, SemaNodeView& nodeRightView)
+    Result promote(Sema& sema, TokenId op, const AstRelationalExpr& node, SemaNodeView& nodeLeftView, SemaNodeView& nodeRightView)
     {
         SWC_RESULT(widenNullableCompareOperand(sema, nodeLeftView, nodeRightView));
         SWC_RESULT(widenNullableCompareOperand(sema, nodeRightView, nodeLeftView));
@@ -928,8 +930,8 @@ namespace
             const TypeInfo& rightType = SemaHelpers::aliasType(sema, nodeRightView);
             if (leftType.isEnum() && rightType.isEnum())
             {
-                convertOrderedEnumOperand(sema, node.nodeLeftRef, nodeLeftView);
-                convertOrderedEnumOperand(sema, node.nodeRightRef, nodeRightView);
+                readOrderedEnumOperand(sema, nodeLeftView);
+                readOrderedEnumOperand(sema, nodeRightView);
             }
         }
 

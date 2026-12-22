@@ -346,6 +346,21 @@ struct CaptureDuplicateJob
     error:    Swag.Error
 }
 
+// Where a private capture comes from. Nothing made from it is published once that mount is gone.
+struct CapturePrivateOrigin
+{
+    path:   String
+    policy: File.MountPrivacy
+}
+
+impl CapturePrivateOrigin
+{
+    mtd const isPrivate()->bool => .policy.privateMode
+
+    // Returns whether the capture may still be published. An ordinary one always may.
+    mtd const isAvailable()->bool => not .isPrivate() or Capture.isPrivateSourceLive(.path, .policy)
+}
+
 // An already rendered image is encoded and written without holding the interface thread.
 struct CaptureImageWriteJob
 {
@@ -355,7 +370,8 @@ struct CaptureImageWriteJob
     target:      String
     linked:      bool
     libraryItem: bool     // One item of an ordered library export.
-    stamp:       u64      // Matches `Capture.exportStamp` until the document is edited.
+    origin:      CapturePrivateOrigin
+    stamp:       u64     // Matches `Capture.exportStamp` until the document is edited.
     revision:    File.FileInfo     // The document file when the export started.
     error:       Swag.Error
 }

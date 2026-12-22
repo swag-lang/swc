@@ -3095,3 +3095,28 @@ three planes as `ffmpeg -flags bitexact -idct simple` decodes them.
 | `ffmpeg-mpeg2-pcm16-5.1.pcm` | FFmpeg's decode of that sound, PCM16 | 69,120 | `b2624abca831296e55f68e431c4491784e7f6cbb41d9baa67ea9d259039523c4` |
 
 All of them are synthetic and use the license of this repository.
+
+## Apple ProRes video
+
+The `generated-prores-*.mov` streams come from a random bitstream writer: it draws coefficients,
+quantisation matrices, quantisers, slice widths, slice header forms and alpha runs, with every
+coefficient sum inside the range of the transform. Their frames are progressive, top field first and
+bottom field first in turn. The `ffmpeg-prores-*` files are FFmpeg 6.1.1 encodings of its `testsrc2`
+picture at 25 fps.
+
+Each `.sha256` file holds one digest a picture, of its three planes as FFmpeg decodes them:
+little-endian 16-bit samples of 10 bits for 4:2:2 and 12 bits for 4:4:4. The frame without chroma has
+its chroma at 512 rather than at the 511 of FFmpeg. The `-alpha.sha256` files hold one digest a
+picture of the alpha the stream was made from, rounded to 8 bits.
+
+| Local file | What it holds | Size | SHA-256 |
+| --- | --- | --- | --- |
+| `ffmpeg-prores-422.mov` | `-c:v prores_ks -profile:v 2 -vendor apl0 -pix_fmt yuv422p10le`, 66x34, 4 frames | 7,586 | `cc611474a58b96e5a78d9d41d6cc4752895cdccf94311d31dff103e490672604` |
+| `ffmpeg-prores-422.mkv` | The same frames, copied: no atom header, and the profile in the private data | 7,386 | `ff066a4ee9a96c881b9736c4468eef800ea75b7e68ac5a2f56920f9d288c65fa` |
+| `ffmpeg-prores-pcm-96khz.mov` | The same frames, copied beside `sine=r=96000` in `pcm_s24le`: a version 2 sound description | 13,899 | `eb68ad07613046c856fcdba93d825c4bd40ae610aa0866ffbdc1a4c777e80760` |
+| `ffmpeg-prores-interlaced.mov` | `-vf setfield=bff -c:v prores_ks -flags:v +ildct -profile:v 3 -pix_fmt yuv422p10le`, 66x34, 3 frames | 9,283 | `96fd5c1a7d6fdb848114bab864b99b9b6f07ea656b87b327e4e9653e7ad091fe` |
+| `ffmpeg-prores-4444.mov` | `-c:v prores_ks -profile:v 4 -alpha_bits 16 -pix_fmt yuva444p10le`, 50x34, 3 frames whose alpha is a moving ramp | 29,791 | `6bce05826da267fe732748e92f4883839c8e4f132300c5bc56fc0a64aeac6871` |
+| `generated-prores-422.mov` | 54x37, 6 frames, one of them without chroma | 5,073 | `dda72ee7f8f77b41cfe7ddaa0381e849bcedab8fc4a72fa926260889cdc3449a` |
+| `generated-prores-4444.mov` | 41x30, 6 frames with 8-bit alpha | 3,830 | `894d4713b0f43eb6007dc5de29e42e29283cacba634832e9f26fd914e2ec0518` |
+
+All of them are synthetic and use the license of this repository.

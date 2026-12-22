@@ -102,13 +102,6 @@ namespace
         }
     }
 
-    // Nothing executes the bytes right after this instruction.
-    bool endsFallThrough(const MicroInstr& inst, const MicroInstrOperand* ops)
-    {
-        return inst.op == MicroInstrOpcode::Ret || inst.op == MicroInstrOpcode::TailCall || inst.op == MicroInstrOpcode::TailCallIndirect || inst.op == MicroInstrOpcode::Trap ||
-               MicroInstrInfo::isUnconditionalJumpInstruction(inst, ops);
-    }
-
     // A header carrying more than this around its compare is not worth
     // duplicating for the one jump the rotation removes.
     using MicroOptimizationLimits::PostRALoopRotate::K_MAX_TEST_RUN;
@@ -230,15 +223,14 @@ namespace
             for (const auto reg : {a[0].reg, c[0].reg, a[1].reg, c[1].reg})
                 aliasesIndex |= reg == left || reg == right;
             if (aliasesIndex || a[0].reg == a[1].reg || a[0].reg == c[1].reg || c[0].reg == a[1].reg || c[0].reg == c[1].reg ||
-                (a[5].valueU64 != 1 && a[5].valueU64 != 2 && a[5].valueU64 != 4 && a[5].valueU64 != 8))
+                !isAmcScale(a[5].valueU64))
                 continue;
 
             std::optional<uint64_t> seed;
             for (uint32_t distance = 1; distance <= limits.initializerLookback && distance <= at; ++distance)
             {
                 const auto* previous = storage.ptr(order[at - distance]);
-                const auto  flags    = MicroInstr::info(previous->op).flags;
-                if (previous->op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction))
+                if (MicroPassHelpers::endsStraightLine(*previous))
                     break;
                 if (!MicroPassHelpers::regTouch(*previous, operands, left, context.encoder).def)
                     continue;
@@ -1082,10 +1074,8 @@ namespace
             bool usesCount = false;
             for (uint32_t at = header + 1; at < edge - 2 && !usesCount; ++at)
             {
-                const auto& body  = *storage.ptr(order[at]);
-                const auto  flags = MicroInstr::info(body.op).flags;
-                if (body.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                    flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+                const auto& body = *storage.ptr(order[at]);
+                if (MicroPassHelpers::endsStraightLine(body))
                 {
                     usesCount = true;
                     break;
@@ -1773,7 +1763,7 @@ namespace
                 // instead: the header test then jumps to it and falls into the body.
                 const MicroInstr* lastExit  = storage.ptr(order[bodyOrdinal - 1]);
                 MicroCond         exitCond  = MicroCond::Unconditional;
-                const bool        movesExit = lastExit && endsFallThrough(*lastExit, lastExit->ops(operands)) &&
+                const bool        movesExit = lastExit && MicroInstrInfo::endsFallThrough(*lastExit, lastExit->ops(operands)) &&
                                        MicroPassHelpers::invertLayoutBranchCondition(exitCond, cond);
                 rotations.push_back({.testBegin    = testBegin,
                                      .testEnd      = testEnd,

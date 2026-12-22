@@ -3,7 +3,6 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Compiler/CodeGen/Core/CodeGenCompareHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenExprView.h"
-#include "Compiler/CodeGen/Core/CodeGenFunctionHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenSafety.h"
 #include "Compiler/CodeGen/Core/CodeGenStructHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenTypeHelpers.h"
@@ -176,7 +175,7 @@ namespace
 
         const uint64_t leftSize = leftTypeInfo.sizeOf(codeGen.ctx());
         SWC_ASSERT(leftSize > 0);
-        if (leftSize == 1 || leftSize == 2 || leftSize == 4 || leftSize == 8)
+        if (isScalarAccessSize(leftSize))
         {
             const MicroReg spillAddrReg = codeGen.runtimeStorageAddressReg(codeGen.curNodeRef());
             builder.emitLoadMemReg(spillAddrReg, 0, leftPayload.reg, CodeGenTypeHelpers::bitsFromStorageSize(leftSize));
@@ -260,7 +259,7 @@ namespace
             const uint64_t leftSize = leftTypeInfo.sizeOf(codeGen.ctx());
             SWC_ASSERT(leftSize > 0);
 
-            if (leftSize == 1 || leftSize == 2 || leftSize == 4 || leftSize == 8)
+            if (isScalarAccessSize(leftSize))
             {
                 // Spill small by-value aggregates so field offsets have an address base.
                 const MicroReg spillAddrReg = codeGen.runtimeStorageAddressReg(codeGen.curNodeRef());

@@ -2254,12 +2254,18 @@ namespace
         }
     }
 
-    void encodeAmcImm(PagedStore& store, MicroReg regBase, MicroReg regMul, uint64_t mulValue, uint64_t addValue, MicroOpBits opBitsBaseMul, const ApInt& value, MicroOpBits opBitsValue)
+    struct AmcImmAddress
     {
-        SWC_UNUSED(opBitsBaseMul);
-        SWC_INTERNAL_CHECK(X64Immediate::canEncodeSigned32(addValue));
-        const uint64_t valueU64 = immediateToU64(value);
+        X64Reg baseX64;
+        X64Reg mulX64;
+        bool   baseIsNoBase;
+    };
 
+    // The operand-size and REX prefixes of an instruction storing an immediate at
+    // [base + index*scale + disp], with the registers in the order the SIB encodes them:
+    // rsp cannot be an index, so it trades places with the base.
+    AmcImmAddress emitAmcImmPrefixes(PagedStore& store, MicroReg regBase, MicroReg regMul, uint64_t mulValue, MicroOpBits opBitsValue)
+    {
         const bool baseIsNoBase = regBase.isNoBase();
         auto       baseX64      = baseIsNoBase ? X64Reg::Rax : microRegToX64Reg(regBase);
         auto       mulX64       = microRegToX64Reg(regMul);
@@ -2284,10 +2290,21 @@ namespace
             store.pushU8(val);
         }
 
+        return {.baseX64 = baseX64, .mulX64 = mulX64, .baseIsNoBase = baseIsNoBase};
+    }
+
+    void encodeAmcImm(PagedStore& store, MicroReg regBase, MicroReg regMul, uint64_t mulValue, uint64_t addValue, MicroOpBits opBitsBaseMul, const ApInt& value, MicroOpBits opBitsValue)
+    {
+        SWC_UNUSED(opBitsBaseMul);
+        SWC_INTERNAL_CHECK(X64Immediate::canEncodeSigned32(addValue));
+        const uint64_t valueU64 = immediateToU64(value);
+
+        const AmcImmAddress address = emitAmcImmPrefixes(store, regBase, regMul, mulValue, opBitsValue);
+
         // OpCode
         emitSpecCpuOp(store, 0xC7, opBitsValue);
 
-        emitAmcAddress(store, MODRM_REG_0, baseX64, mulX64, baseIsNoBase, mulValue, addValue);
+        emitAmcAddress(store, MODRM_REG_0, address.baseX64, address.mulX64, address.baseIsNoBase, mulValue, addValue);
 
         // Value
         emitValue(store, valueU64, std::min(opBitsValue, MicroOpBits::B32));
@@ -2300,29 +2317,7 @@ namespace
         SWC_INTERNAL_CHECK(X64Immediate::canEncodeSigned32(addValue));
         const uint64_t valueU64 = immediateToU64(value);
 
-        const bool baseIsNoBase = regBase.isNoBase();
-        auto       baseX64      = baseIsNoBase ? X64Reg::Rax : microRegToX64Reg(regBase);
-        auto       mulX64       = microRegToX64Reg(regMul);
-        if (mulX64 == X64Reg::Rsp)
-        {
-            SWC_ASSERT(mulValue == 1);
-            std::swap(regMul, regBase);
-            baseX64 = microRegToX64Reg(regBase);
-            mulX64  = microRegToX64Reg(regMul);
-        }
-
-        // Prefixes
-        if (opBitsValue == MicroOpBits::B16)
-            store.pushU8(0x66);
-
-        // REX prefix
-        const bool b1 = isExtendedReg(mulX64);
-        const bool b2 = !baseIsNoBase && isExtendedReg(baseX64);
-        if (opBitsValue == MicroOpBits::B64 || b1 || b2)
-        {
-            const auto val = getRex(opBitsValue == MicroOpBits::B64, false, b1, b2);
-            store.pushU8(val);
-        }
+        const AmcImmAddress address = emitAmcImmPrefixes(store, regBase, regMul, mulValue, opBitsValue);
 
         uint8_t group;
         switch (op)
@@ -2369,7 +2364,7 @@ namespace
             SWC_INTERNAL_ERROR();
         }
 
-        emitAmcAddress(store, group, baseX64, mulX64, baseIsNoBase, mulValue, addValue);
+        emitAmcAddress(store, group, address.baseX64, address.mulX64, address.baseIsNoBase, mulValue, addValue);
 
         // Value. Group-2 has no immediate byte for the dedicated count-one
         // opcode; other counts are masked by the operand width as on x64.

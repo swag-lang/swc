@@ -140,6 +140,14 @@ namespace
     }
 }
 
+AstNodeRef SemaHelpers::stripParens(const Sema& sema, AstNodeRef ref)
+{
+    ref = sema.resolvedNodeRef(ref);
+    while (ref.isValid() && sema.node(ref).is(AstNodeId::ParenExpr))
+        ref = sema.resolvedNodeRef(sema.node(ref).cast<AstParenExpr>().nodeExprRef);
+    return ref;
+}
+
 AstNodeRef SemaHelpers::unwrapCallCalleeRef(Sema& sema, AstNodeRef nodeRef)
 {
     while (nodeRef.isValid())

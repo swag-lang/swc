@@ -4,6 +4,7 @@
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
+#include "Backend/Micro/Passes/Pass.PostRAPeephole.DemandAnalysis.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.ForwardRegTouch.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.Internal.h"
 
@@ -86,16 +87,6 @@ namespace PostRaPeephole
         // Whether the encoder takes the rewritten form as it stands. The
         // legalization sweep already ran, so a form it would have to rewrite
         // again has nobody left to rewrite it.
-        bool encoderAcceptsAsIs(const Context& ctx, const MicroInstrOpcode op, std::span<const MicroInstrOperand> ops)
-        {
-            MicroInstr probe;
-            probe.op          = op;
-            probe.numOperands = static_cast<uint8_t>(ops.size());
-
-            MicroConformanceIssue issue;
-            return !ctx.encoder->queryConformanceIssue(issue, probe, ops.data());
-        }
-
         // The consumer a reload folds into: a binary operation reading the
         // loaded register as its source, or a compare reading it on the left,
         // which is the side `cmp [mem], reg` names.
@@ -131,7 +122,15 @@ namespace PostRaPeephole
             // One bit per 32-bit lane. Unknown control flow preserves all lanes.
             std::array<uint8_t, 32> lanes;
 
+            bool operator==(const FloatLaneDemand&) const = default;
+
             void reset() { lanes.fill(15); }
+
+            void join(const FloatLaneDemand& other)
+            {
+                for (size_t reg = 0; reg < lanes.size(); ++reg)
+                    lanes[reg] |= other.lanes[reg];
+            }
 
             static uint8_t mask(MicroOpBits bits)
             {
@@ -430,82 +429,13 @@ namespace PostRaPeephole
 
     namespace
     {
-        struct FloatLaneAnalysis
+        struct FloatLaneAnalysis : DemandAnalysis<FloatLaneDemand>
         {
-            struct Block
-            {
-                uint32_t        begin;
-                uint32_t        end;
-                FloatLaneDemand input{};
-            };
-
-            const MicroControlFlowGraph*   cfg = nullptr;
-            std::span<const MicroInstrRef> refs;
-            std::vector<Block>             blocks;
-            std::vector<uint32_t>          blockFor;
-            std::vector<uint32_t>          pending;
-            std::vector<bool>              queued;
-
-            FloatLaneDemand outputDemand(const Block& block) const
-            {
-                FloatLaneDemand demand{};
-                const auto&     successors = cfg->successors(block.end - 1);
-                if (successors.empty())
-                    demand.reset();
-                for (const uint32_t successor : successors)
-                    for (size_t reg = 0; reg < demand.lanes.size(); ++reg)
-                        demand.lanes[reg] |= blocks[blockFor[successor]].input.lanes[reg];
-                return demand;
-            }
-
             bool build(Context& ctx)
             {
                 if (!ctx.builder)
                     return false;
-                cfg = &ctx.builder->controlFlowGraph();
-                if (!cfg->supportsDeadCodeLiveness() || cfg->hasUnsupportedControlFlowForCfgLiveness())
-                    return false;
-                refs = cfg->instructionRefs();
-                blocks.clear();
-                blockFor.resize(refs.size());
-                uint32_t begin = 0;
-                for (uint32_t i = 0; i < refs.size(); ++i)
-                {
-                    blockFor[i]            = static_cast<uint32_t>(blocks.size());
-                    const auto& successors = cfg->successors(i);
-                    if (i + 1 < refs.size() && successors.size() == 1 && successors[0] == i + 1 &&
-                        cfg->predecessors(i + 1).size() == 1)
-                        continue;
-                    blocks.push_back({begin, i + 1});
-                    begin = i + 1;
-                }
-                pending.clear();
-                queued.assign(blocks.size(), true);
-                for (uint32_t i = 0; i < blocks.size(); ++i)
-                    pending.push_back(i);
-                while (!pending.empty())
-                {
-                    const uint32_t index = pending.back();
-                    pending.pop_back();
-                    queued[index] = false;
-                    auto& block   = blocks[index];
-                    auto  demand  = outputDemand(block);
-                    for (uint32_t i = block.end; i > block.begin;)
-                        transferFloatLaneDemand(demand, ctx, refs[--i]);
-                    if (demand.lanes == block.input.lanes)
-                        continue;
-                    block.input = demand;
-                    for (const uint32_t predecessor : cfg->predecessors(block.begin))
-                    {
-                        const uint32_t predecessorBlock = blockFor[predecessor];
-                        if (!queued[predecessorBlock])
-                        {
-                            queued[predecessorBlock] = true;
-                            pending.push_back(predecessorBlock);
-                        }
-                    }
-                }
-                return true;
+                return solve(ctx.builder->controlFlowGraph(), [&ctx](FloatLaneDemand& demand, MicroInstrRef ref) { transferFloatLaneDemand(demand, ctx, ref); });
             }
 
             FloatLaneDemand after(Context& ctx, MicroInstrRef ref) const
@@ -722,7 +652,7 @@ namespace PostRaPeephole
             MicroRelocation* relocation = nullptr;
             if (multiply.memory && !findUniqueMemoryRelocation(ctx, relocation, multiplyRef, multiply.right, accumulateRef))
                 return false;
-            if (!encoderAcceptsAsIs(ctx, opcode, std::span{fused, numOperands}))
+            if (hasConformanceIssue(ctx, opcode, std::span{fused, numOperands}))
                 return false;
             auto before = demand;
             transferFloatLaneDemand(before, ctx, accumulateRef);
@@ -787,7 +717,7 @@ namespace PostRaPeephole
                     if (!inst || ctx.isClaimed(refs[gap]))
                         return false;
                     const auto flags = MicroInstr::info(inst->op).flags;
-                    if (flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+                    if (MicroPassHelpers::transfersControl(*inst) ||
                         (multiply.memory && flags.has(MicroInstrFlagsE::WritesMemory)))
                         return false;
                     inst->collectUseDef(useDef, *ctx.operands, ctx.encoder);
@@ -807,6 +737,32 @@ namespace PostRaPeephole
             return false;
         }
 
+        // A scalar product, the load of its accumulator, and the accumulation, one right after the other.
+        struct ReloadedAccumulation
+        {
+            MicroInstrRef accumulateRef;
+            MicroInstrRef loadRef;
+            MicroInstrRef multiplyRef;
+            FloatBinary   accumulate;
+            FloatBinary   multiply;
+
+            bool match(const Context& ctx, std::span<const MicroInstrRef> refs, uint32_t blockBegin, uint32_t accumulateIndex)
+            {
+                if (accumulateIndex < blockBegin + 2)
+                    return false;
+                accumulateRef = refs[accumulateIndex];
+                loadRef       = refs[accumulateIndex - 1];
+                multiplyRef   = refs[accumulateIndex - 2];
+                if (ctx.isClaimed(accumulateRef) || ctx.isClaimed(loadRef) || ctx.isClaimed(multiplyRef))
+                    return false;
+
+                return floatBinary(accumulate, *ctx.storage->ptr(accumulateRef), *ctx.operands) &&
+                       floatBinary(multiply, *ctx.storage->ptr(multiplyRef), *ctx.operands) &&
+                       (accumulate.op == MicroOp::FloatAdd || accumulate.op == MicroOp::FloatSubtract) &&
+                       accumulate.bits != MicroOpBits::B128 && multiply.op == MicroOp::FloatMultiply && multiply.bits == accumulate.bits;
+            }
+        };
+
         // The allocator often loads the accumulator into the register of a factor that
         // dies at the product, which leaves the pair nothing to contract into: the factor
         // is gone by the accumulation. The product register still holds the other factor,
@@ -825,21 +781,10 @@ namespace PostRaPeephole
         //     fadd  a, m, a
         bool tryFuseProductIntoReloadedFactor(Context& ctx, FloatLaneDemand& demand, std::span<const MicroInstrRef> refs, uint32_t blockBegin, uint32_t accumulateIndex)
         {
-            if (accumulateIndex < blockBegin + 2)
+            ReloadedAccumulation pair;
+            if (!pair.match(ctx, refs, blockBegin, accumulateIndex))
                 return false;
-            const MicroInstrRef accumulateRef = refs[accumulateIndex];
-            const MicroInstrRef loadRef       = refs[accumulateIndex - 1];
-            const MicroInstrRef multiplyRef   = refs[accumulateIndex - 2];
-            if (ctx.isClaimed(accumulateRef) || ctx.isClaimed(loadRef) || ctx.isClaimed(multiplyRef))
-                return false;
-
-            FloatBinary accumulate;
-            FloatBinary multiply;
-            if (!floatBinary(accumulate, *ctx.storage->ptr(accumulateRef), *ctx.operands) ||
-                !floatBinary(multiply, *ctx.storage->ptr(multiplyRef), *ctx.operands) ||
-                (accumulate.op != MicroOp::FloatAdd && accumulate.op != MicroOp::FloatSubtract) ||
-                accumulate.bits == MicroOpBits::B128 || multiply.op != MicroOp::FloatMultiply || multiply.bits != accumulate.bits)
-                return false;
+            const auto& [accumulateRef, loadRef, multiplyRef, accumulate, multiply] = pair;
 
             // [reg, base, opBits, offset]
             const MicroInstr*        load    = ctx.storage->ptr(loadRef);
@@ -882,8 +827,8 @@ namespace PostRaPeephole
             copy[0].reg                = factor;
             copy[1].reg                = product;
             copy[2].opBits             = MicroOpBits::B128;
-            if (!encoderAcceptsAsIs(ctx, MicroInstrOpcode::OpTernaryRegRegMem, fused) ||
-                (!intoProduct && !encoderAcceptsAsIs(ctx, MicroInstrOpcode::LoadRegReg, copy)))
+            if (hasConformanceIssue(ctx, MicroInstrOpcode::OpTernaryRegRegMem, fused) ||
+                (!intoProduct && hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, copy)))
                 return false;
             if (!ctx.claimAll({multiplyRef, loadRef, accumulateRef}))
                 return false;
@@ -920,21 +865,11 @@ namespace PostRaPeephole
         //     fadd  p, v, p
         bool tryFuseProductIntoItsOwnRegister(Context& ctx, FloatLaneDemand& demand, std::span<const MicroInstrRef> refs, uint32_t blockBegin, uint32_t accumulateIndex)
         {
-            if (accumulateIndex < blockBegin + 2)
+            ReloadedAccumulation pair;
+            if (!pair.match(ctx, refs, blockBegin, accumulateIndex))
                 return false;
-            const MicroInstrRef accumulateRef = refs[accumulateIndex];
-            const MicroInstrRef loadRef       = refs[accumulateIndex - 1];
-            const MicroInstrRef multiplyRef   = refs[accumulateIndex - 2];
-            if (ctx.isClaimed(accumulateRef) || ctx.isClaimed(loadRef) || ctx.isClaimed(multiplyRef))
-                return false;
+            const auto& [accumulateRef, loadRef, multiplyRef, accumulate, multiply] = pair;
 
-            FloatBinary accumulate;
-            FloatBinary multiply;
-            if (!floatBinary(accumulate, *ctx.storage->ptr(accumulateRef), *ctx.operands) ||
-                !floatBinary(multiply, *ctx.storage->ptr(multiplyRef), *ctx.operands) ||
-                (accumulate.op != MicroOp::FloatAdd && accumulate.op != MicroOp::FloatSubtract) ||
-                accumulate.bits == MicroOpBits::B128 || multiply.op != MicroOp::FloatMultiply || multiply.bits != accumulate.bits)
-                return false;
             const MicroReg product = multiply.dst;
             if (product == multiply.left || product == multiply.right)
                 return false;
@@ -993,9 +928,9 @@ namespace PostRaPeephole
             copy[0].reg                = factor;
             copy[1].reg                = product;
             copy[2].opBits             = MicroOpBits::B128;
-            if (!encoderAcceptsAsIs(ctx, load->op, std::span{moved, numLoad}) ||
-                !encoderAcceptsAsIs(ctx, MicroInstrOpcode::OpTernaryRegRegReg, fused) ||
-                (!intoProduct && !encoderAcceptsAsIs(ctx, MicroInstrOpcode::LoadRegReg, copy)))
+            if (hasConformanceIssue(ctx, load->op, std::span{moved, numLoad}) ||
+                hasConformanceIssue(ctx, MicroInstrOpcode::OpTernaryRegRegReg, fused) ||
+                (!intoProduct && hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, copy)))
                 return false;
             if (!ctx.claimAll({multiplyRef, loadRef, accumulateRef}))
                 return false;
@@ -1424,9 +1359,7 @@ namespace PostRaPeephole
         if (!load || !load[0].reg.isInt() || ctx.isPrivateFrameBase(load[0].reg) ||
             (load[2].opBits != MicroOpBits::B32 && load[2].opBits != MicroOpBits::B64))
             return false;
-        const auto  copyRef  = ctx.nextRef(ref);
-        const auto* copyInst = ctx.instruction(copyRef);
-        const auto* copy     = copyInst ? copyInst->ops(*ctx.operands) : nullptr;
+        const auto [copyRef, copyInst, copy] = ctx.nextView(ref);
         if (!copyInst || copyInst->op != MicroInstrOpcode::LoadRegReg || !copy ||
             !copy[0].reg.isFloat() || copy[1].reg != load[0].reg || copy[2].opBits != load[2].opBits)
             return false;
@@ -1446,9 +1379,8 @@ namespace PostRaPeephole
         MicroInstrOperand retainedCopy[3] = {copy[0], copy[1], copy[2]};
         retainedCopy[0].reg               = load[0].reg;
         retainedCopy[1].reg               = copy[0].reg;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, inst, directLoad) ||
-            ctx.encoder->queryConformanceIssue(issue, *copyInst, retainedCopy) || !ctx.claimAll({ref, copyRef}))
+        if (hasConformanceIssue(ctx, inst, directLoad) ||
+            hasConformanceIssue(ctx, *copyInst, retainedCopy) || !ctx.claimAll({ref, copyRef}))
             return false;
         ctx.emitRewrite(ref, inst.op, directLoad);
         ctx.emitRewrite(copyRef, copyInst->op, retainedCopy);
@@ -1497,8 +1429,7 @@ namespace PostRaPeephole
         MicroInstr probe  = *test;
         probe.op          = regTest ? MicroInstrOpcode::TestMemReg : MicroInstrOpcode::TestMemImm;
         probe.numOperands = 4;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, probe, rewritten) || !ctx.claimAll({ref, testRef}))
+        if (hasConformanceIssue(ctx, probe, rewritten) || !ctx.claimAll({ref, testRef}))
             return false;
         ctx.emitRewrite(ref, probe.op, rewritten);
         ctx.emitErase(testRef);
@@ -1547,7 +1478,7 @@ namespace PostRaPeephole
 
                 const std::array<MicroInstrOperand, 4> rewritten = {extension[0], reload[0], extension[2], extension[3]};
                 proof.push_back(ref);
-                if (!encoderAcceptsAsIs(ctx, extract->op, rewritten) || !ctx.claimAll(proof.span()))
+                if (hasConformanceIssue(ctx, extract->op, rewritten) || !ctx.claimAll(proof.span()))
                     return false;
 
                 // Keep the original full-width access, which can forward from
@@ -1559,8 +1490,7 @@ namespace PostRaPeephole
             }
 
             const auto flags = MicroInstr::info(inst.op).flags;
-            if (inst.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+            if (MicroPassHelpers::endsStraightLine(inst) ||
                 flags.has(MicroInstrFlagsE::WritesMemory) || MicroPassHelpers::instructionReadsMemory(inst) ||
                 regTouch(ctx, inst, base).def)
                 return false;
@@ -1633,8 +1563,7 @@ namespace PostRaPeephole
         MicroInstr probe               = inst;
         probe.op                       = MicroInstrOpcode::LoadZeroExtRegMem;
         probe.numOperands              = 5;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, probe, rewritten))
+        if (hasConformanceIssue(ctx, probe, rewritten))
             return false;
         if (shiftRef.isValid() ? !ctx.claimAll({ref, shiftRef, extRef}) : !ctx.claimAll({ref, extRef}))
             return false;
@@ -1692,9 +1621,7 @@ namespace PostRaPeephole
             load[3].opBits != MicroOpBits::B64 || load[4].opBits != MicroOpBits::B64 ||
             (load[2].reg == ctx.stackPointer && load[5].valueU64 != 1))
             return false;
-        const MicroInstrRef      ref  = ctx.nextRef(loadRef);
-        const MicroInstr*        inst = ctx.instruction(ref);
-        const MicroInstrOperand* ops  = ctx.operandsFor(ref);
+        const auto [ref, inst, ops] = ctx.nextView(loadRef);
         if (!inst || inst->op != MicroInstrOpcode::OpBinaryRegRegReg || inst->numOperands < 5 || !ops ||
             ops[0].reg != ops[1].reg || ops[2].reg != load[0].reg || ops[0].reg == load[0].reg ||
             !ops[0].reg.isFloat() || ops[3].opBits != MicroOpBits::B128 || ops[4].microOp != MicroOp::VecUnpackLo64 ||
@@ -1724,9 +1651,7 @@ namespace PostRaPeephole
             (loadOps[3].opBits != MicroOpBits::B32 && loadOps[3].opBits != MicroOpBits::B64))
             return false;
 
-        const MicroInstrRef      cmpRef  = ctx.nextRef(loadRef);
-        const MicroInstr*        cmpInst = ctx.instruction(cmpRef);
-        const MicroInstrOperand* cmpOps  = ctx.operandsFor(cmpRef);
+        const auto [cmpRef, cmpInst, cmpOps] = ctx.nextView(loadRef);
         if (!cmpInst || cmpInst->op != MicroInstrOpcode::CmpRegReg || cmpInst->numOperands < 3 || !cmpOps ||
             !cmpOps[0].reg.isFloat() || cmpOps[1].reg != loadOps[0].reg ||
             cmpOps[0].reg == loadOps[0].reg || cmpOps[2].opBits != loadOps[3].opBits ||
@@ -1762,8 +1687,7 @@ namespace PostRaPeephole
             const MicroInstr* inst = ctx.instruction(ref);
             if (!inst || inst->op == MicroInstrOpcode::Label)
                 return false;
-            const auto flags = MicroInstr::info(inst->op).flags;
-            if (flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+            if (MicroPassHelpers::transfersControl(*inst))
                 return false;
             const auto useDef = inst->collectUseDef(*ctx.operands, ctx.encoder);
             if (std::ranges::find(useDef.defs, addend) != useDef.defs.end())
@@ -1788,18 +1712,14 @@ namespace PostRaPeephole
             (loadOps[3].opBits != MicroOpBits::B32 && loadOps[3].opBits != MicroOpBits::B64))
             return false;
 
-        const MicroInstrRef      addRef  = ctx.nextRef(loadRef);
-        const MicroInstr*        addInst = ctx.instruction(addRef);
-        const MicroInstrOperand* addOps  = ctx.operandsFor(addRef);
+        const auto [addRef, addInst, addOps] = ctx.nextView(loadRef);
         if (!addInst || addInst->op != MicroInstrOpcode::OpBinaryRegReg || addInst->numOperands < 4 || !addOps ||
             addOps[0].reg != loadOps[0].reg || !addOps[1].reg.isFloat() ||
             addOps[1].reg == loadOps[0].reg || addOps[2].opBits != loadOps[3].opBits ||
             addOps[3].microOp != MicroOp::FloatAdd)
             return false;
 
-        const MicroInstrRef      storeRef  = ctx.nextRef(addRef);
-        const MicroInstr*        storeInst = ctx.instruction(storeRef);
-        const MicroInstrOperand* storeOps  = ctx.operandsFor(storeRef);
+        const auto [storeRef, storeInst, storeOps] = ctx.nextView(addRef);
         if (!storeInst || storeInst->op != MicroInstrOpcode::LoadAmcMemReg || storeInst->numOperands < 8 || !storeOps ||
             storeOps[0].reg != loadOps[1].reg || storeOps[1].reg != loadOps[2].reg ||
             storeOps[2].reg != loadOps[0].reg || storeOps[3].opBits != MicroOpBits::B64 ||
@@ -1853,9 +1773,7 @@ namespace PostRaPeephole
         {
             if (ctx.isClaimed(scan.current))
                 return true;
-            const auto flags = MicroInstr::info(scan->op).flags;
-            if (scan->op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+            if (MicroPassHelpers::endsStraightLine(*scan))
                 return false;
             const auto useDef = scan->collectUseDef(*ctx.operands, ctx.encoder);
             if (std::ranges::find(useDef.uses, product.dst) != useDef.uses.end())
@@ -1967,9 +1885,7 @@ namespace PostRaPeephole
                 return false;
 
             const MicroInstrDef& info = MicroInstr::info(candidate->op);
-            if (info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction))
+            if (MicroPassHelpers::transfersControl(*candidate))
                 return false;
 
             // Ordering points are barriers even when their bytes are disjoint.
@@ -2023,7 +1939,7 @@ namespace PostRaPeephole
             newOps[1].reg               = consumerOps[1].reg;
             newOps[2].opBits            = opBits;
             newOps[3].valueU64          = loadOps[3].valueU64;
-            if (!encoderAcceptsAsIs(ctx, MicroInstrOpcode::CmpMemReg, std::span{newOps, 4}))
+            if (hasConformanceIssue(ctx, MicroInstrOpcode::CmpMemReg, std::span{newOps, 4}))
                 return false;
             if (!ctx.claimAll({loadRef, opRef}))
                 return false;
@@ -2071,10 +1987,8 @@ namespace PostRaPeephole
         const uint32_t rightIndex = threeOperand ? 2 : 1;
         // A retained left-source copy can restore the original destination when
         // the load disappears. Let the existing destructive fold remove both.
-        const auto  copyRef      = ctx.previousRef(loadRef);
-        const auto* copyInst     = ctx.instruction(copyRef);
-        const auto* copyOps      = copyInst ? copyInst->ops(*ctx.operands) : nullptr;
-        const bool  restoredLeft = isFloat && threeOperand && !packed && consumerOps[0].reg == loaded &&
+        const auto [copyRef, copyInst, copyOps] = ctx.previousView(loadRef);
+        const bool restoredLeft                 = isFloat && threeOperand && !packed && consumerOps[0].reg == loaded &&
                                   copyInst && copyInst->op == MicroInstrOpcode::LoadRegReg && copyOps &&
                                   copyOps[0].reg == consumerOps[1].reg && copyOps[1].reg == loaded && copyOps[2].opBits == opBits;
         const bool vexMemory = isFloat && !restoredLeft && (packed || (threeOperand && consumerOps[0].reg != consumerOps[leftIndex].reg) || (lateFloatMemory && !threeOperand));
@@ -2128,7 +2042,7 @@ namespace PostRaPeephole
                 opcode            = MicroInstrOpcode::OpBinaryRegRegAmcMem;
             }
             const std::span<const MicroInstrOperand> directOps{direct, indexed ? 8u : 6u};
-            if (!encoderAcceptsAsIs(ctx, opcode, directOps))
+            if (hasConformanceIssue(ctx, opcode, directOps))
                 return false;
 
             // Reserve the complete motion window: another queued rewrite must
@@ -2194,14 +2108,12 @@ namespace PostRaPeephole
             newOps[4].valueU64 = loadOps[3].valueU64;
         }
         const std::span rewrittenOps(newOps, numOps);
-        if (!isFloat && !encoderAcceptsAsIs(ctx, rewrittenOp, rewrittenOps))
+        if (!isFloat && hasConformanceIssue(ctx, rewrittenOp, rewrittenOps))
             return false;
         MicroInstrRef clearRef = MicroInstrRef::invalid();
         if (isFloat)
         {
-            const MicroInstrRef      previousRef = ctx.previousRef(loadRef);
-            const MicroInstr*        previous    = ctx.instruction(previousRef);
-            const MicroInstrOperand* clearOps    = previous ? previous->ops(*ctx.operands) : nullptr;
+            const auto [previousRef, previous, clearOps] = ctx.previousView(loadRef);
             if (previous && previous->op == MicroInstrOpcode::ClearReg && clearOps &&
                 clearOps[0].reg == loaded && clearOps[1].opBits == opBits)
                 clearRef = previousRef;
@@ -2281,7 +2193,7 @@ namespace PostRaPeephole
         }
         const auto                               opcode = indexed ? MicroInstrOpcode::OpBinaryRegAmcMem : MicroInstrOpcode::OpBinaryRegMem;
         const std::span<const MicroInstrOperand> operands{folded, indexed ? 8u : 5u};
-        if (!encoderAcceptsAsIs(ctx, opcode, operands) || !ctx.claimAll({loadRef, opRef}))
+        if (hasConformanceIssue(ctx, opcode, operands) || !ctx.claimAll({loadRef, opRef}))
             return false;
         if (relocation)
             relocation->instructionRef = opRef;
@@ -2341,18 +2253,15 @@ namespace PostRaPeephole
                 hasIntegerMemoryOperandForm(ops[3].microOp, bits))
             {
                 const std::array<MicroInstrOperand, 4> replacement = {ops[0], store[1], ops[2], ops[3]};
-                if (!encoderAcceptsAsIs(ctx, MicroInstrOpcode::OpBinaryRegReg, replacement) || !ctx.claimAll(proof.span()))
+                if (hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegReg, replacement) || !ctx.claimAll(proof.span()))
                     return false;
                 ctx.emitRewrite(ref, MicroInstrOpcode::OpBinaryRegReg, replacement);
                 return true;
             }
 
             const auto flags = MicroInstr::info(inst.op).flags;
-            if (flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                flags.has(MicroInstrFlagsE::WritesMemory) ||
-                inst.op == MicroInstrOpcode::Label || inst.op == MicroInstrOpcode::LoadVolatileRegMem ||
+            if (MicroPassHelpers::endsStraightLine(inst) ||
+                flags.has(MicroInstrFlagsE::WritesMemory) || inst.op == MicroInstrOpcode::LoadVolatileRegMem ||
                 inst.op == MicroInstrOpcode::Push || inst.op == MicroInstrOpcode::Pop ||
                 MicroPassHelpers::regTouch(inst, *ctx.operands, base, ctx.encoder, value).def)
                 return false;
@@ -2402,10 +2311,7 @@ namespace PostRaPeephole
             const MicroInstr*   candidate = &*walker;
 
             const MicroInstrDef& info = MicroInstr::info(candidate->op);
-            if (candidate->op == MicroInstrOpcode::Label ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+            if (MicroPassHelpers::endsStraightLine(*candidate) ||
                 info.flags.has(MicroInstrFlagsE::WritesMemory))
                 return false;
 
@@ -2475,6 +2381,62 @@ namespace PostRaPeephole
         }
     }
 
+    namespace
+    {
+        bool isBinaryRegImm(const MicroInstr& inst)
+        {
+            return inst.op == MicroInstrOpcode::OpBinaryRegImm && inst.numOperands >= 4;
+        }
+
+        bool isTwoOperandBinary(const MicroInstr& inst)
+        {
+            return inst.op == MicroInstrOpcode::OpBinaryRegReg || inst.op == MicroInstrOpcode::OpBinaryRegMem || inst.op == MicroInstrOpcode::OpBinaryRegAmcMem;
+        }
+
+        bool isForwardableBinary(const MicroInstr& inst)
+        {
+            return (inst.op == MicroInstrOpcode::OpBinaryRegRegReg && inst.numOperands >= 5) ||
+                   (inst.op == MicroInstrOpcode::OpBinaryRegRegMem && inst.numOperands >= 6) ||
+                   (inst.op == MicroInstrOpcode::OpBinaryRegRegAmcMem && inst.numOperands >= 8) ||
+                   (inst.op == MicroInstrOpcode::OpBinaryRegReg && inst.numOperands >= 4);
+        }
+
+        using BinaryPredicate = bool (*)(const MicroInstr& inst);
+
+        // The instruction `accepts` takes that updates the copy `dst = src` in place. Everything
+        // between leaves both registers alone and never reads `dst`, which no longer holds the
+        // value there once the copy is folded. Empty when there is none.
+        MicroPeephole::InstrView findCopyConsumer(const Context& ctx, MicroInstrRef copyRef, MicroReg dst, MicroReg src, uint32_t maxSteps, BinaryPredicate accepts)
+        {
+            MicroPeephole::InstrView view = ctx.nextView(copyRef);
+            for (uint32_t step = 0; step < maxSteps && view.inst; ++step, view = ctx.nextView(view.ref))
+            {
+                if (accepts(*view.inst) && view.ops && view.ops[0].reg == dst)
+                    return view;
+                if (MicroPassHelpers::endsStraightLine(*view.inst) || MicroPassHelpers::regTouch(*view.inst, *ctx.operands, dst, ctx.encoder, src).any())
+                    return {};
+            }
+            return {};
+        }
+
+        // The instruction `accepts` takes that computes the value copied by `dst = src`. Nothing
+        // between touches either register. Empty when there is none.
+        MicroPeephole::InstrView findCopyProducer(const Context& ctx, MicroInstrRef copyRef, MicroReg dst, MicroReg src, BinaryPredicate accepts)
+        {
+            MicroPeephole::InstrView view = ctx.previousView(copyRef);
+            for (uint32_t step = 0; step < K_MAX_COPY_FOLD_SCAN && view.inst; ++step, view = ctx.previousView(view.ref))
+            {
+                if (accepts(*view.inst) && view.ops && view.ops[0].reg == src)
+                    return view;
+                if (MicroPassHelpers::endsStraightLine(*view.inst) ||
+                    MicroPassHelpers::regTouch(*view.inst, *ctx.operands, dst, ctx.encoder).any() ||
+                    MicroPassHelpers::regTouch(*view.inst, *ctx.operands, src, ctx.encoder).any())
+                    return {};
+            }
+            return {};
+        }
+    }
+
     // An integer multiply by a constant names its destination separately too:
     //
     //     mov rax, rcx ; imul rax, 16843010    ->    imul rax, rcx, 16843010
@@ -2492,49 +2454,8 @@ namespace PostRaPeephole
 
         // The multiply that consumes the copy, with nothing in between that
         // touches either register.
-        auto scanIt = MicroStorage::Iterator{ctx.storage, copyRef};
-        ++scanIt;
-        MicroInstrRef     opRef  = scanIt.current;
-        const MicroInstr* opInst = nullptr;
-        for (uint32_t step = 0; step < K_MAX_COPY_FOLD_SCAN && scanIt.current.isValid(); ++step, ++scanIt)
-        {
-            opRef                       = scanIt.current;
-            const MicroInstr* candidate = &*scanIt;
-            if (!candidate || candidate->op == MicroInstrOpcode::Label)
-                return false;
-
-            if (candidate->op == MicroInstrOpcode::OpBinaryRegImm && candidate->numOperands >= 4)
-            {
-                const MicroInstrOperand* candidateOps = ctx.operandsFor(opRef);
-                if (candidateOps && candidateOps[0].reg == dst)
-                {
-                    opInst = candidate;
-                    break;
-                }
-            }
-
-            const MicroInstrFlags flags = MicroInstr::info(candidate->op).flags;
-            if (flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                flags.has(MicroInstrFlagsE::IsCallInstruction))
-                return false;
-
-            const MicroInstrUseDef useDef = candidate->collectUseDef(*ctx.operands, ctx.encoder);
-            for (const MicroReg reg : useDef.defs)
-            {
-                if (reg == dst || reg == src)
-                    return false;
-            }
-            for (const MicroReg reg : useDef.uses)
-            {
-                if (reg == dst)
-                    return false;
-            }
-        }
-
-        if (!opInst || ctx.isClaimed(opRef))
-            return false;
-        const MicroInstrOperand* mulOps = ctx.operandsFor(opRef);
-        if (!mulOps || mulOps[2].microOp != MicroOp::MultiplySigned || mulOps[1].opBits != copyBits ||
+        const auto [opRef, opInst, mulOps] = findCopyConsumer(ctx, copyRef, dst, src, K_MAX_COPY_FOLD_SCAN, isBinaryRegImm);
+        if (!opInst || ctx.isClaimed(opRef) || mulOps[2].microOp != MicroOp::MultiplySigned || mulOps[1].opBits != copyBits ||
             mulOps[3].hasWideImmediateValue())
             return false;
 
@@ -2575,46 +2496,9 @@ namespace PostRaPeephole
         const MicroOpBits copyBits = copy.bits;
 
         // The rotate that consumes the copy, with nothing in between that touches either register.
-        auto scanIt = MicroStorage::Iterator{ctx.storage, copyRef};
-        ++scanIt;
-        MicroInstrRef opRef = scanIt.current;
-        for (uint32_t step = 0;; ++step)
-        {
-            if (step == K_MAX_COPY_FOLD_SCAN || !scanIt.current.isValid())
-                return false;
-            const MicroInstr* candidate = &*scanIt;
-            if (!candidate || candidate->op == MicroInstrOpcode::Label)
-                return false;
-            if (candidate->op == MicroInstrOpcode::OpBinaryRegImm && candidate->numOperands >= 4)
-            {
-                const MicroInstrOperand* candidateOps = ctx.operandsFor(opRef);
-                if (candidateOps && candidateOps[0].reg == dst)
-                    break;
-            }
-
-            const MicroInstrFlags flags = MicroInstr::info(candidate->op).flags;
-            if (flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                flags.has(MicroInstrFlagsE::IsCallInstruction))
-                return false;
-            const MicroInstrUseDef useDef = candidate->collectUseDef(*ctx.operands, ctx.encoder);
-            for (const MicroReg reg : useDef.defs)
-            {
-                if (reg == dst || reg == src)
-                    return false;
-            }
-            for (const MicroReg reg : useDef.uses)
-            {
-                if (reg == dst)
-                    return false;
-            }
-            ++scanIt;
-            opRef = scanIt.current;
-        }
-
-        if (ctx.isClaimed(opRef))
-            return false;
-        const MicroInstrOperand* rotOps = ctx.operandsFor(opRef);
-        if (!rotOps || (rotOps[2].microOp != MicroOp::RotateRight && rotOps[2].microOp != MicroOp::RotateLeft) ||
+        const auto [opRef, opInst, rotOps] = findCopyConsumer(ctx, copyRef, dst, src, K_MAX_COPY_FOLD_SCAN, isBinaryRegImm);
+        if (!opInst || ctx.isClaimed(opRef) ||
+            (rotOps[2].microOp != MicroOp::RotateRight && rotOps[2].microOp != MicroOp::RotateLeft) ||
             rotOps[1].opBits != copyBits || rotOps[3].hasWideImmediateValue())
             return false;
         if (!ctx.areCpuFlagsDeadAfter(opRef))
@@ -2753,48 +2637,8 @@ namespace PostRaPeephole
 
         // The multiply that feeds the copy, with nothing in between that
         // touches either register.
-        MicroInstrRef     mulRef  = ctx.previousRef(copyRef);
-        const MicroInstr* mulInst = nullptr;
-        for (uint32_t step = 0; step < K_MAX_COPY_FOLD_SCAN; ++step)
-        {
-            const MicroInstr* candidate = ctx.instruction(mulRef);
-            if (!candidate || candidate->op == MicroInstrOpcode::Label)
-                return false;
-
-            if (candidate->op == MicroInstrOpcode::OpBinaryRegImm && candidate->numOperands >= 4)
-            {
-                const MicroInstrOperand* candidateOps = ctx.operandsFor(mulRef);
-                if (candidateOps && candidateOps[0].reg == src)
-                {
-                    mulInst = candidate;
-                    break;
-                }
-            }
-
-            const MicroInstrFlags flags = MicroInstr::info(candidate->op).flags;
-            if (flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                flags.has(MicroInstrFlagsE::IsCallInstruction))
-                return false;
-
-            const MicroInstrUseDef useDef = candidate->collectUseDef(*ctx.operands, ctx.encoder);
-            for (const MicroReg reg : useDef.defs)
-            {
-                if (reg == dst || reg == src)
-                    return false;
-            }
-            for (const MicroReg reg : useDef.uses)
-            {
-                if (reg == dst || reg == src)
-                    return false;
-            }
-
-            mulRef = ctx.previousRef(mulRef);
-        }
-
-        if (!mulInst || ctx.isClaimed(mulRef))
-            return false;
-        const MicroInstrOperand* mulOps = ctx.operandsFor(mulRef);
-        if (!mulOps || mulOps[2].microOp != MicroOp::MultiplySigned || mulOps[1].opBits != copyBits ||
+        const auto [mulRef, mulInst, mulOps] = findCopyProducer(ctx, copyRef, dst, src, isBinaryRegImm);
+        if (!mulInst || ctx.isClaimed(mulRef) || mulOps[2].microOp != MicroOp::MultiplySigned || mulOps[1].opBits != copyBits ||
             mulOps[3].hasWideImmediateValue())
             return false;
 
@@ -2842,51 +2686,8 @@ namespace PostRaPeephole
 
         // The operation that feeds the copy, with nothing in between that
         // touches either register.
-        MicroInstrRef     opRef  = ctx.previousRef(copyRef);
-        const MicroInstr* opInst = nullptr;
-        for (uint32_t step = 0; step < K_MAX_COPY_FOLD_SCAN; ++step)
-        {
-            const MicroInstr* candidate = ctx.instruction(opRef);
-            if (!candidate || candidate->op == MicroInstrOpcode::Label)
-                return false;
-
-            if ((candidate->op == MicroInstrOpcode::OpBinaryRegRegReg && candidate->numOperands >= 5) ||
-                (candidate->op == MicroInstrOpcode::OpBinaryRegRegMem && candidate->numOperands >= 6) ||
-                (candidate->op == MicroInstrOpcode::OpBinaryRegRegAmcMem && candidate->numOperands >= 8) ||
-                (candidate->op == MicroInstrOpcode::OpBinaryRegReg && candidate->numOperands >= 4))
-            {
-                const MicroInstrOperand* candidateOps = ctx.operandsFor(opRef);
-                if (candidateOps && candidateOps[0].reg == src)
-                {
-                    opInst = candidate;
-                    break;
-                }
-            }
-
-            const MicroInstrFlags flags = MicroInstr::info(candidate->op).flags;
-            if (flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                flags.has(MicroInstrFlagsE::IsCallInstruction))
-                return false;
-
-            const MicroInstrUseDef useDef = candidate->collectUseDef(*ctx.operands, ctx.encoder);
-            for (const MicroReg reg : useDef.defs)
-            {
-                if (reg == dst || reg == src)
-                    return false;
-            }
-            for (const MicroReg reg : useDef.uses)
-            {
-                if (reg == dst || reg == src)
-                    return false;
-            }
-
-            opRef = ctx.previousRef(opRef);
-        }
-
+        const auto [opRef, opInst, opOps] = findCopyProducer(ctx, copyRef, dst, src, isForwardableBinary);
         if (!opInst || ctx.isClaimed(opRef))
-            return false;
-        const MicroInstrOperand* opOps = ctx.operandsFor(opRef);
-        if (!opOps)
             return false;
 
         // The two-operand form names its destination as its own left source:
@@ -2946,11 +2747,9 @@ namespace PostRaPeephole
             copy[0].reg == copy[1].reg || copy[2].opBits != MicroOpBits::B128)
             return false;
 
-        const MicroReg dst     = copy[0].reg;
-        const MicroReg src     = copy[1].reg;
-        const auto     rootRef = ctx.previousRef(copyRef);
-        const auto*    root    = ctx.instruction(rootRef);
-        const auto*    rootOps = root ? root->ops(*ctx.operands) : nullptr;
+        const MicroReg dst                  = copy[0].reg;
+        const MicroReg src                  = copy[1].reg;
+        const auto [rootRef, root, rootOps] = ctx.previousView(copyRef);
         if (!rootOps || ctx.isClaimed(rootRef) || root->op != MicroInstrOpcode::OpBinaryRegReg ||
             rootOps[0].reg != src || rootOps[3].microOp != MicroOp::FloatSqrt ||
             (rootOps[2].opBits != MicroOpBits::B32 && rootOps[2].opBits != MicroOpBits::B64))
@@ -2967,9 +2766,7 @@ namespace PostRaPeephole
             const auto  ref  = walker.current;
             const auto& inst = *walker;
             const auto& info = MicroInstr::info(inst.op);
-            if (ctx.isClaimed(ref) || inst.op == MicroInstrOpcode::Label ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction) || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || inst.numOperands > Action::K_MAX_OPS)
+            if (ctx.isClaimed(ref) || MicroPassHelpers::endsStraightLine(inst) || inst.numOperands > Action::K_MAX_OPS)
                 return false;
             observed.push_back(ref);
             if (regTouch(ctx, inst, dst).def)
@@ -2997,8 +2794,7 @@ namespace PostRaPeephole
             }
             if (touch.use && !changed)
                 return false;
-            MicroConformanceIssue issue;
-            if (changed && ctx.encoder->queryConformanceIssue(issue, inst, rewritten.ops))
+            if (changed && hasConformanceIssue(ctx, inst, rewritten.ops))
                 return false;
             if (changed)
                 rewrites.push_back(rewritten);
@@ -3014,7 +2810,7 @@ namespace PostRaPeephole
                 return false;
             MicroInstrOperand result[4] = {rootOps[0], rootOps[1], rootOps[2], rootOps[3]};
             result[0].reg               = dst;
-            if (ctx.encoder->queryConformanceIssue(issue, *root, result) || !ctx.claimAll(observed.span()))
+            if (hasConformanceIssue(ctx, *root, result) || !ctx.claimAll(observed.span()))
                 return false;
             ctx.emitRewrite(rootRef, root->op, result);
             ctx.emitErase(copyRef);
@@ -3048,9 +2844,7 @@ namespace PostRaPeephole
         const MicroReg dst = copy[0].reg;
         const MicroReg src = copy[1].reg;
 
-        const MicroInstrRef shiftRef = ctx.previousRef(copyRef);
-        const MicroInstr*   shift    = ctx.instruction(shiftRef);
-        const auto*         shiftOps = shift ? shift->ops(*ctx.operands) : nullptr;
+        const auto [shiftRef, shift, shiftOps] = ctx.previousView(copyRef);
         if (!shift || shift->op != MicroInstrOpcode::OpBinaryRegImm || !shiftOps ||
             shiftOps[0].reg != src || shiftOps[2].microOp != MicroOp::ShiftRight || shiftOps[3].hasWideImmediateValue() ||
             (shiftOps[1].opBits != MicroOpBits::B32 && shiftOps[1].opBits != MicroOpBits::B64))
@@ -3059,9 +2853,7 @@ namespace PostRaPeephole
             !(copy[2].opBits == MicroOpBits::B32 && shiftOps[1].opBits == MicroOpBits::B64 && shiftOps[3].valueU64 >= 32))
             return false;
 
-        const MicroInstrRef multiplyRef = ctx.previousRef(shiftRef);
-        const MicroInstr*   multiply    = ctx.instruction(multiplyRef);
-        const auto*         multiplyOps = multiply ? multiply->ops(*ctx.operands) : nullptr;
+        const auto [multiplyRef, multiply, multiplyOps] = ctx.previousView(shiftRef);
         if (!multiply || multiply->op != MicroInstrOpcode::OpBinaryRegReg || !multiplyOps ||
             multiplyOps[0].reg != src || multiplyOps[1].reg != dst ||
             multiplyOps[2].opBits != shiftOps[1].opBits || multiplyOps[3].microOp != MicroOp::MultiplySigned)
@@ -3072,9 +2864,8 @@ namespace PostRaPeephole
         rewrittenMultiply[1].reg               = src;
         MicroInstrOperand rewrittenShift[4]    = {shiftOps[0], shiftOps[1], shiftOps[2], shiftOps[3]};
         rewrittenShift[0].reg                  = dst;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, *multiply, rewrittenMultiply) ||
-            ctx.encoder->queryConformanceIssue(issue, *shift, rewrittenShift) ||
+        if (hasConformanceIssue(ctx, *multiply, rewrittenMultiply) ||
+            hasConformanceIssue(ctx, *shift, rewrittenShift) ||
             !ctx.claimAll({multiplyRef, shiftRef, copyRef}))
             return false;
 
@@ -3107,54 +2898,8 @@ namespace PostRaPeephole
         if (!dst.isFloat() || !src.isFloat() || dst == src)
             return false;
 
-        auto scanIt = MicroStorage::Iterator{ctx.storage, copyRef};
-        ++scanIt;
-        MicroInstrRef     opRef  = scanIt.current;
-        const MicroInstr* opInst = nullptr;
-        for (uint32_t step = 0; step < K_MAX_COPY_FOLD_LOOKAHEAD && scanIt.current.isValid(); ++step, ++scanIt)
-        {
-            opRef                       = scanIt.current;
-            const MicroInstr* candidate = &*scanIt;
-            if (!candidate)
-                return false;
-
-            if (candidate->op == MicroInstrOpcode::OpBinaryRegImm && candidate->numOperands >= 4)
-            {
-                const MicroInstrOperand* candidateOps = ctx.operandsFor(opRef);
-                if (candidateOps && candidateOps[0].reg == dst)
-                {
-                    opInst = candidate;
-                    break;
-                }
-            }
-
-            if (candidate->op == MicroInstrOpcode::Label)
-                return false;
-
-            const MicroInstrFlags flags = MicroInstr::info(candidate->op).flags;
-            if (flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                flags.has(MicroInstrFlagsE::IsCallInstruction))
-                return false;
-
-            const MicroInstrUseDef useDef = candidate->collectUseDef(*ctx.operands, ctx.encoder);
-            for (const MicroReg reg : useDef.defs)
-            {
-                if (reg == dst || reg == src)
-                    return false;
-            }
-            for (const MicroReg reg : useDef.uses)
-            {
-                if (reg == dst)
-                    return false;
-            }
-        }
-
-        if (!opInst)
-            return false;
-
-        const MicroInstrOperand* shiftOps = ctx.operandsFor(opRef);
-        if (!shiftOps || shiftOps[1].opBits != MicroOpBits::B128)
+        const auto [opRef, opInst, shiftOps] = findCopyConsumer(ctx, copyRef, dst, src, K_MAX_COPY_FOLD_LOOKAHEAD, isBinaryRegImm);
+        if (!opInst || shiftOps[1].opBits != MicroOpBits::B128)
             return false;
 
         const MicroOp shiftOp = shiftOps[2].microOp;
@@ -3223,9 +2968,7 @@ namespace PostRaPeephole
                         break;
                     }
 
-                    const MicroInstrFlags flags = MicroInstr::info(candidate.op).flags;
-                    if (candidate.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                        flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+                    if (MicroPassHelpers::endsStraightLine(candidate))
                         break;
 
                     const MicroInstrUseDef useDef = candidate.collectUseDef(*ctx.operands, ctx.encoder);
@@ -3258,59 +3001,8 @@ namespace PostRaPeephole
         // control flow can enter from elsewhere - reaching the operation
         // without having run the copy would find a destination that never
         // received src1.
-        auto scanIt = MicroStorage::Iterator{ctx.storage, copyRef};
-        ++scanIt;
-        MicroInstrRef     opRef  = scanIt.current;
-        const MicroInstr* opInst = nullptr;
-        for (uint32_t step = 0; step < K_MAX_COPY_FOLD_LOOKAHEAD && scanIt.current.isValid(); ++step, ++scanIt)
-        {
-            opRef                       = scanIt.current;
-            const MicroInstr* candidate = &*scanIt;
-            if (!candidate)
-                return false;
-
-            if (candidate->op == MicroInstrOpcode::OpBinaryRegReg || candidate->op == MicroInstrOpcode::OpBinaryRegMem || candidate->op == MicroInstrOpcode::OpBinaryRegAmcMem)
-            {
-                const MicroInstrOperand* candidateOps = ctx.operandsFor(opRef);
-                if (candidateOps && candidateOps[0].reg == dst)
-                {
-                    opInst = candidate;
-                    break;
-                }
-            }
-
-            if (candidate->op == MicroInstrOpcode::Label)
-                return false;
-
-            const MicroInstrFlags flags = MicroInstr::info(candidate->op).flags;
-            if (flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                flags.has(MicroInstrFlagsE::IsCallInstruction))
-                return false;
-
-            // A write to either register breaks the chain, and so does a read of
-            // the destination: after the fold it no longer holds src1 there.
-            const MicroInstrUseDef useDef = candidate->collectUseDef(*ctx.operands, ctx.encoder);
-            for (const MicroReg reg : useDef.defs)
-            {
-                if (reg == dst || reg == src1)
-                    return false;
-            }
-            for (const MicroReg reg : useDef.uses)
-            {
-                if (reg == dst)
-                    return false;
-            }
-        }
-
+        const auto [opRef, opInst, binOps] = findCopyConsumer(ctx, copyRef, dst, src1, K_MAX_COPY_FOLD_LOOKAHEAD, isTwoOperandBinary);
         if (!opInst || opInst->numOperands < 4)
-            return false;
-
-        const MicroInstrOperand* binOps = ctx.operandsFor(opRef);
-        if (!binOps)
-            return false;
-
-        if (binOps[0].reg != dst)
             return false;
 
         const bool     indexed = opInst->op == MicroInstrOpcode::OpBinaryRegAmcMem;

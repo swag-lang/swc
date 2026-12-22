@@ -14,7 +14,6 @@
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
-#include "Support/Report/Assert.h"
 #include "Support/Report/Diagnostic.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -22,18 +21,8 @@ SWC_BEGIN_NAMESPACE();
 namespace
 {
     using SemaGeneric::Internal::genericStructDeclNode;
+    using SemaGeneric::Internal::genericStructParamSpan;
     using DeductionMode = SemaGeneric::Internal::GenericDeductionMode;
-
-    SpanRef genericStructParamSpan(const AstNode& declNode)
-    {
-        if (const auto* structDecl = declNode.safeCast<AstStructDecl>())
-            return structDecl->spanGenericParamsRef;
-
-        if (const auto* unionDecl = declNode.safeCast<AstUnionDecl>())
-            return unionDecl->spanGenericParamsRef;
-
-        return SpanRef::invalid();
-    }
 
     AstNodeRef genericStructBodyRef(const AstNode& declNode)
     {
@@ -1458,6 +1447,27 @@ namespace
 
         return Result::Continue;
     }
+
+    // The declared parameters of a generic root, and the call arguments each of them receives.
+    struct GenericCallShape
+    {
+        std::unique_ptr<Sema>                              declSemaHolder;
+        Sema*                                              declSema = nullptr; // The declaring context, or the caller's when it is the same.
+        SmallVector<SemaGeneric::GenericFunctionParamDesc> params;
+        GenericCallArgMapping                              mapping;
+    };
+
+    bool buildGenericCallShape(Sema& sema, GenericCallShape& outShape, const SymbolFunction& root, const AstFunctionDecl& decl, std::span<AstNodeRef> args, AstNodeRef ufcsArg)
+    {
+        outShape.declSema = SemaDeclHelpers::tryCreateForSymbol(sema, root, outShape.declSemaHolder);
+        if (!outShape.declSema)
+            outShape.declSema = &sema;
+
+        collectFunctionParamDescsImpl(*outShape.declSema, root, decl, outShape.params);
+
+        const bool prependUfcsArg = ufcsArg.isValid() && (!root.isMethod() || genericFunctionParamsExposeReceiver(sema, outShape.params.span()));
+        return buildGenericCallArgMapping(sema, outShape.params.span(), args, ufcsArg, prependUfcsArg, outShape.mapping);
+    }
 }
 
 namespace SemaGeneric::Internal
@@ -1500,18 +1510,13 @@ namespace SemaGeneric
         if (!decl)
             return Result::Continue;
 
-        std::unique_ptr<Sema> declSemaHolder;
-        Sema*                 declSema = SemaDeclHelpers::tryCreateForSymbol(sema, root, declSemaHolder);
-        if (!declSema)
-            declSema = &sema;
-
-        SmallVector<GenericFunctionParamDesc> params;
-        collectFunctionParamDescsImpl(*declSema, root, *decl, params);
-
-        GenericCallArgMapping mapping;
-        const bool            prependUfcsArg = ufcsArg.isValid() && (!root.isMethod() || genericFunctionParamsExposeReceiver(sema, params.span()));
-        if (!buildGenericCallArgMapping(sema, params.span(), args, ufcsArg, prependUfcsArg, mapping))
+        GenericCallShape shape;
+        if (!buildGenericCallShape(sema, shape, root, *decl, args, ufcsArg))
             return Result::Continue;
+
+        Sema*       declSema = shape.declSema;
+        const auto& params   = shape.params;
+        const auto& mapping  = shape.mapping;
 
         // Deduce from explicit arguments first. Defer any failure diagnostic until
         // overload resolution decides which candidate failure to report.
@@ -1652,18 +1657,13 @@ namespace SemaGeneric
         if (!decl)
             return Result::Continue;
 
-        std::unique_ptr<Sema> declSemaHolder;
-        Sema*                 declSema = SemaDeclHelpers::tryCreateForSymbol(sema, root, declSemaHolder);
-        if (!declSema)
-            declSema = &sema;
-
-        SmallVector<GenericFunctionParamDesc> params;
-        collectFunctionParamDescsImpl(*declSema, root, *decl, params);
-
-        GenericCallArgMapping mapping;
-        const bool            prependUfcsArg = ufcsArg.isValid() && (!root.isMethod() || genericFunctionParamsExposeReceiver(sema, params.span()));
-        if (!buildGenericCallArgMapping(sema, params.span(), args, ufcsArg, prependUfcsArg, mapping))
+        GenericCallShape shape;
+        if (!buildGenericCallShape(sema, shape, root, *decl, args, ufcsArg))
             return Result::Continue;
+
+        Sema*       declSema = shape.declSema;
+        const auto& params   = shape.params;
+        const auto& mapping  = shape.mapping;
 
         const Internal::ResolvedGenericBindingSource source{genericParams, resolvedArgs};
         SmallVector<SemaClone::ParamBinding>         bindings;
@@ -1717,20 +1717,13 @@ namespace SemaGeneric
         if (!decl)
             return Result::Continue;
 
-        std::unique_ptr<Sema> declSemaHolder;
-        Sema*                 declSema = SemaDeclHelpers::tryCreateForSymbol(sema, function, declSemaHolder);
-        if (!declSema)
-            declSema = &sema;
-
-        SmallVector<GenericFunctionParamDesc> params;
-        collectFunctionParamDescsImpl(*declSema, function, *decl, params);
-        if (params.empty())
+        GenericCallShape shape;
+        if (!buildGenericCallShape(sema, shape, function, *decl, args, ufcsArg))
             return Result::Continue;
 
-        GenericCallArgMapping mapping;
-        const bool            prependUfcsArg = ufcsArg.isValid() && (!function.isMethod() || genericFunctionParamsExposeReceiver(sema, params.span()));
-        if (!buildGenericCallArgMapping(sema, params.span(), args, ufcsArg, prependUfcsArg, mapping))
-            return Result::Continue;
+        Sema*       declSema = shape.declSema;
+        const auto& params   = shape.params;
+        const auto& mapping  = shape.mapping;
 
         int32_t paramIndex = -1;
         for (uint32_t i = 0; i < mapping.paramArgs.size(); ++i)

@@ -51,6 +51,22 @@ namespace InstructionCombine
         constexpr uint8_t K_UNORDERED = 8;
         constexpr uint8_t K_ALL       = K_GREATER | K_LESS | K_EQUAL | K_UNORDERED;
 
+        // `cmp reg, 0` or `test reg, reg`.
+        bool matchZeroTest(MicroReg& outReg, MicroOpBits& outBits, const Context& ctx, const MicroInstr& test)
+        {
+            const MicroInstrOperand* ops = test.ops(*ctx.operands);
+            if (!ops)
+                return false;
+            if (test.op == MicroInstrOpcode::CmpRegImm && !ops[2].hasWideImmediateValue() && ops[2].valueU64 == 0)
+                outBits = ops[1].opBits;
+            else if (test.op == MicroInstrOpcode::TestRegReg && ops[0].reg == ops[1].reg)
+                outBits = ops[2].opBits;
+            else
+                return false;
+            outReg = ops[0].reg;
+            return true;
+        }
+
         // The instruction whose flags `ref` reads: the nearest flag definition
         // before it in the same straight-line run.
         MicroInstrRef flagsProducer(const Context& ctx, MicroInstrRef ref)
@@ -61,8 +77,7 @@ namespace InstructionCombine
                 const MicroInstr* scan = ctx.instruction(scanRef);
                 if (!scan || scan->op == MicroInstrOpcode::Label)
                     return MicroInstrRef::invalid();
-                const MicroInstrFlags flags = MicroInstr::info(scan->op).flags;
-                if (flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+                if (MicroPassHelpers::transfersControl(*scan))
                     return MicroInstrRef::invalid();
                 if (MicroPassHelpers::instructionMayDefineCpuFlags(*scan, *ctx.operands))
                     return scanRef;
@@ -321,7 +336,7 @@ namespace InstructionCombine
         // T = lea [count +- 1], read by the select alone. A 32-bit step moved
         // whole is the 32-bit addition when the count's upper half is zero.
         const MicroSsaState::ReachingDef stepDef = ctx.ssa->reachingDef(step, selectRef);
-        if (!stepDef.valid() || stepDef.isPhi || !stepDef.inst || stepDef.inst->op != MicroInstrOpcode::LoadAddrRegMem ||
+        if (!stepDef.isInstruction(MicroInstrOpcode::LoadAddrRegMem) ||
             ctx.isClaimed(stepDef.instRef) || ctx.isRelocated(stepDef.instRef))
             return false;
         const MicroInstrOperand* lea = stepDef.inst->ops(*ctx.operands);
@@ -341,21 +356,10 @@ namespace InstructionCombine
         const MicroInstr*   test    = testRef.isValid() ? ctx.instruction(testRef) : nullptr;
         if (!test)
             return false;
-        const MicroInstrOperand* testOps = test->ops(*ctx.operands);
-        if (!testOps)
-            return false;
-        MicroReg    boolean  = MicroReg::invalid();
+        MicroReg    boolean;
         MicroOpBits testBits = MicroOpBits::Zero;
-        if (test->op == MicroInstrOpcode::CmpRegImm && !testOps[2].hasWideImmediateValue() && testOps[2].valueU64 == 0)
-        {
-            boolean  = testOps[0].reg;
-            testBits = testOps[1].opBits;
-        }
-        else if (test->op == MicroInstrOpcode::TestRegReg && testOps[0].reg == testOps[1].reg)
-        {
-            boolean  = testOps[0].reg;
-            testBits = testOps[2].opBits;
-        }
+        if (!matchZeroTest(boolean, testBits, ctx, *test))
+            return false;
         if (!boolean.isVirtualInt() || boolean == count || boolean == step || !ctx.ssa->sameValueAt(boolean, testRef, selectRef))
             return false;
         BooleanValue value;
@@ -418,7 +422,7 @@ namespace InstructionCombine
             return false;
 
         const MicroSsaState::ReachingDef tested = ctx.ssa->reachingDef(cmp[0].reg, cmpRef);
-        if (!tested.valid() || tested.isPhi || !tested.inst || tested.inst->op != MicroInstrOpcode::OpBinaryRegReg)
+        if (!tested.isInstruction(MicroInstrOpcode::OpBinaryRegReg))
             return false;
         BooleanValue value;
         if (!resolveBooleanValue(ctx, value, tested, false, 0) || value.cleanBits < 32 || !ctx.claimAll({cmpRef, setRef}))
@@ -449,7 +453,7 @@ namespace InstructionCombine
             (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64))
             return false;
         const MicroSsaState::ReachingDef source = ctx.ssa->reachingDef(ops[1].reg, ref);
-        if (!source.valid() || source.isPhi || !source.inst || source.inst->op != MicroInstrOpcode::OpBinaryRegReg)
+        if (!source.isInstruction(MicroInstrOpcode::OpBinaryRegReg))
             return false;
         BooleanValue value;
         if (!resolveBooleanValue(ctx, value, source, false, 0) || value.cleanBits < 64 || !ctx.claimAll({ref}))
@@ -500,7 +504,7 @@ namespace InstructionCombine
 
         // A count of the outcomes is the compare mask's to add, in fewer steps.
         const MicroSsaState::ReachingDef chosenDef = ctx.ssa->reachingDef(chosen, selectRef);
-        if (chosenDef.valid() && !chosenDef.isPhi && chosenDef.inst && chosenDef.inst->op == MicroInstrOpcode::LoadAddrRegMem)
+        if (chosenDef.isInstruction(MicroInstrOpcode::LoadAddrRegMem))
         {
             const MicroInstrOperand* lea = chosenDef.inst->ops(*ctx.operands);
             if (lea && lea[1].reg == kept)
@@ -511,21 +515,10 @@ namespace InstructionCombine
         const MicroInstr*   test    = testRef.isValid() ? ctx.instruction(testRef) : nullptr;
         if (!test || ctx.isClaimed(testRef))
             return false;
-        const MicroInstrOperand* testOps = test->ops(*ctx.operands);
-        if (!testOps)
-            return false;
-        MicroReg    boolean  = MicroReg::invalid();
+        MicroReg    boolean;
         MicroOpBits testBits = MicroOpBits::Zero;
-        if (test->op == MicroInstrOpcode::CmpRegImm && !testOps[2].hasWideImmediateValue() && testOps[2].valueU64 == 0)
-        {
-            boolean  = testOps[0].reg;
-            testBits = testOps[1].opBits;
-        }
-        else if (test->op == MicroInstrOpcode::TestRegReg && testOps[0].reg == testOps[1].reg)
-        {
-            boolean  = testOps[0].reg;
-            testBits = testOps[2].opBits;
-        }
+        if (!matchZeroTest(boolean, testBits, ctx, *test))
+            return false;
         if (!boolean.isVirtualInt())
             return false;
 
@@ -628,7 +621,7 @@ namespace InstructionCombine
 
         // Only a register a boolean step wrote can qualify; look no further otherwise.
         const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(added, ref);
-        if (!def.valid() || def.isPhi || !def.inst ||
+        if (!def.isInstruction() ||
             (def.inst->op != MicroInstrOpcode::LoadZeroExtRegReg && def.inst->op != MicroInstrOpcode::OpBinaryRegReg))
             return false;
 

@@ -108,10 +108,7 @@ namespace
             return false;
 
         const MicroInstrDef& info = MicroInstr::info(inst.op);
-        if (inst.op == MicroInstrOpcode::Label ||
-            info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-            info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-            info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+        if (MicroPassHelpers::endsStraightLine(inst) ||
             info.flags.has(MicroInstrFlagsE::WritesMemory))
             return true;
 
@@ -120,9 +117,7 @@ namespace
         // Keep a float clear conservative unless the guard above proved it
         // independent: later scalar inserts can still depend on its upper
         // lanes.
-        if (!info.flags.has(MicroInstrFlagsE::DefinesCpuFlags) ||
-            !MicroPassHelpers::instructionActuallyDefinesCpuFlags(
-                inst, MicroPassHelpers::instructionCpuFlagsDependOnOperands(inst) ? inst.ops(operands) : nullptr))
+        if (!MicroPassHelpers::instructionActuallyDefinesCpuFlags(inst, operands))
         {
             if (inst.op == MicroInstrOpcode::ClearReg)
             {

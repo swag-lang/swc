@@ -977,6 +977,35 @@ bool MicroPassHelpers::areCpuFlagsDeadAfterInCfg(MicroBuilder& builder, MicroIns
     return areCpuFlagsDeadAfterInCfg(cfg, builder.instructions(), builder.operands(), index);
 }
 
+bool MicroPassHelpers::areCpuFlagsReadOnlyUnsigned(MicroStorage& storage, const MicroOperandStorage& operands, const MicroInstrRef ref, MicroBuilder* builder)
+{
+    auto scanIt = MicroStorage::Iterator{&storage, ref};
+    ++scanIt;
+    for (; scanIt.current.isValid(); ++scanIt)
+    {
+        const MicroInstrRef scanRef = scanIt.current;
+        const MicroInstr&   scan    = *scanIt;
+        if (scan.op == MicroInstrOpcode::Label)
+            return builder && areCpuFlagsDeadAfterInCfg(*builder, scanRef);
+        const MicroInstrOperand* scanOps = scan.ops(operands);
+        if (instructionActuallyUsesCpuFlags(scan, scanOps))
+        {
+            uint8_t condIndex = 0;
+            if (!conditionOperandIndex(scan.op, condIndex) || !isUnsignedOrEqualityCondition(scanOps[condIndex].cpuCond))
+                return false;
+        }
+
+        const MicroInstrFlags flags = MicroInstr::info(scan.op).flags;
+        if (flags.has(MicroInstrFlagsE::JumpInstruction))
+            return builder && areCpuFlagsDeadAfterInCfg(*builder, scanRef);
+        if (instructionOverwritesCpuFlags(scan, scanOps) || flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+            flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            return true;
+    }
+
+    return true;
+}
+
 bool MicroPassHelpers::areCpuFlagsDeadAfterInCfg(const MicroControlFlowGraph& cfg, const MicroStorage& storage, const MicroOperandStorage& operands, const uint32_t index)
 {
     const uint32_t count = cfg.instructionCount();

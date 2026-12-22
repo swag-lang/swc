@@ -215,7 +215,7 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     Swag.require(not explorer.details.started)
     for ref entry in explorer.entries
     {
-        Swag.require(not entry.albumTrack.isEmpty() and entry.music.title == entry.name)
+        Swag.require(not entry.albumTrack.isEmpty() and entry.music().title == entry.name)
     }
 
     showBoard(ref host, window, "Music", "Albums")

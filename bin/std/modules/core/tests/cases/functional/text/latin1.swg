@@ -278,6 +278,72 @@ using Swag
     Swag.require(Latin1.compareNatural("a\u0000", "a") == 1)
 }
 
+// The keys of two texts compare as the texts do, over every short text made of the characters the
+// natural order treats apart, and over runs of digits longer than one byte can count.
+#test
+{
+    let units: [..] const string = ["a", "A", "0", "1", "9", " ", "-", ":", "\u00E9", "\u00C9", "\u00A0", "\u0085", "\u0101"]
+    var texts: Array!{String}
+    texts.add("")
+    var first = 0_u64
+    for 3
+    {
+        let last = texts.count
+        for index in first until last
+        {
+            for unit in units
+            {
+                texts.add(Format.toString("%%", texts[index].toString(), unit))
+            }
+        }
+
+        first = last
+    }
+
+    for digits in [254, 255, 256, 510, 511]
+    {
+        for lead in ["1", "2", "0"]
+        {
+            var run = String.from(lead)
+            for digits - 1
+            {
+                run += "7"
+            }
+
+            texts.add(run)
+            texts.add(Format.toString("%b", run.toString()))
+            run[run.count - 1] = '8'_u8
+            texts.add(run)
+        }
+    }
+
+    texts.add("a\u0000b")
+    texts.add("a\u0000")
+    texts.add("0\u0000")
+    texts.add("1 23 x")
+    texts.add("12 3 x")
+    texts.add("Caf\u00E9 2.txt")
+    texts.add("CAF\u00C9 10.TXT")
+
+    for ignoreCase in [false, true]
+    {
+        var keys: Array!{Array!{u8}}
+        for ref text in texts
+        {
+            keys.add(Latin1.naturalSortKey(text.toSlice(), ignoreCase))
+        }
+
+        for left in texts.count
+        {
+            for right in texts.count
+            {
+                let expected = Latin1.compareNatural(texts[left], texts[right], ignoreCase)
+                Swag.require(Latin1.compare(keys[left].toSlice(), keys[right].toSlice()) == expected)
+            }
+        }
+    }
+}
+
 #test
 {
     for value in 256

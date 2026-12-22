@@ -83,9 +83,10 @@ public func encodeUncompressedYuv(planes: *const YuvPlanarView, options: Uncompr
     var matrix: u16
     switch #complete planes.matrix
     {
-    case .Bt601:  matrix = 6
-    case .Bt709:  matrix = 1
-    case .Bt2020: matrix = 9
+    case .Bt601:    matrix = 6
+    case .Bt709:    matrix = 1
+    case .Bt2020:   matrix = 9
+    case .Identity: fail UnsupportedFormatError{"HEIF planar items need luma and chroma planes"}
     }
 
     let color = EncodedYuvProperties{planes.chromaShift == 0 ? 0_u8 : subsampledHeight ? 2_u8 : 1_u8,

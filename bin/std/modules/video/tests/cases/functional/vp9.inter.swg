@@ -81,7 +81,7 @@ func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64)
 
     // Each case replaces one byte of the first fragment.
     let cases = [
-        {at: header + 1, value: 1_u8,    message: "MP4 fragment track header is unsupported"},
+        {at: header + 1, value: 4_u8,    message: "MP4 fragment track header is unsupported"},
         {at: header + 3, value: 0x32_u8, message: "MP4 fragment uses another sample description than the first one"},
         {at: header + 7, value: 9_u8,    message: "MP4 fragment refers to an unsupported track"},
         {at: time,       value: 2_u8,    message: "MP4 fragment decode-time version is unsupported"},

@@ -161,6 +161,7 @@ func createViewerPluginRegistry()->ViewerPluginRegistry
     expect result.register(Viewers.Epub.viewerPlugin())
     expect result.register(Viewers.Comic.viewerPlugin())
     expect result.register(Viewers.Archive.viewerPlugin())
+    expect result.register(Viewers.Shortcut.viewerPlugin())
     expect result.register(Viewers.PlainText.viewerPlugin())
     expect result.register(Viewers.Binary.viewerPlugin())
     expect result.register(Viewers.Hex.viewerPlugin())
@@ -316,7 +317,7 @@ impl ViewerPluginRegistry
         let size      = traceName ? Viewers.Trace.ProbeLimit : Viewer.ProbeHeadSize
         let fileHead  = readProbeHead(fileName, size)
         let head      = fileHead.toSlice()
-        var content = Viewer.ProbeContent{fileName: fileName, head: head[until Math.min(head.count, Viewer.ProbeHeadSize)], claimedText: true}
+        var content   = Viewer.ProbeContent{fileName: fileName, head: head[until Math.min(head.count, Viewer.ProbeHeadSize)], claimedText: true}
 
         if Viewers.Sound.hasMatroskaSound(fileName, content.head, readLateMatroskaTracks)
         {

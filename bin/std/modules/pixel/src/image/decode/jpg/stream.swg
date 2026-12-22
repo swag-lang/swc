@@ -1,6 +1,6 @@
 //! Format: Joint Photographic Experts Group (JPEG) decoder component.
-//! Supported: Baseline and progressive Huffman-coded grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
-//! Not supported: Arithmetic coding, lossless JPEG, and unsupported chroma sampling layouts.
+//! Supported: Sequential and progressive grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
+//! Not supported: Lossless and hierarchical JPEG, and unsupported chroma sampling layouts.
 //! Role: This file owns buffered bit reads, byte stuffing, marker traversal, and marker payload parsing.
 //
 #global namespace Jpg
@@ -268,7 +268,7 @@ impl Decoder
                 fail InvalidFormatError{"unexpected marker"}
 
             case .M_DAC:
-                fail UnsupportedFormatError{"no arithmetic support"}
+                try .readDacMarker()
 
             case .M_DHT:
                 try .readDhtMarker()
@@ -735,10 +735,12 @@ impl Decoder
         .successiveHigh = .getBits1(4)
         .successiveLow  = .getBits1(4)
 
-        if not .progressiveFlag
+        if not .progressiveFlag or .sequentialFlag
         {
-            .spectralStart = 0
-            .spectralEnd   = 63
+            .spectralStart  = 0
+            .spectralEnd    = 63
+            .successiveHigh = 0
+            .successiveLow  = 0
         }
 
         left -= 3
@@ -811,8 +813,12 @@ impl Decoder
         case .M_SOF0, .M_SOF1:
             try .readSofMarker()
 
-        case .M_SOF9:
-            fail UnsupportedFormatError{"no arithmetic support"}
+        // Arithmetic scans always fill the coefficients of the image first.
+        case .M_SOF9, .M_SOF10:
+            .progressiveFlag = true
+            .arithmeticFlag  = true
+            .sequentialFlag  = c == .M_SOF9
+            try .readSofMarker()
 
         default:
             fail UnsupportedFormatError{"unsupported marker"}

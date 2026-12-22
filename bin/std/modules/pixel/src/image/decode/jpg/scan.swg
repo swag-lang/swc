@@ -1,6 +1,6 @@
 //! Format: Joint Photographic Experts Group (JPEG) decoder component.
-//! Supported: Baseline and progressive Huffman-coded grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
-//! Not supported: Arithmetic coding, lossless JPEG, and unsupported chroma sampling layouts.
+//! Supported: Sequential and progressive grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
+//! Not supported: Lossless and hierarchical JPEG, and unsupported chroma sampling layouts.
 //! Role: This file owns scan parsing, entropy decode, sampling, and color conversion.
 //
 #global namespace Jpg
@@ -641,13 +641,17 @@ impl Decoder
             return false
         }
 
-        if .progressiveFlag
+        if .progressiveFlag and not .sequentialFlag
         {
             try .validateProgressiveScan()
         }
 
         .calcMcuBlockOrder()
-        try .checkHuffTables()
+        if not .arithmeticFlag
+        {
+            try .checkHuffTables()
+        }
+
         try .checkQuantTables()
 
         if not .progressiveFlag and .decOptions.decodePixels

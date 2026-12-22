@@ -1,6 +1,6 @@
 //! Format: Joint Photographic Experts Group (JPEG) decoder component.
-//! Supported: Baseline and progressive Huffman-coded grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
-//! Not supported: Arithmetic coding, lossless JPEG, and unsupported chroma sampling layouts.
+//! Supported: Sequential and progressive grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
+//! Not supported: Lossless and hierarchical JPEG, and unsupported chroma sampling layouts.
 //! Role: This file owns marker parsing, component metadata, and top-level decoding.
 //
 #global namespace Jpg
@@ -245,7 +245,9 @@ internal struct Decoder
         destBytesPerScanLine:     s32
 
         acceptMetadata:       bool
-        progressiveFlag:      bool
+        progressiveFlag:      bool     // Whether every scan fills coefficients before the first row renders.
+        arithmeticFlag:       bool
+        sequentialFlag:       bool     // Whether each of these scans holds complete blocks.
         hasAdobeMarker:       bool
         scanHeaderReady:      bool
         mapCmyk:              bool
@@ -274,6 +276,7 @@ internal struct Decoder
         blockMcuY:   [MaxComponents] s32
         lastDcVal:   [MaxComponents] s32
 
+        conditioning:     ArithmeticConditioning
         baselineBlocks:   [MaxBlocksPerMcu] BaselineBlock
         rowSource:        maybe *const Decoder         // Owns the tables and coefficients of a row worker.
         rowLanes:         maybe *const JoinedLanes     // Sequential coefficients of a row worker.
@@ -321,6 +324,20 @@ impl Decoder
             }
 
             .scanHeaderReady = true
+        }
+
+        // A sequential image can store its components in separate scans, which leaves no complete row
+        // before the last one. Its scans fill the coefficients of the image, like progressive ones.
+        if not .progressiveFlag and .compsInFrame > 1
+        {
+            if not .scanHeaderReady and not try .locateSosMarker()
+            {
+                fail InvalidFormatError{"unexpected marker"}
+            }
+
+            .scanHeaderReady = true
+            .sequentialFlag  = .compsInScan != .compsInFrame
+            .progressiveFlag = .sequentialFlag
         }
 
         try .initFrame()

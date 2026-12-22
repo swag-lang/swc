@@ -300,6 +300,60 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(doc.report.rows[doc.report.rowAt(chunk.offset)].label == id.toString())
 }
 
+// Both typed Capture payloads and unknown SCC chunks open from Explorer without a temporary file.
+#test
+{
+    let path = Testing.tempFilePath("scope-scc-contents-", ".scc")
+    defer discard catch File.delete(path)
+    let png = expect File.readAllBytes(binaryFixturePath("png/appicon.png"))
+    let raw = [7_u8, 3, 0, 5]
+    var writer: Scc.Writer
+    writer.initialize(fixtureGuid("4a67acc2-5930-4e81-81dc-d12675bc6deb"))
+    let id = expect writer.addChunk(png.toSlice(), {roleId: fixtureGuid("9b5e375d-e615-4a80-8680-6c7c37f94ceb"), codecId: Scc.deflateCodecId()})
+    let rawId = expect writer.addChunk(raw, {})
+    expect writer.saveAtomic(path)
+
+    var host: Testing.HeadlessHost
+    host.setup(920, 680)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.queueFile(path)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.currentView is Binary.Panel)
+    window.currentView!.sendCommandEvent("scope.binary.exploreContents")
+    host.pump()
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    Swag.require(window.isExploring() and explorer.listing.chunkContainer and explorer.entries.count == 2)
+
+    for wanted in [id, rawId]
+    {
+        var index = Swag.U64.Max
+        for ref entry, position in explorer.entries where entry.chunkId == wanted
+        {
+            index = position
+            break
+        }
+        Swag.require(index != Swag.U64.Max)
+        openArchiveMember(ref host, explorer, index)
+        completeQueuedViewerFile(ref host, window)
+        Swag.require(window.hasCurrentContent and explorer.temporaryFiles.isEmpty())
+        if wanted == id
+        {
+            Swag.require(window.currentView is Picture.Panel)
+            Swag.require(Slice.equals(window.currentContent.toSlice(), png.toSlice()))
+        }
+        else
+        {
+            Swag.require(window.currentView is Hex.Panel)
+            let view = assume cast(*Hex.Panel, window.currentView)
+            Swag.require(view.grid.doc.fileSize == 4 and view.grid.doc.byteAt(3) == 5)
+        }
+        window.openExplorer(path)
+        completeExplorer(ref host, explorer)
+    }
+}
+
 // A byte anywhere in the file maps back onto the innermost structure that covers it.
 #test
 {

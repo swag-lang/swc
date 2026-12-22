@@ -20,9 +20,9 @@ impl Explorer
     mtd createArchiveEntryMenu(index: u64)->*MenuCtrl
     {
         let entry = ref .entries[index]
-        let extract = not entry.archiveLink and not .listing.archive.isDebian()
+        let extract = .listing.isArchive and not entry.archiveLink and not .listing.archive.isDebian()
         let canOpen = not entry.archiveLink and not .listing.archive.isDebian()
-        let menu = .window.createArchiveEntryActionsMenu(.archiveEntryCanOpenExternally(index), extract, canOpen, .openActionName())
+        let menu = .window.createArchiveEntryActionsMenu(.archiveEntryCanOpenExternally(index), extract, canOpen, .openActionName(), archive: .listing.isArchive)
         setPathMenuArguments(menu, "", archive: .nativeArchivePath())
 
         let member  = Format.toString("--member=%", entry.path)
@@ -37,7 +37,7 @@ impl Explorer
 
     mtd const hasArchiveEntry(index: u64)->bool
     {
-        return .listing.isArchive and .listingMatchesRequest and not .load.started and index < .entries.count
+        return .listing.isContainer() and .listingMatchesRequest and not .load.started and index < .entries.count
     }
 
     mtd const archiveEntryCanOpenExternally(index: u64)->bool

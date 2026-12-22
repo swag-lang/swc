@@ -941,7 +941,7 @@ impl ViewerWorkspace
         {
             for ref view in scene.views where view.document and
                                              (not view.document.committedMember.isEmpty() or
-                                              (view.sessionExplorer()?.listing.isArchive orelse false))
+                                              (view.sessionExplorer()?.listing.isContainer() orelse false))
             {
                 keepViews = true
                 break

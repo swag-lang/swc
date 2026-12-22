@@ -883,6 +883,13 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
         Swag.require(child.path == Format.toString("%/inside.zip", parentPath) and child.member.path == "inside.zip")
         Swag.require(child.packedRange.known and child.packedRange.length == child.member.compressedSize)
         Swag.require(explorer.archiveBudgetFor(explorer.listing.path).members == level)
+        let crumbs = ref explorer.address.breadcrumb.items
+        let shown = crumbs.count - level
+        Swag.require(crumbs[shown - 1].name == Path.fileName(root))
+        for ancestor in shown until crumbs.count
+        {
+            Swag.require(crumbs[ancestor].name == "inside.zip")
+        }
     }
 
     Swag.require(explorer.entries.count == 1 and explorer.entries[0].name == "report.txt")

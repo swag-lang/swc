@@ -429,7 +429,10 @@ impl ViewerWindow
             let requested          = String.from(.pendingFile)
             var classified         = .choiceLoad.finish()
             .pendingFile.clear()
-            .privacy.track(classified.absoluteFileName, classified.privacy)
+            if not classified.embedded
+            {
+                .privacy.track(classified.absoluteFileName, classified.privacy)
+            }
             if not classified.exists or .pendingFileStep and classified.isDirectory
             {
                 if .pendingFileStep or not .explorerFiles.isEmpty()

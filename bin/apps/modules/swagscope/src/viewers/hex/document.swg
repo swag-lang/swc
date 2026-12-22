@@ -22,6 +22,7 @@ struct Document
     fileSize:      u64
     windowStart:   u64
     window:        Array!{u8}
+    memory:        bool
     readFailed:    bool
     failureReason: String
     reportFailure: maybe func||(string)
@@ -77,8 +78,17 @@ impl Document
         .stream.close()
         .window.clear()
         .windowStart = 0
+        .memory      = false
         .readFailed  = false
         .failureReason.clear()
+    }
+
+    mtd openContent(bytes: #move Array!{u8})
+    {
+        .close()
+        .fileSize = bytes.count
+        .window   = #move bytes
+        .memory   = true
     }
 
     // Returns whether `offset` currently sits inside the resident window.
@@ -90,6 +100,11 @@ impl Document
     // for more than one screen of bytes, which is what keeps that bound invisible.
     mtd ensure(offset, length: u64)->bool
     {
+        if .memory
+        {
+            return offset < .fileSize or length == 0
+        }
+
         if .readFailed or not .stream.isOpen()
         {
             return false
@@ -169,6 +184,15 @@ impl Document
     mtd read(offset, count: u64)->Array!{u8}
     {
         var result: #returntype
+        if .memory
+        {
+            if offset < .fileSize
+            {
+                result.add(.window.toSlice()[offset until offset + Math.min(count, .fileSize - offset)])
+            }
+            return result
+        }
+
         if .readFailed or not .stream.isOpen() or not count or offset >= .fileSize
         {
             return result

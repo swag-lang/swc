@@ -371,6 +371,7 @@ struct ExplorerPreview
     archiveBudget:   Viewers.Archive.PreviewBudget
     archiveVersion:  File.Version
     archiveRecord:   u64
+    chunkId:         Guid128
     archivePool:     maybe *Viewers.Archive.PreviewPool
     archiveRange:    Viewers.Archive.MemberRange
     linkTarget:      String
@@ -500,6 +501,13 @@ impl ExplorerPreview
 
     private mtd produce() fail
     {
+        if not .chunkId.isNull()
+        {
+            .content = try readSccEntry(.archivePath, .chunkId, .archiveVersion)
+            .openedContent = true
+            return
+        }
+
         if Swag.isCancelled()
         {
             return

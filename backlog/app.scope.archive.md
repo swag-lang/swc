@@ -223,19 +223,18 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 ### app.scope.archive.014 — Explore embedded items through the standard viewers
 
 - Evidence: Explorer already has a listing and on-demand materialization path for archives.
-  The Binary viewer separately enumerates SCC manifest entries and chunks, previews some
-  capture image chunks, and reports PE resources. These contents have no shared navigation
-  or viewer handoff. An archive member opened in Scope also needs a source identity that
-  survives opening it in a separate tab and returning to its parent.
+  Explorer addresses retain a native root, its revision, and the indexed container members.
+  An archive item can open in its own tab and the Explorer breadcrumb follows the parent
+  containers. Image and RTF readers accept verified encoded content directly. Binary's
+  Explore Contents action opens an SCC listing using stable chunk identifiers, with Capture
+  preview PNGs routed to Picture and untyped chunks routed to Hex.
   The [format inventory and navigation contract](../docs/design/scope-containers.md) cover
   the rest of the viewer registry, including package parts, mail, PDF, media and model assets.
-- Next: define a read-only Explorer source with a revisioned source identity, stable child
-  identifiers, display names, content type, and capabilities. Move the archive adapter to
-  that boundary first. Use the same entry actions for listing, opening, copying and exporting
-  where applicable. Give viewers seekable content when the source provides it and keep the
-  archive and member path in navigation history. Materialize a managed copy for an explicit
-  external action that needs a filesystem path. Add SCC entries keyed by manifest references
-  and chunk identifiers.
+- Next: pass a seekable content source to path-only readers and nested archive parsers. They
+  currently use a managed temporary file. Extend the entry action capabilities and use the
+  source address in persistent session history. Materialize a managed copy for explicit
+  external actions that need a filesystem path. Use SCC manifest references and roles to
+  resolve additional typed chunks and their siblings.
   Expose PE icon groups as ICO entries with their image variants using the existing PE
   resource reader. [Microsoft icon resources](https://learn.microsoft.com/en-us/windows/win32/menurc/resource-file-formats#cursor-and-icon-resources)
   Reuse ISO directory browsing and evaluate read-only VHD and NTFS adapters at the same

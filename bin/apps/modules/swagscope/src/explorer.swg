@@ -1990,7 +1990,7 @@ impl Explorer
         if not .showingPlaces() and not .load.started and
            not .details.started and
            .listingMatchesRequest and
-           not .listing.isArchive and
+           not .listing.isContainer() and
            not .listing.isFileStore and
            .entries.count
         {
@@ -2056,7 +2056,7 @@ impl Explorer
         return Format.toString("%/%", path, .folder)
     }
 
-    mtd nativeArchivePath()->string => .listing.isArchive ? .sourceArchivePath(.listing.path) : ""
+    mtd nativeArchivePath()->string => .listing.isContainer() ? .sourceArchivePath(.listing.path) : ""
 
     mtd sourceArchivePath(path: string)->string
     {
@@ -2345,7 +2345,7 @@ impl Explorer
             .requestPreview()
         }
 
-        if .listing.isArchive
+        if .listing.isContainer()
         {
             let menu = .createArchiveEntryMenu(index)
             discard menu.doModal(position, autoDestroy: true)
@@ -3729,7 +3729,7 @@ impl Explorer
     mtd selectionPaths()->Array!{String}
     {
         var result: #returntype
-        if .showingPlaces() or .listing.isArchive or not .window.workspace
+        if .showingPlaces() or .listing.isContainer() or not .window.workspace
         {
             return result
         }
@@ -3758,7 +3758,7 @@ impl Explorer
             return
         }
 
-        if .listing.isArchive
+        if .listing.isContainer()
         {
             .openArchiveEntryTab(index)
             return
@@ -3791,7 +3791,7 @@ impl Explorer
     mtd readerEntryPath(index: u64)->String
     {
         let path = .entries[index].path
-        if .listing.isArchive
+        if .listing.isContainer()
         {
             return Format.toString("%/%", .logicalPath(.listing.path), path)
         }
@@ -3804,7 +3804,7 @@ impl Explorer
         for index, row in .shown where .isReaderEntry(index)
         {
             let entry = .readerEntryPath(index)
-            if .listing.isArchive ? entry == path : Path.equals(entry, path)
+            if .listing.isContainer() ? entry == path : Path.equals(entry, path)
             {
                 .revealRow(row)
                 return
@@ -3814,6 +3814,7 @@ impl Explorer
 
     mtd openArchiveReader(index: u64, fileStep = false)
     {
+        .selected = index
         .window.queueArchiveMember(.readerEntryPath(index), fileStep)
         .pendingOpen       = index
         .pendingOpenAction = null
@@ -3854,7 +3855,7 @@ impl Explorer
                 .navigate(entry.path)
             }
         }
-        else if .listing.isArchive
+        else if .listing.isContainer()
         {
             .window.explorerFiles = .visibleFiles
             .openArchiveReader(index)
@@ -4044,6 +4045,10 @@ impl Explorer
         var wanted  = .pendingOpen
         var online  = false
         let opening = wanted != Swag.U64.Max
+        if .listing.chunkContainer and not opening
+        {
+            return false
+        }
         if not opening
         {
             if .mode == .Names or .mode == .Details
@@ -4169,14 +4174,15 @@ impl Explorer
         preview.generation  = .generation
         preview.opening     = opening
         preview.settings    = ThumbnailSettings.capture(.window, entry, localArtworkOnly: .artworkSource == .Local, previewEpoch: .previewEpoch)
-        preview.archivePath = .listing.isArchive ? .listing.path : {}
-        preview.privacy     = .listing.isArchive ? .window.privacy.policy(.listing.path) : {}
+        preview.archivePath = .listing.isContainer() ? .listing.path : {}
+        preview.privacy     = .listing.isContainer() ? .window.privacy.policy(.listing.path) : {}
+        preview.chunkId     = entry.chunkId
+        preview.archiveVersion = .listing.sourceRevision()
         if .listing.isArchive
         {
             preview.entry          = .listing.archive.entries[entry.archiveIndex]
             preview.archiveRecord  = entry.archiveIndex
             preview.archiveBudget  = .archiveBudgetFor(.listing.path)
-            preview.archiveVersion = .listing.archive.sourceVersion
         }
 
         if not opening and
@@ -4487,6 +4493,7 @@ impl IWnd for Explorer
                         }
                         else if preview.openedContent and preview.error.isEmpty()
                         {
+                            .window.privacy.inherit(.window.pendingMember, preview.archivePath)
                             .window.finishEmbeddedContent(#move preview.content)
                         }
                         else

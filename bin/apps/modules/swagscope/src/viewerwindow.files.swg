@@ -56,8 +56,8 @@ impl ViewerWindow
 
     mtd isArchivePreview()->bool => not .isExploring() and
                                     .explorer and
-                                    .explorer.listing.isArchive and
-                                    .explorer.displayPath(.currentFile) != .currentFile.toString()
+                                    .explorer.listing.isContainer() and
+                                    not .committedMember.isEmpty()
 
     // Writes the details a viewer reports on the faint line of readings, with the size of the
     // file after them; the whole of it is the line's tooltip.
@@ -448,7 +448,7 @@ impl ViewerWindow
         .addPathAction(menu, texts.ui_MenuCopyName, ViewerCommands.CopyName)
     }
 
-    internal mtd createArchiveEntryActionsMenu(readable, extract, canOpen: bool, openName: string)->*MenuCtrl
+    internal mtd createArchiveEntryActionsMenu(readable, extract, canOpen: bool, openName: string, archive = true)->*MenuCtrl
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
         let texts = appStrings()
@@ -464,7 +464,7 @@ impl ViewerWindow
             {
                 .addOpenItemAction(menu)
             }
-            .addPathAction(menu, texts.explore_RevealArchive, ViewerCommands.RevealArchive)
+            .addPathAction(menu, archive ? texts.explore_RevealArchive : texts.ui_MenuLocate, ViewerCommands.RevealArchive)
             menu.addSeparator()
             .addPathAction(menu, texts.ui_MenuCopyPath, ViewerCommands.CopyPath)
             .addPathAction(menu, texts.ui_MenuCopyName, ViewerCommands.CopyName)

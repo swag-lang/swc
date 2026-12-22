@@ -8,6 +8,8 @@ ui_ColValue       Valeur
 ui_ColOffset      Décalage
 ui_ColDetail      Signification
 ui_MenuCopyAll    Copier tout le rapport
+ui_ExploreContents    Explorer le contenu
+ui_ContainerChanged    Le conteneur a changé pendant sa lecture.
 ui_MenuExtractAttachments Extraire les pièces jointes…
 ui_AttachmentsExtracted % pièces jointes extraites
 ui_AttachmentExtracted 1 pièce jointe extraite

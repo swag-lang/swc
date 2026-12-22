@@ -1353,6 +1353,15 @@ impl Panel
         }
 
         let strings = texts()
+        if .doc.kind == .Scc
+        {
+            entries.add(strings.ui_ExploreContents, .ExploreFolder,
+                        func|view = me|()
+                        {
+                            maybeViewerWindowFor(view)?.openExplorer(view.loadFileName)
+                        },
+                        bindId: "scope.binary.exploreContents")
+        }
         if .hasPage
         {
             let page = .page.isLocallyVisible()

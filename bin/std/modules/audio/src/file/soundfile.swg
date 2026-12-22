@@ -101,13 +101,41 @@ private func probeSoundFileFormat(path: string)->maybe *const SoundFileFormatSpe
     return probeSoundFileFormat(head[until size])
 }
 
+private func checkSpeakerMask(mask, channels: u32) fail
+{
+    if mask and (mask & ~0x0003_FFFF_u32 or Swag.countOnes(mask) != channels)
+    {
+        fail BadParameterError{"speaker mask must name one supported position per channel"}
+    }
+}
+
+private func checkTimelineStart(seconds: f64) fail
+{
+    if not Math.isFinite(seconds) or seconds < 0
+    {
+        fail BadParameterError{"sound timeline start is not finite and non-negative"}
+    }
+}
+
+// Returns the byte that fills the silence of a fixed-width encoding.
+internal func pcmSilence(encoding: SoundFileEncoding)->u8
+{
+    switch encoding
+    {
+    case .Pcm8:  return 0x80
+    case .ALaw:  return 0xD5
+    case .MuLaw: return 0xFF
+    default:     return 0
+    }
+}
+
 private func maxPacketChannelCount(encoding: SoundFileEncoding)->u32
 {
     switch encoding
     {
-    case .AacLc, .AacLatm, .Ac3, .Eac3, .Dts:    return 6
-    case .Flac, .Vorbis, .PcmDvd: return 8
-    case .AdpcmMs, .AdpcmIma, .Mp3, .Mp2, .Opus: return 2
+    case .AacLc, .AacLatm, .Ac3, .Eac3, .Dts:          return 6
+    case .Flac, .Alac, .Vorbis, .Opus, .PcmDvd:        return 8
+    case .AdpcmMs, .AdpcmIma, .AdpcmImaQt, .Mp3, .Mp2: return 2
     default: return 0
     }
 }
@@ -131,30 +159,36 @@ enum SoundFileFields
 // Describes how a sound stores its samples or encoded packets.
 enum SoundFileEncoding
 {
-    Unknown      // The loader or codec has not identified the encoding.
-    Pcm8         // Unsigned, uncompressed 8-bit PCM.
-    Pcm16        // Signed, uncompressed 16-bit little-endian PCM.
-    Pcm24        // Signed, uncompressed 24-bit little-endian PCM.
-    Pcm32        // Signed, uncompressed 32-bit PCM.
-    Float32      // Uncompressed 32-bit IEEE floating-point samples.
-    AacLc        // MPEG-4 AAC Low Complexity access units.
-    Ac3          // Dolby Digital AC-3 sync frames.
-    Eac3         // Dolby Digital Plus E-AC-3 sync frames.
-    Dts          // DTS Coherent Acoustics Core frames.
-    Flac         // Free Lossless Audio Codec frames, raw or inside Ogg pages.
-    Mp3          // MPEG-1, MPEG-2, and MPEG-2.5 Layer III frames.
-    Mp2          // MPEG-1 and MPEG-2 Layer II frames.
-    AdpcmMs      // Microsoft ADPCM blocks of a WAVE file.
-    AdpcmIma     // IMA ADPCM blocks of a WAVE file.
-    Vorbis       // Vorbis I packets, raw or inside Ogg pages.
-    Opus         // Opus packets, raw or inside Ogg pages.
-    ALaw         // G.711 A-law, one companded byte per sample.
-    MuLaw        // G.711 mu-law, one companded byte per sample.
-    Float64      // IEEE 64-bit floating-point samples.
-    Pcm16Be      // Signed, uncompressed 16-bit big-endian PCM.
-    Pcm24Be      // Signed, uncompressed 24-bit big-endian PCM.
-    PcmDvd       // Linear PCM of DVD video, whose deep samples come in groups of four.
-    AacLatm      // AAC Low Complexity access units inside MPEG-4 LATM multiplex elements.
+    Unknown        // The loader or codec has not identified the encoding.
+    Pcm8           // Unsigned, uncompressed 8-bit PCM.
+    Pcm16          // Signed, uncompressed 16-bit little-endian PCM.
+    Pcm24          // Signed, uncompressed 24-bit little-endian PCM.
+    Pcm32          // Signed, uncompressed 32-bit little-endian PCM.
+    Float32        // Uncompressed 32-bit IEEE floating-point samples.
+    AacLc          // MPEG-4 AAC Low Complexity access units.
+    Ac3            // Dolby Digital AC-3 sync frames.
+    Eac3           // Dolby Digital Plus E-AC-3 sync frames.
+    Dts            // DTS Coherent Acoustics Core frames.
+    Flac           // Free Lossless Audio Codec frames, raw or inside Ogg pages.
+    Mp3            // MPEG-1, MPEG-2, and MPEG-2.5 Layer III frames.
+    Mp2            // MPEG-1 and MPEG-2 Layer II frames.
+    AdpcmMs        // Microsoft ADPCM blocks of a WAVE file.
+    AdpcmIma       // IMA ADPCM blocks of a WAVE file.
+    Vorbis         // Vorbis I packets, raw or inside Ogg pages.
+    Opus           // Opus packets, raw or inside Ogg pages.
+    ALaw           // G.711 A-law, one companded byte per sample.
+    MuLaw          // G.711 mu-law, one companded byte per sample.
+    Float64        // IEEE 64-bit floating-point samples.
+    Pcm16Be        // Signed, uncompressed 16-bit big-endian PCM.
+    Pcm24Be        // Signed, uncompressed 24-bit big-endian PCM.
+    PcmDvd         // Linear PCM of DVD video, whose deep samples come in groups of four.
+    AacLatm        // AAC Low Complexity access units inside MPEG-4 LATM multiplex elements.
+    Pcm8Signed     // Signed, uncompressed 8-bit PCM.
+    Pcm32Be        // Signed, uncompressed 32-bit big-endian PCM.
+    Float32Be      // IEEE 32-bit floating-point samples in big-endian order.
+    Float64Be      // IEEE 64-bit floating-point samples in big-endian order.
+    AdpcmImaQt     // IMA ADPCM packets of a QuickTime file: 64 samples a channel in 34 bytes.
+    Alac           // Apple Lossless Audio Codec packets.
 }
 
 // Configures an indexed compressed sound stream.
@@ -434,19 +468,38 @@ impl SoundFile
         if not .packets.isEmpty()
         {
             var source        = try .openSource(.ReadWrite)
+            var index         = 0_u64
             var logicalStart  = 0_u64
             var logicalOffset = offset
             var written       = 0_u64
-            for packet in .packets
+
+            // Fixed-width chunks are as long as their frames, so the first one is found directly.
+            let bytesPerFrame = cast(u64, pcmSampleBits(.encoding) / 8) * .channelCount
+            if bytesPerFrame
             {
-                let logicalEnd = logicalStart + packet.byteSize
+                index        = .packetAtDecodedFrame(offset / bytesPerFrame)
+                logicalStart = .packetStarts[index] * bytesPerFrame
+            }
+
+            for packet in .packets.toSlice()[index until]
+            {
+                let storedBytes = bytesPerFrame ? packet.sampleFrameCount * bytesPerFrame : cast(u64, packet.byteSize)
+                let logicalEnd  = logicalStart + storedBytes
                 if logicalOffset < logicalEnd and written < wanted
                 {
                     let packetSkip = logicalOffset > logicalStart ? logicalOffset - logicalStart : 0
-                    let available  = cast(u64, packet.byteSize) - packetSkip
-                    let readSize   = Math.min(available, wanted - written)
-                    try source.seek(packet.sourceOffset + packetSkip)
-                    try source.readExact(target[written until written + readSize])
+                    let readSize   = Math.min(storedBytes - packetSkip, wanted - written)
+                    let part       = target[written until written + readSize]
+                    if packet.byteSize
+                    {
+                        try source.seek(packet.sourceOffset + packetSkip)
+                        try source.readExact(part)
+                    }
+                    else
+                    {
+                        Memory.set(result.storage() + written, pcmSilence(.encoding), readSize)
+                    }
+
                     written       += readSize
                     logicalOffset += readSize
                 }
@@ -598,8 +651,8 @@ impl SoundFile
     // never the compressed media payload. `frameCount` is validated against the sum of packet
     // durations. `options.timelineStartSeconds` locates frame zero on an enclosing media timeline;
     // voice seeking and playback positions remain local to this sound. AAC, AC-3, E-AC-3, and DTS
-    // support up to six channels; MP3, MP2, Opus, and WAVE ADPCM support up to two; FLAC, Vorbis, and
-    // DVD linear PCM support up to eight. The optional display name and language are copied from `options` and
+    // support up to six channels; MP3, MP2, and ADPCM support up to two; FLAC, ALAC, Vorbis, Opus,
+    // and DVD linear PCM support up to eight. The optional display name and language are copied from `options` and
     // remain valid for this value's lifetime.
     func openPacketStream(path: string,
                           encoding: SoundFileEncoding,
@@ -686,12 +739,8 @@ impl SoundFile
             fail BadParameterError{"packetized sound needs decoder configuration"}
         }
 
-        if options.speakerMask and
-           (options.speakerMask & ~0x0003_FFFF_u32 or
-            Swag.countOnes(options.speakerMask) != channels)
-        {
-            fail BadParameterError{"speaker mask must name one supported position per channel"}
-        }
+        try checkSpeakerMask(options.speakerMask, channels)
+        try checkTimelineStart(options.timelineStartSeconds)
 
         let source     = try ByteSource.openFile(path, .ReadWrite, options.layout)
         let sourceSize = source.size()
@@ -712,11 +761,6 @@ impl SoundFile
             .mediaLanguage.add(cast([..] const u8, options.language))
         }
 
-        if not Math.isFinite(result.timelineStart) or result.timelineStart < 0
-        {
-            fail BadParameterError{"sound timeline start is not finite and non-negative"}
-        }
-
         if not result.waveSpeakerMask
         {
             switch channels
@@ -724,11 +768,11 @@ impl SoundFile
             case 1: result.waveSpeakerMask = 0x0004
             case 2: result.waveSpeakerMask = 0x0003
             case 3: result.waveSpeakerMask = 0x0007
-            case 4: result.waveSpeakerMask = encoding == .Flac ? 0x0033 : 0x0107
+            case 4: result.waveSpeakerMask = encoding == .Flac or encoding == .Opus or encoding == .Vorbis ? 0x0033 : 0x0107
             case 5: result.waveSpeakerMask = 0x0037
             case 6: result.waveSpeakerMask = 0x003F
-            case 7: result.waveSpeakerMask = 0x070F
-            case 8: result.waveSpeakerMask = 0x063F
+            case 7: result.waveSpeakerMask = encoding == .Alac ? 0x013F : 0x070F
+            case 8: result.waveSpeakerMask = encoding == .Alac ? 0x00FF : 0x063F
             }
         }
 
@@ -810,22 +854,24 @@ impl SoundFile
     // Creates a streamed PCM sound from a container's chunk index.
     //
     // The chunk table is copied, while sample bytes stay in `path` and are read only as playback
-    // reaches them. Every chunk must hold complete interleaved sample frames in playback order.
-    // Supported encodings are 8-, 16-, 24-, and 32-bit integer PCM.
+    // reaches them. Every chunk must hold complete interleaved sample frames in playback order, and
+    // one without payload is that many frames of silence, which count in [[Audio.SoundFile.payloadSize]].
+    // Supported encodings are those of [[Audio.pcmSampleBits]].
+    //
+    // `options` places and names the sound, states its speaker mask, and maps the chunk offsets onto
+    // the file. A chunk is cut at any frame, so trimmed frames are left out of `packets`: the call fails
+    // with [[Core.Errors.BadParameterError]] when a chunk or `options` asks for them to be omitted.
     func openPcmPacketStream(path: string,
                              encoding: SoundFileEncoding,
                              sampleRateHz,
                              channels: u32,
-                             packets: [..] const SoundPacket)->SoundFile fail
+                             packets: [..] const SoundPacket,
+                             options: PacketStreamOptions = {})->SoundFile fail
     {
-        var bitsPerSample: u32
-        switch encoding
+        let bitsPerSample = pcmSampleBits(encoding)
+        if not bitsPerSample
         {
-        case .Pcm8:  bitsPerSample = 8
-        case .Pcm16: bitsPerSample = 16
-        case .Pcm24: bitsPerSample = 24
-        case .Pcm32: bitsPerSample = 32
-        default:     fail UnsupportedFormatError{"packetized PCM stream only supports 8-, 16-, 24-, and 32-bit integer PCM"}
+            fail UnsupportedFormatError{"packetized PCM stream only supports fixed-width samples"}
         }
 
         if not sampleRateHz or not channels
@@ -838,27 +884,31 @@ impl SoundFile
             fail BadParameterError{"packetized PCM needs source chunks"}
         }
 
+        if options.leadingTrimFrames or options.trailingTrimFrames
+        {
+            fail BadParameterError{"packetized PCM leaves trimmed frames out of its chunks"}
+        }
+
+        try checkSpeakerMask(options.speakerMask, channels)
+        try checkTimelineStart(options.timelineStartSeconds)
+
         let bytesPerFrame = cast(u64, channels) * cast(u64, (bitsPerSample / 8))
-        var stream        = try File.open(path, .Open, .Read, .ReadWrite)
-        let sourceSize    = try stream.size()
+        let source        = try ByteSource.openFile(path, .ReadWrite, options.layout)
+        let sourceSize    = source.size()
 
         with var result: #returntype
         {
+            .layout             = options.layout
             .path               = path
             .encoding           = encoding
             .sampleRate         = sampleRateHz
             .channelCount       = channels
             .bitsPerSample      = bitsPerSample
             .validBitsPerSample = cast(u16, bitsPerSample)
-        }
-
-        if channels == 1
-        {
-            result.waveSpeakerMask = 4
-        }
-        else if channels == 2
-        {
-            result.waveSpeakerMask = 3
+            .timelineStart      = options.timelineStartSeconds
+            .waveSpeakerMask    = options.speakerMask ? options.speakerMask : channels == 1 ? 0x0004 : channels == 2 ? 0x0003 : 0
+            .mediaName.add(cast([..] const u8, options.displayName))
+            .mediaLanguage.add(cast([..] const u8, options.language))
         }
 
         result.packets.reserve(packets.count)
@@ -866,9 +916,9 @@ impl SoundFile
 
         for packet in packets
         {
-            if not packet.byteSize or not packet.sampleFrameCount
+            if not packet.sampleFrameCount or packet.isTrimmed()
             {
-                fail BadParameterError{"PCM source chunks need non-zero byte and sample-frame counts"}
+                fail BadParameterError{"PCM source chunks need sample frames, all of them audible"}
             }
 
             if packet.sourceOffset > sourceSize or cast(u64, packet.byteSize) > sourceSize - packet.sourceOffset
@@ -876,14 +926,14 @@ impl SoundFile
                 fail InvalidFormatError{"PCM source chunk runs past the end of its source file"}
             }
 
-            if cast(u64, packet.sampleFrameCount) > Swag.U64.Max / bytesPerFrame or
-               cast(u64, packet.sampleFrameCount) * bytesPerFrame != packet.byteSize
+            let storedBytes = packet.sampleFrameCount * bytesPerFrame
+            if packet.byteSize and packet.byteSize != storedBytes
             {
                 fail InvalidFormatError{"PCM source chunk size does not match its sample-frame count"}
             }
 
             if result.frameCount > Swag.U64.Max - packet.sampleFrameCount or
-               result.dataSize > Swag.U64.Max - packet.byteSize
+               result.dataSize > Swag.U64.Max - storedBytes
             {
                 fail OverflowError{"packetized PCM stream exceeds the supported size"}
             }
@@ -891,7 +941,7 @@ impl SoundFile
             result.packetStarts.add(result.frameCount)
             result.packets.add(packet)
             result.frameCount += packet.sampleFrameCount
-            result.dataSize   += packet.byteSize
+            result.dataSize   += storedBytes
         }
 
         result.durationSeconds = frameSeconds(result.frameCount, sampleRateHz)

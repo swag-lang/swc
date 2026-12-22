@@ -320,9 +320,11 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
 - Evidence: MPEG-1 and MPEG-2 pictures decode from program and transport streams, elementary
-  streams, AVI, Matroska and ISO-BMFF, checked against FFmpeg on generated streams only: no ISO/IEC 13818-4 conformance
-  stream has been decoded. A stream that changes its picture dimensions fails. The interlaced frames state no field order to a consumer.
-- Next: run the conformance streams, then publish the field order with the frame.
+  streams, AVI, Matroska and ISO-BMFF, checked against FFmpeg. Two conformance streams,
+  `tcela-6.bits` and `hhi_burst_422_short.bits`, match it too; the rest of ISO/IEC 13818-4 has not
+  been decoded. A stream that changes its picture dimensions fails. The interlaced frames state no
+  field order to a consumer.
+- Next: run the other conformance streams, then publish the field order with the frame.
 - Done when: the conformance streams match their references, and a consumer
   weaves or separates the fields of an interlaced frame in the stated order.
 - Related: std.video.048
@@ -330,8 +332,8 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 ### std.video.050 — Check ProRes decoding against Apple-encoded material
 
 - Evidence: the 422 and 4444 profiles decode from QuickTime and Matroska, checked bit for bit
-  against FFmpeg on streams its own encoders and a random bitstream writer produced. No stream of an
-  Apple encoder or camera has been decoded. A field picture takes its macroblock rows from the rounded
+  against FFmpeg on streams its own encoders and a random bitstream writer produced. The
+  eight files of the FATE suite match FFmpeg as well; none is known to come from an Apple encoder. A field picture takes its macroblock rows from the rounded
   up half height, as FFmpeg does; for a bottom field that is one row too many when the height is one
   more than a multiple of 32, if an encoder counts the lines of that field alone.
 - Next: decode redistributable Apple-encoded clips, progressive and interlaced, 4444 with alpha
@@ -425,3 +427,36 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   transform of SP and SI slices once the same archives can check it.
 - Done when: the four streams match official pictures, and SP and SI slices match them or stay
   refused with a stated reason.
+
+### std.video.059 — Play every decodable sound of MP4 and QuickTime files
+
+- Evidence: `mp4.swg` offers AAC-LC, AC-3 and MPEG audio only. The audio module also decodes Opus, FLAC,
+  E-AC-3, DTS core, Vorbis, ALAC, QuickTime IMA ADPCM, WAVE ADPCM, G.711 and PCM of both byte orders,
+  and `SoundFile.openPcmPacketStream` takes all the fixed-width ones. PCM tables have one entry per
+  sample frame, and the 1,048,576-entry limit refuses them. QuickTime version 2 entries are refused.
+- Next: replace the `isAac`, `isAc3` and `isMpegAudio` flags of `Track` by one encoding, and move sound
+  entries to their own file. Read `Opus`/`dOps`, `fLaC`/`dfLa`, `ec-3`, `dtsc`, `alac`, `.mp3`, `ms` tags and
+  esds types 0xA9 and 0xDD. Index PCM (`sowt`, `twos`, `in24`, `in32`, `fl32`, `fl64`, `lpcm`, `raw `, `ulaw`,
+  `alaw`, `ipcm`, `fpcm`, with `enda` and `pcmC`) and `ima4` by chunk; `stsc` counts sample frames when
+  the only `stts` duration is one. Split an E-AC-3 sample into its frames. Cut PCM chunks at the edit
+  list, and take the Opus pre-skip from the edit list once. Report `isPlayable` from the decoder
+  configuration, and leave out sound that cannot be indexed when the film has pictures.
+- Decision: a PCM channel layout outside WAVE order needs a channel remap that the PCM stream lacks.
+- Done when: classic and fragmented files of each format match FFmpeg, exactly for PCM and lossless,
+  including tracks of more than 1,048,576 frames, `opus-timescale*.mp4`, and the sound files of the
+  FATE `mov` folder; fixtures and refusals of truncated entries are committed.
+- Related: std.video.047, std.audio.025, app.scope.video.020
+
+### std.video.060 — Open the last refused or incomplete files of the FATE suite
+
+- Evidence: a sweep of the FATE containers against FFmpeg 6.1 leaves these differences. `loewe.ts` gives
+  5 H.265 pictures for 17, and `pmtchange.ts` loses pictures at its program change. `dovi-p5.mp4` and
+  `dovi-p81.mp4` keep their parameter sets in the stream only. `mp4-init-nonkeyframe.mp4`,
+  `multi-stsd-edits.mov`, `frag_overlap.mp4` and `prores_zlib.mkv` are refused or incomplete, and so is
+  `V_UNCOMPRESSED` in Matroska. `frame_num_gap_wrap` gives 38 H.264 pictures for 25 and
+  `reference-b-reorder` 21 for 20. AVI has no VP8, VP9 or AV1 packets. RealMedia files have a video
+  decoder and no container.
+- Next: start with the parameter sets in the stream and the transport streams, which real recordings
+  use. Share the packet classification of `ivf.swg` with AVI.
+- Done when: each file matches FFmpeg, or its refusal states why it cannot be played.
+- Related: std.video.047, std.video.051

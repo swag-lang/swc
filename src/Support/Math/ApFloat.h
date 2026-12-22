@@ -11,7 +11,6 @@ public:
     ApFloat();
     explicit ApFloat(double value);
     explicit ApFloat(float value);
-    explicit ApFloat(const void* data, uint32_t bitWidth);
 
     uint32_t        bitWidth() const { return bitWidth_; }
     static uint32_t maxBitWidth() { return MAX_BITS; }
@@ -22,7 +21,6 @@ public:
     void set(const ApsInt& value, uint32_t targetBits, bool& exact, bool& overflow);
 
     bool isZero() const;
-    void setZero();
     bool isNaN() const;
     bool isInfinity() const;
     bool isFinite() const;
@@ -42,7 +40,6 @@ public:
     void div(const ApFloat& rhs);
 
     bool eq(const ApFloat& rhs) const;
-    bool ne(const ApFloat& rhs) const;
     bool lt(const ApFloat& rhs) const;
     bool le(const ApFloat& rhs) const;
     bool gt(const ApFloat& rhs) const;

@@ -182,13 +182,6 @@ CallFloatArgs MicroInstr::callFloatArgs(const MicroOperandStorage& operands) con
     return callFloatArgsFromOperands(*this, opcodeInfo, ops(operands));
 }
 
-uint64_t MicroInstr::callClobbers(const MicroOperandStorage& operands) const
-{
-    const MicroInstrDef& opcodeInfo = info(op);
-    SWC_ASSERT(opcodeInfo.flags.has(MicroInstrFlagsE::IsCallInstruction));
-    return callClobbersFromOperands(*this, opcodeInfo, ops(operands));
-}
-
 void MicroInstr::setCallClobbers(MicroOperandStorage& operands, const uint64_t clobbers) const
 {
     const MicroInstrDef& opcodeInfo = info(op);

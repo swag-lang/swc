@@ -695,11 +695,6 @@ Sema* Sema::tryCreateDeclSema(std::unique_ptr<Sema>& outOwnedSema, SourceViewRef
     return outOwnedSema.get();
 }
 
-Utf8 Sema::fileName() const
-{
-    return ast().srcView().file()->pathString();
-}
-
 const SourceFile* Sema::file() const
 {
     return ast().srcView().file();
@@ -708,15 +703,6 @@ const SourceFile* Sema::file() const
 SemaScope* Sema::resolvedUpLookupScope()
 {
     if (auto* scope = upLookupScope())
-        return scope;
-
-    const auto* scope = lookupScope();
-    return scope ? scope->lookupParent() : nullptr;
-}
-
-const SemaScope* Sema::resolvedUpLookupScope() const
-{
-    if (const auto* scope = upLookupScope())
         return scope;
 
     const auto* scope = lookupScope();
@@ -739,11 +725,6 @@ bool Sema::hasActiveLookupScopeOverride() const
 }
 
 SemaScope* Sema::lookupScope()
-{
-    return hasActiveLookupScopeOverride() ? frame().lookupScope() : curScope_;
-}
-
-const SemaScope* Sema::lookupScope() const
 {
     return hasActiveLookupScopeOverride() ? frame().lookupScope() : curScope_;
 }

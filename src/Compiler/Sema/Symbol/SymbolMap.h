@@ -80,7 +80,6 @@ public:
 
     void getAllSymbols(std::vector<const Symbol*>& out, bool includeIgnored = false) const;
     void getAllSymbols(SmallVector<const Symbol*, 4>& out, bool includeIgnored = false) const;
-    void getAllFunctions(std::vector<const Symbol*>& out, bool includeIgnored = false) const;
     void getAllFunctions(SmallVector<const Symbol*, 4>& out, bool includeIgnored = false) const;
 
     template<typename F>

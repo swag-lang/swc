@@ -87,7 +87,6 @@ public:
     static ApInt maxValueSigned(uint32_t bitWidth);
 
     bool eq(const ApInt& rhs) const;
-    bool ne(const ApInt& rhs) const;
 
     bool ult(const ApInt& rhs) const;
     bool ule(const ApInt& rhs) const;

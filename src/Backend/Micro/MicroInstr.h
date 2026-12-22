@@ -249,7 +249,6 @@ struct MicroInstr
 
     MicroInstrUseDef collectUseDef(const MicroOperandStorage& operands, const Encoder* encoder) const;
     CallFloatArgs    callFloatArgs(const MicroOperandStorage& operands) const;
-    uint64_t         callClobbers(const MicroOperandStorage& operands) const;
     void             setCallClobbers(MicroOperandStorage& operands, uint64_t clobbers) const;
     MicroOpBits      packedOperandBits(const MicroInstrOperand* operands) const;
 

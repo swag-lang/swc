@@ -364,7 +364,6 @@ public:
     const Token&      token(const SourceCodeRef& codeRef) const { return srcView(codeRef.srcViewRef).token(codeRef.tokRef); }
     SourceCodeRange   tokenCodeRange(const SourceCodeRef& codeRef) const { return srcView(codeRef.srcViewRef).tokenCodeRange(ctx(), codeRef.tokRef); }
     std::string_view  tokenString(const SourceCodeRef& codeRef) const { return srcView(codeRef.srcViewRef).tokenString(codeRef.tokRef); }
-    Utf8              fileName() const;
     const SourceFile* file() const;
 
     // Assign the next with-subject rank; see SemaScope::AutoMemberBinding::order.
@@ -391,11 +390,9 @@ public:
     const SemaScope& curScope() const { return *(curScope_); }
 
     SemaScope*       lookupScope();
-    const SemaScope* lookupScope() const;
     SemaScope*       upLookupScope() { return frame().upLookupScope(); }
     const SemaScope* upLookupScope() const { return frame().upLookupScope(); }
     SemaScope*       resolvedUpLookupScope();
-    const SemaScope* resolvedUpLookupScope() const;
 
     void restartCurrentNode(AstNodeRef nodeRef);
     void rebindTaskContext(TaskContext& ctx) { ctx_ = &ctx; }

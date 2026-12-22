@@ -64,16 +64,6 @@ ApFloat::ApFloat(float value) :
 {
 }
 
-ApFloat::ApFloat(const void* data, uint32_t bitWidth) :
-    bitWidth_(bitWidth)
-{
-    SWC_ASSERT(bitWidth == 32 || bitWidth == 64);
-    if (bitWidth == 32)
-        value_.f32 = *static_cast<const float*>(data);
-    else
-        value_.f64 = *static_cast<const double*>(data);
-}
-
 void ApFloat::set(float value)
 {
     bitWidth_  = 32;
@@ -218,21 +208,6 @@ bool ApFloat::isZero() const
             return value_.f32 == 0.0f;
         case 64:
             return value_.f64 == 0.0;
-        default:
-            SWC_UNREACHABLE();
-    }
-}
-
-void ApFloat::setZero()
-{
-    switch (bitWidth_)
-    {
-        case 32:
-            value_.f32 = 0.0f;
-            break;
-        case 64:
-            value_.f64 = 0.0;
-            break;
         default:
             SWC_UNREACHABLE();
     }
@@ -456,11 +431,6 @@ bool ApFloat::eq(const ApFloat& rhs) const
         default:
             SWC_UNREACHABLE();
     }
-}
-
-bool ApFloat::ne(const ApFloat& rhs) const
-{
-    return !eq(rhs);
 }
 
 bool ApFloat::lt(const ApFloat& rhs) const

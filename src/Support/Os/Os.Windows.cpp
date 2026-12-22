@@ -1333,11 +1333,6 @@ namespace Os
         return outToolchain.vcLibPath.empty() ? WindowsToolchainDiscoveryResult::MissingMsvcToolchain : WindowsToolchainDiscoveryResult::MissingWindowsSdk;
     }
 
-    bool isDebuggerAttached()
-    {
-        return IsDebuggerPresent() ? true : false;
-    }
-
     uint32_t memoryPageSize()
     {
         SYSTEM_INFO info;
@@ -1647,17 +1642,6 @@ namespace Os
             return;
 
         appendWindowsStackFromHandler(outMsg, ctx);
-    }
-
-    void exit(ExitCode code)
-    {
-        ExitProcess(static_cast<int>(code));
-    }
-
-    void terminate()
-    {
-        TerminateProcess(GetCurrentProcess(), 0);
-        SWC_UNREACHABLE();
     }
 }
 

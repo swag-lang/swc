@@ -570,12 +570,6 @@ void MicroBuilder::placeLabel(MicroLabelRef labelRef)
     labels_[labelRef.get()] = instRef;
 }
 
-void MicroBuilder::emitLabel(MicroLabelRef& outLabelRef)
-{
-    outLabelRef = createLabel();
-    return placeLabel(outLabelRef);
-}
-
 void MicroBuilder::emitRet()
 {
     addInstruction(MicroInstrOpcode::Ret, 0);

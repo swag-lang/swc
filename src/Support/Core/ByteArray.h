@@ -15,7 +15,6 @@ struct ByteArray
     ByteArray& operator=(const ByteArray&)     = default;
     ByteArray& operator=(ByteArray&&) noexcept = default;
 
-    ByteArray(std::initializer_list<std::byte> bytes);
     explicit ByteArray(size_t count);
     ByteArray(size_t count, std::byte value);
     explicit ByteArray(Storage bytes);
@@ -32,10 +31,8 @@ struct ByteArray
 
     iterator       begin() noexcept;
     const_iterator begin() const noexcept;
-    const_iterator cbegin() const noexcept;
     iterator       end() noexcept;
     const_iterator end() const noexcept;
-    const_iterator cend() const noexcept;
 
     std::byte*       data() noexcept;
     const std::byte* data() const noexcept;

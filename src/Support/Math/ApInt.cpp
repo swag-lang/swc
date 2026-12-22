@@ -917,11 +917,6 @@ bool ApInt::eq(const ApInt& rhs) const
     return same(rhs);
 }
 
-bool ApInt::ne(const ApInt& rhs) const
-{
-    return !eq(rhs);
-}
-
 bool ApInt::ult(const ApInt& rhs) const
 {
     return compare(rhs) < 0;

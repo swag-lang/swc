@@ -363,7 +363,7 @@ impl ViewerWindow
         }
 
         let explorer = unwrap .explorer
-        if explorer.listing.isArchive or
+        if explorer.showingPlaces() or explorer.listing.isArchive or
            explorer.load.started or
            explorer.selected >= explorer.entries.count
         {
@@ -410,6 +410,30 @@ impl ViewerWindow
         }
 
         .addPathAction(menu, texts.ui_MenuCopyPath, ViewerCommands.CopyLocation)
+    }
+
+    mtd createLocationMenu(path: string, directory: bool, archive: string = "", place = false)->*MenuCtrl
+    {
+        let menu = MenuCtrl.createPopup(me, owner: me)
+        if place
+        {
+            .addPathAction(menu, appStrings().home_Open, ViewerCommands.OpenPlace)
+        }
+
+        if directory and not archive.count
+        {
+            .addLocationViewerActions(menu, path)
+        }
+
+        .addLocationActions(menu, directory, archive.count != 0)
+        setPathMenuArguments(menu, path, archive: archive)
+        return menu
+    }
+
+    mtd showLocationMenu(path: string, position: Math.Point, directory: bool, archive: string = "", place = false)
+    {
+        let menu = .createLocationMenu(path, directory, archive, place)
+        discard menu.doModal(position, autoDestroy: true)
     }
 
     private mtd addOpenItemAction(menu: *MenuCtrl)
@@ -693,7 +717,7 @@ internal func pathActionGlyph(id: WndId)->ThemeIcons
 
 internal func isPathMenuAction(id: WndId)->bool
 {
-    return Slice.contains([TabCommands.OpenItem, ViewerCommands.Locate, ViewerCommands.OpenDefault,
+    return Slice.contains([TabCommands.OpenItem, ViewerCommands.OpenPlace, ViewerCommands.Locate, ViewerCommands.OpenDefault,
                            ViewerCommands.OpenWith, ViewerCommands.CopyPath, ViewerCommands.CopyName,
                            ViewerCommands.CopyLocation, ViewerCommands.OpenSystemFolder,
                            ViewerCommands.RevealArchive],

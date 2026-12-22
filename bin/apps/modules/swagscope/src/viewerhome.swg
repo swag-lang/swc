@@ -75,6 +75,7 @@ struct ViewerHomeFolders
     available:        bool
     useSystemPlaces:  bool
     useDrives:        bool
+    allPlaces:        bool
 }
 
 impl ViewerHomeFolders
@@ -94,6 +95,7 @@ impl ViewerHomeFolders
         .system          = history.systemPlaces
         .useSystemPlaces = home.useSystemPlaces or history.home.useSystemPlaces
         .useDrives       = home.useDrives or history.home.useDrives
+        .allPlaces       = home.explorer != null
 
         .collectPlaces()
         .generation  = home.placesGeneration
@@ -163,7 +165,7 @@ impl ViewerHomeFolders
         var count = 0_u64
         for drive in .drives
         {
-            if count == MaxDrives
+            if not .allPlaces and count == MaxDrives
             {
                 return
             }
@@ -197,11 +199,17 @@ impl ViewerHomeFolders
         }
     }
 
-    // A folder appears in its first section.
+    // The Explorer keeps a drive or known folder listed even when its path is pinned.
     private mtd addPlace(path: string, group: ViewerHomePlaceGroup, kind = Env.SpecialDirectory.Temp)->bool
     {
         for ref existing in .found where Path.equals(existing.folder, path)
         {
+            if .allPlaces and group != .Recent and
+               (existing.group != group or (group == .Folders and existing.specialDirectory != kind))
+            {
+                continue
+            }
+
             return false
         }
 
@@ -308,6 +316,11 @@ impl IWnd for ViewerHomeTarget
             let index    = previous ? (.index ? .index - 1 : 0) : Math.min(.index + 1, .home.rows.count - 1)
             .home.rowTargets[index].setFocus()
 
+        case .Up, .Down where .kind == .Place:
+            evt.accepted = true
+            let index = evt.key == .Up ? (.index ? .index - 1 : 0) : Math.min(.index + 1, .home.places.count - 1)
+            .home.placeTargets[index].setFocus()
+
         case .Delete where .kind == .File:
             evt.accepted = true
             .home.confirmRemoveRow(.index)
@@ -340,6 +353,7 @@ struct ViewerHome
     using wnd: Wnd
 
     late window:        *ViewerWindow
+    explorer:          maybe *Explorer
     late clearButton:   *IconButton
     late removeButton:  *IconButton
     late resumeButton:  *PushButton
@@ -415,14 +429,15 @@ impl ViewerHome
     const FontSize      = 14_u32
     const MonoSize      = 12_u32
 
-    func create(parent: *Wnd, window: *ViewerWindow)->*ViewerHome
+    func create(parent: *Wnd, window: *ViewerWindow, explorer: maybe *Explorer = null)->*ViewerHome
     {
-        with let result = Wnd.create!{ViewerHome}(parent, "scope.home")
+        with let result = Wnd.create!{ViewerHome}(parent, explorer ? "scope.explorer.places" : "scope.home")
         {
             .dockStyle       = .Center
             .backgroundStyle = .Transparent
             .focusPolicy     = .Click
             .window          = window
+            .explorer        = explorer
         }
 
         let texts      = appStrings()
@@ -510,6 +525,12 @@ impl ViewerHome
 
         .nameRow = Swag.U64.Max
         .resetNameScroll()
+
+        if .explorer
+        {
+            .refreshPlaces()
+            return
+        }
 
         // A vacant cell invites; it has neither history nor folders to show.
         if .isVacant()
@@ -660,13 +681,13 @@ impl ViewerHome
     private mtd publishPlaces()
     {
         let focusedPlace = .focusedPlace()
-        let folder       = focusedPlace < .places.count ? String.from(.places[focusedPlace].folder) : String{}
+        let focused      = focusedPlace < .places.count ? .places[focusedPlace] : ViewerHomePlace{}
         var nextFocus    = Swag.U64.Max
         var recent       = 0_u64
         .places.clear()
         for ref candidate in .folders.found
         {
-            if not candidate.available and (candidate.group == .Folders or candidate.group == .Recent)
+            if not candidate.available and (candidate.group == .Recent or (not .explorer and candidate.group == .Folders))
             {
                 continue
             }
@@ -681,7 +702,8 @@ impl ViewerHome
                 recent += 1
             }
 
-            if folder.count and Path.equals(candidate.folder, folder)
+            if focused.folder.count and candidate.group == focused.group and
+               candidate.specialDirectory == focused.specialDirectory and Path.equals(candidate.folder, focused.folder)
             {
                 nextFocus = .places.count
             }
@@ -700,7 +722,7 @@ impl ViewerHome
 
         .explored     = recent != 0
         .hoveredPlace = Swag.U64.Max
-        if folder.count and nextFocus == Swag.U64.Max
+        if focused.folder.count and nextFocus == Swag.U64.Max
         {
             .chosen = Swag.U64.Max
             .setFocus()
@@ -731,7 +753,10 @@ impl ViewerHome
     // Remeasures the translated actions and chips without starting a new directory probe.
     mtd retranslate()
     {
-        .refreshButtons()
+        if not .explorer
+        {
+            .refreshButtons()
+        }
         .layoutChildren()
         .invalidate()
     }
@@ -760,12 +785,24 @@ impl ViewerHome
         .exploreButton.show()
     }
 
+    private mtd linkedExplorer()->bool
+    {
+        let workspace = .window.workspace
+        return workspace and workspace.linkedExplorerView(.window) != Swag.U64.Max
+    }
+
     // Reports whether this home is the invitation of a hole in a tiled scene: a quiet sentence
     // above the two direct actions, with no history and no folders.
     mtd isVacant()->bool
     {
         let workspace = .window.workspace
-        return workspace != null and workspace.vacancy == .window and workspace.isTiled()
+        return workspace and workspace.isTiled() and (workspace.vacancy == .window or .linkedExplorer())
+    }
+
+    private mtd vacantInvitation()->string
+    {
+        let texts = appStrings()
+        return .linkedExplorer() ? texts.home_LinkedInvite : texts.home_VacantInvite
     }
 
     // Returns the stroke under the sentence of a chosen empty cell: an empty cell has no name to
@@ -773,7 +810,9 @@ impl ViewerHome
     mtd vacantUnderline(place: *const ViewerHomeLayout)->Math.Rectangle
     {
         let body  = .theme().createDefaultFont(FontSize)
-        let width = Painter.measureString(appStrings().home_VacantInvite, body).width
+        let room  = Math.max(.clientRect().width - 2 * VacantMargin, 0)
+        let line  = Painter.elideString(.vacantInvitation(), body, room, .deviceScale())
+        let width = Painter.measureString(line, body).width
         let left  = Math.round(.clientRect().horzCenter() - width * 0.5)
         let top   = Math.round(place.line + body.height * 0.5 + VacantUnderlineGap)
         return Math.Rectangle{left, top, Math.round(width), .themeMetrics().wnd_BorderSize}
@@ -804,6 +843,16 @@ impl ViewerHome
     // otherwise.
     mtd layout()->ViewerHomeLayout
     {
+        if .explorer
+        {
+            let client = .clientRect()
+            let inset  = Math.clamp(client.width / 40, Explorer.MinPageMargin, Explorer.PageMargin)
+            let height = .placesHeight()
+            let range  = Math.max(height + 2 * inset - client.height, 0)
+            return {places: {inset, inset - Math.min(.scrollY, range), Math.max(client.width - 2 * inset, 0), height},
+                    height: height, scrollRange: range}
+        }
+
         if .isVacant()
         {
             return .vacantLayout()
@@ -1399,7 +1448,8 @@ impl ViewerHome
 
     mtd openPlace(index: u64)
     {
-        .window.openExplorer(String.from(.places[index].folder))
+        let option = Format.toString("--path=%", .places[index].folder)
+        .window.sendCommandEvent(ViewerCommands.OpenPlace, [option.toString()])
     }
 
     // Opens row `index` where it was left, or from its start when it has no point.
@@ -1638,12 +1688,13 @@ impl ViewerHome
 
             let item = ref .places[i]
             let hot  = i == .hoveredPlace
-            if hot
+            let selected = .explorer and .placeTargets[i].hasFocus()
+            if hot or selected
             {
-                painter.fillRoundRect(rect, metrics.corner_Control, metrics.corner_Control, colors.raised)
+                painter.fillRoundRect(rect, metrics.corner_Control, metrics.corner_Control, selected ? colors.selection : colors.raised)
             }
 
-            let ink    = not item.available ? colors.faintText : hot ? colors.text : colors.softText
+            let ink    = not item.available ? colors.faintText : hot or selected ? colors.text : colors.softText
             let glyphX = rect.x + PlaceInset
             let glyphY = Math.round(rect.vertCenter() - PlaceGlyph * 0.5)
             if item.group == .Drives
@@ -1713,7 +1764,8 @@ impl ViewerHome
         }
 
         let body  = .theme().createDefaultFont(FontSize)
-        let line  = appStrings().home_VacantInvite
+        let room  = Math.max(.clientRect().width - 2 * VacantMargin, 0)
+        let line  = Painter.elideString(.vacantInvitation(), body, room, .deviceScale())
         let width = Painter.measureString(line, body).width
         painter.drawString(Math.round(.clientRect().horzCenter() - width * 0.5), body.opticalLineTop(place.line), line, body, .themeColors().faintText)
         if .window.workspace?.marksActiveCell(.window) orelse false
@@ -1940,6 +1992,13 @@ impl IWnd for ViewerHome
         let place   = .layout()
         painter.setAntialiased(true)
 
+        if .explorer
+        {
+            .paintPlaces(painter, ref place)
+            .paintScrollThumb(painter, ref place)
+            return
+        }
+
         if .isVacant()
         {
             .paintVacancy(painter, ref place)
@@ -2031,6 +2090,20 @@ impl IWnd for ViewerHome
         case .Wheel:
             .scrollBy(-evt.delta.y * ScrollStep)
 
+        case .Released where evt.button == .Right:
+            let place = .placeAt(pos)
+            if place < .places.count
+            {
+                .window.showLocationMenu(.places[place].folder, evt.surfacePos, directory: true, place: true)
+            }
+
+        case .DoubleClick where evt.button == .Left and .explorer:
+            let place = .placeAt(pos)
+            if place < .places.count
+            {
+                .openPlace(place)
+            }
+
         case .Pressed where evt.button == .Left:
             .setFocus()
             let action = .actionAt(pos)
@@ -2049,7 +2122,14 @@ impl IWnd for ViewerHome
                     return
                 }
 
-                .openPlace(place)
+                if .explorer
+                {
+                    .placeTargets[place].setFocus()
+                }
+                else
+                {
+                    .openPlace(place)
+                }
                 return
             }
 
@@ -2094,6 +2174,10 @@ impl IWnd for ViewerHome
 
             case .Home:
                 .scrollBy(-.scrollY)
+                return
+
+            case .Up, .Down where .explorer and .places.count:
+                .placeTargets[evt.key == .Down ? 0 : .places.count - 1].setFocus()
                 return
 
             default:

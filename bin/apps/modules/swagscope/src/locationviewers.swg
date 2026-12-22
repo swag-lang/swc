@@ -307,9 +307,9 @@ impl ViewerWindow
         else
         {
             var initial: String
-            if .isExploring() and .explorer and not .explorer.listing.isArchive
+            if let explorer = .explorer where .isExploring() and not explorer.showingPlaces() and not explorer.listing.isArchive
             {
-                initial = .explorer.requested
+                initial = explorer.requested
             }
             else if .isLocationViewer()
             {

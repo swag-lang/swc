@@ -142,7 +142,6 @@ struct AppStrings
     explore_Organization:          string = "Arrange Thumbnails"     // Tooltip of the thumbnail arrangement choice.
     explore_ShowTileCaption:       string = "Show thumbnail captions"
     explore_Columns:               string = "Columns"                            // Group of the columns the Details listing can show.
-    explore_Special:               string = "Special"                            // Group of viewers for the current folder.
     explore_FitColumns:            string = "Fit to Width"                       // Command resizing the Details columns to fill the page.
     explore_ResetColumns:          string = "Reset Columns"                      // Command giving the Details listing its default columns back.
     explore_Created:               string = "Created"                            // Details column: when the file was created.
@@ -397,6 +396,7 @@ struct AppStrings
     ui_PreparingFirstFrame:             string = "Rendering the first frame"                                         // Status while the renderer prepares its first visible frame.
     home_Invite:                        string = "Drop a file or a folder to look at it"                             // Invitation beside the home actions, with or without recent files.
     home_VacantInvite:                  string = "Choose what this cell shows"                                       // Faint sentence above the two direct actions of an empty cell in a tiled tab.
+    home_LinkedInvite:                  string = "Double-click a file in Explorer or drop it here"                    // Invitation in an empty linked content pane.
     home_Continue:                      string = "Continue"                                                          // Section label of the home card when the last file can be taken up again.
     home_LastOpened:                    string = "Last Opened"                                                       // Section label of the home card when the last file has nothing to resume.
     home_Open:                          string = "Open"                                                              // Action of the home card when the last file has nothing to resume.

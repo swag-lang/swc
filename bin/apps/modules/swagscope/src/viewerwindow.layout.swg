@@ -210,6 +210,7 @@ impl ViewerWindow
 
         let caption   = .cellCaption
         let exploring = .isExploring()
+        let places    = exploring and .explorer!.showingPlaces()
         let footer    = .workspace?.usesCellCaptions() orelse false
         // A cell with no displayed file can still be closed while its first frame is prepared.
         var path = .currentFile.isEmpty() ? .desiredFile() : .logicalFile()
@@ -220,13 +221,13 @@ impl ViewerWindow
         else if exploring
         {
             let explorer = unwrap .explorer
-            path = explorer.listing.path.isEmpty() ? explorer.requested : explorer.listing.path
+            path = places ? "" : (explorer.listing.path.isEmpty() ? explorer.requested : explorer.listing.path)
         }
 
         // A folder cell of a grid names its folder at the start of the Explorer's foot, with the
         // cross that closes it, as a file cell does on its reading line. A single folder view
         // shows its path in its own header and names nothing.
-        let name = path.count == 0 ? path : (Path.fileName(path) orelse path)
+        let name = places ? appStrings().home_Places : (Path.fileName(path) orelse path)
         if not .hasViewCaption() or (exploring and not footer) or name.count == 0
         {
             caption.hide()

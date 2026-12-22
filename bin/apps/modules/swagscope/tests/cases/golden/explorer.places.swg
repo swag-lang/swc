@@ -1,0 +1,56 @@
+#global private
+
+using Core, Gui, Pixel
+
+// Places replaces the folder listing within the same Explorer and keeps its navigation.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host, light: true, width: 900, height: 490)
+    defer host.shutdown()
+    let window = workspace.primary
+    window.home.useSystemPlaces = true
+    for folder in ["cpp", "txt", "pdf", "png", "srt", "wav"]
+    {
+        window.systemPlaces.add(scopeTestFixturePath(folder))
+    }
+
+    window.pinnedFolders.add(scopeTestFixturePath("txt"))
+    window.openExplorer(scopeTestFixturePath("cpp"))
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    Swag.require(window.runCommand(ViewerCommands.Places))
+    let places = unwrap explorer.placesPage
+    completeHomeFolders(ref host, places)
+    Swag.require(explorer.showingPlaces() and explorer.backButton.isEnabled() and not explorer.upButton.isEnabled())
+    Swag.require(not places.openButton.isVisible() and not explorer.modeMenu.isVisible())
+    Swag.require(places.places.count == 7 and places.places[0].group == .Pinned and places.places[2].group == .Folders)
+
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "explorer.places.paper")
+}
+
+// An empty linked reader names the double click at the minimum window width.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host, width: ViewerWindow.MinWidth, height: 490)
+    defer host.shutdown()
+    registerAppStrings(ref host.app.resources)
+    expect host.app.setLanguage("fr")
+    host.notify(.LanguageChanged)
+
+    let window = workspace.primary
+    window.openExplorer(scopeTestFixturePath("cpp"))
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    explorer.setMode(.Names)
+    Swag.require(window.runCommand(SceneCommands.ExplorerPane))
+    let content = unwrap workspace.scene()!.views[1].document
+    Swag.require(content.home.isVacant() and content.home.openButton.isVisible())
+
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "explorer.linked.empty.encre.fr")
+}

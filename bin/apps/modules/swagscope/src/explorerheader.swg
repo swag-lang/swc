@@ -142,19 +142,20 @@ impl Explorer
         let space = line.clientRect().width
         let top   = Math.round((HeaderHeight - ControlSize) * 0.5)
 
+        let places    = .showingPlaces()
         let exploring = .window.isExploring()
         let open      = .filterOpen and exploring
         let query     = .filter.text()
         .refreshPinnedFolderButton()
-        .extractAll.show(.listing.isArchive)
-        .modeMenu.show()
-        .sortButton.show(exploring and .mode != .Details)
+        .extractAll.show(not places and .listing.isArchive)
+        .modeMenu.show(not places)
+        .sortButton.show(not places and exploring and .mode != .Details)
         let texts     = appStrings()
         let direction = .descending ? texts.cmd_SortDescending : texts.cmd_SortAscending
         .sortButton.setIcon(.sortDirectionIcon())
         .sortButton.toolTip = Format.toString("% · %", sortCommandName(.sortColumn), direction)
         .sortButton.setQuietText(.sortLabel())
-        .searchButton.show()
+        .searchButton.show(not places)
         .paneButton.show(.window.workspace?.canToggleExplorerPane(.window) orelse false)
         .paneButton.setChecked(.window.workspace?.explorerPaneOpen(.window) orelse false)
         let modeIcon = .theme().icon(.Options, themeRowIconSize(metrics))
@@ -203,7 +204,7 @@ impl Explorer
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
         .paneButton.show(.paneButton.isLocallyVisible() and space - navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
-        .searchButton.show(open or space - navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
+        .searchButton.show(not places and (open or space - navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted))
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
         .tools.setPosition({Math.max(space - toolsWidth, 0), top, toolsWidth, ControlSize})
         .tools.computeLayout()
@@ -284,8 +285,8 @@ impl Explorer
         .kindChip.setLabel(.filterKindName())
         .queryChip.setLabel(query)
         let before = right
-        .placeChip(.queryChip, query.count != 0 and not open, ref right, leftEdge)
-        .placeChip(.kindChip, .hasKindFilter(), ref right, leftEdge)
+        .placeChip(.queryChip, not places and query.count != 0 and not open, ref right, leftEdge)
+        .placeChip(.kindChip, not places and .hasKindFilter(), ref right, leftEdge)
 
         // The path takes what remains and ellipsizes in it.
         let crumbRight = right < before ? right + ChipGap : right
@@ -298,7 +299,7 @@ impl Explorer
     // Give quick listings no progress mark and keep a shown mark up for the minimum reading time.
     mtd updateFolderSpinner(now: u64)
     {
-        let visible = .isLocallyVisible()
+        let visible = .isLocallyVisible() and not .showingPlaces()
         let waiting = visible and .load.started and not .listingMatchesRequest
         if waiting and not .loadingWantedSince
         {
@@ -340,7 +341,7 @@ impl Explorer
 
     mtd refreshPinnedFolderButton()
     {
-        let eligible = .window.isExploring() and not .listing.isArchive and not .listing.isFileStore
+        let eligible = .window.isExploring() and not .showingPlaces() and not .listing.isArchive and not .listing.isFileStore
         let pinned   = eligible and .window.isFolderPinned(.listing.path)
         let texts    = appStrings()
         .pinFolder.show(eligible)
@@ -378,14 +379,15 @@ impl Explorer
         .upButton.enable(.canGoUp())
         .backButton.toolTip    = text.explore_Back
         .forwardButton.toolTip = text.explore_Forward
-        .upButton.toolTip      = text.explore_Up
+        let path = .requested.toString()
+        .upButton.toolTip = path.count and Path.rootLength(path) == path.count ? text.home_Places : text.explore_Up
     }
 
     // Reports whether a typed character starts a query: a printable one that no shortcut of the
     // cell already uses. `i` belongs to the information sheet, and `p` plays an album or a cover.
     mtd typesQuery(evt: *KeyEvent)->bool
     {
-        if not .isLocallyVisible() or
+        if not .isLocallyVisible() or .showingPlaces() or
            .address.edit.isVisible() or
            .window.searchBox.hasFocus() or
            evt.modifiers.has(.Control) or
@@ -536,7 +538,7 @@ impl Explorer
             return
         }
 
-        if .failure != null and .failure.isLocallyVisible()
+        if .showingPlaces() or (.failure != null and .failure.isLocallyVisible())
         {
             .footLabel.setText("")
             .footLabel.toolTip = ""

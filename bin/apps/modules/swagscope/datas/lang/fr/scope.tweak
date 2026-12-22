@@ -290,6 +290,7 @@ cmd_ZoomReset Taille réelle
 cmd_ZoomMenu Zoom…
 home_Invite Déposez un fichier ou un dossier pour le regarder
 home_VacantInvite Choisissez ce que cette cellule affiche
+home_LinkedInvite Double-cliquez dans l’explorateur ou déposez un fichier ici
 home_Continue Reprendre
 home_LastOpened Dernier ouvert
 home_Open Ouvrir
@@ -347,7 +348,6 @@ explore_View Vue
 explore_Organization Organiser les vignettes
 explore_ShowTileCaption Légendes des vignettes
 explore_Columns Colonnes
-explore_Special Spécial
 explore_FitColumns Ajuster à la largeur
 explore_ResetColumns Rétablir les colonnes
 explore_Created Création

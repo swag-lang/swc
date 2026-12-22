@@ -815,13 +815,15 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(workspace.explorerPaneOpen(workspace.primary))
     explorer.layoutTools()
     Swag.require(explorer.paneButton.isChecked)
+    let content = unwrap scene.views[1].document
+    Swag.require(content.home.isVisible() and content.home.isVacant())
+    Swag.require(content.home.openButton.isVisible() and content.home.exploreButton.isVisible())
 
     // A file chosen in the Explorer reaches the pane.
     explorer.setMode(.Names)
     var point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * 0.5})
     host.surface.surfaceToScreen(ref point)
     host.doubleClick(point)
-    let content = unwrap scene.views[1].document
     completeQueuedViewerFile(ref host, content)
     Swag.require(content.currentFile == first)
 
@@ -853,6 +855,17 @@ func scopedAlignmentWave(path: string, delay: u32)
     }
 
     Swag.require(content.sendComputeCommandStateEvent(ViewerCommands.PreviousFile).disabled)
+    host.clickWnd(content.cellCaption.close)
+    Swag.require(scene.views[1].document == content and workspace.explorerPaneOpen(workspace.primary))
+    Swag.require(content.currentFile.isEmpty() and content.home.isVisible() and content.home.isVacant())
+    Swag.require(content.home.openButton.isVisible() and content.home.exploreButton.isVisible())
+    Swag.require(workspace.linkedContentFile(workspace.primary).count == 0)
+    workspace.selectView(0)
+    point = explorer.list.listView.localToSurface(Math.Point{30, explorer.list.lineHeight() * 0.5})
+    host.surface.surfaceToScreen(ref point)
+    host.doubleClick(point)
+    completeQueuedViewerFile(ref host, content)
+    Swag.require(Path.fileName(content.currentFile) == "Gamma.txt")
     Swag.require(workspace.focusLinkedExplorer(content))
     let open = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerPane)
     Swag.require(not open.hidden and open.checked)

@@ -176,7 +176,7 @@ impl ViewerWorkspace
     mtd canToggleExplorerPane(source: *ViewerWindow)->bool
     {
         let exploring = source.isExploring()
-        if exploring and (source.explorer == null or source.explorer.listing.isArchive)
+        if let explorer = source.explorer where exploring and explorer.listing.isArchive and not explorer.showingPlaces()
         {
             return false
         }
@@ -267,7 +267,7 @@ impl ViewerWorkspace
         for view, index in scene.views
         {
             if let source = view.document where source.isExploring() and
-                                                not source.explorer!.listing.isArchive and
+                                                (source.explorer!.showingPlaces() or not source.explorer.listing.isArchive) and
                                                 .explorerContentCell(scene, index) == cell
             {
                 if source == document.linkedFileSource
@@ -377,6 +377,11 @@ impl ViewerWorkspace
 
         let source   = unwrap .scene()!.views[index].document
         let explorer = unwrap source.explorer
+        if explorer.showingPlaces()
+        {
+            return null
+        }
+
         if source != document.linkedFileSource
         {
             if FileSequence.position(explorer.visibleFiles.toSlice(), document.logicalFile()) == Swag.U64.Max

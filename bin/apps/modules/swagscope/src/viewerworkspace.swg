@@ -33,6 +33,16 @@ struct SceneView
 
 impl SceneView
 {
+    mtd const showsPlaces()->bool
+    {
+        if .document
+        {
+            return .document.isExploring() and .document.explorer!.showingPlaces()
+        }
+
+        return .explorerHistory.index < .explorerHistory.entries.count and .explorerHistory.entries[.explorerHistory.index].isEmpty()
+    }
+
     mtd const sessionExplorer()->maybe *Explorer
     {
         let document = .document
@@ -505,11 +515,11 @@ impl ViewerWorkspace
         let explorer = scene.explorerPaneIndex()
         if explorer != Swag.U64.Max
         {
-            let folder = scene.views[explorer].path.toString()
-            return Path.fileName(folder) orelse folder
+            let view = ref scene.views[explorer]
+            return view.showsPlaces() ? appStrings().home_Places : (Path.fileName(view.path) orelse view.path.toString())
         }
 
-        for view in scene.views where view.path.isEmpty()
+        for ref view in scene.views where view.path.isEmpty() and not view.showsPlaces()
         {
             return sceneLayoutTitle(scene.layout)
         }
@@ -535,6 +545,11 @@ impl ViewerWorkspace
 
     private func sceneViewName(view: *const SceneView)->string
     {
+        if view.showsPlaces()
+        {
+            return appStrings().home_Places
+        }
+
         let member = view.document?.committedMember.toString() orelse ""
         let path   = member.count ? member : view.path.toString()
         return Path.fileName(path) orelse path
@@ -567,7 +582,7 @@ impl ViewerWorkspace
             document.readingState.useSavedViewer = true
         }
 
-        if not view.explorerState.path.isEmpty()
+        if not view.explorerState.path.isEmpty() or not view.explorerHistory.entries.isEmpty()
         {
             let history = view.explorerHistory.entries.isEmpty() ? null : ref view.explorerHistory
             document.openExplorer(view.explorerState.path, restore: ref view.explorerState, history: history)
@@ -586,6 +601,10 @@ impl ViewerWorkspace
         else if not view.path.isEmpty()
         {
             document.queueFile(view.path, remember, preserveReading: view.readState)
+        }
+        else
+        {
+            document.home.refresh()
         }
     }
 
@@ -1110,6 +1129,20 @@ impl ViewerWorkspace
         let scene = .scene()
         if not scene
         {
+            return
+        }
+
+        // Closing the reader leaves its linked pane available for the next file.
+        if not document.isExploring() and .explorerPaneOpen(document)
+        {
+            .clearDropHighlight()
+            scene.maximized = false
+            .updateDocumentPath(document, "")
+            document.closeFile()
+            .refreshLinkedMarks()
+            .showScene()
+            .showMaximizedHint(false)
+            catch .primary.saveState()
             return
         }
 

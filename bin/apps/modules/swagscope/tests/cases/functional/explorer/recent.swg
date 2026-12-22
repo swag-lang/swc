@@ -22,7 +22,7 @@ using Core, Gui
     Swag.require(window.exploredFolders.isEmpty())
 
     window.sendCommandEvent(ViewerCommands.Places)
-    Swag.require(not window.isExploring())
+    Swag.require(window.isExploring() and explorer.showingPlaces())
     Swag.require(window.exploredFolders.count == 1 and Path.equals(window.exploredFolders[0], text))
 
     window.openExplorer(images)

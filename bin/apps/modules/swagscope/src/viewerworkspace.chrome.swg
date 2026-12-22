@@ -60,7 +60,8 @@ impl SceneTabs
     mtd hasGlyph(scene: u64)->bool
     {
         let value = unwrap .workspace.scenes[scene]
-        return value.layout != .Single or value.views.count == 1 and not value.views[0].path.isEmpty()
+        return value.layout != .Single or value.views.count == 1 and
+               (not value.views[0].path.isEmpty() or value.views[0].showsPlaces())
     }
 
     mtd isExplorerTab(scene: u64)->bool
@@ -74,7 +75,7 @@ impl SceneTabs
         let view     = ref value.views[0]
         let document = view.document
         return document ? document.isExploring() and not document.explorerTransition :
-               not view.explorerState.path.isEmpty()
+               not view.explorerState.path.isEmpty() or view.showsPlaces()
     }
 
     mtd glyphLayout(scene: u64)->SceneLayout => .workspace.scenes[scene]!.layout
@@ -334,7 +335,7 @@ impl SceneTabs
         let menu  = MenuCtrl.createPopup(me, owner: owner)
         let scene = unwrap .workspace.scenes[index]
         var path, location: String
-        if scene.views.count == 1 and not scene.views[0].path.isEmpty()
+        if scene.views.count == 1 and not scene.views[0].path.isEmpty() and not scene.views[0].showsPlaces()
         {
             let view = ref scene.views[0]
             path     = view.path

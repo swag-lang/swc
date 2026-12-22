@@ -1076,7 +1076,7 @@ impl ViewerWindow
     mtd updateSearchAvailability(keepPosition = false)
     {
         let active    = .activeChoiceIndex < .instances.count
-        let available = .isExploring() or
+        let available = (.isExploring() and not .explorer!.showingPlaces()) or
                         .lineComparison() != null or
                         (active and .instances[.activeChoiceIndex].revealMatch != null)
         let focused        = .focusedWindow()

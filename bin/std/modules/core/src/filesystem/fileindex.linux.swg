@@ -3,10 +3,10 @@
 #global namespace FileIndex
 
 // Linux has no persistent filesystem-wide change journal.
-func journalNative(root: string)->JournalStamp => {}
+func journalNative(_: string)->JournalStamp => {}
 
-func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *JournalStamp)->bool => false
+func volumeNamesNative(_: string, _: *Array!{VolumeName}, _: *JournalStamp)->bool => false
 
-func volumeLinksNative(path: string, names: *Array!{String})->bool => false
+func volumeLinksNative(_: string, _: *Array!{String})->bool => false
 
-func volumeModifiedNative(version: File.Version)->Time.DateTime => {}
+func volumeModifiedNative(_: File.Version)->Time.DateTime => {}

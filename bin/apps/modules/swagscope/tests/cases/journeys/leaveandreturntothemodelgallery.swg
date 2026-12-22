@@ -28,7 +28,7 @@ using Core, Gui
     let generation = explorer.generation
     Swag.require(explorer.previews[0].started)
     window.sendCommandEvent(ViewerCommands.Places)
-    journey.waitFor("Places shown during preview work", func|window|()->bool => not window.isExploring() and window.home.isLocallyVisible())
+    journey.waitFor("Places shown during preview work", func|explorer|()->bool => explorer.showingPlaces())
     Swag.require(explorer.generation != generation and explorer.cached.isEmpty())
 
     Swag.require(window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("--path=%", folder)]))

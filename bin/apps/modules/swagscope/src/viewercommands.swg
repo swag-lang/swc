@@ -1110,7 +1110,9 @@ impl ViewerWindow
 
         let texts     = appStrings()
         let hasFile   = not .currentFile.isEmpty()
-        let exploring = .isExploring()
+        let browsing  = .isExploring()
+        let places    = browsing and .explorer!.showingPlaces()
+        let exploring = browsing and not places
         let compare   = .lineComparison() != null
         let search    = compare or (.activeChoiceIndex < .instances.count and .instances[.activeChoiceIndex].revealMatch != null)
         let canFilter = not compare and
@@ -1203,10 +1205,10 @@ impl ViewerWindow
 
         case ViewerCommands.Close:
             let views = .workspace?.documentCount() orelse 0
-            name   = views > 1 or (exploring and views > 0) ? texts.scene_CloseView : texts.ui_CloseFile
+            name   = views > 1 or (browsing and views > 0) ? texts.scene_CloseView : texts.ui_CloseFile
             icon   = .commandGlyph(.WndClose)
             hidden = not hasFile and
-                     not exploring and
+                     not browsing and
                      not .isLocationViewer() and
                      not (.workspace and .workspace.vacancy == me)
 
@@ -1438,25 +1440,25 @@ impl ViewerWindow
         case ViewerCommands.Back:
             name     = texts.explore_Back
             icon     = .commandGlyph(.ChevronLeft)
-            hidden   = not exploring
-            disabled = exploring and not .explorer!.history.canGoBack()
+            hidden   = not browsing
+            disabled = browsing and not .explorer!.history.canGoBack()
 
         case ViewerCommands.Forward:
             name     = texts.explore_Forward
             icon     = .commandGlyph(.ChevronRight)
-            hidden   = not exploring
-            disabled = exploring and not .explorer!.history.canGoForward()
+            hidden   = not browsing
+            disabled = browsing and not .explorer!.history.canGoForward()
 
         case ViewerCommands.Up:
             name     = texts.explore_Up
             icon     = .commandGlyph(.ParentFolder)
-            hidden   = not exploring
-            disabled = exploring and not .explorer!.canGoUp()
+            hidden   = not browsing
+            disabled = browsing and not .explorer!.canGoUp()
 
         case ViewerCommands.Refresh:
             name   = texts.explore_Refresh
             icon   = .commandGlyph(.Update)
-            hidden = not exploring
+            hidden = not browsing
 
         case ViewerCommands.ClearCaches:
             name     = texts.cmd_ClearCaches
@@ -1476,23 +1478,23 @@ impl ViewerWindow
         case ViewerCommands.EditLocation:
             name   = texts.cmd_EditLocation
             icon   = .commandGlyph(.Edit)
-            hidden = not exploring
+            hidden = not browsing
 
         case ViewerCommands.ChooseFolder:
             owned  = Format.toString("%…", Gui.strings().fileDlg_TitleSelectFolder)
             name   = owned
             icon   = .commandGlyph(.ExploreFolder)
-            hidden = not exploring
+            hidden = not browsing
 
         case ViewerCommands.Places:
             name   = texts.home_Places
             icon   = .commandGlyph(.PlacePin)
-            hidden = .home.isLocallyVisible()
+            hidden = places
 
         case ViewerCommands.OpenPlace:
             name                 = texts.home_Places
             icon                 = .commandGlyph(.PlacePin)
-            evt.argumentHelp     = "Use --path with an existing folder."
+            evt.argumentHelp     = "Use --path with a folder."
             evt.argumentRequired = true
 
         case ViewerCommands.CopyLocation:
@@ -1871,11 +1873,13 @@ impl ViewerWindow
             }
 
         case ViewerCommands.OpenPlace:
-            if argument.count != 0 and Directory.exists(argument)
+            if argument.count != 0
             {
                 if .isExploring()
                 {
-                    .explorer!.navigate(argument)
+                    let explorer = unwrap .explorer
+                    explorer.navigate(argument)
+                    explorer.focusContent()
                 }
                 else
                 {
@@ -1883,11 +1887,16 @@ impl ViewerWindow
                 }
             }
 
-        // The home is the page of the places: leaving the file or the folder shows it.
         case ViewerCommands.Places:
             discard .endPdfPresentation()
-            .explorerActive = false
-            .closeFile()
+            if .isExploring()
+            {
+                .explorer!.showPlaces()
+            }
+            else
+            {
+                .openExplorer("")
+            }
 
         case ViewerCommands.ReturnToExplorer:
             if not .returnFromLocationViewer()
@@ -1900,7 +1909,7 @@ impl ViewerWindow
             discard .endPdfPresentation()
             if .workspace and .workspace.scene()
             {
-                .workspace.closeView()
+                .workspace.closeDocument(.workspace.activeDocument())
             }
             else
             {
@@ -2387,23 +2396,18 @@ impl ViewerWindow
             return .runCommand(id, arguments[0])
         }
 
+        if id == ViewerCommands.OpenPlace
+        {
+            var options: PathOptions
+            discard catch CommandLine.parse(ref options, arguments) { return true; }
+            return .runCommand(id, options.path)
+        }
+
         if isPathMenuAction(id)
         {
             var options: PathOptions
             discard catch CommandLine.parse(ref options, arguments) { return true; }
             .runFileAction(id, options.path)
-            return true
-        }
-
-        if id == ViewerCommands.OpenPlace
-        {
-            var options: PathOptions
-            discard catch CommandLine.parse(ref options, arguments) { return true; }
-            if not options.path.isEmpty() and Directory.exists(options.path)
-            {
-                discard .runCommand(id, options.path)
-            }
-
             return true
         }
 

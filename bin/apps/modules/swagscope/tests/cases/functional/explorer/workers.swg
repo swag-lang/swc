@@ -100,7 +100,7 @@ using Core, Gui, Pixel
     let outgoing = departed.previews[departed.previewSlot(0)]
     let incoming = remaining.previews[remaining.previewSlot(0)]
     first.sendCommandEvent(ViewerCommands.Places)
-    Swag.require(first.home.isLocallyVisible() and second.isExploring())
+    Swag.require(departed.showingPlaces() and second.isExploring())
     Swag.require(outgoing.task.isCancelled() and not incoming.task.isCancelled())
 
     release.signal()
@@ -314,7 +314,7 @@ using Core, Gui, Pixel
 
     Swag.require(queued == 2)
     window.sendCommandEvent(ViewerCommands.Places)
-    Swag.require(window.home.isLocallyVisible() and not window.isExploring())
+    Swag.require(window.isExploring() and explorer.showingPlaces())
     for preview in explorer.previews where preview.started
     {
         Swag.require(preview.task.isCancelled())

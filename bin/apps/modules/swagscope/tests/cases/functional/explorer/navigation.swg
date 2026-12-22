@@ -30,7 +30,7 @@ using Core, Gui, Pixel
         explorer.setMode(mode)
         Swag.require(explorer.list.isLocallyVisible() or explorer.scroll.isLocallyVisible())
         window.sendCommandEvent(ViewerCommands.Places)
-        Swag.require(window.home.isLocallyVisible())
+        Swag.require(explorer.showingPlaces())
         Swag.require(window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("--path=%", destination)]))
         explorer.load.task.wait()
         Swag.require(explorer.load.started and Path.equals(explorer.listing.path, first))
@@ -65,7 +65,7 @@ using Core, Gui, Pixel
     }
 }
 
-// Places leaves an Explorer's file preview and shows the redesigned page of folders.
+// Places leaves a file preview and shows its folder among the recent places.
 #test
 {
     let file = isolatedScopeFixture("txt/comprehensive.txt")
@@ -82,14 +82,10 @@ using Core, Gui, Pixel
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.explorerActive and not window.isExploring())
     window.sendCommandEvent(ViewerCommands.Places)
-    Swag.require(window.home.isLocallyVisible() and not window.explorerActive)
-    for 4 where window.home.folders.started
-    {
-        window.home.folders.task.wait()
-        host.pump()
-    }
-
-    Swag.require(window.home.places.count == 1 and Path.equals(window.home.places[0].folder, folder))
+    Swag.require(window.isExploring() and explorer.showingPlaces())
+    let places = unwrap explorer.placesPage
+    completeHomeFolders(ref host, places)
+    Swag.require(places.places.count == 1 and Path.equals(places.places[0].folder, folder))
 }
 
 // A completed failure belongs to the superseded request, even when its task event arrives
@@ -224,6 +220,35 @@ using Core, Gui, Pixel
     explorer.goUp()
     completeExplorer(ref host, explorer)
     Swag.require(explorer.folder.isEmpty() and not explorer.history.canGoForward())
+}
+
+// Going up from a volume reaches Places even while a listing is loading.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    let folder = expect Path.absolute(scopeTestFixtureDirectory())
+    let root   = unwrap Path.rootName(folder)
+    window.home.useDrives = true
+    window.openExplorer(root)
+    let explorer = unwrap window.explorer
+    window.togglePinnedFolder(root)
+
+    Swag.require(explorer.canGoUp() and window.runCommand(ViewerCommands.Up))
+    completeExplorer(ref host, explorer)
+    let places = unwrap explorer.placesPage
+    completeHomeFolders(ref host, places)
+    Swag.require(explorer.showingPlaces() and not explorer.canGoUp() and explorer.history.canGoBack())
+    Swag.require(places.places[0].group == .Pinned and Path.equals(places.places[0].folder, root))
+    var driveShown: bool
+    for ref place in places.places where place.group == .Drives and Path.equals(place.folder, root)
+    {
+        driveShown = true
+    }
+
+    Swag.require(driveShown)
 }
 
 // A failed listing gives its reason the document area and keeps unavailable navigation inert.

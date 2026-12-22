@@ -216,6 +216,7 @@ struct Explorer
     }
 
     detailNameWidth:       f32
+    placesPage:            maybe *ViewerHome
     layingHeader:          bool
     filterOpen:            bool     // Whether the filename field stands open in the header.
     nameFilterStatus:      ViewerRegexSearchStatus
@@ -879,53 +880,10 @@ impl Explorer
                          icon: .theme().icon(.Sort, size))
         }
 
-        if .locationViewerPath().count and not .window.index.locations.isEmpty()
-        {
-            page.addLink(text.explore_Special,
-                         "",
-                         func|view = me|(choices) { view.describeLocationViewers(choices) },
-                         icon: .theme().icon(.More, size))
-        }
-
         page.addCommand(ViewerCommands.Refresh, .window)
         if not .pinFolder.isLocallyVisible()
         {
             page.addCommand(ViewerCommands.PinFolder, .window)
-        }
-    }
-
-    private mtd locationViewerPath()->string
-    {
-        if .listingMatchesRequest and
-           not .listing.isArchive and
-           not .listing.isFileStore and
-           not .failure.isLocallyVisible()
-        {
-            return .listing.path
-        }
-
-        return ""
-    }
-
-    private mtd describeLocationViewers(page: *OptionSheet.Page)
-    {
-        let size = themeRowIconSize(.themeMetrics())
-        for ref entry in .window.index.locations
-        {
-            let id   = entry.openCommand.toString()
-            let icon = .theme().icon(entry.plugin.icon, size)
-            page.addAction(entry.plugin.openName(),
-                           func|view = me, id|()
-                           {
-                               let path = view.locationViewerPath()
-                               if path.count
-                               {
-                                   let option = Format.toString("--paths=%", path)
-                                   view.window.sendCommandEvent(id, [option.toString()])
-                               }
-                           },
-                           closesSheet: true,
-                           icon: icon)
         }
     }
 
@@ -1202,7 +1160,7 @@ impl Explorer
     // Returns the name of the explored location, as the page title and the window title show it.
     mtd locationName()->String
     {
-        if .listing.isFileStore and .listingMatchesRequest
+        if not .showingPlaces() and .listing.isFileStore and .listingMatchesRequest
         {
             return .listing.fileStorePath.count ?
                    .listing.fileStorePath[0].name : appStrings().explore_FileStore
@@ -1235,7 +1193,7 @@ impl Explorer
     // Returns the displayed directory while its Explorer visit is still open.
     mtd const recentFolder()->string
     {
-        if .folderVisitOpen and .listingMatchesRequest and not .listing.isArchive and not .privateView
+        if .folderVisitOpen and not .showingPlaces() and .listingMatchesRequest and not .listing.isArchive and not .privateView
         {
             return .listing.path.toString()
         }
@@ -1571,7 +1529,11 @@ impl Explorer
     // Gives the keyboard to the listing, in whichever form it is shown.
     mtd focusContent()
     {
-        if .list.isLocallyVisible()
+        if .showingPlaces()
+        {
+            .placesPage!.setFocus()
+        }
+        else if .list.isLocallyVisible()
         {
             .list.setFocus()
         }
@@ -1584,6 +1546,12 @@ impl Explorer
     mtd retranslate()
     {
         let text = appStrings()
+        if .showingPlaces()
+        {
+            .placesPage!.retranslate()
+            .updateBreadcrumb()
+        }
+
         .failure.retranslate()
         .showMediaInfo()
         .filter.setPlaceholder(text.ui_FilterFiles)
@@ -1608,10 +1576,59 @@ impl Explorer
         .refreshQuietMenus()
     }
 
+    mtd const showingPlaces()->bool => .placesPage?.isLocallyVisible() orelse false
+
+    mtd refreshPlacesPage()
+    {
+        if .placesPage?.isVisible() orelse false
+        {
+            .placesPage!.refresh()
+        }
+    }
+
+    mtd showPlaces(remember = true)
+    {
+        if not .showingPlaces()
+        {
+            .rememberRecentFolder()
+            .leave()
+            .load.task.cancel()
+            .clearFileDrag()
+            .failure.hide()
+            .filterOpen = false
+            if not .placesPage
+            {
+                .placesPage = ViewerHome.create(me, .window, me)
+            }
+
+            .placesPage.show()
+            .window.closeInformation()
+        }
+
+        if remember
+        {
+            // Folder history entries always carry a path and an archive-member separator.
+            .history.push("")
+        }
+
+        .refreshPlacesPage()
+        .refreshListingVisibility()
+        .updateWatchTimer()
+        .updateFolderSpinner(Time.monotonicMicroseconds())
+        .updateBreadcrumb()
+        .refreshFoot()
+        .layoutTools()
+        .window.updateSearchAvailability()
+        .window.workspace?.refreshFileSequences()
+        .focusContent()
+    }
+
     mtd navigate(path: string, folder: string = "", remember = true, restore: maybe *const ExplorerFolderState = null)
     {
         .clearFileDrag()
         .rememberView()
+        let fromPlaces = .showingPlaces()
+        .placesPage?.hide(keepActivities: true)
         var targetPath   = path.count ? (catch Path.absolute(path) orelse String.from(path)) : String{}
         var targetFolder = String.from(folder)
         let storeRoot    = catch findFileStoreRoot(path) orelse ""
@@ -1671,7 +1688,7 @@ impl Explorer
             .window.workspace?.updateDocumentPath(.window, .sourceArchivePath(targetPath.toString()))
         }
 
-        .refreshPending = false
+        .refreshPending = fromPlaces and .load.started
         if remember
         {
             .history.push(Format.toString("%\n%", targetPath, targetFolder))
@@ -1685,12 +1702,18 @@ impl Explorer
         }
 
         .updateFolderSpinner(Time.monotonicMicroseconds())
+        if fromPlaces
+        {
+            .window.updateSearchAvailability()
+            .refreshFoot()
+        }
+
         .window.workspace?.refreshFileSequences()
     }
 
     mtd rememberView()
     {
-        if .restoringView or
+        if .showingPlaces() or .restoringView or
            .listing.path.isEmpty() or
            not Path.equals(.listing.path, .requested) or
            .folder != .requestedFolder or
@@ -1711,6 +1734,12 @@ impl Explorer
     // media on shares whose timestamps do not change when their contents do.
     mtd forceRefresh()
     {
+        if .showingPlaces()
+        {
+            .placesPage!.refresh()
+            return
+        }
+
         if .requested.isEmpty()
         {
             return
@@ -1743,7 +1772,7 @@ impl Explorer
 
     private mtd updateWatchTimer()
     {
-        if not .isLocallyVisible()
+        if not .isLocallyVisible() or .showingPlaces()
         {
             .stopTimer(ref .watchTimer)
         }
@@ -1808,7 +1837,7 @@ impl Explorer
 
     private mtd requestListingDetails()
     {
-        if not .load.started and
+        if not .showingPlaces() and not .load.started and
            not .details.started and
            .listingMatchesRequest and
            not .listing.isArchive and
@@ -1821,12 +1850,24 @@ impl Explorer
 
     private mtd visit(location: string)
     {
+        if not location.count
+        {
+            .showPlaces(remember: false)
+            return
+        }
+
         let split = Utf8.indexOf(location, "\n")
         .navigate(location[0 until split], location[split + 1 to], false)
+        .focusContent()
     }
 
     mtd navigateBreadcrumb(location: string)
     {
+        if not location.count
+        {
+            return
+        }
+
         let split = Utf8.indexOf(location, "\n")
         .navigate(location[0 until split], location[split + 1 to])
     }
@@ -1834,6 +1875,11 @@ impl Explorer
     // Returns the explored location as one path, including the destination while it loads.
     mtd locationText()->String
     {
+        if .showingPlaces()
+        {
+            return String.from(appStrings().home_Places)
+        }
+
         if not .listingMatchesRequest
         {
             return String.from(.logicalPath(.requested))
@@ -1905,7 +1951,7 @@ impl Explorer
             return true
         }
 
-        if .listing.isFileStore
+        if not .showingPlaces() and .listing.isFileStore
         {
             let rootLabel = appStrings().explore_FileStore
             if typed == rootLabel
@@ -1962,7 +2008,7 @@ impl Explorer
             return false
         }
 
-        if .listing.isArchive
+        if not .showingPlaces() and .listing.isArchive
         {
             let archive = .logicalPath(.listing.path)
             if typed == archive
@@ -2063,7 +2109,7 @@ impl Explorer
             return
         }
 
-        if .listing.isArchive or not Path.equals(chosen, .listing.path)
+        if .showingPlaces() or .listing.isArchive or not Path.equals(chosen, .listing.path)
         {
             .navigate(chosen)
         }
@@ -2073,6 +2119,11 @@ impl Explorer
 
     private mtd showBreadcrumbMenu(position: Math.Point)
     {
+        if .showingPlaces()
+        {
+            return
+        }
+
         let breadcrumb = .address.breadcrumb
         let point      = breadcrumb.surfaceToLocal(position) + breadcrumb.scrollPos
         var path       = .listing.path.toString()
@@ -2099,11 +2150,11 @@ impl Explorer
         {
             let archive  = .logicalPath(path)
             let location = folder.count == 0 ? String.from(archive) : Format.toString("%/%", archive, folder)
-            .showLocationMenu(location, position, archive: .nativeArchivePath())
+            .window.showLocationMenu(location, position, directory: false, archive: .nativeArchivePath())
         }
         else
         {
-            .showLocationMenu(path, position, directory: true)
+            .window.showLocationMenu(path, position, directory: true)
         }
     }
 
@@ -2139,11 +2190,11 @@ impl Explorer
         {
             let archive  = .logicalPath(.listing.path)
             let location = Format.toString("%/%", archive, path)
-            .showLocationMenu(location, position, archive: .nativeArchivePath())
+            .window.showLocationMenu(location, position, directory: false, archive: .nativeArchivePath())
         }
         else if entry.directory
         {
-            .showLocationMenu(path, position, directory: true)
+            .window.showLocationMenu(path, position, directory: true)
         }
         else
         {
@@ -2151,24 +2202,22 @@ impl Explorer
         }
     }
 
-    private mtd showLocationMenu(path: string, position: Math.Point, directory = false, archive: string = "")
-    {
-        let menu = MenuCtrl.createPopup(me, owner: .window)
-        if directory and not archive.count
-        {
-            .window.addLocationViewerActions(menu, path)
-        }
-
-        .window.addLocationActions(menu, directory, archive.count != 0)
-        setPathMenuArguments(menu, path, archive: archive)
-        discard menu.doModal(position, autoDestroy: true)
-    }
-
     mtd updateBreadcrumb()
     {
         let breadcrumb = .address.breadcrumb
         let changing   = not .listingMatchesRequest
         breadcrumb.clear()
+        if .showingPlaces()
+        {
+            let name = appStrings().home_Places
+            breadcrumb.addItem(name, hasArrow: false)
+            .address.setText("")
+            .address.refreshPath()
+            .title.setText(name)
+            .window.refreshTitle()
+            return
+        }
+
         if .listing.isFileStore and not changing
         {
             breadcrumb.addItem(appStrings().explore_FileStore, hasArrow: .folder.count != 0, tag: Format.toString("%\n", .listing.path))
@@ -2330,10 +2379,15 @@ impl Explorer
             }
             else
             {
-                let parent = Path.directoryName(.listing.path) orelse ""
-                if parent.count
+                let path   = .requested.toString()
+                let parent = Path.directoryName(path) orelse ""
+                if parent.count and not Path.equals(parent, path)
                 {
                     .navigate(parent)
+                }
+                else
+                {
+                    .showPlaces()
                 }
             }
         }
@@ -2341,6 +2395,11 @@ impl Explorer
 
     mtd canGoUp()->bool
     {
+        if .showingPlaces()
+        {
+            return false
+        }
+
         if .listing.isFileStore and not .folder.isEmpty()
         {
             return true
@@ -2351,8 +2410,7 @@ impl Explorer
             return true
         }
 
-        let parent = Path.directoryName(.listing.path) orelse ""
-        return parent.count != 0 and parent != .listing.path.toString()
+        return not .requested.isEmpty()
     }
 
     // A folder that is not an album is pictured by its first items, except among covers.
@@ -3223,7 +3281,7 @@ impl Explorer
     // Keep a listing across refreshes of its own location. A navigation waits for its own rows.
     private mtd refreshListingVisibility()
     {
-        let visible = .listingMatchesRequest and not .failure.isLocallyVisible()
+        let visible = not .showingPlaces() and .listingMatchesRequest and not .failure.isLocallyVisible()
         let rows    = (.mode == .Names or .mode == .Details) and not .grid.rows
         .list.show(visible and rows)
         .archiveHeader.show(visible and .grid.rows)
@@ -3359,6 +3417,7 @@ impl Explorer
 
     mtd cancelForRetirement()
     {
+        .placesPage?.cancelForRetirement()
         .load.task.cancel()
         .details.task.cancel()
         .verification.task.cancel()
@@ -3371,7 +3430,8 @@ impl Explorer
 
     mtd hasPendingWork()->bool
     {
-        if (.load.started and not .load.isDone()) or
+        if (.placesPage?.hasPendingWork() orelse false) or
+           (.load.started and not .load.isDone()) or
            (.details.started and not .details.isDone()) or
            (.extraction.started and not .extraction.isDone()) or
            (.verification.started and not .verification.isDone()) or
@@ -3507,7 +3567,7 @@ impl Explorer
     mtd selectionPaths()->Array!{String}
     {
         var result: #returntype
-        if .listing.isArchive or not .window.workspace
+        if .showingPlaces() or .listing.isArchive or not .window.workspace
         {
             return result
         }
@@ -3655,7 +3715,7 @@ impl Explorer
     // Submit every useful visible preview; the runtime admits background work for the host.
     mtd requestPreview()
     {
-        if .listing.isFileStore or
+        if .showingPlaces() or .listing.isFileStore or
            .clearingCaches or
            .load.started or
            not .listingMatchesRequest or
@@ -4073,6 +4133,11 @@ impl IWnd for Explorer
         {
             var listing: ExplorerListing
             let error = .load.finish(ref listing)
+            if .showingPlaces()
+            {
+                return
+            }
+
             if .load.path != .requested or
                .load.folder != .requestedFolder or
                .load.sortColumn != .sortColumn or

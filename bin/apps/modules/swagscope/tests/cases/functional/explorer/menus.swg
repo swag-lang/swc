@@ -47,8 +47,7 @@ func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
     host.click(point)
 }
 
-// The overflow groups its two actions beneath any hidden parents. Selecting Places returns
-// home, from where a place can be explored again.
+// The overflow groups its actions beneath hidden parents. Places stays in the same Explorer.
 #test
 {
     for hidden in [false, true]
@@ -112,7 +111,7 @@ func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
         clickAddressOverflow(ref host, explorer)
         host.app.sigFrame.clear()
         Swag.require(checked)
-        Swag.require(not window.isExploring() and window.home.isLocallyVisible())
+        Swag.require(window.isExploring() and explorer.showingPlaces() and not window.home.isLocallyVisible())
         Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.Places).hidden)
 
         let parent = expect Path.absolute(unwrap Path.directoryName(scopeTestFixtureDirectory()))

@@ -169,25 +169,32 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
 
     Swag.require(window.runCommand(ViewerCommands.ReturnToExplorer))
     completeExplorer(ref host, explorer)
-    var usedSpecial: bool
-    host.app.sigFrame += func|host = ref host, ref usedSpecial|(_)
-    {
-        let sheet = host.capturedOptionSheet()
-        if not sheet or usedSpecial
-        {
-            return
-        }
+    window.togglePinnedFolder(root)
+    Swag.require(window.runCommand(ViewerCommands.Places))
+    let places = unwrap explorer.placesPage
+    completeHomeFolders(ref host, places)
+    Swag.require(explorer.showingPlaces() and places.places[0].folder == root)
+    Swag.require(not explorer.scroll.isLocallyVisible() and not explorer.modeMenu.isLocallyVisible())
 
-        usedSpecial = true
-        Swag.require(sheet.activateRow(appStrings().explore_Special))
-        Swag.require(sheet.page.rows.count == 2)
-        Swag.require(sheet.activateRow("Open Fixture Viewer"))
-    }
-
-    explorer.showModeMenu()
-    host.app.sigFrame.clear()
-    Swag.require(usedSpecial and window.locationView.view == view and window.isLocationViewer())
+    var point = places.localToSurface(places.placeRect(0).center())
+    host.surface.surfaceToScreen(ref point)
+    host.clickPopupMenuItemWhenShown("scope.location.openFixture")
+    host.click(point, .Right)
+    Swag.require(host.autoHandled and window.locationView.view == view and window.isLocationViewer())
     Swag.require(Path.equals(window.locationRequest.paths[0], root))
+
+    Swag.require(window.runCommand(ViewerCommands.ReturnToExplorer))
+    Swag.require(window.isExploring() and explorer.showingPlaces())
+    host.click(point)
+    Swag.require(explorer.showingPlaces())
+    host.doubleClick(point)
+    completeExplorer(ref host, explorer)
+    Swag.require(not explorer.showingPlaces() and Path.equals(explorer.listing.path, root))
+    explorer.goBack()
+    Swag.require(explorer.showingPlaces())
+    explorer.goForward()
+    completeExplorer(ref host, explorer)
+    Swag.require(not explorer.showingPlaces() and Path.equals(explorer.listing.path, root))
     window.closeFile()
     Swag.require(not window.locationView.view)
 }

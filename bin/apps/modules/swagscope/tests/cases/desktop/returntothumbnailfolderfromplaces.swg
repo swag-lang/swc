@@ -46,7 +46,7 @@ using Core, Gui
         input.clickDesktopPoint(point)
         journey.app.sigFrame.clear()
         Swag.require(accepted)
-        journey.waitFor("Places shown", func|window|()->bool => not window.isExploring() and window.home.isLocallyVisible())
+        journey.waitFor("Places shown", func|explorer|()->bool => explorer.showingPlaces())
         Swag.require(crumb.mouseCapture() == null)
         Swag.require(window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("--path=%", destination)]))
         Swag.require(not explorer.scroll.isLocallyVisible() and not explorer.list.isLocallyVisible())

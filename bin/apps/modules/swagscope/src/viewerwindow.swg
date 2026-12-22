@@ -1286,11 +1286,12 @@ impl ViewerWindow
         .viewerCaptionButton.enable(selected)
         .informationCaptionButton.enable(selected or (.workspace?.wantsComparisonSheet() orelse false))
         let exploring = .isExploring() and not .fullScreen
+        let folder    = exploring and not .explorer!.showingPlaces()
         .findCaptionButton.hide()
         .commandsCaptionButton.show(not .fullScreen)
         .fullScreenCaptionButton.show(not .fullScreen)
-        .informationCaptionButton.show((.isExploring() or not .currentFile.isEmpty()) and not .fullScreen)
-        let archiveFile = exploring and .explorer and .explorer.listing.isArchive and .explorer.listingMatchesRequest
+        .informationCaptionButton.show(folder or (not .currentFile.isEmpty() and not .fullScreen))
+        let archiveFile = folder and .explorer and .explorer.listing.isArchive and .explorer.listingMatchesRequest
         let openFile    = not .isExploring() and not .currentFile.isEmpty()
         .viewerCaptionButton.show((openFile or archiveFile) and not .fullScreen)
         let linkedPane = .workspace?.canToggleExplorerPane(me) orelse false
@@ -1336,6 +1337,15 @@ impl ViewerWindow
         if active != me and active.historyWindow() == me and active.home.isVisible()
         {
             active.home.refresh()
+        }
+
+        .explorer?.refreshPlacesPage()
+        if let scene = .workspace?.scene()
+        {
+            for view in scene.views where view.document != me
+            {
+                view.document?.explorer?.refreshPlacesPage()
+            }
         }
     }
 
@@ -2416,6 +2426,12 @@ impl ViewerWindow
         if .isExploring()
         {
             let explorer = unwrap .explorer
+            if explorer.showingPlaces()
+            {
+                surface.setTitle(appStrings().home_Places)
+                return
+            }
+
             let path     = explorer.listingMatchesRequest ? explorer.listing.path.toString() : explorer.requested.toString()
             surface.setTitle(Path.fileName(path) orelse path)
             return
@@ -2528,7 +2544,10 @@ impl ViewerWindow
         }
 
         .explorerActive = true
-        .privacy.track(source)
+        if not source.isEmpty()
+        {
+            .privacy.track(source)
+        }
         if not keepLocation
         {
             .closeFile(forExplorer: true)
@@ -2537,8 +2556,17 @@ impl ViewerWindow
         .home.hide(keepActivities: true)
         .searchBox.setText(.explorer.filter.text(), notify: false)
         .explorer.setShown(true)
-        let folder = restore and Path.equals(restore.path, source) ? restore.folder.toString() : ""
-        .explorer.navigate(source, folder, remember: not history, restore: restore)
+        if source.isEmpty() or (history and history.index < history.entries.count and history.entries[history.index].isEmpty())
+        {
+            .explorer.requested = source
+            .workspace?.updateDocumentPath(me, source)
+            .explorer.showPlaces(remember: not history)
+        }
+        else
+        {
+            let folder = restore and Path.equals(restore.path, source) ? restore.folder.toString() : ""
+            .explorer.navigate(source, folder, remember: not history, restore: restore)
+        }
         .workspace?.updateMedia()
         if .isWorkspaceActive()
         {

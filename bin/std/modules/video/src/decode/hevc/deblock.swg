@@ -341,7 +341,8 @@ impl Decoder
             return false
         }
 
-        let slice = ref .sliceParams[cast(u64, .ctbSliceIndex[current])]
+        // The later of the two slices decides for the boundary they share, clause 8.7.3.2.
+        let slice = ref .sliceParams[Math.max(.ctbSliceIndex[current], .ctbSliceIndex[neighbour])]
         return slice.loopFilterAcrossSlices or .ctbSliceAddr[current] == .ctbSliceAddr[neighbour]
     }
 

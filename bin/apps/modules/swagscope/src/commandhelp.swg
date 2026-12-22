@@ -74,6 +74,10 @@ func commandHelp(id: string)->string
     case "scope.file.openLink":                     return appStrings().help_FileOpenLink
     case "scope.sameKind":                          return appStrings().help_SameKind
     case "scope.file.copyFacts":                    return appStrings().help_FileCopyFacts
+    case ViewerCommands.ViewerRecent:               return appStrings().help_ViewerRecent
+    case ViewerCommands.OpenViewerRecent:           return appStrings().help_OpenViewerRecent
+    case ViewerCommands.ClearViewerRecent:          return appStrings().help_ClearViewerRecent
+    case ViewerCommands.KeepViewerRecent:           return appStrings().help_KeepViewerRecent
     case "scope.clearHistory":                      return appStrings().help_ClearHistory
     case "scope.explore.openPlace":                 return appStrings().help_ExploreOpenPlace
     case "scope.places":                            return appStrings().help_Places

@@ -35,6 +35,10 @@ namespace ViewerCommands
     const Forget            = "scope.file.forget"
     const SameKind          = "scope.sameKind"
     const ClearHistory      = "scope.clearHistory"
+    const ViewerRecent      = "scope.viewer.recent.show"
+    const OpenViewerRecent  = "scope.viewer.recent.open"
+    const ClearViewerRecent = "scope.viewer.recent.clear"
+    const KeepViewerRecent  = "scope.viewer.recent.keep"
     const Find              = "scope.find"
     const GoToLine          = "scope.goToLine"
     const FindNext          = "scope.findNext"
@@ -316,6 +320,8 @@ impl ViewerWindow
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.OpenLink, inMenu: false)
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.SameKind, inMenu: false)
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.CopyFileFacts, inMenu: false)
+            .addCommand(func()->string => appStrings().lens_File, ViewerCommands.ViewerRecent, menuSection: 2)
+            .addCommands(func()->string => appStrings().lens_File, [ViewerCommands.ClearViewerRecent, ViewerCommands.KeepViewerRecent, ViewerCommands.OpenViewerRecent], inMenu: false)
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.ClearHistory, menuSection: 2)
             .addCommands(func()->string => appStrings().lens_Folder, [ViewerCommands.Back, ViewerCommands.Forward, ViewerCommands.Up, ViewerCommands.Refresh])
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.ClearCaches, inMenu: false)
@@ -1316,7 +1322,35 @@ impl ViewerWindow
         case ViewerCommands.ClearHistory:
             name     = texts.cmd_ClearHistory
             icon     = .commandGlyph(.RemoveAll)
-            disabled = .historyWindow().recent.isEmpty()
+            disabled = .historyWindow().recent.isEmpty() and .historyWindow().viewerRecent.isEmpty()
+
+        case ViewerCommands.ViewerRecent:
+            name     = texts.cmd_ViewerRecent
+            icon     = .commandGlyph(.History)
+            hidden   = .recentViewerKey().count == 0
+            toggle   = true
+            checked  = not .recentKey.isEmpty()
+
+        case ViewerCommands.OpenViewerRecent:
+            name = texts.cmd_OpenViewerRecent
+            evt.argumentHelp = texts.help_OpenViewerRecentArgument
+            evt.argumentRequired = true
+            hidden = .recentViewerKey().count == 0
+            disabled = .recentViewerPrivate()
+
+        case ViewerCommands.ClearViewerRecent:
+            name = texts.cmd_ClearViewerRecent
+            icon = .commandGlyph(.RemoveAll)
+            hidden = .recentViewerKey().count == 0
+            disabled = .recentViewerPrivate()
+
+        case ViewerCommands.KeepViewerRecent:
+            name = texts.cmd_KeepViewerRecent
+            hidden = .recentViewerKey().count == 0
+            disabled = .recentViewerPrivate()
+            evt.argumentHelp = texts.help_KeepViewerRecentArgument
+            toggle = true
+            checked = .historyWindow().keepViewerRecent
 
         case ViewerCommands.Find:
             name   = exploring ? texts.cmd_FilterFiles : texts.cmd_Find
@@ -1882,7 +1916,7 @@ impl ViewerWindow
         case ViewerCommands.OpenSibling:
             if argument.count
             {
-                .openFile(argument, remember: false)
+                .openFile(argument, remember: false, viewerVisit: true)
             }
 
         case ViewerCommands.ChooseViewer:
@@ -2021,6 +2055,39 @@ impl ViewerWindow
 
         case ViewerCommands.ClearHistory:
             .historyWindow().confirmClearRecent()
+
+        case ViewerCommands.ViewerRecent:
+            .showViewerRecent()
+
+        case ViewerCommands.OpenViewerRecent:
+            if not .canOpenViewerRecent(argument)
+            {
+                return false
+            }
+
+            .queueFile(argument, recentViewer: .recentViewerKey())
+
+        case ViewerCommands.ClearViewerRecent:
+            .clearViewerRecent()
+
+        case ViewerCommands.KeepViewerRecent:
+            if .recentViewerKey().count == 0 or .recentViewerPrivate() or
+               (argument.count and argument != "true" and argument != "false")
+            {
+                return false
+            }
+
+            let history = .historyWindow()
+            let enabled = argument.count ? argument == "true" : not history.keepViewerRecent
+            if history.keepViewerRecent == enabled
+            {
+                return true
+            }
+
+            history.keepViewerRecent = enabled
+            history.privacy.dirty = true
+            catch history.saveState()
+            .refreshViewerRecent()
 
         case ViewerCommands.Find:
             .showSearch()
@@ -2432,6 +2499,7 @@ func sortCommandName(column: u32)->string
 
 private struct PathOptions { path: String }
 private struct LinkOptions { url: String }
+private struct RecentRetentionOptions { enabled: bool }
 private struct ViewerOptions { viewer: String }
 private struct OffsetOptions { offset, length: u64 }
 private struct TabOptions { tab: u64 }
@@ -2482,6 +2550,11 @@ impl ViewerWindow
                 discard Env.openUrl(options.url)
             }
 
+        case ViewerCommands.OpenViewerRecent:
+            var options: PathOptions
+            discard catch CommandLine.parse(ref options, arguments) { return false; }
+            return not options.path.isEmpty() and .runCommand(id, options.path)
+
         case ViewerCommands.Open, ViewerCommands.OpenSibling, ViewerCommands.Explore:
             var options: PathOptions
             discard catch CommandLine.parse(ref options, arguments) { return true; }
@@ -2489,6 +2562,11 @@ impl ViewerWindow
             {
                 discard .runCommand(id, options.path)
             }
+
+        case ViewerCommands.KeepViewerRecent:
+            var options: RecentRetentionOptions
+            let parsed = catch CommandLine.parse(ref options, arguments) { return false; }
+            return parsed.isSet(ref options.enabled) and .runCommand(id, options.enabled ? "true" : "false")
 
         case ViewerCommands.ChooseViewer:
             var options: ViewerOptions

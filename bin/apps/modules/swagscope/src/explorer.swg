@@ -4321,6 +4321,13 @@ impl IWnd for Explorer
             .listingMatchesRequest = true
             .listingRevision       += 1
             .publish(keepPreviews)
+            if .listing.isArchive and .folder.isEmpty() and .nativeArchivePath() == .listing.path and
+               (not .window.viewerRecentArchive.count or not Path.equals(.window.viewerRecentArchive, .listing.path))
+            {
+                .window.viewerRecentArchive = .listing.path
+                .window.rememberViewerRecent(.listing.path, "archive")
+            }
+
             .warmListingIndex()
             .updateFolderSpinner(Time.monotonicMicroseconds())
             .requestListingDetails()

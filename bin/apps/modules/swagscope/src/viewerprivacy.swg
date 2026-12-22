@@ -145,6 +145,10 @@ impl ViewerPrivacy
         .track(path, #move inherited)
     }
 
+    mtd hiddenRecentPath(path: string)->bool => .forgetPrivatePath(path)
+
+    mtd visibleRecentPath(path: string)->bool => .mayPersist(path)
+
     private mtd forgetPrivatePath(path: string)->bool
     {
         for ref source in .sources where Path.equals(source.path, path)
@@ -215,6 +219,12 @@ impl ViewerPrivacy
             }
 
             .queueCacheClear(source.policy.channel)
+        }
+
+        for index in reversed(.window.viewerRecent.count) where .forgetPrivatePath(.window.viewerRecent[index].path)
+        {
+            .window.viewerRecent.removeAtOrdered(index)
+            changed = true
         }
 
         .window.recentOpened.resize(.window.recent.count)
@@ -449,6 +459,11 @@ impl ViewerPrivacy
             .queueSource(deref path)
         }
 
+        for ref entry in .window.viewerRecent
+        {
+            .queueSource(entry.path)
+        }
+
         for ref entry in .window.folderHistory
         {
             .queueSource(entry.file)
@@ -499,12 +514,41 @@ impl ViewerPrivacy
         .scan.sources.clear()
         .dirty = true
         .sanitize()
+        .window.captionDocument().refreshViewerRecent()
     }
 
     // Serialize verified copies; filtering must not erase unresolved entries from the live window.
     mtd serializeState(serializer: *Serialization.Serializer)
     {
         let window  = .window
+        var recents: Array!{ViewerRecentFile}
+        catch serializer.serialize("ViewerWindow.keepViewerRecent", ref window.keepViewerRecent)
+        let now = Time.Timestamp.now().ticks
+        if not serializer.isReading() and window.keepViewerRecent
+        {
+            for ref entry in window.viewerRecent where entry.opened <= now and
+                                                      now - entry.opened <= ViewerRecentLifetime and
+                                                      .mayPersist(entry.path)
+            {
+                recents.add(entry)
+            }
+        }
+
+        catch serializer.serialize("ViewerWindow.viewerRecent", ref recents)
+        if serializer.isReading()
+        {
+            window.viewerRecent.clear()
+        }
+
+        if serializer.isReading() and window.keepViewerRecent
+        {
+            for ref entry in recents where entry.opened <= now and now - entry.opened <= ViewerRecentLifetime and
+                                          not entry.path.isEmpty() and not entry.viewer.isEmpty()
+            {
+                window.viewerRecent.add(entry)
+            }
+        }
+
         var recent  = window.recent
         var opened  = window.recentOpened
         var folders = window.exploredFolders

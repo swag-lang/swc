@@ -529,6 +529,11 @@ impl ViewerWindow
     // Drops one file from the history, keeping the rest of it in order.
     mtd forgetRecent(fileName: string)
     {
+        for index in reversed(.viewerRecent.count) where Path.equals(.viewerRecent[index].path, fileName)
+        {
+            .viewerRecent.removeAtOrdered(index)
+        }
+
         .recentOpened.resize(.recent.count)
         for one, index in .recent where deref one == fileName
         {
@@ -544,6 +549,7 @@ impl ViewerWindow
     // says what was read, not what is.
     mtd clearRecent()
     {
+        .viewerRecent.clear()
         .recent.clear()
         .recentOpened.clear()
         .exploredFolders.clear()
@@ -593,6 +599,7 @@ impl ViewerWindow
     // Shows the history as it now stands, and keeps it.
     mtd historyChanged()
     {
+        .captionDocument().refreshViewerRecent()
         .pruneResume()
         .refreshHome()
         catch .saveState()

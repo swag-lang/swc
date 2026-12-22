@@ -493,7 +493,8 @@ impl ViewerWorkspace
            not surface or
            not surface.rt.colorBuffer.isValid() or
            .switcher or
-           .activeDocument().lens.isOpen()
+           .activeDocument().lens.isOpen() or
+           not .activeDocument().recentKey.isEmpty()
         {
             return
         }

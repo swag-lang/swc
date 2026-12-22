@@ -622,7 +622,7 @@ impl ViewerWorkspace
 
     mtd usesCellCaptions()->bool => (.isTiled() or .documentCount() > 1) and not .comparisonVisible()
 
-    func attachDocument(workspace: *ViewerWorkspace, view: *SceneView, remember: bool)
+    func attachDocument(workspace: *ViewerWorkspace, view: *SceneView, remember: bool, viewerVisit = false)
     {
         let document = ViewerWindow.create(workspace, createViewerPluginRegistry(), workspace)
         view.document         = document
@@ -655,7 +655,7 @@ impl ViewerWorkspace
         }
         else if not view.path.isEmpty()
         {
-            document.queueFile(view.path, remember, preserveReading: view.readState)
+            document.queueFile(view.path, remember, preserveReading: view.readState, viewerVisit: viewerVisit)
         }
         else
         {
@@ -717,20 +717,20 @@ impl ViewerWorkspace
         }
     }
 
-    mtd openDocument(path: string, remember = true, newTab = false)
+    mtd openDocument(path: string, remember = true, newTab = false, viewerVisit = false)
     {
         if not newTab and .vacancy and (.scene()?.views.isEmpty() orelse false)
         {
-            .vacancy.queueFile(path, remember)
+            .vacancy.queueFile(path, remember, viewerVisit: viewerVisit)
             return
         }
 
         var paths: Array!{String}
         paths.add(path)
-        .openScene(paths.toSlice(), .Single, remember: remember, manual: newTab)
+        .openScene(paths.toSlice(), .Single, remember: remember, manual: newTab, viewerVisit: viewerVisit)
     }
 
-    mtd openScene(paths: [..] const String, layout: SceneLayout, compare = false, remember = true, manual = false)
+    mtd openScene(paths: [..] const String, layout: SceneLayout, compare = false, remember = true, manual = false, viewerVisit = false)
     {
         if not paths.count
         {
@@ -766,10 +766,10 @@ impl ViewerWorkspace
         {
             let view = ref .scenes[0]!.views[0]
             view.document = .primary
-            .primary.queueFile(view.path, remember)
+            .primary.queueFile(view.path, remember, viewerVisit: viewerVisit)
         }
 
-        .resumeScene(remember)
+        .resumeScene(remember, viewerVisit)
     }
 
     mtd replaceGridDocument(document: *ViewerWindow, path: string)->bool
@@ -930,6 +930,7 @@ impl ViewerWorkspace
             .captureScenePreview()
         }
 
+        .activeDocument().hideViewerRecent()
         .storeComparisonState()
         .comparisonScene = null
         .closeComparisonSheet()
@@ -1040,7 +1041,7 @@ impl ViewerWorkspace
         view.readState = true
     }
 
-    mtd resumeScene(remember: bool)
+    mtd resumeScene(remember: bool, viewerVisit = false)
     {
         let scene = .scene()
         if scene
@@ -1055,7 +1056,7 @@ impl ViewerWorkspace
                 }
                 else
                 {
-                    ViewerWorkspace.attachDocument(me, view, remember)
+                    ViewerWorkspace.attachDocument(me, view, remember, viewerVisit)
                 }
             }
         }
@@ -1105,6 +1106,7 @@ impl ViewerWorkspace
         if previous != scene.views[index].document
         {
             previous.explorer?.address.hide()
+            previous.hideViewerRecent()
             previous.hideSearch()
             previous.closeInformation()
             previous.concealViewerBar()
@@ -1134,6 +1136,7 @@ impl ViewerWorkspace
         {
             let previous = .activeDocument()
             previous.explorer?.address.hide()
+            previous.hideViewerRecent()
             previous.hideSearch()
             previous.closeInformation()
             previous.concealViewerBar()

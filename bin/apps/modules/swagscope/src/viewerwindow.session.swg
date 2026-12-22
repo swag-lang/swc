@@ -151,8 +151,13 @@ impl ViewerWindow
                   keepSequence = false,
                   fileStep = false,
                   restoreResume = false,
-                  archiveMember: string = "")
+                  archiveMember: string = "",
+                  recentViewer: string = "",
+                  viewerVisit = false)
     {
+        .hideViewerRecent()
+        .pendingRecentViewer = recentViewer
+        .pendingViewerVisit  = viewerVisit or remember or fileStep or preserveViewerBar
         .pendingLocation = {}
         .fileRequest     += 1
         .fileRequestedAt = Time.monotonicTicks()
@@ -441,6 +446,7 @@ impl ViewerWindow
                     }
                 }
 
+                .pendingRecentViewer.clear()
                 .openExplorer(classified.absoluteFileName)
                 return
             }
@@ -497,6 +503,7 @@ impl ViewerWindow
     // watch, and returns to the empty window or its explorer without choosing a control.
     mtd closeFile(forExplorer = false, rememberExplorer = true)
     {
+        .hideViewerRecent()
         .sceneAutoPlay = false
         .captureResume()
         .showPointer()
@@ -1312,6 +1319,7 @@ impl ViewerWindow
             return
         }
 
+        .hideViewerRecent()
         if not .thumbnailMode and .choices[index].key == "archive"
         {
             .rememberFileViewer(index)
@@ -1339,6 +1347,11 @@ impl ViewerWindow
         }
 
         .rememberFileViewer(index)
+        if .committedMember.isEmpty() and .instances[index].failureReason.isEmpty()
+        {
+            .rememberViewerRecent(.currentFile, .choices[index].key)
+        }
+
         if newSession
         {
             .workspace?.registerReadingLinks(me)
@@ -1397,6 +1410,11 @@ impl ViewerWindow
 
     private mtd const preferredFileViewer(file: string)->string
     {
+        if not .pendingRecentViewer.isEmpty()
+        {
+            return .pendingRecentViewer
+        }
+
         if .reloading and .readingState.useSavedViewer and not .readingState.viewer.isEmpty()
         {
             return .readingState.viewer
@@ -1428,15 +1446,15 @@ impl ViewerWindow
         return 0
     }
 
-    mtd openFile(fileName: string, remember = true)
+    mtd openFile(fileName: string, remember = true, viewerVisit = false)
     {
         if .workspace and .workspace.vacancy != me
         {
-            .workspace.openDocument(fileName, remember)
+            .workspace.openDocument(fileName, remember, viewerVisit: viewerVisit)
         }
         else
         {
-            .queueFile(fileName, remember)
+            .queueFile(fileName, remember, viewerVisit: viewerVisit)
         }
     }
 
@@ -1450,6 +1468,13 @@ impl ViewerWindow
         .instances.resize(.choices.count)
 
         let selected = .preferredChoiceIndex()
+        if not .pendingRecentViewer.isEmpty() and
+           (selected >= .choices.count or .choices[selected].key != .pendingRecentViewer)
+        {
+            .showFailedFile(#move .openingFile, appStrings().ui_Unsupported)
+            return
+        }
+
         if .activateChoice(selected)
         {
             return
@@ -1508,6 +1533,13 @@ impl ViewerWindow
         .siblingsDirty = true
         .rebuildSiblings()
         .trackFolderReading(.playMode)
+        if .pendingViewerVisit and .committedMember.isEmpty() and
+           .activeChoiceIndex < .choices.count and .instances[.activeChoiceIndex].failureReason.isEmpty()
+        {
+            .rememberViewerRecent(.currentFile, .choices[.activeChoiceIndex].key)
+        }
+
+        .pendingRecentViewer.clear()
         if .pendingRemember
         {
             .rememberRecent(.currentFile)

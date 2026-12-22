@@ -1,0 +1,90 @@
+#global private
+
+using Core, Gui
+
+#test
+{
+    var host: Testing.HeadlessHost
+    let image  = scopeTestFixturePath("png/title.png")
+    let second = scopeTestFixturePath("png/sample.png")
+    let window = openFramedViewerWindow(ref host, image, false)
+    let picture = String.from(window.recentViewerKey())
+    Swag.require(picture.count and window.viewerRecent.count == 1)
+
+    window.queueFile(second)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.viewerRecent.count == 2 and window.viewerRecent[0].path == second)
+    Swag.require(window.runCommand(ViewerCommands.ChooseViewer, "hex"))
+    Swag.require(window.recentViewerKey() == "hex" and window.viewerRecent.count == 3)
+    Swag.require(not window.canOpenViewerRecent(image) and window.canOpenViewerRecent(second))
+
+    Swag.require(window.runCommand(ViewerCommands.ViewerRecent))
+    let pane = unwrap window.recentPanel
+    Swag.require(pane.panel.isLocallyVisible() and pane.paths.count == 1 and pane.paths[0] == second)
+    pane.filter.setText("unmatched")
+    Swag.require(pane.paths.isEmpty())
+    pane.filter.setText("")
+    Swag.require(pane.paths.count == 1)
+
+    Swag.require(window.runWindowCommand(ViewerCommands.OpenViewerRecent, ["--path", second.toString()]))
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.currentFile == second and window.recentViewerKey() == "hex")
+    Swag.require(window.viewerRecent.count == 3 and not pane.panel.isLocallyVisible())
+
+    host.clickModalButtonWhenShown(Dialog.BtnYes)
+    Swag.require(window.runCommand(ViewerCommands.ClearViewerRecent))
+    Swag.require(window.viewerRecent.count == 2 and window.viewerRecent[0].viewer == picture)
+    window.clearRecent()
+    Swag.require(window.viewerRecent.isEmpty() and window.recent.isEmpty())
+}
+
+#test
+{
+    let root = Testing.tempFilePath("scope-viewer-recents-", "")
+    expect Directory.create(root)
+    defer catch Directory.delete(root, recurse: true)
+    let path = Path.combine(root, "sensitive-title.txt")
+    discard expect File.writeAllText(path, "Viewer history privacy")
+    var publisher: File.MountPrivacyPublisher
+    expect publisher.open(root, false)
+
+    var host: Testing.HeadlessHost
+    let window = openFramedViewerWindow(ref host, path, true)
+    window.recent.clear()
+    window.recentOpened.clear()
+    window.folderHistory.clear()
+    Swag.require(window.viewerRecent.count == 1 and not window.keepViewerRecent)
+    Swag.require(not Utf8.contains(saveViewerState(window), "sensitive-title.txt"))
+    Swag.require(window.runWindowCommand(ViewerCommands.KeepViewerRecent, ["--enabled", "true"]))
+    Swag.require(window.runWindowCommand(ViewerCommands.KeepViewerRecent, ["--enabled", "true"]))
+    Swag.require(window.keepViewerRecent and Utf8.contains(saveViewerState(window), "sensitive-title.txt"))
+
+    Swag.require(window.runCommand(ViewerCommands.ViewerRecent))
+    let pane = unwrap window.recentPanel
+    Swag.require(pane.paths.count == 1)
+    publisher.setPrivateMode(true)
+    host.fireTimer(window.privacyTimer)
+    Swag.require(window.viewerRecent.isEmpty())
+    Swag.require(not Utf8.contains(saveViewerState(window), "sensitive-title.txt"))
+    Swag.require(pane.paths.isEmpty() and not pane.filter.isLocallyVisible())
+}
+
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host, light: true)
+    defer host.shutdown()
+
+    let first  = scopeTestFixturePath("png/title.png")
+    let second = scopeTestFixturePath("png/sample.png")
+    workspace.openDocument(first)
+    openViews(ref host, workspace)
+    workspace.openDocument(second, newTab: true)
+    openViews(ref host, workspace)
+
+    let window = workspace.activeDocument()
+    Swag.require(workspace.scenes.count == 2 and window.historyWindow().viewerRecent.count == 2)
+    Swag.require(window.runCommand(ViewerCommands.ViewerRecent))
+    let pane = unwrap window.recentPanel
+    Swag.require(pane.paths.count == 2 and pane.paths[0] == second and pane.paths[1] == first)
+}

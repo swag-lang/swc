@@ -93,6 +93,7 @@ struct ViewerWindow
         fullScreenCaptionButton:     *CaptionButton
         informationCaptionButton:    *CaptionButton
         viewerCaptionButton:         *CaptionButton
+        recentCaptionButton:         *CaptionButton
         explorerPaneCaptionButton:   *CaptionButton
         lens:                        *Lens.View
         commandsCaptionButton:       *CaptionButton
@@ -238,6 +239,13 @@ struct ViewerWindow
     forwardingViewerKey: bool
     playPauseKeyDown:    bool
     recent:              Array!{String}
+    viewerRecent:        Array!{ViewerRecentFile}
+    keepViewerRecent:    bool
+    recentKey:           String
+    recentPanel:         maybe *ViewerRecentPanel
+    pendingRecentViewer: String
+    pendingViewerVisit:  bool
+    viewerRecentArchive: String
     recentOpened:        Array!{u64}     // Local ticks each entry of `recent` was last opened at, in the same order; zero when unknown.
     folderHistory:       Array!{ViewerFolderHistory}
 
@@ -506,6 +514,11 @@ impl IWnd for ViewerWindow
         {
             .notePointer(evt.surfacePos)
         }
+        else if evt.kind == .Pressed and not .recentKey.isEmpty() and .recentPanel and
+                not .recentPanel.panel.surfaceRect().contains(evt.surfacePos)
+        {
+            .hideViewerRecent()
+        }
 
         evt.accepted = false
     }
@@ -568,6 +581,13 @@ impl IWnd for ViewerWindow
 
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
+        if evt.kind == .Pressed and evt.key == .Escape and not .recentKey.isEmpty()
+        {
+            .hideViewerRecent(restoreFocus: true)
+            evt.accepted = true
+            return
+        }
+
         if .routePlaybackKey(evt)
         {
             return
@@ -622,8 +642,12 @@ impl IWnd for ViewerWindow
     {
         if evt.timer == .privacyTimer
         {
-            discard .privacy.refresh()
+            let changed = .privacy.refresh()
             .privacy.refreshIndicator()
+            if changed or .privacy.dirty
+            {
+                .captionDocument().refreshViewerRecent()
+            }
             if .privacy.dirty
             {
                 .refreshHome()
@@ -754,6 +778,12 @@ impl IWnd for ViewerWindow
 
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
+        if .recentPanel
+        {
+            Memory.delete(.recentPanel)
+            .recentPanel = null
+        }
+
         .showPointer()
         if .fullScreen and .isWorkspacePrimary()
         {
@@ -1016,8 +1046,15 @@ impl IWnd for ViewerWindow
         case .KeyboardLayoutChanged, .ShortcutsChanged:
             .refreshFileSteps()
 
-        case .ChildFocusChanged, .PressedElsewhere:
-            break
+        case .ChildFocusChanged:
+            if not .recentKey.isEmpty() and .recentPanel and
+               not .recentPanel.panel.isAncestorOf(.focusedWindow()) and .focusedWindow() != .recentCaptionButton
+            {
+                .hideViewerRecent()
+            }
+
+        case .PressedElsewhere:
+            .hideViewerRecent()
         }
 
         .wnd.IWnd.onNotifyEvent(evt)
@@ -1294,6 +1331,7 @@ impl ViewerWindow
         let archiveFile = folder and .explorer and .explorer.listing.isArchive and .explorer.listingMatchesRequest
         let openFile    = not .isExploring() and not .currentFile.isEmpty()
         .viewerCaptionButton.show((openFile or archiveFile) and not .fullScreen)
+        .refreshRecentCaption()
         let linkedPane = .workspace?.canToggleExplorerPane(me) orelse false
         .explorerPaneCaptionButton.toolTip = text.scene_LinkedExplorer
         .explorerPaneCaptionButton.enable(selected)
@@ -1577,6 +1615,8 @@ impl ViewerWindow
     // Places the floating commands and hint, then sizes the reserved search strip.
     mtd layoutFloatingParts()
     {
+        .refreshRecentCaption()
+        .layoutViewerRecent()
         .layoutViewerBar()
         .layoutSearchBar()
         .explorer?.layoutTools()
@@ -2076,10 +2116,18 @@ impl ViewerWindow
                 .sigPressed += func|window = result|(_) { window.captionDocument().showViewerChoicesMenu() }
                 .hide()
             }
+            with result.recentCaptionButton = CaptionButton.create(result.surface, .History, ViewerCommands.ViewerRecent)
+            {
+                .updateFlags(.Toggle)
+                .setCheckIndicator(.Frame)
+                .sigPressed += func|window = result|(_) { window.captionDocument().postCommandEvent(ViewerCommands.ViewerRecent) }
+                .hide()
+            }
         }
         else
         {
             let primary = workspace!.primary
+            result.recentCaptionButton         = primary.recentCaptionButton
             result.commandsCaptionButton       = primary.commandsCaptionButton
             result.returnExplorerCaptionButton = primary.returnExplorerCaptionButton
             result.findCaptionButton           = primary.findCaptionButton
@@ -2520,6 +2568,8 @@ impl ViewerWindow
 
     mtd openExplorer(path: string, restore: maybe *const ExplorerFolderState = null, history: maybe *const NavigationHistory = null, keepLocation = false, tree = false)
     {
+        .hideViewerRecent()
+        .viewerRecentArchive.clear()
         // Own the path before retiring the viewer whose currentFile may have supplied it.
         let source = String.from(path)
         if .workspace?.primary == me

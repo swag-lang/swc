@@ -28,14 +28,7 @@ internal func groupsText(groups: [..] const ListSection)->String
 
 func groupsOf(entries: [..] const ExplorerEntry, column: ExplorerColumn, descending = false)->String
 {
-    var rows: Array!{u64}
-    for index in entries.count
-    {
-        rows.add(index)
-    }
-
-    rows.sort(func|entries, column, descending|(a, b)->s32 =>
-              entries[a].compareForSort(ref entries[b], cast(u32, column), descending))
+    let rows   = explorerSortOrder(entries, cast(u32, column), descending)
     let groups = explorerGroups(entries, rows.toSlice(), cast(u32, column), descending, GroupsToday)
     return groupsText(groups.toSlice())
 }

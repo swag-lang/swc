@@ -1218,6 +1218,23 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Done when: the functional Prism pass is green on Linux.
 - Related: std.prism.streaming.001
 
+### std.prism.193 — Finish FBX import
+
+- Evidence: `Prism.Fbx.Importer` reads binary and ASCII 7.x files. It refuses versions before 7.0
+  and big-endian files, and skips NURBS, patches, lines and area lights. It shows every LOD level
+  and uses neither smoothing groups nor file tangents.
+- Evidence: the MotionBuilder smooth, weighted, velocity, auto-bias and TCB tangents do not give the
+  values ufbx computes. Extrapolation, animated layer weights, and animated materials, cameras,
+  lights and visibility are not read, and only the last in-between shape is kept.
+- Lead: four public skinned samples (`blender_279_sausage`, `maya_dq_weights`,
+  `animation_with_skeleton` and three.js `Warrior`) do not skin back to their bind shape at rest. The
+  sausage stores a pose apart from its bind pose; the cause is unconfirmed for the other three.
+- Next: compare the skinned rest positions of those samples with an independent importer, then
+  render one textured and one animated character. Confirm the light intensity scale, and the 3ds
+  Max and Stingray property names, on real files.
+- Done when: those samples match the independent result, and the remaining tangent kinds do too.
+- Related: std.prism.025, app.scope.model.007
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

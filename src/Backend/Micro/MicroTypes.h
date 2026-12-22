@@ -302,6 +302,7 @@ enum class MicroOp : uint8_t
     VecSqrtF32,
     VecSqrtF64,
     VecTruncF32ToS32,
+    VecConvertS32ToF32,
     VecMoveMaskB,
     VecMoveMaskF32,
     VecMoveMaskF64,

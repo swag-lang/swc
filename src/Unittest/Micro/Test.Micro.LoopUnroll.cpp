@@ -963,6 +963,70 @@ SWC_TEST_BEGIN(LoopUnroll_MinMaxSelectBecomesPackedReduction)
 }
 SWC_TEST_END()
 
+// `count += condition`: the condition of each element is a lane of ones or zeros, and the count
+// adds them up on lanes. The condition byte read by anything else keeps the loop scalar.
+SWC_TEST_BEGIN(LoopUnroll_ConditionalCountBecomesPackedCompare)
+{
+    constexpr MicroReg base   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg count  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg index  = MicroReg::virtualIntReg(3);
+    constexpr MicroReg acc    = MicroReg::virtualIntReg(4);
+    constexpr MicroReg value  = MicroReg::virtualIntReg(5);
+    constexpr MicroReg limit  = MicroReg::virtualIntReg(6);
+    constexpr MicroReg holds  = MicroReg::virtualIntReg(7);
+    constexpr MicroReg addend = MicroReg::virtualIntReg(8);
+
+    for (uint32_t variant = 0; variant < 4; ++variant)
+    {
+        const MicroOpBits        width   = variant & 1 ? MicroOpBits::B64 : MicroOpBits::B32;
+        const bool               escapes = variant >= 2;
+        MicroBuilder             builder(ctx);
+        Runtime::BuildCfgBackend config{};
+        config.vectorize = true;
+        builder.setBackendBuildCfg(config);
+
+        const auto& conv   = CallConv::get(CallConvKind::Swag);
+        const auto  header = builder.createLabel();
+        const auto  exit   = builder.createLabel();
+        builder.emitLoadRegReg(base, conv.intArgRegs[0], MicroOpBits::B64);
+        builder.emitLoadRegReg(count, conv.intArgRegs[1], MicroOpBits::B64);
+        builder.emitLoadRegReg(limit, conv.intArgRegs[2], MicroOpBits::B32);
+        builder.emitLoadRegImm(acc, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+        builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+        builder.placeLabel(header);
+        builder.emitLoadAmcRegMem(value, MicroOpBits::B32, base, index, 4, 0, MicroOpBits::B64);
+        builder.emitCmpRegReg(value, limit, MicroOpBits::B32);
+        builder.emitSetCondReg(holds, MicroCond::Less);
+        builder.emitLoadZeroExtendRegReg(addend, holds, MicroOpBits::B32, MicroOpBits::B8);
+        builder.emitOpBinaryRegReg(acc, addend, MicroOp::Add, width);
+        if (escapes)
+            builder.emitLoadMemReg(base, 0, holds, MicroOpBits::B8);
+        builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+        builder.placeLabel(exit);
+        builder.emitLoadRegReg(conv.intReturn, acc, width);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+        uint32_t compares = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const auto* ops = inst.ops(builder.operands());
+            if (ops && inst.op == MicroInstrOpcode::OpBinaryRegRegReg && ops[4].microOp == MicroOp::VecCmpGtS32)
+                ++compares;
+        }
+        if ((compares != 0) == escapes)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A lane clamped against an invariant bound or another lane is a packed minimum or maximum per
 // element, stored to the output. The clamp keeps the order of the two bounds.
 SWC_TEST_BEGIN(LoopUnroll_ClampSelectsBecomePackedMinMax)

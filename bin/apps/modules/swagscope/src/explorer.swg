@@ -1175,22 +1175,7 @@ impl Explorer
 
     mtd sortPublishedEntries()
     {
-        let explorer   = me
-        let column     = .sortColumn
-        let descending = .descending
-        .sortOrder.resize(.entries.count)
-        for position in .sortOrder.count
-        {
-            .sortOrder[position] = position
-        }
-
-        .sortOrder.sort(func|explorer, column, descending|(first, second)->s32
-        {
-            return explorer.entries[first].compareForSort(ref explorer.entries[second],
-                                                          column,
-                                                          descending,
-                                                          ref explorer.listing.archive)
-        })
+        .sortOrder = explorerSortOrder(.entries.toSlice(), .sortColumn, .descending, ref .listing.archive)
     }
 
     mtd updateSortIndicators()
@@ -2767,12 +2752,10 @@ impl Explorer
             entry.framing        = #move old.framing
             entry.previewReader  = #move old.previewReader
             entry.previewFailure = old.previewFailure
-            entry.mosaic         = #move old.mosaic
+            entry.media          = #move old.media
             entry.children       = old.children
             entry.albumTrack     = #move old.albumTrack
             entry.duration       = old.duration
-            entry.movie          = #move old.movie
-            entry.music          = #move old.music
             entry.technical      = #move old.technical
             entry.attempted      = old.attempted
             entry.onlinePending  = old.onlinePending
@@ -2843,9 +2826,7 @@ impl Explorer
 
         if held
         {
-            let column     = .sortColumn
-            let descending = .descending
-            listing.entries.sort(func|column, descending|(a, b)->s32 => a.compareForSort(ref b, column, descending))
+            sortExplorerEntries(listing.entries.toSlice(), .sortColumn, .descending)
         }
     }
 
@@ -2942,25 +2923,25 @@ impl Explorer
             else if facts.icon == .FileAudio
             {
                 result.tracks += 1
-                if entry.music.title.isEmpty()
+                if entry.music().title.isEmpty()
                 {
                     result.oneAlbum = false
                 }
 
-                let album = entry.music.title.isEmpty() ? entry.name : entry.music.title
+                let album = entry.music().title.isEmpty() ? entry.name : entry.music().title
                 if not albums.tryFind(album)
                 {
                     albums.add(album, 1)
                     result.albums += 1
                 }
 
-                if not entry.music.title.isEmpty()
+                if not entry.music().title.isEmpty()
                 {
                     if firstAlbum.isEmpty()
                     {
-                        firstAlbum = entry.music.title
+                        firstAlbum = entry.music().title
                     }
-                    else if firstAlbum != entry.music.title
+                    else if firstAlbum != entry.music().title
                     {
                         result.oneAlbum = false
                     }
@@ -4244,8 +4225,8 @@ impl Explorer
             entry.attempted      = false
             entry.onlinePending  = false
             entry.previewFailure = .None
-            entry.movie          = {}
-            entry.music          = {}
+            entry.media.setMovie({})
+            entry.media.setMusic({})
         }
 
         .showMediaInfo()
@@ -4792,10 +4773,10 @@ impl IWnd for Explorer
                         .entries[preview.index].texture       = uploaded
                         .entries[preview.index].framing       = preview.framing
                         .entries[preview.index].previewReader = preview.readerKey
-                        .entries[preview.index].mosaic        = folderMosaic(ref preview.image)
-                        if .entries[preview.index].mosaic.held != Swag.U64.Max and .entries[preview.index].children == Swag.U64.Max
+                        .entries[preview.index].media.setMosaic(folderMosaic(ref preview.image))
+                        if .entries[preview.index].mosaic().held != Swag.U64.Max and .entries[preview.index].children == Swag.U64.Max
                         {
-                            .entries[preview.index].children = .entries[preview.index].mosaic.held
+                            .entries[preview.index].children = .entries[preview.index].mosaic().held
                         }
 
                         let duration = thumbnailDuration(ref preview.image)
@@ -4804,7 +4785,7 @@ impl IWnd for Explorer
                             .entries[preview.index].duration = duration
                         }
 
-                        .entries[preview.index].movie = MovieSummary.fromImage(ref preview.image)
+                        .entries[preview.index].media.setMovie(MovieSummary.fromImage(ref preview.image))
                         let technical = MediaInfoData.fromVideoThumbnail(ref preview.image)
                         if technical.rows.count
                         {
@@ -4812,7 +4793,7 @@ impl IWnd for Explorer
                         }
 
                         var music      = MusicSummary.fromImage(ref preview.image)
-                        let localMusic = ref .entries[preview.index].music
+                        let localMusic = .entries[preview.index].music()
                         if not localMusic.track.isEmpty()
                         {
                             music.track = localMusic.track
@@ -4826,14 +4807,14 @@ impl IWnd for Explorer
                         if music.title.isEmpty() and
                            (not .entries[preview.index].albumTrack.isEmpty() or not localMusic.track.isEmpty())
                         {
-                            music = .entries[preview.index].music
+                            music = deref localMusic
                             if music.title.isEmpty()
                             {
                                 music.title = .entries[preview.index].name
                             }
                         }
 
-                        .entries[preview.index].music = #move music
+                        .entries[preview.index].media.setMusic(music)
                         if .selected == preview.index
                         {
                             .showMediaInfo()
@@ -5367,7 +5348,7 @@ impl ExplorerGrid
             content.texture    = {}
             content.emptyLabel = appStrings().explore_FolderEmpty
             content.held       = entry.children == 0 ? 0 : Swag.U64.Max
-            let mosaic = ref entry.mosaic
+            let mosaic = entry.mosaic()
             if entry.texture.isValid() and mosaic.held != Swag.U64.Max
             {
                 let side = cast(f32, entry.texture.width) * 0.5
@@ -5492,7 +5473,7 @@ impl ExplorerGrid
     private mtd thumbnailPresentation(entry: *const ExplorerEntry)->ThumbnailPresentation
     {
         var index: u64
-        if .board == .Covers or .board == .Album or entry.movie.usesPoster()
+        if .board == .Covers or .board == .Album or entry.movie().usesPoster()
         {
             return .Whole
         }
@@ -5575,14 +5556,14 @@ impl ExplorerGrid
     // the file name.
     mtd tileName(entry: *const ExplorerEntry)->String
     {
-        if .posters and entry.movie.title.length
+        if .posters and entry.movie().title.length
         {
-            return entry.movie.title
+            return entry.movie().title
         }
 
-        if .board == .Covers and entry.music.title.length
+        if .board == .Covers and entry.music().title.length
         {
-            return entry.music.title
+            return entry.music().title
         }
 
         return entry.name
@@ -5643,15 +5624,15 @@ impl ExplorerGrid
         let top   = .albumText.y
         let texts = appStrings()
         var kind  = String.from(texts.explore_Album)
-        if first.music.date.length >= 4
+        if first.music().date.length >= 4
         {
-            kind = Format.toString("% · %", kind, first.music.date.toString()[0 until 4])
+            kind = Format.toString("% · %", kind, first.music().date.toString()[0 until 4])
         }
 
         painter.pushClippingRect(.albumText)
         painter.drawString(left, mono.opticalLineTop(top + 8), String.toUpper(kind.toString(), .Unicode), mono, colors.faintText)
 
-        var title     = first.music.title.length ? String.from(first.music.title) : explorer.locationName()
+        var title     = first.music().title.length ? String.from(first.music().title) : explorer.locationName()
         var titleFont = .theme().createDefaultFont(Explorer.TitleFontSize, .Bold)
         if Painter.measureString(title, titleFont).width > .albumText.width
         {
@@ -5659,9 +5640,9 @@ impl ExplorerGrid
         }
 
         painter.drawString(left, titleFont.opticalLineTop(top + 48), title, titleFont, colors.text)
-        if first.music.artist.length
+        if first.music().artist.length
         {
-            painter.drawString(left, body.opticalLineTop(top + 86), first.music.artist, body, colors.softText)
+            painter.drawString(left, body.opticalLineTop(top + 86), first.music().artist, body, colors.softText)
         }
 
         var facts = Format.toString(texts.explore_Tracks, tracks)
@@ -5862,15 +5843,15 @@ impl ExplorerGrid
         var result: #returntype
         if .board == .Covers and not entry.albumTrack.isEmpty()
         {
-            result = entry.music.artist
-            if entry.music.date.length >= 4
+            result = entry.music().artist
+            if entry.music().date.length >= 4
             {
                 if result.length
                 {
                     result += " · "
                 }
 
-                result += entry.music.date.toString()[0 until 4]
+                result += entry.music().date.toString()[0 until 4]
             }
 
             return result
@@ -5891,17 +5872,17 @@ impl ExplorerGrid
         }
 
         // A cover says who made the album and when.
-        if .board == .Covers and entry.music.title.length
+        if .board == .Covers and entry.music().title.length
         {
-            result = entry.music.artist
-            if entry.music.date.length >= 4
+            result = entry.music().artist
+            if entry.music().date.length >= 4
             {
                 if result.length
                 {
                     result += " · "
                 }
 
-                result += entry.music.date.toString()[0 until 4]
+                result += entry.music().date.toString()[0 until 4]
             }
 
             return result
@@ -5956,9 +5937,9 @@ impl ExplorerGrid
             return Format.toString(texts.explore_Files, entry.members)
         }
 
-        if not entry.movie.date.isEmpty()
+        if not entry.movie().date.isEmpty()
         {
-            result = entry.movie.date.toString()[0 until Math.min(entry.movie.date.length, 4_u64)]
+            result = entry.movie().date.toString()[0 until Math.min(entry.movie().date.length, 4_u64)]
         }
 
         if entry.duration

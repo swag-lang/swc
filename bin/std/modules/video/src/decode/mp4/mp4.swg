@@ -298,6 +298,7 @@ struct Track
     hasSyncSampleTable: bool     // Whether the classic sample table explicitly records sync samples.
 
     properties: TrackProperties
+    infoIndex:  u32     // Entry of the track in the container description.
     textKind:   TimedTextKind
     textDescriptionCount: u32     // Sample entries of a text track, all of the same kind.
 }
@@ -325,7 +326,9 @@ internal struct Layout
     track:            Track
     audioTracks:      Array!{Track}
     textTracks:       Array!{Track}
-    textSampleCount:  u64             // Samples of every kept text track together.
+    textSampleCount:  u64     // Samples of every kept text track together.
+    chapterStarts:    Array!{ChapterStart}     // The chapter list of the movie header.
+    trackInfos:       Array!{TrackInfo}
     chapterTrackIds:  Array!{u32}     // Text tracks that other tracks name as their chapters.
     fragments:        Array!{FragmentSample}
     audioFragments:   Array!{AudioFragmentSamples}
@@ -338,7 +341,7 @@ internal struct Layout
 }
 
 // Skips the version and flags shared by every full box and returns the version.
-private func readFullBox(source: *ByteSource)->u8 fail
+internal func readFullBox(source: *ByteSource)->u8 fail
 {
     let version = try source.readByte()
     try source.skip(3)
@@ -444,7 +447,7 @@ func readBox(source: *ByteSource, parentEnd: u64)->Box fail
 }
 
 // Returns a four-character identifier as printable text.
-private func describeId(id: u32)->String
+internal func describeId(id: u32)->String
 {
     var result: #returntype
     for shift in 4
@@ -740,7 +743,7 @@ impl Layout
             {
                 var candidate: Track
                 try candidate.parse(source, box.end)
-                .chapterTrackIds.add(candidate.properties.chapterTrackIds.toSlice())
+                .describeTrack(ref candidate)
                 if candidate.handler == VideoHandlerId or candidate.handler == PictureHandlerId
                 {
                     .hasVideo = true
@@ -767,6 +770,10 @@ impl Layout
                 {
                     .addTextTrack(ref candidate)
                 }
+            }
+            else if box.kind == UserDataId and .chapterStarts.isEmpty()
+            {
+                .chapterStarts = catch readChapterStarts(source, box.end) orelse {}
             }
             else if box.kind == MovieHeaderId
             {
@@ -2150,6 +2157,7 @@ struct Decoder
         video:                 CodedPictures
         soundTracks:           Array!{SoundFile}
         subtitleTracks:        Array!{Subtitle.Track}
+        container:             ContainerInfo
         skipsText:             bool     // The reader exposes no subtitle track, so none is read.
         presentationTimes:     Array!{s64}
         editedPictureRanks:    Array!{u32}
@@ -2186,6 +2194,7 @@ public func openReader(fileName: string, pictureOnly = false)->Reader fail
     {
         result.audioDecoder    = decoder
         result.subtitleDecoder = decoder
+        result.container       = ref decoder.container
     }
 
     result.info = try (result.decoder).open(ref result.source)
@@ -2283,11 +2292,6 @@ impl IDecoder for Decoder
             .presentationOrigin       = videoOrigin
         }
 
-        if not .skipsText
-        {
-            try .openSubtitles(source, ref layout, videoOrigin)
-        }
-
         let path = source.path()
         if path.count
         {
@@ -2375,6 +2379,7 @@ impl IDecoder for Decoder
                                                       timelineStartSeconds: Math.max(start, 0.0)}
                     let sound = try SoundFile.openPacketStream(path, PacketDecoder.aacLc(), audioTrack.sampleRate, audioTrack.channelCount, samples.count * AacFrameSamples, packets.toSlice(), audioTrack.aacConfig.toSlice(), options)
                     .soundTracks.add(#move sound)
+                    .container.soundTracks.add(audioTrack.infoIndex)
                 }
                 else
                 {
@@ -2443,6 +2448,7 @@ impl IDecoder for Decoder
                                   (audioTrack.isMpegAudio ? audioTrack.mpegDecoder() : PacketDecoder.aacLc())
                     let sound = try SoundFile.openPacketStream(path, decoder, audioTrack.sampleRate, audioTrack.channelCount, packetLayout.frameCount, packetLayout.packets.toSlice(), audioTrack.aacConfig.toSlice(), options)
                     .soundTracks.add(#move sound)
+                    .container.soundTracks.add(audioTrack.infoIndex)
                 }
             }
         }
@@ -2549,6 +2555,11 @@ impl IDecoder for Decoder
             }
 
             .info.codecName = .soundTracks[0].sampleEncoding() == .AacLc ? "AAC-LC audio" : "MPEG audio"
+        }
+
+        if not .skipsText
+        {
+            .openDescriptions(source, ref layout, videoOrigin)
         }
 
         return .info

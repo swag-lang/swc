@@ -92,7 +92,8 @@ The built-in formats cover these streams.
   sample tables are read at open into subtitle tracks on the picture timeline, following their
   edit lists, with the default track first. A text track whose tables are malformed or whose
   edits change its speed is left out of the list, and a damaged text sample counts as a
-  discarded cue; the pictures play either way. The classic reader expands compact sample tables into direct packet
+  discarded cue; the pictures play either way. Chapters come from every chapter track, or from the
+  `chpl` list of the movie when there is none. The classic reader expands compact sample tables into direct packet
   offsets while payloads remain in the file. Exact composition timestamps are retained for
   variable-rate playback and coded display reordering.
   [[Video.H264.AnnexBAccessUnit]] converts start-code-delimited H.264 encoder output into the
@@ -112,6 +113,10 @@ The built-in formats cover these streams.
   fixed packet size or file size.
   [[Video.FramePacer]] assigns monotonic capture timestamps to exact constant-rate video slots
   and reports skipped frames without retaining pictures.
+- ISO-BMFF and Matroska readers describe every declared track ([[Video.TrackInfo]]) and chapter
+  ([[Video.ChapterInfo]]). Matroska also lists attached files ([[Video.AttachmentInfo]]), read on
+  demand through [[Video.Reader.readAttachment]]. A malformed chapter or attachment list is left
+  out whole, and the media plays without it. Ordered Matroska editions are listed and not played.
 - Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-1, MPEG-2,
   MPEG-4 Part 2, RealVideo 4, VP9, and
   unscaled VP8 pictures of versions 0 through 3 with stable coded dimensions and 8-bit 4:2:0

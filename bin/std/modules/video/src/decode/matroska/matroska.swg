@@ -7,9 +7,9 @@
 
 using Core, Core.Errors, Pixel, Audio
 
-private const VideoTrackType    = 1_u64
-internal const AudioTrackType   = 2_u64
-private const SubtitleTrackType = 17_u64
+internal const VideoTrackType    = 1_u64
+internal const AudioTrackType    = 2_u64
+internal const SubtitleTrackType = 17_u64
 
 private const AvcCodecId          = "V_MPEG4/ISO/AVC"
 private const HevcCodecId         = "V_MPEGH/ISO/HEVC"
@@ -178,6 +178,8 @@ internal struct Track
     bitsPerSample:         u32
     isEnabled:             bool = true
     isDefault:             bool = true
+    isForced:              bool
+    uid:                   u64            // Identity the track keeps when it is copied into another file.
     hasEncodings:          bool           // The track states an encoding this reader does not undo.
     headerStrip:           Array!{u8}     // Bytes a writer took off the front of every frame.
     videoSamples:          Array!{SampleEntry}
@@ -659,6 +661,7 @@ private impl Layout
     {
         .indexPictures = indexPictures
         var container = try .openContainer(bytes)
+        .segment = container.segment
         if not (try .parseSegment(ref container.cursor, container.segment, cancelled))
         {
             return false
@@ -1611,8 +1614,10 @@ private impl Layout
             {
             case TrackNumberId:              track.number = cursor.readUnsigned(element)
             case TrackTypeId:                track.kind = cursor.readUnsigned(element)
+            case TrackUidId:                 track.uid = cursor.readUnsigned(element)
             case FlagEnabledId:              track.isEnabled = cursor.readUnsigned(element) != 0
             case FlagDefaultId:              track.isDefault = cursor.readUnsigned(element) != 0
+            case FlagForcedId:               track.isForced = cursor.readUnsigned(element) != 0
             case DefaultDurationId:          track.defaultDuration = cursor.readUnsigned(element)
             case NameId:                     track.name = cursor.readString(element)
             case LanguageId, LanguageIetfId: track.language = cursor.readString(element)
@@ -2749,6 +2754,7 @@ struct Decoder
         resumeSoundIndexAfterDecode: bool
         soundWindowAttempt:          s64     // Earliest picture time the next window extension may be built at.
         memorySubtitleTracks:        Array!{Subtitle.Track}
+        container:                   ContainerInfo
         sawVideoSync:                bool     // A sample the container marks as a clean decode point was seen.
         syncScanAt:                  u64      // How far the search for one has read.
         keyWindow:                   bool     // The window holds a key picture read alone, which the next frame seek replaces.
@@ -3464,6 +3470,11 @@ impl IDecoder for Decoder
             .fileIndex.progressive = Memory.new!{Layout}()
             try .fileIndex.progressive.parseMetadata(.fileIndex.region.bytes())
             .fileIndex.path = path
+            if not .pictureOnly
+            {
+                .container = .fileIndex.progressive.describeContainer(.fileIndex.region.bytes())
+            }
+
             if .fileIndex.progressive.audioOnly
             {
                 // The sound of a file without pictures is its whole content, so its packets are
@@ -3527,6 +3538,7 @@ impl IDecoder for Decoder
 
         if not .pictureOnly
         {
+            .container = layout.describeContainer(bytes)
             try buildSubtitleTracks(bytes, ref layout, ref .memorySubtitleTracks)
         }
 

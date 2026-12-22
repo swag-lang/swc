@@ -112,6 +112,21 @@ reader reads its text at open. A file-backed Matroska reader publishes its track
 background, so their count can grow after the open. A reader opened with `pictureOnly` exposes no
 subtitle track and does not read any.
 
+## Reading chapters, track descriptions and attachments
+
+The same readers describe what their container holds. [[Video.Reader.track]] lists every declared
+track with its identity, language, title and default and forced flags, whether this module can play
+it or not. [[Video.Reader.audioTrackInfo]] and [[Video.Reader.subtitleTrackInfo]] lead from a
+playable track to its description.
+
+[[Video.Reader.chapter]] lists chapters in container order, each one followed by the chapters
+nested in it. A file can hold several lists, told apart by [[Video.ChapterInfo.edition]].
+
+[[Video.Reader.attachment]] gives the name, type and size of a file attached to a Matroska
+container. [[Video.Reader.readAttachment]] then reads as much of it as the caller's buffer holds,
+so a file never decides how much memory it takes. Names are untrusted text: do not use one as a
+path.
+
 ## Adding a format
 
 A format is a codec registered against [[Video.IDecoder]] and [[Video.IEncoder]] and selected

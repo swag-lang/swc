@@ -397,17 +397,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   when present, and unsupported ProRes variants report a codec limitation.
 - Related: std.video.046, std.video.047
 
-### std.video.051 — Expose chapters, track dispositions and container attachments
+### std.video.051 — Place Matroska side data on the picture timeline and play its editions
 
-- Evidence: the decoder interface exposes playable audio and text tracks, with no chapter,
-  edition, attachment or unified stream-descriptor API. FFmpeg's Matroska and MOV readers
-  publish chapters and stream metadata through their demuxing interface.
+- Evidence: readers publish track descriptions, chapters and attachments. A Matroska file whose
+  first picture is at 0.5 s shows that picture at zero, while its subtitles and chapters keep their
+  segment times and so appear 0.5 s late; sound is placed the same way. Ordered editions are listed
+  in file order and not played, and a chapter that names another segment is left out. A chapter or
+  attachment list behind the first cluster is found only through a seek table.
   [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: publish bounded read-only descriptors for stable track identity, language and dispositions,
-  chapter edits, and attachments as byte ranges. Begin with Matroska chapters and attachments,
-  then map equivalent MP4 and MOV metadata.
-- Done when: nested chapters and default or forced track flags retain original identity and times,
-  and a caller can inspect an attachment's name, type and declared size before reading its bytes.
+- Next: subtract the time of the first displayed picture from sound, subtitle and chapter times
+  together, without reading a cluster at open just for that.
+- Done when: a file with a late first picture keeps sound, text, chapters and pictures aligned
+  from file and memory, and an ordered edition plays in its stated order or is flagged to callers.
 - Related: std.video.047, app.scope.video.004
 
 ### std.video.052 — Preserve timed-text source ranges, roles and authored presentation

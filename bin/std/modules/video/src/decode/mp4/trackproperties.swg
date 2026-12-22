@@ -1,5 +1,5 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) track descriptions.
-//! Supported: The enabled flag, packed ISO 639-2 and classic Macintosh language codes, extended language tags, track titles, and chapter references of a track.
+//! Supported: The enabled flag, packed ISO 639-2 and classic Macintosh language codes, extended language tags, track titles, the forced role, and chapter references of a track.
 //! Role: This file reads what a track says about itself apart from its samples. All of it is optional: a malformed box leaves its property unset.
 //
 #global namespace Mp4
@@ -12,16 +12,23 @@ const ChapterReferenceId = fourCc('c'_u32, 'h'_u32, 'a'_u32, 'p'_u32)
 const UserDataId         = fourCc('u'_u32, 'd'_u32, 't'_u32, 'a'_u32)
 const TrackTitleId       = fourCc('n'_u32, 'a'_u32, 'm'_u32, 'e'_u32)
 const ExtendedLanguageId = fourCc('e'_u32, 'l'_u32, 'n'_u32, 'g'_u32)
+const TrackRoleId        = fourCc('k'_u32, 'i'_u32, 'n'_u32, 'd'_u32)
 
 // The longest title, language tag, and chapter reference list kept from a track.
 private const MaxTitleBytes        = 1024_u64
 private const MaxLanguageBytes     = 64_u64
 private const MaxChapterReferences = 16_u64
+private const MaxRoleBytes         = 256_u64
+
+// The scheme and value of a track whose text shows even when no subtitle is selected.
+private const RoleScheme = "urn:mpeg:dash:role:2011"
+private const ForcedRole = "forced-subtitle"
 
 // What a track says about itself, whatever it carries.
 struct TrackProperties
 {
     isEnabled:       bool = true     // The track belongs to the default presentation.
+    isForced:        bool            // The text shows even when no subtitle is selected.
     language:        String          // ISO 639-2 code or BCP 47 tag, empty when unspecified.
     title:           String
     chapterTrackIds: Array!{u32}     // Tracks that hold the chapters of this one.
@@ -156,9 +163,21 @@ impl TrackProperties
         while source.position() + BoxHeaderSize <= end
         {
             let box = try readBox(source, end)
-            if box.kind == TrackTitleId
+            switch box.kind
             {
+            case TrackTitleId:
                 .title = try readText(source, box.end, MaxTitleBytes)
+
+            case TrackRoleId:
+                try source.skip(FullBoxSize)
+                let start  = source.position()
+                let scheme = try readText(source, box.end, MaxRoleBytes)
+                if scheme == RoleScheme and scheme.length < box.end - start
+                {
+                    try source.seek(start + scheme.length + 1)
+                    let role = try readText(source, box.end, MaxRoleBytes)
+                    .isForced = .isForced or role == ForcedRole
+                }
             }
 
             try source.seek(box.end)

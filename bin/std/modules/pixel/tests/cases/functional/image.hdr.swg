@@ -115,10 +115,7 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
 {
     func invalid(data: [..] const u8)
     {
-        var decoded: Image
-        var issue:   Swag.Error
-        catch { decoded = try Image.decode("invalid.hdr", data) } into issue
-        Swag.require(issue.value() is InvalidFormatError)
+        requireError(try Image.decode("invalid.hdr", data), InvalidFormatError)
     }
 
     let short = imageBytes(Header, [2_u8, 2, 0, 8, 8], "-Y 1 +X 8\n")
@@ -235,9 +232,7 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
         pixels[0] = value
         pixels[1] = 0
         pixels[2] = 0
-        var issue: Swag.Error
-        discard catch image.encodeToBytes("invalid.hdr") into issue
-        Swag.require(issue.value() is UnsupportedFormatError)
+        requireError(try image.encodeToBytes("invalid.hdr"), UnsupportedFormatError)
     }
 
     rejected(-1)
@@ -247,9 +242,7 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
     rejected(cast #bit(f32, 0x7F00_0000_u32))
 
     let alpha = Image.create(1, 1, .RGBAF32)
-    var issue: Swag.Error
-    discard catch alpha.encodeToBytes("alpha.hdr") into issue
-    Swag.require(issue.value() is UnsupportedFormatError)
+    requireError(try alpha.encodeToBytes("alpha.hdr"), UnsupportedFormatError)
 }
 
 // Rows encoded on several workers give the bytes and the first failure of one worker.

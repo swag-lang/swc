@@ -59,9 +59,7 @@ using Swag, Core, Core.Errors
     Swag.require(unpacked.pixelFormat == .Gray8 and Slice.equals(gray.pixels.toSlice(), unpacked.pixels.toSlice()))
 
     gray.pixels[1] = 128
-    var error: Swag.Error
-    discard catch gray.encode("mono.pcx", Pcx.EncodeOptions{monochrome: true}) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try gray.encode("mono.pcx", Pcx.EncodeOptions{monochrome: true}), InvalidFormatError)
 }
 
 #test
@@ -72,14 +70,9 @@ using Swag, Core, Core.Errors
     let color = Image.create(3, 5, .BGR8)
     for source in [ref wide, ref tall, ref rgba]
     {
-        var error: Swag.Error
-        discard catch source.encode("invalid.pcx") into error
-        Swag.require(error.value() is UnsupportedFormatError)
+        requireError(try source.encode("invalid.pcx"), UnsupportedFormatError)
     }
 
-    var error: Swag.Error
-    discard catch color.encode("invalid.pcx", Pcx.EncodeOptions{monochrome: true}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch color.encode("invalid.pcx", Png.EncodeOptions{}) into error
-    Swag.require(error.value() is BadParameterError)
+    requireError(try color.encode("invalid.pcx", Pcx.EncodeOptions{monochrome: true}), UnsupportedFormatError)
+    requireError(try color.encode("invalid.pcx", Png.EncodeOptions{}), BadParameterError)
 }

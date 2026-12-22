@@ -482,9 +482,7 @@ func smoothed(layer: string)->Array!{Vector3}
 
     var bad = String.from(Format.toString(Edges, "1,0,0"))
     bad.replace("a: 3,0,8", "a: 99,0,8")
-    var error: Swag.Error
-    discard catch decode(mesh("0,0,0,1,0,0,0,1,0", "0,1,-3", bad), PlaceOne) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try decode(mesh("0,0,0,1,0,0,0,1,0", "0,1,-3", bad), PlaceOne), Errors.InvalidFormatError)
 }
 
 #test

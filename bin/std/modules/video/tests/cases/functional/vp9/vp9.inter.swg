@@ -75,7 +75,5 @@ struct InterFixture
     }
 
     packet[8] |= 0xF0
-    var outcome: Swag.Error
-    discard catch decodeVp9Picture(packet.toSlice()) into outcome
-    Swag.require(outcome.value() is Errors.UnsupportedFormatError)
+    requireError(try decodeVp9Picture(packet.toSlice()), Errors.UnsupportedFormatError)
 }

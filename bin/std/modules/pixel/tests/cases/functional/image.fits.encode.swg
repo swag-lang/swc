@@ -73,9 +73,7 @@ using Swag, Core, Core.Errors
     }
 
     let rgba = Image.create(1, 1, .RGBA8)
-    var outcome: Swag.Error
-    discard catch rgba.encode("alpha.fits") into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try rgba.encode("alpha.fits"), UnsupportedFormatError)
 }
 
 #test
@@ -126,11 +124,8 @@ using Swag, Core, Core.Errors
         Swag.require(Slice.equals(pixels.pixels.toSlice(), grayscale.pixels.toSlice()))
     }
 
-    var result: Swag.Error
-    discard catch image.encode("float.fz", Fits.EncodeOptions{compression: .Rice}) into result
-    Swag.require(result.value() is UnsupportedFormatError)
-    discard catch image.encode("float.fz", Fits.EncodeOptions{compression: .None}) into result
-    Swag.require(result.value() is BadParameterError)
+    requireError(try image.encode("float.fz", Fits.EncodeOptions{compression: .Rice}), UnsupportedFormatError)
+    requireError(try image.encode("float.fz", Fits.EncodeOptions{compression: .None}), BadParameterError)
 }
 
 #test
@@ -200,9 +195,7 @@ using Swag, Core, Core.Errors
     }
 
     let real = Image.create(2, 2, .GrayF32)
-    var outcome: Swag.Error
-    discard catch real.encodeToBytes("invalid.fz", Options) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try real.encodeToBytes("invalid.fz", Options), UnsupportedFormatError)
 }
 
 #test
@@ -241,12 +234,9 @@ using Swag, Core, Core.Errors
     }
 
     let line = Image.create(3, 5, .Gray8)
-    var outcome: Swag.Error
-    discard catch line.encodeToBytes("invalid.fz", Options) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try line.encodeToBytes("invalid.fz", Options), UnsupportedFormatError)
     let floating = Image.create(7, 5, .GrayF32)
-    discard catch floating.encodeToBytes("invalid.fz", Options) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try floating.encodeToBytes("invalid.fz", Options), UnsupportedFormatError)
 }
 
 #test

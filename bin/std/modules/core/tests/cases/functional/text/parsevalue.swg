@@ -63,18 +63,10 @@ enum ParseValueFlags: u32
 // A missing opening or closing brace is a decoding error.
 #test
 {
-    var value:      ParseOuter
-    var errOutcome: Swag.Error
-    catch checkParseValue(ref value, #typeof(ParseOuter), "1 2 3") into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
-    Swag.require(err is Errors.InvalidFormatError)
+    var value: ParseOuter
+    requireError(try checkParseValue(ref value, #typeof(ParseOuter), "1 2 3"), Errors.InvalidFormatError)
 
-    var err2Outcome: Swag.Error
-    catch checkParseValue(ref value, #typeof(ParseOuter), "{{1 2 3 4} 5") into err2Outcome
-    let err2 = err2Outcome.value()
-    Swag.require(err2 != null)
-    Swag.require(err2 is Errors.InvalidFormatError)
+    requireError(try checkParseValue(ref value, #typeof(ParseOuter), "{{1 2 3 4} 5"), Errors.InvalidFormatError)
 }
 
 // A struct field parses from a tweak line, which is what theme sheets rely on.
@@ -122,10 +114,7 @@ func expectParsedNumber!{T}(text: string, expected: T)
 func expectNumericOverflow!{T}(text: string, initial: T)
 {
     var value = initial
-    var errorOutcome: Swag.Error
-    catch checkParseValue(ref value, #typeof(T), text) into errorOutcome
-    let error = errorOutcome.value()
-    Swag.require(error is Errors.OverflowError)
+    requireError(try checkParseValue(ref value, #typeof(T), text), Errors.OverflowError)
     Swag.require(value == initial)
 }
 
@@ -158,9 +147,7 @@ func expectNumericOverflow!{T}(text: string, initial: T)
     Swag.require(Slice.equals(fixed, [4, 5, 6]))
     Swag.require(fixedRest == "#next")
 
-    var tooManyOutcome: Swag.Error
-    discard catch StrConv.parseValue(ref fixed, #typeof(fixed), "1 2 3 4") into tooManyOutcome
-    Swag.require(tooManyOutcome.value() is Errors.InvalidFormatError)
+    requireError(try StrConv.parseValue(ref fixed, #typeof(fixed), "1 2 3 4"), Errors.InvalidFormatError)
 }
 
 // Basic dispatch also parses strings, booleans and a multibyte rune without consuming its suffix.

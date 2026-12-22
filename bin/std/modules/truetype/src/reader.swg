@@ -4,7 +4,7 @@ func assertRange(buffer: [..] const u8, offset, length: u64) fail
 {
     if offset > buffer.count or length > buffer.count - offset
     {
-        try fault(0x03)
+        try fault(.BrokenFile)
     }
 }
 
@@ -22,178 +22,86 @@ func getSlice(buffer: [..] const u8, offset, length: u64)->[..] const u8 fail
 // than the read itself - and there are thousands of them for one line of text.
 // A font that points outside its own tables draws a wrong glyph here, which is
 // what FreeType and stb_truetype also do, instead of failing mid-outline.
-func peekU8(buffer: [..] const u8, offset: u64)->u8
+#[Swag.Inline]
+private func peekInteger!{T}(buffer: [..] const u8, offset: u64)->T
 {
-    if offset >= buffer.count
+    if offset > buffer.count or buffer.count - offset < #sizeof(T)
     {
         return 0
     }
 
-    let buf = buffer
-    return buf[offset]
+    return Math.readBigEndian!{T}(buffer.buffer + offset)
 }
 
-func peekU16(buffer: [..] const u8, offset: u64)->u16
-{
-    if offset > buffer.count
-    {
-        return 0
-    }
+func peekU8(buffer: [..] const u8, offset: u64)->u8 => offset < buffer.count ? buffer[offset] : 0
 
-    if buffer.count - offset < 2
-    {
-        return 0
-    }
+func peekU16(buffer: [..] const u8, offset: u64)->u16 => peekInteger!{u16}(buffer, offset)
 
-    let buf = buffer
-    return cast(u16, buf[offset]) << 8 | buf[offset + 1]
-}
-
-func peekS16(buffer: [..] const u8, offset: u64)->s16
-{
-    let value = peekU16(buffer, offset)
-    if value <= 0x7FFF
-    {
-        return cast(s16, value)
-    }
-
-    return cast(s16, (cast(s32, value) - 0x1_0000))
-}
+func peekS16(buffer: [..] const u8, offset: u64)->s16 => peekInteger!{s16}(buffer, offset)
 
 func peekU24(buffer: [..] const u8, offset: u64)->u32
 {
-    if offset > buffer.count
+    if offset > buffer.count or buffer.count - offset < 3
     {
         return 0
     }
 
-    if buffer.count - offset < 3
-    {
-        return 0
-    }
-
-    let buf = buffer
-    return cast(u32, buf[offset]) << 16 | cast(u32, buf[offset + 1]) << 8 | buf[offset + 2]
+    return readPackedOffset(buffer.buffer + offset, 3)
 }
 
-func peekU32(buffer: [..] const u8, offset: u64)->u32
-{
-    if offset > buffer.count
-    {
-        return 0
-    }
-
-    if buffer.count - offset < 4
-    {
-        return 0
-    }
-
-    let buf = buffer
-    return cast(u32, buf[offset]) << 24 |
-           cast(u32, buf[offset + 1]) << 16 |
-           cast(u32, buf[offset + 2]) << 8 |
-           buf[offset + 3]
-}
+func peekU32(buffer: [..] const u8, offset: u64)->u32 => peekInteger!{u32}(buffer, offset)
 
 func peekF2Dot14(buffer: [..] const u8, offset: u64)->f64 => peekS16(buffer, offset) / 16384.0
 
-func readU8(buffer: [..] const u8, offset: u64)->u8 fail
+#[Swag.Inline]
+private func readInteger!{T}(buffer: [..] const u8, offset: u64)->T fail
 {
-    try assertRange(buffer, offset, 1)
-    let buf = buffer
-    return buf[offset]
+    try assertRange(buffer, offset, #sizeof(T))
+    return Math.readBigEndian!{T}(buffer.buffer + offset)
 }
 
-func readU16(buffer: [..] const u8, offset: u64)->u16 fail
-{
-    try assertRange(buffer, offset, 2)
-    let buf = buffer
-    return cast(u16, buf[offset]) << 8 | buf[offset + 1]
-}
-
-func readS16(buffer: [..] const u8, offset: u64)->s16 fail
-{
-    let value = try readU16(buffer, offset)
-    if value <= 0x7FFF
-    {
-        return cast(s16, value)
-    }
-
-    return cast(s16, (cast(s32, value) - 0x1_0000))
-}
+func readU8(buffer: [..] const u8, offset: u64)->u8 fail   => try readInteger!{u8}(buffer, offset)
+func readU16(buffer: [..] const u8, offset: u64)->u16 fail => try readInteger!{u16}(buffer, offset)
+func readS16(buffer: [..] const u8, offset: u64)->s16 fail => try readInteger!{s16}(buffer, offset)
+func readU32(buffer: [..] const u8, offset: u64)->u32 fail => try readInteger!{u32}(buffer, offset)
+func readS32(buffer: [..] const u8, offset: u64)->s32 fail => try readInteger!{s32}(buffer, offset)
 
 // Reads the 24-bit big-endian form the 'cmap' format-14 subtable stores code points in.
 func readU24(buffer: [..] const u8, offset: u64)->u32 fail
 {
     try assertRange(buffer, offset, 3)
-    let buf = buffer
-    return cast(u32, buf[offset]) << 16 | cast(u32, buf[offset + 1]) << 8 | buf[offset + 2]
+    return readPackedOffset(buffer.buffer + offset, 3)
 }
 
-func readU32(buffer: [..] const u8, offset: u64)->u32 fail
+// Divides and rounds to the nearest integer, an exact half going away from zero.
+private func divideRounded(value, divisor: s64)->s64
 {
-    try assertRange(buffer, offset, 4)
-    let buf = buffer
-    return cast(u32, buf[offset]) << 24 |
-           cast(u32, buf[offset + 1]) << 16 |
-           cast(u32, buf[offset + 2]) << 8 |
-           buf[offset + 3]
+    let half = divisor / 2
+    return value >= 0 ? (value + half) / divisor : -((half - value) / divisor)
 }
 
-func readS32(buffer: [..] const u8, offset: u64)->s32 fail
-{
-    let value = try readU32(buffer, offset)
-    if value <= 0x7FFF_FFFF
-    {
-        return cast(s32, value)
-    }
+func roundDiv(value, divisor: s64)->s32 => divisor ? cast(s32, divideRounded(value, divisor)) : 0
 
-    return cast(s32, (cast(s64, value) - 0x1_0000_0000))
-}
-
-func readF2Dot14(buffer: [..] const u8, offset: u64)->f64 fail => try readS16(buffer, offset) / 16384.0
-
-func roundDiv(value, divisor: s64)->s32
+// Raises when the scale is undefined or its result leaves the signed 32-bit range.
+func checkedRoundDiv(value, divisor: s64)->s32 fail
 {
     if not divisor
     {
-        return 0
+        try fault(.InvalidPixelSize)
     }
 
-    if value >= 0
-    {
-        return cast(s32, ((value + divisor / 2) / divisor))
-    }
-
-    return cast(s32, -(((-value) + divisor / 2) / divisor))
-}
-
-func scale26_6(value: s32, ppem, unitsPerEm: u32)->s32 fail
-{
-    if not unitsPerEm
-    {
-        try fault(0x17)
-    }
-
-    let scaled  = cast(s64, value) * cast(s64, ppem) * 64
-    let divisor = cast(s64, unitsPerEm)
-    var rounded: s64
-    if scaled >= 0
-    {
-        rounded = (scaled + divisor / 2) / divisor
-    }
-    else
-    {
-        rounded = -((-scaled + divisor / 2) / divisor)
-    }
-
+    let rounded = divideRounded(value, divisor)
     if rounded < Swag.S32.Min or rounded > Swag.S32.Max
     {
-        try fault(0x17)
+        try fault(.InvalidPixelSize)
     }
 
     return cast(s32, rounded)
 }
+
+// Scales a design-unit distance to 26.6 pixels.
+func scale26_6(value: s32, ppem, unitsPerEm: u32)->s32 fail =>
+    try checkedRoundDiv(cast(s64, value) * ppem * 64, unitsPerEm)
 
 struct PointScale
 {
@@ -212,7 +120,7 @@ impl PointScale
     {
         if not unitsPerEm
         {
-            try fault(0x17)
+            try fault(.InvalidPixelSize)
         }
 
         let divisor    = cast(u64, unitsPerEm)
@@ -243,7 +151,7 @@ impl PointScale
         let rounded = value < 0 ? -cast(s64, quotient) : cast(s64, quotient)
         if rounded < Swag.S32.Min or rounded > Swag.S32.Max
         {
-            try fault(0x17)
+            try fault(.InvalidPixelSize)
         }
 
         return cast(s32, rounded)
@@ -302,16 +210,15 @@ func validatePackedOffsets!{width: u8}(offsets: [*] const u8, count: u32)->u32 f
     {
         #static if width == 2
         {
-            const SwapWords = cast(Math.Simd.U8x16, [1_u8, 0, 3, 2, 5, 4, 7, 6, 9, 8, 11, 10, 13, 12, 15, 14])
             var previousValues = Math.Simd.splat(cast(u16, readPackedOffset(offsets, width)))
             var entry = offsets + width
             while count - checked >= 8
             {
-                let following = cast #bit(Math.Simd.U16x8, Math.Simd.permute(Math.Simd.load(entry), SwapWords))
+                let following = Math.byteSwap(cast #bit(Math.Simd.U16x8, Math.Simd.load(entry)))
                 let previous  = Math.Simd.align(previousValues, following, 14)
                 if Swag.vecMask(previous > following)
                 {
-                    try fault(0x08)
+                    try fault(.BrokenTable)
                 }
 
                 previousValues = following
@@ -322,7 +229,6 @@ func validatePackedOffsets!{width: u8}(offsets: [*] const u8, count: u32)->u32 f
         else if width == 3 or width == 4
         {
             const ExpandOffsets = cast(Math.Simd.U8x16, [2_u8, 1, 0, 128, 5, 4, 3, 128, 8, 7, 6, 128, 11, 10, 9, 128])
-            const SwapOffsets   = cast(Math.Simd.U8x16, [3_u8, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12])
 
             // Three-byte offsets need six entries for a full 16-byte load.
             const LoadEntries = width == 3 ? 6 : 4
@@ -337,13 +243,13 @@ func validatePackedOffsets!{width: u8}(offsets: [*] const u8, count: u32)->u32 f
                 }
                 else
                 {
-                    let following = cast #bit(Math.Simd.U32x4, Math.Simd.permute(packed, SwapOffsets))
+                    let following = Math.byteSwap(cast #bit(Math.Simd.U32x4, packed))
                 }
 
                 let previous = Math.Simd.align(previousValues, following, 12)
                 if Swag.vecMask(previous > following)
                 {
-                    try fault(0x08)
+                    try fault(.BrokenTable)
                 }
 
                 previousValues = following
@@ -361,7 +267,7 @@ func validatePackedOffsets!{width: u8}(offsets: [*] const u8, count: u32)->u32 f
         let offset = readPackedOffset(scalarEntry, width)
         if offset < lastOffset
         {
-            try fault(0x08)
+            try fault(.BrokenTable)
         }
 
         lastOffset  = offset

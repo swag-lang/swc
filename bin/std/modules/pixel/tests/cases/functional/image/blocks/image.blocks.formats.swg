@@ -213,14 +213,10 @@ func checksumOf(name: string, encoded: ConcatBuffer)->u32
     {
         let encoded = buildKtx2(vkFormat, 13, 13, texels[0 until 60])
         let bytes   = encoded.toArray()
-        var error: Swag.Error
-        discard catch Image.decode("texture.ktx2", bytes.toSlice()) into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try Image.decode("texture.ktx2", bytes.toSlice()), Errors.InvalidFormatError)
     }
 
     let encoded = buildDds([32, 4, 0x30315844, 0, 0, 0, 0, 0], 24, 5, 4, texels[0 until 60])
     let bytes   = encoded.toArray()
-    var error: Swag.Error
-    discard catch Image.decode("texture.dds", bytes.toSlice()) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try Image.decode("texture.dds", bytes.toSlice()), Errors.InvalidFormatError)
 }

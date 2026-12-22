@@ -57,13 +57,9 @@ using Core, Core.Math
     Swag.require(part.normals[4].z == 1 and part.colors[4].x == 1)
     Swag.require(part.texCoordSets[0].count == 8 and part.texCoordSets[0][4].y == 1)
 
-    var invalid: Swag.Error
-    discard catch scene.buildHlod(placements, ratio: 0) into invalid
-    Swag.require(not invalid.isEmpty())
+    requireError(try scene.buildHlod(placements, ratio: 0))
     let singular: [1] StreamCellPlacement = [{0, Matrix4x4.createScale({0, 1, 1})}]
-    var rejected: Swag.Error
-    discard catch scene.buildHlod(singular) into rejected
-    Swag.require(not rejected.isEmpty())
+    requireError(try scene.buildHlod(singular))
 }
 
 // Reversals reuse the same instances. Cancelling either side must clear the mask
@@ -141,9 +137,8 @@ using Core, Core.Math
     }
 
     leaves[3].placements[0].mesh = 42
-    var rejected: Swag.Error
-    discard catch scene.buildHlodLevel(leaves, 128) into rejected
-    Swag.require(not rejected.isEmpty() and scene.meshes.count == 1)
+    requireError(try scene.buildHlodLevel(leaves, 128))
+    Swag.require(scene.meshes.count == 1)
     leaves[3].placements[0].mesh = 0
     let parents = expect scene.buildHlodLevel(leaves, 128, ratio: 1)
     Swag.require(parents.count == 3 and scene.meshes.count == 4)
@@ -254,10 +249,9 @@ using Core, Core.Math
         Swag.require(next.count == 2 and catalog.meshes[4].primitives[0].positions.count > 0)
     }
 
-    var scene:     Scene
-    var wrongGrid: Swag.Error
-    discard catch scene.loadHlodLevel(path.toString(), 64) into wrongGrid
-    Swag.require(not wrongGrid.isEmpty() and scene.meshes.isEmpty())
+    var scene: Scene
+    requireError(try scene.loadHlodLevel(path.toString(), 64))
+    Swag.require(scene.meshes.isEmpty())
     let blocks = expect scene.loadHlodLevel(path.toString(), 128)
     Swag.require(scene.meshes.count == 2 and blocks.count == 3)
     Swag.require(blocks[0].placements[0].mesh == 0 and blocks[2].placements[0].mesh == 0)
@@ -306,14 +300,11 @@ using Core, Core.Math
     bytes[bytes.count - 1] ^= 1
     discard expect File.writeAllBytes(path.toString(), bytes.toSlice())
     let reopened = expect scene.loadHlodLevel(path.toString(), 32)
-    var damaged: Swag.Error
-    discard catch scene.buildHlod(reopened[0].placements.toSlice()) into damaged
-    Swag.require(not damaged.isEmpty())
+    requireError(try scene.buildHlod(reopened[0].placements.toSlice()))
     bytes[40] ^= 1
     discard expect File.writeAllBytes(path.toString(), bytes.toSlice())
-    var invalid: Swag.Error
-    discard catch scene.loadHlodLevel(path.toString(), 32) into invalid
-    Swag.require(not invalid.isEmpty() and scene.meshes.count == 3)
+    requireError(try scene.loadHlodLevel(path.toString(), 32))
+    Swag.require(scene.meshes.count == 3)
 }
 
 // Preserve sparse UV streams, colors, tangent handedness and material indices
@@ -340,9 +331,8 @@ using Core, Core.Math
     leaves[0].placements.add(StreamCellPlacement{1, Matrix4x4.createIdentity()})
     leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createTranslation({4, 0, 0})})
     let blocks = expect scene.buildHlodLevel(leaves, 32, ratio: 1, storagePath: path.toString())
-    var exists: Swag.Error
-    discard catch scene.buildHlodLevel(leaves, 32, storagePath: path.toString()) into exists
-    Swag.require(not exists.isEmpty() and scene.meshes.count == 3)
+    requireError(try scene.buildHlodLevel(leaves, 32, storagePath: path.toString()))
+    Swag.require(scene.meshes.count == 3)
     let mesh = expect scene.buildHlod(blocks[0].placements.toSlice(), ratio: 1)
     Swag.require(mesh.primitives.count == 2 and mesh.primitives[1].material == 0)
     let part = ref mesh.primitives[0]
@@ -375,16 +365,14 @@ using Core, Core.Math
     var renderer        = expect Renderer.create(gpu, {quality: .Reference, streamOnUpload: false})
     expect renderer.upload(ref scene)
     var cells = expect WorldStreaming.create(ref renderer, ref world)
-    var wrongGrid: Swag.Error
-    discard catch cells.mountHlod(ref region) into wrongGrid
-    Swag.require(not wrongGrid.isEmpty() and world.meshBoxes.count == 1)
+    requireError(try cells.mountHlod(ref region))
+    Swag.require(world.meshBoxes.count == 1)
     expect cells.setGridOrigin({}, 128)
     let blocks = expect cells.mountHlod(ref region)
     Swag.require(blocks[0].placements[0].mesh == 1 and world.contains(original))
     Swag.require(renderer.meshStreamingStats().active == 0 and renderer.imageStreamingStats().active == 0)
-    var consumed: Swag.Error
-    discard catch cells.mountHlod(ref region) into consumed
-    Swag.require(not consumed.isEmpty() and world.meshBoxes.count == 2)
+    requireError(try cells.mountHlod(ref region))
+    Swag.require(world.meshBoxes.count == 2)
     let target = expect gpu.createTarget({width: 16, height: 16})
     defer gpu.destroyTarget(target)
     var camera: OrbitCamera
@@ -411,9 +399,8 @@ using Core, Core.Math
         leaf.placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
     }
 
-    var duplicate: Swag.Error
-    discard catch scene.buildHlodLevel(leaves, 128, ratio: 1, cook: {enabled: false}) into duplicate
-    Swag.require(not duplicate.isEmpty() and scene.meshes.count == 1)
+    requireError(try scene.buildHlodLevel(leaves, 128, ratio: 1, cook: {enabled: false}))
+    Swag.require(scene.meshes.count == 1)
     let parents = expect scene.buildHlodLevel(leaves[0 until 5], 128, ratio: 1, cook: {enabled: false})
     let expected: [4] u64 = [0, 2, 3, 4]
     Swag.require(parents.count == 2 and parents[0].children.toSlice() == expected)
@@ -609,9 +596,8 @@ using Core, Core.Math
         expect cells.setGridOrigin({}, 128)
         if not pass
         {
-            var failure: Swag.Error
-            discard catch cells.mountHlod(ref region) into failure
-            Swag.require(not failure.isEmpty() and world.meshBoxes.count == 1 and renderer.primitives.count == 1)
+            requireError(try cells.mountHlod(ref region))
+            Swag.require(world.meshBoxes.count == 1 and renderer.primitives.count == 1)
             Swag.require(region.nodes.count == 1 and region.catalog.meshes[0].primitives[0].deferred.ranges.storage() == first)
             Swag.require(region.catalog.meshes[0].primitives[1].deferred.ranges.storage() == last)
             continue
@@ -663,18 +649,16 @@ using Core, Core.Math
     var a = expect HlodRegion.open(path.toString(), 128)
     var b = expect HlodRegion.open(path.toString(), 128)
     Swag.require(a.remainingMeshes() == 3 and a.remainingPrimitives() == 6 and a.remainingNodes() == 4)
-    var invalid: Swag.Error
-    discard catch cells.mountHlodStep(ref a, {0, 1, 0}) into invalid
-    Swag.require(not invalid.isEmpty() and world.meshBoxes.count == 1)
+    requireError(try cells.mountHlodStep(ref a, {0, 1, 0}))
+    Swag.require(world.meshBoxes.count == 1)
     let first = expect cells.mountHlodStep(ref a, {1, 1, 0})
     Swag.require(first.isEmpty() and a.remainingPrimitives() == 4 and a.remainingNodes() == 4)
     scope
     {
         var other = expect WorldStreaming.create(ref renderer, ref world)
         expect other.setGridOrigin({}, 128)
-        var wrongOwner: Swag.Error
-        discard catch other.mountHlod(ref a) into wrongOwner
-        Swag.require(not wrongOwner.isEmpty() and a.remainingMeshes() == 2 and world.meshBoxes.count == 2)
+        requireError(try other.mountHlod(ref a))
+        Swag.require(a.remainingMeshes() == 2 and world.meshBoxes.count == 2)
     }
 
     let second = expect cells.mountHlodStep(ref b, {3, 1, 0})

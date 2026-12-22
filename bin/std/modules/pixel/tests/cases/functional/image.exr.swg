@@ -417,10 +417,8 @@ func exrUnalignedFloatFixture(names: [..] const string, width = 1_u32)->ConcatBu
     assertImage(image, 5, 5, .GrayF16)
     Swag.require(Memory.compare(ref Expected[0], image.pixels.storage(), Expected.count * 2) == 0)
 
-    var outcome: Swag.Error
     let truncated = exrZipFixture(5, Packed[until 22], rowsPerBlock: 32, compressionMode: Exr.B44ACompression, height: 5)
-    discard catch Image.decode("truncated-b44a.exr", nnBytes(truncated.toSlice())) into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    requireError(try Image.decode("truncated-b44a.exr", nnBytes(truncated.toSlice())), Errors.InvalidFormatError)
     let perceptual = exrZipFixture(5, Packed, rowsPerBlock: 32, compressionMode: Exr.B44ACompression, height: 5, pLinear: true)
 
     // A perceptually linear channel stores exponentials, and negative codes have no logarithm.
@@ -652,9 +650,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
                  geometry.height == 3 and
                  geometry.pixels.isEmpty() and
                  geometry.metadata.isEmpty())
-    var outcome: Swag.Error
-    discard catch Image.decode("offset.exr", bytes, {useExrDisplayWindow: true, maxPixels: 4}) into outcome
-    Swag.require(outcome.value() is Errors.UnsupportedFormatError)
+    requireError(try Image.decode("offset.exr", bytes, {useExrDisplayWindow: true, maxPixels: 4}), Errors.UnsupportedFormatError)
 }
 
 // A display window with the same dimensions can have a different origin and no overlapping data.
@@ -697,9 +693,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
         var nextHeader  = 8_u64
         var part        = expect Exr.Part.parse(bytes, ref nextHeader, false, true, {})
         Swag.require(expect part.readChunkTable(bytes.count, nextHeader) == chunksStart)
-        var outcome: Swag.Error
-        discard catch part.readChunkTable(chunksStart - 1, nextHeader) into outcome
-        Swag.require(outcome.value() is Errors.InvalidFormatError)
+        requireError(try part.readChunkTable(chunksStart - 1, nextHeader), Errors.InvalidFormatError)
     }
 }
 
@@ -710,9 +704,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     for mode in [0x03_u8, 0x20]
     {
         let bytes = exrTiledFixture(1, 1, 1, 1, Samples, mode: mode)
-        var outcome: Swag.Error
-        discard catch Image.decode("invalid-tiledesc.exr", nnBytes(bytes.toSlice())) into outcome
-        Swag.require(outcome.value() is Errors.InvalidFormatError)
+        requireError(try Image.decode("invalid-tiledesc.exr", nnBytes(bytes.toSlice())), Errors.InvalidFormatError)
     }
 }
 
@@ -728,15 +720,12 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     let secondHdr = cast([*] u32, duplicate.storage() + second)
     secondHdr[0] = 0
     secondHdr[1] = 0
-    var outcome: Swag.Error
-    discard catch Image.decode("duplicate-tile.exr", duplicate.toSlice()) into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    requireError(try Image.decode("duplicate-tile.exr", duplicate.toSlice()), Errors.InvalidFormatError)
 
     var outside = exrTiledFixture(5, 3, 3, 2, Samples, tableOffset: ref tableOffset).moveToArray()
     let first   = Math.readLittleEndian!{u64}(outside.storage() + tableOffset)
     cast([*] u32, outside.storage() + first)[0] = 2
-    discard catch Image.decode("outside-tile.exr", outside.toSlice()) into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    requireError(try Image.decode("outside-tile.exr", outside.toSlice()), Errors.InvalidFormatError)
 }
 
 // A non-null but truncated source buffer is invalid for EXR encoding.
@@ -745,9 +734,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     var source = Image.create(1, 1, .RGB8)
     source.pixels.count = 0
 
-    var error: Swag.Error
-    discard catch source.encodeToBytes("truncated.exr") into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try source.encodeToBytes("truncated.exr"), Errors.InvalidFormatError)
 }
 
 // Error: duplicate EXR channel names are invalid.
@@ -778,10 +765,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
 
     Swag.require(found)
 
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try Image.decode("duplicate-channel.exr", bytes) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("duplicate-channel.exr", bytes))
 }
 
 #test
@@ -1045,9 +1029,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     exrAddU32(ref packed, 0)      // Reserved.
     packed.addBytes([4_u8, 0])
     let bytes = exrZipFixture(1, nnBytes(packed.toSlice()), rowsPerBlock: 32)
-    var outcome: Swag.Error
-    discard catch Image.decode("truncated-piz.exr", nnBytes(bytes.toSlice())) into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    requireError(try Image.decode("truncated-piz.exr", nnBytes(bytes.toSlice())), Errors.InvalidFormatError)
 }
 
 #test
@@ -1078,9 +1060,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     for packed in [[0xFE_u8, 1], [0x7F_u8, 0]]
     {
         let input = exrZipFixture(4, packed, compressionMode: Exr.RleCompression)
-        var outcome: Swag.Error
-        discard catch Image.decode("invalid-rle.exr", nnBytes(input.toSlice())) into outcome
-        Swag.require(outcome.value() is Errors.InvalidFormatError)
+        requireError(try Image.decode("invalid-rle.exr", nnBytes(input.toSlice())), Errors.InvalidFormatError)
     }
 }
 
@@ -1107,28 +1087,20 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     }
 
     offsets[3] = offsets[1]
-    var outcome: Swag.Error
-    discard catch Image.decode("duplicate-offset.exr", bytes.toSlice()) into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    requireError(try Image.decode("duplicate-offset.exr", bytes.toSlice()), Errors.InvalidFormatError)
 }
 
 #test
 {
     const Invalid: [8] u8 = [0, 1, 2, 3, 4, 5, 6, 7]
-    var errorOutcome: Swag.Error
-    discard catch Image.decode("bad.exr", Invalid) into errorOutcome
-    let error = errorOutcome.value()
-    Swag.require(error != null)
+    requireError(try Image.decode("bad.exr", Invalid))
 }
 
 #test
 {
     const InvalidZlib: [7] u8 = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]
     let bytes = exrZipFixture(4, InvalidZlib)
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try Image.decode("invalid.zip.exr", nnBytes(bytes.toSlice())) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("invalid.zip.exr", nnBytes(bytes.toSlice())))
 }
 
 // ZIP inflation stops at the scanline size declared by the data window.
@@ -1139,9 +1111,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     let packed = expect zlib.compress(oversized)
     Swag.require(packed.count < 32)
     let bytes = exrZipFixture(16, packed.toSlice())
-    var errorOutcome: Swag.Error
-    discard catch Image.decode("oversized-zips.exr", nnBytes(bytes.toSlice())) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.UnsupportedFormatError)
+    requireError(try Image.decode("oversized-zips.exr", nnBytes(bytes.toSlice())), Errors.UnsupportedFormatError)
 }
 
 // Header names may contain up to 255 bytes before their terminator.
@@ -1161,9 +1131,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
 
     let oversizedName = cast(string, name[0 until name.count])
     let rejected      = exrZipFixture(1, RawHalf, extraName: oversizedName)
-    var errorOutcome: Swag.Error
-    discard catch Image.decode("oversized-header.exr", nnBytes(rejected.toSlice())) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
+    requireError(try Image.decode("oversized-header.exr", nnBytes(rejected.toSlice())), Errors.InvalidFormatError)
 }
 
 // A ZIP or ZIPS image large enough to use the worker pool preserves its scanlines and error order.
@@ -1317,15 +1285,12 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     let image = expect Image.decode("bounded.exr", bytes, options)
     assertImage(image, 2, 1, .GrayF16)
 
-    var outcome: Swag.Error
     options.maxPixels = 1
-    discard catch Image.decode("pixel-limit.exr", bytes, options) into outcome
-    Swag.require(outcome.value() is Errors.UnsupportedFormatError)
+    requireError(try Image.decode("pixel-limit.exr", bytes, options), Errors.UnsupportedFormatError)
 
     options.maxPixels       = 2
     options.maxDecodedBytes = 3
-    discard catch Image.decode("byte-limit.exr", bytes, options) into outcome
-    Swag.require(outcome.value() is Errors.UnsupportedFormatError)
+    requireError(try Image.decode("byte-limit.exr", bytes, options), Errors.UnsupportedFormatError)
 }
 
 // Identical compressed scanlines still populate each output row independently.
@@ -1629,10 +1594,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
 
     // A damaged stream fails whichever worker meets it.
     encoded[encoded.count - 100] ^= 0x55
-    var outcome: Swag.Error
-    discard catch Image.decode("damaged.exr", encoded.toSlice()) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try Image.decode("damaged.exr", encoded.toSlice()))
     let damaged = expect Exr.ChannelReader.decode(encoded.toSlice())
-    discard catch damaged.read(0, Luminance) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try damaged.read(0, Luminance))
 }

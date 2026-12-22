@@ -19,16 +19,12 @@ using Swag, Core
     woff.add(0)
     woff.add(0)
     writeBigU32(ref woff, 8, cast(u32, woff.count))
-    var outcome: Swag.Error
-    discard catch inflateWoff(woff.toSlice()) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try inflateWoff(woff.toSlice()))
 
     woff = expect buildWoffFont(original.toSlice())
     woff.add(1)
     writeBigU32(ref woff, 8, cast(u32, woff.count))
-    outcome = {}
-    discard catch inflateWoff(woff.toSlice()) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try inflateWoff(woff.toSlice()))
 }
 
 // WOFF1 reconstruction preserves the face and outline even when sfnt padding bytes differ.
@@ -84,9 +80,7 @@ using Swag, Core
     let metadata = expect Face.metadataAt(woff.toSlice(), 0)
     Swag.require(metadata.familyName == "Arial" and metadata.styleName == "Regular")
 
-    var indexOutcome: Swag.Error
-    discard catch Face.loadAt(woff.toSlice(), 1) into indexOutcome
-    Swag.require(indexOutcome.value() != null)
+    requireError(try Face.loadAt(woff.toSlice(), 1))
 
     var compressedTables = 0_u32
     for index in readBigU16(ref woff, 12)
@@ -119,13 +113,11 @@ using Swag, Core
     let first  = expect source.loadFace()
     let second = expect source.loadFace()
     Swag.require((expect readU32(source.bytes(), 0)) == TAG_WOFF)
-    let firstImpl  = expect getFaceImpl(first)
-    let secondImpl = expect getFaceImpl(second)
+    let firstImpl  = faceImpl(first)
+    let secondImpl = faceImpl(second)
     Swag.require(firstImpl.fontBytes().buffer == secondImpl.fontBytes().buffer)
 
-    var badIndex: Swag.Error
-    discard catch source.loadFace(1) into badIndex
-    Swag.require(badIndex.value() != null)
+    requireError(try source.loadFace(1))
     source = {}
     woff.fill(0)
     first.destroy()
@@ -142,37 +134,27 @@ using Swag, Core
     let original = loadFontBytes("arial-regular.ttf")
     var woff     = expect buildWoffFont(original.toSlice())
 
-    var outcome: Swag.Error
     writeBigU32(ref woff, 8, cast(u32, woff.count - 1))
-    discard catch inflateWoff(woff.toSlice()) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try inflateWoff(woff.toSlice()))
 
-    outcome = {}
-    woff    = expect buildWoffFont(original.toSlice())
+    woff = expect buildWoffFont(original.toSlice())
     writeBigU32(ref woff, 48, cast(u32, woff.count + 1))
-    discard catch inflateWoff(woff.toSlice()) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try inflateWoff(woff.toSlice()))
 
-    outcome = {}
-    woff    = expect buildWoffFont(original.toSlice())
+    woff = expect buildWoffFont(original.toSlice())
     writeBigU32(ref woff, 48, 44)
-    discard catch inflateWoff(woff.toSlice()) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try inflateWoff(woff.toSlice()))
 
-    outcome = {}
-    woff    = expect buildWoffFont(original.toSlice())
+    woff = expect buildWoffFont(original.toSlice())
     let firstTableOffset = readBigU32(ref woff, 48)
     writeBigU32(ref woff, 24, firstTableOffset)
     writeBigU32(ref woff, 28, 4)
     writeBigU32(ref woff, 32, 4)
-    discard catch inflateWoff(woff.toSlice()) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try inflateWoff(woff.toSlice()))
 
-    outcome = {}
-    woff    = expect buildWoffFont(original.toSlice())
+    woff = expect buildWoffFont(original.toSlice())
     writeBigU32(ref woff, 68, readBigU32(ref woff, 48))
-    discard catch inflateWoff(woff.toSlice()) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try inflateWoff(woff.toSlice()))
 }
 
 // Metadata follows all font tables, and private data follows metadata at end of file.
@@ -219,9 +201,7 @@ using Swag, Core
     trailingBytes.add(0)
     trailingBytes.add(0)
     writeBigU32(ref trailingBytes, 8, cast(u32, trailingBytes.count))
-    var outcome: Swag.Error
-    discard catch inflateWoff(trailingBytes.toSlice()) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try inflateWoff(trailingBytes.toSlice()))
 }
 
 // A compressed table may not expand past or stop short of its declared original length.
@@ -247,7 +227,5 @@ using Swag, Core
     writeBigU32(ref woff, compressedRecord + 12, compressedLength + 1)
     writeBigU32(ref woff, 16, readBigU32(ref woff, 16) - originalLength + compressedLength + 1)
 
-    var outcome: Swag.Error
-    discard catch inflateWoff(woff.toSlice()) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try inflateWoff(woff.toSlice()))
 }

@@ -29,13 +29,9 @@ using Swag, Core.Errors
     Swag.require(Slice.equals(expect bytes.asBytes().toSlice(), [0_u8, 1, 0xFE, 0xFF]))
 
     let invalidUtf8 = [0xC0_u8, 0xAF]
-    var invalidText: Swag.Error
-    discard catch Serialization.Value.fromText(cast(string, invalidUtf8)) into invalidText
-    Swag.require(invalidText.value() is Errors.SerializationError)
+    requireError(try Serialization.Value.fromText(cast(string, invalidUtf8)), Errors.SerializationError)
 
-    var wrongKind: Swag.Error
-    discard catch text.asS64() into wrongKind
-    Swag.require(wrongKind.value() is Errors.SerializationError)
+    requireError(try text.asS64(), Errors.SerializationError)
 }
 
 #test
@@ -96,9 +92,7 @@ using Swag, Core.Errors
     Swag.require(not record.hasField(2))
     Swag.require(not expect record.removeField(3))
 
-    var duplicate: Swag.Error
-    catch record.addField(90, Serialization.Value.nullValue()) into duplicate
-    Swag.require(duplicate.value() is Errors.SerializationError)
+    requireError(try record.addField(90, Serialization.Value.nullValue()), Errors.SerializationError)
 }
 
 #test
@@ -110,11 +104,7 @@ using Swag, Core.Errors
     Swag.require(expect extension.getSchemaVersion() == 7)
     Swag.require(Slice.equals(expect extension.extensionPayload().toSlice(), [1_u8, 2, 3]))
 
-    var invalidKind: Swag.Error
-    discard catch Serialization.Value.opaque(12, "invalid") into invalidKind
-    Swag.require(invalidKind.value() is Errors.SerializationError)
+    requireError(try Serialization.Value.opaque(12, "invalid"), Errors.SerializationError)
 
-    var nullId: Swag.Error
-    discard catch Serialization.Value.record({}, 1) into nullId
-    Swag.require(nullId.value() is Errors.SerializationError)
+    requireError(try Serialization.Value.record({}, 1), Errors.SerializationError)
 }

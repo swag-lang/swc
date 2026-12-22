@@ -83,9 +83,7 @@ func embroideryFixture(stitches, colors: [..] const u8, custom = false)->Array!{
     let probe = expect Image.decode("custom.pes", bytes.toSlice(), {decodePixels: false})
     Swag.require(probe.width == image.width and probe.height == image.height and probe.pixels.isEmpty())
 
-    var error: Swag.Error
-    catch { discard try Image.decode("custom.pes", bytes.toSlice(), {maxDecodedBytes: 79}) } into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Image.decode("custom.pes", bytes.toSlice(), {maxDecodedBytes: 79}), UnsupportedFormatError)
 }
 
 // Empty programs are transparent, while incomplete commands and undeclared colors fail.
@@ -102,8 +100,6 @@ func embroideryFixture(stitches, colors: [..] const u8, custom = false)->Array!{
     for program in [[0x90_u8, 1, 0x90], [0_u8, 0, 0], [0xFE_u8, 0xB0, 1]]
     {
         let bytes = embroideryFixture(program, [5_u8])
-        var error: Swag.Error
-        catch { discard try Image.decode("truncated.pec", bytes.toSlice()) } into error
-        Swag.require(error.value() is InvalidFormatError)
+        requireError(try Image.decode("truncated.pec", bytes.toSlice()), InvalidFormatError)
     }
 }

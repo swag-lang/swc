@@ -104,18 +104,15 @@ func encodeRateLimited(samples: [..] const s16, chunk: u64)->RateOutput fail
 
 #test
 {
-    var rejected: Swag.Error
-    discard catch Aac.StreamEncoder.createRateLimited(48_000, 2, 4_000) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch Aac.StreamEncoder.createRateLimited(32_000, 2, 96_000) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try Aac.StreamEncoder.createRateLimited(48_000, 2, 4_000), BadParameterError)
+    requireError(try Aac.StreamEncoder.createRateLimited(32_000, 2, 96_000), BadParameterError)
 
     var encoder = expect Aac.StreamEncoder.createRateLimited(48_000, 2, 4_125)
     var packet: Array!{u8}
     packet.add(61_u8)
     const Odd = [17_s16]
-    discard catch encoder.push(Swag.makeSlice(ref Odd[0], Odd.count), ref packet) into rejected
-    Swag.require(rejected.value() is BadParameterError and encoder.inputFrameCount() == 0)
+    requireError(try encoder.push(Swag.makeSlice(ref Odd[0], Odd.count), ref packet), BadParameterError)
+    Swag.require(encoder.inputFrameCount() == 0)
     Swag.require(packet.count == 1 and packet[0] == 61)
     Swag.require(not (expect encoder.finish(ref packet)) and packet.isEmpty())
 }

@@ -95,14 +95,11 @@ using Swag, Core, Core.Errors, Audio, Pixel
     let path = videoTempPath("mp4-software-track-errors", "mp4")
     defer discard catch File.delete(path)
     const MixedRates: [2] Mp4.SoftwareAudioConfig = [{48_000, 1}, {44_100, 2}]
-    var rejected: Swag.Error
-    discard catch Mp4.SoftwareRecording.createWithAudioTracks(path, 16, 16, 90_000, Swag.makeSlice(ref MixedRates[0], MixedRates.count)) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try Mp4.SoftwareRecording.createWithAudioTracks(path, 16, 16, 90_000, Swag.makeSlice(ref MixedRates[0], MixedRates.count)), BadParameterError)
     let configs: [2] Mp4.SoftwareAudioConfig = [{48_000, 1}, {48_000, 2}]
     var recorder = expect Mp4.SoftwareRecording.createWithAudioTracks(path, 16, 16, 90_000, Swag.makeSlice(ref configs[0], configs.count))
     const Pair: [2] s16 = [10, 20]
-    discard catch recorder.addAudioFrames(Swag.makeSlice(ref Pair[0], Pair.count), 2) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try recorder.addAudioFrames(Swag.makeSlice(ref Pair[0], Pair.count), 2), BadParameterError)
     Swag.require(expect recorder.audioInputFrameCountOf(0) == 0)
     Swag.require(expect recorder.audioInputFrameCountOf(1) == 0)
     let image = Image.create(16, 16, .BGRA8)
@@ -116,12 +113,10 @@ using Swag, Core, Core.Errors, Audio, Pixel
 {
     let path = videoTempPath("mp4-software-track-limits", "mp4")
     defer discard catch File.delete(path)
-    var rejected: Swag.Error
     const TooMany: [5] Mp4.SoftwareAudioConfig = [{48_000, 1}, {48_000, 1},
                                                   {48_000, 1}, {48_000, 1},
                                                   {48_000, 1}]
-    discard catch Mp4.SoftwareRecording.createWithAudioTracks(path, 16, 16, 90_000, Swag.makeSlice(ref TooMany[0], TooMany.count)) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try Mp4.SoftwareRecording.createWithAudioTracks(path, 16, 16, 90_000, Swag.makeSlice(ref TooMany[0], TooMany.count)), BadParameterError)
 }
 
 // A video-only recording has no AAC track, no preroll and no sound-device requirement.
@@ -140,9 +135,7 @@ using Swag, Core, Core.Errors, Audio, Pixel
         expect recorder.addFrame(ref image, expect pacer.slotAt(frame))
     }
 
-    var rejected: Swag.Error
-    discard catch recorder.addAudioFrames([]) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try recorder.addAudioFrames([]), BadParameterError)
     expect recorder.end()
     Swag.require(recorder.videoFrameCount() == 4)
     let summary = expect Mp4.summarizeFragmentedRecording(path)
@@ -211,7 +204,5 @@ using Swag, Core, Core.Errors, Audio, Pixel
 {
     let path = videoTempPath("mp4-software-coarse-clock", "mp4")
     defer discard catch File.delete(path)
-    var rejected: Swag.Error
-    discard catch Mp4.SoftwareRecording.create(path, 16, 16, 1, 44_100, 1) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try Mp4.SoftwareRecording.create(path, 16, 16, 1, 44_100, 1), BadParameterError)
 }

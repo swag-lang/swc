@@ -12,7 +12,7 @@ func edgeDistanceSquared(edge: Edge, x, y: f64)->f64
         return dx * dx + dy * dy
     }
 
-    let t  = Math.max(0.0, Math.min(1.0, ((x - edge.x0) * vx + (y - edge.y0) * vy) / lenSquared))
+    let t  = Math.clamp(((x - edge.x0) * vx + (y - edge.y0) * vy) / lenSquared, 0.0, 1.0)
     let px = edge.x0 + vx * t
     let py = edge.y0 + vy * t
     let dx = x - px
@@ -104,50 +104,29 @@ private func buildSdfRow(edges: [..] const Edge, geometry: *Array!{SdfRowEdge}, 
     }
 }
 
+// Encodes a signed pixel distance as a byte, with the outline at 128.
+#[Swag.Inline]
+func distanceByte(distance, scale: f64)->u8 => cast(u8, Math.round(Math.clamp(128.0 + distance * scale, 0.0, 255.0)))
+
 func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
 {
-    let faceData = try getSlotImpl(slot)
-    let safeSlot = slot
-    clearBitmap(safeSlot)
-
-    if safeSlot.format != .Outline
-    {
-        try fault(0x13)
-    }
-
-    if safeSlot.outline.pointCount <= 0
+    let faceData   = faceImpl(slot.face)
+    let safeSpread = Math.clamp(spread, 1, 64)
+    let padding    = cast(s32, safeSpread)
+    let frame      = try beginOutlineRender(slot, padding)
+    if frame.isEmpty()
     {
         return
     }
 
-    var safeSpread = spread
-    if not safeSpread
-    {
-        safeSpread = 1
-    }
-
-    safeSpread = Math.min(safeSpread, 64)
-
-    let padding = cast(s32, safeSpread)
-    let bounds  = computeOutlineBounds(ref safeSlot.outline)
-    let left    = Math.floorS32(bounds.minX / 64.0) - padding
-    let right   = Math.ceilS32(bounds.maxX / 64.0) + padding
-    let bottom  = Math.floorS32(bounds.minY / 64.0) - padding
-    let top     = Math.ceilS32(bounds.maxY / 64.0) + padding
-    let width   = Math.max(0, right - left)
-    let rows    = Math.max(0, top - bottom)
-    if not width or not rows
-    {
-        return
-    }
-
-    let edges = buildEdges(ref safeSlot.outline)
+    let {left, top, width, rows} = frame
+    let edges = buildEdges(ref slot.outline)
     if not edges.count
     {
         return
     }
 
-    faceData.bitmapPixels.resize(cast(u64, width) * cast(u64, rows))
+    faceData.bitmapPixels.resize(frame.pixelCount())
     let bitmapBuffer = faceData.bitmapPixels.storage()
     var dst          = bitmapBuffer
     let scale        = 127.0 / cast(f64, safeSpread)
@@ -205,10 +184,8 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
                 let distances = closestRowDistances(candidates, samples, sampleY)
                 for lane in 2
                 {
-                    winding += windingChanges[px + lane]
-                    let signedDistance = winding ? distances[lane] : -distances[lane]
-                    let value = Math.max(0.0, Math.min(255.0, 128.0 + signedDistance * scale))
-                    deref dst = cast(u8, Math.round(value))
+                    winding   += windingChanges[px + lane]
+                    deref dst = distanceByte(winding ? distances[lane] : -distances[lane], scale)
                     dst       += 1
                 }
 
@@ -219,10 +196,8 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
             {
                 let sampleX  = left + cast(f64, px) + 0.5
                 let distance = closestRowDistances(candidates, Math.Simd.splat(sampleX), sampleY)[0]
-                winding += windingChanges[px]
-                let signedDistance = winding ? distance : -distance
-                let value = Math.max(0.0, Math.min(255.0, 128.0 + signedDistance * scale))
-                deref dst = cast(u8, Math.round(value))
+                winding   += windingChanges[px]
+                deref dst = distanceByte(winding ? distance : -distance, scale)
                 dst       += 1
             }
 
@@ -230,5 +205,5 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
         }
     }
 
-    safeSlot.setBitmap(rows, width, cast(s32, width), bitmapBuffer, .Gray, left, top)
+    slot.setBitmap(rows, width, cast(s32, width), bitmapBuffer, .Gray, left, top)
 }

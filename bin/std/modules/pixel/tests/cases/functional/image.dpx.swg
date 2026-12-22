@@ -195,20 +195,15 @@ func makeDpx(raster: [..] const u8, columns, rows: u32, descriptor, depth: u8, p
 #test
 {
     var dpx = makeDpx([1_u8, 2, 3, 0, 4, 5, 6, 0], 3, 2, 6, 8, 0, 0, true, 1)
-    var error: Swag.Error
-    discard catch Image.decode("limited.dpx", dpx.toSlice(), {maxPixels: 5}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Image.decode("limited-input.dpx", dpx.toSlice(), {maxInputBytes: dpx.count - 1}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Image.decode("short.dpx", dpx.toSlice()[until dpx.count - 1], {decodePixels: false}) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("limited.dpx", dpx.toSlice(), {maxPixels: 5}), UnsupportedFormatError)
+    requireError(try Image.decode("limited-input.dpx", dpx.toSlice(), {maxInputBytes: dpx.count - 1}), UnsupportedFormatError)
+    requireError(try Image.decode("short.dpx", dpx.toSlice()[until dpx.count - 1], {decodePixels: false}), InvalidFormatError)
 
     putDpx32(dpx.storage() + 16, 2050, true)
     let staleSize = expect Image.decode("image.dpx", dpx.toSlice())
     Swag.require(staleSize.width == 3 and staleSize.height == 2)
     putDpx32(dpx.storage() + 808, Swag.U32.Max - 3, true)
-    discard catch Image.decode("offset.dpx", dpx.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("offset.dpx", dpx.toSlice()), InvalidFormatError)
 }
 
 #test

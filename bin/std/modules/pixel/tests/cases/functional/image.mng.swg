@@ -38,14 +38,10 @@ func appendMngChunk(out: *Array!{u8}, kind: string, data: [..] const u8)
     let image = expect Image.decode("image.mng", mng.toSlice())
     Swag.require(image.pixelFormat == .RGB8 and Slice.equals(image.pixels.toSlice(), source.pixels.toSlice()))
 
-    var rejected: Swag.Error
-    discard catch Image.decode("image.mng", mng.toSlice(), {maxPixels: 26}) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
-    discard catch Image.decode("truncated.mng", mng.toSlice()[0 until mng.count - 1]) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Image.decode("image.mng", mng.toSlice(), {maxPixels: 26}), UnsupportedFormatError)
+    requireError(try Image.decode("truncated.mng", mng.toSlice()[0 until mng.count - 1]), InvalidFormatError)
     mng[mng.count - 1] ^= 1
-    discard catch Image.decode("checksum.mng", mng.toSlice()) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Image.decode("checksum.mng", mng.toSlice()), InvalidFormatError)
 }
 
 #test
@@ -95,9 +91,7 @@ func appendMngChunk(out: *Array!{u8}, kind: string, data: [..] const u8)
     let still = expect Image.decode("sequence.mng", mng.toSlice())
     Swag.require(Slice.equals(still.pixels.toSlice(), First))
 
-    var error: Swag.Error
-    catch { discard try ImageReader.decode("limited.mng", mng.toSlice(), {maxFrames: 2}) } into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try ImageReader.decode("limited.mng", mng.toSlice(), {maxFrames: 2}), UnsupportedFormatError)
 }
 
 #test

@@ -88,14 +88,10 @@ func heFlatFixture()->Array!{u8}
         Swag.require(sample == 2738)
     }
 
-    var error: Swag.Error
-    discard catch Raw.decodeNikonHe(mosaic, fixture.toSlice()[until fixture.count - 1], 64, 4) into error
-    Swag.require(error.value() is InvalidFormatError)
-    discard catch Raw.decodeNikonHe(mosaic, fixture.toSlice(), 66, 4) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodeNikonHe(mosaic, fixture.toSlice()[until fixture.count - 1], 64, 4), InvalidFormatError)
+    requireError(try Raw.decodeNikonHe(mosaic, fixture.toSlice(), 66, 4), InvalidFormatError)
     fixture[fixture.count - 1] = 0
-    discard catch Raw.decodeNikonHe(mosaic, fixture.toSlice(), 64, 4) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodeNikonHe(mosaic, fixture.toSlice(), 64, 4), InvalidFormatError)
 }
 
 func heTiffField(writer: *ByteStream, tag, kind: u16, count, value: u32)
@@ -225,10 +221,7 @@ func heCalibratedNefFixture(validBalance = true)->Array!{u8}
         Swag.require(value == 104)
     }
 
-    var outcome: Swag.Error
-    discard catch Raw.loadPreview(name, {maxPixels: 10, maxDecodedBytes: 511}, rasterSide: 8) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try Raw.loadPreview(name, {maxPixels: 10, maxDecodedBytes: 511}, rasterSide: 8), UnsupportedFormatError)
     let invalid = heCalibratedNefFixture(validBalance: false)
-    discard catch Image.decode("preview.nef", invalid.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("preview.nef", invalid.toSlice()), InvalidFormatError)
 }

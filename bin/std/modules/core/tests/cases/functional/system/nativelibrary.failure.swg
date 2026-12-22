@@ -4,9 +4,7 @@ using Swag
 
 func expectInvalidNativeLibraryPath(path: string)
 {
-    var error: Swag.Error
-    discard catch NativeLibrary.load(path) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try NativeLibrary.load(path), Errors.BadParameterError)
 }
 
 // An unresolved library path reports failure without leaving an owner behind.
@@ -15,9 +13,7 @@ func expectInvalidNativeLibraryPath(path: string)
     let path = CoreTests.makeFilesystemTestPath(Format.toString("core_missing_library_%", Guid64.random()))
     Swag.require(not File.exists(path.toString()))
 
-    var error: Swag.Error
-    discard catch NativeLibrary.load(path.toString()) into error
-    Swag.require(error.value() != null)
+    requireError(try NativeLibrary.load(path.toString()))
 }
 
 // Neither the library path nor an exported symbol name may be truncated at an embedded zero.

@@ -423,9 +423,7 @@ const SquareCorners = "end_header\n0 0 0\n1 0 0\n1 1 0\n0 1 0\n"
     let shared = expect decodeText(Format.toString("%3 0 1 2 255 0 0\n3 0 2 3 255 0 0\n", head))
     Swag.require(shared.meshes[0].primitives[0].positions.count == 4)
 
-    var error: Swag.Error
-    discard catch decodeText(Format.toString("%3 0 1 2 255 0 0\n3 0 2 3 0 0 255\n", head), {maxVertices: 5}) into error
-    Swag.require(error.value() is Errors.OverflowError)
+    requireError(try decodeText(Format.toString("%3 0 1 2 255 0 0\n3 0 2 3 0 0 255\n", head), {maxVertices: 5}), Errors.OverflowError)
 }
 
 // Coordinates given per corner split only the corners that differ. A list of another length gives

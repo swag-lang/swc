@@ -140,12 +140,8 @@ func makeSquarePath(x0, y0, x1, y1: f32)->LinePath
 // An image with no pixels cannot be drawn over.
 #test
 {
-    var empty:      Image
-    var errOutcome: Swag.Error
-    var canvas:     #decltype(expect ImageCanvas.create(empty))
-    catch { canvas = try ImageCanvas.create(empty) } into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    var empty: Image
+    requireError(try ImageCanvas.create(empty))
 }
 
 // An antialiased stroke reaches the pixels, opaque.

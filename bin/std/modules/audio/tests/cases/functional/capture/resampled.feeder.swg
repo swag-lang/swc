@@ -205,12 +205,10 @@ using Swag, Core, Core.Errors
 #test
 {
     var unsupported = expect CaptureQueue.create(32_000, 1, 0, 10_000_000)
-    var rejected: Swag.Error
-    discard catch CaptureResampledFeeder.create(ref unsupported, 96_000) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try CaptureResampledFeeder.create(ref unsupported, 96_000), BadParameterError)
     var queue  = expect CaptureQueue.create(48_000, 2, 0, 10_000_000)
     var feeder = expect CaptureResampledFeeder.create(ref queue, 96_000)
     const Odd: [3] s16 = [1, 2, 3]
-    discard catch feeder.pushPcm16(Swag.makeSlice(ref Odd[0], Odd.count), 0, 0) into rejected
-    Swag.require(rejected.value() is BadParameterError and queue.sampleEnd() == 0)
+    requireError(try feeder.pushPcm16(Swag.makeSlice(ref Odd[0], Odd.count), 0, 0), BadParameterError)
+    Swag.require(queue.sampleEnd() == 0)
 }

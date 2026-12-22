@@ -88,11 +88,7 @@ using Swag, Core, Core.Errors
         Swag.require(Image.canSave(name))
     }
 
-    var error: Swag.Error
-    discard catch gray.encodeToBytes("image.ppm") into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch rgb.encodeToBytes("image.pbm") into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch rgb.encodeToBytes("image.pnm", Dpx.EncodeOptions{}) into error
-    Swag.require(error.value() is BadParameterError)
+    requireError(try gray.encodeToBytes("image.ppm"), UnsupportedFormatError)
+    requireError(try rgb.encodeToBytes("image.pbm"), UnsupportedFormatError)
+    requireError(try rgb.encodeToBytes("image.pnm", Dpx.EncodeOptions{}), BadParameterError)
 }

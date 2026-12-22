@@ -166,9 +166,7 @@ private func eac3TestPackets(path: string)->Array!{SoundPacket} fail
 private func dolbyRequireInvalidFile(path: String, bytes: [..] const u8)
 {
     discard expect File.writeAllBytes(path.toString(), bytes)
-    var error: Swag.Error
-    discard catch SoundFile.load(path.toString()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try SoundFile.load(path.toString()), InvalidFormatError)
 }
 
 private func dolbyRequireDecodeFormatError(path: string, encoding: SoundFileEncoding, frameFrames: u32, bytes: [..] const u8, expectedMessage: string)
@@ -389,9 +387,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
         defer discard catch File.delete(path)
         discard expect File.writeAllBytes(path, frame)
 
-        var error: Swag.Error
-        discard catch SoundFile.load(path.toString()) into error
-        Swag.require(error.value() is InvalidFormatError)
+        requireError(try SoundFile.load(path.toString()), InvalidFormatError)
     }
 }
 
@@ -408,9 +404,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, frame)
 
-    var error: Swag.Error
-    discard catch SoundFile.load(path.toString()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try SoundFile.load(path.toString()), InvalidFormatError)
 }
 
 // Reduced-rate E-AC-3 maps each accepted rate to its corresponding core allocation row.
@@ -454,10 +448,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
                                                       1536,
                                                       Swag.makeSlice(ref packets[0], packets.count),
                                                       config.toSlice())
-        var error: Swag.Error
-        discard catch sound.decodePcm16(func(_)->bool => true) into error
-        Swag.require(error.value() is InvalidFormatError)
-        Swag.require(Errors.message(error.value()) == "E-AC-3 channel bandwidth code is reserved")
+        requireError(try sound.decodePcm16(func(_)->bool => true), InvalidFormatError, "E-AC-3 channel bandwidth code is reserved")
     }
 }
 
@@ -475,9 +466,7 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
         packets.add(SoundPacket{0, 128, 1536})
         var config: Array!{u8}
         var sound = expect SoundFile.openPacketStream(path.toString(), .Ac3, 48_000, 1, 1536, packets.toSlice(), config.toSlice())
-        var error:  Swag.Error
-        discard catch sound.decodePcm16(func(_)->bool => true) into error
-        Swag.require(error.value() is InvalidFormatError)
+        requireError(try sound.decodePcm16(func(_)->bool => true), InvalidFormatError)
     }
 }
 

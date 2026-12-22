@@ -16,9 +16,7 @@ using Swag
     var expression = expect Parser.RegExp.create("(old)")
     Swag.require(expression.captureCount() == 1)
 
-    var invalidOutcome: Swag.Error
-    discard catch expression.compile("(") into invalidOutcome
-    Swag.require(invalidOutcome.value() is Errors.SyntaxError)
+    requireError(try expression.compile("("), Errors.SyntaxError)
     Swag.require(expression.captureCount() == 0)
 
     expect expression.compile("(new)")
@@ -1024,132 +1022,67 @@ using Swag
 
 #test
 {
-    var errOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "a{2,1}") into errOutcome
-    let err = errOutcome.value()
-
-    Swag.require(err != null)
-    Swag.require(err is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "a{2,1}"), Errors.SyntaxError)
 }
 
 #test
 {
-    var err2Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "{1}") into err2Outcome
-    let err2 = err2Outcome.value()
-
-    Swag.require(err2 != null)
-    Swag.require(err2 is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "{1}"), Errors.SyntaxError)
 }
 
 #test
 {
-    var err3Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "(") into err3Outcome
-    let err3 = err3Outcome.value()
-
-    Swag.require(err3 != null)
-    Swag.require(err3 is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "("), Errors.SyntaxError)
 }
 
 #test
 {
-    var err4Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "[abc") into err4Outcome
-    let err4 = err4Outcome.value()
-
-    Swag.require(err4 != null)
-    Swag.require(err4 is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "[abc"), Errors.SyntaxError)
 }
 
 #test
 {
-    var err5Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "\pQ") into err5Outcome
-    let err5 = err5Outcome.value()
-
-    Swag.require(err5 != null)
-    Swag.require(err5 is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "\pQ"), Errors.SyntaxError)
 }
 
 #test
 {
-    var err6Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "\p{Lx}") into err6Outcome
-    let err6 = err6Outcome.value()
-
-    Swag.require(err6 != null)
-    Swag.require(err6 is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "\p{Lx}"), Errors.SyntaxError)
 }
 
 #test
 {
-    var err7Outcome: Swag.Error
-    discard catch Parser.RegExp.create("\\") into err7Outcome
-    let err7 = err7Outcome.value()
-
-    Swag.require(err7 != null)
-    Swag.require(err7 is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create("\\"), Errors.SyntaxError)
 }
 
 #test
 {
-    var err8Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "\q") into err8Outcome
-    let err8 = err8Outcome.value()
-
-    Swag.require(err8 != null)
-    Swag.require(err8 is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "\q"), Errors.SyntaxError)
 }
 
 #test
 {
-    var err9Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "[\q]") into err9Outcome
-    let err9 = err9Outcome.value()
-
-    Swag.require(err9 != null)
-    Swag.require(err9 is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "[\q]"), Errors.SyntaxError)
 }
 
 #test
 {
-    var err10Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "\p") into err10Outcome
-    let err10 = err10Outcome.value()
-
-    Swag.require(err10 != null)
-    Swag.require(err10 is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "\p"), Errors.SyntaxError)
 }
 
 #test
 {
-    var err11Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "\p{L") into err11Outcome
-    let err11 = err11Outcome.value()
-
-    Swag.require(err11 != null)
-    Swag.require(err11 is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "\p{L"), Errors.SyntaxError)
 }
 
 #test
 {
-    var err12Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "[[:bogus:]]") into err12Outcome
-    let err12 = err12Outcome.value()
-
-    Swag.require(err12 != null)
-    Swag.require(err12 is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "[[:bogus:]]"), Errors.SyntaxError)
 }
 
 #test
 {
-    var err13Outcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "[[:digit]]") into err13Outcome
-    let err13 = err13Outcome.value()
-
-    Swag.require(err13 != null)
-    Swag.require(err13 is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "[[:digit]]"), Errors.SyntaxError)
 }
 
 #test
@@ -1501,76 +1434,36 @@ using Swag
     Swag.require(not many.match("aaa"))
     Swag.require(wide.match("ababc"))
 
-    var tooManyOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "a{1001}") into tooManyOutcome
-    let tooMany = tooManyOutcome.value()
-    Swag.require(tooMany != null)
-    Swag.require(tooMany is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "a{1001}"), Errors.SyntaxError)
 }
 
 #test
 {
     // Constructs that are not supported must be rejected, not silently matched as something
     // else.
-    var lookAheadOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "(?=abc)") into lookAheadOutcome
-    let lookAhead = lookAheadOutcome.value()
-    Swag.require(lookAhead is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "(?=abc)"), Errors.SyntaxError)
 
-    var lookBehindOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "(?<=abc)") into lookBehindOutcome
-    let lookBehind = lookBehindOutcome.value()
-    Swag.require(lookBehind is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "(?<=abc)"), Errors.SyntaxError)
 
-    var possessiveOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "a*+") into possessiveOutcome
-    let possessive = possessiveOutcome.value()
-    Swag.require(possessive is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "a*+"), Errors.SyntaxError)
 
-    var unterminatedNameOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "(?<name") into unterminatedNameOutcome
-    let unterminatedName = unterminatedNameOutcome.value()
-    Swag.require(unterminatedName is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "(?<name"), Errors.SyntaxError)
 
-    var emptyNameOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "(?<>a)") into emptyNameOutcome
-    let emptyName = emptyNameOutcome.value()
-    Swag.require(emptyName is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "(?<>a)"), Errors.SyntaxError)
 
-    var emptyHexOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "\x{}") into emptyHexOutcome
-    let emptyHex = emptyHexOutcome.value()
-    Swag.require(emptyHex is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "\x{}"), Errors.SyntaxError)
 
-    var tooWideOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "\x{110000}") into tooWideOutcome
-    let tooWide = tooWideOutcome.value()
-    Swag.require(tooWide is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "\x{110000}"), Errors.SyntaxError)
 
-    var surrogateOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "\x{D800}") into surrogateOutcome
-    let surrogate = surrogateOutcome.value()
-    Swag.require(surrogate is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "\x{D800}"), Errors.SyntaxError)
 
-    var badFlagOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "(?y)a") into badFlagOutcome
-    let badFlag = badFlagOutcome.value()
-    Swag.require(badFlag is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "(?y)a"), Errors.SyntaxError)
 
-    var repeatedAssertOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "^*") into repeatedAssertOutcome
-    let repeatedAssert = repeatedAssertOutcome.value()
-    Swag.require(repeatedAssert is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "^*"), Errors.SyntaxError)
 
-    var classBoundOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "[a-\d]") into classBoundOutcome
-    let classBound = classBoundOutcome.value()
-    Swag.require(classBound is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "[a-\d]"), Errors.SyntaxError)
 
-    var tooManyRepetitionsOutcome: Swag.Error
-    discard catch Parser.RegExp.create(#raw "a{100000}") into tooManyRepetitionsOutcome
-    let tooManyRepetitions = tooManyRepetitionsOutcome.value()
-    Swag.require(tooManyRepetitions is Errors.SyntaxError)
+    requireError(try Parser.RegExp.create(#raw "a{100000}"), Errors.SyntaxError)
 }
 
 #test
@@ -1907,15 +1800,12 @@ func buildSubject(rng: *Rng)->String
 #test
 {
     var expression = expect Parser.RegExp.create("old")
-    var tooLong: Swag.Error
     let short      = Parser.RegExpCompileLimits{patternBytes: 2, expansionSteps: 32}
-    catch expression.compile("new", short) into tooLong
-    Swag.require(tooLong.value() is Errors.OverflowError and not expression.match("old"))
+    requireError(try expression.compile("new", short), Errors.OverflowError)
+    Swag.require(not expression.match("old"))
 
-    var tooManySteps: Swag.Error
     let small = Parser.RegExpCompileLimits{patternBytes: 32, expansionSteps: 14}
-    catch expression.compile("a(b)", small) into tooManySteps
-    Swag.require(tooManySteps.value() is Errors.OverflowError)
+    requireError(try expression.compile("a(b)", small), Errors.OverflowError)
     Swag.require(not expression.match("ab") and expression.captureCount() == 0)
 }
 

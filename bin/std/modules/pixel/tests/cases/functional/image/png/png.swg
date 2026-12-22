@@ -31,9 +31,7 @@ using Swag, Core
     Swag.require(bytes.count == generic.count)
     Swag.require(Memory.compare(bytes.buffer, generic.storage(), bytes.count) == 0)
 
-    var errorOutcome: Swag.Error
-    catch { discard try Png.encode(Image{}) } into errorOutcome
-    Swag.require(errorOutcome.value() is Core.Errors.InvalidFormatError)
+    requireError(try Png.encode(Image{}), Core.Errors.InvalidFormatError)
 }
 
 // Released or truncated public pixel storage is rejected before PNG row traversal.
@@ -41,15 +39,11 @@ using Swag, Core
 {
     var released = Image.create(1, 1, .RGBA8)
     released.pixels.free()
-    var errorOutcome: Swag.Error
-    catch { discard try released.encodeToBytes("released.png") } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try released.encodeToBytes("released.png"))
 
     var truncated = Image.create(1, 1, .RGBA8)
     truncated.pixels.count = 0
-    errorOutcome = {}
-    catch { discard try truncated.encodeToBytes("truncated.png") } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try truncated.encodeToBytes("truncated.png"))
 }
 
 func assertPngPixelAt(img: Image, x, yFromBottom: s32, r, g, b, a: u8)
@@ -931,9 +925,7 @@ func buildCgbiPng(width, height: u32, colorType: u8, scanlines: [..] const u8, d
     let undersize = buildCgbiPng(3, 1, 2, Scanline)
     for bytes in [duplicate.toSlice(), oversize.toSlice(), undersize.toSlice()]
     {
-        var problem: Swag.Error
-        discard catch Image.decode("apple.png", bytes) into problem
-        Swag.require(problem.value() != null)
+        requireError(try Image.decode("apple.png", bytes))
     }
 }
 
@@ -1204,19 +1196,13 @@ func buildRgbTransparencyPng(width: u32)->Array!{u8}
     var reader = expect ImageReader.decode("corrupt-prefix.apng", nnBytes(encoded.toSlice()))
     let frame  = expect reader.readFrame(1, composeAnimation: false)
     Swag.require(frame.pixelColor(0, 0).r == 47)
-    var rejected: Swag.Error
-    discard catch reader.read(1) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try reader.read(1))
 }
 
 func assertPngDecodeFails(fileName: string, encoded: *ConcatBuffer)
 {
     let bytes = encoded.toArray()
-    var image: Image
-    var decodeErrorOutcome: Swag.Error
-    catch { image = try Image.decode(fileName, nnBytes(bytes.toSlice()), {}) } into decodeErrorOutcome
-    let decodeError = decodeErrorOutcome.value()
-    Swag.require(decodeError != null)
+    requireError(try Image.decode(fileName, nnBytes(bytes.toSlice()), {}))
 }
 
 func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..] const u16, transparency: maybe [..] const u16 = null)->Array!{u8}

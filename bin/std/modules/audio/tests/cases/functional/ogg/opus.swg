@@ -104,9 +104,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     Swag.require(expect packetFrameCount(.Opus, Swag.makeSlice(ref packet[0], packet.count)) == 1_920)
 
     var truncated: [1] u8 = [0x0B]
-    var outcome:   Swag.Error
-    discard catch packetFrameCount(.Opus, Swag.makeSlice(ref truncated[0], truncated.count)) into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    requireError(try packetFrameCount(.Opus, Swag.makeSlice(ref truncated[0], truncated.count)), Errors.InvalidFormatError)
 }
 
 // Stereo tones in 20 ms CELT frames: the transform layer, its allocation, spreading, and stereo
@@ -338,10 +336,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     }
 
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
-    var errOutcome: Swag.Error
-    discard catch SoundFile.load(path.toString()) into errOutcome
-    let err = errOutcome.value()
-    Swag.require((err is Errors.UnsupportedFormatError))
+    requireError(try SoundFile.load(path.toString()), Errors.UnsupportedFormatError)
 }
 
 // A valid six-channel OpusHead family 1 mapping is recognized as unsupported multistream audio.
@@ -362,9 +357,5 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
         Swag.require(bytes[HeadOffset + 21 + index] == channel)
     }
 
-    var errOutcome: Swag.Error
-    discard catch SoundFile.load(path.toString()) into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err is Errors.UnsupportedFormatError)
-    Swag.require(Errors.message(err) == "Opus stream uses a multistream channel mapping")
+    requireError(try SoundFile.load(path.toString()), Errors.UnsupportedFormatError, "Opus stream uses a multistream channel mapping")
 }

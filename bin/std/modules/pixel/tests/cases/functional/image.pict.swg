@@ -78,14 +78,10 @@ private func endPict(data: *Array!{u8})
     let probe = expect Image.decode("direct.pict", data.toSlice(), {decodePixels: false})
     Swag.require(probe.width == 17 and probe.height == 2 and probe.pixelFormat == .RGB8 and not probe.isValid())
 
-    var outcome: Swag.Error
-    catch { discard try Image.decode("direct.pict", data.toSlice(), {maxPixels: 33}) } into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
-    catch { discard try Image.decode("direct.pict", data.toSlice()[0 until data.count - 1]) } into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("direct.pict", data.toSlice(), {maxPixels: 33}), UnsupportedFormatError)
+    requireError(try Image.decode("direct.pict", data.toSlice()[0 until data.count - 1]), InvalidFormatError)
     data[123] = 0x81
-    catch { discard try Image.decode("direct.pict", data.toSlice()) } into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("direct.pict", data.toSlice()), InvalidFormatError)
 }
 
 // With the file header, a two-byte row length and four stored A/R/G/B planes.

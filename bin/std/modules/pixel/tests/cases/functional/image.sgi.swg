@@ -111,25 +111,19 @@ private func addSgiRow(file: *Array!{u8}, row, rowCount: u64, data: [..] const u
     var file = sgiHeader(1, 1, 1, 1, 1, 8)
     const Row: [3] u8 = [1, 113, 0]
     addSgiRow(ref file, 0, 1, Row)
-    var outcome: Swag.Error
-    catch { discard try Image.decode("large.sgi", file.toSlice(), DecodeOptions{maxInputBytes: 512}) } into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
-    catch { discard try Image.decode("short.sgi", file.toSlice()[0 until file.count - 1]) } into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("large.sgi", file.toSlice(), DecodeOptions{maxInputBytes: 512}), UnsupportedFormatError)
+    requireError(try Image.decode("short.sgi", file.toSlice()[0 until file.count - 1]), InvalidFormatError)
 
     file[520] = 2
-    catch { discard try Image.decode("long-run.sgi", file.toSlice()) } into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("long-run.sgi", file.toSlice()), InvalidFormatError)
 
     file[520] = 1
     file[522] = 1
-    catch { discard try Image.decode("no-terminator.sgi", file.toSlice()) } into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("no-terminator.sgi", file.toSlice()), InvalidFormatError)
 
     let cells = cast([*] u32, file.storage() + 512)
     cells[0] = Math.nativeToBigEndian(512_u32)
-    catch { discard try Image.decode("header-row.sgi", file.toSlice()) } into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("header-row.sgi", file.toSlice()), InvalidFormatError)
 }
 
 #test
@@ -181,7 +175,5 @@ private func addSgiRow(file: *Array!{u8}, row, rowCount: u64, data: [..] const u
 
     var incomplete = sgiHeader(3, 1, 1, 1, 1, 8)
     addSgiRow(ref incomplete, 0, 1, [2_u8, 177])
-    var error: Swag.Error
-    discard catch Image.decode("short-row.sgi", incomplete.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("short-row.sgi", incomplete.toSlice()), InvalidFormatError)
 }

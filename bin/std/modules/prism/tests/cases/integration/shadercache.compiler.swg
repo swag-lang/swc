@@ -127,10 +127,7 @@ using Core
     crlf.replace("\n", "\r\n")
     Swag.require(cache.find({text: crlf, stage: .Compute, defines: defines}).origin == .Found)
 
-    var failure: Swag.Error
-    discard catch compiler.compile({text: "#version 450\nvoid main() { undeclared = 1; }\n", stage: .Compute, fileName: "broken.comp"}) into failure
-    let error = failure.value()
-    Swag.require(error != null)
+    requireError(try compiler.compile({text: "#version 450\nvoid main() { undeclared = 1; }\n", stage: .Compute, fileName: "broken.comp"}))
 }
 
 // Implicit GLSL omits bindings and locations: each stage numbers its blocks, samplers and

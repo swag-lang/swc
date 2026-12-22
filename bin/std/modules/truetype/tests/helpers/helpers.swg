@@ -36,24 +36,18 @@ func loadFontBytes(fileName: string = "segoe-ui.ttf")->Array!{u8} => expect File
 
 func writeBigU32(buffer: *Array!{u8}, offset: u64, value: u32)
 {
-    buffer[offset]     = Math.byteAt(value, 3)
-    buffer[offset + 1] = Math.byteAt(value, 2)
-    buffer[offset + 2] = Math.byteAt(value, 1)
-    buffer[offset + 3] = Math.byteAt(value, 0)
+    Swag.require(offset + 4 <= buffer.count)
+    Math.writeBigEndian(ref buffer[offset], value)
 }
 
 func writeBigU16(buffer: *Array!{u8}, offset: u64, value: u16)
 {
-    buffer[offset]     = Math.byteAt(value, 1)
-    buffer[offset + 1] = Math.byteAt(value, 0)
+    Swag.require(offset + 2 <= buffer.count)
+    Math.writeBigEndian(ref buffer[offset], value)
 }
 
-func readBigU16(buffer: *Array!{u8}, offset: u64)->u16 => Math.make16(buffer[offset], buffer[offset + 1])
-
-func readBigU32(buffer: *Array!{u8}, offset: u64)->u32
-{
-    return Math.make32(buffer[offset], buffer[offset + 1], buffer[offset + 2], buffer[offset + 3])
-}
+func readBigU16(buffer: *const Array!{u8}, offset: u64)->u16 => expect readU16(buffer.toSlice(), offset)
+func readBigU32(buffer: *const Array!{u8}, offset: u64)->u32 => expect readU32(buffer.toSlice(), offset)
 
 struct FaceScope
 {
@@ -81,23 +75,15 @@ impl FaceScope
     }
 }
 
-func getFaceData(face: maybe *Face)->*FaceImpl
-{
-    let safeFace = unwrap face
-    return cast(*FaceImpl, cast(*void, safeFace))
-}
+func getFaceData(face: maybe *Face)->*FaceImpl => faceImpl(unwrap face)
 
 func countBitmapCoverage(bitmap: *const Bitmap)->u32
 {
-    if not bitmap.buffer
+    let pixels = bitmap.buffer
+    var count: u32
+    if pixels
     {
-        return 0
-    }
-
-    var count = 0_u32
-    for index in cast(u64, bitmap.width) * bitmap.rows
-    {
-        if bitmap.buffer[index] != 0
+        for index in cast(u64, bitmap.width) * bitmap.rows where pixels[index]
         {
             count += 1
         }

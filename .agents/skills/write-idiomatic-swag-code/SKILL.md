@@ -685,6 +685,9 @@ author can group by meaning. Reduce both walls of code and unrelated fragments s
 
 - Exercise the preferred public path. Do not expose an internal/native workaround when a product
   API can express the workflow.
+- Check that a call is refused with `requireError(try f(), BadParameterError)`, not a saved
+  `Swag.Error` and a `Swag.require`. Call it unqualified; keep `catch f() into saved` for a test
+  that inspects the error further.
 - Factor lifecycle-heavy setup into a small helper when that makes the tested behavior dominant,
   but keep test-specific expectations visible.
 - Let owning fixtures clean up through `opDrop`. When setup needs manual cleanup, follow it

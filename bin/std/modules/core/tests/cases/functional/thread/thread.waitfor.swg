@@ -44,10 +44,7 @@ func emptyThread(_: *const Threading.Thread) {}
     Swag.require(not (expect thread.waitFor(Time.Duration.fromMilliseconds(0))))
     expect thread.start()
 
-    var secondStartFailure: Swag.Error
-    discard catch thread.start() into secondStartFailure
-    Swag.require(secondStartFailure.value() is Errors.BadParameterError)
-    Swag.require(Errors.message(secondStartFailure.value()) == "thread already started")
+    requireError(try thread.start(), Errors.BadParameterError, "thread already started")
 
     Swag.require(expect thread.waitFor(Time.Duration.fromSeconds(1)))
     Swag.require(not thread.isValid())

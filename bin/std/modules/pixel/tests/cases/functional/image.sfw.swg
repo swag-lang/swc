@@ -98,21 +98,15 @@ func buildSfw(jpeg: [..] const u8, omitHuffman: bool)->Array!{u8}
     let source = Image.create(8, 8, .RGB8)
     let jpeg   = expect source.encodeToBytes("image.jpg")
     var sfw    = buildSfw(jpeg.toSlice(), true)
-    var error: Swag.Error
 
-    discard catch Image.decode("limited.sfw", sfw.toSlice(), {maxPixels: 63}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Image.decode("input-limit.sfw", sfw.toSlice(), {maxInputBytes: sfw.count - 1}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Image.decode("truncated.sfw", sfw.toSlice()[0 until sfw.count - 1]) into error
-    Swag.require(error.value() is InvalidFormatError)
-    discard catch Image.decode("truncated-probe.sfw", sfw.toSlice()[0 until sfw.count - 1], {decodePixels: false}) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("limited.sfw", sfw.toSlice(), {maxPixels: 63}), UnsupportedFormatError)
+    requireError(try Image.decode("input-limit.sfw", sfw.toSlice(), {maxInputBytes: sfw.count - 1}), UnsupportedFormatError)
+    requireError(try Image.decode("truncated.sfw", sfw.toSlice()[0 until sfw.count - 1]), InvalidFormatError)
+    requireError(try Image.decode("truncated-probe.sfw", sfw.toSlice()[0 until sfw.count - 1], {decodePixels: false}), InvalidFormatError)
 
     // The test prefix and SOI/APP0 markers occupy 17 bytes before the APP0 length.
     sfw[17] = 0xFF
-    discard catch Image.decode("long-segment.sfw", sfw.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("long-segment.sfw", sfw.toSlice()), InvalidFormatError)
 }
 
 #test
@@ -147,7 +141,5 @@ func buildSfw(jpeg: [..] const u8, omitHuffman: bool)->Array!{u8}
     let probe = expect Image.decode("indexed.sfw", sfw.toSlice(), {decodePixels: false})
     Swag.require(probe.width == 9 and probe.height == 3 and probe.pixels.isEmpty())
 
-    var error: Swag.Error
-    discard catch Image.decode("truncated-indexed.sfw", sfw.toSlice()[0 until sfw.count - 1]) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("truncated-indexed.sfw", sfw.toSlice()[0 until sfw.count - 1]), InvalidFormatError)
 }

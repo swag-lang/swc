@@ -142,13 +142,10 @@ func collectStreamPackets(samples: [..] const s16, chunk: u64)->Array!{u8} fail
     const Odd: [3] s16 = [1, 2, 3]
     var packet: Array!{u8}
     packet.add(99_u8)
-    var rejected: Swag.Error
-    discard catch encoder.push(Swag.makeSlice(ref Odd[0], Odd.count), ref packet) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try encoder.push(Swag.makeSlice(ref Odd[0], Odd.count), ref packet), BadParameterError)
     Swag.require(encoder.inputFrameCount() == 0 and packet.count == 1 and packet[0] == 99)
     Swag.require(not (expect encoder.finish(ref packet)) and packet.isEmpty())
-    discard catch encoder.push([], ref packet) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try encoder.push([], ref packet), BadParameterError)
 }
 
 // Emitting the partial tail closes the input before AAC's final drain packet.
@@ -165,9 +162,7 @@ func collectStreamPackets(samples: [..] const s16, chunk: u64)->Array!{u8} fail
 
     packet.clear()
     packet.add(0xA5_u8)
-    var rejected: Swag.Error
-    discard catch encoder.push(Swag.makeSlice(ref Extra[0], Extra.count), ref packet) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try encoder.push(Swag.makeSlice(ref Extra[0], Extra.count), ref packet), BadParameterError)
     Swag.require(packet.count == 1 and packet[0] == 0xA5)
     Swag.require(encoder.inputFrameCount() == Input.count and encoder.packetCount() == 1)
 

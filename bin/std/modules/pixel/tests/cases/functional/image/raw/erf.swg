@@ -109,7 +109,5 @@ func makeEpsonFixture(jpeg: [..] const u8, withRgb: bool, invalidPreview = false
     Swag.require(fallback.width == 1 and fallback.height == 1 and fallback.byteCount == 3)
 
     let noRgb = makeEpsonFixture(jpeg.toSlice(), withRgb: false, invalidPreview: true)
-    var outcome: Swag.Error
-    discard catch Image.decode("malformed.erf", noRgb.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("malformed.erf", noRgb.toSlice()), InvalidFormatError)
 }

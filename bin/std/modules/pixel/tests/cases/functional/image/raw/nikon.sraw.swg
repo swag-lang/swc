@@ -101,8 +101,6 @@ func checkSmallRawPixels(image: *const Image, expected: [..] const u8)
     Swag.require(published)
     checkSmallRawPixels(ref progressive.image, Expected)
 
-    var failure: Swag.Error
     expect File.writeAllBytes(path, nef.toSlice()[until nef.count - 1])
-    discard catch Raw.loadPreview(path) into failure
-    Swag.require(failure.value() is InvalidFormatError)
+    requireError(try Raw.loadPreview(path), InvalidFormatError)
 }

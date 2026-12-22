@@ -54,9 +54,8 @@ using Swag, Core
     Swag.require(not (expect Jpg.decodeReduced(ref existing, bytes.toSlice(), 2, {})))
     Swag.require(existing.pixels.buffer == storage)
 
-    var error: Swag.Error
-    catch { discard try Jpg.decodeReduced(ref existing, bytes.toSlice()[until bytes.count - 2], 4, {}) } into error
-    Swag.require(error.value() is InvalidFormatError and existing.pixels.buffer == storage)
+    requireError(try Jpg.decodeReduced(ref existing, bytes.toSlice()[until bytes.count - 2], 4, {}), InvalidFormatError)
+    Swag.require(existing.pixels.buffer == storage)
 
     var geometry: Image
     Swag.require(expect Jpg.decodeReduced(ref geometry, bytes.toSlice(), 4, {decodePixels: false, decodeMetadata: false}))
@@ -65,8 +64,8 @@ using Swag, Core
     const PreviewPixels = 165 * 111
     Swag.require(expect Jpg.decodeReduced(ref geometry, bytes.toSlice(), 4, {maxPixels: PreviewPixels}))
     Swag.require(geometry.pixels.count == PreviewPixels * 3)
-    catch { discard try Jpg.decodeReduced(ref existing, bytes.toSlice(), 4, {maxPixels: PreviewPixels - 1}) } into error
-    Swag.require(error.value() is UnsupportedFormatError and existing.pixels.buffer == storage)
+    requireError(try Jpg.decodeReduced(ref existing, bytes.toSlice(), 4, {maxPixels: PreviewPixels - 1}), UnsupportedFormatError)
+    Swag.require(existing.pixels.buffer == storage)
 }
 
 // A reduced preview also preserves the samples of a subsampled JPEG when requested.

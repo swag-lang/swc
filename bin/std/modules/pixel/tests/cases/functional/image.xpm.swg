@@ -67,13 +67,10 @@ using Swag, Core, Core.Errors
 {
     var partial = Image.create(1, 1, .RGBA8)
     partial.pixels[3] = 127
-    var error: Swag.Error
-    discard catch partial.encodeToBytes("partial.xpm") into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try partial.encodeToBytes("partial.xpm"), UnsupportedFormatError)
 
     var wide = Image.create(1, 1, .Gray16)
-    discard catch wide.encodeToBytes("wide.xpm") into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try wide.encodeToBytes("wide.xpm"), UnsupportedFormatError)
 }
 
 // C comments, escaped pixel keys, color selection and optional extensions.
@@ -110,9 +107,7 @@ using Swag, Core, Core.Errors
     let image  = expect Image.decode("probe.xpm", source, {decodePixels: false})
     Swag.require(image.width == 8 and image.height == 4 and image.pixelFormat == .RGBA8 and image.pixels.isEmpty())
 
-    var error: Swag.Error
-    catch { discard try Image.decode("probe.xpm", source, {maxDecodedBytes: 127}) } into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Image.decode("probe.xpm", source, {maxDecodedBytes: 127}), UnsupportedFormatError)
 }
 
 // Invalid palettes, raster rows, and C arrays report invalid data through Image.decode.
@@ -124,9 +119,7 @@ using Swag, Core, Core.Errors
                    "/* XPM */\nchar *pix[]={\"1 1 1 1\",\"a c red\"\"a\"};",
                    "/* XPM */\nchar *pix[]={\"1 1 1 1\",\"a c red\",\"a\";"]
     {
-        var error: Swag.Error
-        catch { discard try Image.decode("bad.xpm", cast([..] const u8, source)) } into error
-        Swag.require(error.value() is InvalidFormatError)
+        requireError(try Image.decode("bad.xpm", cast([..] const u8, source)), InvalidFormatError)
     }
 }
 
@@ -135,9 +128,7 @@ using Swag, Core, Core.Errors
 {
     let source = "! XPM2\n3 1 3 8\nabcdefg1 c #070809\nabcdefg2 c #0a0b0c\n         c None\nabcdefghabcdefg2        \n"
     let bytes  = cast([..] const u8, source)
-    var error: Swag.Error
-    catch { discard try Image.decode("wide.xpm", bytes) } into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("wide.xpm", bytes), InvalidFormatError)
 
     let valid = "! XPM2\n3 1 3 8\nabcdefg1 c #070809\nabcdefg2 c #0a0b0c\n         c None\nabcdefg1abcdefg2        \n"
     let image = expect Image.decode("wide.xpm", cast([..] const u8, valid))

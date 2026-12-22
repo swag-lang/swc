@@ -205,23 +205,20 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
 {
     let path = audioTempPath("flac-invalid", "flac")
     defer discard catch File.delete(path)
-    var rejected: Swag.Error
-    discard catch Flac.Writer.create(path.toString(), 0, 48_000) into rejected
-    Swag.require(rejected.value() is BadParameterError and not File.exists(path))
-    discard catch Flac.Writer.create(path.toString(), 9, 48_000) into rejected
-    Swag.require(rejected.value() is BadParameterError and not File.exists(path))
-    discard catch Flac.Writer.create(path.toString(), 1, 0x10_0000) into rejected
-    Swag.require(rejected.value() is BadParameterError and not File.exists(path))
+    requireError(try Flac.Writer.create(path.toString(), 0, 48_000), BadParameterError)
+    Swag.require(not File.exists(path))
+    requireError(try Flac.Writer.create(path.toString(), 9, 48_000), BadParameterError)
+    Swag.require(not File.exists(path))
+    requireError(try Flac.Writer.create(path.toString(), 1, 0x10_0000), BadParameterError)
+    Swag.require(not File.exists(path))
 
     var writer = expect Flac.Writer.create(path.toString(), 2, 48_000)
     const Partial: [3] s16 = [Swag.S16.Min, 0, Swag.S16.Max]
-    discard catch writer.addFrames(Swag.makeSlice(ref Partial[0], 3)) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try writer.addFrames(Swag.makeSlice(ref Partial[0], 3)), BadParameterError)
     Swag.require(writer.sampleFrameCount() == 0 and writer.writtenByteCount() == 58)
     expect writer.addFrames(Swag.makeSlice(ref Partial[0], 2))
     expect writer.end()
-    discard catch writer.addFrames(Swag.makeSlice(ref Partial[0], 2)) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try writer.addFrames(Swag.makeSlice(ref Partial[0], 2)), BadParameterError)
     assertFlacWriterSamples(path.toString(), Swag.makeSlice(ref Partial[0], 2), 2, 48_000)
 }
 
@@ -397,30 +394,25 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
     var changed  = original
     changed[changed.count - 3] ^= 1
     discard expect File.writeAllBytes(path, changed.toSlice())
-    var rejected: Swag.Error
-    discard catch Flac.Writer.resume(path.toString()) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Flac.Writer.resume(path.toString()), InvalidFormatError)
     Swag.require((expect File.readAllBytes(path)).count == changed.count)
 
     changed     = original
     changed[50] = 0xFF
     discard expect File.writeAllBytes(path, changed.toSlice())
-    discard catch Flac.Writer.resume(path.toString()) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Flac.Writer.resume(path.toString()), InvalidFormatError)
     Swag.require((expect File.info(path)).size == changed.count)
 
     changed     = original
     changed[26] ^= 1
     discard expect File.writeAllBytes(path, changed.toSlice())
-    discard catch Flac.Writer.resume(path.toString()) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Flac.Writer.resume(path.toString()), InvalidFormatError)
     Swag.require((expect File.info(path)).size == changed.count)
 
     changed     = original
     changed[25] ^= 1
     discard expect File.writeAllBytes(path, changed.toSlice())
-    discard catch Flac.Writer.resume(path.toString()) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Flac.Writer.resume(path.toString()), InvalidFormatError)
     Swag.require((expect File.info(path)).size == changed.count)
 }
 
@@ -446,10 +438,7 @@ func assertFlacWriterSamples(path: string, expected: [..] const s16, channels, s
     expect tail.patch(50, Swag.makeSlice(cast([*] const u8, ref checkpoint), #sizeof(checkpoint)))
     expect tail.close()
 
-    var rejected: Swag.Error
-    discard catch Flac.Writer.resume(path.toString()) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
-    Swag.require(Errors.message(rejected.value()) == "FLAC frame exceeds its maximum size before the next frame boundary")
+    requireError(try Flac.Writer.resume(path.toString()), InvalidFormatError, "FLAC frame exceeds its maximum size before the next frame boundary")
 }
 
 // Empty files carry a legal FLAC prologue, even though SoundFile requires one packet to play.

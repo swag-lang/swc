@@ -77,11 +77,8 @@ const ExternalDocument = #raw """{"asset": {"version": "2.0"},
     Swag.require(scene.meshes[0].primitives[0].positions.count == 24)
     Swag.require(scene.triangleCount() == 8)
 
-    var error: Swag.Error
     let options = ImportOptions{maxInputBytes: json.count + 100}
-    discard catch Scene.decode(json, "", directory, options) into error
-    Swag.require(error.value() is Errors.OverflowError)
-    Swag.require(Errors.message(error.value()) == Format.toString("glTF input exceeds the limit of % bytes", options.maxInputBytes))
+    requireError(try Scene.decode(json, "", directory, options), Errors.OverflowError, Format.toString("glTF input exceeds the limit of % bytes", options.maxInputBytes))
 }
 
 // An image comes from a URI or a buffer view and must decode; a texture names an existing image.
@@ -134,10 +131,7 @@ const ExternalDocument = #raw """{"asset": {"version": "2.0"},
     Swag.require(decodeFailure(document(#raw """"nodes": [{"rotation": [0, 0, 1]}]""")) == "glTF node 0 rotation needs 4 numbers")
     Swag.require(decodeFailure(document(#raw """"nodes": [{"scale": [1]}]""")) == "glTF node 0 scale needs 3 numbers")
 
-    var error: Swag.Error
-    discard catch Scene.decode(document(#raw """"nodes": [{}, {}]"""), "", null, {maxNodes: 1}) into error
-    Swag.require(error.value() is Errors.OverflowError)
-    Swag.require(Errors.message(error.value()) == "glTF document exceeds the limit of 1 nodes")
+    requireError(try Scene.decode(document(#raw """"nodes": [{}, {}]"""), "", null, {maxNodes: 1}), Errors.OverflowError, "glTF document exceeds the limit of 1 nodes")
 }
 
 // The default scene is shown, else the first one; nodes are numbered depth first from the roots.

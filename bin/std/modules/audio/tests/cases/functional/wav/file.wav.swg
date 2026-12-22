@@ -27,9 +27,7 @@ using Swag, Core
         writer.writeLittleEndian(fieldOffset == 4 ? 36_u32 : 100_u32)
         discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
-        var error: Swag.Error
-        discard catch SoundFile.load(temporary) into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try SoundFile.load(temporary), Errors.InvalidFormatError)
     }
 }
 
@@ -48,9 +46,7 @@ using Swag, Core
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
-    var error: Swag.Error
-    discard catch SoundFile.load(temporary) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try SoundFile.load(temporary), Errors.InvalidFormatError)
 }
 
 // PCM audio data must contain a whole number of sample frames across all channels.
@@ -69,9 +65,7 @@ using Swag, Core
     writer.writeLittleEndian(9_u32)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
-    var error: Swag.Error
-    discard catch SoundFile.load(temporary) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try SoundFile.load(temporary), Errors.InvalidFormatError)
 }
 
 // PCM and float WAVE headers must describe the same frame layout as their sample format.
@@ -101,9 +95,7 @@ using Swag, Core
 
             discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
-            var error: Swag.Error
-            discard catch SoundFile.load(temporary) into error
-            Swag.require(error.value() is Errors.InvalidFormatError)
+            requireError(try SoundFile.load(temporary), Errors.InvalidFormatError)
         }
     }
 }
@@ -223,9 +215,7 @@ using Swag, Core
     writer.writeLittleEndian(25_u16)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
-    var error: Swag.Error
-    discard catch SoundFile.load(temporary) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try SoundFile.load(temporary), Errors.InvalidFormatError)
 }
 
 #test
@@ -311,28 +301,16 @@ using Swag, Core
 
 #test
 {
-    var err9Outcome: Swag.Error
-    discard catch SoundFile.load("audio.unsupported") into err9Outcome
-    let err9 = err9Outcome.value()
-    Swag.require((err9 is Errors.UnsupportedFormatError))
+    requireError(try SoundFile.load("audio.unsupported"), Errors.UnsupportedFormatError)
 }
 
 #test
 {
-    var err10Outcome: Swag.Error
-    discard catch SoundFile.load(audioGetTestFixturePath("malformed-adpcm.wav")) into err10Outcome
-    let err10 = err10Outcome.value()
-    Swag.require((err10 is Errors.InvalidFormatError))
+    requireError(try SoundFile.load(audioGetTestFixturePath("malformed-adpcm.wav")), Errors.InvalidFormatError)
 
-    var err11Outcome: Swag.Error
-    discard catch SoundFile.load(audioGetTestFixturePath("not-wave.wav")) into err11Outcome
-    let err11 = err11Outcome.value()
-    Swag.require((err11 is Errors.InvalidFormatError))
+    requireError(try SoundFile.load(audioGetTestFixturePath("not-wave.wav")), Errors.InvalidFormatError)
 
-    var err12Outcome: Swag.Error
-    discard catch SoundFile.load(audioGetTestFixturePath("truncated-fmt.wav")) into err12Outcome
-    let err12 = err12Outcome.value()
-    Swag.require((err12 is Errors.InvalidFormatError))
+    requireError(try SoundFile.load(audioGetTestFixturePath("truncated-fmt.wav")), Errors.InvalidFormatError)
 }
 
 // A streamed PCM24 decode rejects a partial frame when its file shrinks after loading.

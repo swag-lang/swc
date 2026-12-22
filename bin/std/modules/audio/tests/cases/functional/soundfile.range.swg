@@ -14,9 +14,7 @@ using Swag, Core
     packets.add({0, 1, 1})
     for mask in [0x0003_u32, 0x0004_0000_u32]
     {
-        var outcome: Swag.Error
-        discard catch SoundFile.openPacketStream(path, .AacLc, 48_000, 1, 1, packets.toSlice(), Config, PacketStreamOptions{speakerMask: mask}) into outcome
-        Swag.require(outcome.value() is Errors.BadParameterError)
+        requireError(try SoundFile.openPacketStream(path, .AacLc, 48_000, 1, 1, packets.toSlice(), Config, PacketStreamOptions{speakerMask: mask}), Errors.BadParameterError)
     }
 }
 
@@ -33,13 +31,9 @@ using Swag, Core
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, [0x00_u8])
 
-    var outcome: Swag.Error
-    discard catch SoundFile.openPacketStream(path, .Opus, 48_000, 3, 960, OpusPacket, OpusConfig) into outcome
-    Swag.require(outcome.value() is Errors.UnsupportedFormatError)
-    discard catch SoundFile.openPacketStream(path, .Mp3, 44_100, 3, 1_152, Mp3Packet, mp3Config.toSlice()) into outcome
-    Swag.require(outcome.value() is Errors.UnsupportedFormatError)
-    discard catch SoundFile.openPacketStream(path, .AacLc, 48_000, 7, 1_024, AacPacket, AacConfig) into outcome
-    Swag.require(outcome.value() is Errors.UnsupportedFormatError)
+    requireError(try SoundFile.openPacketStream(path, .Opus, 48_000, 3, 960, OpusPacket, OpusConfig), Errors.UnsupportedFormatError)
+    requireError(try SoundFile.openPacketStream(path, .Mp3, 44_100, 3, 1_152, Mp3Packet, mp3Config.toSlice()), Errors.UnsupportedFormatError)
+    requireError(try SoundFile.openPacketStream(path, .AacLc, 48_000, 7, 1_024, AacPacket, AacConfig), Errors.UnsupportedFormatError)
 }
 
 // A compressed packet index may not expose bytes past the backing source file.
@@ -49,9 +43,7 @@ using Swag, Core
     const Packet: [1] SoundPacket = [SoundPacket{51, 2, 1}]
     let path = audioGetTestFixturePath("pcm16-stereo.wav")
 
-    var outcome: Swag.Error
-    discard catch SoundFile.openPacketStream(path, .AacLc, 48_000, 1, 1, Packet, Config) into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    requireError(try SoundFile.openPacketStream(path, .AacLc, 48_000, 1, 1, Packet, Config), Errors.InvalidFormatError)
 }
 
 // The voice discard counter cannot represent priming beyond U32 even when the packet timeline can.
@@ -63,9 +55,7 @@ using Swag, Core
         SoundPacket{0, 0, 1}]
     let path = audioGetTestFixturePath("pcm16-stereo.wav")
 
-    var outcome: Swag.Error
-    discard catch SoundFile.openPacketStream(path, .Mp3, 44_100, 1, Frames, Packets, [], PacketStreamOptions{leadingTrimFrames: Frames}) into outcome
-    Swag.require(outcome.value() is Errors.UnsupportedFormatError)
+    requireError(try SoundFile.openPacketStream(path, .Mp3, 44_100, 1, Frames, Packets, [], PacketStreamOptions{leadingTrimFrames: Frames}), Errors.UnsupportedFormatError)
 }
 
 // A voice that has played the last frame of a long packet stream stands exactly at its duration,
@@ -119,9 +109,7 @@ using Swag, Core
         return true
     })
     Swag.require(calls == 0)
-    var failure: Swag.Error
-    catch sound.decodePcm16(sound.sampleFrameCount(), 1, func(_)->bool => true) into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
+    requireError(try sound.decodePcm16(sound.sampleFrameCount(), 1, func(_)->bool => true), Errors.BadParameterError)
 }
 
 // A nonzero PCM range keeps its byte position across multiple input windows.
@@ -169,11 +157,8 @@ using Swag, Core
         Swag.require(output[0] == Guard and output[output.count - 1] == Guard)
 
         expect sound.decodePcm16(sound.sampleFrameCount(), output.toSlice()[until 0])
-        var error: Swag.Error
-        catch sound.decodePcm16(0, output.toSlice()[until 1]) into error
-        Swag.require(error.value() is Errors.BadParameterError)
-        catch sound.decodePcm16(sound.sampleFrameCount(), selected) into error
-        Swag.require(error.value() is Errors.BadParameterError)
+        requireError(try sound.decodePcm16(0, output.toSlice()[until 1]), Errors.BadParameterError)
+        requireError(try sound.decodePcm16(sound.sampleFrameCount(), selected), Errors.BadParameterError)
     }
 }
 
@@ -257,7 +242,5 @@ using Swag, Core
     })
     Swag.require(cancellationCalls == 1)
 
-    var failure: Swag.Error
-    catch sound.decodePcm16(0, 100, func(_)->bool => true) into failure
-    Swag.require(failure.value() != null)
+    requireError(try sound.decodePcm16(0, 100, func(_)->bool => true))
 }

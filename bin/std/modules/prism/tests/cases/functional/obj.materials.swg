@@ -220,16 +220,14 @@ const PlainModel = "v 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl red\nf 1 2 3\nusemtl blue 
     Swag.require(fixture.load().materials[1].baseColor == Vector4{0, 0, 0.5, 1})
 
     // Limits still hold.
-    var error: Swag.Error
-    var name:  String
+    var name: String
     for 5000
     {
         name += 'n'
     }
 
     fixture.write("second.mtl", Format.toString("newmtl %\n", name))
-    discard catch Scene.load(Path.combine(fixture.folder, "model.obj")) into error
-    Swag.require(error.value() is Errors.OverflowError)
+    requireError(try Scene.load(Path.combine(fixture.folder, "model.obj")), Errors.OverflowError)
 }
 
 // Scalars, in any case, and with values that cannot be read left out.

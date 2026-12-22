@@ -113,8 +113,6 @@ func requireSame(actual, expected: Exr.Samples)
     {
         var bytes = source
         bytes[chunk + offset] ^= 1
-        var error: Swag.Error
-        discard catch Image.decode("damaged.exr", bytes.toSlice()) into error
-        Swag.require(error.value() is InvalidFormatError)
+        requireError(try Image.decode("damaged.exr", bytes.toSlice()), InvalidFormatError)
     }
 }

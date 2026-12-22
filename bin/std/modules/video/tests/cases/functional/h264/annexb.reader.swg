@@ -53,9 +53,7 @@ func requireReferencePicture(reader: *Reader, picture: *PlanarFrame, bytes: [..]
         requireReferencePicture(ref reader, ref picture, expected.toSlice(), index)
     }
 
-    var rejected: Swag.Error
-    discard catch reader.decodeFramePlanesInto(ref picture, 12) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try reader.decodeFramePlanesInto(ref picture, 12), BadParameterError)
 }
 
 func requireAvcAnnexDigest(picture: *const PlanarFrame, hashes: [..] const u8, rank: u64)
@@ -371,17 +369,14 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     let invalidPrefix: [5] u8 = [4, 0, 0, 1, 7]
     let emptyNal:      [6] u8 = [0, 0, 1, 0, 0, 1]
     let forbiddenBit:  [5] u8 = [0, 0, 1, 0x87, 0x80]
-    var rejected:      Swag.Error
     for bytes in [invalidPrefix[until invalidPrefix.count], emptyNal[until emptyNal.count], forbiddenBit[until forbiddenBit.count]]
     {
-        discard catch Reader.openMemory("invalid.h264", bytes) into rejected
-        Swag.require(rejected.value() is InvalidFormatError)
+        requireError(try Reader.openMemory("invalid.h264", bytes), InvalidFormatError)
     }
 
     var truncated = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb.h264"))
     truncated.add([0_u8, 0, 0, 1])
-    discard catch Reader.openMemory("truncated.h264", truncated.toSlice()) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Reader.openMemory("truncated.h264", truncated.toSlice()), InvalidFormatError)
 }
 
 // The index only reads slice headers. Decoding still requires every slice of the last picture.
@@ -397,12 +392,10 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
 
     var reader = expect Reader.openMemory("partial-picture.h264", bytes.toSlice()[until last.start])
     Swag.require(reader.frameCount() == 12)
-    var picture:  PlanarFrame
-    var rejected: Swag.Error
+    var picture: PlanarFrame
 
     // The final coded access unit is a B picture displayed before the final P picture.
-    discard catch reader.decodeFramePlanesInto(ref picture, 10) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try reader.decodeFramePlanesInto(ref picture, 10), InvalidFormatError)
 }
 
 // A sequence without VUI has the same decoded pictures on the fallback clock.
@@ -441,9 +434,7 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     }
 
     Swag.require(found)
-    var rejected: Swag.Error
-    discard catch Reader.openMemory("changing.h264", bytes.toSlice()) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    requireError(try Reader.openMemory("changing.h264", bytes.toSlice()), UnsupportedFormatError)
 }
 
 // A start code's zero run and terminating one can lie in different file windows.

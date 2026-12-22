@@ -108,10 +108,7 @@ func pbkdf2HexBytes(text: string)->Array!{u8}
         }
     }
 
-    var errOutcome: Swag.Error
-    discard catch Crypto.pbkdf2HmacSha256(password, salt, 0, partial) into errOutcome
-    let err = errOutcome.value()
-    Swag.require((err is Errors.BadParameterError))
+    requireError(try Crypto.pbkdf2HmacSha256(password, salt, 0, partial), Errors.BadParameterError)
 }
 
 #test

@@ -102,10 +102,7 @@ using Swag, Core
     expect theme.applySheet(sheet)
     Swag.require(theme.colors.arc == theme.colors.focusRing)
 
-    var errOutcome: Swag.Error
-    catch theme.applySheet("/ThemePalette\nalternate.mark $critical") into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    requireError(try theme.applySheet("/ThemePalette\nalternate.mark $critical"))
 }
 
 // The two folders of a sheet are two layers: the tokens derive the interface, then the named
@@ -151,13 +148,7 @@ using Swag, Core
     var theme: Theme
     theme.setDark()
 
-    var errOutcome: Swag.Error
-    catch theme.applySheet("/ThemePalette\nsignature.mark 0xFF000000\nnotAToken 3") into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    requireError(try theme.applySheet("/ThemePalette\nsignature.mark 0xFF000000\nnotAToken 3"))
 
-    var pathErrOutcome: Swag.Error
-    catch theme.applySheet("/ThemePalette\nsignature.notAPart 0xFF000000") into pathErrOutcome
-    let pathErr = pathErrOutcome.value()
-    Swag.require(pathErr != null)
+    requireError(try theme.applySheet("/ThemePalette\nsignature.notAPart 0xFF000000"))
 }

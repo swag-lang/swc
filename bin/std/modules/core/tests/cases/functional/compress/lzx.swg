@@ -54,8 +54,6 @@ func addStored(packed: *Array!{u8}, first: bool, bytes: [..] const u8)
     var decoder: Lzx.Decoder
     for bits in [0_u32, 14, 22, Swag.U32.Max]
     {
-        var error: Swag.Error
-        catch decoder.reset(bits) into error
-        Swag.require(error.value() is Errors.UnsupportedFormatError)
+        requireError(try decoder.reset(bits), Errors.UnsupportedFormatError)
     }
 }

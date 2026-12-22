@@ -360,9 +360,7 @@ func beyond(type: string, count: s64, time: f32)->f32
     builder.addStack(Format.toString("P: \"LocalStop\", \"KTime\", \"Time\", \"\",%", 1_s64 << 60))
     builder.addNode(110, 101, 20, "Lcl Translation")
     builder.addCurve(120, 110, "d|X", [0, 2], Linear, beyond: "Post-Extrapolation: {\nType: R\nRepetition: -1\n}")
-    var error: Swag.Error
-    discard catch builder.load() into error
-    Swag.require(error.value() is Errors.OverflowError)
+    requireError(try builder.load(), Errors.OverflowError)
 }
 
 // Returns a square bound to two bones, the second one moved after the binding.
@@ -422,10 +420,8 @@ func deformed(scene: *const Scene, vertex: u32)->Vector3
     Swag.require(near(deformed(ref scene, 3), {0, 1, 0}))
 
     // A weight without its vertex is refused.
-    var error: Swag.Error
     let broken = skinned("3,2,1")
-    discard catch broken.load() into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try broken.load(), Errors.InvalidFormatError)
 }
 
 #test

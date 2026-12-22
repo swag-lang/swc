@@ -9,9 +9,7 @@ using Core, Core.Errors, Pixel
     var bytes: ConcatBuffer
     var writer = expect Writer.createMemory("empty.y4m", ref bytes, 2, 2, rate)
 
-    var emptyOutcome: Swag.Error
-    discard catch writer.end() into emptyOutcome
-    Swag.require((emptyOutcome.value() is BadParameterError))
+    requireError(try writer.end(), BadParameterError)
 }
 
 func y4mAspectBytes(aspect: string)->Array!{u8}
@@ -63,9 +61,7 @@ func y4mAspectBytes(aspect: string)->Array!{u8}
     for aspect in Invalid
     {
         let text = Format.toString("YUV4MPEG2 W8 H4 F1:1 Ip % C444\n", aspect)
-        var error: Swag.Error
-        discard catch Reader.openMemory("invalid.y4m", text.toSlice()) into error
-        Swag.require(error.value() is InvalidFormatError)
+        requireError(try Reader.openMemory("invalid.y4m", text.toSlice()), InvalidFormatError)
     }
 }
 
@@ -269,10 +265,8 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     bytes.add([81_u8, 81, 81, 81, 41, 41, 41, 41, 90, 240, 240, 110])
     var reader = expect Reader.openMemory("4:1:1.y4m", bytes.toSlice())
     Swag.require(not reader.hasPlanarFrames())
-    var picture:     PlanarFrame
-    var unsupported: Swag.Error
-    discard catch reader.decodeFramePlanesInto(ref picture, 0) into unsupported
-    Swag.require(unsupported.value() is UnsupportedFormatError)
+    var picture: PlanarFrame
+    requireError(try reader.decodeFramePlanesInto(ref picture, 0), UnsupportedFormatError)
     let frame = expect reader.decodeFrame(0)
     videoAssertColor(frame.pixelColor(1, 0), 255, 0, 0, tolerance: 0)
     videoAssertColor(frame.pixelColor(6, 0), 0, 0, 255, tolerance: 0)
@@ -332,10 +326,7 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     videoAssertColor(green.pixelColor(0, 0), 0, 255, 0)
 
     // Reading a stream with an unknown length ends by failing, not by returning a frame.
-    var endOfStreamOutcome: Swag.Error
-    discard catch reader.decodeFrame(2) into endOfStreamOutcome
-    let endOfStream = endOfStreamOutcome.value()
-    Swag.require(endOfStream != null)
+    requireError(try reader.decodeFrame(2))
 
     // Seeking backwards rewinds and walks forward again.
     let again = expect reader.decodeFrame(0)
@@ -407,9 +398,7 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     Swag.require(picture.luma[0] == 81 and picture.chromaB[0] == 90 and picture.chromaR[0] == 240)
 
     // The planar read also resets the cursor after failure, so an RGB seek may follow it.
-    var truncatedPlanes: Swag.Error
-    discard catch reader.decodeFramePlanesInto(ref picture, 1) into truncatedPlanes
-    Swag.require(truncatedPlanes.value() is InvalidFormatError)
+    requireError(try reader.decodeFramePlanesInto(ref picture, 1), InvalidFormatError)
     let again = expect reader.decodeFrame(0)
     videoAssertColor(again.pixelColor(0, 0), 255, 0, 0)
 }
@@ -535,17 +524,13 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
 
     var oddWidth = expect Clip.create(1, 2, rate)
     expect oddWidth.addFrame(videoTestImage(1, 2, [0_u8, 0, 0, 255, 255, 255]))
-    var invalidOutcome: Swag.Error
-    discard catch oddWidth.encodeToBytes("invalid.y4m", options422) into invalidOutcome
-    Swag.require((invalidOutcome.value() is BadParameterError))
+    requireError(try oddWidth.encodeToBytes("invalid.y4m", options422), BadParameterError)
 
     var invalid411Width = expect Clip.create(6, 1, rate)
     expect invalid411Width.addFrame(videoTestImage(6, 1, [0_u8, 0, 0, 255, 255, 255,
                                                           0, 0, 0, 255, 255, 255,
                                                           0, 0, 0, 255, 255, 255]))
-    var invalid411Outcome: Swag.Error
-    discard catch invalid411Width.encodeToBytes("invalid-411.y4m", options411) into invalid411Outcome
-    Swag.require((invalid411Outcome.value() is BadParameterError))
+    requireError(try invalid411Width.encodeToBytes("invalid-411.y4m", options411), BadParameterError)
 }
 
 // A four-pixel RGB24 row fits exactly in the packed C411 tail.
@@ -661,9 +646,7 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     // Closing releases the file while the reader value is still alive.
     loaded.close()
     Swag.require(not loaded.isOpen())
-    var closedOutcome: Swag.Error
-    discard catch loaded.sourceVersion() into closedOutcome
-    Swag.require(closedOutcome.value() is BadParameterError)
+    requireError(try loaded.sourceVersion(), BadParameterError)
 }
 
 #test

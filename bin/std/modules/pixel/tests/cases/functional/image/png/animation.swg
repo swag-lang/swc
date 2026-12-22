@@ -136,9 +136,7 @@ func pngAnimationPath()->String => makeTempImagePath(".apng", prefix: "png-anima
 
         var writer = expect Png.AnimationWriter.create(path, Width, Height, {
             loopCount: 7, pixelFormat: .RGBA16, png: {interlace: interlace}})
-        var badDepth: Swag.Error
-        discard catch writer.addFrame(Image.create(Width, Height, .RGBA8), 50) into badDepth
-        Swag.require(badDepth.value() is UnsupportedFormatError)
+        requireError(try writer.addFrame(Image.create(Width, Height, .RGBA8), 50), UnsupportedFormatError)
         expect writer.addFrame(first, 17)
         expect writer.addFrame(second, 1001, 30000)
         expect writer.addFrame(third, 21)
@@ -186,25 +184,15 @@ func pngAnimationPath()->String => makeTempImagePath(".apng", prefix: "png-anima
     let straight = image.convertedAlphaTo(.Straight)
     var writer   = expect Png.AnimationWriter.create(path, image.width, image.height)
 
-    var empty: Swag.Error
-    discard catch writer.end() into empty
-    Swag.require(empty.value() is InvalidFormatError)
-    var delay: Swag.Error
-    discard catch writer.addFrame(image, 10, 0) into delay
-    Swag.require(delay.value() is BadParameterError)
-    var geometry: Swag.Error
-    discard catch writer.addFrame(Image.create(3, 5, .RGBA8), 25) into geometry
-    Swag.require(geometry.value() is InvalidFormatError)
-    var format: Swag.Error
-    discard catch writer.addFrame(Image.create(7, 5, .Gray8), 35) into format
-    Swag.require(format.value() is UnsupportedFormatError)
+    requireError(try writer.end(), InvalidFormatError)
+    requireError(try writer.addFrame(image, 10, 0), BadParameterError)
+    requireError(try writer.addFrame(Image.create(3, 5, .RGBA8), 25), InvalidFormatError)
+    requireError(try writer.addFrame(Image.create(7, 5, .Gray8), 35), UnsupportedFormatError)
 
     expect writer.addFrame(image, 33)
     expect writer.end()
 
-    var closed: Swag.Error
-    discard catch writer.addFrame(image, 33) into closed
-    Swag.require(closed.value() is BadParameterError)
+    requireError(try writer.addFrame(image, 33), BadParameterError)
 
     var reader = expect ImageReader.load(path)
     Swag.require(reader.info.frames.count == 1)

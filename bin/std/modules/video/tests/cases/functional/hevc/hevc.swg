@@ -32,10 +32,8 @@ using Core, Core.Errors, Pixel
     for second in [0_u8, 0x80]
     {
         let bytes = [0xFF_u8, second]
-        var reader:   Hevc.CabacReader
-        var rejected: Swag.Error
-        catch reader.start(bytes.buffer, bytes.count) into rejected
-        Swag.require(rejected.value() is InvalidFormatError)
+        var reader: Hevc.CabacReader
+        requireError(try reader.start(bytes.buffer, bytes.count), InvalidFormatError)
     }
 }
 
@@ -58,20 +56,16 @@ private func assertInvalidPocLsbMinus4(payload: [..] const u8)
 {
     var reader: BitReader
     reader.init(payload)
-    var sps:      Hevc.Sps
-    var rejected: Swag.Error
-    discard catch sps.read(ref reader) into rejected
-    Swag.require(rejected.value() is Errors.InvalidFormatError)
+    var sps: Hevc.Sps
+    requireError(try sps.read(ref reader), Errors.InvalidFormatError)
 }
 
 private func assertInvalidSpsCrop(payload: [..] const u8)
 {
     var reader: BitReader
     reader.init(payload)
-    var sps:      Hevc.Sps
-    var rejected: Swag.Error
-    discard catch sps.read(ref reader) into rejected
-    Swag.require(rejected.value() is Errors.InvalidFormatError)
+    var sps: Hevc.Sps
+    requireError(try sps.read(ref reader), Errors.InvalidFormatError)
 }
 
 private func assertInvalidDefaultReferences(payload: [..] const u8)
@@ -83,10 +77,8 @@ private func assertInvalidDefaultReferences(payload: [..] const u8)
     sps.widthInCtbs  = 1
     sps.heightInCtbs = 1
 
-    var pps:      Hevc.Pps
-    var rejected: Swag.Error
-    discard catch pps.read(ref reader, ref sps) into rejected
-    Swag.require(rejected.value() is Errors.InvalidFormatError)
+    var pps: Hevc.Pps
+    requireError(try pps.read(ref reader, ref sps), Errors.InvalidFormatError)
 }
 
 // Long-term picture counts must be bounded before their sum is used to size or index arrays.
@@ -99,10 +91,8 @@ private func assertInvalidDefaultReferences(payload: [..] const u8)
     var sps: Hevc.Sps
     sps.longTermRefPics       = true
     sps.numLongTermRefPicsSps = 2
-    var header:   Hevc.SliceHeader
-    var rejected: Swag.Error
-    discard catch header.readReferencePictureFields(ref reader, ref sps) into rejected
-    Swag.require(rejected.value() is Errors.InvalidFormatError)
+    var header: Hevc.SliceHeader
+    requireError(try header.readReferencePictureFields(ref reader, ref sps), Errors.InvalidFormatError)
 }
 
 // Every CTB can begin a slice segment, so its slice index must retain all picture-scale values.
@@ -135,10 +125,8 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
     sps.widthInCtbs  = widthInCtbs
     sps.heightInCtbs = heightInCtbs
 
-    var pps:      Hevc.Pps
-    var rejected: Swag.Error
-    discard catch pps.read(ref reader, ref sps) into rejected
-    Swag.require(rejected.value() is Errors.InvalidFormatError)
+    var pps: Hevc.Pps
+    requireError(try pps.read(ref reader, ref sps), Errors.InvalidFormatError)
 }
 
 // The default active-reference count is one more than its syntax value and must fit the decoder's
@@ -177,9 +165,7 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
 
     var reader: BitReader
     reader.init([0xFF_u8, 0xFF, 0xF8])
-    var rejected: Swag.Error
-    discard catch Hevc.readShortTermRps(ref reader, ref sets[0], 1, 2) into rejected
-    Swag.require(rejected.value() is Errors.InvalidFormatError)
+    requireError(try Hevc.readShortTermRps(ref reader, ref sets[0], 1, 2), Errors.InvalidFormatError)
 }
 
 // A complete reference NAL must not let the reference check hide a truncated following length.
@@ -193,34 +179,26 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
     let isReference = expect stream.isReferenceAccessUnit(cast([..] const u8, accessUnit))
     Swag.require(isReference)
 
-    var failure: Swag.Error
-    discard catch stream.isReferenceAccessUnit(cast([..] const u8, truncated)) into failure
-    Swag.require(failure.value() is Errors.InvalidFormatError)
+    requireError(try stream.isReferenceAccessUnit(cast([..] const u8, truncated)), Errors.InvalidFormatError)
 }
 
 // The decoder rejects malformed NAL headers and slices that refer to parameter sets it has not
 // received before attempting picture reconstruction.
 #test
 {
-    var decoder:  Hevc.Decoder
-    var rejected: Swag.Error
+    var decoder: Hevc.Decoder
 
-    discard catch decoder.readNalUnit([0x02_u8, 0x01]) into rejected
-    Swag.require(rejected.value() is Errors.InvalidFormatError)
+    requireError(try decoder.readNalUnit([0x02_u8, 0x01]), Errors.InvalidFormatError)
 
-    discard catch decoder.readNalUnit([0x80_u8, 0x01, 0x00]) into rejected
-    Swag.require(rejected.value() is Errors.InvalidFormatError)
+    requireError(try decoder.readNalUnit([0x80_u8, 0x01, 0x00]), Errors.InvalidFormatError)
 
     // The decoder supports only layer zero, and temporal_id_plus1 cannot be zero.
-    discard catch decoder.readNalUnit([0x02_u8, 0x09, 0x00]) into rejected
-    Swag.require(rejected.value() is Errors.InvalidFormatError)
+    requireError(try decoder.readNalUnit([0x02_u8, 0x09, 0x00]), Errors.InvalidFormatError)
 
-    discard catch decoder.readNalUnit([0x02_u8, 0x00, 0x00]) into rejected
-    Swag.require(rejected.value() is Errors.InvalidFormatError)
+    requireError(try decoder.readNalUnit([0x02_u8, 0x00, 0x00]), Errors.InvalidFormatError)
 
     // IDR_W_RADL, temporal_id_plus1 = 1, first segment, no prior-picture flag, PPS id zero.
-    discard catch decoder.readNalUnit([0x26_u8, 0x01, 0xA0]) into rejected
-    Swag.require(rejected.value() is Errors.InvalidFormatError)
+    requireError(try decoder.readNalUnit([0x26_u8, 0x01, 0xA0]), Errors.InvalidFormatError)
 }
 
 // The fixture SPS has log2_max_pic_order_cnt_lsb_minus4 = 4. Replacing only that UE field with
@@ -286,9 +264,7 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
     var pps: Hevc.Pps
     pps.tilesEnabled = true
     var header, previous: Hevc.SliceHeader
-    var rejected:         Swag.Error
-    discard catch header.read(ref reader, ref sps, ref pps, Hevc.NalIdrWRadl, ref previous) into rejected
-    Swag.require(rejected.value() is Errors.InvalidFormatError)
+    requireError(try header.read(ref reader, ref sps, ref pps, Hevc.NalIdrWRadl, ref previous), Errors.InvalidFormatError)
     Swag.require(header.numEntryPointOffsets == 1 and reader.bitPos == 53)
 }
 
@@ -381,10 +357,8 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
 
     let offset = decoder.video.hevc.frames[0].offset
     decoder.video.hevc.frames[0].offset = source.size()
-    var rejected: Swag.Error
-    var frame:    Image
-    discard catch idecoder.decodeFrame(ref source, ref frame) into rejected
-    Swag.require(rejected.value() is Errors.InvalidFormatError)
+    var frame: Image
+    requireError(try idecoder.decodeFrame(ref source, ref frame), Errors.InvalidFormatError)
 
     decoder.video.hevc.frames[0].offset = offset
     decoder.video.hevc.seekTo(47)

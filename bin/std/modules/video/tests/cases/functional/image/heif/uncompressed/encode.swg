@@ -36,9 +36,7 @@ using Swag, Core, Core.Errors, Pixel
     }
 
     let gray = Image.create(9, 7, .GrayAlpha8)
-    var error: Swag.Error
-    discard catch gray.encodeToBytes("picture.heif", Heif.UncompressedEncodeOptions{}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try gray.encodeToBytes("picture.heif", Heif.UncompressedEncodeOptions{}), UnsupportedFormatError)
 }
 
 #test

@@ -75,10 +75,8 @@ const Methods: [7] Exr.Compression = [.None, .Rle, .Zips, .Zip, .Piz, .Pxr24, .Z
         Swag.require(images.info.frames.count == 4)
 
         // A file with a single part needs no part name.
-        let single:  [1] Exr.PartSource = [{"", parts[0].windows, second, {compression: method}}]
-        var outcome: Swag.Error
-        discard catch Exr.encodeChannels(single) into outcome
-        Swag.require(outcome.value() is BadParameterError)
+        let single: [1] Exr.PartSource = [{"", parts[0].windows, second, {compression: method}}]
+        requireError(try Exr.encodeChannels(single), BadParameterError)
         let alone: [1] Exr.PartSource = [{"", parts[1].windows, second, {compression: method}}]
         let image = expect Image.decode("single.exr", (expect Exr.encodeChannels(alone)).toArray().toSlice())
         assertImage(image, 5, 3, .GrayF16)
@@ -102,9 +100,7 @@ const Methods: [7] Exr.Compression = [.None, .Rle, .Zips, .Zip, .Piz, .Pxr24, .Z
 
 func assertRefusedParts(parts: [..] const Exr.PartSource)
 {
-    var outcome: Swag.Error
-    discard catch Exr.encodeChannels(parts) into outcome
-    Swag.require(outcome.value() is BadParameterError)
+    requireError(try Exr.encodeChannels(parts), BadParameterError)
 }
 
 // Files that no reader could index are refused.

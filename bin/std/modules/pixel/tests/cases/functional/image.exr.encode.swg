@@ -130,9 +130,7 @@ func exrTestImage(width, height: s32, format: PixelFormat, pattern: u64)->Image
 {
     let image   = Image.create(2, 2, .RGBF16)
     let options = Png.EncodeOptions{}
-    var outcome: Swag.Error
-    discard catch image.encode("image.exr", options) into outcome
-    Swag.require(outcome.value() is BadParameterError)
+    requireError(try image.encode("image.exr", options), BadParameterError)
 }
 
 // DWA methods keep color close, keep alpha and named data channels exact, and follow the level.
@@ -191,7 +189,5 @@ func exrTestImage(width, height: s32, format: PixelFormat, pattern: u64)->Image
     let reader                          = expect Exr.ChannelReader.decode((expect Exr.encodeChannels(part)).toArray().toSlice())
     let read                            = expect reader.read(0, ["Z", "id"])
     Swag.require(Slice.equals(read[0].bytes.toSlice(), channels[0].bytes) and Slice.equals(read[1].bytes.toSlice(), channels[1].bytes))
-    var outcome: Swag.Error
-    discard catch Exr.encode(exrTestImage(4, 4, .RGBF16, 0), {compression: .Dwaa, dwaLevel: -1}) into outcome
-    Swag.require(outcome.value() is BadParameterError)
+    requireError(try Exr.encode(exrTestImage(4, 4, .RGBF16, 0), {compression: .Dwaa, dwaLevel: -1}), BadParameterError)
 }

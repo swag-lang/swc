@@ -374,23 +374,17 @@ func namedTriangle(big: bool)->Array!{u8}
 
 func requireUnsupported(bytes: [..] const u8)
 {
-    var error: Swag.Error
-    discard catch Scene.decode(bytes, "old.fbx") into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try Scene.decode(bytes, "old.fbx"), Errors.UnsupportedFormatError)
 }
 
 func requireInvalid(bytes: [..] const u8)
 {
-    var error: Swag.Error
-    discard catch Scene.decode(bytes, "bad.fbx") into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try Scene.decode(bytes, "bad.fbx"), Errors.InvalidFormatError)
 }
 
 func requireLimit(bytes: [..] const u8)
 {
-    var error: Swag.Error
-    discard catch Scene.decode(bytes, "deep.fbx") into error
-    Swag.require(error.value() is Errors.OverflowError)
+    requireError(try Scene.decode(bytes, "deep.fbx"), Errors.OverflowError)
 }
 
 #test

@@ -44,11 +44,8 @@
     Swag.require(linkedDirectory == 0 and linkedFile == 0)
     Swag.require(not Env.isInsideDirectory(root, Path.combine(directoryLink, "marker")))
     Swag.require(Env.absolutePath(Path.combine(directoryLink, "..")) == Env.absolutePath("/tmp"))
-    var denied: Swag.Error
-    discard catch File.writeAllText(Path.combine(directoryLink, "marker"), "escaped") into denied
-    Swag.require(denied.value() is Errors.SandboxError)
-    discard catch File.delete(Path.combine(directoryLink, "marker")) into denied
-    Swag.require(denied.value() is Errors.SandboxError)
+    requireError(try File.writeAllText(Path.combine(directoryLink, "marker"), "escaped"), Errors.SandboxError)
+    requireError(try File.delete(Path.combine(directoryLink, "marker")), Errors.SandboxError)
     expect File.delete(fileLink)
     expect Directory.delete(directoryLink, recurse: true)
     let retained = expect File.readAllText(marker)

@@ -123,9 +123,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     writer.writeLittleEndian(0_u8)
     expect File.writeAllBytes(path, bytes.toSlice())
 
-    var errOutcome: Swag.Error
-    discard catch SoundFile.load(path) into errOutcome
-    Swag.require(errOutcome.value() is Errors.InvalidFormatError)
+    requireError(try SoundFile.load(path), Errors.InvalidFormatError)
 }
 
 // A voice seeks to the block holding the target frame and discards the frames before it, so the
@@ -155,10 +153,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
 // A `fmt ` chunk that declares ADPCM without a block alignment cannot be indexed.
 #test
 {
-    var errOutcome: Swag.Error
-    discard catch SoundFile.load(audioGetTestFixturePath("malformed-adpcm.wav")) into errOutcome
-    let err = errOutcome.value()
-    Swag.require((err is Errors.InvalidFormatError))
+    requireError(try SoundFile.load(audioGetTestFixturePath("malformed-adpcm.wav")), Errors.InvalidFormatError)
 }
 
 // IMA ADPCM step indices must address the decoder's step table; packet decoding checks this lazily.
@@ -196,9 +191,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     var sound = expect SoundFile.load(path)
     Swag.require(sound.isPacketStream() and sound.sampleFrameCount() == 9)
 
-    var errOutcome: Swag.Error
-    discard catch audioDecodeSoundPcm16(ref sound) into errOutcome
-    Swag.require(errOutcome.value() is Errors.InvalidFormatError)
+    requireError(try audioDecodeSoundPcm16(ref sound), Errors.InvalidFormatError)
 }
 
 // A shortened mono IMA block still carries both samples in each remaining payload byte.

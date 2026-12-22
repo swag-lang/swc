@@ -261,13 +261,10 @@ func addFitsHdu(file: *Array!{u8}, cards: [..] const string, samples: [..] const
     Swag.require(last.pixels[0] == 4 and last.pixels[1] == 7)
     Swag.require(again.pixels.toSlice() == first.pixels.toSlice())
 
-    var outcome: Swag.Error
-    discard catch ImageReader.decode("limited.fits", file.toSlice(), {maxFrames: 1}) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try ImageReader.decode("limited.fits", file.toSlice(), {maxFrames: 1}), UnsupportedFormatError)
 
     let truncated = file.toSlice()[until 4 * 2880]
-    discard catch Image.decode("truncated-table.fits", truncated) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("truncated-table.fits", truncated), InvalidFormatError)
 }
 
 #test
@@ -288,9 +285,7 @@ func addFitsHdu(file: *Array!{u8}, cards: [..] const string, samples: [..] const
     let extension = expect reader.read(1)
     Swag.require(extension.width == 4 and extension.pixels[3] == 15)
 
-    var outcome: Swag.Error
-    discard catch ImageReader.decode("oversized.fits", file.toSlice(), {maxPixels: 1}) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try ImageReader.decode("oversized.fits", file.toSlice(), {maxPixels: 1}), UnsupportedFormatError)
 }
 
 #test
@@ -303,9 +298,7 @@ func addFitsHdu(file: *Array!{u8}, cards: [..] const string, samples: [..] const
     addFitsHdu(ref file, Empty, "")
     addFitsHdu(ref file, Overflow, "")
 
-    var outcome: Swag.Error
-    discard catch Image.decode("overflow.fts", file.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("overflow.fts", file.toSlice()), InvalidFormatError)
 }
 
 #test
@@ -337,16 +330,13 @@ func addFitsHdu(file: *Array!{u8}, cards: [..] const string, samples: [..] const
     Swag.require(reader.info.frames.count == 1 and reader.info.frames[0].name == "Science")
     Swag.require(cast([..] const u8, (expect reader.read(0)).pixels.toSlice()) == cast([..] const u8, Pixels))
 
-    var outcome: Swag.Error
     let tableOffset = 2 * 2880
     file[tableOffset + 4] = 128
-    discard catch Image.decode("negative.fits", file.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("negative.fits", file.toSlice()), InvalidFormatError)
 
     file[tableOffset + 4] = 0
     file[tableOffset + 3] = 1     // Only the Rice predictor remains in this packet.
-    discard catch Image.decode("truncated-tile.fits", file.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("truncated-tile.fits", file.toSlice()), InvalidFormatError)
 }
 
 #test
@@ -386,11 +376,9 @@ func addFitsHdu(file: *Array!{u8}, cards: [..] const string, samples: [..] const
         Swag.require(words[i] == 32768 + Samples[i] * 256 + cast(u16, i))
     }
 
-    var outcome: Swag.Error
     let heapOffset = 2 * 2880 + 73
     file[heapOffset + 26] ^= 1     // CRC bytes in the first member.
-    discard catch Image.decode("crc.fits", file.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("crc.fits", file.toSlice()), InvalidFormatError)
 }
 
 #test
@@ -494,9 +482,7 @@ func addFitsHdu(file: *Array!{u8}, cards: [..] const string, samples: [..] const
 
     // A nonzero quantization level requires both row scalars.
     file[2880 + 17 * 80 + 10] = '1'
-    var outcome: Swag.Error
-    discard catch Image.decode("missing-scales.fz", file.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("missing-scales.fz", file.toSlice()), InvalidFormatError)
 }
 
 #test
@@ -537,9 +523,7 @@ func addFitsHdu(file: *Array!{u8}, cards: [..] const string, samples: [..] const
     }
 
     file[2 * 2880 + table.count - 8] ^= 1
-    var outcome: Swag.Error
-    discard catch Image.decode("bad-tile-crc.fz", file.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("bad-tile-crc.fz", file.toSlice()), InvalidFormatError)
 }
 
 #test
@@ -773,13 +757,10 @@ func addFitsHdu(file: *Array!{u8}, cards: [..] const string, samples: [..] const
     Swag.require(Slice.equals(decoded.pixels.toSlice(), oracle))
 
     file[2 * 2880 + 8 + 5] = 8
-    var outcome: Swag.Error
-    discard catch Image.decode("hcompress-wrong-height.fz", file.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("hcompress-wrong-height.fz", file.toSlice()), InvalidFormatError)
     file[2 * 2880 + 8 + 5] = 7
     file[2 * 2880 + 3]     -= 2
-    discard catch Image.decode("hcompress-truncated.fz", file.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("hcompress-truncated.fz", file.toSlice()), InvalidFormatError)
 }
 
 #test
@@ -861,9 +842,7 @@ func addFitsHdu(file: *Array!{u8}, cards: [..] const string, samples: [..] const
     Swag.require(Slice.equals(output[expected.count until output.count], expected))
 
     file[2 * 2880 + 7] = 10
-    var outcome: Swag.Error
-    discard catch Image.decode("plio-truncated.fz", file.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("plio-truncated.fz", file.toSlice()), InvalidFormatError)
 }
 
 #test

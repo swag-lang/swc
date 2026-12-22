@@ -38,9 +38,7 @@ struct KeyFixture
     for name in ["vp9-profile1-rgb.ivf", "vp9-profile3-rgb-10.ivf", "vp9-profile3-rgb-12.ivf"]
     {
         let source = expect File.readAllBytes(videoFixturePath(name))
-        var outcome: Swag.Error
-        discard catch decodeVp9Picture(expect ivfPacket(source.toSlice(), 0)) into outcome
-        Swag.require(outcome.value() is UnsupportedFormatError)
+        requireError(try decodeVp9Picture(expect ivfPacket(source.toSlice(), 0)), UnsupportedFormatError)
     }
 }
 
@@ -56,9 +54,7 @@ struct KeyFixture
     var decoder: Vp9.Decoder
     discard expect decoder.decodeFrame(key)
     discard expect decoder.decodeFrame(packet[0 until index.frameSizes[0]])
-    var outcome: Swag.Error
-    discard catch decoder.decodeFrame(inter) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decoder.decodeFrame(inter), InvalidFormatError)
 
     // The next key restores the sequence.
     discard expect decoder.decodeFrame(key)

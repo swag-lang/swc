@@ -19,9 +19,7 @@ using Swag
     defer output.buffer = null
 
     var reader: Compress.ZLib
-    var error:  Swag.Error
-    discard catch reader.decompress(ref output, input) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try reader.decompress(ref output, input), Errors.BadParameterError)
 }
 
 // A truncated Adler-32 trailer is rejected at every byte boundary.
@@ -32,9 +30,7 @@ using Swag
     for missing in [1_u64, 2, 3, 4]
     {
         var reader: Compress.ZLib
-        var error:  Swag.Error
-        discard catch reader.decompress(compressed[until compressed.count - missing]) into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try reader.decompress(compressed[until compressed.count - missing]), Errors.InvalidFormatError)
     }
 }
 
@@ -347,9 +343,7 @@ func assertDeflateRoundTrip(input: [..] const u8, level: Compress.Deflate.Compre
     Swag.require(Slice.equals(output.toSlice(), expected))
 
     second[second.count - 1] ^= 1
-    var outcome: Swag.Error
-    catch zlib.decompress(ref output, second.toSlice()) into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    requireError(try zlib.decompress(ref output, second.toSlice()), Errors.InvalidFormatError)
     Swag.require(Slice.equals(output.toSlice(), expected))
 }
 
@@ -369,12 +363,8 @@ func assertDeflateRoundTrip(input: [..] const u8, level: Compress.Deflate.Compre
     Swag.require(Slice.equals(target[1 until target.count - 1], input))
     Swag.require(target[0] == 0xA5 and target[target.count - 1] == 0xC3)
 
-    var rejected: Swag.Error
-    discard catch codec.decompressInto(target[1 until target.count - 2], packed.toSlice()) into rejected
-    Swag.require(rejected.value() is Errors.UnsupportedFormatError)
+    requireError(try codec.decompressInto(target[1 until target.count - 2], packed.toSlice()), Errors.UnsupportedFormatError)
     Swag.require(target[0] == 0xA5 and target[target.count - 2] == 0x5A and target[target.count - 1] == 0xC3)
 
-    rejected = {}
-    discard catch codec.decompressInto(packed[1 to], packed.toSlice()) into rejected
-    Swag.require(rejected.value() is Errors.BadParameterError)
+    requireError(try codec.decompressInto(packed[1 to], packed.toSlice()), Errors.BadParameterError)
 }

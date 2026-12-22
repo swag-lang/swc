@@ -1300,11 +1300,24 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   vertices and twelve indices each, since points of one color show no relief. FBX NURBS curves, OBJ curves and surfaces
   are counted in `Scene.skippedPrimitives`. A USD export writes `Points` and `BasisCurves`, whose
   sizes in pixels are lost, and a USD import reads both back as shapes.
-- Next: shade points from the depth around them, and measure it against the tetrahedra on a scan
+- Evidence: checked with the CPU renderer (`cpu.marks.swg`) and with Vulkan on lavapipe under the
+  validation layer (`integration/marks.swg`). No hardware GPU, Windows host, FBX file with lines from
+  an application or Swag Scope window has shown them, and FBX lines were read from built documents only.
+- Next: open a file of each format with lines in Swag Scope on a Windows GPU. Then shade points from the depth around them, and measure it against the tetrahedra on a scan
   of several million points. Then add normals and textures if real files need them.
 - Done when: an uncolored scan shows its relief as points, and every remaining gap is either read or
   stated in the documentation as a choice.
 - Related: std.prism.006, std.prism.193, std.prism.194, std.prism.195
+
+### std.prism.199 — Explain the AgX punchy pixel that differs on Linux
+
+- Evidence: `cpu.materials.swg` fails on a four-core Linux container, compiler in Release: pixel
+  (69, 64) of `cpu/materials/tonemap-agxpunchy` is one level away from the golden in one channel. It failed
+  before the points and lines of std.prism.198, and in every run since. The other goldens match.
+- Next: compare the values before quantization on the host that recorded the golden and on this one,
+  to find the operation that rounds differently.
+- Done when: the golden passes on both hosts, or the case has a reference or tolerance with a stated reason.
+- Related: std.prism.008
 
 ## Previous entry identifiers
 

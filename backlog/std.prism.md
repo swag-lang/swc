@@ -1201,15 +1201,12 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Done when: a layered transparent texture and a clipped lattice draw as their file describes.
 - Related: std.prism.006, app.scope.model.005
 
-### std.prism.192 — Make the mesh streaming tests pass on Linux in Release
+### std.prism.192 — Run the functional Prism pass on Linux with a shader compiler
 
-- Evidence: with the published Linux compiler, `-bc release` and four cores, three functional
-  tests fail: `meshheaders.swg:7` (`released`), `renderer.meshpages.swg:252` (missing clusters did
-  not change the cut) and `renderer.streaming.swg:563` (`written[0] >= 3`).
-- Evidence: `worldstreaming.swg`, `worldstreaming.shared.swg` and `hlod.streaming.swg` run together end
-  in a segmentation fault of the test process, at a different test each time.
-- Next: run each alone and with one worker to tell timing from a wrong expectation, and get a
-  native stack for the crash.
+- Evidence: every functional file passes natively in Release on Linux except `cpudevice.draw`,
+  `cpudevice.render`, `cpudevice.targets`, `cpudevice.threads` and `virtualshadows.pages`, which
+  stop because the host has no shader compiler and no cooked shader.
+- Next: run those five files on a Linux host with the shaderc adapter.
 - Done when: the functional Prism pass is green on Linux.
 - Related: std.prism.streaming.001
 

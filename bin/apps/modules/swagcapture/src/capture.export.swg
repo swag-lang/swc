@@ -111,6 +111,7 @@ struct CaptureMediaExportJob
     stamp:        u64     // Matches `Capture.exportStamp` until the document is edited.
     revision:     File.FileInfo     // The document file when the export started.
     error:        Swag.Error
+    landed:       bool     // Finished, but the document it replaces is held by a modal command.
     executor:     Swag.Executor
 }
 
@@ -134,7 +135,7 @@ private func writeImage(job: *CaptureImageWriteJob) fail
         return
     }
 
-    try saveCaptureImageFile(ref job.image, job.source, job.target)
+    try saveCaptureImageFile(ref job.image, job.source, job.target, job.origin)
 }
 
 // Returns whether `file` was not written since its `revision` was read.
@@ -337,6 +338,11 @@ impl MainWnd
         job.target      = destination
         job.linked      = linked
         job.libraryItem = libraryItem
+        if capture.isPrivate()
+        {
+            job.origin = CapturePrivateOrigin{capture.linkedImage, capture.privateSource}
+        }
+
         if linked
         {
             job.stamp    = .stampExport(capture)
@@ -379,6 +385,12 @@ impl MainWnd
             return
         }
 
+        if job.origin.isPrivate()
+        {
+            .finishPrivateImage(job, failed)
+            return
+        }
+
         if failed
         {
             .reportFailure(appStrings().msg_FailedSaveFile, job.target)
@@ -391,6 +403,28 @@ impl MainWnd
         }
 
         .confirmSaved(job.target)
+    }
+
+    // Reports a private picture without a trace of its path. Its document exists only in the editor.
+    private mtd finishPrivateImage(job: *CaptureImageWriteJob, failed: bool)
+    {
+        if failed
+        {
+            if job.origin.isAvailable()
+            {
+                .reportFailure(appStrings().msg_FailedSaveFile, job.target)
+            }
+
+            return
+        }
+
+        let editor = .editWnd.getCapture()
+        if job.linked and editor and editor.exportStamp == job.stamp
+        {
+            editor.linkedUpToDate = true
+        }
+
+        .confirm(appStrings().msg_Saved)
     }
 
     // Finishes the pictures already composed when the window closes: the capture they came from may
@@ -415,7 +449,7 @@ impl MainWnd
                 catch writeImage(job) into job.error
             }
 
-            if job.linked and job.error.isEmpty()
+            if job.linked and not job.origin.isPrivate() and job.error.isEmpty()
             {
                 discard catch Capture.updateFileMetadata(job.source, link: job.target, linkUpToDate: isUnchangedSince(job.source, job.revision))
             }
@@ -444,7 +478,7 @@ impl MainWnd
         job.quality     = .captureOptions.recordVideoQuality
         job.outcome     = outcome
         .mediaExportJob = job
-        if outcome == .Linked and not capture.isPrivate()
+        if outcome == .Linked
         {
             job.stamp    = .stampExport(capture)
             job.revision = catch File.info(capture.file) orelse File.FileInfo{}
@@ -511,9 +545,84 @@ impl MainWnd
         Memory.delete(job)
     }
 
-    internal mtd finishMediaExport(job: *CaptureMediaExportJob)
+    // Follows the running export: shows its progress, stops it when the private recording it reads
+    // left its mount, and finishes one that waited for a modal command.
+    internal mtd superviseMediaExport()
+    {
+        let job = .mediaExportJob
+        if not job
+        {
+            .stopTimer(ref .mediaExportTimer)
+            return
+        }
+
+        if job.landed
+        {
+            .landMediaExport(job)
+            return
+        }
+
+        if job.capture.isPrivate() and
+           not job.task.isCancelled() and
+           not job.capture.privateSourceAvailable()
+        {
+            job.cancel()
+        }
+
+        .timeline?.layoutTrimControls()
+    }
+
+    // Finishes an export whose task ended. Replacing a private recording opens its document again,
+    // which must wait for a modal command that may hold it.
+    internal mtd landMediaExport(job: *CaptureMediaExportJob)
+    {
+        // The export has read what it needs: its reader must not hold the recording, nor its mount.
+        job.capture.closeMedia()
+        job.landed = job.outcome == .Linked and job.capture.isPrivate() and .app().isInModalLoop()
+        if not job.landed
+        {
+            .finishMediaExport(job)
+        }
+    }
+
+    // Replaces the private recording with its export, and opens the result when the editor still
+    // holds the recording. Edits made meanwhile would be lost with it: they keep the file as it is.
+    private mtd replacePrivateSource(job: *CaptureMediaExportJob)
+    {
+        let current  = .editWnd.getCapture()
+        let document = current and current.isPrivate() and Path.equals(current.linkedImage, job.target) ? current : null
+        if document and (document.exportStamp != job.stamp or .editWnd.editView.textForm)
+        {
+            .reportFailure(appStrings().msg_RecordingEdited)
+            return
+        }
+
+        // Every reader of the original closes before it is replaced.
+        if document
+        {
+            .timeline?.forgetPrivateCapture()
+            document.closeMedia()
+        }
+
+        catch File.move(job.target, job.temporary)
+        {
+            document?.openMedia()
+            .reportFailure(appStrings().msg_FailedSaveFile, job.target)
+            return
+        }
+
+        if document
+        {
+            .loadExternalMedia(job.target)
+        }
+
+        .confirm(appStrings().msg_Saved)
+    }
+
+    private mtd finishMediaExport(job: *CaptureMediaExportJob)
     {
         .mediaExportJob = null
+        .stopTimer(ref .mediaExportTimer)
         defer
         {
             .releaseMediaExport(job)
@@ -539,6 +648,12 @@ impl MainWnd
         }
 
         var failed = not job.error.isEmpty()
+        if not failed and capture.isPrivate() and job.outcome == .Linked
+        {
+            .replacePrivateSource(job)
+            return
+        }
+
         if not failed
         {
             catch File.move(job.target, job.temporary)
@@ -556,6 +671,16 @@ impl MainWnd
         {
             let message = job.outcome == .Clipboard ? appStrings().msg_FailedCopyCapture : appStrings().msg_FailedSaveFile
             .reportFailure(message, job.target)
+            return
+        }
+
+        if job.outcome == .Clipboard and capture.isPrivate()
+        {
+            catch .offerPrivateFile(capture.linkedImage, job.target, capture.privateSource, temporary: true)
+            {
+                .reportFailure(appStrings().msg_FailedCopyCapture)
+            }
+
             return
         }
 

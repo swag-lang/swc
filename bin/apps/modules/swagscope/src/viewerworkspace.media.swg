@@ -740,7 +740,8 @@ impl ViewerWorkspace
         {
             for view in scene.views where view.document != document
             {
-                if view.path == path or (view.document and view.document.pendingFile == path)
+                if view.path == path or
+                   (view.document and (view.document.pendingFile == path or view.document.pendingMember == path))
                 {
                     return true
                 }

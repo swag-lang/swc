@@ -1,6 +1,7 @@
 //! Format: H.264/AVC decoder component.
 //! Supported: The fields and adaptive frames of interlaced streams, in the formats the progressive decoder reads.
-//! Not supported: Frames with a single field, and the formats listed in `h264.swg`.
+//! Supported: Frames that have a single field, displayed with each of its rows twice.
+//! Not supported: The formats listed in `h264.swg`.
 //! Role: This file owns the pictures of interlaced streams: their fields, references, and decoding order.
 //
 #global namespace H264
@@ -142,9 +143,25 @@ impl Decoder
     // Publishes the prediction state of a complete interlaced picture before it decodes.
     mtd prepareInterlacedPicture() fail
     {
-        if .current!.structure != StructureFrame and not .secondField
+        let frame   = .current!.frame()
+        let isField = .current.structure != StructureFrame
+        if isField and not .secondField
         {
-            fail UnsupportedFormatError{"video decoder does not support H.264 access units with a single field"}
+            // The container index took the two fields of a frame for two pictures.
+            if .loneField == StructureFrame - .current.structure and .loneFrameNum == frame.frameNum
+            {
+                fail UnsupportedFormatError{"video decoder cannot join the H.264 fields of a frame in this sample layout"}
+            }
+
+            .loneField = .current.structure
+
+            // The order count of the missing field plays no part in that of the frame.
+            let parity = cast(u64, .loneField) - 1
+            frame.fieldPoc[parity ^ 1] = frame.fieldPoc[parity]
+        }
+        else
+        {
+            .loneField = 0
         }
 
         if .isAdaptive
@@ -159,8 +176,8 @@ impl Decoder
         .holdPictureReferences()
 
         // Until here the frame stood in the reference lists with the order of its first field.
-        let frame = .current.frame()
         frame.poc     = Math.min(frame.fieldPoc[0], frame.fieldPoc[1])
+        .loneFrameNum = frame.frameNum
         .preparedData = true
     }
 
@@ -184,9 +201,16 @@ impl Decoder
         else
         {
             let field = unwrap frame.fields[cast(u64, first) - 1]
-            try .decodeInterlacedPass(field, isLast: false)
-            field.extendFieldSides()
-            try .decodeInterlacedPass(unwrap frame.fields[2 - cast(u64, first)], isLast: true)
+            try .decodeInterlacedPass(field, isLast: not .secondField)
+            if .secondField
+            {
+                field.extendFieldSides()
+                try .decodeInterlacedPass(unwrap frame.fields[2 - cast(u64, first)], isLast: true)
+            }
+            else
+            {
+                frame.repeatField(field)
+            }
         }
 
         .current      = frame

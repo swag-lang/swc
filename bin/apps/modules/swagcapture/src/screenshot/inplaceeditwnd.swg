@@ -129,6 +129,7 @@ impl InPlaceEditWnd
         with let newMain = Wnd.create!{MainWnd}(main.parent, {})
         {
             .registerAction!{InPlaceRecordingActions}()
+            .registerAction!{InPlaceSaveActions}()
             .registerActions()
             .registerShortcuts()
             .inPlaceEdit = true
@@ -868,6 +869,48 @@ impl IActionUI for InPlaceRecordingActions
     }
 
     mtd impl execute(_: ActionContext)->bool => true
+}
+
+// Saving from the in-place editor writes the zone and closes, whichever command asks for it. The
+// zone is not a document yet: it has no linked picture to update.
+struct InPlaceSaveActions {}
+
+impl IActionUI for InPlaceSaveActions
+{
+    mtd impl accept(cxt: ActionContext)->bool
+    {
+        return mainWndOf(cxt).inPlaceEdit and
+               (cxt.id == ActionFile.SaveAsImage or
+                cxt.id == ActionFile.SaveAsLinkedImage or
+                cxt.id == ActionFile.UpdateLinkedImage)
+    }
+
+    mtd impl update(cxt: ActionContext, evt: *CommandStateEvent)->bool
+    {
+        if cxt.id == ActionFile.SaveAsImage
+        {
+            return false
+        }
+
+        evt.disabled      = true
+        evt.updatedFields |= .Disabled
+        return true
+    }
+
+    mtd impl execute(cxt: ActionContext)->bool
+    {
+        if cxt.id != ActionFile.SaveAsImage
+        {
+            return true
+        }
+
+        if mainWndOf(cxt).editWnd.parent is InPlaceEditWnd as editor
+        {
+            editor.save()
+        }
+
+        return true
+    }
 }
 
 impl IWnd for InPlaceEditWnd

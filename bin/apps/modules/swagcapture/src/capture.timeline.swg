@@ -58,11 +58,15 @@ impl Capture
             return false
         }
 
-        let live = File.MountPrivacy.query(.linkedImage)
-        .privateSourceLost = live.channel != .privateSource.channel or
-                             live.instance != .privateSource.instance or
-                             not File.exists(.linkedImage)
+        .privateSourceLost = not isPrivateSourceLive(.linkedImage, .privateSource)
         return not .privateSourceLost
+    }
+
+    // Returns whether `path` is still there, on the very mount `policy` was read from.
+    func isPrivateSourceLive(path: string, policy: File.MountPrivacy)->bool
+    {
+        let live = File.MountPrivacy.query(path)
+        return live.channel == policy.channel and live.instance == policy.instance and File.exists(path)
     }
 
     // Private videos are read from their mount. Library captures keep their original media beside the SCC.

@@ -8,7 +8,12 @@ func checkStreamDigest(name: string, pictures: u64, digest: string)
 {
     var reader = expect Reader.open(videoFixturePath(name))
     Swag.require(reader.frameCount() == pictures)
+    Swag.require(digestPictures(ref reader, pictures) == digest)
+}
 
+// Returns the SHA-256 digest of the first `pictures` pictures, in lowercase hexadecimal.
+func digestPictures(reader: *Reader, pictures: u64)->String
+{
     var hash: Hash.Sha256
     hash.reset()
     var picture: PlanarFrame
@@ -30,7 +35,31 @@ func checkStreamDigest(name: string, pictures: u64, digest: string)
         }
     }
 
-    Swag.require(text == digest)
+    return text
+}
+
+// Replaces the bottom field of a picture with a copy of the top one.
+func doubleTopField(picture: *PlanarFrame)
+{
+    func doubleTopRows(plane: *Array!{u8}, stride: u64)
+    {
+        for pair in plane.count / (stride * 2)
+        {
+            let row = plane.storage() + pair * 2 * stride
+            Memory.copy(row + stride, row, stride)
+        }
+    }
+
+    doubleTopRows(ref picture.luma, cast(u64, picture.strideLuma))
+    doubleTopRows(ref picture.chromaB, cast(u64, picture.strideChroma))
+    doubleTopRows(ref picture.chromaR, cast(u64, picture.strideChroma))
+}
+
+func isSamePicture(a, b: PlanarFrame)->bool
+{
+    return Slice.equals(a.luma.toSlice(), b.luma.toSlice()) and
+           Slice.equals(a.chromaB.toSlice(), b.chromaB.toSlice()) and
+           Slice.equals(a.chromaR.toSlice(), b.chromaR.toSlice())
 }
 
 // B_8x8 macroblocks that mix direct quadrants with smaller partitions: a direct quadrant stays
@@ -85,7 +114,7 @@ func checkStreamDigest(name: string, pictures: u64, digest: string)
     checkStreamDigest("ffmpeg-h264-mbaff-cabac-pcm.h264", 3, "6a7ca8e38115a830260c5f385a4a8d3abc5d7d1a682ae5f0574bf64ab337bff8")
 }
 
-// A frame whose second field is missing is refused instead of being shown with half its lines.
+// A frame whose second field is missing shows the rows of the first one twice.
 #test
 {
     let bytes  = expect File.readAllBytes(videoFixturePath("jvt-hpcvfl-brcm-a-start.h264"))
@@ -96,14 +125,23 @@ func checkStreamDigest(name: string, pictures: u64, digest: string)
     var last: AnnexBNal
     while expect scanner.next(ref source, ref last) {}
 
-    var reader = expect Reader.openMemory("lone-field.h264", bytes.toSlice()[until last.start])
-    Swag.require(reader.frameCount() == 3)
-    var picture:  PlanarFrame
-    var rejected: Swag.Error
+    var whole = expect Reader.openMemory("whole.h264", bytes.toSlice())
+    var cut   = expect Reader.openMemory("lone-field.h264", bytes.toSlice()[until last.start])
+    Swag.require(cut.frameCount() == 3)
 
     // The last frame in coding order is a B picture displayed before the final P picture.
-    discard catch reader.decodeFramePlanesInto(ref picture, 1) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    for index in cut.frameCount()
+    {
+        var expected, actual: PlanarFrame
+        expect whole.decodeFramePlanesInto(ref expected, index)
+        expect cut.decodeFramePlanesInto(ref actual, index)
+        if index == 1
+        {
+            doubleTopField(ref expected)
+        }
+
+        Swag.require(isSamePicture(expected, actual))
+    }
 }
 
 // The same pictures from a transport stream, where each field is an access unit with its own
@@ -140,4 +178,135 @@ func checkStreamDigest(name: string, pictures: u64, digest: string)
     Swag.require(reader.frameCount() == 1)
     var picture: PlanarFrame
     expect reader.decodeFramePlanesInto(ref picture, 0)
+}
+
+// Containers that store each field as a sample of its own still show one picture per frame, at the
+// times of the frames. The Matroska file starts some clusters on the second field of a frame.
+#test
+{
+    checkStreamDigest("jvt-fields-hcaff1-hhi.mp4", 10, "42c3043b9c15d0241d6280cbcb6c88817b65929b7b0f219517b1ac13ff7ef65f")
+    checkStreamDigest("jvt-fields-hcaff1-hhi-fragmented.mp4", 10, "42c3043b9c15d0241d6280cbcb6c88817b65929b7b0f219517b1ac13ff7ef65f")
+
+    var fragmented = expect Reader.open(videoFixturePath("jvt-fields-hcaff1-hhi-fragmented.mp4"))
+    Swag.require(fragmented.frameRate().framesPerSecond() == 25)
+    Swag.require(Math.abs(fragmented.durationInSeconds() - 0.4) < 1e-9)
+    for name in ["jvt-fields-hcaff1-hhi.mp4", "jvt-fields-hcaff1-hhi-fragmented.mp4", "jvt-fields-hcaff1-hhi-twice.mkv"]
+    {
+        var reader = expect Reader.open(videoFixturePath(name))
+        var picture: PlanarFrame
+        for index in 10_u64
+        {
+            expect reader.decodeFramePlanesInto(ref picture, index)
+            Swag.require(Math.abs(reader.frameTimestamp(index) - cast(f64, index) / 25) < 1e-6)
+        }
+
+        Swag.require(reader.syncFrameAt(0) == 0)
+        Swag.require(reader.syncFrameAt(1) == 10)
+    }
+}
+
+// A sample whose field no other one completes is a frame too. No picture predicts from the two that
+// lose a field here, so the others are intact.
+#test
+{
+    var whole = expect Reader.open(videoFixturePath("jvt-fields-hcaff1-hhi.mp4"))
+    var cut   = expect Reader.open(videoFixturePath("jvt-fields-hcaff1-hhi-lone.mp4"))
+    Swag.require(cut.frameCount() == 10)
+    for index in [5_u64, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    {
+        var expected, actual: PlanarFrame
+        expect whole.decodeFramePlanesInto(ref expected, index)
+        expect cut.decodeFramePlanesInto(ref actual, index)
+        if index == 1 or index == 5
+        {
+            doubleTopField(ref expected)
+        }
+
+        Swag.require(isSamePicture(expected, actual))
+        Swag.require(Math.abs(cut.frameTimestamp(index) - whole.frameTimestamp(index)) < 1e-6)
+    }
+}
+
+// Frames stay whole from a Matroska index that reads clusters as they are needed, and all at once.
+#test
+{
+    const Digest = "53db1393c2e3f892df18a5a41e4274ad31ba4afe1f4bb739c19fb6d745df4347"
+    let path     = videoFixturePath("jvt-fields-hcaff1-hhi-twice.mkv")
+    let bytes    = expect File.readAllBytes(path)
+    var streamed = expect Reader.open(path)
+    var resident = expect Reader.openMemory("fields.mkv", bytes.toSlice())
+    Swag.require(streamed.frameRate().framesPerSecond() == 25)
+    Swag.require(resident.frameRate().framesPerSecond() == 25)
+    Swag.require(resident.frameCount() == 20)
+    Swag.require(digestPictures(ref streamed, 20) == Digest)
+    Swag.require(digestPictures(ref resident, 20) == Digest)
+    Swag.require(streamed.frameCount() == 20)
+
+    // Every frame repeats ten frames later, whichever side a seek comes from.
+    var expected, actual: PlanarFrame
+    for index in [13_u64, 3, 17, 10, 9, 19, 0, 14]
+    {
+        expect resident.decodeFramePlanesInto(ref expected, index)
+        expect streamed.decodeFramePlanesInto(ref actual, (index + 10) % 20)
+        Swag.require(isSamePicture(expected, actual))
+        expect streamed.decodeFramePlanesInto(ref actual, index)
+        Swag.require(isSamePicture(expected, actual))
+    }
+
+    // A key picture read alone still needs both of its fields.
+    let key   = expect streamed.decodeKeyPicture(0.5)
+    let first = expect resident.decodeFrame(10)
+    Swag.require(Slice.equals(key.pixels.toSlice(), first.pixels.toSlice()))
+}
+
+// The two fields of a frame given to the decoder as two pictures are refused: neither is a frame.
+// The same samples decode once the second one is known to complete the first.
+#test
+{
+    let bytes  = expect File.readAllBytes(videoFixturePath("jvt-hpcvfl-brcm-a-start.h264"))
+    var source = ByteSource.openMemory(bytes.toSlice())
+    var reader:  H264.AnnexBReader
+    let decoder: IDecoder = ref reader
+    discard expect decoder.open(ref source)
+
+    // Find where the second field of the first frame starts.
+    var scanner: AnnexBScanner
+    expect scanner.open(ref source)
+    var unit: AnnexBNal
+    var slices = 0_u32
+    while slices < 2 and expect scanner.next(ref source, ref unit)
+    {
+        let kind = bytes[unit.payload] & 31
+        if kind == 1 or kind == 5
+        {
+            slices += 1
+        }
+    }
+
+    let whole = reader.stream.frames[0]
+    let split = unit.start - whole.offset
+    var expected, actual: PlanarFrame
+    expect reader.stream.decodeNextPlanes(ref source, ref expected)
+
+    var joined: Array!{SampleEntry}
+    joined.add({offset: whole.offset, size: split, isSync: true, fieldOffset: unit.start, fieldSize: whole.size - split})
+    expect reader.stream.replaceFrames(#move joined)
+    expect reader.stream.decodeNextPlanes(ref source, ref actual)
+    Swag.require(isSamePicture(expected, actual))
+
+    var apart: Array!{SampleEntry}
+    apart.add({offset: whole.offset, size: split, isSync: true})
+    apart.add({offset: unit.start, size: whole.size - split, presentationTime: 1})
+    expect reader.stream.replaceFrames(#move apart)
+    var rejected: Swag.Error
+    for 2
+    {
+        discard catch reader.stream.decodeNextPlanes(ref source, ref actual) into rejected
+        if rejected.value() != null
+        {
+            break
+        }
+    }
+
+    Swag.require(rejected.value() is UnsupportedFormatError)
 }

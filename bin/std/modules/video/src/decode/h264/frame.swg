@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Frames with a single field, interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Not supported: Interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns reference-picture storage, cropping, planar export, and display conversion.
 //
 #global namespace H264
@@ -478,6 +478,33 @@ impl Frame
         let chromaHeight = .mbHeight * (16 >> .chromaShiftY)
         extendPlaneRows(unwrap .cbTarget, .strideChroma, chromaWidth, 0, chromaHeight)
         extendPlaneRows(unwrap .crTarget, .strideChroma, chromaWidth, 0, chromaHeight)
+    }
+
+    // Shows the only field of a frame at full height, by giving its rows to the missing one too.
+    //
+    // Nothing predicts from the copy: the missing field is never marked for reference.
+    mtd repeatField(field: *Frame)
+    {
+        let missing = unwrap .fields[2 - cast(u64, field.structure)]
+        let width   = cast(u64, .mbWidth) * 16
+        for y in field.mbHeight * 16
+        {
+            Memory.copy(missing.pixLuma(0, y), field.pixLuma(0, y), width)
+        }
+
+        if .monochrome
+        {
+            return
+        }
+
+        let chromaWidth = width >> cast(u32, .chromaShift)
+        for y in field.mbHeight * (16 >> .chromaShiftY)
+        {
+            for plane in 2_u32
+            {
+                Memory.copy(missing.pixChroma(plane, 0, y), field.pixChroma(plane, 0, y), chromaWidth)
+            }
+        }
     }
 
     // Replicates the left and right edges of one macroblock row, and the top padding with it

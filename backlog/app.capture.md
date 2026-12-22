@@ -173,20 +173,6 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 - Done when: the combined call survives repeated runs from the maximized mixed-DPI state with a
   regression test at the owning boundary, or the current `Surface` is shown not to reproduce it.
 
-### app.capture.021 — Move the exports of private recordings off the interface thread
-
-- Evidence: every other export of a recording (save, linked update, library export, copy) runs on
-  its own cancellable thread from a detached copy of the document, and borrows the interface only
-  to compose a frame that shows an annotation. Updating the source of a private recording and
-  copying a private recording still encode on the interface thread, as do the pictures of private
-  captures and the linked pictures of the in-place editor.
-- Next: replace a private source from a job that keeps its editor closed to edits until the
-  result is opened again, and check the mount before publication; then give the private clipboard
-  copy the same job, with the file removed when the clipboard or the mount changes.
-- Done when: these paths leave the interface responsive, and cancel, failure, a lost mount and
-  window-close leave neither a partial file nor a private copy outside its mount.
-- Related: app.capture.025, app.capture.037, language.parallelism.001
-
 ### app.capture.025 — Capture image chunks have no measured alternative to deflate
 
 - Evidence: capture persistence reuses unchanged stored background blocks and uses `Core.Scc`
@@ -196,7 +182,6 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
   decode CPU, peak memory and file size. Keep existing files readable through their codec id.
 - Done when: a documented selection rule has measured benefits on representative captures,
   and any new encoding round-trips with compatibility tests for existing deflate files.
-- Related: app.capture.021
 
 ### app.capture.030 — Assert recording-control exclusion in Windows capture pixels
 
@@ -251,7 +236,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
   in std.video.016.
 - Done when: the user can predict whether export copies or converts, stop slow work safely,
   and select a supported conversion setting.
-- Related: app.capture.011, app.capture.014, app.capture.021, std.video.016, std.video.017, std.audio.015
+- Related: app.capture.011, app.capture.014, std.video.016, std.video.017, std.audio.015
 
 ### app.capture.038 — The kind menu still needs sound-only and scrolling capture
 

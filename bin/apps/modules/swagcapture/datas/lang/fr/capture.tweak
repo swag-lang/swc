@@ -152,6 +152,7 @@ msg_FailedOpenLibrary  Impossible d'ouvrir le dossier de la bibliothèque
 msg_FailedSaveMetadata Impossible d'enregistrer les métadonnées de la capture
 msg_FailedExportCaptures Impossible d'exporter les captures sélectionnées
 msg_ExportingCaptures Export des captures sélectionnées…
+msg_RecordingEdited Fichier non remplacé : l'enregistrement a été modifié entre-temps
 msg_CopyingRecording Préparation de l'enregistrement à copier…
 msg_ExportedCaptures Captures sélectionnées exportées
 msg_FailedMoveCaptures Certaines captures n'ont pas pu être déplacées. Elles sont restées à leur place.

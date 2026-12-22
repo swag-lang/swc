@@ -143,9 +143,16 @@ impl TagBin
     #[Swag.NoDoc]
     mtd readBoundedVarint(end: u64)->u64 fail
     {
+        // A packed header reads its subtype before its count, so an empty payload leaves the stream past `end`.
+        let position = .stream.position()
+        if position > end
+        {
+            fail SerializationError{"TagBin varint is truncated"}
+        }
+
         let bytes  = .stream.remainingBytes()
         var cursor = 0_u64
-        let value  = try Serialization.TagBin.readVarint(bytes[until end - .stream.position()], ref cursor)
+        let value  = try Serialization.TagBin.readVarint(bytes[until end - position], ref cursor)
         .stream.advance(cursor)
         return value
     }

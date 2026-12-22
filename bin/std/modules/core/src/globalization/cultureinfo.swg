@@ -137,7 +137,8 @@ public impl CultureInfo
             result.numberFormat.decimalSeparator = ','
             result.numberFormat.groupSeparator   = 0x00A0
 
-            result.dateTimeFormat.useDayFirst24Hour(result.dateTimeFormat.longDatePattern, '.')
+            let longDatePattern = result.dateTimeFormat.longDatePattern
+            result.dateTimeFormat.useDayFirst24Hour(longDatePattern, '.')
         }
         else if result.isLanguage("ja")
         {
@@ -159,7 +160,8 @@ public impl CultureInfo
             result.currencyFormat.symbol = "\u062C.\u0645."
             result.currencyFormat.positivePattern = .SymbolAfterWithSpace
 
-            result.dateTimeFormat.useDayFirst24Hour(result.dateTimeFormat.longDatePattern)
+            let longDatePattern = result.dateTimeFormat.longDatePattern
+            result.dateTimeFormat.useDayFirst24Hour(longDatePattern)
         }
 
         return result

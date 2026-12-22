@@ -571,17 +571,15 @@ namespace
         switch (inst.op)
         {
             case MicroInstrOpcode::LoadAmcRegMem:
+                // The second width is the address computation's: one that wraps to fewer
+                // bits is not the affine address resolved below.
+                if (ops[4].opBits != MicroOpBits::B64)
+                    return inst.op;
                 out[0] = ops[0];
                 out[1] = ops[1];
                 out[2] = ops[3];
-                if (ops[3].opBits == ops[4].opBits)
-                {
-                    out[3] = ops[6];
-                    return MicroInstrOpcode::LoadRegMem;
-                }
-                out[3] = ops[4];
-                out[4] = ops[6];
-                return MicroInstrOpcode::LoadZeroExtRegMem;
+                out[3] = ops[6];
+                return MicroInstrOpcode::LoadRegMem;
             case MicroInstrOpcode::LoadZeroExtAmcRegMem:
             case MicroInstrOpcode::LoadSignedExtAmcRegMem:
                 out[0] = ops[0];

@@ -193,12 +193,11 @@ public impl ByteStream
     // continuation. Values below 128 take a single byte.
     mtd writeVarint(value: u64)
     {
-        let width = Serialization.leb128Length(value)
+        let width = Serialization.varintWidth(value)
         let end   = .seek + width
         let bytes = unwrap .writeBuffer
         bytes.grow(end)
-        let destination = bytes.storage() + .seek
-        Serialization.writeLeb128(destination, value, width)
+        discard Serialization.putVarint(bytes.storage() + .seek, value)
         .seek       = end
         bytes.count = Math.max(bytes.count, end)
     }

@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Frames with a single field, interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns prediction/residual combination and macroblock reconstruction.
 //
 #global namespace H264
@@ -9,6 +9,23 @@
 using Core, Core.Errors
 
 const ReconstructionBands = 32_u32
+
+// Which samples around a macroblock intra prediction can read. The left edge is stated for the
+// upper and the lower half, which an adaptive frame can take from two macroblocks.
+struct IntraEdges
+{
+    left:     [2] bool
+    top:      bool
+    topLeft:  bool
+    topRight: bool
+}
+
+// The same edges as the bits of `Mb.intraEdges`.
+const IntraEdgeLeftUpper = 1_u8
+const IntraEdgeLeftLower = 2_u8
+const IntraEdgeTop       = 4_u8
+const IntraEdgeTopLeft   = 8_u8
+const IntraEdgeTopRight  = 16_u8
 
 impl Decoder
 {
@@ -81,6 +98,19 @@ impl Decoder
         catch .pipelineGroup.join()
     }
 
+    // Returns the slice state that reconstructs a macroblock: its references, weights and target.
+    // The field macroblocks of an adaptive frame have one of their own for each parity.
+    #[Swag.Inline]
+    mtd reconContext(mb: *Mb)->*Slice
+    {
+        if .isAdaptive and mb.structure != StructureFrame
+        {
+            return ref .fieldContexts[cast(u64, mb.sliceIndex) * 2 + cast(u64, mb.structure) - 1]
+        }
+
+        return ref .pictureSlices[mb.sliceIndex]
+    }
+
     // Reconstructs inter macroblocks in parallel. Entropy parsing has already
     // published every motion and residual context, and inter prediction reads reference
     // pictures only, so partitions write disjoint parts of the current picture. Intra blocks stay
@@ -88,7 +118,7 @@ impl Decoder
     mtd reconstructPicture() fail
     {
         let sps     = unwrap .sps
-        let mbCount = cast(u32, (sps.mbWidth * sps.mbHeight))
+        let mbCount = cast(u32, (sps.mbWidth * .current!.mbHeight))
 
         if .pipelineBandCount > 0
         {
@@ -102,7 +132,7 @@ impl Decoder
                 let mb = ref decoder.parsedMbs[index]
                 if mb.class == MbClassInter
                 {
-                    try decoder.pictureSlices[mb.sliceIndex].reconstructMb(mb)
+                    try decoder.reconContext(mb).reconstructMb(mb)
                 }
             }
         }
@@ -112,7 +142,7 @@ impl Decoder
             let mb = ref .parsedMbs[index]
             if mb.class != MbClassInter
             {
-                try .pictureSlices[mb.sliceIndex].reconstructMb(mb)
+                try .reconContext(mb).reconstructMb(mb)
             }
         }
     }
@@ -142,7 +172,7 @@ impl Slice
     {
         let dec     = unwrap .dec
         let pps     = unwrap .pps
-        let frame   = unwrap dec.current
+        let frame   = unwrap .target
         let isIntra = mb.class != MbClassInter
         let is444   = dec.sps!.is444()
 
@@ -153,11 +183,13 @@ impl Slice
         // with the same modes and the same motion; only its quantizer differs.
         let planes = dec.sps!.separateColourPlanes ? 1_u32 : is444 ? 3_u32 : 1_u32
 
+        var edges: IntraEdges
         if mb.class == MbClassIntra16x16 or mb.class == MbClassIntra4x4 or mb.class == MbClassIntra8x8
         {
+            edges = .intraEdges(mb)
             for plane in planes
             {
-                .predictIntraPlane!{Bypass}(mb, frame, plane)
+                .predictIntraPlane!{Bypass}(mb, frame, plane, edges)
             }
         }
         else
@@ -208,17 +240,19 @@ impl Slice
         let is422 = dec.sps.is422()
         if isIntra
         {
-            let hasLeft = .intraMbAvailable(mb.mbX - 1, mb.mbY)
-            let hasTop  = .intraMbAvailable(mb.mbX, mb.mbY - 1)
             for plane in 2_u32
             {
-                if is422
+                if edges.left[0] != edges.left[1]
                 {
-                    intraPredictChroma422(mb.chromaMode, frame.pixChroma(plane, mb.mbX * 8, mb.mbY * 16), frame.strideChroma, hasLeft, hasTop)
+                    intraPredictChromaSplit(mb.chromaMode, frame, plane, mb.mbX * 8, mb.mbY * (is422 ? 16 : 8), edges)
+                }
+                else if is422
+                {
+                    intraPredictChroma422(mb.chromaMode, frame.pixChroma(plane, mb.mbX * 8, mb.mbY * 16), frame.strideChroma, edges.left[0], edges.top)
                 }
                 else
                 {
-                    intraPredictChroma(mb.chromaMode, frame.pixChroma(plane, mb.mbX * 8, mb.mbY * 8), frame.strideChroma, hasLeft, hasTop)
+                    intraPredictChroma(mb.chromaMode, frame.pixChroma(plane, mb.mbX * 8, mb.mbY * 8), frame.strideChroma, edges.left[0], edges.top)
                 }
             }
         }
@@ -263,19 +297,37 @@ impl Slice
         return .mbInfoAt(mbX, mbY).class != MbClassInter
     }
 
+    // Resolves which samples around a macroblock its intra prediction can read. The parser did it
+    // for the macroblocks of an adaptive frame, whose neighbors depend on what they code.
+    mtd const intraEdges(mb: *Mb)->IntraEdges
+    {
+        if .dec!.isAdaptive
+        {
+            let edges = mb.intraEdges
+            return {
+                left: [(edges & IntraEdgeLeftUpper) != 0, (edges & IntraEdgeLeftLower) != 0],
+                top: (edges & IntraEdgeTop) != 0,
+                topLeft: (edges & IntraEdgeTopLeft) != 0,
+                topRight: (edges & IntraEdgeTopRight) != 0}
+        }
+
+        let hasLeft = .intraMbAvailable(mb.mbX - 1, mb.mbY)
+        return {
+            left: [hasLeft, hasLeft],
+            top: .intraMbAvailable(mb.mbX, mb.mbY - 1),
+            topLeft: .intraMbAvailable(mb.mbX - 1, mb.mbY - 1),
+            topRight: .intraMbAvailable(mb.mbX + 1, mb.mbY - 1)}
+    }
+
     // Runs the intra prediction of one colour plane, interleaved with the residual for the
     // 4x4 and 8x8 classes whose later blocks predict from earlier reconstructed ones.
-    func predictIntraPlane!{Bypass: bool}(me, mb: *Mb, frame: *Frame, plane: u32)
+    func predictIntraPlane!{Bypass: bool}(me, mb: *Mb, frame: *Frame, plane: u32, edges: IntraEdges)
     {
-        let stride        = frame.planeStride(plane)
-        let hasLeftMb     = .intraMbAvailable(mb.mbX - 1, mb.mbY)
-        let hasTopMb      = .intraMbAvailable(mb.mbX, mb.mbY - 1)
-        let hasTopLeftMb  = .intraMbAvailable(mb.mbX - 1, mb.mbY - 1)
-        let hasTopRightMb = .intraMbAvailable(mb.mbX + 1, mb.mbY - 1)
+        let stride = frame.planeStride(plane)
 
         if mb.class == MbClassIntra16x16
         {
-            intraPredict16x16(mb.i16Mode, frame.pixPlane(plane, mb.mbX * 16, mb.mbY * 16), stride, hasLeftMb, hasTopMb)
+            intraPredict16x16(mb.i16Mode, frame.pixPlane(plane, mb.mbX * 16, mb.mbY * 16), stride, edges.left[0] and edges.left[1], edges.top)
             return
         }
 
@@ -287,26 +339,26 @@ impl Slice
                 let qx         = quad & 1
                 let qy         = quad >> 1
                 let dst        = frame.pixPlane(plane, mb.mbX * 16 + qx * 8, mb.mbY * 16 + qy * 8)
-                let hasLeft    = qx > 0 ? true : hasLeftMb
-                let hasTop     = qy > 0 ? true : hasTopMb
+                let hasLeft    = qx > 0 ? true : edges.left[qy]
+                let hasTop     = qy > 0 ? true : edges.top
                 var hasTopLeft = true
                 if qx == 0 and qy == 0
                 {
-                    hasTopLeft = hasTopLeftMb
+                    hasTopLeft = edges.topLeft
                 }
                 else if qx == 0
                 {
-                    hasTopLeft = hasLeftMb
+                    hasTopLeft = edges.left[0]
                 }
                 else if qy == 0
                 {
-                    hasTopLeft = hasTopMb
+                    hasTopLeft = edges.top
                 }
 
                 var hasTopRight = false
                 if qy == 0
                 {
-                    hasTopRight = qx == 0 ? hasTopMb : hasTopRightMb
+                    hasTopRight = qx == 0 ? edges.top : edges.topRight
                 }
                 else if qx == 0
                 {
@@ -358,26 +410,26 @@ impl Slice
             let bx         = raster & 3
             let by         = raster >> 2
             let dst        = frame.pixPlane(plane, mb.mbX * 16 + bx * 4, mb.mbY * 16 + by * 4)
-            let hasLeft    = bx > 0 ? true : hasLeftMb
-            let hasTop     = by > 0 ? true : hasTopMb
+            let hasLeft    = bx > 0 ? true : edges.left[by >> 1]
+            let hasTop     = by > 0 ? true : edges.top
             var hasTopLeft = true
             if bx == 0 and by == 0
             {
-                hasTopLeft = hasTopLeftMb
+                hasTopLeft = edges.topLeft
             }
             else if bx == 0
             {
-                hasTopLeft = hasLeftMb
+                hasTopLeft = edges.left[(by - 1) >> 1]
             }
             else if by == 0
             {
-                hasTopLeft = hasTopMb
+                hasTopLeft = edges.top
             }
 
             var hasTopRight = false
             if by == 0
             {
-                hasTopRight = bx < 3 ? hasTopMb : hasTopRightMb
+                hasTopRight = bx < 3 ? edges.top : edges.topRight
             }
             else if bx < 3
             {
@@ -410,10 +462,11 @@ impl Slice
         let storage     = .planeResidual(mb, plane)
         if mb.class == MbClassIntra16x16
         {
+            let order = .fieldScan ? FieldScan4.buffer : Zigzag4.buffer
             var dc: [16] s16
             for scan in 16_u64
             {
-                dc[cast(u64, Zigzag4[scan])] = storage.dc[scan]
+                dc[cast(u64, order[scan])] = storage.dc[scan]
             }
 
             addBypassResidual!{16, 16, 4, true}(destination, stride, storage.ac, mb.i16Mode, dc.buffer)
@@ -485,10 +538,11 @@ impl Slice
         {
             // The DC coefficients travel through their own transform before joining each
             // block's AC residual.
+            let order = .fieldScan ? FieldScan4.buffer : Zigzag4.buffer
             var dcBlock: [16] s16
             for scan in 16_u64
             {
-                dcBlock[cast(u64, Zigzag4[scan])] = storage.dc[scan]
+                dcBlock[cast(u64, order[scan])] = storage.dc[scan]
             }
 
             hadamard4x4(dcBlock.buffer)
@@ -869,7 +923,7 @@ impl Slice
                     // Both planes share the vector, the phase and the window, and a plain
                     // prediction writes straight into the picture: one pass predicts them.
                     let mvX = cast(s32, job.mv[list, 0])
-                    let mvY = cast(s32, job.mv[list, 1])
+                    let mvY = cast(s32, job.mv[list, 1]) + .refs[list, cast(u64, job.refIdx[list])].chromaShiftMv
                     mcChromaPair(chromaDst, frame.pixChroma(1, chromaX, chromaY), frame.strideChroma, reference, chromaX + (mvX >> 3), chromaY + (mvY >> (2 + ShiftY)), mvX & 7, (mvY << (1 - ShiftY)) & 7, chromaWidth, chromaHeight)
                     break
                 }
@@ -914,11 +968,11 @@ impl Slice
         let x      = cast(s64, ((cast(s32, job.mv[list, 0]) >> 2) + mb.mbX * 16 + 8))
         let y      = cast(s64, ((cast(s32, job.mv[list, 1]) >> 2) + mb.mbY * 16))
         let stride = cast(s64, reference.strideLuma)
-        let offset = cast(u64, ((y + FramePadding) * stride + x + 64 + FramePadding))
-        let luma   = reference.luma.storage() + offset
-        for line in 16_u64
+        let offset = (y + FramePadding) * stride + x + 64 + FramePadding
+        let luma   = unwrap reference.lumaTarget + offset
+        for line in 16_s64
         {
-            Swag.prefetch(luma + line * cast(u64, stride))
+            Swag.prefetch(luma + line * stride)
         }
 
         if reference.monochrome
@@ -929,10 +983,10 @@ impl Slice
         // A 4:4:4 colour plane has the luma geometry and is read exactly as luma is.
         if reference.chromaShift == 0
         {
-            for line in 16_u64
+            for line in 16_s64
             {
-                Swag.prefetch(reference.cb.storage() + offset + line * cast(u64, stride))
-                Swag.prefetch(reference.cr.storage() + offset + line * cast(u64, stride))
+                Swag.prefetch(unwrap reference.cbTarget + offset + line * stride)
+                Swag.prefetch(unwrap reference.crTarget + offset + line * stride)
             }
 
             return
@@ -940,11 +994,11 @@ impl Slice
 
         let chromaStride = cast(s64, reference.strideChroma)
         let chromaRow    = (y >> reference.chromaShiftY) + FramePadding + (mb.mbX & 3) * 2
-        let chromaOffset = cast(u64, (chromaRow * chromaStride + x / 2 + 64 + FramePadding))
-        for line in 2_u64
+        let chromaOffset = chromaRow * chromaStride + x / 2 + 64 + FramePadding
+        for line in 2_s64
         {
-            Swag.prefetch(reference.cb.storage() + chromaOffset + line * cast(u64, chromaStride))
-            Swag.prefetch(reference.cr.storage() + chromaOffset + line * cast(u64, chromaStride))
+            Swag.prefetch(unwrap reference.cbTarget + chromaOffset + line * chromaStride)
+            Swag.prefetch(unwrap reference.crTarget + chromaOffset + line * chromaStride)
         }
     }
 
@@ -991,7 +1045,7 @@ impl Slice
     func mcChromaList!{ShiftY: s32}(me, mb: *Mb, job: *McJob, list: u32, reference: *Frame, plane: u32, dst: [*] u8, dstStride: u64)
     {
         let mvX = cast(s32, job.mv[list, 0])
-        let mvY = cast(s32, job.mv[list, 1])
+        let mvY = cast(s32, job.mv[list, 1]) + .refs[list, cast(u64, job.refIdx[list])].chromaShiftMv
         let x   = mb.mbX * 8 + job.x / 2 + (mvX >> 3)
         let y   = ((mb.mbY * 16 + job.y) >> ShiftY) + (mvY >> (2 + ShiftY))
         mcChromaPlane(dst, dstStride, reference, plane, x, y, mvX & 7, (mvY << (1 - ShiftY)) & 7, job.width / 2, job.height >> ShiftY)
@@ -1061,6 +1115,41 @@ private func reconstructBand(decoder: *Decoder, first, end: u32) fail
         {
             try decoder.pictureSlices[mb.sliceIndex].reconstructMb(mb)
         }
+    }
+}
+
+// Predicts a chroma block with only half of its left edge: only DC prediction, whose blocks each
+// read the part of the edge beside them, allows it. Each half comes from a prediction that sees
+// its own answer for the whole edge.
+private func intraPredictChromaSplit(mode: u32, frame: *Frame, plane: u32, x, y: s32, edges: IntraEdges)
+{
+    let destination = frame.pixChroma(plane, x, y)
+    let stride      = frame.strideChroma
+    let halfRows    = 8_u64 >> cast(u32, frame.chromaShiftY)
+    var upper: [8] u64
+    for half in 2_u64
+    {
+        if frame.chromaShiftY == 0
+        {
+            intraPredictChroma422(mode, destination, stride, edges.left[half], edges.top)
+        }
+        else
+        {
+            intraPredictChroma(mode, destination, stride, edges.left[half], edges.top)
+        }
+
+        if half == 0
+        {
+            for row in halfRows
+            {
+                upper[row] = cast([*] const u64, (destination + row * stride))[0]
+            }
+        }
+    }
+
+    for row in halfRows
+    {
+        cast([*] u64, (destination + row * stride))[0] = upper[row]
     }
 }
 

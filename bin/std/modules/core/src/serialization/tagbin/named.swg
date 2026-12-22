@@ -15,14 +15,9 @@ public alias NamedValueDecoder = func||(data: *void, type: typeinfo, value: *con
 // Encodes one named value in a TagBin record with `schema` as its type ID.
 //
 // Fields use the reflected serialization keys. Interface objects use their registered TypeKey.
-// Keep the schema ID and persisted keys stable across compatible changes.
-public func encodeNamed(data: *const void, type: typeinfo, schema: Guid128)->Array!{u8} fail
-{
-    return try encodeNamed(data, type, schema, null)
-}
-
-// Encodes a named record with an optional replacement callback for its reflected values.
-public func encodeNamed(data: *const void, type: typeinfo, schema: Guid128, substitute: maybe NamedValueEncoder)->Array!{u8} fail
+// Keep the schema ID and persisted keys stable across compatible changes. `substitute` can replace
+// any of the reflected values.
+public func encodeNamed(data: *const void, type: typeinfo, schema: Guid128, substitute: maybe NamedValueEncoder = null)->Array!{u8} fail
 {
     var record = try Value.record(schema, NamedVersion)
     var value  = try encodeNamedValue(cast([*] const u8, data), type, 0, substitute)
@@ -33,13 +28,8 @@ public func encodeNamed(data: *const void, type: typeinfo, schema: Guid128, subs
 // Decodes the named profile into caller-initialized storage of `type`.
 //
 // The caller owns any decoded interface objects. A failed read can mutate the destination.
-public func decodeNamed(bytes: [..] const u8, data: *void, type: typeinfo, schema: Guid128) fail
-{
-    try decodeNamed(bytes, data, type, schema, null)
-}
-
-// Decodes a named record with an optional callback for restoring substituted values.
-public func decodeNamed(bytes: [..] const u8, data: *void, type: typeinfo, schema: Guid128, substitute: maybe NamedValueDecoder) fail
+// `substitute` can restore the values that an encoding callback replaced.
+public func decodeNamed(bytes: [..] const u8, data: *void, type: typeinfo, schema: Guid128, substitute: maybe NamedValueDecoder = null) fail
 {
     var record = try decode(bytes)
     if try record.getTypeId() != schema or try record.getSchemaVersion() != NamedVersion
@@ -75,83 +65,102 @@ internal func encodeNamedValue(data: [*] const u8, dataType: typeinfo, depth: u6
 
     if Reflection.isInterface(type)
     {
-        let itf = cast(*const Swag.Interface, data)
-        if not itf.itable
-        {
-            return Value.nullValue()
-        }
-
-        let concrete = cast(maybe *const Swag.TypeInfo, deref itf.itable)
-        let key      = wireTypeKey(concrete)
-        if not key.count or not itf.obj
-        {
-            fail SerializationError{"TagBin named interface needs a registered type key and an object"}
-        }
-
-        if Reflection.typeFromKey(key) != concrete
-        {
-            fail SerializationError{"TagBin named interface key does not resolve to one registered type"}
-        }
-
-        var result = Value.array()
-        try result.append(try Value.fromText(key))
-        var object = try encodeNamedValue(cast([*] const u8, itf.obj), unwrap concrete, depth + 1, substitute)
-        try result.appendMove(#move object)
-        return result
+        return try encodeNamedInterface(cast(*const Swag.Interface, data), depth, substitute)
     }
 
-    let arrayType = Reflection.isStaticArray(type) ? assume cast(*const Swag.TypeInfoArray, type) : null
-    let arrayItem = Reflection.dynamicArrayElementType(type)
-    let itemType  = arrayType ? arrayType.pointedType : arrayItem
-    if itemType
+    if Reflection.isStaticArray(type)
+    {
+        let arrayType = assume cast(*const Swag.TypeInfoArray, type)
+        return try encodeNamedItems(data, arrayType.pointedType, arrayType.count, depth, substitute)
+    }
+
+    let elementType = Reflection.dynamicArrayElementType(type)
+    if elementType
     {
         let array = cast(*const Array!{u8}, data)
-        let count = arrayType ? arrayType.count : array.count
-        if itemType == u8
-        {
-            if count > MaxValueBytes
-            {
-                fail SerializationError{"TagBin named byte array exceeds the value limit"}
-            }
-
-            return try encodeTypedValue(data, dataType, depth)
-        }
-
-        var result = Value.array()
-        if count
-        {
-            let items = arrayType ? data : cast([*] const u8, unwrap array.buffer)
-            for index in count
-            {
-                var item = try encodeNamedValue(items + index * itemType.sizeof, itemType, depth + 1, substitute)
-                try result.appendMove(#move item)
-            }
-        }
-
-        return result
+        let items = cast(maybe [*] const u8, array.buffer) orelse data
+        return try encodeNamedItems(items, elementType, array.count, depth, substitute)
     }
 
-    if not itemType and Reflection.isStruct(type) and type != String
+    if Reflection.isStruct(type) and type != String
     {
-        // DateTime's custom codec only handles textual formats.
-        if type != Time.DateTime and Swag.makeInterface(null, type, Serialization.ISerialize) != null
-        {
-            fail SerializationError{"TagBin named records do not support custom serialization"}
-        }
-
-        let structure = assume cast(*const Swag.TypeInfoStruct, type)
-        var result    = Value.map()
-        for field in structure.fields where not namedFieldSkipped(field)
-        {
-            var key   = try Value.fromText(wireFieldKey(field))
-            var value = try encodeNamedValue(data + field.offset, unwrap field.pointedType(), depth + 1, substitute)
-            try result.addEntryMove(#move key, #move value)
-        }
-
-        return result
+        return try encodeNamedStruct(data, assume cast(*const Swag.TypeInfoStruct, type), depth, substitute)
     }
 
     return try encodeTypedValue(data, dataType, depth)
+}
+
+// Encodes an interface as the key of its object type and the object, or null when it is empty.
+private func encodeNamedInterface(itf: *const Swag.Interface, depth: u64, substitute: maybe NamedValueEncoder)->Value fail
+{
+    if not itf.itable
+    {
+        return Value.nullValue()
+    }
+
+    let concrete = cast(maybe *const Swag.TypeInfo, deref itf.itable)
+    let key      = wireTypeKey(concrete)
+    if not key.count or not itf.obj
+    {
+        fail SerializationError{"TagBin named interface needs a registered type key and an object"}
+    }
+
+    if Reflection.typeFromKey(key) != concrete
+    {
+        fail SerializationError{"TagBin named interface key does not resolve to one registered type"}
+    }
+
+    var result = Value.array()
+    try result.append(try Value.fromText(key))
+    var object = try encodeNamedValue(cast([*] const u8, itf.obj), unwrap concrete, depth + 1, substitute)
+    try result.appendMove(#move object)
+    return result
+}
+
+private func encodeNamedItems(items: [*] const u8, elementType: typeinfo, count, depth: u64, substitute: maybe NamedValueEncoder)->Value fail
+{
+    if elementType == u8
+    {
+        if count > MaxValueBytes
+        {
+            fail SerializationError{"TagBin named byte array exceeds the value limit"}
+        }
+
+        return Value.fromBytes(Swag.makeSlice(items, count))
+    }
+
+    var result = Value.array()
+    for index in count
+    {
+        var item = try encodeNamedValue(items + index * elementType.sizeof, elementType, depth + 1, substitute)
+        try result.appendMove(#move item)
+    }
+
+    return result
+}
+
+private func encodeNamedStruct(data: [*] const u8, type: *const Swag.TypeInfoStruct, depth: u64, substitute: maybe NamedValueEncoder)->Value fail
+{
+    try requireReflectedStruct(type)
+    var result = Value.map()
+    for field in type.fields where isTagBinField(field)
+    {
+        var key   = try Value.fromText(wireFieldKey(field))
+        var value = try encodeNamedValue(data + field.offset, unwrap field.pointedType(), depth + 1, substitute)
+        try result.addEntryMove(#move key, #move value)
+    }
+
+    return result
+}
+
+// Rejects a type that serializes itself, except DateTime, whose custom codec only handles textual
+// formats.
+private func requireReflectedStruct(type: *const Swag.TypeInfoStruct) fail
+{
+    if type != Time.DateTime and Swag.makeInterface(null, type, ISerialize) != null
+    {
+        fail SerializationError{"TagBin named records do not support custom serialization"}
+    }
 }
 
 private struct NamedInterfaceAllocation
@@ -197,88 +206,46 @@ private func restoreNamedValue(data: [*] u8,
 
     if Reflection.isInterface(type)
     {
-        let slot = cast(*Swag.Interface, data)
-        if slot.itable
+        try restoreNamedInterface(cast(*Swag.Interface, data), type, value, allocations, depth, substitute)
+        return
+    }
+
+    // Byte arrays travel as one byte string.
+    let elementType = Reflection.dynamicArrayElementType(type)
+    if elementType and elementType != u8
+    {
+        let items = try value.arrayItems()
+        try resizeNamedArray(data, elementType, items.count)
+        if items.count
         {
-            fail SerializationError{"TagBin named interface destination must be empty"}
+            let destination = unwrap cast(*Array!{u8}, data).buffer
+            try restoreNamedItems(destination, elementType, items, allocations, depth, substitute)
         }
 
-        if value.valueKind() == .Null
+        return
+    }
+
+    if Reflection.isStaticArray(type)
+    {
+        let arrayType = assume cast(*const Swag.TypeInfoArray, type)
+        if arrayType.pointedType != u8
         {
-            if not (type.flags & .Nullable)
+            let items = try value.arrayItems()
+            if items.count != arrayType.count
             {
-                fail SerializationError{"TagBin named interface cannot be null"}
+                fail SerializationError{"TagBin named array length does not match its destination"}
             }
 
+            try restoreNamedItems(data, arrayType.pointedType, items, allocations, depth, substitute)
             return
         }
-
-        let items = try value.arrayItems()
-        if items.count != 2
-        {
-            fail SerializationError{"TagBin named interface needs a type key and an object"}
-        }
-
-        let key      = try items[0].asText()
-        let concrete = Reflection.typeFromKey(key)
-        if not concrete or not Reflection.hasInterface(concrete, type)
-        {
-            fail SerializationError{"TagBin named interface type does not match the destination"}
-        }
-
-        let object = Memory.new(concrete)
-        allocations.add({slot, object, concrete})
-        try restoreNamedValue(object, concrete, ref items[1], allocations, depth + 1, substitute)
-        slot.itable = Swag.tableOf(concrete, type)
-        slot.obj    = object
-        return
     }
 
-    let arrayType = Reflection.isStaticArray(type) ? assume cast(*const Swag.TypeInfoArray, type) : null
-    let arrayItem = Reflection.dynamicArrayElementType(type)
-    let itemType  = arrayType ? arrayType.pointedType : arrayItem
-    if itemType and itemType != u8
+    if not elementType and Reflection.isStruct(type) and type != String
     {
-        let items = try value.arrayItems()
-        if arrayType and items.count != arrayType.count
-        {
-            fail SerializationError{"TagBin named array length does not match its destination"}
-        }
-
-        if arrayItem
-        {
-            let initialize = Reflection.canDefaultInit(itemType)
-            if not initialize and not Reflection.isInterface(itemType)
-            {
-                fail SerializationError{"TagBin named array elements must be default-initializable"}
-            }
-
-            Reflection.clearDynamicArray(data, itemType)
-            for items.count
-            {
-                discard Reflection.appendDynamicArrayElement(data, itemType, initialize)
-            }
-        }
-
-        for ref item, index in items
-        {
-            let array       = cast(*Array!{u8}, data)
-            let destination = arrayType ? data : unwrap array.buffer
-            try restoreNamedValue(destination + index * itemType.sizeof, itemType, item, allocations, depth + 1, substitute)
-        }
-
-        return
-    }
-
-    if not itemType and Reflection.isStruct(type) and type != String
-    {
-        if type != Time.DateTime and Swag.makeInterface(null, type, Serialization.ISerialize) != null
-        {
-            fail SerializationError{"TagBin named records do not support custom serialization"}
-        }
-
-        let structure = assume cast(*const Swag.TypeInfoStruct, type)
-        for field in structure.fields where not namedFieldSkipped(field)
+        let structType = assume cast(*const Swag.TypeInfoStruct, type)
+        try requireReflectedStruct(structType)
+        for field in structType.fields where isTagBinField(field)
         {
             if let item = try findNamedValue(value, wireFieldKey(field))
             {
@@ -292,11 +259,75 @@ private func restoreNamedValue(data: [*] u8,
     try decodeTypedValue(data, dataType, value, depth)
 }
 
-private func namedFieldSkipped(field: *const Swag.TypeField)->bool
+private func restoreNamedInterface(slot: *Swag.Interface,
+                                   type: typeinfo,
+                                   value: *const Value,
+                                   allocations: *Array!{NamedInterfaceAllocation},
+                                   depth: u64,
+                                   substitute: maybe NamedValueDecoder) fail
 {
-    return Reflection.hasAttribute(field, NoSerialize) or
-           Reflection.hasAttribute(field.pointedType(), NoSerialize) or
-           Reflection.hasAttribute(field, TagBinUnknownFields)
+    if slot.itable
+    {
+        fail SerializationError{"TagBin named interface destination must be empty"}
+    }
+
+    if value.valueKind() == .Null
+    {
+        if not (type.flags & .Nullable)
+        {
+            fail SerializationError{"TagBin named interface cannot be null"}
+        }
+
+        return
+    }
+
+    let items = try value.arrayItems()
+    if items.count != 2
+    {
+        fail SerializationError{"TagBin named interface needs a type key and an object"}
+    }
+
+    let key      = try items[0].asText()
+    let concrete = Reflection.typeFromKey(key)
+    if not concrete or not Reflection.hasInterface(concrete, type)
+    {
+        fail SerializationError{"TagBin named interface type does not match the destination"}
+    }
+
+    let object = Memory.new(concrete)
+    allocations.add({slot, object, concrete})
+    try restoreNamedValue(object, concrete, ref items[1], allocations, depth + 1, substitute)
+    slot.itable = Swag.tableOf(concrete, type)
+    slot.obj    = object
+}
+
+private func restoreNamedItems(destination: [*] u8,
+                               elementType: typeinfo,
+                               items: [..] const Value,
+                               allocations: *Array!{NamedInterfaceAllocation},
+                               depth: u64,
+                               substitute: maybe NamedValueDecoder) fail
+{
+    for ref item, index in items
+    {
+        try restoreNamedValue(destination + index * elementType.sizeof, elementType, item, allocations, depth + 1, substitute)
+    }
+}
+
+// Replaces the content of a dynamic array with `count` default elements, or empty interfaces.
+private func resizeNamedArray(data: [*] u8, elementType: typeinfo, count: u64) fail
+{
+    let initialize = Reflection.canDefaultInit(elementType)
+    if not initialize and not Reflection.isInterface(elementType)
+    {
+        fail SerializationError{"TagBin named array elements must be default-initializable"}
+    }
+
+    Reflection.clearDynamicArray(data, elementType)
+    for count
+    {
+        discard Reflection.appendDynamicArrayElement(data, elementType, initialize)
+    }
 }
 
 internal func findNamedValue(value: *const Value, name: string)->maybe *const Value fail

@@ -288,6 +288,9 @@ cmd_SortName Trier par nom
 cmd_SortType Trier par type
 cmd_SortSize Trier par taille
 cmd_SortModified Trier par date de modification
+cmd_SortPacked Trier par taille compressée
+cmd_SortMethod Trier par méthode
+cmd_SortPermissions Trier par permissions
 cmd_SortAscending Ordre croissant
 cmd_SortDescending Ordre décroissant
 sort_Name Par nom
@@ -840,6 +843,11 @@ help_ExploreSortName  Trier les fichiers par nom.
 help_ExploreSortType  Trier les fichiers par type.
 help_ExploreSortSize  Trier les fichiers par taille.
 help_ExploreSortModified  Trier les fichiers par date de modification.
+help_ExploreColumnsFit  Ajuster les colonnes visibles à la largeur de la fenêtre.
+help_ExploreColumnsReset  Rendre aux colonnes leur largeur d’origine.
+help_ExploreSortPacked  Trier les fichiers de l’archive par taille compressée.
+help_ExploreSortMethod  Trier les fichiers de l’archive par méthode de compression.
+help_ExploreSortPermissions  Trier les fichiers de l’archive par permissions.
 help_ExploreSortAscending  Trier par ordre croissant.
 help_ExploreSortDescending  Trier par ordre décroissant.
 help_ExploreFilterAll  Afficher tous les types de fichiers.

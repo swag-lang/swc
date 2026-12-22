@@ -506,9 +506,14 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   world, and their shaders are chosen at upload for everything the clips can turn on. On an idle
   four-core machine, 102 400 static nodes and no animated material add 0.4 us per frame to the
   material tables; 256 animated materials take 0.16 ms, and a clip that moves no node poses none (`stress/animation.properties.swg`).
-- Next: give the render world cameras and reflection probes placed by nodes, as new `NodeItem`
-  kinds, so animated cameras and probes follow their nodes (the view takes its camera from the
-  caller today); measure the Animator on an idle machine and against the frame budget, then
+- Evidence: a view follows an animated camera without the render world holding it: the pose gives its
+  node and its optics, and `OrbitCamera.lookThrough` looks from there, perspective or orthographic
+  (`cpu.orthographic.swg`). `Renderer.setVariant` shows the material variants (`cpu.variants.swg`).
+- Lead: an off-center projection (`FilmOffsetX` of FBX, the aperture offsets of USD) needs a center in
+  the rays that about fifteen shaders rebuild from depth, in the light grid and in the shadow cascades,
+  which all assume one on the axis.
+- Next: give Prism reflection probes placed by nodes, which no imported format describes, as a new
+  `NodeItem` kind; measure the Animator on an idle machine and against the frame budget, then
   cut the CPU work the measurement shows (the hierarchy and the joint poses use full 4x4
   products of affine matrices); compare frames with the glTF Sample Viewer at fixed times in the benchmark.
 - Done when: every animation-tier scene plays as in the glTF Sample Viewer, and a thousand
@@ -1217,7 +1222,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   other than quarter turns and scaled unevenly loses its turn.
 - Evidence: the curves of visibility, materials, lights and cameras animate the converted values
   (`tests/cases/functional/fbx.animation.swg`), checked on built documents only. The offset of the film
-  (`FilmOffsetX`, `FilmOffsetY`) and animated texture placements are not read.
+  (`FilmOffsetX`, `FilmOffsetY`, see std.prism.025) and animated texture placements are not read.
 - Evidence: 6.x reading was checked on version 6100 samples only, and file tangents on built data only.
 - Next: tessellate NURBS surfaces. Render one textured and one animated character, and confirm the light
   intensity scale and the Stingray property names on real files.

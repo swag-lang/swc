@@ -2,11 +2,6 @@
 
 using Core, Core.Math
 
-// Digits whose value, and the power of ten that divides it, are exact in 64-bit floats.
-private const MaxExactDigits = 15_u64
-private const PowersOfTen: [MaxExactDigits + 1] f64 =
-    [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15]
-
 // Integers a 64-bit float holds exactly.
 private const MaxExactInteger = 9007199254740992_f64
 
@@ -23,14 +18,19 @@ private func truncatedError()->Errors.InvalidFormatError
 
 private impl Cursor
 {
-    // Returns the next word of a text body.
-    mtd readWord()->string fail
+    #[Swag.Inline]
+    mtd skipSpaces()
     {
         while .offset < .bytes.count and .bytes[.offset] <= ' '
         {
             .offset += 1
         }
+    }
 
+    // Returns the next word of a text body.
+    mtd readWord()->string fail
+    {
+        .skipSpaces()
         let start = .offset
         while .offset < .bytes.count and .bytes[.offset] > ' '
         {
@@ -48,47 +48,17 @@ private impl Cursor
     // Reads a decimal number, or any spelling of NaN.
     mtd readNumber()->f64 fail
     {
-        let word = try .readWord()
-
-        // Plain decimals with few digits, which are nearly all of them, need one division.
-        let isNegative = word[0] == '-'
-        var digits     = 0_u64
-        var decimals   = 0_u64
-        var mantissa   = 0_u64
-        var hasPoint   = false
-        var index      = isNegative ? 1_u64 : 0_u64
-        while index < word.count and digits <= MaxExactDigits
+        .skipSpaces()
+        let plain = plainF64(.bytes, .offset)
+        if plain.end and (plain.end == .bytes.count or .bytes[plain.end] <= ' ')
         {
-            let character = word[index]
-            if Latin1.isDigit(character)
-            {
-                mantissa = mantissa * 10 + (character - '0')
-                digits   += 1
-                if hasPoint
-                {
-                    decimals += 1
-                }
-            }
-            else if character == '.' and not hasPoint
-            {
-                hasPoint = true
-            }
-            else
-            {
-                break
-            }
-
-            index += 1
-        }
-
-        if index == word.count and digits > 0 and digits <= MaxExactDigits
-        {
-            let value = cast(f64, mantissa) / PowersOfTen[decimals]
-            return isNegative ? -value : value
+            .offset = plain.end
+            return plain.value
         }
 
         // C libraries write `-nan`, `nan(ind)` or `-1.#IND` for a missing measurement.
-        let magnitude = isNegative ? word[1 to] : word
+        let word      = try .readWord()
+        let magnitude = word[0] == '-' ? word[1 to] : word
         if Utf8.startsWith(magnitude, "nan") or
            Utf8.startsWith(magnitude, "NaN") or
            Utf8.startsWith(magnitude, "1.#")

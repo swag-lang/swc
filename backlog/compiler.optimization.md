@@ -1161,3 +1161,16 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   the known element and bound through the remaining links in the same sweep.
 - Done when: `bin/unittests/native/optimizer/long_test_chain.swg` settles in fewer than ten sweeps in
   `devmode` with the same final instruction count.
+
+### compiler.optimization.180 — Write a small float record without a narrow round trip through the stack
+
+- Evidence: a `Vector2` or `Vector3` built from scalars, as in `deref out = {a[i], a[i + 1], a[i + 2]}`
+  or `deref offset = corners[index] - origin`, stores its fields on the stack as 4 bytes each and
+  copies them back as 8 bytes. The wide load waits for the narrow stores. This was the main cost of
+  the FBX vertex weld, of `PolygonCutter` and of the normals: writing the fields one by one in the
+  source, with a faster cutter, took 15 to 25% off large FBX meshes.
+- Next: when a record built from scalars is only copied to its destination, store each scalar there
+  and drop the temporary. Then remove the field-by-field writes in `import/fbx/geometry.swg` and
+  `import/polygon.swg`, which exist for this reason only.
+- Done when: both forms above compile to direct stores and the importers keep their speed without
+  the field-by-field writes.

@@ -1104,7 +1104,13 @@ impl ViewerWorkspace
             }
             else if index != Swag.U64.Max
             {
-                let view = scene!.viewInCell(index)
+                if .dropLinkedExplorerFile(unwrap scene, index, evt.data.files[0])
+                {
+                    evt.effect = effect
+                    return true
+                }
+
+                let view = scene.viewInCell(index)
                 if view == Swag.U64.Max
                 {
                     .focusVacancy(index)

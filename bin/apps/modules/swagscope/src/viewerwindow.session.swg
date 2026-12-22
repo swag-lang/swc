@@ -457,7 +457,7 @@ impl ViewerWindow
                 archive = chosenViewer == "archive"
             }
 
-            if not .thumbnailMode and (classified.isDirectory or archive and not .pendingFileStep)
+            if not .thumbnailMode and (classified.isDirectory or archive)
             {
                 .home.hide(keepActivities: true)
                 if archive and .pendingRemember
@@ -625,7 +625,10 @@ impl ViewerWindow
         .openingRequest = 0
         .openingFile    = {}
         .explorerFiles.clear()
-        .linkedFileSource = null
+        if not forExplorer
+        {
+            .linkedFileSource = null
+        }
         .folderFilesPath.clear()
 
         // When navigating into a nested archive the next listing still needs its preview.

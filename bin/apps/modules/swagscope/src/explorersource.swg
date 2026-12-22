@@ -99,6 +99,13 @@ impl Explorer
             return
         }
 
+        var source = .entrySource(index)
+        workspace.newTab()
+        workspace.activeDocument().openExplorerSource(#move source)
+    }
+
+    mtd const entrySource(index: u64)->ExplorerSource
+    {
         let entry = ref .entries[index]
         var source = .sourceFor(.listing.path)
         if entry.directory
@@ -109,9 +116,7 @@ impl Explorer
         {
             source.members.add({path: entry.path, record: entry.archiveIndex, chunkId: entry.chunkId})
         }
-
-        workspace.newTab()
-        workspace.activeDocument().openExplorerSource(#move source)
+        return source
     }
 
     // Called after the requested listing has been installed. Check the original revision

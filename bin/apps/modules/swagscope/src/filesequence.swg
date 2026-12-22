@@ -67,16 +67,16 @@ impl ViewerWindow
             return result
         }
 
-        if not .explorerFiles.isEmpty()
-        {
-            result.files = .explorerFiles.toSlice()
-        }
-        else if let source = .workspace?.fileSequenceExplorer(me)
+        if let source = .workspace?.fileSequenceExplorer(me)
         {
             if source.listingMatchesRequest and not source.load.started
             {
                 result.files = source.visibleFiles.toSlice()
             }
+        }
+        else if not .explorerFiles.isEmpty()
+        {
+            result.files = .explorerFiles.toSlice()
         }
         else
         {
@@ -137,6 +137,18 @@ impl ViewerWindow
         let path = String.from(sequence.files[index])
         if not .committedMember.isEmpty()
         {
+            if let source = .workspace?.fileSequenceExplorer(me)
+            {
+                for entry in source.shown where source.isReaderEntry(entry) and source.readerEntryPath(entry) == path
+                {
+                    if .workspace!.openLinkedContainerEntry(source, entry)
+                    {
+                        return
+                    }
+                    break
+                }
+            }
+
             let explorer = unwrap .explorer
             for entry in explorer.shown where explorer.isReaderEntry(entry) and explorer.readerEntryPath(entry) == path
             {
@@ -153,14 +165,14 @@ impl ViewerWindow
     mtd revealCommittedFile()
     {
         let path = .logicalFile()
-        if not .explorerFiles.isEmpty()
-        {
-            .explorer?.revealReader(path)
-        }
-        else if let linked = .workspace?.fileSequenceExplorer(me)
+        if let linked = .workspace?.fileSequenceExplorer(me)
         {
             linked.revealReader(path)
             .workspace?.refreshLinkedMarks()
+        }
+        else if not .explorerFiles.isEmpty()
+        {
+            .explorer?.revealReader(path)
         }
     }
 }

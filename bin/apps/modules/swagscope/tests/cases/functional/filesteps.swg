@@ -330,6 +330,60 @@ func selectedPath(explorer: *Explorer)->string
     Swag.require(window.isExploring() and selectedPath(explorer) == "C.txt")
 }
 
+// Archive listings use the same linked cell as native Explorer, including drops and file steps.
+#test
+{
+    let folder = fileStepTestFolder()
+    defer discard catch Directory.delete(folder, recurse: true)
+    let neighbor = fileStepText(folder, "Neighbor.txt", "Neighbor")
+    let archive = Path.combine(folder, "Documents.zip")
+    var members: [2] ZipFixtureEntry
+    for name, index in ["A.txt", "B.txt"]
+    {
+        members[index].name = name
+        members[index].plain.add(name)
+        members[index].packed = members[index].plain
+    }
+
+    expect File.writeAllBytes(archive, buildZipEntries(members).toSlice())
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let left = workspace.primary
+    left.openExplorer(folder)
+    completeExplorer(ref host, unwrap left.explorer)
+    Swag.require(workspace.toggleExplorerPane(left))
+    let scene = unwrap workspace.scene()
+    let right = unwrap scene.views[scene.viewInCell(1)].document
+    let listing = left.explorer
+    listing.revealReader(archive)
+    listing.activate(listing.selected)
+    completeQueuedViewerFile(ref host, right)
+    let rightExplorer = unwrap right.explorer
+    completeExplorer(ref host, rightExplorer)
+    Swag.require(left.isExploring() and right.isExploring() and rightExplorer.listing.isArchive and right.linkedFileSource == left)
+    Swag.require(host.dropFilesOnWnd(right, [neighbor.toString()]) == .Copy)
+    completeQueuedViewerFile(ref host, right)
+    Swag.require(right.linkedFileSource == left and right.currentFile == neighbor)
+
+    Swag.require(workspace.toggleExplorerPane(left))
+    left.openExplorer(archive)
+    completeExplorer(ref host, listing)
+    Swag.require(workspace.toggleExplorerPane(left))
+    let destination = unwrap scene.views[scene.viewInCell(1)].document
+    listing.activate(listing.shown[0])
+    let replay = unwrap destination.explorer
+    completeExplorer(ref host, replay)
+    completeArchiveMemberOpen(ref host, replay)
+    completeQueuedViewerFile(ref host, destination)
+    Swag.require(left.isExploring() and not destination.isExploring() and destination.linkedFileSource == left)
+    workspace.selectView(scene.viewInCell(1))
+    destination.navigate(1)
+    completeArchiveMemberOpen(ref host, replay)
+    completeQueuedViewerFile(ref host, destination)
+    Swag.require(Utf8.endsWith(destination.logicalFile(), "/B.txt"))
+}
+
 struct DelayedFileView
 {
     using wnd: Wnd

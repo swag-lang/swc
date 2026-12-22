@@ -276,11 +276,6 @@ impl ViewerWorkspace
     mtd canToggleExplorerPane(source: *ViewerWindow)->bool
     {
         let exploring = source.isExploring()
-        if let explorer = source.explorer where exploring and explorer.listing.isArchive and not explorer.showingPlaces()
-        {
-            return false
-        }
-
         if .explorerPaneOpen(source)
         {
             return true
@@ -371,8 +366,7 @@ impl ViewerWorkspace
         if not scene or
            not scene.linked or
            not scene.links.explorer or
-           scene.compared or
-           document.isExploring()
+           scene.compared
         {
             return Swag.U64.Max
         }
@@ -392,7 +386,6 @@ impl ViewerWorkspace
         for view, index in scene.views
         {
             if let source = view.document where source.isExploring() and
-                                                (source.explorer!.showingPlaces() or not source.explorer.listing.isArchive) and
                                                 .explorerContentCell(scene, index) == cell
             {
                 if source == document.linkedFileSource
@@ -400,7 +393,7 @@ impl ViewerWorkspace
                     return index
                 }
 
-                if not view.leftPane
+                if not view.leftPane and not document.isExploring()
                 {
                     fallback = index
                 }
@@ -434,7 +427,7 @@ impl ViewerWorkspace
             }
 
             let document = unwrap scene.views[target].document
-            return document.currentFile
+            return document.logicalFile().count ? document.logicalFile() : document.explorer?.requested.toString() orelse ""
         }
 
         return ""
@@ -602,7 +595,6 @@ impl ViewerWorkspace
         for view, index in scene.views
         {
             if let document = view.document where document.isExploring() and
-                                                  not document.explorer!.listing.isArchive and
                                                   (.explorerContentCell(scene, index) != Swag.U64.Max or
                                                    .explorerFollowing(scene, index) != Swag.U64.Max)
             {
@@ -633,7 +625,8 @@ impl ViewerWorkspace
                     vacancy = cell
                 }
             }
-            else if let document = scene.views[index].document where not document.isExploring()
+            else if let document = scene.views[index].document where not document.isExploring() or
+                                                                      document.linkedFileSource == scene.views[source].document
             {
                 return cell
             }
@@ -712,7 +705,7 @@ impl ViewerWorkspace
     mtd openLinkedExplorerFolder(source: *ViewerWindow, path: string)->bool
     {
         let explorer = .linkedFollowingExplorer(source)
-        if not explorer
+        if not explorer or explorer.window.linkedFileSource == source
         {
             return false
         }
@@ -726,12 +719,13 @@ impl ViewerWorkspace
         return true
     }
 
-    mtd openLinkedExplorerFile(source: *ViewerWindow, path: string)->bool
+    // Returns the content window paired with an Explorer, allocating its vacant cell on demand.
+    mtd linkedExplorerDestination(source: *ViewerWindow)->maybe *ViewerWindow
     {
         let scene = .scene()
         if not scene
         {
-            return false
+            return null
         }
 
         let index = .linkedExplorerView(scene, source)
@@ -740,36 +734,92 @@ impl ViewerWorkspace
             let cell = .explorerContentCell(scene, index)
             if cell == Swag.U64.Max
             {
-                return false
+                return null
             }
 
             let target = scene.viewInCell(cell)
             if target == Swag.U64.Max
             {
-                scene.views.add({path: String.from(path), cellPlusOne: cell + 1})
-                ViewerWorkspace.attachDocument(me, scene.views.backPtr(), remember: true)
-                let document = unwrap scene.views.back().document
-                document.linkedFileSource = source
-                document.pendingFileStep  = true
+                scene.views.add({cellPlusOne: cell + 1})
+                ViewerWorkspace.attachDocument(me, scene.views.backPtr(), remember: false)
                 .layoutScene()
+                return scene.views.back().document
             }
-            else
-            {
-                let document = unwrap scene.views[target].document
-                let pending  = document.desiredFile()
-                if not Path.equals(pending.count ? pending : document.currentFile, path)
-                {
-                    document.queueFile(path, fileStep: true, restoreResume: true)
-                }
+            return scene.views[target].document
+        }
+        return null
+    }
 
-                document.linkedFileSource = source
-                document.refreshFileSteps()
-            }
-
-            .refreshLinkedMarks()
-            return true
+    mtd openLinkedExplorerFile(source: *ViewerWindow, path: string)->bool
+    {
+        let document = .linkedExplorerDestination(source)
+        if not document
+        {
+            return false
         }
 
+        let pending = document.desiredFile()
+        if not Path.equals(pending.count ? pending : document.logicalFile(), path)
+        {
+            document.queueFile(path, fileStep: true, restoreResume: true)
+        }
+        document.linkedFileSource = source
+        document.refreshFileSteps()
+        .refreshLinkedMarks()
+        return true
+    }
+
+    mtd openLinkedContainerEntry(explorer: *Explorer, index: u64)->bool
+    {
+        let source = explorer.window
+        let target = .linkedExplorerDestination(source)
+        if not target
+        {
+            return false
+        }
+
+        if target.explorer and target.explorer.listing.path == explorer.listing.path and
+           target.explorer.listingMatchesRequest and not target.explorer.load.started
+        {
+            let entry = ref explorer.entries[index]
+            for ref candidate, position in target.explorer.entries where candidate.archiveIndex == entry.archiveIndex and
+                                                                            candidate.path == entry.path
+            {
+                target.explorer.openArchiveReader(position, fileStep: true)
+                target.linkedFileSource = source
+                return true
+            }
+        }
+
+        var address = explorer.entrySource(index)
+        target.openExplorerSource(#move address)
+        target.linkedFileSource = source
+        .refreshLinkedMarks()
+        return true
+    }
+
+    mtd dropLinkedExplorerFile(scene: *const ViewerScene, cell: u64, path: string)->bool
+    {
+        if not scene.linked or not scene.links.explorer or scene.compared
+        {
+            return false
+        }
+
+        for ref view, index in scene.views
+        {
+            let source = view.document
+            if not source or not source.isExploring() or .explorerContentCell(scene, index) != cell
+            {
+                continue
+            }
+
+            let explorer = unwrap source.explorer
+            if not explorer.listing.isContainer() and
+               (explorer.draggingFile or FileSequence.position(explorer.visibleFiles.toSlice(), path) != Swag.U64.Max)
+            {
+                return .openLinkedExplorerFile(source, path)
+            }
+        }
         return false
     }
 

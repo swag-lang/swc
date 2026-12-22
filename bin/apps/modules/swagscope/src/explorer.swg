@@ -3815,6 +3815,7 @@ impl Explorer
     mtd openArchiveReader(index: u64, fileStep = false)
     {
         .selected = index
+        .window.explorerFiles = .visibleFiles
         .window.queueArchiveMember(.readerEntryPath(index), fileStep)
         .pendingOpen       = index
         .pendingOpenAction = null
@@ -3857,8 +3858,10 @@ impl Explorer
         }
         else if .listing.isContainer()
         {
-            .window.explorerFiles = .visibleFiles
-            .openArchiveReader(index)
+            if not (.window.workspace?.openLinkedContainerEntry(me, index) orelse false)
+            {
+                .openArchiveReader(index)
+            }
         }
         else if not (.window.workspace?.openLinkedExplorerFile(.window, entry.path) orelse false)
         {

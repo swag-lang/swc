@@ -74,7 +74,7 @@ impl SceneView
     {
         if .document
         {
-            if let explorer = .sessionExplorer() where not explorer.listing.isArchive
+            if let explorer = .sessionExplorer() where not .document.linkedFileSource
             {
                 return explorer.requested
             }

@@ -120,6 +120,7 @@ private var g_FileIndexes: FileIndexService
 func warmFileIndex(path: string, cacheChanged = false)
 {
     discard path
+    discard cacheChanged
     #static if WINDOWS
     {
         if not Env.isSandboxed()

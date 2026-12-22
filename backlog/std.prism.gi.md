@@ -1760,7 +1760,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Next: try `AccelerationInstanceFlags.ForceNoOpaque` on the proxy instances alone in place of the
   ray flag. It acts on every ray: probe, shadow and sky rays, which have no guard, would then return
   each proxy triangle to the shader too. Keep it only if the probe, gather and reflection passes gain
-  together. Then compile the software walk out of the pipelines used with a top-level structure.
+  together.
 - Done when: a streamed Bistro gives an identical image with a measured gain in the gather and
   reflection passes.
 - Related: std.prism.gi.001, std.prism.gi.004
@@ -1790,7 +1790,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   - reflected hits stop the sun and lamps at a pane, and take the unoccluded environment where
     no probe covers them, which lets sky light into rooms after a camera cut.
 - Evidence: the gather now gives metals the rule of the probes, with one more ray for a polished one
-  (`gatherMirror`). UplinkSilver goes from 10.58 to 8.48, UplinkGold from 7.50 to 6.21, RelaySilver
+  (the second bounce of `gatherRay`). UplinkSilver goes from 10.58 to 8.48, UplinkGold from 7.50 to 6.21, RelaySilver
   from 9.05 to 8.65. ArcadeGlow and ArcadeGold rise by 1.5 and 1.2, where the probes are already
   too bright (std.prism.gi.021).
 - Next: give the gather the back-face rule. Screen hits (`gatherScreenTrace`) read the reflectance that
@@ -2212,8 +2212,9 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Next, around the rays themselves, each checked by reading and not yet timed:
   - the hardware-only adaptive gather and refresh experiment on the fixed Bistro Scooter
     view at 1328 by 747 High gave no measured gain. The median gather was 9.04 ms with
-    the general shader and 9.46 ms with the specialized shader. Keep the general
-    gather and profile the opaque forward shading, which took 15.58 ms in the reference.
+    the general shader and 9.46 ms with the specialized shader. The gather is specialized
+    for its compilation time alone. Profile the opaque forward shading, which took
+    15.58 ms in the reference.
   - the emissive lighting tests `traceFrame.topAddress` in every
     `traceClosest` and `traceAny`, and compiles the software walk with its two stacks of 40 words
     beside the ray query. Compile it out of the pipelines of a frame that has a top level, as

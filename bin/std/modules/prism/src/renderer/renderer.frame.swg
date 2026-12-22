@@ -418,17 +418,6 @@ internal impl Renderer
         {
             .temporal.finish(world)
         }
-
-        // The preview has its pipelines and has been submitted. Prepare hardware probe tracing
-        // now so the driver can finish the builder and this pipeline before the switch.
-        if .prepareHardwareProbes and .tracesProbes()
-        {
-            .prepareHardwareProbes = false
-            if not .globalIllumination.traceRayQuery
-            {
-                GlobalIllumination.prepareTracePipeline(unwrap .deferredPipelines, ref .rayScene, true)
-            }
-        }
     }
 
     mtd beginViewFrame()->u32 fail

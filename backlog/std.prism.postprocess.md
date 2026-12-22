@@ -109,14 +109,16 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 - Evidence: `FrameMeasure.of` takes GPU timings only. After four settling frames the controller
   requires three consecutive overruns, or eight with a one-step limit during rapid motion.
   Recovery takes six or twelve measurements per step. Low and Medium target 60 fps with
-  floors of 50% and 60% per axis. High and UltraHigh target 30 fps with floors of 75% and 85%.
+  floors of 50% and 60% per axis. High and UltraHigh target 30 fps with floors of 50% and 60%.
   Reference stays fixed. Each floor is relative to the preset's largest allowed render size.
 - Evidence: two 51-second Bistro camera 2 runs in Scope Release at 1347 × 699, High,
   sampled every 250 ms, reached native size on 50 of 205 samples before the change and
   103 of 205 after. The minimum rose from 559 to 594 lines. GPU time sampled every 500 ms
   rose from a median 27.1 ms to 28.6 ms. These runs used the discrete GPU.
 - Next: measure the Bistro exterior at High on the Arc, at rest and in motion, with the scale the
-  controller settles on. Measure the frame time at the preset's floor of 0.75 if it saturates.
+  controller settles on. At the former floor of 0.75 it saturated on the exterior view that Swag Scope
+  opens, in a 1997×1139 window. At 0.5 (953×544) it still saturates, with about 46 ms of GPU time
+  once every pass runs.
 - Next: a crossed step changes the render size, and the histories at that size start over
   (`RenderGraph.isHistoryValid`): the final gather, the emissive lighting, the reflections and the
   fog converge again from one frame. Reproject them across a change of scale, or keep the

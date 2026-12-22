@@ -261,7 +261,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     }
 
     Swag.require(livePasses(ref renderer, "shadow") != 0)
-    GlobalIllumination.prepareTracePipeline(device, ref renderer.rayScene, false)
+    GlobalIllumination.prepareTracePipeline(device, ref renderer.rayScene, renderer.rayStructures.isBuilt())
     device.waitForShaderCooks()
     var probe: maybe *VulkanPreparedPipeline
     for job in device.preparedJobs where job.compute and job.state.name == "probetrace.comp" and job.built
@@ -284,9 +284,10 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     }
 
     // Queue the shadow without letting a fast worker publish it in this call.
-    device.preparedQueued = true
+    let lanes = device.pipelineLaneLimit
+    device.pipelineLaneLimit = 0
     Swag.require(not (expect renderer.screenSpace.prepareTracedShadow(gpu, device)))
-    device.preparedQueued = false
+    device.pipelineLaneLimit = lanes
     device.waitForShaderCooks()
     var shadow: maybe *VulkanPreparedPipeline
     for job in device.preparedJobs where job.compute and job.state.name == "tracedshadow.comp" and job.built

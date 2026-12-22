@@ -356,9 +356,11 @@ struct ScreenSpacePipelines
     debugPipeline:           PipelineHandle
     depthCopyPipeline:       PipelineHandle
     antiAliasingPipeline:    PipelineHandle
-    gatherPipeline:          PipelineHandle
+    gatherPipeline:          PipelineHandle         // Final gather of the last prepared frame, one of `gatherPipelines`.
+    gatherPipelines:         [2] PipelineHandle     // Final gather through the software hierarchy, then through ray queries.
     gatherPlacementPipeline: PipelineHandle
-    gatherRefreshPipeline:   PipelineHandle
+    gatherRefreshPipeline:   PipelineHandle         // Cell refresh of the last prepared frame, one of `gatherRefreshPipelines`.
+    gatherRefreshPipelines:  [2] PipelineHandle     // Cell refresh through the software hierarchy, then through ray queries.
     gatherFilterPipeline:    PipelineHandle
     worldGatherPipeline:     PipelineHandle
     verifyPipeline:          PipelineHandle
@@ -586,9 +588,16 @@ impl ScreenSpaceLighting
     }
 
     // Both passes compare the distance atlas with rays through the same scene as the volume.
-    private func gatherSource(diagnostics: bool, placement: bool = false, refresh: bool = false)->String
+    // `hardware` selects the traversal of the rays of the gather and of its refresh.
+    private func gatherSource(diagnostics: bool, placement: bool = false, refresh: bool = false, hardware: bool = false)->String
     {
-        var result = String.from("#version 450\n#define PRISM_PROBE_VERIFY\n#define TRACE_PASS_EXTRA\n#define TRACE_DIFFUSE_TRANSMISSION\n#define TRACE_THIN_GLASS\n#define TRACE_GLASS_SHELLS\n")
+        var result = String.from("#version 450\n")
+        if not diagnostics and not placement
+        {
+            result += RayScene.traversalDefine(hardware)
+        }
+
+        result += "#define PRISM_PROBE_VERIFY\n#define TRACE_PASS_EXTRA\n#define TRACE_DIFFUSE_TRANSMISSION\n#define TRACE_THIN_GLASS\n#define TRACE_GLASS_SHELLS\n"
         if not diagnostics
         {
             result += "#define TRACE_PROBE_HISTORY\n"
@@ -689,12 +698,14 @@ impl ScreenSpaceLighting
         prepare(device, "trace.comp", cast(string, diffuseTraceBody()), DiffuseTrace)
 
         // The adaptive final gather of `High` and `UltraHigh`: its placement, cell refresh, trace,
-        // filter and history. Its diagnostic variant compiles on demand.
+        // filter and history. Its diagnostic variant compiles on demand, and so does the software
+        // traversal of a device with ray queries.
         if GlobalIllumination.supports(device.caps)
         {
             gather(device, "gatherplace.comp", cast(string, gatherSource(false, true)))
-            gather(device, "gatherrefresh.comp", cast(string, gatherSource(false, false, true)))
-            gather(device, "finalgather.comp", cast(string, gatherSource(false)))
+            let hardware = device.caps.rayQuery
+            gather(device, "gatherrefresh.comp", cast(string, gatherSource(false, false, true, hardware)))
+            gather(device, "finalgather.comp", cast(string, gatherSource(false, hardware: hardware)))
             prepare(device, "gatherfilter.comp", cast(string, gatherFilterBody()))
             prepare(device, "worldgather.comp", cast(string, worldGatherBody()), WorldGatherUpdate)
             prepare(device, "temporal.comp", TemporalSource, GatherTemporal)
@@ -818,8 +829,9 @@ impl ScreenSpaceLighting
     }
 
     // Cache each optional pipeline independently. Hardware reflections share the
-    // temporal resolve even when screen-space rays are disabled.
-    mtd prepareEffects(device: IDevice, fullScreenVertex: string, frame: *const RenderSettings, antiAliasing, reflects, opaqueCopy: bool, interactive: maybe *VulkanDevice = null) fail
+    // temporal resolve even when screen-space rays are disabled. `hardware` selects the final gather
+    // that traces the top level of the frame.
+    mtd prepareEffects(device: IDevice, fullScreenVertex: string, frame: *const RenderSettings, antiAliasing, reflects, opaqueCopy, hardware: bool, interactive: maybe *VulkanDevice = null) fail
     {
         func ensure(device: IDevice, pipeline: *PipelineHandle, name, body: string, defines: string = "") fail
         {
@@ -899,11 +911,14 @@ impl ScreenSpaceLighting
                     .worldGatherDescriptor = try device.createBufferDescriptor(.worldGatherCache, 0, 0)
                 }
 
-                if not .gatherRefreshPipeline.id
+                let refresh = ref .gatherRefreshPipelines[cast(u32, hardware)]
+                if not refresh.id
                 {
-                    let text = gatherSource(false, false, true)
-                    .gatherRefreshPipeline = try effectPipeline(device, interactive, "gatherrefresh.comp", text)
+                    let text = gatherSource(false, false, true, hardware)
+                    deref refresh = try effectPipeline(device, interactive, "gatherrefresh.comp", text)
                 }
+
+                .gatherRefreshPipeline = deref refresh
 
                 // The table holds 131072 uvec4 entries, all free at first, then the counts of the
                 // claims and two entries for each of 32768 claims, as `gathersurface.glsl` counts them.
@@ -928,11 +943,16 @@ impl ScreenSpaceLighting
                 }
             }
 
-            let pipeline = diagnostics ? ref .verifyPipeline : ref .gatherPipeline
+            let pipeline = diagnostics ? ref .verifyPipeline : ref .gatherPipelines[cast(u32, hardware)]
             if not pipeline.id
             {
-                let text = gatherSource(diagnostics)
+                let text = gatherSource(diagnostics, hardware: hardware)
                 deref pipeline = try effectPipeline(device, interactive, diagnostics ? "probeverify.comp" : "finalgather.comp", text)
+            }
+
+            if not diagnostics
+            {
+                .gatherPipeline = deref pipeline
             }
         }
 
@@ -1015,12 +1035,22 @@ impl ScreenSpaceLighting
             releaseOptional(device, pipeline)
         }
 
+        for ref pipeline in .gatherPipelines
+        {
+            releaseOptional(device, pipeline)
+        }
+
+        for ref pipeline in .gatherRefreshPipelines
+        {
+            releaseOptional(device, pipeline)
+        }
+
+        .gatherPipeline        = {}
+        .gatherRefreshPipeline = {}
         releaseOptional(device, ref .fogComposePipeline)
         releaseOptional(device, ref .guidePipeline)
         releaseOptional(device, ref .gtaoPipeline)
-        releaseOptional(device, ref .gatherPipeline)
         releaseOptional(device, ref .gatherPlacementPipeline)
-        releaseOptional(device, ref .gatherRefreshPipeline)
         releaseOptional(device, ref .gatherFilterPipeline)
         releaseOptional(device, ref .worldGatherPipeline)
         releaseOptional(device, ref .verifyPipeline)

@@ -176,14 +176,13 @@ struct VulkanDevice
     imageExecutor:     Swag.Executor
     imagePreparations: Array!{maybe *VulkanImagePreparation}
     imageRetirements:  Array!{maybe *VulkanImageRetirement}
-    cookDispatcher:    Swag.Executor     // Admits exact material cooks to the shared background pool.
-    cookDispatched:    Sync.Event        // The current admission leaves the pool queue at worker entry.
-    baseCookThread:    Swag.Executor     // The first drawable variants bypass the exact cook queue.
+    pipelineLanes:     [VulkanPipelineLane.MaxCount] VulkanPipelineLane
+    pipelineLaneLimit: u32            // Lanes that may build at once.
+    pipelineLock:      Swag.Mutex     // Guards the lanes, the waiting cooks, and which prepared jobs started.
     pipelineProfile:   maybe *ProfileSnapshot
     cookJobs:          Array!{*VulkanCookJob}
-    preparedJobs:      Array!{*VulkanPreparedPipeline}     // Pipelines prepared on the shared task pool, until a creation takes them.
-    preparedLock:      Swag.Mutex     // Guards which prepared jobs started, and the jobs on the pool.
-    preparedQueued:    bool           // A prepared job has been submitted but has not entered a worker.
+    waitingCooks:      Array!{*VulkanCookJob}              // Cooks no lane took yet, oldest first.
+    preparedJobs:      Array!{*VulkanPreparedPipeline}     // Pipelines prepared on the lanes, until a creation takes them.
 
     // The bindless tables: one descriptor set bound by every command buffer.
     bindless:     PipelineLayout     // Layout of set zero and the push constants, from the prelude.
@@ -953,9 +952,7 @@ internal impl VulkanDevice
 
         .shaderCache.profileCapture = .pipelineProfile
         .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders, compiler: .options.shaderCompiler})
-        .cookDispatched.init()
-        .cookDispatcher.start("Prism Shader Dispatch", .Background)
-        .baseCookThread.start("Prism Base Shader", .Background)
+        .pipelineLaneLimit = VulkanPipelineLane.defaultCount()
         .imageExecutor.start("Prism Upload")
     }
 

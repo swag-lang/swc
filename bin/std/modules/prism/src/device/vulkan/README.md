@@ -73,24 +73,30 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
   published to the writable tiers. shaderc is optional: without it the device runs from the
   tiers alone, and each tier names in `shader-toolchains.txt` the compilers whose cooks it holds.
 - A pipeline whose stages no tier holds and whose `PipelineDesc.fallback` stages a tier holds is
-  created from the fallback at once. Its own stages cook on the cook thread of the device, which
+  created from the fallback at once. Its own stages cook on a pipeline lane of the device, which
   also builds the pipeline from them, with the format variants drawn meanwhile; the next
   `submit` swaps it in under the same handle, so no frame waits for a compile. Without shaderc
   the fallback stays. `VulkanDeviceOptions.shaderFallbacks` off compiles at once instead, for
   frames that are read back and must be exact: the test devices and views turn it off. The renderer gives each material permutation the neutral permutation of
   its pass as fallback (`ShaderKey.fallback`). It samples base colors and alpha coverage from the
   same material and vertex data as the specialized pipeline.
-- `VulkanDevice.preparePipeline` and `prepareComputePipeline` build a pipeline on the shared task
-  pool ahead of its creation: its stages are found or compiled (compilations on different
+- `VulkanDevice.preparePipeline` and `prepareComputePipeline` build a pipeline on a pipeline lane
+  ahead of its creation: its stages are found or compiled (compilations on different
   threads run in parallel, each with a shaderc compiler of its own), then the driver builds it.
   `createPipeline` or `createComputePipeline` of the same stages and state takes it built, or
   waits for its job when it still runs; `stats()` counts the prepared, adopted and awaited
-  pipelines. The jobs start in the order the pipelines were prepared, two on the pool at a time:
-  the pool admits background work in submission order, and queueing them all at once held the
-  decodes of streamed images back until the driver had built every one. A creation that comes
+  pipelines. The jobs start in the order the pipelines were prepared. A creation that comes
   before its job started builds the pipeline itself. `Renderer.create` prepares every fixed pass
   the device runs (`RendererOptions.preparePipelines`), so the first frame of a scene compiles
   none of them once the preparation finished.
+- The pipeline lanes (`pipelinelanes.swg`) are background threads of the device, a third of the
+  processors and at most eight. The shared pool admits one background job at a time when memory runs
+  short, and decodes share it: pipelines on that pool ended up compiling one after the other. A lane
+  takes the neutral materials of a scene first, then the prepared passes, then the exact materials.
+- shaderc does not optimize the SPIR-V: the driver does. Inlining every call before it made the traced
+  shaders take tens of seconds in shaderc and as long again in the driver. For the same reason a traced
+  shader calls each function that traces rays from as few places as it can, through a loop when needed,
+  and holds one traversal (`RayScene.traversalDefine`).
 - The baked set is made by `tools/std/prism/shaders/bake-shaders.swgs`, which opens a device on an empty local
   tier, creates the renderer, its neutral permutations (`Renderer.bakeFallbacks`) and an empty
   frame at one and four samples, then draws every glTF scene of an optional directory at both

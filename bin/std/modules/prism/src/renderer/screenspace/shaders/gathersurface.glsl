@@ -29,7 +29,7 @@ const uint  GatherCellRest     = 4u;          // or without a refresh for this m
 const float GatherCellDensity  = 8.0;         // Cells along the spacing of the finest probes,
 const float GatherCellAngle    = 0.02;        // which double in size to keep this part of their distance to the eye.
 
-// Returns the share of its light that a polished metal mirrors, through `gatherMirror`.
+// Returns the share of its light that a polished metal mirrors, through the second ray of `gatherRay`.
 float gatherPolish(TraceSurface s)
 {
     return s.metallic * (1.0 - s.roughness) * (1.0 - smoothstep(0.1, 0.3, s.roughness));

@@ -449,7 +449,7 @@ internal impl ShaderCache
             }
         }
 
-        // Observe actual cache misses, including work on the background cook threads.
+        // Observe actual cache misses, including work on the pipeline lanes.
         reportViewCook(.viewActivity, .Shaders, .Started)
         defer #fail reportViewCook(.viewActivity, .Shaders, .Failed)
         defer #nofail reportViewCook(.viewActivity, .Shaders, .Finished)

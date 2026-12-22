@@ -10,7 +10,7 @@ struct VulkanVariantFormat
     depth:   bool
 }
 
-// What a graphics pipeline is built from besides its shaders, owned, so that the cook thread
+// What a graphics pipeline is built from besides its shaders, owned, so that a pipeline lane
 // builds it after the description that gave it is gone.
 struct VulkanPipelineState
 {
@@ -31,10 +31,10 @@ struct VulkanPipelineState
     name:             String     // Name of the shader modules, from `ShaderSources.name`.
 }
 
-// The shaders of a pipeline created from its fallback, cooking on the cook thread of the device,
+// The shaders of a pipeline created from its fallback, cooking on a pipeline lane of the device,
 // and the pipeline built from them there.
 //
-// The device thread owns the job between runs; the cook thread owns it while its work runs.
+// The device thread owns the job between runs; a lane owns it while its work runs.
 #[Swag.NoCopy]
 struct VulkanCookJob
 {
@@ -48,13 +48,12 @@ struct VulkanCookJob
     state:      VulkanPipelineState
     result:     VulkanPipeline     // The pipeline built from the cooked shaders.
     built:      bool
-    error:      Swag.Error     // Preserves the failure type and message across the cook thread.
+    error:      Swag.Error     // Preserves the failure type and message across the lane.
     stageError: bool           // Shader source or compilation failed before Vulkan pipeline creation.
     cancelled:  bool           // The pipeline was destroyed while its shaders cooked.
     deferred:   bool           // The handle has no live pipeline before this job finishes.
     essential:  bool           // The draw cannot use a material fallback before this cook.
-    work:       Swag.Work      // Runs the base cook or dispatches the exact cook.
-    compile:    Swag.Work      // Exact cooks run on the pool after the dispatcher submits them.
+    work:       Swag.Work      // Runs the cook on a pipeline lane.
     queuedNs:   u64
 }
 
@@ -63,12 +62,12 @@ struct VulkanShaderText
     vertex, fragment: String
 }
 
-// A pipeline built on the shared task pool ahead of its creation: its stages are found in a tier
+// A pipeline built on the pipeline lanes ahead of its creation: its stages are found in a tier
 // or compiled, then the driver builds it. [[Prism.IDevice.createPipeline]] or
 // [[Prism.IDevice.createComputePipeline]] of the same stages and state adopts the result.
 //
-// The device thread owns the job until it starts and once it finished; the pool owns it while
-// its work runs. `started` is read and written under the device's `preparedLock`.
+// The device thread owns the job until it starts and once it finished; its lane owns it while
+// its work runs. `started` is read and written under the device's `pipelineLock`.
 #[Swag.NoCopy]
 struct VulkanPreparedPipeline
 {
@@ -80,7 +79,7 @@ struct VulkanPreparedPipeline
     state:    VulkanPipelineState     // What a graphics pipeline is built from besides its shaders.
     result:   VulkanPipeline
     built:    bool
-    started:  bool     // Submitted to the pool, run by the device thread, or dropped: never started again.
+    started:  bool     // Given to a lane, run by the device thread, or dropped: never started again.
     work:     Swag.Work
     queuedNs: u64
 }
@@ -94,7 +93,7 @@ impl VulkanPreparedPipeline
         let device   = unwrap .device
         let activity = device.shaderCache.viewActivity
         device.profilePipelineQueue("Queue prepared pipeline", .state.name, .queuedNs)
-        let ticket = beginViewPipeline(activity, .state.name)
+        let ticket = beginViewPipeline(activity, .state.name, queued: true)
         defer endViewPipeline(activity, ticket, .built)
         defer
         {
@@ -125,41 +124,23 @@ impl VulkanPreparedPipeline
         .result = catch device.buildPipeline(ref .state, ref vertex, ref fragment) orelse VulkanPipeline{}
         .built  = .result.live
     }
-
-    // Leave at most one prepared pipeline in the pool queue. The scheduler decides how many run.
-    mtd runOnPool()
-    {
-        let device = unwrap .device
-        device.preparedLock.lock()
-        device.preparedQueued = false
-        device.preparedLock.unlock()
-        device.startPrepared()
-        .run()
-    }
 }
 
 impl VulkanCookJob
 {
-    mtd const pending()->bool => .work.isPending() or .compile.isPending()
+    mtd pending()->bool => (unwrap .device).isCookWaiting(me) or .work.isPending()
 
+    // Finishes the cook, on the calling thread when no lane took it yet.
     mtd wait()
     {
-        .work.wait()
-        .compile.wait()
-    }
-
-    // The dispatcher waits only for admission. Other background work can queue between cooks,
-    // and the scheduler owns the budget for work already running.
-    mtd dispatch()
-    {
-        let device = unwrap .device
-        .compile.submit(func|device, job = me|()
+        if (unwrap .device).takeWaitingCook(me)
         {
-            device.cookDispatched.signal()
-            job.run()
-        },
-                        .Background)
-        device.cookDispatched.wait()
+            .run()
+        }
+        else
+        {
+            .work.wait()
+        }
     }
 
     // Cooks the shaders and builds the pipeline from them, then the variants of the state it lacks.
@@ -327,13 +308,13 @@ public impl VulkanDevice
     // A later frame publishes the cooked pipelines. Tools and tests can wait here explicitly.
     mtd waitForShaderCooks()
     {
-        // A prepared pipeline still waiting for a slot on the pool is built here.
+        // A prepared pipeline still waiting for a lane is built here.
         for job in .preparedJobs
         {
-            .preparedLock.lock()
+            .pipelineLock.lock()
             let started = job.started
             job.started = true
-            .preparedLock.unlock()
+            .pipelineLock.unlock()
             if started
             {
                 job.work.wait()
@@ -350,12 +331,11 @@ public impl VulkanDevice
         }
     }
 
-    // Starts building the pipeline of `desc` on the shared task pool, for a creation later.
+    // Starts building the pipeline of `desc` on the threads that build pipelines, for a creation later.
     //
     // Its stages are found in a tier or compiled, then the driver builds the pipeline, with the
-    // variant of the attachments `desc` states, off the calling thread. Prepared pipelines enter
-    // the pool queue in order, one at a time. Decodes and other background work can queue between
-    // them while the workers compile several pipelines concurrently.
+    // variant of the attachments `desc` states, off the calling thread. Several pipelines build
+    // at once, in the order they were prepared, whatever the shared task pool is busy with.
     // [[Prism.IDevice.createPipeline]] of the same stages and state takes the built pipeline or waits
     // for a running job. Preparing fixed passes when the device opens moves their work before the
     // first frame.
@@ -394,11 +374,11 @@ public impl VulkanDevice
         job.fragment = #move fragment
         job.state    = #move state
         .queuePrepared(job)
-        .startPrepared()
+        .startPipelines()
         return job
     }
 
-    // Starts building the compute pipeline of `desc` on the shared task pool, for a creation
+    // Starts building the compute pipeline of `desc` off the calling thread, for a creation
     // later, as [[Prism.VulkanDevice.preparePipeline]] does for a graphics pipeline.
     mtd prepareComputePipeline(desc: ComputePipelineDesc)
     {
@@ -426,7 +406,7 @@ impl VulkanDevice
         job.vertex     = #move compute
         job.state.name = desc.shaders.name
         .queuePrepared(job)
-        .startPrepared()
+        .startPipelines()
         return job
     }
 
@@ -445,7 +425,7 @@ impl VulkanDevice
 
         scope
         {
-            Sync.scopedLock(ref .preparedLock)
+            Sync.scopedLock(ref .pipelineLock)
             if not job.started or job.work.isPending() or not job.built
             {
                 return {}
@@ -469,7 +449,7 @@ impl VulkanDevice
     mtd preparedComputeReady(desc: ComputePipelineDesc)->bool
     {
         let job = .queueComputePipeline(desc)
-        Sync.scopedLock(ref .preparedLock)
+        Sync.scopedLock(ref .pipelineLock)
         return job and job.started and not job.work.isPending() and job.built
     }
 
@@ -483,8 +463,8 @@ impl VulkanDevice
 
     // Builds a compute pipeline from the SPIR-V of its stage.
     //
-    // Reads only what the device fixed when it opened, so that a job of the shared task pool
-    // builds pipelines while the device thread records and submits.
+    // Reads only what the device fixed when it opened, so that the pipeline lanes build
+    // pipelines while the device thread records and submits.
     mtd buildComputePipeline(words: Array!{u32}, name: string)->VulkanPipeline fail
     {
         let stages: [1] Vulkan.Shader.Reflection = [try Vulkan.Shader.Reflection.parse(words.toSlice())]
@@ -526,44 +506,15 @@ impl VulkanDevice
         return job
     }
 
-    // Registers the filled prepared pipeline `job`, ready to be submitted as a worker takes the previous one.
+    // Registers the filled prepared pipeline `job`, ready for a lane.
     mtd queuePrepared(job: *VulkanPreparedPipeline)
     {
-        .preparedLock.lock()
+        .pipelineLock.lock()
         job.queuedNs = .pipelineProfile ? snapshotNow() : 0
         .preparedJobs.add(job)
-        .preparedLock.unlock()
+        .pipelineLock.unlock()
         .counters.preparedPipelines += 1
-    }
-
-    // Submits the oldest prepared pipeline if no other one is waiting in the background queue.
-    // Once a worker takes it, that worker submits the next one before compiling.
-    //
-    // A job reads as started only once it is submitted, so whoever finds it started can wait for
-    // its work. Submitting under the lock needs worker threads: without them the submission runs
-    // the job, which takes the lock as it finishes. A process without them, whose count never
-    // drops once it has some, prepares nothing ahead: each creation builds its pipeline.
-    mtd startPrepared()
-    {
-        if Swag.workerCount() == 0
-        {
-            return
-        }
-
-        .preparedLock.lock()
-        defer .preparedLock.unlock()
-        if .preparedQueued
-        {
-            return
-        }
-
-        for job in .preparedJobs where not job.started
-        {
-            job.started     = true
-            .preparedQueued = true
-            job.work.submit(func|job|() { job.runOnPool() }, .Background)
-            return
-        }
+        reportViewCook(.shaderCache.viewActivity, .Pipelines, .Queued)
     }
 
     // Returns the prepared pipeline no creation took yet with stages `key` and `state`, if any.
@@ -613,8 +564,8 @@ impl VulkanDevice
         }
 
         // A job that has not started yet is dropped: building the pipeline here costs the same
-        // as running the job here, and the pool keeps its slots for the next ones.
-        .preparedLock.lock()
+        // as running the job here, and the lanes keep to the next ones.
+        .pipelineLock.lock()
         let started = job.started
         job.started = true
         for index in .preparedJobs.count where .preparedJobs[index] == job
@@ -623,7 +574,12 @@ impl VulkanDevice
             break
         }
 
-        .preparedLock.unlock()
+        .pipelineLock.unlock()
+        if not started
+        {
+            reportViewCook(.shaderCache.viewActivity, .Pipelines, .Dropped)
+        }
+
         if started and job.work.isPending()
         {
             .counters.awaitedPipelines += 1
@@ -695,7 +651,7 @@ impl VulkanDevice
     // Builds a graphics pipeline from the SPIR-V of its stages, which it remaps, and the variants
     // `state` lists.
     //
-    // Reads only what the device fixed when it opened, so that the cook thread builds pipelines
+    // Reads only what the device fixed when it opened, so that the lanes build pipelines
     // while the device thread records and submits.
     mtd buildPipeline(state: *const VulkanPipelineState, vertex, fragment: *Array!{u32})->VulkanPipeline fail
     {
@@ -786,8 +742,8 @@ impl VulkanDevice
         }
     }
 
-    // Starts cooking the shaders of pipeline `pipeline`, created from its fallback, on the cook
-    // thread.
+    // Starts cooking the shaders of pipeline `pipeline`, created from its fallback, on a
+    // pipeline lane.
     mtd queueCook(pipeline: u32, state: #move VulkanPipelineState, vertex, fragment: string, deferred = false, fallback: VulkanShaderText = {}, task: string = "", mesh: string = "", essential = false)
     {
         let job = Memory.new!{VulkanCookJob}()
@@ -809,18 +765,23 @@ impl VulkanDevice
     {
         reportViewCook(.shaderCache.viewActivity, .Pipelines, .Queued)
         job.queuedNs = .pipelineProfile ? snapshotNow() : 0
-        if job.essential
+
+        // Without a thread to build it, the pipeline is built here.
+        if Swag.jit()
         {
-            job.work.submit(func|job|() { job.run() }, .Background, ref .baseCookThread)
+            job.run()
             return
         }
 
-        job.work.submit(func|job|() { job.dispatch() }, .Background, ref .cookDispatcher)
+        .pipelineLock.lock()
+        .waitingCooks.add(job)
+        .pipelineLock.unlock()
+        .startPipelines()
     }
 
     // Swaps in the pipelines whose shaders cooked, at the start of a submission: no compilation
     // happens here. A pipeline that met formats on the frame path while it cooked goes back to the
-    // cook thread to build their variants first.
+    // lanes to build their variants first.
     mtd swapCooked()
     {
         var index = 0_u64
@@ -879,7 +840,7 @@ impl VulkanDevice
         }
     }
 
-    // Reserves a handle whose shaders and stated attachment variant are built by the cook thread.
+    // Reserves a handle whose shaders and stated attachment variant are built by a pipeline lane.
     mtd queueMaterialPipeline(desc: PipelineDesc, essential = false)->PipelineHandle fail
     {
         try desc.shaders.checkName()
@@ -953,21 +914,24 @@ impl VulkanDevice
         }
     }
 
-    // Waits for the cooks in flight, destroys what they built, and stops the cook thread.
+    // Drops the pipelines no lane took, waits for those being built, destroys what they built,
+    // and stops the lanes.
     mtd stopCooking()
     {
-        // No prepared job starts once the device stops; the started ones finish. The jobs leave
-        // the list under the lock: a pool thread that finishes a job looks through the list for the
-        // next one, and must not find a job deleted here.
+        // No job starts once the device stops; the started ones finish. The jobs leave the lists
+        // under the lock: a lane that finishes a job looks through them for the next one, and must
+        // not find a job deleted here.
         var jobs: Array!{*VulkanPreparedPipeline}
-        .preparedLock.lock()
+        .pipelineLock.lock()
+        .pipelineLaneLimit = 0
+        .waitingCooks.clear()
         swap(ref jobs, ref .preparedJobs)
         for job in jobs
         {
             job.started = true
         }
 
-        .preparedLock.unlock()
+        .pipelineLock.unlock()
         for job in jobs
         {
             job.work.wait()
@@ -981,7 +945,7 @@ impl VulkanDevice
 
         for job in .cookJobs
         {
-            job.wait()
+            job.work.wait()
             if job.built
             {
                 .destroyPipelineNow(ref job.result)
@@ -991,9 +955,10 @@ impl VulkanDevice
         }
 
         .cookJobs.clear()
-        .cookDispatcher.close()
-        .cookDispatched.release()
-        .baseCookThread.close()
+        for ref lane in .pipelineLanes
+        {
+            lane.executor.close()
+        }
     }
 
     // Destroys the objects of `owned` once the GPU no longer uses them.

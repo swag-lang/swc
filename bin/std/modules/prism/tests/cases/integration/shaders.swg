@@ -350,7 +350,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     let budget   = scheduler.backgroundBudget
     let sampleAt = scheduler.pressureAt
     scheduler.backgroundBudget.limit = 0
-    scheduler.pressureAt             = Swag.U64.Max
+    scheduler.pressureAt = Swag.U64.Max
     scheduler.mutex.unlock()
     defer
     {

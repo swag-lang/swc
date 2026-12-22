@@ -144,6 +144,7 @@ impl TracedReflections
     private func rayShaderSource(thinGlass = false, glassReflection = false, hardware = false)->String
     {
         var source = String.from("#version 450\n#define TRACED_REFLECTION_TRACE\n")
+
         // The glass trace selects its traversal in the shader.
         if not glassReflection
         {

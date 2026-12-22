@@ -649,14 +649,14 @@ func scaledPlain(a, b: [..] const s16)->s64
 
 #test
 {
-    let u8Edges = [0_u8, 255, 1, 128, 127, 254, 3]
-    let s8Edges = [0_s8, 127, -128, -1, 1, -127, 64]
+    let u8Edges  = [0_u8, 255, 1, 128, 127, 254, 3]
+    let s8Edges  = [0_s8, 127, -128, -1, 1, -127, 64]
     let u16Edges = [0_u16, 65535, 1, 32768, 32767, 65534, 300]
     let s16Edges = [-32768_s16, -32768, 32767, -1, 0, 1, -32767, 300]
     let s32Edges = [-2147483648_s32, 2147483647, 0, -1, 1, 65536, -65537]
     let u32Edges = [4294967295_u32, 0, 1, 2147483648, 2147483647, 65536, 3]
-    var u8A, u8B: [Longest] u8
-    var s8A, s8B: [Longest] s8
+    var u8A, u8B:   [Longest] u8
+    var s8A, s8B:   [Longest] s8
     var u16A, u16B: [Longest] u16
     var s16A, s16B: [Longest] s16
     var s32A, s32B: [Longest] s32
@@ -666,10 +666,10 @@ func scaledPlain(a, b: [..] const s16)->s64
     {
         for i in Longest
         {
-            u8A[i] = u8Edges[(i / (rotation + 1)) % u8Edges.count]
-            u8B[i] = u8Edges[(i * rotation + rotation / 3) % u8Edges.count]
-            s8A[i] = s8Edges[(i / (rotation + 1)) % s8Edges.count]
-            s8B[i] = s8Edges[(i * rotation + rotation / 3) % s8Edges.count]
+            u8A[i]  = u8Edges[(i / (rotation + 1)) % u8Edges.count]
+            u8B[i]  = u8Edges[(i * rotation + rotation / 3) % u8Edges.count]
+            s8A[i]  = s8Edges[(i / (rotation + 1)) % s8Edges.count]
+            s8B[i]  = s8Edges[(i * rotation + rotation / 3) % s8Edges.count]
             u16A[i] = u16Edges[(i / (rotation + 1)) % u16Edges.count]
             u16B[i] = u16Edges[(i * rotation + rotation / 3) % u16Edges.count]
             s16A[i] = s16Edges[(i / (rotation + 1)) % s16Edges.count]

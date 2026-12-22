@@ -15,7 +15,7 @@ private func compareEntries(a, b: *const ExplorerEntry, column: u32, descending:
     switch column
     {
     case 1:
-        order = Text.compareNames(Path.extension(a.name) orelse "", Path.extension(b.name) orelse "")
+        order = Text.compareNames(entryExtension(a.name) orelse "", entryExtension(b.name) orelse "")
 
     case 2:
         order = (a.directory ? a.folderSize.bytes : a.size) <=> (b.directory ? b.folderSize.bytes : b.size)

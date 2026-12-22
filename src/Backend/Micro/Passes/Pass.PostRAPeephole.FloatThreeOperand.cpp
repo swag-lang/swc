@@ -4,6 +4,7 @@
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
+#include "Backend/Micro/Passes/Pass.PostRAPeephole.DemandAnalysis.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.ForwardRegTouch.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.Internal.h"
 
@@ -131,7 +132,15 @@ namespace PostRaPeephole
             // One bit per 32-bit lane. Unknown control flow preserves all lanes.
             std::array<uint8_t, 32> lanes;
 
+            bool operator==(const FloatLaneDemand&) const = default;
+
             void reset() { lanes.fill(15); }
+
+            void join(const FloatLaneDemand& other)
+            {
+                for (size_t reg = 0; reg < lanes.size(); ++reg)
+                    lanes[reg] |= other.lanes[reg];
+            }
 
             static uint8_t mask(MicroOpBits bits)
             {
@@ -430,82 +439,13 @@ namespace PostRaPeephole
 
     namespace
     {
-        struct FloatLaneAnalysis
+        struct FloatLaneAnalysis : DemandAnalysis<FloatLaneDemand>
         {
-            struct Block
-            {
-                uint32_t        begin;
-                uint32_t        end;
-                FloatLaneDemand input{};
-            };
-
-            const MicroControlFlowGraph*   cfg = nullptr;
-            std::span<const MicroInstrRef> refs;
-            std::vector<Block>             blocks;
-            std::vector<uint32_t>          blockFor;
-            std::vector<uint32_t>          pending;
-            std::vector<bool>              queued;
-
-            FloatLaneDemand outputDemand(const Block& block) const
-            {
-                FloatLaneDemand demand{};
-                const auto&     successors = cfg->successors(block.end - 1);
-                if (successors.empty())
-                    demand.reset();
-                for (const uint32_t successor : successors)
-                    for (size_t reg = 0; reg < demand.lanes.size(); ++reg)
-                        demand.lanes[reg] |= blocks[blockFor[successor]].input.lanes[reg];
-                return demand;
-            }
-
             bool build(Context& ctx)
             {
                 if (!ctx.builder)
                     return false;
-                cfg = &ctx.builder->controlFlowGraph();
-                if (!cfg->supportsDeadCodeLiveness() || cfg->hasUnsupportedControlFlowForCfgLiveness())
-                    return false;
-                refs = cfg->instructionRefs();
-                blocks.clear();
-                blockFor.resize(refs.size());
-                uint32_t begin = 0;
-                for (uint32_t i = 0; i < refs.size(); ++i)
-                {
-                    blockFor[i]            = static_cast<uint32_t>(blocks.size());
-                    const auto& successors = cfg->successors(i);
-                    if (i + 1 < refs.size() && successors.size() == 1 && successors[0] == i + 1 &&
-                        cfg->predecessors(i + 1).size() == 1)
-                        continue;
-                    blocks.push_back({begin, i + 1});
-                    begin = i + 1;
-                }
-                pending.clear();
-                queued.assign(blocks.size(), true);
-                for (uint32_t i = 0; i < blocks.size(); ++i)
-                    pending.push_back(i);
-                while (!pending.empty())
-                {
-                    const uint32_t index = pending.back();
-                    pending.pop_back();
-                    queued[index] = false;
-                    auto& block   = blocks[index];
-                    auto  demand  = outputDemand(block);
-                    for (uint32_t i = block.end; i > block.begin;)
-                        transferFloatLaneDemand(demand, ctx, refs[--i]);
-                    if (demand.lanes == block.input.lanes)
-                        continue;
-                    block.input = demand;
-                    for (const uint32_t predecessor : cfg->predecessors(block.begin))
-                    {
-                        const uint32_t predecessorBlock = blockFor[predecessor];
-                        if (!queued[predecessorBlock])
-                        {
-                            queued[predecessorBlock] = true;
-                            pending.push_back(predecessorBlock);
-                        }
-                    }
-                }
-                return true;
+                return solve(ctx.builder->controlFlowGraph(), [&ctx](FloatLaneDemand& demand, MicroInstrRef ref) { transferFloatLaneDemand(demand, ctx, ref); });
             }
 
             FloatLaneDemand after(Context& ctx, MicroInstrRef ref) const

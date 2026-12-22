@@ -4,6 +4,7 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
+#include "Backend/Micro/Passes/Pass.PostRAPeephole.DemandAnalysis.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.Internal.h"
 
 // Replace byte and word register writes that merge into the register's
@@ -36,7 +37,15 @@ namespace PostRaPeephole
             // Bits observed in each integer register, counted from bit 0.
             std::array<uint8_t, K_NUM_TRACKED> bits;
 
+            bool operator==(const IntegerWidthDemand&) const = default;
+
             void reset() { bits.fill(64); }
+
+            void join(const IntegerWidthDemand& other)
+            {
+                for (size_t reg = 0; reg < bits.size(); ++reg)
+                    bits[reg] = std::max(bits[reg], other.bits[reg]);
+            }
 
             static bool tracked(const MicroReg reg) { return reg.isInt() && reg.index() < K_NUM_TRACKED; }
 
@@ -366,86 +375,15 @@ namespace PostRaPeephole
             }
         }
 
-        struct IntegerWidthAnalysis
+        struct IntegerWidthAnalysis : DemandAnalysis<IntegerWidthDemand>
         {
-            struct Block
-            {
-                uint32_t           begin;
-                uint32_t           end;
-                IntegerWidthDemand input{};
-            };
-
-            const MicroControlFlowGraph*   cfg = nullptr;
-            std::span<const MicroInstrRef> refs;
-            std::vector<Block>             blocks;
-            std::vector<uint32_t>          blockFor;
-            std::vector<uint32_t>          pending;
-            std::vector<bool>              queued;
-            PendingActions                 pendingActions;
-
-            IntegerWidthDemand outputDemand(const Block& block) const
-            {
-                IntegerWidthDemand demand{};
-                const auto&        successors = cfg->successors(block.end - 1);
-                if (successors.empty())
-                    demand.reset();
-                for (const uint32_t successor : successors)
-                {
-                    const auto& input = blocks[blockFor[successor]].input;
-                    for (size_t reg = 0; reg < demand.bits.size(); ++reg)
-                        demand.bits[reg] = std::max(demand.bits[reg], input.bits[reg]);
-                }
-                return demand;
-            }
+            PendingActions pendingActions;
 
             bool build(const Context& ctx)
             {
                 if (!ctx.builder || !pendingActions.build(ctx))
                     return false;
-                cfg = &ctx.builder->controlFlowGraph();
-                if (!cfg->supportsDeadCodeLiveness() || cfg->hasUnsupportedControlFlowForCfgLiveness())
-                    return false;
-                refs = cfg->instructionRefs();
-                blocks.clear();
-                blockFor.resize(refs.size());
-                uint32_t begin = 0;
-                for (uint32_t i = 0; i < refs.size(); ++i)
-                {
-                    blockFor[i]            = static_cast<uint32_t>(blocks.size());
-                    const auto& successors = cfg->successors(i);
-                    if (i + 1 < refs.size() && successors.size() == 1 && successors[0] == i + 1 &&
-                        cfg->predecessors(i + 1).size() == 1)
-                        continue;
-                    blocks.push_back({begin, i + 1});
-                    begin = i + 1;
-                }
-                pending.clear();
-                queued.assign(blocks.size(), true);
-                for (uint32_t i = 0; i < blocks.size(); ++i)
-                    pending.push_back(i);
-                while (!pending.empty())
-                {
-                    const uint32_t index = pending.back();
-                    pending.pop_back();
-                    queued[index] = false;
-                    auto& block   = blocks[index];
-                    auto  demand  = outputDemand(block);
-                    for (uint32_t i = block.end; i > block.begin;)
-                        transferIntegerWidthDemand(demand, ctx, pendingActions, refs[--i]);
-                    if (demand.bits == block.input.bits)
-                        continue;
-                    block.input = demand;
-                    for (const uint32_t predecessor : cfg->predecessors(block.begin))
-                    {
-                        const uint32_t predecessorBlock = blockFor[predecessor];
-                        if (!queued[predecessorBlock])
-                        {
-                            queued[predecessorBlock] = true;
-                            pending.push_back(predecessorBlock);
-                        }
-                    }
-                }
-                return true;
+                return solve(ctx.builder->controlFlowGraph(), [&](IntegerWidthDemand& demand, MicroInstrRef ref) { transferIntegerWidthDemand(demand, ctx, pendingActions, ref); });
             }
         };
 

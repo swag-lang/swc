@@ -872,6 +872,20 @@ with the `Arrow` end marker. Calc saves them after the plot area as `draw:frame`
 
 - SHA-256: `e9f27b1f1168fe73b7fff114ece34088ddf82fecdc03b33b6faf8c014a6f4865`
 
+`ods/drawings.ods` is an original two-sheet workbook, `Charts` and `Drawings`, covered by this
+repository's licence. GENERATION METHOD: a Python 3 script starts a headless LibreOffice 24.2.7.2
+and builds it through the UNO API. `Charts` holds four fictional goods with two series in A1:C5 and
+five charts inserted by `Charts.addNewByName`: a pie with percentages (`Share`), a two-series ring
+(`Rings`), overlaid and stacked areas (`Overlaid`, `Stacked`) and a pie with values whose
+`StartingAngle` is 0 (`Turned`). `Drawings` holds an original Pillow PNG of a blue banner at two
+sizes, custom shapes of the types rectangle, ellipse, round-rectangle, isosceles-triangle,
+right-arrow, diamond, trapezoid, rectangular-callout and a rectangle turned by 20 degrees, a text
+shape, a rectangle, a line with the `Arrow` end marker, and a group of an ellipse and a rectangle.
+Its picture and shapes are anchored to the sheet. The package is re-zipped as above with 2026-12-22
+dates.
+
+- SHA-256: `0ecc8ee30ee4a6c9a55c8cc8ae639e7bc4cd3060a88754b2f51bdd8c1d36682c`
+
 `ods/number-locales.ods` is an original single-sheet ODF 1.3 spreadsheet named `Names` of 19 rows
 and 13 columns. A Python 3 zipfile script writes `mimetype` (stored), `META-INF/manifest.xml`,
 `content.xml` and `styles.xml` with a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate.

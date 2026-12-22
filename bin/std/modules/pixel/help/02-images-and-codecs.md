@@ -126,8 +126,8 @@ Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientati
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
 PhotoYCC into RGB8. An image reader can select Image Pac resolutions through 16Base
 or browse Photo CD Overview album pages.
-JPEG 2000 (`.jp2`, `.j2k`, `.j2c`, `.jpc`) decodes gray and RGB images up to 16 bits
-per component, with explicitly defined straight alpha. JP2 also decodes enumerated
+JPEG 2000 (`.jp2`, `.j2k`, `.j2c`, `.jpc`) and its high-throughput form (`.jph`, `.jhc`) decode
+gray and RGB images up to 16 bits per component, with explicitly defined straight alpha. JP2 also decodes enumerated
 sYCC with per-component precision and 4:4:4, 4:2:2, or 4:2:0 sampling. JP2 palettes
 can expand indexed components to gray or RGB and combine them with straight alpha.
 It supports reversible 5/3 and irreversible 9/7 transforms, all five Part 1 packet

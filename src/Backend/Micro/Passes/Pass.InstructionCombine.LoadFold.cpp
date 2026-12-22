@@ -110,19 +110,7 @@ namespace InstructionCombine
         // `add bl, [m]`, as a byte sum of neighbours compiles. The widened bits are never read.
         bool isNarrowRegMemFoldableOp(MicroOp op, MicroOpBits opBits, MicroOpBits loadBits)
         {
-            if (opBits != loadBits || (opBits != MicroOpBits::B8 && opBits != MicroOpBits::B16))
-                return false;
-            switch (op)
-            {
-                case MicroOp::Add:
-                case MicroOp::Subtract:
-                case MicroOp::And:
-                case MicroOp::Or:
-                case MicroOp::Xor:
-                    return true;
-                default:
-                    return false;
-            }
+            return opBits == loadBits && (opBits == MicroOpBits::B8 || opBits == MicroOpBits::B16) && isScalarAluOp(op);
         }
 
         bool findAnchorPosition(MicroStorage::Iterator& outIter, MicroStorage& storage, MicroInstrRef anchor)

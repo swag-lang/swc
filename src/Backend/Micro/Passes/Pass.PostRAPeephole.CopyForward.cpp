@@ -739,17 +739,9 @@ namespace PostRaPeephole
         const auto* ops = binary->ops(*ctx.operands);
         if (!ops || ops[0].reg != copy[0].reg || ops[1].reg != copy[1].reg || ops[2].opBits != copy[2].opBits)
             return false;
-        switch (ops[3].microOp)
-        {
-            case MicroOp::Add:
-            case MicroOp::And:
-            case MicroOp::Or:
-            case MicroOp::Xor:
-            case MicroOp::MultiplySigned:
-                break;
-            default:
-                return false;
-        }
+        // The unsigned product is left out: it has a fixed register pair.
+        if (!isCommutativeIntMicroOp(ops[3].microOp) || ops[3].microOp == MicroOp::MultiplyUnsigned)
+            return false;
         const MicroInstrUseDef useDef = binary->collectUseDef(*ctx.operands, ctx.encoder);
         if (useDef.defs.size() != 1 || useDef.defs[0] != copy[0].reg || !ctx.isRegDeadAfter(copy[1].reg, ctx.instructionIndex + 2))
             return false;
@@ -780,17 +772,9 @@ namespace PostRaPeephole
         if (!ops || ops[0].reg != copy[1].reg || ops[1].reg != copy[0].reg ||
             (ops[2].opBits != copy[2].opBits && !(ops[2].opBits == MicroOpBits::B32 && copy[2].opBits == MicroOpBits::B64)))
             return false;
-        switch (ops[3].microOp)
-        {
-            case MicroOp::Add:
-            case MicroOp::And:
-            case MicroOp::Or:
-            case MicroOp::Xor:
-            case MicroOp::MultiplySigned:
-                break;
-            default:
-                return false;
-        }
+        // The unsigned product is left out: it has a fixed register pair.
+        if (!isCommutativeIntMicroOp(ops[3].microOp) || ops[3].microOp == MicroOp::MultiplyUnsigned)
+            return false;
         const MicroInstrUseDef useDef = binary->collectUseDef(*ctx.operands, ctx.encoder);
         if (useDef.defs.size() != 1 || useDef.defs[0] != copy[1].reg)
             return false;

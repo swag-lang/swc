@@ -160,6 +160,34 @@ namespace InstructionCombine
             return demandedBitsWithin(ctx, valueInfo, reg, depth, visitedPhis, visits);
         }
 
+        // Claims `ref` and every reader of the `dst` it defines, when none of them looks above `bits`.
+        bool claimWithNarrowReaders(Context& ctx, MicroInstrRef ref, MicroReg dst, MicroOpBits bits)
+        {
+            uint32_t valueId = 0;
+            if (!ctx.ssa->defValue(dst, ref, valueId))
+                return false;
+            const auto* valueInfo = ctx.ssa->valueInfo(valueId);
+            if (!valueInfo || valueInfo->uses.empty())
+                return false;
+            SmallVector<uint32_t> visitedPhis;
+            if (demandedBits(ctx, *valueInfo, dst, 0, visitedPhis) > getNumBits(bits))
+                return false;
+
+            for (const auto& useSite : valueInfo->uses)
+            {
+                if (!useSite.isPhi() && ctx.isClaimed(useSite.instRef))
+                    return false;
+            }
+            if (!ctx.claimAll({ref}))
+                return false;
+            for (const auto& useSite : valueInfo->uses)
+            {
+                if (!useSite.isPhi())
+                    ctx.claimed.insert(useSite.instRef.get());
+            }
+            return true;
+        }
+
         // Whether `reg`, read at 32 bits where `atRef` reads it, is a boolean:
         // a setcc byte zero-extended to at least 32 bits, possibly copied.
         bool isExtendedBooleanByte(const Context& ctx, MicroReg reg, MicroInstrRef atRef)
@@ -887,30 +915,8 @@ namespace InstructionCombine
         if (partial && ctx.isBooleanMerge(dst))
             return false;
 
-        uint32_t valueId = 0;
-        if (!ctx.ssa->defValue(dst, ref, valueId))
+        if (ctx.isRelocated(ref) || !claimWithNarrowReaders(ctx, ref, dst, bits))
             return false;
-        const auto* valueInfo = ctx.ssa->valueInfo(valueId);
-        if (!valueInfo || valueInfo->uses.empty())
-            return false;
-        SmallVector<uint32_t> visitedPhis;
-        if (demandedBits(ctx, *valueInfo, dst, 0, visitedPhis) > getNumBits(bits))
-            return false;
-
-        if (ctx.isRelocated(ref))
-            return false;
-        for (const auto& useSite : valueInfo->uses)
-        {
-            if (!useSite.isPhi() && ctx.isClaimed(useSite.instRef))
-                return false;
-        }
-        if (!ctx.claimAll({ref}))
-            return false;
-        for (const auto& useSite : valueInfo->uses)
-        {
-            if (!useSite.isPhi())
-                ctx.claimed.insert(useSite.instRef.get());
-        }
 
         if (immediate)
         {
@@ -959,28 +965,8 @@ namespace InstructionCombine
         if (!dst.isVirtualInt() || ops[1].reg.isInstructionPointer() || ctx.isBooleanMerge(dst))
             return false;
 
-        uint32_t valueId = 0;
-        if (!ctx.ssa->defValue(dst, ref, valueId))
+        if (!claimWithNarrowReaders(ctx, ref, dst, bits))
             return false;
-        const auto* valueInfo = ctx.ssa->valueInfo(valueId);
-        if (!valueInfo || valueInfo->uses.empty())
-            return false;
-        SmallVector<uint32_t> visitedPhis;
-        if (demandedBits(ctx, *valueInfo, dst, 0, visitedPhis) > getNumBits(bits))
-            return false;
-
-        for (const auto& useSite : valueInfo->uses)
-        {
-            if (!useSite.isPhi() && ctx.isClaimed(useSite.instRef))
-                return false;
-        }
-        if (!ctx.claimAll({ref}))
-            return false;
-        for (const auto& useSite : valueInfo->uses)
-        {
-            if (!useSite.isPhi())
-                ctx.claimed.insert(useSite.instRef.get());
-        }
 
         if (indexed)
         {

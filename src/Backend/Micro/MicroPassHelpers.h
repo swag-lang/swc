@@ -38,17 +38,7 @@ namespace MicroPassHelpers
     // Multiply leaves those flags undefined and shifts depend on the count.
     inline bool isFlagReuseSafeMicroOp(const MicroOp op)
     {
-        switch (op)
-        {
-            case MicroOp::Add:
-            case MicroOp::Subtract:
-            case MicroOp::And:
-            case MicroOp::Or:
-            case MicroOp::Xor:
-                return true;
-            default:
-                return false;
-        }
+        return isScalarAluOp(op);
     }
 
     // Matches a 64-bit add or subtract of an immediate to the stack pointer and reads its amount.

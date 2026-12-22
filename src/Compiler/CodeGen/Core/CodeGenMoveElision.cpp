@@ -284,19 +284,24 @@ namespace
 
         return !CodeGenFunctionHelpers::usesCallerReturnStorage(codeGen, symVar);
     }
+
+    // What the function-wide analysis knows about a local that may move, null for any other one.
+    const CodeGenMoveElisionVar* analyzedElidableLocal(CodeGen& codeGen, const SymbolVariable& symVar)
+    {
+        if (!isElidableLocal(codeGen, symVar))
+            return nullptr;
+        if (!codeGen.moveElisionAnalyzed())
+            buildAnalysis(codeGen);
+
+        return codeGen.findMoveElisionVar(symVar);
+    }
 }
 
 bool CodeGenMoveElision::canElideMoveSource(CodeGen& codeGen, const SymbolVariable& symVar, const AstNodeRef resolvedSourceRef)
 {
     if (resolvedSourceRef.isInvalid() || codeGen.inDeferredEmission())
         return false;
-    if (!isElidableLocal(codeGen, symVar))
-        return false;
-
-    if (!codeGen.moveElisionAnalyzed())
-        buildAnalysis(codeGen);
-
-    const CodeGenMoveElisionVar* found = codeGen.findMoveElisionVar(symVar);
+    const CodeGenMoveElisionVar* found = analyzedElidableLocal(codeGen, symVar);
     if (!found)
         return false;
 
@@ -323,13 +328,7 @@ bool CodeGenMoveElision::canMoveOutAtReturn(CodeGen& codeGen, const SymbolVariab
 {
     if (codeGen.inDeferredEmission())
         return false;
-    if (!isElidableLocal(codeGen, symVar))
-        return false;
-
-    if (!codeGen.moveElisionAnalyzed())
-        buildAnalysis(codeGen);
-
-    const CodeGenMoveElisionVar* found = codeGen.findMoveElisionVar(symVar);
+    const CodeGenMoveElisionVar* found = analyzedElidableLocal(codeGen, symVar);
     if (!found)
         return false;
 

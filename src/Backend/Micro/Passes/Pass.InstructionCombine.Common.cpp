@@ -83,23 +83,7 @@ namespace InstructionCombine
 
     bool isMemFoldableOp(MicroOp op)
     {
-        switch (op)
-        {
-            case MicroOp::Add:
-            case MicroOp::Subtract:
-            case MicroOp::And:
-            case MicroOp::Or:
-            case MicroOp::Xor:
-            case MicroOp::ShiftLeft:
-            case MicroOp::ShiftArithmeticLeft:
-            case MicroOp::ShiftRight:
-            case MicroOp::ShiftArithmeticRight:
-            case MicroOp::RotateLeft:
-            case MicroOp::RotateRight:
-                return true;
-            default:
-                return false;
-        }
+        return isScalarAluOp(op) || isScalarShiftOp(op);
     }
 
     bool writesMemory(const MicroInstr& inst)

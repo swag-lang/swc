@@ -113,6 +113,100 @@ impl EncoderBits
         .bytes.add(values)
     }
 
+    // Returns the scan positions of a 4x4 block from `first` on that hold a level, one bit each.
+    #[Swag.Inline]
+    func levelMask(levels: [*] const s16, first: u32)->u32
+    {
+        let zero = Simd.splat(0_s16)
+        let low  = Swag.vecMask(Simd.load(levels) != zero)
+        let high = Swag.vecMask(Simd.load(levels + 8) != zero)
+        return (cast(u32, low) | (cast(u32, high) << 8)) >> first << first
+    }
+
+    // Returns the bits [[residual]] would take for the levels of a 4x4 block from scan position
+    // `first` on, without writing them.
+    func residualBitCount(levels: [*] const s16, first, nC: u32)->u32
+    {
+        var set   = levelMask(levels, first)
+        let table = nC < 2 ? 0_u64 : (nC < 4 ? 1_u64 : (nC < 8 ? 2_u64 : 3_u64))
+        if not set
+        {
+            return CoeffTokenLen[table * 68]
+        }
+
+        let total = cast(u32, Swag.countOnes(set))
+        var scan  = 31 - cast(u32, Swag.leadingZeros(set))
+        var zeros = scan - first + 1 - total
+        var bits  = 0_u32
+        if total < 16 - first
+        {
+            bits = TotalZerosLen[cast(u64, (total - 1) * 16 + zeros)]
+        }
+
+        // Levels are coded from the last one down to the first.
+        var trailing     = 0_u32
+        var suffixLength = 0_u32
+        var open         = true     // Still among the trailing ones.
+        while set
+        {
+            let level     = cast(s32, levels[scan])
+            let magnitude = cast(u32, Math.abs(level))
+            set ^= 1_u32 << scan
+
+            // The run of zeros down to the next level to code.
+            if set
+            {
+                let next = 31 - cast(u32, Swag.leadingZeros(set))
+                if zeros
+                {
+                    let run = scan - next - 1
+                    bits  += RunBeforeLen[cast(u64, Math.min(zeros - 1, 6) * 16 + run)]
+                    zeros -= run
+                }
+
+                scan = next
+            }
+
+            if open and magnitude == 1 and trailing < 3
+            {
+                trailing += 1
+                bits     += 1
+                continue
+            }
+
+            var code = magnitude * 2 - (level > 0 ? 2_u32 : 1_u32)
+            if open
+            {
+                open         = false
+                suffixLength = total > 10 and trailing < 3 ? 1_u32 : 0_u32
+                if trailing < 3
+                {
+                    code -= 2
+                }
+            }
+
+            // Without a suffix the prefix alone reaches 13, then an escape of four bits covers
+            // sixteen more codes. Beyond, the escape is twelve bits long.
+            if code < (suffixLength ? 15_u32 << suffixLength : 14_u32)
+            {
+                bits += (code >> suffixLength) + 1 + suffixLength
+            }
+            else
+            {
+                bits += not suffixLength and code < 30 ? 19 : 28
+            }
+
+            suffixLength = Math.max(suffixLength, 1)
+
+            if magnitude > (3_u32 << (suffixLength - 1)) and suffixLength < 6
+            {
+                suffixLength += 1
+            }
+        }
+
+        return bits + CoeffTokenLen[table * 68 + total * 4 + trailing]
+    }
+
     // CAVLC for a 4x4 block with zero or one DC coefficient. The one-coefficient
     // case has no leading zeros in scan order and therefore no run_before syntax.
     mtd singleDc(level: s32, nC: u32)

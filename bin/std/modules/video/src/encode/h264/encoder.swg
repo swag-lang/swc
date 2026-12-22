@@ -1,6 +1,6 @@
 //! Format: H.264/AVC constrained-baseline encoder.
-//! Supported: Progressive NV12, an exact mode at QP 0, and quantized pictures with Intra_16x16 and Intra_4x4 prediction, quarter-sample motion, P-skip, in-loop deblocking, and periodic IDR pictures.
-//! Not supported: Rate control, B pictures, CABAC, and macroblock partitions.
+//! Supported: Progressive NV12, an exact mode at QP 0, and quantized pictures with Intra_16x16 and Intra_4x4 prediction, quarter-sample motion of partitions down to 8x8, P-skip, in-loop deblocking, and periodic IDR pictures.
+//! Not supported: Rate control, B pictures, CABAC, and partitions under 8x8.
 //! Role: This file supplies encoded packets without an external codec or platform encoder.
 //
 #global namespace H264

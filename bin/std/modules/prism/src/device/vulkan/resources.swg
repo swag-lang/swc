@@ -234,29 +234,29 @@ impl VulkanPassFormats
 // A pipeline: its shader modules, its layout, and the variants compiled from them.
 struct VulkanPipeline
 {
-    name:            String     // Debug name shared by the attachment variants.
-    live:            bool
-    cookError:       Swag.Error // Failure of a pipeline requested asynchronously.
-    stageError:      bool       // Only shader preparation failed, before any device call.
-    compute:         bool
-    vertex:          VkShaderModule
-    fragment:        VkShaderModule
-    task:            VkShaderModule       // Task stage of a mesh pipeline, or none.
-    mesh:            VkShaderModule       // Mesh stage of a mesh pipeline, which then has no vertex stage.
-    layout:          VkPipelineLayout     // The layout every pipeline shares; none until the pipeline is built.
-    pipeline:        VkPipeline           // The compute pipeline.
-    variants:        Array!{VulkanVariant}
-    attributes:      Array!{VertexAttribute}
-    cullMode:        CullMode
-    frontFace:       FrontFace
-    depthTest:       bool
-    depthWrite:      bool
-    depthCompare:    CompareOp
-    colorWrite:      bool
-    alphaToCoverage: bool
-    blend:           BlendMode
-    depthBias:       f32
-    slopeBias:       f32
+    name:             String     // Debug name shared by the attachment variants.
+    live:             bool
+    cookError:        Swag.Error     // Failure of a pipeline requested asynchronously.
+    stageError:       bool           // Only shader preparation failed, before any device call.
+    compute:          bool
+    vertex:           VkShaderModule
+    fragment:         VkShaderModule
+    task:             VkShaderModule       // Task stage of a mesh pipeline, or none.
+    mesh:             VkShaderModule       // Mesh stage of a mesh pipeline, which then has no vertex stage.
+    layout:           VkPipelineLayout     // The layout every pipeline shares; none until the pipeline is built.
+    pipeline:         VkPipeline           // The compute pipeline.
+    variants:         Array!{VulkanVariant}
+    attributes:       Array!{VertexAttribute}
+    cullMode:         CullMode
+    frontFace:        FrontFace
+    depthTest:        bool
+    depthWrite:       bool
+    depthCompare:     CompareOp
+    colorWrite:       bool
+    alphaToCoverage:  bool
+    blend:            BlendMode
+    depthBias:        f32
+    slopeBias:        f32
     dynamicDepthBias: bool
     dynamicFrontFace: bool
 }
@@ -629,7 +629,7 @@ impl VulkanDevice
             createInfo.pQueueFamilyIndices   = ref families[0]
         }
 
-        var external   = VkExternalMemoryImageCreateInfo{handleTypes: ExternalMemoryType}
+        var external = VkExternalMemoryImageCreateInfo{handleTypes: ExternalMemoryType}
         if sharedColor
         {
             try .checkExternalImage(info)

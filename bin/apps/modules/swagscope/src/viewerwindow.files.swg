@@ -264,7 +264,10 @@ impl ViewerWindow
 
     mtd canPinCurrentFolder()->bool
     {
-        return .isExploring() and not .explorer!.showingPlaces() and not .explorer!.listing.isArchive and not .explorer!.listing.isFileStore
+        return .isExploring() and
+               not .explorer!.showingPlaces() and
+               not .explorer!.listing.isArchive and
+               not .explorer!.listing.isFileStore
     }
 
     mtd isFolderPinned(location: string)->bool
@@ -320,7 +323,7 @@ impl ViewerWindow
         }
 
         let history = .historyWindow()
-        var path = catch Path.absolute(location) { return; }
+        var path    = catch Path.absolute(location) { return; }
         Path.normalize(ref path)
         for pinned, index in history.pinnedFolders where Path.equals(folderPinIdentity(deref pinned), folderPinIdentity(path))
         {
@@ -397,7 +400,8 @@ impl ViewerWindow
         }
 
         let explorer = unwrap .explorer
-        if explorer.showingPlaces() or explorer.listing.isArchive or
+        if explorer.showingPlaces() or
+           explorer.listing.isArchive or
            explorer.load.started or
            explorer.selected >= explorer.entries.count
         {
@@ -417,6 +421,7 @@ impl ViewerWindow
         {
             setPathMenuArguments(menu, fileName)
         }
+
         return menu
     }
 
@@ -433,6 +438,7 @@ impl ViewerWindow
         {
             .addOpenItemAction(menu)
         }
+
         .addPathAction(menu, texts.ui_MenuOpenDefault, ViewerCommands.OpenDefault)
         .addPathAction(menu, texts.ui_MenuOpenWith, ViewerCommands.OpenWith)
         if archiveMember
@@ -448,6 +454,7 @@ impl ViewerWindow
 
             .addPathAction(menu, texts.ui_MenuLocate, ViewerCommands.Locate)
         }
+
         menu.addSeparator()
         .addPathAction(menu, texts.ui_MenuCopyPath, ViewerCommands.CopyPath)
         .addPathAction(menu, texts.ui_MenuCopyName, ViewerCommands.CopyName)
@@ -455,7 +462,7 @@ impl ViewerWindow
 
     internal mtd createArchiveEntryActionsMenu(readable, extract, canOpen: bool, openName: string, archive = true)->*MenuCtrl
     {
-        let menu = MenuCtrl.createPopup(me, owner: me)
+        let menu  = MenuCtrl.createPopup(me, owner: me)
         let texts = appStrings()
         if readable
         {
@@ -469,16 +476,19 @@ impl ViewerWindow
             {
                 .addOpenItemAction(menu)
             }
+
             .addPathAction(menu, archive ? texts.explore_RevealArchive : texts.ui_MenuLocate, ViewerCommands.RevealArchive)
             menu.addSeparator()
             .addPathAction(menu, texts.ui_MenuCopyPath, ViewerCommands.CopyPath)
             .addPathAction(menu, texts.ui_MenuCopyName, ViewerCommands.CopyName)
         }
+
         if extract
         {
             menu.addSeparator()
             menu.addItem(texts.cmd_Extract, ViewerCommands.ExtractChosen, .commandGlyph(.Download), disabled: .explorer!.extraction.started)
         }
+
         return menu
     }
 
@@ -534,7 +544,8 @@ impl ViewerWindow
         bindPathMenu(menu)
         let pinned = .isFolderPinned(path)
         let texts  = appStrings()
-        let item   = menu.addItem(pinned ? texts.explore_UnpinFolder : texts.explore_PinFolder, ViewerCommands.PinFolder,
+        let item   = menu.addItem(pinned ? texts.explore_UnpinFolder : texts.explore_PinFolder,
+                                  ViewerCommands.PinFolder,
                                   .commandGlyph(pinned ? .StarFilled : .Star))
         let option = Format.toString("--path=%", path)
         item.setArguments([option.toString()])
@@ -576,7 +587,9 @@ impl ViewerWindow
             return
         }
 
-        if .isArchivePreview() and Path.equals(fileName, .currentFile) and .runContainerFileAction(chosen)
+        if .isArchivePreview() and
+           Path.equals(fileName, .currentFile) and
+           .runContainerFileAction(chosen)
         {
             return
         }
@@ -626,14 +639,18 @@ impl ViewerWindow
         {
         case ViewerCommands.CopyPath, ViewerCommands.CopyLocation:
             Clipboard.setString(.logicalFile())
+
         case ViewerCommands.CopyName:
             let path = .logicalFile()
             Clipboard.setString(Path.fileName(path) orelse path)
+
         case ViewerCommands.Locate, ViewerCommands.RevealArchive:
             .runFileAction(ViewerCommands.RevealArchive, explorer.nativeArchivePath())
+
         case TabCommands.OpenItem, ViewerCommands.OpenDefault, ViewerCommands.OpenWith:
             let index = explorer.selected
-            if explorer.hasArchiveEntry(index) and explorer.readerEntryPath(index) == .logicalFile() and
+            if explorer.hasArchiveEntry(index) and
+               explorer.readerEntryPath(index) == .logicalFile() and
                explorer.entries[index].archiveIndex == .committedMemberRecord and
                (chosen == TabCommands.OpenItem or explorer.archiveEntryCanOpenExternally(index))
             {
@@ -641,14 +658,16 @@ impl ViewerWindow
             }
             else
             {
-                let texts = appStrings()
+                let texts   = appStrings()
                 let caption = chosen == TabCommands.OpenItem ? texts.tab_OpenItem :
                               (chosen == ViewerCommands.OpenDefault ? texts.ui_MenuOpenDefault : texts.ui_MenuOpenWith)
                 .reportFileActionFailure(caption)
             }
+
         default:
             return false
         }
+
         return true
     }
 

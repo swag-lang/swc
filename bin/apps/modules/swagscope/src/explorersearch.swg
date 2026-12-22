@@ -155,8 +155,8 @@ impl ExplorerTraversal
         let budget  = regex.budget
 
         // Nearest folders first, so the first rows are the ones closest to where the search began.
-        var queue:   Array!{String}
-        var batch:   Array!{ExplorerEntry}
+        var queue: Array!{String}
+        var batch: Array!{ExplorerEntry}
         var scanned, matches: u64
         queue.add(.root)
         for var next = 0_u64; next < queue.count; next += 1
@@ -193,10 +193,10 @@ impl ExplorerTraversal
                     Path.normalize(ref path)
                     switch
                     {
-                    case hidden:                             .skip(path, .Hidden)
+                    case hidden: .skip(path, .Hidden)
                     case file.attributes.has(.ReparsePoint): .skip(path, .Link)
-                    case mounts.contains(path):              .skip(path, .Mount)
-                    default:                                 queue.add(#move path)
+                    case mounts.contains(path): .skip(path, .Mount)
+                    default:     queue.add(#move path)
                     }
                 }
 
@@ -210,7 +210,7 @@ impl ExplorerTraversal
                     // Each name has the whole budget: a deep tree must not exhaust a sound pattern.
                     regex.budget = budget
                     subject      = fileName
-                    let matched  = regex.nextMatch(subject).found
+                    let matched = regex.nextMatch(subject).found
                     if regex.status != .Complete
                     {
                         .stopOnPattern(regex.status)
@@ -323,9 +323,10 @@ impl Explorer
 
     mtd wantsSearchBelow()->bool => .search.below and .canSearchBelow() and .filter.text().count != 0
 
-    mtd nameSearchOptions()->Viewer.SearchOptions => {matchCase: .window.searchMatchCaseOption,
-                                                      wholeWord: .window.searchWholeWordOption,
-                                                      regularExpression: .window.searchRegexOption}
+    mtd nameSearchOptions()->Viewer.SearchOptions =>
+    {matchCase: .window.searchMatchCaseOption,
+     wholeWord: .window.searchWholeWordOption,
+     regularExpression: .window.searchRegexOption}
 
     // Remembers where the folder stands before a query replaces its rows.
     mtd noteQueryStart()
@@ -691,7 +692,7 @@ impl Explorer
     // Lifts every filter of the page: the query, its scope and the kinds of file.
     mtd clearFilters()
     {
-        .kindFilter            = .All
+        .kindFilter = .All
         .additionalKindFilters = 0
         .refreshQuietMenus()
         .clearQuery()
@@ -706,10 +707,10 @@ impl Explorer
         let found = count == 1 ? String.from(text.explore_OneMatch) : Format.toString(text.explore_Matches, count)
         switch
         {
-        case .search.running:          return Format.toString("% · %", text.explore_Searching, found)
-        case .search.stopped:          return Format.toString("% · %", text.explore_SearchStopped, found)
+        case .search.running: return Format.toString("% · %", text.explore_Searching, found)
+        case .search.stopped: return Format.toString("% · %", text.explore_SearchStopped, found)
         case .search.progress.limited: return Format.toString("% · %", text.explore_SearchLimited, found)
-        default:                       return found
+        default: return found
         }
     }
 

@@ -116,7 +116,7 @@ impl DynamicResolution
             .roomy         = 0
             .averageMs     = 0
             .fastestOverMs = .overBudget ? Math.min(.fastestOverMs, frameMs) : frameMs
-            .overBudget += 1
+            .overBudget    += 1
             if .overBudget < (.motionFrames ? 8 : 3)
             {
                 return false

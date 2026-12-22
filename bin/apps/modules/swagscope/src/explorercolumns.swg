@@ -92,20 +92,20 @@ func explorerColumnTitle(column: ExplorerColumn)->string
     let text = appStrings()
     switch column
     {
-    case .Type:       return text.explore_Type
-    case .Size:       return text.explore_Size
-    case .Modified:   return text.explore_Modified
-    case .Duration:   return text.explore_Duration
-    case .Created:    return text.explore_Created
-    case .Accessed:   return text.explore_Accessed
-    case .Attributes: return text.explore_Attributes
-    case .Dimensions: return text.explore_Dimensions
-    case .Lines:      return text.explore_LinesColumn
-    case .Location:   return text.explore_Location
+    case .Type:        return text.explore_Type
+    case .Size:        return text.explore_Size
+    case .Modified:    return text.explore_Modified
+    case .Duration:    return text.explore_Duration
+    case .Created:     return text.explore_Created
+    case .Accessed:    return text.explore_Accessed
+    case .Attributes:  return text.explore_Attributes
+    case .Dimensions:  return text.explore_Dimensions
+    case .Lines:       return text.explore_LinesColumn
+    case .Location:    return text.explore_Location
     case .Packed:      return Viewers.Archive.texts().ui_ColPackedBytes
     case .Method:      return Viewers.Archive.texts().ui_ColMethod
     case .Permissions: return Viewers.Archive.texts().ui_Permissions
-    default:          return text.explore_Name
+    default:           return text.explore_Name
     }
 }
 

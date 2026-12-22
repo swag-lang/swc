@@ -412,7 +412,10 @@ impl Explorer
                 result.sortBy(column, result.sortColumn == column and not result.descending)
             }
 
-            .sigLayoutChanged += func|result|(_) { result.grid.adoptArchiveColumns() }
+            .sigLayoutChanged += func|result|(_)
+            {
+                result.grid.adoptArchiveColumns()
+            }
 
             .hide()
         }
@@ -1172,7 +1175,11 @@ impl Explorer
 
     private mtd refreshFolderSizes()->bool
     {
-        if .privateView or .search.active or .listing.isArchive or .listing.isFileStore or .showingPlaces()
+        if .privateView or
+           .search.active or
+           .listing.isArchive or
+           .listing.isFileStore or
+           .showingPlaces()
         {
             return false
         }
@@ -2535,7 +2542,8 @@ impl Explorer
             {
                 // A hidden folder on the path still leads somewhere the reader already is.
                 let name = Path.fileName(directory.fullName) orelse directory.fullName.toString()
-                if not .window.showHiddenItems and explorerHiddenName(name, cast(u64, directory.attributes)) and
+                if not .window.showHiddenItems and
+                   explorerHiddenName(name, cast(u64, directory.attributes)) and
                    Format.toString("%\n", directory.fullName) != next
                 {
                     continue
@@ -3096,11 +3104,11 @@ impl Explorer
 
         switch
         {
-        case .search.running:                                 return texts.explore_Searching
-        case .search.active:                                  return texts.explore_NoMatchesBelow
-        case .filter.text().count != 0 or .hasKindFilter():   return texts.explore_NoMatches
-        case .entries.count != 0:                             return texts.explore_OnlyHidden
-        default:                                              return texts.explore_Empty
+        case .search.running:     return texts.explore_Searching
+        case .search.active:      return texts.explore_NoMatchesBelow
+        case .filter.text().count != 0 or .hasKindFilter(): return texts.explore_NoMatches
+        case .entries.count != 0: return texts.explore_OnlyHidden
+        default: return texts.explore_Empty
         }
     }
 
@@ -5187,13 +5195,13 @@ impl ExplorerGrid
 
         // Keep the name and unpacked length first as the listing narrows. Information exposes
         // the member's complete metadata at any width.
-        let raw:         f32 = room >= 176 ? Math.clamp(Math.floor(room * 0.20), 88.0, 164.0) : 0
-        let date:        f32 = room >= 320 ? Math.clamp(Math.floor(room * 0.22), 112.0, 136.0) : 0
-        let packed:      f32 = room >= 480 ? Math.clamp(Math.floor(room * 0.23), 110.0, 164.0) : 0
-        let method:      f32 = room >= 712 ? 108.0 : 0
-        let permissions: f32 = room >= 832 ? 114.0 : 0
-        let name             = room - packed - raw - date - method - permissions
-        let shares: [6] f32 = [name, packed, raw, date, method, permissions]
+        let raw:         f32     = room >= 176 ? Math.clamp(Math.floor(room * 0.20), 88.0, 164.0) : 0
+        let date:        f32     = room >= 320 ? Math.clamp(Math.floor(room * 0.22), 112.0, 136.0) : 0
+        let packed:      f32     = room >= 480 ? Math.clamp(Math.floor(room * 0.23), 110.0, 164.0) : 0
+        let method:      f32     = room >= 712 ? 108.0 : 0
+        let permissions: f32     = room >= 832 ? 114.0 : 0
+        let name = room - packed - raw - date - method - permissions
+        let shares:      [6] f32 = [name, packed, raw, date, method, permissions]
 
         .fittingColumns = true
         defer .fittingColumns = false

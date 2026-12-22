@@ -312,6 +312,7 @@ internal impl Renderer
             try .globalIllumination.writeConstants(.device)
             return false
         }
+
         let screen = .settings.screenSpace
         if screen.enabled and screen.diffuse.enabled and screen.diffuse.finalGather == .Adaptive
         {

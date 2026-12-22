@@ -838,10 +838,10 @@ internal func coordinateScale(primitive: *const Primitive, set: u32)->f32
 // Normalize before squaring so both tiny and very large axes stay representable.
 internal func largestScale(transform: Matrix4x4)->f32
 {
-    let m = transform.m
-    var x = Vector3{m[0, 0], m[0, 1], m[0, 2]}
-    var y = Vector3{m[1, 0], m[1, 1], m[1, 2]}
-    var z = Vector3{m[2, 0], m[2, 1], m[2, 2]}
+    let m     = transform.m
+    var x     = Vector3{m[0, 0], m[0, 1], m[0, 2]}
+    var y     = Vector3{m[1, 0], m[1, 1], m[1, 2]}
+    var z     = Vector3{m[2, 0], m[2, 1], m[2, 2]}
     let peak  = Vector3.max(x.absolute(), Vector3.max(y.absolute(), z.absolute()))
     let scale = Math.max(peak.x, Math.max(peak.y, peak.z))
     if scale == 0

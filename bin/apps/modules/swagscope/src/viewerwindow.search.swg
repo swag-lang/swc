@@ -391,13 +391,12 @@ impl ViewerWindow
         .searchKeepPosition     = keepPosition
         switch .currentView
         {
-        case Viewers.Trace.Panel as trace where trace.occurrences and trace.occurrences.isLocallyVisible():
-            .searchKeepPosition = true
+        case Viewers.Trace.Panel as trace where trace.occurrences and trace.occurrences.isLocallyVisible(): .searchKeepPosition = true
         }
 
-        .searchQuery            = requestedQuery
-        .searchSpan             = Math.max(.searchQuery.length, 1)
-        .searchStartedAt        = Time.monotonicMicroseconds()
+        .searchQuery     = requestedQuery
+        .searchSpan      = Math.max(.searchQuery.length, 1)
+        .searchStartedAt = Time.monotonicMicroseconds()
         .searchError.clear()
         defer .refreshSearchReadout()
 
@@ -651,8 +650,7 @@ impl ViewerWindow
 
         switch .currentView
         {
-        case Viewers.Trace.Panel as trace:
-            trace.occurrences?.publish(.searchMatches.toSlice(), .searchQuery, .searchComplete, .searchMatchesCapped, .searchCancelled)
+        case Viewers.Trace.Panel as trace: trace.occurrences?.publish(.searchMatches.toSlice(), .searchQuery, .searchComplete, .searchMatchesCapped, .searchCancelled)
         }
 
         if .searchQuery.isEmpty() or .searchIncomplete

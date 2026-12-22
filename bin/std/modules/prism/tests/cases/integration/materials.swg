@@ -517,12 +517,12 @@ func fold(flat: bool)->Prism.Scene
     let destination = expect gpu.createStorageTextureDescriptor(output, 0)
     defer gpu.destroyDescriptor(destination)
     var renderer = expect Renderer.create(gpu, {quality: .Reference})
-    renderer.settings.screenSpace.enabled = true
+    renderer.settings.screenSpace.enabled       = true
     renderer.settings.tracedReflections.enabled = true
 
     for orientation in 2
     {
-        let sign = orientation == 0 ? 1.0_f32 : -1.0_f32
+        let sign  = orientation == 0 ? 1.0_f32 : -1.0_f32
         var scene = square(Material{alphaMode: .Mask, doubleSided: true})
         for 4
         {
@@ -530,7 +530,7 @@ func fold(flat: bool)->Prism.Scene
         }
 
         let normal: [4] u8 = [128, 218, 218, 255]
-        let mask: [8] u8 = [255, 255, 255, 255, 255, 255, 255, 0]
+        let mask:   [8] u8 = [255, 255, 255, 255, 255, 255, 255, 0]
         scene.images.add(Pixel.Image.create(1, 1, .RGBA8, normal))
         scene.images.add(Pixel.Image.create(2, 1, .RGBA8, mask))
         scene.textures.add(Texture{image: 0})
@@ -554,8 +554,8 @@ func fold(flat: bool)->Prism.Scene
             for path in 2
             {
                 let left = cast(s32, path * 2)
-                let hit = texelAt(result, mirrored == 0 ? left + 1 : left, 0)
-                let gap = texelAt(result, mirrored == 0 ? left : left + 1, 0)
+                let hit  = texelAt(result, mirrored == 0 ? left + 1 : left, 0)
+                let gap  = texelAt(result, mirrored == 0 ? left : left + 1, 0)
                 Swag.require(gap.w == 0 and hit.w == 1, "the secondary ray missed the UV1 cutout")
                 Swag.require(hit.y * sign > 0.6 and hit.z > 0.6, "mirroring flipped the secondary bitangent")
             }

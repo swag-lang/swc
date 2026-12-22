@@ -107,7 +107,9 @@ using Core, Gui
 
         explorer.setKindFilter(.Images)
         window.sendCommandEvent(ViewerCommands.ClearFilter)
-        Swag.require(explorer.shown.count == 5 and not explorer.hasKindFilter() and explorer.filter.text().count == 0)
+        Swag.require(explorer.shown.count == 5 and
+                     not explorer.hasKindFilter() and
+                     explorer.filter.text().count == 0)
         Swag.require(not explorer.emptyBelow.isLocallyVisible() and not explorer.emptyClear.isLocallyVisible())
     }
 }

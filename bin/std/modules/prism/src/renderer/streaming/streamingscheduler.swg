@@ -7,13 +7,13 @@ using Core
 #[Swag.NoCopy]
 struct StreamingScheduler
 {
-    executor:        Swag.Executor
-    files:           Streaming.FileSource
-    profileCapture:  maybe *ProfileSnapshot
-    memoryWork:      Swag.Work
-    heaps:           DeviceMemory
-    nextSample:      u64
-    nextService:     u64
+    executor:       Swag.Executor
+    files:          Streaming.FileSource
+    profileCapture: maybe *ProfileSnapshot
+    memoryWork:     Swag.Work
+    heaps:          DeviceMemory
+    nextSample:     u64
+    nextService:    u64
 }
 
 impl StreamingScheduler
@@ -73,7 +73,7 @@ impl StreamingFrameBudget
     func start(limited: bool, targetMs: f32)->StreamingFrameBudget
     {
         var result: #returntype
-        let frameMs    = targetMs > 0 and Math.isFinite(targetMs) ? targetMs : ResolutionSettings{}.targetMs
+        let frameMs = targetMs > 0 and Math.isFinite(targetMs) ? targetMs : ResolutionSettings{}.targetMs
         result.frameNs = cast(f64, frameMs) * 1_000_000
         result.gpuNs   = result.frameNs * GpuFrameShare
         if limited

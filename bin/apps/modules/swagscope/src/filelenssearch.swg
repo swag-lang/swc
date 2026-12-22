@@ -4,21 +4,21 @@ using Core, Gui
 
 struct FileLensSearch
 {
-    load: Viewer.BackgroundLoad!{IndexedFiles}
-    timer: maybe *Timer
-    query: String
-    location: String
-    revision: u64
-    results: IndexedFiles
-    resultsQuery: String
-    pageQuery: String
-    pageOffset: u64
-    restoreQuery: String
+    load:            Viewer.BackgroundLoad!{IndexedFiles}
+    timer:           maybe *Timer
+    query:           String
+    location:        String
+    revision:        u64
+    results:         IndexedFiles
+    resultsQuery:    String
+    pageQuery:       String
+    pageOffset:      u64
+    restoreQuery:    String
     restoreArgument: String
-    restoreCommand: String
-    restorePage: u64
-    page: Array!{IndexedFile}
-    warming: bool
+    restoreCommand:  String
+    restorePage:     u64
+    page:            Array!{IndexedFile}
+    warming:         bool
 }
 
 impl FileLensSearch
@@ -30,6 +30,7 @@ impl FileLensSearch
             .restoreQuery.clear()
             .restoreArgument.clear()
         }
+
         if .pageQuery != query
         {
             .pageQuery  = query
@@ -64,7 +65,7 @@ impl FileLensSearch
             return
         }
 
-        .query = query
+        .query    = query
         .revision = revision
         .location = path
         let search = me
@@ -75,8 +76,10 @@ impl FileLensSearch
                 loadSearchCache(Env.getSpecialDirectory(.UserAppData))
                 loadSearchCache(search.location)
             }
+
             return findPublishedFiles(search.query)
-        }, window)
+        },
+                    window)
     }
 
     mtd showPage(offset: u64)
@@ -133,6 +136,7 @@ impl FileLensSearch
             let offset = not .restoreQuery.isEmpty() ? .restorePage : .pageOffset
             .showPage(offset)
         }
+
         if searching
         {
             window.lens.refresh()
@@ -140,11 +144,15 @@ impl FileLensSearch
             {
                 .restoreArgument.clear()
             }
-            if .resultsQuery == .restoreQuery and .pageOffset == .restorePage and .restoreArgument.isEmpty()
+
+            if .resultsQuery == .restoreQuery and
+               .pageOffset == .restorePage and
+               .restoreArgument.isEmpty()
             {
                 .restoreQuery.clear()
             }
         }
+
         return true
     }
 
@@ -161,6 +169,7 @@ impl FileLensSearch
         {
             return false
         }
+
         let input = Lens.splitPrefix(window.lens.query())
         return input.prefix == .File and input.rest.count != 0
     }

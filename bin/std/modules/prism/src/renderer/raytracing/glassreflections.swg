@@ -235,7 +235,7 @@ impl GlassReflectionPass
         let grid    = transparentSignalSize(settings.resolution, width, height)
         let columns = grid.columns
         let rows    = grid.rows
-        let region    = coveredCells(bounds, projection, columns, rows)
+        let region  = coveredCells(bounds, projection, columns, rows)
 
         // Align the storage to workgroups so the pool can reuse it as the glass moves.
         let left   = (region[0] & 0xFFFF) / 8 * 8

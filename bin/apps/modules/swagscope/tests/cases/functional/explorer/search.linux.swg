@@ -9,7 +9,7 @@ using Core, Gui
 {
     let root = searchFixture()
     defer discard catch Directory.delete(root, recurse: true)
-    let link   = Path.combine(root, "src/alpha-loop")
+    let link = Path.combine(root, "src/alpha-loop")
     Swag.require(Linux.symlinkat(root.storage(), Linux.AT_FDCWD, link.storage()) == 0)
     var host: Testing.HeadlessHost
     let window   = openSearchFolder(ref host, root)

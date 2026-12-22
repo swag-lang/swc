@@ -118,7 +118,7 @@ using Core
     mesh.seen = true
     streaming.resetCameraDemand(ref tables)
     Swag.require(streaming.missing == 1)
-    tables.residencyWords[0] = 1
+    tables.residencyWords[0]  = 1
     streaming.clusterRevision += 1
     mesh.seen = true
     streaming.resetCameraDemand(ref tables)
@@ -297,7 +297,8 @@ using Core
         planner.headers.work.submit(func|gate|()
         {
             discard expect gate.waitFor(Time.Duration.fromMilliseconds(5000))
-        }, executor: ref planner.headers.executor)
+        },
+                                    executor: ref planner.headers.executor)
         defer resume.signal()
         for 8
         {

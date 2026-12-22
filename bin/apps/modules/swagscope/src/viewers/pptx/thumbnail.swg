@@ -3,8 +3,8 @@
 
 using Core, Gui, Pixel
 
-const ThumbnailPackageLimit   = 16 * 1024 * 1024_u64
-const ThumbnailXmlLimit       = 1024 * 1024_u64
+const ThumbnailPackageLimit = 16 * 1024 * 1024_u64
+const ThumbnailXmlLimit     = 1024 * 1024_u64
 
 func loadThumbnail(fileName: string, maxSide: u32)->Image fail => try renderThumbnail(fileName, maxSide)
 
@@ -32,8 +32,7 @@ func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.Th
 }
 
 // Render the opening slide as a canvas, or use the reader's reflowed view if layout was not retained.
-func renderSlideThumbnail(page: *const SlidePage, viewport: Math.Point, maxSide: u32,
-                          colors: maybe *const Gui.ThemeColors = null)->Image fail
+func renderSlideThumbnail(page: *const SlidePage, viewport: Math.Point, maxSide: u32, colors: maybe *const Gui.ThemeColors = null)->Image fail
 {
     if page.usesFittedCanvas() and viewport.x > 0 and viewport.y > 0
     {

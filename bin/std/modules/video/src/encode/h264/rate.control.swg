@@ -1,12 +1,12 @@
 //! Format: H.264 software rate-control preparation.
-//! Supported: Fractional per-picture budgets, a bounded virtual reservoir, and bounded QP changes.
+//! Supported: Fractional per-picture budgets, a bounded virtual reservoir, a size model learnt from predicted pictures, and bounded QP changes.
 //! Not supported: A hard output-size guarantee or lookahead.
 //! Role: This private helper estimates the next quantizer from observed picture sizes.
 //
 #global namespace H264
 #global internal
 
-using Core, Core.Errors
+using Core, Core.Errors, Core.Math
 
 // The reservoir is a planning signal, not a cap on encoded pictures. In particular,
 // an I_PCM picture can exceed its entire capacity and is still accepted as feedback.
@@ -24,6 +24,7 @@ internal struct RateControl
         nextQp:              u32
         lastQp:              u32
         hasObservation:      bool
+        complexity:          f64     // Smoothed bits a predicted picture would take at QP 0; zero before the first one.
     }
 }
 
@@ -97,9 +98,10 @@ impl RateControl
         return result
     }
 
-    // Report a completed picture, in bytes, with its exact duration in timebase ticks.
+    // Report a completed picture, in bytes, with its exact duration in timebase ticks. A key
+    // picture spends from the reservoir but says nothing about the size of those that follow.
     // Validate all arithmetic before changing state so a rejected observation can retry.
-    internal mtd observe(packetBytes: u64, durationTicks, usedQp: u32) fail
+    internal mtd observe(packetBytes: u64, durationTicks, usedQp: u32, isKeyFrame = false) fail
     {
         if not durationTicks or
            usedQp < .minQp or
@@ -147,21 +149,38 @@ impl RateControl
             fullness = surplus >= .reservoirBits - fullness ? .reservoirBits : fullness + surplus
         }
 
-        var next    = usedQp
-        let quarter = Math.max(1_u64, .reservoirBits / 4)
-        if fullness < quarter and next < .maxQp
+        // Six QP steps halve the size of a picture. Averaging over a few pictures keeps one odd
+        // picture from moving the quantizer of the next.
+        var complexity = .complexity
+        if not isKeyFrame
         {
-            next += Math.min(2_u32, .maxQp - next)
+            let measured = cast(f64, encodedBits) * Math.pow(2.0, cast(f64, usedQp) / 6)
+            complexity = complexity ? (complexity + measured) / 2 : measured
         }
-        else if fullness > .reservoirBits - quarter and next > .minQp
+
+        // The next pictures spend their budget, less or more as the reservoir is under or over
+        // half full. Correcting at once, rather than when the reservoir runs dry, is what avoids
+        // swinging from one end of the QP range to the other.
+        let half   = cast(f64, .reservoirBits) / 2
+        let wanted = cast(f64, budget) * (1 + (cast(f64, fullness) - half) / half / 2)
+        var next   = cast(f64, usedQp)
+        if complexity and wanted > 0
         {
-            next -= Math.min(2_u32, next - .minQp)
+            next = Math.round(6 * Math.log2(complexity / wanted))
         }
+        else if not isKeyFrame
+        {
+            next -= 2
+        }
+
+        next = Math.clamp(next, cast(f64, usedQp) - 2, cast(f64, usedQp) + 2)
+        next = Math.clamp(next, cast(f64, .minQp), cast(f64, .maxQp))
 
         .fractionalBits = fractional % timebase
         .fullnessBits   = fullness
         .lastQp         = usedQp
-        .nextQp         = next
+        .nextQp         = cast(u32, next)
+        .complexity     = complexity
         .hasObservation = true
     }
 }

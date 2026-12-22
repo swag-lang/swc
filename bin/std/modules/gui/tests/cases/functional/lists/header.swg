@@ -220,9 +220,17 @@ using Swag, Core
     header.addColumn("C", 100)
 
     var clicked, moved, place, pointed = Swag.U32.Max
-    header.sigColumnClicked      += func|ref clicked|(_, column) { clicked = column }
-    header.sigColumnRightClicked += func|ref pointed|(_, column) { pointed = column }
-    header.sigColumnMoved        += func|ref moved, ref place|(_, column, index)
+    header.sigColumnClicked += func|ref clicked|(_, column)
+    {
+        clicked = column
+    }
+
+    header.sigColumnRightClicked += func|ref pointed|(_, column)
+    {
+        pointed = column
+    }
+
+    header.sigColumnMoved += func|ref moved, ref place|(_, column, index)
     {
         moved = column
         place = index

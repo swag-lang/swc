@@ -90,8 +90,8 @@ struct EnvironmentRecord
 #[Swag.NoCopy]
 struct Environment
 {
-    contentKey:       u64               // Stable across descriptor changes and independent of recycled texture slots.
-    device:           maybe IDevice     // Null for an environment that holds nothing.
+    contentKey: u64     // Stable across descriptor changes and independent of recycled texture slots.
+    device:     maybe IDevice     // Null for an environment that holds nothing.
 
     public
     {
@@ -250,23 +250,23 @@ private struct FilterConstants
 #[Swag.NoCopy]
 struct EnvironmentBaker
 {
-    device:             IDevice
-    internal activity:  maybe *ViewActivityLog
-    cache:              EnvironmentCache
-    environmentSeed:    u64     // Hash of the device and the filter shaders, which every environment depends on.
-    equirectPipeline:   PipelineHandle
-    specularPipeline:   PipelineHandle
-    irradiancePipeline: PipelineHandle
+    device:              IDevice
+    internal activity:   maybe *ViewActivityLog
+    cache:               EnvironmentCache
+    environmentSeed:     u64     // Hash of the device and the filter shaders, which every environment depends on.
+    equirectPipeline:    PipelineHandle
+    specularPipeline:    PipelineHandle
+    irradiancePipeline:  PipelineHandle
     internal projection: PipelineHandle
-    sheenPipeline:      PipelineHandle
-    equirectSampler:    SamplerHandle     // Wraps around the horizon, clamps at the poles.
-    cubeSampler:        SamplerHandle     // Trilinear, clamped.
-    tableSampler:       SamplerHandle     // Bilinear, clamped, one level.
-    equirectEntry:      Descriptor        // Sampler table entries of the samplers above.
-    cubeEntry:          Descriptor
-    tableEntry:         Descriptor
-    brdfEntry:          Descriptor     // Texture table entry of `brdfTable`.
-    commands:           CommandList
+    sheenPipeline:       PipelineHandle
+    equirectSampler:     SamplerHandle     // Wraps around the horizon, clamps at the poles.
+    cubeSampler:         SamplerHandle     // Trilinear, clamped.
+    tableSampler:        SamplerHandle     // Bilinear, clamped, one level.
+    equirectEntry:       Descriptor        // Sampler table entries of the samplers above.
+    cubeEntry:           Descriptor
+    tableEntry:          Descriptor
+    brdfEntry:           Descriptor     // Texture table entry of `brdfTable`.
+    commands:            CommandList
 
     public readonly
     {
@@ -336,6 +336,7 @@ impl EnvironmentBaker
         result.equirectPipeline   = try result.createPass(cast(string, EquirectShader), withIbl: false, name: "equirect.frag")
         result.specularPipeline   = try result.createPass(cast(string, SpecularShader), withIbl: false, name: "specular.frag")
         result.irradiancePipeline = try result.createPass(cast(string, IrradianceShader), withIbl: true, name: "irradiance.frag")
+
         // Preserve the scalar summation order of CPU reference images.
         if device is VulkanDevice and features.compute and features.storageTextures
         {
@@ -344,7 +345,7 @@ impl EnvironmentBaker
                                                                   pushConstantBytes: cast(u32, #sizeof(FilterConstants))})
         }
 
-        result.sheenPipeline      = try result.createPass(cast(string, SheenShader), withIbl: false, name: "charlie.frag")
+        result.sheenPipeline = try result.createPass(cast(string, SheenShader), withIbl: false, name: "charlie.frag")
 
         result.equirectSampler = try device.createSampler({addressV: .ClampToEdge, mipFilter: .None})
         result.cubeSampler     = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, addressW: .ClampToEdge})
@@ -373,6 +374,7 @@ impl EnvironmentBaker
         {
             .device.destroyPipeline(.projection)
         }
+
         .device.destroyPipeline(.sheenPipeline)
         .device.destroyDescriptor(.equirectEntry)
         .device.destroyDescriptor(.cubeEntry)

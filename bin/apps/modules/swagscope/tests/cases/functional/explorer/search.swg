@@ -345,8 +345,7 @@ func shownResults(explorer: *Explorer)->String
     var commands: Commands.Catalog
     expect window.registerViewCommands(ref commands)
     var reading: ExplorerSearchReading
-    expect commands.run("scope.explorer", ViewerCommands.SearchRead, [],
-                        receive: func|result = ref reading|(value) fail { deref result = try cast(ExplorerSearchReading, value) })
+    expect commands.run("scope.explorer", ViewerCommands.SearchRead, [], receive: func|result = ref reading|(value) fail { deref result = try cast(ExplorerSearchReading, value) })
     Swag.require(reading.active and reading.query == "alpha ext:md" and reading.matches == 1)
     Swag.require(reading.skipped == 1 and Utf8.contains(reading.places[0], ".cache"))
 

@@ -39,7 +39,7 @@ using Core
         {
             let elapsed = watch.elapsedMicroseconds()
             let image   = expect gpu.readTarget(target)
-            let store = unwrap renderer.cookCache
+            let store   = unwrap renderer.cookCache
             store.waitPublications()
             let cache = store.stats()
             Swag.require(cache.misses > 0 and cache.published > 0)

@@ -70,10 +70,10 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     let request = expect window.lens.runMcpCommand(#raw """{"name":"scope.explore.folderTree"}""")
     Swag.require(Utf8.contains(request, "queued"))
     host.pumpPostedEvents()
-    let scene = unwrap workspace.scene()
-    let treeWindow = unwrap workspace.folderTreeWindow()
+    let scene        = unwrap workspace.scene()
+    let treeWindow   = unwrap workspace.folderTreeWindow()
     let treeExplorer = unwrap treeWindow.explorer
-    let tree = unwrap treeExplorer.folderTree
+    let tree         = unwrap treeExplorer.folderTree
     Swag.require(scene.views.count == 2 and scene.links.explorer and scene.linked)
     Swag.require(scene.views[scene.viewInCell(0)].document == treeWindow)
     Swag.require(scene.views[scene.viewInCell(1)].document == window)
@@ -154,7 +154,7 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
-    let window = workspace.primary
+    let window    = workspace.primary
     let directory = expect Path.absolute(scopeTestFixtureDirectory())
     let root      = unwrap Path.rootName(directory)
     let name      = Path.fileName(directory) orelse directory.toString()
@@ -199,8 +199,8 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
         expect Directory.create(Path.combine(root, Format.toString("Folder %", i)))
     }
 
-    let current = Path.combine(root, "Folder 18")
-    let pinned  = Path.combine(root, "Folder 19")
+    let current   = Path.combine(root, "Folder 18")
+    let pinned    = Path.combine(root, "Folder 19")
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, height: 420)
     defer host.shutdown()
@@ -214,9 +214,9 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
 
     let target = treeRowPoint(ref host, tree, "Folder 19")
     tree.list.setFocusedIndex(treeRow(tree, "Folder 19"), ensureVisible: false)
-    let first   = tree.list.firstVisibleLineIndex()
-    let anchor  = String.from(tree.list.lineAt(first)!.itemAt(0).name.text)
-    let offset  = tree.list.scrollWnd.scrollPosition().y - cast(f32, first) * tree.list.lineHeight()
+    let first  = tree.list.firstVisibleLineIndex()
+    let anchor = String.from(tree.list.lineAt(first)!.itemAt(0).name.text)
+    let offset = tree.list.scrollWnd.scrollPosition().y - cast(f32, first) * tree.list.lineHeight()
 
     host.clickPopupMenuItemWhenShown(ViewerCommands.PinFolder)
     host.click(target, .Right)
@@ -303,9 +303,9 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
 // Session restore recreates the tree in its cell and keeps the listing as its target.
 #test
 {
-    let root = Testing.tempFilePath("scope-tree-session-", "")
+    let root   = Testing.tempFilePath("scope-tree-session-", "")
     let folder = Path.combine(root, "Archive")
-    let file = Path.combine(folder, "Record.txt")
+    let file   = Path.combine(folder, "Record.txt")
     expect Directory.create(folder, recurse: true)
     expect File.writeAllText(file, "Archive record")
     defer catch Directory.delete(root, recurse: true)
@@ -326,7 +326,7 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
         Swag.require(window.runCommand(SceneCommands.ExplorerPane))
         Swag.require(window.runCommand(ViewerCommands.FolderTree))
         let scene = unwrap workspace.scene()
-        let tree = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
+        let tree  = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
         completeTreeSelection(ref host, tree, "Archive")
         Swag.require(scene.views.count == 3 and scene.layout == .Columns3)
 
@@ -340,7 +340,7 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
         Swag.require(scene.views.count == 2 and scene.layout == .SideBySide and workspace.folderTreeWindow())
         Swag.require(window.runCommand(SceneCommands.ExplorerPane))
 
-        let left = unwrap workspace.folderTreeWindow()
+        let left         = unwrap workspace.folderTreeWindow()
         let leftExplorer = unwrap left.explorer
         Swag.require(left.runCommand(ViewerCommands.TreeMode))
         Swag.require(leftExplorer.showingPlaces() and leftExplorer.placesPage!.isVisible())
@@ -357,11 +357,11 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     expect host.app.loadState()
     workspace.scanSavedScenes()
     workspace.restoreScenes()
-    let scene = unwrap workspace.scene()
-    let window = workspace.activeDocument()
-    let explorer = unwrap window.explorer
+    let scene      = unwrap workspace.scene()
+    let window     = workspace.activeDocument()
+    let explorer   = unwrap window.explorer
     let treeWindow = unwrap workspace.folderTreeWindow()
-    let left = unwrap treeWindow.explorer
+    let left       = unwrap treeWindow.explorer
     Swag.require(not left.treeMode and left.showingPlaces() and left.placesPage!.isVisible())
     Swag.require(explorer.treeMode)
     let tree = unwrap explorer.folderTree
@@ -385,7 +385,7 @@ struct TreeModeReading
 // A single Explorer changes presentation in place and keeps its folder and listing settings.
 #test
 {
-    let base = Testing.tempFilePath("scope-standalone-tree-", "")
+    let base   = Testing.tempFilePath("scope-standalone-tree-", "")
     let garden = Path.combine(base, "Garden")
     let garage = Path.combine(base, "Garage")
     expect Directory.create(garden, recurse: true)
@@ -413,7 +413,7 @@ struct TreeModeReading
     Swag.require(explorer.treeMode and not explorer.list.isVisible() and not workspace.folderTreeWindow())
     Swag.require(workspace.scene()!.views.count == 1)
     let reading = expect window.lens.runMcpCommand(#raw """{"name":"scope.explore.mode.get","target":"scope.explorer"}""")
-    let mode = expect Mcp.decode!{TreeModeReading}(reading, ["choice", "layout"])
+    let mode    = expect Mcp.decode!{TreeModeReading}(reading, ["choice", "layout"])
     defer Memory.delete(mode)
     Swag.require(mode.choice == .Tree and mode.layout == .Tree, reading)
 

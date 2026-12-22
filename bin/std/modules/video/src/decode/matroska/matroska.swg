@@ -1,5 +1,5 @@
 //! Format: Matroska/EBML container decoder component.
-//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, VP8 version 0 through 3 and VP9 picture tracks, the last two with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layer III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
+//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, VP8 version 0 through 3 and VP9 picture tracks, the last two with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layers II and III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
 //! Not supported: Other picture codecs, laced video without declared timing, bitmap subtitles, invisible pictures of the other codecs, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
 //! Role: This file owns tracks, clusters, cues, timestamps, progressive indexing, and media dispatch.
 //
@@ -19,6 +19,7 @@ private const Eac3CodecId         = "A_EAC3"
 private const DtsCodecId          = "A_DTS"
 private const FlacCodecId         = "A_FLAC"
 private const Mp3CodecId          = "A_MPEG/L3"
+private const Mp2CodecId          = "A_MPEG/L2"
 private const VorbisCodecId       = "A_VORBIS"
 internal const OpusCodecId        = "A_OPUS"
 private const Mpeg4CodecId        = "V_MPEG4/ISO/ASP"
@@ -420,6 +421,11 @@ private impl Track
         if .codecId == Mp3CodecId
         {
             return .Mp3
+        }
+
+        if .codecId == Mp2CodecId
+        {
+            return .Mp2
         }
 
         if .codecId == VorbisCodecId
@@ -2717,7 +2723,7 @@ private func buildSoundIndex(index: *FileIndex) fail
 }
 
 // Reads Matroska files carrying supported picture tracks and AAC-LC, AC-3, E-AC-3, DTS Core,
-// FLAC, or MPEG Layer III sound tracks.
+// FLAC, or MPEG Layer II or III sound tracks.
 //
 // Opening reads seek, track, and cue metadata plus the first audio-bearing cluster. Decoding
 // advances one demux cursor through complete clusters on demand. Time-based key seeks use cue
@@ -3441,6 +3447,12 @@ impl IVideoSignatureProbe for Decoder
 
         return probeTrackSupport(bytes) == .Picture
     }
+}
+
+impl IVideoContainerProbe for Decoder
+{
+    // The tracks lie past the prefix when long headers or attachments come first.
+    mtd impl matchesContainer(bytes: [..] const u8)->bool => bytes.count >= 4 and Slice.equals(bytes[until 4], [0x1A, 0x45, 0xDF, 0xA3])
 }
 
 impl IDecoder for Decoder

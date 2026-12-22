@@ -371,8 +371,8 @@ func parseExplorerFilterCriteria(query: string)->ExplorerFilterCriteria
 func explorerQueryWithout(query, criterion: string)->String
 {
     let criteria = parseExplorerFilterCriteria(query)
-    var result:  String
-    var removed = criteria.name.toString() == criterion
+    var result: String
+    var removed  = criteria.name.toString() == criterion
     if not removed
     {
         result = criteria.name

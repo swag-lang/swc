@@ -125,12 +125,12 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
 // When the worker finishes, its staged proxy can still enter the same scene.
 #test
 {
-    var files = documentFiles()
-    let path  = writeSpheresDocument(ref files, 2, 1)
-    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var files           = documentFiles()
+    let path            = writeSpheresDocument(ref files, 2, 1)
+    let scene           = expect Scene.load(path.toString(), {deferMeshBuffers: true})
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference})
     renderer.settings.globalIllumination.enabled = true
     expect renderer.upload(ref scene)
     let traced = ref renderer.rayScene
@@ -153,12 +153,13 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     },
                      executor: ref executor)
 
-    var checked = 0_u32
+    var checked    = 0_u32
     let moreComing = func|ref checked|()->bool
     {
         checked += 1
         return false
     }
+
     let budget = StreamingFrameBudget{startNs: 10_000_000, frameNs: 16_000_000}
     Swag.require(not expect traced.update(gpu, moreComing, budget: budget))
     Swag.require(checked == 0, "an update without ready work scanned for incoming proxies")
@@ -209,7 +210,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     traced.stage(1, small.streams.view(small.indices.toSlice()), 0.2)
     traced.awaitStaged()
     window.startNs += FrameNs - 1
-    let early = expect traced.update(gpu, budget: window)
+    let early    = expect traced.update(gpu, budget: window)
     let repeated = expect traced.update(gpu, budget: window)
     Swag.require(not early and not repeated)
     window.startNs += 1
@@ -419,6 +420,7 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
         Swag.require(streamed.proxy == streamed.levels.count - 1)
     }
 }
+
 // Scheduling depends on elapsed work and the requested budget, including on an untimed queue.
 #test
 {

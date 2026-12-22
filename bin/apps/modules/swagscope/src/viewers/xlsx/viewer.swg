@@ -27,8 +27,7 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail => try renderThum
 
 func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.ThemeColors = null)->Image fail
 {
-    return try renderWorkbookThumbnail(fileName, maxSide, colors,
-                                       func(path)->Workbook fail => try Workbook.load(path, prioritizeActive: true))
+    return try renderWorkbookThumbnail(fileName, maxSide, colors, func(path)->Workbook fail => try Workbook.load(path, prioritizeActive: true))
 }
 
 #[Swag.ReflectPublic]

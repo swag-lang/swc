@@ -19,7 +19,7 @@ const DecoderDelay = 529_u64
 private const HeaderBytes = 4_u64
 
 // Returns where the audio starts, past any ID3v2 prologue.
-private func skipMetadata(source: *ByteSource)->u64 fail
+func skipMetadata(source: *ByteSource)->u64 fail
 {
     let fileBytes = source.size()
     if fileBytes < 10
@@ -32,7 +32,7 @@ private func skipMetadata(source: *ByteSource)->u64 fail
     return Math.min(audioStart(header), fileBytes)
 }
 
-private func audioStart(header: [..] const u8)->u64
+func audioStart(header: [..] const u8)->u64
 {
     if header.count < 10 or header[0] != 'I' or header[1] != 'D' or header[2] != '3'
     {

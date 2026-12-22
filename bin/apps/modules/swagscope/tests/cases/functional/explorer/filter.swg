@@ -220,13 +220,13 @@ func explorerShowsEntry(explorer: *Explorer, name: string)->bool
 #test
 {
     let cases: [7] {query, removed, rest: string} = [
-                 {"alpha ext:md size:>2KB", "ext:md", "alpha size:>2KB"},
-                 {"alpha ext:md size:>2KB", "alpha", "ext:md size:>2KB"},
-                 {"ext:md two words", "two words", "ext:md"},
-                 {"two words", "two words", ""},
-                 {"SIZE:oops alpha", "SIZE:oops", "alpha"},
-                 {"ext:md ext:md", "ext:md", "ext:md"},
-                 {"alpha ext:md", "beta", "alpha ext:md"}]
+        {"alpha ext:md size:>2KB", "ext:md",    "alpha size:>2KB"},
+        {"alpha ext:md size:>2KB", "alpha",     "ext:md size:>2KB"},
+        {"ext:md two words",       "two words", "ext:md"},
+        {"two words",              "two words", ""},
+        {"SIZE:oops alpha",        "SIZE:oops", "alpha"},
+        {"ext:md ext:md",          "ext:md",    "ext:md"},
+        {"alpha ext:md",           "beta",      "alpha ext:md"}]
     for example in cases
     {
         Swag.require(explorerQueryWithout(example.query, example.removed) == example.rest, example.query)
@@ -246,7 +246,9 @@ func explorerShowsEntry(explorer: *Explorer, name: string)->bool
     showBoard(ref host, window, "Documents", "Notes")
     explorer.filter.setText("alp ext:md size:>1KB")
     Swag.require(explorer.shown.count == 1 and explorer.factChips.count == 2)
-    Swag.require(explorer.queryChip.text == "alp" and explorer.factChips[0].text == "ext:md" and explorer.factChips[1].text == "size:>1KB")
+    Swag.require(explorer.queryChip.text == "alp" and
+                 explorer.factChips[0].text == "ext:md" and
+                 explorer.factChips[1].text == "size:>1KB")
     Swag.require(explorer.queryChip.surfaceRect().right() <= explorer.factChips[0].surfaceRect().x)
     Swag.require(explorer.factChips[0].surfaceRect().right() <= explorer.factChips[1].surfaceRect().x)
 
@@ -264,7 +266,9 @@ func explorerShowsEntry(explorer: *Explorer, name: string)->bool
     Swag.require(window.runWindowCommand(ViewerCommands.RemoveCriterion, ["--criterion=ext:md"]))
     Swag.require(explorer.filter.text() == "alp size:>1GB" and explorer.shown.isEmpty())
     Swag.require(window.runWindowCommand(ViewerCommands.RemoveCriterion, []))
-    Swag.require(explorer.filter.text() == "alp" and explorer.shown.count == 3 and not explorer.emptyClear.isLocallyVisible())
+    Swag.require(explorer.filter.text() == "alp" and
+                 explorer.shown.count == 3 and
+                 not explorer.emptyClear.isLocallyVisible())
     Swag.require(not window.runWindowCommand(ViewerCommands.RemoveCriterion, ["--criterion=ext:md"]))
     host.clickWnd(explorer.queryChip)
     Swag.require(explorer.filter.text().count == 0 and explorer.shown.count == 4)

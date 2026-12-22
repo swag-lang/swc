@@ -85,8 +85,8 @@ impl ExplorerFolderState
             explorer.additionalKindFilters &= ~explorer.kindFilterBit(explorer.kindFilter)
         }
 
-        explorer.sortColumn      = validSortColumn(.sortColumn)
-        explorer.descending      = .descending
+        explorer.sortColumn = validSortColumn(.sortColumn)
+        explorer.descending = .descending
         if not .below
         {
             explorer.forgetLocationSort()
@@ -97,7 +97,7 @@ impl ExplorerFolderState
         explorer.search.hasReturn      = .hasReturn
         explorer.search.returnSelected = .returnSelected
         explorer.search.returnScroll   = .returnScroll
-        explorer.showTileCaption = .showTileCaption
+        explorer.showTileCaption       = .showTileCaption
         explorer.setColumns(.columns.normalized(), remember: false)
         explorer.filter.setText(.query, notify: false)
         if explorer.window.isExploring()

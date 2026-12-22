@@ -159,16 +159,16 @@ private struct ExplorerModeReading
 
 struct ExplorerSearchReading
 {
-    below:    bool       // Whether a query looks below the folder.
-    active:   bool       // Whether the listing shows results.
-    running:  bool
-    stopped:  bool       // Whether the reader ended it early.
-    limited:  bool       // Whether it ended at a bound of its own.
-    query:    String
-    scanned:  u64        // Files and folders read.
-    matches:  u64
-    skipped:  u64        // Places it did not enter.
-    places:   Array!{String}     // The first of them, each with its reason.
+    below:   bool     // Whether a query looks below the folder.
+    active:  bool     // Whether the listing shows results.
+    running: bool
+    stopped: bool     // Whether the reader ended it early.
+    limited: bool     // Whether it ended at a bound of its own.
+    query:   String
+    scanned: u64     // Files and folders read.
+    matches: u64
+    skipped: u64     // Places it did not enter.
+    places:  Array!{String}     // The first of them, each with its reason.
 }
 
 private struct ExplorerFolderTreeReading
@@ -211,72 +211,72 @@ impl ViewerWindow
             let tree = Commands.Binding{spec: {name: ViewerCommands.FolderTreeRead, title: strings.explore_ReadFolderTree,
                                                description: strings.help_ReadFolderTree},
                                         invoke: func|owner = me|(_, arguments, receive) fail
-                                    {
-                                        if arguments.count
                                         {
-                                            fail BadParameterError{"Reading the folder tree takes no arguments"}
-                                        }
+                                            if arguments.count
+                                            {
+                                                fail BadParameterError{"Reading the folder tree takes no arguments"}
+                                            }
 
-                                        if receive
-                                        {
-                                            let pane = owner.workspace?.folderTreeWindow()
-                                            try receive(ExplorerFolderTreeReading{pane != null, pane?.isVisible() orelse false})
-                                        }
-                                    }}
+                                            if receive
+                                            {
+                                                let pane = owner.workspace?.folderTreeWindow()
+                                                try receive(ExplorerFolderTreeReading{pane != null, pane?.isVisible() orelse false})
+                                            }
+                                        }}
             let search = Commands.Binding{spec: {name: ViewerCommands.SearchRead, title: strings.explore_ReadSearch,
                                                  description: strings.help_ReadSearch},
                                           invoke: func|explorer|(_, arguments, receive) fail
-                                      {
-                                          if arguments.count
                                           {
-                                              fail BadParameterError{"Reading the search takes no arguments"}
-                                          }
-
-                                          if receive
-                                          {
-                                              let state = ref explorer.search
-                                              with var reading: ExplorerSearchReading
+                                              if arguments.count
                                               {
-                                                  .below   = state.below
-                                                  .active  = state.active
-                                                  .running = state.running
-                                                  .stopped = state.stopped
-                                                  .limited = state.progress.limited
-                                                  .query   = explorer.filter.text()
-                                                  .scanned = state.progress.scanned
-                                                  .matches = state.progress.matches
-                                                  .skipped = state.progress.skipped
+                                                  fail BadParameterError{"Reading the search takes no arguments"}
                                               }
 
-                                              for ref place in state.skipped
+                                              if receive
                                               {
-                                                  reading.places.add(Format.toString("%: %", explorerSkipReasonText(place.reason), place.path))
-                                              }
+                                                  let state = ref explorer.search
+                                                  with var reading: ExplorerSearchReading
+                                                  {
+                                                      .below   = state.below
+                                                      .active  = state.active
+                                                      .running = state.running
+                                                      .stopped = state.stopped
+                                                      .limited = state.progress.limited
+                                                      .query   = explorer.filter.text()
+                                                      .scanned = state.progress.scanned
+                                                      .matches = state.progress.matches
+                                                      .skipped = state.progress.skipped
+                                                  }
 
-                                              try receive(reading)
-                                          }
-                                      }}
+                                                  for ref place in state.skipped
+                                                  {
+                                                      reading.places.add(Format.toString("%: %", explorerSkipReasonText(place.reason), place.path))
+                                                  }
+
+                                                  try receive(reading)
+                                              }
+                                          }}
             let pin = Commands.Binding{spec: {name: ViewerCommands.PinFolder, title: strings.explore_PinFolder,
-                                               description: "Toggle whether a folder is pinned in Places.",
-                                               argumentHelp: "Use --path with a folder to toggle its pin, or omit it to use the current folder.",
-                                               argumentType: PathOptions},
+                                              description: "Toggle whether a folder is pinned in Places.",
+                                              argumentHelp: "Use --path with a folder to toggle its pin, or omit it to use the current folder.",
+                                              argumentType: PathOptions},
                                        invoke: func|owner = me|(_, arguments, _) fail
-                                   {
-                                       var options: PathOptions
-                                       if arguments.count
                                        {
-                                           discard try CommandLine.parse(ref options, arguments)
-                                           if options.path.isEmpty()
+                                           var options: PathOptions
+                                           if arguments.count
+                                           {
+                                               discard try CommandLine.parse(ref options, arguments)
+                                               if options.path.isEmpty()
+                                               {
+                                                   fail BadParameterError{"Pinning needs a folder"}
+                                               }
+                                           }
+
+                                           if not owner.runCommand(ViewerCommands.PinFolder, options.path)
                                            {
                                                fail BadParameterError{"Pinning needs a folder"}
                                            }
-                                       }
-
-                                       if not owner.runCommand(ViewerCommands.PinFolder, options.path)
-                                       {
-                                           fail BadParameterError{"Pinning needs a folder"}
-                                       }
-                                   }}
+                                       }}
             try catalog.add("scope.explorer", strings.explore_View, [read, tree, search, pin])
         }
 
@@ -382,8 +382,7 @@ impl ViewerWindow
             .addSource(.Action, func|window = me|(results) { window.describeViewerChoices(results) })
             .addSource(.Action, func|window = me|(results) { window.describeViewerCommands(results) })
             .addSource(.File, func|window = me|(results) { window.describeFiles(results) })
-            .addSource(.Line, func|window = me|(results) { window.describeFileLines(results) },
-                       showLink: func|window = me|()->bool => window.canGoToLine())
+            .addSource(.Line, func|window = me|(results) { window.describeFileLines(results) }, showLink: func|window = me|()->bool => window.canGoToLine())
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.Open, func()->string => appStrings().search_Open)
             .addCommands(func()->string => appStrings().lens_File,
                          [ViewerCommands.OpenSibling, ViewerCommands.ChooseViewer, ViewerCommands.RevealOffset],
@@ -1090,7 +1089,10 @@ impl ViewerWindow
 
         let texts = appStrings()
         let limit = alone ? LensFilesAlone : LensFilesBeside
-        if alone and not results.query.isEmpty() and not results.collectingCommands and not results.collectingShortcuts
+        if alone and
+           not results.query.isEmpty() and
+           not results.collectingCommands and
+           not results.collectingShortcuts
         {
             // The folders read lately answer at once, before the index reports its matches.
             .addFolderHistorySection(results, limit)
@@ -1098,6 +1100,7 @@ impl ViewerWindow
             .describeIndexedFiles(results, denied)
             return
         }
+
         .addFileSection(results, texts.ui_Recent, .historyWindow().recent.toSlice(), limit, remember: true)
         if not .acceptsViewCommands()
         {
@@ -1162,10 +1165,10 @@ impl ViewerWindow
         search.request(me, results.query)
 
         // Filter the previous answer against the current input while the full search runs.
-        let query = FileSearchQuery.create(results.query)
+        let query     = FileSearchQuery.create(results.query)
         let nameQuery = Lens.Query.create(query.name())
-        let current = search.resultsQuery == results.query
-        let count = current ? cast(u32, Math.min(search.results.count, Swag.U32.Max)) : 0_u32
+        let current   = search.resultsQuery == results.query
+        let count     = current ? cast(u32, Math.min(search.results.count, Swag.U32.Max)) : 0_u32
         if denied.count
         {
             results.setNotice(Format.toString(texts.lens_FileIndexDenied, denied), texts.lens_RestartForIndex, IndexRestartCommand)
@@ -1178,18 +1181,21 @@ impl ViewerWindow
             {
                 matches = results.addSection(texts.lens_IndexedFiles, count)
             }
-            let name = Path.fileName(item.path) orelse item.path.toString()
+
+            let name  = Path.fileName(item.path) orelse item.path.toString()
             let entry = matches.addEntry(name, Lens.match(nameQuery, name))
-            entry.id = item.directory ? ViewerCommands.Explore : ViewerCommands.Open
+            entry.id         = item.directory ? ViewerCommands.Explore : ViewerCommands.Open
             entry.pathDetail = true
             .describeFileResult(entry, item.path, item.directory)
         }
+
         if matches
         {
             if current
             {
                 results.setPaging(search.pageOffset, LensFilesAlone, search.results.count, func|search|(offset) { search.showPage(offset) })
             }
+
             return
         }
 
@@ -1311,18 +1317,18 @@ impl ViewerWindow
             return true
         }
 
-        let texts     = appStrings()
-        let hasFile   = not .currentFile.isEmpty()
-        let browsing  = .isExploring()
-        let places    = browsing and .explorer!.showingPlaces()
-        let exploring = browsing and not places
-        let archiveEntry = exploring and .explorer!.hasArchiveEntry(.explorer.selected)
+        let texts           = appStrings()
+        let hasFile         = not .currentFile.isEmpty()
+        let browsing        = .isExploring()
+        let places          = browsing and .explorer!.showingPlaces()
+        let exploring       = browsing and not places
+        let archiveEntry    = exploring and .explorer!.hasArchiveEntry(.explorer.selected)
         let archiveExternal = archiveEntry and .explorer!.archiveEntryCanOpenExternally(.explorer.selected)
-        let compare   = .lineComparison() != null
-        let search    = compare or (.activeChoiceIndex < .instances.count and .instances[.activeChoiceIndex].revealMatch != null)
-        let canFilter = not compare and
-                        .activeChoiceIndex < .instances.count and
-                        .instances[.activeChoiceIndex].filterSearch != null
+        let compare         = .lineComparison() != null
+        let search          = compare or (.activeChoiceIndex < .instances.count and .instances[.activeChoiceIndex].revealMatch != null)
+        let canFilter       = not compare and
+                              .activeChoiceIndex < .instances.count and
+                              .instances[.activeChoiceIndex].filterSearch != null
 
         var name:     string = ""
         var owned:    String     // Keeps a name the command composes alive until it is read.
@@ -1497,34 +1503,34 @@ impl ViewerWindow
             disabled = .historyWindow().recent.isEmpty() and .historyWindow().viewerRecent.isEmpty()
 
         case ViewerCommands.ViewerRecent:
-            name     = texts.cmd_ViewerRecent
-            icon     = .commandGlyph(.History)
-            hidden   = .recentViewerKey().count == 0
-            toggle   = true
-            checked  = not .recentKey.isEmpty()
+            name    = texts.cmd_ViewerRecent
+            icon    = .commandGlyph(.History)
+            hidden  = .recentViewerKey().count == 0
+            toggle  = true
+            checked = not .recentKey.isEmpty()
 
         case ViewerCommands.OpenViewerRecent:
-            name = texts.cmd_OpenViewerRecent
-            icon = .commandGlyph(.History)
-            evt.argumentHelp = texts.help_OpenViewerRecentArgument
+            name                 = texts.cmd_OpenViewerRecent
+            icon                 = .commandGlyph(.History)
+            evt.argumentHelp     = texts.help_OpenViewerRecentArgument
             evt.argumentRequired = true
-            hidden = .recentViewerKey().count == 0
-            disabled = .recentViewerPrivate()
+            hidden               = .recentViewerKey().count == 0
+            disabled             = .recentViewerPrivate()
 
         case ViewerCommands.ClearViewerRecent:
-            name = texts.cmd_ClearViewerRecent
-            icon = .commandGlyph(.RemoveAll)
-            hidden = .recentViewerKey().count == 0
+            name     = texts.cmd_ClearViewerRecent
+            icon     = .commandGlyph(.RemoveAll)
+            hidden   = .recentViewerKey().count == 0
             disabled = .recentViewerPrivate()
 
         case ViewerCommands.KeepViewerRecent:
-            name = texts.cmd_KeepViewerRecent
-            icon = .commandGlyph(.Save)
-            hidden = .recentViewerKey().count == 0
-            disabled = .recentViewerPrivate()
+            name             = texts.cmd_KeepViewerRecent
+            icon             = .commandGlyph(.Save)
+            hidden           = .recentViewerKey().count == 0
+            disabled         = .recentViewerPrivate()
             evt.argumentHelp = texts.help_KeepViewerRecentArgument
-            toggle = true
-            checked = .historyWindow().keepViewerRecent
+            toggle           = true
+            checked          = .historyWindow().keepViewerRecent
 
         case ViewerCommands.Find:
             name   = exploring ? texts.cmd_FilterFiles : texts.cmd_Find
@@ -1724,10 +1730,12 @@ impl ViewerWindow
 
         case ViewerCommands.ShowInItsFolder:
             evt.argumentHelp = "Use --path with a file or folder, or omit it to use the chosen search result."
-            name     = texts.explore_ShowInItsFolder
-            icon     = .commandGlyph(.ParentFolder)
-            hidden   = not exploring
-            disabled = not exploring or not .explorer!.search.active or .explorer!.selected >= .explorer.entries.count
+            name             = texts.explore_ShowInItsFolder
+            icon             = .commandGlyph(.ParentFolder)
+            hidden           = not exploring
+            disabled         = not exploring or
+                               not .explorer!.search.active or
+                               .explorer!.selected >= .explorer.entries.count
 
         case ViewerCommands.ClearFilter:
             name     = texts.explore_ClearFilters
@@ -1737,10 +1745,10 @@ impl ViewerWindow
 
         case ViewerCommands.RemoveCriterion:
             evt.argumentHelp = "Use --criterion with one criterion as the query writes it, such as ext:md, or omit it to remove the last one."
-            name     = texts.explore_RemoveCriterion
-            icon     = .commandGlyph(.Remove)
-            hidden   = not exploring
-            disabled = not exploring or .explorer!.filter.text().count == 0
+            name             = texts.explore_RemoveCriterion
+            icon             = .commandGlyph(.Remove)
+            hidden           = not exploring
+            disabled         = not exploring or .explorer!.filter.text().count == 0
 
         case ViewerCommands.HiddenItems:
             name    = texts.explore_HiddenItems
@@ -1817,9 +1825,9 @@ impl ViewerWindow
             icon   = .commandGlyph(pathActionGlyph(evt.id))
             hidden = not exploring or .explorer!.nativeArchivePath().count == 0
 
-        case ViewerCommands.SortName, ViewerCommands.SortType,
-             ViewerCommands.SortSize, ViewerCommands.SortModified,
-             ViewerCommands.SortPacked, ViewerCommands.SortMethod, ViewerCommands.SortPermissions:
+        case ViewerCommands.SortName, ViewerCommands.SortType, ViewerCommands.SortSize,
+             ViewerCommands.SortModified, ViewerCommands.SortPacked,
+             ViewerCommands.SortMethod, ViewerCommands.SortPermissions:
             let column = sortColumnOf(evt.id)
             name    = sortCommandName(column)
             icon    = .commandGlyph(.Sort)
@@ -1932,7 +1940,9 @@ impl ViewerWindow
                 icon    = .explorerModeIcon(ExplorerModeValues[index])
                 hidden  = not exploring
                 toggle  = true
-                checked = exploring and not .explorer!.treeMode and .explorer!.modeChoice == ExplorerModeValues[index]
+                checked = exploring and
+                          not .explorer!.treeMode and
+                          .explorer!.modeChoice == ExplorerModeValues[index]
                 evt.renderingHint.add(.ExclusiveGroup)
                 evt.updatedFields.add(.RenderingHint)
             }
@@ -2064,7 +2074,9 @@ impl ViewerWindow
     // Runs a window command against the current selection.
     mtd runCommand(id: WndId, argument: string = "")->bool
     {
-        if not .acceptsViewCommands() and .needsSelectedCell(id) and (id != ViewerCommands.PinFolder or not argument.count)
+        if not .acceptsViewCommands() and
+           .needsSelectedCell(id) and
+           (id != ViewerCommands.PinFolder or not argument.count)
         {
             return true
         }
@@ -2185,7 +2197,7 @@ impl ViewerWindow
                 if .isExploring()
                 {
                     let explorer = unwrap .explorer
-                    let forward = explorer.treeMode or (explorer.showingPlaces() and .workspace?.folderTreeWindow() == me)
+                    let forward  = explorer.treeMode or (explorer.showingPlaces() and .workspace?.folderTreeWindow() == me)
                     if not forward or not (.workspace?.openLinkedExplorerFolder(me, argument) orelse false)
                     {
                         explorer.navigate(argument)
@@ -2327,7 +2339,8 @@ impl ViewerWindow
             .clearViewerRecent()
 
         case ViewerCommands.KeepViewerRecent:
-            if .recentViewerKey().count == 0 or .recentViewerPrivate() or
+            if .recentViewerKey().count == 0 or
+               .recentViewerPrivate() or
                (argument.count and argument != "true" and argument != "false")
             {
                 return false
@@ -2341,7 +2354,7 @@ impl ViewerWindow
             }
 
             history.keepViewerRecent = enabled
-            history.privacy.dirty = true
+            history.privacy.dirty    = true
             catch history.saveState()
             .refreshViewerRecent()
 
@@ -2602,9 +2615,9 @@ impl ViewerWindow
         case ViewerCommands.AlbumShuffle:
             explorer.playAlbum(true)
 
-        case ViewerCommands.SortName, ViewerCommands.SortType,
-             ViewerCommands.SortSize, ViewerCommands.SortModified,
-             ViewerCommands.SortPacked, ViewerCommands.SortMethod, ViewerCommands.SortPermissions:
+        case ViewerCommands.SortName, ViewerCommands.SortType, ViewerCommands.SortSize,
+             ViewerCommands.SortModified, ViewerCommands.SortPacked,
+             ViewerCommands.SortMethod, ViewerCommands.SortPermissions:
             let column = sortColumnOf(id)
             if explorer.listing.isArchive or not archiveColumnOnly(column)
             {
@@ -2775,9 +2788,9 @@ func sortColumnOf(id: WndId)->u32
 {
     switch id
     {
-    case ViewerCommands.SortType:     return 1
-    case ViewerCommands.SortSize:     return 2
-    case ViewerCommands.SortModified: return 3
+    case ViewerCommands.SortType:        return 1
+    case ViewerCommands.SortSize:        return 2
+    case ViewerCommands.SortModified:    return 3
     case ViewerCommands.SortPacked:      return cast(u32, ExplorerColumn.Packed)
     case ViewerCommands.SortMethod:      return cast(u32, ExplorerColumn.Method)
     case ViewerCommands.SortPermissions: return cast(u32, ExplorerColumn.Permissions)
@@ -2841,10 +2854,13 @@ impl ViewerWindow
             {
                 .explorer!.runArchiveEntryAction(id, ref options)
             }
+
             return true
         }
 
-        if id == ViewerCommands.OpenPlace or id == ViewerCommands.PinFolder or id == ViewerCommands.ShowInItsFolder
+        if id == ViewerCommands.OpenPlace or
+           id == ViewerCommands.PinFolder or
+           id == ViewerCommands.ShowInItsFolder
         {
             var options: PathOptions
             discard catch CommandLine.parse(ref options, arguments) { return true; }

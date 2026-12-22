@@ -150,7 +150,10 @@ func headings(view: *Table.Panel)->String
     Swag.require(view.sortColumn == 1)
     let second = header.itemPositionAt(1) + 20
     gesture(header, second, second, .Shift)
-    Swag.require(view.sortColumn == 1 and view.thenBy.count == 1 and view.thenBy[0].column == 2 and not view.thenBy[0].descending)
+    Swag.require(view.sortColumn == 1 and
+                 view.thenBy.count == 1 and
+                 view.thenBy[0].column == 2 and
+                 not view.thenBy[0].descending)
     gesture(header, second, second, .Shift)
     Swag.require(view.thenBy[0].descending)
 }

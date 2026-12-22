@@ -108,35 +108,35 @@ impl IRenderPass for TracedReflectionTrace
 #[Swag.NoCopy]
 struct TracedReflections
 {
-    prepared:        bool
+    prepared:         bool
     tracePipeline:    PipelineHandle
     hardwarePipeline: PipelineHandle
     clearPipeline:    PipelineHandle
     screenPipeline:   PipelineHandle
     resolvePipeline:  PipelineHandle
-    composePipeline: PipelineHandle
-    parameters:      BufferHandle     // The parameters of the frame.
-    parameterEntry:  Descriptor
-    record:          TracedReflectionParameters
-    clearMisses:     ScreenDispatch
-    screenTrace:     ScreenDispatch
-    trace:           TracedReflectionTrace
-    dispatches:      Array!{ScreenDispatch}     // The guide when the frame needs one, the resolve, shared denoiser and composition dispatches.
+    composePipeline:  PipelineHandle
+    parameters:       BufferHandle     // The parameters of the frame.
+    parameterEntry:   Descriptor
+    record:           TracedReflectionParameters
+    clearMisses:      ScreenDispatch
+    screenTrace:      ScreenDispatch
+    trace:            TracedReflectionTrace
+    dispatches:       Array!{ScreenDispatch}     // The guide when the frame needs one, the resolve, shared denoiser and composition dispatches.
 }
 
 impl TracedReflections
 {
-    private const CommonSource   = #include("shaders/tracedreflections.glsl")
-    private const TraceSource    = #include("shaders/tracedreflections.trace.comp")
-    private const GlassSource    = #include("shaders/tracedreflections.glass.comp")
-    private const LightingSource = #include("shaders/tracedreflectionlighting.glsl")
-    private const ClearSource    = #include("shaders/tracedreflections.clear.comp")
+    private const CommonSource    = #include("shaders/tracedreflections.glsl")
+    private const TraceSource     = #include("shaders/tracedreflections.trace.comp")
+    private const GlassSource     = #include("shaders/tracedreflections.glass.comp")
+    private const LightingSource  = #include("shaders/tracedreflectionlighting.glsl")
+    private const ClearSource     = #include("shaders/tracedreflections.clear.comp")
     private const CandidateSource = #include("shaders/tracedreflections.screen.comp")
-    private const ResolveSource  = #include("shaders/tracedreflections.resolve.comp")
-    private const ComposeSource  = #include("shaders/tracedreflections.compose.comp")
-    private const ScreenSource   = #include("../screenspace/shaders/screenspace.glsl")
-    private const ProbesSource   = #include("../../lighting/shaders/probes.glsl")
-    private const CacheSource    = #include("../../lighting/shaders/radiancecache.glsl")
+    private const ResolveSource   = #include("shaders/tracedreflections.resolve.comp")
+    private const ComposeSource   = #include("shaders/tracedreflections.compose.comp")
+    private const ScreenSource    = #include("../screenspace/shaders/screenspace.glsl")
+    private const ProbesSource    = #include("../../lighting/shaders/probes.glsl")
+    private const CacheSource     = #include("../../lighting/shaders/radiancecache.glsl")
 
     // The G-buffer and the software BVH both use the screen-space passes' compute features.
     func supports(features: DeviceFeatures)->bool => ScreenSpaceLighting.supports(features)
@@ -275,8 +275,11 @@ impl TracedReflections
             .composePipeline = device.adoptCompute(screenDesc("tracedreflections.compose.comp", screenSource(cast(string, ComposeSource))))
         }
 
-        return .traceFor(hardware).isValid() and .clearPipeline.isValid() and .screenPipeline.isValid() and
-               .resolvePipeline.isValid() and .composePipeline.isValid()
+        return .traceFor(hardware).isValid() and
+               .clearPipeline.isValid() and
+               .screenPipeline.isValid() and
+               .resolvePipeline.isValid() and
+               .composePipeline.isValid()
     }
 
     func createGlassPipeline(device: IDevice)->PipelineHandle fail
@@ -328,9 +331,9 @@ impl TracedReflections
                 .composePipeline = try device.createComputePipeline(screenDesc("tracedreflections.compose.comp", screenSource(cast(string, ComposeSource))))
             }
 
-            .parameters      = try device.createBuffer(BufferDesc{size: #sizeof(TracedReflectionParameters), usage: .Storage}, [])
-            .parameterEntry  = try device.createBufferDescriptor(.parameters, 0, #sizeof(TracedReflectionParameters))
-            .prepared        = true
+            .parameters     = try device.createBuffer(BufferDesc{size: #sizeof(TracedReflectionParameters), usage: .Storage}, [])
+            .parameterEntry = try device.createBufferDescriptor(.parameters, 0, #sizeof(TracedReflectionParameters))
+            .prepared       = true
         }
 
         let size = reflectionSignalSize(settings.resolution, width, height)
@@ -413,10 +416,11 @@ impl TracedReflections
         // The rays, with what each brings back.
         let rays     = graph.createTexture("traced reflection rays", {width: raySize[0], height: raySize[1], format: .Rgba32Float, mipmaps: false, storage: true})
         let radiance = graph.createTexture("traced reflection light", {width: raySize[0], height: raySize[1], format: .Rgba16Float, mipmaps: false, storage: true})
+
         // Three indirect arguments and a count, followed by one direction and index per miss.
         let missBytes = (1 + cast(u64, raySize[0]) * raySize[1]) * 16
         let misses    = graph.createBuffer("reflection screen misses", {size: missBytes, usage: .Storage | .Indirect})
-        .clearMisses  = ScreenDispatch.of(.clearPipeline, 0_u32, 1, 1)
+        .clearMisses = ScreenDispatch.of(.clearPipeline, 0_u32, 1, 1)
         .clearMisses.bind(0, misses, .Buffer)
         let clear = graph.addPass("clear reflection misses", .Compute)
         graph.write(clear, misses)

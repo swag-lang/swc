@@ -352,9 +352,9 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   the rest. A seek past the part already read waits for that pass, which on a network share costs
   the reading time of everything before the target. HE-AAC sound plays its AAC-LC core when the
   stream signals the extension implicitly, and is left out when it does so explicitly. TrueHD tracks
-  that interleave AC-3, AAC that FFmpeg stores as private data in `.m2ts`, and DVB or PGS subtitles
-  are not offered. A program that changes its sequence parameters or picture track plays up to the
-  change in a long file, and fails to open in a short one.
+  that interleave AC-3, and AAC that FFmpeg stores as private data in `.m2ts`, are not offered. A
+  program that changes its sequence parameters or picture track plays up to the change in a long
+  file, and fails to open in a short one.
 - Next: decode a picture near a wanted time from the clock references around it, before its rank is
   known. Then start a new decoder where the sequence parameters change.
 - Done when: a capture of several gigabytes shows a picture near its end without a full read, and a
@@ -410,18 +410,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   placement fixture matches reference layout, and unavailable syntax has a source-linked diagnostic.
 - Related: app.scope.subtitle.002, app.scope.subtitle.005, app.scope.video.008
 
-### std.video.053 — Read bitmap subtitle tracks and the remaining embedded text
+### std.video.053 — Read the remaining embedded subtitles
 
-- Evidence: Matroska exposes SRT and ASS/SSA-family text, and classic MP4 sample tables expose
-  `tx3g` and `wvtt`. Bitmap subtitles cannot use `Subtitle.Track`'s string payload.
-  Matroska `S_TEXT/WEBVTT` and MP4 `stpp`
-  tracks are left out. MP4 text is read sample by sample at open, which costs one round trip per
-  cue across a network share.
+- Evidence: Matroska exposes SRT and ASS/SSA-family text, and PGS, VobSub and DVB pictures; MP4
+  exposes `tx3g` and `wvtt`; transport streams expose DVB and Blu-ray PGS pictures. Matroska
+  `S_TEXT/WEBVTT`, MP4 `stpp` and MP4 VobSub (`mp4s`) tracks, the subpictures of DVD program streams,
+  closed captions and teletext are left out. No application draws the picture tracks yet. MP4 text
+  is read sample by sample at open, which costs one round trip per cue across a network share.
   [FFmpeg MOV demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mov.c), [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: specify an optional bounded bitmap presentation and validate one Matroska PGS track before
-  adding DVB subtitles. Then read `S_TEXT/WEBVTT` through the WebVTT cue path MP4 uses.
-- Done when: bitmap fixtures expose the correct track, overlay content and time range after linear
-  playback and a random seek.
+- Next: draw `Subtitle.PictureTrack` cues in Swag Scope, then read `S_TEXT/WEBVTT` through the
+  WebVTT cue path MP4 uses.
+- Done when: a player shows the picture cues of a Matroska film after a random seek, and WebVTT
+  tracks give the same cues from Matroska and MP4.
 - Related: std.video.051, std.video.052, app.scope.video.008
 
 ### std.video.054 — Open video from caller-owned byte streams

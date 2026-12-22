@@ -1,6 +1,6 @@
 //! Format: MPEG-2 transport stream reader, ISO/IEC 13818-1.
-//! Supported: Packets of 188, 192, and 204 bytes, one program at a time, H.264/AVC, H.265/HEVC, MPEG-1, and MPEG-2 pictures, ADTS and LATM AAC-LC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III sound, clock breaks, and lost packets.
-//! Not supported: VC-1 video, scrambled programs, HE-AAC and MPEG Layer I sound, subtitles, and programs whose pictures change their sequence parameters or their packet identifier.
+//! Supported: Packets of 188, 192, and 204 bytes, one program at a time, H.264/AVC, H.265/HEVC, MPEG-1, and MPEG-2 pictures, ADTS and LATM AAC-LC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III sound, DVB and Blu-ray subtitle pictures, clock breaks, and lost packets.
+//! Not supported: VC-1 video, scrambled programs, HE-AAC and MPEG Layer I sound, teletext, and programs whose pictures change their sequence parameters or their packet identifier.
 //! Role: This file indexes one program in a single pass over the file, or over its beginning, and drives the picture and sound decoders.
 //
 #global namespace MpegTs
@@ -14,8 +14,9 @@ private const MaxTableSearchBytes = 16 * 1024 * 1024_u64
 // How far to look for the first packet.
 private const FramingSearchBytes = 64 * 1024_u64
 
-// The most sound tracks one program exposes.
-private const MaxSoundTracks = 64_u64
+// The most sound tracks one program exposes, and the most subtitle streams.
+private const MaxSoundTracks     = 64_u64
+private const MaxSubtitleStreams = 64_u64
 
 // How far before the end of a file to look for the time of its last pictures.
 private const TailSearchBytes = 4 * 1024 * 1024_u64
@@ -40,6 +41,7 @@ struct StreamIndex
     duration:   s64     // End of the last picture on the timeline.
     sounds:     Array!{SoundIndex}     // Sound files borrow the layouts: not resized once they are open.
     soundFiles: Array!{SoundFile}
+    subtitles:  Array!{SubtitleIndex}     // Not resized either once their tracks are open.
     info:       StreamInfo
 }
 
@@ -151,8 +153,9 @@ impl StreamIndex
     // Reads the whole file once and hands every payload of the program to its index.
     private mtd scan(source: *ByteSource, program: *const Program, picturePid: u32, pictures: maybe *PictureIndex, clock: *ProgramClock) fail
     {
-        const PictureSlot = 1_u8
-        const SoundSlot   = 2_u8
+        const PictureSlot  = 1_u8
+        const SoundSlot    = 2_u8
+        const SubtitleSlot = SoundSlot + cast(u8, MaxSoundTracks)
 
         let number   = program.number
         let clockPid = program.clockPid
@@ -168,6 +171,21 @@ impl StreamIndex
             sound.layout.pid     = track.pid
             sound.layout.framing = .framing
             .sounds.add(#move sound)
+        }
+
+        for ref track in program.tracks where track.codec == .Subtitle and not slots[track.pid]
+        {
+            if .options.pictureOnly or .subtitles.count == MaxSubtitleStreams
+            {
+                break
+            }
+
+            slots[track.pid] = SubtitleSlot + cast(u8, .subtitles.count)
+            var subtitle: SubtitleIndex
+            subtitle.layout.pid     = track.pid
+            subtitle.layout.framing = .framing
+            subtitle.open(track, source.path())
+            .subtitles.add(#move subtitle)
         }
 
         if pictures
@@ -197,7 +215,15 @@ impl StreamIndex
             }
 
             let slot = slots[packet.pid]
-            if slot >= SoundSlot
+            if slot >= SubtitleSlot
+            {
+                let subtitle = ref .subtitles[slot - SubtitleSlot]
+                if subtitle.payload.accept(ref packet, packets.resyncs, ref span)
+                {
+                    subtitle.accept(span, clock)
+                }
+            }
+            else if slot >= SoundSlot
             {
                 let sound = ref .sounds[slot - SoundSlot]
                 if sound.payload.accept(ref packet, packets.resyncs, ref span)
@@ -240,6 +266,15 @@ impl StreamIndex
         {
             sound.layout.storedSize = packets.storedSize
             try sound.finish(clock)
+        }
+
+        for ref subtitle in .subtitles
+        {
+            subtitle.layout.storedSize = packets.storedSize
+            if not .isPrefix
+            {
+                subtitle.finish()
+            }
         }
 
         if not pictures
@@ -329,6 +364,10 @@ impl StreamIndex
         .info.frameRate     = rate
         .info.frameCount    = shownCount
         try .openSounds(source, ref clock)
+        for ref subtitle in .subtitles
+        {
+            subtitle.placeCues(ref clock)
+        }
     }
 
     // Opens a program without pictures: its sound is its whole content.
@@ -351,6 +390,10 @@ impl StreamIndex
         clock.close()
         .info.codecName = "MPEG transport stream audio"
         try .openSounds(source, ref clock)
+        for ref subtitle in .subtitles
+        {
+            subtitle.placeCues(ref clock)
+        }
     }
 
     // Opens the tracks that hold sound. They read the file by themselves, so there are none
@@ -397,6 +440,34 @@ impl StreamIndex
         }
 
         return last < 0 ? 0 : cast(f64, last) / cast(f64, ClockRate) + 1 / .info.frameRate.framesPerSecond()
+    }
+
+    // Returns the subtitle track at `index` in the order of the streams, or `null` past the end.
+    mtd const subtitleTrack(index: u32)->maybe *const Subtitle.PictureTrack
+    {
+        var rank = cast(u64, index)
+        for ref subtitle in .subtitles
+        {
+            if rank < subtitle.tracks.count
+            {
+                return ref subtitle.tracks[rank]
+            }
+
+            rank -= subtitle.tracks.count
+        }
+
+        return null
+    }
+
+    mtd const subtitleTrackCount()->u32
+    {
+        var result = 0_u64
+        for ref subtitle in .subtitles
+        {
+            result += subtitle.tracks.count
+        }
+
+        return cast(u32, result)
     }
 
     mtd const endInSeconds()->f64        => cast(f64, .duration) / cast(f64, ClockRate)
@@ -541,6 +612,12 @@ impl IAudioDecoder for Decoder
         let stream = .index.latest()
         return index < stream.soundFiles.count ? ref stream.soundFiles[index] : null
     }
+}
+
+impl IPictureSubtitleDecoder for Decoder
+{
+    mtd const impl pictureSubtitleTrackCount()->u32 => .index.latest().subtitleTrackCount()
+    mtd const impl pictureSubtitleTrack(index: u32)->maybe *const Subtitle.PictureTrack => .index.latest().subtitleTrack(index)
 }
 
 impl IPictureOnlyDecoder for Decoder

@@ -78,11 +78,12 @@ internal const MaxAttachments        = 1_024_u64
 // A playable track declared past [[MaxDescribedTracks]] keeps an entry number that names nothing.
 internal struct ContainerInfo
 {
-    tracks:         Array!{TrackInfo}
-    soundTracks:    Array!{u32}     // Entry of `tracks` behind each playable sound track, in reader order.
-    subtitleTracks: Array!{u32}     // Entry of `tracks` behind each playable subtitle track, in reader order.
-    chapters:       Array!{ChapterInfo}
-    attachments:    Array!{AttachmentInfo}
+    tracks:                Array!{TrackInfo}
+    soundTracks:           Array!{u32}     // Entry of `tracks` behind each playable sound track, in reader order.
+    subtitleTracks:        Array!{u32}     // Entry of `tracks` behind each playable subtitle track, in reader order.
+    pictureSubtitleTracks: Array!{u32}     // The same for each subtitle track that holds pictures.
+    chapters:              Array!{ChapterInfo}
+    attachments:           Array!{AttachmentInfo}
 }
 
 internal impl ContainerInfo

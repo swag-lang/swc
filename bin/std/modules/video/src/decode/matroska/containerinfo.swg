@@ -363,6 +363,11 @@ impl Layout
             result.subtitleTracks.add(cast(u32, index))
         }
 
+        for index in .pictureSubtitleTracks
+        {
+            result.pictureSubtitleTracks.add(cast(u32, index))
+        }
+
         var cursor = Cursor.open(bytes)
         var lists: ContainerLists
         discard catch lists.find(ref cursor, .segment)

@@ -159,6 +159,13 @@ interface ISubtitleDecoder
     mtd const subtitleTrack(index: u32)->maybe *const Subtitle.Track
 }
 
+// Internal capability for a container that carries subtitles stored as pictures.
+internal interface IPictureSubtitleDecoder
+{
+    mtd const pictureSubtitleTrackCount()->u32
+    mtd const pictureSubtitleTrack(index: u32)->maybe *const Subtitle.PictureTrack
+}
+
 // Optional decoder capability handing pictures over without converting them to RGB.
 //
 // A codec that reconstructs planar YCbCr implements this so a consumer drawing through a
@@ -270,6 +277,7 @@ struct Reader
         decoder:           maybe IDecoder                       // Decoder instance owned by this reader.
         audioDecoder:      maybe IAudioDecoder                  // Optional sound-track capability.
         subtitleDecoder:   maybe ISubtitleDecoder               // Optional timed-text capability.
+        pictureSubtitles:  maybe IPictureSubtitleDecoder        // Optional subtitle pictures.
         planarDecoder:     maybe IPlanarDecoder                 // Optional unconverted-picture capability.
         timedDecoder:      maybe ITimedDecoder                  // Optional exact-timestamp capability.
         keyPictureDecoder: maybe IKeyPictureDecoder             // Optional clean-point-by-time capability.
@@ -538,8 +546,9 @@ impl Reader
         }
         else
         {
-            .audioDecoder    = Swag.makeInterface(instance, selected.type, IAudioDecoder)
-            .subtitleDecoder = Swag.makeInterface(instance, selected.type, ISubtitleDecoder)
+            .audioDecoder     = Swag.makeInterface(instance, selected.type, IAudioDecoder)
+            .subtitleDecoder  = Swag.makeInterface(instance, selected.type, ISubtitleDecoder)
+            .pictureSubtitles = Swag.makeInterface(instance, selected.type, IPictureSubtitleDecoder)
         }
 
         .info = try .decoder.open(ref .source)
@@ -571,6 +580,7 @@ impl Reader
             .decoder           = null
             .audioDecoder      = null
             .subtitleDecoder   = null
+            .pictureSubtitles  = null
             .planarDecoder     = null
             .timedDecoder      = null
             .keyPictureDecoder = null
@@ -661,6 +671,22 @@ impl Reader
     // timeline as [[Video.Reader.frameTimestamp]].
     mtd const subtitleTrack(index: u32)->maybe *const Subtitle.Track => .subtitleDecoder ? .subtitleDecoder.subtitleTrack(index) : null
 
+    // Returns the number of subtitle tracks that hold pictures instead of text.
+    //
+    // Matroska files and MPEG transport streams expose Blu-ray PGS, DVD VobSub, and DVB subtitles
+    // this way. While a long file is still being indexed, the tracks list the cues known so far.
+    mtd const pictureSubtitleTrackCount()->u32 => .pictureSubtitles ? .pictureSubtitles.pictureSubtitleTrackCount() : 0
+
+    // Returns picture subtitle track `index`, owned by this reader, or `null` past the end.
+    //
+    // The returned track remains valid until the reader is closed, and keeps the cues it lists. Ask
+    // again for the ones indexed since. Cue times are on the timeline of
+    // [[Video.Reader.frameTimestamp]].
+    mtd const pictureSubtitleTrack(index: u32)->maybe *const Subtitle.PictureTrack
+    {
+        return .pictureSubtitles ? .pictureSubtitles.pictureSubtitleTrack(index) : null
+    }
+
     // Returns the number of tracks the container declares, playable or not.
     //
     // Matroska and ISO-BMFF readers describe their tracks, chapters and attachments. The count is
@@ -700,6 +726,19 @@ impl Reader
         }
 
         return .track(.container.subtitleTracks[index])
+    }
+
+    // Returns the description of the track behind [[Video.Reader.pictureSubtitleTrack]] `index`.
+    //
+    // Returns `null` past the end, and when the container does not describe its tracks.
+    mtd const pictureSubtitleTrackInfo(index: u32)->maybe *const TrackInfo
+    {
+        if not .container or index >= .pictureSubtitleTrackCount()
+        {
+            return null
+        }
+
+        return .track(.container.pictureSubtitleTracks[index])
     }
 
     // Returns the number of chapters the container declares, nested ones included.

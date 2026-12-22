@@ -2,7 +2,8 @@
 Video reads and writes timed sequences of [[Pixel.Image]] frames. File-backed AVI, ISO-BMFF,
 Matroska, and MPEG program and transport stream readers also expose streamed sound tracks through
 [[Audio.SoundFile]], and Matroska and ISO-BMFF readers expose timed text through [[Video.Subtitle.Track]].
-Standalone subtitle documents use the same track and cue model.
+Standalone subtitle documents use the same track and cue model. Subtitles stored as pictures come
+from Matroska and transport stream readers through [[Video.Subtitle.PictureTrack]].
 
 Reading and writing are streamed: [[Video.Reader]] opens a stream by reading its
 metadata and decodes one frame at a time, and [[Video.Writer]] encodes one frame
@@ -151,8 +152,9 @@ The built-in formats cover these streams.
   preceding video cue and reconstructs the coded prediction through the requested picture. No
   full-file scan competes with playback. Sound tracks become available when that progressive
   cursor reaches their playback window; `S_TEXT/UTF8`, `S_TEXT/ASS`, and `S_TEXT/SSA` subtitle
-  tracks are exposed on that same media timeline. The complete indexes continue in the
-  background, and work may be interrupted through
+  tracks are exposed on that same media timeline, and so are the pictures of `S_HDMV/PGS`,
+  `S_VOBSUB`, and `S_DVBSUB` tracks. Subtitles compressed with zlib are restored. The complete
+  indexes continue in the background, and work may be interrupted through
   [[Video.Reader.requestCancel]]. Media payloads stay in the file.
 
 - MPEG program streams (`.mpg`, `.mpeg`, `.vob`, and `.m2p`) read the first MPEG-1 or MPEG-2 video
@@ -177,6 +179,7 @@ The built-in formats cover these streams.
 
 - MPEG transport streams (`.ts`, `.m2ts`, `.mts`, and `.m2t`) read one program with H.264, H.265,
   MPEG-1, or MPEG-2 pictures and expose its ADTS and LATM AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer II and III sound tracks.
+  DVB subtitles, one track for each service, and Blu-ray PGS subtitles are exposed as pictures.
   Packets of 188, 192, and 204 bytes are recognized from their content.
   [[Video.Reader.programCount]] and [[Video.Reader.program]] list the programs, and
   [[Video.Reader.open]] takes the number of the one to read. Reading the file once
@@ -311,6 +314,12 @@ MPEG transport streams, which leave it out as damaged by a lost packet.
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252
 text are detected. The decoder keeps cue timing and readable text while leaving font, color,
 position, outline, and synchronization choices to the player.
+
+[[Video.Reader.pictureSubtitleTrack]] gives the subtitles a container stores as pictures: PGS of
+Blu-ray discs, VobSub of DVD video, and DVB. The track lists its cues at once and
+[[Video.Subtitle.PictureTrack.decode]] makes the RGBA images of one, placed on a canvas that covers
+the video picture. A display change within a VobSub unit, and DVB objects made of character codes,
+are not decoded.
 
 Decoding and encoding are separate implementations of a format, under `src/decode`
 and `src/encode`, laid out as the Pixel image codecs are. A format that has

@@ -132,15 +132,18 @@ impl SectionReader
     }
 }
 
+private const SubtitlingDescriptor = 0x59_u8
+
 // What a stream of a program carries.
 enum TrackCodec
 {
-    Other     // Nothing this reader shows or plays, such as subtitles or data.
+    Other     // Nothing this reader shows or plays, such as teletext or data.
     Avc
     Hevc
     MpegVideo     // MPEG-1 or MPEG-2 video.
     UnsupportedVideo
-    Sound     // Sound the audio module may decode, in `Track.encoding`.
+    Sound        // Sound the audio module may decode, in `Track.encoding`.
+    Subtitle     // Subtitle pictures, in `Track.subtitleFormat`.
 }
 
 struct Track
@@ -149,6 +152,9 @@ struct Track
     codec:    TrackCodec
     encoding: SoundFileEncoding
     language: String
+
+    subtitleFormat: Subtitle.PictureFormat
+    services:       Array!{u8}     // Content of the subtitling descriptor.
 }
 
 impl Track
@@ -459,6 +465,9 @@ private func describeTrack(kind: u8, descriptors: [..] const u8, isDisc: bool)->
     case 0x84 where isDisc:
         return soundTrack(.Eac3)
 
+    case 0x90 where isDisc:
+        return {codec: .Subtitle, subtitleFormat: .Pgs}
+
     case 0x06:
         let registration = registrationOf(descriptors)
         if registration == "AC-3" or hasDescriptor(descriptors, 0x6A)
@@ -477,6 +486,13 @@ private func describeTrack(kind: u8, descriptors: [..] const u8, isDisc: bool)->
            hasDescriptor(descriptors, 0x7B)
         {
             return soundTrack(.Dts)
+        }
+
+        if let services = findDescriptor(descriptors, SubtitlingDescriptor)
+        {
+            var result = Track{codec: .Subtitle, subtitleFormat: .Dvb}
+            result.services.add(services)
+            return result
         }
 
         if registration == "HEVC"

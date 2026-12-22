@@ -9,13 +9,14 @@ using Core, Audio
     var index:     Matroska.FileIndex
     var tracks:    Array!{SoundFile}
     var subtitles: Array!{Subtitle.Track}
+    var pictures:  Array!{Subtitle.PictureTrack}
     Matroska.selectSoundWindow(ref index, 0)
     Matroska.selectSoundWindow(ref index, 480_000_000_000)
-    Matroska.publishSeekSound(ref index, ref tracks, ref subtitles, 480_000_000_000, 540_000_000_000)
+    Matroska.publishSeekSound(ref index, ref tracks, ref subtitles, ref pictures, 480_000_000_000, 540_000_000_000)
     let sought = Atomic.get(ref index.currentSeekSound)
     Swag.require(sought != 0)
 
-    Matroska.publishSeekSound(ref index, ref tracks, ref subtitles, 0, 60_000_000_000)
+    Matroska.publishSeekSound(ref index, ref tracks, ref subtitles, ref pictures, 0, 60_000_000_000)
     Swag.require(Atomic.get(ref index.currentSeekSound) == sought)
     Swag.require(Atomic.get(ref index.seekSoundEnd) == 540_000_000_000)
     Swag.require(index.seekSounds.count == 1)
@@ -27,9 +28,10 @@ using Core, Audio
     var index:     Matroska.FileIndex
     var tracks:    Array!{SoundFile}
     var subtitles: Array!{Subtitle.Track}
+    var pictures:  Array!{Subtitle.PictureTrack}
     Matroska.selectSoundWindow(ref index, 0)
-    Matroska.publishFullSound(ref index, ref tracks, ref subtitles)
-    Matroska.publishSeekSound(ref index, ref tracks, ref subtitles, 0, 60_000_000_000)
+    Matroska.publishFullSound(ref index, ref tracks, ref subtitles, ref pictures)
+    Matroska.publishSeekSound(ref index, ref tracks, ref subtitles, ref pictures, 0, 60_000_000_000)
     Swag.require(Atomic.get(ref index.currentSeekSound) == 0)
     Swag.require(index.seekSounds.isEmpty())
 }
@@ -41,12 +43,13 @@ using Core, Audio
     var index:     Matroska.FileIndex
     var tracks:    Array!{SoundFile}
     var subtitles: Array!{Subtitle.Track}
+    var pictures:  Array!{Subtitle.PictureTrack}
     Atomic.exchange(ref index.soundPause, 1)
     Matroska.selectSoundWindow(ref index, 480_000_000_000)
-    Matroska.publishSeekSound(ref index, ref tracks, ref subtitles, 480_000_000_000, 540_000_000_000)
+    Matroska.publishSeekSound(ref index, ref tracks, ref subtitles, ref pictures, 480_000_000_000, 540_000_000_000)
     let sought = Atomic.get(ref index.currentSeekSound)
     Swag.require(sought != 0)
-    Matroska.publishFullSound(ref index, ref tracks, ref subtitles)
+    Matroska.publishFullSound(ref index, ref tracks, ref subtitles, ref pictures)
     Swag.require(Atomic.get(ref index.currentSeekSound) == sought)
     Swag.require(Atomic.get(ref index.soundStage) == 1)
 }

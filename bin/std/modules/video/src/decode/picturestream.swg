@@ -142,6 +142,39 @@ impl PictureStream
         }
     }
 
+    // Configures the decoder for access units stored as start-code-delimited units.
+    //
+    // `config` is an `avcC` record for H.264 and length-prefixed parameter sets for H.265. When
+    // the picture parameter set `pictureSetId` changes along the stream, `pictureSets` holds its
+    // opening definition followed by every later one; it is empty when no set changes.
+    mtd openAnnexB(kind: u32, config: [..] const u8, frames: #move Array!{SampleEntry}, pictureSets: [..] const AnnexPictureSet, pictureSetId: u32) fail
+    {
+        .kind = kind
+        if kind == PictureHevc
+        {
+            // The H.265 configuration already installs the opening definition.
+            .hevc.annexPpsId = Swag.U32.Max
+            .hevc.annexPpsChanges.clear()
+            if pictureSets.count
+            {
+                .hevc.annexPpsId = pictureSetId
+                .hevc.annexPpsChanges.add(pictureSets[1 until pictureSets.count])
+            }
+
+            try .hevc.open(config, #move frames, readsAnnexB: true)
+            .sampleAspectWidth  = .hevc.sampleAspectWidth
+            .sampleAspectHeight = .hevc.sampleAspectHeight
+            return
+        }
+
+        .avc.readsAnnexB = true
+        .avc.annexPpsChanges.clear()
+        .avc.annexPpsChanges.add(pictureSets)
+        try .avc.open(config, #move frames)
+        .sampleAspectWidth  = .avc.sampleAspectWidth
+        .sampleAspectHeight = .avc.sampleAspectHeight
+    }
+
     // Extends the container window with access units the reader has since indexed.
     mtd appendFrames(frames: [..] const SampleEntry, undisplayed: [..] const SampleEntry = []) fail
     {

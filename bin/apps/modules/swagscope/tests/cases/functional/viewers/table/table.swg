@@ -356,8 +356,11 @@ using Core, Pixel, Gui, Viewers
 
     var source: String = "payload\n"
     source += giant
-    var view: Table.Panel
-    view.document = expect Table.parseDocument(source, ',')
+    var host: Testing.HeadlessHost
+    host.setup(640, 360)
+    Table.registerTexts(ref host.app)
+    var document = expect Table.parseDocument(source, ',')
+    let view     = Table.Panel.createDocument(ref host.root, #move document)
 
     var line: ListLine
     view.fillLine(ref line, 0)

@@ -159,6 +159,12 @@ struct PacketStreamOptions
         timelineStartSeconds: f64             // Position of audible frame zero on the media timeline, in seconds.
         displayName:          string = ""     // Optional human-readable track name supplied by the containing media.
         language:             string = ""     // Optional media language code, such as `eng` or `fra`.
+
+        // Mapping of the packet offsets onto the file, for a container that cuts packets into pieces.
+        //
+        // Packet offsets then address the stream the layout presents. The sound borrows the layout,
+        // which must outlive it and every voice playing it.
+        layout: maybe IByteLayout
     }
 }
 
@@ -194,11 +200,12 @@ struct SoundFile
         packetStarts:        Array!{u64}             // Decoded sample-frame start of every packet.
         decoderConfig:       Array!{u8}              // Codec initialization bytes copied from the container.
         packetCodecResolver: maybe PacketCodecResolver
-        mediaName:           Array!{u8}     // Human-readable track name copied from the container.
-        mediaLanguage:       Array!{u8}     // Media language code copied from the container.
-        leadingTrim:         u64            // Decoded priming frames before audible frame zero.
-        trailingTrim:        u64            // Decoded padding frames after the audible stream.
-        timelineStart:       f64            // Position of frame zero on an enclosing media timeline.
+        layout:              maybe IByteLayout     // Mapping of the payload offsets onto the file, when they differ.
+        mediaName:           Array!{u8}            // Human-readable track name copied from the container.
+        mediaLanguage:       Array!{u8}            // Media language code copied from the container.
+        leadingTrim:         u64                   // Decoded priming frames before audible frame zero.
+        trailingTrim:        u64                   // Decoded padding frames after the audible stream.
+        timelineStart:       f64                   // Position of frame zero on an enclosing media timeline.
 
         frameCount: u64     // Number of sample frames across all channels.
         dataSize:   u64     // Payload size in bytes.
@@ -334,7 +341,7 @@ impl SoundFile
         let target = Swag.makeSlice(result.storage(), wanted)
         if not .packets.isEmpty()
         {
-            var source        = try ByteSource.openFile(.path.toString(), .ReadWrite)
+            var source        = try .openSource(.ReadWrite)
             var logicalStart  = 0_u64
             var logicalOffset = offset
             var written       = 0_u64
@@ -369,7 +376,7 @@ impl SoundFile
         }
         else
         {
-            var source = try ByteSource.openFile(.path.toString(), .ReadWrite)
+            var source = try .openSource(.ReadWrite)
             try source.seek(.dataOffset + offset)
             try source.readExact(target)
         }
@@ -494,6 +501,10 @@ impl SoundFile
         return try openPacketStreamWith(path, decoder.encoding, sampleRateHz, channels, frameCount, packets, decoderConfig, options, decoder.resolve)
     }
 
+    // Opens the stream that the payload offsets of this sound address.
+    internal mtd const openSource(share: File.FileShare)->ByteSource fail
+        => try ByteSource.openFile(.path.toString(), share, .layout)
+
     internal mtd const resolvePacketCodec()->PacketCodecDesc fail
     {
         if .packetCodecResolver
@@ -550,11 +561,12 @@ impl SoundFile
             fail BadParameterError{"speaker mask must name one supported position per channel"}
         }
 
-        var stream     = try File.open(path, .Open, .Read, .ReadWrite)
-        let sourceSize = try stream.size()
+        let source     = try ByteSource.openFile(path, .ReadWrite, options.layout)
+        let sourceSize = source.size()
 
         with var result: #returntype
         {
+            .layout              = options.layout
             .path                = path
             .encoding            = encoding
             .sampleRate          = sampleRateHz

@@ -17,13 +17,13 @@
 // on the executor must not close it, because closing waits for that thread to finish.
 //
 // ```swag
+// var task:     Swag.Task!{u32}
 // var renderer: Swag.Executor
 // renderer.start()
 // defer renderer.close()
 //
-// var task: Swag.Task!{u32}
-// task.submit(func()->u32 => 42, executor: &renderer)
-// let value = try task.take()
+// task.submit(func()->u32 => 42, executor: ref renderer)
+// Swag.assert((try task.take()) == 42)
 // ```
 #[Swag.NoCopy]
 struct Executor

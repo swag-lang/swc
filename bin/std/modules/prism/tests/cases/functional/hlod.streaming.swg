@@ -693,3 +693,42 @@ using Core, Core.Math
     Swag.require(renderer.rayScene.primitives.capacity == traced and renderer.rayScene.primitives.count == 13)
     Swag.require(world.contains(original) and not renderer.meshStreamingStats().active)
 }
+
+// The descriptors of a level written or opened by a relative path still find its file once the
+// current directory has changed.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var files = documentFiles()
+    files.names.add("relative.hlod")
+    let previous = expect Directory.currentPath()
+    var scene    = texturedSquares(1, {})
+    var leaves: [1] HlodCell
+    leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
+    var written, opened: Array!{HlodCell}
+    scope
+    {
+        defer expect Directory.setCurrentPath(previous)
+        expect Directory.setCurrentPath(files.directory)
+        written = expect scene.buildHlodLevel(leaves, 32, ratio: 1, storagePath: "relative.hlod")
+        opened  = expect scene.loadHlodLevel("relative.hlod", 32)
+    }
+
+    Swag.require(not File.exists("relative.hlod"), "the test needs a directory without the level")
+    let source = expect scene.buildHlod(leaves[0].placements.toSlice(), ratio: 1)
+    for level in [ref written, ref opened]
+    {
+        let placements = level[0].placements.toSlice()
+        for range in scene.meshes[placements[0].mesh].primitives[0].deferred.ranges
+        {
+            Swag.require(Path.isRooted(range.path))
+        }
+
+        let read = expect scene.buildHlod(placements, ratio: 1)
+        Swag.require(read.primitives[0].positions.toSlice() == source.primitives[0].positions.toSlice())
+    }
+}

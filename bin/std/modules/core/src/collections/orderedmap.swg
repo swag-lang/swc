@@ -57,38 +57,11 @@ impl ReversedOrderedMap
                             break = break to Up,
                             continue = break to Down)
                 }
-                else if Reflection.isStruct(K) and Reflection.isStruct(V)
-                {
-                    #inject(stmt,
-                            key = cast(*const K, ref entry.key),
-                            value = cast(*const V, ref entry.value),
-                            index = offset,
-                            break = break to Up,
-                            continue = break to Down)
-                }
-                else if Reflection.isStruct(K)
-                {
-                    #inject(stmt,
-                            key = cast(*const K, ref entry.key),
-                            value = entry.value,
-                            index = offset,
-                            break = break to Up,
-                            continue = break to Down)
-                }
-                else if Reflection.isStruct(V)
-                {
-                    #inject(stmt,
-                            key = entry.key,
-                            value = cast(*const V, ref entry.value),
-                            index = offset,
-                            break = break to Up,
-                            continue = break to Down)
-                }
                 else
                 {
                     #inject(stmt,
-                            key = entry.key,
-                            value = entry.value,
+                            key = visitedValue(ref entry.key),
+                            value = visitedValue(ref entry.value),
                             index = offset,
                             break = break to Up,
                             continue = break to Down)
@@ -127,38 +100,11 @@ impl ConstReversedOrderedMap
                             break = break to Up,
                             continue = break to Down)
                 }
-                else if Reflection.isStruct(K) and Reflection.isStruct(V)
-                {
-                    #inject(stmt,
-                            key = cast(*const K, ref entry.key),
-                            value = cast(*const V, ref entry.value),
-                            index = offset,
-                            break = break to Up,
-                            continue = break to Down)
-                }
-                else if Reflection.isStruct(K)
-                {
-                    #inject(stmt,
-                            key = cast(*const K, ref entry.key),
-                            value = entry.value,
-                            index = offset,
-                            break = break to Up,
-                            continue = break to Down)
-                }
-                else if Reflection.isStruct(V)
-                {
-                    #inject(stmt,
-                            key = entry.key,
-                            value = cast(*const V, ref entry.value),
-                            index = offset,
-                            break = break to Up,
-                            continue = break to Down)
-                }
                 else
                 {
                     #inject(stmt,
-                            key = entry.key,
-                            value = entry.value,
+                            key = visitedValue(ref entry.key),
+                            value = visitedValue(ref entry.value),
                             index = offset,
                             break = break to Up,
                             continue = break to Down)
@@ -414,28 +360,33 @@ impl OrderedMap
                             break = break to Up,
                             continue = break to Down)
                 }
-                else if Reflection.isStruct(K) and Reflection.isStruct(V)
+                else
                 {
                     #inject(stmt,
-                            key = cast(*const K, ref entry.key),
-                            value = cast(*const V, ref entry.value),
+                            key = visitedValue(ref entry.key),
+                            value = visitedValue(ref entry.value),
                             index = entryIndex,
                             break = break to Up,
                             continue = break to Down)
                 }
-                else if Reflection.isStruct(K)
+            }
+        }
+    }
+
+    // Iterates entries from the least key to the greatest key through const borrows.
+    #[Macro]
+    mtd const opVisit!{ptr: bool}(stmt: #code(key, value, index: u64))
+    {
+        scope(Up)
+        for entryIndex in .count
+        {
+            let entry = ref .entries[entryIndex]
+            scope(Down)
+            {
+                #static if ptr
                 {
                     #inject(stmt,
                             key = cast(*const K, ref entry.key),
-                            value = entry.value,
-                            index = entryIndex,
-                            break = break to Up,
-                            continue = break to Down)
-                }
-                else if Reflection.isStruct(V)
-                {
-                    #inject(stmt,
-                            key = entry.key,
                             value = cast(*const V, ref entry.value),
                             index = entryIndex,
                             break = break to Up,
@@ -444,8 +395,8 @@ impl OrderedMap
                 else
                 {
                     #inject(stmt,
-                            key = entry.key,
-                            value = entry.value,
+                            key = visitedValue(ref entry.key),
+                            value = visitedValue(ref entry.value),
                             index = entryIndex,
                             break = break to Up,
                             continue = break to Down)

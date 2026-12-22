@@ -210,6 +210,25 @@ impl ConvertFormatInt
     }
 }
 
+// Appends `count` contiguous values of type `type` as a bracketed list.
+private func convertElements(buf: *ConcatBuffer, values: maybe [*] const u8, count: u64, type: typeinfo, convFmt: ConvertFormat, strFormat: maybe string)
+{
+    buf.addBytes("[")
+    var current = values
+    for index in count
+    {
+        if index
+        {
+            buf.addBytes(", ")
+        }
+
+        convertAny(buf, Swag.makeAny(current, type), convFmt, strFormat)
+        current += type.sizeof
+    }
+
+    buf.addBytes("]")
+}
+
 // Appends the text of `value` to `buf`, formatted by `convFmt` and the user format `strFormat`.
 //
 // Numbers follow their format, a pointer is written in hexadecimal, an enum value by name, a
@@ -292,47 +311,17 @@ func convertAny(buf: *ConcatBuffer, value: maybe const any, convFmt: ConvertForm
     // A slice
     if Reflection.isSlice(type)
     {
-        let ptrSlice = assume cast(*const TypeInfoSlice, type)
-        buf.addBytes("[")
-
-        let sl       = cast(maybe [..] const u8, valueData)
-        var bufSlice = sl.buffer
-        for index in sl.count
-        {
-            if index
-            {
-                buf.addBytes(", ")
-            }
-
-            let v = Swag.makeAny(bufSlice, ptrSlice.pointedType)
-            convertAny(buf, v, convFmt, strFormat)
-            bufSlice += ptrSlice.pointedType.sizeof
-        }
-
-        buf.addBytes("]")
+        let sliceType = assume cast(*const TypeInfoSlice, type)
+        let slice     = cast(maybe [..] const u8, valueData)
+        convertElements(buf, slice.buffer, slice.count, sliceType.pointedType, convFmt, strFormat)
         return
     }
 
     // A static array
     if Reflection.isStaticArray(type)
     {
-        let ptrArr = assume cast(*const TypeInfoArray, type)
-        var bufArr = cast(maybe [*] const u8, valueData)
-
-        buf.addBytes("[")
-        for index in ptrArr.count
-        {
-            if index
-            {
-                buf.addBytes(", ")
-            }
-
-            let v = Swag.makeAny(bufArr, ptrArr.pointedType)
-            convertAny(buf, v, convFmt, strFormat)
-            bufArr += ptrArr.pointedType.sizeof
-        }
-
-        buf.addBytes("]")
+        let arrayType = assume cast(*const TypeInfoArray, type)
+        convertElements(buf, cast(maybe [*] const u8, valueData), arrayType.count, arrayType.pointedType, convFmt, strFormat)
         return
     }
 
@@ -439,41 +428,25 @@ func convertStruct(buf: *ConcatBuffer, value: maybe const any, convFmt: ConvertF
     buf.addBytes("}")
 }
 
+// Returns the `f32` or `f64` that `value` holds.
+private func floatValue(value: maybe const any)->f64
+{
+    let type = assume cast(*const Swag.TypeInfoNative, Swag.kindOf(value))
+    Swag.assert(type.flags & TypeInfoFlags.Float != 0, "value to convert is not a float")
+    let data = unwrap value.buffer
+    return type.nativeKind == .F32 ? cast(f64, deref cast(*const f32, data)) : deref cast(*const f64, data)
+}
+
 // Appends the text of the floating-point `value` to `buf`, formatted by `fmt`.
 func convertFloat(buf: *ConcatBuffer, value: maybe const any, fmt: ConvertFormatFloat)
 {
-    let kindof = assume cast(*const Swag.TypeInfoNative, Swag.kindOf(value))
-    Swag.assert(kindof.flags & TypeInfoFlags.Float != 0, "value to convert is not a float")
-
-    let dataof = value.buffer
-
-    var value64: f64
-    switch kindof.nativeKind
-    {
-    case .F32: value64 = cast(f64, deref cast(*const f32, unwrap dataof))
-    case .F64: value64 = deref cast(*const f64, unwrap dataof)
-    default:   break
-    }
-
-    Dtoa.append(buf, value64, fmt.fmt, cast(s64, fmt.precision), fmt.forceSign)
+    Dtoa.append(buf, floatValue(value), fmt.fmt, cast(s64, fmt.precision), fmt.forceSign)
 }
 
 // Appends a floating-point value using invariant signs and a decimal point.
 public func convertFloatInvariant(buf: *ConcatBuffer, value: maybe const any, fmt: ConvertFormatFloat)
 {
-    let kindof = assume cast(*const Swag.TypeInfoNative, Swag.kindOf(value))
-    Swag.assert(kindof.flags & TypeInfoFlags.Float != 0, "value to convert is not a float")
-
-    let dataof = value.buffer
-    var value64: f64
-    switch kindof.nativeKind
-    {
-    case .F32: value64 = cast(f64, deref cast(*const f32, unwrap dataof))
-    case .F64: value64 = deref cast(*const f64, unwrap dataof)
-    default:   break
-    }
-
-    Dtoa.appendInvariant(buf, value64, fmt.fmt, cast(s64, fmt.precision), fmt.forceSign)
+    Dtoa.appendInvariant(buf, floatValue(value), fmt.fmt, cast(s64, fmt.precision), fmt.forceSign)
 }
 
 // Appends the text of the integer `value` to `buf`, formatted by `fmt`.
@@ -483,55 +456,31 @@ func convertInt(buf: *ConcatBuffer, value: maybe const any, fmt: ConvertFormatIn
     Swag.assert(kindof.flags & TypeInfoFlags.Integer != 0, "value to convert is not an integer")
     Swag.assert(0 < fmt.base and fmt.base <= 16, "invalid convert base")
 
-    let dataof = value.buffer
-    var bits   = kindof.sizeof * 8
-
-    var value64:     u64
+    let data = unwrap value.buffer
     var signedValue: s64
-
-    var overflowS64 = false
+    var magnitude:   u64
     switch kindof.nativeKind
     {
-    case .S8:
-        signedValue = cast(s64, deref cast(*const s8, unwrap dataof))
-        value64     = cast(u64, Math.abs(signedValue))
-
-    case .S16:
-        signedValue = cast(s64, deref cast(*const s16, unwrap dataof))
-        value64     = cast(u64, Math.abs(signedValue))
-
-    case .S32:
-        signedValue = cast(s64, deref cast(*const s32, unwrap dataof))
-        value64     = cast(u64, Math.abs(signedValue))
-
-    case .S64:
-        signedValue = deref cast(*const s64, unwrap dataof)
-        if signedValue == Swag.S64.Min
-        {
-            overflowS64 = true
-        }
-        else
-        {
-            value64 = cast(u64, Math.abs(signedValue))
-        }
-
-    case .U8:
-        value64 = cast(u64, deref cast(*const u8, unwrap dataof))
-
-    case .U16:
-        value64 = cast(u64, deref cast(*const u16, unwrap dataof))
-
-    case .U32:
-        value64 = cast(u64, deref cast(*const u32, unwrap dataof))
-
-    case .U64:
-        value64 = deref cast(*const u64, unwrap dataof)
-
-    default:
-        break
+    case .S8:  signedValue = cast(s64, deref cast(*const s8, data))
+    case .S16: signedValue = cast(s64, deref cast(*const s16, data))
+    case .S32: signedValue = cast(s64, deref cast(*const s32, data))
+    case .S64: signedValue = deref cast(*const s64, data)
+    case .U8:  magnitude = cast(u64, deref cast(*const u8, data))
+    case .U16: magnitude = cast(u64, deref cast(*const u16, data))
+    case .U32: magnitude = cast(u64, deref cast(*const u32, data))
+    case .U64: magnitude = deref cast(*const u64, data)
+    default:   break
     }
 
-    const Tbl = "0123456789ABCDEF"
+    if signedValue < 0
+    {
+        // The magnitude of `S64.Min` does not fit an `s64`.
+        magnitude = ~cast #bit(u64, signedValue) + 1
+    }
+    else if signedValue
+    {
+        magnitude = cast(u64, signedValue)
+    }
 
     // 255 is the maximum supported width. Leave index 0 available as a leading-sign slot.
     var tmp: [256] u8
@@ -540,35 +489,19 @@ func convertInt(buf: *ConcatBuffer, value: maybe const any, fmt: ConvertFormatIn
     if fmt.base == 10
     {
         // Decimal digits go two at a time, each pair from a division by a constant.
-        let magnitude = overflowS64 ? cast(u64, Swag.S64.Max) + 1 : value64
-        let end       = cast([*] u8, ref tmp[0]) + tmp.count
-        let start     = writeAsciiDecimal(end, magnitude, false)
+        let end   = cast([*] u8, ref tmp[0]) + tmp.count
+        let start = writeAsciiDecimal(end, magnitude, false)
         cpt = 255 - cast(u32, end - start)
     }
     else
     {
-        // Special case for the lower digit of Swag.S64.Min
-        // We have 9_223_372_036_854_775_807, and we want -9_223_372_036_854_775_808
-        // So use '8' instead of '7'
-        if overflowS64
+        const Digits = "0123456789ABCDEF"
+        for
         {
-            let c = Tbl[8 % fmt.base]
-            tmp[cpt]  = c
-            cpt, bits -= 1
-            switch fmt.base
-            {
-            case 2:  value64 = 4611686018427387904
-            case 16: value64 = 576460752303423488
-            }
-        }
-
-        for bits
-        {
-            let c = Tbl[value64 % fmt.base]
-            tmp[cpt] = c
-            cpt      -= 1
-            value64  /= cast(u64, fmt.base)
-            if not value64
+            tmp[cpt]  = Digits[magnitude % fmt.base]
+            cpt       -= 1
+            magnitude /= cast(u64, fmt.base)
+            if not magnitude
             {
                 break
             }
@@ -580,16 +513,9 @@ func convertInt(buf: *ConcatBuffer, value: maybe const any, fmt: ConvertFormatIn
     if fmt.padding
     {
         let signWidth = signedValue < 0 or fmt.forceSign ? 1_u32 : 0_u32
-        var curWidth  = 255 - cpt
-        while curWidth < fmt.width and cpt > signWidth
+        while 255 - cpt + signWidth < fmt.width
         {
-            if curWidth + signWidth >= fmt.width
-            {
-                break
-            }
-
             tmp[cpt] = fmt.padding
-            curWidth += 1
             cpt      -= 1
         }
     }

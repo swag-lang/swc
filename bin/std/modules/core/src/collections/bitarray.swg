@@ -23,6 +23,8 @@ private const BitWordShift = 5
 private const BitsPerWord  = 1_u64 << BitWordShift
 private const BitIndexMask = BitsPerWord - 1
 
+private const WordsPerVector = #sizeof(Simd.U32x4) / #sizeof(u32)
+
 #[Inline]
 private func bitWordCount(bitCount: u64)->u64
 {
@@ -166,31 +168,30 @@ public impl BitArray
         let buffer      = .constDataPtr()
         let otherBuffer = other.constDataPtr()
         let wordCount   = .wordCount()
-        const VectorWords = #sizeof(Simd.U32x4) / #sizeof(u32)
-        var offset = 0_u64
-        while wordCount - offset >= 4 * VectorWords
+        var offset      = 0_u64
+        while wordCount - offset >= 4 * WordsPerVector
         {
             let left  = buffer + offset
             let right = otherBuffer + offset
             if not Simd.allTrue(Simd.load(left) == Simd.load(right)) or
-               not Simd.allTrue(Simd.load(left + VectorWords) == Simd.load(right + VectorWords)) or
-               not Simd.allTrue(Simd.load(left + 2 * VectorWords) == Simd.load(right + 2 * VectorWords)) or
-               not Simd.allTrue(Simd.load(left + 3 * VectorWords) == Simd.load(right + 3 * VectorWords))
+               not Simd.allTrue(Simd.load(left + WordsPerVector) == Simd.load(right + WordsPerVector)) or
+               not Simd.allTrue(Simd.load(left + 2 * WordsPerVector) == Simd.load(right + 2 * WordsPerVector)) or
+               not Simd.allTrue(Simd.load(left + 3 * WordsPerVector) == Simd.load(right + 3 * WordsPerVector))
             {
                 return false
             }
 
-            offset += 4 * VectorWords
+            offset += 4 * WordsPerVector
         }
 
-        while wordCount - offset >= VectorWords
+        while wordCount - offset >= WordsPerVector
         {
             if not Simd.allTrue(Simd.load(buffer + offset) == Simd.load(otherBuffer + offset))
             {
                 return false
             }
 
-            offset += VectorWords
+            offset += WordsPerVector
         }
 
         while offset < wordCount
@@ -210,7 +211,7 @@ public impl BitArray
     //
     // Bits are visited by value only.
     #[Macro]
-    mtd opVisit!{ptr: bool}(stmt: #code(item: bool, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(item: bool, index: u64))
         where not ptr
     {
         if not .count
@@ -321,14 +322,13 @@ public impl BitArray
             return
         }
 
-        const VectorWords = #sizeof(Simd.U32x4) / #sizeof(u32)
         let buffer = .dataPtr()
         let words  = .wordCount()
         var index  = 0_u64
-        while words - index >= VectorWords
+        while words - index >= WordsPerVector
         {
             Simd.store(buffer + index, ~Simd.load(buffer + index))
-            index += VectorWords
+            index += WordsPerVector
         }
 
         while index < words
@@ -353,13 +353,12 @@ public impl BitArray
 
         let buffer      = .dataPtr()
         let otherBuffer = other.constDataPtr()
-        const VectorWords = #sizeof(Simd.U32x4) / #sizeof(u32)
-        let words = .wordCount()
-        var index = 0_u64
-        while words - index >= VectorWords
+        let words       = .wordCount()
+        var index       = 0_u64
+        while words - index >= WordsPerVector
         {
             Simd.store(buffer + index, Simd.load(buffer + index) & Simd.load(otherBuffer + index))
-            index += VectorWords
+            index += WordsPerVector
         }
 
         while index < words
@@ -384,13 +383,12 @@ public impl BitArray
 
         let buffer      = .dataPtr()
         let otherBuffer = other.constDataPtr()
-        const VectorWords = #sizeof(Simd.U32x4) / #sizeof(u32)
-        let words = .wordCount()
-        var index = 0_u64
-        while words - index >= VectorWords
+        let words       = .wordCount()
+        var index       = 0_u64
+        while words - index >= WordsPerVector
         {
             Simd.store(buffer + index, Simd.load(buffer + index) | Simd.load(otherBuffer + index))
-            index += VectorWords
+            index += WordsPerVector
         }
 
         while index < words
@@ -415,13 +413,12 @@ public impl BitArray
 
         let buffer      = .dataPtr()
         let otherBuffer = other.constDataPtr()
-        const VectorWords = #sizeof(Simd.U32x4) / #sizeof(u32)
-        let words = .wordCount()
-        var index = 0_u64
-        while words - index >= VectorWords
+        let words       = .wordCount()
+        var index       = 0_u64
+        while words - index >= WordsPerVector
         {
             Simd.store(buffer + index, Simd.load(buffer + index) ^ Simd.load(otherBuffer + index))
-            index += VectorWords
+            index += WordsPerVector
         }
 
         while index < words

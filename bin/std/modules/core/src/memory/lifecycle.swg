@@ -137,12 +137,7 @@ internal func canDefaultInit(type: typeinfo)->bool
     for field in typeStruct.fields
     {
         let pointedType = field.pointedType()
-        if not pointedType
-        {
-            return false
-        }
-
-        if not canDefaultInit(pointedType)
+        if not pointedType or not canDefaultInit(pointedType)
         {
             return false
         }
@@ -209,164 +204,85 @@ internal func defaultInit(dst: maybe *void, type: typeinfo)
     clear(data, cast(u64, concreteType.sizeof))
 }
 
+// The step of a value's lifecycle a type can take part in.
+private enum LifecycleHook
+{
+    Drop
+    PostCopy
+    PostMove
+}
+
 internal func dropType(dst: maybe *void, type: typeinfo)
 {
-    if not dst
-    {
-        return
-    }
-
-    let data = dst
-
-    if not (type.flags & TypeInfoFlags.HasDrop)
-    {
-        return
-    }
-
-    let concreteType = concreteRuntimeType(type)
-    if concreteType.kind == TypeInfoKind.Array
-    {
-        let typeArray = assume cast(*const TypeInfoArray, concreteType)
-        let valueType = typeArray.pointedType
-        var scan      = cast([*] u8, data)
-        for typeArray.count
-        {
-            dropType(scan, valueType)
-            scan += valueType.sizeof
-        }
-
-        return
-    }
-
-    if concreteType.kind == TypeInfoKind.Struct
-    {
-        let typeStruct = assume cast(*const TypeInfoStruct, concreteType)
-        if typeStruct.opDrop
-        {
-            typeStruct.opDrop(data)
-            return
-        }
-
-        if concreteType.flags & (TypeInfoFlags.Tuple | TypeInfoFlags.Record)
-        {
-            for field in typeStruct.fields!.reversed()
-            {
-                let pointedType = field.pointedType()
-                if not pointedType
-                {
-                    return
-                }
-
-                dropType(cast([*] u8, data) + field.offset, pointedType)
-            }
-        }
-    }
+    runHook!{LifecycleHook.Drop}(dst, type)
 }
 
 internal func postCopyType(dst: maybe *void, type: typeinfo)
 {
-    if not dst
-    {
-        return
-    }
-
-    let data = dst
-
-    if not (type.flags & TypeInfoFlags.HasPostCopy)
-    {
-        return
-    }
-
-    let concreteType = concreteRuntimeType(type)
-    if concreteType.kind == TypeInfoKind.Array
-    {
-        let typeArray = assume cast(*const TypeInfoArray, concreteType)
-        let valueType = typeArray.pointedType
-        var scan      = cast([*] u8, data)
-        for typeArray.count
-        {
-            postCopyType(scan, valueType)
-            scan += valueType.sizeof
-        }
-
-        return
-    }
-
-    if concreteType.kind == TypeInfoKind.Struct
-    {
-        let typeStruct = assume cast(*const TypeInfoStruct, concreteType)
-        if typeStruct.opPostCopy
-        {
-            typeStruct.opPostCopy(data)
-            return
-        }
-
-        if concreteType.flags & (TypeInfoFlags.Tuple | TypeInfoFlags.Record)
-        {
-            for field in typeStruct.fields
-            {
-                let pointedType = field.pointedType()
-                if not pointedType
-                {
-                    return
-                }
-
-                postCopyType(cast([*] u8, data) + field.offset, pointedType)
-            }
-        }
-    }
+    runHook!{LifecycleHook.PostCopy}(dst, type)
 }
 
 internal func postMoveType(dst: maybe *void, type: typeinfo)
 {
-    if not dst
+    runHook!{LifecycleHook.PostMove}(dst, type)
+}
+
+// Runs one lifecycle hook on a value, and on the elements and fields that have no hook of their
+// own to do it for them. Fields are dropped in the reverse of their order.
+private func runHook!{Hook: LifecycleHook}(dst: maybe *void, type: typeinfo)
+{
+    const Flag = Hook == LifecycleHook.Drop ? TypeInfoFlags.HasDrop :
+                 Hook == LifecycleHook.PostCopy ? TypeInfoFlags.HasPostCopy :
+                 TypeInfoFlags.HasPostMove
+    if not dst or not (type.flags & Flag)
     {
         return
     }
 
-    let data = dst
-
-    if not (type.flags & TypeInfoFlags.HasPostMove)
-    {
-        return
-    }
-
+    let data         = cast([*] u8, dst)
     let concreteType = concreteRuntimeType(type)
-    if concreteType.kind == TypeInfoKind.Array
+    if concreteType.kind == .Array
     {
         let typeArray = assume cast(*const TypeInfoArray, concreteType)
         let valueType = typeArray.pointedType
-        var scan      = cast([*] u8, data)
-        for typeArray.count
+        for i in typeArray.count
         {
-            postMoveType(scan, valueType)
-            scan += valueType.sizeof
+            runHook!{Hook}(data + i * valueType.sizeof, valueType)
         }
 
         return
     }
 
-    if concreteType.kind == TypeInfoKind.Struct
+    if concreteType.kind != .Struct
     {
-        let typeStruct = assume cast(*const TypeInfoStruct, concreteType)
-        if typeStruct.opPostMove
+        return
+    }
+
+    let typeStruct = assume cast(*const TypeInfoStruct, concreteType)
+    let hook       = Hook == LifecycleHook.Drop ? typeStruct.opDrop :
+                     Hook == LifecycleHook.PostCopy ? typeStruct.opPostCopy :
+                     typeStruct.opPostMove
+    if hook
+    {
+        hook(data)
+        return
+    }
+
+    if not (concreteType.flags & (TypeInfoFlags.Tuple | TypeInfoFlags.Record))
+    {
+        return
+    }
+
+    let fieldCount = typeStruct.fields.count
+    for i in fieldCount
+    {
+        let field       = ref typeStruct.fields![Hook == LifecycleHook.Drop ? fieldCount - 1 - i : i]
+        let pointedType = field.pointedType()
+        if not pointedType
         {
-            typeStruct.opPostMove(data)
             return
         }
 
-        if concreteType.flags & (TypeInfoFlags.Tuple | TypeInfoFlags.Record)
-        {
-            for field in typeStruct.fields
-            {
-                let pointedType = field.pointedType()
-                if not pointedType
-                {
-                    return
-                }
-
-                postMoveType(cast([*] u8, data) + field.offset, pointedType)
-            }
-        }
+        runHook!{Hook}(data + field.offset, pointedType)
     }
 }

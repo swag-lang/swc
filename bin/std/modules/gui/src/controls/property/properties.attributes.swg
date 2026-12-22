@@ -114,7 +114,7 @@ impl Properties
     // with — and rebuild the grids that must follow a language switch. GUI thread only.
     //
     // ```swag
-    // Properties.setTextResolver(func(key: string)->string?
+    // Properties.setTextResolver(func(key: string)->maybe string
     // {
     //     switch key
     //     {

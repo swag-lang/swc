@@ -38,6 +38,9 @@ public impl CultureInfo
         return name.count == language.count or name[language.count] == '-'
     }
 
+    // Returns whether this language distinguishes the dotted and the dotless `i`.
+    private mtd const isTurkic()->bool => .isLanguage("tr") or .isLanguage("az")
+
     internal mtd const isNamed(locale: string)->bool => Utf8.compare(.name.toSlice(), cast([..] const u8, locale), .Latin1NoCase) == 0
 
     // Creates formatting and language rules for a BCP 47 locale name.
@@ -60,15 +63,7 @@ public impl CultureInfo
                 result.currencyFormat.negativePattern = .SignBeforeSymbol
             }
 
-            with result.dateTimeFormat
-            {
-                .shortDatePattern = "dd/MM/yyyy"
-                .longDatePattern  = "dddd, d MMMM yyyy"
-                .shortTimePattern = "HH:mm"
-                .longTimePattern  = "HH:mm:ss"
-                .dateOrder        = .DayMonthYear
-                .uses24Hour       = true
-            }
+            result.dateTimeFormat.useDayFirst24Hour("dddd, d MMMM yyyy")
         }
         else if result.isLanguage("fr")
         {
@@ -87,12 +82,7 @@ public impl CultureInfo
                     "octobre", "novembre", "d\u00E9cembre"]
                 .dayNames = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"]
 
-                .shortDatePattern = "dd/MM/yyyy"
-                .longDatePattern  = "dddd d MMMM yyyy"
-                .shortTimePattern = "HH:mm"
-                .longTimePattern  = "HH:mm:ss"
-                .dateOrder        = .DayMonthYear
-                .uses24Hour       = true
+                .useDayFirst24Hour("dddd d MMMM yyyy")
             }
         }
         else if result.isLanguage("de")
@@ -112,13 +102,7 @@ public impl CultureInfo
                     "Oktober", "November", "Dezember"]
                 .dayNames = ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"]
 
-                .shortDatePattern = "dd/MM/yyyy"
-                .longDatePattern  = "dddd, d. MMMM yyyy"
-                .shortTimePattern = "HH:mm"
-                .longTimePattern  = "HH:mm:ss"
-                .dateSeparator    = '.'
-                .dateOrder        = .DayMonthYear
-                .uses24Hour       = true
+                .useDayFirst24Hour("dddd, d. MMMM yyyy", '.')
             }
         }
         else if result.isLanguage("hi")
@@ -145,13 +129,7 @@ public impl CultureInfo
                     "Ekim", "Kas\u0131m", "Aral\u0131k"]
                 .dayNames = ["Pazar", "Pazartesi", "Sal\u0131", "\u00C7ar\u015Famba", "Per\u015Fembe", "Cuma", "Cumartesi"]
 
-                .shortDatePattern = "dd/MM/yyyy"
-                .longDatePattern  = "d MMMM yyyy dddd"
-                .shortTimePattern = "HH:mm"
-                .longTimePattern  = "HH:mm:ss"
-                .dateSeparator    = '.'
-                .dateOrder        = .DayMonthYear
-                .uses24Hour       = true
+                .useDayFirst24Hour("d MMMM yyyy dddd", '.')
             }
         }
         else if result.isLanguage("ru") or result.isLanguage("pl") or result.isLanguage("cs")
@@ -159,15 +137,7 @@ public impl CultureInfo
             result.numberFormat.decimalSeparator = ','
             result.numberFormat.groupSeparator   = 0x00A0
 
-            with result.dateTimeFormat
-            {
-                .shortDatePattern = "dd/MM/yyyy"
-                .shortTimePattern = "HH:mm"
-                .longTimePattern  = "HH:mm:ss"
-                .dateSeparator    = '.'
-                .dateOrder        = .DayMonthYear
-                .uses24Hour       = true
-            }
+            result.dateTimeFormat.useDayFirst24Hour(result.dateTimeFormat.longDatePattern, '.')
         }
         else if result.isLanguage("ja")
         {
@@ -189,17 +159,19 @@ public impl CultureInfo
             result.currencyFormat.symbol = "\u062C.\u0645."
             result.currencyFormat.positivePattern = .SymbolAfterWithSpace
 
-            with result.dateTimeFormat
-            {
-                .shortDatePattern = "dd/MM/yyyy"
-                .shortTimePattern = "HH:mm"
-                .longTimePattern  = "HH:mm:ss"
-                .dateOrder        = .DayMonthYear
-                .uses24Hour       = true
-            }
+            result.dateTimeFormat.useDayFirst24Hour(result.dateTimeFormat.longDatePattern)
         }
 
         return result
+    }
+
+    // Returns whether Russian and Polish count `value` like 2, 3 and 4: it ends with one of them,
+    // and is not one of the teens.
+    private func isSlavicFew(value: u64)->bool
+    {
+        let mod10  = value % 10
+        let mod100 = value % 100
+        return mod10 >= 2 and mod10 <= 4 and (mod100 < 12 or mod100 > 14)
     }
 
     // Returns the cardinal plural category for a number in this locale.
@@ -225,55 +197,25 @@ public impl CultureInfo
 
         if .isLanguage("ar") and integral
         {
-            if integer == 0
+            switch integer
             {
-                return .Zero
-            }
-
-            if integer == 1
-            {
-                return .One
-            }
-
-            if integer == 2
-            {
-                return .Two
+            case 0: return .Zero
+            case 1: return .One
+            case 2: return .Two
             }
 
             let mod100 = integer % 100
-            if mod100 >= 3 and mod100 <= 10
-            {
-                return .Few
-            }
-
-            if mod100 >= 11 and mod100 <= 99
-            {
-                return .Many
-            }
-
-            return .Other
+            return mod100 < 3 ? .Other : mod100 <= 10 ? .Few : .Many
         }
 
         if .isLanguage("ru") and integral
         {
-            let mod10  = integer % 10
-            let mod100 = integer % 100
-            if mod10 == 1 and mod100 != 11
+            if integer % 10 == 1 and integer % 100 != 11
             {
                 return .One
             }
 
-            if mod10 >= 2 and mod10 <= 4 and (mod100 < 12 or mod100 > 14)
-            {
-                return .Few
-            }
-
-            if mod10 == 0 or mod10 >= 5 or (mod100 >= 11 and mod100 <= 14)
-            {
-                return .Many
-            }
-
-            return .Other
+            return isSlavicFew(integer) ? .Few : .Many
         }
 
         if .isLanguage("pl")
@@ -288,14 +230,7 @@ public impl CultureInfo
                 return .One
             }
 
-            let mod10  = integer % 10
-            let mod100 = integer % 100
-            if mod10 >= 2 and mod10 <= 4 and (mod100 < 12 or mod100 > 14)
-            {
-                return .Few
-            }
-
-            return .Many
+            return isSlavicFew(integer) ? .Few : .Many
         }
 
         if .isLanguage("cs") or .isLanguage("sk")
@@ -310,12 +245,7 @@ public impl CultureInfo
                 return .One
             }
 
-            if integer >= 2 and integer <= 4
-            {
-                return .Few
-            }
-
-            return .Other
+            return integer >= 2 and integer <= 4 ? .Few : .Other
         }
 
         if .isLanguage("fr") and integer <= 1
@@ -365,7 +295,7 @@ public impl CultureInfo
     mtd const toUpper(value: string)->String
     {
         var result: #returntype
-        let turkic = .isLanguage("tr") or .isLanguage("az")
+        let turkic = .isTurkic()
         Utf8.visitRunes(cast([..] const u8, value))
         {
             if turkic and c == 'i'
@@ -393,7 +323,7 @@ public impl CultureInfo
     mtd const toLower(value: string)->String
     {
         var result: #returntype
-        let turkic = .isLanguage("tr") or .isLanguage("az")
+        let turkic = .isTurkic()
         Utf8.visitRunes(cast([..] const u8, value))
         {
             if turkic and c == 'I'
@@ -422,7 +352,7 @@ public impl CultureInfo
     mtd const caseFold(value: string)->String
     {
         var result: #returntype
-        let turkic = .isLanguage("tr") or .isLanguage("az")
+        let turkic = .isTurkic()
         Utf8.visitRunes(cast([..] const u8, value))
         {
             Unicode.appendCaseFold(ref result, c, turkic)
@@ -437,71 +367,65 @@ public impl CultureInfo
     // independently of the source string.
     mtd const sortKey(value: string, ignoreCase = false)->String
     {
-        let source = ignoreCase ? .caseFold(value) : String.from(value)
+        let german  = .isLanguage("de")
+        let swedish = .isLanguage("sv")
+        let source  = ignoreCase ? .caseFold(value) : String.from(value)
         var result: #returntype
         Utf8.visitRunes(source.toSlice())
         {
-            var handled = false
-            if .isLanguage("de")
+            let letters = (german ? germanLetters(c) : swedish ? swedishLetters(c) : null) orelse baseLetter(c)
+            if letters.count
             {
-                switch c
-                {
-                case 0x00E4, 0x00C4:
-                    result.append("ae")
-                    handled = true
-
-                case 0x00F6, 0x00D6:
-                    result.append("oe")
-                    handled = true
-
-                case 0x00FC, 0x00DC:
-                    result.append("ue")
-                    handled = true
-
-                case 0x00DF:
-                    result.append("ss")
-                    handled = true
-                }
+                result.append(letters)
             }
-
-            if not handled and .isLanguage("sv")
+            else
             {
-                switch c
-                {
-                case 0x00E5, 0x00C5:
-                    result.append("{a")
-                    handled = true
-
-                case 0x00E4, 0x00C4:
-                    result.append("{b")
-                    handled = true
-
-                case 0x00F6, 0x00D6:
-                    result.append("{c")
-                    handled = true
-                }
-            }
-
-            if not handled
-            {
-                switch c
-                {
-                case 0x00E0, 0x00E1, 0x00E2, 0x00E3, 0x00E4, 0x00E5,
-                     0x00C0, 0x00C1, 0x00C2, 0x00C3, 0x00C4, 0x00C5:
-                    result.append('a'_u8)
-
-                case 0x00E7, 0x00C7:                                                 result.append('c'_u8)
-                case 0x00E8, 0x00E9, 0x00EA, 0x00EB, 0x00C8, 0x00C9, 0x00CA, 0x00CB: result.append('e'_u8)
-                case 0x00EC, 0x00ED, 0x00EE, 0x00EF, 0x00CC, 0x00CD, 0x00CE, 0x00CF: result.append('i'_u8)
-                case 0x00F1, 0x00D1:                                                 result.append('n'_u8)
-                case 0x00F2, 0x00F3, 0x00F4, 0x00F5, 0x00F6, 0x00D2, 0x00D3, 0x00D4, 0x00D5, 0x00D6: result.append('o'_u8)
-                case 0x00F9, 0x00FA, 0x00FB, 0x00FC, 0x00D9, 0x00DA, 0x00DB, 0x00DC: result.append('u'_u8)
-                default: result.append(c)
-                }
+                result.append(c)
             }
         }
 
         return result
+    }
+
+    // Returns the letters a German phonebook files `c` under, or null when it has no rule of its own.
+    private func germanLetters(c: rune)->maybe string
+    {
+        switch c
+        {
+        case 0x00E4, 0x00C4: return "ae"
+        case 0x00F6, 0x00D6: return "oe"
+        case 0x00FC, 0x00DC: return "ue"
+        case 0x00DF:         return "ss"
+        default:             return null
+        }
+    }
+
+    // Returns the key of a Swedish letter that sorts after `z`, or null for any other one.
+    private func swedishLetters(c: rune)->maybe string
+    {
+        switch c
+        {
+        case 0x00E5, 0x00C5: return "{a"
+        case 0x00E4, 0x00C4: return "{b"
+        case 0x00F6, 0x00D6: return "{c"
+        default: return null
+        }
+    }
+
+    // Returns the unaccented form of a Latin-1 letter, or an empty string when it has none.
+    private func baseLetter(c: rune)->string
+    {
+        switch c
+        {
+        case 0x00E0 to 0x00E5, 0x00C0 to 0x00C5: return "a"
+        case 0x00E7, 0x00C7:                     return "c"
+        case 0x00E8 to 0x00EB, 0x00C8 to 0x00CB: return "e"
+        case 0x00EC to 0x00EF, 0x00CC to 0x00CF: return "i"
+        case 0x00F1, 0x00D1:                     return "n"
+        case 0x00F2 to 0x00F6, 0x00D2 to 0x00D6: return "o"
+        case 0x00F9 to 0x00FC, 0x00D9 to 0x00DC: return "u"
+        default: return ""
+        }
     }
 
     // Compares two strings according to this locale's primary collation order.

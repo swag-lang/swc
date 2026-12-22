@@ -2,6 +2,25 @@
 
 using Core.Errors
 
+// Presents bytes scattered through a file or a memory block as one contiguous stream.
+//
+// A container can interleave the packets of several streams and cut one coded unit into many of
+// them. A layout maps offsets of one such stream onto the stored bytes, so that a consumer reads
+// it through [[Core.ByteSource]] as if it were a file of its own.
+//
+// Several sources can share a layout, also from different threads: `read` must not change it.
+interface IByteLayout
+{
+    // Returns the size of the presented stream, in bytes.
+    mtd const size()->u64
+
+    // Fills `buffer` with the presented bytes starting at `offset`.
+    //
+    // `stored` gives access to the stored bytes through [[Core.ByteSource.readStored]] only. The
+    // range lies within the presented size.
+    mtd const read(stored: *ByteSource, offset: u64, buffer: [..] u8) fail
+}
+
 // Reads the bytes of a stream held in a file or in memory, through one cursor and one window.
 //
 // Reads, seeks and peeks have the same cursor contract for both kinds of source.
@@ -29,6 +48,7 @@ struct ByteSource
         filePosition: u64                     // Native cursor, or U64.Max after an incomplete read.
         cursor:       u64                     // Read position in the stream.
         length:       u64                     // Total size of the stream, in bytes.
+        layout:       maybe IByteLayout       // Mapping of the stream onto the stored bytes, when they differ.
         isFile:       bool                    // Whether the source reads from `stream`.
         isMemory:     bool                    // Whether the source reads from `memory`.
     }
@@ -47,13 +67,17 @@ impl ByteSource
     // The file stays open until the source is closed, and it must remain available and
     // unchanged until then. `share` controls access by other handles; allowing a writer does
     // not relax this lifetime rule. Pause it while inspecting a flushed file prefix.
-    func openFile(fileName: string, share: File.FileShare = .Read)->ByteSource fail
+    //
+    // With a `layout`, the source reads the stream it presents instead of the file itself. The
+    // layout is borrowed and must outlive the source.
+    func openFile(fileName: string, share: File.FileShare = .Read, layout: maybe IByteLayout = null)->ByteSource fail
     {
         var result: #returntype
         result.stream   = try File.open(fileName, .Open, .Read, share)
         result.length   = try result.stream.size()
         result.fileName = fileName
         result.isFile   = true
+        result.present(layout)
         return result
     }
 
@@ -65,6 +89,45 @@ impl ByteSource
         result.length   = bytes.count
         result.isMemory = true
         return result
+    }
+
+    // Opens the bytes this source stores again, presented through `layout`.
+    //
+    // The result has its own cursor and window. A file is opened a second time and must still be
+    // the one this source holds; the bytes of a memory source stay borrowed. `share` applies to
+    // the new file handle. The layout is borrowed and must outlive the result. A closed source
+    // fails with [[Core.Errors.BadParameterError]].
+    mtd const openLayout(layout: IByteLayout, share: File.FileShare = .Read)->ByteSource fail
+    {
+        var result: #returntype
+        if .isFile
+        {
+            result = try openFile(.fileName, share, layout)
+            if not (try result.fileVersion()).sameFile(try .fileVersion())
+            {
+                fail InvalidFormatError{"byte source file was replaced while it was open"}
+            }
+
+            return result
+        }
+
+        if not .isMemory
+        {
+            fail BadParameterError{"byte source has no open stream"}
+        }
+
+        result = openMemory(unwrap .memory)
+        result.present(layout)
+        return result
+    }
+
+    private mtd present(layout: maybe IByteLayout)
+    {
+        .layout = layout
+        if layout
+        {
+            .length = layout.size()
+        }
     }
 
     // Releases the file or the borrowed bytes and leaves an empty source; repeated calls do nothing.
@@ -93,10 +156,11 @@ impl ByteSource
     //
     // The region covers the length recorded at open and leaves the cursor and read window
     // unchanged. It owns its file resources and remains valid after this source is closed.
-    // Memory and closed sources fail with [[Core.Errors.BadParameterError]].
+    // Memory and closed sources, and sources with a layout, fail with
+    // [[Core.Errors.BadParameterError]].
     mtd mapFile()->File.MappedRegion fail
     {
-        if not .isFile
+        if not .isFile or .layout
         {
             fail BadParameterError{}
         }
@@ -153,7 +217,7 @@ impl ByteSource
             return 0
         }
 
-        if not .isFile
+        if not .isWindowed()
         {
             Memory.copy(buffer.buffer, unwrap .memory.buffer + .cursor, wanted)
             .cursor += wanted
@@ -177,7 +241,7 @@ impl ByteSource
             // byte twice and evict a window the header parser still uses.
             if wanted >= WindowSize
             {
-                try .readFileExact(buffer[done until done + missing])
+                try .fetch(buffer[done until done + missing])
                 .cursor += missing
                 return wanted
             }
@@ -248,7 +312,7 @@ impl ByteSource
 
         let start = .cursor
         let end   = start + count
-        if not .isFile
+        if not .isWindowed()
         {
             .cursor = end
             return unwrap .memory.buffer + start
@@ -331,7 +395,7 @@ impl ByteSource
             return Swag.makeSlice(.window.buffer, 0)
         }
 
-        if not .isFile
+        if not .isWindowed()
         {
             return Swag.makeSlice(unwrap .memory.buffer + .cursor, .remaining())
         }
@@ -359,16 +423,48 @@ impl ByteSource
         let count = Math.min(Math.max(WindowSize, wanted), .remaining())
         .window.reserve(count)
         .windowCount = 0
-        try .readFileExact(Swag.makeSlice(.window.storage(), count))
+        try .fetch(Swag.makeSlice(.window.storage(), count))
         .windowStart = .cursor
         .windowCount = count
     }
 
-    private mtd readFileExact(buffer: [..] u8) fail
+    // Fills `buffer` with stored bytes starting at `offset`, whatever layout presents them.
+    //
+    // The cursor and the read window do not change. This is how a [[Core.IByteLayout]] reads; the
+    // offset is one of the file or of the memory block. Fails when the range runs past the end.
+    mtd readStored(offset: u64, buffer: [..] u8) fail
     {
-        if not (try .stream.readFileRangeTrackingPosition(.cursor, buffer, ref .filePosition))
+        if .isMemory
+        {
+            let bytes = unwrap .memory
+            if offset > bytes.count or buffer.count > bytes.count - offset
+            {
+                fail InvalidFormatError{"byte source ends before the requested bytes"}
+            }
+
+            Memory.copy(buffer.buffer, bytes.buffer + offset, buffer.count)
+            return
+        }
+
+        if not (try .stream.readFileRangeTrackingPosition(offset, buffer, ref .filePosition))
         {
             fail InvalidFormatError{"byte source ends before the requested bytes"}
         }
+    }
+
+    // Only plain memory is read in place: a file and a layout both go through the window.
+    #[Swag.Inline]
+    private mtd const isWindowed()->bool => .isFile or .layout != null
+
+    // Reads presented bytes at the cursor, past the window.
+    private mtd fetch(buffer: [..] u8) fail
+    {
+        if .layout
+        {
+            try .layout.read(me, .cursor, buffer)
+            return
+        }
+
+        try .readStored(.cursor, buffer)
     }
 }

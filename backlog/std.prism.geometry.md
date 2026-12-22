@@ -921,21 +921,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   pair contributes its casters once.
 - Related: std.prism.geometry.007
 
-### std.prism.geometry.042 — Avoid rebuilding the instance tree for excluded slots
-
-- Evidence: adding a deformed instance or another slot excluded
-  from the instance tree changes the slot-to-leaf array length.
-  That alone triggers a full scan, spatial sort and tree upload
-  even when every eligible placement and bound stays the same.
-- Next: add one deformed slot per frame to a large static scene.
-  Resize the slot mapping without replacing an unchanged tree,
-  keeping the node occlusion history valid when the slot count
-  that precedes it changes.
-- Done when: the static tree keeps its generation and node
-  buffers while only excluded slots are appended, and the same
-  slots still draw through their regular path.
-- Related: std.prism.geometry.007, std.prism.geometry.018
-
 ### std.prism.geometry.043 — Preserve small HLOD triangles across distant cell offsets
 
 - Evidence: the HLOD builder adds a child's offset into the
@@ -952,20 +937,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: batching at a ratio of one preserves the small
   triangle after rebasing and the disk round trip.
 - Related: std.prism.geometry.003, std.prism.geometry.028
-
-### std.prism.geometry.044 — Partition instance-tree nodes without sorting whole subtrees
-
-- Evidence: each recursive split sorts its entire subrange
-  along the chosen axis. The threshold is based on the number
-  of leaves, and later splits only need the members of each
-  half. Repeated sorts add work on large initial builds and
-  when moving placements require a genuine rebuild.
-- Next: compare rank partitioning with the existing sort using
-  the same center and slot tie-breaker. Measure comparisons
-  and build time on a mixed 3D grid and coincident centers.
-- Done when: tree construction lowers measured CPU work and
-  keeps the same leaf membership, bounds and culling results.
-- Related: std.prism.geometry.018, std.prism.geometry.042
 
 ### std.prism.geometry.045 — Keep existing deformation motion when the palette grows
 
@@ -1046,23 +1017,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   used for its projected cut.
 - Related: std.prism.geometry.003, std.prism.geometry.006
 
-### std.prism.geometry.052 — Rebuild simplifier seam groups after welding identical vertices
-
-- Evidence: the cook builds wedge and lock data from the
-  original positions and then remaps triangle indices to
-  weld identical attributes. An indexed interior vertex can
-  keep an unused duplicate as its seam partner. The collapse
-  check then rejects it because the duplicate has no seam
-  edge. Three or more original copies can also leave a lock.
-- Next: cook a flat grid with alternating bands using two
-  bit-identical vertex copies, then the same grid with one
-  copy. Build seam groups from referenced welded vertices
-  while preserving authored locks and real UV seams.
-- Done when: redundant copies do not block the same
-  reductions available on the single-copy grid and genuine
-  seams remain intact.
-- Related: std.prism.geometry.003
-
 ### std.prism.geometry.054 — Refresh caster LODs in every virtual shadow atlas
 
 - Evidence: changing the global mesh shadow tolerance marks
@@ -1092,21 +1046,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   on GPU and produce matching pixels and cluster demand.
 - Related: std.prism.geometry.006, std.prism.streaming.078
 
-### std.prism.geometry.058 — Sort CPU shadow casters only when membership changes
-
-- Evidence: CPU shadow caster selection updates slot membership
-  from world changes, then copies and sorts the entire subset
-  each time. Static frames and pose changes that preserve
-  eligibility repeat the same ordered list.
-- Next: profile selection in a large scene with a stable set
-  of animated or light-filtering CPU casters. Preserve the
-  ordered list across transform and pose edits, and invalidate
-  it when a slot actually joins or leaves.
-- Done when: unchanged membership avoids the full copy and
-  sort, and insertions, removals and eligibility changes keep
-  the same slot order and shadow depth.
-- Related: std.prism.geometry.001
-
 ### std.prism.geometry.059 — Invalidate cluster-cut decisions from recycled slots
 
 - Evidence: CPU-queued cluster cuts cache the choice of a
@@ -1124,18 +1063,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   persistent placements still reuse valid feedback.
 - Related: std.prism.geometry.034, std.prism.geometry.037
 
-### std.prism.geometry.060 — Reuse cluster bucket ranges across virtual shadow pages
-
-- Evidence: while declaring each virtual page, the renderer
-  scans the bucket table to find the cluster range of the
-  group's view. Every page in that group uses the same range.
-- Next: declare a multi-page virtual shadow group with paged
-  mesh casters. Resolve its cluster range before the page
-  loop and count the bucket scans as page count increases.
-- Done when: each group resolves its view range once and
-  every page uses the same buckets and draws the same depths.
-- Related: std.prism.geometry.001
-
 ### std.prism.geometry.067 — Prepare only submitted pipelines for tiled picking
 
 - Evidence: a tiled pick submits only the picking pass, but
@@ -1151,35 +1078,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   draw pass, returns the same hit and leaves the full frame
   path with picking output working.
 - Related: std.prism.geometry.035, std.prism.021
-
-### std.prism.geometry.071 — Recompute only skins affected by a local world refresh
-
-- Evidence: `RenderWorld.refresh` updates the requested
-  subtrees, then recomputes all extracted skin poses and
-  bounds. Editing an unrelated light still evaluates every
-  joint even when the change log emits no deformation data.
-- Next: refresh a light outside the dependencies of a scene
-  with many skins. Count joint evaluations and track the skin
-  nodes affected by changed transforms and weights. Include
-  an external joint driving a skin outside the edited subtree.
-- Done when: unrelated skins do no pose or bounds work, and
-  dependent skins and their placements still update.
-- Related: std.prism.025, std.prism.geometry.033
-
-### std.prism.geometry.072 — Evaluate one skin pose for all placements of a rig node
-
-- Evidence: the rig records one mesh entry per placement.
-  Animation reevaluates inverse transforms, joint poses and
-  local bounds for each live entry, although entries sharing
-  a node use the same local pose and weights.
-- Next: animate a skinned node with many placements and count
-  pose and bounds evaluations. Reuse the local result for the
-  live placements and check distinct placement transforms and
-  one removed placement.
-- Done when: joint evaluation scales with deformed nodes,
-  each live placement keeps its own transform and all palettes
-  and world bounds match the original evaluation.
-- Related: std.prism.025, std.prism.geometry.071
 
 ### std.prism.geometry.074 — Preserve cooked HLOD alignment when changing the grid origin
 

@@ -405,8 +405,10 @@ public impl LinePath
     // work against, and unsuitable for measuring a drawing.
     //
     // ```swag
-    // if not path.controlBounds().intersects(dirtyRect) { }
+    // if not path.controlBounds().intersects(dirtyRect)
+    // {
     //     return
+    // }
     // ```
     mtd const controlBounds()->Math.Rectangle
     {

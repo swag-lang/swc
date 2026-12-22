@@ -132,3 +132,13 @@ using Swag
     let compareLength = func(left, right: [..] const u8)->s32 => left.count <=> right.count
     Swag.require(Text.compareNames("z", "aa", {compare: compareLength}) < 0)
 }
+
+// A match rejected by the whole-word rule can overlap one that is accepted.
+#test
+{
+    let matcher = expect Text.NameMatcher.create("a a", {wholeWord: true})
+    let spans   = matcher.findAll("xa a a")
+    Swag.require(matcher.isMatch("xa a a"))
+    Swag.require(spans.count == 1)
+    Swag.require(spans[0].start == 3 and spans[0].length == 3)
+}

@@ -66,7 +66,9 @@
 // keep. Without `tree`, one invocation per slot tests every slot.
 //
 // With occlusion, the second phase also keeps one word per node, after the visibility words of
-// the slots: the tree's generation times two, plus one when the node was in view and not hidden.
+// the slots, whose room is rounded up so that a node keeps its word while a few slots come and go
+// (Prism.GpuCulling.nodeVisibility). It holds the tree's generation times two, plus one when the
+// node was in view and not hidden.
 // A node it hid holds the slots below it hidden for the first phase of the next frame, whatever
 // their own words, which the second phase did not test: both phases read the words of the nodes
 // above a slot before the second phase writes them, so they agree on what the first phase drew.
@@ -591,7 +593,7 @@ void main()
     bool kept   = classify(center.xyz, extent.xyz) != Outside;
     if (push.phase == 1u || push.phase == 2u)
     {
-        uint word       = push.slotCount + tested;
+        uint word       = ((push.slotCount + 1023u) & ~1023u) + tested;
         uint generation = WORD(push.tree, 2u) * 2u;
         hiddenLast = hiddenLast || WORD(push.visibility, word) == generation;
         if (push.phase == 2u)

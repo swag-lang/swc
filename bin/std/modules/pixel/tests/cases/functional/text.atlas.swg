@@ -154,3 +154,50 @@ private func glyphCell(font: *Font, desc: *const GlyphDesc)->{x: u64, y: u64, at
         }
     }
 }
+
+// Draws one glyph at `x` on white, slightly smaller than its distance field is stored.
+private func renderAtlasGlyph(font: *Font, c: rune, x: f32)->Image
+{
+    var text: String
+    text.append(c)
+
+    var cpu:      RenderCpu
+    let renderer: IRenderer = ref cpu
+    var painter = Painter.create(renderer)
+    painter.begin()
+    painter.clear(Argb.White)
+    painter.drawString(x, 8, text, font, Argb.Black)
+    painter.end()
+    return renderCpu(72, 64, ref painter)
+}
+
+// A sample at the border of a glyph blends its outermost texels with the texels beyond them. The
+// channels of a distance field disagree far from the ink, so blending two glyphs there can put a
+// false edge in the margin. A glyph drawn from a crowded atlas shades every pixel as it does alone.
+#test
+{
+    // `N` and `X` fill whole atlas cells, so the next glyph of the text starts right at their border.
+    let face   = expect TypeFace.load(getTestFixturePath("segoeui.ttf"))
+    let text   = "NEXD"
+    var crowded: FontCache
+    let packed = crowded.createFont(face, 33, .Msdf)
+    for c in text
+    {
+        discard packed.getGlyphDesc(c)
+    }
+
+    for c in text
+    {
+        var single: FontCache
+        let alone = single.createFont(face, 33, .Msdf)
+
+        // The phase of the glyph on the pixel grid decides how close to its border a pixel samples.
+        for phase in 8
+        {
+            let x        = 12 + cast(f32, phase) / 8
+            let expected = renderAtlasGlyph(alone, c, x)
+            let actual   = renderAtlasGlyph(packed, c, x)
+            Swag.require(Slice.equals(expected.pixels.toSlice(), actual.pixels.toSlice()))
+        }
+    }
+}

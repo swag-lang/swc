@@ -199,8 +199,9 @@ impl ConcatBuffer
         let bsize     = Math.max(.granularity, numBytes)
         let data      = Memory.alloc(bsize, .allocator)
         let newBucket = Memory.new!{ConcatBufferBucket}(.allocator)
-        newBucket.data = data
-        newBucket.size = bsize
+        newBucket.data        = data
+        newBucket.size        = bsize
+        newBucket.countBefore = .count()
 
         if .lastBucket
         {
@@ -211,16 +212,6 @@ impl ConcatBuffer
         else
         {
             .firstBucket = newBucket
-        }
-
-        // Each bucket knows the total count before it
-        if .firstBucket and .lastBucket == .firstBucket
-        {
-            newBucket.countBefore = .firstBucket.count
-        }
-        else if .lastBucket
-        {
-            newBucket.countBefore = .lastBucket.countBefore + .lastBucket.count
         }
 
         .curBucket, .lastBucket = newBucket

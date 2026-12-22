@@ -2968,3 +2968,38 @@ otherwise identical stream at slice QP zero decodes that sample to 128.
 
 - `h264-pcm-deblock-qp.h264`, 1190 bytes, SHA-256 `16b1aa9117caf525e66f27273ced631471c756ca24ceb7acf6e164194c646cbd`.
 - `h264-pcm-deblock-qp.yuv`, 1536 bytes, SHA-256 `dd4fa30f75903e3f9a2463992ac2a3aadeb32b0cb7150fa6b6a5dac806fc9187`.
+
+### MPEG transport streams
+
+FFmpeg 6.1.1 generated the `ffmpeg-ts-*` streams from its own synthetic sources. The `.sha256`
+files hold one SHA-256 per displayed picture, over the planar 4:2:0 output of FFmpeg's decoder;
+the ones of `two-programs` cover program 10. All commands use `-bitexact`, `-pix_fmt yuv420p`,
+`-threads 1`, and `-f mpegts`.
+
+```sh
+ffmpeg -f lavfi -i testsrc2=s=128x96:r=25:d=1.6 -f lavfi -i sine=440:d=1.6:r=48000 \
+  -c:v libx264 -preset veryfast -crf 36 -bf 2 -b_strategy 0 \
+  -x264-params open-gop=1:keyint=10:min-keyint=10:scenecut=0:aud=1 \
+  -c:a aac -b:a 32k -ac 1 -metadata:s:a language=fra -output_ts_offset 95441.9 \
+  ffmpeg-ts-avc-open-gop-wrap.ts
+ffmpeg -f lavfi -i testsrc2=s=128x96:r=24:d=1 -f lavfi -i sine=440:d=1:r=48000 \
+  -c:v libx265 -preset fast -crf 38 \
+  -x265-params keyint=8:open-gop=1:bframes=3:pools=1:frame-threads=1 \
+  -c:a ac3 -b:a 64k -ac 1 ffmpeg-ts-hevc-cra.ts
+ffmpeg -f lavfi -i testsrc2=s=96x64:r=25:d=0.4 -f lavfi -i smptebars=s=64x64:r=25:d=0.4 \
+  -f lavfi -i sine=300:d=0.4 -map 0 -map 1 -map 2 \
+  -c:v libx264 -preset veryfast -crf 36 -g 5 -c:a libmp3lame -b:a 32k \
+  -program program_num=10:st=0:st=2 -program program_num=20:st=1 ffmpeg-ts-two-programs.ts
+```
+
+The offset of the first stream makes its 33-bit clock wrap between two pictures. These fixtures use
+the same license as this repository.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-ts-avc-open-gop-wrap.ts` | 32,524 | `f6777bddca085d6380b4fff95a58065fce5f36131c347fb5a8c9a4d1d26b62ce` |
+| `ffmpeg-ts-avc-open-gop-wrap.sha256` | 1,280 | `8c87011664b368324326d731e4aa6ccf9fc6543cc187567ae2fe6cf810f45047` |
+| `ffmpeg-ts-hevc-cra.ts` | 28,200 | `82d72d797738f7facd44e5382c1183e9819128eec3bb3177d5e053888f9170f3` |
+| `ffmpeg-ts-hevc-cra.sha256` | 768 | `9df9f99b59a9da6c15fea9cae9b6a515c288915224c03ffa8b143188588c2e0e` |
+| `ffmpeg-ts-two-programs.ts` | 13,160 | `94f7e215a95c1f0f3d64b01929540fa524059d1d789e60fa35e8794dc1da739a` |
+| `ffmpeg-ts-two-programs.sha256` | 320 | `3cf479e4c0c608f931b3b8c5457e511cc11555b81b1d45ca5fdd98a8a4c16c9a` |

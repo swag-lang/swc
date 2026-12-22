@@ -14,6 +14,31 @@ private func storeParsedNumber!{T}(destination: *u8, parsed: {value: T, eat: u32
     return parsed.eat
 }
 
+// Reads the value of an enum from its `size` bytes, whatever its underlying type.
+private func loadEnumBits(source: *const void, size: u32)->u64
+{
+    switch size
+    {
+    case 1:  return cast(u64, deref cast(*const u8, source))
+    case 2:  return cast(u64, deref cast(*const u16, source))
+    case 4:  return cast(u64, deref cast(*const u32, source))
+    case 8:  return deref cast(*const u64, source)
+    default: unreachable
+    }
+}
+
+private func storeEnumBits(destination: *void, size: u32, bits: u64)
+{
+    switch size
+    {
+    case 1:  deref cast(*u8, destination) = cast(u8, bits)
+    case 2:  deref cast(*u16, destination) = cast(u16, bits)
+    case 4:  deref cast(*u32, destination) = cast(u32, bits)
+    case 8:  deref cast(*u64, destination) = bits
+    default: unreachable
+    }
+}
+
 // Parses a value of type `type` from the start of `buf` into `addr`, and returns the rest of `buf`.
 //
 // `addr` must point to initialized storage that can hold a `type`. Accepted types are:
@@ -92,17 +117,7 @@ public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
         }
 
         let enumFlags = Reflection.hasAttribute(enumType, EnumFlags)
-        if enumFlags
-        {
-            switch enumType.sizeof
-            {
-            case 1: deref cast(*u8, patch) = 0
-            case 2: deref cast(*u16, patch) = 0
-            case 4: deref cast(*u32, patch) = 0
-            case 8: deref cast(*u64, patch) = 0
-            }
-        }
-
+        var bits      = 0_u64
         for
         {
             one = Tokenize.eatSpaces(one)
@@ -114,45 +129,21 @@ public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
             }
 
             let enumValue = unwrap v.value
-
-            if enumType.rawType == string
+            one = Tokenize.eatCount(one, id.count)
+            if rawType == string
             {
                 deref cast(*string, patch) = deref cast(*const string, enumValue)
-            }
-            else if not enumFlags
-            {
-                switch enumType.sizeof
-                {
-                case 1: deref cast(*u8, patch) = deref cast(*const u8, enumValue)
-                case 2: deref cast(*u16, patch) = deref cast(*const u16, enumValue)
-                case 4: deref cast(*u32, patch) = deref cast(*const u32, enumValue)
-                case 8: deref cast(*u64, patch) = deref cast(*const u64, enumValue)
-                }
-            }
-            else
-            {
-                switch enumType.sizeof
-                {
-                case 1: deref cast(*u8, patch) |= deref cast(*const u8, enumValue)
-                case 2: deref cast(*u16, patch) |= deref cast(*const u16, enumValue)
-                case 4: deref cast(*u32, patch) |= deref cast(*const u32, enumValue)
-                case 8: deref cast(*u64, patch) |= deref cast(*const u64, enumValue)
-                }
+                return one
             }
 
-            one = Tokenize.eatCount(one, id.count)
+            bits |= loadEnumBits(enumValue, enumType.sizeof)
             if not enumFlags
             {
                 break
             }
 
             one = Tokenize.eatSpaces(one)
-            if not one.count
-            {
-                break
-            }
-
-            if one[0] == '#'
+            if not one.count or one[0] == '#'
             {
                 break
             }
@@ -165,14 +156,7 @@ public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
             one = Tokenize.eatCount(one, 1)
         }
 
-        let consumed = cast(u64, cast(s64, (one.buffer - buf.buffer)))
-        if consumed > Swag.U32.Max
-        {
-            fail OverflowError{"enum token exceeds the supported length"}
-        }
-
-        let eat = cast(u32, consumed)
-        one = Tokenize.eatCount(buf, cast(u64, eat))
+        storeEnumBits(patch, enumType.sizeof, bits)
         return one
     }
 
@@ -269,15 +253,8 @@ public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
     case .F64:
         eat = try storeParsedNumber(patch, try parseF64(one))
 
-    case .Bool:
-        var val: bool
-        {value: val, eat}        = try parseBool(one)
-        deref cast(*bool, patch) = val
-
-    case .Rune:
-        var val: rune
-        {value: val, eat}        = try parseRune(one)
-        deref cast(*rune, patch) = val
+    case .Bool: {value: deref cast(*bool, patch), eat} = try parseBool(one)
+    case .Rune: {value: deref cast(*rune, patch), eat} = try parseRune(one)
 
     default:
         fail UnsupportedFormatError{Errors.mkString(Format.toString("unsupported type [[%]]", type.name))}

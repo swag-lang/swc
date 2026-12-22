@@ -301,7 +301,7 @@ acting on an entry that proposes a boundary change.
 - Done when: the newly visible base can advance without the
   cancelled reads reaching storage, and a read that already
   started retains its destination until I/O finishes.
-- Related: std.prism.streaming.085, std.prism.streaming.147
+- Related: std.prism.streaming.147
 
 ### std.assets.012 — Keep recently read files in the streaming handle cache
 

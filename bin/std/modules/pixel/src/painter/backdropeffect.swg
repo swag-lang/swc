@@ -55,7 +55,7 @@ impl BackdropEffect
     //
     // ```swag
     // let glass = BackdropEffect{radius: 16, saturation: 0.85}
-    // glass.draw(&painter, panelRect)
+    // glass.draw(ref painter, panelRect)
     // // Draw the foreground after the material so it stays sharp.
     // ```
     mtd const draw(painter: *Painter, rect: Math.Rectangle)

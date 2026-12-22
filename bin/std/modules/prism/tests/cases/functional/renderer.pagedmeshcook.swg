@@ -147,7 +147,7 @@ func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
     var cache: Cook.Cache
     cache.open({tiers: [{path: directory, access: .Read}]})
     let streaming = MeshStreaming.create(ref cache, true)
-    defer Memory.delete(streaming)
+    defer MeshStreaming.close(streaming)
     let file = Memory.new!{PrimitiveFile}()
     deref file = scene.meshes[0].primitives[0].deferred
     streaming.meshes.add({file: file, cook: {paged: true}})

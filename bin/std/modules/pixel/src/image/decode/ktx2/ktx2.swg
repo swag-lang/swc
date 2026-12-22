@@ -32,12 +32,6 @@ internal struct Decoder
     frames: Array!{ImageFrameInfo}
 }
 
-#[Swag.Inline]
-func readU32(source: [*] const u8)->u32 => deref cast(*const u32, source)
-
-#[Swag.Inline]
-func readU64(source: [*] const u8)->u64 => deref cast(*const u64, source)
-
 // Footprints of the ASTC formats, in the order of the Vulkan enumerations.
 const AstcFootprints: [14] TextureBlocks.Footprint = [{4, 4}, {5, 4}, {5, 5}, {6, 5}, {6, 6}, {8, 5}, {8, 6}, {8, 8}, {10, 5}, {10, 6}, {10, 8}, {10, 10}, {12, 10}, {12, 12}]
 
@@ -207,9 +201,9 @@ impl Decoder
             fail InvalidFormatError{"KTX2 identifier is invalid"}
         }
 
-        let vkFormat   = readU32(buffer.buffer + 12)
-        let baseWidth  = readU32(buffer.buffer + 20)
-        let baseHeight = readU32(buffer.buffer + 24)
+        let vkFormat   = Math.readLittleEndian!{u32}(buffer.buffer + 12)
+        let baseWidth  = Math.readLittleEndian!{u32}(buffer.buffer + 20)
+        let baseHeight = Math.readLittleEndian!{u32}(buffer.buffer + 24)
         if levelIndex >= 32
         {
             fail InvalidFormatError{"KTX2 mip level is out of range"}
@@ -217,16 +211,16 @@ impl Decoder
 
         let width            = Math.max(baseWidth >> levelIndex, 1_u32)
         let height           = Math.max(baseHeight >> levelIndex, 1_u32)
-        let depth            = readU32(buffer.buffer + 28)
-        let layerCount       = readU32(buffer.buffer + 32)
-        let faceCount        = readU32(buffer.buffer + 36)
-        let levelCount       = readU32(buffer.buffer + 40)
+        let depth            = Math.readLittleEndian!{u32}(buffer.buffer + 28)
+        let layerCount       = Math.readLittleEndian!{u32}(buffer.buffer + 32)
+        let faceCount        = Math.readLittleEndian!{u32}(buffer.buffer + 36)
+        let levelCount       = Math.readLittleEndian!{u32}(buffer.buffer + 40)
         let storedLevelCount = Math.max(levelCount, 1_u32)
-        let compression      = readU32(buffer.buffer + 44)
-        let dfdOffset        = readU32(buffer.buffer + 48)
-        let dfdLength        = readU32(buffer.buffer + 52)
-        let kvdOffset        = readU32(buffer.buffer + 56)
-        let kvdLength        = readU32(buffer.buffer + 60)
+        let compression      = Math.readLittleEndian!{u32}(buffer.buffer + 44)
+        let dfdOffset        = Math.readLittleEndian!{u32}(buffer.buffer + 48)
+        let dfdLength        = Math.readLittleEndian!{u32}(buffer.buffer + 52)
+        let kvdOffset        = Math.readLittleEndian!{u32}(buffer.buffer + 56)
+        let kvdLength        = Math.readLittleEndian!{u32}(buffer.buffer + 60)
         if baseWidth == 0 or baseWidth > cast(u32, Swag.S32.Max) or baseHeight > cast(u32, Swag.S32.Max)
         {
             fail UnsupportedFormatError{"KTX2 dimensions exceed the image limits"}
@@ -251,7 +245,7 @@ impl Decoder
 
         if dfdLength < 28 or
            cast(u64, dfdOffset) + dfdLength > buffer.count or
-           readU32(buffer.buffer + dfdOffset) != dfdLength
+           Math.readLittleEndian!{u32}(buffer.buffer + dfdOffset) != dfdLength
         {
             fail InvalidFormatError{"KTX2 data format descriptor is invalid"}
         }
@@ -278,7 +272,7 @@ impl Decoder
                     fail InvalidFormatError{"KTX2 key/value length is truncated"}
                 }
 
-                let entryLength = cast(u64, readU32(buffer.buffer + kvdPosition))
+                let entryLength = cast(u64, Math.readLittleEndian!{u32}(buffer.buffer + kvdPosition))
                 kvdPosition += 4
                 if entryLength > kvdEnd - kvdPosition
                 {
@@ -389,9 +383,9 @@ impl Decoder
         result.init(decodedWidth, decodedHeight, format, alphaMode)
 
         let levelEntry  = HeaderSize + cast(u64, levelIndex) * 24
-        let levelOffset = readU64(buffer.buffer + levelEntry)
-        let levelLength = readU64(buffer.buffer + levelEntry + 8)
-        let rawLength   = readU64(buffer.buffer + levelEntry + 16)
+        let levelOffset = Math.readLittleEndian!{u64}(buffer.buffer + levelEntry)
+        let levelLength = Math.readLittleEndian!{u64}(buffer.buffer + levelEntry + 8)
+        let rawLength   = Math.readLittleEndian!{u64}(buffer.buffer + levelEntry + 16)
 
         // A level read apart, for streaming, comes with the metadata alone in `buffer`.
         if levelData.count and levelData.count != levelLength
@@ -604,10 +598,10 @@ impl IImageSetDecoder for Decoder
         var probeOptions = options
         probeOptions.decodePixels = false
         discard try .decodeImage(buffer, probeOptions)
-        let levels = Math.max(readU32(buffer.buffer + 40), 1_u32)
-        let layers = Math.max(readU32(buffer.buffer + 32), 1_u32)
-        let faces  = readU32(buffer.buffer + 36)
-        let depth  = readU32(buffer.buffer + 28)
+        let levels = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 40), 1_u32)
+        let layers = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 32), 1_u32)
+        let faces  = Math.readLittleEndian!{u32}(buffer.buffer + 36)
+        let depth  = Math.readLittleEndian!{u32}(buffer.buffer + 28)
         for level in levels
         {
             let probe  = try .decodeImage(buffer, probeOptions, level)
@@ -640,8 +634,8 @@ impl IImageSetDecoder for Decoder
 
         let frame  = ref .frames[index]
         let buffer = unwrap .bytes
-        let faces  = readU32(buffer.buffer + 36)
-        let slices = Math.max(readU32(buffer.buffer + 28) >> frame.level, 1_u32)
+        let faces  = Math.readLittleEndian!{u32}(buffer.buffer + 36)
+        let slices = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 28) >> frame.level, 1_u32)
         return try .decodeImage(buffer, options, frame.level, (cast(u64, frame.layer) * faces + frame.face) * slices + frame.depthSlice)
     }
 }
@@ -650,8 +644,8 @@ impl IImageCompressedTextureDecoder for Decoder
 {
     mtd impl readCompressed(target: *CompressedTextureSource, buffer: [..] const u8, _: u32, frame: ImageFrameInfo, options: DecodeOptions)->bool fail
     {
-        let faces  = readU32(buffer.buffer + 36)
-        let slices = Math.max(readU32(buffer.buffer + 28) >> frame.level, 1_u32)
+        let faces  = Math.readLittleEndian!{u32}(buffer.buffer + 36)
+        let slices = Math.max(Math.readLittleEndian!{u32}(buffer.buffer + 28) >> frame.level, 1_u32)
         let image  = (cast(u64, frame.layer) * faces + frame.face) * slices + frame.depthSlice
         var available: bool
         discard try .decodeImage(buffer, options, frame.level, image, compressedTarget: target, compressedReady: ref available, compressedFrame: ref frame)

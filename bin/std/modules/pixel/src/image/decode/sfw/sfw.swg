@@ -43,8 +43,6 @@ private func jpegMarker(marker: u8)->u8 fail
     }
 }
 
-private func readU32(source: [*] const u8)->u32 => Math.littleEndianToNative(cast([*] const u32, source)[0])
-
 private func indexedJpeg(buffer: [..] const u8)->maybe [..] const u8 fail
 {
     const HeaderSize = 12_u64
@@ -67,13 +65,13 @@ private func indexedJpeg(buffer: [..] const u8)->maybe [..] const u8 fail
     for slot in count
     {
         let entry = source + slot * EntrySize
-        if readU32(entry) != MainImage
+        if Math.readLittleEndian!{u32}(entry) != MainImage
         {
             continue
         }
 
-        let offset = cast(u64, readU32(entry + 4))
-        let length = cast(u64, readU32(entry + 8))
+        let offset = cast(u64, Math.readLittleEndian!{u32}(entry + 4))
+        let length = cast(u64, Math.readLittleEndian!{u32}(entry + 8))
         if offset < headerEnd or
            length < 2 * BlockEdge + StartMarker.count + EndMarker.count or
            offset + length > buffer.count

@@ -467,8 +467,8 @@ are also available.
   A-B loops, chapter marks, frame export and ISO-BMFF and AVC color declarations are available.
   AVI accepts Motion JPEG, MPEG-4 Part 2, or uncompressed picture tracks and integer PCM or MPEG Layer III sound.
   MP4, M4V, and MOV accept Motion JPEG, H.264, H.265, or VP9 picture tracks and AAC-LC mono/stereo
-  sound. MKV and WebM accept H.264, H.265, MPEG-4 Part 2, VP8, or VP9 pictures (VP9 is
-  limited to 8-bit 4:2:0, and AV1 streams are not decoded) and every AAC-LC, AC-3, independent
+  sound. MKV and WebM accept H.264, H.265, MPEG-4 Part 2, VP8, or VP9 pictures (RGB
+  VP9 and AV1 streams are not decoded) and every AAC-LC, AC-3, independent
   E-AC-3, DTS Core, FLAC, MPEG Layer III, Vorbis, or Opus track, chosen among the options when
   several are present. The decoded run-ahead targets a 64 MiB budget, with a two-picture floor for
   high-resolution streams.

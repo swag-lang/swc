@@ -274,6 +274,7 @@ struct ViewerWindow
     musicChoices:              Array!{MusicChoice}
     onlineMovies:              bool = true
     onlineMusic:               bool = true
+    showHiddenItems:           bool     // Whether Explorers list hidden files and folders.
     leftPanelWidth:            f32
     rightPanelWidth:           f32
     informationWidth:          f32      // Width the reader gave the docked information; zero for the one of the chart.
@@ -933,6 +934,7 @@ impl IWnd for ViewerWindow
         catch evt.serializer.serialize("ViewerWindow.language", ref me.language)
         catch evt.serializer.serialize("ViewerWindow.onlineMovies", ref me.onlineMovies)
         catch evt.serializer.serialize("ViewerWindow.onlineMusic", ref me.onlineMusic)
+        catch evt.serializer.serialize("ViewerWindow.showHiddenItems", ref me.showHiddenItems)
         catch evt.serializer.serialize("ViewerWindow.leftPanelWidth", ref me.leftPanelWidth)
         catch evt.serializer.serialize("ViewerWindow.rightPanelWidth", ref me.rightPanelWidth)
         catch evt.serializer.serialize("ViewerWindow.informationWidth", ref me.informationWidth)

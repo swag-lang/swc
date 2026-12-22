@@ -43,9 +43,11 @@ func fillMd5Pattern(buffer: [..] u8)
 
 #test
 {
-    var count: [2] u32 = [0xFFFFFFF0, 4]
-    Hash.addInputLength(ref count, 0x1_0000_0003)
-    Swag.require(count[0] == 8 and count[1] == 13)
+    // The final block holds all 64 bits of the message length. The state stands for a message that
+    // ended on a block boundary and brought the state back to its initial value.
+    var md5: Hash.Md5
+    md5.length = 0x1_2000_0040
+    Swag.require(Hash.Md5.toString(md5.finalize()) == "DE26070DD01D47A9426CC9DBCB22ECF3")
 }
 
 #test

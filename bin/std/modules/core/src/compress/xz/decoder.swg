@@ -88,16 +88,16 @@ private func verifyCheck(kind: u32, stored: [..] const u8, plain: [..] const u8)
     switch kind
     {
     case 1:
-        matches = readLe32(stored.buffer) == Hash.Crc32.compute(plain)
+        matches = Math.readLittleEndian!{u32}(stored.buffer) == Hash.Crc32.compute(plain)
 
     case 4:
-        matches = readLe64(stored.buffer) == Hash.Crc64.compute(plain, .IsoXz)
+        matches = Math.readLittleEndian!{u64}(stored.buffer) == Hash.Crc64.compute(plain, .IsoXz)
 
     case 10:
         var sha: Hash.Sha256
         sha.update(plain)
         let digest = sha.finalize()
-        for word, index in digest where readBe32(stored.buffer + index * 4) != word
+        for word, index in digest where Math.readBigEndian!{u32}(stored.buffer + index * 4) != word
         {
             matches = false
         }
@@ -213,7 +213,7 @@ public func decompress(buffer: [..] const u8, maxOutputSize: u64)->Array!{u8} fa
         // Streams may be separated by zero padding in multiples of four bytes.
         if streams
         {
-            while at + 4 <= buffer.count and not readLe32(buffer.buffer + at)
+            while at + 4 <= buffer.count and not Math.readLittleEndian!{u32}(buffer.buffer + at)
             {
                 at += 4
             }

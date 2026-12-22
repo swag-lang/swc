@@ -138,73 +138,53 @@ impl Format
     {
         switch me
         {
-        case .Rgba8:
-            return {
-                unorm8ToFloat(cast(u32, texel[0])),
-                unorm8ToFloat(cast(u32, texel[1])),
-                unorm8ToFloat(cast(u32, texel[2])),
-                unorm8ToFloat(cast(u32, texel[3]))}
+        case .Rgba8: return {
+            unorm8ToFloat(cast(u32, texel[0])),
+            unorm8ToFloat(cast(u32, texel[1])),
+            unorm8ToFloat(cast(u32, texel[2])),
+            unorm8ToFloat(cast(u32, texel[3]))}
 
-        case .Rgba8Srgb:
-            return {
-                srgbToLinear(cast(u32, texel[0])),
-                srgbToLinear(cast(u32, texel[1])),
-                srgbToLinear(cast(u32, texel[2])),
-                unorm8ToFloat(cast(u32, texel[3]))}
+        case .Rgba8Srgb: return {
+            srgbToLinear(cast(u32, texel[0])),
+            srgbToLinear(cast(u32, texel[1])),
+            srgbToLinear(cast(u32, texel[2])),
+            unorm8ToFloat(cast(u32, texel[3]))}
 
-        case .Rgba16Float:
-            return {
-                halfToFloat(readU16(texel)),
-                halfToFloat(readU16(texel + 2)),
-                halfToFloat(readU16(texel + 4)),
-                halfToFloat(readU16(texel + 6))}
+        case .Rgba16Float: return {
+            halfToFloat(readU16(texel)),
+            halfToFloat(readU16(texel + 2)),
+            halfToFloat(readU16(texel + 4)),
+            halfToFloat(readU16(texel + 6))}
 
-        case .Rgba32Float:
-            return {
-                cast #bit (f32, readU32(texel)),
-                cast #bit (f32, readU32(texel + 4)),
-                cast #bit (f32, readU32(texel + 8)),
-                cast #bit (f32, readU32(texel + 12))}
+        case .Rgba32Float: return {
+            readF32(texel),
+            readF32(texel + 4),
+            readF32(texel + 8),
+            readF32(texel + 12)}
 
-        case .Rg16Float:
-            return {halfToFloat(readU16(texel)), halfToFloat(readU16(texel + 2)), 0, 1}
+        case .Rg16Float: return {halfToFloat(readU16(texel)), halfToFloat(readU16(texel + 2)), 0, 1}
+        case .Depth32Float, .R32Float: return {readF32(texel), 0, 0, 1}
+        case .R8:        return {unorm8ToFloat(cast(u32, texel[0])), 0, 0, 1}
+        case .R16Float:  return {halfToFloat(readU16(texel)), 0, 0, 1}
+        case .Rg32Float: return {readF32(texel), readF32(texel + 4), 0, 1}
+        case .R32Uint:   return {cast(f32, Math.readLittleEndian!{u32}(texel)), 0, 0, 1}
+        case .Rg32Uint:  return {cast(f32, Math.readLittleEndian!{u32}(texel)), cast(f32, Math.readLittleEndian!{u32}(texel + 4)), 0, 1}
 
-        case .Depth32Float, .R32Float:
-            return {cast #bit (f32, readU32(texel)), 0, 0, 1}
-
-        case .R8:
-            return {unorm8ToFloat(cast(u32, texel[0])), 0, 0, 1}
-
-        case .R16Float:
-            return {halfToFloat(readU16(texel)), 0, 0, 1}
-
-        case .Rg32Float:
-            return {cast #bit (f32, readU32(texel)), cast #bit (f32, readU32(texel + 4)), 0, 1}
-
-        case .R32Uint:
-            return {cast(f32, readU32(texel)), 0, 0, 1}
-
-        case .Rg32Uint:
-            return {cast(f32, readU32(texel)), cast(f32, readU32(texel + 4)), 0, 1}
-
-        case .Rg11B10Float:
-            let word = readU32(texel)
+        case .Rg11B10Float: let word = Math.readLittleEndian!{u32}(texel)
             return {
                 decodeSmallFloat(word & 0x7FF, 6),
                 decodeSmallFloat((word >> 11) & 0x7FF, 6),
                 decodeSmallFloat(word >> 22, 5),
                 1}
 
-        case .Rgb10A2:
-            let word = readU32(texel)
+        case .Rgb10A2: let word = Math.readLittleEndian!{u32}(texel)
             return {
                 cast(f32, word & 0x3FF) / 1023,
                 cast(f32, (word >> 10) & 0x3FF) / 1023,
                 cast(f32, (word >> 20) & 0x3FF) / 1023,
                 cast(f32, word >> 30) / 3}
 
-        default:
-            return {0, 0, 0, 0}
+        default: return {0, 0, 0, 0}
         }
     }
 
@@ -238,17 +218,17 @@ impl Format
             writeU16(texel + 6, floatToHalf(value.w))
 
         case .Rgba32Float:
-            writeU32(texel, cast #bit (u32, value.x))
-            writeU32(texel + 4, cast #bit (u32, value.y))
-            writeU32(texel + 8, cast #bit (u32, value.z))
-            writeU32(texel + 12, cast #bit (u32, value.w))
+            Math.writeLittleEndian!{u32}(texel, cast #bit (u32, value.x))
+            Math.writeLittleEndian!{u32}(texel + 4, cast #bit (u32, value.y))
+            Math.writeLittleEndian!{u32}(texel + 8, cast #bit (u32, value.z))
+            Math.writeLittleEndian!{u32}(texel + 12, cast #bit (u32, value.w))
 
         case .Rg16Float:
             writeU16(texel, floatToHalf(value.x))
             writeU16(texel + 2, floatToHalf(value.y))
 
         case .Depth32Float, .R32Float:
-            writeU32(texel, cast #bit (u32, value.x))
+            Math.writeLittleEndian!{u32}(texel, cast #bit (u32, value.x))
 
         case .R8:
             texel[0] = cast #wrap (u8, toUnorm(value.x, 255))
@@ -257,28 +237,28 @@ impl Format
             writeU16(texel, floatToHalf(value.x))
 
         case .Rg32Float:
-            writeU32(texel, cast #bit (u32, value.x))
-            writeU32(texel + 4, cast #bit (u32, value.y))
+            Math.writeLittleEndian!{u32}(texel, cast #bit (u32, value.x))
+            Math.writeLittleEndian!{u32}(texel + 4, cast #bit (u32, value.y))
 
         case .R32Uint:
-            writeU32(texel, toUint(value.x))
+            Math.writeLittleEndian!{u32}(texel, toUint(value.x))
 
         case .Rg32Uint:
-            writeU32(texel, toUint(value.x))
-            writeU32(texel + 4, toUint(value.y))
+            Math.writeLittleEndian!{u32}(texel, toUint(value.x))
+            Math.writeLittleEndian!{u32}(texel + 4, toUint(value.y))
 
         case .Rg11B10Float:
             let red   = encodePackedChannel(value.x, 6)
             let green = encodePackedChannel(value.y, 6)
             let blue  = encodePackedChannel(value.z, 5)
-            writeU32(texel, red | (green << 11) | (blue << 22))
+            Math.writeLittleEndian!{u32}(texel, red | (green << 11) | (blue << 22))
 
         case .Rgb10A2:
             let red   = toUnorm(value.x, 1023)
             let green = toUnorm(value.y, 1023)
             let blue  = toUnorm(value.z, 1023)
             let alpha = toUnorm(value.w, 3)
-            writeU32(texel, red | (green << 10) | (blue << 20) | (alpha << 30))
+            Math.writeLittleEndian!{u32}(texel, red | (green << 10) | (blue << 20) | (alpha << 30))
 
         default:
             break
@@ -294,10 +274,10 @@ impl Format
         switch me
         {
         case .R32Uint:
-            return [readU32(texel), 0, 0, 1]
+            return [Math.readLittleEndian!{u32}(texel), 0, 0, 1]
 
         case .Rg32Uint:
-            return [readU32(texel), readU32(texel + 4), 0, 1]
+            return [Math.readLittleEndian!{u32}(texel), Math.readLittleEndian!{u32}(texel + 4), 0, 1]
 
         default:
             let value = me.decode(texel)
@@ -317,19 +297,16 @@ impl Format
     {
         switch me
         {
-        case .R32Uint:
-            writeU32(texel, value[0])
+        case .R32Uint: Math.writeLittleEndian!{u32}(texel, value[0])
 
-        case .Rg32Uint:
-            writeU32(texel, value[0])
-            writeU32(texel + 4, value[1])
+        case .Rg32Uint: Math.writeLittleEndian!{u32}(texel, value[0])
+            Math.writeLittleEndian!{u32}(texel + 4, value[1])
 
-        default:
-            let components: Math.Vector4 = {
-                cast #bit (f32, value[0]),
-                cast #bit (f32, value[1]),
-                cast #bit (f32, value[2]),
-                cast #bit (f32, value[3])}
+        default: let components: Math.Vector4 = {
+            cast #bit (f32, value[0]),
+            cast #bit (f32, value[1]),
+            cast #bit (f32, value[2]),
+            cast #bit (f32, value[3])}
 
             me.encode(texel, components)
         }

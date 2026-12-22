@@ -13,7 +13,7 @@ enum PackLoss
 func cookImage(cache: *Cook.Cache, path: string, size: u64)
 {
     let streaming = ImageStreaming.create({}, cache, true)
-    defer Memory.delete(streaming)
+    defer ImageStreaming.close(streaming)
     streaming.loader = Streaming.Loader.create({manual: true})
     streaming.images.add({path: path, size: size, cook: TextureCook.create(true, .Rgba8, linearLight: false)})
     let image = ref streaming.images[0]
@@ -47,7 +47,7 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
 
             var activity: ViewActivityLog
             let streaming = ImageStreaming.create({}, ref cache, onDemand)
-            defer Memory.delete(streaming)
+            defer ImageStreaming.close(streaming)
             streaming.activity = ref activity
             streaming.loader   = Streaming.Loader.create({manual: true})
             streaming.images.add({path: path, size: bytes.count(), cook: TextureCook.create(true, .Rgba8, linearLight: false)})
@@ -106,7 +106,7 @@ func cookImage(cache: *Cook.Cache, path: string, size: u64)
             var activity: ViewActivityLog
             let recovers  = pass == 1
             let streaming = MeshStreaming.create(ref cache, onDemand or not recovers)
-            defer Memory.delete(streaming)
+            defer MeshStreaming.close(streaming)
             streaming.activity = ref activity
             streaming.loader   = Streaming.Loader.create({manual: true})
             let file = Memory.new!{PrimitiveFile}()

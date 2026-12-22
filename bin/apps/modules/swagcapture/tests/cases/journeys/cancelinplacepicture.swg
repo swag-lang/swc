@@ -9,8 +9,10 @@ using Core, Gui
     var journey: CaptureJourney
     journey.setup()
     let previous = journey.main.editWnd.getCapture()
+    let siblings = journey.main.parent!.children.count
 
     journey.cancelInPlacePicture()
+    Swag.require(journey.main.parent.children.count == siblings, "the window behind the in-place editor outlived it")
     Swag.require(journey.main.editWnd.getCapture() == previous)
     let media    = expect Directory.enumerateFiles(journey.root, CaptureMediaExtension)
     let captures = expect Directory.enumerateFiles(journey.root, CaptureFileExtension)

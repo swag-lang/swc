@@ -343,3 +343,36 @@ func requireLegacy(name: string)
     Memory.copy(ref bytes[start + 20], cast([*] const u8, ref rep.raw), 8)
     Swag.require(readFailure(bytes.toSlice()).contains("contains itself"))
 }
+
+// A value of a type of a later version is left out, and its place is told once for each type.
+#test
+{
+    let bytes = readFixture("legacy.usdc")
+    var told  = 0
+    for index in bytes.count where bytes[index] != 99
+    {
+        var changed = bytes
+        changed[index] = 99
+
+        var error: Swag.Error
+        let layer = catch Usd.readCrate(changed.toSlice(), "legacy.usdc", {maxValueBytes: 1 << 22}) into error orelse {}
+        for ref message in layer.ignored where message.startsWith("values of the unknown type 99 are left out, as \"")
+        {
+            told += 1
+        }
+    }
+
+    Swag.require(told > 0)
+}
+
+// The limits of an import follow its options, without wrapping around.
+#test
+{
+    let small = Usd.ReadLimits.ofImport({maxInputBytes: 1000, maxNodes: 10})
+    Swag.require(small.maxPrims == 65536 + 160)
+    Swag.require(small.maxProperties == small.maxPrims * 8)
+    Swag.require(small.maxValueBytes == 64 * 1024 * 1024 + 4000)
+
+    let unbounded = Usd.ReadLimits.ofImport({maxInputBytes: Swag.U64.Max, maxNodes: Swag.U64.Max})
+    Swag.require(unbounded.maxPrims == Swag.U64.Max and unbounded.maxValueBytes == Swag.U64.Max)
+}

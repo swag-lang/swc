@@ -647,6 +647,7 @@ struct ModelView
     skyLoad:         Viewer.BackgroundLoad!{Pixel.Image}
     skyLoadDiscard:  bool
     skyPath:         String
+    sceneSky:        Pixel.Image     // Environment the model brings, in place of the built-in sky; empty without one.
     skyNotice:       maybe *Toast
     skyRestoring:    bool     // The sky loading is the one `g_ModelMemory` kept.
     hudHover:        Prism.DebugDraw.HudTarget     // Close mark or link of the HUD under the pointer.
@@ -927,6 +928,13 @@ impl ModelView
 
         let view = unwrap .view
         view.recordOpening(.Imported, model.importedAt)
+        .sceneSky = #move model.scene.environment
+        if .sceneSky.isValid() and .skyPath.isEmpty()
+        {
+            var sky = .sceneSky
+            view.setEnvironment(#move sky)
+        }
+
         let overlays: [2] Prism.IRenderOverlay = [unwrap .debug, unwrap .grid]
         view.setOverlays(overlays)
         view.setRenderSettings(.frameSettings())
@@ -950,7 +958,7 @@ impl ModelView
 
     private mtd frameSettings()->Prism.RenderSettings
     {
-        var result = renderSettings(.prism.render, ref .settings, .hasSceneLights, .renderView(), customSky: not .skyPath.isEmpty(), sunlight: .sunlight)
+        var result = renderSettings(.prism.render, ref .settings, .hasSceneLights, .renderView(), customSky: .hasOwnSky(), sunlight: .sunlight)
         if .automationLighting == "direct"
         {
             result.globalIllumination.enabled      = false

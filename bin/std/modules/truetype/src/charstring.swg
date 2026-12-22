@@ -1803,11 +1803,10 @@ func runType1Charstring(font: *const Type1Font, gid: u32, builder: maybe *Outlin
         if baseGid
         {
             discard try runType1Charstring(font, baseGid, builder)
-
-            // The accent is placed relative to the base glyph's own sidebearing, which is what
-            // keeps a composed glyph aligned when the two parts were drawn with different ones.
         }
 
+        // The accent is placed relative to the base glyph's own sidebearing, which is what
+        // keeps a composed glyph aligned when the two parts were drawn with different ones.
         if accentGid
         {
             try runType1ComposedAccent(font, accentGid, builder, state.seacAdx - state.seacAsb + state.sideBearingX, state.seacAdy)

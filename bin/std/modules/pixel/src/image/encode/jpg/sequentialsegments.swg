@@ -61,9 +61,8 @@ impl Encoder
         const MaxWorkers   = 4_u32
         const ScratchBytes = 8_u64 * 1024 * 1024
 
-        let allocator = Swag.getContext().allocator
-        let allocatorType: typeinfo = Swag.Allocator
-        if not allocator or Swag.kindOf(allocator) != allocatorType or Swag.jit()
+        let allocator = Memory.workerAllocator()
+        if not allocator or Swag.jit()
         {
             return false
         }

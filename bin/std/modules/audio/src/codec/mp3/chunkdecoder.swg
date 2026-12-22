@@ -271,11 +271,10 @@ func decodeParallel(sound: *const SoundFile, firstFrame, frameCount: u64, consum
     if lanes < 2
     {
         return false
-
-        // Arbitrary packet streams may include padding or long timestamp gaps. Leave those
-        // to the serial path so every parallel lane stays within the MPEG frame bounds.
     }
 
+    // Arbitrary packet streams may include padding or long timestamp gaps. Leave those
+    // to the serial path so every parallel lane stays within the MPEG frame bounds.
     for i in endPacket
     {
         let packet = sound.packets[i]

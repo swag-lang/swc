@@ -39,7 +39,7 @@ using Swag, Core
     let emptyPointer  = ref empty
     let rejectedEmpty = Swag.catchPanic(func|emptyPointer|()
     {
-        (deref emptyPointer).visitPixels()
+        emptyPointer.visitPixels()
         {
             discard pix
         }
@@ -51,7 +51,7 @@ using Swag, Core
     let truncatedPointer  = ref truncated
     let rejectedTruncated = Swag.catchPanic(func|truncatedPointer|()
     {
-        (deref truncatedPointer).visitPixels()
+        truncatedPointer.visitPixels()
         {
             discard pix
         }

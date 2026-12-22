@@ -9,7 +9,7 @@ func assertOrderedSetKeysAreReadOnly(values: *OrderedSet!{s32})
         #assert(#typeof(key) == *const s32)
     }
 
-    for ref key in (deref values).reversed()
+    for ref key in values.reversed()
     {
         #assert(#typeof(key) == *const s32)
     }

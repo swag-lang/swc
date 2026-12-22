@@ -254,7 +254,7 @@ impl Theme
     // `accessKey` draws the label unchanged. Existing styled text keeps its source formatting.
     func drawIconText(painter: *Painter, position: Math.Rectangle, icon: Icon, name: *RichString, stringFormat: RichStringFormat, iconMargin = 4_f32, accessKey: rune = 0, showAccessKey = false)
     {
-        let count = (deref name).count
+        let count = name.count
         if count == 0 and not icon.isValid()
         {
             return

@@ -72,11 +72,10 @@ private func compactSfnt(source: *FontInput, memberOffset: u64, header: [..] con
         if offset > source.length or length > source.length - offset
         {
             try fault(0x03)
-
-            // The default instance reads its outlines from glyf. Preserve the directory
-            // and its range validation while omitting the unused glyph variation data.
         }
 
+        // The default instance reads its outlines from glyf. Preserve the directory
+        // and its range validation while omitting the unused glyph variation data.
         if trueType and
            length and
            (collection or length >= MinFontCompactionSize) and

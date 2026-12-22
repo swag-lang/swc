@@ -285,9 +285,9 @@ private func x25519ConditionalSwap(left, right: *X25519Field, swap: u64)
     let mask = 0_u64 - swap
     for index in left.limbs.count
     {
-        let difference = ((deref left).limbs[index] ^ (deref right).limbs[index]) & mask
-        (deref left).limbs[index]  ^= difference
-        (deref right).limbs[index] ^= difference
+        let difference = (left.limbs[index] ^ right.limbs[index]) & mask
+        left.limbs[index]  ^= difference
+        right.limbs[index] ^= difference
     }
 }
 

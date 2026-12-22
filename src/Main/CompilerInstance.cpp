@@ -1175,8 +1175,7 @@ ExitCode CompilerInstance::run()
     Stats::resetCommandMetrics();
     logBefore();
 
-    const auto runStart = std::chrono::steady_clock::now();
-    ExitCode   exitCode;
+    ExitCode exitCode;
     if (!cmdLine().workspacePath.empty())
         exitCode = runWorkspace();
     else
@@ -1189,7 +1188,6 @@ ExitCode CompilerInstance::run()
         exitCode = Stats::getNumErrors() > 0 ? ExitCode::CompileError : ExitCode::Success;
     }
 
-    commandWallTimeNs_ = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - runStart).count();
     return exitCode;
 }
 
@@ -1655,12 +1653,6 @@ void CompilerInstance::noteFreesPropagationDone(const uint64_t signature)
     freesPropagationSignatureCursor_                              = (freesPropagationSignatureCursor_ + 1) % freesPropagationSignatures_.size();
 }
 
-std::vector<SemaEscapeSummaryEdge> CompilerInstance::copyEscapeSummaryEdges() const
-{
-    const std::unique_lock lock(deferredEscapeChecksMutex_);
-    return escapeSummaryEdges_;
-}
-
 size_t CompilerInstance::freeForwardingEdgeCount() const
 {
     const std::shared_lock lock(deferredEscapeChecksMutex_);
@@ -1733,11 +1725,6 @@ SourceFile& CompilerInstance::file(const FileRef ref) const
     SourceFile* file = fileLookup_->at(ref.get());
     SWC_ASSERT(file != nullptr);
     return *file;
-}
-
-std::vector<SourceFile*> CompilerInstance::filesSnapshot() const
-{
-    return files();
 }
 
 SourceFile& CompilerInstance::addResolvedFile(fs::path path, FileFlags flags)

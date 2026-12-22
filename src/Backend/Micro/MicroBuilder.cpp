@@ -1386,11 +1386,6 @@ Result MicroBuilder::runPasses(Encoder* encoder, MicroPassContext& context)
     return runPasses(pipeline.passes, encoder, context);
 }
 
-Utf8 MicroBuilder::formatInstructions(MicroRegPrintMode regPrintMode, const Encoder* encoder) const
-{
-    return MicroPrinter::format(ctx(), instructions_, operands_, regPrintMode, encoder, this);
-}
-
 void MicroBuilder::printInstructions(MicroRegPrintMode regPrintMode, const Encoder* encoder) const
 {
     MicroPrinter::print(ctx(), instructions_, operands_, regPrintMode, encoder, this);

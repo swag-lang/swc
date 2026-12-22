@@ -1857,20 +1857,4 @@ Result CodeGenCallHelpers::emitCallWithResolvedArgsToReg(CodeGen& codeGen, AstNo
     return emitPostCallDrops(codeGen, preparedArgs);
 }
 
-Result CodeGenCallHelpers::emitCallWithResolvedArgs(CodeGen& codeGen, AstNodeRef callRef, const SymbolFunction& calledFunction, std::span<const ResolvedCallArgument> args)
-{
-    codeGen.function().addCallDependency(&calledFunction);
-
-    const CallConvKind                     callConvKind  = calledFunction.callConvKind();
-    const CallConv&                        callConv      = CallConv::get(callConvKind);
-    const ABITypeNormalize::NormalizedType normalizedRet = ABITypeNormalize::normalize(codeGen.ctx(), callConv, codeGen.typeMgr().get(calledFunction.returnTypeRef()), ABITypeNormalize::Usage::Return);
-    SWC_ASSERT(normalizedRet.isVoid);
-
-    PreparedCallArguments preparedArgs;
-    SWC_RESULT(buildPreparedABIArguments(preparedArgs, codeGen, callRef, calledFunction, MicroReg::invalid(), args));
-    emitPreparedCall(codeGen, calledFunction, callConv, preparedArgs.args);
-    releaseTransientStack(codeGen, callConv, preparedArgs);
-
-    return emitPostCallDrops(codeGen, preparedArgs);
-}
 SWC_END_NAMESPACE();

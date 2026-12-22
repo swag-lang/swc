@@ -401,7 +401,6 @@ public:
     void setVariadicParamFlag(TaskContext& ctx);
     void addLocalVariable(TaskContext& ctx, SymbolVariable* sym);
 
-    Utf8 computeName(const TaskContext& ctx) const;
     Utf8 computePublicApiBaseSymbolName(const TaskContext& ctx) const;
     Utf8 computePublicApiSymbolName(const TaskContext& ctx) const;
 

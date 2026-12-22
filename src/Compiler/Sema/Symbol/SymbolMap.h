@@ -159,7 +159,6 @@ protected:
     std::atomic<uint32_t> count_ = 0;
 
     bool isBig() const noexcept { return smallSize_.load(std::memory_order_acquire) > SMALL_CAP; }
-    bool isSharded() const noexcept { return shards_.load(std::memory_order_acquire) != nullptr; }
 
 private:
     Entry*  smallFind(IdentifierRef key);

@@ -533,13 +533,12 @@ public:
 
     AstNodeRef currentFallibleScope();
 
-    bool   hasDeferredStatements() const { return hasDeferredStatements_; }
     Result emitDeferredActionsForReturn();
     Result emitDeferredActionsUntilScopeRef(AstNodeRef scopeRef, bool popErrorScope = true);
     bool   hasFailureCleanup(AstNodeRef scopeRef, bool toHandler);
     Result emitDeferredActionsUntilBreakOwner(AstNodeRef breakOwnerRef);
     Result emitDeferredActionsUntilSwitchCase(AstNodeRef switchCaseRef);
-    Result emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::* ownerField, AstNodeRef ownerRef);
+    Result emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::*ownerField, AstNodeRef ownerRef);
     Result emitDeferredActionsDownTo(size_t stopScopeIndex);
 
     Result emitNodeNow(AstNodeRef nodeRef);

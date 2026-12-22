@@ -27,8 +27,6 @@ public:
     bool isInfinity() const;
     bool isFinite() const;
     bool isNegative() const;
-    void setNaN();
-    void setInfinity(bool negative);
 
     float  asFloat() const;
     double asDouble() const;

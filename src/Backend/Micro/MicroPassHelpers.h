@@ -598,11 +598,6 @@ namespace MicroPassHelpers
     // One operand walk when a pass needs fresh registers from both files.
     void computeNextVirtualRegIndices(const MicroPassContext& context, uint32_t& outIntIndex, uint32_t& outFloatIndex);
 
-    // Replace all uses of 'fromReg' with 'toReg' in instructions after 'afterInstRef',
-    // within the same local flow region (stops at redefinition of either register, calls,
-    // labels, branches). Returns the number of uses replaced.
-    uint32_t replaceRegInLocalUses(MicroStorage& storage, MicroOperandStorage& operands, MicroInstrRef afterInstRef, MicroReg fromReg, MicroReg toReg);
-
     // The addressing-piece layout of the AMC opcode family. These instructions address
     // memory as base + index * scale + offset, and the table in 'MicroInstr.Def.inc' cannot
     // describe them the way it describes the base+offset forms: there is no single offset

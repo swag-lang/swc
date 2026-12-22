@@ -290,42 +290,6 @@ bool ApFloat::isNegative() const
     }
 }
 
-void ApFloat::setNaN()
-{
-    switch (bitWidth_)
-    {
-        case 32:
-            value_.f32 = std::numeric_limits<float>::quiet_NaN();
-            break;
-        case 64:
-            value_.f64 = std::numeric_limits<double>::quiet_NaN();
-            break;
-        default:
-            SWC_UNREACHABLE();
-    }
-}
-
-void ApFloat::setInfinity(bool negative)
-{
-    switch (bitWidth_)
-    {
-        case 32:
-        {
-            constexpr float inf = std::numeric_limits<float>::infinity();
-            value_.f32          = negative ? -inf : inf;
-            break;
-        }
-        case 64:
-        {
-            constexpr double inf = std::numeric_limits<double>::infinity();
-            value_.f64           = negative ? -inf : inf;
-            break;
-        }
-        default:
-            SWC_UNREACHABLE();
-    }
-}
-
 float ApFloat::asFloat() const
 {
     if (bitWidth_ == 32)

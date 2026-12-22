@@ -2266,7 +2266,6 @@ Result NativeBackendBuilder::reportError(DiagnosticId id)
 
 Result NativeBackendBuilder::reportError(const Diagnostic& diag)
 {
-    lastErrorId_ = diag.elements().empty() ? DiagnosticId::None : diag.elements().front()->id();
     diag.report(ctx_);
     return Result::Error;
 }

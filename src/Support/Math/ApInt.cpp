@@ -823,11 +823,6 @@ bool ApInt::isSignBitSet() const
     return testBit(msb);
 }
 
-bool ApInt::isSignBitClear() const
-{
-    return !isSignBitSet();
-}
-
 bool ApInt::isNegative() const
 {
     return isSignBitSet();
@@ -836,30 +831,6 @@ bool ApInt::isNegative() const
 bool ApInt::isNonNegative() const
 {
     return !isSignBitSet();
-}
-
-bool ApInt::isStrictlyPositive() const
-{
-    return isNonNegative() && !isZero();
-}
-
-bool ApInt::isNonPositive() const
-{
-    return isNegative() || isZero();
-}
-
-uint64_t ApInt::getSignBit() const
-{
-    return isSignBitSet() ? ONE : ZERO;
-}
-
-void ApInt::setSignBit(bool isNegative)
-{
-    const uint64_t signIndex = bitWidth_ - 1;
-    if (isNegative)
-        setBit(signIndex);
-    else
-        clearBit(signIndex);
 }
 
 ApInt ApInt::minValue(uint32_t bitWidth)

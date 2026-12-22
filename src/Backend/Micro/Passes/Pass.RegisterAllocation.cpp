@@ -507,12 +507,6 @@ bool MicroRegisterAllocationPass::isLiveOut(uint32_t denseIndex, uint32_t stamp)
     return liveStampByDenseIndex_[denseIndex] == stamp;
 }
 
-void MicroRegisterAllocationPass::markLiveAcrossCall(MicroReg key)
-{
-    const uint32_t denseIndex        = denseVirtualIndex(key);
-    vregsLiveAcrossCall_[denseIndex] = 1;
-}
-
 bool MicroRegisterAllocationPass::requiresCallSpill(uint32_t denseIndex) const
 {
     if (denseIndex == MicroDenseRegIndex::K_INVALID_INDEX || denseIndex >= callSpillFlags_.size())

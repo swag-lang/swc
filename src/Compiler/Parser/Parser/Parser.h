@@ -369,7 +369,6 @@ private:
     AstNodeRef parseWith();
 
     bool skipTo(const SmallVector<TokenId>& targets, SkipUntilFlags flags = SkipUntilFlagsE::Zero);
-    bool skipAfter(const SmallVector<TokenId>& targets, SkipUntilFlags flags = SkipUntilFlagsE::Zero);
     bool skip(const SmallVector<TokenId>& targets, SkipUntilFlags flags);
 
     void        setReportArguments(Diagnostic& diag, TokenRef tokRef) const;

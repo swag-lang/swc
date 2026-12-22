@@ -30,7 +30,7 @@ SWC_BEGIN_NAMESPACE();
 
 const Runtime::BuildCfg& Sema::buildCfg() const
 {
-    return buildConfigOverride_ ? *buildConfigOverride_ : compiler().buildCfg();
+    return compiler().buildCfg();
 }
 
 Runtime::SafetyWhat Sema::runtimeSafetyGuards() const
@@ -223,7 +223,6 @@ Sema::Sema(TaskContext& ctx, Sema& parent, NodePayload& payloadContext, AstNodeR
     ctx_(&ctx),
     nodePayloadContext_(&payloadContext),
     startSymMap_(childStartSymMap(parent, payloadContext)),
-    buildConfigOverride_(parent.buildConfigOverride_),
     declPass_(declPass)
 {
     visit_.start(nodePayloadContext_->ast(), root);
@@ -696,12 +695,6 @@ Sema* Sema::tryCreateDeclSema(std::unique_ptr<Sema>& outOwnedSema, SourceViewRef
     return outOwnedSema.get();
 }
 
-bool Sema::usesOwningNodePayloadContext(SourceViewRef srcViewRef) const
-{
-    const NodePayload* payloadContext = owningNodePayloadContext(srcViewRef);
-    return payloadContext != nullptr && payloadContext == nodePayloadContext_;
-}
-
 Utf8 Sema::fileName() const
 {
     return ast().srcView().file()->pathString();
@@ -728,15 +721,6 @@ const SemaScope* Sema::resolvedUpLookupScope() const
 
     const auto* scope = lookupScope();
     return scope ? scope->lookupParent() : nullptr;
-}
-
-void Sema::configureLookupFrame(SemaFrame& frame, SemaScope* lookupScope, bool ignoreRuntimeAccess)
-{
-    frame.setLookupScope(lookupScope);
-    frame.setLookupScopeOverrideNodes(nullptr);
-    frame.setUpLookupScope(lookupScope ? lookupScope->lookupParent() : nullptr);
-    frame.setIgnoreRuntimeAccess(ignoreRuntimeAccess);
-    frame.setIgnoreRedirectedLookupSymMaps(false);
 }
 
 bool Sema::hasActiveLookupScopeOverride() const

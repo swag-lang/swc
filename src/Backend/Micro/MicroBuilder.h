@@ -57,45 +57,39 @@ public:
     MicroOperandStorage&       operands() { return operands_; }
     const MicroOperandStorage& operands() const { return operands_; }
 
-    Utf8                            formatInstructions(MicroRegPrintMode regPrintMode = MicroRegPrintMode::Default, const Encoder* encoder = nullptr) const;
-    void                            printInstructions(MicroRegPrintMode regPrintMode = MicroRegPrintMode::Default, const Encoder* encoder = nullptr) const;
-    void                            setFlags(MicroBuilderFlags flags) { flags_ = flags; }
-    MicroBuilderFlags               flags() const { return flags_; }
-    bool                            hasFlag(MicroBuilderFlagsE flag) const { return flags_.has(flag); }
-    void                            setCurrentDebugSourceCodeRef(const SourceCodeRef& sourceCodeRef);
-    const SourceCodeRef&            currentDebugSourceCodeRef() const { return currentDebugSourceInfo_.sourceCodeRef; }
-    uint32_t                        currentDebugInlineSite() const { return currentDebugSourceInfo_.inlineSite; }
-    void                            setCurrentDebugInlineSite(uint32_t value) { currentDebugSourceInfo_.inlineSite = value; }
-    uint32_t                        addDebugInlineSite(const DebugInlineSite& site);
-    std::vector<DebugInlineSite>    releaseDebugInlineSites() { return std::move(debugInlineSites_); }
-    void                            setCurrentDebugNoStep(bool value);
-    void                            setCurrentSourceWarningPolicy(const WarningPolicy* policy);
-    const WarningPolicy*            currentSourceWarningPolicy() const { return currentSourceWarningPolicy_; }
-    const WarningPolicy*            sourceWarningPolicy(MicroInstrRef instruction) const;
-    void                            inheritSourceWarningPolicy(MicroInstrRef instruction, MicroInstrRef source);
-    void                            appendWarningPolicyCacheIdentity(ByteArray& identity) const;
-    bool                            currentDebugNoStep() const { return currentDebugSourceInfo_.debugNoStep; }
-    void                            setCurrentSanityMaskOverride(uint16_t mask, bool enabled);
-    void                            setPrintPassOptions(std::span<const Utf8> options) { printPassOptions_.assign(options.begin(), options.end()); }
-    bool                            hasPrintPassOptions() const { return !printPassOptions_.empty(); }
-    void                            setBackendBuildCfg(const Runtime::BuildCfgBackend& value) { backendBuildCfg_ = value; }
-    const Runtime::BuildCfgBackend& backendBuildCfg() const { return backendBuildCfg_; }
-    void                            setRetUsesAbiRegs(bool usesIntReturnReg, bool usesFloatReturnReg, uint64_t extraReturnRegs = 0);
-    bool                            usesIntReturnRegOnRet() const { return usesIntReturnRegOnRet_; }
-    bool                            usesFloatReturnRegOnRet() const { return usesFloatReturnRegOnRet_; }
-    uint64_t                        extraReturnRegsOnRet() const { return extraReturnRegsOnRet_; }
-    void                            setFloatReturnLaneMask(uint8_t mask) { floatReturnLaneMask_ = mask; }
-    uint8_t                         floatReturnLaneMask() const { return floatReturnLaneMask_; }
-    void                            setPrintSymbol(const Symbol* symbol) { printSymbol_ = symbol; }
-    void                            releaseMemory();
-    Utf8                            printSymbolName() const;
-    Utf8                            printFilePath() const;
-    uint32_t                        printSourceLine() const;
-    void                            clearRelocations()
-    {
-        relocations_.clear();
-        hasRelocationsToPrune_ = false;
-    }
+    void                                printInstructions(MicroRegPrintMode regPrintMode = MicroRegPrintMode::Default, const Encoder* encoder = nullptr) const;
+    void                                setFlags(MicroBuilderFlags flags) { flags_ = flags; }
+    MicroBuilderFlags                   flags() const { return flags_; }
+    bool                                hasFlag(MicroBuilderFlagsE flag) const { return flags_.has(flag); }
+    void                                setCurrentDebugSourceCodeRef(const SourceCodeRef& sourceCodeRef);
+    const SourceCodeRef&                currentDebugSourceCodeRef() const { return currentDebugSourceInfo_.sourceCodeRef; }
+    uint32_t                            currentDebugInlineSite() const { return currentDebugSourceInfo_.inlineSite; }
+    void                                setCurrentDebugInlineSite(uint32_t value) { currentDebugSourceInfo_.inlineSite = value; }
+    uint32_t                            addDebugInlineSite(const DebugInlineSite& site);
+    std::vector<DebugInlineSite>        releaseDebugInlineSites() { return std::move(debugInlineSites_); }
+    void                                setCurrentDebugNoStep(bool value);
+    void                                setCurrentSourceWarningPolicy(const WarningPolicy* policy);
+    const WarningPolicy*                currentSourceWarningPolicy() const { return currentSourceWarningPolicy_; }
+    const WarningPolicy*                sourceWarningPolicy(MicroInstrRef instruction) const;
+    void                                inheritSourceWarningPolicy(MicroInstrRef instruction, MicroInstrRef source);
+    void                                appendWarningPolicyCacheIdentity(ByteArray& identity) const;
+    bool                                currentDebugNoStep() const { return currentDebugSourceInfo_.debugNoStep; }
+    void                                setCurrentSanityMaskOverride(uint16_t mask, bool enabled);
+    void                                setPrintPassOptions(std::span<const Utf8> options) { printPassOptions_.assign(options.begin(), options.end()); }
+    bool                                hasPrintPassOptions() const { return !printPassOptions_.empty(); }
+    void                                setBackendBuildCfg(const Runtime::BuildCfgBackend& value) { backendBuildCfg_ = value; }
+    const Runtime::BuildCfgBackend&     backendBuildCfg() const { return backendBuildCfg_; }
+    void                                setRetUsesAbiRegs(bool usesIntReturnReg, bool usesFloatReturnReg, uint64_t extraReturnRegs = 0);
+    bool                                usesIntReturnRegOnRet() const { return usesIntReturnRegOnRet_; }
+    bool                                usesFloatReturnRegOnRet() const { return usesFloatReturnRegOnRet_; }
+    uint64_t                            extraReturnRegsOnRet() const { return extraReturnRegsOnRet_; }
+    void                                setFloatReturnLaneMask(uint8_t mask) { floatReturnLaneMask_ = mask; }
+    uint8_t                             floatReturnLaneMask() const { return floatReturnLaneMask_; }
+    void                                setPrintSymbol(const Symbol* symbol) { printSymbol_ = symbol; }
+    void                                releaseMemory();
+    Utf8                                printSymbolName() const;
+    Utf8                                printFilePath() const;
+    uint32_t                            printSourceLine() const;
     void                                addRelocation(const MicroRelocation& relocation);
     bool                                invalidateRelocationForInstruction(MicroInstrRef instructionRef);
     bool                                hasRelocationsToPrune() const { return hasRelocationsToPrune_; }

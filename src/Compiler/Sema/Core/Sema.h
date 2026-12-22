@@ -298,7 +298,6 @@ public:
     const CompilerInstance& compiler() const { return ctx().compiler(); }
 
     const Runtime::BuildCfg&        buildCfg() const;
-    void                            setBuildConfigOverride(const Runtime::BuildCfg& cfg) { buildConfigOverride_ = &cfg; }
     Runtime::SafetyWhat             runtimeSafetyGuards() const;
     const Runtime::BuildCfgBackend& buildCfgBackend() const { return buildCfg().backend; }
     Runtime::BuildCfgBackendKind    buildCfgBackendKind() const { return buildCfg().backendKind; }
@@ -357,7 +356,6 @@ public:
     NodePayload*       ownerDeclNodePayloadContext(SourceViewRef srcViewRef, const AstNode* decl, const NodePayload* declPayloadContext = nullptr) const;
     AstNodeRef         ownerDeclNodeRef(SourceViewRef srcViewRef, const AstNode* decl, AstNodeRef declRef = AstNodeRef::invalid(), const NodePayload* declPayloadContext = nullptr) const;
     Sema*              tryCreateDeclSema(std::unique_ptr<Sema>& outOwnedSema, SourceViewRef srcViewRef, const AstNode* decl, AstNodeRef declRef = AstNodeRef::invalid(), const NodePayload* declPayloadContext = nullptr);
-    bool               usesOwningNodePayloadContext(SourceViewRef srcViewRef) const;
 
     Ast&              ast() { return nodePayloadContext_->ast(); }
     const Ast&        ast() const { return nodePayloadContext_->ast(); }
@@ -371,7 +369,6 @@ public:
 
     // Assign the next with-subject rank; see SemaScope::AutoMemberBinding::order.
     static uint64_t nextAutoMemberOrder();
-
 
     SemaFrame&                 frame() { return frames_.back(); }
     const SemaFrame&           frame() const { return frames_.back(); }
@@ -399,7 +396,6 @@ public:
     const SemaScope* upLookupScope() const { return frame().upLookupScope(); }
     SemaScope*       resolvedUpLookupScope();
     const SemaScope* resolvedUpLookupScope() const;
-    static void      configureLookupFrame(SemaFrame& frame, SemaScope* lookupScope, bool ignoreRuntimeAccess = false);
 
     void restartCurrentNode(AstNodeRef nodeRef);
     void rebindTaskContext(TaskContext& ctx) { ctx_ = &ctx; }
@@ -500,25 +496,6 @@ public:
         }
 
         return static_cast<T*>(nodePayloadContext().getLoweringPayload(n));
-    }
-
-    template<typename T>
-    T* mutableLoweringPayload(AstNodeRef n)
-    {
-        if (!localLoweringPayloads_)
-            return static_cast<T*>(nodePayloadContext().getLoweringPayload(n));
-
-        if (void* local = localLoweringPayloads_->find(n))
-            return static_cast<T*>(local);
-
-        void* inherited = nodePayloadContext().getLoweringPayload(n);
-        if (!inherited)
-            return nullptr;
-
-        auto* payload = ctx().allocate<T>();
-        *payload      = *static_cast<T*>(inherited);
-        localLoweringPayloads_->set(n, payload);
-        return payload;
     }
 
     bool                      hasInlinePayload(AstNodeRef n) const { return nodePayloadContext().hasInlinePayload(n); }
@@ -848,9 +825,8 @@ private:
 
     SemaScopeArena            scopeArena_;
     std::vector<SemaScopePtr> scopes_;
-    SymbolMap*                startSymMap_         = nullptr;
-    SemaScope*                curScope_            = nullptr;
-    const Runtime::BuildCfg*  buildConfigOverride_ = nullptr;
+    SymbolMap*                startSymMap_ = nullptr;
+    SemaScope*                curScope_    = nullptr;
 
     bool declPass_              = false;
     bool rootVisitDone_         = false;

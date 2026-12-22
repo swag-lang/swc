@@ -234,8 +234,6 @@ public:
     }
 
 protected:
-    static void addSymbolRelocation(uint32_t, uint32_t, uint16_t);
-
     virtual void onInstructionEncoded(const MicroInstr& inst, const MicroInstrOperand* ops, uint32_t codeStartOffset, uint32_t codeEndOffset)
     {
         SWC_UNUSED(inst);

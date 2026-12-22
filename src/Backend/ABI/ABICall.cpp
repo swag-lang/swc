@@ -367,16 +367,6 @@ void ABICall::loadCanonicalIntToReg(MicroBuilder& builder, MicroReg dstReg, Micr
         builder.emitLoadZeroExtendRegReg(dstReg, srcReg, MicroOpBits::B64, srcBits);
 }
 
-uint32_t ABICall::argumentIndexForFunctionParameter(TaskContext& ctx, CallConvKind callConvKind, TypeRef returnTypeRef, uint32_t parameterIndex)
-{
-    const CallConv&                        callConv      = CallConv::get(callConvKind);
-    const ABITypeNormalize::NormalizedType normalizedRet = ABITypeNormalize::normalize(ctx, callConv, ctx.typeMgr().get(returnTypeRef), ABITypeNormalize::Usage::Return);
-    if (normalizedRet.isIndirect)
-        return parameterIndex + 1;
-
-    return parameterIndex;
-}
-
 uint32_t ABICall::argumentRegisterIndex(const CallConv& conv, std::span<const ArgLayout> argLayouts, uint32_t argIndex)
 {
     SWC_ASSERT(argIndex < argLayouts.size());

@@ -161,8 +161,7 @@ public:
     const fs::path&                  functionCacheArchivePath() const { return functionCacheArchivePath_; }
     const fs::path&                  functionCacheIndexPath() const { return functionCacheIndexPath_; }
 
-    DiagnosticId lastErrorId() const { return lastErrorId_; }
-    bool         artifactLinked() const { return artifactLinked_; }
+    bool artifactLinked() const { return artifactLinked_; }
 
     Result run();
     Result runExistingArtifact(ArtifactRunReport* report = nullptr);
@@ -275,19 +274,17 @@ public:
 private:
     struct NativeTestProgressContext;
 
-    Result      remapRDataReference(NativeSectionData& section, NativeSectionRelocation& relocation, const ScopedSymbolNames& names);
-    static void forwardNativeTestProgress(void* userData, std::string_view line);
-    void        updateNativeTestProgress(ScopedTimedLog& stage, std::string_view line);
-    size_t      selectedNativeTestCount() const;
-    void        parseNativeTestSummary(const std::string& output);
-    Result      validateTarget();
-    Result      prepareBackend(std::vector<SymbolFunction*>* outJitFunctions);
-    void        prepareFunctionCache(bool preparesArtifact);
-    Result      buildObjects();
-    Result      buildArtifactObjects(std::optional<ScopedTimedLog>& outStage);
-    void        adoptArtifactPaths();
-    Result      runGeneratedArtifact(ArtifactRunReport* report = nullptr);
-    Result      runAfterLink();
+    Result remapRDataReference(NativeSectionData& section, NativeSectionRelocation& relocation, const ScopedSymbolNames& names);
+    size_t selectedNativeTestCount() const;
+    void   parseNativeTestSummary(const std::string& output);
+    Result validateTarget();
+    Result prepareBackend(std::vector<SymbolFunction*>* outJitFunctions);
+    void   prepareFunctionCache(bool preparesArtifact);
+    Result buildObjects();
+    Result buildArtifactObjects(std::optional<ScopedTimedLog>& outStage);
+    void   adoptArtifactPaths();
+    Result runGeneratedArtifact(ArtifactRunReport* report = nullptr);
+    Result runAfterLink();
 
     mutable std::once_flag    scopedSymbolNamesOnce_;
     mutable ScopedSymbolNames scopedSymbolNames_;
@@ -296,7 +293,6 @@ private:
     CompilerInstance* compiler_       = nullptr;
     bool              runArtifact_    = false;
     bool              artifactLinked_ = false;
-    DiagnosticId      lastErrorId_    = DiagnosticId::None;
 
     std::unique_ptr<Linker> deferredLinker_;
     LinkJob                 deferredToolRun_;

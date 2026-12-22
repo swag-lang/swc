@@ -907,11 +907,6 @@ bool Parser::skipTo(const SmallVector<TokenId>& targets, SkipUntilFlags flags)
     return skip(targets, flags);
 }
 
-bool Parser::skipAfter(const SmallVector<TokenId>& targets, SkipUntilFlags flags)
-{
-    return skip(targets, flags | SkipUntilFlagsE::Consume);
-}
-
 bool Parser::skip(const SmallVector<TokenId>& targets, SkipUntilFlags flags)
 {
     int            parenDepth   = 0;

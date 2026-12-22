@@ -298,7 +298,6 @@ private:
     VRegState&        stateForVirtual(MicroReg key);
     const VRegState&  stateForVirtual(MicroReg key) const;
     bool              isLiveOut(uint32_t denseIndex, uint32_t stamp) const;
-    void              markLiveAcrossCall(MicroReg key);
     void              computeGuardedCallPositions();
     bool              intervalHasHotCall(uint32_t lo, uint32_t hi) const;
     bool              isGuardedCall(uint32_t instructionIndex) const;

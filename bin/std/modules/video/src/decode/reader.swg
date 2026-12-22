@@ -34,6 +34,7 @@ private const BuiltinDecoders = [
     builtinDecoder!{Mjpeg.Decoder}(),
     builtinDecoder!{H264.AnnexBReader}(),
     builtinDecoder!{Hevc.AnnexBReader}(),
+    builtinDecoder!{Mpeg4.ElementaryReader}(),
     builtinDecoder!{MpegPs.Decoder}(),
     builtinDecoder!{MpegTs.Decoder}()]
 

@@ -23,6 +23,8 @@ const Mpeg4Cases = [
     Mpeg4Case{"ffmpeg-mpeg4-partitioned.avi", 128, 96, 6, "13D7D79009084D1A6C88F1E84F1AE5AD"},
     Mpeg4Case{"edited-mpeg4-reversible-codes.avi", 128, 96, 6, "13D7D79009084D1A6C88F1E84F1AE5AD"},
     Mpeg4Case{"ffmpeg-mpeg4-group-times.avi", 64, 48, 34, "3401F98DB3FD59A1F841EE413F731948"},
+    Mpeg4Case{"ffmpeg-mpeg4-stream.m4v", 64, 48, 34, "3401F98DB3FD59A1F841EE413F731948"},
+    Mpeg4Case{"ffmpeg-libxvid-packed.m4e", 96, 64, 23, "CC703365B8ACF4DC9A6E68B10597F831"},
     Mpeg4Case{"ffmpeg-libxvid-global-motion.avi", 128, 96, 7, "7C68D23AA0085998062E93DFBDB099E1"},
     Mpeg4Case{"ffmpeg-libxvid-global-motion-quarter-sample.avi", 128, 96, 7, "4FDD3C2B392012A0675CF8F35FF6746C"}]
 
@@ -53,6 +55,69 @@ func mpeg4Digest(reader: *Reader)->String
     }
 }
 
+// A bare stream is timed by its own clock, across the seconds its groups open, and seeks like any other.
+#test
+{
+    var reader = expect Reader.open(videoFixturePath("ffmpeg-mpeg4-stream.m4v"))
+    Swag.require(reader.info.codecName == "MPEG-4 Part 2")
+    Swag.require(reader.info.frameRate.numerator() == 25 and reader.info.frameRate.denominator() == 1)
+    for index in reader.frameCount()
+    {
+        let time = reader.frameTimestamp(index)
+        Swag.require(Math.abs(time - cast(f64, index) / 25) < 1e-9)
+        Swag.require(reader.frameAtTime(time + 0.01) == index)
+    }
+
+    var pictures: Array!{Image}
+    for index in reader.frameCount()
+    {
+        pictures.add(expect reader.decodeFrame(index))
+    }
+
+    for index in [30_u64, 3, 21, 20, 28, 0, 33, 8]
+    {
+        let image = expect reader.decodeFrame(index)
+        Swag.require(image.pixels.toSlice() == pictures[index].pixels.toSlice())
+    }
+}
+
+// The content names a bare stream, and never takes a stream of another codec for one.
+#test
+{
+    let bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-libxvid-packed.m4e").toString())
+    var format: StreamFormat
+    Swag.require(Reader.tryDetectFormat(bytes.toSlice(), ref format) and format.name == "MPEG-4 Part 2 video stream")
+    Swag.require((expect Reader.openMemory("capture.bin", bytes.toSlice())).frameCount() == 23)
+
+    // The unit types of H.264 sequence and picture sets are also layer codes.
+    Swag.require(not Reader.tryDetectFormat([0_u8, 0, 1, 0x27, 0x42, 0, 0x1E, 0x8D, 0, 0, 1, 0x28, 0xCE]))
+    Swag.require(not Reader.tryDetectFormat(bytes.toSlice()[until 16]))
+}
+
+// The layer states the shape of its samples, which these containers do not repeat.
+#test
+{
+    var reader = expect Reader.open(videoFixturePath("ffmpeg-mpeg4-interlaced.avi"))
+    Swag.require(reader.info.sampleAspectWidth == 2 and reader.info.sampleAspectHeight == 1)
+    Swag.require(reader.info.displayWidth == 256 and reader.info.displayHeight == 128)
+
+    reader = expect Reader.open(videoFixturePath("ffmpeg-mpeg4-quarter-sample.avi"))
+    Swag.require(reader.info.sampleAspectWidth == 1 and
+                 reader.info.sampleAspectHeight == 1 and
+                 not reader.info.displayWidth)
+}
+
+// Samples that are not square give the picture another shape, a square one included.
+#test
+{
+    let square = pictureDisplaySize(64, 128, 2, 1)
+    Swag.require(square.width == 64 and square.height == 64)
+    let wide = pictureDisplaySize(720, 576, 16, 11)
+    Swag.require(wide.width == 1047 and wide.height == 576)
+    let same = pictureDisplaySize(720, 576, 3, 3)
+    Swag.require(same.width == 0 and same.height == 0)
+}
+
 // Some encoders signed streams that only decode with their own departures from the format. The
 // same stream under another signature must then give what FFmpeg makes of it.
 #test
@@ -68,7 +133,7 @@ func mpeg4Digest(reader: *Reader)->String
     const Signatures = [
         Signature{"ffmpeg-mpeg4-quarter-sample.avi", "Lavc60.31.102", "DivX503b1393p", "8E8969B253435CF33C41EE521E5EB53D"},
         Signature{"ffmpeg-mpeg4-quarter-sample.avi", "Lavc60.31.102", "DivX500b0803p", "40D92850FEB0C3EC3C2E054C0E2BD239"},
-        Signature{"ffmpeg-mpeg4-quarter-sample.avi", "Lavc60.31.102", "XviD0001", "40D92850FEB0C3EC3C2E054C0E2BD239"},
+        Signature{"ffmpeg-mpeg4-quarter-sample.avi", "Lavc60.31.102", "XviD0001", "78FA24C49C9E6B0B248454C5F213E192"},
         Signature{"ffmpeg-mpeg4-interlaced.avi", "Lavc60.31.102", "DivX503b1393p", "88C8F0AA54C43F35C276FC7518F47CBD"},
         Signature{"ffmpeg-libxvid-global-motion-quarter-sample.avi", "XviD0069", "DivX5b1", "64AABB8219E56711E60EB8414F93688D"}]
     for signature in Signatures

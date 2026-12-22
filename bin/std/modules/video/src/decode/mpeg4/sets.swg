@@ -212,6 +212,11 @@ const MvdPrefixes:      CodePrefixes = #run buildCodePrefixes(MvdTree)
 const DcLumaPrefixes:   CodePrefixes = #run buildCodePrefixes(DcLumaTree)
 const DcChromaPrefixes: CodePrefixes = #run buildCodePrefixes(DcChromaTree)
 
+private const ExtendedAspect = 15_u32
+
+// Sample aspect ratios by code, table 6-12. The first one is forbidden, those past the last reserved.
+private const SampleAspects: [6] { width, height: u32 } = [{0, 0}, {1, 1}, {12, 11}, {10, 11}, {16, 11}, {40, 33}]
+
 // What the setup headers of one video object layer state.
 struct Layer
 {
@@ -219,6 +224,8 @@ struct Layer
     shape:              u32
     width:              u32     // Visible luma samples.
     height:             u32
+    sampleAspectWidth:  u32     // Declared sample spacing, or zero when the stream leaves it unstated.
+    sampleAspectHeight: u32
     mbWidth:            u32     // Macroblocks across the coded picture.
     mbHeight:           u32
     timeIncrementBits:  u32  = 1
@@ -311,9 +318,13 @@ impl Layer
             discard reader.read(3)     // video_object_layer_priority
         }
 
-        if reader.read(4) == 15
+        let aspect = reader.read(4)
+        .sampleAspectWidth  = aspect < SampleAspects.count ? SampleAspects[aspect].width : 0
+        .sampleAspectHeight = aspect < SampleAspects.count ? SampleAspects[aspect].height : 0
+        if aspect == ExtendedAspect
         {
-            discard reader.read(16)     // pixel aspect ratio
+            .sampleAspectWidth  = reader.read(8)
+            .sampleAspectHeight = reader.read(8)
         }
 
         if reader.bit() != 0

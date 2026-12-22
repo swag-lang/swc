@@ -2097,6 +2097,11 @@ ffmpeg -r 25 -i gmc.m4v -c copy -map_metadata -1 -fflags +bitexact ffmpeg-libxvi
 - `ffmpeg-mpeg4-group-times.avi`: `testsrc2=s=64x48:r=25`, 34 pictures with `-bf 2 -g 7`, so that a
   group of planes opens the second its pictures belong to and only its header says so.
   14,396 bytes, SHA-256: `9a84bbbcaf5714421fe1684808a3459a53832468efeeb3d13d9527f8e6b36ff6`.
+- `ffmpeg-mpeg4-stream.m4v`: the pictures of the previous file as a bare stream, `-c copy -f m4v`.
+  7,837 bytes, SHA-256: `838f5adb6f8aa9c240f19fd3d1e0fd33b45f0c491a2237a6174f60b5eb99dfa4`.
+- `ffmpeg-libxvid-packed.m4e`: `ffmpeg-libxvid-packed.avi` copied the same way, with the empty planes
+  that pad its packed pictures.
+  21,058 bytes, SHA-256: `df3ef3d3d9d9fb7030e43007c80b086e93a8d4a7c620cc5e7483752794521947`.
 - `ffmpeg-libxvid-global-motion.avi`: Xvid 1.3.7 with global motion of three warping points.
   17,330 bytes, SHA-256: `69baaad98f5fbbb4684a82a10376983ef34af49dd1ab5190bd6f2b43ac169191`.
 - `ffmpeg-libxvid-global-motion-quarter-sample.avi`: the same with `-flags +qpel+mv4`, where the

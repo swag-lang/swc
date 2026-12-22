@@ -248,7 +248,7 @@ namespace InstructionCombine
             for (uint32_t step = 0; step <= K_MAX_COPIES && reg.isVirtualInt(); ++step)
             {
                 const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
-                if (!def.valid() || def.isPhi || !def.inst)
+                if (!def.isInstruction())
                     return false;
                 const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
                 if (!ops)
@@ -1148,7 +1148,7 @@ namespace InstructionCombine
                 if (!store.isImmediate)
                 {
                     const auto value = ctx.ssa->reachingDef(store.value, it.current);
-                    if (value.valid() && !value.isPhi && value.inst && value.inst->op == MicroInstrOpcode::ClearReg)
+                    if (value.isInstruction(MicroInstrOpcode::ClearReg))
                         zero = getNumBits(value.inst->ops(*ctx.operands)[1].opBits) >= getNumBits(store.bits);
                     else if (value.valid() && store.value.isVirtualInt())
                         kept = isValueZeroExtended32(ctx, value.valueId);
@@ -1765,7 +1765,7 @@ namespace InstructionCombine
         const MicroReg src = ops[1].reg;
 
         const MicroSsaState::ReachingDef reaching = ctx.ssa->reachingDef(src, ref);
-        if (!reaching.valid() || reaching.isPhi || !reaching.inst || ctx.isClaimed(reaching.instRef))
+        if (!reaching.isInstruction() || ctx.isClaimed(reaching.instRef))
             return false;
 
         const MicroInstr&        def    = *reaching.inst;
@@ -1839,7 +1839,7 @@ namespace InstructionCombine
         const MicroReg src = ops[1].reg;
 
         const MicroSsaState::ReachingDef reaching = ctx.ssa->reachingDef(src, ref);
-        if (!reaching.valid() || reaching.isPhi || !reaching.inst || ctx.isClaimed(reaching.instRef) ||
+        if (!reaching.isInstruction() || ctx.isClaimed(reaching.instRef) ||
             reaching.inst->op != MicroInstrOpcode::OpBinaryRegImm)
             return false;
 

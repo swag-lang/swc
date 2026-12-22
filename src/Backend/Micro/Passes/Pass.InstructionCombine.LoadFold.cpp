@@ -286,7 +286,7 @@ namespace InstructionCombine
             return false;
 
         const auto lea = ctx.ssa->reachingDef(address, ref);
-        if (!lea.valid() || lea.isPhi || !lea.inst || lea.inst->op != MicroInstrOpcode::LoadAddrAmcRegMem || ctx.isClaimed(lea.instRef))
+        if (!lea.isInstruction(MicroInstrOpcode::LoadAddrAmcRegMem) || ctx.isClaimed(lea.instRef))
             return false;
         const MicroInstrOperand* leaOps = lea.inst->ops(*ctx.operands);
         if (!leaOps || leaOps[0].reg != address || leaOps[3].opBits != MicroOpBits::B64 || leaOps[4].opBits != MicroOpBits::B64 ||
@@ -548,7 +548,7 @@ namespace InstructionCombine
             return false;
 
         const auto copy = ctx.ssa->reachingDef(address, ref);
-        if (!copy.valid() || copy.isPhi || !copy.inst || copy.inst->op != MicroInstrOpcode::LoadRegReg || ctx.isClaimed(copy.instRef))
+        if (!copy.isInstruction(MicroInstrOpcode::LoadRegReg) || ctx.isClaimed(copy.instRef))
             return false;
         // LoadRegReg: [dst, src, opBits].
         const MicroInstrOperand* copyOps = copy.inst->ops(*ctx.operands);
@@ -716,7 +716,7 @@ namespace InstructionCombine
             return false;
 
         const auto sum = ctx.ssa->reachingDef(index, ref);
-        if (!sum.valid() || sum.isPhi || !sum.inst || sum.inst->op != MicroInstrOpcode::OpBinaryRegReg)
+        if (!sum.isInstruction(MicroInstrOpcode::OpBinaryRegReg))
             return false;
         const MicroInstrOperand* sumOps = sum.inst->ops(*ctx.operands);
         if (!sumOps || sumOps[0].reg != index || sumOps[2].opBits != MicroOpBits::B32 || sumOps[3].microOp != MicroOp::Add)
@@ -727,7 +727,7 @@ namespace InstructionCombine
 
         // The left term is a copy of the row term made for the two-address add.
         const auto copy = ctx.ssa->reachingDef(index, sum.instRef);
-        if (!copy.valid() || copy.isPhi || !copy.inst || copy.inst->op != MicroInstrOpcode::LoadRegReg)
+        if (!copy.isInstruction(MicroInstrOpcode::LoadRegReg))
             return false;
         const MicroInstrOperand* copyOps = copy.inst->ops(*ctx.operands);
         if (!copyOps || copyOps[0].reg != index || copyOps[2].opBits != MicroOpBits::B64)
@@ -802,7 +802,7 @@ namespace InstructionCombine
             return false;
 
         const auto lea = ctx.ssa->reachingDef(address, ref);
-        if (!lea.valid() || lea.isPhi || !lea.inst || lea.inst->op != MicroInstrOpcode::LoadAddrAmcRegMem || ctx.isClaimed(lea.instRef))
+        if (!lea.isInstruction(MicroInstrOpcode::LoadAddrAmcRegMem) || ctx.isClaimed(lea.instRef))
             return false;
         const MicroInstrOperand* leaOps = lea.inst->ops(*ctx.operands);
         if (!leaOps || leaOps[0].reg != address || leaOps[3].opBits != MicroOpBits::B64 || leaOps[4].opBits != MicroOpBits::B64 ||
@@ -871,7 +871,7 @@ namespace InstructionCombine
             return false;
 
         const auto reaching = ctx.ssa->reachingDef(address, loadRef);
-        if (!reaching.valid() || reaching.isPhi || !reaching.inst || reaching.inst->op != MicroInstrOpcode::LoadAddrAmcRegMem ||
+        if (!reaching.isInstruction(MicroInstrOpcode::LoadAddrAmcRegMem) ||
             ctx.ssa->transitiveInstructionUseCount(reaching.valueId, 2) != 1)
             return false;
 
@@ -1319,7 +1319,7 @@ namespace InstructionCombine
         MicroSsaState::ReachingDef rootAddressValue(const Context& ctx, MicroReg reg, MicroInstrRef atRef)
         {
             MicroSsaState::ReachingDef reach = ctx.ssa->reachingDef(reg, atRef);
-            for (uint32_t depth = 0; depth < MicroOptimizationLimits::InstructionCombineLoadFold::K_MAX_REREAD_COPY_DEPTH && reach.valid() && !reach.isPhi && reach.inst && reach.inst->op == MicroInstrOpcode::LoadRegReg; ++depth)
+            for (uint32_t depth = 0; depth < MicroOptimizationLimits::InstructionCombineLoadFold::K_MAX_REREAD_COPY_DEPTH && reach.isInstruction(MicroInstrOpcode::LoadRegReg); ++depth)
             {
                 const MicroInstrOperand* copyOps = reach.inst->ops(*ctx.operands);
                 if (!copyOps || copyOps[2].opBits != MicroOpBits::B64 || !copyOps[1].reg.isVirtual())
@@ -1438,7 +1438,7 @@ namespace InstructionCombine
                     if (ops[plain ? 3 : 4].valueU64 != 0)
                         return false;
                     const MicroSsaState::ReachingDef addr = ctx.ssa->reachingDef(ops[1].reg, ref);
-                    if (!addr.valid() || addr.isPhi || !addr.inst || addr.inst->op != MicroInstrOpcode::LoadAddrAmcRegMem)
+                    if (!addr.isInstruction(MicroInstrOpcode::LoadAddrAmcRegMem))
                         return false;
                     const MicroInstrOperand* leaOps = addr.inst->ops(*ctx.operands);
                     if (!leaOps || leaOps[3].opBits != MicroOpBits::B64)
@@ -1546,7 +1546,7 @@ namespace InstructionCombine
 
                 const MicroSsaState::ReachingDef rhsDef = ctx.ssa->reachingDef(rhs, walker.current);
 
-                const bool rhsIsSingleUseMemoryLoad = rhsDef.valid() && !rhsDef.isPhi && rhsDef.inst &&
+                const bool rhsIsSingleUseMemoryLoad = rhsDef.isInstruction() &&
                                                       (rhsDef.inst->op == MicroInstrOpcode::LoadRegMem ||
                                                        rhsDef.inst->op == MicroInstrOpcode::LoadAmcRegMem) &&
                                                       ctx.ssa->transitiveInstructionUseCount(rhsDef.valueId, 2) == 1;
@@ -1629,7 +1629,7 @@ namespace InstructionCombine
         MicroReg      productReg  = ops[0].reg;
         auto          product     = ctx.ssa->reachingDef(productReg, ref);
         MicroInstrRef productCopy = MicroInstrRef::invalid();
-        if (product.valid() && !product.isPhi && product.inst && product.inst->op == MicroInstrOpcode::LoadRegReg)
+        if (product.isInstruction(MicroInstrOpcode::LoadRegReg))
         {
             const auto* copy = product.inst->ops(*ctx.operands);
             if (!copy || !copy[1].reg.isVirtualInt() || getNumBits(copy[2].opBits) < getNumBits(ops[2].opBits) ||
@@ -1639,14 +1639,14 @@ namespace InstructionCombine
             productReg  = copy[1].reg;
             product     = ctx.ssa->reachingDef(productReg, productCopy);
         }
-        if (!product.valid() || product.isPhi || !product.inst || product.inst->op != MicroInstrOpcode::OpBinaryRegReg ||
+        if (!product.isInstruction(MicroInstrOpcode::OpBinaryRegReg) ||
             ctx.ssa->transitiveInstructionUseCount(product.valueId, 2) != 1)
             return false;
         const auto* multiply = product.inst->ops(*ctx.operands);
         if (!multiply || multiply[3].microOp != MicroOp::MultiplySigned || multiply[2].opBits != ops[2].opBits || !multiply[1].reg.isVirtualInt())
             return false;
         const auto initial = ctx.ssa->reachingDef(productReg, product.instRef);
-        if (!initial.valid() || initial.isPhi || !initial.inst || initial.inst->op != MicroInstrOpcode::LoadRegMem ||
+        if (!initial.isInstruction(MicroInstrOpcode::LoadRegMem) ||
             ctx.ssa->transitiveInstructionUseCount(initial.valueId, 2) != 1)
             return false;
         const auto* load = initial.inst->ops(*ctx.operands);
@@ -1923,7 +1923,7 @@ namespace InstructionCombine
             if (!ctx.ssa || !ctx.builder || !reg.isVirtualInt() || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))
                 return false;
             const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, useRef);
-            if (!def.valid() || def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::LoadRegReg || ctx.isRelocated(def.instRef))
+            if (!def.isInstruction(MicroInstrOpcode::LoadRegReg) || ctx.isRelocated(def.instRef))
                 return false;
             const MicroInstrOperand* copyOps = def.inst->ops(*ctx.operands);
             if (!copyOps || copyOps[0].reg != reg || !copyOps[1].reg.isVirtualFloat() || copyOps[2].opBits != bits)

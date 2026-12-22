@@ -209,7 +209,7 @@ namespace InstructionCombine
                 return false;
 
             const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
-            if (!def.valid() || def.isPhi || !def.inst)
+            if (!def.isInstruction())
                 return false;
             const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
             if (!ops)

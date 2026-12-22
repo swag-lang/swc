@@ -211,7 +211,7 @@ namespace InstructionCombine
 
     inline bool skipSingleUseIntCopy(Context& ctx, MicroSsaState::ReachingDef& def, MicroInstrRef& copyRef, MicroOpBits bits)
     {
-        if (def.valid() && !def.isPhi && def.inst && def.inst->op == MicroInstrOpcode::LoadRegReg)
+        if (def.isInstruction(MicroInstrOpcode::LoadRegReg))
         {
             const auto* copy = def.inst->ops(*ctx.operands);
             if (!copy || !copy[1].reg.isVirtualInt() || copy[2].opBits != bits ||

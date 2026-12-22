@@ -321,7 +321,7 @@ namespace InstructionCombine
         // T = lea [count +- 1], read by the select alone. A 32-bit step moved
         // whole is the 32-bit addition when the count's upper half is zero.
         const MicroSsaState::ReachingDef stepDef = ctx.ssa->reachingDef(step, selectRef);
-        if (!stepDef.valid() || stepDef.isPhi || !stepDef.inst || stepDef.inst->op != MicroInstrOpcode::LoadAddrRegMem ||
+        if (!stepDef.isInstruction(MicroInstrOpcode::LoadAddrRegMem) ||
             ctx.isClaimed(stepDef.instRef) || ctx.isRelocated(stepDef.instRef))
             return false;
         const MicroInstrOperand* lea = stepDef.inst->ops(*ctx.operands);
@@ -418,7 +418,7 @@ namespace InstructionCombine
             return false;
 
         const MicroSsaState::ReachingDef tested = ctx.ssa->reachingDef(cmp[0].reg, cmpRef);
-        if (!tested.valid() || tested.isPhi || !tested.inst || tested.inst->op != MicroInstrOpcode::OpBinaryRegReg)
+        if (!tested.isInstruction(MicroInstrOpcode::OpBinaryRegReg))
             return false;
         BooleanValue value;
         if (!resolveBooleanValue(ctx, value, tested, false, 0) || value.cleanBits < 32 || !ctx.claimAll({cmpRef, setRef}))
@@ -449,7 +449,7 @@ namespace InstructionCombine
             (ops[2].opBits != MicroOpBits::B32 && ops[2].opBits != MicroOpBits::B64))
             return false;
         const MicroSsaState::ReachingDef source = ctx.ssa->reachingDef(ops[1].reg, ref);
-        if (!source.valid() || source.isPhi || !source.inst || source.inst->op != MicroInstrOpcode::OpBinaryRegReg)
+        if (!source.isInstruction(MicroInstrOpcode::OpBinaryRegReg))
             return false;
         BooleanValue value;
         if (!resolveBooleanValue(ctx, value, source, false, 0) || value.cleanBits < 64 || !ctx.claimAll({ref}))
@@ -500,7 +500,7 @@ namespace InstructionCombine
 
         // A count of the outcomes is the compare mask's to add, in fewer steps.
         const MicroSsaState::ReachingDef chosenDef = ctx.ssa->reachingDef(chosen, selectRef);
-        if (chosenDef.valid() && !chosenDef.isPhi && chosenDef.inst && chosenDef.inst->op == MicroInstrOpcode::LoadAddrRegMem)
+        if (chosenDef.isInstruction(MicroInstrOpcode::LoadAddrRegMem))
         {
             const MicroInstrOperand* lea = chosenDef.inst->ops(*ctx.operands);
             if (lea && lea[1].reg == kept)
@@ -628,7 +628,7 @@ namespace InstructionCombine
 
         // Only a register a boolean step wrote can qualify; look no further otherwise.
         const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(added, ref);
-        if (!def.valid() || def.isPhi || !def.inst ||
+        if (!def.isInstruction() ||
             (def.inst->op != MicroInstrOpcode::LoadZeroExtRegReg && def.inst->op != MicroInstrOpcode::OpBinaryRegReg))
             return false;
 

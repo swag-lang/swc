@@ -229,7 +229,7 @@ namespace
                     return true;
                 }
                 const auto definition = ssa->reachingDef(base, at);
-                if (!definition.valid() || definition.isPhi || !definition.inst)
+                if (!definition.isInstruction())
                     return false;
                 const auto* ops = definition.inst->ops(*context->operands);
                 if (!ops || ops[2].opBits != MicroOpBits::B64)
@@ -626,7 +626,7 @@ namespace
         for (uint32_t depth = 0; depth < MicroPassHelpers::K_MAX_ROOT_CHAIN; ++depth)
         {
             const auto definition = ssa.reachingDef(reg, at);
-            if (!definition.valid() || definition.isPhi || !definition.inst || definition.inst->op != MicroInstrOpcode::LoadRegReg)
+            if (!definition.isInstruction(MicroInstrOpcode::LoadRegReg))
                 return definition;
             const auto* ops = definition.inst->ops(*context.operands);
             if (!ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualFloat() ||

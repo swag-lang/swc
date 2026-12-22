@@ -29,7 +29,7 @@ namespace InstructionCombine
         bool isScalarFloatLiteralReg(const Context& ctx, const MicroReg reg, const MicroInstrRef atRef)
         {
             const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
-            if (!def.valid() || def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::LoadRegImm)
+            if (!def.isInstruction(MicroInstrOpcode::LoadRegImm))
                 return false;
             const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
             return ops && ops[0].reg == reg && (ops[1].opBits == MicroOpBits::B32 || ops[1].opBits == MicroOpBits::B64);

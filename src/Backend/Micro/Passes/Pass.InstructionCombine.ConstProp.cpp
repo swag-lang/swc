@@ -1010,9 +1010,7 @@ namespace InstructionCombine
             return false;
 
         const auto reaching = ctx.ssa->reachingDef(base, ref);
-        if (!reaching.valid() || reaching.isPhi || !reaching.inst)
-            return false;
-        if (reaching.inst->op != MicroInstrOpcode::LoadRegPtrReloc)
+        if (!reaching.isInstruction(MicroInstrOpcode::LoadRegPtrReloc))
             return false;
 
         // The address materialization owns the relocation naming the segment.

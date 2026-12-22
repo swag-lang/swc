@@ -954,7 +954,7 @@ namespace
 
         // The negation may reach the product through one copy that nothing else reads.
         MicroSsaState::ReachingDef def = context.ssaState->reachingDef(lhs, instRef);
-        if (!def.valid() || def.isPhi || !def.inst)
+        if (!def.isInstruction())
             return false;
         if (def.inst->op == MicroInstrOpcode::LoadRegReg)
         {
@@ -964,7 +964,7 @@ namespace
                 return false;
             lhs = copyOps[1].reg;
             def = context.ssaState->reachingDef(lhs, def.instRef);
-            if (!def.valid() || def.isPhi || !def.inst)
+            if (!def.isInstruction())
                 return false;
         }
 

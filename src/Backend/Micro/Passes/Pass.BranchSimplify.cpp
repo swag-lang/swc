@@ -8358,7 +8358,7 @@ namespace
         if (inst.op != MicroInstrOpcode::LoadRegMem || ops[3].valueU64 != 0)
             return false;
         const MicroSsaState::ReachingDef address = ssa.reachingDef(ops[1].reg, ref);
-        if (!address.valid() || address.isPhi || !address.inst || address.inst->op != MicroInstrOpcode::LoadAddrAmcRegMem)
+        if (!address.isInstruction(MicroInstrOpcode::LoadAddrAmcRegMem))
             return false;
         const MicroInstrOperand* addressOps = address.inst->ops(operands);
         if (!addressOps || addressOps[3].opBits != MicroOpBits::B64 || addressOps[4].opBits != MicroOpBits::B64)

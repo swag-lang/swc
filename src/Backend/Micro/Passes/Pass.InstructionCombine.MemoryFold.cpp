@@ -280,7 +280,7 @@ namespace InstructionCombine
         bool isLoadedValue(const Context& ctx, MicroReg reg, MicroInstrRef atRef)
         {
             const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
-            if (!def.valid() || def.isPhi || !def.inst)
+            if (!def.isInstruction())
                 return false;
             switch (def.inst->op)
             {

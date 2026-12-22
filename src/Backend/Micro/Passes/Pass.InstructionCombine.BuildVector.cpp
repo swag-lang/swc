@@ -111,7 +111,7 @@ namespace InstructionCombine
             if (!reg.isVirtualFloat())
                 return false;
             const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
-            if (!def.valid() || def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::ClearReg)
+            if (!def.isInstruction(MicroInstrOpcode::ClearReg))
                 return false;
             const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
             return ops && ops[1].opBits == MicroOpBits::B128;
@@ -124,7 +124,7 @@ namespace InstructionCombine
         bool resolveBaseAlias(const Context& ctx, const MicroReg reg, const MicroReg base, const MicroInstrRef atRef, const MicroInstrRef loadRef, uint64_t& outOffset)
         {
             const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
-            if (!def.valid() || def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::LoadAddrRegMem)
+            if (!def.isInstruction(MicroInstrOpcode::LoadAddrRegMem))
                 return false;
             const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
             if (!ops || ops[1].reg != base)

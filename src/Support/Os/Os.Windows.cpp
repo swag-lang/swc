@@ -34,6 +34,13 @@ namespace
             SetConsoleMode(handle, mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
     }
 
+    // Ends the compiler at once, without unwinding the stack that failed.
+    [[noreturn]]
+    void exitProcess(const ExitCode code)
+    {
+        ExitProcess(static_cast<int>(code));
+    }
+
     void initializeTerminalSupport()
     {
         SetConsoleCP(CP_UTF8);
@@ -897,14 +904,14 @@ namespace Os
 
 #if SWC_DEV_MODE
         if (!CompilerInstance::dbgDevStop || CompilerInstance::headlessTestRun)
-            exit(ExitCode::PanicBox);
+            exitProcess(ExitCode::PanicBox);
 
         const Utf8 boxMsg = std::format("{}\n\nCancel: exit the compiler\nRetry: break into the debugger\n", expr);
         const int  result = MessageBoxA(nullptr, boxMsg.c_str(), "Swag compiler error", MB_CANCELTRYCONTINUE | MB_ICONERROR);
         switch (result)
         {
             case IDCANCEL:
-                exit(ExitCode::PanicBox);
+                exitProcess(ExitCode::PanicBox);
             case IDTRYAGAIN:
                 DebugBreak();
                 break;
@@ -914,7 +921,7 @@ namespace Os
                 break;
         }
 #else
-        exit(ExitCode::PanicBox);
+        exitProcess(ExitCode::PanicBox);
 #endif
     }
 

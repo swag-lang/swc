@@ -349,9 +349,9 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
     let short = shortOutcome.value()
     Swag.require(short != null)
 
-    var unsupported = psdHeader(4, 1, 1, 8, 4)
-    var cmykOutcome: Swag.Error
-    discard catch Image.decode("cmyk.psd", nnBytes(unsupported.toSlice())) into cmykOutcome
-    let cmyk = cmykOutcome.value()
-    Swag.require((cmyk is UnsupportedFormatError))
+    var unsupported = psdHeader(4, 1, 1, 8, 7)
+    var multichannelOutcome: Swag.Error
+    discard catch Image.decode("multichannel.psd", nnBytes(unsupported.toSlice())) into multichannelOutcome
+    let multichannel = multichannelOutcome.value()
+    Swag.require((multichannel is UnsupportedFormatError))
 }

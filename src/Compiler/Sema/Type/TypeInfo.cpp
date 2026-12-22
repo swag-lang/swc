@@ -121,12 +121,11 @@ namespace
     }
 }
 
-TypeInfo::TypeInfo(const TypeInfo& other) :
-    kind_(other.kind_),
-    flags_(other.flags_)
+// TypeInfo stores several non-trivial payloads in a manual union. Every new
+// TypeInfoKind with owned state must be wired in here and in the destructor.
+template<typename OTHER>
+void TypeInfo::constructPayload(OTHER&& other)
 {
-    // TypeInfo stores several non-trivial payloads in a manual union. Every new
-    // TypeInfoKind with owned state must be wired in copy/move/destruction here.
     switch (kind_)
     {
         case TypeInfoKind::Bool:
@@ -161,8 +160,8 @@ TypeInfo::TypeInfo(const TypeInfo& other) :
 
         case TypeInfoKind::AggregateStruct:
         case TypeInfoKind::AggregateArray:
-            std::construct_at(&payloadAggregate_.types, other.payloadAggregate_.types);
-            std::construct_at(&payloadAggregate_.names, other.payloadAggregate_.names);
+            std::construct_at(&payloadAggregate_.types, std::forward<OTHER>(other).payloadAggregate_.types);
+            std::construct_at(&payloadAggregate_.names, std::forward<OTHER>(other).payloadAggregate_.names);
             break;
 
         case TypeInfoKind::Enum:
@@ -182,8 +181,8 @@ TypeInfo::TypeInfo(const TypeInfo& other) :
             break;
 
         case TypeInfoKind::Array:
-            std::construct_at(&payloadArray_.dims, other.payloadArray_.dims);
-            std::construct_at(&payloadArray_.indexTypeRefs, other.payloadArray_.indexTypeRefs);
+            std::construct_at(&payloadArray_.dims, std::forward<OTHER>(other).payloadArray_.dims);
+            std::construct_at(&payloadArray_.indexTypeRefs, std::forward<OTHER>(other).payloadArray_.indexTypeRefs);
             payloadArray_.typeRef = other.payloadArray_.typeRef;
             break;
 
@@ -200,81 +199,18 @@ TypeInfo::TypeInfo(const TypeInfo& other) :
     }
 }
 
+TypeInfo::TypeInfo(const TypeInfo& other) :
+    kind_(other.kind_),
+    flags_(other.flags_)
+{
+    constructPayload(other);
+}
+
 TypeInfo::TypeInfo(TypeInfo&& other) noexcept :
     kind_(other.kind_),
     flags_(other.flags_)
 {
-    switch (kind_)
-    {
-        case TypeInfoKind::Bool:
-        case TypeInfoKind::Char:
-        case TypeInfoKind::String:
-        case TypeInfoKind::Void:
-        case TypeInfoKind::Null:
-        case TypeInfoKind::Any:
-        case TypeInfoKind::Rune:
-        case TypeInfoKind::CString:
-        case TypeInfoKind::Variadic:
-        case TypeInfoKind::TypeInfo:
-            break;
-
-        case TypeInfoKind::Int:
-            payloadInt_ = other.payloadInt_;
-            break;
-
-        case TypeInfoKind::Float:
-            payloadFloat_ = other.payloadFloat_;
-            break;
-
-        case TypeInfoKind::ValuePointer:
-        case TypeInfoKind::BlockPointer:
-        case TypeInfoKind::MoveReference:
-        case TypeInfoKind::Slice:
-        case TypeInfoKind::TypeValue:
-        case TypeInfoKind::TypedVariadic:
-        case TypeInfoKind::CodeBlock:
-            payloadTypeRef_ = other.payloadTypeRef_;
-            break;
-
-        case TypeInfoKind::AggregateStruct:
-        case TypeInfoKind::AggregateArray:
-            std::construct_at(&payloadAggregate_.types, std::move(other.payloadAggregate_.types));
-            std::construct_at(&payloadAggregate_.names, std::move(other.payloadAggregate_.names));
-            break;
-
-        case TypeInfoKind::Enum:
-            payloadEnum_ = other.payloadEnum_;
-            break;
-
-        case TypeInfoKind::Struct:
-            payloadStruct_ = other.payloadStruct_;
-            break;
-
-        case TypeInfoKind::Interface:
-            payloadInterface_ = other.payloadInterface_;
-            break;
-
-        case TypeInfoKind::Alias:
-            payloadAlias_ = other.payloadAlias_;
-            break;
-
-        case TypeInfoKind::Array:
-            std::construct_at(&payloadArray_.dims, std::move(other.payloadArray_.dims));
-            std::construct_at(&payloadArray_.indexTypeRefs, std::move(other.payloadArray_.indexTypeRefs));
-            payloadArray_.typeRef = other.payloadArray_.typeRef;
-            break;
-
-        case TypeInfoKind::Function:
-            payloadFunction_ = other.payloadFunction_;
-            break;
-
-        case TypeInfoKind::Simd:
-            payloadSimd_ = other.payloadSimd_;
-            break;
-
-        default:
-            SWC_UNREACHABLE();
-    }
+    constructPayload(std::move(other));
 }
 
 TypeInfo& TypeInfo::operator=(const TypeInfo& other)

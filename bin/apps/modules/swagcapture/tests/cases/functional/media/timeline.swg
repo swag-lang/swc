@@ -382,6 +382,77 @@ func testProfileVersion(file: string)->u32
     Swag.require(not loaded.mediaMissing)
 }
 
+// A capture is renamed whole or not at all: when its document cannot take its new name, the
+// frame file comes back beside it, and the file that held the name is left alone. Copying the
+// capture instead, as a folder on another file system asks, leaves nothing behind either.
+#test
+{
+    let capture = testRecordedCapture()
+    defer Memory.delete(capture)
+    let file = String.from(capture.file)
+    defer discard catch Capture.deleteFiles(file)
+    capture.changed = true
+    expect capture.save()
+    capture.closeMedia()
+
+    let folder = Gui.Testing.tempFilePath("library-", "")
+    expect Directory.create(folder)
+    defer catch Directory.delete(folder, recurse: true)
+
+    let frames = expect File.readAllBytes(Capture.mediaPathOf(file))
+    let taken  = Path.combine(folder, "taken.scc")
+    expect File.writeAllBytes(taken.toString(), "other")
+    var refused = false
+    catch Capture.renameFiles(taken, file)
+    {
+        refused = true
+    }
+
+    Swag.require(refused and File.exists(file) and not File.exists(Capture.mediaPathOf(taken)))
+    let kept  = expect File.readAllBytes(Capture.mediaPathOf(file))
+    let other = expect File.readAllBytes(taken)
+    Swag.require(Slice.equals(kept.toSlice(), frames.toSlice()) and other.count == 5)
+
+    let copied = Path.combine(folder, "copied.scc")
+    expect Capture.transferFiles(copied, file)
+    Swag.require(not File.exists(file) and not File.exists(Capture.mediaPathOf(file)))
+    let loaded = expect Capture.load(copied)
+    defer Memory.delete(loaded)
+    Swag.require(not loaded.mediaMissing)
+}
+
+// A move keeps the date of a file, which the library sorts pictures by, and a picture leaves
+// alone the files of a capture and the movie that share its name.
+#test
+{
+    let source = Gui.Testing.tempFilePath("library-", "")
+    let folder = Gui.Testing.tempFilePath("library-", "")
+    expect Directory.create(source)
+    expect Directory.create(folder)
+    defer
+    {
+        discard catch Directory.delete(source, recurse: true)
+        discard catch Directory.delete(folder, recurse: true)
+    }
+
+    let picture = Path.combine(source, "shot.png")
+    let movie   = Path.combine(source, "shot.mp4")
+    let video   = Path.combine(source, "video-shot.mp4")
+    for path in [picture, movie, video]
+    {
+        expect File.writeAllBytes(path.toString(), "data")
+    }
+
+    let before = expect File.info(picture)
+    Thread.sleep(20_ms)
+    let moved = Library.moveFile(folder, picture)
+    let after = expect File.info(moved)
+    Swag.require(not File.exists(picture) and (after.lastWriteTime <=> before.lastWriteTime) == 0)
+    Swag.require(File.exists(movie) and File.exists(video))
+    expect Capture.deleteFiles(moved)
+    Swag.require(not File.exists(moved))
+}
+
 // Duplicating a timed capture keeps a separate playable frame file.
 #test
 {

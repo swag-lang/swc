@@ -5479,7 +5479,7 @@ SWC_TEST_BEGIN(PostRAPeephole_IndexedScalarStoreReleasesCopiedUpperLanes)
             for (const bool optimize : {false, true})
             {
                 std::array<uint64_t, 8> values = {bits == MicroOpBits::B32 ? 0xFEDCBA9840400000 : 0x4008000000000000, 0x89ABCDEF01234567,
-                                                  bits == MicroOpBits::B32 ? 0x4000000040000000 : 0x4000000000000000, 0,
+                                                  bits == MicroOpBits::B32 ? 0x4000000040000000u : 0x4000000000000000u, 0,
                                                   0, 0, 0x0123456789ABCDEF, 0x7654321076543210};
                 MicroBuilder            builder(ctx);
                 builder.emitLoadRegImm(index, ApInt(4, 64), MicroOpBits::B64);
@@ -9366,8 +9366,8 @@ SWC_TEST_BEGIN(PostRAPeephole_PackedContractionMatchesScalarFusedRounding)
     constexpr MicroReg left        = MicroReg::floatReg(1);
     constexpr MicroReg right       = MicroReg::floatReg(2);
     constexpr MicroReg temporary   = MicroReg::floatReg(3);
-    for (const auto [bits, vectorBits] : {std::pair{MicroOpBits::B32, MicroOpBits::B128}, std::pair{MicroOpBits::B64, MicroOpBits::B128},
-                                          std::pair{MicroOpBits::B32, MicroOpBits::B256}, std::pair{MicroOpBits::B64, MicroOpBits::B256}})
+    for (const auto& [bits, vectorBits] : {std::pair{MicroOpBits::B32, MicroOpBits::B128}, std::pair{MicroOpBits::B64, MicroOpBits::B128},
+                                           std::pair{MicroOpBits::B32, MicroOpBits::B256}, std::pair{MicroOpBits::B64, MicroOpBits::B256}})
     {
         // The first lane keeps the residual that separate multiplication loses.
         // Other lanes exercise signed zero and different finite operand signs.

@@ -179,7 +179,7 @@ func triangleDocument(accessor: string)->String
     return result
 }
 
-// A primitive without indices gets them in vertex order; a primitive that is not a triangle list is skipped.
+// A primitive without indices gets them in vertex order; a primitive of points is skipped.
 #test
 {
     let scene     = expect Scene.decode(triangleDocument("0"), "")

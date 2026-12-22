@@ -1,6 +1,5 @@
 #pragma once
 #include "Backend/RuntimeSafety.h"
-#include "Support/Core/Result.h"
 #include "Support/Core/Utf8.h"
 
 SWC_BEGIN_NAMESPACE();

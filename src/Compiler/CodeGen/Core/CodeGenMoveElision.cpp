@@ -18,7 +18,7 @@ namespace
 {
     bool isPlainBlock(const AstNodeId id)
     {
-        return id == AstNodeId::FunctionBody || id == AstNodeId::EmbeddedBlock || id == AstNodeId::TopLevelBlock;
+        return id == AstNodeId::FunctionBody || id == AstNodeId::EmbeddedBlock || id == AstNodeId::TopLevelBlock || id == AstNodeId::SwitchCaseBody;
     }
 
     // Contexts whose whole subtree makes any use unsafe for elision: defer bodies run at
@@ -186,15 +186,12 @@ namespace
             if (isEscapeContext(node.id()))
                 escapeDepth++;
 
+            // Cache the lexical owner shared by declarations in this block.
+            if (isPlainBlock(node.id()))
+                blockRefs.push_back(walker.currentNodeRef());
+
             switch (node.id())
             {
-                case AstNodeId::FunctionBody:
-                case AstNodeId::EmbeddedBlock:
-                case AstNodeId::TopLevelBlock:
-                    // Cache the lexical owner shared by declarations in this block.
-                    blockRefs.push_back(walker.currentNodeRef());
-                    break;
-
                 case AstNodeId::Identifier:
                     recordUse(codeGen, walker, escapeDepth);
                     break;

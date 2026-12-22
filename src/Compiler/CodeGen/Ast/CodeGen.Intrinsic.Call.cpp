@@ -734,7 +734,16 @@ namespace
         return Result::Continue;
     }
 
-    Result codeGenAtomicBinaryRmw(CodeGen& codeGen, const AstIntrinsicCallExpr& node, MicroOp op)
+    struct AtomicRmwOperands
+    {
+        MicroReg    ptrReg        = MicroReg::invalid();
+        MicroReg    valueReg      = MicroReg::invalid();
+        TypeRef     resultTypeRef = TypeRef::invalid();
+        MicroOpBits opBits        = MicroOpBits::Zero;
+    };
+
+    // The '(pointer, value)' operands of an atomic read-modify-write, with the write recorded for borrow safety.
+    Result materializeAtomicRmwOperands(AtomicRmwOperands& out, CodeGen& codeGen, const AstIntrinsicCallExpr& node)
     {
         const auto children = codeGen.ast().nodeRefs(node.spanChildrenRef);
         SWC_ASSERT(children.size() == 2);
@@ -748,7 +757,6 @@ namespace
         const TypeRef             resultTypeRef  = resultView.typeRef();
         const TypeInfo&           resultTypeInfo = resultView.type()->unwrapAliasEnumTypeOrSelf(codeGen.ctx());
         const MicroOpBits         opBits         = CodeGenTypeHelpers::numericBits(resultTypeInfo);
-        MicroBuilder&             builder        = codeGen.builder();
 
         SWC_ASSERT(resultTypeInfo.isIntLike());
         SWC_ASSERT(opBits != MicroOpBits::Zero);
@@ -758,6 +766,20 @@ namespace
 
         MicroReg valueReg = MicroReg::invalid();
         materializeIntrinsicNumericOperand(valueReg, codeGen, valuePayload, valueTypeRef, resultTypeRef);
+
+        out = {.ptrReg = ptrReg, .valueReg = valueReg, .resultTypeRef = resultTypeRef, .opBits = opBits};
+        return Result::Continue;
+    }
+
+    Result codeGenAtomicBinaryRmw(CodeGen& codeGen, const AstIntrinsicCallExpr& node, MicroOp op)
+    {
+        AtomicRmwOperands operands;
+        SWC_RESULT(materializeAtomicRmwOperands(operands, codeGen, node));
+
+        const MicroReg    ptrReg   = operands.ptrReg;
+        const MicroReg    valueReg = operands.valueReg;
+        const MicroOpBits opBits   = operands.opBits;
+        MicroBuilder&     builder  = codeGen.builder();
 
         const MicroReg expectedReg = codeGen.nextVirtualIntRegister();
         builder.emitLoadRegMem(expectedReg, ptrReg, 0, opBits);
@@ -781,38 +803,23 @@ namespace
         builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, retryLabel);
         builder.placeLabel(doneLabel);
 
-        CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
+        CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), operands.resultTypeRef);
         resultPayload.reg                 = expectedReg;
         return Result::Continue;
     }
 
     Result codeGenAtomicExchange(CodeGen& codeGen, const AstIntrinsicCallExpr& node)
     {
-        const auto children = codeGen.ast().nodeRefs(node.spanChildrenRef);
-        SWC_ASSERT(children.size() == 2);
+        AtomicRmwOperands operands;
+        SWC_RESULT(materializeAtomicRmwOperands(operands, codeGen, node));
 
-        const AstNodeRef          ptrRef         = children[0];
-        const AstNodeRef          valueRef       = children[1];
-        const CodeGenNodePayload& ptrPayload     = codeGen.payload(ptrRef);
-        const CodeGenNodePayload& valuePayload   = codeGen.payload(valueRef);
-        const TypeRef             valueTypeRef   = intrinsicOperandTypeRef(codeGen, valueRef, valuePayload);
-        const SemaNodeView        resultView     = codeGen.curViewType();
-        const TypeRef             resultTypeRef  = resultView.typeRef();
-        const TypeInfo&           resultTypeInfo = resultView.type()->unwrapAliasEnumTypeOrSelf(codeGen.ctx());
-        const MicroOpBits         opBits         = CodeGenTypeHelpers::numericBits(resultTypeInfo);
-        MicroBuilder&             builder        = codeGen.builder();
-
-        SWC_ASSERT(resultTypeInfo.isIntLike());
-        SWC_ASSERT(opBits != MicroOpBits::Zero);
-
-        const MicroReg ptrReg = materializeIntrinsicIntArgReg(codeGen, ptrPayload, MicroOpBits::B64);
-        SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, ptrReg, resultTypeInfo.sizeOf(codeGen.ctx()), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
-
-        MicroReg valueReg = MicroReg::invalid();
-        materializeIntrinsicNumericOperand(valueReg, codeGen, valuePayload, valueTypeRef, resultTypeRef);
+        const MicroReg    ptrReg   = operands.ptrReg;
+        const MicroReg    valueReg = operands.valueReg;
+        const MicroOpBits opBits   = operands.opBits;
+        MicroBuilder&     builder  = codeGen.builder();
         builder.emitOpBinaryMemReg(ptrReg, 0, valueReg, MicroOp::Exchange, opBits);
 
-        CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
+        CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), operands.resultTypeRef);
         resultPayload.reg                 = valueReg;
         return Result::Continue;
     }
@@ -1503,7 +1510,7 @@ namespace
             else
             {
                 const uint32_t copySize = CodeGenFunctionHelpers::checkedTypeSizeInBytes(codeGen, exprType);
-                SWC_ASSERT(copySize == 1 || copySize == 2 || copySize == 4 || copySize == 8);
+                SWC_ASSERT(isScalarAccessSize(copySize));
 
                 const MicroReg storageReg = codeGen.runtimeStorageAddressReg(exprRef);
                 CodeGenMemoryHelpers::storePayloadToAddress(codeGen, storageReg, exprPayload, copySize);
@@ -1946,54 +1953,48 @@ namespace
         return Result::Continue;
     }
 
-    Result codeGenFloatRoundIntrinsic(CodeGen& codeGen, const AstIntrinsicCallExpr& node, FloatRoundKind kind)
+    // Give a one-operand float intrinsic its result register, holding a copy of the operand.
+    CodeGenNodePayload& emitFloatOperandCopy(CodeGen& codeGen, const AstIntrinsicCallExpr& node, const SemaNodeView& resultView, const MicroOpBits opBits)
     {
         const AstNodeRef          valueRef      = codeGen.ast().oneNode(node.spanChildrenRef);
         const CodeGenNodePayload& valuePayload  = codeGen.payload(valueRef);
         const TypeRef             valueTypeRef  = CodeGenExprView::payloadTypeRef(codeGen, valuePayload, valueRef);
-        const SemaNodeView        resultView    = codeGen.curViewType();
         const TypeRef             resultTypeRef = resultView.typeRef();
         const TypeInfo&           resultType    = *resultView.type();
-        const MicroOpBits         opBits        = CodeGenTypeHelpers::numericBits(resultType);
         SWC_ASSERT(resultType.isFloat());
         SWC_ASSERT(opBits == MicroOpBits::B32 || opBits == MicroOpBits::B64);
 
         MicroReg materializedValue = MicroReg::invalid();
         materializeIntrinsicNumericOperand(materializedValue, codeGen, valuePayload, valueTypeRef, resultTypeRef);
 
-        MicroBuilder&       builder       = codeGen.builder();
         CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
         resultPayload.reg                 = codeGen.nextVirtualRegisterForType(resultTypeRef, resultType);
-        builder.emitLoadRegReg(resultPayload.reg, materializedValue, opBits);
+        codeGen.builder().emitLoadRegReg(resultPayload.reg, materializedValue, opBits);
+        return resultPayload;
+    }
+
+    Result codeGenFloatRoundIntrinsic(CodeGen& codeGen, const AstIntrinsicCallExpr& node, FloatRoundKind kind)
+    {
+        const SemaNodeView  resultView    = codeGen.curViewType();
+        const MicroOpBits   opBits        = CodeGenTypeHelpers::numericBits(*resultView.type());
+        CodeGenNodePayload& resultPayload = emitFloatOperandCopy(codeGen, node, resultView, opBits);
+        MicroBuilder&       builder       = codeGen.builder();
         builder.emitOpBinaryRegImm(resultPayload.reg, ApInt(static_cast<uint64_t>(kind), 64), MicroOp::FloatRound, opBits);
         return Result::Continue;
     }
 
     Result codeGenRoundAwayFromZero(CodeGen& codeGen, const AstIntrinsicCallExpr& node)
     {
-        const AstNodeRef          valueRef      = codeGen.ast().oneNode(node.spanChildrenRef);
-        const CodeGenNodePayload& valuePayload  = codeGen.payload(valueRef);
-        const TypeRef             valueTypeRef  = CodeGenExprView::payloadTypeRef(codeGen, valuePayload, valueRef);
-        const SemaNodeView        resultView    = codeGen.curViewType();
-        const TypeRef             resultTypeRef = resultView.typeRef();
-        const TypeInfo&           resultType    = *resultView.type();
-        const MicroOpBits         opBits        = CodeGenTypeHelpers::numericBits(resultType);
-        SWC_ASSERT(resultType.isFloat());
-        SWC_ASSERT(opBits == MicroOpBits::B32 || opBits == MicroOpBits::B64);
-
-        MicroReg materializedValue = MicroReg::invalid();
-        materializeIntrinsicNumericOperand(materializedValue, codeGen, valuePayload, valueTypeRef, resultTypeRef);
-
+        const SemaNodeView  resultView    = codeGen.curViewType();
+        const MicroOpBits   opBits        = CodeGenTypeHelpers::numericBits(*resultView.type());
+        CodeGenNodePayload& resultPayload = emitFloatOperandCopy(codeGen, node, resultView, opBits);
         MicroBuilder&       builder       = codeGen.builder();
-        CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
-        resultPayload.reg                 = codeGen.nextVirtualRegisterForType(resultTypeRef, resultType);
-        builder.emitLoadRegReg(resultPayload.reg, materializedValue, opBits);
 
-        const MicroReg zeroReg = codeGen.nextVirtualRegisterForType(resultTypeRef, resultType);
+        const MicroReg zeroReg = codeGen.nextVirtualRegisterForType(resultView.typeRef(), *resultView.type());
         builder.emitClearReg(zeroReg, opBits);
 
         const uint64_t halfBits = opBits == MicroOpBits::B32 ? 0x3F000000ull : 0x3FE0000000000000ull;
-        const MicroReg halfReg  = codeGen.nextVirtualRegisterForType(resultTypeRef, resultType);
+        const MicroReg halfReg  = codeGen.nextVirtualRegisterForType(resultView.typeRef(), *resultView.type());
         builder.emitLoadRegImm(halfReg, ApInt(halfBits, 64), opBits);
 
         const MicroLabelRef negativeLabel = builder.createLabel();

@@ -49,7 +49,7 @@ namespace
         return prev[rhs.size()];
     }
 
-    std::optional<std::string_view> findClosestTokenName(const std::string_view name, const bool compilerKind)
+    std::optional<std::string_view> findClosestCompilerWord(const std::string_view name)
     {
         std::optional<std::string_view> bestCandidate;
         uint32_t                        bestDistance = UINT32_MAX;
@@ -57,15 +57,8 @@ namespace
         for (uint32_t i = 0; i < static_cast<uint32_t>(TokenId::Count); ++i)
         {
             const auto tokenId = static_cast<TokenId>(i);
-            if (compilerKind)
-            {
-                if (!Token::isCompiler(tokenId) || Token::isCompilerUniq(tokenId))
-                    continue;
-            }
-            else if (!Token::isIntrinsic(tokenId))
-            {
+            if (!Token::isCompiler(tokenId) || Token::isCompilerUniq(tokenId))
                 continue;
-            }
 
             const std::string_view candidate = Token::toName(tokenId);
             if (candidate.empty())
@@ -83,7 +76,7 @@ namespace
             return std::nullopt;
 
         // Keep suggestions conservative: a noisy "did you mean" is worse than no
-        // suggestion when compiler directives and intrinsics are intentionally terse.
+        // suggestion when compiler directives are intentionally terse.
         const size_t candidateLen = std::max(name.size(), bestCandidate->size());
         const auto   maxDistance  = static_cast<uint32_t>(
             candidateLen <= 5
@@ -322,7 +315,7 @@ Diagnostic Lexer::reportTokenError(DiagnosticId id, uint32_t offset, uint32_t le
 
         if (id == DiagnosticId::parser_err_invalid_compiler)
         {
-            const auto suggestion = findClosestTokenName(tkn, true);
+            const auto suggestion = findClosestCompilerWord(tkn);
             if (suggestion.has_value())
                 diag.addArgument(Diagnostic::ARG_VALUE, *suggestion);
         }

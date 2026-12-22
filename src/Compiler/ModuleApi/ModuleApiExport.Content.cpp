@@ -58,32 +58,11 @@ namespace
     {
         outNamespacePath.clear();
 
-        const AstNodeRef rootRef = file.ast().root();
-        if (rootRef.isInvalid())
-            return true;
-
-        const AstNode& rootNode = file.ast().node(rootRef);
-        if (rootNode.isNot(AstNodeId::File))
-            return true;
-
-        SmallVector<AstNodeRef> globalRefs;
-        file.ast().appendNodes(globalRefs, rootNode.cast<AstFile>().spanGlobalsRef);
-
-        for (const AstNodeRef globalRef : globalRefs)
+        // Only the first directive names the file's namespace.
+        for (const SpanRef namespaceRef : ModuleApi::globalNamespaceNames(file.ast()))
         {
-            if (globalRef.isInvalid())
-                continue;
-
-            const AstNode& globalNode = file.ast().node(globalRef);
-            if (globalNode.isNot(AstNodeId::CompilerGlobal))
-                continue;
-
-            const auto& global = globalNode.cast<AstCompilerGlobal>();
-            if (global.mode != AstCompilerGlobal::Mode::Namespace)
-                continue;
-
             SmallVector<TokenRef> nameRefs;
-            file.ast().appendTokens(nameRefs, global.spanNameRef);
+            file.ast().appendTokens(nameRefs, namespaceRef);
 
             for (const TokenRef nameRef : nameRefs)
             {

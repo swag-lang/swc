@@ -168,6 +168,7 @@ namespace SemaGeneric
         bool                   hasFunctionWhereConstraints(const SymbolFunction& root);
 
         const AstNode* genericStructDeclNode(const SymbolStruct& root);
+        SpanRef        genericStructParamSpan(const AstNode& declNode);
         SpanRef        genericStructParamSpan(const SymbolStruct& root);
 
         bool       loadStructInstanceGenericArgs(Sema& sema, const SymbolStruct& instance, SmallVector<GenericParamDesc>& outParams, SmallVector<GenericInstanceKey>& outArgs);
@@ -183,7 +184,9 @@ namespace SemaGeneric
         Utf8 formatResolvedGenericBindings(Sema& sema, const ResolvedGenericBindingSource& source);
         Utf8 formatGenericInstanceBindings(Sema& sema, std::span<const GenericParamDesc> params, std::span<const GenericInstanceKey> args);
 
-        Sema* tryCreateSemaForGenericDecl(Sema& sema, const Symbol& root, std::unique_ptr<Sema>& ownedSema);
+        // The semantic pass positioned at the declaration of `root`, kept alive by `ownedSema`, or
+        // `sema` itself when the declaration needs no pass of its own.
+        Sema& semaForGenericDecl(Sema& sema, const Symbol& root, std::unique_ptr<Sema>& ownedSema);
 
         void buildResolvedGenericContextBindings(Sema& sema, const Symbol& root, const ResolvedGenericBindingSource& source, SmallVector<SemaClone::ParamBinding>& outBindings);
         void buildPartialGenericContextBindings(Sema& sema, const Symbol& root, const ResolvedGenericBindingSource& source, size_t count, SmallVector<SemaClone::ParamBinding>& outBindings);

@@ -85,23 +85,17 @@ namespace
         return fallbackTypeRef;
     }
 
-    void addSpanWithMessageId(Sema& sema, DiagnosticElement& element, AstNodeRef nodeRef, DiagnosticId messageId, DiagnosticSeverity severity)
-    {
-        const SourceCodeRange codeRange = sema.node(nodeRef).codeRangeWithChildren(sema.ctx(), sema.ast());
-        element.addSpan(codeRange, messageId, severity);
-    }
-
     void addTypedOperandSpan(Sema& sema, DiagnosticElement& element, AstNodeRef nodeRef, TypeRef fallbackTypeRef = TypeRef::invalid())
     {
         const TypeRef typeRef = typeRefForLabel(sema, nodeRef, fallbackTypeRef);
         if (typeRef.isValid())
         {
             element.addArgument(Diagnostic::ARG_TYPE, typeRef);
-            addSpanWithMessageId(sema, element, nodeRef, DiagnosticId::sema_note_operand_has_type, DiagnosticSeverity::Note);
+            SemaError::addSpan(sema, element, nodeRef, DiagnosticId::sema_note_operand_has_type, DiagnosticSeverity::Note);
             return;
         }
 
-        addSpanWithMessageId(sema, element, nodeRef, DiagnosticId::sema_note_operand_is_here, DiagnosticSeverity::Note);
+        SemaError::addSpan(sema, element, nodeRef, DiagnosticId::sema_note_operand_is_here, DiagnosticSeverity::Note);
     }
 
     DiagnosticId foldSafetyValueLabelId(DiagnosticId diagId)
@@ -372,7 +366,7 @@ Result SemaError::raiseFoldSafety(Sema& sema, Math::FoldStatus status, AstNodeRe
 
     const auto diag = report(sema, diagId, atNodeRef, location);
     if (nodeValueRef.isValid())
-        addSpanWithMessageId(sema, diag.last(), nodeValueRef, foldSafetyValueLabelId(diagId), DiagnosticSeverity::Note);
+        SemaError::addSpan(sema, diag.last(), nodeValueRef, foldSafetyValueLabelId(diagId), DiagnosticSeverity::Note);
 
     diag.report(sema.ctx());
     return Result::Error;
@@ -389,7 +383,7 @@ namespace
     {
         auto diag = SemaError::report(sema, diagId, atNodeRef, SemaError::ReportLocation::Token);
         diag.addArgument(Diagnostic::ARG_TYPE, targetTypeRef);
-        addSpanWithMessageId(sema, diag.last(), nodeValueRef, typeValueNoteLabelId(diagId, targetTypeRef), DiagnosticSeverity::Note);
+        SemaError::addSpan(sema, diag.last(), nodeValueRef, typeValueNoteLabelId(diagId, targetTypeRef), DiagnosticSeverity::Note);
 
         diag.report(sema.ctx());
         return Result::Error;

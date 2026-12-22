@@ -1039,16 +1039,9 @@ namespace
         return nullptr;
     }
 
-    void assertConcreteStructCompilerSizeOperand(const TypeInfo& typeInfo)
-    {
-        if (!typeInfo.isStruct())
-            return;
-
-        const auto& symStruct = typeInfo.payloadSymStruct();
-        if (!symStruct.isGenericRoot() || symStruct.isGenericInstance())
-            return;
-
 #if SWC_DEV_MODE
+    Utf8 compilerSizeStructDetail(const SymbolStruct& symStruct)
+    {
         Utf8 detail;
         detail += std::format("  structPtr={} semaCompleted={} typed={} declared={} genericRoot={} genericInstance={} union={} fields={} declNodeRef={}\n",
                               static_cast<const void*>(&symStruct),
@@ -1061,7 +1054,21 @@ namespace
                               symStruct.fields().size(),
                               symStruct.declNodeRef().get());
 
-        swcAssertDetail("compiler #sizeof/#alignof operand needs a concrete struct instance", __FILE__, __LINE__, detail.view());
+        return detail;
+    }
+#endif
+
+    void assertConcreteStructCompilerSizeOperand(const TypeInfo& typeInfo)
+    {
+        if (!typeInfo.isStruct())
+            return;
+
+        const auto& symStruct = typeInfo.payloadSymStruct();
+        if (!symStruct.isGenericRoot() || symStruct.isGenericInstance())
+            return;
+
+#if SWC_DEV_MODE
+        swcAssertDetail("compiler #sizeof/#alignof operand needs a concrete struct instance", __FILE__, __LINE__, compilerSizeStructDetail(symStruct).view());
 #endif
 
         SWC_ASSERT(!symStruct.isGenericRoot() || symStruct.isGenericInstance());
@@ -1079,19 +1086,7 @@ namespace
 #if SWC_DEV_MODE
         if (!value)
         {
-            Utf8 detail;
-            detail += std::format("  structPtr={} semaCompleted={} typed={} declared={} genericRoot={} genericInstance={} union={} fields={} declNodeRef={}\n",
-                                  static_cast<const void*>(&symStruct),
-                                  symStruct.isSemaCompleted(),
-                                  symStruct.isTyped(),
-                                  symStruct.isDeclared(),
-                                  symStruct.isGenericRoot(),
-                                  symStruct.isGenericInstance(),
-                                  symStruct.isUnion(),
-                                  symStruct.fields().size(),
-                                  symStruct.declNodeRef().get());
-
-            swcAssertDetail("compiler #sizeof/#alignof concrete struct value needs to be nonzero", __FILE__, __LINE__, detail.view());
+            swcAssertDetail("compiler #sizeof/#alignof concrete struct value needs to be nonzero", __FILE__, __LINE__, compilerSizeStructDetail(symStruct).view());
         }
 #endif
 

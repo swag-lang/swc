@@ -34,7 +34,7 @@ using Swag, Core
     expect File.writeAllBytes(path, [0x00_u8])
 
     var outcome: Swag.Error
-    discard catch SoundFile.openPacketStream(path, .Opus, 48_000, 3, 960, OpusPacket, OpusConfig) into outcome
+    discard catch SoundFile.openPacketStream(path, .Opus, 48_000, 9, 960, OpusPacket, OpusConfig) into outcome
     Swag.require(outcome.value() is Errors.UnsupportedFormatError)
     discard catch SoundFile.openPacketStream(path, .Mp3, 44_100, 3, 1_152, Mp3Packet, mp3Config.toSlice()) into outcome
     Swag.require(outcome.value() is Errors.UnsupportedFormatError)

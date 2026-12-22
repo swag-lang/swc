@@ -490,6 +490,39 @@ and encoding settings as the 10-bit fixture. Its input code values are
 luma in dav1d and libaom. Its normalized 16-bit little-endian Pixel buffer
 has CRC32 `7a1706f1`. The fixture uses this repository's license.
 
+### AV1 transform-coded stills in AVIF
+
+Seven stills of a synthetic picture of waves, a checkered pattern and a disc. Pillow 13.0.0 encoded
+its files with libavif 1.4.2 and libaom at `speed=3` with one thread.
+
+| Local file | Content and encoder | Bytes | SHA-256 |
+| --- | --- | --- | --- |
+| `avif-libaom-lossless-rgb.avif` | 80×48 RGB with the identity matrix. FFmpeg 6.1.1, `-pix_fmt gbrp -c:v libaom-av1 -still-picture 1 -cpu-used 2 -aom-params lossless=1 -colorspace rgb -color_range pc` | 4,431 | `2fdbd9301a4555a0a8c3e4f7292bea080015983a9f0c5bf97fcfea422f3914ef` |
+| `avif-libaom-444-photo.avif` | 200×150 YUV 4:4:4 in the High profile. Pillow, `quality=70, subsampling="4:4:4"` | 6,284 | `afbd3fd11ddfa37e829ca3e3a99716a665269013cd9ca22109251318ba857794` |
+| `avif-libaom-420-odd.avif` | 131×77 YUV 4:2:0. Pillow, `quality=60, subsampling="4:2:0"` | 1,910 | `ad2fb6391034495cf9689bf0e6ddd2c5dbcb4faca861c1028ae2e522c8630368` |
+| `avif-libaom-transposed.avif` | 96×48 YUV 4:2:0 with EXIF orientation 7, which libavif writes as rotation and mirror properties. Pillow, `quality=60, subsampling="4:2:0"` | 1,083 | `bca08f58db93c569f94c457f1045c30fa0b0da6af6022e721ec380bb3f7ad89f` |
+| `avif-libaom-alpha.avif` | 96×64 YUV 4:2:2 with a monochrome alpha item. Pillow, `quality=75, subsampling="4:2:2"` | 2,134 | `f3672796e1b8615f5ffe01b03d1fc601c6194782c969b6231e0c3e0665465a26` |
+| `avif-libaom-422-10bit.avif` | 160×120 ten-bit YUV 4:2:2 in the Professional profile, limited range, BT.709. FFmpeg 6.1.1, `-vf format=yuv422p10le -c:v libaom-av1 -still-picture 1 -cpu-used 2 -crf 28` | 2,247 | `c8db0f3d2aa198e16d8f568e76abdb2cb5d47b1074668680e14cc8ab67c7834e` |
+| `avif-aomenc-grid.avif` | 116×100 grid of four 64×64 items from `aomenc --obu --passes=1 --end-usage=q --cq-level=20 --cpu-used=2 --limit=1`, laid out by a small deterministic box writer | 3,068 | `ebefb8626d0caf86f53e0dc369fd10c46ce4daa8bb2c49fd708f1890b0b351d2` |
+
+`stills.swg` compares six of them with the PNG of the same name in `fixtures/png`, the upright
+picture libavif 1.4.2 returns, or 1.0.4 for the one of odd sizes. That one and the ten-bit one are
+compared with the planes dav1d 1.4.1 decodes too, in `fixtures/yuv`; ten-bit samples are rounded to
+eight.
+
+| Reference | Bytes | SHA-256 |
+| --- | --- | --- |
+| `avif-libaom-lossless-rgb.png` | 3,737 | `6ae78e2e57f36008ee322c510e57f1e80dc810da3f1ef587f0a48166c8df4400` |
+| `avif-libaom-444-photo.png` | 41,583 | `4e3fe28b12dac1cd42510fbdba14f4cda4e7a7769a0ac6f6cd9ed5c0e81b1ac9` |
+| `avif-libaom-420-odd.png` | 15,515 | `8a586cd5aa6f7fe8a262957492a176a45b9cca12f4287e298a0b5a41ac4a7ef9` |
+| `avif-libaom-420-odd.yuv` | 15,235 | `15259cbfcc0d868bc98fae2dafd469941b155131d139242d05ff64e8be37d126` |
+| `avif-libaom-transposed.png` | 7,481 | `784527174e038a79e51df85240416b1e89ad7276d42b1a1df32ef122fe8cee49` |
+| `avif-libaom-alpha.png` | 11,921 | `70622e7f7b89a87ffe72532b15b5432415f83c0eeda0caa2fb9e631c4f2e2ef3` |
+| `avif-libaom-422-10bit.yuv` | 38,400 | `90eea99d382a319a284243f49045e7c99d2fcd9588d781f9e05ceeba4ed22182` |
+| `avif-aomenc-grid.png` | 15,008 | `be9118e230a8c5e1efe6f50d7ba146072edb5d1713fc88b759bba128b5c3b654` |
+
+The files are covered by this repository's licence.
+
 ## Written by ffmpeg, then edited
 
 `edited-two-pcm-record-group.avi` uses two frames of synthetic grey video and two synthetic tones.
@@ -2165,6 +2198,21 @@ orientation. The files are synthetic and contain no third-party media.
 | `swag-candidate-progressive-mjpeg.avi` | 9698 | `8d8009b9eae36ca788001146ecf83c1bf46df27e2244a8e50f946cdcb9620a10` |
 | `swag-candidate-progressive-mjpeg.rgb` | 23040 | `156118cbb653e4302ea5719b692e12e22ded189c9a7f2cc6230f6232d157e364` |
 
+### AV1 pixel kernels
+
+The tests of `cases/functional/av1` that check transforms, predictions, blends, loop filters,
+restoration, super-resolution and film grain read no file. `helpers/av1.pixels.swg` draws their
+input with a fixed generator, and each table of expected values holds CRC-32 sums of what libaom
+3.8.2 gives for the same draws at 8, 10 and 12 bits. The sums come from its portable C functions,
+built without assembly from the release archive (SHA-256
+`08be381e014c3cf508293f9127c8e24cc35262c6e9c805b0a8313cebf99cbcda`) and called one by one. No libaom
+source is part of this repository.
+
+Transform input stays where conforming streams keep the sums between two steps: 11-bit coefficients
+at 8 and 10 bits per sample, 16-bit ones at 12. Beyond it decoders may differ, so `av1.limits.swg`
+only requires valid samples and untouched neighbours there. The grain of a picture of odd width has
+no reference sum either: it has to match that of the even picture that repeats the last column.
+
 ## Expected values
 
 The colours the tests assert were read by decoding the same file with ffmpeg, not with this
@@ -2210,6 +2258,89 @@ The Video and Audio test suites each carry copies of the reference decodes
 - `ffmpeg-h264-opus.mkv` SHA-256: `25ebe972d6bdf54aedb315c408775b78bade1f20f181c9aab552f4549202960e`
 - `ffmpeg-h264-vorbis.mkv` SHA-256: `c2c591838668e4aab3376c2f2890887c68b90fd33606105a143893cd5d8224e5`
 - License: same as this repository.
+
+## AV1 pictures
+
+`fixtures/md5/<file>.md5` holds one MD5 per displayed picture of each AV1 file below: the packed
+planes in their native depth, 16-bit little-endian above eight bits. A monochrome picture gets the
+constant chroma its reference decoder writes. `av1.decoder.swg` compares every picture with them.
+
+The libaom project publishes these streams for testing decoders, each with its own digests. They
+are part of its BSD 2-Clause test data, copyright (c) 2016, Alliance for Open Media.
+
+| Local file | Name in the libaom test vectors | Bytes | SHA-256 |
+| --- | --- | --- | --- |
+| `av1-aom-size-16x18.ivf` | `av1-1-b8-01-size-16x18.ivf` | 350 | `b857b0a4b0d54bb0df6b237164217beb6027d6ec685b12f6f88cf5fd5d544394` |
+| `av1-aom-size-34x64.ivf` | `av1-1-b8-01-size-34x64.ivf` | 441 | `fc90ac981bd0909dd516dae592853373084e0eb63865c8634d2f2e422cb25d3e` |
+| `av1-aom-size-66x66.ivf` | `av1-1-b8-01-size-66x66.ivf` | 466 | `5f9285cbc417b0457c806df9154a1898f0f9ca09066abfdfd828cb3b2ba0371b` |
+| `av1-aom-cdf-update.ivf` | `av1-1-b8-04-cdfupdate.ivf` | 36,088 | `14a3dbf537b6bf15efc003182d9916d61438c93624a8bd26e6e3ae7eaf33ea82` |
+| `av1-aom-motion-field.ivf` | `av1-1-b8-06-mfmv.ivf` | 44,964 | `b59bf9586d8546dfda81dfec4ee4e32ceb502c9d22412ab0b63a2abb534a1f14` |
+| `av1-aom-spatial-layers.ivf` | `av1-1-b8-22-svc-L2T1.ivf`, its first two packets | 78,837 | `790538d9fa57484c33a0de566264b5aac9aa30274f959bfba3c4001c1cb60a01` |
+| `av1-aom-temporal-layers.ivf` | `av1-1-b8-22-svc-L1T2.ivf` | 48,883 | `eade696ab60415d476e1d2a489ec2cccd24d5eaaadfa4559c6488b7932274c5e` |
+| `av1-aom-film-grain-8bit.ivf` | `av1-1-b8-23-film_grain-50.ivf` | 28,634 | `ba3edd82a58414f009e1c821b947ec8de4e0420f33803ca7bfea39af6aeea155` |
+| `av1-aom-film-grain-10bit.ivf` | `av1-1-b10-23-film_grain-50.ivf` | 28,906 | `c36cf5ab6a2e9e27c212c06863759b60791e3fa681a0800b5d57fd4192ef29cb` |
+| `av1-aom-monochrome-10bit.ivf` | `av1-1-b10-24-monochrome.ivf` | 16,044 | `6a1b0729305a167f10737a5375f0570139f055bcd7916df260b653ab2210adc1` |
+| `av1-aom-sizeup.mkv` | `av1-1-b8-03-sizeup.mkv` | 35,794 | `919bc6e93d1127a6bd98d413dd6c3a227bd2f4f6149ea32a2b455eec380b2b9f` |
+
+The next files are 176×144 and were encoded for this repository by aomenc 3.8.2 with `--ivf
+--cpu-used=2 --threads=1 --passes=1 --end-usage=q` and the arguments listed. FFmpeg 6.1.1 made their
+source from its `mandelbrot` and `testsrc2` generators, moved, turned and with light noise. aomdec
+3.8.2 gives the digests and dav1d 1.4.1 decodes the same samples, except for `av1-resize.ivf`, whose
+changing size its Y4M output does not hold.
+
+| Local file | Source | aomenc arguments | Bytes | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `av1-screen-444.ivf` | yuv444p, 6 pictures | `--profile=1 --tune-content=screen --cq-level=44` | 5,204 | `b161bf822ff08a43946a8ca9d929d9a5c10ba8b909c08265551a2f22de735895` |
+| `av1-422-12bit.ivf` | yuv422p12le, 6 pictures | `--profile=2 --bit-depth=12 --cq-level=40 --film-grain-test=7` | 5,000 | `4098eb53bf278f917563af89b45723f52c9e5ca7fd7eb436d7b94f877d865b91` |
+| `av1-444-10bit.ivf` | yuv444p10le, 6 pictures | `--profile=1 --bit-depth=10 --cq-level=40 --enable-qm=1 --qm-min=0 --qm-max=8` | 5,744 | `4e54b47721052bd809f5dfbf8704296068b6403d6594acd1e3cda6fbef0fc11f` |
+| `av1-lossless.ivf` | yuv420p, 3 pictures | `--lossless=1` | 61,126 | `0805ffaed28bb0cc7298bb2accde12bcc8656eda2d90e299d7271529709e0491` |
+| `av1-superres.ivf` | yuv420p, 8 pictures | `--cq-level=40 --superres-mode=1 --superres-denominator=13 --superres-kf-denominator=11` | 6,811 | `fae9c6deda27e0509a40435a8f94fcf89878e97b1100370550d181c3a2a52d14` |
+| `av1-resize.ivf` | yuv420p10le, 10 pictures | `--bit-depth=10 --cq-level=40 --resize-mode=2` | 6,359 | `92308c8ac0f6c6cd5c663a0609b3b1fa021ad38cde29d66ae7b7737914c982e5` |
+| `av1-tiles.ivf` | yuv420p, 6 pictures | `--cq-level=40 --tile-columns=1 --tile-rows=1 --num-tile-groups=2 --sb-size=64 --error-resilient=1` | 6,525 | `5b972c51703cb0e11f24b9c96193421103b8abd1bb121096636e83bcdee7ae3d` |
+| `av1-segments.ivf` | yuv420p, 8 pictures | `--cq-level=40 --aq-mode=1 --deltaq-mode=0` | 6,770 | `df4c106dcad9a29b6f5df806c9f06221a26aea3a9b0ceee92dba706762d102e8` |
+| `av1-cyclic.ivf` | yuv420p, 4 (without noise) pictures | `--rt --cpu-used=7 --lag-in-frames=0 --end-usage=cbr --target-bitrate=60 --aq-mode=3` | 11,317 | `3bdf8eb17628575b5769522db5fbc1098398241601740aa070d374d47dc2b9ac` |
+| `av1-deltas.ivf` | yuv420p, 8 pictures | `--cq-level=40 --deltaq-mode=1 --delta-lf-mode=1` | 6,459 | `5b00a627eefb452f6fc215bb64f0f84d2c542053002b2fab11b6945094dcbd8f` |
+
+`av1-screen-420.ivf` holds six pictures of synthetic glyphs with a moving rectangle, encoded with
+`--cpu-used=1 --cq-level=30 --tune-content=screen --enable-intrabc=1`; its key picture copies blocks
+within itself. Its 3,617 bytes have SHA-256
+`8e127bc74eeb5bd7e2a57797a383e33e19cdf3764c29d91ec4c2b7233ddc668e`.
+
+`av1-switch.ivf` holds 24 pictures with two switch frames. SVT-AV1 1.7.0 encoded them through FFmpeg
+6.1.1 with `-preset 8 -crf 40 -svtav1-params
+sframe-dist=8:sframe-mode=2:hierarchical-levels=3:pred-struct=1`. aomdec 3.8.2 refuses the stream, so
+its digests are those of dav1d. Its 35,299 bytes have SHA-256
+`f35dd6f254f85055c5653ac1bffc8b995f1712f6fc3e9b83dd7b4bfbdeb80ffa`.
+
+Four files test containers, with the same synthetic source at 25 fps. Their digests are those of
+8-bit planes FFmpeg 6.1.1 decodes through dav1d, ten-bit samples being rounded.
+
+- `av1-libaom-hidden.webm`: 48 pictures in groups of 16 with hidden references, `libaom-av1
+  -cpu-used 4 -crf 38 -b:v 0 -g 16 -lag-in-frames 16`, and 1.92 seconds of a mono 660 Hz sine in Opus.
+  Its 54,970 bytes have SHA-256
+  `929a85fd40329495cb0ce2f81df167f478b7bcce1c4efcdf79900d4c7468007a`.
+- `av1-svt-main10.mp4`: 36 ten-bit pictures in groups of 13, `libsvtav1 -preset 5 -crf 38 -g 13`.
+  Its 39,845 bytes have SHA-256
+  `f6d96e640df13cff45c9f6b84eecd2217b5d9f56a5a47706b3f69c7159fe90fe`.
+- `av1-rav1e-fragments.mp4`: 40 pictures in groups of 12, `librav1e -speed 6 -qp 120 -g 12`, with
+  one movie fragment per group from `-movflags frag_keyframe+empty_moov+default_base_moof`.
+  Its 53,815 bytes have SHA-256
+  `fb04b3a2e1929799be07e9ae23324b05afed87642d9c890de70dd8f65f961fb5`.
+- `av1-libaom-fragments-sound.mp4`: the packets of `av1-libaom-hidden.webm` at exact 25 fps times and 0.5
+  seconds of a mono 733 Hz sine in AAC-LC at 64 kbps, in 12 fragments from `-movflags
+  frag_keyframe+delay_moov+default_base_moof -frag_duration 200000`. The first ones hold both tracks.
+  Its 53,208 bytes have SHA-256
+  `665a2412a8eca967888471e48dddddac89a1c27b109431892d4396e10e2556b8`.
+
+Two files hold six RGB pictures of 98×66 from FFmpeg 6.1.1 `testsrc2` through `libaom-av1 -crf 20 -b:v 0
+-cpu-used 4 -threads 1 -bitexact`. `rgb.swg` holds the digest that both dav1d and libaom give.
+
+- `av1-rgb.ivf`, `gbrp`: its 3,406 bytes have SHA-256
+  `3458dad16a88bc1b015c30a43897f8121141072231494aa589f629eebe822d71`.
+- `av1-rgb-10bit.ivf`, `gbrp10le`: its 3,498 bytes have SHA-256
+  `29998174d831bc6c939bfe3dd4c00104aa44748370249c01e4bb74401f6d0635`.
+
+The encoded files are covered by this repository's licence.
 
 ## Synthetic RealVideo 4 sequences
 
@@ -3187,6 +3318,7 @@ eight-bit samples written by FFmpeg 6.1.1 (`ffmpeg -i <stream> -f rawvideo -`).
 | `jvt-hcamff1-hhi.h264` | `HCAMFF1_HHI` | Macroblock-adaptive frames with CABAC, 10 frames | 19 978 | `329608bd31d8f56a8250e69b17d2add59faeff86815d135761e227d491d774fc` |
 | `jvt-hpcvfl-brcm-a-start.h264` | `HPCVFL_BRCM_A` | Field pairs with CAVLC, first 3 frames | 29 319 | `a4e81e345d6f39e04006678c09da55fca76f01ba8c867d0692b2eaa49b56de8c` |
 | `jvt-capama3-sand-f-start.h264` | `CAPAMA3_Sand_F` | A field pair among adaptive frames, first 3 frames | 42 016 | `2374b2e61633ae10876b08990bebc6dd93b8d50394a3be55f2e4f3fe7eb30471` |
+| `jvt-mr4-tandberg-c-start.h264` | `MR4_TANDBERG_C` | Skipped frame numbers among reordered and long-term references, first 32 pictures | 29,050 | `87083b12d584de321553f84bc63de30a2f11f93238d1cadf105679f1dafb39b4` |
 | `jvt-ts-hcaff1-hhi.ts` | `HCAFF1_HHI` | The pictures of `jvt-hcaff1-hhi.h264` in a transport stream | 22,184 | `47b87cc00d9a023b856a0a0b87d5514786bc055f94470b55bc7409dfb5450906` |
 | `jvt-ts-capama3-sand-f-start.ts` | `CAPAMA3_Sand_F` | The pictures of `jvt-capama3-sand-f-start.h264` in a transport stream | 43,804 | `f5c41a179cd1fd19400cafdf387893b89574999a93a416787c78e363a4d42e46` |
 | `jvt-fields-hcaff1-hhi.mp4` | `HCAFF1_HHI` | Each field of `jvt-hcaff1-hhi.h264` as an MP4 sample of its own | 20,801 | `c446077eac982d98a876d7c73845842714fa61856d69ef0febf31cd6eab646e8` |
@@ -3208,6 +3340,156 @@ matrices in the picture set alone, whose absent lists then stand for the default
 ```bash
 ffmpeg -f lavfi -i testsrc2=s=64x48:r=10 -frames:v 4 -pix_fmt yuv420p -c:v libx264 \
     -x264-params threads=1:cqm=jvt:bframes=0 ffmpeg-h264-default-scaling.h264
+```
+
+`jvt-mr4-tandberg-c-start.h264` and the `fate-*.h264` files come from the FFmpeg test suite, served
+at `https://fate-suite.ffmpeg.org/`. Those named `-start` stop after their first pictures, without
+re-encoding.
+
+| Local file | Source | What it exercises | Size | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `fate-sps-reorder-transition.h264` | `h264/sps-reorder-transition.h264` | Sequences with different sets under one identifier, 60 pictures | 2,287 | `c627d756ab0f1463dbf6dfaa1d1a68cf575c78331feec9d5976fd3bbed476e7d` |
+| `fate-slice2-field-aurora4.h264` | `h264-conformance/slice2_field_aurora4.264` | Field pairs whose slices end the loop filter, 50 pictures | 6,806 | `e38d4b7812401babc5f413dda83bc666cfeac9501d07f586eb950d2fbd7f2777` |
+| `fate-444-legacy-flags-start.h264` | `mov/empty_edit_5s.mp4`, as Annex B | 4:4:4 coded flags of an older encoder, first 12 pictures | 10,746 | `bdf30a60274702e3a31d6633ff2098fdbc91c1909362fab7b5c07f36114d3244` |
+
+FFmpeg 6.1.1 filters the edges of `fate-slice2-field-aurora4.h264` wrongly, so its digest comes from
+the libavcodec 63.24 of PyAV 19.1.0. FFmpeg decodes `fate-444-legacy-flags-start.h264` only when the
+stream names an older x264: the digest is that of the same stream after a user data message
+`x264 - core 148`.
+
+The streams below come from libx264 164 through FFmpeg 6.1.1. In
+`ffmpeg-h264-annexb-resized.h264` the first of three streams is repeated after the third, and its
+digest is that of the four parts decoded on their own. The `4:4:4` sources mix smooth areas with
+noise, which gives 8x8 intra blocks beside raw macroblocks. `ffmpeg-h264-bypass-old-x264.h264`
+has `core 164` replaced with `core 148`, which makes FFmpeg predict its lossless 8x8 blocks the way
+that build did.
+
+```bash
+ffmpeg -f lavfi -i testsrc2=s=96x64:r=25 -frames:v 9 -pix_fmt yuv420p -c:v libx264 \
+    -x264-params threads=1:bframes=2:ref=2:keyint=6 a.h264
+ffmpeg -f lavfi -i testsrc2=s=64x80:r=25 -frames:v 8 -pix_fmt yuv420p -c:v libx264 \
+    -x264-params threads=1:bframes=2:ref=3:keyint=5:cabac=0 b.h264
+ffmpeg -f lavfi -i testsrc2=s=66x50:r=25 -frames:v 4 -pix_fmt yuv444p -c:v libx264 \
+    -x264-params threads=1:bframes=0 c.h264
+cat a.h264 b.h264 c.h264 a.h264 > ffmpeg-h264-annexb-resized.h264
+
+ffmpeg -f lavfi -i "nullsrc=s=64x64:r=25,format=yuv444p,geq=lum='if(gt(X+Y*0.5\,56)\,random(1)*255\,128+90*sin(X/7)*cos(Y/9)+N)':cb='if(gt(X+Y*0.5\,56)\,random(1)*255\,128+60*sin(X/11))':cr='if(gt(X+Y*0.5\,56)\,random(1)*255\,128+60*cos(Y/8))'" \
+    -frames:v 2 -pix_fmt yuv444p -c:v libx264 \
+    -x264-params threads=1:bframes=0:qp=0:cabac=1:8x8dct=1:partitions=all ffmpeg-h264-bypass-444-pcm-8x8.h264
+ffmpeg -f lavfi -i "nullsrc=s=64x64:r=25,format=yuv444p,geq=lum='if(gt(X+Y*0.5\,56)\,90+random(1)*60\,128+50*sin(X/7)*cos(Y/9)+N)':cb='128+60*sin(X/11)':cr='128+60*cos(Y/8)'" \
+    -frames:v 2 -pix_fmt yuv444p -c:v libx264 \
+    -x264-params threads=1:bframes=0:qp=0:cabac=0:8x8dct=1:partitions=all lossless.h264
+sed 's/x264 - core 164/x264 - core 148/' lossless.h264 > ffmpeg-h264-bypass-old-x264.h264
+
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=25 -frames:v 14 -pix_fmt yuv420p -c:v libx264 \
+    -x264-params threads=1:bframes=0:keyint=6:scenecut=0 whole.mp4
+ffmpeg -i whole.mp4 -c copy -bsf:v "noise=drop=lt(n\,2)" cut.mp4
+```
+
+`ffmpeg-h264-marked-nonkey-start.mp4` is that `cut.mp4` with its sync sample table changed from
+samples 5 and 11 to samples 1 and 5, so its first sample claims to start a decode and cannot. The
+expected pictures come from `whole.mp4`.
+
+| Local file | Size | SHA-256 |
+| --- | --- | --- |
+| `ffmpeg-h264-annexb-resized.h264` | 16,326 | `14daacb7d7ef5936572ecaa7254c788f693985a2c9a560763633d3387e0b19f6` |
+| `ffmpeg-h264-bypass-444-pcm-8x8.h264` | 14,337 | `080084e347b921bc7cb4a728c8ec471dd16f53b37cd03abc33a0c604401e6de1` |
+| `ffmpeg-h264-bypass-old-x264.h264` | 9,134 | `706b950560b5879f033d3763bd1a92f0472c148d7baf7949d2d9b135b28526f2` |
+| `ffmpeg-h264-marked-nonkey-start.mp4` | 2,940 | `b8d65c569b3b6af916195e4d2688c77cc2dc0be673cf81c49bec8f9ccf178514` |
+
+The streams below have samples of nine and ten bits. `conformance.swg` states the digest of the
+pictures rounded to eight bits, `min((sample + (1 << (depth - 9))) >> (depth - 8), 255)`, from the
+samples FFmpeg 6.1.1 writes with `-cpuflags 0`: its vector code rounds some weighted samples wrongly.
+The two `jvt-hi422*` files are whole streams of the professional profiles suite that the FFmpeg test
+suite serves as `h264-conformance/FRext/Hi422FR13_SONY_B.264` and `Hi422FR6_SONY_A.jsv.264`.
+`fate-9bit-cabac-start.h264` is the first four pictures of its `h264-high-depth/normal-9.h264`.
+`jvt-10bit-hcaff1-hhi.h264` is `jvt-hcaff1-hhi.h264` with a sequence set that states High 10 and ten
+bits: the slices keep their meaning, at a quarter of the residual amplitude.
+
+| Local file | What it exercises | Size | SHA-256 |
+| --- | --- | --- | --- |
+| `jvt-hi422fr13-sony-b.h264` | 10-bit 4:2:2 intra pictures with CABAC, 5 pictures | 6,905 | `aa55f7064732a83c86fe228ba3cf8ab065b3129cf0f107c9fba469e57dd59881` |
+| `jvt-hi422fr6-sony-a.h264` | 10-bit 4:2:2 intra pictures with CAVLC, 5 pictures | 17,648 | `2ba847a7f9756eebd6a1204f9eecbb85628ebc6b424d5af2493bccb4fd0e2e61` |
+| `fate-9bit-cabac-start.h264` | 9-bit 4:2:0 with CABAC and B pictures, 4 pictures | 28,088 | `f74f8dcb58be6a1be4333d901cb9457765d395a8c715a82fc68b167f8e966b7e` |
+| `jvt-10bit-hcaff1-hhi.h264` | 10-bit field pairs among frames with CABAC, 10 frames | 19,851 | `e2271c17feede57e652d64cd406913d82db8b301a05f8102002f34c8818aa178` |
+| `ffmpeg-h264-10bit-444-cavlc.h264` | 10-bit 4:4:4 with CAVLC and B pictures, 6 pictures | 35,465 | `28f190a49fd7f97c21e759ac0de55285a90001393702c5c835707bcfbc1679ac` |
+| `ffmpeg-h264-10bit-444-bypass.h264` | 10-bit lossless 4:4:4, 3 pictures | 30,579 | `75381ab79d9862fd54477b506ff106094719eb0a6ad6712c39cc6f2f351a3920` |
+| `ffmpeg-h264-10bit-pcm-cabac.h264` | 10-bit raw macroblocks between CABAC ones, 2 pictures | 4,567 | `7cca713576291bee81c3a0972222c78640720b0922da2b4cbcbd00c94a1208f7` |
+| `ffmpeg-h264-10bit-pcm-cavlc.h264` | 10-bit raw macroblocks between CAVLC ones, 2 pictures | 4,592 | `e538228a4aecc63676718cb005b4ab98484aa821c4a6d063710f2c6d2bde42f5` |
+| `ffmpeg-h264-10bit-mbaff-cabac.h264` | 10-bit adaptive frames with weighted P and B pictures, 10 pictures | 46,641 | `a2f97cddbcb73abf99d332ab9c5fdbae5d9489b0f91b12eec63273f2043d6e05` |
+| `ffmpeg-h264-10bit-mbaff-cabac.mp4` | The same pictures in MP4 | 47,511 | `68123c4f000facbc2f4db320e62e201d81923446ed881159a66edd6dce05c483` |
+| `ffmpeg-h264-10bit-mbaff-cabac.mkv` | The same pictures in Matroska | 47,293 | `755a5b3701207ad0ae786fcb70341d36f43b236962beb0526c294e486b87c3bc` |
+| `ffmpeg-h264-10bit-mbaff-cabac.ts` | The same pictures in a transport stream | 50,948 | `82bab712fdcecedd0364ab700baaa9326a6ca6fd6b7802a661afe55df904b8fc` |
+
+```bash
+encode() {
+    ffmpeg -f lavfi -i "$4" -frames:v $3 -pix_fmt $2 -c:v libx264 $6 -x264-params "threads=1:$5" ffmpeg-h264-10bit-$1
+}
+moving="testsrc2=s=96x80:r=25,noise=alls=20:allf=t:all_seed=5,fade=in:0:10"
+noise="nullsrc=s=48x32:r=25,format=yuv420p10le,geq=lum='if(gt(X,15),random(1)*1023,(X+Y+N)*4)':cb='if(gt(X,7),random(2)*1023,512)':cr='if(gt(X,7),random(3)*1023,512)'"
+encode 444-cavlc.h264 yuv444p10le 6 "$moving" cabac=0:bframes=2:qp=20:keyint=30 "-preset slow"
+encode 444-bypass.h264 yuv444p10le 3 "$moving" bframes=1:qp=0 "-preset slow"
+encode pcm-cabac.h264 yuv420p10le 2 "$noise" cabac=1:qp=1:subme=7:psy=0:bframes=0
+encode pcm-cavlc.h264 yuv420p10le 2 "$noise" cabac=0:qp=1:subme=7:psy=0:bframes=0
+for file in h264 mp4 mkv ts; do
+    encode mbaff-cabac.$file yuv420p10le 10 "$moving" interlaced=1:bframes=3:weightp=2:keyint=5:qp=26:ref=3 "-preset slow"
+done
+```
+
+The streams below exercise the tools of the Baseline and Extended profiles, base views, and separate
+colour planes. FFmpeg 6.1.1 reads neither slice groups nor data partitions nor separate planes, so the
+digests in `conformance.swg` come from elsewhere:
+
+- `fate-data-partitioning*.h264` and `fate-mvc-2view*.h264` are whole files that the FFmpeg test suite
+  serves in its `h264` folder. Their digests are of the pictures of libavcodec 63.24 (PyAV 19.1.0).
+- `ffmpeg-h264-slice-groups.h264` is one libx264 stream, repeated once for each map type. A script
+  wrote slice groups into its picture set, added the growth cycle to the slice headers of types 3 to
+  5, and shuffled the slices of each picture. No slice has a second macroblock, so the pictures stay
+  those of the libx264 stream, whose decode by FFmpeg gives the digest.
+- `h264-raw-slice-groups.h264` has two intra pictures for each map type, 3 by 4 raw macroblocks of a
+  ramp each. The script that wrote it places the macroblocks with its own maps, and the digest is of
+  the samples it stored.
+- `ffmpeg-h264-separate-planes-*.h264` join three monochrome libx264 streams of equal settings, one for
+  each plane of the source. A script put them under one High 4:4:4 Predictive sequence set and wrote
+  the plane number into each slice header. The digest is of the three streams as libavcodec 63.24
+  decodes them alone.
+- `jvt-fm2-sva-b.h264` and `jvt-fm2-sva-c.h264` are `FM2_SVA_B` and `FM2_SVA_C` of the JVT conformance
+  suite, as the FFmpeg test suite serves them. No independent decoder at hand reads them: their
+  digests are this decoder's own and only guard against changes.
+
+| Local file | What it exercises | Size | SHA-256 |
+| --- | --- | --- | --- |
+| `ffmpeg-h264-slice-groups.h264` | The seven map types over the same 3 pictures, slices of one macroblock in random order, 21 pictures | 8,517 | `bc1c67b0d2a8fc9b438e551225ff24642e8a7879ed7fb643c8084d197e4b2707` |
+| `h264-raw-slice-groups.h264` | The seven map types over raw macroblocks, one slice for each group in random order, 14 pictures | 65,291 | `3f04e867202e7e4619e1135d092f57a38010d6a86be867d2d56e703c619515f0` |
+| `jvt-fm2-sva-b.h264` | Three dispersed slice groups and 5 references, 17 pictures | 10,722 | `1695c27d34ce6723a16ce1606b56db235c942876d65b61b724a864229122d031` |
+| `jvt-fm2-sva-c.h264` | Three interleaved slice groups and 5 references, 17 pictures | 10,145 | `f36f1435af82ac64cb5ba27f48da05b9878ca1d2aac4725712216255ae824220` |
+| `fate-data-partitioning.h264` | Slices in three partitions, 10 pictures | 26,915 | `10f35736d2049b5bcd86b980aaa59fb419b2cde2c0d6dae1337983cedadf37dc` |
+| `fate-data-partitioning-ab.h264` | Slices without their inter residual, 10 pictures | 46,808 | `4d3214ec0eff8675d216f39014f1f743d128fcf6063ff48a0482e8aa639c8ae3` |
+| `fate-data-partitioning-cip.h264` | Slices in three partitions with constrained intra prediction, 10 pictures | 28,552 | `8a013431ef64040b22e74a384fa0ff1bddb9129675b395289048b82d4b2a69b8` |
+| `fate-mvc-2view.h264` | Two views, 16 pictures in the base one | 18,628 | `2ccee749bbaa6dfec965212c21184897c3f52963fb6c85c7fac0b8311200c23e` |
+| `fate-mvc-2view-field.h264` | Two views in field pictures, 8 frames in the base one | 12,668 | `44e8a7f4ddcb370837c03d15d21a9b99cefe440f9df055f8d4a72e6c3a76eac3` |
+| `ffmpeg-h264-separate-planes-cavlc-b.h264` | Separate colour planes with CAVLC, B pictures and spatial direct prediction, 9 pictures | 6,885 | `55959d16ca1e4e8ef1b5d6ee24ff1e538e6e7588dbde7ebefc9cf4a0e681eb46` |
+| `ffmpeg-h264-separate-planes-cabac-b.h264` | Separate colour planes with CABAC, two slices, weights, reference B pictures and temporal direct prediction, 12 pictures | 11,732 | `287722f450b2a20a0c61ad83c31eb3bb736f32cc329539e777ea159928b13e5c` |
+
+```bash
+source="testsrc2=s=64x48:r=25,noise=alls=12:allf=t:all_seed=3"
+ffmpeg -f lavfi -i "$source" -frames:v 3 -pix_fmt yuv420p -c:v libx264 \
+    -x264-params threads=1:cabac=0:bframes=0:8x8dct=0:weightp=0:crf=26:slice-max-mbs=1:scenecut=0 groups.h264
+plane() {     # size, frames, settings, plane
+    ffmpeg -f lavfi -i "testsrc2=s=$1:r=25,noise=alls=12:allf=t:all_seed=3,fade=in:0:8,format=yuv444p,extractplanes=$4" \
+        -frames:v $2 -pix_fmt gray -c:v libx264 -x264-params "threads=1:scenecut=0:b-adapt=0:rc-lookahead=0:mbtree=0:$3" $4.h264
+}
+plane 64x48 9 cabac=0:bframes=3:weightp=0:keyint=12:direct=spatial y      # and u, v
+plane 64x64 12 cabac=1:bframes=3:weightp=2:keyint=12:direct=temporal:ref=3:slices=2:b-pyramid=normal y
+```
+
+`ffmpeg-h264-lost-first-slice.h264` (2,387 bytes, SHA-256
+`18a1755949f5614dc052d8e40c045db8c4cba4aa9c61c5ed683c005161369922`) has 4 pictures of two
+slices. The first slice of the third picture was removed from it.
+
+```bash
+ffmpeg -f lavfi -i testsrc2=s=64x64:r=25 -frames:v 4 -pix_fmt yuv420p -c:v libx264 \
+    -x264-params threads=1:bframes=0:slices=2:keyint=4:scenecut=0 two.h264
 ```
 
 Four more are the adaptive interlaced frames x264 writes, in the formats and with the tools the
@@ -3470,3 +3752,31 @@ The `.pcm` file holds the first 24,000 samples of FFmpeg's decode of the second 
 | `ffmpeg-fragments-animation-aac.mov` | 15,427 | `619eaac3b002811303cf3b4c5321200678b96f5926b0a75f2deb8336b107a2c0` |
 | `ffmpeg-h264-vorbis-aac.mp4` | 13,584 | `199b3e30b9363f4ea36f2582379c8a08c250ee2d34fdcbf0c393d7ff0c06b267` |
 | `ffmpeg-animation-aac.pcm` | 48,000 | `ceebaadc3a01e5c26cedb867d9eca88ebd680247fdf1fe266ffd15c3fed9666b` |
+
+## Start-code-delimited pictures in AVI
+
+Generated for this repository from the synthetic FFmpeg source `testsrc2=s=64x48:r=25`, 15 pictures each:
+
+```
+T="-f lavfi -i testsrc2=s=64x48:r=25"; E="-map_metadata -1 -fflags +bitexact -flags:v +bitexact"
+ffmpeg $T -f lavfi -i "sine=440:r=48000" -t 0.6 -c:v libx264 -bf 0 -g 8 -preset medium -crf 30 -c:a libmp3lame -b:a 64k $E ffmpeg-h264-mp3-empty-slot.avi
+ffmpeg $T -t 0.6 -c:v libx264 -bf 2 -g 8 -crf 30 -flags:v +ildct+ilme -x264-params interlaced=1 $E ffmpeg-h264-interlaced.avi
+ffmpeg $T -t 0.6 -c:v libx265 -crf 34 -tag:v HEVC -x265-params "log-level=error:keyint=8:info=0" $E ffmpeg-hevc.avi
+ffmpeg $T -t 0.6 -c:v mpeg2video -bf 2 -g 8 -qscale:v 12 $E ffmpeg-mpeg2.avi
+ffmpeg $T -t 0.6 -c:v mpeg1video -bf 2 -g 8 -qscale:v 12 $E ffmpeg-mpeg1.avi
+```
+
+- `ffmpeg-h264-mp3-empty-slot.avi`: H.264 with MP3 sound. The muxer left the second slot empty, so its first picture
+  lasts two slots.
+  18,260 bytes, SHA-256: `60b5b2c41fc4c1552f7a6f10e71c8486941569042a991e30ec63f2c81c0e44cb`.
+- `ffmpeg-h264-interlaced.avi`: H.264 pictures coded as macroblock-adaptive frames and shown out of order.
+  8,658 bytes, SHA-256: `824de6cb5b20632c2e68401cfdd67db0e3a5b51da2a8ad09d863d7a5d99ffabe`.
+- `ffmpeg-hevc.avi`: H.265 under the code `HEVC`.
+  7,648 bytes, SHA-256: `2c5dfba7ed7c53825bbfbc8f3ace26be5a1b543635047ac7a8f2a8a63c9df0cd`.
+- `ffmpeg-mpeg2.avi`: MPEG-2 under the code `mpg2`, which the muxer replaces by a stream type.
+  8,558 bytes, SHA-256: `7d60e9a9b4e11004db25ce883c6fe2ee8e0fbfb8ec7b5a068c1f47cab19f98dc`.
+- `ffmpeg-mpeg1.avi`: MPEG-1.
+  8,466 bytes, SHA-256: `5f2c570ff1ae201d1a4774063de608a4954785d589b853ad4e959a8f6243f25d`.
+- License: same as this repository.
+
+The digests in the tests come from FFmpeg with `-cpuflags 0 -idct simple`.

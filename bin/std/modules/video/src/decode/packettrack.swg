@@ -1,11 +1,29 @@
 //! Format: Format-neutral packet index of a codec that shows its pictures in decode order.
 //! Supported: Stored packets that show no picture, display ranks, clean decode points, and the packets one picture needs.
 //! Not supported: This file does not decode a concrete picture format, nor reorder pictures for display.
-//! Role: This file owns the packet table and decode position VP8 and VP9 tracks share.
+//! Role: This file owns the packet table and decode position VP8, VP9, AV1 and ProRes tracks share.
 //
 #global internal
 
 using Core, Core.Errors, Pixel
+
+// H.273 matrix coefficients code of a track that declares none.
+const UnspecifiedMatrix = 2_u16
+
+// Returns the matrix of a declared H.273 code, or the usual one for the picture size.
+//
+// Only planes that all have full resolution can hold RGB.
+func declaredMatrix(code: u16, width, height: s32, fullPlanes: bool)->YuvMatrix
+{
+    switch code
+    {
+    case 0:     return fullPlanes ? .Identity : .Bt601
+    case 1:     return .Bt709
+    case 5, 6:  return .Bt601
+    case 9, 10: return .Bt2020
+    default:    return width >= 1280 or height > 576 ? .Bt709 : .Bt601
+    }
+}
 
 // How a container places one stored packet before decoding it.
 struct PacketSummary
@@ -16,7 +34,7 @@ struct PacketSummary
 
 // Stored packets in decode order and the displayed ranks that select them.
 //
-// VP8 and VP9 show their pictures in the order they decode them, but may store packets that only
+// These formats show their pictures in the order they decode them, but may store packets that only
 // refresh references. Such a packet keeps its place in the decode order and has no display rank.
 // Decoding reuses the packets already submitted when the next picture follows them within its
 // group, and otherwise starts at the preceding key packet.

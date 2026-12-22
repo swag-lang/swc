@@ -437,10 +437,11 @@ impl Slice
 
         // Questions about the macroblock as a whole go to the one beside its first row.
         let summary = ref dec.composedLeft
-        deref summary    = deref neighbor.info
-        summary.composed = true
-        summary.cbpLuma  = 0
+        deref summary              = deref neighbor.info
+        summary.composed           = true
+        summary.cbpLuma            = 0
         summary.composedTransforms = 0
+        summary.composedPcm        = 0
 
         let target = (dec.mbInfo.count + ComposedLeft) * 16
         let corner = (dec.mbInfo.count + ComposedCorner) * 16
@@ -463,6 +464,10 @@ impl Slice
             if info.transform8x8
             {
                 summary.composedTransforms |= row == 0 ? 1 : 2
+            }
+            else if info.class == MbClassIPcm
+            {
+                summary.composedPcm |= row == 0 ? 1 : 2
             }
         }
 

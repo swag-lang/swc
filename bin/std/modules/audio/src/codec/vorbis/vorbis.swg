@@ -41,6 +41,9 @@ private const ChannelSlots: [9, 8] u32 = [
 // Returns the WAVE speaker mask of a stream of `channels` channels.
 internal func speakerMask(channels: u32)->u32 => channels <= 8 ? SpeakerMasks[channels] : 0
 
+// Returns where channel `channel` of a stream of `channels` channels lands in WAVE order.
+internal func channelSlot(channels, channel: u32)->u32 => ChannelSlots[channels, channel]
+
 // Returns the number of bits needed to hold `value`, which is what the format calls `ilog`.
 private func ilog(value: u32)->u32 => value ? 32 - cast(u32, Swag.leadingZeros(value)) : 0
 

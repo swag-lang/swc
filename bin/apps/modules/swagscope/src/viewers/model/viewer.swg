@@ -700,7 +700,9 @@ struct ModelView
     nodeCount:       u64
     meshCount:       u64
     triangleCount:   u64
-    skippedCount:    u64     // Point and line primitives left out of the scene.
+    pointCount:      u64
+    lineCount:       u64
+    skippedCount:    u64     // Curves and surfaces left out of the scene.
     sceneRadius:     f32  = 1
     hasSceneLights:  bool
     sunlight:        f32
@@ -903,6 +905,8 @@ impl ModelView
         .nodeCount      = model.summary.counts.nodes
         .meshCount      = model.summary.counts.meshes
         .triangleCount  = model.triangleCount
+        .pointCount     = model.summary.counts.points
+        .lineCount      = model.summary.counts.lines
         .skippedCount   = model.summary.counts.skippedPrimitives
         .hasSceneLights = model.summary.counts.lights != 0
         .sunlight       = model.sunlight
@@ -952,10 +956,13 @@ impl ModelView
     mtd identity()->String
     {
         var result = Format.toString(texts().ui_Identity, .triangleCount, .meshCount, .nodeCount)
-        if .skippedCount
+        let parts: [3] {count: u64, text: string} = [{.pointCount, texts().ui_PointCount},
+                                                     {.lineCount, texts().ui_LineCount},
+                                                     {.skippedCount, texts().ui_SkippedPrimitives}]
+        for part in parts where part.count
         {
             result += ", "
-            result += Format.toString(texts().ui_SkippedPrimitives, .skippedCount)
+            result += Format.toString(part.text, part.count)
         }
 
         return result

@@ -35,10 +35,9 @@ struct Scene
         variants:          Array!{String}              // Names of the material variants primitives can switch to.
         ignoredExtensions: Array!{String}              // Extensions the source file uses that the importer did not read.
 
-        // Point and line primitives the source file holds and the importer left out, since a scene
-        // draws triangles only: glTF primitives, the points, lines, curves and surfaces of an
-        // OBJ file, and the lines and curves of an FBX file. Each counts once, however many points or segments it has and however often its
-        // mesh is placed.
+        // Curves and surfaces the source file holds and the importer left out, since a scene draws
+        // triangles, points and segments only: the free-form curves and surfaces of an OBJ file, and
+        // the NURBS curves of an FBX file. Each counts once, however often its mesh is placed.
         skippedPrimitives: u64
     }
 }

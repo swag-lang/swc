@@ -1,5 +1,5 @@
 //! Format: Pulse-code modulation conversion codec.
-//! Supported: Unsigned PCM8, signed little-endian PCM16/24/32, signed big-endian PCM16/24, IEEE Float32/64, and G.711 converted to interleaved PCM16.
+//! Supported: Unsigned and signed PCM8, signed PCM16/24/32 and IEEE Float32/64 in both byte orders, and G.711 converted to interleaved PCM16.
 //! Not supported: Packet codecs, channel remixing, and sample-rate conversion.
 //! Role: This file owns SIMD/scalar sample conversion and streaming progress accounting.
 //
@@ -60,6 +60,18 @@ private func float64ToPcm16(bits: u64)->s16
 
     let sample = cast #bit(f64, bits) * 32768.0_f64
     return cast(s16, cast #wrap(s32, sample))
+}
+
+// A NaN is silence; whatever lies outside the range of PCM16 saturates.
+private func float32ToPcm16(bits: u32)->s16
+{
+    let sample = cast #bit(f32, bits)
+    if sample != sample
+    {
+        return 0
+    }
+
+    return cast(s16, cast #wrap (s32, Math.clamp(sample * 32768.0, -32768.0, 32767.0)))
 }
 
 private func convertSamples!{SampleBytes: s32, SourceEncoding: SoundFileEncoding}(destination: [*] void,
@@ -165,9 +177,12 @@ private func convertSamples!{SampleBytes: s32, SourceEncoding: SoundFileEncoding
         case .MuLaw:
             outputSamples[0] = MuLawSamples[sourceBytes[0]]
 
-        case .Pcm16Be, .Pcm24Be:
+        case .Pcm8Signed:
+            outputSamples[0] = cast #wrap(s16, Math.make16(sourceBytes[0], 0))
 
-            // The first two bytes hold the signed high 16 bits in either width.
+        case .Pcm16Be, .Pcm24Be, .Pcm32Be:
+
+            // The first two bytes hold the signed high 16 bits in every width.
             outputSamples[0] = cast #wrap(s16, Math.make16(sourceBytes[0], sourceBytes[1]))
 
         case .Pcm24:
@@ -192,8 +207,14 @@ private func convertSamples!{SampleBytes: s32, SourceEncoding: SoundFileEncoding
             let clampedSample = cast #wrap (s32, sample)
             outputSamples[0] = cast(s16, clampedSample)
 
+        case .Float32Be:
+            outputSamples[0] = float32ToPcm16(Math.byteSwap(cast([*] const u32, sourceBytes)[0]))
+
         case .Float64:
             outputSamples[0] = float64ToPcm16(cast([*] const u64, sourceBytes)[0])
+
+        case .Float64Be:
+            outputSamples[0] = float64ToPcm16(Math.byteSwap(cast([*] const u64, sourceBytes)[0]))
 
         default:
             #assert(false)
@@ -213,14 +234,7 @@ impl ICodec for CodecPcmToPcm16
         return encoding == .Pcm16
     }
 
-    mtd impl canDecode(encoding: SoundFileEncoding)->bool
-    {
-        switch encoding
-        {
-        case .Pcm8, .Pcm16, .Pcm24, .Pcm32, .Pcm16Be, .Pcm24Be, .Float32, .Float64, .ALaw, .MuLaw: return true
-        default: return false
-        }
-    }
+    mtd impl canDecode(encoding: SoundFileEncoding)->bool => pcmSampleBits(encoding) != 0
 
     mtd impl initialize(_: [*] const void, _: u64)->u64 fail => 0
 
@@ -235,16 +249,20 @@ impl ICodec for CodecPcmToPcm16
 
         switch .sourceEncoding
         {
-        case .Pcm8:    return convertSamples!{1, Pcm8}(destination, destinationSize, source, sourceSize)
-        case .ALaw:    return convertSamples!{1, ALaw}(destination, destinationSize, source, sourceSize)
-        case .MuLaw:   return convertSamples!{1, MuLaw}(destination, destinationSize, source, sourceSize)
-        case .Pcm24:   return convertSamples!{3, Pcm24}(destination, destinationSize, source, sourceSize)
-        case .Pcm16Be: return convertSamples!{2, Pcm16Be}(destination, destinationSize, source, sourceSize)
-        case .Pcm24Be: return convertSamples!{3, Pcm24Be}(destination, destinationSize, source, sourceSize)
-        case .Pcm32:   return convertSamples!{4, Pcm32}(destination, destinationSize, source, sourceSize)
-        case .Float32: return convertSamples!{4, Float32}(destination, destinationSize, source, sourceSize)
-        case .Float64: return convertSamples!{8, Float64}(destination, destinationSize, source, sourceSize)
-        default:       fail UnsupportedFormatError{"invalid encoding"}
+        case .Pcm8:       return convertSamples!{1, Pcm8}(destination, destinationSize, source, sourceSize)
+        case .Pcm8Signed: return convertSamples!{1, Pcm8Signed}(destination, destinationSize, source, sourceSize)
+        case .ALaw:       return convertSamples!{1, ALaw}(destination, destinationSize, source, sourceSize)
+        case .MuLaw:      return convertSamples!{1, MuLaw}(destination, destinationSize, source, sourceSize)
+        case .Pcm24:      return convertSamples!{3, Pcm24}(destination, destinationSize, source, sourceSize)
+        case .Pcm16Be:    return convertSamples!{2, Pcm16Be}(destination, destinationSize, source, sourceSize)
+        case .Pcm24Be:    return convertSamples!{3, Pcm24Be}(destination, destinationSize, source, sourceSize)
+        case .Pcm32Be:    return convertSamples!{4, Pcm32Be}(destination, destinationSize, source, sourceSize)
+        case .Pcm32:      return convertSamples!{4, Pcm32}(destination, destinationSize, source, sourceSize)
+        case .Float32:    return convertSamples!{4, Float32}(destination, destinationSize, source, sourceSize)
+        case .Float64:    return convertSamples!{8, Float64}(destination, destinationSize, source, sourceSize)
+        case .Float32Be:  return convertSamples!{4, Float32Be}(destination, destinationSize, source, sourceSize)
+        case .Float64Be:  return convertSamples!{8, Float64Be}(destination, destinationSize, source, sourceSize)
+        default:          fail UnsupportedFormatError{"invalid encoding"}
         }
     }
 }

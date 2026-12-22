@@ -68,19 +68,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: redistributable fixtures match reference planes for each format added.
 - Related: std.video.005, std.video.046
 
-### std.video.011 — Decode timed AV1 in Matroska, WebM and MP4
-
-- Evidence: Matroska already advertises `.mkv` and `.webm` and retains timed laced packets.
-  AV1 video needs a decoder beyond still-only palette reconstruction. FFmpeg integrates dav1d
-  as one reference decoder for timed AV1.
-  [FFmpeg dav1d adapter](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/libdav1d.c)
-- Next: integrate bounded temporal AV1 reconstruction through the existing picture, plane and seek
-  contract, sharing still-frame reconstruction from std.video.045 where suitable. Carry the
-  configuration through Matroska and ISO BMFF and preserve existing audio timing.
-- Done when: independent AV1 WebM and MP4 fixtures decode and seek against reference planes,
-  audio remains synchronized, and Scope discovers the playback support.
-- Related: std.video.045, app.scope.binary.011
-
 ### std.video.013 — Reduce H.264 multi-slice scheduling waits
 
 - Evidence: the six-slice 4K High CABAC camera fixture contains 48 pictures and two GOPs of 24.
@@ -92,16 +79,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: the same fixture shows lower scheduling overhead with exact output, bounded queues
   and forward progress, with one-slice performance preserved.
 - Related: std.video.001, language.parallelism.001
-
-### std.video.014 — Decode multiple slices and B pictures in separate H.264 colour planes
-
-- Evidence: JM 19.0 provides independent one-slice IDR/P plane references; FFmpeg rejects these
-  separate-plane SPSs. Multi-slice assembly and B-picture reference behavior still need coverage.
-- Next: track multiple slice starts per plane and generate a four- to six-picture JM 19.0
-  IDR/P/B stream. Compare against `ldecod`, including reference-list modification, temporal-direct
-  state per plane, nonmonotone seeks, and incomplete plane sets.
-- Done when: the new slice forms match reference planes, incomplete sets fail before publishing,
-  and common-mode pictures remain exact.
 
 ### std.video.015 — Reach 1080p60/4K60 capture throughput and narrow the H.264 rate gap to x264
 
@@ -178,11 +155,11 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.038 — Index additional Annex B parameter changes across seeks
 
-- Evidence: replacement PPS and existing reset/access-point fixtures provide a reference for
-  extending indexing to other parameter changes beyond the stable SPS/VPS configurations.
-- Next: add a parameter-change fixture that requires different setup on opposite sides of the
-  boundary. Extend the index and verify fresh and nonmonotone seeks on both sides, preserving
-  the tested IDR/CRA/BLA, EOS, output-suppression and AVC POC reset behavior.
+- Evidence: H.264 streams whose sets change decode and seek, resolution changes included. H.265
+  streams still have to keep their SPS and VPS, and only replace their PPS at an access point.
+- Next: extend the H.265 index the way `h264/annexb.swg` lists every definition of a set with the
+  first picture it applies to, and verify fresh and nonmonotone seeks on both sides, preserving
+  the tested IDR/CRA/BLA, EOS and output-suppression behavior.
 - Done when: new configuration changes preserve stable display numbering and bounded reference
   fixtures decode and seek exactly.
 
@@ -277,33 +254,24 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: end-to-end version 0 decode narrows the gap with byte-exact static, rotating, and
   alternate-reference controls.
 
-### std.video.045 — Extend AVIF beyond palette-based still images
+### std.video.045 — Write transform-coded AVIF and read its sequences
 
-- Evidence: the AVIF registry reads and writes monochrome 8-, 10- and 12-bit palette stills
-  and 8-bit RGB identity palettes. Ordinary transform-coded photos, chroma-subsampled color,
-  alpha and sequences remain unavailable. On two matched-fidelity photos, compact Swag output
-  was about 2.3–2.5 times the size of libaom output.
+- Evidence: AVIF stills of the three AV1 profiles decode, with grids, overlays and alpha. The writer
+  still codes palettes only: on two matched-fidelity photos, its compact output was about 2.3–2.5 times
+  the size of libaom output, and it writes no alpha. Image sequences and PQ or HLG stills are refused.
   [libavif converter and codec support](https://github.com/AOMediaCodec/libavif/blob/main/README.md)
-- Evidence: FFmpeg 7.1.5 decodes Save In's 3200 × 2133 product photograph. Its AV1 header
-  declares an 8-bit High still, 128-pixel superblocks, full-range YUV 4:4:4, BT.709 primaries,
-  sRGB transfer and SMPTE 170M matrix coefficients. The frame uses base quantizer 64, selectable
-  transform sizes and deblocking on all planes. Scope first rejects the superblock size.
-  Decoding this file also requires quantized transform reconstruction and YUV-to-RGB conversion.
-  The traced input has SHA-256
-  `eb07201440174dd07c6b99cd72d8880ca7ceda2bc41555ca0d270b33d5c13eac`.
+- Next: give the writer quantized transforms with an alpha item, then open `avis` tracks through the
+  timed AV1 decoder. Confirm the reader with a real 3200 × 2133 High 4:4:4 photograph of 128-pixel
+  superblocks; only synthetic pictures of that shape were compared.
   [Save In demo AVIF](https://github.com/gyng/save-in/blob/cb9b8a3a4e59b7f88bc24e735dc945481db1e4fd/docs/store/assets/demo-photo.avif)
-- Next: reconstruct bounded AV1 still keyframes using transform coefficients, inverse transforms
-  and reconstruction filters. Start with libaom-produced 8-bit Main-profile fixtures and
-  compare them against dav1d. Use the Save In photograph to verify the High-profile path and
-  its YUV 4:4:4 color conversion.
-- Done when: independently encoded 8-bit color AVIF keyframes decode, RGB and RGBA photo
-  fixtures round-trip within codec tolerance, and unsupported HDR or sequence features are explicit.
-- Related: std.video.011, std.video.046, std.pixel.image.036, app.scope.viewers.009
+- Done when: RGB and RGBA photos round-trip through dav1d within codec tolerance at a size close to
+  libaom, and an image sequence plays.
+- Related: std.video.046, std.pixel.image.036, app.scope.viewers.009
 
 ### std.video.046 — Preserve decoded precision and HDR color information
 
-- Evidence: `PlanarFrame` stores 8-bit samples with a range and matrix. H.265 decodes higher
-  precision internally and narrows it for the public frame. ProRes does the same with its 10 bits in
+- Evidence: `PlanarFrame` stores 8-bit samples with a range and matrix. H.264 and
+  H.265 decode higher precision internally and narrow it for the public frame. ProRes does the same with its 10 bits in
   4:2:2 and 12 bits in 4:4:4. `PlanarFrame` has no alpha plane either: the alpha of ProRes 4444
   reaches `Reader.decodeFrame` as 8-bit RGBA, and a player that draws planes shows the picture opaque.
   The HEIF path rejects PQ and HLG transfer characteristics on color items. The ISO-BMFF AVC reader
@@ -352,10 +320,11 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
 - Evidence: MPEG-1 and MPEG-2 pictures decode from program and transport streams, elementary
-  streams, Matroska and ISO-BMFF, checked against FFmpeg on generated streams only: no ISO/IEC 13818-4 conformance
-  stream has been decoded. AVI does not accept its MPEG-2 FourCCs, and a stream that changes its picture
-  dimensions fails. The interlaced frames state no field order to a consumer.
-- Next: run the conformance streams, then publish the field order with the frame.
+  streams, AVI, Matroska and ISO-BMFF, checked against FFmpeg. Two conformance streams,
+  `tcela-6.bits` and `hhi_burst_422_short.bits`, match it too; the rest of ISO/IEC 13818-4 has not
+  been decoded. A stream that changes its picture dimensions fails. The interlaced frames state no
+  field order to a consumer.
+- Next: run the other conformance streams, then publish the field order with the frame.
 - Done when: the conformance streams match their references, and a consumer
   weaves or separates the fields of an interlaced frame in the stated order.
 - Related: std.video.048
@@ -363,8 +332,8 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 ### std.video.050 — Check ProRes decoding against Apple-encoded material
 
 - Evidence: the 422 and 4444 profiles decode from QuickTime and Matroska, checked bit for bit
-  against FFmpeg on streams its own encoders and a random bitstream writer produced. No stream of an
-  Apple encoder or camera has been decoded. A field picture takes its macroblock rows from the rounded
+  against FFmpeg on streams its own encoders and a random bitstream writer produced. The
+  eight files of the FATE suite match FFmpeg as well; none is known to come from an Apple encoder. A field picture takes its macroblock rows from the rounded
   up half height, as FFmpeg does; for a bottom field that is one row too many when the height is one
   more than a multiple of 32, if an encoder counts the lines of that field alone.
 - Next: decode redistributable Apple-encoded clips, progressive and interlaced, 4444 with alpha
@@ -446,3 +415,48 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: independently maintained readers open the encoded HEIF still with the requested
   dimensions and color information, and native decode meets a declared quality and size target.
 - Related: std.video.046, app.scope.viewers.009
+
+### std.video.058 — Cover the rest of the H.264 Baseline and Extended tools
+
+- Evidence: `sp1_bt_a` and `sp2_bt_b` of the JVT suite are refused for their SP slices. Slice groups
+  and separate colour planes are refused in interlaced streams, and raw macroblocks inside data
+  partitions. FFmpeg decodes SP slices as P slices and reads no slice groups, so neither can serve as
+  a reference. No official pictures were at hand for `FM1_BT_B`, `FM1_FT_E`, `FM2_SVA_B` and
+  `FM2_SVA_C`, which decode without errors.
+- Next: compare those four streams with the pictures of the JVT archives or of JM. Add the second
+  transform of SP and SI slices once the same archives can check it.
+- Done when: the four streams match official pictures, and SP and SI slices match them or stay
+  refused with a stated reason.
+
+### std.video.059 — Play every decodable sound of MP4 and QuickTime files
+
+- Evidence: `mp4.swg` offers AAC-LC, AC-3 and MPEG audio only. The audio module also decodes Opus, FLAC,
+  E-AC-3, DTS core, Vorbis, ALAC, QuickTime IMA ADPCM, WAVE ADPCM, G.711 and PCM of both byte orders,
+  and `SoundFile.openPcmPacketStream` takes all the fixed-width ones. PCM tables have one entry per
+  sample frame, and the 1,048,576-entry limit refuses them. QuickTime version 2 entries are refused.
+- Next: replace the `isAac`, `isAc3` and `isMpegAudio` flags of `Track` by one encoding, and move sound
+  entries to their own file. Read `Opus`/`dOps`, `fLaC`/`dfLa`, `ec-3`, `dtsc`, `alac`, `.mp3`, `ms` tags and
+  esds types 0xA9 and 0xDD. Index PCM (`sowt`, `twos`, `in24`, `in32`, `fl32`, `fl64`, `lpcm`, `raw `, `ulaw`,
+  `alaw`, `ipcm`, `fpcm`, with `enda` and `pcmC`) and `ima4` by chunk; `stsc` counts sample frames when
+  the only `stts` duration is one. Split an E-AC-3 sample into its frames. Cut PCM chunks at the edit
+  list, and take the Opus pre-skip from the edit list once. Report `isPlayable` from the decoder
+  configuration, and leave out sound that cannot be indexed when the film has pictures.
+- Decision: a PCM channel layout outside WAVE order needs a channel remap that the PCM stream lacks.
+- Done when: classic and fragmented files of each format match FFmpeg, exactly for PCM and lossless,
+  including tracks of more than 1,048,576 frames, `opus-timescale*.mp4`, and the sound files of the
+  FATE `mov` folder; fixtures and refusals of truncated entries are committed.
+- Related: std.video.047, std.audio.025, app.scope.video.020
+
+### std.video.060 — Open the last refused or incomplete files of the FATE suite
+
+- Evidence: a sweep of the FATE containers against FFmpeg 6.1 leaves these differences. `loewe.ts` gives
+  5 H.265 pictures for 17, and `pmtchange.ts` loses pictures at its program change. `dovi-p5.mp4` and
+  `dovi-p81.mp4` keep their parameter sets in the stream only. `mp4-init-nonkeyframe.mp4`,
+  `multi-stsd-edits.mov`, `frag_overlap.mp4` and `prores_zlib.mkv` are refused or incomplete, and so is
+  `V_UNCOMPRESSED` in Matroska. `frame_num_gap_wrap` gives 38 H.264 pictures for 25 and
+  `reference-b-reorder` 21 for 20. AVI has no VP8, VP9 or AV1 packets. RealMedia files have a video
+  decoder and no container.
+- Next: start with the parameter sets in the stream and the transport streams, which real recordings
+  use. Share the packet classification of `ivf.swg` with AVI.
+- Done when: each file matches FFmpeg, or its refusal states why it cannot be played.
+- Related: std.video.047, std.video.051

@@ -156,7 +156,7 @@ impl PictureIndex
 
         if unit.payload + unit.size - .start > MaxAnnexAccessUnit
         {
-            fail UnsupportedFormatError{"MPEG transport stream picture exceeds the size limit"}
+            fail UnsupportedFormatError{"video stream picture exceeds the size limit"}
         }
 
         switch role
@@ -168,7 +168,7 @@ impl PictureIndex
         case .Unknown:
             if not .needsSync
             {
-                fail InvalidFormatError{"MPEG transport stream picture lacks its first slice or a parameter set"}
+                fail InvalidFormatError{"video stream picture lacks its first slice or a parameter set"}
             }
 
             .dropped  += 1
@@ -223,7 +223,7 @@ impl PictureIndex
 
         if .frames.count == MaxAnnexFrames
         {
-            fail UnsupportedFormatError{"MPEG transport stream exceeds 1048576 pictures"}
+            fail UnsupportedFormatError{"video stream exceeds 1048576 pictures"}
         }
 
         let startsSequence = .needsSync or picture.startsSequence
@@ -333,6 +333,53 @@ impl PictureIndex
         {
             let timing = .timings[index]
             frame.presentationTime = timing.isHidden ? NoDisplaySampleTime : clock.resolve({timing.epoch, frame.presentationTime})
+        }
+
+        .timings.free()
+    }
+
+    // Turns the time stated for each picture, the slot it is stored in, into the slot it is shown
+    // in. The pictures of a group share their slots out in display order.
+    //
+    // A picture without a time follows the one before it. This replaces `settleTimes` and
+    // `resolveTimes` for a container that numbers its pictures.
+    mtd placeInSlots()
+    {
+        var next = 0_s64
+        for ref frame, index in .frames
+        {
+            frame.presentationTime = Math.max(.timings[index].hasTime ? frame.presentationTime : next, next)
+            next = frame.presentationTime + 1
+        }
+
+        var first = 0_u64
+        while first < .frames.count
+        {
+            var shown: Array!{{ order: s64, picture: u64 }}
+            var slots: Array!{s64}
+            var end = first
+            while end < .frames.count and .timings[end].group == .timings[first].group
+            {
+                if .timings[end].isHidden
+                {
+                    .frames[end].presentationTime = NoDisplaySampleTime
+                }
+                else
+                {
+                    shown.add({.timings[end].order, end})
+                    slots.add(.frames[end].presentationTime)
+                }
+
+                end += 1
+            }
+
+            shown.sort(func(a, b) => a.order <=> b.order)
+            for slot, rank in slots
+            {
+                .frames[shown[rank].picture].presentationTime = slot
+            }
+
+            first = end
         }
 
         .timings.free()

@@ -349,7 +349,7 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     }
 }
 
-// A new weighted-P flag leaves this B picture unchanged. The reader limits PPS renewal to IDRs.
+// A new weighted-P flag in the middle of a group leaves this B picture unchanged.
 #test
 {
     let bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-renewed-pps.h264"))
@@ -360,10 +360,15 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     midGop.add(bytes.toSlice()[6199 until 6209])
     midGop.add(bytes.toSlice()[LastFirstGopPicture until FirstGopEnd])
 
-    var rejected: Swag.Error
-    discard catch Reader.openMemory("mid-gop-pps.h264", midGop.toSlice()) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
-    Swag.require(Core.Errors.message(rejected.value()) == "H.264 Annex B stream changes its parameter sets")
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-renewed-pps.sha256"))
+    var reader = expect Reader.openMemory("mid-gop-pps.h264", midGop.toSlice())
+    Swag.require(reader.frameCount() == 6)
+    var picture: PlanarFrame
+    for rank in [0_u64, 1, 2, 3, 4, 5, 2, 0]
+    {
+        expect reader.decodeFramePlanesInto(ref picture, rank)
+        requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank)
+    }
 }
 
 #test
@@ -419,7 +424,7 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     requireReferencePicture(ref reader, ref picture, expected.toSlice(), 0)
 }
 
-// An SPS with a different definition invalidates a fixed-configuration index.
+// A different definition of the SPS after the last picture changes none.
 #test
 {
     var bytes     = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb.h264"))
@@ -441,9 +446,14 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     }
 
     Swag.require(found)
-    var rejected: Swag.Error
-    discard catch Reader.openMemory("changing.h264", bytes.toSlice()) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    let expected = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb.yuv"))
+    var reader   = expect Reader.openMemory("changing.h264", bytes.toSlice())
+    Swag.require(reader.frameCount() == 12)
+    var picture: PlanarFrame
+    for rank in [0_u64, 11, 5]
+    {
+        requireReferencePicture(ref reader, ref picture, expected.toSlice(), rank)
+    }
 }
 
 // A start code's zero run and terminating one can lie in different file windows.

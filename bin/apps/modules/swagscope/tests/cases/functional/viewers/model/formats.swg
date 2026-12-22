@@ -18,11 +18,14 @@ using Core, Gui, Viewers
     }
 }
 
-// The line about a file says how many of its points and lines the view leaves out, if any.
+// The line about a file counts its points and lines, and what the view leaves out, if any.
 #test
 {
     var view = Viewers.Model.ModelView{triangleCount: 4, meshCount: 1, nodeCount: 2}
     Swag.require(view.identity() == "4 triangles, 1 meshes, 2 nodes")
     view.skippedCount = 3
-    Swag.require(view.identity() == "4 triangles, 1 meshes, 2 nodes, 3 point and line primitives not shown")
+    Swag.require(view.identity() == "4 triangles, 1 meshes, 2 nodes, 3 curves and surfaces not shown")
+    view.pointCount = 5
+    view.lineCount  = 6
+    Swag.require(view.identity() == "4 triangles, 1 meshes, 2 nodes, 5 points, 6 lines, 3 curves and surfaces not shown")
 }

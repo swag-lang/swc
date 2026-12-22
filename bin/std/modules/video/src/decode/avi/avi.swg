@@ -1,8 +1,8 @@
 //! Format: Audio Video Interleave (AVI/RIFF) decoder component.
-//! Supported: Motion JPEG, MPEG-4 Part 2, 16-bit RGB555 under BI_RGB or BI_BITFIELDS, and
+//! Supported: Motion JPEG, MPEG-4 Part 2, start-code-delimited H.264, H.265, MPEG-1 and MPEG-2, 16-bit RGB555 under BI_RGB or BI_BITFIELDS, and
 //! 16-bit RGB565 under BI_BITFIELDS. Also reads 24-/32-bit RGB video, integer PCM, and MPEG Layer II and III
 //! audio with complete frames in each AVI chunk, plus classic idx1 and OpenDML indexes across RIFF AVIX continuations.
-//! Not supported: RGB BI_BITFIELDS masks other than RGB555 and RGB565 or video codecs other than Motion JPEG, MPEG-4 Part 2, or uncompressed RGB.
+//! Not supported: RGB BI_BITFIELDS masks other than RGB555 and RGB565, or other video codecs.
 //! Role: This file owns RIFF chunks, stream indexes, frame/audio packet lookup, and top-level decode.
 //
 #global namespace Avi
@@ -194,7 +194,7 @@ private struct OpenDmlIndexCursor
 }
 
 // One video slot and the payload used to decode it.
-private struct FrameEntry
+internal struct FrameEntry
 {
     offset: u64      // Offset of the payload in the stream, in bytes.
     size:   u32      // RIFF chunk length; zero when a coded slot repeats or starts with no picture.
@@ -664,7 +664,10 @@ struct Decoder
         pictures:        Mpeg4.Mpeg4Stream      // Coded pictures, when frames are a coded stream.
         isTopDown:       bool                   // Whether uncompressed rows start with the top one.
         isJpeg:          bool                   // Whether frames are complete JPEG images.
-        isCoded:         bool                   // Whether frames are planes of a coded picture stream.
+        isCoded:         bool                   // Whether frames are planes of an MPEG-4 Part 2 stream.
+        isElementary:    bool                   // Whether `track` holds the pictures.
+        track:           ElementaryTrack        // Pictures of the codecs that mark their units with start codes.
+        slotRate:        FrameRate              // Rate of the slots, some of which can lack a picture.
         pictureOnly:     bool                   // Whether the reader opens without sound tracks.
         isRgb565:        bool                   // Whether uncompressed rows use explicit RGB565 masks.
     }
@@ -713,6 +716,12 @@ impl IDecoder for Decoder
             try .openPictures(source)
             .frames.reserve(0)
         }
+        else if .isElementary
+        {
+            try .track.open(source, .frames.toSlice())
+            .frames.free()
+            try .describeElementaryPictures()
+        }
 
         if not .pictureOnly
         {
@@ -722,7 +731,8 @@ impl IDecoder for Decoder
         return .info
     }
 
-    mtd impl syncFrameAt(index: u64)->u64 => .isCoded ? .pictures.syncRankAt(index) : index
+    mtd impl syncFrameAt(index: u64)->u64 =>
+        .isCoded ? .pictures.syncRankAt(index) : .isElementary ? .track.video.syncRankAt(index) : index
 
     mtd impl seekFrame(_: *ByteSource, index: u64) fail
     {
@@ -749,6 +759,15 @@ impl IDecoder for Decoder
             .nextIndex = NoFrameIndex
             .pictures.seekTo(current)
             try .pictures.decodeNext(source, target)
+            .nextIndex = current + 1
+            return
+        }
+
+        if .isElementary
+        {
+            .nextIndex = NoFrameIndex
+            .track.video.seekTo(current)
+            try .track.video.decodeNext(ref .track.source, target)
             .nextIndex = current + 1
             return
         }
@@ -806,13 +825,14 @@ impl ITimedDecoder for Decoder
 {
     mtd impl frameTimestamp(index: u64)->f64
     {
-        let rate = .info.frameRate
+        let rate = .slotRate
         if not rate.isValid()
         {
             return 0
         }
 
-        let frameTime = cast(f64, index) * cast(f64, rate.denominator()) /
+        let slot      = .isElementary ? .track.slotOf(index) : index
+        let frameTime = cast(f64, slot) * cast(f64, rate.denominator()) /
                         cast(f64, rate.numerator())
         return .streamStartTime + frameTime
     }
@@ -820,7 +840,7 @@ impl ITimedDecoder for Decoder
     mtd impl frameAtTime(seconds: f64)->u64
     {
         let count = .info.frameCount
-        let rate  = .info.frameRate
+        let rate  = .slotRate
         if seconds != seconds or seconds < .streamStartTime
         {
             return 0
@@ -839,6 +859,26 @@ impl ITimedDecoder for Decoder
         if not Math.isFinite(seconds)
         {
             return count ? count : Swag.U64.Max
+        }
+
+        if .isElementary
+        {
+            var low  = 0_u64
+            var high = count
+            while low < high
+            {
+                let middle = low + (high - low) / 2
+                if .ITimedDecoder.frameTimestamp(middle) <= seconds
+                {
+                    low = middle + 1
+                }
+                else
+                {
+                    high = middle
+                }
+            }
+
+            return low ? low - 1 : 0
         }
 
         let elapsed = seconds - .streamStartTime
@@ -877,11 +917,11 @@ impl ISyncPictureDecoder for Decoder
 
 impl IPlanarDecoder for Decoder
 {
-    mtd impl hasPlanarFrames()->bool => .isCoded
+    mtd impl hasPlanarFrames()->bool => .isCoded or .isElementary
 
     mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
-        if not .isCoded
+        if not .isCoded and not .isElementary
         {
             fail UnsupportedFormatError{"AVI frames of this codec are not coded planes"}
         }
@@ -893,8 +933,17 @@ impl IPlanarDecoder for Decoder
         }
 
         .nextIndex = NoFrameIndex
-        .pictures.seekTo(current)
-        try .pictures.decodeNextPlanes(source, target)
+        if .isElementary
+        {
+            .track.video.seekTo(current)
+            try .track.video.decodeNextPlanes(ref .track.source, target)
+        }
+        else
+        {
+            .pictures.seekTo(current)
+            try .pictures.decodeNextPlanes(source, target)
+        }
+
         .nextIndex = current + 1
     }
 }
@@ -1105,6 +1154,7 @@ private impl Decoder
         .info.width     = width
         .info.height    = height
         .info.frameRate = try layout.frameRate()
+        .slotRate       = .info.frameRate
         .isRgb565       = layout.isRgb565
         if layout.stream.rate and layout.stream.scale
         {
@@ -1124,6 +1174,14 @@ private impl Decoder
         {
             .isCoded        = true
             .info.codecName = "MPEG-4 Part 2"
+            return
+        }
+
+        let elementary = ElementaryTrack.kindOf(compression)
+        if elementary.isKnown
+        {
+            .isElementary = true
+            .track.kind   = elementary.kind
             return
         }
 
@@ -1171,7 +1229,7 @@ private impl Decoder
     #[Swag.Inline]
     mtd appendFrame(offset, size: u64, isSync: bool)
     {
-        if size or .isCoded or .frames.isEmpty()
+        if size or .isCoded or .isElementary or .frames.isEmpty()
         {
             .frames.add(FrameEntry{offset, cast(u32, size), isSync})
             return
@@ -1613,6 +1671,41 @@ private impl Decoder
                                          .info.sampleAspectHeight)
         .info.displayWidth  = display.width
         .info.displayHeight = display.height
+    }
+
+    // States what the pictures themselves say, which the headers of the container only repeat.
+    mtd describeElementaryPictures() fail
+    {
+        let video   = ref .track.video
+        let width   = video.width()
+        let height  = video.height()
+        let display = video.displaySize(width, height)
+        .info.width         = width
+        .info.height        = height
+        .info.displayWidth  = display.width
+        .info.displayHeight = display.height
+        .info.frameCount    = video.frameCount()
+        switch .track.kind
+        {
+        case PictureAvc:  .info.codecName = "H.264 / AVC"
+        case PictureHevc: .info.codecName = "H.265 / HEVC"
+        default:          .info.codecName = Mpeg2.codecName(video.mpeg2.decoder.sequence.isMpeg1)
+        }
+
+        // A slot without a picture prolongs the one before it: fewer pictures last as long.
+        let rate = .slotRate
+        if .info.frameCount != .track.slots and rate.isValid()
+        {
+            var numerator   = cast(u64, rate.numerator()) * .info.frameCount
+            var denominator = cast(u64, rate.denominator()) * .track.slots
+            while numerator > Swag.U32.Max or denominator > Swag.U32.Max
+            {
+                numerator   /= 2
+                denominator /= 2
+            }
+
+            .info.frameRate = try FrameRate.create(cast(u32, numerator), cast(u32, denominator))
+        }
     }
 
     // Decodes one Motion JPEG frame, which is a complete JPEG image.

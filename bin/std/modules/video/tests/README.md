@@ -3470,3 +3470,31 @@ The `.pcm` file holds the first 24,000 samples of FFmpeg's decode of the second 
 | `ffmpeg-fragments-animation-aac.mov` | 15,427 | `619eaac3b002811303cf3b4c5321200678b96f5926b0a75f2deb8336b107a2c0` |
 | `ffmpeg-h264-vorbis-aac.mp4` | 13,584 | `199b3e30b9363f4ea36f2582379c8a08c250ee2d34fdcbf0c393d7ff0c06b267` |
 | `ffmpeg-animation-aac.pcm` | 48,000 | `ceebaadc3a01e5c26cedb867d9eca88ebd680247fdf1fe266ffd15c3fed9666b` |
+
+## Start-code-delimited pictures in AVI
+
+Generated for this repository from the synthetic FFmpeg source `testsrc2=s=64x48:r=25`, 15 pictures each:
+
+```
+T="-f lavfi -i testsrc2=s=64x48:r=25"; E="-map_metadata -1 -fflags +bitexact -flags:v +bitexact"
+ffmpeg $T -f lavfi -i "sine=440:r=48000" -t 0.6 -c:v libx264 -bf 0 -g 8 -preset medium -crf 30 -c:a libmp3lame -b:a 64k $E ffmpeg-h264-mp3-empty-slot.avi
+ffmpeg $T -t 0.6 -c:v libx264 -bf 2 -g 8 -crf 30 -flags:v +ildct+ilme -x264-params interlaced=1 $E ffmpeg-h264-interlaced.avi
+ffmpeg $T -t 0.6 -c:v libx265 -crf 34 -tag:v HEVC -x265-params "log-level=error:keyint=8:info=0" $E ffmpeg-hevc.avi
+ffmpeg $T -t 0.6 -c:v mpeg2video -bf 2 -g 8 -qscale:v 12 $E ffmpeg-mpeg2.avi
+ffmpeg $T -t 0.6 -c:v mpeg1video -bf 2 -g 8 -qscale:v 12 $E ffmpeg-mpeg1.avi
+```
+
+- `ffmpeg-h264-mp3-empty-slot.avi`: H.264 with MP3 sound. The muxer left the second slot empty, so its first picture
+  lasts two slots.
+  18,260 bytes, SHA-256: `60b5b2c41fc4c1552f7a6f10e71c8486941569042a991e30ec63f2c81c0e44cb`.
+- `ffmpeg-h264-interlaced.avi`: H.264 pictures coded as macroblock-adaptive frames and shown out of order.
+  8,658 bytes, SHA-256: `824de6cb5b20632c2e68401cfdd67db0e3a5b51da2a8ad09d863d7a5d99ffabe`.
+- `ffmpeg-hevc.avi`: H.265 under the code `HEVC`.
+  7,648 bytes, SHA-256: `2c5dfba7ed7c53825bbfbc8f3ace26be5a1b543635047ac7a8f2a8a63c9df0cd`.
+- `ffmpeg-mpeg2.avi`: MPEG-2 under the code `mpg2`, which the muxer replaces by a stream type.
+  8,558 bytes, SHA-256: `7d60e9a9b4e11004db25ce883c6fe2ee8e0fbfb8ec7b5a068c1f47cab19f98dc`.
+- `ffmpeg-mpeg1.avi`: MPEG-1.
+  8,466 bytes, SHA-256: `5f2c570ff1ae201d1a4774063de608a4954785d589b853ad4e959a8f6243f25d`.
+- License: same as this repository.
+
+The digests in the tests come from FFmpeg with `-cpuflags 0 -idct simple`.

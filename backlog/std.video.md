@@ -352,9 +352,8 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
 - Evidence: MPEG-1 and MPEG-2 pictures decode from program and transport streams, elementary
-  streams, Matroska and ISO-BMFF, checked against FFmpeg on generated streams only: no ISO/IEC 13818-4 conformance
-  stream has been decoded. AVI does not accept its MPEG-2 FourCCs, and a stream that changes its picture
-  dimensions fails. The interlaced frames state no field order to a consumer.
+  streams, AVI, Matroska and ISO-BMFF, checked against FFmpeg on generated streams only: no ISO/IEC 13818-4 conformance
+  stream has been decoded. A stream that changes its picture dimensions fails. The interlaced frames state no field order to a consumer.
 - Next: run the conformance streams, then publish the field order with the frame.
 - Done when: the conformance streams match their references, and a consumer
   weaves or separates the fields of an interlaced frame in the stated order.

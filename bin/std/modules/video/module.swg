@@ -50,8 +50,8 @@ The built-in formats cover these streams.
   samples of 4:2:0, 4:2:2 and 4:4:4 frames with their range and the BT.601 matrix.
   The planar layout does not carry chroma siting. Monochrome frames use neutral 4:2:0
   chroma planes. Use RGB output for 4:1:1. The format stores each frame uncompressed.
-- AVI (`.avi`) reads Motion JPEG, MPEG-4 Part 2, and uncompressed RGB555 16-bit or RGB 24-/32-bit
-  frames and exposes integer PCM and MPEG Layer II and III sound tracks. The reader follows OpenDML
+- AVI (`.avi`) reads Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, and uncompressed
+  RGB555 16-bit or RGB 24-/32-bit frames and exposes integer PCM and MPEG Layer II and III sound tracks. The reader follows OpenDML
   frame indexes and `RIFF AVIX` continuations. The writer emits Motion JPEG in classic AVI
   while its frames and indexes fit in one 1 GiB RIFF, then uses OpenDML continuations. The
   header reserves 4,396 bytes for the OpenDML header and a superindex that addresses up to

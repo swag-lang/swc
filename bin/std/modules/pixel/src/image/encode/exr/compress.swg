@@ -16,6 +16,8 @@ public enum Compression
     Pxr24         // Deflate encoding that rounds full floats to 24 bits and keeps half floats exact.
     B44           // Fixed-rate encoding of half floats at 2.3 to 1, with a small loss. Full floats are stored.
     B44A          // Like `B44`, with a shorter form for flat areas.
+    Dwaa          // Lossy cosine transform of color channels in blocks of 32 rows. Other channels stay exact.
+    Dwab          // Like `Dwaa`, in blocks of 256 rows, which pack tighter and read slower.
     Zstd = 13     // Lossless Zstandard encoding of each row. Readers need OpenEXR 3.5 or a later version.
 }
 
@@ -25,7 +27,8 @@ public struct EncodeOptions
     public
     {
         compression: Compression     // Compression method; defaults to `.None`.
-        level = Compress.Deflate.CompressionLevel.Default     // Deflate level of `Zips`, `Zip` and `Pxr24`.
+        level = Compress.Deflate.CompressionLevel.Default     // Deflate level of `Zips`, `Zip`, `Pxr24` and the DWA methods.
+        dwaLevel:    f32 = 45        // Loss of `Dwaa` and `Dwab`, from 0 to 100000. Larger values make smaller files.
     }
 }
 
@@ -44,6 +47,7 @@ struct CompressScratch
     bytes:   Array!{u8}
     words:   Array!{u16}
     huffman: PizEncodeScratch
+    dwa:     DwaEncodeScratch
 }
 
 // Splits a block into its even and odd bytes, then replaces each byte with its difference from the
@@ -359,7 +363,7 @@ func encodeB44(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64, 
 
 // Compresses one block whose bytes are in `scratch.block`, and returns either the packed bytes or, when
 // they would not be smaller, the block itself.
-func compressBlock(scratch: *CompressScratch, planes: [..] const ChunkPlane, rows: u64, options: EncodeOptions)->[..] const u8 fail
+func compressBlock(scratch: *CompressScratch, planes: [..] const ChunkPlane, rows: u64, options: EncodeOptions, dwa: *const DwaPlan)->[..] const u8 fail
 {
     let source = scratch.block.toSlice()
     switch options.compression
@@ -386,6 +390,9 @@ func compressBlock(scratch: *CompressScratch, planes: [..] const ChunkPlane, row
 
     case .B44, .B44A:
         encodeB44(source, planes, rows, options.compression == .B44A, ref scratch.bytes)
+
+    case .Dwaa, .Dwab:
+        try encodeDwa(source, planes, rows, dwa, scratch, options.level)
 
     case .Zstd:
         encodeZstdSamples(source, planes, rows, scratch)

@@ -405,6 +405,12 @@ func commandHelp(id: string)->string
     case "scope.video.loopEnd":                     return appStrings().help_VideoLoopEnd
     case "scope.video.editLoopRange":               return appStrings().help_VideoEditLoopRange
     case "scope.video.undoSeek":                    return appStrings().help_VideoUndoSeek
+    case "scope.video.redoSeek":                    return appStrings().help_VideoRedoSeek
+    case "scope.video.chapters":                    return appStrings().help_VideoChapters
+    case "scope.video.goToChapter":                 return appStrings().help_VideoGoToChapter
+    case "scope.video.selectEdition":               return appStrings().help_VideoSelectEdition
+    case "scope.video.previousChapter":             return appStrings().help_VideoPreviousChapter
+    case "scope.video.nextChapter":                 return appStrings().help_VideoNextChapter
     case "scope.video.playbackHelp":                return appStrings().help_VideoPlaybackHelp
     case "scope.video.audioTrack":                  return appStrings().help_VideoAudioTrack
     case "scope.video.tracks":                      return appStrings().help_VideoTracks

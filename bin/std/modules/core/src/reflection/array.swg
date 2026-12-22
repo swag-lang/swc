@@ -21,19 +21,14 @@ private func runtimeTypeAlignment(size: u32)->u32
 // Returns whether `t` is an instance of [[Core.Array]].
 func isDynamicArray(t: maybe typeinfo)->bool
 {
-    if not t or not isStruct(t)
+    if not isStruct(t)
     {
         return false
     }
 
     let typeStruct   = assume cast(*const TypeInfoStruct, t)
     let arrayGeneric = assume cast(*const TypeInfoStruct, #typeof(Array!{u8})).fromGeneric
-    if not typeStruct.fromGeneric
-    {
-        return false
-    }
-
-    return typeStruct.fromGeneric.fullname == arrayGeneric.fullname
+    return typeStruct.fromGeneric and typeStruct.fromGeneric.fullname == arrayGeneric.fullname
 }
 
 // Returns the element type of a [[Core.Array]] type, or null when `t` is not one.
@@ -71,11 +66,6 @@ internal func reserveDynamicArray(arrayPointer: maybe *void, elementType: maybe 
         return
     }
 
-    if elementBytes != 0 and newCapacity > Swag.U64.Max / elementBytes
-    {
-        Swag.panic("Array capacity exceeds addressable memory", #curlocation)
-    }
-
     let oldSize         = arrayView.capacity * elementBytes
     let doubledCapacity = arrayView.capacity <= Swag.U64.Max / 2 ? arrayView.capacity * 2 : newCapacity
     let grownCapacity   = Math.max(doubledCapacity, newCapacity)
@@ -90,9 +80,19 @@ internal func reserveDynamicArray(arrayPointer: maybe *void, elementType: maybe 
                                    oldSize,
                                    allocator,
                                    runtimeTypeAlignment(elementBytes))
+    let isMoved = buffer != arrayView.buffer
     arrayView.allocator = allocator
     arrayView.buffer    = cast([*] u8, buffer)
     arrayView.capacity  = grownCapacity
+
+    // Relocated elements fix up the references they hold to themselves.
+    if isMoved and hasPostMove(elementType)
+    {
+        for i in arrayView.count
+        {
+            Memory.postMoveType(arrayView.buffer + i * elementBytes, elementType)
+        }
+    }
 }
 
 // Drops every element of the [[Core.Array]] at `arrayPointer`, whose element type is `elementType`.
@@ -220,42 +220,7 @@ func appendDynamicArrayElement(arrayPointer: maybe *void, elementType: maybe typ
     let arrayView    = cast(*Array!{u8}, arrayPointer)
     let elementBytes = elementType.sizeof
 
-    // Growing relocates every value, so values with a post-move hook are fixed up afterwards.
-    if arrayView.count >= arrayView.capacity
-    {
-        if arrayView.allocator == null
-        {
-            arrayView.allocator = Swag.getContext().allocator
-        }
-
-        let oldBuffer   = arrayView.buffer
-        let oldCapacity = arrayView.capacity
-        let newCapacity = Math.max(arrayView.count + 1, arrayView.capacity * 2)
-        let newBuffer   = cast([*] u8,
-                               Memory.alloc(newCapacity * elementBytes,
-                                            arrayView.allocator,
-                                            runtimeTypeAlignment(elementBytes)))
-        Memory.clear(newBuffer, newCapacity * elementBytes)
-
-        if arrayView.count
-        {
-            Memory.copy(newBuffer, unwrap oldBuffer, arrayView.count * elementBytes)
-        }
-
-        if hasPostMove(elementType)
-        {
-            var movedElement = newBuffer
-            for arrayView.count
-            {
-                Memory.postMoveType(movedElement, elementType)
-                movedElement += elementBytes
-            }
-        }
-
-        Memory.free(oldBuffer, oldCapacity * elementBytes, arrayView.allocator)
-        arrayView.buffer   = newBuffer
-        arrayView.capacity = newCapacity
-    }
+    reserveDynamicArray(arrayPointer, elementType, arrayView.count + 1)
 
     // The buffer holds at least one free slot here.
     let result = unwrap arrayView.buffer + (arrayView.count * elementBytes)

@@ -1236,9 +1236,7 @@ namespace InstructionCombine
                         return false;
                 }
 
-                if (info.flags.has(MicroInstrFlagsE::DefinesCpuFlags) &&
-                    MicroPassHelpers::instructionActuallyDefinesCpuFlags(
-                        inst, MicroPassHelpers::instructionCpuFlagsDependOnOperands(inst) ? inst.ops(*ctx.operands) : nullptr))
+                if (MicroPassHelpers::instructionActuallyDefinesCpuFlags(inst, *ctx.operands))
                     return true;
                 if (info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || inst.op == MicroInstrOpcode::Label)
                     return true;
@@ -1281,9 +1279,7 @@ namespace InstructionCombine
                         return true;
                 }
 
-                if (info.flags.has(MicroInstrFlagsE::DefinesCpuFlags) &&
-                    MicroPassHelpers::instructionActuallyDefinesCpuFlags(
-                        inst, MicroPassHelpers::instructionCpuFlagsDependOnOperands(inst) ? inst.ops(*ctx.operands) : nullptr))
+                if (MicroPassHelpers::instructionActuallyDefinesCpuFlags(inst, *ctx.operands))
                     return !out.empty();
                 if (info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
                     inst.op == MicroInstrOpcode::Label)

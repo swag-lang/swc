@@ -853,9 +853,7 @@ namespace
                         // Both a full definition such as an integer clear and
                         // a continuation may write flags. Floating arithmetic
                         // and XMM clears preserve them despite sharing opcodes.
-                        if (MicroInstr::info(inst->op).flags.has(MicroInstrFlagsE::DefinesCpuFlags) &&
-                            MicroPassHelpers::instructionActuallyDefinesCpuFlags(
-                                *inst, MicroPassHelpers::instructionCpuFlagsDependOnOperands(*inst) ? inst->ops(operands) : nullptr) &&
+                        if (MicroPassHelpers::instructionActuallyDefinesCpuFlags(*inst, operands) &&
                             (!preheaderFlagsDead || !flagsDeadAfterSlot(i)))
                             continue;
 

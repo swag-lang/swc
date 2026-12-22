@@ -117,9 +117,7 @@ namespace
         // Keep a float clear conservative unless the guard above proved it
         // independent: later scalar inserts can still depend on its upper
         // lanes.
-        if (!info.flags.has(MicroInstrFlagsE::DefinesCpuFlags) ||
-            !MicroPassHelpers::instructionActuallyDefinesCpuFlags(
-                inst, MicroPassHelpers::instructionCpuFlagsDependOnOperands(inst) ? inst.ops(operands) : nullptr))
+        if (!MicroPassHelpers::instructionActuallyDefinesCpuFlags(inst, operands))
         {
             if (inst.op == MicroInstrOpcode::ClearReg)
             {

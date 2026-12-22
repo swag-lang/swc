@@ -1807,14 +1807,8 @@ namespace
             return false;
 
         const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-        if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
-            return false;
-        const uint32_t entry = MicroPassHelpers::findSingleCfgEntry(cfg);
-        if (entry == MicroPassHelpers::MicroDomTree::K_INVALID_NODE)
-            return false;
-        const auto dom           = MicroPassHelpers::computeInstructionDominators(cfg, entry);
-        const auto loopsByHeader = MicroPassHelpers::findNaturalLoops(cfg, dom);
-        if (loopsByHeader.empty())
+        MicroPassHelpers::LoopNest   nest;
+        if (!MicroPassHelpers::findLoopNest(nest, cfg))
             return false;
 
         MicroPassHelpers::MicroPhysLiveness liveness;
@@ -1823,7 +1817,7 @@ namespace
             return false;
         const auto refs = cfg.instructionRefs();
 
-        for (const auto& loop : loopsByHeader | std::views::values)
+        for (const auto& loop : nest.loops | std::views::values)
         {
             // The entry edge is the fallthrough into the header, so a clear
             // placed right before the header runs on it and on nothing else.
@@ -1854,7 +1848,7 @@ namespace
 
                 const uint64_t bit = MicroPassHelpers::MicroPhysLiveness::maskOf(ops[0].reg);
                 clearedRegs |= bit;
-                const bool runsEveryIteration = std::ranges::all_of(loop.tails, [&](const uint32_t tail) { return dom.dominates(i, tail); });
+                const bool runsEveryIteration = std::ranges::all_of(loop.tails, [&](const uint32_t tail) { return nest.dom.dominates(i, tail); });
                 if (runsEveryIteration)
                     everyRound |= bit;
             }

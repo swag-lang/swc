@@ -1898,21 +1898,35 @@ namespace PostRaPeephole
         return true;
     }
 
+    namespace
+    {
+        // The sum of two comparison results, each widened from its own SETcc into the register the
+        // addition reads, with nothing else needing the second one.
+        bool matchWidenedCompareSum(WidenedComparePair& out, Context& ctx, MicroInstrRef addRef, const MicroInstrOperand* add, MicroInstrOpcode compareOp)
+        {
+            if (ctx.isClaimed(addRef) || !ctx.encoder || !ctx.encoder->supportsCarryArithmetic())
+                return false;
+            if (!add || add[3].microOp != MicroOp::Add || !add[0].reg.isInt() || !add[1].reg.isInt() ||
+                add[0].reg == add[1].reg || ctx.isPrivateFrameBase(add[0].reg) ||
+                (add[2].opBits != MicroOpBits::B32 && add[2].opBits != MicroOpBits::B64) ||
+                !ctx.isRegDeadAfterCurrent(add[1].reg) || !out.match(ctx, addRef, compareOp))
+                return false;
+
+            const auto widens = [&](const MicroPeephole::InstrView& set, const MicroPeephole::InstrView& ext, MicroReg reg) {
+                return set.ops[0].reg == reg && ext.ops[0].reg == reg && ext.ops[1].reg == reg &&
+                       ext.ops[2].opBits == add[2].opBits && ext.ops[3].opBits == MicroOpBits::B8;
+            };
+            return widens(out.setFirst, out.extFirst, add[0].reg) && widens(out.setSecond, out.extSecond, add[1].reg);
+        }
+    }
+
     // Sum two unsigned comparisons without widening both byte booleans. The
     // second SETB is the carry flag itself, so ADC can consume it directly.
     bool tryFoldCarryComparisonSum(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.encoder || !ctx.encoder->supportsCarryArithmetic())
-            return false;
-        const auto* add = inst.ops(*ctx.operands);
-        if (!add || add[3].microOp != MicroOp::Add || !add[0].reg.isInt() || !add[1].reg.isInt() ||
-            add[0].reg == add[1].reg || ctx.isPrivateFrameBase(add[0].reg) ||
-            (add[2].opBits != MicroOpBits::B32 && add[2].opBits != MicroOpBits::B64) ||
-            !ctx.isRegDeadAfterCurrent(add[1].reg))
-            return false;
-
+        const auto*        add = inst.ops(*ctx.operands);
         WidenedComparePair pair;
-        if (!pair.match(ctx, ref, MicroInstrOpcode::CmpRegReg))
+        if (!matchWidenedCompareSum(pair, ctx, ref, add, MicroInstrOpcode::CmpRegReg))
             return false;
         const auto [cmpFirstRef, cmpFirst, firstCmp]    = pair.cmpFirst;
         const auto [setFirstRef, setFirst, firstSet]    = pair.setFirst;
@@ -1920,12 +1934,7 @@ namespace PostRaPeephole
         const auto [setSecondRef, setSecond, secondSet] = pair.setSecond;
         const auto [extFirstRef, extFirst, firstExt]    = pair.extFirst;
         const auto [extSecondRef, extSecond, secondExt] = pair.extSecond;
-        if (firstExt[0].reg != add[0].reg || firstExt[1].reg != add[0].reg ||
-            secondExt[0].reg != add[1].reg || secondExt[1].reg != add[1].reg ||
-            firstExt[2].opBits != add[2].opBits || secondExt[2].opBits != add[2].opBits ||
-            firstExt[3].opBits != MicroOpBits::B8 || secondExt[3].opBits != MicroOpBits::B8 ||
-            firstSet[0].reg != add[0].reg || secondSet[0].reg != add[1].reg ||
-            firstSet[1].cpuCond != MicroCond::Below || secondSet[1].cpuCond != MicroCond::Below ||
+        if (firstSet[1].cpuCond != MicroCond::Below || secondSet[1].cpuCond != MicroCond::Below ||
             firstCmp[2].opBits != add[2].opBits || secondCmp[2].opBits != add[2].opBits ||
             !firstCmp[0].reg.isInt() || !firstCmp[1].reg.isInt() ||
             !secondCmp[0].reg.isInt() || !secondCmp[1].reg.isInt() ||
@@ -1957,17 +1966,9 @@ namespace PostRaPeephole
     // before the first SETcc, so neither byte result needs a MOVZX.
     bool tryFoldZeroTestBooleanSum(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.encoder || !ctx.encoder->supportsCarryArithmetic())
-            return false;
-        const auto* add = inst.ops(*ctx.operands);
-        if (!add || add[3].microOp != MicroOp::Add || !add[0].reg.isInt() || !add[1].reg.isInt() ||
-            add[0].reg == add[1].reg || ctx.isPrivateFrameBase(add[0].reg) ||
-            (add[2].opBits != MicroOpBits::B32 && add[2].opBits != MicroOpBits::B64) ||
-            !ctx.isRegDeadAfterCurrent(add[1].reg))
-            return false;
-
+        const auto*        add = inst.ops(*ctx.operands);
         WidenedComparePair pair;
-        if (!pair.match(ctx, ref, MicroInstrOpcode::CmpRegImm))
+        if (!matchWidenedCompareSum(pair, ctx, ref, add, MicroInstrOpcode::CmpRegImm))
             return false;
         const auto [cmpFirstRef, cmpFirst, firstCmp]    = pair.cmpFirst;
         const auto [setFirstRef, setFirst, firstSet]    = pair.setFirst;
@@ -1975,18 +1976,11 @@ namespace PostRaPeephole
         const auto [setSecondRef, setSecond, secondSet] = pair.setSecond;
         const auto [extFirstRef, extFirst, firstExt]    = pair.extFirst;
         const auto [extSecondRef, extSecond, secondExt] = pair.extSecond;
-        if (firstExt[0].reg != add[0].reg || firstExt[1].reg != add[0].reg ||
-            secondExt[0].reg != add[1].reg || secondExt[1].reg != add[1].reg ||
-            firstExt[2].opBits != add[2].opBits || secondExt[2].opBits != add[2].opBits ||
-            firstExt[3].opBits != MicroOpBits::B8 || secondExt[3].opBits != MicroOpBits::B8)
-            return false;
-
-        const bool firstZero     = firstSet[1].cpuCond == MicroCond::Equal || firstSet[1].cpuCond == MicroCond::Zero;
-        const bool firstNonzero  = firstSet[1].cpuCond == MicroCond::NotEqual || firstSet[1].cpuCond == MicroCond::NotZero;
-        const bool secondZero    = secondSet[1].cpuCond == MicroCond::Equal || secondSet[1].cpuCond == MicroCond::Zero;
-        const bool secondNonzero = secondSet[1].cpuCond == MicroCond::NotEqual || secondSet[1].cpuCond == MicroCond::NotZero;
-        if (firstSet[0].reg != add[0].reg || secondSet[0].reg != add[1].reg ||
-            (!firstZero && !firstNonzero) || (!secondZero && !secondNonzero) ||
+        const bool firstZero                            = firstSet[1].cpuCond == MicroCond::Equal || firstSet[1].cpuCond == MicroCond::Zero;
+        const bool firstNonzero                         = firstSet[1].cpuCond == MicroCond::NotEqual || firstSet[1].cpuCond == MicroCond::NotZero;
+        const bool secondZero                           = secondSet[1].cpuCond == MicroCond::Equal || secondSet[1].cpuCond == MicroCond::Zero;
+        const bool secondNonzero                        = secondSet[1].cpuCond == MicroCond::NotEqual || secondSet[1].cpuCond == MicroCond::NotZero;
+        if ((!firstZero && !firstNonzero) || (!secondZero && !secondNonzero) ||
             !firstCmp[0].reg.isInt() || !secondCmp[0].reg.isInt() ||
             firstCmp[0].reg == add[0].reg || secondCmp[0].reg == add[0].reg ||
             firstCmp[2].hasWideImmediateValue() || secondCmp[2].hasWideImmediateValue() ||

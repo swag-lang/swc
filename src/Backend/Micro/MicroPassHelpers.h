@@ -386,6 +386,17 @@ namespace MicroPassHelpers
     // live until the next call on this worker.
     const NaturalLoopMap& naturalLoopsFor(MicroSsaState* sharedSsa, const MicroControlFlowGraph& cfg, const MicroDomTree& dom);
 
+    // Dominators and natural loops together, for a pass that looks at the loops of a function once.
+    struct LoopNest
+    {
+        MicroDomTree   dom;
+        NaturalLoopMap loops;
+    };
+
+    // False when the function has no loop, more than one entry, or control flow that keeps
+    // liveness from being known.
+    bool findLoopNest(LoopNest& out, const MicroControlFlowGraph& cfg);
+
     // True when the only edge into the loop from outside comes from the instruction above its header.
     bool entersOnlyFromAbove(const MicroControlFlowGraph& cfg, const NaturalLoop& loop);
 
@@ -498,6 +509,12 @@ namespace MicroPassHelpers
     // float, conversion and packed operation leave the flags alone.
     bool instructionCpuFlagsDependOnOperands(const MicroInstr& inst);
     bool instructionActuallyDefinesCpuFlags(const MicroInstr& inst, const MicroInstrOperand* ops);
+    // The same test, reading the operands only for the opcodes whose answer depends on them.
+    inline bool instructionActuallyDefinesCpuFlags(const MicroInstr& inst, const MicroOperandStorage& operands)
+    {
+        return MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::DefinesCpuFlags) &&
+               instructionActuallyDefinesCpuFlags(inst, instructionCpuFlagsDependOnOperands(inst) ? inst.ops(operands) : nullptr);
+    }
     // Coarse flags guard. Distinguish the flag-writing ANDN from otherwise
     // flag-neutral three-register operations; keep existing barriers for other opcode families.
     inline bool instructionMayDefineCpuFlags(const MicroInstr& inst, const MicroOperandStorage& operands)

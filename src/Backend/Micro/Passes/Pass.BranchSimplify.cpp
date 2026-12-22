@@ -8823,8 +8823,7 @@ namespace
             const MicroInstr*   flags    = flagsRef.isValid() ? &*flagsIt : nullptr;
             if (!flags || scan.relocated->contains(flagsRef.get()))
                 continue;
-            const MicroInstrOperand* flagOps = MicroPassHelpers::instructionCpuFlagsDependOnOperands(*flags) ? flags->ops(operands) : nullptr;
-            if (!MicroPassHelpers::instructionActuallyDefinesCpuFlags(*flags, flagOps))
+            if (!MicroPassHelpers::instructionActuallyDefinesCpuFlags(*flags, operands))
                 continue;
 
             MicroStorage::Iterator firstLoadIt = it;

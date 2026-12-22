@@ -1534,6 +1534,19 @@ void MicroPassHelpers::NaturalLoop::collectBody(const MicroControlFlowGraph& cfg
     }
 }
 
+bool MicroPassHelpers::findLoopNest(LoopNest& out, const MicroControlFlowGraph& cfg)
+{
+    if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+        return false;
+    const uint32_t entry = findSingleCfgEntry(cfg);
+    if (entry == MicroDomTree::K_INVALID_NODE)
+        return false;
+
+    out.dom   = computeInstructionDominators(cfg, entry);
+    out.loops = findNaturalLoops(cfg, out.dom);
+    return !out.loops.empty();
+}
+
 bool MicroPassHelpers::entersOnlyFromAbove(const MicroControlFlowGraph& cfg, const NaturalLoop& loop)
 {
     uint32_t externalPred = MicroDomTree::K_INVALID_NODE;

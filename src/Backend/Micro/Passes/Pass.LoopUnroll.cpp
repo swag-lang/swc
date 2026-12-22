@@ -2242,6 +2242,13 @@ namespace
             out = static_cast<uint32_t>(accesses.size() - 1);
             return info.scale == getNumBytes(bits) && (info.disp + extra) <= (1 << 28) && (info.disp + extra) >= -(1 << 28);
         };
+        // The address a load reads: indexed when `amc`, else a register and the displacement in
+        // operand `dispIndex`.
+        const auto loadedFrom = [&](const IntInfo& base, const MicroInstrOperand* ops, bool amc, uint32_t dispIndex, uint32_t position, uint32_t& out) {
+            if (amc)
+                return addAccess(base, ops[2].reg, ops[5].valueU64, static_cast<int64_t>(ops[6].valueU64), false, position, out);
+            return addressOf(ops[1].reg, static_cast<int64_t>(ops[dispIndex].valueU64), false, position, out);
+        };
 
         // Repeats a pure integer computation of loop-invariant values on a fresh register:
         // LoadRegReg dst = a; LoadRegImm dst = imm; OpBinaryRegImm dst = a op imm;
@@ -2811,12 +2818,7 @@ namespace
                     if (!intInfo(ops[1].reg, addressBase))
                         return false;
                     uint32_t access = 0;
-                    if (amc)
-                    {
-                        if (!addAccess(addressBase, ops[2].reg, ops[5].valueU64, static_cast<int64_t>(ops[6].valueU64), false, position, access))
-                            return false;
-                    }
-                    else if (!addressOf(ops[1].reg, static_cast<int64_t>(ops[4].valueU64), false, position, access))
+                    if (!loadedFrom(addressBase, ops, amc, 4, position, access))
                         return false;
                     lanes.push_back({position, position});
                     Statement load;
@@ -2995,23 +2997,12 @@ namespace
                     if (!intInfo(ops[1].reg, addressBase))
                         return false;
                     uint32_t access = 0;
-                    if (amc)
-                    {
-                        if (!addAccess(addressBase, ops[2].reg, ops[5].valueU64, static_cast<int64_t>(ops[6].valueU64), false, position, access))
-                            return false;
-                    }
-                    else if (!addressOf(ops[1].reg, static_cast<int64_t>(ops[4].valueU64), false, position, access))
+                    if (!loadedFrom(addressBase, ops, amc, 4, position, access))
                         return false;
-                    lanes.push_back({position, position});
                     Statement statement;
                     statement.kind   = Statement::Kind::Load;
-                    statement.lane   = static_cast<uint32_t>(lanes.size() - 1);
                     statement.access = access;
-                    statements.push_back(statement);
-                    FloatInfo result;
-                    result.kind = FloatKind::Lane;
-                    result.lane = statement.lane;
-                    defineLane(ops[0].reg, result);
+                    defineLaneFrom(ops[0].reg, statement, position);
                     break;
                 }
                 case MicroInstrOpcode::LoadRegMem:
@@ -3040,12 +3031,7 @@ namespace
                         ops[0].reg == counter || !setBits(ops[amc ? 3 : 2].opBits))
                         return false;
                     uint32_t access = 0;
-                    if (amc)
-                    {
-                        if (!addAccess(addressBase, ops[2].reg, ops[5].valueU64, static_cast<int64_t>(ops[6].valueU64), false, position, access))
-                            return false;
-                    }
-                    else if (!addressOf(ops[1].reg, static_cast<int64_t>(ops[3].valueU64), false, position, access))
+                    if (!loadedFrom(addressBase, ops, amc, 3, position, access))
                         return false;
                     if (accesses[access].tripled)
                     {
@@ -3072,16 +3058,10 @@ namespace
                             break;
                         }
                     }
-                    lanes.push_back({position, position});
                     Statement statement;
                     statement.kind   = Statement::Kind::Load;
-                    statement.lane   = static_cast<uint32_t>(lanes.size() - 1);
                     statement.access = access;
-                    statements.push_back(statement);
-                    FloatInfo result;
-                    result.kind = FloatKind::Lane;
-                    result.lane = statement.lane;
-                    defineLane(ops[0].reg, result);
+                    defineLaneFrom(ops[0].reg, statement, position);
                     break;
                 }
                 case MicroInstrOpcode::LoadAmcMemReg:

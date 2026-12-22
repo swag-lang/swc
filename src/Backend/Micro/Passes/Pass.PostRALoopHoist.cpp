@@ -867,6 +867,26 @@ namespace
             }
         }
 
+        // A different frame access, including a partially overlapping one, must not observe the
+        // old home while its write is delayed.
+        const auto slotAccessedElsewhere = [&](const FrameRef& slotRef, uint32_t firstIndex, uint32_t secondIndex) {
+            if (std::ranges::any_of(blockedRanges, [&](const FrameRef& range) { return overlaps(slotRef, range); }))
+                return true;
+
+            for (uint32_t i = loop.bodyBegin; i < loop.bodyEnd; ++i)
+            {
+                if (!inBody[i] || i == firstIndex || i == secondIndex)
+                    continue;
+                const MicroInstr*        inst = storage.ptr(instrRefs[i]);
+                const MicroInstrOperand* ops  = inst ? inst->ops(operands) : nullptr;
+                FrameRef                 accessed;
+                if (inst && (isFrameLoad(accessed, *inst, ops, conv, reach.localBaseReg) || frameWriteRange(accessed, *inst, ops, conv, reach.localBaseReg)) &&
+                    overlaps(slotRef, accessed))
+                    return true;
+            }
+            return false;
+        };
+
         for (auto& [key, use] : slots)
         {
             const uint64_t offset = use.offset;
@@ -886,24 +906,7 @@ namespace
                     continue;
 
                 const FrameRef slotRef{use.base, offset, offset + getNumBytes(bits)};
-                bool           blocked = std::ranges::any_of(blockedRanges, [&](const FrameRef& range) { return overlaps(slotRef, range); });
-                if (blocked || !slotIsUnreachable(reach, slotRef, conv))
-                    continue;
-
-                // A different frame access, including a partially overlapping one, must
-                // not observe the old home while its write is delayed.
-                for (uint32_t k = loop.bodyBegin; k < loop.bodyEnd && !blocked; ++k)
-                {
-                    if (!inBody[k] || k == use.storeIndex)
-                        continue;
-                    const MicroInstr*        other    = storage.ptr(instrRefs[k]);
-                    const MicroInstrOperand* otherOps = other ? other->ops(operands) : nullptr;
-                    FrameRef                 otherRef;
-                    if (other && (isFrameLoad(otherRef, *other, otherOps, conv, reach.localBaseReg) ||
-                                  frameWriteRange(otherRef, *other, otherOps, conv, reach.localBaseReg)))
-                        blocked = overlaps(slotRef, otherRef);
-                }
-                if (blocked)
+                if (!slotIsUnreachable(reach, slotRef, conv) || slotAccessedElsewhere(slotRef, use.storeIndex, use.storeIndex))
                     continue;
 
                 // The update and the store are adjacent. The source register has no
@@ -955,19 +958,7 @@ namespace
             slotRef.lo   = offset;
             slotRef.hi   = offset + getNumBytes(use.bits);
 
-            bool blocked = std::ranges::any_of(blockedRanges, [&](const FrameRef& range) { return overlaps(slotRef, range); });
-            for (uint32_t k = loop.bodyBegin; k < loop.bodyEnd && !blocked; ++k)
-            {
-                if (!inBody[k] || k == use.loadIndex || k == use.storeIndex)
-                    continue;
-                const MicroInstr*        other    = storage.ptr(instrRefs[k]);
-                const MicroInstrOperand* otherOps = other ? other->ops(operands) : nullptr;
-                FrameRef                 otherRef;
-                if (other && (isFrameLoad(otherRef, *other, otherOps, conv, reach.localBaseReg) ||
-                              frameWriteRange(otherRef, *other, otherOps, conv, reach.localBaseReg)))
-                    blocked = overlaps(slotRef, otherRef);
-            }
-            if (blocked)
+            if (slotAccessedElsewhere(slotRef, use.loadIndex, use.storeIndex))
                 continue;
 
             if (restrictToUnreachable && !slotIsUnreachable(reach, slotRef, conv))
@@ -2430,16 +2421,10 @@ namespace
             return false;
 
         const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-        if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+        MicroPassHelpers::LoopNest   nest;
+        if (!MicroPassHelpers::findLoopNest(nest, cfg))
             return false;
-        const uint32_t n     = cfg.instructionCount();
-        const uint32_t entry = MicroPassHelpers::findSingleCfgEntry(cfg);
-        if (entry == MicroPassHelpers::MicroDomTree::K_INVALID_NODE)
-            return false;
-        const auto dom           = MicroPassHelpers::computeInstructionDominators(cfg, entry);
-        const auto loopsByHeader = MicroPassHelpers::findNaturalLoops(cfg, dom);
-        if (loopsByHeader.empty())
-            return false;
+        const uint32_t n = cfg.instructionCount();
 
         MicroPhysLiveness liveness;
         MicroPassHelpers::computePhysicalLiveness(liveness, context);
@@ -2459,7 +2444,7 @@ namespace
                 relocatedRefs.insert(relocation.instructionRef.get());
         }
 
-        for (const auto& loop : loopsByHeader | std::views::values)
+        for (const auto& loop : nest.loops | std::views::values)
         {
             const uint32_t header = loop.header;
             if (!header || loop.inBody[header - 1])
@@ -2747,15 +2732,8 @@ namespace
             return false;
 
         const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-        if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
-            return false;
-        const uint32_t n     = cfg.instructionCount();
-        const uint32_t entry = MicroPassHelpers::findSingleCfgEntry(cfg);
-        if (!n || entry == MicroPassHelpers::MicroDomTree::K_INVALID_NODE)
-            return false;
-        const auto dom           = MicroPassHelpers::computeInstructionDominators(cfg, entry);
-        const auto loopsByHeader = MicroPassHelpers::findNaturalLoops(cfg, dom);
-        if (loopsByHeader.empty())
+        MicroPassHelpers::LoopNest   nest;
+        if (!MicroPassHelpers::findLoopNest(nest, cfg))
             return false;
 
         MicroPhysLiveness liveness;
@@ -2787,7 +2765,7 @@ namespace
         // Outermost first: a register free across a whole nest takes the
         // constant out of every level at once.
         SmallVector<const NaturalLoop*, 4> loops;
-        for (const auto& loop : loopsByHeader | std::views::values)
+        for (const auto& loop : nest.loops | std::views::values)
             loops.push_back(&loop);
         std::ranges::sort(loops, [](const NaturalLoop* a, const NaturalLoop* b) {
             return a->bodySize != b->bodySize ? a->bodySize > b->bodySize : a->header < b->header;

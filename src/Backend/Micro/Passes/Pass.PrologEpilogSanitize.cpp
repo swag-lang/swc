@@ -1004,20 +1004,14 @@ namespace
         if (!context.builder || !context.encoder)
             return false;
         const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-        if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
-            return false;
-        const uint32_t entry = MicroPassHelpers::findSingleCfgEntry(cfg);
-        if (entry == MicroPassHelpers::MicroDomTree::K_INVALID_NODE)
-            return false;
-        const auto dom   = MicroPassHelpers::computeInstructionDominators(cfg, entry);
-        auto       loops = MicroPassHelpers::findNaturalLoops(cfg, dom);
-        if (loops.empty())
+        MicroPassHelpers::LoopNest   nest;
+        if (!MicroPassHelpers::findLoopNest(nest, cfg))
             return false;
 
         const auto                                           refs = cfg.instructionRefs();
         const auto                                           n    = cfg.instructionCount();
         SmallVector<const MicroPassHelpers::NaturalLoop*, 4> candidates;
-        for (const auto& loop : loops | std::views::values)
+        for (const auto& loop : nest.loops | std::views::values)
             candidates.push_back(&loop);
         std::ranges::sort(candidates, [](const auto* lhs, const auto* rhs) { return lhs->bodySize > rhs->bodySize; });
 

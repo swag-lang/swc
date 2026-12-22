@@ -456,10 +456,12 @@ func listCellMatchBounds(list: *ListCtrl, index: u32, column: u32, text: string,
 }
 
 // A row can already be visible while the column containing its match is scrolled out.
-internal func revealListSearchBounds(list: *ListCtrl, bounds: Math.Rectangle)
+// `leading` is the width frozen columns cover at the start of the view.
+internal func revealListSearchBounds(list: *ListCtrl, bounds: Math.Rectangle, leading = 0.0)
 {
-    let view   = list.listView.surfaceRect()
+    var view   = list.listView.surfaceRect()
     let scroll = list.scrollWnd.scrollPosition()
+    view.moveLeft(leading)
     if bounds.x < view.x
     {
         list.scrollWnd.setScrollPos(scroll.x + bounds.x - view.x, scroll.y)

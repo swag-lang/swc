@@ -1234,6 +1234,35 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Done when: those samples match the independent result, and the animated properties are read.
 - Related: std.prism.025, app.scope.model.007
 
+### std.prism.194 — Import the USD features a scene still loses
+
+- Evidence: `Prism.Usd.Importer` composes a stage and builds a scene from it. Subdivision surfaces
+  are drawn as their control mesh. Curves, dome lights, UDIM tiles, blend-shape inbetweens and
+  animated visibility, lights, cameras and mesh points are left out. The prototypes of a skinned
+  point instancer keep their rest pose. The crate reader drops array edits and the value types it
+  does not know without a message. The prim and value limits of the readers are fixed, and do not
+  follow `ImportOptions`: a stage of four million prims takes about 6 GB.
+  Composition does not apply relocates, value clips or variable expressions in asset paths, and 18
+  of 400 dense random scenes without reference cycles differ from OpenUSD, mostly where
+  `specializes` combines with other arcs.
+- Next: report the dropped crate values in `Scene.ignoredExtensions`, then derive the reader limits
+  from `ImportOptions`. Add Catmull-Clark subdivision before the other prim types: it changes the
+  look of most production assets.
+- Done when: a stage using each feature renders like `usdview`, or names what it lost.
+- Related: std.prism.006
+
+### std.prism.195 — Keep more of a scene in a USD export
+
+- Evidence: `Prism.Usd.encode` writes one animation clip and `UsdPreviewSurface` networks. Sheen,
+  iridescence, anisotropy, volume, dispersion, transmission color and material variants are lost:
+  the colored light under the tinted glass of `duo-split.glb` turns white after a round trip. A
+  scene that instances a skinned mesh is refused.
+- Next: write an OpenPBR MaterialX network beside the preview surface, which the importer already
+  reads in part, and material variants as a variant set.
+- Done when: `duo-split.glb` renders the same image after a round trip, and a scene with an
+  instanced skinned mesh exports.
+- Related: std.prism.194
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

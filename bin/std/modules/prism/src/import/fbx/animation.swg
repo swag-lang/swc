@@ -49,6 +49,24 @@ private struct ModelMotion
     scale:       Motion
 }
 
+// What the clips of a scene may still hold.
+private struct BakeBudget
+{
+    values:  u64     // Numbers.
+    repeats: u64     // Keys the repetitions of curves add.
+}
+
+// An animated property of a node, a material, a light or a camera, sampled.
+private struct BakedChannel
+{
+    target:  u32
+    path:    AnimationPath
+    sampler: AnimationSampler
+}
+
+// Keys from which the curves of a clip are read, then baked, on several threads.
+private const MinSharedKeys = 4096_u64
+
 // An animated property of a visibility, a material, a light or a camera.
 private struct PropertyMotion
 {
@@ -86,35 +104,36 @@ private const VisibilityProperty = "Visibility"
 #[Swag.NoCopy]
 private struct ClipBuilder
 {
-    builder:   *const SceneBuilder
-    graph:     *const ObjectGraph
-    remaining: *u64     // Numbers the clips of the scene may still hold.
-    repeats:   *u64     // Keys the repetitions of curves may still add to the scene.
-    layers:    Array!{LayerBlend}
-    models:    Array!{ModelMotion}
-    modelOf:   HashTable!{u32, u32}     // Index in `models` of each animated model.
-    weights:   Array!{Motion}
-    weightOf:  HashTable!{u32, u32}     // Index in `weights` of each animated blend shape channel.
-    objects:   Array!{ObjectMotion}
-    objectOf:  HashTable!{u32, u32}     // Index in `objects` of each object with another animated property.
-    start:     s64
-    stop:      s64
-    clip:      Animation
+    builder:  *const SceneBuilder
+    graph:    *const ObjectGraph
+    budget:   *BakeBudget
+    keyCount: u64     // Keys of all the curves read.
+    curves:   HashTable!{u32, Curve}     // Curves read ahead, by object.
+    layers:   Array!{LayerBlend}
+    models:   Array!{ModelMotion}
+    modelOf:  HashTable!{u32, u32}     // Index in `models` of each animated model.
+    weights:  Array!{Motion}
+    weightOf: HashTable!{u32, u32}     // Index in `weights` of each animated blend shape channel.
+    objects:  Array!{ObjectMotion}
+    objectOf: HashTable!{u32, u32}     // Index in `objects` of each object with another animated property.
+    start:    s64
+    stop:     s64
+    clip:     Animation
 }
 
 // Converts every animation stack of the document. A stack that moves nothing gives no clip.
 func buildAnimations(builder: *const SceneBuilder)->Array!{Animation} fail
 {
     var result: #returntype
-    var remaining = MaxBakedValues
-    var repeats   = MaxRepeatedKeys
+    var budget = BakeBudget{MaxBakedValues, MaxRepeatedKeys}
     for ref object, index in builder.graph.objects where object.kind == .Stack
     {
         try checkImportCancellation("FBX")
-        var clip = ClipBuilder{builder: builder, graph: builder.graph, remaining: ref remaining, repeats: ref repeats}
+        var clip = ClipBuilder{builder: builder, graph: builder.graph, budget: ref budget}
         try clip.readStack(cast(u32, index))
-        try clip.bakeModels()
-        try clip.bakeWeights()
+        let context = ref clip
+        try clip.bakeAll(clip.models.count, func|context|(motion, budget, channels) fail { try context.bakeModel(motion, budget, channels) })
+        try clip.bakeAll(builder.morphs.count, func|context|(morph, budget, channels) fail { try context.bakeWeights(morph, budget, channels) })
         try clip.bakeObjects()
         if not clip.clip.channels.isEmpty()
         {
@@ -123,6 +142,20 @@ func buildAnimations(builder: *const SceneBuilder)->Array!{Animation} fail
     }
 
     return result
+}
+
+private impl BakeBudget
+{
+    // Takes `count` numbers.
+    mtd charge(count: u64) fail
+    {
+        if count > .values
+        {
+            fail limitError("FBX animations exceed the limit of % baked values", MaxBakedValues)
+        }
+
+        .values -= count
+    }
 }
 
 private impl LayerBlend
@@ -246,6 +279,8 @@ private impl ClipBuilder
             try .addLayer(layer.object)
         }
 
+        .readCurvesAhead()
+
         // Tracks point at their layer, so the list is complete before the first one.
         for ref layer in .layers
         {
@@ -288,6 +323,53 @@ private impl ClipBuilder
         }
     }
 
+    // Reads the curves of the layers together. One that fails is left for `readCurve`, which reports
+    // the first error in the order of the tracks.
+    mtd readCurvesAhead()
+    {
+        let graph = .graph
+        var objects:  Array!{u32}
+        var isSeen:   HashTable!{u32, bool}
+        var keyCount: u64
+        for ref layer in .layers
+        {
+            for node in graph.childrenOf(layer.object) where graph.objects[node.object].kind == .CurveNode
+            {
+                for link in graph.childrenOf(node.object) where graph.objects[link.object].kind == .Curve and not isSeen.contains(link.object)
+                {
+                    isSeen.add(link.object, true)
+                    objects.add(link.object)
+                    keyCount += graph.document.numberCount(graph.member(link.object, "KeyTime"))
+                }
+            }
+        }
+
+        if keyCount < MinSharedKeys or keyCount > .budget.values or Swag.workerCount() < 2
+        {
+            return
+        }
+
+        var curves: Array!{Curve}
+        var isRead: Array!{bool}
+        curves.resize(objects.count)
+        isRead.resize(objects.count)
+        let pieces = Math.min(objects.count, MaxWorkPieces)
+        runPieces(pieces, func|graph, ref objects, ref curves, ref isRead, pieces|(piece)
+        {
+            for index in objects.count * piece / pieces until objects.count * (piece + 1) / pieces
+            {
+                var curve = catch Curve.read(graph, objects[index]) { return; }
+                curves[index] = #move curve
+                isRead[index] = true
+            }
+        })
+
+        for object, index in objects where isRead[index]
+        {
+            .curves.add(object, #move curves[index])
+        }
+    }
+
     // Reads `layer` as the next layer of the stack, with the curve of its share when it has one.
     mtd addLayer(layer: u32) fail
     {
@@ -326,11 +408,22 @@ private impl ClipBuilder
         var result: #returntype
         for link in graph.childrenOf(node) where link.property == component and graph.objects[link.object].kind == .Curve
         {
-            result = try Curve.read(graph, link.object)
+            // A curve that drives several components is read again for the next one.
+            if let ahead = .curves.tryFind(link.object)
+            {
+                result = #move ahead.value
+                .curves.remove(link.object)
+            }
+            else
+            {
+                result = try Curve.read(graph, link.object)
+            }
+
             break
         }
 
-        try .charge(result.keys.count + 1)
+        try .budget.charge(result.keys.count + 1)
+        .keyCount += result.keys.count
         return result
     }
 
@@ -344,17 +437,6 @@ private impl ClipBuilder
                 .stop  = Math.max(.stop, curve.keys.back().time)
             }
         }
-    }
-
-    // Takes `count` numbers from what the clips of the scene may still hold.
-    mtd charge(count: u64) fail
-    {
-        if count > deref .remaining
-        {
-            fail limitError("FBX animations exceed the limit of % baked values", MaxBakedValues)
-        }
-
-        deref .remaining -= count
     }
 
     // Reads curve node `node` as the next track of the property `target` names.
@@ -521,111 +603,164 @@ private impl ClipBuilder
         return ref .models[.modelOf[model]]
     }
 
-    // Bakes the animated parts of every model to node channels.
-    mtd bakeModels() fail
+    // Runs `bake` for each of `count` items and adds the channels it gives to the clip, in order.
+    //
+    // Items of a clip with many keys are baked together. Each one then gets an equal share of the
+    // budget, and one that fails is baked again alone, which gives the error a single thread meets.
+    mtd bakeAll(count: u64, bake: func||(u64, *BakeBudget, *Array!{BakedChannel}) fail) fail
     {
-        let unscaled = Motion{rest: {1, 1, 1}}
-        for ref motion in .models
+        const ItemsAhead = 32_u64
+        let isShared = .keyCount >= MinSharedKeys and Swag.workerCount() > 1
+        var first: u64
+        while first < count
         {
             try checkImportCancellation("FBX")
-            let entry = ref .builder.models[motion.model]
-            let node  = entry.node
-
-            // A model that does not inherit the scale of its parent as usual follows it to correct it.
-            var parentScale: *const Motion = ref unscaled
-            var restScale = Vector3{1, 1, 1}
-            if entry.parent != Missing and entry.transform.inherit != .Standard
+            let items = isShared ? Math.min(count - first, ItemsAhead) : 1_u64
+            var channels: [ItemsAhead] Array!{BakedChannel}
+            var isBaked:  [ItemsAhead] bool
+            var budgets:  [ItemsAhead] BakeBudget
+            let share = BakeBudget{.budget.values / items, .budget.repeats / items}
+            if items > 1
             {
-                restScale = .builder.models[entry.parent].transform.scale
-                if let parent = .modelOf.tryFind(entry.parent)
+                runPieces(items, func|ref bake, first, share, ref channels, ref isBaked, ref budgets|(item)
                 {
-                    parentScale = ref .models[parent.value].scale
+                    budgets[item] = share
+                    catch bake(first + item, ref budgets[item], ref channels[item]) { return; }
+                    isBaked[item] = true
+                })
+            }
+
+            for item in items
+            {
+                if isBaked[item]
+                {
+                    .budget.values  -= share.values - budgets[item].values
+                    .budget.repeats -= share.repeats - budgets[item].repeats
                 }
+                else
+                {
+                    channels[item].clear()
+                    try bake(first + item, .budget, ref channels[item])
+                }
+
+                .addChannels(ref channels[item])
             }
 
-            func poseAt(entry: *const ModelEntry, motion: *const ModelMotion, parentScale: Vector3, time: s64)->Transform3
-            {
-                return entry.transform.local(motion.translation.vectorAt(time),
-                                             motion.rotation.rotationAt(time, entry.transform.order),
-                                             motion.scale.scaleAt(time),
-                                             parentScale)
-            }
-
-            // Turning or scaling around a pivot moves the node too.
-            let rest = entry.transform.rest(restScale)
-            var sources: Array!{Source}
-            sources.add({ref motion.translation})
-            if entry.transform.hasPivots()
-            {
-                sources.add({ref motion.rotation, CurveUse.Angle})
-                sources.add({ref motion.scale})
-            }
-
-            try .bake(node, .Translation, sources, [rest.position.x, rest.position.y, rest.position.z], func|entry, motion|(time, values)
-            {
-                let position = poseAt(entry, motion, {1, 1, 1}, time).position
-                values.add([position.x, position.y, position.z])
-            })
-
-            sources.clear()
-            sources.add({ref motion.rotation, CurveUse.Angle})
-            try .bake(node, .Rotation, sources, [rest.rotation.x, rest.rotation.y, rest.rotation.z, rest.rotation.w], func|entry, motion|(time, values)
-            {
-                let turn = poseAt(entry, motion, {1, 1, 1}, time).rotation
-                values.add([turn.x, turn.y, turn.z, turn.w])
-            })
-
-            sources.clear()
-            sources.add({ref motion.scale})
-            sources.add({parentScale})
-            let isFollowing = parentScale.isAnimated()
-            if isFollowing or restScale.x != restScale.y or restScale.y != restScale.z
-            {
-                sources.add({ref motion.rotation, CurveUse.Angle})
-            }
-
-            try .bake(node, .Scale, sources, [rest.scale.x, rest.scale.y, rest.scale.z], func|entry, motion, parentScale, restScale, isFollowing|(time, values)
-            {
-                let size = poseAt(entry, motion, isFollowing ? parentScale.scaleAt(time) : restScale, time).scale
-                values.add([size.x, size.y, size.z])
-            })
+            first += items
         }
     }
 
-    // Bakes the weights of every mesh whose blend shapes are animated.
-    mtd bakeWeights() fail
+    // Moves baked channels to the clip.
+    mtd addChannels(channels: *Array!{BakedChannel})
     {
-        for ref placement in .builder.morphs
+        for ref channel in channels
         {
-            try checkImportCancellation("FBX")
-            var sources: Array!{Source}
-            var rest:    Array!{f32}
-            var motions: Array!{u32}     // Index in `weights` of each target, or `Missing` for one at rest.
-            for target in placement.targets
-            {
-                rest.add(target.weightAt(ShapeTarget.restPercent(.graph, target.channel)))
-                let animated = .weightOf.tryFind(target.channel)
-                motions.add(animated ? animated.value : Missing)
-                if animated
-                {
-                    // The weights of shapes in between bend where the percentage passes one of them.
-                    let isBent = target.start != Swag.F64.NegInf or target.stop != Swag.F64.Inf
-                    sources.add({ref .weights[animated.value], isBent ? CurveUse.Weight : .Number})
-                }
-            }
-
-            let all     = ref .weights
-            let still   = ref rest
-            let chosen  = ref motions
-            let targets = ref placement.targets
-            try .bake(placement.node, .Weights, sources, rest.toSlice(), func|all, still, chosen, targets|(time, values)
-            {
-                for motion, index in deref chosen
-                {
-                    values.add(motion == Missing ? still[index] : targets[index].weightAt(all[motion].vectorAt(time).x))
-                }
-            })
+            .clip.channels.add({channel.target, channel.path, cast(u32, .clip.samplers.count)})
+            .clip.samplers.add(#move channel.sampler)
         }
+    }
+
+    // Bakes the animated parts of model motion `index` to node channels.
+    mtd const bakeModel(index: u64, budget: *BakeBudget, channels: *Array!{BakedChannel}) fail
+    {
+        let unscaled = Motion{rest: {1, 1, 1}}
+        let motion   = ref .models[index]
+        let entry    = ref .builder.models[motion.model]
+        let node     = entry.node
+
+        // A model that does not inherit the scale of its parent as usual follows it to correct it.
+        var parentScale: *const Motion = ref unscaled
+        var restScale = Vector3{1, 1, 1}
+        if entry.parent != Missing and entry.transform.inherit != .Standard
+        {
+            restScale = .builder.models[entry.parent].transform.scale
+            if let parent = .modelOf.tryFind(entry.parent)
+            {
+                parentScale = ref .models[parent.value].scale
+            }
+        }
+
+        func poseAt(entry: *const ModelEntry, motion: *const ModelMotion, parentScale: Vector3, time: s64)->Transform3
+        {
+            return entry.transform.local(motion.translation.vectorAt(time),
+                                         motion.rotation.rotationAt(time, entry.transform.order),
+                                         motion.scale.scaleAt(time),
+                                         parentScale)
+        }
+
+        // Turning or scaling around a pivot moves the node too.
+        let rest = entry.transform.rest(restScale)
+        var sources: Array!{Source}
+        sources.add({ref motion.translation})
+        if entry.transform.hasPivots()
+        {
+            sources.add({ref motion.rotation, CurveUse.Angle})
+            sources.add({ref motion.scale})
+        }
+
+        try .bake(budget, channels, node, .Translation, sources, [rest.position.x, rest.position.y, rest.position.z], func|entry, motion|(time, values)
+        {
+            let position = poseAt(entry, motion, {1, 1, 1}, time).position
+            values.add([position.x, position.y, position.z])
+        })
+
+        sources.clear()
+        sources.add({ref motion.rotation, CurveUse.Angle})
+        try .bake(budget, channels, node, .Rotation, sources, [rest.rotation.x, rest.rotation.y, rest.rotation.z, rest.rotation.w], func|entry, motion|(time, values)
+        {
+            let turn = entry.transform.localRotation(motion.rotation.rotationAt(time, entry.transform.order))
+            values.add([turn.x, turn.y, turn.z, turn.w])
+        })
+
+        sources.clear()
+        sources.add({ref motion.scale})
+        sources.add({parentScale})
+        let isFollowing = parentScale.isAnimated()
+        if isFollowing or restScale.x != restScale.y or restScale.y != restScale.z
+        {
+            sources.add({ref motion.rotation, CurveUse.Angle})
+        }
+
+        try .bake(budget, channels, node, .Scale, sources, [rest.scale.x, rest.scale.y, rest.scale.z], func|entry, motion, parentScale, restScale, isFollowing|(time, values)
+        {
+            // Only a model that does not inherit the usual way needs the whole pose.
+            let isAlone = entry.transform.inherit == .Standard
+            let size    = isAlone ? motion.scale.scaleAt(time) : poseAt(entry, motion, isFollowing ? parentScale.scaleAt(time) : restScale, time).scale
+            values.add([size.x, size.y, size.z])
+        })
+    }
+
+    // Bakes the weights of morph placement `index` when its blend shapes are animated.
+    mtd const bakeWeights(index: u64, budget: *BakeBudget, channels: *Array!{BakedChannel}) fail
+    {
+        let placement = ref .builder.morphs[index]
+        var sources: Array!{Source}
+        var rest:    Array!{f32}
+        var motions: Array!{u32}     // Index in `weights` of each target, or `Missing` for one at rest.
+        for target in placement.targets
+        {
+            rest.add(target.weightAt(ShapeTarget.restPercent(.graph, target.channel)))
+            let animated = .weightOf.tryFind(target.channel)
+            motions.add(animated ? animated.value : Missing)
+            if animated
+            {
+                // The weights of shapes in between bend where the percentage passes one of them.
+                let isBent = target.start != Swag.F64.NegInf or target.stop != Swag.F64.Inf
+                sources.add({ref .weights[animated.value], isBent ? CurveUse.Weight : .Number})
+            }
+        }
+
+        let all     = ref .weights
+        let still   = ref rest
+        let chosen  = ref motions
+        let targets = ref placement.targets
+        try .bake(budget, channels, placement.node, .Weights, sources, rest.toSlice(), func|all, still, chosen, targets|(time, values)
+        {
+            for motion, index in deref chosen
+            {
+                values.add(motion == Missing ? still[index] : targets[index].weightAt(all[motion].vectorAt(time).x))
+            }
+        })
     }
 
     // Bakes the visibility of nodes, and the values of the materials, lights and cameras.
@@ -634,7 +769,8 @@ private impl ClipBuilder
         for ref entry in .objects
         {
             try checkImportCancellation("FBX")
-            var sources: Array!{Source}
+            var sources:  Array!{Source}
+            var channels: Array!{BakedChannel}
             for ref property in entry.properties where property.motion.isAnimated()
             {
                 sources.add({ref property.motion})
@@ -647,15 +783,17 @@ private impl ClipBuilder
 
             switch .graph.objects[entry.object].kind
             {
-            case .Model:     try .bakeVisibility(entry, sources)
-            case .Material:  try .bakeMaterial(entry, ref sources)
-            case .Attribute: try .bakeAttribute(entry, ref sources)
+            case .Model:     try .bakeVisibility(entry, sources, ref channels)
+            case .Material:  try .bakeMaterial(entry, ref sources, ref channels)
+            case .Attribute: try .bakeAttribute(entry, ref sources, ref channels)
             default:         break
             }
+
+            .addChannels(ref channels)
         }
     }
 
-    mtd bakeVisibility(entry: *const ObjectMotion, sources: Array!{Source}) fail
+    mtd bakeVisibility(entry: *const ObjectMotion, sources: Array!{Source}, channels: *Array!{BakedChannel}) fail
     {
         let model = ref .builder.models[.builder.modelOf[entry.object]]
         if model.isHidden
@@ -664,14 +802,14 @@ private impl ClipBuilder
         }
 
         let motion = sources[0].motion
-        var baked  = try .sample(sources, 1, func|motion|(time, values) { values.add(motion.vectorAt(time).x != 0 ? 1 : 0) })
+        var baked  = try .sample(.budget, sources, 1, func|motion|(time, values) { values.add(motion.vectorAt(time).x != 0 ? 1 : 0) })
         baked.sampler.interpolation = .Step
         let rest = .builder.scene.nodes[model.node].visible ? 1_f32 : 0
-        .addChannel(model.node, .Visibility, #move baked, [rest])
+        addChannel(.budget, channels, model.node, .Visibility, #move baked, [rest])
     }
 
     // Bakes the values that material object `entry` gives to every scene material made from it.
-    mtd bakeMaterial(entry: *const ObjectMotion, sources: *Array!{Source}) fail
+    mtd bakeMaterial(entry: *const ObjectMotion, sources: *Array!{Source}, channels: *Array!{BakedChannel}) fail
     {
         let library = ref .builder.materials
         let known   = library.lookup.tryFind(entry.object)
@@ -705,7 +843,7 @@ private impl ClipBuilder
             var material = scene.materials[targets[0]]
             let work     = ref material
             let graph    = .graph
-            let baked    = try .sample(deref sources, numberCount(MaterialPaths), func|entry, library, source, work, graph, textured|(time, values)
+            let baked    = try .sample(.budget, deref sources, numberCount(MaterialPaths), func|entry, library, source, work, graph, textured|(time, values)
             {
                 var animated: Array!{AnimatedValue}
                 library.setNumbers(source, readerAt(graph, entry, time, ref animated), work, textured)
@@ -729,7 +867,7 @@ private impl ClipBuilder
                 for path in MaterialPaths
                 {
                     let count = path.components()
-                    .addPart(target, path, ref baked.sampler, first, materialNumbers(material, path, .BaseColor)[0 until count])
+                    addPart(.budget, channels, target, path, ref baked.sampler, first, materialNumbers(material, path, .BaseColor)[0 until count])
                     first += count
                 }
             }
@@ -738,7 +876,7 @@ private impl ClipBuilder
 
     // Bakes the values that light or camera object `entry` gives to every light or camera made
     // from it.
-    mtd bakeAttribute(entry: *const ObjectMotion, sources: *Array!{Source}) fail
+    mtd bakeAttribute(entry: *const ObjectMotion, sources: *Array!{Source}, channels: *Array!{BakedChannel}) fail
     {
         let builder = .builder
         let known   = builder.placed.tryFind(entry.object)
@@ -756,7 +894,7 @@ private impl ClipBuilder
         }
 
         let paths = isLight ? LightPaths : CameraPaths
-        let baked = try .sample(deref sources, numberCount(paths), func|builder, entry, graph, isLight, paths|(time, values)
+        let baked = try .sample(.budget, deref sources, numberCount(paths), func|builder, entry, graph, isLight, paths|(time, values)
         {
             var animated: Array!{AnimatedValue}
             var light:    Light
@@ -786,7 +924,7 @@ private impl ClipBuilder
                 let count = path.components()
                 let rest  = isLight ? lightNumbers(ref builder.scene.lights[target], path) :
                             cameraNumbers(ref builder.scene.cameras[target], path)
-                .addPart(target, path, ref baked.sampler, first, rest[0 until count])
+                addPart(.budget, channels, target, path, ref baked.sampler, first, rest[0 until count])
                 first += count
             }
         }
@@ -817,11 +955,24 @@ private impl ClipBuilder
 
     // Samples `components` numbers where the curves of `sources` need it. Motions without a curve
     // give no keyframe.
-    mtd sample(sources: Array!{Source}, components: u32, evaluate: func||(s64, *Array!{f32}))->Baked fail
+    mtd const sample(budget: *BakeBudget, sources: Array!{Source}, components: u32, evaluate: func||(s64, *Array!{f32}))->Baked fail
     {
-        // Merge the keys of every curve inside the clip.
+        // Merge the keys of every curve inside the clip. The curves of a property mostly share their
+        // times, so the same ones are listed once.
+        func addTimes(curve: *const Curve, keys: *Array!{s64}, start, stop: s64, budget: *BakeBudget) fail
+        {
+            let first = keys.count
+            try curve.addTimes(keys, start, stop, ref budget.repeats)
+            let count = keys.count - first
+            if count <= first and keys.toSlice()[first to ] == keys.toSlice()[first - count until first]
+            {
+                keys.resize(first)
+            }
+        }
+
         var keys:       Array!{s64}
         var trackCount: u64
+        keys.add(.start)
         for source in sources
         {
             trackCount += source.motion.tracks.count
@@ -829,13 +980,13 @@ private impl ClipBuilder
             {
                 for ref curve in track.curves
                 {
-                    try curve.addTimes(ref keys, .start, .stop, .repeats)
+                    try addTimes(curve, ref keys, .start, .stop, budget)
                 }
 
                 let layer = unwrap track.layer
                 if not layer.base
                 {
-                    try layer.curve.addTimes(ref keys, .start, .stop, .repeats)
+                    try addTimes(ref layer.curve, ref keys, .start, .stop, budget)
                 }
             }
         }
@@ -846,9 +997,12 @@ private impl ClipBuilder
             return result
         }
 
-        keys.add(.start)
         keys.add(.stop)
-        keys.sort()
+        for index in 1 until keys.count where keys[index] < keys[index - 1]
+        {
+            keys.sort()
+            break
+        }
 
         let sampler = ref result.sampler
         sampler.components = components
@@ -881,7 +1035,7 @@ private impl ClipBuilder
 
             let count = cast(s64, Math.min(pieces, MaxPieces))
             let size  = cast(u64, count) * (components + trackCount)
-            try .charge(size)
+            try budget.charge(size)
             result.cost += size
             for piece in 1 to count
             {
@@ -902,14 +1056,14 @@ private impl ClipBuilder
         return result
     }
 
-    // Samples a node property, and adds the channel unless the property stays at `rest`.
-    mtd bake(node: u32, path: AnimationPath, sources: Array!{Source}, rest: [..] const f32, evaluate: func||(s64, *Array!{f32})) fail
+    // Samples a node property, and adds it to `channels` unless the property stays at `rest`.
+    mtd const bake(budget: *BakeBudget, channels: *Array!{BakedChannel}, node: u32, path: AnimationPath, sources: Array!{Source}, rest: [..] const f32, evaluate: func||(s64, *Array!{f32})) fail
     {
-        .addChannel(node, path, try .sample(sources, cast(u32, rest.count), evaluate), rest)
+        addChannel(budget, channels, node, path, try .sample(budget, sources, cast(u32, rest.count), evaluate), rest)
     }
 
     // Adds the numbers of `sampler` from `first` on, as many as `rest` holds, as a channel.
-    mtd addPart(target: u32, path: AnimationPath, sampler: *const AnimationSampler, first: u32, rest: [..] const f32)
+    func addPart(budget: *BakeBudget, channels: *Array!{BakedChannel}, target: u32, path: AnimationPath, sampler: *const AnimationSampler, first: u32, rest: [..] const f32)
     {
         if sampler.times.isEmpty()
         {
@@ -923,11 +1077,11 @@ private impl ClipBuilder
             part.sampler.values.add(sampler.values.toSlice()[index * sampler.components + first until (index * sampler.components + first + rest.count)])
         }
 
-        .addChannel(target, path, #move part, rest)
+        addChannel(budget, channels, target, path, #move part, rest)
     }
 
-    // Adds `baked` as the channel of property `path` of object `target`, unless it stays at `rest`.
-    mtd addChannel(target: u32, path: AnimationPath, baked: #move Baked, rest: [..] const f32)
+    // Adds `baked` to `channels` as property `path` of object `target`, unless it stays at `rest`.
+    func addChannel(budget: *BakeBudget, channels: *Array!{BakedChannel}, target: u32, path: AnimationPath, baked: #move Baked, rest: [..] const f32)
     {
         let sampler = ref baked.sampler
 
@@ -942,18 +1096,17 @@ private impl ClipBuilder
 
         if isRest
         {
-            deref .remaining += baked.cost
+            budget.values += baked.cost
             return
         }
 
         if isConstant
         {
-            deref .remaining += baked.cost
+            budget.values += baked.cost
             sampler.times.resize(1)
             sampler.values.resize(rest.count)
         }
 
-        .clip.channels.add({target, path, cast(u32, .clip.samplers.count)})
-        .clip.samplers.add(#move deref sampler)
+        channels.add({target, path, #move deref sampler})
     }
 }

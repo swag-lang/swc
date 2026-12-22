@@ -1790,7 +1790,10 @@ private func losslessAverageDown(a, b: Math.Simd.U8x16)->Math.Simd.U8x16
     return average(a, b) - ((a ^ b) & splat(1_u8))
 }
 
-func losslessInversePredictor(transform: *LosslessTransform, pixels: *Array!{u8}, height: s32)
+// Predicts the pixels of row `y` from column `first` until column `last`.
+//
+// The row above must be complete through column `last`.
+func losslessPredictSpan(transform: *const LosslessTransform, data: [*] u32, y, first, last: s32)
 {
     using Math.Simd
 
@@ -1939,95 +1942,93 @@ func losslessInversePredictor(transform: *LosslessTransform, pixels: *Array!{u8}
     }
 
     let width = transform.oldWidth
-    if width == 0 or height == 0
+    let row   = data + cast(u64, y) * cast(u64, width)
+    var x     = Math.max(first, 1)
+    if y == 0
     {
+        if first == 0
+        {
+            addPixel(row, 0xFF000000)
+        }
+
+        addFromLeft(row, x, last)
         return
     }
 
-    let data = cast([*] u32, pixels.storage())
-    addPixel(data, 0xFF000000)
-    addFromLeft(data, 1, width)
-
-    let tileWidth   = 1_s32 << transform.bits
-    let tilesPerRow = losslessTileCount(width, transform.bits)
-    let parameters  = transform.pixels.storage()
-    for y in 1 until height
+    let top = row - width
+    if first == 0
     {
-        let row = data + cast(u64, y) * cast(u64, width)
-        let top = row - width
         addPixel(row, top[0])
+    }
 
-        var tile     = cast(u64, (4 * (y >> transform.bits) * tilesPerRow)) + 1
-        var x        = 1_s32
-        var boundary = tileWidth
-        while x < width
+    let tilesPerRow = losslessTileCount(width, transform.bits)
+    let parameters  = transform.pixels.storage() + cast(u64, 4 * (y >> transform.bits) * tilesPerRow)
+    while x < last
+    {
+        let tile = x >> transform.bits
+        let endX = Math.min(last, (tile + 1) << transform.bits)
+        switch parameters[4 * cast(u64, tile) + 1] & 0x0F
         {
-            let endX = Math.min(width, boundary)
-            switch parameters[tile] & 0x0F
+        case 0:
+            addColor(row, x, endX, 0xFF000000)
+
+        case 1:
+            addFromLeft(row, x, endX)
+
+        case 2:
+            addSpan(row + x, top + x, endX - x)
+
+        case 3:
+            addSpan(row + x, top + x + 1, endX - x)
+
+        case 4:
+            addSpan(row + x, top + x - 1, endX - x)
+
+        case 5:
+            for column in x until endX
             {
-            case 0:
-                addColor(row, x, endX, 0xFF000000)
-
-            case 1:
-                addFromLeft(row, x, endX)
-
-            case 2:
-                addSpan(row + x, top + x, endX - x)
-
-            case 3:
-                addSpan(row + x, top + x + 1, endX - x)
-
-            case 4:
-                addSpan(row + x, top + x - 1, endX - x)
-
-            case 5:
-                for column in x until endX
-                {
-                    addPixel(row + column, averagePixel(averagePixel(row[column - 1], top[column + 1]), top[column]))
-                }
-
-            case 6:
-                for column in x until endX
-                {
-                    addPixel(row + column, averagePixel(row[column - 1], top[column - 1]))
-                }
-
-            case 7:
-                for column in x until endX
-                {
-                    addPixel(row + column, averagePixel(row[column - 1], top[column]))
-                }
-
-            case 8:
-                addAverages(row + x, top + x - 1, top + x, endX - x)
-
-            case 9:
-                addAverages(row + x, top + x, top + x + 1, endX - x)
-
-            case 10:
-                for column in x until endX
-                {
-                    addPixel(row + column, averagePixel(averagePixel(row[column - 1], top[column - 1]), averagePixel(top[column], top[column + 1])))
-                }
-
-            case 11:
-                addSelected(row, top, x, endX)
-
-            case 12:
-                addGradient!{false}(row, top, x, endX)
-
-            case 13:
-                addGradient!{true}(row, top, x, endX)
+                addPixel(row + column, averagePixel(averagePixel(row[column - 1], top[column + 1]), top[column]))
             }
 
-            x        = endX
-            boundary += tileWidth
-            tile     += 4
+        case 6:
+            for column in x until endX
+            {
+                addPixel(row + column, averagePixel(row[column - 1], top[column - 1]))
+            }
+
+        case 7:
+            for column in x until endX
+            {
+                addPixel(row + column, averagePixel(row[column - 1], top[column]))
+            }
+
+        case 8:
+            addAverages(row + x, top + x - 1, top + x, endX - x)
+
+        case 9:
+            addAverages(row + x, top + x, top + x + 1, endX - x)
+
+        case 10:
+            for column in x until endX
+            {
+                addPixel(row + column, averagePixel(averagePixel(row[column - 1], top[column - 1]), averagePixel(top[column], top[column + 1])))
+            }
+
+        case 11:
+            addSelected(row, top, x, endX)
+
+        case 12:
+            addGradient!{false}(row, top, x, endX)
+
+        case 13:
+            addGradient!{true}(row, top, x, endX)
         }
+
+        x = endX
     }
 }
 
-func losslessInverseCrossColor(transform: *LosslessTransform, pixels: *Array!{u8}, height: s32)
+func losslessInverseCrossColorRows(transform: *const LosslessTransform, data: [*] u8, firstRow, lastRow: s32)
 {
     using Math.Simd
 
@@ -2048,10 +2049,8 @@ func losslessInverseCrossColor(transform: *LosslessTransform, pixels: *Array!{u8
     let width        = transform.oldWidth
     let tileWidth    = 1_s32 << transform.bits
     let tilesPerRow  = losslessTileCount(width, transform.bits)
-    let data         = pixels.storage()
     let coefficients = transform.pixels.storage()
-
-    for y in height
+    for y in firstRow until lastRow
     {
         let row     = data + cast(u64, y) * cast(u64, width) * 4
         let tileRow = coefficients + cast(u64, ((y >> transform.bits) * tilesPerRow)) * 4
@@ -2108,7 +2107,7 @@ private func losslessAddGreen(rgba: u32)->u32
     return (colors & 0x00FF00FF) | (rgba & 0xFF00FF00)
 }
 
-func losslessInverseSubtractGreen(data: [*] u8, byteCount: u64)
+func losslessInverseSubtractGreenSpan(data: [*] u8, byteCount: u64)
 {
     using Math.Simd
 
@@ -2240,7 +2239,7 @@ func losslessApplyInverseTransform(transform: *LosslessTransform, pixels: *Array
     {
     case LOSSLESS_TRANSFORM_PREDICTOR:      losslessInversePredictor(transform, pixels, height)
     case LOSSLESS_TRANSFORM_CROSS_COLOR:    losslessInverseCrossColor(transform, pixels, height)
-    case LOSSLESS_TRANSFORM_SUBTRACT_GREEN: losslessInverseSubtractGreen(pixels.storage(), pixels.count)
+    case LOSSLESS_TRANSFORM_SUBTRACT_GREEN: losslessInverseSubtractGreen(pixels)
     case LOSSLESS_TRANSFORM_COLOR_INDEXING: losslessInverseColorIndexing(transform, pixels, height, bottomUp)
     }
 }
@@ -2249,41 +2248,45 @@ private func losslessFlipRows!{ADD_GREEN: bool}(pixels: *Array!{u8}, width, heig
 {
     using Math.Simd
 
-    let data = cast([*] u32, pixels.storage())
-    for y in height / 2
+    let data  = cast([*] u32, pixels.storage())
+    let parts = losslessPartCount(width, height / 2)
+    parallel for |data, width, height, parts| part in parts
     {
-        let upper = data + cast(u64, y) * cast(u64, width)
-        let lower = data + cast(u64, (height - y - 1)) * cast(u64, width)
-        var x: s32
-        while width - x >= 4
+        for y in losslessPartRow(part, parts, height / 2) until losslessPartRow(part + 1, parts, height / 2)
         {
-            let top    = load(upper + x)
-            let bottom = load(lower + x)
-            #static if ADD_GREEN
+            let upper = data + cast(u64, y) * cast(u64, width)
+            let lower = data + cast(u64, (height - y - 1)) * cast(u64, width)
+            var x: s32
+            while width - x >= 4
             {
-                store(upper + x, cast #bit(U32x4, losslessAddGreen(cast #bit(U8x16, bottom))))
-                store(lower + x, cast #bit(U32x4, losslessAddGreen(cast #bit(U8x16, top))))
-            }
-            else
-            {
-                store(upper + x, bottom)
-                store(lower + x, top)
+                let top    = load(upper + x)
+                let bottom = load(lower + x)
+                #static if ADD_GREEN
+                {
+                    store(upper + x, cast #bit(U32x4, losslessAddGreen(cast #bit(U8x16, bottom))))
+                    store(lower + x, cast #bit(U32x4, losslessAddGreen(cast #bit(U8x16, top))))
+                }
+                else
+                {
+                    store(upper + x, bottom)
+                    store(lower + x, top)
+                }
+
+                x += 4
             }
 
-            x += 4
-        }
-
-        for column in x until width
-        {
-            #static if ADD_GREEN
+            for column in x until width
             {
-                let top = upper[column]
-                upper[column] = losslessAddGreen(lower[column])
-                lower[column] = losslessAddGreen(top)
-            }
-            else
-            {
-                swap(ref upper[column], ref lower[column])
+                #static if ADD_GREEN
+                {
+                    let top = upper[column]
+                    upper[column] = losslessAddGreen(lower[column])
+                    lower[column] = losslessAddGreen(top)
+                }
+                else
+                {
+                    swap(ref upper[column], ref lower[column])
+                }
             }
         }
     }
@@ -2293,7 +2296,7 @@ private func losslessFlipRows!{ADD_GREEN: bool}(pixels: *Array!{u8}, width, heig
         if height & 1
         {
             let center = data + cast(u64, height >> 1) * cast(u64, width)
-            losslessInverseSubtractGreen(cast([*] u8, center), cast(u64, width) * 4)
+            losslessInverseSubtractGreenSpan(cast([*] u8, center), cast(u64, width) * 4)
         }
     }
 }

@@ -34,51 +34,46 @@ private
     // The names of these constants are chosen to give nice alignment in the table below. The
     // first nibble is an index into AcceptRanges, or F for the special one-byte cases. The second
     // nibble is the rune length, or the status for the special one-byte cases.
-    const XX = 0xF1     // invalid: size 1
-    const AS = 0xF0     // ASCII: size 1
-    const S1 = 0x02     // accept 0, size 2
-    const S2 = 0x13     // accept 1, size 3
-    const S3 = 0x03     // accept 0, size 3
-    const S4 = 0x23     // accept 2, size 3
-    const S5 = 0x34     // accept 3, size 4
-    const S6 = 0x04     // accept 0, size 4
-    const S7 = 0x44     // accept 4, size 4
+    const XX = 0xF1_u8     // invalid: size 1
+    const AS = 0xF0_u8     // ASCII: size 1
+    const S1 = 0x02        // accept 0, size 2
+    const S2 = 0x13        // accept 1, size 3
+    const S3 = 0x03        // accept 0, size 3
+    const S4 = 0x23        // accept 2, size 3
+    const S5 = 0x34        // accept 3, size 4
+    const S6 = 0x04        // accept 0, size 4
+    const S7 = 0x44        // accept 4, size 4
 
     // Information about the first byte of a UTF-8 sequence.
-    const First: [256] u8 = [
-        //   1   2   3   4   5   6   7   8   9   A   B   C   D   E   F
-        AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS,
-        // 0x00-0x0F
-        AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS,
-        // 0x10-0x1F
-        AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS,
-        // 0x20-0x2F
-        AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS,
-        // 0x30-0x3F
-        AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS,
-        // 0x40-0x4F
-        AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS,
-        // 0x50-0x5F
-        AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS,
-        // 0x60-0x6F
-        AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS, AS,
-        // 0x70-0x7F
-        //   1   2   3   4   5   6   7   8   9   A   B   C   D   E   F
-        XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX,
-        // 0x80-0x8F
-        XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX,
-        // 0x90-0x9F
-        XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX,
-        // 0xA0-0xAF
-        XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX,
-        // 0xB0-0xBF
-        XX, XX, S1, S1, S1, S1, S1, S1, S1, S1, S1, S1, S1, S1, S1, S1,
-        // 0xC0-0xCF
-        S1, S1, S1, S1, S1, S1, S1, S1, S1, S1, S1, S1, S1, S1, S1, S1,
-        // 0xD0-0xDF
-        S2, S3, S3, S3, S3, S3, S3, S3, S3, S3, S3, S3, S3, S4, S3, S3,
-        // 0xE0-0xEF
-        S5, S6, S6, S6, S7, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX, XX]
+    const First = #run
+    {
+        var table: [256] u8
+        for index in table.count
+        {
+            table[index] = index < 0x80 ? AS : XX
+        }
+
+        for index in 0xC2 to 0xDF
+        {
+            table[index] = S1
+        }
+
+        for index in 0xE0 to 0xEF
+        {
+            table[index] = S3
+        }
+
+        for index in 0xF0 to 0xF4
+        {
+            table[index] = S6
+        }
+
+        table[0xE0] = S2
+        table[0xED] = S4
+        table[0xF0] = S5
+        table[0xF4] = S7
+        return table
+    }
 
     // The valid range of the second byte of a sequence, which depends on its first byte.
     struct AcceptRange
@@ -95,11 +90,6 @@ private
         AcceptRange{LoCB, 0x8F}]
 }
 
-// Searches for one byte, which is what every scanner over text asks for.
-//
-// It is separate from the general form because the general one splats four vectors and tests a
-// slice per byte of the tail: on the short runs a parser reads — a word, an attribute value — that
-// preparation costs more than the search itself.
 // Stores the runes of `what` as bytes when they are at most four ASCII characters, and returns
 // whether they are.
 private func asciiBytes(what: [..] const rune, bytes: *[4] u8)->bool

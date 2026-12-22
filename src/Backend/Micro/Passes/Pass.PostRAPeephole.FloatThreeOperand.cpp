@@ -1363,9 +1363,7 @@ namespace PostRaPeephole
         if (!load || !load[0].reg.isInt() || ctx.isPrivateFrameBase(load[0].reg) ||
             (load[2].opBits != MicroOpBits::B32 && load[2].opBits != MicroOpBits::B64))
             return false;
-        const auto  copyRef  = ctx.nextRef(ref);
-        const auto* copyInst = ctx.instruction(copyRef);
-        const auto* copy     = copyInst ? copyInst->ops(*ctx.operands) : nullptr;
+        const auto [copyRef, copyInst, copy] = ctx.nextView(ref);
         if (!copyInst || copyInst->op != MicroInstrOpcode::LoadRegReg || !copy ||
             !copy[0].reg.isFloat() || copy[1].reg != load[0].reg || copy[2].opBits != load[2].opBits)
             return false;
@@ -1628,9 +1626,7 @@ namespace PostRaPeephole
             load[3].opBits != MicroOpBits::B64 || load[4].opBits != MicroOpBits::B64 ||
             (load[2].reg == ctx.stackPointer && load[5].valueU64 != 1))
             return false;
-        const MicroInstrRef      ref  = ctx.nextRef(loadRef);
-        const MicroInstr*        inst = ctx.instruction(ref);
-        const MicroInstrOperand* ops  = ctx.operandsFor(ref);
+        const auto [ref, inst, ops] = ctx.nextView(loadRef);
         if (!inst || inst->op != MicroInstrOpcode::OpBinaryRegRegReg || inst->numOperands < 5 || !ops ||
             ops[0].reg != ops[1].reg || ops[2].reg != load[0].reg || ops[0].reg == load[0].reg ||
             !ops[0].reg.isFloat() || ops[3].opBits != MicroOpBits::B128 || ops[4].microOp != MicroOp::VecUnpackLo64 ||
@@ -1660,9 +1656,7 @@ namespace PostRaPeephole
             (loadOps[3].opBits != MicroOpBits::B32 && loadOps[3].opBits != MicroOpBits::B64))
             return false;
 
-        const MicroInstrRef      cmpRef  = ctx.nextRef(loadRef);
-        const MicroInstr*        cmpInst = ctx.instruction(cmpRef);
-        const MicroInstrOperand* cmpOps  = ctx.operandsFor(cmpRef);
+        const auto [cmpRef, cmpInst, cmpOps] = ctx.nextView(loadRef);
         if (!cmpInst || cmpInst->op != MicroInstrOpcode::CmpRegReg || cmpInst->numOperands < 3 || !cmpOps ||
             !cmpOps[0].reg.isFloat() || cmpOps[1].reg != loadOps[0].reg ||
             cmpOps[0].reg == loadOps[0].reg || cmpOps[2].opBits != loadOps[3].opBits ||
@@ -1724,18 +1718,14 @@ namespace PostRaPeephole
             (loadOps[3].opBits != MicroOpBits::B32 && loadOps[3].opBits != MicroOpBits::B64))
             return false;
 
-        const MicroInstrRef      addRef  = ctx.nextRef(loadRef);
-        const MicroInstr*        addInst = ctx.instruction(addRef);
-        const MicroInstrOperand* addOps  = ctx.operandsFor(addRef);
+        const auto [addRef, addInst, addOps] = ctx.nextView(loadRef);
         if (!addInst || addInst->op != MicroInstrOpcode::OpBinaryRegReg || addInst->numOperands < 4 || !addOps ||
             addOps[0].reg != loadOps[0].reg || !addOps[1].reg.isFloat() ||
             addOps[1].reg == loadOps[0].reg || addOps[2].opBits != loadOps[3].opBits ||
             addOps[3].microOp != MicroOp::FloatAdd)
             return false;
 
-        const MicroInstrRef      storeRef  = ctx.nextRef(addRef);
-        const MicroInstr*        storeInst = ctx.instruction(storeRef);
-        const MicroInstrOperand* storeOps  = ctx.operandsFor(storeRef);
+        const auto [storeRef, storeInst, storeOps] = ctx.nextView(addRef);
         if (!storeInst || storeInst->op != MicroInstrOpcode::LoadAmcMemReg || storeInst->numOperands < 8 || !storeOps ||
             storeOps[0].reg != loadOps[1].reg || storeOps[1].reg != loadOps[2].reg ||
             storeOps[2].reg != loadOps[0].reg || storeOps[3].opBits != MicroOpBits::B64 ||
@@ -2007,10 +1997,8 @@ namespace PostRaPeephole
         const uint32_t rightIndex = threeOperand ? 2 : 1;
         // A retained left-source copy can restore the original destination when
         // the load disappears. Let the existing destructive fold remove both.
-        const auto  copyRef      = ctx.previousRef(loadRef);
-        const auto* copyInst     = ctx.instruction(copyRef);
-        const auto* copyOps      = copyInst ? copyInst->ops(*ctx.operands) : nullptr;
-        const bool  restoredLeft = isFloat && threeOperand && !packed && consumerOps[0].reg == loaded &&
+        const auto [copyRef, copyInst, copyOps] = ctx.previousView(loadRef);
+        const bool restoredLeft                 = isFloat && threeOperand && !packed && consumerOps[0].reg == loaded &&
                                   copyInst && copyInst->op == MicroInstrOpcode::LoadRegReg && copyOps &&
                                   copyOps[0].reg == consumerOps[1].reg && copyOps[1].reg == loaded && copyOps[2].opBits == opBits;
         const bool vexMemory = isFloat && !restoredLeft && (packed || (threeOperand && consumerOps[0].reg != consumerOps[leftIndex].reg) || (lateFloatMemory && !threeOperand));
@@ -2135,9 +2123,7 @@ namespace PostRaPeephole
         MicroInstrRef clearRef = MicroInstrRef::invalid();
         if (isFloat)
         {
-            const MicroInstrRef      previousRef = ctx.previousRef(loadRef);
-            const MicroInstr*        previous    = ctx.instruction(previousRef);
-            const MicroInstrOperand* clearOps    = previous ? previous->ops(*ctx.operands) : nullptr;
+            const auto [previousRef, previous, clearOps] = ctx.previousView(loadRef);
             if (previous && previous->op == MicroInstrOpcode::ClearReg && clearOps &&
                 clearOps[0].reg == loaded && clearOps[1].opBits == opBits)
                 clearRef = previousRef;
@@ -2882,11 +2868,9 @@ namespace PostRaPeephole
             copy[0].reg == copy[1].reg || copy[2].opBits != MicroOpBits::B128)
             return false;
 
-        const MicroReg dst     = copy[0].reg;
-        const MicroReg src     = copy[1].reg;
-        const auto     rootRef = ctx.previousRef(copyRef);
-        const auto*    root    = ctx.instruction(rootRef);
-        const auto*    rootOps = root ? root->ops(*ctx.operands) : nullptr;
+        const MicroReg dst                  = copy[0].reg;
+        const MicroReg src                  = copy[1].reg;
+        const auto [rootRef, root, rootOps] = ctx.previousView(copyRef);
         if (!rootOps || ctx.isClaimed(rootRef) || root->op != MicroInstrOpcode::OpBinaryRegReg ||
             rootOps[0].reg != src || rootOps[3].microOp != MicroOp::FloatSqrt ||
             (rootOps[2].opBits != MicroOpBits::B32 && rootOps[2].opBits != MicroOpBits::B64))
@@ -2983,9 +2967,7 @@ namespace PostRaPeephole
         const MicroReg dst = copy[0].reg;
         const MicroReg src = copy[1].reg;
 
-        const MicroInstrRef shiftRef = ctx.previousRef(copyRef);
-        const MicroInstr*   shift    = ctx.instruction(shiftRef);
-        const auto*         shiftOps = shift ? shift->ops(*ctx.operands) : nullptr;
+        const auto [shiftRef, shift, shiftOps] = ctx.previousView(copyRef);
         if (!shift || shift->op != MicroInstrOpcode::OpBinaryRegImm || !shiftOps ||
             shiftOps[0].reg != src || shiftOps[2].microOp != MicroOp::ShiftRight || shiftOps[3].hasWideImmediateValue() ||
             (shiftOps[1].opBits != MicroOpBits::B32 && shiftOps[1].opBits != MicroOpBits::B64))
@@ -2994,9 +2976,7 @@ namespace PostRaPeephole
             !(copy[2].opBits == MicroOpBits::B32 && shiftOps[1].opBits == MicroOpBits::B64 && shiftOps[3].valueU64 >= 32))
             return false;
 
-        const MicroInstrRef multiplyRef = ctx.previousRef(shiftRef);
-        const MicroInstr*   multiply    = ctx.instruction(multiplyRef);
-        const auto*         multiplyOps = multiply ? multiply->ops(*ctx.operands) : nullptr;
+        const auto [multiplyRef, multiply, multiplyOps] = ctx.previousView(shiftRef);
         if (!multiply || multiply->op != MicroInstrOpcode::OpBinaryRegReg || !multiplyOps ||
             multiplyOps[0].reg != src || multiplyOps[1].reg != dst ||
             multiplyOps[2].opBits != shiftOps[1].opBits || multiplyOps[3].microOp != MicroOp::MultiplySigned)

@@ -838,9 +838,7 @@ namespace InstructionCombine
                 (cmp[1].opBits != MicroOpBits::B64 && (cmp[1].opBits != MicroOpBits::B32 || !isValueZeroExtended32(ctx, indexValue))))
                 continue;
 
-            const MicroInstrRef      branchRef = ctx.nextRef(use.instRef);
-            const MicroInstr*        branch    = ctx.instruction(branchRef);
-            const MicroInstrOperand* args      = branch ? branch->ops(*ctx.operands) : nullptr;
+            const auto [branchRef, branch, args] = ctx.nextView(use.instRef);
             uint32_t                 targetId  = 0;
             if (!branch || branch->op != MicroInstrOpcode::JumpCond || !MicroLabelHelpers::tryGetJumpTargetLabelId(targetId, *branch, args))
                 continue;

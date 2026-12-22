@@ -117,8 +117,7 @@ impl Matrix3x3
     // The matrix must be invertible.
     mtd const transformNormal(normal: Vector2)->Vector2
     {
-        let transformed = .inverted().transposed().transformDirection(normal)
-        return transformed
+        return .inverted().transposed().transformDirection(normal)
     }
 
     // Returns this matrix with rows and columns exchanged.

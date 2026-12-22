@@ -61,14 +61,17 @@ The scene then holds the stage at its `startTimeCode`:
   converts it; one that gives no `metersPerUnit` is in centimeters, as OpenUSD reads it. Invisible
   prims are hidden nodes; guides, proxies and inactive prims are left out.
 - Meshes, with a primitive per material subset; concave faces, holes, indexed primvars of every
-  interpolation, normals, texture coordinates and display colors. A subdivision surface is drawn as
-  its cage, with smooth normals when it has none.
+  interpolation, normals, texture coordinates and display colors.
+- Subdivision surfaces, Catmull-Clark, Loop and bilinear, brought to their limit with 16 quads for each
+  one of the control mesh, or fewer when they are dense; with creases, corners, and joints and blend
+  shapes. Their authored normals are left aside, as OpenUSD asks.
 - The parametric shapes, tessellated, and point clouds, as one small tetrahedron per point.
 - Point instancers, as nodes with instances.
 - Distant, sphere, rect, disk and cylinder lights, in photometric units, and cameras.
 - Materials, skeletons and blend shapes.
-- The animation of transforms, skeletons and blend shapes, as one clip. A transform stack that is not
-  a translation, a rotation and a scale is sampled, and loses its shear if it has one.
+- The animation of transforms, skeletons, blend shapes and mesh points, as one clip. A transform stack
+  that is not a translation, a rotation and a scale is sampled, and loses its shear if it has one.
+  The points of a mesh become morph targets, one per sample.
 
 Curves, patches, volumes, dome lights and the other prim types without a counterpart are listed once
 in [[Prism.Scene.ignoredExtensions]], by their schema, as in `UsdGeomBasisCurves`.

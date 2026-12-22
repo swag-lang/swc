@@ -35,12 +35,15 @@ func frameReference(frame: *const PlanarFrame, width, height: u32)->FrameReferen
     let chromaHeight = (frame.height + 1) / 2
     return {
         planes: [
-            {frame.luma.storage(), frame.strideLuma, frame.width, frame.height},
+            {frame.luma.storage(),    frame.strideLuma,   frame.width, frame.height},
             {frame.chromaB.storage(), frame.strideChroma, chromaWidth, chromaHeight},
             {frame.chromaR.storage(), frame.strideChroma, chromaWidth, chromaHeight}],
         scaleX: cast(s32, (sourceWidth << ScaleShift) / width),
         scaleY: cast(s32, (sourceHeight << ScaleShift) / height),
-        valid: 2 * width >= sourceWidth and 2 * height >= sourceHeight and width <= 16 * sourceWidth and height <= 16 * sourceHeight,
+        valid: 2 * width >= sourceWidth and
+               2 * height >= sourceHeight and
+               width <= 16 * sourceWidth and
+               height <= 16 * sourceHeight,
         scaled: sourceWidth != width or sourceHeight != height}
 }
 
@@ -52,14 +55,14 @@ struct FrameState
     frame:              *PlanarFrame
     grid:               *BlockGrid
     previousGrid:       maybe *BlockGrid     // Supplies the motion of the preceding frame when it applies.
-    segments:           [*] u8               // The segment map this frame writes.
+    segments:           [*] u8     // The segment map this frame writes.
     previousSegments:   maybe [*] const u8
     references:         [4] FrameReference     // By reference number. The intra entry stays empty.
     signBias:           [4] bool
     fixedReference:     s8     // One reference of a compound block is common to the frame, the other varies.
     variableReferences: [2] s8
     quantizers:         [8, 2] BlockQuantizer     // By segment and plane kind.
-    filterLevels:       [8, 4, 2] u8              // By segment, first reference and whether the block moves.
+    filterLevels:       [8, 4, 2] u8     // By segment, first reference and whether the block moves.
     columns:            u32     // In 8x8 cells.
     rows:               u32
     intraOnly:          bool
@@ -67,8 +70,8 @@ struct FrameState
     counts:             SymbolCounts
 
     // Contexts of the blocks above, which carry through the tile rows of a tile column.
-    abovePartitions:    Array!{u8}     // The base two logarithm of the width of the block above.
-    aboveResiduals:     [3] Array!{u8}
+    abovePartitions: Array!{u8}     // The base two logarithm of the width of the block above.
+    aboveResiduals:  [3] Array!{u8}
 }
 
 impl FrameState

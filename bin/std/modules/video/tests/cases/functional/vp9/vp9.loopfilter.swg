@@ -215,7 +215,7 @@ using Core
     }
 
     var threaded = serial
-    var grid = vp9FilterGrid(65, 25, transform: 0, level: 24)
+    var grid     = vp9FilterGrid(65, 25, transform: 0, level: 24)
     Vp9.filterFrame(ref serial, ref grid, sharpness: 3, workers: 1)
     Vp9.filterFrame(ref threaded, ref grid, sharpness: 3, workers: 2)
     Swag.require(serial.luma[32 * serial.strideLuma] != 104)

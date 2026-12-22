@@ -21,9 +21,9 @@ struct InterFixture
     for fixture in Fixtures
     {
         let source = expect File.readAllBytes(videoFixturePath(fixture.name))
-        var decoder:  Vp9.Decoder
-        var visible:  Array!{u8}
-        var pictures: u64
+        var decoder:     Vp9.Decoder
+        var visible:     Array!{u8}
+        var pictures:    u64
         var packetIndex: u64
         while pictures < fixture.pictures
         {

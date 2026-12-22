@@ -1,4 +1,4 @@
-//! Format: VP9 intra 4x4 through 32x32 residuals.
+//! Format: VP9 4x4 through 32x32 residuals.
 //! Role: Decodes coefficient tokens in transform scan order and reconstructs their signed values.
 //
 #global namespace Vp9
@@ -246,7 +246,7 @@ func coefficientRows32(endOfBlock: u32)->u32 => LargeScan32[endOfBlock - 1, 3]
 // The offset of each scan position's band in one plane of the probabilities: a band holds
 // six contexts of three nodes. Larger transforms use the bands of the 4x4 one at their first
 // positions, and band 5 from position 21 onward.
-private const BandNodes = 6 * 3
+private const BandNodes        = 6 * 3
 private const LargeBandOffsets = #run
 {
     const Leading = [0_u8, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4]

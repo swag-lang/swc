@@ -46,7 +46,7 @@ using Core, Core.Errors
 
         let layout     = expect Vp9.parseKeyFrameLayout(packet)
         let compressed = packet[layout.compressedOffset until layout.compressedOffset + layout.compressedSize]
-        var context:   Vp9.ProbabilityContext
+        var context: Vp9.ProbabilityContext
         discard expect Vp9.readCompressedHeader(compressed, ref layout, ref context)
     }
 
@@ -428,9 +428,9 @@ using Core, Core.Errors
 // top and left probability contexts start empty.
 func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
 {
-    let layout = expect Vp9.parseKeyFrameLayout(packet)
-    let header = ref layout.header
-    let end    = layout.compressedOffset + layout.compressedSize
+    let layout  = expect Vp9.parseKeyFrameLayout(packet)
+    let header  = ref layout.header
+    let end     = layout.compressedOffset + layout.compressedSize
     let columns = (header.width + 7) / 8
     let rows    = (header.height + 7) / 8
     var frame:    PlanarFrame
@@ -1313,12 +1313,12 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
 // An ordinary four-tile clip repeats its picture across rounded edges.
 #test
 {
-    let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-stationary-multitile.ivf"))
-    let packet = expect ivfPacket(source.toSlice(), 1)
+    let source    = expect File.readAllBytes(videoFixturePath("vp9-profile0-stationary-multitile.ivf"))
+    let packet    = expect ivfPacket(source.toSlice(), 1)
     let inherited = Vp9.InheritedLayout{}
-    var bits   = Vp9.BitReader{bytes: packet}
-    let header = expect Vp9.readFrameHeader(ref bits)
-    let inter  = expect Vp9.readInterFrameLayout(ref bits, ref header, 513, ref inherited)
+    var bits      = Vp9.BitReader{bytes: packet}
+    let header    = expect Vp9.readFrameHeader(ref bits)
+    let inter     = expect Vp9.readInterFrameLayout(ref bits, ref header, 513, ref inherited)
     Swag.require(header.kind == .Inter and
                  header.showFrame and
                  not header.errorResilient and
@@ -1511,11 +1511,11 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
             Swag.require(old.info.decodeIndex == 0 and old.frame().luma.storage() == luma)
         }
 
-        let packet = expect ivfPacket(source.toSlice(), index)
+        let packet    = expect ivfPacket(source.toSlice(), index)
         let inherited = Vp9.InheritedLayout{}
-        var bits   = Vp9.BitReader{bytes: packet}
-        let header = expect Vp9.readFrameHeader(ref bits)
-        let layout = expect Vp9.readInterFrameLayout(ref bits, ref header, 24, ref inherited)
+        var bits      = Vp9.BitReader{bytes: packet}
+        let header    = expect Vp9.readFrameHeader(ref bits)
+        let layout    = expect Vp9.readInterFrameLayout(ref bits, ref header, 24, ref inherited)
         Swag.require((layout.interpolation == .Switchable) == (index != 2) and header.errorResilient == (index == 7))
         Swag.require(layout.quantization.lossless == (index != 5))
         if index == 4
@@ -1577,11 +1577,11 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
 
         for index in 1_u64 until 4
         {
-            let packet = expect ivfPacket(source.toSlice(), index)
+            let packet    = expect ivfPacket(source.toSlice(), index)
             let inherited = Vp9.InheritedLayout{}
-            var bits   = Vp9.BitReader{bytes: packet}
-            let header = expect Vp9.readFrameHeader(ref bits)
-            let layout = expect Vp9.readInterFrameLayout(ref bits, ref header, cast(u32, Width[fixture]), ref inherited)
+            var bits      = Vp9.BitReader{bytes: packet}
+            let header    = expect Vp9.readFrameHeader(ref bits)
+            let layout    = expect Vp9.readInterFrameLayout(ref bits, ref header, cast(u32, Width[fixture]), ref inherited)
             Swag.require(layout.refreshFrameContext and not layout.frameParallel)
             Swag.require(layout.tileColumns == 1 + fixture and layout.tileRows == 1 + fixture)
             let picture = unwrap (expect decoder.decodeFrame(packet))
@@ -1620,11 +1620,11 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
             Swag.require(old.info.decodeIndex == 0 and old.frame().luma.storage() == luma)
         }
 
-        let packet = expect ivfPacket(source.toSlice(), index)
+        let packet    = expect ivfPacket(source.toSlice(), index)
         let inherited = Vp9.InheritedLayout{}
-        var bits   = Vp9.BitReader{bytes: packet}
-        let header = expect Vp9.readFrameHeader(ref bits)
-        let layout = expect Vp9.readInterFrameLayout(ref bits, ref header, 24, ref inherited)
+        var bits      = Vp9.BitReader{bytes: packet}
+        let header    = expect Vp9.readFrameHeader(ref bits)
+        let layout    = expect Vp9.readInterFrameLayout(ref bits, ref header, 24, ref inherited)
         Swag.require(layout.frameParallel == (index == 5 or index == 7))
         Swag.require(layout.refreshFrameContext == (index != 3 and index != 6 and index != 7))
         Swag.require((layout.interpolation == .Switchable) == (index != 2))
@@ -1704,16 +1704,16 @@ func assertVp9TileRetry(packet, truncated: [..] const u8, truncatedIndex: u32)
     const Digests = ["1B8CEF3FA93FF357A56C630101E605E5", "2A4C1FC2EDA90D3E193E09426EED4B59", "019EB2488A118327E511F2D29D0D954A", "1B8CEF3FA93FF357A56C630101E605E5"]
     for fixture in Names.count
     {
-        let source          = expect File.readAllBytes(videoFixturePath(Names[fixture]))
+        let source         = expect File.readAllBytes(videoFixturePath(Names[fixture]))
         var decoder: Vp9.Decoder
         var visible: Array!{u8}
-        let key             = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
-        let keyPixels       = packedVp9Frame(key.frame())
-        let keyStorage      = [key.frame().luma.storage(), key.frame().chromaB.storage(), key.frame().chromaR.storage()]
-        let keyDigest       = Hash.Md5.toString(Hash.Md5.compute(keyPixels.toSlice()))
-        let matrix          = key.frame().matrix
-        let studio          = key.frame().studioRange
-        var previousDigest  = keyDigest
+        let key            = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
+        let keyPixels      = packedVp9Frame(key.frame())
+        let keyStorage     = [key.frame().luma.storage(), key.frame().chromaB.storage(), key.frame().chromaR.storage()]
+        let keyDigest      = Hash.Md5.toString(Hash.Md5.compute(keyPixels.toSlice()))
+        let matrix         = key.frame().matrix
+        let studio         = key.frame().studioRange
+        var previousDigest = keyDigest
         visible.add(keyPixels.toSlice())
 
         if not fixture
@@ -1791,12 +1791,12 @@ func assertVp9TileRetry(packet, truncated: [..] const u8, truncatedIndex: u32)
                        0x00, 0x14, 0x4A, 0x5F, 0x5E, 0x27, 0x30, 0xA0,
                        0x00, 0x00, 0x00, 0x00, 0x7C, 0xFA, 0xFC, 0x83]
     const Repeated = [false, false, false, false, false, true, false, true, false, false, true, false]
-    let source       = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossless-inter-contexts.ivf"))
+    let source         = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossless-inter-contexts.ivf"))
     var decoder: Vp9.Decoder
     var visible: Array!{u8}
-    let key          = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
-    let keyLuma      = key.frame().luma.storage()
-    let keyBytes     = packedVp9Frame(key.frame())
+    let key            = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
+    let keyLuma        = key.frame().luma.storage()
+    let keyBytes       = packedVp9Frame(key.frame())
     var previousDigest = vp9Digest(key.frame())
     visible.add(keyBytes.toSlice())
 

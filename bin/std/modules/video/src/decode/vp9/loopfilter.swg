@@ -180,14 +180,14 @@ private func loadLine(source: [*] const u8)->Simd.S16x8
 #[Swag.Inline]
 private func transposeBytes(rows: *const ([8] Simd.U8x16))->[4] Simd.U8x16
 {
-    let first      = Simd.interleaveLow((deref rows)[0], (deref rows)[4])
-    let second     = Simd.interleaveLow((deref rows)[1], (deref rows)[5])
-    let third      = Simd.interleaveLow((deref rows)[2], (deref rows)[6])
-    let fourth     = Simd.interleaveLow((deref rows)[3], (deref rows)[7])
-    let evenLow    = Simd.interleaveLow(first, third)
-    let evenHigh   = Simd.interleaveHigh(first, third)
-    let oddLow     = Simd.interleaveLow(second, fourth)
-    let oddHigh    = Simd.interleaveHigh(second, fourth)
+    let first    = Simd.interleaveLow((deref rows)[0], (deref rows)[4])
+    let second   = Simd.interleaveLow((deref rows)[1], (deref rows)[5])
+    let third    = Simd.interleaveLow((deref rows)[2], (deref rows)[6])
+    let fourth   = Simd.interleaveLow((deref rows)[3], (deref rows)[7])
+    let evenLow  = Simd.interleaveLow(first, third)
+    let evenHigh = Simd.interleaveHigh(first, third)
+    let oddLow   = Simd.interleaveLow(second, fourth)
+    let oddHigh  = Simd.interleaveHigh(second, fourth)
     return [Simd.interleaveLow(evenLow, oddLow), Simd.interleaveHigh(evenLow, oddLow),
             Simd.interleaveLow(evenHigh, oddHigh), Simd.interleaveHigh(evenHigh, oddHigh)]
 }
@@ -290,15 +290,15 @@ struct LoopRow
 // Collects the edges of one plane in the superblock at the given cell.
 func collectLoopRows(grid: *BlockGrid, column, row: u32, chroma: bool)->[8] LoopRow
 {
-    let shift = cast(u32, chroma)
+    let shift   = cast(u32, chroma)
     let rows    = min(8_u32, grid.rows - row)
     let columns = min(8_u32, grid.columns - column)
     var result: [8] LoopRow
     for unitY in (rows + shift) >> shift
     {
-        let y          = unitY << shift
-        let line       = ref result[unitY]
-        let lastRow    = chroma and row + y == grid.rows - 1
+        let y       = unitY << shift
+        let line    = ref result[unitY]
+        let lastRow = chroma and row + y == grid.rows - 1
         for unit in (columns + shift) >> shift
         {
             let x     = unit << shift
@@ -364,10 +364,10 @@ private func filterLoopRows(samples: [*] u8, stride: u32, rows: *const ([8] Loop
 {
     for index in count
     {
-        let row    = ref (deref rows)[index]
-        let start  = samples + cast(u64, index * 8) * stride
-        let border = firstColumn ? 0xFE_u8 : 0xFF_u8
-        let edges  = LoopEdges{row.vertical.sixteen & border, row.vertical.eight & border, row.vertical.four & border}
+        let row       = ref (deref rows)[index]
+        let start     = samples + cast(u64, index * 8) * stride
+        let border    = firstColumn ? 0xFE_u8 : 0xFF_u8
+        let edges     = LoopEdges{row.vertical.sixteen & border, row.vertical.eight & border, row.vertical.four & border}
         var remaining = cast(u32, edges.sixteen | edges.eight | edges.four | row.inner)
         while remaining
         {
@@ -398,10 +398,10 @@ private func filterLoopRows(samples: [*] u8, stride: u32, rows: *const ([8] Loop
 
     for index in count
     {
-        let row    = ref (deref rows)[index]
-        let start  = samples + cast(u64, index * 8) * stride
-        let edges  = firstRow and not index ? LoopEdges{} : row.horizontal
-        let inner  = index + 1 < count or lastInner ? row.inner : 0_u8
+        let row       = ref (deref rows)[index]
+        let start     = samples + cast(u64, index * 8) * stride
+        let edges     = firstRow and not index ? LoopEdges{} : row.horizontal
+        let inner     = index + 1 < count or lastInner ? row.inner : 0_u8
         var remaining = cast(u32, edges.sixteen | edges.eight | edges.four | inner)
         while remaining
         {
@@ -448,8 +448,14 @@ impl LoopFilterWork
         let grid  = .grid
         let rows  = min(8_u32, grid.rows - row)
         let luma  = collectLoopRows(grid, column, row, false)
-        filterLoopRows(frame.luma.storage() + cast(u64, row * 8) * frame.strideLuma + column * 8, frame.strideLuma, ref luma,
-                       rows, column == 0, row == 0, true, ref .limits)
+        filterLoopRows(frame.luma.storage() + cast(u64, row * 8) * frame.strideLuma + column * 8,
+                       frame.strideLuma,
+                       ref luma,
+                       rows,
+                       column == 0,
+                       row == 0,
+                       true,
+                       ref .limits)
 
         // The last chroma row of an odd frame holds four samples, which leaves it no middle edge.
         let chroma    = collectLoopRows(grid, column, row, true)

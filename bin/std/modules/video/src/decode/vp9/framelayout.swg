@@ -217,7 +217,7 @@ func readInterFrameLayout(bits: *BitReader, header: *const ParsedFrameHeader, wi
 {
     Swag.assert(header.kind == .Inter)
     const Filters = [Interpolation.Smooth, .Regular, .Sharp, .Bilinear]
-    var layout    = FrameLayout{header: deref header}
+    var layout = FrameLayout{header: deref header}
     layout.highPrecisionMotion = try bits.read(1) != 0
     layout.interpolation       = try bits.read(1) ? .Switchable : Filters[try bits.read(2)]
     try readFrameTileLayout(bits, ref layout, width, inherited)

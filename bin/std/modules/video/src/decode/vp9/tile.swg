@@ -9,16 +9,16 @@ using Core, Core.Errors, Core.Math
 // Reads one tile at a time. Tiles of different columns share no state but the frame, and may run together.
 struct Tile
 {
-    state:            *FrameState
-    reader:           RangeReader
-    search:           MotionSearch
-    above:            maybe *BlockInfo     // The neighbors that supply contexts to the current block.
-    left:             maybe *BlockInfo
-    leftPartitions:   [8] u8
-    leftResiduals:    [3, 16] u8
-    coefficients:     [1024] s32     // Zero between two transforms.
-    scratch:          PredictionScratch
-    counts:           SymbolCounts
+    state:          *FrameState
+    reader:         RangeReader
+    search:         MotionSearch
+    above:          maybe *BlockInfo     // The neighbors that supply contexts to the current block.
+    left:           maybe *BlockInfo
+    leftPartitions: [8] u8
+    leftResiduals:  [3, 16] u8
+    coefficients:   [1024] s32     // Zero between two transforms.
+    scratch:        PredictionScratch
+    counts:         SymbolCounts
 }
 
 // The largest dimension of a block selects its luma mode probabilities in inter frames.
@@ -59,7 +59,7 @@ impl Tile
     // Decodes the superblocks of one tile.
     mtd decode(bytes: [..] const u8, firstColumn, endColumn, firstRow, endRow: u32) fail
     {
-        .reader             = try startRangeReader(bytes)
+        .reader = try startRangeReader(bytes)
         .search.firstColumn = firstColumn * 8
         .search.endColumn   = min(endColumn * 8, .state.columns)
         for row in firstRow until endRow
@@ -131,7 +131,7 @@ impl Tile
         .above = row ? state.grid.at(column, row - 1) : null
         .left  = column > .search.firstColumn ? state.grid.at(column - 1, row) : null
         let block = state.grid.place(column, row, columns, rows)
-        deref block = BlockInfo{size: size, references: [IntraReference, NoReference]}
+        deref block    = BlockInfo{size: size, references: [IntraReference, NoReference]}
         .search.column = column
         .search.row    = row
         .search.size   = size
@@ -198,7 +198,7 @@ impl Tile
             {
                 let segment = previous[offset + index]
                 .state.segments[offset + index] = segment
-                result                          = min(result, segment)
+                result = min(result, segment)
             }
         }
 
@@ -546,7 +546,7 @@ impl Tile
         }
 
         block.interpolation = try .readInterpolation()
-        var best: [2] MotionVector
+        var best:    [2] MotionVector
         var hasBest: bool
         for quarter in 4_u32
         {
@@ -580,12 +580,9 @@ impl Tile
             {
                 switch mode
                 {
-                case .Nearest, .Near:
-                    block.vectors[quarter, side] = .findQuarter(block, quarter, side, mode == .Near)
-                case .New:
-                    block.vectors[quarter, side] = try .readVector(best[side])
-                case .Zero:
-                    block.vectors[quarter, side] = {}
+                case .Nearest, .Near: block.vectors[quarter, side] = .findQuarter(block, quarter, side, mode == .Near)
+                case .New:  block.vectors[quarter, side] = try .readVector(best[side])
+                case .Zero: block.vectors[quarter, side] = {}
                 }
             }
         }
@@ -682,14 +679,14 @@ impl Tile
                     counts.bits[bit, (integer >> bit) & 1] += 1
                 }
 
-                counts.fraction[fraction] += 1
+                counts.fraction[fraction]    += 1
                 counts.high[cast(u32, high)] += 1
             }
             else
             {
                 counts.class0[integer] += 1
                 counts.class0Fraction[integer, fraction] += 1
-                counts.class0High[cast(u32, high)] += 1
+                counts.class0High[cast(u32, high)]       += 1
             }
         }
 

@@ -1268,7 +1268,7 @@ The 11,962-byte IVF has SHA-256
 Tests omit the last tile or declare an empty earlier tile and check that
 the decoder still presents the previously retained surface. A separate
 test changes active color range with a hidden intra picture and checks
-that stationary replay rejects the stale LAST surface.
+that the next P picture takes the new range while the older surface keeps its own.
 
 `vp9-profile0-stationary-nonparallel.ivf` and
 `vp9-profile0-stationary-nonparallel-multitile.ivf` repeat the same
@@ -1334,7 +1334,7 @@ probabilities in the 24×24 libvpx key from the switchable fixture, keeping
 the original key tile. Its independently authored inter pictures exercise
 parallel refresh, local forward updates, backward adaptation of an all-skip
 picture, lossy all-skip forward updates for the 4×4 model, and resilient
-reset. Two included negative test packets derive from the same syntax.
+reset. A truncated packet and one with backward adaptation derive from the same syntax.
 FFmpeg 9.1 strict and libvpx 1.15.0 software agree on 10,368 visible
 samples, raw YUV MD5 `e2a45aa15833eea6802644481a423ca4`. The 1,115-byte
 IVF has SHA-256
@@ -1343,9 +1343,20 @@ IVF has SHA-256
 `vp9-profile0-lossless-inter-crop.ivf` uses the same stock encoder
 settings on a 129×97 crop of `testsrc2=size=130x98:rate=1`. Its first P
 uses a clipped intra block at the edited corner. The two references
-agree on the decoded stream. Swag exercises rejecting the unsupported
-P and retaining its preceding key. The 3,970-byte IVF has SHA-256
+agree on the decoded stream, whose five picture digests the test checks. The 3,970-byte IVF has SHA-256
 `32ac0842dee8f7477faecab8fe9932eeeb9f0852c1bb5f2f8a19326b8ce7ba85`.
+
+The `vp9-profile0-inter-*.ivf` clips cover general motion. FFmpeg 6.1.1 with libvpx 1.14.0 encodes all
+but the resized one from `testsrc2` with a growing `rotate` and temporal `noise`. Libvpx decodes the
+expected samples, of which the test keeps one MD5 of all displayed pictures.
+
+| Fixture | Pictures | Coverage and distinct settings | SHA-256 |
+| --- | --- | --- | --- |
+| `inter-odd` | 21 of 99×75 | `-crf 34`; subsample motion past clipped edges | `96504794a3096bbd1bafed706920a7f600bcb263dce578640b73d9731fba35b7` |
+| `inter-compound` | 30 of 96×80 | two passes, `-crf 36 -auto-alt-ref 1 -lag-in-frames 16`; hidden references and averaged predictions | `0e9a3cfd2fb3203baf938738ba378e2bf61a90dcf0401fe29f553660823b83dc` |
+| `inter-multitile` | 6 of 520×200 | `-crf 50 -tile-columns 1 -tile-rows 1 -aq-mode 1` | `4c17ed397435adb747b8b0cbb3311e84f903646c9b4c7dcf74d9b21b27f777cf` |
+| `inter-segmented` | 21 of 96×64 | `-deadline realtime -cpu-used 6 -b:v 60k -aq-mode 3`; predicted segment maps | `4e9c686830bcda2e9877912b61f4cf2534afda4c9380a7c8d65f0a0bd2097f1a` |
+| `inter-resize` | 20 | one key and four size changes without another, 175×143, 96×80, 161×97, 88×72 and 128×96, through the libvpx encoder interface on a procedural texture | `a351511f21ad12b73a8676dc32aa583fa5ce523db5fe7babdcd9824927ef2f62` |
 
 `vp9-profile0-key-multitile-lossless.ivf` is a 512×193 lossless key with two
 tile columns and two tile rows. Its source is FFmpeg's

@@ -84,7 +84,7 @@ func compoundReferenceContext(above, left: maybe *const BlockInfo, state: *const
 
     if not above.isCompound() and not left.isCompound()
     {
-        let first          = state.variableReferences[0]
+        let first = state.variableReferences[0]
         let fixedReference = state.fixedReference
         if (aboveReference == fixedReference and leftReference == first) or
            (leftReference == fixedReference and aboveReference == first)
@@ -139,7 +139,9 @@ func goldenReferenceContext(above, left: maybe *const BlockInfo)->u32
     if not above or not left
     {
         let edge = above orelse left
-        if not edge or not edge.isInter() or (edge.references[0] == LastReference and not edge.isCompound())
+        if not edge or
+           not edge.isInter() or
+           (edge.references[0] == LastReference and not edge.isCompound())
         {
             return 2
         }
@@ -176,7 +178,7 @@ func goldenReferenceContext(above, left: maybe *const BlockInfo)->u32
         {
         case GoldenReference: return 3 + compound
         case AltReference:    return compound
-        default:              return 1 + 2 * compound
+        default: return 1 + 2 * compound
         }
     }
 

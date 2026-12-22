@@ -88,12 +88,12 @@ func vp9FilterGrid(columns, rows: u32, transform, level: u8)->Vp9.BlockGrid
     result.resize(columns, rows)
     for ref block, index in result.infos
     {
-        block.size             = Vp9.Size8x8
-        block.references       = [Vp9.IntraReference, Vp9.NoReference]
-        block.transform        = transform
-        block.chromaTransform  = transform ? transform - 1 : 0_u8
-        block.filterLevel      = level
-        result.owners[index]   = cast(u32, index)
+        block.size            = Vp9.Size8x8
+        block.references      = [Vp9.IntraReference, Vp9.NoReference]
+        block.transform       = transform
+        block.chromaTransform = transform ? transform - 1 : 0_u8
+        block.filterLevel     = level
+        result.owners[index]  = cast(u32, index)
     }
 
     return result

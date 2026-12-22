@@ -1,4 +1,4 @@
-//! Format: 8-bit VP9 quantized intra coefficients with transforms through 32x32.
+//! Format: 8-bit VP9 quantized coefficients with transforms through 32x32.
 //! Role: Applies the picture quantizers and adds the inverse transform to the predictor.
 //
 #global namespace Vp9

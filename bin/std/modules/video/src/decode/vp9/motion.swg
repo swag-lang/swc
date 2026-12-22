@@ -97,7 +97,10 @@ impl MotionSearch
     {
         let column = cast(s32, .column) + CandidateOffsets[.size, index, 0]
         let row    = cast(s32, .row) + CandidateOffsets[.size, index, 1]
-        if column < cast(s32, .firstColumn) or column >= cast(s32, .endColumn) or row < 0 or row >= cast(s32, .grid.rows)
+        if column < cast(s32, .firstColumn) or
+           column >= cast(s32, .endColumn) or
+           row < 0 or
+           row >= cast(s32, .grid.rows)
         {
             return null
         }
@@ -129,7 +132,7 @@ impl MotionSearch
         // The quarter of each nearest neighbor that touches a quarter of this block, by side.
         const Touching = [[2_u32, 1], [3_u32, 1], [2_u32, 3], [3_u32, 3]]
         var neighbors: [8] maybe *BlockInfo
-        var found: bool
+        var found:     bool
         for index in 8_u32
         {
             let block = .neighbor(index)

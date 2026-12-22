@@ -196,7 +196,7 @@ private func filterColumns!{Average: bool}(destination: [*] u8, stride: u32, sou
         for group in width / 16
         {
             // Consecutive rows share seven of their eight inputs, so the rows slide through the loop.
-            var line  = source + group * 16 - 3 * cast(s64, sourceStride)
+            var line = source + group * 16 - 3 * cast(s64, sourceStride)
             var rows: [8] Simd.U8x16
             for index in 7_u32
             {
@@ -305,16 +305,19 @@ private func buildWindow(window: [*] u8, reference: *const ReferencePlane, colum
 // `Average` blends the result with the first prediction of a compound block.
 func predictUnscaled!{Average: bool}(destination: [*] u8, stride: u32, reference: *const ReferencePlane, x, y: s32, width, height: u32, filter: Interpolation, scratch: *PredictionScratch)
 {
-    let fractionX = cast(u32, x & 15)
-    let fractionY = cast(u32, y & 15)
-    let column    = x >> 4
-    let row       = y >> 4
+    let fractionX    = cast(u32, x & 15)
+    let fractionY    = cast(u32, y & 15)
+    let column       = x >> 4
+    let row          = y >> 4
     var source       = unwrap reference.samples
     var sourceStride = reference.stride
 
     // The narrowest filters load the samples of an eight wide block.
     let reach = cast(s32, max(width, 8_u32))
-    if column < 3 or row < 3 or column + reach + 4 > reference.width or row + cast(s32, height) + 4 > reference.height
+    if column < 3 or
+       row < 3 or
+       column + reach + 4 > reference.width or
+       row + cast(s32, height) + 4 > reference.height
     {
         buildWindow(scratch.window.buffer, reference, column - 3, row - 3, cast(u32, reach) + 7, height + 7)
         source       = scratch.window.buffer + 3 * WindowStride + 3
@@ -403,7 +406,7 @@ func predictScaled!{Average: bool}(destination: [*] u8, stride: u32, reference: 
             let sample = filterSample(ref taps, kernels + cast(u32, at & 15) * 8)
             let output = destination + cast(u64, row) * stride + column
             output[0] = Average ? cast(u8, (cast(u32, output[0]) + sample + 1) >> 1) : sample
-            at += stepY
+            at        += stepY
         }
     }
 }

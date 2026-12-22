@@ -45,10 +45,10 @@ const NoReference     = -1_s8
 
 // Blocks come in thirteen sizes: 4x4, 4x8, 8x4, 8x8, 8x16, 16x8 and so on up to 64x64. The tables below
 // are indexed by that size. Sizes under `Size8x8` divide one 8x8 cell.
-const Size8x8           = 3_u8
-const BlockColumns      = [1_u8, 1, 1, 1, 1, 2, 2, 2, 4, 4, 4, 8, 8]     // Width in 8x8 cells.
-const BlockRows         = [1_u8, 1, 1, 1, 2, 1, 2, 4, 2, 4, 8, 4, 8]     // Height in 8x8 cells.
-const LargestTransform  = [0_u8, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3]
+const Size8x8                = 3_u8
+const BlockColumns           = [1_u8, 1, 1, 1, 1, 2, 2, 2, 4, 4, 4, 8, 8]     // Width in 8x8 cells.
+const BlockRows              = [1_u8, 1, 1, 1, 2, 1, 2, 4, 2, 4, 8, 4, 8]     // Height in 8x8 cells.
+const LargestTransform       = [0_u8, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3]
 const LargestChromaTransform = [0_u8, 0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3]
 
 // The size of the blocks that `partition` makes out of a square of `level`, zero for 8x8 through three for 64x64.

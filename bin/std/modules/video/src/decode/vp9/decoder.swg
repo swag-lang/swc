@@ -20,10 +20,10 @@ impl DecodedPicture
 // What the frame before the current one leaves behind, apart from its samples.
 private struct PrecedingFrame
 {
-    width:     u32
-    height:    u32
-    kind:      FrameKind
-    shown:     bool
+    width:  u32
+    height: u32
+    kind:   FrameKind
+    shown:  bool
 }
 
 struct Decoder
@@ -34,7 +34,7 @@ struct Decoder
         contexts:     [4] ProbabilityContext
         inherited:    InheritedLayout
         preceding:    PrecedingFrame
-        grids:        [2] BlockGrid     // The preceding frame and the one being decoded, by `current`.
+        grids:        [2] BlockGrid      // The preceding frame and the one being decoded, by `current`.
         segmentMaps:  [2] Array!{u8}     // The map in force and the one being decoded, by `currentMap`.
         current:      u32
         currentMap:   u32
@@ -124,14 +124,14 @@ impl Decoder
         frame.width  = cast(s32, info.width)
         frame.height = cast(s32, info.height)
 
-        let resetAll  = header.kind == .Key or header.errorResilient or header.resetFrameContext == 3
-        let resetOne  = header.kind == .IntraOnly and header.resetFrameContext == 2
-        let slot      = independent ? 0_u32 : cast(u32, layout.frameContextIndex)
-        let defaults  = independent and (resetAll or (resetOne and not layout.frameContextIndex))
-        let columns   = (info.width + 7) / 8
-        let rows      = (info.height + 7) / 8
-        let grid      = ref .grids[1 - .current]
-        let segments  = ref .segmentMaps[1 - .currentMap]
+        let resetAll = header.kind == .Key or header.errorResilient or header.resetFrameContext == 3
+        let resetOne = header.kind == .IntraOnly and header.resetFrameContext == 2
+        let slot     = independent ? 0_u32 : cast(u32, layout.frameContextIndex)
+        let defaults = independent and (resetAll or (resetOne and not layout.frameContextIndex))
+        let columns  = (info.width + 7) / 8
+        let rows     = (info.height + 7) / 8
+        let grid     = ref .grids[1 - .current]
+        let segments = ref .segmentMaps[1 - .currentMap]
         grid.resize(columns, rows)
         segments.resize(cast(u64, columns) * rows)
         var state = FrameState{
@@ -185,7 +185,7 @@ impl Decoder
         let layout        = state.layout
         let header        = ref layout.header
         let compressedEnd = layout.compressedOffset + layout.compressedSize
-        state.compressed  = try readCompressedHeader(bytes[layout.compressedOffset until compressedEnd], layout, ref state.context)
+        state.compressed = try readCompressedHeader(bytes[layout.compressedOffset until compressedEnd], layout, ref state.context)
 
         let previous = ref .grids[.current]
         let sameSize = info.width == .preceding.width and info.height == .preceding.height
@@ -299,7 +299,7 @@ private func decodeTiles(state: *FrameState, bytes: [..] const u8) fail
     let tileSpans: [..] const TileSpan = spans.toSlice()
     var column:    u32
     let nextColumn = ref column
-    var jobs: Swag.TaskGroup
+    var jobs:      Swag.TaskGroup
     defer jobs.wait()
     for worker in 1_u32 until workers
     {

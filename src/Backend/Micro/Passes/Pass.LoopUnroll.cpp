@@ -129,6 +129,31 @@ namespace
         return false;
     }
 
+    // Whether the last write of 'counter' ahead of the loop, in the straight line falling into
+    // the header, clears its 64 bits.
+    bool startsAtZero(const MicroPassContext& context, const std::vector<MicroInstrRef>& order, const uint32_t header, const MicroReg counter)
+    {
+        const auto& storage  = *context.instructions;
+        const auto& operands = *context.operands;
+        const auto  limits   = MicroOptimizationLimits::resolveUnroll(context.optimizer().unroll);
+        for (uint32_t back = 1; back <= limits.initializerLookback && back <= header; ++back)
+        {
+            const MicroInstr* inst = storage.ptr(order[header - back]);
+            if (!inst || inst->op == MicroInstrOpcode::Label)
+                return false;
+            if (!defsRegister(*inst, operands, context.encoder, counter))
+                continue;
+
+            const auto* definition = inst->ops(operands);
+            return definition &&
+                   (inst->op == MicroInstrOpcode::ClearReg ||
+                    (inst->op == MicroInstrOpcode::LoadRegImm && !definition[2].hasWideImmediateValue() && definition[2].valueU64 == 0)) &&
+                   definition[1].opBits == MicroOpBits::B64;
+        }
+
+        return false;
+    }
+
     // Whether the jump a compare of the two values feeds is taken.
     bool evaluateCompare(bool& outTaken, const MicroCond cond, const int64_t lhs, const int64_t rhs)
     {
@@ -1017,23 +1042,7 @@ namespace
             return false;
         const bool invert = predicate == MicroCond::NotEqual || predicate == MicroCond::AboveOrEqual || predicate == MicroCond::BelowOrEqual;
 
-        const auto limits       = MicroOptimizationLimits::resolveUnroll(context.optimizer().unroll);
-        bool       startsAtZero = false;
-        for (uint32_t back = 1; back <= limits.initializerLookback && back <= header; ++back)
-        {
-            const MicroInstr* inst = storage.ptr(order[header - back]);
-            if (!inst || inst->op == MicroInstrOpcode::Label)
-                break;
-            if (!defsRegister(*inst, operands, context.encoder, counter))
-                continue;
-            const auto* definition = inst->ops(operands);
-            startsAtZero           = definition &&
-                           (inst->op == MicroInstrOpcode::ClearReg ||
-                            (inst->op == MicroInstrOpcode::LoadRegImm && !definition[2].hasWideImmediateValue() && definition[2].valueU64 == 0)) &&
-                           definition[1].opBits == MicroOpBits::B64;
-            break;
-        }
-        if (!startsAtZero)
+        if (!startsAtZero(context, order, header, counter))
             return false;
 
         // The vector path skips scalar temporaries. Any outside reader needs
@@ -1549,23 +1558,7 @@ namespace
                 return false;
 
         // The vector path starts from the scalar loop's first iteration.
-        const auto limits       = MicroOptimizationLimits::resolveUnroll(context.optimizer().unroll);
-        bool       startsAtZero = false;
-        for (uint32_t back = 1; back <= limits.initializerLookback && back <= header; ++back)
-        {
-            const MicroInstr* inst = storage.ptr(order[header - back]);
-            if (!inst || inst->op == MicroInstrOpcode::Label)
-                break;
-            if (!defsRegister(*inst, operands, context.encoder, counter))
-                continue;
-            const auto* definition = inst->ops(operands);
-            startsAtZero           = definition &&
-                           (inst->op == MicroInstrOpcode::ClearReg ||
-                            (inst->op == MicroInstrOpcode::LoadRegImm && !definition[2].hasWideImmediateValue() && definition[2].valueU64 == 0)) &&
-                           definition[1].opBits == MicroOpBits::B64;
-            break;
-        }
-        if (!startsAtZero)
+        if (!startsAtZero(context, order, header, counter))
             return false;
 
         // The vector path leaves the scalar temporaries unset.
@@ -3410,26 +3403,8 @@ namespace
         const uint64_t        singleLanes = vectorBytes / elementSize;
 
         // Counter must start at zero.
-        {
-            const auto limits       = MicroOptimizationLimits::resolveUnroll(context.optimizer().unroll);
-            bool       startsAtZero = false;
-            for (uint32_t back = 1; back <= limits.initializerLookback && back <= header; ++back)
-            {
-                const MicroInstr* inst = storage.ptr(order[header - back]);
-                if (!inst || inst->op == MicroInstrOpcode::Label)
-                    break;
-                if (!defsRegister(*inst, operands, context.encoder, counter))
-                    continue;
-                const auto* definition = inst->ops(operands);
-                startsAtZero           = definition &&
-                               (inst->op == MicroInstrOpcode::ClearReg ||
-                                (inst->op == MicroInstrOpcode::LoadRegImm && !definition[2].hasWideImmediateValue() && definition[2].valueU64 == 0)) &&
-                               definition[1].opBits == MicroOpBits::B64;
-                break;
-            }
-            if (!startsAtZero)
-                return false;
-        }
+        if (!startsAtZero(context, order, header, counter))
+            return false;
 
         // Lane pressure picks the group size: registers live at once, plus the broadcasts.
         uint32_t maxLive = 1;
@@ -4456,7 +4431,7 @@ namespace
             {
                 const uint64_t    stride = ops[5].valueU64;
                 const MicroOpBits bits   = inst->op == MicroInstrOpcode::LoadAmcRegMem ? ops[3].opBits : ops[4].opBits;
-                if (ops[1].reg == counter || ops[2].reg != counter || (stride != 1 && stride != 2 && stride != 4 && stride != 8) ||
+                if (ops[1].reg == counter || ops[2].reg != counter || !isAmcScale(stride) ||
                     ops[6].hasWideImmediateValue() || ops[6].valueU64 > static_cast<uint64_t>(INT32_MAX) - (limits.partialFactor - 1) * stride)
                     return MicroInstrRef::invalid();
                 allReadsHaveUnitStride = allReadsHaveUnitStride && stride == 1;

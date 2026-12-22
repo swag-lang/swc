@@ -87,6 +87,12 @@ inline bool isDwordOrQword(MicroOpBits opBits)
     return opBits == MicroOpBits::B32 || opBits == MicroOpBits::B64;
 }
 
+// The scales an [base + index * scale + disp] memory operand can encode.
+constexpr bool isAmcScale(uint64_t scale)
+{
+    return scale == 1 || scale == 2 || scale == 4 || scale == 8;
+}
+
 enum class MicroOp : uint8_t
 {
     Add,

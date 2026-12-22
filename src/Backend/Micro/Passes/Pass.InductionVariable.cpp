@@ -90,12 +90,6 @@ namespace
         return false;
     }
 
-    // A scale an x86 address encodes itself.
-    bool isEncodedScale(const uint64_t value)
-    {
-        return value == 1 || value == 2 || value == 4 || value == 8;
-    }
-
     bool fitsSigned32(const int64_t value)
     {
         return value >= std::numeric_limits<int32_t>::min() && value <= std::numeric_limits<int32_t>::max();
@@ -810,7 +804,7 @@ namespace
                         // address stays indexed: the frame passes find the
                         // object a load reads through its constant offset
                         // from the frame base, which a carried pointer hides.
-                        if (bits != MicroOpBits::B64 || isEncodedScale(ops[5].valueU64) || !isInvariantReg(lhs))
+                        if (bits != MicroOpBits::B64 || isAmcScale(ops[5].valueU64) || !isInvariantReg(lhs))
                             continue;
                         if (!frameDerived)
                             MicroPassHelpers::collectFrameDerivedRegs(frameDerived.emplace(), storage, operands, CallConv::get(context.callConvKind).stackPointer);

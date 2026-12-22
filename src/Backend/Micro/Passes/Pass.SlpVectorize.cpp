@@ -542,7 +542,7 @@ namespace
             return false;
         const auto*    ops   = inst.ops(*fn.operands);
         const uint64_t scale = ops[layout.mulIdx].valueU64;
-        if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
+        if (!isAmcScale(scale))
             return false;
         uint32_t baseKey     = K_INVALID_ID;
         uint32_t indexKey    = K_INVALID_ID;

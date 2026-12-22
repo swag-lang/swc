@@ -78,7 +78,7 @@ namespace
                 branch[0].cpuCond == MicroCond::Unconditional ||
                 cfg.indexOfLabel(branch[2].valueU64) != index + 6 ||
                 first[2].reg != element || first[3].opBits != MicroOpBits::B64 || first[4].opBits != MicroOpBits::B64 ||
-                (first[5].valueU64 != 1 && first[5].valueU64 != 2 && first[5].valueU64 != 4 && first[5].valueU64 != 8) ||
+                !isAmcScale(first[5].valueU64) ||
                 compare[0].reg != base || compare[1].reg != element || compare[2].reg != temporary ||
                 compare[3].opBits != MicroOpBits::B64 || compare[4].opBits != MicroOpBits::B64 ||
                 compare[5].valueU64 != first[5].valueU64 || compare[6].valueU64 != first[6].valueU64 + first[5].valueU64 ||

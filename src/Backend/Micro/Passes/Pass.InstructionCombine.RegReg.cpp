@@ -606,7 +606,7 @@ namespace InstructionCombine
                 const auto* address = addresses[i];
                 if (!address || !address[1].reg.isVirtualInt() || address[1].reg != address[2].reg ||
                     address[3].opBits != MicroOpBits::B64 || address[4].opBits != MicroOpBits::B64 || address[6].valueU64 != 0 ||
-                    (address[5].valueU64 != 1 && address[5].valueU64 != 2 && address[5].valueU64 != 4 && address[5].valueU64 != 8))
+                    !isAmcScale(address[5].valueU64))
                     return false;
                 auto scanIt = MicroStorage::Iterator{ctx.storage, defs[i].instRef};
                 for (uint32_t step = 0; step < K_MAX_INPLACE_WINDOW && scanIt.current.isValid() && scanIt.current != ref; ++step, ++scanIt)

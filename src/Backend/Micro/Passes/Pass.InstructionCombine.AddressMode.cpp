@@ -159,7 +159,7 @@ namespace InstructionCombine
 
         const MicroInstrOperand* load = inst.ops(*ctx.operands);
         if (!load || !load[2].reg.isVirtualInt() || load[0].reg == load[2].reg ||
-            (load[5].valueU64 != 1 && load[5].valueU64 != 2 && load[5].valueU64 != 4 && load[5].valueU64 != 8) ||
+            !isAmcScale(load[5].valueU64) ||
             load[6].valueU64 > INT32_MAX)
             return false;
 

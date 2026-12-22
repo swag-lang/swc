@@ -9,11 +9,6 @@ namespace PreRaPeephole
 {
     namespace
     {
-        bool isEncodableAmcScale(const uint64_t scale)
-        {
-            return scale == 1 || scale == 2 || scale == 4 || scale == 8;
-        }
-
         // An address can remain live through a short conversion chain before
         // its store. Keep the search bounded while covering that straight line.
         using MicroOptimizationLimits::PreRAPeepholeAddressForward::K_MAX_ADDR_FORWARD_COPIES;
@@ -305,7 +300,7 @@ namespace PreRaPeephole
                 case MicroInstrOpcode::LoadVecRegMem:
                     if (ops[1].reg == addrReg)
                     {
-                        if (!isEncodableAmcScale(scale))
+                        if (!isAmcScale(scale))
                             return false;
                         setRegDestination(MicroInstrOpcode::LoadAmcRegMem, add + ops[3].valueU64);
                         return X64Immediate::canEncodeSigned32(out.ops[6].valueU64);
@@ -316,7 +311,7 @@ namespace PreRaPeephole
                     // The memory widening has its indexed form too.
                     if (ops[1].reg == addrReg)
                     {
-                        if (!isEncodableAmcScale(scale))
+                        if (!isAmcScale(scale))
                             return false;
                         setRegDestination(MicroInstrOpcode::VecUnaryAmcRegMem, add + ops[3].valueU64);
                         out.ops[7].microOp = ops[4].microOp;
@@ -328,7 +323,7 @@ namespace PreRaPeephole
                 case MicroInstrOpcode::LoadMemReg:
                     if (ops[0].reg == addrReg)
                     {
-                        if (!isEncodableAmcScale(scale))
+                        if (!isAmcScale(scale))
                             return false;
                         setMemDestination(MicroInstrOpcode::LoadAmcMemReg, add + ops[3].valueU64);
                         return X64Immediate::canEncodeSigned32(out.ops[6].valueU64);
@@ -338,7 +333,7 @@ namespace PreRaPeephole
                 case MicroInstrOpcode::LoadMemImm:
                     if (ops[0].reg == addrReg)
                     {
-                        if (!isEncodableAmcScale(scale))
+                        if (!isAmcScale(scale))
                             return false;
                         out.newOp           = MicroInstrOpcode::LoadAmcMemImm;
                         out.numOps          = 8;
@@ -357,7 +352,7 @@ namespace PreRaPeephole
                 case MicroInstrOpcode::OpBinaryMemReg:
                     if (ops[0].reg == addrReg)
                     {
-                        if (!isEncodableAmcScale(scale))
+                        if (!isAmcScale(scale))
                             return false;
                         // Both memory forms encode these updates with one
                         // register source. Exchange also writes that register,
@@ -377,7 +372,7 @@ namespace PreRaPeephole
                 case MicroInstrOpcode::OpBinaryMemImm:
                     if (ops[0].reg == addrReg)
                     {
-                        if (!isEncodableAmcScale(scale))
+                        if (!isAmcScale(scale))
                             return false;
                         const MicroOp op = ops[2].microOp;
                         if (op != MicroOp::Add && op != MicroOp::Subtract && op != MicroOp::And &&
@@ -406,7 +401,7 @@ namespace PreRaPeephole
                 case MicroInstrOpcode::OpUnaryMem:
                     if (ops[0].reg == addrReg)
                     {
-                        if (!isEncodableAmcScale(scale))
+                        if (!isAmcScale(scale))
                             return false;
                         const MicroOp op = ops[2].microOp;
                         if (op != MicroOp::Add && op != MicroOp::Subtract && op != MicroOp::BitwiseNot && op != MicroOp::Negate)
@@ -440,7 +435,7 @@ namespace PreRaPeephole
                 case MicroInstrOpcode::CmpMemImm:
                     if (ops[0].reg == addrReg)
                     {
-                        if (!isEncodableAmcScale(scale) || ops[3].hasWideImmediateValue())
+                        if (!isAmcScale(scale) || ops[3].hasWideImmediateValue())
                             return false;
                         if (ops[1].opBits == MicroOpBits::B64 && !X64Immediate::canEncodeSigned32(ops[3].valueU64))
                             return false;
@@ -461,7 +456,7 @@ namespace PreRaPeephole
                 case MicroInstrOpcode::CmpMemReg:
                     if (ops[0].reg == addrReg && ops[1].reg != addrReg && ops[1].reg.isAnyInt())
                     {
-                        if (!isEncodableAmcScale(scale))
+                        if (!isAmcScale(scale))
                             return false;
                         out.newOp           = MicroInstrOpcode::CmpAmcReg;
                         out.numOps          = 7;

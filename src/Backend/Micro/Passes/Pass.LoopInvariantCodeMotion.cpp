@@ -527,7 +527,7 @@ namespace
                 if (!instOps)
                     continue;
                 const uint64_t scale = instOps[outerLayout.mulIdx].valueU64;
-                if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
+                if (!isAmcScale(scale))
                     continue;
 
                 const MicroReg nestedReg = instOps[outerLayout.indexIdx].reg;

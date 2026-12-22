@@ -2825,7 +2825,7 @@ namespace PostRaPeephole
     // displacements to avoid duplicating their encoding.
     static bool foldAddressIntoMemory(Context& ctx, const MicroInstrRef addressRef, const MicroReg address, const MicroReg base, const MicroReg index, const uint64_t scale, const uint64_t disp, const bool multiple)
     {
-        if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
+        if (!isAmcScale(scale))
             return false;
 
         constexpr uint32_t                      maxAccesses   = 3;

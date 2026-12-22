@@ -603,7 +603,7 @@ namespace
                     (addressBits != MicroOpBits::B32 && addressBits != MicroOpBits::B64))
                     return false;
                 const uint64_t scale = ops[5].valueU64;
-                if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
+                if (!isAmcScale(scale))
                     return false;
 
                 // Only the low address/result bits survive. In particular, a

@@ -223,7 +223,7 @@ namespace
             for (const auto reg : {a[0].reg, c[0].reg, a[1].reg, c[1].reg})
                 aliasesIndex |= reg == left || reg == right;
             if (aliasesIndex || a[0].reg == a[1].reg || a[0].reg == c[1].reg || c[0].reg == a[1].reg || c[0].reg == c[1].reg ||
-                (a[5].valueU64 != 1 && a[5].valueU64 != 2 && a[5].valueU64 != 4 && a[5].valueU64 != 8))
+                !isAmcScale(a[5].valueU64))
                 continue;
 
             std::optional<uint64_t> seed;

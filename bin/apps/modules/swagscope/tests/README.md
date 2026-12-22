@@ -262,11 +262,11 @@ audio-only MP4, produced by FFmpeg with bit-exact flags and no metadata. It is c
 repository's licence. `mka/sine-aac.mka` and `mka/sine-flac.mka` are the same sine in Matroska files
 without a picture track, encoded as AAC-LC at 64 kb/s and as FLAC.
 
-`webm/vp9-opus-late-tracks.webm` is a byte-identical copy of the synthetic fixture in
+`webm/unsupported-opus-late-tracks.webm` is a byte-identical copy of the synthetic fixture in
 [`bin/std/modules/video/tests/README.md`](../../../../std/modules/video/tests/README.md).
-Its playable Opus tracks and unsupported VP9 picture test the sound fallback when the Tracks
-element starts beyond the initial probe. SHA-256:
-`cf2f0c5b9e9e610274fce41aa95af13061e6fd7588d4c7ec826237c20e41e37a`.
+Its playable Opus tracks and picture track of an unregistered codec test the sound fallback when
+the Tracks element starts beyond the initial probe. SHA-256:
+`0cc735a0ae6b89ab584dd57c41021431c89808ac4569e21d41ba322491fca883`.
 
 `stl/tetrahedron.stl` and `ply/tetrahedron.ply` are the same generated four-triangle tetrahedron as
 binary STL and ASCII PLY with vertex colors, written by a short Python script and covered by this

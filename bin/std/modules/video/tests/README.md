@@ -566,15 +566,16 @@ repository's licence.
 
 - SHA-256: `e087753d7ee12a4ec41894308de9da5bfdf4a05167fa790900afc8568dc788e3`
 
-`vp9-opus-audio-fallback.webm` and `vp9-opus-late-tracks.webm` are synthetic 32 × 32 VP9 clips
-with mono 48 kHz Opus tracks carrying 440 Hz and 660 Hz sine waves for 0.4 seconds. FFmpeg 7.1.5
-encoded them with `libvpx-vp9` and `libopus` at 24 kb/s, one encoder thread per type, and bit-exact
-flags. The late-track fixture adds a title of 5000 `x` characters, so its Tracks element starts
-at byte 5251 and the seek table can reach it past a 4096-byte probe. The files are covered by this
-repository's licence.
+`unsupported-opus-audio-fallback.webm` and `unsupported-opus-late-tracks.webm` are synthetic
+32 × 32 VP9 clips with mono 48 kHz Opus tracks carrying 440 Hz and 660 Hz sine waves for 0.4
+seconds. FFmpeg 7.1.5 encoded them with `libvpx-vp9` and `libopus` at 24 kb/s, one encoder thread
+per type, and bit-exact flags. Their picture codec identifier was then replaced by the unregistered
+`V_TST`, so the picture track names a codec no reader decodes. The late-track fixture adds a title
+of 5000 `x` characters, so its Tracks element starts at byte 5251 and the seek table can reach it
+past a 4096-byte probe. The files are covered by this repository's licence.
 
-- `vp9-opus-audio-fallback.webm` SHA-256: `513d925041ad9296a6b7ef3ca567ff1430508e6c07802e084399d96cbe522a9b`
-- `vp9-opus-late-tracks.webm` SHA-256: `cf2f0c5b9e9e610274fce41aa95af13061e6fd7588d4c7ec826237c20e41e37a`
+- `unsupported-opus-audio-fallback.webm` SHA-256: `cc121c9798969187de413d28229efb43e3785d2361b0c95cc2a930324a44be67`
+- `unsupported-opus-late-tracks.webm` SHA-256: `0cc735a0ae6b89ab584dd57c41021431c89808ac4569e21d41ba322491fca883`
 
 `edited-truncated-tail.mkv` is `ffmpeg-h264-two-aac.mkv` with everything from its second cluster
 onward replaced by zeros, which is what a write that stopped part way leaves behind, and what two
@@ -1053,6 +1054,52 @@ group requires that undisplayed key. The 13,218-byte fixture has SHA-256
 FFmpeg 9.1 decodes six visible pictures at 40, 120, 160, 240, 320, and 360
 milliseconds. The 38,082 packed YUV420p bytes have SHA-256
 `c99701e66b2608413b15e016fa64a48e5ab8d9dacfa22e74a0ee52a92face035`.
+
+`vp9-keyframes.webm` holds eight 79×53 Profile 0 key pictures at 25 fps and a 0.32-second
+mono 48 kHz Opus sine at 733 Hz. FFmpeg 6.1.1 generated the pictures with its `geq` filter and
+encoded them with `libvpx-vp9 -g 1 -threads 1 -deadline good -cpu-used 0 -b:v 0 -crf 50` and
+`libopus -b:a 24k`, with bit-exact flags and an 80-millisecond cluster limit. Plane `p` of
+picture `N` starts from the sample formula below, applied to a black `gbrp` source before
+conversion to `yuv420p`. Its 13,219 bytes have SHA-256
+`3cfb19a1defd14249845f045431ea5aa886d43aee951d9d76a4bf5cf3eb1230d`.
+
+```text
+16 + (X*(3+2*p) + Y*(2+p) + (floor((X+2*N)/5) xor floor(Y/7))*31 + 7*N + 33*p) mod 220
+```
+
+`vp9-keyframes.mp4` holds the same pictures, copied by FFmpeg 6.1.1 with
+`-map 0:v -c copy -movflags +faststart` and bit-exact flags.
+Its 12,353 bytes have SHA-256
+`c628f785689c04373503193fd3eb58879a4f17476bd9a69f379cc1cdcb188e15`.
+
+The next four files were written by a small deterministic EBML writer from existing packets. FFmpeg
+6.1.1 opens each of them.
+
+`vp9-hidden.webm` lays the packets of `vp9-keyframes.webm` out in nine blocks, two to a cluster.
+The display bit is cleared on pictures 1, 3, 5 and 6. Picture 1 precedes picture 2 in a
+superframe, picture 3 is shown by the one-byte packet of the next block, picture 5 is never
+shown, picture 6 is shown by the second frame of its superframe, and the last block shows picture 7
+again. The track declares BT.709 and the WebM features Profile 0, level 1, 8-bit samples and
+4:2:0. FFmpeg decodes seven pictures at 0, 40, 120, 160, 240, 280 and 320 milliseconds.
+Its 12,323 bytes have SHA-256
+`47afc44e44c00a73e968a910eeb61aba02cb9238e1f1cde828de45b0f447a780`.
+
+`vp9-stripped.webm` holds the first four of those packets with the four bytes they all begin with
+moved to a header-stripping track encoding. Its 6,468 bytes have SHA-256
+`30189ba7d69dd9a7869cab915ebedc5576f6576fbbe2764eef82ede1b1687c82`.
+
+`vp9-stationary.webm` joins the packets of `vp9-profile0-stationary-adaptation.ivf` and
+`vp9-profile0-stationary-switchable.ivf`, 18 pictures of 24×24 in two groups and six clusters.
+Its 2,548 bytes have SHA-256
+`3a9d53b4d4a11335da536890ac68a8e3e2daa1d92672f87522f6ad916913ccd3`.
+
+`vp9-intra-only.webm` holds the six packets of `vp9-profile0-intra-only.ivf` in three clusters. Its
+track declares 96×64, the size of the first key. Its 4,086 bytes have SHA-256
+`ab05e5aafe9d3c563469beb5e3af2b6cd93a5bf21ce33a4b3895e365cd98de78`.
+
+The CRC-32 values in `vp9.container.swg` are those of the planes FFmpeg 6.1.1 decodes. For
+`vp9-intra-only.webm` only the 96×64 pictures are compared, since FFmpeg scales the others.
+All six files are covered by this repository's licence.
 
 `vp9-profile0.ivf` is one lossless 96×64 profile-zero VP9 key picture generated
 from FFmpeg 7.1.5 `testsrc2=size=96x64:rate=1` with libvpx-vp9, one frame,

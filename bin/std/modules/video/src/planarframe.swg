@@ -149,4 +149,24 @@ impl PlanarFrame
             .chromaR.resize(chromaSize)
         }
     }
+
+    // Replaces this picture with a copy of `view`, dropping the padding of its rows.
+    internal mtd copyView(view: *const Pixel.YuvPlanarView)
+    {
+        .resize(view.width, view.height, view.chromaShift, view.fullHeightChroma)
+        .matrix      = view.matrix
+        .studioRange = view.studioRange
+
+        for row in cast(u64, view.height)
+        {
+            Memory.copy(.luma.storage() + row * .strideLuma, view.luma + row * view.lumaStride, .strideLuma)
+        }
+
+        for row in cast(u64, .chromaHeight())
+        {
+            let start = row * .strideChroma
+            Memory.copy(.chromaB.storage() + start, view.chromaB + row * view.chromaStride, .strideChroma)
+            Memory.copy(.chromaR.storage() + start, view.chromaR + row * view.chromaStride, .strideChroma)
+        }
+    }
 }

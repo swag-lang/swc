@@ -678,3 +678,20 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   `opIndexSet` has copied it, then count allocations in a native test of each form.
 - Done when: every form releases what it allocated, through the JIT and in native executables.
 - Related: compiler.codegen.037.
+
+### compiler.codegen.040 — Run counted lifecycle operations on every value of an array pointee
+
+- Evidence: with `p: [*] [3] T`, `Swag.drop(p, 2)`, `Swag.postCopy(p, 2)` and `Swag.postMove(p, 2)`
+  each run the hook of `T` 2 times instead of 6, with a constant or a runtime count, in Release and
+  DevMode. An `Array!{[N] T}` that uses these operations therefore leaks or shares what its rows own.
+- Evidence: `Swag.init(p, count)` had the same defect and filled `count` values instead of
+  `count * N`, so `Array!{[N] T}.resize` kept stale memory, and a JPEG 2000 file with progression
+  changes was refused depending on what that memory held. The fix covers `Swag.init` alone:
+  `resolveIntrinsicInitTarget` returns a `countScale` that `emitIntrinsicInitStmt` applies, and
+  `lifecycle_array_count.swg` checks it.
+- Next: apply the same scale in `emitIntrinsicLifecycleStmt` (`CodeGen.Intrinsic.cpp`).
+  `intrinsicLifecycleTargetTypeRef` strips the array, so the hook loop, the drop poison and the borrow
+  check all take `count` elements and need `count * N`.
+- Done when: `lifecycle_array_count.swg` also counts the hooks of the three operations, with constant
+  and runtime counts, through the JIT and in native executables.
+- Related: compiler.codegen.037.

@@ -107,6 +107,7 @@ namespace
     {
         TypeRef  fillTypeRef   = TypeRef::invalid();
         uint32_t implicitCount = 1;
+        uint32_t countScale    = 1; // Filled values per element of an explicit count.
     };
 
     IntrinsicInitTarget resolveIntrinsicInitTarget(CodeGen& codeGen, TypeRef whatTypeRef)
@@ -117,7 +118,8 @@ namespace
             return result;
 
         const TypeInfo& whatType = codeGen.typeMgr().get(result.fillTypeRef);
-        if (whatType.isPointerOrReference())
+        const bool throughPointer = whatType.isPointerOrReference();
+        if (throughPointer)
             result.fillTypeRef = IntrinsicInitType::normalizeTypeRef(codeGen.ctx(), whatType.payloadTypeRef());
 
         uint64_t totalCount = 1;
@@ -137,6 +139,10 @@ namespace
         }
 
         result.implicitCount = static_cast<uint32_t>(totalCount);
+
+        // An explicit count counts pointees, and a pointee can itself be an array of filled values.
+        if (throughPointer)
+            result.countScale = result.implicitCount;
         return result;
     }
 
@@ -268,6 +274,16 @@ namespace
         return Result::Continue;
     }
 
+    // The number of filled values of an explicit count.
+    MicroReg materializeIntrinsicInitCountReg(CodeGen& codeGen, AstNodeRef countRef, uint32_t countScale)
+    {
+        const MicroReg countReg = materializeIntrinsicLifecycleCountReg(codeGen, countRef);
+        if (countScale != 1)
+            codeGen.builder().emitOpBinaryRegImm(countReg, ApInt(countScale, 64), MicroOp::MultiplySigned, MicroOpBits::B64);
+
+        return countReg;
+    }
+
     Result emitIntrinsicInitStmt(CodeGen& codeGen, const AstIntrinsicInit& node)
     {
         SmallVector<AstNodeRef> args;
@@ -289,11 +305,13 @@ namespace
 
         uint32_t       constantCount    = 0;
         const bool     hasConstantCount = tryIntrinsicInitConstantCount(codeGen, node.nodeCountRef, constantCount);
+        SWC_ASSERT(uint64_t{constantCount} * targetInfo.countScale <= std::numeric_limits<uint32_t>::max());
+        constantCount *= targetInfo.countScale;
         const uint64_t elementSize      = codeGen.typeMgr().get(targetInfo.fillTypeRef).sizeOf(codeGen.ctx());
         if (hasConstantCount || node.nodeCountRef.isInvalid())
             SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, dstAddressReg, elementSize * (hasConstantCount ? constantCount : targetInfo.implicitCount), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
         else
-            SWC_RESULT(CodeGenSafety::emitValueBorrowWriteElements(codeGen, dstAddressReg, materializeIntrinsicLifecycleCountReg(codeGen, node.nodeCountRef), elementSize, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
+            SWC_RESULT(CodeGenSafety::emitValueBorrowWriteElements(codeGen, dstAddressReg, materializeIntrinsicInitCountReg(codeGen, node.nodeCountRef, targetInfo.countScale), elementSize, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
 
         if (args.empty())
         {
@@ -302,7 +320,7 @@ namespace
 
             if (node.nodeCountRef.isValid())
             {
-                const MicroReg countReg = materializeIntrinsicLifecycleCountReg(codeGen, node.nodeCountRef);
+                const MicroReg countReg = materializeIntrinsicInitCountReg(codeGen, node.nodeCountRef, targetInfo.countScale);
                 return CodeGenFunctionHelpers::emitTypeDefaultValue(codeGen, targetInfo.fillTypeRef, dstAddressReg, countReg);
             }
 
@@ -324,7 +342,7 @@ namespace
 
         if (node.nodeCountRef.isValid())
         {
-            const MicroReg countReg = materializeIntrinsicLifecycleCountReg(codeGen, node.nodeCountRef);
+            const MicroReg countReg = materializeIntrinsicInitCountReg(codeGen, node.nodeCountRef, targetInfo.countScale);
             return emitIntrinsicInitRepeatRuntime(codeGen, codeGen.typeMgr().get(targetInfo.fillTypeRef), srcPayload, dstAddressReg, countReg);
         }
 

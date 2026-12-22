@@ -104,6 +104,7 @@ public struct Voice
         streamBuffer:      Array!{u8}          // Encoded bytes waiting to be decoded.
         packetBuffer:      Array!{u8} = {}     // One compressed access unit read from its source.
         packetScratch:     Array!{u8} = {}     // Decoded packet used when a seek trims its prefix.
+        packetWhole:       Array!{u8} = {}     // Decoded packet of which the container omits a part.
         decodedBuffers:    [NumDecodedBuffers] Array!{u8}     // Decoded buffers rotated while streaming.
         decodedBufferIdx:  u32                 // Buffer the mixing thread reads next.
         streamPacketIdx:   u64                 // Next compressed packet in playback order.
@@ -370,7 +371,7 @@ public impl Voice
 
             // Transform codecs overlap adjacent blocks. Decode one preroll packet and discard it
             // so a random seek has the same samples as uninterrupted playback.
-            let preroll = low ? low - 1 : low
+            let preroll = file.packetBefore(low)
             .streamPacketIdx   = preroll
             .seekDiscardFrames = cast(u32, (decodedTarget - file.packetStarts[preroll]))
         }

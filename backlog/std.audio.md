@@ -312,3 +312,13 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Done when: the published take opens and seeks like the reference and all samples match; valid
   files with padding still open and invalid offsets or incomplete audio are rejected.
 - Related: std.audio.021, std.audio.026
+
+### std.audio.029 — Restore the MP3 bit reservoir after a playback seek
+
+- Evidence: a voice seeks by decoding one packet before its target. In `mp3-stereo-44100.mp3` the
+  first packet played after a seek to frame 5,000 differs from uninterrupted decoding by up to 12,244,
+  because its main data starts in earlier packets. `SoundFile.decodePcm16` gives the exact samples.
+- Next: read back from the target until the main data every played packet borrows is held, and feed
+  those packets to the decoder without playing them.
+- Done when: playback after random seeks in MP3 files with a full reservoir matches uninterrupted
+  decoding sample for sample.

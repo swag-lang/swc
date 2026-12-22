@@ -4,8 +4,29 @@
 
 using Core, Win32
 
-private func queryResponseHeaders(request: HINTERNET, response: *Response) fail
+private const TransferChunkBytes = 8192_u64
+
+private func checkWinHttp(result: BOOL) fail
 {
+    if not result
+    {
+        fail NetworkError{code: cast(s32, GetLastError())}
+    }
+}
+
+private func checkHandle(handle: HINTERNET)->HINTERNET fail
+{
+    if not handle
+    {
+        fail NetworkError{code: cast(s32, GetLastError())}
+    }
+
+    return handle
+}
+
+private func readResponseHeaders(request: HINTERNET, response: *Response) fail
+{
+    // The first call only asks for the size of the text, in bytes, with its final zero.
     var length: u32
     if not WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, null, null, ref length, null)
     {
@@ -16,41 +37,45 @@ private func queryResponseHeaders(request: HINTERNET, response: *Response) fail
         }
     }
 
-    if length > 131074 or length % 2 != 0
+    if length > (MaxResponseHeaderBytes + 1) * #sizeof(u16) or length % #sizeof(u16) != 0
     {
         fail Errors.OverflowError{}
     }
 
     var buffer: Array!{u16}
-    buffer.resize(length / 2)
-    if not WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, null, buffer.storage(), ref length, null)
-    {
-        fail NetworkError{code: cast(s32, GetLastError())}
-    }
+    buffer.resize(length / #sizeof(u16))
+    try checkWinHttp(WinHttpQueryHeaders(request, WINHTTP_QUERY_RAW_HEADERS_CRLF, null, buffer.storage(), ref length, null))
 
-    var characterCount = length / 2
+    var characterCount = length / #sizeof(u16)
     while characterCount > 0 and buffer[characterCount - 1] == 0
     {
         characterCount -= 1
     }
 
-    try parseResponseHeaders(Utf8.fromUtf16(buffer.toSlice()[0 until characterCount]), response)
-}
+    let text = Utf8.fromUtf16(buffer.toSlice()[until characterCount])
+    var parser:    ResponseHeaderParser
+    var lineStart: u64
+    while lineStart < text.count
+    {
+        let lineFeed = Utf8.indexOf(text, '\n', lineStart)
+        let lineEnd  = lineFeed == Swag.U64.Max ? text.count : lineFeed + 1
+        switch parser.addLine(response, text[lineStart until lineEnd])
+        {
+        case .Accepted:  break
+        case .Malformed: fail NetworkError{"malformed HTTP response header", code: 0}
+        case .Overflow:  fail Errors.OverflowError{}
+        }
 
-func getNative(host: string, port: u16, path: string, secure = true, options: GetOptions = {})->Response fail
-{
-    return try requestNative(host, port, path, secure, options, false)
-}
+        lineStart = lineEnd
+    }
 
-func postNative(host: string, port: u16, path: string, secure: bool, options: PostOptions)->Response fail
-{
-    return try requestNative(host, port, path, secure, options, true)
+    try resolveLocation(response)
 }
 
 private func writeRequestBody(request: HINTERNET, options: PostOptions) fail
 {
     var remaining = options.requestBodyLength
-    var chunk: [8192] u8
+    var chunk: [TransferChunkBytes] u8
     while remaining > 0
     {
         let requested = Math.min(remaining, chunk.count)
@@ -65,12 +90,7 @@ private func writeRequestBody(request: HINTERNET, options: PostOptions) fail
         while offset < read
         {
             var written: u32
-            let count = cast(u32, read - offset)
-            if not WinHttpWriteData(request, ref chunk[offset], count, ref written)
-            {
-                fail NetworkError{code: cast(s32, GetLastError())}
-            }
-
+            try checkWinHttp(WinHttpWriteData(request, ref chunk[offset], cast(u32, read - offset), ref written))
             if written == 0
             {
                 fail NetworkError{"HTTP transport stopped accepting request bytes", code: 0}
@@ -83,150 +103,105 @@ private func writeRequestBody(request: HINTERNET, options: PostOptions) fail
     }
 }
 
-private func requestNative(host: string, port: u16, path: string, secure: bool, options: GetOptions, post: bool)->Response fail
+private func readResponseBody(request: HINTERNET, options: GetOptions, response: *Response) fail
 {
-    var headers: String
-    for header in options.headers
-    {
-        headers += header.name
-        headers += ": "
-        headers += header.value
-        headers += "\r\n"
-    }
-
-    let agent = Utf16.toZeroTerminated(options.userAgent)
-    var serverName: String
-    if Utf8.indexOf(host, ':') != Swag.U64.Max
-    {
-        serverName = Format.toString("[%]", host)
-    }
-    else
-    {
-        serverName = String.from(host)
-    }
-
-    let server        = Utf16.toZeroTerminated(serverName)
-    let objectName    = Utf16.toZeroTerminated(path)
-    let nativeHeaders = Utf16.toZeroTerminated(headers)
-    let verb          = Utf16.toZeroTerminated(post ? "POST" : "GET")
-    let session       = WinHttpOpen(agent.buffer, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, null, null, 0)
-    if not session
-    {
-        fail NetworkError{code: cast(s32, GetLastError())}
-    }
-
-    defer discard WinHttpCloseHandle(session)
-
-    let timeout = cast(s32, options.timeoutMs)
-    if not WinHttpSetTimeouts(session, timeout, timeout, timeout, timeout)
-    {
-        fail NetworkError{code: cast(s32, GetLastError())}
-    }
-
-    let connection = WinHttpConnect(session, server.buffer, port, 0)
-    if not connection
-    {
-        fail NetworkError{code: cast(s32, GetLastError())}
-    }
-
-    defer discard WinHttpCloseHandle(connection)
-    let request = WinHttpOpenRequest(connection, verb.buffer, objectName.buffer, null, null, null, secure ? WINHTTP_FLAG_SECURE : 0)
-    if not request
-    {
-        fail NetworkError{code: cast(s32, GetLastError())}
-    }
-
-    defer discard WinHttpCloseHandle(request)
-
-    if not WinHttpSetTimeouts(request, timeout, timeout, timeout, timeout)
-    {
-        fail NetworkError{code: cast(s32, GetLastError())}
-    }
-
-    var responseTimeout = options.timeoutMs
-    if not WinHttpSetOption(request, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, ref responseTimeout, #sizeof(u32))
-    {
-        fail NetworkError{code: cast(s32, GetLastError())}
-    }
-
-    var redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER
-    if options.maxRedirects > 0
-    {
-        redirectPolicy = secure ? WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP : WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS
-    }
-
-    if not WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, ref redirectPolicy, #sizeof(u32))
-    {
-        fail NetworkError{code: cast(s32, GetLastError())}
-    }
-
-    if options.maxRedirects > 0
-    {
-        var maximumRedirects = cast(u32, options.maxRedirects)
-        if not WinHttpSetOption(request, WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, ref maximumRedirects, #sizeof(u32))
-        {
-            fail NetworkError{code: cast(s32, GetLastError())}
-        }
-    }
-
-    let bodyLength = post ? cast(u32, options.requestBodyLength) : 0_u32
-    if not WinHttpSendRequest(request, nativeHeaders.buffer, Swag.U32.Max, null, 0, bodyLength, 0)
-    {
-        fail NetworkError{code: cast(s32, GetLastError())}
-    }
-
-    if post and options.requestBodyLength > 0
-    {
-        try writeRequestBody(request, options)
-    }
-
-    if not WinHttpReceiveResponse(request, null)
-    {
-        fail NetworkError{code: cast(s32, GetLastError())}
-    }
-
-    var result: Response
-    var statusSize = cast(u32, #sizeof(u32))
-    if not WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, null, ref result.status, ref statusSize, null)
-    {
-        fail NetworkError{code: cast(s32, GetLastError())}
-    }
-
-    try queryResponseHeaders(request, ref result)
-
-    var chunk: [8192] u8
     var bodyBytes = 0_u64
-    while true
+    var chunk: [TransferChunkBytes] u8
+    for
     {
         var received: u32
-        if not WinHttpReadData(request, ref chunk[0], chunk.count, ref received)
-        {
-            fail NetworkError{code: cast(s32, GetLastError())}
-        }
-
+        try checkWinHttp(WinHttpReadData(request, ref chunk[0], chunk.count, ref received))
         if received == 0
         {
-            break
+            return
         }
 
-        if received > options.maxBodyBytes - Math.min(options.maxBodyBytes, bodyBytes)
+        if received > options.maxBodyBytes - bodyBytes
         {
             fail Errors.OverflowError{}
         }
 
         bodyBytes += received
-        if options.bodyHandler
+        let bytes = chunk[until received]
+        if not options.bodyHandler
         {
-            if not options.bodyHandler(options.bodyContext, chunk[0 until received])
-            {
-                fail NetworkError{"HTTP response body handler stopped the transfer", code: 995}
-            }
+            response.body.add(bytes)
         }
-        else
+        else if not options.bodyHandler(options.bodyContext, bytes)
         {
-            result.body.add(chunk[0 until received])
+            fail NetworkError{"HTTP response body handler stopped the transfer", code: ERROR_OPERATION_ABORTED}
         }
     }
+}
 
+private func setOption(request: HINTERNET, option, value: u32) fail
+{
+    var storage = value
+    try checkWinHttp(WinHttpSetOption(request, option, ref storage, #sizeof(u32)))
+}
+
+private func setTimeouts(handle: HINTERNET, timeoutMs: u32) fail
+{
+    let timeout = cast(s32, timeoutMs)
+    try checkWinHttp(WinHttpSetTimeouts(handle, timeout, timeout, timeout, timeout))
+}
+
+private func setRedirects(request: HINTERNET, maxRedirects: u32, secure: bool) fail
+{
+    if maxRedirects == 0
+    {
+        try setOption(request, WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER)
+        return
+    }
+
+    try setOption(request,
+                  WINHTTP_OPTION_REDIRECT_POLICY,
+                  secure ? WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP :
+                  WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS)
+    try setOption(request, WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, maxRedirects)
+}
+
+func requestNative(host: string, port: u16, path: string, secure: bool, options: RequestOptions, post: bool)->Response fail
+{
+    var headers: String
+    for header in options.headers
+    {
+        headers += Format.toString("%: %\r\n", header.name, header.value)
+    }
+
+    let agent         = Utf16.toZeroTerminated(options.userAgent)
+    let server        = Utf16.toZeroTerminated(authorityHost(host))
+    let objectName    = Utf16.toZeroTerminated(path)
+    let nativeHeaders = Utf16.toZeroTerminated(headers)
+    let verb          = Utf16.toZeroTerminated(post ? "POST" : "GET")
+
+    let session = try checkHandle(WinHttpOpen(agent.buffer, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, null, null, 0))
+    defer discard WinHttpCloseHandle(session)
+    try setTimeouts(session, options.timeoutMs)
+
+    let connection = try checkHandle(WinHttpConnect(session, server.buffer, port, 0))
+    defer discard WinHttpCloseHandle(connection)
+
+    let flags   = secure ? WINHTTP_FLAG_SECURE : 0
+    let request = try checkHandle(WinHttpOpenRequest(connection, verb.buffer, objectName.buffer, null, null, null, flags))
+    defer discard WinHttpCloseHandle(request)
+    try setTimeouts(request, options.timeoutMs)
+    try setOption(request, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, options.timeoutMs)
+    try setRedirects(request, options.maxRedirects, secure)
+
+    let bodyLength = post ? cast(u32, options.requestBodyLength) : 0_u32
+    try checkWinHttp(WinHttpSendRequest(request, nativeHeaders.buffer, Swag.U32.Max, null, 0, bodyLength, 0))
+    if post
+    {
+        try writeRequestBody(request, options)
+    }
+
+    try checkWinHttp(WinHttpReceiveResponse(request, null))
+
+    var result: Response
+    var statusSize = cast(u32, #sizeof(u32))
+    try checkWinHttp(WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, null, ref result.status, ref statusSize, null))
+    try readResponseHeaders(request, ref result)
+    try readResponseBody(request, options, ref result)
     return result
 }

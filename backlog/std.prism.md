@@ -83,7 +83,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   coordinate set a material reads (up to `TEXCOORD_3`), `COLOR_0`, sparse accessors, and
   `KHR_mesh_quantization` attributes decoded to floats; materials with every ratified material
   extension, `KHR_texture_transform` and `KHR_materials_variants`; textures with their samplers.
-  Points, lines, line loops and line strips become the marks of their mesh (std.prism.197).
+  Points, lines, line loops and line strips become the marks of their mesh (std.prism.198).
   Extensions the document uses and the importer does not read are listed in
   `Scene.ignoredExtensions`; a required one still fails the file. Both meshopt extensions are
   decoded by `Prism.Meshopt`, `KHR_draco_mesh_compression` by `Prism.Draco.GltfDecoder` and
@@ -1280,7 +1280,17 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Done when: the measured callers share the set and none is slower, or the measurements reject it.
 - Related: std.prism.025
 
-### std.prism.197 — Finish the points and lines of a scene
+### std.prism.197 — Compute the tangents of independent primitives together
+
+- Evidence: `Scene.generateTangents` (`scene/geometry/mikktspace.swg`) takes one primitive after
+  another. On a generated FBX file of 300 meshes it is about 260 of the 540 ms the import takes with
+  four threads, now that the meshes themselves are built together.
+- Next: run the primitives through a `Swag.TaskGroup`, keep the cancellation of the import, and
+  report the error of the first primitive in scene order. OBJ and FBX share the function.
+- Done when: a scene has the same tangents with one thread and with several, and the time of the
+  file above falls.
+
+### std.prism.198 — Finish the points and lines of a scene
 
 - Evidence: `Mesh.marks` holds the points and lines of glTF, OBJ, FBX and colored point clouds,
   drawn by `src/renderer/marks/` in one pass and one draw call per set and instance. They are

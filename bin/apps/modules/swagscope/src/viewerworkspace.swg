@@ -40,7 +40,7 @@ impl SceneView
             return .document.isExploring() and .document.explorer!.showingPlaces()
         }
 
-        return .explorerHistory.index < .explorerHistory.entries.count and .explorerHistory.entries[.explorerHistory.index].isEmpty()
+        return explorerHistoryShowsPlaces(ref .explorerHistory)
     }
 
     mtd const sessionExplorer()->maybe *Explorer
@@ -55,6 +55,17 @@ impl SceneView
         // The application saves the session after the window tree begins closing.
         return explorer and (explorer.isLocallyVisible() or document.isLocationViewer() or
                              explorer.isPendingDestroy and document.currentFile.isEmpty()) ? explorer : null
+    }
+
+    mtd const sessionShowsPlaces()->bool
+    {
+        if .document
+        {
+            let explorer = .sessionExplorer()
+            return explorer != null and explorerHistoryShowsPlaces(ref explorer.history)
+        }
+
+        return .showsPlaces()
     }
 
     mtd const explorerFolder()->string
@@ -176,7 +187,7 @@ impl ViewerScene
         }
 
         var explorer = Swag.U64.Max
-        for ref view, index in .views where view.explorerFolder().count
+        for ref view, index in .views where view.sessionShowsPlaces() or view.explorerFolder().count
         {
             if explorer != Swag.U64.Max
             {

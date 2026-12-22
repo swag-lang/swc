@@ -2,6 +2,12 @@
 
 using Core, Gui, Pixel, Video
 
+// Places uses an empty history entry, independent of the page's window visibility.
+func explorerHistoryShowsPlaces(history: *const NavigationHistory)->bool
+{
+    return history.index < history.entries.count and history.entries[history.index].isEmpty()
+}
+
 // The original values keep their serialized identities in saved folder views.
 enum ExplorerMode { Names, Details, Small, Medium, Large, Auto }
 

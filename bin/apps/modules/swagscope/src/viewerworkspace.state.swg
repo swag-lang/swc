@@ -11,6 +11,7 @@ struct SavedSceneView
     offset:      f64
     playMode:    Viewer.PlayMode
     explorer:    ExplorerFolderState
+    places:      bool
 }
 
 struct SavedScene
@@ -45,7 +46,7 @@ impl SavedScene
         }
 
         var explorer = Swag.U64.Max
-        for ref view, index in .views where not view.explorer.path.isEmpty() or scan.isDirectory(view.path)
+        for ref view, index in .views where view.places or not view.explorer.path.isEmpty() or scan.isDirectory(view.path)
         {
             if explorer != Swag.U64.Max
             {
@@ -90,7 +91,7 @@ impl ViewerWorkspace
             {
                 let folder = ref scene.views[explorer]
                 let owner  = folder.document orelse .primary
-                if not owner.privacy.mayRemember(folder.explorerFolder())
+                if not folder.sessionShowsPlaces() and not owner.privacy.mayRemember(folder.explorerFolder())
                 {
                     continue
                 }
@@ -114,7 +115,8 @@ impl ViewerWorkspace
             for ref view, viewIndex in scene.views
             {
                 let owner = view.document orelse .primary
-                if explorer == Swag.U64.Max and not owner.privacy.mayRemember(view.path)
+                let places = view.sessionShowsPlaces()
+                if not places and explorer == Swag.U64.Max and not owner.privacy.mayRemember(view.path)
                 {
                     continue
                 }
@@ -135,7 +137,13 @@ impl ViewerWorkspace
                 }
 
                 let cell = scene.cellOf(viewIndex) + 1
-                if explorer == Swag.U64.Max
+                if places
+                {
+                    // Places has no filesystem path. The folder visited before it belongs
+                    // to the live navigation history, just like history behind another folder.
+                    record.views.add({places: true, cellPlusOne: cell})
+                }
+                else if explorer == Swag.U64.Max
                 {
                     .captureView(view)
                     record.views.add({path: view.path, reading: view.reading, readState: view.readState, offset: view.offset, playMode: view.playMode, cellPlusOne: cell})
@@ -189,7 +197,7 @@ impl ViewerWorkspace
         for ref record in .restored
         {
             .activation = Math.max(.activation, record.recent)
-            for ref view in record.views
+            for ref view in record.views where not view.places
             {
                 .restoreScan.addPath(view.path, checkFolder: record.supportsExplorerPair() and view.explorer.path.isEmpty())
             }
@@ -240,7 +248,7 @@ impl ViewerWorkspace
             scene.columnCuts.validate()
             scene.rowCuts.validate()
             let explorer = record.explorerPaneIndex(ref .restoreScan)
-            if explorer != Swag.U64.Max and not .primary.privacy.mayRemember(record.views[explorer].path)
+            if explorer != Swag.U64.Max and not record.views[explorer].places and not .primary.privacy.mayRemember(record.views[explorer].path)
             {
                 continue
             }
@@ -252,7 +260,13 @@ impl ViewerWorkspace
                     break
                 }
 
-                if explorer != Swag.U64.Max
+                if view.places
+                {
+                    let restored = scene.views.emplaceInitAddress()
+                    restored.cellPlusOne = view.cellPlusOne
+                    restored.explorerHistory.push("")
+                }
+                else if explorer != Swag.U64.Max
                 {
                     if index == explorer
                     {

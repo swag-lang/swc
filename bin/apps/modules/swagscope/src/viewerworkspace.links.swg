@@ -21,6 +21,11 @@ impl ViewerWorkspace
                 return null
             }
 
+            if explorer.showingPlaces()
+            {
+                return ""
+            }
+
             return explorer.listing.path.isEmpty() ? explorer.requested : explorer.listing.path
         }
 
@@ -41,6 +46,11 @@ impl ViewerWorkspace
             if not explorer
             {
                 return null
+            }
+
+            if explorer.showingPlaces()
+            {
+                return ""
             }
 
             return explorer.listing.path.isEmpty() ? explorer.requested : explorer.listing.path
@@ -90,7 +100,7 @@ impl ViewerWorkspace
                 return true
             }
         }
-        else
+        else if not (soloExplorer and scene.views[0].showsPlaces())
         {
             return false
         }

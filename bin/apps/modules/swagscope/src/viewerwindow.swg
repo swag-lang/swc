@@ -2556,7 +2556,7 @@ impl ViewerWindow
         .home.hide(keepActivities: true)
         .searchBox.setText(.explorer.filter.text(), notify: false)
         .explorer.setShown(true)
-        if source.isEmpty() or (history and history.index < history.entries.count and history.entries[history.index].isEmpty())
+        if source.isEmpty() or (history and explorerHistoryShowsPlaces(history))
         {
             .explorer.requested = source
             .workspace?.updateDocumentPath(me, source)

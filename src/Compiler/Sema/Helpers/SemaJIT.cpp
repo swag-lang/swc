@@ -1239,12 +1239,23 @@ namespace
         return true;
     }
 
+    // The unaliased parameter type an argument is passed as, or an invalid one when the argument is
+    // not passed directly.
+    TypeRef directArgumentTypeRef(Sema& sema, const SymbolFunction& calledFn, const ResolvedCallArgument& resolvedArg, size_t paramIndex)
+    {
+        if (resolvedArg.passKind != CallArgumentPassKind::Direct)
+            return TypeRef::invalid();
+
+        const SymbolVariable* param = calledFn.parameters()[paramIndex];
+        SWC_ASSERT(param != nullptr);
+        return sema.typeMgr().unwrapAlias(sema.ctx(), param->typeRef());
+    }
+
     Result buildConstCallArguments(Sema& sema, bool& outBuilt, const SymbolFunction& calledFn, AstNodeRef callRef, std::span<const ResolvedCallArgument> resolvedArgs, SmallVector<SmallVector<std::byte>>& outArgStorage, SmallVector<JITArgument>& outJitArgs)
     {
         outBuilt = false;
         SWC_ASSERT(resolvedArgs.size() == calledFn.parameters().size());
 
-        TaskContext& ctx = sema.ctx();
         outArgStorage.clear();
         outJitArgs.clear();
 
@@ -1253,14 +1264,8 @@ namespace
 
         for (size_t i = 0; i < resolvedArgs.size(); ++i)
         {
-            const ResolvedCallArgument& resolvedArg = resolvedArgs[i];
-            if (resolvedArg.passKind != CallArgumentPassKind::Direct)
-                return Result::Continue;
-
-            const SymbolVariable* param = calledFn.parameters()[i];
-            SWC_ASSERT(param != nullptr);
-
-            TypeRef argValueTypeRef = sema.typeMgr().unwrapAlias(ctx, param->typeRef());
+            const ResolvedCallArgument& resolvedArg     = resolvedArgs[i];
+            const TypeRef               argValueTypeRef = directArgumentTypeRef(sema, calledFn, resolvedArg, i);
             if (!argValueTypeRef.isValid())
                 return Result::Continue;
 
@@ -1285,9 +1290,7 @@ namespace
         for (size_t i = 0; i < resolvedArgs.size(); ++i)
         {
             const ResolvedCallArgument& resolvedArg = resolvedArgs[i];
-            if (resolvedArg.passKind != CallArgumentPassKind::Direct)
-                return false;
-            if (!sema.typeMgr().unwrapAlias(sema.ctx(), calledFn.parameters()[i]->typeRef()).isValid())
+            if (!directArgumentTypeRef(sema, calledFn, resolvedArg, i).isValid())
                 return false;
             if (resolvedArg.argRef.isInvalid())
                 return true;
@@ -1317,14 +1320,8 @@ namespace
 
         for (size_t i = 0; i < resolvedArgs.size(); ++i)
         {
-            const ResolvedCallArgument& resolvedArg = resolvedArgs[i];
-            if (resolvedArg.passKind != CallArgumentPassKind::Direct)
-                return Result::Continue;
-
-            const SymbolVariable* param = calledFn.parameters()[i];
-            SWC_ASSERT(param != nullptr);
-
-            TypeRef argValueTypeRef = sema.typeMgr().unwrapAlias(ctx, param->typeRef());
+            const ResolvedCallArgument& resolvedArg     = resolvedArgs[i];
+            const TypeRef               argValueTypeRef = directArgumentTypeRef(sema, calledFn, resolvedArg, i);
             if (!argValueTypeRef.isValid())
                 return Result::Continue;
 

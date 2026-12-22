@@ -463,6 +463,23 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     Swag.require(explorer.selectionPaths().count == 3 and explorer.selected == explorer.shown[2])
     host.keyPress(.Left, .Shift)
     Swag.require(explorer.selectionPaths().count == 2 and explorer.selected == explorer.shown[1])
+
+    // Control takes files in and out one by one; the paths follow the listing, and the current
+    // file falls back to the one chosen before.
+    explorer.grid.select(3)
+    explorer.grid.select(0, .Control)
+    explorer.grid.select(2, .Control)
+    let paths = explorer.selectionPaths()
+    Swag.require(paths.count == 3 and explorer.selectedEntries().count == 3)
+    for path, slot in paths
+    {
+        Swag.require(path == explorer.entries[explorer.shown[slot == 0 ? 0 : slot + 1]].path)
+    }
+
+    explorer.grid.select(2, .Control)
+    Swag.require(explorer.selected == explorer.shown[0] and explorer.selectionPaths().count == 2)
+    explorer.grid.select(1)
+    Swag.require(explorer.selected == explorer.shown[1] and explorer.selectionPaths().count == 1)
 }
 
 // Popups from a grid cell belong above the workspace's focus outline.

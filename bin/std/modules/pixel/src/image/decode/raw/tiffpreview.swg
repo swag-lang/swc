@@ -124,7 +124,7 @@ internal func inspectTiffRgbPreview(reader: *const Reader, fields: *const Direct
 internal func decodeTiffRgbPreview(bytes: [..] const u8, candidate: TiffRgbPreview, options: DecodeOptions)->Image fail
 {
     var decoder: Tiff.Decoder
-    var result = try decoder.decodePage(bytes, options, candidate.directory, applyOrientation: false)
+    var result = try decoder.decodePage(try Tiff.FileLayout.parse(bytes), options, candidate.directory, applyOrientation: false)
     if candidate.profile.enabled and options.decodePixels
     {
         if result.pixelFormat != .RGB8

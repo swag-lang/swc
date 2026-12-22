@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Backend/JIT/JITMemoryManager.h"
+#include "Support/Math/Helpers.h"
 #include "Support/Os/Os.h"
 #include "Support/Report/Assert.h"
 
@@ -9,12 +10,6 @@ static constexpr uint32_t DEFAULT_BLOCK_SIZE = 64 * 1024;
 
 namespace
 {
-    uint32_t alignUp(uint32_t value, uint32_t alignment)
-    {
-        SWC_ASSERT(alignment != 0);
-        return (value + alignment - 1) & ~(alignment - 1);
-    }
-
     uint32_t executablePageSize()
     {
         static const uint32_t PAGE_SIZE = Os::memoryPageSize();
@@ -104,7 +99,7 @@ void JITMemoryManager::allocateWithCodeSize(JITMemory& outExecutableMemory, cons
     SWC_ASSERT(allocationSize <= std::numeric_limits<uint32_t>::max() - (pageSize - 1));
 
     const uint32_t requestSize      = allocationSize;
-    const uint32_t requestSizeAlign = alignUp(requestSize, pageSize);
+    const uint32_t requestSizeAlign = Math::alignUpU32(requestSize, pageSize);
 
     std::byte* dst = nullptr;
     if (Block* block = currentBlock_.load(std::memory_order_acquire))
@@ -136,7 +131,7 @@ void JITMemoryManager::copyUnwindInfo(JITMemory& executableMemory, const std::sp
     SWC_ASSERT(!executableMemory.empty() && !executableMemory.hostRuntimeFunction_);
     SWC_ASSERT(executableMemory.size_ <= executableMemory.allocationSize_);
     SWC_ASSERT(executableMemory.size_ <= UINT32_MAX - 3);
-    const uint32_t offset = alignUp(executableMemory.size_, 4);
+    const uint32_t offset = Math::alignUpU32(executableMemory.size_, 4);
     SWC_ASSERT(offset <= executableMemory.allocationSize_ && bytes.size() <= executableMemory.allocationSize_ - offset);
     if (bytes.empty())
     {

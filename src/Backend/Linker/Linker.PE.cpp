@@ -1336,6 +1336,26 @@ void PELinker::foldReadOnlyData(std::vector<CoffObject>& objects, std::unordered
 }
 
 #if SWC_HAS_UNITTEST
+namespace
+{
+    std::vector<FunctionFoldCandidate> collectFoldCandidates(const std::vector<CoffObject>& objects)
+    {
+        DefinedNames                       defined;
+        std::unordered_set<Utf8>           undefined;
+        std::vector<FunctionFoldCandidate> candidates;
+        for (size_t index = 0; index < objects.size(); ++index)
+        {
+            FunctionFoldCandidate candidate;
+            collectUndefinedAndFunctionCandidate(undefined, objects[index], defined, candidate);
+            if (candidate.symbolName.empty())
+                continue;
+            candidate.objectIndex = index;
+            candidates.push_back(std::move(candidate));
+        }
+        return candidates;
+    }
+}
+
 Result PELinker::buildOwnContentForTest(NativeBackendBuilder& builder, LinkImage& image, std::vector<CoffObject>& outOwnObjects)
 {
     return PELinker(builder).buildNativeImage(image, outOwnObjects);
@@ -1343,37 +1363,15 @@ Result PELinker::buildOwnContentForTest(NativeBackendBuilder& builder, LinkImage
 
 void PELinker::foldIdenticalContentForTest(std::vector<CoffObject>& objects, std::unordered_map<Utf8, Utf8>& outAliases, const LinkImage& image)
 {
-    DefinedNames                       defined;
-    std::unordered_set<Utf8>           undefined;
-    std::vector<FunctionFoldCandidate> candidates;
-    for (size_t index = 0; index < objects.size(); ++index)
-    {
-        FunctionFoldCandidate candidate;
-        collectUndefinedAndFunctionCandidate(undefined, objects[index], defined, candidate);
-        if (candidate.symbolName.empty())
-            continue;
-        candidate.objectIndex = index;
-        candidates.push_back(std::move(candidate));
-    }
-    std::unordered_set<std::string_view> folded;
+    const std::vector<FunctionFoldCandidate> candidates = collectFoldCandidates(objects);
+    std::unordered_set<std::string_view>     folded;
     foldIdenticalContent(objects, candidates, image, outAliases, folded);
 }
 
 void PELinker::reduceArchiveContentForTest(std::vector<CoffObject>& objects, std::unordered_map<Utf8, Utf8>& outAliases, const LinkImage& image, const size_t ownObjectCount)
 {
-    DefinedNames                       defined;
-    std::unordered_set<Utf8>           undefined;
-    std::vector<FunctionFoldCandidate> candidates;
-    for (size_t index = 0; index < objects.size(); ++index)
-    {
-        FunctionFoldCandidate candidate;
-        collectUndefinedAndFunctionCandidate(undefined, objects[index], defined, candidate);
-        if (candidate.symbolName.empty())
-            continue;
-        candidate.objectIndex = index;
-        candidates.push_back(std::move(candidate));
-    }
-    std::unordered_set<std::string_view> dropped;
+    const std::vector<FunctionFoldCandidate> candidates = collectFoldCandidates(objects);
+    std::unordered_set<std::string_view>     dropped;
     reduceArchiveContent(objects, candidates, image, ownObjectCount, outAliases, dropped);
 }
 #endif

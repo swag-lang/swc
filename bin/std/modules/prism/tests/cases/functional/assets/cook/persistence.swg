@@ -74,3 +74,35 @@ using Core
         Swag.require(copy.toSlice() == expected.toSlice())
     }
 }
+
+// A decode hands its receipt to the load, and each reader of the load takes its own reference. The
+// receipt then lives for its last holder, whichever of the load and its readers leaves first.
+#test
+{
+    let receipt = Cook.Publication.create()
+    let storage = unwrap receipt.storage
+    let source  = ref receipt
+    var loader  = Streaming.Loader.create({manual: true})
+    let request = loader.request({decode: func|source|(context: *Streaming.DecodeContext)
+    {
+        context.output.add("mesh")
+        context.publication = deref source
+    }})
+
+    Swag.require(loader.publication(request).state() == .Unqueued)
+    loader.waitFor(request)
+    Swag.require(storage.references == 2)
+    scope
+    {
+        let first  = loader.publication(request)
+        let second = loader.publication(request)
+        Swag.require(storage.references == 4 and first.storage == storage and second.state() == .Pending)
+    }
+
+    Swag.require(storage.references == 2)
+    let kept = loader.publication(request)
+    loader.release(request)
+    Swag.require(storage.references == 2 and kept.state() == .Pending)
+    receipt.finish(true)
+    Swag.require(kept.state() == .Committed)
+}

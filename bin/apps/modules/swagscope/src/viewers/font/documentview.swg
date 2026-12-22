@@ -40,8 +40,8 @@ private
     internal const SampleSizes: [SampleCount] u32 = [64, 36, 22, 15, 11]
 
     // The glyphs the row under the name shows, those the face maps, and the one chosen in it.
-    internal const RowGlyphs:   [12] rune = ['A', 'g', 'ß', 'é', 'ç', 'Ω', '&', '@', '€', '≠', '→', '3']
-    const ChosenGlyph: rune      = 'é'
+    internal const RowGlyphs: [12] rune = ['A', 'g', 'ß', 'é', 'ç', 'Ω', '&', '@', '€', '≠', '→', '3']
+    const ChosenGlyph:        rune      = 'é'
 
     const CharacterPageSize = 192_u64
     const FirstCharacter    = 0x20_u32
@@ -161,11 +161,11 @@ struct DocumentView
 
     late
     {
-        scroll:     *ScrollWnd
-        typeFace:   *TypeFace
-        fontGlyph:  *Font
-        fontLabel:  *Font
-        fontCode:   *Font
+        scroll:    *ScrollWnd
+        typeFace:  *TypeFace
+        fontGlyph: *Font
+        fontLabel: *Font
+        fontCode:  *Font
     }
 
     sampleEdit: maybe *EditBox
@@ -199,54 +199,6 @@ private impl DocumentView
         let version = .face!.version.toString()
         let end     = Utf8.indexOf(version, ";")
         return Latin1.trim(end == Swag.U64.Max ? version : version[until end])
-    }
-
-    // Returns the designer and the first copyright notice the face carries, joined on one line.
-    //
-    // A face often stacks several notices separated by line breaks, tabs, or runs of spaces; the
-    // first is the one that names the face, and a long one is cut so it never runs off the page.
-    mtd noticeText()->String
-    {
-        const NoticeLimit = 120_u64
-        let source = .face!.copyright.toString()
-        var end    = source.count
-        for index in source.count
-        {
-            let byte = source[index]
-            if byte == '\n' or
-               byte == '\r' or
-               byte == '\t' or
-               (byte == ' ' and index + 1 < source.count and source[index + 1] == ' ')
-            {
-                end = index
-                break
-            }
-        }
-
-        var copyright = Latin1.trim(source[until Math.min(end, NoticeLimit)])
-        let designer  = Latin1.trim(.face.designer.toString())
-
-        var result: #returntype
-        if designer.count
-        {
-            result += designer
-        }
-
-        if copyright.count
-        {
-            if result.count
-            {
-                result += " · "
-            }
-
-            result += copyright
-            if end > NoticeLimit
-            {
-                result += "…"
-            }
-        }
-
-        return result
     }
 
     // Returns the view the inspected face is drawn at for one specimen size.
@@ -324,7 +276,7 @@ private impl DocumentView
         painter.drawString(left, .layout.metricsTop, metrics, .fontCode, colors.faintText)
 
         // The style is a tab, the one in use.
-        let tabFont  = .theme().createDefaultFont(13)
+        let tabFont = .theme().createDefaultFont(13)
         painter.drawString(left, tabFont.opticalLineTop(.layout.tabsTop + 10), style, tabFont, colors.text)
         if .sampleEdit
         {
@@ -557,7 +509,9 @@ impl DocumentView
         with let scroll = Wnd.create!{ScrollWnd}(parent, "scope.font.scroll", {})
         {
             .dockStyle = .Center
-            .updateFlags(.TransparentBars | .DisableHorizontal | (sampleEdit ? ScrollWndFlags.None : ScrollWndFlags.HideBars))
+            .updateFlags(.TransparentBars |
+                         .DisableHorizontal |
+                         (sampleEdit ? ScrollWndFlags.None : ScrollWndFlags.HideBars))
         }
 
         with let result = scroll.createView!{DocumentView}()

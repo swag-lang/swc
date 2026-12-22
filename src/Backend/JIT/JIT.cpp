@@ -1937,7 +1937,7 @@ Result JIT::emitAndCall(TaskContext& ctx, void* targetFn, std::span<const JITArg
 
 namespace
 {
-    std::string_view extractAssertConditionTextFromText(const SourceCodeRange& range)
+    std::string_view extractAssertConditionText(const SourceCodeRange& range)
     {
         if (!range.srcView || !range.len)
             return {};
@@ -1966,89 +1966,6 @@ namespace
         const size_t condStart = openParen + 1;
         const size_t condEnd   = (closeParen != std::string_view::npos) ? closeParen : text.size();
         return Utf8Helper::trim(text.substr(condStart, condEnd - condStart));
-    }
-
-    std::string_view extractAssertConditionText(const SourceCodeRange& range)
-    {
-        if (!range.srcView || !range.len)
-            return {};
-
-        const SourceView&         srcView  = *range.srcView;
-        const std::vector<Token>& tokens   = srcView.tokens();
-        const uint32_t            rangeEnd = range.offset + range.len;
-
-        TokenRef assertRef = TokenRef::invalid();
-        for (uint32_t i = 0; i < tokens.size(); ++i)
-        {
-            const Token& token      = tokens[i];
-            const auto   tokenStart = srcView.tokenByteStart(token);
-            const auto   tokenEnd   = tokenStart + token.byteLength;
-            if (tokenEnd <= range.offset)
-                continue;
-            if (tokenStart >= rangeEnd)
-                break;
-
-            if (token.id == TokenId::IntrinsicAssert)
-            {
-                assertRef = TokenRef(i);
-                break;
-            }
-        }
-
-        if (!assertRef.isValid())
-            return extractAssertConditionTextFromText(range);
-
-        TokenRef   openParenRef = TokenRef::invalid();
-        uint32_t   depth        = 0;
-        uint32_t   closeOffset  = 0;
-        const auto assertIndex  = assertRef.get();
-
-        for (uint32_t i = assertIndex + 1; i < tokens.size(); ++i)
-        {
-            const Token& token      = tokens[i];
-            const auto   tokenStart = srcView.tokenByteStart(token);
-            if (tokenStart >= rangeEnd)
-                break;
-
-            if (token.id == TokenId::SymLeftParen)
-            {
-                openParenRef = TokenRef(i);
-                depth        = 1;
-
-                for (uint32_t j = i + 1; j < tokens.size(); ++j)
-                {
-                    const Token& nestedToken = tokens[j];
-                    const auto   nestedStart = srcView.tokenByteStart(nestedToken);
-                    if (nestedStart >= rangeEnd)
-                        break;
-
-                    if (nestedToken.id == TokenId::SymLeftParen)
-                        ++depth;
-                    else if (nestedToken.id == TokenId::SymRightParen)
-                    {
-                        --depth;
-                        if (!depth)
-                        {
-                            closeOffset = nestedStart;
-                            break;
-                        }
-                    }
-                }
-
-                break;
-            }
-        }
-
-        if (!openParenRef.isValid())
-            return extractAssertConditionTextFromText(range);
-
-        const Token& openParen  = srcView.token(openParenRef);
-        const auto   openOffset = srcView.tokenByteStart(openParen) + openParen.byteLength;
-        const auto   condEnd    = closeOffset ? closeOffset : rangeEnd;
-        if (condEnd <= openOffset)
-            return {};
-
-        return Utf8Helper::trim(srcView.codeView(openOffset, condEnd - openOffset));
     }
 
     Utf8 formatAssertDiagnosticMessage(std::string_view message)

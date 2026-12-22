@@ -516,7 +516,8 @@ func createPresentationViewer(host: Viewer.Host, loader: func(string)->Presentat
                 return true
             }
 
-            return false
+            // The page edges share the panel's only event hook.
+            return view.edges.claim(event)
         }
     }
 

@@ -54,16 +54,11 @@ AstNodeRef Parser::parseAggregateAccessModifier()
 
     if (modifierId != TokenId::KwdReadOnly && aggregateAccessModifierRef_.isValid())
     {
-        const Diagnostic diag = reportError(DiagnosticId::parser_err_nested_member_access, tokModifier);
-        diag.last().addSpan(ast_->srcView().tokenCodeRange(*ctx_, aggregateAccessModifierRef_), DiagnosticId::parser_note_other_def, DiagnosticSeverity::Note);
-        diag.report(*ctx_);
+        reportRepeatedModifier(DiagnosticId::parser_err_nested_member_access, tokModifier, aggregateAccessModifierRef_);
     }
     else if (tokReadOnly.isValid() && aggregateReadOnlyRef_.isValid())
     {
-        Diagnostic diag = reportError(DiagnosticId::parser_err_duplicated_modifier, tokReadOnly);
-        diag.addRemoveEdit(ast_->srcView().tokenString(tokReadOnly));
-        diag.last().addSpan(ast_->srcView().tokenCodeRange(*ctx_, aggregateReadOnlyRef_), DiagnosticId::parser_note_other_def, DiagnosticSeverity::Note);
-        diag.report(*ctx_);
+        reportRepeatedModifier(DiagnosticId::parser_err_duplicated_modifier, tokReadOnly, aggregateReadOnlyRef_);
     }
 
     switch (id())
@@ -80,12 +75,7 @@ AstNodeRef Parser::parseAggregateAccessModifier()
             {
                 const bool         repeatsReadOnly = is(TokenId::KwdReadOnly) && tokReadOnly.isValid();
                 const DiagnosticId diagId          = id() == modifierId || repeatsReadOnly ? DiagnosticId::parser_err_duplicated_modifier : DiagnosticId::parser_err_duplicate_modifier;
-
-                Diagnostic diag = reportError(diagId, ref());
-                if (diagId == DiagnosticId::parser_err_duplicated_modifier)
-                    diag.addRemoveEdit(ast_->srcView().tokenString(ref()));
-                diag.last().addSpan(ast_->srcView().tokenCodeRange(*ctx_, tokModifier), DiagnosticId::parser_note_other_def, DiagnosticSeverity::Note);
-                diag.report(*ctx_);
+                reportRepeatedModifier(diagId, ref(), tokModifier);
             }
 
             skipTo({TokenId::SymSemiColon, TokenId::SymRightCurly}, SkipUntilFlagsE::EolBefore);

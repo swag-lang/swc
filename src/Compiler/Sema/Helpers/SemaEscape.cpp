@@ -4945,12 +4945,8 @@ namespace
                 if (node.is(AstNodeId::CallExpr) || hasUnmodeledBorrowHook(*sema_, ref, node))
                     return false;
 
-                if (live)
-                {
-                    const auto* lowering = sema_->loweringPayload<CodeGenLoweringPayload>(ref);
-                    if (lowering && (lowering->runtimeSafetyMask || lowering->runtimeFunctionSymbol))
-                        return false;
-                }
+                if (live && lowersToRuntimeCall(ref))
+                    return false;
 
                 SmallVector<AstNodeRef> children;
                 node.collectChildrenFromAst(children, sema_->ast());
@@ -4959,6 +4955,13 @@ namespace
             }
 
             return valid_;
+        }
+
+        // A safety check or a runtime helper runs code the walk does not see.
+        bool lowersToRuntimeCall(AstNodeRef ref) const
+        {
+            const auto* lowering = sema_->loweringPayload<CodeGenLoweringPayload>(ref);
+            return lowering && (lowering->runtimeSafetyMask || lowering->runtimeFunctionSymbol);
         }
 
         void expression(AstNodeRef ref, State& state, bool callArgument = false)
@@ -4971,12 +4974,8 @@ namespace
             if (hasUnmodeledBorrowHook(*sema_, ref, node))
                 valid_ = false;
 
-            if (state.live)
-            {
-                const auto* lowering = sema_->loweringPayload<CodeGenLoweringPayload>(ref);
-                if (lowering && (lowering->runtimeSafetyMask || lowering->runtimeFunctionSymbol))
-                    valid_ = false;
-            }
+            if (state.live && lowersToRuntimeCall(ref))
+                valid_ = false;
 
             if (node.is(AstNodeId::CallExpr))
             {
@@ -5109,12 +5108,8 @@ namespace
             if (hasUnmodeledBorrowHook(*sema_, ref, node))
                 valid_ = false;
 
-            if (state.live)
-            {
-                const auto* lowering = sema_->loweringPayload<CodeGenLoweringPayload>(ref);
-                if (lowering && (lowering->runtimeSafetyMask || lowering->runtimeFunctionSymbol))
-                    valid_ = false;
-            }
+            if (state.live && lowersToRuntimeCall(ref))
+                valid_ = false;
 
             switch (node.id())
             {

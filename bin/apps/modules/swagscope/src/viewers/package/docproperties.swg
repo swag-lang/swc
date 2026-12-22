@@ -101,41 +101,6 @@ impl DocumentProperties
         return result
     }
 
-    // Reads the title and author an EPUB book declares in its package document, found through
-    // its container; a missing or damaged part leaves them empty rather than failing.
-    func readBook(fileName: string)->DocumentProperties
-    {
-        var result: #returntype
-        let archive   = catch Archive.Zip.load(fileName) { return result; }
-        let container = archive.tryFindEntry("META-INF/container.xml")
-        if not container
-        {
-            return result
-        }
-
-        var root:  String
-        let text    = readPart(fileName, container)
-        var scanner = Scanner.create(text)
-        var token: Token
-        while scanner.next(ref token)
-        {
-            if token.kind == .Start and token.isElement("rootfile")
-            {
-                root = String.from(token.attribute("full-path") orelse "")
-                break
-            }
-        }
-
-        if let package = archive.tryFindEntry(root)
-        {
-            let opf = readPart(fileName, package)
-            result.title  = elementText(opf, "title")
-            result.author = elementText(opf, "creator")
-        }
-
-        return result
-    }
-
     // Reports whether the document supplies any of the information sheet readings.
     mtd const isEmpty()->bool => .title.isEmpty() and .author.isEmpty() and .created.isEmpty() and .application.isEmpty()
 

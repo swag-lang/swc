@@ -381,8 +381,6 @@ Utf8 SyntaxColorHelper::colorize(const TaskContext& ctx, const std::string_view&
                     tokColor = SyntaxColor::Type;
                 else if (tokenId == TokenId::KwdMe)
                     tokColor = SyntaxColor::Type;
-                else if (Token::isIntrinsic(tokenId))
-                    tokColor = SyntaxColor::Intrinsic;
                 else if (Token::isKeyword(tokenId))
                     tokColor = SyntaxColor::Keyword;
                 else if (Token::isCompilerFunc(tokenId))

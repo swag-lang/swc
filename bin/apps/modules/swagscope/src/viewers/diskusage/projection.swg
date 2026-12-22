@@ -4,13 +4,20 @@
 using Core
 
 const MapEntryLimit    = 2048_u64
-private const RowLimit = 80_000_u64
+const RowLimit        = 80_000_u64
 
 enum ResultMode
 {
     Tree
     Largest
     Duplicates
+}
+
+enum TypeSortColumn
+{
+    Extension
+    Size
+    Files
 }
 
 struct Query
@@ -25,11 +32,19 @@ struct Query
     descending:    bool = true
     allocated:     bool
     mode:          ResultMode
+    typeSort:      TypeSortColumn = .Size
+    typeDescending: bool = true
 }
 
 impl Query
 {
     mtd const hasFilter()->bool => .hasTypeFilter or not .text.isEmpty()
+
+    mtd const matches(entry: *const Entry)->bool
+    {
+        return (not .hasTypeFilter or entry.extension == .typeFilter) and
+               (.text.isEmpty() or Utf8.indexOf(entry.path, .text, comparisonType: .Latin1NoCase) != Swag.U64.Max)
+    }
 }
 
 struct DisplayEntry
@@ -90,6 +105,8 @@ struct BreakdownCache
     entryCount: u64
     failures:   u64
     allocated:  bool
+    typeSort:   TypeSortColumn
+    typeDescending: bool
     breakdown:  UsageBreakdown
 }
 
@@ -174,7 +191,7 @@ private func displayEntry(id: u32, entry: *const Entry)->DisplayEntry
 
 impl ProjectionBuilder
 {
-    mtd build(duplicates: *const DuplicateReport, duplicatesReady: bool, cache: *BreakdownCache)
+    mtd build(duplicates: *const DuplicateReport, duplicatesReady: bool, largest: *const LargestScan, cache: *BreakdownCache)
     {
         let root = .query.visibleRoot
         .result.root             = displayEntry(root, ref .model.entries[root])
@@ -190,30 +207,23 @@ impl ProjectionBuilder
         let cached = cache.root == root and
                      cache.entryCount == .model.entries.count and
                      cache.failures == .model.failures and
-                     cache.allocated == .query.allocated
-        let flat         = .query.mode == .Largest
+                     cache.allocated == .query.allocated and
+                     cache.typeSort == .query.typeSort and
+                     cache.typeDescending == .query.typeDescending
         let filteredTree = .query.mode == .Tree and .query.hasFilter()
-        var files: Array!{u32}
-        if not cached or flat or filteredTree
+        if not cached or filteredTree
         {
             var types: HashTable!{String, u64}
-            let visit = func|builder = me, cached, flat, filteredTree, root, types = ref types, files = ref files|(id: u32)
+            let visit = func|builder = me, cached, filteredTree, root, types = ref types|(id: u32)
             {
                 if not cached
                 {
                     builder.addFileType(types, id)
                 }
 
-                if (flat or filteredTree) and builder.matches(id)
+                if filteredTree and builder.matches(id)
                 {
-                    if flat
-                    {
-                        files.add(id)
-                    }
-                    else
-                    {
-                        builder.includeAncestors(id, root)
-                    }
+                    builder.includeAncestors(id, root)
                 }
             }
 
@@ -235,14 +245,13 @@ impl ProjectionBuilder
                 }
             }
         }
-        else if flat
+        else if .query.mode == .Largest
         {
-            let builder = me
-            files.sort(func|builder|(first, second)->s32 => builder.compare(first, second))
-            for id in files
+            for id in largest.sorted()
             {
                 .appendRow(id, 0)
             }
+            .result.omittedRows = largest.matches - .result.rows.count
         }
         else
         {
@@ -262,7 +271,8 @@ impl ProjectionBuilder
             discard .appendMap(root, 0, MapEntryLimit)
             if not Swag.isCancelled()
             {
-                deref cache = {root, .model.entries.count, .model.failures, .query.allocated, .result.breakdown}
+                deref cache = {root, .model.entries.count, .model.failures, .query.allocated,
+                               .query.typeSort, .query.typeDescending, .result.breakdown}
             }
         }
 
@@ -271,9 +281,7 @@ impl ProjectionBuilder
 
     private mtd matches(id: u32)->bool
     {
-        let entry = ref .model.entries[id]
-        return (not .query.hasTypeFilter or entry.extension == .query.typeFilter) and
-               (.query.text.isEmpty() or Utf8.indexOf(entry.path, .query.text, comparisonType: .Latin1NoCase) != Swag.U64.Max)
+        return .query.matches(ref .model.entries[id])
     }
 
     private mtd includeAncestors(id, root: u32)
@@ -451,11 +459,21 @@ impl ProjectionBuilder
     private mtd finishFileTypes()
     {
         let allocated = .query.allocated
-        .result.types.sort(func|allocated|(first, second)->s32
+        let column = .query.typeSort
+        let descending = .query.typeDescending
+        .result.types.sort(func|allocated, column, descending|(first, second)->s32
         {
+            let name = Text.compareNames(first.name, second.name)
+            if column == .Extension
+            {
+                return descending ? -name : name
+            }
+
             let left  = allocated ? first.allocated : first.bytes
             let right = allocated ? second.allocated : second.bytes
-            return left == right ? Text.compareNames(first.name, second.name) : left > right ? -1 : 1
+            let a = column == .Files ? first.files : left
+            let b = column == .Files ? second.files : right
+            return a == b ? name : ((a > b) == descending ? -1 : 1)
         })
 
         for item, number in .result.types

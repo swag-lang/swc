@@ -228,7 +228,9 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     let finish = Time.monotonicMicroseconds() + 10_000_000
     panel.sendCommandEvent("scope.diskUsage.pauseDiskScan")
     panel.resultsMode.setSelectedIndex(2)
-    Swag.require(panel.query.mode == .Duplicates and panel.state == .Paused and not panel.findingDuplicates)
+    Swag.require(panel.query.mode == .Duplicates and panel.state == .Paused and panel.filesList.lineCount() == 0)
+    settleUsageResults(ref host, panel)
+    Swag.require(panel.projected.mode == .Duplicates and panel.projected.duplicatesReady)
     panel.sendCommandEvent("scope.diskUsage.pauseDiskScan")
     while panel.state != .Complete or not panel.projected.duplicatesReady
     {
@@ -243,6 +245,13 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     Swag.require(panel.projected.root.files == 4)
     Swag.require(panel.projected.types.count == 3)
     Swag.require(panel.folderScan and not panel.volumeMetadata)
+
+    panel.typesList.header.sigColumnClicked.call(panel.typesList.header, 2)
+    settleUsageResults(ref host, panel)
+    Swag.require(panel.projected.types[0].name == ".txt")
+    panel.typesList.header.sigColumnClicked.call(panel.typesList.header, 2)
+    settleUsageResults(ref host, panel)
+    Swag.require(panel.projected.types.back().name == ".txt")
 
     panel.projected.omittedRows = 12_345
     panel.projected.failures = 2
@@ -573,6 +582,14 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
 
     var request = WorkRequest{project: true, query: {mode: .Largest}}
     var first   = expect worker.run(ref request)
+    Swag.require(first.resultsPending)
+    let cursor = worker.largest.cursor
+    request.query.mode = .Tree
+    discard expect worker.run(ref request)
+    Swag.require(worker.largest.cursor == cursor)
+    request.query.mode = .Largest
+    first = expect worker.run(ref request)
+    Swag.require(not first.resultsPending)
     Swag.require(first.projection.map.count == MapEntryLimit)
     Swag.require(first.projection.map[1].entry.name == "large.bin")
     Swag.require(first.projection.rows.count == files)
@@ -580,6 +597,10 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
 
     request.query.text = "large"
     var filtered = expect worker.run(ref request)
+    while filtered.resultsPending
+    {
+        filtered = expect worker.run(ref request)
+    }
     Swag.require(filtered.projection.rows.count == 1)
     Swag.require(filtered.projection.rows[0].entry.name == "large.bin")
     Swag.require(filtered.projection.map.count == MapEntryLimit)
@@ -592,6 +613,35 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     request.project = false
     let idle = expect worker.run(ref request)
     Swag.require(not idle.projection.ready)
+}
+
+// A scan contributes new size matches after the duplicate tab is reopened.
+#test
+{
+    let root = makeUsageFixture()
+    defer discard catch Directory.delete(root, recurse: true)
+    var worker: Worker
+    worker.model.entries.add({parent: NoEntry, directory: true})
+    worker.model.pending.add({path: root})
+    worker.model.entries.add({path: Path.combine(root, "a.txt"), name: "a.txt", parent: 0, bytes: 6})
+    worker.model.entries[0].children.add(1)
+    var request = WorkRequest{project: true, query: {mode: .Duplicates}}
+    let first = expect worker.run(ref request)
+    Swag.require(first.hasMore and first.projection.duplicateGroups == 0)
+
+    request.query.mode = .Tree
+    worker.model.entries.add({path: Path.combine(root, "nested/b.txt"), name: "b.txt", parent: 0, bytes: 6})
+    worker.model.entries[0].children.add(2)
+    discard expect worker.run(ref request)
+    Swag.require(worker.duplicates.cursor == 2)
+
+    request.query.mode = .Duplicates
+    var resumed = expect worker.run(ref request)
+    while resumed.resultsPending
+    {
+        resumed = expect worker.run(ref request)
+    }
+    Swag.require(resumed.hasMore and resumed.projection.duplicateGroups == 1 and resumed.projection.rows.count == 2)
 }
 
 // The same partial-scan metadata is exported in both report formats.

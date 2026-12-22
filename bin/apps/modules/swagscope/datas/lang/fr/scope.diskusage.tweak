@@ -23,6 +23,7 @@ ui_Unassigned % d’espace utilisé hors résultats
 ui_Tree Arborescence
 ui_Largest Plus gros fichiers
 ui_FileTypes Types de fichiers
+ui_SortTypes Trier les types de fichiers
 ui_Map Carte d’espace
 ui_NameColumn Nom
 ui_Size Taille
@@ -40,8 +41,8 @@ ui_OpenFile Ouvrir dans Swag Scope
 ui_Locate Afficher dans l’explorateur de fichiers
 ui_CopyPath Copier le chemin
 ui_Duplicates Doublons
-ui_DuplicatesWaiting La recherche de doublons démarre à la fin de l’analyse.
 ui_FindingDuplicates Recherche de doublons…
+ui_FindingLargest Classement des fichiers par taille…
 ui_NoDuplicates Aucun doublon trouvé.
 ui_DuplicateGroups % groupes de doublons
 ui_DuplicateSkipped % fichiers illisibles ou modifiés

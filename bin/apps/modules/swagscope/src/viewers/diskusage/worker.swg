@@ -15,7 +15,6 @@ struct WorkRequest
     reset:           bool
     scan:            bool
     project:         bool
-    duplicates:      bool
     exportPath:      String
     revealPath:      String
     revealDirectory: bool
@@ -26,6 +25,7 @@ struct WorkResult
 {
     projection: Projection
     hasMore:    bool
+    resultsPending: bool
     exported:   bool
     revealed:   bool
     path:       String
@@ -41,8 +41,8 @@ struct Worker
     paths:           Array!{String}
     expanded:        HashSet!{u32}
     collapsedMatches: HashSet!{u32}
-    duplicates:      DuplicateReport
-    duplicatesReady: bool
+    duplicates:      DuplicateScan
+    largest:         LargestScan
     nextProjection:  u64
     breakdown:       BreakdownCache
     index:           FileIndex.Index
@@ -82,9 +82,23 @@ impl Worker
             return result
         }
 
-        if request.duplicates and not .duplicatesReady
+        var resultsChanged: bool
+        switch #complete request.query.mode
         {
-            .findDuplicateFiles()
+        case .Tree:
+            break
+        case .Duplicates:
+            resultsChanged = .duplicates.hasMore(ref .model)
+            if resultsChanged
+            {
+                .duplicates.advance(ref .model)
+                result.resultsPending = .duplicates.hasMore(ref .model)
+            }
+        case .Largest:
+            let before = .largest.cursor
+            .largest.advance(ref .model, ref request.query)
+            result.resultsPending = .largest.cursor < .model.entries.count
+            resultsChanged = before != .largest.cursor
         }
 
         if not request.exportPath.isEmpty() and not Swag.isCancelled()
@@ -132,14 +146,16 @@ impl Worker
 
         let now = Time.monotonicMicroseconds()
         let scanningUpdate = request.scan and (not result.hasMore or now >= .nextProjection)
-        if not Swag.isCancelled() and (request.project or request.duplicates or scanningUpdate)
+        let resultsUpdate = resultsChanged and (now >= .nextProjection or (not request.scan and not result.resultsPending))
+        if not Swag.isCancelled() and (request.project or resultsUpdate or scanningUpdate)
         {
             var builder = ProjectionBuilder{model: ref .model,
                                             query: ref request.query,
                                             result: ref result.projection,
                                             expanded: ref .expanded,
                                             collapsedMatches: ref .collapsedMatches}
-            builder.build(ref .duplicates, .duplicatesReady, ref .breakdown)
+            builder.build(ref .duplicates.report, request.query.mode == .Duplicates and not result.resultsPending,
+                          ref .largest, ref .breakdown)
             let finish = Time.monotonicMicroseconds()
             .nextProjection = finish + Math.max(280_000, (finish - now) * 2)
         }
@@ -278,28 +294,7 @@ impl Worker
             .expanded.add(.model.entries[0].children[0])
         }
 
-        .duplicates      = {}
-        .duplicatesReady = false
-    }
-
-    private mtd findDuplicateFiles()
-    {
-        var candidates: Array!{DuplicateCandidate}
-        for item, index in .model.entries where not item.directory and not item.link
-        {
-            if Swag.isCancelled()
-            {
-                return
-            }
-
-            let version = catch File.version(item.path) orelse {}
-            if version.sameFile(version) and version.size() == item.bytes
-            {
-                candidates.add({cast(u32, index), item.path, version})
-            }
-        }
-
-        .duplicates      = catch findDuplicates(candidates.toSlice()) orelse {}
-        .duplicatesReady = not Swag.isCancelled()
+        .duplicates = {}
+        .largest    = {}
     }
 }

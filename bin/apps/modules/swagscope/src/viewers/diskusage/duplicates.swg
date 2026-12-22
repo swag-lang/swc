@@ -21,6 +21,177 @@ struct DuplicateReport
     skipped: u64
 }
 
+private struct DuplicateMatch
+{
+    first: u32
+    group: u32 = NoEntry
+}
+
+// The size buckets and the current file's digest survive a switch to another tab.
+struct DuplicateScan
+{
+    cursor: u64
+    sizes: HashTable!{u64, u32}
+    pending: Array!{u32}
+    next: u64
+    matches: HashTable!{String, DuplicateMatch}
+    links: HashSet!{String}
+    report: DuplicateReport
+    active: bool
+    version: File.Version
+    offset: u64
+    digest: Hash.Sha256
+    buffer: Array!{u8}
+}
+
+impl DuplicateScan
+{
+    mtd const hasMore(model: *const Model)->bool => .cursor < model.entries.count or .next < .pending.count
+
+    mtd advance(model: *const Model)
+    {
+        let last = Math.min(model.entries.count, .cursor + 2048)
+        while .cursor < last and not Swag.isCancelled()
+        {
+            let id = cast(u32, .cursor)
+            let entry = ref model.entries[id]
+            .cursor += 1
+            if entry.directory or entry.link
+            {
+                continue
+            }
+
+            if let first = .sizes.tryFind(entry.bytes)
+            {
+                if first.value != NoEntry
+                {
+                    .pending.add(first.value)
+                    first.value = NoEntry
+                }
+                .pending.add(id)
+            }
+            else
+            {
+                .sizes.add(entry.bytes, id)
+            }
+        }
+
+        let deadline = Time.monotonicMicroseconds() + 16_000
+        var budget = 4 * 1024 * 1024_u64
+        while .next < .pending.count and budget and not Swag.isCancelled() and Time.monotonicMicroseconds() < deadline
+        {
+            let id = .pending[.next]
+            let file = ref model.entries[id]
+            catch .readCandidate(id, file, ref budget, deadline)
+            {
+                .report.skipped += 1
+                .completeCandidate()
+            }
+        }
+
+        if .next == .pending.count
+        {
+            .pending.clear()
+            .next = 0
+        }
+    }
+
+    private mtd readCandidate(id: u32, file: *const Entry, budget: *u64, deadline: u64) fail
+    {
+        var stream = try File.openReadRegular(file.path)
+        let version = try stream.version()
+        let linked = version.hardLinkKey()
+        if not .active
+        {
+            if version.size() != file.bytes
+            {
+                .report.skipped += 1
+                .completeCandidate()
+                return
+            }
+
+            if linked.count and .links.contains(linked)
+            {
+                .completeCandidate()
+                return
+            }
+            .version = version
+            .active = true
+        }
+        else if not version.sameVersion(.version)
+        {
+            .report.skipped += 1
+            .completeCandidate()
+            return
+        }
+
+        if .buffer.isEmpty()
+        {
+            .buffer.resize(256 * 1024)
+        }
+        if .offset
+        {
+            discard try stream.seek(.Begin, .offset)
+        }
+        while .offset < file.bytes and deref budget and not Swag.isCancelled() and Time.monotonicMicroseconds() < deadline
+        {
+            let wanted = Math.min(Math.min(.buffer.count, deref budget), file.bytes - .offset)
+            let count = try stream.read(.buffer.toSlice()[until wanted])
+            if not count
+            {
+                .report.skipped += 1
+                .completeCandidate()
+                return
+            }
+
+            .digest.update(.buffer.toSlice()[until count])
+            .offset += count
+            deref budget -= count
+        }
+        if .offset != file.bytes or Swag.isCancelled()
+        {
+            return
+        }
+
+        if not (try stream.version()).sameVersion(.version)
+        {
+            .report.skipped += 1
+            .completeCandidate()
+            return
+        }
+
+        if linked.count
+        {
+            .links.add(linked)
+        }
+        let key = Format.toString("%/%", file.bytes, digestText(ref .digest))
+        if let match = .matches.tryFind(key)
+        {
+            if match.value.group == NoEntry
+            {
+                match.value.group = cast(u32, .report.groups.count)
+                .report.groups.resize(.report.groups.count + 1)
+                .report.groups.backPtr().entries.add(match.value.first)
+            }
+            .report.groups[match.value.group].entries.add(id)
+        }
+        else
+        {
+            .matches.add(key, {first: id})
+        }
+
+        .completeCandidate()
+    }
+
+    private mtd completeCandidate()
+    {
+        .active = false
+        .next += 1
+        .offset = 0
+        .digest = {}
+    }
+}
+
 func findDuplicates(candidates: [..] const DuplicateCandidate)->DuplicateReport fail
 {
     var sizes: HashTable!{u64, u64}
@@ -133,6 +304,11 @@ private func hashCandidate(candidate: *const DuplicateCandidate, buffer: [..] u8
         return {}
     }
 
+    return digestText(ref digest)
+}
+
+private func digestText(digest: *Hash.Sha256)->String
+{
     var text: String
     for word in digest.finalize()
     {

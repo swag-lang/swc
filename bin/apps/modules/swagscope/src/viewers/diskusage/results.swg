@@ -20,10 +20,16 @@ private struct FilterOptions
 
 const FilterTypeAction = "scope.diskUsage.filterDiskType"
 const FilterTypeHelp   = "Use --extension with a leading dot, or --extension= for files without an extension."
+const TypeSortAction   = "scope.diskUsage.sortFileTypes"
 
 private struct TypeFilterOptions
 {
     extension: String
+}
+
+private struct TypeSortOptions
+{
+    column: TypeSortColumn
 }
 
 impl Panel
@@ -68,6 +74,8 @@ impl Panel
         {
             .typesList.setVirtualCount(cast(u32, .projected.types.count))
         }
+        .typesList.header.clearSortIndicator()
+        .typesList.header.setSortIndicator(cast(u32, .query.typeSort), .query.typeDescending ? .Descending : .Ascending)
         .updateTypeSelection()
         .map.refreshTiles()
     }
@@ -87,7 +95,7 @@ impl Panel
         .sourceLabel.toolTip = paths
         .scopeBar.show(.query.visibleRoot != 0)
         .refreshStatus()
-        .spinner.show(.state == .Running or .findingDuplicates)
+        .spinner.show(.state == .Running or .resultsPending)
         let pauseTitle = .state == .Paused ? labels.ui_Resume : labels.ui_Pause
         if .pause.toolTip != pauseTitle
         {
@@ -96,7 +104,7 @@ impl Panel
             .pause.setIcon(.theme().icon(icon, themeRowIconSize(.themeMetrics())))
         }
         .pause.show(.state == .Paused or .state == .Running)
-        .stop.show(.state == .Paused or .state == .Running or .findingDuplicates)
+        .stop.show(.state == .Paused or .state == .Running or .resultsPending)
         .refreshButton.show(.state == .Complete or .state == .Stopped)
         .metric.setSelectedIndex(.query.allocated ? 1 : 0, notify: false)
         .resultsMode.setSelectedIndex(cast(u32, .query.mode))
@@ -125,11 +133,7 @@ impl Panel
         var empty  = .query.hasFilter() ? labels.ui_NoMatches : labels.ui_Empty
         if .query.mode == .Duplicates
         {
-            if .state == .Running or .state == .Paused
-            {
-                empty = labels.ui_DuplicatesWaiting
-            }
-            else if .findingDuplicates
+            if .resultsPending or .projected.mode != .Duplicates
             {
                 empty = labels.ui_FindingDuplicates
             }
@@ -142,9 +146,9 @@ impl Panel
                 }
             }
         }
-        else if .findingDuplicates
+        else if .query.mode == .Largest and (.resultsPending or .projected.mode != .Largest)
         {
-            status = labels.ui_FindingDuplicates
+            empty = labels.ui_FindingLargest
         }
         .filesList.setEmptyText(empty)
 
@@ -314,11 +318,11 @@ impl Panel
         .updateTypeFilter()
     }
 
-    mtd runTypeFilter(arguments: [..] const string) fail
+    mtd runResultCommand(id: string, arguments: [..] const string) fail
     {
         var catalog: Commands.Catalog
         try .registerUsageCommands(ref catalog, .paths[0])
-        try catalog.run(.usageTarget(), FilterTypeAction, arguments)
+        try catalog.run(.usageTarget(), id, arguments)
     }
 
     private mtd usageTarget()->String => Format.toString("scope.diskUsage.%", cast(u64, me))
@@ -362,7 +366,27 @@ impl Panel
                                              argumentRequired: true,
                                              argumentType: TypeFilterOptions},
                                       invoke: func|panel = me|(_, arguments, _) fail { try panel.filterType(arguments) }}
-        try catalog.join(.usageTarget(), label, [summary, filter, byType])
+        let sortTypes = Commands.Binding{spec: {name: TypeSortAction,
+                                                 title: texts().ui_SortTypes,
+                                                 description: "Order the file type table and reverse the direction when the column is selected again.",
+                                                 argumentHelp: "Use --column with Extension, Size, or Files.",
+                                                 argumentRequired: true,
+                                                 argumentType: TypeSortOptions},
+                                          invoke: func|panel = me|(_, arguments, _) fail
+                                          {
+                                              var options: TypeSortOptions
+                                              let parsed = try CommandLine.parse(ref options, arguments)
+                                              if not parsed.isSet(ref options.column)
+                                              {
+                                                  fail BadParameterError{"Sorting file types needs a column"}
+                                              }
+
+                                              panel.query.typeDescending = panel.query.typeSort == options.column ?
+                                                                           not panel.query.typeDescending : options.column != .Extension
+                                              panel.query.typeSort = options.column
+                                              panel.requestProjection()
+                                          }}
+        try catalog.join(.usageTarget(), label, [summary, filter, byType, sortTypes])
     }
 }
 

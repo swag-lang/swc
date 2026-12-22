@@ -65,7 +65,7 @@ struct Panel
     folderScan:              bool
     resetPending:            bool
     projectPending:          bool
-    findingDuplicates:       bool
+    resultsPending:          bool
     exportPending:           String
     revealPending:           String
     revealDirectory:         bool
@@ -355,11 +355,19 @@ impl Panel
             .updateFlags(.HotTrack | .Ellipsis)
             .setSelectionMode(.Single)
             .header.form = .Transparent
-            .header.updateFlags(remove: .Clickable)
             .addColumn(texts().ui_Extension, 84)
             .header.addColumn(texts().ui_Size, 76, {}, .Right)
             .header.addColumn(texts().ui_Files, 72, {}, .Right)
             .onFillVirtualLine   = ref fillTypeRow
+            .header.sigColumnClicked += func|panel = me|(_, column)
+            {
+                let columns = ["Extension", "Size", "Files"]
+                if column < columns.count
+                {
+                    let option = Format.toString("--column=%", columns[column])
+                    panel.sendCommandEvent(TypeSortAction, [option.toString()])
+                }
+            }
             .sigSelectionChanged += func|panel = me|(list)
             {
                 let index = list.focusIndex
@@ -380,11 +388,12 @@ impl Panel
         .resetPending            = true
         .awaitingFirstProjection = true
         .query.visibleRoot       = 0
-        .findingDuplicates       = false
+        .resultsPending          = false
         .query.mode              = .Tree
         .toggles.clear()
         .state = .Running
         .clearSelection()
+        .filesList.setVirtualCount(0)
         if .work.started
         {
             .work.task.cancel()
@@ -409,10 +418,9 @@ impl Panel
         }
 
         let scan = .state == .Running
-        let duplicates = not scan and .state != .Paused and .query.mode == .Duplicates and not .projected.duplicatesReady
         if not scan and
            not .projectPending and
-           not duplicates and
+           not .resultsPending and
            .exportPending.isEmpty() and
            .revealPending.isEmpty()
         {
@@ -423,7 +431,6 @@ impl Panel
                     reset: .resetPending,
                     scan: scan,
                     project: .projectPending,
-                    duplicates: duplicates,
                     exportPath: #move .exportPending,
                     revealPath: #move .revealPending,
                     revealDirectory: .revealDirectory,
@@ -432,7 +439,6 @@ impl Panel
         .query.reveal      = false
         .resetPending      = false
         .projectPending    = false
-        .findingDuplicates = duplicates
         let panel = me
         .work.start(func|panel|()->WorkResult fail
         {
@@ -460,22 +466,15 @@ impl Panel
 
     private mtd stopScan()
     {
-        if .findingDuplicates
-        {
-            .findingDuplicates = false
-            .query.mode        = .Tree
-            if .work.started and .request.duplicates
-            {
-                .work.task.cancel()
-            }
-
-            .requestProjection()
-        }
-        else if .state == .Running or .state == .Paused
+        if .state == .Running or .state == .Paused
         {
             // Finish the bounded directory batch already in flight and keep its results.
             .state = .Stopped
             .requestProjection()
+        }
+        else if .resultsPending
+        {
+            .showResults(.Tree)
         }
 
         .schedule()
@@ -598,7 +597,7 @@ impl Panel
         let active      = .state == .Running or .state == .Paused
         discard entries.add(labels.ui_Refresh, .Update, func|panel|() { panel.refresh() }, bindId: Action.Refresh, help: "Start a fresh disk scan for the selected locations.")
         discard entries.add(.state == .Paused ? labels.ui_Resume : labels.ui_Pause, .Pause, func|panel|() { panel.togglePause() }, disabled: not active, bindId: Action.Pause, help: "Pause or resume the active disk scan.")
-        discard entries.add(labels.ui_Stop, .Stop, func|panel|() { panel.stopScan() }, disabled: not active and not .findingDuplicates, bindId: Action.Stop, help: "Stop the active scan or duplicate search and keep available results.")
+        discard entries.add(labels.ui_Stop, .Stop, func|panel|() { panel.stopScan() }, disabled: not active and not .resultsPending, bindId: Action.Stop, help: "Stop the active scan or return to the directory tree.")
         discard entries.add(labels.ui_Overview, .ParentFolder, func|panel|() { panel.enterDirectory(0) }, bindId: Action.Overview, help: "Show the combined totals for all scanned locations.")
         discard entries.add(labels.ui_Tree, .Folder, func|panel|() { panel.showResults(.Tree) }, checked: .query.mode == .Tree, bindId: Action.Tree, help: "Browse folders and files within the selected part of the scan.")
         discard entries.add(labels.ui_Largest, .Rows, func|panel|() { panel.showResults(.Largest) }, checked: .query.mode == .Largest, bindId: Action.Largest, help: "List files in descending order of size.")
@@ -639,16 +638,13 @@ impl Panel
         }
 
         .query.mode = mode
-        switch #complete mode
+        if mode == .Duplicates
         {
-        case .Tree:
-            break
-        case .Largest:
-            .query.sortColumn = 1
-            .query.descending = true
-        case .Duplicates:
             .query.visibleRoot = 0
         }
+        .resultsPending = mode != .Tree
+        .clearSelection()
+        .filesList.setVirtualCount(0)
 
         .requestProjection()
         .refreshReadings()
@@ -746,11 +742,11 @@ private impl IWnd for Panel
 {
     mtd impl onCommandEvent(evt: *CommandEvent)
     {
-        evt.accepted = evt.id == FilterTypeAction
+        evt.accepted = evt.id == FilterTypeAction or evt.id == TypeSortAction
         if evt.accepted
         {
             let arguments = CommandLine.argumentViews(evt.arguments.toSlice())
-            catch .runTypeFilter(arguments.toSlice())
+            catch .runResultCommand(evt.id orelse "", arguments.toSlice())
         }
     }
 
@@ -770,9 +766,9 @@ private impl IWnd for Panel
             .cached = outcome.cached
             .volumeMetadata = outcome.volumeMetadata
             .folderScan = outcome.folderScan
-            if .request.duplicates
+            if .displayRevision == .requestRevision
             {
-                .findingDuplicates = false
+                .resultsPending = outcome.resultsPending
             }
 
             if not .request.exportPath.isEmpty()

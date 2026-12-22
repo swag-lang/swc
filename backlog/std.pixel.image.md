@@ -304,8 +304,8 @@ ships; history lives in Git, not here.
   HTJ2K32, which store each chunk as a high-throughput JPEG 2000 codestream. The Pixel JPEG 2000
   decoder reads Part 1 code blocks and has no high-throughput block decoder.
   [OpenEXR header API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfHeader.h)
-- Next: add the Part 15 block decoder to the JPEG 2000 codec, then map EXR chunks and their
-  channel order onto it.
+- Next: map EXR chunks and their channel header to the high-throughput JPEG 2000 decoder, which already
+  reads `.jph` files. It needs more than five components, 32-bit samples and the type 3 nonlinearity.
 - Done when: HTJ2K scanline and tiled parts match libOpenEXR's samples exactly, and `.jph` files
   decode through the same block decoder.
 - Related: std.pixel.image.036

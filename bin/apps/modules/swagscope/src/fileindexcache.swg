@@ -7,7 +7,7 @@ struct FileIndexCache {}
 
 impl FileIndexCache
 {
-    func path(root: string)->String fail
+    func path(root: string, namesOnly = false)->String fail
     {
         var privacy = File.MountPrivacy.query(root)
         discard privacy.refresh()
@@ -23,13 +23,13 @@ impl FileIndexCache
         {
             name += Format.toString("%{X08}", word)
         }
-        name += ".index"
+        name += namesOnly ? ".names.index" : ".index"
         return Path.combine(Env.getSpecialDirectory(.UserAppData), "Swag", "scope", "file-index", name)
     }
 
     func save(index: *const FileIndex.Index, root: string, checkpoint: maybe FileIndex.Checkpoint = null) fail
     {
-        let fileName = try FileIndexCache.path(root)
+        let fileName = try FileIndexCache.path(root, namesOnly: index.isNamesOnly())
         if fileName.isEmpty()
         {
             return

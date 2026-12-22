@@ -3,6 +3,45 @@
 
 using Swag
 
+#static if WINDOWS
+{
+    #test
+    {
+        // A V2 packet containing a rename followed by a deletion of a different reference.
+        var buffer: [136] u8
+        let bytes = cast([*] u8, ref buffer[0])
+        let recordLength = 64_u32
+        let majorVersion = 2_u16
+        let renamed = 21_u64
+        let deleted = 22_u64
+        let parent = 20_u64
+        let renameNew = 0x00002000_u32
+        let fileDelete = 0x00000200_u32
+        let nameLength = 2_u16
+        let nameOffset = 60_u16
+        let name = cast(u16, 'x')
+        Memory.copy(bytes + 8, ref recordLength, #sizeof(u32))
+        Memory.copy(bytes + 12, ref majorVersion, #sizeof(u16))
+        Memory.copy(bytes + 16, ref renamed, #sizeof(u64))
+        Memory.copy(bytes + 24, ref parent, #sizeof(u64))
+        Memory.copy(bytes + 48, ref renameNew, #sizeof(u32))
+        Memory.copy(bytes + 64, ref nameLength, #sizeof(u16))
+        Memory.copy(bytes + 66, ref nameOffset, #sizeof(u16))
+        Memory.copy(bytes + 68, ref name, #sizeof(u16))
+        Memory.copy(bytes + 72, ref recordLength, #sizeof(u32))
+        Memory.copy(bytes + 76, ref majorVersion, #sizeof(u16))
+        Memory.copy(bytes + 80, ref deleted, #sizeof(u64))
+        Memory.copy(bytes + 112, ref fileDelete, #sizeof(u32))
+
+        var changes: FileIndex.VolumeChanges
+        Swag.require(FileIndex.appendNameChanges(buffer, ref changes))
+        let update = changes.updated.tryFind(renamed)
+        Swag.require(update and update.value.parent == parent and update.value.name == "x")
+        Swag.require(changes.deleted.contains(deleted))
+        Swag.require(not FileIndex.appendNameChanges(buffer[until 135], ref changes))
+    }
+}
+
 #test
 {
     var names: Array!{FileIndex.VolumeName}

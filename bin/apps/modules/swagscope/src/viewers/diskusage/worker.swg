@@ -221,7 +221,8 @@ impl Worker
                         loaded = true
                     }
                 }
-                if loaded and not .index.isNamesOnly() and .index.count() and Path.equals(.index.path(0), folder.path)
+                if loaded and not .index.isNamesOnly() and .index.count() and Path.equals(.index.path(0), folder.path) and
+                   .index.freshness() != .Changed
                 {
                     .cached = true
                     if not .index.includesAllocations()
@@ -231,7 +232,8 @@ impl Worker
                 }
                 else
                 {
-                    if not .index.tryVolumeMetadata(folder.path)
+                    if not (.allowCache and readIndexedVolumeMetadata(ref .index, folder.path)) and
+                       not .index.tryVolumeMetadata(folder.path)
                     {
                         catch .index.begin(folder.path, allocations: true) as error
                         {

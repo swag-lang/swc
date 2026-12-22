@@ -36,10 +36,12 @@ belong to platform.portability.108 and platform.portability.109.
 
 - Evidence: Explorer warms one shared index per local NTFS volume. Its throttled worker
   pauses for realtime viewers and resumes unfinished MFT enumeration from saved packets.
-  NTFS name changes are replayed after enumeration and when reopening a saved name index.
-  A journal gap or an unresolved change requires a fresh enumeration.
-- Next: Follow the cursor throughout the session, publish changes to open Disk Usage
-  views, and update affected paths and directory totals without rehydrating a whole volume.
+  NTFS name changes are replayed after enumeration, when reopening a saved index, and
+  during the session. A journal gap or an unresolved change marks the index stale and
+  triggers a fresh enumeration. Disk Usage can hydrate the shared name index when opening.
+- Next: Apply changes to open Disk Usage views and update affected paths and directory totals
+  without rehydrating a whole volume. Benchmark replay and reduce the cost of republishing
+  a name index after structural changes.
   On Linux use platform.portability.109 and reconcile changes made while Scope was closed.
 - Done when: Changes appear during a session within a second, changes made while Scope was
   closed are reconciled on launch, and a lost cursor triggers a visible rescan.

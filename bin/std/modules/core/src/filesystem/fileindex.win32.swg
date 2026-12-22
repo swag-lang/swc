@@ -231,9 +231,8 @@ func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *Journ
 private const UsnFileCreate = 0x00000100_u32
 private const UsnFileDelete = 0x00000200_u32
 private const UsnRenameNew = 0x00002000_u32
-private const UsnBasicInfoChange = 0x00008000_u32
 private const UsnReparseChange = 0x00100000_u32
-private const UsnNameReasons = UsnFileCreate | UsnFileDelete | UsnRenameNew | UsnBasicInfoChange | UsnReparseChange
+private const UsnNameReasons = UsnFileCreate | UsnFileDelete | UsnRenameNew | UsnReparseChange
 
 func volumeChangesNative(root: string, stamp: *JournalStamp, changes: *VolumeChanges, checkpoint: maybe Checkpoint)->bool
 {
@@ -290,8 +289,13 @@ private func readNameChanges(handle: HANDLE, stamp: *JournalStamp, changes: *Vol
     return true
 }
 
-private func appendNameChanges(bytes: [..] const u8, changes: *VolumeChanges)->bool
+func appendNameChanges(bytes: [..] const u8, changes: *VolumeChanges)->bool
 {
+    if bytes.count < 8
+    {
+        return false
+    }
+
     var offset = 8_u64
     while offset < bytes.count
     {

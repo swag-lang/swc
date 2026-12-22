@@ -78,10 +78,14 @@ private func writeSnapshotBytes(stream: *File.FileStream, bytes: [..] const u8, 
     }
 }
 
-internal struct JournalStamp
+// Opaque position in a particular volume change journal.
+struct JournalStamp
 {
-    id: u64
-    next: s64
+    internal
+    {
+        id: u64
+        next: s64
+    }
 }
 
 internal struct VolumeName
@@ -98,6 +102,14 @@ enum Freshness
     Unavailable // The host cannot verify the snapshot.
     Current     // No volume changes occurred since the scan started.
     Changed     // The volume changed or its journal was replaced.
+}
+
+// Outcome of replaying the changes since a journal position into a name index.
+enum NameReplay
+{
+    Current    // The existing names remain current. The cursor may have advanced.
+    Updated    // The changes produced a replacement name index.
+    Rebuild    // The journal or topology could not verify the index, or the operation stopped.
 }
 
 private struct VolumeObservation
@@ -389,22 +401,51 @@ impl Index
     // request a full rebuild. This operation does not enumerate the MFT again.
     mtd tryRefreshVolumeNames(checkpoint: maybe Checkpoint = null)->bool
     {
-        if not .namesOnly or .entries.isEmpty() or not .journal.id
+        var stamp = .journal
+        var refreshed: Index
+        let replay = .replayVolumeNames(ref stamp, ref refreshed, checkpoint)
+        if replay == .Rebuild
         {
             return false
+        }
+        if replay == .Updated
+        {
+            deref me = #move refreshed
+        }
+        else
+        {
+            .journal = stamp
+        }
+        return true
+    }
+
+    // Returns the journal position from which the index was built.
+    mtd const journalStamp()->JournalStamp => .journal
+
+    // Replays changes while leaving the source index available to its readers.
+    //
+    // Initialize `stamp` with [[Core.FileIndex.Index.journalStamp]]. Use the replacement
+    // after Updated; continue with the source after Current. The stamp and replacement
+    // are left unchanged on Rebuild.
+    mtd const replayVolumeNames(stamp: *JournalStamp, replacement: *Index, checkpoint: maybe Checkpoint = null)->NameReplay
+    {
+        if not .namesOnly or .entries.isEmpty() or not stamp.id or stamp.id != .journal.id or stamp.next < .journal.next
+        {
+            return .Rebuild
         }
 
         let root = .path(0)
         var changes: VolumeChanges
-        var stamp = .journal
-        if not volumeChangesNative(root, ref stamp, ref changes, checkpoint)
+        var next = deref stamp
+        if not volumeChangesNative(root, ref next, ref changes, checkpoint)
         {
-            return false
+            return .Rebuild
         }
+
         if not changes.updated.count and changes.deleted.isEmpty()
         {
-            .journal = stamp
-            return true
+            deref stamp = next
+            return .Current
         }
 
         var records: Array!{VolumeName}
@@ -413,14 +454,19 @@ impl Index
         {
             if id % 4096 == 0 and not checkIndexWork(checkpoint)
             {
-                return false
+                return .Rebuild
             }
             let entry = ref .entries[id + 1]
             let parent = entry.parent == 0 ? 5_u64 : .entries[entry.parent].identity
             records.add({id: entry.identity, parent: parent, attributes: entry.attributes, name: .name(cast(u32, id + 1))})
         }
 
-        return changes.apply(ref records, checkpoint) and .buildVolumeNames(root, ref records, stamp, checkpoint, "")
+        if not changes.apply(ref records, checkpoint) or not replacement.buildVolumeNames(root, ref records, next, checkpoint, "")
+        {
+            return .Rebuild
+        }
+        deref stamp = next
+        return .Updated
     }
 
     private mtd buildVolumeNames(absolute: string, records: *Array!{VolumeName}, stamp: JournalStamp,
@@ -554,11 +600,35 @@ impl Index
         {
             return false
         }
+        return .hydrateVolumeNames(ref staged, staged.journal)
+    }
 
+    // Reads metadata using a published NTFS name index and its most recent verified journal stamp.
+    //
+    // Pending name changes are replayed before reading file metadata. If the root can no longer
+    // be verified, returns false and leaves this index unchanged. Pass the original stamp from
+    // [[Core.FileIndex.Index.journalStamp]] when there have been no subsequent replays.
+    mtd tryVolumeMetadata(names: *const Index, stamp: JournalStamp)->bool
+    {
+        var current = stamp
+        var refreshed: Index
+        switch #complete names.replayVolumeNames(ref current, ref refreshed)
+        {
+        case .Current:
+            return .hydrateVolumeNames(names, current)
+        case .Updated:
+            return .hydrateVolumeNames(ref refreshed, current)
+        case .Rebuild:
+            return false
+        }
+    }
+
+    private mtd hydrateVolumeNames(staged: *const Index, stamp: JournalStamp)->bool
+    {
         let count = staged.entries.count
         var observations: Array!{VolumeObservation}
         observations.resize(count)
-        let index = ref staged
+        let index = staged
         parallel for |index, ref observations| id in count
         {
             if Swag.isCancelled()
@@ -613,7 +683,7 @@ impl Index
         // Omit inaccessible entries and their descendants, counting each affected
         // directory once. The caller can present the result as partial.
         var compact: Index
-        compact.journal = staged.journal
+        compact.journal = stamp
         compact.volumeMetadata = true
         compact.allocations = true
         var remap: Array!{u32}
@@ -650,7 +720,7 @@ impl Index
             }
         }
 
-        let absolute = catch Path.absolute(root) { return false }
+        let absolute = staged.path(0)
         for ref observation, id in observations where not observation.links.isEmpty()
         {
             if remap[id] == NoParent

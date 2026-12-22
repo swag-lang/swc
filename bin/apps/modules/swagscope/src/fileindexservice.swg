@@ -56,6 +56,7 @@ struct IndexStatus
     namesOnly: bool
     paused: bool
     volumeMetadata: bool
+    stale: bool
 }
 
 struct SearchResults
@@ -69,6 +70,7 @@ private struct IndexRequest
     path: String
     warm: bool
     refresh: bool
+    monitor: bool
 }
 
 private struct IndexedLocation
@@ -79,6 +81,10 @@ private struct IndexedLocation
     loaded: bool
     warmed: bool
     error: String
+    stamp: FileIndex.JournalStamp
+    checkAt: u64
+    saveAt: u64
+    stale: bool
 }
 
 private struct FileIndexService
@@ -127,6 +133,13 @@ func startFileIndex(root: string, refresh: bool) fail
 }
 
 func fileIndexStatus(root: string)->IndexStatus => g_FileIndexes.status(root)
+
+func readIndexedVolumeMetadata(index: *FileIndex.Index, root: string)->bool
+{
+    var stamp: FileIndex.JournalStamp
+    let snapshot = g_FileIndexes.snapshot(root, ref stamp)
+    return snapshot.storage and index.tryVolumeMetadata(ref snapshot.storage.index, stamp)
+}
 
 func searchIndexedFiles(text: string, limit: u64, root: string)->SearchResults fail
 {
@@ -248,11 +261,19 @@ private impl FileIndexService
         return null
     }
 
-    mtd snapshot(root: string)->FileIndexSnapshot
+    mtd snapshot(root: string, stamp: maybe *FileIndex.JournalStamp = null)->FileIndexSnapshot
     {
         .mutex.lock()
         defer .mutex.unlock()
         let location = .find(root.count ? root : .selected.toString())
+        if stamp
+        {
+            if not location or location.stale
+            {
+                return {}
+            }
+            deref stamp = location.stamp
+        }
         return location?.snapshot orelse {}
     }
 
@@ -280,7 +301,8 @@ private impl FileIndexService
                 snapshot: location?.loaded orelse false,
                 namesOnly: storage?.index.isNamesOnly() orelse false,
                 paused: .realtime != 0,
-                volumeMetadata: storage?.index.usesVolumeMetadata() orelse false}
+                volumeMetadata: storage?.index.usesVolumeMetadata() orelse false,
+                stale: location?.stale orelse false}
     }
 
     mtd nextRequest(result: *IndexRequest)->bool
@@ -295,7 +317,32 @@ private impl FileIndexService
                 return false
             }
 
-            .changed.wait(ref .mutex)
+            if .realtime
+            {
+                .changed.wait(ref .mutex)
+                continue
+            }
+
+            var watching: bool
+            let now = Time.monotonicMicroseconds()
+            for location in .locations where location!.checkAt
+            {
+                watching = true
+                if location.checkAt <= now
+                {
+                    deref result = {path: location.root, warm: true, monitor: true}
+                    return true
+                }
+            }
+
+            if watching
+            {
+                discard .changed.waitFor(ref .mutex, 250)
+            }
+            else
+            {
+                .changed.wait(ref .mutex)
+            }
         }
 
         if .stopping
@@ -344,10 +391,75 @@ private impl FileIndexService
         var request: IndexRequest
         while .nextRequest(ref request)
         {
-            .index(ref request)
+            if request.monitor
+            {
+                .monitor(request.path)
+            }
+            else
+            {
+                .index(ref request)
+            }
             .mutex.lock()
             .pending.clear()
             .mutex.unlock()
+        }
+    }
+
+    mtd monitor(root: string)
+    {
+        var privacy = File.MountPrivacy.query(root)
+        discard privacy.refresh()
+        .mutex.lock()
+        let location = unwrap .find(root)
+        let snapshot = location.snapshot
+        let stale = location.stale
+        var stamp = location.stamp
+        if privacy.privateMode
+        {
+            location.checkAt = 0
+        }
+        .mutex.unlock()
+        if privacy.privateMode or not snapshot.storage
+        {
+            return
+        }
+
+        var last = Time.monotonicMicroseconds()
+        let checkpoint = func|service = me, ref last|()->bool => service.checkpoint(ref last)
+        var replacement: FileIndex.Index
+        let replay = stale ? FileIndex.NameReplay.Rebuild :
+                     snapshot.storage.index.replayVolumeNames(ref stamp, ref replacement, checkpoint)
+        if not checkpoint()
+        {
+            return
+        }
+
+        switch #complete replay
+        {
+        case .Current:
+            .mutex.lock()
+            location.stamp = stamp
+            location.checkAt = Time.monotonicMicroseconds() + 250_000
+            .mutex.unlock()
+        case .Updated:
+            let save = Time.monotonicMicroseconds() >= location.saveAt
+            .publish(location, #move replacement, loaded: false, select: false)
+            if save
+            {
+                let updated = .snapshot(root)
+                if updated.storage
+                {
+                    catch FileIndexCache.save(ref updated.storage.index, root, checkpoint) {}
+                }
+                location.saveAt = Time.monotonicMicroseconds() + 60_000_000
+            }
+        case .Rebuild:
+            .mutex.lock()
+            location.stale = true
+            location.checkAt = Time.monotonicMicroseconds() + 5_000_000
+            .mutex.unlock()
+            let rebuild = IndexRequest{path: root, warm: true, refresh: true, monitor: true}
+            .index(ref rebuild)
         }
     }
 
@@ -386,7 +498,7 @@ private impl FileIndexService
             location.root = root
         }
 
-        if request.warm and location.warmed and location.volume == volume.identity
+        if request.warm and not request.refresh and location.warmed and location.volume == volume.identity
         {
             if location.snapshot.storage
             {
@@ -414,26 +526,32 @@ private impl FileIndexService
         previous = {}
 
         var index: FileIndex.Index
-        let cache = catch FileIndexCache.path(root) orelse {}
+        let metadataCache = catch FileIndexCache.path(root) orelse {}
+        let namesCache = catch FileIndexCache.path(root, namesOnly: true) orelse {}
+        let preferred = request.warm ? namesCache : metadataCache
+        let cache = preferred.count and File.exists(preferred) ? preferred : (request.warm ? metadataCache : namesCache)
         var progress: String
-        if request.warm and cache.count
+        if request.warm and metadataCache.count
         {
             catch
             {
-                try Directory.create(Path.directoryName(cache) orelse "", recurse: true)
-                progress = Format.toString("%.mft-progress", cache)
+                try Directory.create(Path.directoryName(metadataCache) orelse "", recurse: true)
+                progress = Format.toString("%.mft-progress", metadataCache)
             }
         }
         if not request.refresh and not changedVolume and cache.count
         {
             catch { try index.load(cache, checkpoint) }
-            if index.count() and Path.equals(index.path(0), root)
+            if index.count() and Path.equals(index.path(0), root) and (not request.warm or index.isNamesOnly())
             {
                 if not checkpoint()
                 {
                     return
                 }
                 let current = index.freshness() == .Current or (request.warm and index.tryRefreshVolumeNames(checkpoint))
+                .mutex.lock()
+                location.stale = request.warm and not current
+                .mutex.unlock()
                 .publish(location, #move index, loaded: true)
                 if current
                 {
@@ -494,12 +612,12 @@ private impl FileIndexService
             }
             if checkpoint()
             {
-                .publish(location, #move index, loaded: false)
+                .publish(location, #move index, loaded: false, select: not request.monitor)
             }
         }
     }
 
-    mtd publish(location: *IndexedLocation, index: #move FileIndex.Index, loaded: bool)
+    mtd publish(location: *IndexedLocation, index: #move FileIndex.Index, loaded: bool, select = true)
     {
         var snapshot = FileIndexSnapshot.create(#move index)
         var previous: FileIndexSnapshot
@@ -507,7 +625,25 @@ private impl FileIndexService
         previous = #move location.snapshot
         location.snapshot = #move snapshot
         location.loaded   = loaded
-        .selected         = location.root
+        if select
+        {
+            .selected = location.root
+        }
+        if not loaded
+        {
+            location.stale = false
+        }
+        let storage = location.snapshot.storage
+        location.checkAt = 0
+        if location.volume.count and storage and storage.index.isNamesOnly()
+        {
+            location.stamp = storage.index.journalStamp()
+            location.checkAt = Time.monotonicMicroseconds() + 250_000
+            if not location.saveAt
+            {
+                location.saveAt = Time.monotonicMicroseconds() + 60_000_000
+            }
+        }
         .mutex.unlock()
     }
 

@@ -1028,6 +1028,78 @@ SWC_TEST_BEGIN(LoopUnroll_ConditionalCountBecomesPackedCompare)
 }
 SWC_TEST_END()
 
+// A sum of products of extended words adds them in pairs. A 64-bit sum cannot: two products of the
+// lowest word exceed a dword. It keeps the products apart, and one that reads a sign-extended 32-bit
+// product through its zero-extended register stays scalar.
+SWC_TEST_BEGIN(LoopUnroll_SumOfWordProductsAddsInPairs)
+{
+    constexpr MicroReg left  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg right = MicroReg::virtualIntReg(2);
+    constexpr MicroReg count = MicroReg::virtualIntReg(3);
+    constexpr MicroReg index = MicroReg::virtualIntReg(4);
+    constexpr MicroReg acc   = MicroReg::virtualIntReg(5);
+    constexpr MicroReg a     = MicroReg::virtualIntReg(6);
+    constexpr MicroReg b     = MicroReg::virtualIntReg(7);
+
+    struct Shape
+    {
+        MicroOpBits product;
+        MicroOpBits sum;
+        MicroOp     expected; // Move when the loop must stay scalar
+    };
+    for (const Shape& shape : {Shape{MicroOpBits::B32, MicroOpBits::B32, MicroOp::VecMaddS16}, Shape{MicroOpBits::B64, MicroOpBits::B64, MicroOp::VecMul32}, Shape{MicroOpBits::B32, MicroOpBits::B64, MicroOp::Move}})
+    {
+        MicroBuilder             builder(ctx);
+        Runtime::BuildCfgBackend config{};
+        config.vectorize = true;
+        builder.setBackendBuildCfg(config);
+
+        const auto& conv   = CallConv::get(CallConvKind::Swag);
+        const auto  header = builder.createLabel();
+        const auto  exit   = builder.createLabel();
+        builder.emitLoadRegReg(left, conv.intArgRegs[0], MicroOpBits::B64);
+        builder.emitLoadRegReg(right, conv.intArgRegs[1], MicroOpBits::B64);
+        builder.emitLoadRegReg(count, conv.intArgRegs[2], MicroOpBits::B64);
+        builder.emitLoadRegImm(acc, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+        builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+        builder.placeLabel(header);
+        for (const auto& [value, base, address] : {std::tuple{a, left, MicroReg::virtualIntReg(8)}, std::tuple{b, right, MicroReg::virtualIntReg(9)}})
+        {
+            builder.emitLoadAddressAmcRegMem(address, MicroOpBits::B64, base, index, 2, 0, MicroOpBits::B64);
+            builder.emitLoadSignedExtendRegMem(value, address, 0, shape.product, MicroOpBits::B16);
+        }
+        builder.emitOpBinaryRegReg(a, b, MicroOp::MultiplySigned, shape.product);
+        builder.emitOpBinaryRegReg(acc, a, MicroOp::Add, shape.sum);
+        builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+        builder.placeLabel(exit);
+        builder.emitLoadRegReg(conv.intReturn, acc, shape.sum);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+        bool pairs  = false;
+        bool wanted = false;
+        bool packed = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const auto* ops = inst.ops(builder.operands());
+            if (!ops || inst.op != MicroInstrOpcode::OpBinaryRegRegReg || ops[3].opBits != MicroOpBits::B256)
+                continue;
+            packed = true;
+            pairs |= ops[4].microOp == MicroOp::VecMaddS16;
+            wanted |= ops[4].microOp == shape.expected;
+        }
+        if (packed != (shape.expected != MicroOp::Move) || wanted != packed || (pairs && shape.expected != MicroOp::VecMaddS16))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A lane clamped against an invariant bound or another lane is a packed minimum or maximum per
 // element, stored to the output. The clamp keeps the order of the two bounds.
 SWC_TEST_BEGIN(LoopUnroll_ClampSelectsBecomePackedMinMax)

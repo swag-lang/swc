@@ -63,6 +63,15 @@ impl LiveScan
         }
     }
 
+    mtd resume(model: *const Model, root: u32, stamp: FileIndex.JournalStamp)
+    {
+        let id = model.entries[root].journal
+        if id != NoEntry
+        {
+            .volumes[id].cursor = .volumes[id].cursor.startingAt(stamp)
+        }
+    }
+
     mtd track(model: *Model, id: u32)
     {
         let entry = ref model.entries[id]

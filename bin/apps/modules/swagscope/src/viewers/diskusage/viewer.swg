@@ -61,6 +61,7 @@ struct Panel
     awaitingFirstProjection: bool
     state:                   ScanState
     cached:                  bool
+    restoring:               bool
     volumeMetadata:          bool
     folderScan:              bool
     resetPending:            bool
@@ -389,6 +390,7 @@ impl Panel
         .live = .Unavailable
         .livePending = false
         .cached = false
+        .restoring = false
         .volumeMetadata = false
         .folderScan = false
         .resetPending            = true
@@ -682,6 +684,7 @@ impl Panel
             let panel = me
             .cleanup.submit(func|panel|()->bool
             {
+                panel.worker.saveProgress()
                 panel.projected = {}
                 panel.discarded = {}
                 panel.worker    = {}
@@ -785,6 +788,7 @@ private impl IWnd for Panel
         if not cancelled
         {
             .cached = outcome.cached
+            .restoring = outcome.restoring
             .volumeMetadata = outcome.volumeMetadata
             .folderScan = outcome.folderScan
             .live = outcome.live
@@ -861,6 +865,7 @@ private impl IWnd for Panel
         .stopTimer(ref .liveTimer)
         .work.task.cancel()
         .executor.close()
+        .worker.saveProgress()
     }
 }
 

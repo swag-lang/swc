@@ -37,6 +37,41 @@ impl FileIndexCache
         try Directory.create(Path.directoryName(fileName) orelse "", recurse: true)
         try index.save(fileName, checkpoint)
     }
+
+    func diskProgressPath(root: string, mft = false)->String fail
+    {
+        var fileName = try FileIndexCache.path(root)
+        if fileName.isEmpty()
+        {
+            return {}
+        }
+        fileName += mft ? ".disk-mft-progress" : ".disk-scan-progress"
+        return fileName
+    }
+
+    func saveDiskProgress(index: *const FileIndex.Index, root: string) fail
+    {
+        let fileName = try FileIndexCache.diskProgressPath(root)
+        if fileName.count
+        {
+            try Directory.create(Path.directoryName(fileName) orelse "", recurse: true)
+            try index.saveProgress(fileName)
+        }
+    }
+
+    func clearDiskProgress(root: string)
+    {
+        let directories = catch FileIndexCache.diskProgressPath(root) orelse String{}
+        let packets = catch FileIndexCache.diskProgressPath(root, mft: true) orelse String{}
+        if directories.count
+        {
+            discard catch File.delete(directories)
+        }
+        if packets.count
+        {
+            discard catch File.delete(packets)
+        }
+    }
 }
 
 private struct IndexOptions

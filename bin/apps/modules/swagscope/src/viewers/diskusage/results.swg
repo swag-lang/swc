@@ -118,7 +118,7 @@ impl Panel
         var scan: String
         switch #complete .state
         {
-        case .Running:  scan = Format.toString(labels.ui_Scanning, files)
+        case .Running:  scan = .restoring ? String.from(labels.ui_Restoring) : Format.toString(labels.ui_Scanning, files)
         case .Paused:   scan = Format.toString(labels.ui_Paused, files)
         case .Stopped:  scan = Format.toString(labels.ui_Stopped, files)
         case .Complete: scan = Format.toString(.cached ? labels.ui_Cached : labels.ui_Complete, files)

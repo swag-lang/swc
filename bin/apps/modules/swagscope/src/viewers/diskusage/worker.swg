@@ -38,6 +38,7 @@ struct WorkResult
     liveMore:   bool
     liveWatching: bool
     selectionRemoved: bool
+    restoring: bool
 }
 
 struct Worker
@@ -51,6 +52,8 @@ struct Worker
     live:            LiveScan
     liveProject:     bool
     currentLive:     bool
+    restoreUntil:    u64
+    restored:        bool
     nextProjection:  u64
     breakdown:       BreakdownCache
     index:           FileIndex.Index
@@ -71,6 +74,7 @@ impl Worker
     mtd run(request: *const WorkRequest)->WorkResult fail
     {
         var result: #returntype
+        .restored = false
         if request.reset
         {
             .reset()
@@ -110,7 +114,8 @@ impl Worker
         result.folderScan = .usedFolders
         result.live = .live.state()
         result.liveWatching = .live.watching()
-        if Swag.isCancelled()
+        result.restoring = .restoreUntil != 0
+        if Swag.isCancelled() or result.restoring
         {
             return result
         }
@@ -190,7 +195,7 @@ impl Worker
         let now = Time.monotonicMicroseconds()
         let scanningUpdate = request.scan and (not result.hasMore or now >= .nextProjection)
         let resultsUpdate = resultsChanged and (now >= .nextProjection or (not request.scan and not result.resultsPending))
-        if not Swag.isCancelled() and (request.project or resultsUpdate or scanningUpdate or (.liveProject and now >= .nextProjection))
+        if not Swag.isCancelled() and (.restored or request.project or resultsUpdate or scanningUpdate or (.liveProject and now >= .nextProjection))
         {
             var builder = ProjectionBuilder{model: ref .model,
                                             query: ref query,
@@ -210,11 +215,20 @@ impl Worker
     private mtd const scanPending()->bool
         => .index.scanning() or .cursor < .index.count() or .pendingSave or not .model.pending.isEmpty()
 
+    mtd const saveProgress()
+    {
+        if .pendingSave and not .disableCache and not .currentLive and .index.count() > 1
+        {
+            catch FileIndexCache.saveDiskProgress(ref .index, .rootPath) {}
+        }
+    }
+
     private mtd advance()
     {
         const EntriesPerTurn = 512_u64
         let untilTime = Time.monotonicMicroseconds() + 40_000
-        for EntriesPerTurn
+        let budget = .restoreUntil ? 16_384_u64 : EntriesPerTurn
+        for budget
         {
             if Swag.isCancelled() or Time.monotonicMicroseconds() >= untilTime
             {
@@ -237,13 +251,18 @@ impl Worker
                     {
                         continue
                     }
+                    if Swag.isCancelled()
+                    {
+                        break
+                    }
                 }
 
                 if .pendingSave and not .index.scanning() and not Swag.isCancelled()
                 {
-                    if not .index.failures()
+                    catch
                     {
-                        catch FileIndexCache.save(ref .index, .rootPath) {}
+                        try FileIndexCache.save(ref .index, .rootPath)
+                        FileIndexCache.clearDiskProgress(.rootPath)
                     }
                     .pendingSave = false
                 }
@@ -271,29 +290,23 @@ impl Worker
                 {
                     .live.watch(ref .model, folder.entry)
                 }
-                let cachePath = .allowCache and not folder.live ? catch FileIndexCache.path(folder.path) orelse String{} : String{}
-                var loaded: bool
-                if cachePath.count
-                {
-                    catch
-                    {
-                        try .index.load(cachePath)
-                        loaded = true
-                    }
-                }
-                if loaded and not .index.isNamesOnly() and .index.count() and Path.equals(.index.path(0), folder.path) and
-                   .index.freshness() != .Changed
+                let loaded = .allowCache and not folder.live and .loadDiskIndex(folder.path)
+                if loaded
                 {
                     .cached = true
+                    .restoreUntil = .index.count()
+                    .live.resume(ref .model, folder.entry, .index.journalStamp())
+                    .pendingSave = .index.scanning()
                     if not .index.includesAllocations()
                     {
-                        .pendingSave = .index.readAllocations() and not .disableCache
+                        let allocated = .index.readAllocations()
+                        .pendingSave = .pendingSave or allocated
                     }
                 }
                 else
                 {
                     if folder.live or (not (.allowCache and readIndexedVolumeMetadata(ref .index, folder.path)) and
-                       not .index.tryVolumeMetadata(folder.path))
+                       not .tryVolume(folder.path))
                     {
                         catch .index.begin(folder.path, allocations: true) as error
                         {
@@ -304,9 +317,12 @@ impl Worker
                     .pendingSave = not folder.live and not .disableCache
                 }
 
-                if .index.usesVolumeMetadata()
+                if loaded or .index.usesVolumeMetadata()
                 {
                     .model.failures += .index.failures()
+                }
+                if .index.usesVolumeMetadata()
+                {
                     .usedVolume = true
                 }
                 else if not folder.live
@@ -321,19 +337,75 @@ impl Worker
                     let space = catch Directory.volumeSpace(folder.path) orelse {}
                     .model.publishFolder(folder.entry, true, space, "")
                 }
+                if .restoreUntil == .cursor
+                {
+                    .restoreUntil = 0
+                    .restored = true
+                    break
+                }
                 continue
             }
 
             let item = .index.entry(cast(u32, .cursor))
             let id = cast(u32, .cursor)
-            var info = .index.info(id)
+            let parent = .entryMap[item.parent]
+            let path = Path.combine(.model.entries[parent].path, .index.name(id))
+            var info = File.FileInfo{fullName: path, attributes: item.attributes, size: item.size}
             let next = cast(u32, .model.entries.count)
-            .model.publishEntry(.entryMap[item.parent], ref info, ref item)
+            .model.publishEntry(parent, ref info, ref item)
             .live.track(ref .model, next)
             .live.dirty = .live.dirty or .currentLive
             .entryMap.add(next)
             .cursor += 1
+            if .restoreUntil == .cursor
+            {
+                .restoreUntil = 0
+                .restored = true
+                break
+            }
         }
+    }
+
+    private mtd loadDiskIndex(root: string)->bool
+    {
+        if not Directory.exists(root)
+        {
+            return false
+        }
+        let progress = catch FileIndexCache.diskProgressPath(root) orelse String{}
+        let snapshot = catch FileIndexCache.path(root) orelse String{}
+        let paths = [progress, snapshot]
+        for path in paths where path.count
+        {
+            catch
+            {
+                try .index.load(path.toString())
+                if not .index.isNamesOnly() and .index.count() and Path.equals(.index.path(0), root)
+                {
+                    return true
+                }
+            }
+        }
+        .index = {}
+        return false
+    }
+
+    private mtd tryVolume(root: string)->bool
+    {
+        var progress: String
+        if not .disableCache
+        {
+            catch
+            {
+                let path = try FileIndexCache.diskProgressPath(root, mft: true)
+                if path.count
+                {
+                    try Directory.create(Path.directoryName(path) orelse "", recurse: true)
+                    progress = path
+                }
+            }
+        }
+        return .index.tryVolumeMetadata(root, progress)
     }
 
     private mtd reset()
@@ -353,6 +425,7 @@ impl Worker
         .live           = {}
         .liveProject    = false
         .currentLive    = false
+        .restoreUntil   = 0
         .model.reset(.paths.toSlice())
         .expanded.clear()
         .collapsedMatches.clear()

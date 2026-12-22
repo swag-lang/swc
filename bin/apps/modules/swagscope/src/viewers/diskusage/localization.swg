@@ -16,6 +16,7 @@ struct Texts
     ui_Resume:            string = "Resume"
     ui_Stop:              string = "Stop"
     ui_Scanning:          string = "Scanning · % files"
+    ui_Restoring:         string = "Restoring scan…"
     ui_Paused:            string = "Paused · % files"
     ui_Stopped:           string = "Scan Stopped · % files"
     ui_Complete:          string = "% files"

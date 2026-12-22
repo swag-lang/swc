@@ -644,6 +644,57 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     Swag.require(resumed.hasMore and resumed.projection.duplicateGroups == 1 and resumed.projection.rows.count == 2)
 }
 
+// Closing an unfinished scan preserves its totals and resumes the remaining directories.
+#test
+{
+    let root = makeUsageFixture()
+    defer discard catch Directory.delete(root, recurse: true)
+    let cache = expect FileIndexCache.path(root)
+    let progress = expect FileIndexCache.diskProgressPath(root)
+    defer FileIndexCache.clearDiskProgress(root)
+    defer discard catch File.delete(cache)
+
+    scope
+    {
+        var closed: Worker
+        closed.rootPath = root
+        closed.pendingSave = true
+        expect closed.index.begin(root, allocations: true)
+        Swag.require(closed.index.advanceBatch() and closed.index.scanning())
+        closed.saveProgress()
+    }
+    Swag.require(File.exists(progress))
+
+    var reopened: Worker
+    reopened.paths.add(root)
+    var request = WorkRequest{scan: true, reset: true, project: true}
+    var outcome = expect reopened.run(ref request)
+    request.reset = false
+    while outcome.restoring
+    {
+        outcome = expect reopened.run(ref request)
+    }
+    Swag.require(outcome.cached and outcome.hasMore and outcome.projection.ready)
+    Swag.require(outcome.projection.root.files == 1 and outcome.projection.root.bytes == 6)
+    while outcome.hasMore
+    {
+        outcome = expect reopened.run(ref request)
+    }
+    Swag.require(outcome.projection.root.files == 3 and outcome.projection.root.bytes == 18)
+    Swag.require(File.exists(cache) and not File.exists(progress))
+
+    var completed: Worker
+    completed.paths.add(root)
+    request.reset = true
+    outcome = expect completed.run(ref request)
+    request.reset = false
+    while outcome.restoring
+    {
+        outcome = expect completed.run(ref request)
+    }
+    Swag.require(outcome.cached and outcome.projection.root.files == 3 and outcome.projection.root.bytes == 18)
+}
+
 // Journal changes update the existing totals, map and content groups.
 #test
 {

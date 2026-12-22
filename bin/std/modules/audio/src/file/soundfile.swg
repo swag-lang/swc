@@ -13,6 +13,7 @@ private enum SoundFileLoader
     Aiff
     Flac
     Mp3
+    Mp2
     Aac
     Ac3
     Eac3
@@ -30,6 +31,7 @@ private impl SoundFileLoader
         case .Aiff: return Audio.Aiff.matchesFileHeader(bytes)
         case .Flac: return Audio.Flac.matchesFileHeader(bytes)
         case .Mp3:  return Audio.Mp3.matchesFileHeader(bytes)
+        case .Mp2:  return Audio.Mp2.matchesFileHeader(bytes)
         case .Aac:  return Audio.Aac.matchesFileHeader(bytes)
         case .Ac3:  return Dolby.matchesAc3FileHeader(bytes)
         case .Eac3: return Dolby.matchesEac3FileHeader(bytes)
@@ -45,11 +47,12 @@ private struct SoundFileFormatSpec
     loader:     SoundFileLoader
 }
 
-private const SoundFileFormats: [9] SoundFileFormatSpec = [
+private const SoundFileFormats: [10] SoundFileFormatSpec = [
     SoundFileFormatSpec{[".wav"], .Wav},
     SoundFileFormatSpec{[".aiff", ".aif", ".aifc"], .Aiff},
     SoundFileFormatSpec{[".flac"], .Flac},
     SoundFileFormatSpec{[".mp3"], .Mp3},
+    SoundFileFormatSpec{[".mp2", ".m2a", ".mpa"], .Mp2},
     SoundFileFormatSpec{[".aac"], .Aac},
     SoundFileFormatSpec{[".ac3"], .Ac3},
     SoundFileFormatSpec{[".eac3", ".ec3"], .Eac3},
@@ -99,9 +102,9 @@ private func maxPacketChannelCount(encoding: SoundFileEncoding)->u32
 {
     switch encoding
     {
-    case .AacLc, .Ac3, .Eac3, .Dts:        return 6
+    case .AacLc, .Ac3, .Eac3, .Dts: return 6
     case .Flac, .Vorbis: return 8
-    case .AdpcmMs, .AdpcmIma, .Mp3, .Opus: return 2
+    case .AdpcmMs, .AdpcmIma, .Mp3, .Mp2, .Opus: return 2
     default: return 0
     }
 }
@@ -137,6 +140,7 @@ enum SoundFileEncoding
     Dts          // DTS Coherent Acoustics Core frames.
     Flac         // Free Lossless Audio Codec frames, raw or inside Ogg pages.
     Mp3          // MPEG-1, MPEG-2, and MPEG-2.5 Layer III frames.
+    Mp2          // MPEG-1 and MPEG-2 Layer II frames.
     AdpcmMs      // Microsoft ADPCM blocks of a WAVE file.
     AdpcmIma     // IMA ADPCM blocks of a WAVE file.
     Vorbis       // Vorbis I packets, raw or inside Ogg pages.
@@ -449,6 +453,7 @@ impl SoundFile
         {
         case .Flac: return Flac.openFile(path)
         case .Mp3:  return Mp3.openFile(path)
+        case .Mp2:  return Mp2.openFile(path)
         case .Aac:  return Aac.openFile(path)
         case .Ac3:  return Dolby.openElementaryStream(path, .Ac3)
         case .Eac3: return Dolby.openElementaryStream(path, .Eac3)
@@ -466,7 +471,7 @@ impl SoundFile
     // never the compressed media payload. `frameCount` is validated against the sum of packet
     // durations. `options.timelineStartSeconds` locates frame zero on an enclosing media timeline;
     // voice seeking and playback positions remain local to this sound. AAC, AC-3, E-AC-3, and DTS
-    // support up to six channels; MP3, Opus, and WAVE ADPCM support up to two; FLAC and Vorbis
+    // support up to six channels; MP3, MP2, Opus, and WAVE ADPCM support up to two; FLAC and Vorbis
     // support up to eight. The optional display name and language are copied from `options` and
     // remain valid for this value's lifetime.
     func openPacketStream(path: string,

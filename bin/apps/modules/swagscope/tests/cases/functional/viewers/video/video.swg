@@ -1946,7 +1946,7 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     window.lens.close()
     host.finishAnimations()
     waitForVideoFrame(view)
-    Swag.require(view.previousSeek >= 0 and view.currentSeconds() < 0.5)
+    Swag.require(view.seekHistory.canGoBack() and view.currentSeconds() < 0.5)
 }
 
 // The lens and the paused film's context menu export the displayed picture at its display size.
@@ -2073,10 +2073,10 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
 
     view.seekFrame(40)
     waitForVideoFrame(view)
-    view.previousSeek = -1
+    view.seekHistory.clear()
     Swag.require(view.followLoop(), Format.toString("at % frame %", view.currentSeconds(), view.frameIndex))
     waitForVideoFrame(view)
-    Swag.require(view.frameIndex == 12 and view.previousSeek < 0, Format.toString("frame %", view.frameIndex))
+    Swag.require(view.frameIndex == 12 and not view.seekHistory.canGoBack(), Format.toString("frame %", view.frameIndex))
 
     window.lens.open(">Edit Loop Range")
     host.finishAnimations()
@@ -2105,14 +2105,17 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     Swag.require(submit(form.dialog, Dialog.BtnOk))
     form.dialog.surface!.destroy()
     Swag.require(view.loopStart == 0.625 and view.loopEnd == 1.375)
-    Swag.require(view.frameIndex == 12 and view.elapsed == 0.5 and view.previousSeek < 0 and not view.playing)
+    Swag.require(view.frameIndex == 12 and
+                 view.elapsed == 0.5 and
+                 not view.seekHistory.canGoBack() and
+                 not view.playing)
     Swag.require(Utf8.contains(window.instances[window.activeChoiceIndex].details.toString(), "0.625–1.375 s"))
 
     view.seekFrame(34)
     waitForVideoFrame(view)
     Swag.require(view.followLoop())
     waitForVideoFrame(view)
-    Swag.require(view.frameIndex == 15 and view.previousSeek < 0)
+    Swag.require(view.frameIndex == 15 and not view.seekHistory.canGoBack())
 
     view.clearLoop()
     Swag.require(view.timeline.loopStart < 0 and not view.followLoop())

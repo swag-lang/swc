@@ -1185,6 +1185,56 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   visible interaction lag.
 - Related: std.prism.027, std.prism.058
 
+### std.prism.190 — Report the points and lines that glTF import skips
+
+- Evidence: a scene draws triangles only, so the glTF importer skips primitives of modes 0 to 3
+  without a trace. `Scene.ignoredExtensions` holds extension names and cannot carry them.
+- Next: decide on a public count of skipped primitives in `Prism.Scene`, and show it in Swag Scope
+  beside the ignored extensions.
+- Done when: a glTF file that loses points or lines at import says so.
+- Related: std.prism.006, app.scope.model.003
+
+### std.prism.191 — Read the rest of the 3MF materials and extensions
+
+- Evidence: `Prism.ThreeMf.Importer` refuses packages that require beam lattices, which three
+  official 3MF Consortium samples do. It skips metallic, specular and translucent display
+  properties, and texture layers mixed through their transparency.
+- Evidence: the official MUSTPASS samples `Chapter3.4.2` and `Chapter3.4.3a` are refused because
+  a multiproperties list names a `texture2d` where the importer expects a property group.
+- Next: render a textured package and check its orientation, tiling and mirrored faces. Then
+  compare the two refused samples with the materials specification, and tessellate beam lattices.
+- Done when: every official MUSTPASS sample opens and the display properties reach the material.
+- Related: std.prism.006, app.scope.model.005
+
+### std.prism.192 — Make the mesh streaming tests pass on Linux in Release
+
+- Evidence: with the published Linux compiler, `-bc release` and four cores, three functional
+  tests fail: `meshheaders.swg:7` (`released`), `renderer.meshpages.swg:252` (missing clusters did
+  not change the cut) and `renderer.streaming.swg:563` (`written[0] >= 3`).
+- Evidence: `worldstreaming.swg`, `worldstreaming.shared.swg` and `hlod.streaming.swg` run together end
+  in a segmentation fault of the test process, at a different test each time.
+- Next: run each alone and with one worker to tell timing from a wrong expectation, and get a
+  native stack for the crash.
+- Done when: the functional Prism pass is green on Linux.
+- Related: std.prism.streaming.001
+
+### std.prism.193 — Finish FBX import
+
+- Evidence: `Prism.Fbx.Importer` reads binary and ASCII 7.x files. It refuses versions before 7.0
+  and big-endian files, and skips NURBS, patches, lines and area lights. It shows every LOD level
+  and uses neither smoothing groups nor file tangents.
+- Evidence: the MotionBuilder smooth, weighted, velocity, auto-bias and TCB tangents do not give the
+  values ufbx computes. Extrapolation, animated layer weights, and animated materials, cameras,
+  lights and visibility are not read, and only the last in-between shape is kept.
+- Lead: four public skinned samples (`blender_279_sausage`, `maya_dq_weights`,
+  `animation_with_skeleton` and three.js `Warrior`) do not skin back to their bind shape at rest. The
+  sausage stores a pose apart from its bind pose; the cause is unconfirmed for the other three.
+- Next: compare the skinned rest positions of those samples with an independent importer, then
+  render one textured and one animated character. Confirm the light intensity scale, and the 3ds
+  Max and Stingray property names, on real files.
+- Done when: those samples match the independent result, and the remaining tangent kinds do too.
+- Related: std.prism.025, app.scope.model.007
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

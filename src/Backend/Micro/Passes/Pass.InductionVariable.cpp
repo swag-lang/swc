@@ -76,11 +76,6 @@ namespace
         return op == MicroOp::Add || op == MicroOp::Subtract;
     }
 
-    bool isCounterBits(const MicroOpBits bits)
-    {
-        return bits == MicroOpBits::B32 || bits == MicroOpBits::B64;
-    }
-
     // A multiplier the x86 address arithmetic computes in a lea or a scale:
     // the powers of two up to eight, three, five and nine, and their products.
     bool isAddressMultiplier(const uint64_t value)
@@ -93,12 +88,6 @@ namespace
                 return true;
         }
         return false;
-    }
-
-    // A scale an x86 address encodes itself.
-    bool isEncodedScale(const uint64_t value)
-    {
-        return value == 1 || value == 2 || value == 4 || value == 8;
     }
 
     bool fitsSigned32(const int64_t value)
@@ -385,24 +374,8 @@ namespace
             if (std::ranges::find(processedHeaders, headerRef) != processedHeaders.end())
                 return true;
 
-            uint32_t externalPredCount = 0;
-            for (const uint32_t p : cfg.predecessors(header))
-                if (p < n && !loop.inBody[p] && ++externalPredCount > 1)
-                    return true;
-            if (externalPredCount != 1)
-                return true;
-
-            const MicroInstrRef prevRef = storage.findPreviousInstructionRef(headerRef);
-            if (!prevRef.isValid() || header == 0 || instrRefs[header - 1] != prevRef || loop.inBody[header - 1])
-                return true;
-            const MicroInstr* prevInst = storage.ptr(prevRef);
-            if (!prevInst)
-                return true;
-            const MicroInstrFlags prevFlags = MicroInstr::info(prevInst->op).flags;
-            if ((prevFlags.has(MicroInstrFlagsE::JumpInstruction) || prevFlags.has(MicroInstrFlagsE::TerminatorInstruction)) &&
-                !prevFlags.has(MicroInstrFlagsE::ConditionalJump))
-                return true;
-            return !MicroPassHelpers::areCpuFlagsDeadAfter(storage, operands, prevRef, context.builder);
+            const MicroInstrRef preheaderRef = MicroPassHelpers::findLoopPreheader(storage, cfg, loop, instrRefs);
+            return !preheaderRef.isValid() || !MicroPassHelpers::areCpuFlagsDeadAfter(storage, operands, preheaderRef, context.builder);
         };
         thread_local std::vector<const NaturalLoop*> loops;
         loops.clear();
@@ -496,7 +469,7 @@ namespace
                 if (stepInst->op == MicroInstrOpcode::OpBinaryRegImm)
                 {
                     // ops: [0] dst, [1] opBits, [2] microOp, [3] imm
-                    if (!isCounterBits(stepOps[1].opBits) || !isStepOp(stepOps[2].microOp) || stepOps[3].hasWideImmediateValue())
+                    if (!isDwordOrQword(stepOps[1].opBits) || !isStepOp(stepOps[2].microOp) || stepOps[3].hasWideImmediateValue())
                         return K_INVALID;
                     const auto magnitude = static_cast<int64_t>(stepOps[3].valueU64);
                     if (magnitude <= 0 || !fitsSigned32(magnitude))
@@ -508,7 +481,7 @@ namespace
                 else if (stepInst->op == MicroInstrOpcode::OpBinaryRegReg)
                 {
                     // ops: [0] dst, [1] src, [2] opBits, [3] microOp
-                    if (!isCounterBits(stepOps[2].opBits) || !isStepOp(stepOps[3].microOp) || !isInvariantReg(stepOps[1].reg))
+                    if (!isDwordOrQword(stepOps[2].opBits) || !isStepOp(stepOps[3].microOp) || !isInvariantReg(stepOps[1].reg))
                         return K_INVALID;
                     induction.bits    = stepOps[2].opBits;
                     induction.stepOp  = stepOps[3].microOp;
@@ -590,7 +563,7 @@ namespace
                 const MicroInstrRef      prevCopyRef = storage.findPreviousInstructionRef(ref);
                 const MicroInstr*        prevCopy    = prevCopyRef.isValid() ? storage.ptr(prevCopyRef) : nullptr;
                 const MicroInstrOperand* copyOps     = prevCopy ? prevCopy->ops(operands) : nullptr;
-                if (!copyOps || prevCopy->op != MicroInstrOpcode::LoadRegReg || copyOps[0].reg != reg || !isCounterBits(copyOps[2].opBits))
+                if (!copyOps || prevCopy->op != MicroInstrOpcode::LoadRegReg || copyOps[0].reg != reg || !isDwordOrQword(copyOps[2].opBits))
                     return reg;
                 const RegOccurrences* defIt = scan.defs.find(reg.packed);
                 const RegOccurrences* useIt = uses.find(reg.packed);
@@ -693,7 +666,7 @@ namespace
                 {
                     // `mov t, a` followed by the destructive op on t.
                     bits = ops[2].opBits;
-                    if (!ops[0].reg.isVirtualInt() || !isCounterBits(bits))
+                    if (!ops[0].reg.isVirtualInt() || !isDwordOrQword(bits))
                         continue;
                     const MicroInstrRef opRef   = storage.findNextInstructionRef(ref);
                     const uint32_t      opIndex = i + 1;
@@ -779,7 +752,7 @@ namespace
                 {
                     // ops: [0] dst, [1] src1, [2] src2, [3] opBits, [4] microOp
                     bits = ops[3].opBits;
-                    if (!ops[0].reg.isVirtualInt() || !isCounterBits(bits))
+                    if (!ops[0].reg.isVirtualInt() || !isDwordOrQword(bits))
                         continue;
                     candidate.shape = Shape::ThreeOperand;
                     if (isMultiplyOp(ops[4].microOp))
@@ -805,7 +778,7 @@ namespace
                 {
                     // ops: [0] dst, [1] base, [2] index, [3] opBitsDst, [4] opBitsValue, [5] mul, [6] add
                     bits = ops[3].opBits;
-                    if (!ops[0].reg.isVirtualInt() || !isCounterBits(bits) || ops[4].opBits != bits)
+                    if (!ops[0].reg.isVirtualInt() || !isDwordOrQword(bits) || ops[4].opBits != bits)
                         continue;
                     const MicroReg lhs = throughAdjacentCopy(ref, ops[1].reg, candidate.copyOfInductionRef);
                     const MicroReg rhs = throughAdjacentCopy(ref, ops[2].reg, candidate.copyOfInductionRef);
@@ -815,7 +788,7 @@ namespace
                         // address stays indexed: the frame passes find the
                         // object a load reads through its constant offset
                         // from the frame base, which a carried pointer hides.
-                        if (bits != MicroOpBits::B64 || isEncodedScale(ops[5].valueU64) || !isInvariantReg(lhs))
+                        if (bits != MicroOpBits::B64 || isAmcScale(ops[5].valueU64) || !isInvariantReg(lhs))
                             continue;
                         if (!frameDerived)
                             MicroPassHelpers::collectFrameDerivedRegs(frameDerived.emplace(), storage, operands, CallConv::get(context.callConvKind).stackPointer);

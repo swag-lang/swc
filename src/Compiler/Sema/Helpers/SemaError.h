@@ -60,6 +60,7 @@ namespace SemaError
     void setReportArguments(Sema& sema, Diagnostic& diag, AstNodeRef nodeRef);
 
     void addSpan(Sema& sema, DiagnosticElement& element, AstNodeRef atNodeRef, const Utf8& message = "", DiagnosticSeverity severity = DiagnosticSeverity::Note);
+    void addSpan(Sema& sema, DiagnosticElement& element, AstNodeRef atNodeRef, DiagnosticId messageId, DiagnosticSeverity severity = DiagnosticSeverity::Note);
 
     Diagnostic build(Sema& sema, DiagnosticId id, const SourceCodeRef& atCodeRef);
     Diagnostic build(Sema& sema, DiagnosticId id, AstNodeRef atNodeRef, ReportLocation location = ReportLocation::Children);

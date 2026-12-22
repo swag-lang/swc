@@ -388,14 +388,6 @@ namespace
 
     constexpr uint32_t K_NO_PARENT = UINT32_MAX;
 
-    AstNodeRef stripParens(CodeGen& codeGen, AstNodeRef ref)
-    {
-        ref = codeGen.resolvedNodeRef(ref);
-        while (ref.isValid() && codeGen.node(ref).is(AstNodeId::ParenExpr))
-            ref = codeGen.resolvedNodeRef(codeGen.node(ref).cast<AstParenExpr>().nodeExprRef);
-        return ref;
-    }
-
     const SymbolVariable* privateStorageCandidate(CodeGen& codeGen, AstNodeRef ref)
     {
         if (ref.isInvalid() || !codeGen.node(ref).is(AstNodeId::Identifier))
@@ -437,10 +429,10 @@ namespace
     // values only, so the path stays inside the variable's own storage.
     const SymbolVariable* privateStorageRoot(CodeGen& codeGen, AstNodeRef ref)
     {
-        ref = stripParens(codeGen, ref);
+        ref = SemaHelpers::stripParens(codeGen.sema(), ref);
         while (ref.isValid() && codeGen.node(ref).is(AstNodeId::MemberAccessExpr))
         {
-            const AstNodeRef leftRef = stripParens(codeGen, codeGen.node(ref).cast<AstMemberAccessExpr>().nodeLeftRef);
+            const AstNodeRef leftRef = SemaHelpers::stripParens(codeGen.sema(), codeGen.node(ref).cast<AstMemberAccessExpr>().nodeLeftRef);
             if (leftRef.isInvalid() || !isStructValue(codeGen, leftRef))
                 return nullptr;
             ref = leftRef;
@@ -457,7 +449,7 @@ namespace
     // 'allowCopy' admits where the value gets storage of its own.
     bool isAddressBlindValue(CodeGen& codeGen, AstNodeRef ref, TypeRef targetTypeRef, bool allowCopy)
     {
-        ref = stripParens(codeGen, ref);
+        ref = SemaHelpers::stripParens(codeGen.sema(), ref);
         if (ref.isInvalid() || SemaHelpers::typeHasLifecycle(codeGen.ctx(), targetTypeRef))
             return false;
 
@@ -514,7 +506,7 @@ namespace
             if (paramType.isPointerOrReference() || paramType.isAnyVariadic() || paramType.isCodeBlock())
                 continue;
 
-            exposure.valueArguments.insert(stripParens(codeGen, arg.argRef));
+            exposure.valueArguments.insert(SemaHelpers::stripParens(codeGen.sema(), arg.argRef));
         }
     }
 
@@ -571,12 +563,12 @@ namespace
         }
 
         const AstNodeRef topRef = visits[top].ref;
-        if (exposure.valueArguments.contains(stripParens(codeGen, topRef)))
+        if (exposure.valueArguments.contains(SemaHelpers::stripParens(codeGen.sema(), topRef)))
             return true;
 
         const AstNodeRef parentRef  = visits[visits[top].parent].ref;
         const AstNode&   parentNode = codeGen.node(parentRef);
-        const bool       whole      = stripParens(codeGen, topRef) == visits[index].ref;
+        const bool       whole      = SemaHelpers::stripParens(codeGen.sema(), topRef) == visits[index].ref;
 
         // The count and the elements of a slice or a string are read through its header: the
         // elements live in other storage, whatever is done with them.
@@ -913,7 +905,7 @@ namespace
     // and a by-value parameter inherits what the caller of this function proved or registered.
     bool isUnwritableArgumentStorage(CodeGen& codeGen, StorageExposure& exposure, AstNodeRef bodyRef, AstNodeRef argRef, TypeRef borrowTypeRef)
     {
-        const AstNodeRef ref = stripParens(codeGen, argRef);
+        const AstNodeRef ref = SemaHelpers::stripParens(codeGen.sema(), argRef);
         if (ref.isInvalid())
             return false;
 
@@ -1235,7 +1227,7 @@ uint8_t CodeGenSafety::borrowWriteClassOfTarget(CodeGen& codeGen, AstNodeRef tar
     bool throughPointer = false;
     for (uint32_t depth = 0; depth < 64; ++depth)
     {
-        targetRef = stripParens(codeGen, targetRef);
+        targetRef = SemaHelpers::stripParens(codeGen.sema(), targetRef);
         if (targetRef.isInvalid())
             break;
 
@@ -1362,13 +1354,13 @@ bool CodeGenSafety::isCheckedReturnStorageWrite(CodeGen& codeGen, AstNodeRef tar
     if (!codeGen.returnStorageBorrowChecked)
         return false;
 
-    targetRef = stripParens(codeGen, targetRef);
+    targetRef = SemaHelpers::stripParens(codeGen.sema(), targetRef);
     while (targetRef.isValid())
     {
         const AstNode& node = codeGen.node(targetRef);
         if (const auto* member = node.safeCast<AstMemberAccessExpr>())
         {
-            const AstNodeRef leftRef = stripParens(codeGen, member->nodeLeftRef);
+            const AstNodeRef leftRef = SemaHelpers::stripParens(codeGen.sema(), member->nodeLeftRef);
             if (leftRef.isInvalid() || !isStructValue(codeGen, leftRef))
                 return false;
             targetRef = leftRef;
@@ -1376,7 +1368,7 @@ bool CodeGenSafety::isCheckedReturnStorageWrite(CodeGen& codeGen, AstNodeRef tar
         }
         if (const auto* index = node.safeCast<AstIndexExpr>())
         {
-            const AstNodeRef baseRef = stripParens(codeGen, index->nodeExprRef);
+            const AstNodeRef baseRef = SemaHelpers::stripParens(codeGen.sema(), index->nodeExprRef);
             if (baseRef.isInvalid() || !hasRuntimeSafety(codeGen, Runtime::SafetyWhat::BoundCheck))
                 return false;
             const TypeRef baseTypeRef = SemaNodeView(codeGen.sema(), baseRef, SemaNodeViewPartE::Type, SemaNodeViewResolveE::Stored).typeRef();

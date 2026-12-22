@@ -668,7 +668,10 @@ impl Loader
         let entry = .entryOf(request)
         if entry and .stateFor(entry, request) == .Ready
         {
-            return entry.publication
+            // The load keeps its own reference: the caller takes a copy through a local, as a receipt
+            // returned from its place would leave without its hook (compiler.codegen.038).
+            let result = entry.publication
+            return result
         }
 
         return {}

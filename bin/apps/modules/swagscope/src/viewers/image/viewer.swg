@@ -56,7 +56,12 @@ private const SvgzSourceLimit = 64 * 1024 * 1024
 private func isSvgExtension(extension: string)->bool => extension == ".svg" or extension == ".svgz"
 
 private func isRegionalExtension(extension: string)->bool =>
-    extension == ".bmp" or extension == ".dib" or extension == ".tif" or extension == ".tiff"
+    extension == ".bmp" or
+    extension == ".dib" or
+    extension == ".tif" or
+    extension == ".tiff" or
+    extension == ".btf" or
+    extension == ".tf8"
 
 private func commandWidth(metrics: *const ThemeMetrics)->f32 => 2 * themeActionButtonSize(metrics) + 2 * themeActionButtonSize(metrics) + 16
 private func imageSetCommandWidth(metrics: *const ThemeMetrics, animated: bool)->f32 =>
@@ -515,6 +520,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
             {
                 try result.movie.load(fileName, options)
             }
+
             try result.movie.prepareCache()
             if result.movie.frameCount == 1
             {

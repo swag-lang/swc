@@ -102,15 +102,6 @@ namespace InstructionCombine
         }
     }
 
-    bool isControlOrCall(const MicroInstr& inst)
-    {
-        const auto& info = MicroInstr::info(inst.op);
-        return info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-               info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-               info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-               inst.op == MicroInstrOpcode::Label;
-    }
-
     bool writesMemory(const MicroInstr& inst)
     {
         return MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::WritesMemory);
@@ -271,7 +262,7 @@ namespace InstructionCombine
                     return false;
 
                 const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
-                if (!def.valid() || def.isPhi || !def.inst)
+                if (!def.isInstruction())
                     return false;
 
                 const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
@@ -314,7 +305,7 @@ namespace InstructionCombine
                     return false;
 
                 const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
-                if (!def.valid() || def.isPhi || !def.inst)
+                if (!def.isInstruction())
                     return false;
                 if (def.inst->op == MicroInstrOpcode::LoadRegPtrReloc)
                     return true;

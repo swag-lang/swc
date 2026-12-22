@@ -442,44 +442,35 @@ void SymbolMap::forEachPublishedHead(const F& fn) const
     }
 }
 
-void SymbolMap::getAllSymbols(std::vector<const Symbol*>& out, bool includeIgnored) const
+template<SymbolKind KIND, typename OUT>
+void SymbolMap::getAllSorted(OUT& out, bool includeIgnored) const
 {
     SmallVector<SymbolSortEntry, 4> ordered;
     const uint32_t                  symbolCount = count();
     if (symbolCount > ordered.capacity())
         ordered.reserve(symbolCount);
-    forEachPublishedHead([&](Symbol* head) { appendSymbolsForSort<SymbolKind::Invalid>(ordered, head, includeIgnored); });
+    forEachPublishedHead([&](Symbol* head) { appendSymbolsForSort<KIND>(ordered, head, includeIgnored); });
     sortSymbolsByDeclaration(out, ordered);
+}
+
+void SymbolMap::getAllSymbols(std::vector<const Symbol*>& out, bool includeIgnored) const
+{
+    getAllSorted<SymbolKind::Invalid>(out, includeIgnored);
 }
 
 void SymbolMap::getAllSymbols(SmallVector<const Symbol*, 4>& out, bool includeIgnored) const
 {
-    SmallVector<SymbolSortEntry, 4> ordered;
-    const uint32_t                  symbolCount = count();
-    if (symbolCount > ordered.capacity())
-        ordered.reserve(symbolCount);
-    forEachPublishedHead([&](Symbol* head) { appendSymbolsForSort<SymbolKind::Invalid>(ordered, head, includeIgnored); });
-    sortSymbolsByDeclaration(out, ordered);
+    getAllSorted<SymbolKind::Invalid>(out, includeIgnored);
 }
 
 void SymbolMap::getAllFunctions(std::vector<const Symbol*>& out, bool includeIgnored) const
 {
-    SmallVector<SymbolSortEntry, 4> ordered;
-    const uint32_t                  symbolCount = count();
-    if (symbolCount > ordered.capacity())
-        ordered.reserve(symbolCount);
-    forEachPublishedHead([&](Symbol* head) { appendSymbolsForSort<SymbolKind::Function>(ordered, head, includeIgnored); });
-    sortSymbolsByDeclaration(out, ordered);
+    getAllSorted<SymbolKind::Function>(out, includeIgnored);
 }
 
 void SymbolMap::getAllFunctions(SmallVector<const Symbol*, 4>& out, bool includeIgnored) const
 {
-    SmallVector<SymbolSortEntry, 4> ordered;
-    const uint32_t                  symbolCount = count();
-    if (symbolCount > ordered.capacity())
-        ordered.reserve(symbolCount);
-    forEachPublishedHead([&](Symbol* head) { appendSymbolsForSort<SymbolKind::Function>(ordered, head, includeIgnored); });
-    sortSymbolsByDeclaration(out, ordered);
+    getAllSorted<SymbolKind::Function>(out, includeIgnored);
 }
 
 uint64_t SymbolMap::countSymbols(SymbolKind kind) const

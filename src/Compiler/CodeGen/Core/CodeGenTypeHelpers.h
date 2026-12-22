@@ -21,7 +21,7 @@ namespace CodeGenTypeHelpers
 
     inline MicroOpBits bitsFromStorageSize(uint64_t size)
     {
-        if (size == 1 || size == 2 || size == 4 || size == 8)
+        if (isScalarAccessSize(size))
             return microOpBitsFromChunkSize(static_cast<uint32_t>(size));
 
         return MicroOpBits::Zero;

@@ -87,6 +87,16 @@ internal struct ContainerInfo
 
 internal impl ContainerInfo
 {
+    // Moves the chapters to a timeline that starts at `origin`.
+    mtd shiftChapters(origin: f64)
+    {
+        for ref chapter in .chapters
+        {
+            chapter.startSeconds = Math.max(chapter.startSeconds - origin, 0)
+            chapter.endSeconds   = Math.max(chapter.endSeconds - origin, 0)
+        }
+    }
+
     // Gives an end to the chapters whose container states only where they start.
     //
     // Such a chapter, stored with a negative end, lasts until the next one of its level, or as long

@@ -195,15 +195,6 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   receiver is still evaluated once. Reduce the AV1 shape to a test under `bin/unittests/native/inline`.
 - Done when: a chained inline call compiles alike in both configurations.
 
-### compiler.frontend.025 — Widen the inlined result of an expression-bodied function literal
-
-- Evidence: with `#[Swag.Inline] func m32(high, low: u16)->u32 => (cast(u32, high) << 16) | low`, the
-  literal `func(p, q: u16)->u64 => m32(p, q)` returns garbage in the upper 32 bits. A named function, a
-  block body with `return`, or a `u32` result is correct. Release and devmode JIT both fail.
-- Next: compare the implicit cast of the literal's inferred return with that of a named function.
-- Done when: the literal returns 0x22000022 for 0x2200 and 0x22 in JIT and native tests, in both
-  configurations.
-
 ### compiler.frontend.026 — Keep a bit cast passed to an inlined function
 
 - Evidence: `toInt(cast #bit(f32, Math.byteSwap(bits)))`, where `toInt(sample: f32)` is a small private

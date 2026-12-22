@@ -840,6 +840,16 @@ void Parser::raiseError(DiagnosticId id, TokenRef tknRef)
     diag.report(*ctx_);
 }
 
+// Points at the modifier `tknRef` conflicts with. An exact repetition can simply be removed.
+void Parser::reportRepeatedModifier(DiagnosticId id, TokenRef tknRef, TokenRef previousRef)
+{
+    Diagnostic diag = reportError(id, tknRef);
+    if (id == DiagnosticId::parser_err_duplicated_modifier)
+        diag.addRemoveEdit(ast_->srcView().tokenString(tknRef));
+    diag.last().addSpan(ast_->srcView().tokenCodeRange(*ctx_, previousRef), DiagnosticId::parser_note_other_def, DiagnosticSeverity::Note);
+    diag.report(*ctx_);
+}
+
 // A '{' left open is usually not the one the end of file reports: an inner block that lost its
 // '}' takes the one meant for its parent, so the outermost brace is the one found unclosed. The
 // inner brace shows itself by a '}' that does not line up with the line that opened it.

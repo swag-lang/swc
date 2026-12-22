@@ -2207,8 +2207,7 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                         continue;
 
                     SanitizerLocation fieldLocation;
-                    bool              haveLocation = false;
-                    const TypeInfo&   paramType    = ctx().typeMgr().unwrapAliasEnumTypeOrSelf(ctx(), calleeFn->parameters()[effect.paramIndex]->typeRef());
+                    const TypeInfo&   paramType = ctx().typeMgr().unwrapAliasEnumTypeOrSelf(ctx(), calleeFn->parameters()[effect.paramIndex]->typeRef());
                     if (!paramType.isPointerOrReference())
                         continue;
                     const TypeInfo& payloadType = ctx().typeMgr().unwrapAliasEnumTypeOrSelf(ctx(), paramType.payloadTypeRef());
@@ -2233,27 +2232,7 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                     if ((payloadStruct.opDrop() || payloadStruct.hasDynamicStorage()) && !field->attributes().hasRtFlag(RtAttributeFlagsE::Owns))
                         continue;
 
-                    if (argInfo->value.isStackAddr())
-                    {
-                        fieldLocation.fromSlot = true;
-                        fieldLocation.slot     = argInfo->value.stackOffset;
-                        fieldLocation.offset   = field->offset();
-                        haveLocation           = true;
-                    }
-                    else if (argInfo->hasOriginSlot)
-                    {
-                        fieldLocation.fromSlot = true;
-                        fieldLocation.slot     = argInfo->originSlot;
-                        fieldLocation.offset   = field->offset();
-                        haveLocation           = true;
-                    }
-                    else if (argInfo->hasAddressLocation)
-                    {
-                        fieldLocation = argInfo->addressLocation;
-                        fieldLocation.offset += field->offset();
-                        haveLocation = true;
-                    }
-                    if (!haveLocation)
+                    if (!argInfo->fieldLocation(fieldLocation, field->offset()))
                         continue;
 
                     // A plain aggregate copy can put the pointer field in a second frame
@@ -2384,28 +2363,7 @@ void Sanitizer::applyValueEffects(SanitizerState& state, const MicroInstr& inst,
                     if (!field)
                         continue;
                     SanitizerLocation fieldLocation;
-                    bool              haveLocation = false;
-                    if (argInfo->value.isStackAddr())
-                    {
-                        fieldLocation.fromSlot = true;
-                        fieldLocation.slot     = argInfo->value.stackOffset;
-                        fieldLocation.offset   = field->offset();
-                        haveLocation           = true;
-                    }
-                    else if (argInfo->hasOriginSlot)
-                    {
-                        fieldLocation.fromSlot = true;
-                        fieldLocation.slot     = argInfo->originSlot;
-                        fieldLocation.offset   = field->offset();
-                        haveLocation           = true;
-                    }
-                    else if (argInfo->hasAddressLocation)
-                    {
-                        fieldLocation = argInfo->addressLocation;
-                        fieldLocation.offset += field->offset();
-                        haveLocation = true;
-                    }
-                    if (haveLocation && fieldLocation == location)
+                    if (argInfo->fieldLocation(fieldLocation, field->offset()) && fieldLocation == location)
                         return calleeFn->hasPossiblyWrittenParamField(i, field->name(ctx()));
                 }
             }

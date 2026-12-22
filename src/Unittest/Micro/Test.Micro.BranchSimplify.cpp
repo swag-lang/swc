@@ -1386,7 +1386,7 @@ SWC_TEST_END()
 // nothing else reads its registers.
 SWC_TEST_BEGIN(BranchSimplify_SplitsFloatEqualityBranch)
 {
-    for (const auto [boolReadLater, takenWhenEqual] : {std::pair{false, false}, std::pair{true, false}, std::pair{false, true}})
+    for (const auto& [boolReadLater, takenWhenEqual] : {std::pair{false, false}, std::pair{true, false}, std::pair{false, true}})
     {
         const MicroReg vX = MicroReg::virtualFloatReg(10);
         const MicroReg vY = MicroReg::virtualFloatReg(11);

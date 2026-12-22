@@ -610,15 +610,7 @@ namespace
         if (!decl || decl->nodeParamsRef.isInvalid())
             return false;
 
-        const Ast* declAst = nullptr;
-        if (sema.ast().tryFindNodeRef(decl).isValid())
-            declAst = &sema.ast();
-        else
-        {
-            const SourceView& declSrcView = sema.compiler().srcView(decl->srcViewRef());
-            if (const SourceFile* sourceFile = declSrcView.file())
-                declAst = &sourceFile->ast();
-        }
+        const Ast* declAst = SemaHelpers::owningAst(sema, *decl);
         if (!declAst)
             return false;
 
@@ -1262,13 +1254,11 @@ namespace
         return Result::Continue;
     }
 
-    Result declareGeneratedOperatorSource(Sema& sema, SymbolStruct& ownerStruct, std::string_view source, const bool equality = false)
+    // Parses generated declarations into the current AST. `outRoot` stays invalid when the source
+    // view is not to be analyzed or its text did not parse.
+    Result parseGeneratedDeclarations(AstNodeRef& outRoot, Sema& sema, const SymbolStruct& ownerStruct, std::string_view source, bool equality)
     {
-        if (source.empty())
-            return Result::Continue;
-
-        TaskContext&      ctx      = sema.ctx();
-        CompilerInstance& compiler = sema.compiler();
+        outRoot = AstNodeRef::invalid();
 
         PreparedGeneratedSourceView prepared;
         SWC_RESULT(prepareGeneratedSourceView(sema, source, ownerStruct.codeRef(), prepared));
@@ -1278,10 +1268,25 @@ namespace
         if (prepared.hasError || srcView.mustSkip() || !srcView.runsSema())
             return Result::Continue;
 
-        const uint64_t errorsBefore = Stats::getNumErrors();
-        Parser         parser;
-        AstNodeRef     generatedRoot = parser.parseGenerated(ctx, sema.ast(), srcView, ParserGeneratedMode::TopLevel);
-        if (Stats::getNumErrors() != errorsBefore || generatedRoot.isInvalid())
+        const uint64_t   errorsBefore = Stats::getNumErrors();
+        Parser           parser;
+        const AstNodeRef generatedRoot = parser.parseGenerated(sema.ctx(), sema.ast(), srcView, ParserGeneratedMode::TopLevel);
+        if (Stats::getNumErrors() == errorsBefore)
+            outRoot = generatedRoot;
+        return Result::Continue;
+    }
+
+    Result declareGeneratedOperatorSource(Sema& sema, SymbolStruct& ownerStruct, std::string_view source, const bool equality = false)
+    {
+        if (source.empty())
+            return Result::Continue;
+
+        TaskContext&      ctx      = sema.ctx();
+        CompilerInstance& compiler = sema.compiler();
+
+        AstNodeRef generatedRoot = AstNodeRef::invalid();
+        SWC_RESULT(parseGeneratedDeclarations(generatedRoot, sema, ownerStruct, source, equality));
+        if (generatedRoot.isInvalid())
             return Result::Continue;
 
         Sema         generatedDeclSema(ctx, sema, generatedRoot, true);
@@ -1326,18 +1331,9 @@ namespace
 
         TaskContext& ctx = sema.ctx();
 
-        PreparedGeneratedSourceView prepared;
-        SWC_RESULT(prepareGeneratedSourceView(sema, source, ownerStruct.codeRef(), prepared));
-        SourceView& srcView = *prepared.sourceView;
-        if (equality)
-            srcView.setGeneratedEqualitySource();
-        if (prepared.hasError || srcView.mustSkip() || !srcView.runsSema())
-            return Result::Continue;
-
-        const uint64_t   errorsBefore = Stats::getNumErrors();
-        Parser           parser;
-        const AstNodeRef generatedRoot = parser.parseGenerated(ctx, sema.ast(), srcView, ParserGeneratedMode::TopLevel);
-        if (Stats::getNumErrors() != errorsBefore || generatedRoot.isInvalid())
+        AstNodeRef generatedRoot = AstNodeRef::invalid();
+        SWC_RESULT(parseGeneratedDeclarations(generatedRoot, sema, ownerStruct, source, equality));
+        if (generatedRoot.isInvalid())
             return Result::Continue;
 
         auto* symImpl = Symbol::make<SymbolImpl>(ctx, ownerStruct.decl(), ownerStruct.tokRef(), ownerStruct.idRef(), SymbolFlagsE::Zero);

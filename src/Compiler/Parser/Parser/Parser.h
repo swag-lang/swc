@@ -306,15 +306,6 @@ private:
     AstNodeRef parseInitializerExpression(TokenRef tokAssign);
     AstNodeRef parseInterfaceDecl();
     AstNodeRef parseInterfaceValue();
-    AstNodeRef parseIntrinsicCall(uint32_t numParams);
-    AstNodeRef parseIntrinsicCallConstantExpr();
-    AstNodeRef parseIntrinsicCallExpr(uint32_t numParams);
-
-    // 'Swag.drop', 'Swag.postCopy' and 'Swag.postMove' share one syntax: a target and an optional count.
-    template<AstNodeId NODE_ID>
-    AstNodeRef parseLifecycleIntrinsic();
-    AstNodeRef parseIntrinsicInit();
-
     AstNodeRef parseLogicalExpr(int minPrecedence);
 
     AstNodeRef parseLambdaExpression();
@@ -336,7 +327,6 @@ private:
     AstNodeRef parsePostFixExpression();
     AstNodeRef parseIdentifierSuffixValue();
     AstNodeRef parseGenericArgumentSuffix(AstNodeRef nodeRef);
-    TokenRef   parseParenArgumentExpressions(SmallVector<AstNodeRef>& outArgs);
     AstNodeRef parseDynamicTypeTarget();
     AstNodeRef parseIdentifier();
     AstNodeRef parseAutoMemberAccessExpr();
@@ -399,6 +389,7 @@ private:
     Diagnostic reportError(DiagnosticId id, AstNodeRef nodeRef);
 
     void raiseError(DiagnosticId id, TokenRef tknRef);
+    void reportRepeatedModifier(DiagnosticId id, TokenRef tknRef, TokenRef previousRef);
     void raiseExpected(DiagnosticId id, TokenRef tknRef, TokenId tknExpected);
     void tryEnhanceUnexpectedToken(Diagnostic& diag, TokenRef tknRef) const;
 

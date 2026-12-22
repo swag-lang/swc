@@ -60,11 +60,6 @@ namespace
         }
     }
 
-    bool isScalarFloatBits(const MicroOpBits opBits)
-    {
-        return opBits == MicroOpBits::B32 || opBits == MicroOpBits::B64;
-    }
-
     // IEEE-754 bit patterns of the identity constants, per width.
     uint64_t floatBitsOfOne(const MicroOpBits opBits)
     {
@@ -329,7 +324,7 @@ namespace
             return false;
         const MicroInstrOperand* cmpOps = cmp->ops(operands);
         const MicroOpBits        bits   = cmpOps[2].opBits;
-        if (!isScalarFloatBits(bits) || !cmpOps[0].reg.isVirtualFloat() || !cmpOps[1].reg.isVirtualFloat())
+        if (!isDwordOrQword(bits) || !cmpOps[0].reg.isVirtualFloat() || !cmpOps[1].reg.isVirtualFloat())
             return false;
 
         KnownValue threshold;
@@ -538,7 +533,7 @@ namespace
                 {
                     const MicroOp     op     = ops[3].microOp;
                     const MicroOpBits opBits = ops[2].opBits;
-                    if ((!isFloatArithmeticOp(op) && op != MicroOp::FloatSqrt) || !isScalarFloatBits(opBits) || !ops[1].reg.isVirtualFloat())
+                    if ((!isFloatArithmeticOp(op) && op != MicroOp::FloatSqrt) || !isDwordOrQword(opBits) || !ops[1].reg.isVirtualFloat())
                         return false;
 
                     KnownValue rhs;
@@ -608,7 +603,7 @@ namespace
                     (addressBits != MicroOpBits::B32 && addressBits != MicroOpBits::B64))
                     return false;
                 const uint64_t scale = ops[5].valueU64;
-                if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
+                if (!isAmcScale(scale))
                     return false;
 
                 // Only the low address/result bits survive. In particular, a
@@ -650,6 +645,13 @@ namespace
         }
     }
 
+    bool tryGetKnownDefinition(KnownValue& outValue, const MicroSsaState& ssaState, const std::vector<KnownValue>& knownValues, const std::vector<uint8_t>& knownFlags, MicroReg reg, MicroInstrRef instRef)
+    {
+        uint32_t valueId = MicroSsaState::K_INVALID_VALUE;
+        return ssaState.defValue(reg, instRef, valueId) &&
+               tryGetSsaValue<KnownValue, KnownValueTraits>(outValue, knownValues, knownFlags, valueId);
+    }
+
     bool tryFoldCopyFromKnown(const MicroSsaState& ssaState, const std::vector<KnownValue>& knownValues, const std::vector<uint8_t>& knownFlags, MicroInstrRef instRef, MicroInstr& inst, MicroInstrOperand* ops)
     {
         if (inst.op != MicroInstrOpcode::LoadRegReg)
@@ -678,12 +680,8 @@ namespace
         if (!ops || !ops[0].reg.isVirtualInt())
             return false;
 
-        uint32_t valueId = MicroSsaState::K_INVALID_VALUE;
-        if (!ssaState.defValue(ops[0].reg, instRef, valueId))
-            return false;
-
         KnownValue resultValue;
-        if (!tryGetSsaValue<KnownValue, KnownValueTraits>(resultValue, knownValues, knownFlags, valueId))
+        if (!tryGetKnownDefinition(resultValue, ssaState, knownValues, knownFlags, ops[0].reg, instRef))
             return false;
 
         // An address computation leaves the flags alone, as a load does.
@@ -704,14 +702,10 @@ namespace
         if (!ops[0].reg.isVirtualInt())
             return false;
 
-        uint32_t valueId = MicroSsaState::K_INVALID_VALUE;
-        if (!ssaState.defValue(ops[0].reg, instRef, valueId))
-            return false;
-
         // Inference already evaluated this definition with the same operands
         // and width. Flags still depend on the current instruction stream.
         KnownValue resultValue;
-        if (!tryGetSsaValue<KnownValue, KnownValueTraits>(resultValue, knownValues, knownFlags, valueId))
+        if (!tryGetKnownDefinition(resultValue, ssaState, knownValues, knownFlags, ops[0].reg, instRef))
             return false;
 
         if (!MicroPassHelpers::areCpuFlagsDeadAfter(*context.instructions, *context.operands, instRef, context.builder))
@@ -762,12 +756,8 @@ namespace
         if (!ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt())
             return false;
 
-        uint32_t valueId = MicroSsaState::K_INVALID_VALUE;
-        if (!ssaState.defValue(ops[0].reg, instRef, valueId))
-            return false;
-
         KnownValue resultValue;
-        if (!tryGetSsaValue<KnownValue, KnownValueTraits>(resultValue, knownValues, knownFlags, valueId))
+        if (!tryGetKnownDefinition(resultValue, ssaState, knownValues, knownFlags, ops[0].reg, instRef))
             return false;
 
         if (!MicroPassHelpers::areCpuFlagsDeadAfter(*context.instructions, *context.operands, instRef, context.builder))
@@ -789,12 +779,8 @@ namespace
         if (!ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt())
             return false;
 
-        uint32_t valueId = MicroSsaState::K_INVALID_VALUE;
-        if (!ssaState.defValue(ops[0].reg, instRef, valueId))
-            return false;
-
         KnownValue resultValue;
-        if (!tryGetSsaValue<KnownValue, KnownValueTraits>(resultValue, knownValues, knownFlags, valueId))
+        if (!tryGetKnownDefinition(resultValue, ssaState, knownValues, knownFlags, ops[0].reg, instRef))
             return false;
 
         inst.op          = MicroInstrOpcode::LoadRegImm;
@@ -959,7 +945,7 @@ namespace
 
         // The negation may reach the product through one copy that nothing else reads.
         MicroSsaState::ReachingDef def = context.ssaState->reachingDef(lhs, instRef);
-        if (!def.valid() || def.isPhi || !def.inst)
+        if (!def.isInstruction())
             return false;
         if (def.inst->op == MicroInstrOpcode::LoadRegReg)
         {
@@ -969,7 +955,7 @@ namespace
                 return false;
             lhs = copyOps[1].reg;
             def = context.ssaState->reachingDef(lhs, def.instRef);
-            if (!def.valid() || def.isPhi || !def.inst)
+            if (!def.isInstruction())
                 return false;
         }
 
@@ -1016,7 +1002,7 @@ namespace
     {
         if (inst.op != MicroInstrOpcode::OpBinaryRegRegReg || !ops)
             return false;
-        if (!ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualFloat() || !ops[2].reg.isVirtualFloat() || !isScalarFloatBits(ops[3].opBits))
+        if (!ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualFloat() || !ops[2].reg.isVirtualFloat() || !isDwordOrQword(ops[3].opBits))
             return false;
 
         KnownValue rhs;
@@ -1039,7 +1025,7 @@ namespace
 
         const MicroOp     op     = ops[3].microOp;
         const MicroOpBits opBits = ops[2].opBits;
-        if (!isFloatArithmeticOp(op) || !isScalarFloatBits(opBits))
+        if (!isFloatArithmeticOp(op) || !isDwordOrQword(opBits))
             return false;
 
         KnownValue rhs;

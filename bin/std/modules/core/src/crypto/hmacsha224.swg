@@ -44,13 +44,13 @@ impl HmacSha224
         }
 
         .inner.reset()
-        xorSha2HmacPad!{0x36}(pad.buffer)
+        xorSha2HmacPad!{0x36, Hash.ShaBlockSize}(pad.buffer)
         .inner.update(pad)
 
         .outer.reset()
 
         // Convert the inner pad into the outer pad in the same buffer.
-        xorSha2HmacPad!{0x36 ^ 0x5C}(pad.buffer)
+        xorSha2HmacPad!{0x36 ^ 0x5C, Hash.ShaBlockSize}(pad.buffer)
         .outer.update(pad)
         .initialized = true
         secureClear(pad)

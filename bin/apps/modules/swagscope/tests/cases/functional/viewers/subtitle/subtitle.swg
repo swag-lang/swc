@@ -548,3 +548,99 @@ func subtitleViewerFixturePath()->String => scopeTestFixturePath("srt/sample.srt
     view.promptGoToTime()
     Swag.require(host.autoHandled and view.currentCue == 1)
 }
+
+// Wrapping a cue by bisection gives the lines of a measure at every word, whatever its spaces, and
+// a cue already measured is not measured again.
+#test
+{
+    // The straightforward rule: grow the line one word at a time and break at the last space.
+    func wrapWordByWord(words: string, font: *Font, width: f32)->Array!{Captions.CueLine}
+    {
+        var result:    #returntype
+        var lineStart: u64
+        var lastBreak = Swag.U64.Max
+        for scan in words.count
+        {
+            if words[scan] == '\n'
+            {
+                result.add({lineStart, scan})
+                lineStart = scan + 1
+                lastBreak = Swag.U64.Max
+                continue
+            }
+
+            if words[scan] == ' '
+            {
+                lastBreak = scan
+            }
+
+            let wordEnd = words[scan] == ' ' or
+                          scan + 1 == words.count or
+                          words[scan + 1] == ' ' or
+                          words[scan + 1] == '\n'
+            if wordEnd and
+               lastBreak != Swag.U64.Max and
+               Painter.measureString(words[lineStart until scan + 1], font).width > width
+            {
+                result.add({lineStart, lastBreak})
+                lineStart = lastBreak + 1
+                lastBreak = Swag.U64.Max
+            }
+        }
+
+        result.add({lineStart, words.count})
+        return result
+    }
+
+    let path = Testing.tempFilePath("scope-subtitle-wrap-", ".srt")
+    defer discard catch File.delete(path)
+    var long: String
+    for index in 150
+    {
+        long += Format.toString("word% i  ", index * index)
+    }
+
+    let cues = ["Short", "Two lines\nof plain dialogue that goes on for a while", "Unbreakablewordthatisfarwiderthanthecolumn", "A Unbreakablewordthatisfarwiderthanthecolumn b", "Several   spaces    between   the     words", long.toString()]
+    var source: String
+    for words, index in cues
+    {
+        source += Format.toString("%\n00:00:%{02},000 --> 00:00:%{02},000\n%\n\n", index + 1, index, index + 1, words)
+    }
+
+    discard expect File.writeAllText(path, source)
+    var host: Testing.HeadlessHost
+    host.setup(820, 520)
+    let result = openTestViewer(Captions.viewerPlugin(), ref host.root, path, commandParent: ref host.root)
+    let sheet  = (assume cast(*Captions.Panel, result.view)).sheet
+    let track  = unwrap sheet.panel.track
+    Swag.require(track.cueCount() == cues.count)
+
+    // A page with no width yet lays nothing out.
+    sheet.resize(600, 400)
+    sheet.relayout()
+    Swag.require(sheet.rows.count == cues.count)
+    sheet.resize(0, 400)
+    sheet.relayout()
+    Swag.require(sheet.rows.isEmpty())
+    for width in [1.0_f32, 40, 90, 175, 333, 700, 2_000]
+    {
+        for index in track.cueCount()
+        {
+            var row: Captions.CueRow
+            sheet.wrapCue(index, width, ref row)
+            let expected = wrapWordByWord(track.cueContent(index), sheet.wordsFont(), width)
+            Swag.require(row.lines.count == expected.count)
+            for line, at in expected
+            {
+                Swag.require(row.lines[at].start == line.start and row.lines[at].end == line.end)
+            }
+        }
+    }
+
+    var row: Captions.CueRow
+    sheet.wrapCue(1, 90, ref row)
+    Swag.require(row.lines.count > 2 and row.natural > 90 and row.natural < 2_000)
+    row.natural = 90
+    sheet.wrapCue(1, 90, ref row)
+    Swag.require(row.lines.count == 2)
+}

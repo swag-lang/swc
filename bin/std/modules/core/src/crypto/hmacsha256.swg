@@ -44,11 +44,11 @@ internal func sha2DigestBytes!{Words: u64}(digest: [Words] u32)->[Words * #sizeo
 internal func sha256Bytes(data: [..] const u8)->[32] u8 => sha2DigestBytes!{8}(Hash.Sha256.compute(data))
 
 #[Swag.Inline]
-internal func xorSha2HmacPad!{Mask: u8}(pad: [*] u8)
+internal func xorSha2HmacPad!{Mask: u8, BlockSize: u64}(pad: [*] u8)
 {
     let mask = Math.Simd.splat(Mask)
     const Width = #sizeof(Math.Simd.U8x16)
-    for group in 64 / Width
+    for group in BlockSize / Width
     {
         let block = pad + group * Width
         Math.Simd.store(block, Math.Simd.load(block) ^ mask)
@@ -86,13 +86,13 @@ impl HmacSha256
         }
 
         .inner.reset()
-        xorSha2HmacPad!{0x36}(pad.buffer)
+        xorSha2HmacPad!{0x36, Hash.ShaBlockSize}(pad.buffer)
         .inner.update(pad)
 
         .outer.reset()
 
         // Convert the inner pad into the outer pad in the same buffer.
-        xorSha2HmacPad!{0x36 ^ 0x5C}(pad.buffer)
+        xorSha2HmacPad!{0x36 ^ 0x5C, Hash.ShaBlockSize}(pad.buffer)
         .outer.update(pad)
         .initialized = true
 

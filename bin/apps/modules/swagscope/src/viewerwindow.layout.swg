@@ -258,7 +258,7 @@ impl ViewerWindow
         let label = footer ? .workspace!.mediaCaption(me, name) : String.from(name)
         let size  = themeRowIconSize(.themeMetrics())
         .refreshFollowLink(footer)
-        let icon = exploring or location ? .theme().fileGlyph(name, true, size) : .fileNameIcon(name, size)
+        let icon = exploring or location ? .directoryGlyph(path, size) : .fileNameIcon(name, size)
         caption.setFile(path, label, icon)
         caption.setFramed(not footer)
         caption.setCell(footer)

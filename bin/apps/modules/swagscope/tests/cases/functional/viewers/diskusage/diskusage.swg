@@ -527,6 +527,8 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     let folderIcon = reader.theme().fileGlyph("nested", true)
     Swag.require(caption.isLocallyVisible() and caption.parent == reader.readingLine)
     Swag.require(caption.title.text() == "nested" and caption.icon.index == folderIcon.index and caption.icon.color == folderIcon.color)
+    let volume = unwrap Path.rootName(nested)
+    Swag.require(reader.directoryGlyph(volume, 16) == reader.scopeIcon(.Drive, 16))
 }
 
 // A wide directory yields a partial projection before its metadata work is exhausted.

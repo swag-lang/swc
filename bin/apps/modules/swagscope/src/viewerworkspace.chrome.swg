@@ -92,14 +92,13 @@ impl SceneTabs
         let path      = view.path.toString()
         let directory = .isExplorerTab(scene) or not view.location.paths.isEmpty() or
                         (view.document?.isLocationViewer() orelse false)
-        let kind      = .theme().fileGlyph(path, directory, GlyphSize)
         if directory
         {
-            return kind
+            return .workspace.activeDocument().directoryGlyph(path, GlyphSize)
         }
 
         var glyph   = .workspace.activeDocument().fileNameIcon(path, GlyphSize)
-        glyph.color = kind.color
+        glyph.color = .theme().fileGlyph(path, false, GlyphSize).color
         return glyph
     }
 

@@ -62,7 +62,7 @@ Autodesk FBX (`.fbx`) are built in. [[Prism.Scene.registerImporter]] adds a form
 
 STL imports binary and ASCII triangle meshes with one unshared vertex per corner and the facet
 normals. PLY imports ASCII and binary meshes of either byte order, with shared vertices, normals,
-vertex colors and texture coordinates, and fans polygons into triangles; a PLY without faces (a
+vertex colors and texture coordinates, and cuts polygons into triangles; a PLY without faces (a
 point cloud) is drawn as a small tetrahedron on each point, sized from the spacing of the cloud,
 because a scene holds triangles only.
 

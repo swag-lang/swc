@@ -41,44 +41,46 @@ vec3 gatherVisibility(vec3 origin, vec3 direction, float distance)
     return blocked ? vec3(0.0) : traceThinGlassTransmission(distance, direction);
 }
 
-// Direct light of the punctual lights and of the emissive triangles at a hit.
-vec3 gatherDirect(TraceSurface s, inout TraceRandom random)
+// Direct light of the punctual lights and of the emissive triangles at a hit. At one that no cell
+// holds yet, `uncached`, the probes bring the further bounces, and the sky beyond them. The compiler
+// copies the two rays of this function to every place that calls it, and the driver takes much
+// longer than twice the time over twice the rays: each stage calls it once, and the sky shares the
+// shadow ray of the lights.
+vec3 gatherLight(TraceSurface s, bool uncached, inout TraceRandom random)
 {
     vec3  incident  = vec3(0.0);
     float intensity = probeParams().z;
-    for (uint k = 0u; k < traceFrame.counts.y; ++k)
+    for (uint k = uncached ? 0u : 1u; k <= traceFrame.counts.y; ++k)
     {
-        TraceLightSample direct = tracePunctual(k, s.position);
-        float cosine = dot(s.normal, direct.direction);
-        if (cosine > 0.0 && dot(s.geometric, direct.direction) > 0.0 && any(greaterThan(direct.radiance, vec3(0.0))))
+        TraceLightSample light;
+        float weight = intensity;
+        if (k == 0u)
         {
-            vec3  origin = traceOffset(s.position, s.geometric, direct.direction);
-            float reach  = traceLightSegment(s.position, origin, direct);
-            incident += direct.radiance * (cosine * intensity) * gatherVisibility(origin, direct.direction, reach);
+            vec4 probes = sampleProbeIrradiance(s.position, s.geometric, s.normal);
+            incident = probes.rgb * probes.a;
+            if (probes.a >= 1.0)
+                continue;
+            light.direction = traceCosineDirection(s.normal, traceNext(random), traceNext(random) * 2.0 * Pi);
+            light.distance  = 1e27;
+            light.radiance  = traceEnvironmentRadiance(light.direction);
+            weight *= Pi * (1.0 - probes.a);
         }
+        else
+        {
+            light   = tracePunctual(k - 1u, s.position);
+            weight *= dot(s.normal, light.direction);
+        }
+
+        if (weight <= 0.0 || dot(s.geometric, light.direction) <= 0.0 || all(equal(light.radiance, vec3(0.0))))
+            continue;
+        vec3  origin = traceOffset(s.position, s.geometric, light.direction);
+        float reach  = k == 0u ? light.distance : traceLightSegment(s.position, origin, light);
+        incident += light.radiance * weight * gatherVisibility(origin, light.direction, reach);
     }
 
     if (gatherEmittersLit)
         incident += traceMeshIrradiance(s.position, s.geometric, s.normal, 4u, random) * intensity;
     return incident;
-}
-
-// Light at a hit that no cell holds yet: the probes bring the further bounces. The compiler copies
-// the three rays of this function to every place that calls it, and the driver takes much longer
-// than twice the time over twice the rays: each stage calls it once.
-vec3 gatherUncached(TraceSurface s, inout TraceRandom random)
-{
-    vec4 probes   = sampleProbeIrradiance(s.position, s.geometric, s.normal);
-    vec3 incident = probes.rgb * probes.a;
-    if (probes.a < 1.0)
-    {
-        vec3 sky   = traceCosineDirection(s.normal, traceNext(random), traceNext(random) * 2.0 * Pi);
-        vec3 above = dot(sky, s.geometric) > 0.0 ? traceEnvironmentRadiance(sky) : vec3(0.0);
-        if (any(greaterThan(above, vec3(0.0))))
-            incident += above * (Pi * probeParams().z * (1.0 - probes.a)) * gatherVisibility(traceOffset(s.position, s.geometric, sky), sky, 1e27);
-    }
-
-    return incident + gatherDirect(s, random);
 }
 
 // Light that reaches a hit, from its cell. The first ray of a frame to meet the cell claims its
@@ -96,8 +98,8 @@ vec3 gatherIncident(TraceSurface s, inout TraceRandom random)
             gatherClaim(cell, entry, count, s);
     }
 
-    // A cell of the table and a surface without one share this call: see `gatherUncached`.
-    return count == 0.0 ? gatherUncached(s, random) : light;
+    // A cell of the table and a surface without one share this call: see `gatherLight`.
+    return count == 0.0 ? gatherLight(s, true, random) : light;
 }
 
 // Refreshes the cell at `claimed`, which a ray claimed where it met surface `s`: lights it again and
@@ -112,29 +114,30 @@ void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
     uint  stamps    = gatherStamps();
     uint  links     = 0u;
     float intensity = probeParams().z;
-    bool  uncached  = false;
     vec3  light;
     while (true)
     {
-        uint cell = claimed;
+        // A surface without a cell, or whose cell is empty, ends the path with the light of the probes.
+        bool  uncached = false;
+        bool  passing  = false;
+        float count    = 0.0;
+        uint  cell     = claimed;
         uvec4 entry;
         if (links == 0u)
             entry = gatherCell(cell);
         else
         {
             cell = gatherCellFind(gatherCellKey(s, random), entry);
-            if (cell == TraceNone)
-            {
-                uncached = true;
-                break;
-            }
+            uncached = cell == TraceNone;
         }
 
-        uint  age   = gatherCellAge(entry.y);
-        float count;
-        light = gatherCellLight(entry, count);
-        bool passing = false;
-        if (links != 0u)
+        uint age = 0u;
+        if (!uncached)
+        {
+            age   = gatherCellAge(entry.y);
+            light = gatherCellLight(entry, count);
+        }
+        if (links != 0u && !uncached)
         {
             bool more = links < GatherCellChain;
             bool due  = more && age != 0u && (count < GatherCellFew || age >= GatherCellRest);
@@ -144,12 +147,17 @@ void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
                 // settle only after it, a bounce at a time, over hundreds of frames. The path
                 // goes on through its surface and leaves the cell to its own refresh.
                 passing = more && count < GatherCellFew;
-                if (!passing)
-                {
-                    uncached = count == 0.0;
+                if (!passing && count != 0.0)
                     break;
-                }
+                uncached = !passing;
             }
+        }
+
+        vec3 received = gatherLight(s, uncached, random);
+        if (uncached)
+        {
+            light = received;
+            break;
         }
 
         if (passing)
@@ -160,7 +168,7 @@ void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
             count = min(count, GatherCellMoved);
         cells[links]       = cell;
         kept[links]        = vec4(light, count);
-        incident[links]    = gatherDirect(s, random);
+        incident[links]    = received;
         reflectance[links] = vec3(0.0);
         light              = vec3(0.0);
 
@@ -168,41 +176,45 @@ void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
         vec3 direction = traceCosineDirection(s.normal, traceNext(random), traceNext(random) * 2.0 * Pi);
         if (dot(direction, s.geometric) <= 0.0)
             break;
-        vec3 tint;
-        TraceHit hit = gatherClosest(traceOffset(s.position, s.geometric, direction), direction, tint);
-        if (hit.instance == TraceNone)
-        {
-            incident[link] += tint * traceEnvironmentRadiance(direction) * (Pi * intensity);
-            break;
-        }
 
         // A polished metal mirrors the ray in proportion to the light it mirrors. The ray then also
         // brings the emission it meets, which no direct light holds.
-        s = traceSurface(hit, direction, false, 0.02 * hit.t);
-        float polish   = s.unlit ? 0.0 : gatherPolish(s);
-        bool  mirrored = polish > 0.0 && traceNext(random) < polish;
-        if (mirrored)
+        vec3  tint     = vec3(1.0);
+        float polish   = 0.0;
+        bool  mirrored = false;
+        bool  ended    = false;
+        for (uint leg = 0u; leg < 2u; ++leg)
         {
-            // The metal emits before its Fresnel tint and the next hit.
-            // Direct emitter sampling already accounts for this first leg.
-            if (!gatherEmittersLit)
-                incident[link] += tint * s.emission * (Pi * intensity);
             vec3 pane;
-            tint *= traceFresnel(s.baseColor, dot(-direction, s.normal));
-            direction = reflect(direction, s.normal);
-            if (dot(direction, s.geometric) <= 0.0)
-                break;
-            hit = gatherClosest(traceOffset(s.position, s.geometric, direction), direction, pane);
+            TraceHit hit = gatherClosest(traceOffset(s.position, s.geometric, direction), direction, pane);
             tint *= pane;
-            if (hit.instance == TraceNone)
+            ended = hit.instance == TraceNone;
+            if (ended)
             {
                 incident[link] += tint * traceEnvironmentRadiance(direction) * (Pi * intensity);
                 break;
             }
 
             s = traceSurface(hit, direction, false, 0.02 * hit.t);
+            if (leg != 0u)
+                break;
+            polish   = s.unlit ? 0.0 : gatherPolish(s);
+            mirrored = polish > 0.0 && traceNext(random) < polish;
+            if (!mirrored)
+                break;
+            // The metal emits before its Fresnel tint and the next hit.
+            // Direct emitter sampling already accounts for this first leg.
+            if (!gatherEmittersLit)
+                incident[link] += tint * s.emission * (Pi * intensity);
+            tint *= traceFresnel(s.baseColor, dot(-direction, s.normal));
+            direction = reflect(direction, s.normal);
+            ended = dot(direction, s.geometric) <= 0.0;
+            if (ended)
+                break;
         }
 
+        if (ended)
+            break;
         if (s.unlit)
         {
             incident[link] += tint * s.baseColor * Pi;
@@ -214,8 +226,6 @@ void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
         reflectance[link] = tint * gatherScatter(s, random) / (mirrored ? 1.0 : 1.0 - polish);
     }
 
-    if (uncached)
-        light = gatherUncached(s, random);
     while (links > 0u)
     {
         links--;
@@ -297,7 +307,7 @@ vec3 gatherDiffuse(TraceSurface s, uint frame, uint index, uint stream)
 //
 // A polished metal also mirrors light toward the receiver, through one more ray, as
 // `probetrace.comp` does for the probes. No other pass brings an emitter to the receiver this way.
-// Both rays run the same code, in a loop, for the reason `gatherUncached` gives.
+// Both rays run the same code, in a loop, for the reason `gatherLight` gives.
 GatherRay gatherRay(ScreenView view, GatherPoint point, uint frame, uint index, uint targetSector)
 {
     uint slot = gatherSlot();

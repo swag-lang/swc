@@ -123,6 +123,7 @@ const uint TraceThinGlass            = 128u;
 const uint TraceTextureMapping      = 256u;
 const uint TraceClosedGlass         = 32768u;
 const uint TraceMaterialAlpha       = TraceMaterialMasked | TraceMaterialBlended;
+const uint TraceLightDeforming      = 0x80000000u;     // In the flags of an emissive triangle alone.
 
 struct TraceHit
 {

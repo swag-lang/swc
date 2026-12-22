@@ -736,6 +736,7 @@ impl RayScene
     const ClosedGlassFlag          = 32768_u32
     const ProbeGlassFlag           = 65536_u32
     const AlphaFlags               = MaskedFlag | BlendedFlag
+    const DeformingLightFlag       = 0x80000000_u32     // In the flags of an emissive triangle alone.
     const RayCandidateFlags        = AlphaFlags | ShadowFilterFlag | ThinGlassFlag | ProbeGlassFlag
     private const SkinDeformation  = 1_u8
     private const MorphDeformation = 2_u8
@@ -1180,7 +1181,7 @@ internal impl RayScene
 
                     emitters += 1
                     instance.lightAndPose |= (cast(u32, .lights.count) + 1) << 1
-                    .addLights(cast(u32, primitive), transform)
+                    .addLights(cast(u32, primitive), transform, instance.deforming())
                 }
 
                 let box = world.primitiveBoxes[primitive].transformed(transform).toBounds()
@@ -2199,11 +2200,12 @@ private impl RayScene
     }
 
     // Adds the emissive triangles of `primitive` placed by `transform` to the light list, in the
-    // order of its triangles.
-    mtd addLights(primitive: u32, transform: Matrix4x4)
+    // order of its triangles. The probes leave out those of a `deforming` placement.
+    mtd addLights(primitive: u32, transform: Matrix4x4, deforming: bool)
     {
         let record   = .primitives[primitive]
         let material = .materials[record.material]
+        let flags    = material.flags | (deforming ? DeformingLightFlag : 0)
         let sides    = material.flags & DoubleSidedFlag ? 2.0_f32 : 1.0_f32
         let emission = .emission[primitive].toSlice()
         let mirrored = transform.determinant() < 0
@@ -2244,7 +2246,7 @@ private impl RayScene
             let area  = cross.length() * 0.5
             let share = emission[triangle.original]
             let shift = Vector3{transform.m[3, 0], transform.m[3, 1], transform.m[3, 2]}
-            .lights[first + triangle.original] = EmissiveTriangle{a, area, b, record.material, c, material.flags,
+            .lights[first + triangle.original] = EmissiveTriangle{a, area, b, record.material, c, flags,
                                                                   [triangle.a, ib, ic], record.extraOffset, shift, 0}
             let power = share * (area * Math.ConstF32.Pi * sides)
             .lightWeights[first + triangle.original] = lightWeight(material.emission, power)

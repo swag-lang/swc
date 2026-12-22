@@ -20,6 +20,7 @@
 #include "Compiler/Sema/Constant/ConstantValue.h"
 #include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
+#include "Compiler/Sema/Helpers/SemaHelpers.h"
 #include "Compiler/Sema/Helpers/SemaInline.h"
 #include "Compiler/Sema/Helpers/SemaRuntime.h"
 #include "Compiler/Sema/Symbol/IdentifierManager.h"
@@ -461,7 +462,10 @@ namespace
     {
         if (exprPayload.ownsValue)
             return true;
-        if (exprRef.isInvalid() || !exprPayload.isAddress())
+        if (exprRef.isInvalid())
+            return false;
+        // A narrow value can reach the return in a register. Only a hook makes its owner matter.
+        if (!exprPayload.isAddress() && !SemaHelpers::typeHasLifecycle(codeGen.ctx(), codeGen.viewType(exprRef).typeRef()))
             return false;
         if (exprPayload.runtimeStorageOverridden && exprPayload.runtimeStorageSym == nullptr)
             return false;
@@ -1009,7 +1013,7 @@ namespace
         if (!exprPayload.isAddress() || exprPayload.reg != outputStorageReg)
             SWC_RESULT(CodeGenMemoryHelpers::emitDynamicIdentity(codeGen, returnTypeRef, outputStorageReg));
 
-        if (!exprPayload.isAddress() || exprPayload.reg == outputStorageReg || !lifecycleKind)
+        if ((exprPayload.isAddress() && exprPayload.reg == outputStorageReg) || !lifecycleKind)
             return Result::Continue;
         if (!codeGen.hasLifecycle(returnTypeRef, *lifecycleKind))
             return Result::Continue;

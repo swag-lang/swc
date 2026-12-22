@@ -653,13 +653,15 @@ Result SemaHelpers::checkBinaryOperandTypes(Sema& sema, AstNodeRef nodeRef, Toke
         return Result::Continue;
     }
 
-    // Arithmetic works on any scalar number; the bitwise operators need integers, except when
-    // both sides are the very same flags enum, where they combine enumerators.
+    // Arithmetic works on any scalar number, apart from the remainder, which needs integers as it
+    // does on vector lanes. The bitwise operators need integers too, except when both sides are
+    // the very same flags enum, where they combine enumerators.
     if (Token::isOpArithmetic(op))
     {
-        if (!leftAliasType.isScalarNumeric())
+        const bool isRemainder = op == TokenId::SymPercent;
+        if (!leftAliasType.isScalarNumeric() || (isRemainder && leftAliasType.isFloat()))
             return SemaError::raiseBinaryOperandType(sema, nodeRef, leftRef, leftView.typeRef(), rightView.typeRef());
-        if (!rightAliasType.isScalarNumeric())
+        if (!rightAliasType.isScalarNumeric() || (isRemainder && rightAliasType.isFloat()))
             return SemaError::raiseBinaryOperandType(sema, nodeRef, rightRef, leftView.typeRef(), rightView.typeRef());
     }
     else if (Token::isOpBitwise(op))

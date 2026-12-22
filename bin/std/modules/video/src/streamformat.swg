@@ -43,15 +43,23 @@ impl StreamFormat
             return false
         }
 
-        let extension = Path.lowercaseExtension(fileName)
-        if extension.isEmpty()
+        let extension = Path.extension(fileName) orelse ""
+        if not extension.count
         {
             return false
         }
 
-        for candidate in Tokenize.split(.extensions, ';'_rune) where extension == candidate
+        // A file listing asks this of every format for each of its rows, so nothing is allocated.
+        var remaining = .extensions
+        while remaining.count
         {
-            return true
+            let end = Math.min(Utf8.indexOf(remaining, ';'_rune), remaining.count)
+            if Utf8.compare(remaining[until end], extension, .Latin1NoCase) == 0
+            {
+                return true
+            }
+
+            remaining = remaining[Math.min(end + 1, remaining.count) to]
         }
 
         return false

@@ -122,7 +122,7 @@ struct MediaInfoStrings
     sensorPreview:     string = "Sensor preview"
     halfResolution:    string = "Half resolution"
     sourceOrientation: string = "Source orientation"
-    fitsDisplayRange:  string = "Linear display range"
+    displayRange:      string = "Linear display range"
     codec:             string = "Video codec"
     dimensions:        string = "Dimensions"
     displaySize:       string = "Display size"
@@ -1289,7 +1289,7 @@ impl MediaInfoData
         {
             // The picture viewer presents this derived range in its own format.
             var rangeMin, rangeMax: f32
-            if Fits.readDisplayRange(Swag.makeSlice(record, 1), ref rangeMin, ref rangeMax)
+            if readDisplayRange(Swag.makeSlice(record, 1), ref rangeMin, ref rangeMax)
             {
                 continue
             }

@@ -1127,57 +1127,47 @@ namespace
         return closeTokRef.isValid() ? closeTokRef : endTokRef;
     }
 
-    bool functionDeclPrefixHasExplicitReturnType(const SourceFile& file, const AstFunctionDecl& functionDecl, const uint32_t prefixEndOffset)
+    // The tokens between the parameters of a declaration and 'prefixEndOffset', where its return
+    // type stands. False when the parameters have no end to start from.
+    bool tryGetTokensAfterParams(std::span<const Token>& outTokens, TokenRef& outParamsEndTokRef, const SourceFile& file, const AstFunctionDecl& functionDecl, const uint32_t prefixEndOffset)
     {
         const Ast& ast = file.ast();
         if (!ast.hasSourceView() || !functionDecl.nodeParamsRef.isValid())
             return false;
 
-        const TokenRef paramsEndTokRef = moduleApiFunctionParamsEndTokRef(ast, functionDecl);
-        if (!paramsEndTokRef.isValid())
+        outParamsEndTokRef = moduleApiFunctionParamsEndTokRef(ast, functionDecl);
+        if (!outParamsEndTokRef.isValid())
             return false;
 
-        const SourceView& srcView = ast.srcView();
+        const SourceView&            srcView = ast.srcView();
+        const std::span<const Token> tokens  = std::span<const Token>{srcView.tokens()}.subspan(outParamsEndTokRef.get() + 1);
+        const auto                   endIt   = std::ranges::find_if(tokens, [&](const Token& token) { return srcView.tokenByteStart(token) >= prefixEndOffset; });
+        outTokens                            = {tokens.begin(), endIt};
+        return true;
+    }
 
-        for (uint32_t tokIndex = paramsEndTokRef.get() + 1; tokIndex < srcView.tokens().size(); ++tokIndex)
-        {
-            const Token& token = srcView.token(TokenRef(tokIndex));
-            if (srcView.tokenByteStart(token) >= prefixEndOffset)
-                break;
-
-            if (token.id == TokenId::SymMinusGreater)
-                return true;
-        }
-
-        return false;
+    bool functionDeclPrefixHasExplicitReturnType(const SourceFile& file, const AstFunctionDecl& functionDecl, const uint32_t prefixEndOffset)
+    {
+        std::span<const Token> tokens;
+        TokenRef               paramsEndTokRef;
+        return tryGetTokensAfterParams(tokens, paramsEndTokRef, file, functionDecl, prefixEndOffset) && std::ranges::contains(tokens, TokenId::SymMinusGreater, &Token::id);
     }
 
     bool tryFindFunctionReturnTypeInsertOffset(const SourceFile& file, const AstFunctionDecl& functionDecl, const uint32_t prefixEndOffset, uint32_t& outInsertOffset)
     {
         outInsertOffset = 0;
 
-        const Ast& ast = file.ast();
-        if (!ast.hasSourceView() || !functionDecl.nodeParamsRef.isValid())
+        std::span<const Token> tokens;
+        TokenRef               paramsEndTokRef;
+        if (!tryGetTokensAfterParams(tokens, paramsEndTokRef, file, functionDecl, prefixEndOffset))
             return false;
 
-        const TokenRef paramsEndTokRef = moduleApiFunctionParamsEndTokRef(ast, functionDecl);
-        if (!paramsEndTokRef.isValid())
-            return false;
-
-        const SourceView& srcView = ast.srcView();
-
-        for (uint32_t tokIndex = paramsEndTokRef.get() + 1; tokIndex < srcView.tokens().size(); ++tokIndex)
+        const SourceView& srcView = file.ast().srcView();
+        for (const Token& token : tokens)
         {
-            const Token& token = srcView.token(TokenRef(tokIndex));
-            if (srcView.tokenByteStart(token) >= prefixEndOffset)
-                break;
-
             switch (token.id)
             {
                 case TokenId::SymMinusGreater:
-                    outInsertOffset = srcView.tokenByteStart(token);
-                    return true;
-
                 case TokenId::KwdFail:
                 case TokenId::KwdWhere:
                 case TokenId::SymEqualGreater:

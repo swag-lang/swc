@@ -10,8 +10,9 @@ enum ThumbnailShape
     HomeHero
 }
 
-// Ordinary photos and frames cover the tile. Other previews can use a themed inset.
-enum ThumbnailPresentation { Default, Fill, Page, Whole, Cover }
+// Ordinary photos and frames cover the tile. Other previews can use a themed inset. An icon is shown
+// whole, and stays small enough to be recognized instead of a few large pixels.
+enum ThumbnailPresentation { Default, Fill, Page, Whole, Cover, Icon }
 
 // Relative placement along the trim axis, encoded once for the shapes Scope can display.
 struct ThumbnailFraming
@@ -28,6 +29,9 @@ impl ThumbnailFraming
     private const Version = "2:"
     private const Aspects = [1.0 / ExplorerGrid.TileAspect, 1.0 / ExplorerFilmTileAspect,
                              1.0 / ExplorerGrid.PosterAspect, 1.0_f32, ViewerHome.HeroWidth / ViewerHome.HeroHeight]
+
+    // How much an icon can grow in its tile.
+    private const MaxIconScale = 2.0
 
     // Keep the entire picture when filling the tile would discard more than a third of it.
     private const MinCoverFraction = 2.0_f32 / 3
@@ -174,7 +178,7 @@ impl ThumbnailFraming
 
     private mtd const fitsWhole(width, height, aspect: f32, shape: ThumbnailShape, presentation: ThumbnailPresentation)->bool
     {
-        if .contain
+        if .contain or presentation == .Icon
         {
             return true
         }
@@ -238,7 +242,8 @@ impl ThumbnailFraming
         {
             let trimmed = explorer and not .artwork.isEmpty()
             source = trimmed ? .artwork : Math.Rectangle{0, 0, width, height}
-            let scale = Math.min(room.width / source.width, room.height / source.height)
+            let fit   = Math.min(room.width / source.width, room.height / source.height)
+            let scale = presentation == .Icon ? Math.min(fit, MaxIconScale) : fit
             frame = {room.horzCenter() - source.width * scale * 0.5,
                      room.vertCenter() - source.height * scale * 0.5,
                      source.width * scale, source.height * scale}

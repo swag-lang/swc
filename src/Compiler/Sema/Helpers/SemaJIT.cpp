@@ -1449,37 +1449,6 @@ Result SemaJIT::runExprImmediate(Sema& sema, SymbolFunction& symFn, AstNodeRef n
     return Result::Continue;
 }
 
-Result SemaJIT::runFunctionResult(Sema& sema, SymbolFunction& symFn, AstNodeRef nodeRef)
-{
-    // Resume path: consume deferred completion if present.
-    if (const std::optional<Result> completion = consumeJitExecCompletionAndApply(sema, nodeRef))
-        return *completion;
-
-    if (sema.viewConstant(nodeRef).hasConstant())
-        return Result::Continue;
-
-    if (hasPendingJitNode(sema, nodeRef))
-        return waitPendingJitNode(sema, symFn, nodeRef);
-
-    if (!symFn.returnTypeRef().isValid())
-        return Result::Error;
-
-    const JITCallResultMeta resultMeta = computeJitCallResultMeta(sema, symFn.returnTypeRef());
-    SWC_RESULT(prepareJitFunction(sema, symFn));
-
-    // Build payload and submit with shared node lifecycle.
-    const auto      pendingEntry = std::make_shared<JITPendingNodeData>();
-    JITNodePayload& payload      = pendingEntry->payload;
-    payload.resultStorage.resize(resultMeta.resultSize);
-
-    JITExecManager::Request request = jitNodeRequest(sema, symFn, nodeRef, false);
-
-    request.jitReturn    = JITReturn{.typeRef = symFn.returnTypeRef(), .valuePtr = payload.resultStorage.data()};
-    request.hasJitReturn = true;
-
-    return submitJitNode(sema, nodeRef, request, pendingEntry, resultMeta, false);
-}
-
 Result SemaJIT::tryRunConstCall(Sema& sema, SymbolFunction& calledFn, AstNodeRef callRef, std::span<const ResolvedCallArgument> resolvedArgs, const bool forceEvaluation)
 {
     // Resume path: consume deferred completion if present.
@@ -1694,21 +1663,6 @@ void SemaJIT::clearConstCallCache()
     auto& storage    = constCallCacheStorage();
     storage.clientId = 0;
     storage.entries.clear();
-}
-
-Result SemaJIT::prepareFunction(Sema& sema, SymbolFunction& symFn)
-{
-    return prepareJitFunction(sema, symFn);
-}
-
-Result SemaJIT::runStatementImmediate(Sema& sema, SymbolFunction& symFn, AstNodeRef nodeRef)
-{
-    SWC_RESULT(prepareFunction(sema, symFn));
-
-    TaskContext& ctx = sema.ctx();
-
-    JITExecManager::Request request = jitNodeRequest(sema, symFn, nodeRef, true);
-    return sema.compiler().jitExecMgr().submit(ctx, request);
 }
 
 SWC_END_NAMESPACE();

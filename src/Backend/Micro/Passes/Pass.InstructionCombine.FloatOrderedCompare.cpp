@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroStorage.h"
 #include "Backend/Micro/Passes/Pass.InstructionCombine.Internal.h"
@@ -166,15 +167,10 @@ namespace InstructionCombine
         if (!ctx.claimAll({ref, cmpRef, valueSetRef}))
             return false;
 
-        MicroInstrOperand cmpNewOps[3];
-        cmpNewOps[0].reg    = cmpOps[1].reg;
-        cmpNewOps[1].reg    = cmpOps[0].reg;
-        cmpNewOps[2].opBits = cmpOps[2].opBits;
+        const auto cmpNewOps = MicroOperands::regReg(cmpOps[1].reg, cmpOps[0].reg, cmpOps[2].opBits);
         ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpRegReg, cmpNewOps);
 
-        MicroInstrOperand setNewOps[2];
-        setNewOps[0].reg     = valueReg;
-        setNewOps[1].cpuCond = swappedCond;
+        const auto setNewOps = MicroOperands::regCond(valueReg, swappedCond);
         ctx.emitRewrite(valueSetRef, MicroInstrOpcode::SetCondReg, setNewOps);
 
         // `and` wrote into X, which now already holds the answer; the guard's
@@ -261,9 +257,7 @@ namespace InstructionCombine
 
         if (!ctx.claimAll({ref, notEqualRef}))
             return false;
-        MicroInstrOperand setNewOps[2];
-        setNewOps[0].reg     = dstReg;
-        setNewOps[1].cpuCond = MicroCond::Parity;
+        const auto setNewOps = MicroOperands::regCond(dstReg, MicroCond::Parity);
         ctx.emitRewrite(notEqualRef, MicroInstrOpcode::SetCondReg, setNewOps);
         ctx.emitErase(ref);
         return true;

@@ -1,7 +1,6 @@
 #include "pch.h"
 #include "Compiler/CodeGen/Core/CodeGen.h"
 #include "Backend/Micro/MicroBuilder.h"
-#include "Compiler/CodeGen/Core/CodeGenCString.h"
 #include "Compiler/CodeGen/Core/CodeGenCallHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenCompareHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenConstantHelpers.h"
@@ -423,7 +422,7 @@ namespace
                     valueTypeRef          = codeGen.typeMgr().typeU8();
                     loopState.elementSize = 1;
                     loopState.valueSize   = 1;
-                    loopState.baseReg     = CodeGenCString::emitLoadCStringReg(codeGen, exprPayload);
+                    loopState.baseReg     = codeGen.copyValueReg(exprPayload);
                     CodeGenMemoryHelpers::emitCStringCountReg(codeGen, loopState.countReg, loopState.baseReg);
                 }
                 else if (exprType.isSlice())

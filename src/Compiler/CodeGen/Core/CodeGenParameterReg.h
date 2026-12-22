@@ -44,12 +44,6 @@ namespace CodeGenParameterReg
         }
     }
 
-    inline void collectRegisterParameterIndices(SmallVector<uint32_t>& outIndices, const std::vector<SymbolVariable*>& params, std::span<const CodeGenFunctionHelpers::FunctionParameterInfo> paramInfos)
-    {
-        outIndices.clear();
-        appendRegisterParameterIndices(outIndices, params, paramInfos);
-    }
-
     inline void collectFutureSourceRegs(SmallVector<MicroReg>& outRegs, const CallConv& callConv, std::span<const CodeGenFunctionHelpers::FunctionParameterInfo> paramInfos, std::span<const uint32_t> registerParamIndices, size_t currentIndex, bool currentIsFloat)
     {
         outRegs.reserve(registerParamIndices.size() - currentIndex - 1);

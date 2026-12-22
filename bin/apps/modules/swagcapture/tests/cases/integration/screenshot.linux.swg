@@ -231,6 +231,9 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     Swag.require(capture.sourceKind == .Screen)
     Swag.require(capture.width == 64 and capture.height == 48)
     Swag.require(capture.backImg.pixelColor(4, 5).argb == Argb.Red)
+
+    // The first save runs on a worker.
+    Swag.require(g_CaptureSaves.flush().isEmpty())
     Swag.require(File.exists(path))
 
     let loaded = expect Capture.load(path)
@@ -366,6 +369,9 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     defer discard catch File.delete(path)
     Swag.require(capture.sourceKind == .Screen)
     Swag.require(capture.backImg.pixelColor(4, 5).argb == Argb.Red)
+
+    // The first save runs on a worker.
+    Swag.require(g_CaptureSaves.flush().isEmpty())
     Swag.require(File.exists(path))
 
     var presented = false

@@ -46,6 +46,12 @@ enum class AstModifierFlagsE : uint32_t
 };
 using AstModifierFlags = EnumFlags<AstModifierFlagsE>;
 
+// The blocks that hold statements and end the life of the locals they declare.
+inline bool isStatementBlock(const AstNodeId id)
+{
+    return id == AstNodeId::FunctionBody || id == AstNodeId::EmbeddedBlock || id == AstNodeId::TopLevelBlock || id == AstNodeId::SwitchCaseBody;
+}
+
 struct AstNode
 {
     AstNode() = default;

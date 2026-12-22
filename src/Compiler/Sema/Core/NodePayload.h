@@ -162,7 +162,6 @@ protected:
         return followSubstituteChain(nodeRef);
     }
 
-    bool    hasType(const TaskContext& ctx, AstNodeRef nodeRef) const;
     TypeRef getTypeRef(const TaskContext& ctx, AstNodeRef nodeRef) const;
     void    setType(AstNodeRef nodeRef, TypeRef ref);
 

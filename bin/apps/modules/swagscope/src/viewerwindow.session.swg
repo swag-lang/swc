@@ -222,6 +222,7 @@ impl ViewerWindow
         .pendingFile         = fileName
         .pendingMember       = archiveMember
         .pendingMemberRecord = archiveRecord
+        .pendingDocumentItem = false
         .pendingContent      = {}
         .hasPendingContent   = false
         .pendingFailure.clear()
@@ -323,6 +324,24 @@ impl ViewerWindow
         .pendingContent    = #move bytes
         .hasPendingContent = true
         .finishArchiveMember(.pendingMember.toString())
+    }
+
+    // An item a document holds without saying its type has nothing to report but its bytes. When no
+    // viewer recognizes it, the bytes come before the report on the unknown format.
+    private func preferBytes(choices: *Array!{ViewerPluginChoice})
+    {
+        if choices.isEmpty() or choices[0].source != .Fallback
+        {
+            return
+        }
+
+        for choice, index in deref choices where choice.key == "hex"
+        {
+            let bytes = choice
+            choices.removeAtOrdered(index)
+            choices.insertAt(0, bytes)
+            return
+        }
     }
 
     private mtd startFileClassification()
@@ -440,6 +459,11 @@ impl ViewerWindow
             let offerForgetMissing = .pendingForgetMissing
             let requested          = String.from(.pendingFile)
             var classified         = .choiceLoad.finish()
+            if .pendingDocumentItem and Path.hasExtension(classified.absoluteFileName, ".bin")
+            {
+                preferBytes(ref classified.choices)
+            }
+
             .pendingFile.clear()
             if not classified.embedded and .pendingMember.isEmpty()
             {
@@ -1587,6 +1611,11 @@ impl ViewerWindow
         .pendingMember.clear()
         .workspace?.updateDocumentPath(me, .currentFile)
         .currentFileSize = #move classified.fileSize
+        if not .thumbnailMode
+        {
+            .contentsProbe.request(.currentFile, me)
+        }
+
         .fileWatch.reset(#move classified.observed)
         if not .fileWatchTimer and .committedMember.isEmpty()
         {

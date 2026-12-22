@@ -12,6 +12,7 @@
 #include "Compiler/Sema/Helpers/SemaError.h"
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
 #include "Compiler/Sema/Helpers/SemaInline.h"
+#include "Compiler/Sema/Helpers/SemaInlineFrames.h"
 #include "Compiler/Sema/Helpers/SemaSpecOp.h"
 #include "Compiler/Sema/Symbol/Symbol.Alias.h"
 #include "Compiler/Sema/Symbol/Symbol.Enum.h"
@@ -926,7 +927,7 @@ namespace SemaGeneric
         const SymbolStruct* genericStructInstanceFromInlinePayload(const Sema& sema, const SymbolStruct& genericRoot)
         {
             const SymbolStruct* instance = nullptr;
-            SemaHelpers::visitFrameInlinePayloads(sema, [&](const SemaInlinePayload& inlinePayload) {
+            SemaInline::visitFramePayloads(sema, [&](const SemaInlinePayload& inlinePayload) {
                 instance = genericStructInstanceFromFunctionOwner(genericRoot, inlinePayload.sourceFunction);
                 return instance != nullptr;
             });

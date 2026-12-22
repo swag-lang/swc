@@ -4,6 +4,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -97,11 +98,8 @@ namespace
 
             std::array<MicroInstrOperand, 8> rightLoad{};
             std::copy_n(first, 8, rightLoad.begin());
-            rightLoad[6].valueU64 = compare[6].valueU64;
-            std::array<MicroInstrOperand, 3> valueCompare{};
-            valueCompare[0].reg    = temporary;
-            valueCompare[1].reg    = result;
-            valueCompare[2].opBits = MicroOpBits::B64;
+            rightLoad[6].valueU64                         = compare[6].valueU64;
+            const auto                       valueCompare = MicroOperands::regReg(temporary, result, MicroOpBits::B64);
             std::array<MicroInstrOperand, 3> carry{};
             carry[0].reg    = element;
             carry[1].opBits = MicroOpBits::B64;
@@ -262,10 +260,7 @@ namespace
             }
             if (!same)
                 continue;
-            std::array<MicroInstrOperand, 3> copy{};
-            copy[0].reg    = carrier;
-            copy[1].reg    = store[2].reg;
-            copy[2].opBits = MicroOpBits::B64;
+            const auto copy = MicroOperands::regReg(carrier, store[2].reg, MicroOpBits::B64);
             storage.insertDerivedBefore(operands, refs[join], MicroInstrOpcode::LoadRegReg, copy);
             storage.erase(refs[join + 1]);
             return true;
@@ -354,10 +349,7 @@ namespace
                         crossed[1].reg == carrier || crossed[2].reg == carrier)
                         continue;
                 }
-                std::array<MicroInstrOperand, 3> copy{};
-                copy[0].reg    = carrier;
-                copy[1].reg    = value;
-                copy[2].opBits = MicroOpBits::B64;
+                const auto copy = MicroOperands::regReg(carrier, value, MicroOpBits::B64);
                 storage.insertDerivedBefore(operands, refs[index + 6], MicroInstrOpcode::LoadRegReg, copy);
                 storage.erase(refs[index + 7 + gap]);
                 return true;

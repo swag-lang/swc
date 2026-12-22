@@ -94,7 +94,7 @@ Result JITExecManager::submit(TaskContext& ctx, const Request& request)
     SWC_ASSERT(!(request.hasArg0 && (!request.jitArgs.empty() || request.hasJitReturn)));
     SWC_ASSERT(!request.outCallErrorKind || (request.runImmediate && request.jitArgs.empty() && !request.hasJitReturn));
 
-    if (request.runImmediate || strategy_ == Strategy::Immediate)
+    if (request.runImmediate)
     {
         Item immediateItem(ctx, request);
 
@@ -408,52 +408,5 @@ bool JITExecManager::wakeWaiting()
 
     return woken;
 }
-
-#if SWC_DEV_MODE
-Utf8 JITExecManager::debugDescribeState() const
-{
-    const std::scoped_lock lock(mutex_);
-
-    Utf8 detail;
-    for (const auto& item : items_ | std::views::values)
-    {
-        if (!item)
-            continue;
-
-        auto statusName = "Unknown";
-        switch (item->status)
-        {
-            case Status::Pending:
-                statusName = "Pending";
-                break;
-            case Status::Running:
-                statusName = "Running";
-                break;
-            case Status::Waiting:
-                statusName = "Waiting";
-                break;
-            case Status::Completed:
-                statusName = "Completed";
-                break;
-        }
-
-        detail += std::format("jit-item status={} function={}", statusName, item->request.function ? item->request.function->name(*item->ownerCtx) : "<null>");
-
-        // The execution lane owns waitState while Running. Waiting publishes it.
-        if (item->status == Status::Waiting && item->waitState.hasPauseReason())
-        {
-            detail += std::format(" wait={}", TaskState::kindName(item->waitState.kind));
-            if (item->waitState.symbol)
-                detail += std::format(" dependency={}", item->waitState.symbol->name(*item->ownerCtx));
-            if (item->waitState.waiterSymbol)
-                detail += std::format(" waiter={}", item->waitState.waiterSymbol->name(*item->ownerCtx));
-        }
-
-        detail += "\n";
-    }
-
-    return detail;
-}
-#endif
 
 SWC_END_NAMESPACE();

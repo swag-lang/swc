@@ -365,7 +365,7 @@ impl SceneTabs
             }
             else
             {
-                owner.addFileActions(menu)
+                owner.addFileActions(menu, path)
             }
 
             menu.addSeparator()
@@ -510,7 +510,7 @@ impl ViewerWorkspace
 
             .selectView(index)
             let menu = MenuCtrl.createPopup(document, owner: document)
-            document.addFileActions(menu)
+            document.addFileActions(menu, path)
             menu.addSeparator()
             menu.addItems([SceneCommands.Maximize, ViewerCommands.Close])
             setPathMenuArguments(menu, path)
@@ -551,7 +551,7 @@ impl ViewerWorkspace
 
         let primary = .primary
         for button in [primary.returnExplorerCaptionButton, primary.outlineCaptionButton,
-                       primary.informationCaptionButton, primary.viewerCaptionButton, primary.explorerPaneCaptionButton,
+                       primary.informationCaptionButton, primary.viewerCaptionButton, primary.contentsCaptionButton, primary.explorerPaneCaptionButton,
                        .mediaPlayPause, .mediaLinks]
         {
             button.hookOnEvent = holdInput

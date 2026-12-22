@@ -44,6 +44,7 @@ private
     const LegendDot   = 3.5
     const ImportPitch = 28.0
     const NamesColumn = 180.0
+    const NamesGap    = 20.0
 }
 
 impl ReportPage
@@ -191,6 +192,16 @@ impl ReportPage
         let names   = .theme().createDefaultFont(LabelSize)
         let bottom  = .clientRect().bottom() - ImportPitch
 
+        // Long library names push the column of symbols, up to half of the page.
+        var column = NamesColumn
+        let shown  = Math.max(bottom - top, 0) / ImportPitch
+        for entry, index in libraries where cast(f32, index) <= shown
+        {
+            column = Math.max(column, Painter.measureString(entry.name, library).width + NamesGap)
+        }
+
+        column = Math.min(column, Math.max(NamesColumn, (right - left) * 0.5))
+
         var y = top
         for entry, index in libraries
         {
@@ -218,9 +229,11 @@ impl ReportPage
                 line += Format.toString(" … %", entry.count)
             }
 
+            painter.pushClippingRect(Math.Rectangle{left, y, column - NamesGap * 0.5, ImportPitch})
             painter.drawString(left, library.opticalLineTop(center), entry.name, library, colors.text)
-            painter.pushClippingRect(Math.Rectangle{left + NamesColumn, y, right - left - NamesColumn, ImportPitch})
-            painter.drawString(left + NamesColumn, names.opticalLineTop(center), line, names, colors.softText)
+            painter.popClippingRect()
+            painter.pushClippingRect(Math.Rectangle{left + column, y, right - left - column, ImportPitch})
+            painter.drawString(left + column, names.opticalLineTop(center), line, names, colors.softText)
             painter.popClippingRect()
             y += ImportPitch
         }

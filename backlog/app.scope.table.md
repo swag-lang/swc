@@ -14,9 +14,11 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
   cell previews for the viewport from the indexed revision. A jump supersedes work for the
   previous position. The source limit is 512 MiB. The initial numeric summary is collected
   during indexing. Filters, sorts and the sum of the rows they keep run on a cancellable worker
-  over the complete index, and the lines on screen stay until it answers.
+  over the complete index, and the lines on screen stay until it answers. A search reads the
+  lines a slice at a time on the interface thread, and shows its first match and partial count.
 - Next: bound the decoding cost of unusually large individual records and the storage of sort
-  keys. Move whole-file search to a cancellable job with explicit partial results.
+  keys. Read the pages of a whole-file search on a worker: the slices keep the interface
+  responsive, but take about twice as long as one uninterrupted pass.
 - Done when: navigation stays responsive during analysis, and search, sorting, copying and
   counts keep their exact row identity across window boundaries. Closing or replacing a file
   retires pending work promptly.

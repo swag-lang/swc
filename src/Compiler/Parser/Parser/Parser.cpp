@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Compiler/Parser/Parser/Parser.h"
+#include "Main/TaskContext.h"
 #include "Support/Core/StringMap.h"
 #include "Support/Core/Utf8Helper.h"
 #include "Support/Math/Hash.h"
@@ -325,24 +326,20 @@ namespace
         if (!decl || decl->tokNameRef.isInvalid())
             return;
 
-        const auto attributesView = ast.nodeSpan(attributes->spanChildrenRef);
-        for (auto chunk = attributesView.chunksBegin(); chunk != attributesView.chunksEnd(); ++chunk)
+        const auto attributesView = ast.nodeRefs(attributes->spanChildrenRef);
+        for (const AstNodeRef attributeRef : attributesView)
         {
-            const std::span attributeRefs(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count);
-            for (const AstNodeRef attributeRef : attributeRefs)
-            {
-                if (attributeRef.isInvalid() || !ast.hasNode(attributeRef))
-                    continue;
-                const auto* attribute = ast.node(attributeRef).safeCast<AstAttribute>();
-                if (!attribute)
-                    continue;
+            if (attributeRef.isInvalid() || !ast.hasNode(attributeRef))
+                continue;
+            const auto* attribute = ast.node(attributeRef).safeCast<AstAttribute>();
+            if (!attribute)
+                continue;
 
-                const std::string_view attributeName = autoInlineCallName(ast, attribute->nodeCallRef).text;
-                if (attributeName == "Macro" || attributeName == "Mixin")
-                {
-                    outNames.insert(autoInlineName(ast.srcView(), decl->tokNameRef));
-                    return;
-                }
+            const std::string_view attributeName = autoInlineCallName(ast, attribute->nodeCallRef).text;
+            if (attributeName == "Macro" || attributeName == "Mixin")
+            {
+                outNames.insert(autoInlineName(ast.srcView(), decl->tokNameRef));
+                return;
             }
         }
     }
@@ -909,11 +906,6 @@ void Parser::raiseExpected(DiagnosticId id, TokenRef tknRef, TokenId tknExpected
 bool Parser::skipTo(const SmallVector<TokenId>& targets, SkipUntilFlags flags)
 {
     return skip(targets, flags);
-}
-
-bool Parser::skipAfter(const SmallVector<TokenId>& targets, SkipUntilFlags flags)
-{
-    return skip(targets, flags | SkipUntilFlagsE::Consume);
 }
 
 bool Parser::skip(const SmallVector<TokenId>& targets, SkipUntilFlags flags)

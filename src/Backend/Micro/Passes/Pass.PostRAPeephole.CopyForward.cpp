@@ -2,6 +2,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.ForwardRegTouch.h"
@@ -695,10 +696,7 @@ namespace PostRaPeephole
             lea[2].opBits != bits || lea[3].hasWideImmediateValue() || lea[3].valueU64 != 1)
             return false;
 
-        MicroInstrOperand increment[3] = {};
-        increment[0].reg               = copy[0].reg;
-        increment[1].opBits            = bits;
-        increment[2].microOp           = MicroOp::Add;
+        const auto        increment = MicroOperands::regOp(copy[0].reg, bits, MicroOp::Add);
         MicroInstrOperand masked[5];
         std::copy_n(andOps, andInst->numOperands, masked);
         masked[0].reg = copy[0].reg;
@@ -739,17 +737,9 @@ namespace PostRaPeephole
         const auto* ops = binary->ops(*ctx.operands);
         if (!ops || ops[0].reg != copy[0].reg || ops[1].reg != copy[1].reg || ops[2].opBits != copy[2].opBits)
             return false;
-        switch (ops[3].microOp)
-        {
-            case MicroOp::Add:
-            case MicroOp::And:
-            case MicroOp::Or:
-            case MicroOp::Xor:
-            case MicroOp::MultiplySigned:
-                break;
-            default:
-                return false;
-        }
+        // The unsigned product is left out: it has a fixed register pair.
+        if (!isCommutativeIntMicroOp(ops[3].microOp) || ops[3].microOp == MicroOp::MultiplyUnsigned)
+            return false;
         const MicroInstrUseDef useDef = binary->collectUseDef(*ctx.operands, ctx.encoder);
         if (useDef.defs.size() != 1 || useDef.defs[0] != copy[0].reg || !ctx.isRegDeadAfter(copy[1].reg, ctx.instructionIndex + 2))
             return false;
@@ -780,17 +770,9 @@ namespace PostRaPeephole
         if (!ops || ops[0].reg != copy[1].reg || ops[1].reg != copy[0].reg ||
             (ops[2].opBits != copy[2].opBits && !(ops[2].opBits == MicroOpBits::B32 && copy[2].opBits == MicroOpBits::B64)))
             return false;
-        switch (ops[3].microOp)
-        {
-            case MicroOp::Add:
-            case MicroOp::And:
-            case MicroOp::Or:
-            case MicroOp::Xor:
-            case MicroOp::MultiplySigned:
-                break;
-            default:
-                return false;
-        }
+        // The unsigned product is left out: it has a fixed register pair.
+        if (!isCommutativeIntMicroOp(ops[3].microOp) || ops[3].microOp == MicroOp::MultiplyUnsigned)
+            return false;
         const MicroInstrUseDef useDef = binary->collectUseDef(*ctx.operands, ctx.encoder);
         if (useDef.defs.size() != 1 || useDef.defs[0] != copy[1].reg)
             return false;
@@ -1776,13 +1758,7 @@ namespace PostRaPeephole
             ops[2].opBits != copy[2].opBits || mul[2].opBits != copy[2].opBits ||
             !ctx.areCpuFlagsDeadAfter(addRef))
             return false;
-        MicroInstrOperand address[8] = {};
-        address[0].reg               = dst;
-        address[1].reg               = src;
-        address[2].reg               = ops[1].reg;
-        address[3].opBits            = copy[2].opBits;
-        address[4].opBits            = MicroOpBits::B64;
-        address[5].valueU64          = 1;
+        const auto address = MicroOperands::regAmc<8>(dst, src, ops[1].reg, copy[2].opBits, MicroOpBits::B64, 1, 0);
         if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrAmcRegMem, address))
             return false;
         MicroInstrOperand product[4];
@@ -1833,12 +1809,8 @@ namespace PostRaPeephole
 
         MicroInstrOperand savedLoad[Action::K_MAX_OPS];
         std::copy_n(loaded, load->numOperands, savedLoad);
-        savedLoad[0].reg             = copy[0].reg;
-        MicroInstrOperand address[4] = {};
-        address[0].reg               = copy[1].reg;
-        address[1].reg               = copy[0].reg;
-        address[2].opBits            = MicroOpBits::B64;
-        address[3].valueU64          = added[3].valueU64;
+        savedLoad[0].reg   = copy[0].reg;
+        const auto address = MicroOperands::regMem(copy[1].reg, copy[0].reg, MicroOpBits::B64, added[3].valueU64);
         if (hasConformanceIssue(ctx, *load, savedLoad) ||
             hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrRegMem, address) || !ctx.claimAll({loadRef, copyRef, addRef}))
             return false;
@@ -1956,13 +1928,7 @@ namespace PostRaPeephole
             ops[2].opBits != copy[2].opBits || !ctx.isRegDeadAfterCurrent(copy[1].reg) ||
             !ctx.areCpuFlagsDeadAfter(addRef))
             return false;
-        MicroInstrOperand address[8] = {};
-        address[0].reg               = copy[0].reg;
-        address[1].reg               = ops[0].reg;
-        address[2].reg               = ops[1].reg;
-        address[3].opBits            = ops[2].opBits;
-        address[4].opBits            = MicroOpBits::B64;
-        address[5].valueU64          = 1;
+        const auto address = MicroOperands::regAmc<8>(copy[0].reg, ops[0].reg, ops[1].reg, ops[2].opBits, MicroOpBits::B64, 1, 0);
         if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrAmcRegMem, address) || !ctx.claimAll({addRef, copyRef}))
             return false;
         ctx.emitRewrite(addRef, MicroInstrOpcode::LoadAddrAmcRegMem, address, true);
@@ -2052,13 +2018,10 @@ namespace PostRaPeephole
         if (!loads.match(ctx, copyRef, result, other))
             return false;
 
-        MicroInstrOperand widenedAdd[4] = {xorOps[0], xorOps[1], xorOps[2], {}};
-        widenedAdd[2].opBits            = MicroOpBits::B64;
-        widenedAdd[3].microOp           = MicroOp::Add;
-        MicroInstrOperand increment[3];
-        increment[0].reg                  = result;
-        increment[1].opBits               = MicroOpBits::B64;
-        increment[2].microOp              = MicroOp::Add;
+        MicroInstrOperand widenedAdd[4]   = {xorOps[0], xorOps[1], xorOps[2], {}};
+        widenedAdd[2].opBits              = MicroOpBits::B64;
+        widenedAdd[3].microOp             = MicroOp::Add;
+        const auto        increment       = MicroOperands::regOp(result, MicroOpBits::B64, MicroOp::Add);
         MicroInstrOperand widenedShift[4] = {shifted[0], shifted[1], shifted[2], shifted[3]};
         widenedShift[1].opBits            = MicroOpBits::B64;
 
@@ -2259,13 +2222,10 @@ namespace PostRaPeephole
             !ctx.isUpperHalfZeroBefore(initialCopyRef, result) || !ctx.isUpperHalfZeroBefore(initialCopyRef, other))
             return false;
 
-        MicroInstrOperand widenedAdd[4] = {resultCopy[0], xorOps[1], resultCopy[2], {}};
-        widenedAdd[2].opBits            = MicroOpBits::B64;
-        widenedAdd[3].microOp           = MicroOp::Add;
-        MicroInstrOperand increment[3];
-        increment[0].reg                  = result;
-        increment[1].opBits               = MicroOpBits::B64;
-        increment[2].microOp              = MicroOp::Add;
+        MicroInstrOperand widenedAdd[4]   = {resultCopy[0], xorOps[1], resultCopy[2], {}};
+        widenedAdd[2].opBits              = MicroOpBits::B64;
+        widenedAdd[3].microOp             = MicroOp::Add;
+        const auto        increment       = MicroOperands::regOp(result, MicroOpBits::B64, MicroOp::Add);
         MicroInstrOperand widenedShift[4] = {shifted[0], shifted[1], shifted[2], shifted[3]};
         widenedShift[1].opBits            = MicroOpBits::B64;
 
@@ -2723,16 +2683,8 @@ namespace PostRaPeephole
             first[0].reg != common || first[1].reg != common || !first[2].reg.isInt() ||
             (first[3].opBits != MicroOpBits::B32 && first[3].opBits != MicroOpBits::B64))
             return false;
-        switch (first[4].microOp)
-        {
-            case MicroOp::ShiftLeft:
-            case MicroOp::ShiftArithmeticLeft:
-            case MicroOp::ShiftRight:
-            case MicroOp::ShiftArithmeticRight:
-                break;
-            default:
-                return false;
-        }
+        if (!isScalarDroppingShiftOp(first[4].microOp))
+            return false;
         const MicroReg    firstCount = first[2].reg;
         const MicroOpBits bits       = first[3].opBits;
 
@@ -2759,20 +2711,9 @@ namespace PostRaPeephole
         MicroCond inverted;
         if (!MicroPassHelpers::invertCondition(inverted, selected[2].cpuCond))
             return false;
-        MicroInstrOperand choose[4]       = {};
-        choose[0].reg                     = firstCount;
-        choose[1].reg                     = secondCount;
-        choose[2].cpuCond                 = inverted;
-        choose[3].opBits                  = bits;
-        MicroInstrOperand move[3]         = {};
-        move[0].reg                       = common;
-        move[1].reg                       = firstCount;
-        move[2].opBits                    = MicroOpBits::B32;
-        MicroInstrOperand shift[4]        = {};
-        shift[0].reg                      = result;
-        shift[1].reg                      = common;
-        shift[2].opBits                   = bits;
-        shift[3].microOp                  = first[4].microOp;
+        const auto        choose          = MicroOperands::regRegCond(firstCount, secondCount, inverted, bits);
+        const auto        move            = MicroOperands::regReg(common, firstCount, MicroOpBits::B32);
+        const auto        shift           = MicroOperands::regRegOp(result, common, bits, first[4].microOp);
         MicroInstrOperand narrowedCopy[3] = {copy[0], copy[1], copy[2]};
         narrowedCopy[2].opBits            = bits;
         if (hasConformanceIssue(ctx, copyInst, narrowedCopy) ||
@@ -2809,16 +2750,8 @@ namespace PostRaPeephole
         if (!firstShift || firstShift->op != MicroInstrOpcode::OpBinaryRegRegReg || !first ||
             first[2].reg != firstCount || (first[3].opBits != MicroOpBits::B32 && first[3].opBits != MicroOpBits::B64))
             return false;
-        switch (first[4].microOp)
-        {
-            case MicroOp::ShiftLeft:
-            case MicroOp::ShiftArithmeticLeft:
-            case MicroOp::ShiftRight:
-            case MicroOp::ShiftArithmeticRight:
-                break;
-            default:
-                return false;
-        }
+        if (!isScalarDroppingShiftOp(first[4].microOp))
+            return false;
         const MicroReg    result = first[0].reg;
         const MicroReg    common = first[1].reg;
         const MicroOpBits bits   = first[3].opBits;
@@ -2851,24 +2784,10 @@ namespace PostRaPeephole
         if (instructionMentionsAny(ctx, compareInst, {result, common, firstCount, secondCount}))
             return false;
 
-        MicroInstrOperand copyValue[3] = {};
-        copyValue[0].reg               = result;
-        copyValue[1].reg               = common;
-        copyValue[2].opBits            = bits;
-        MicroInstrOperand choose[4]    = {};
-        choose[0].reg                  = firstCount;
-        choose[1].reg                  = secondCount;
-        choose[2].cpuCond              = selected[2].cpuCond;
-        choose[3].opBits               = MicroOpBits::B32;
-        MicroInstrOperand moveCount[3] = {};
-        moveCount[0].reg               = common;
-        moveCount[1].reg               = firstCount;
-        moveCount[2].opBits            = MicroOpBits::B32;
-        MicroInstrOperand shift[4]     = {};
-        shift[0].reg                   = result;
-        shift[1].reg                   = common;
-        shift[2].opBits                = bits;
-        shift[3].microOp               = first[4].microOp;
+        const auto copyValue = MicroOperands::regReg(result, common, bits);
+        const auto choose    = MicroOperands::regRegCond(firstCount, secondCount, selected[2].cpuCond, MicroOpBits::B32);
+        const auto moveCount = MicroOperands::regReg(common, firstCount, MicroOpBits::B32);
+        const auto shift     = MicroOperands::regRegOp(result, common, bits, first[4].microOp);
         if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, copyValue) ||
             hasConformanceIssue(ctx, MicroInstrOpcode::LoadCondRegReg, choose) ||
             hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, moveCount) ||
@@ -2896,16 +2815,8 @@ namespace PostRaPeephole
         if (!firstShift || firstShift->op != MicroInstrOpcode::OpBinaryRegRegReg || !first ||
             (first[3].opBits != MicroOpBits::B32 && first[3].opBits != MicroOpBits::B64))
             return false;
-        switch (first[4].microOp)
-        {
-            case MicroOp::ShiftLeft:
-            case MicroOp::ShiftArithmeticLeft:
-            case MicroOp::ShiftRight:
-            case MicroOp::ShiftArithmeticRight:
-                break;
-            default:
-                return false;
-        }
+        if (!isScalarDroppingShiftOp(first[4].microOp))
+            return false;
         const MicroReg    result     = first[0].reg;
         const MicroReg    common     = first[1].reg;
         const MicroReg    firstCount = first[2].reg;
@@ -2932,21 +2843,9 @@ namespace PostRaPeephole
         if (instructionMentionsAny(ctx, compareInst, {result, common, firstCount, secondCount}))
             return false;
 
-        MicroInstrOperand copyValue[3] = {};
-        copyValue[0].reg               = result;
-        copyValue[1].reg               = common;
-        copyValue[2].opBits            = bits;
-        MicroInstrOperand choose[4]    = {};
-        choose[0].reg                  = firstCount;
-        choose[1].reg                  = secondCount;
-        choose[2].cpuCond              = selected[2].cpuCond;
-        choose[3].opBits               = MicroOpBits::B32;
-        MicroInstrOperand shift[5]     = {};
-        shift[0].reg                   = result;
-        shift[1].reg                   = result;
-        shift[2].reg                   = firstCount;
-        shift[3].opBits                = bits;
-        shift[4].microOp               = first[4].microOp;
+        const auto copyValue = MicroOperands::regReg(result, common, bits);
+        const auto choose    = MicroOperands::regRegCond(firstCount, secondCount, selected[2].cpuCond, MicroOpBits::B32);
+        const auto shift     = MicroOperands::regRegRegOp(result, result, firstCount, bits, first[4].microOp);
         if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, copyValue) ||
             hasConformanceIssue(ctx, MicroInstrOpcode::LoadCondRegReg, choose) ||
             hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegRegReg, shift) ||
@@ -2994,16 +2893,8 @@ namespace PostRaPeephole
             first[0].reg != alternate || first[1].reg != countReg ||
             (first[2].opBits != MicroOpBits::B8 && first[2].opBits != MicroOpBits::B16))
             return false;
-        switch (first[3].microOp)
-        {
-            case MicroOp::ShiftLeft:
-            case MicroOp::ShiftArithmeticLeft:
-            case MicroOp::ShiftRight:
-            case MicroOp::ShiftArithmeticRight:
-                break;
-            default:
-                return false;
-        }
+        if (!isScalarDroppingShiftOp(first[3].microOp))
+            return false;
         const MicroOpBits narrowBits = first[2].opBits;
 
         const auto [secondCountMoveRef, secondCountMove, secondCountMoveOps] = ctx.nextView(firstShiftRef);
@@ -3040,31 +2931,16 @@ namespace PostRaPeephole
         if (!MicroPassHelpers::invertCondition(inverted, selected[2].cpuCond))
             return false;
 
-        const auto*       compareOps = compare->ops(*ctx.operands);
-        MicroInstrOperand extend[4]  = {};
-        extend[0].reg                = result;
-        extend[1].reg                = common;
-        extend[2].opBits             = MicroOpBits::B32;
-        extend[3].opBits             = narrowBits;
-        MicroInstr extendProbe;
-        extendProbe.op                 = first[3].microOp == MicroOp::ShiftArithmeticRight ? MicroInstrOpcode::LoadSignedExtRegReg : MicroInstrOpcode::LoadZeroExtRegReg;
-        extendProbe.numOperands        = 4;
-        MicroInstrOperand choose[4]    = {};
-        choose[0].reg                  = firstCount;
-        choose[1].reg                  = secondCount;
-        choose[2].cpuCond              = inverted;
-        choose[3].opBits               = MicroOpBits::B32;
-        MicroInstrOperand moveCount[3] = {};
-        moveCount[0].reg               = countReg;
-        moveCount[1].reg               = firstCount;
-        moveCount[2].opBits            = MicroOpBits::B32;
-        MicroInstrOperand shift[4]     = {};
-        shift[0].reg                   = result;
-        shift[1].reg                   = countReg;
-        shift[2].opBits                = MicroOpBits::B32;
-        shift[3].microOp               = first[3].microOp;
+        const auto* compareOps = compare->ops(*ctx.operands);
+        const auto  extend     = MicroOperands::regRegExtend(result, common, MicroOpBits::B32, narrowBits);
+        MicroInstr  extendProbe;
+        extendProbe.op          = first[3].microOp == MicroOp::ShiftArithmeticRight ? MicroInstrOpcode::LoadSignedExtRegReg : MicroInstrOpcode::LoadZeroExtRegReg;
+        extendProbe.numOperands = 4;
+        const auto choose       = MicroOperands::regRegCond(firstCount, secondCount, inverted, MicroOpBits::B32);
+        const auto moveCount    = MicroOperands::regReg(countReg, firstCount, MicroOpBits::B32);
+        const auto shift        = MicroOperands::regRegOp(result, countReg, MicroOpBits::B32, first[3].microOp);
         if (!compareOps || hasConformanceIssue(ctx, *compare, compareOps) ||
-            hasConformanceIssue(ctx, extendProbe, extend) ||
+            hasConformanceIssue(ctx, extendProbe, extend.data()) ||
             hasConformanceIssue(ctx, MicroInstrOpcode::LoadCondRegReg, choose) ||
             hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, moveCount) ||
             hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegReg, shift) ||
@@ -3206,25 +3082,13 @@ namespace PostRaPeephole
         MicroInstrOperand widenedSecond[8];
         std::copy_n(firstLoad, 8, widenedFirst);
         std::copy_n(secondLoad, 8, widenedSecond);
-        widenedFirst[3].opBits         = MicroOpBits::B32;
-        widenedFirst[4].opBits         = MicroOpBits::B8;
-        widenedSecond[3].opBits        = MicroOpBits::B32;
-        widenedSecond[4].opBits        = MicroOpBits::B8;
-        MicroInstrOperand sum[4]       = {};
-        sum[0].reg                     = first;
-        sum[1].reg                     = second;
-        sum[2].opBits                  = MicroOpBits::B32;
-        sum[3].microOp                 = MicroOp::Add;
-        MicroInstrOperand shift[4]     = {};
-        shift[0].reg                   = first;
-        shift[1].opBits                = MicroOpBits::B32;
-        shift[2].microOp               = MicroOp::ShiftRight;
-        shift[3].valueU64              = 1;
-        MicroInstrOperand increment[4] = {};
-        increment[0].reg               = first;
-        increment[1].opBits            = MicroOpBits::B32;
-        increment[2].microOp           = MicroOp::Add;
-        increment[3].valueU64          = 1;
+        widenedFirst[3].opBits  = MicroOpBits::B32;
+        widenedFirst[4].opBits  = MicroOpBits::B8;
+        widenedSecond[3].opBits = MicroOpBits::B32;
+        widenedSecond[4].opBits = MicroOpBits::B8;
+        const auto sum          = MicroOperands::regRegOp(first, second, MicroOpBits::B32, MicroOp::Add);
+        const auto shift        = MicroOperands::regOpImm(first, MicroOpBits::B32, MicroOp::ShiftRight, 1);
+        const auto increment    = MicroOperands::regOpImm(first, MicroOpBits::B32, MicroOp::Add, 1);
         if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedFirst) ||
             hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedSecond) ||
             hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegReg, sum) ||
@@ -3236,7 +3100,7 @@ namespace PostRaPeephole
         ctx.emitRewrite(firstLoadRef, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedFirst, true);
         ctx.emitRewrite(secondLoadRef, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedSecond, true);
         ctx.emitRewrite(copyRef, MicroInstrOpcode::OpBinaryRegReg, sum);
-        ctx.emitRewrite(andRef, ceil ? MicroInstrOpcode::OpBinaryRegImm : MicroInstrOpcode::OpBinaryRegImm, ceil ? std::span{increment, 4} : std::span{shift, 4});
+        ctx.emitRewrite(andRef, ceil ? MicroInstrOpcode::OpBinaryRegImm : MicroInstrOpcode::OpBinaryRegImm, ceil ? increment : shift);
         if (ceil)
             ctx.emitRewrite(xorRef, MicroInstrOpcode::OpBinaryRegImm, shift);
         else
@@ -3293,11 +3157,7 @@ namespace PostRaPeephole
         MicroInstrOperand rewrittenAdd[8];
         std::copy_n(addOps, 8, rewrittenAdd);
         rewrittenAdd[0].reg                  = original;
-        MicroInstrOperand extend[4]          = {};
-        extend[0].reg                        = widened;
-        extend[1].reg                        = original;
-        extend[2].opBits                     = MicroOpBits::B32;
-        extend[3].opBits                     = MicroOpBits::B8;
+        const auto        extend             = MicroOperands::regRegExtend(widened, original, MicroOpBits::B32, MicroOpBits::B8);
         MicroInstrOperand rewrittenSelect[4] = {selected[0], selected[1], selected[2], selected[3]};
         rewrittenSelect[1].reg               = widened;
         if (hasConformanceIssue(ctx, *add, rewrittenAdd) ||
@@ -3452,13 +3312,7 @@ namespace PostRaPeephole
 
         MicroInstrOperand rewrittenSelect[4] = {selected[0], selected[1], selected[2], selected[3]};
         rewrittenSelect[0].reg               = alternative;
-        MicroInstrOperand address[8]         = {};
-        address[0].reg                       = result;
-        address[1].reg                       = alternative;
-        address[2].reg                       = added[1].reg;
-        address[3].opBits                    = added[2].opBits;
-        address[4].opBits                    = MicroOpBits::B64;
-        address[5].valueU64                  = 1;
+        const auto address                   = MicroOperands::regAmc<8>(result, alternative, added[1].reg, added[2].opBits, MicroOpBits::B64, 1, 0);
         if (hasConformanceIssue(ctx, *select, rewrittenSelect) ||
             hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrAmcRegMem, address) ||
             !ctx.claimAll({copyRef, compareRef, selectRef, addRef}))
@@ -3491,13 +3345,7 @@ namespace PostRaPeephole
             getNumBits(copy[2].opBits) < getNumBits(ops[2].opBits) ||
             !ctx.areCpuFlagsDeadAfter(addRef))
             return false;
-        MicroInstrOperand address[8] = {};
-        address[0].reg               = copy[0].reg;
-        address[1].reg               = copy[1].reg;
-        address[2].reg               = ops[1].reg == copy[0].reg ? copy[1].reg : ops[1].reg;
-        address[3].opBits            = ops[2].opBits;
-        address[4].opBits            = MicroOpBits::B64;
-        address[5].valueU64          = 1;
+        const auto address = MicroOperands::regAmc<8>(copy[0].reg, copy[1].reg, ops[1].reg == copy[0].reg ? copy[1].reg : ops[1].reg, ops[2].opBits, MicroOpBits::B64, 1, 0);
         if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrAmcRegMem, address) || !ctx.claimAll({copyRef, addRef}))
             return false;
         ctx.emitRewrite(addRef, MicroInstrOpcode::LoadAddrAmcRegMem, address, true);

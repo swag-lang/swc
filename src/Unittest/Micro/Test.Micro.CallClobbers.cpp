@@ -205,7 +205,7 @@ SWC_TEST_BEGIN(CallClobbers_LeafCodeNamesWrittenTransientRegisters)
 
     MachineCode callerCode;
     SWC_RESULT(callerCode.emit(ctx, caller));
-    if (callerCode.callClobbers != MicroInstr::K_CALL_CLOBBERS_ALL)
+    if (callerCode.callClobbers != K_CALL_CLOBBERS_ALL)
         return Result::Error;
 }
 SWC_TEST_END()

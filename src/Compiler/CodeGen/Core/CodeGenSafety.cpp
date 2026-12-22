@@ -181,12 +181,7 @@ namespace
 
         if (indexedType.isCString())
         {
-            MicroReg cstrReg = indexedPayload.reg;
-            if (indexedPayload.isAddress())
-            {
-                cstrReg = codeGen.nextVirtualIntRegister();
-                builder.emitLoadRegMem(cstrReg, indexedPayload.reg, 0, MicroOpBits::B64);
-            }
+            const MicroReg cstrReg = codeGen.valueReg(indexedPayload);
 
             CodeGenMemoryHelpers::emitCStringCountReg(codeGen, countReg, cstrReg);
             return countReg;
@@ -1913,48 +1908,6 @@ Result CodeGenSafety::emitNotNullCheck(CodeGen& codeGen, const AstNode& node)
     SymbolFunction* panicFunction = runtimeSafetyPanicFunction(codeGen, nodePayload);
     SWC_ASSERT(panicFunction != nullptr);
     return emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::Expect, *panicFunction, node, "notnull on null value");
-}
-
-// Guard nullable values for 'notnull' and '!.'; valueRef needs a live payload.
-// A null value panics; a present value continues to the access.
-Result CodeGenSafety::emitNotNullGuard(CodeGen& codeGen, AstNodeRef ownerRef, AstNodeRef valueRef, std::string_view what)
-{
-    const auto* ownerPayload = codeGen.loweringPayload(ownerRef);
-    if (!ownerPayload || !ownerPayload->hasRuntimeSafety(Runtime::SafetyWhat::Expect))
-        return Result::Continue;
-
-    const SemaNodeView valueView    = codeGen.viewType(valueRef);
-    TypeRef            valueTypeRef = valueView.typeRef();
-    if (!valueTypeRef.isValid())
-        return Result::Continue;
-
-    const TypeInfo& originalType  = *valueView.type();
-    const TypeInfo* unwrappedType = originalType.unwrapAliasEnumType(codeGen.ctx());
-    if (unwrappedType)
-        valueTypeRef = unwrappedType->typeRef();
-
-    const CodeGenNodePayload& valuePayload = codeGen.payload(valueRef);
-    const TypeInfo&           valueType    = unwrappedType ? *unwrappedType : originalType;
-    const MicroOpBits         presenceBits = nullPresenceBits(codeGen, valueType);
-    SWC_ASSERT(presenceBits != MicroOpBits::Zero);
-
-    MicroBuilder&  builder     = codeGen.builder();
-    const MicroReg presenceReg = CodeGenCompareHelpers::materializeConditionOperand(codeGen, valuePayload, valueTypeRef, valueType, presenceBits);
-
-    // Resolve directly from the runtime: each node has one helper slot, which
-    // either payload may already use for an unrelated function.
-    const IdentifierRef panicIdRef    = codeGen.idMgr().runtimeFunction(IdentifierManager::RuntimeFunctionKind::SafetyPanic);
-    SymbolFunction*     panicFunction = panicIdRef.isValid() ? codeGen.compiler().runtimeFunctionSymbol(panicIdRef) : nullptr;
-    SWC_ASSERT(panicFunction != nullptr);
-    if (!panicFunction)
-        return Result::Continue;
-
-    const MicroLabelRef presentLabel = builder.createLabel();
-    builder.emitCmpRegImm(presenceReg, ApInt(0, 64), presenceBits);
-    builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, presentLabel);
-    SWC_RESULT(emitRuntimePanicCall(codeGen, Runtime::SafetyWhat::Expect, *panicFunction, codeGen.node(ownerRef), what));
-    builder.placeLabel(presentLabel);
-    return Result::Continue;
 }
 
 // A dynamic extraction (from 'any') can carry a null payload into a bare, non-null

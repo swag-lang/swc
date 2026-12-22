@@ -19,23 +19,11 @@ internal func writeSha512HmacDigest!{Words: u64}(digest: [*] const u64, output: 
 }
 
 #[Swag.Inline]
-private func sha512DigestBytes!{Words: u64}(digest: [Words] u64)->[Words * #sizeof(u64)] u8
+internal func sha512DigestBytes!{Words: u64}(digest: [Words] u64)->[Words * #sizeof(u64)] u8
 {
     var result: #returntype
     writeSha512HmacDigest!{Words}(digest.buffer, result.buffer)
     return result
-}
-
-#[Swag.Inline]
-private func xorSha512HmacPad!{Mask: u8}(pad: [*] u8)
-{
-    let mask = Math.Simd.splat(Mask)
-    const Width = #sizeof(Math.Simd.U8x16)
-    for group in Hash.Sha512BlockSize / Width
-    {
-        let block = pad + group * Width
-        Math.Simd.store(block, Math.Simd.load(block) ^ mask)
-    }
 }
 
 // Computes HMAC-SHA-512 incrementally while keeping its keyed state opaque.
@@ -78,13 +66,13 @@ public impl HmacSha512
         }
 
         .inner.reset()
-        xorSha512HmacPad!{0x36}(pad.buffer)
+        xorSha2HmacPad!{0x36, Hash.Sha512BlockSize}(pad.buffer)
         .inner.update(pad)
 
         .outer.reset()
 
         // Convert the inner pad into the outer pad in the same buffer.
-        xorSha512HmacPad!{0x36 ^ 0x5C}(pad.buffer)
+        xorSha2HmacPad!{0x36 ^ 0x5C, Hash.Sha512BlockSize}(pad.buffer)
         .outer.update(pad)
         .initialized = true
         secureClear(pad)
@@ -173,13 +161,13 @@ public impl HmacSha384
         }
 
         .inner.reset()
-        xorSha512HmacPad!{0x36}(pad.buffer)
+        xorSha2HmacPad!{0x36, Hash.Sha512BlockSize}(pad.buffer)
         .inner.update(pad)
 
         .outer.reset()
 
         // Convert the inner pad into the outer pad in the same buffer.
-        xorSha512HmacPad!{0x36 ^ 0x5C}(pad.buffer)
+        xorSha2HmacPad!{0x36 ^ 0x5C, Hash.Sha512BlockSize}(pad.buffer)
         .outer.update(pad)
         .initialized = true
         secureClear(pad)

@@ -20,10 +20,9 @@ impl Sha1
 {
     #[Swag.Inline]
     {
-        func f1(x, y, z: u32) => ((x & y) | (~x & z))
-        func f2(x, y, z: u32) => (x ^ y ^ z)
-        func f3(x, y, z: u32) => ((x & y) | (x & z) | (y & z))
-        func f4(x, y, z: u32) => (x ^ y ^ z)
+        func choice(x, y, z: u32)   => (x & y) | (~x & z)
+        func parity(x, y, z: u32)   => x ^ y ^ z
+        func majority(x, y, z: u32) => (x & y) | (x & z) | (y & z)
     }
 
     // Compresses the complete 512-bit blocks at `buf`.
@@ -160,19 +159,15 @@ impl Sha1
             var mixed: u32
             #static if Phase == 0
             {
-                mixed = Sha1.f1(b, c, d)
-            }
-            else if Phase == 1
-            {
-                mixed = Sha1.f2(b, c, d)
+                mixed = Sha1.choice(b, c, d)
             }
             else if Phase == 2
             {
-                mixed = Sha1.f3(b, c, d)
+                mixed = Sha1.majority(b, c, d)
             }
             else
             {
-                mixed = Sha1.f4(b, c, d)
+                mixed = Sha1.parity(b, c, d)
             }
 
             return (Swag.rol(a, 5) + mixed) + (e + word + Constants[Phase])
@@ -253,19 +248,7 @@ public impl Sha1
     // Call [[reset]] before reusing this value after finalization.
     mtd finalize()->Digest
     {
-        .bitLength         += .dataLength * 8
-        .data[.dataLength] = 0x80
-        var used = .dataLength + 1
-        if used > 56
-        {
-            Swag.memset(.data.buffer + used, 0, 64 - used)
-            .transformBlocks(.data, 1)
-            used = 0
-        }
-
-        Swag.memset(.data.buffer + used, 0, 56 - used)
-        cast([*] u64, .data.buffer)[7] = Math.nativeToBigEndian(.bitLength)
-        .transformBlocks(.data, 1)
+        finalizeShaBlocks(me)
         return .state
     }
 
@@ -278,69 +261,14 @@ public impl Sha1
     // Includes `buffer` in the running digest.
     mtd update(buffer: [..] const u8)
     {
-        var remaining = buffer.count
-        if remaining == 0
-        {
-            return
-        }
-
-        var input = buffer.buffer
-
-        if .dataLength
-        {
-            let copied = Math.min(remaining, 64 - cast(u64, .dataLength))
-            Swag.memcpy(.data.buffer + .dataLength, input, copied)
-            .dataLength += cast(u32, copied)
-            if .dataLength < 64
-            {
-                return
-            }
-
-            .transformBlocks(.data, 1)
-            .bitLength  += 512
-            .dataLength = 0
-            input       += copied
-            remaining   -= copied
-        }
-
-        let blocks = remaining / 64
-        if blocks
-        {
-            .transformBlocks(input, blocks)
-            let processed = blocks * 64
-            .bitLength += processed * 8
-            input      += processed
-            remaining  -= processed
-        }
-
-        if remaining
-        {
-            Swag.memcpy(.data.buffer, input, remaining)
-            .dataLength = cast(u32, remaining)
-        }
+        updateShaBlocks(me, buffer)
     }
 
     // Computes the SHA-1 digest of `buffer` in one operation.
     func compute(buffer: [..] const u8)->Digest
     {
-        var v: Sha1
-        if buffer.count < 184
-        {
-            // Batch the input and final padded blocks through one transform call.
-            var padding: [192] u8
-            if buffer.count
-            {
-                Swag.memcpy(padding.buffer, buffer.buffer, buffer.count)
-            }
-
-            padding[buffer.count] = 0x80
-            let blocks = (buffer.count + 8) / 64 + 1
-            cast([*] u64, padding.buffer)[blocks * 8 - 1] = Math.nativeToBigEndian(buffer.count * 8)
-            v.transformBlocks(padding, blocks)
-            return v.state
-        }
-
-        v.update(buffer)
-        return v.finalize()
+        var hash: Sha1
+        computeShaBlocks(ref hash, buffer)
+        return hash.state
     }
 }

@@ -6,6 +6,7 @@
 #include "Main/TaskContext.h"
 #include "Support/Core/Utf8Helper.h"
 #include "Support/Math/Sha256.h"
+#include "Support/Report/DiagnosticTypes.h"
 #include "Support/Report/Logger.h"
 
 SWC_BEGIN_NAMESPACE();

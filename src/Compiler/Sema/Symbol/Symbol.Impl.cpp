@@ -1,5 +1,7 @@
 #include "pch.h"
 #include "Backend/RuntimeTypeInfo.h"
+#include "Compiler/Sema/Helpers/SemaSpecOpKind.h"
+#include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Support/Report/Assert.h"
 
 #include "Compiler/Sema/Cast/Cast.h"
@@ -8,13 +10,13 @@
 #include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Sema/Generic/SemaGeneric.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
+#include "Compiler/Sema/Symbol/Symbol.Enum.h"
+#include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Impl.h"
+#include "Compiler/Sema/Symbol/Symbol.Interface.h"
+#include "Compiler/Sema/Symbol/Symbol.Struct.h"
+#include "Compiler/Sema/Symbol/Symbol.Variable.h"
 #include "Main/CompilerInstance.h"
-#include "Symbol.Enum.h"
-#include "Symbol.Function.h"
-#include "Symbol.Interface.h"
-#include "Symbol.Struct.h"
-#include "Symbol.Variable.h"
 
 #include "Support/Core/DataSegment.h"
 #include "Support/Core/PointerSet.h"
@@ -332,16 +334,10 @@ Result SymbolImpl::ensureInterfaceMethodTable(Sema& sema, ConstantRef& outRef) c
     SWC_RESULT(sema.waitSemaCompleted(objectStruct, objectStruct->codeRef()));
     SWC_RESULT(sema.waitSemaCompleted(itfSym, itfSym->codeRef()));
 
-    ConstantRef typeInfoCstRef = ConstantRef::invalid();
-    SWC_RESULT(sema.makeRuntimeTypeInfo(typeInfoCstRef, objectStruct->typeRef(), ctx.state().nodeRef));
-    const ConstantValue& typeInfoCst = sema.cstMgr().get(typeInfoCstRef);
-    SWC_ASSERT(typeInfoCst.isValuePointer());
-
+    ConstantRef    typeInfoCstRef = ConstantRef::invalid();
     DataSegmentRef typeInfoRef;
-    const bool     hasTypeInfoRef = sema.cstMgr().resolveConstantDataSegmentRef(typeInfoRef, typeInfoCstRef, reinterpret_cast<const void*>(typeInfoCst.getValuePointer()));
-    SWC_ASSERT(hasTypeInfoRef);
-    if (!hasTypeInfoRef)
-        return Result::Error;
+    SWC_RESULT(sema.makeRuntimeTypeInfo(typeInfoCstRef, typeInfoRef, objectStruct->typeRef(), ctx.state().nodeRef));
+    const ConstantValue& typeInfoCst = sema.cstMgr().get(typeInfoCstRef);
 
     const auto&    methods      = itfSym->functions();
     const uint32_t slotCount    = static_cast<uint32_t>(methods.size()) + 1;

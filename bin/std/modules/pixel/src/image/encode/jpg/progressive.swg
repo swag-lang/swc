@@ -142,21 +142,8 @@ impl Encoder
         writeProgressiveAc!{Luma, Optimize}(scan, .du, occupied)
     }
 
-    private mtd loadFromGray(source: [*] const u8, columns, rows: u32)
+    private mtd encodeProgressiveGray!{Optimize: bool}(scan: *ProgressiveScan)
     {
-        for y in 8
-        {
-            let row = source - Math.min(y, rows - 1) * .stride
-            for x in 8
-            {
-                .duY[y * 8 + x] = cast(s16, row[Math.min(x, columns - 1)]) - 128
-            }
-        }
-    }
-
-    mtd encodeGrayscale!{Progressive: bool, Optimize: bool = false}(scan: maybe *ProgressiveScan = null)
-    {
-        var predictor: s16
         let pixels = unwrap .pixels
         let width  = cast(u32, .imageX)
         let height = cast(u32, .imageY)
@@ -166,15 +153,17 @@ impl Encoder
             let rows = Math.min(8_u32, height - y)
             for var x = 0_u32; x < width; x += 8
             {
-                .loadFromGray(line + x, Math.min(8_u32, width - x), rows)
-                #static if Progressive
+                let columns = Math.min(8_u32, width - x)
+                if rows == 8 and columns == 8
                 {
-                    .writeProgressiveBlock!{true, Optimize}(.duY, .fdtblY, unwrap scan)
+                    .loadFromGray!{true}(line + x, 8, 8)
                 }
                 else
                 {
-                    .processDU!{true}(.duY, .fdtblY, ref predictor)
+                    .loadFromGray!{false}(line + x, columns, rows)
                 }
+
+                .writeProgressiveBlock!{true, Optimize}(.duY, .fdtblY, scan)
             }
         }
     }
@@ -496,7 +485,7 @@ impl Encoder
 
         if grayscale
         {
-            .encodeGrayscale!{true, Optimize}(ref scans[0])
+            .encodeProgressiveGray!{Optimize}(ref scans[0])
         }
         else
         {

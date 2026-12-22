@@ -8,11 +8,9 @@ public const HmacSha3MaxDigestSize = 64
 #[Swag.NoCopy, Swag.Opaque]
 struct HmacSha3
 {
-    inner:       Hash.Sha3
-    outer:       Hash.Sha3
-    digestSize:  u64
-    blockSize:   u64
-    initialized: bool
+    inner:      Hash.Sha3
+    outer:      Hash.Sha3
+    digestSize: u64
 }
 
 #[Swag.Inline]
@@ -38,18 +36,14 @@ impl HmacSha3
     mtd reset(key: [..] const u8, digestSize: u64) fail
     {
         try checkHmacSha3DigestSize(digestSize)
-
-        .initialized = false
-        .digestSize  = digestSize
-        .blockSize   = 200 - 2 * digestSize
-        Hash.resetHmacSha3Sponges(ref .inner, ref .outer, key, .blockSize, digestSize)
-        .initialized = true
+        .digestSize = digestSize
+        Hash.resetHmacSha3Sponges(ref .inner, ref .outer, key, digestSize)
     }
 
     // Includes `data` in the running authentication code.
     mtd update(data: [..] const u8)
     {
-        Swag.assert(.initialized, "HMAC-SHA-3 needs an initialized sequence")
+        Swag.assert(.digestSize != 0, "HMAC-SHA-3 needs an initialized sequence")
         .inner.update(data)
     }
 
@@ -58,7 +52,7 @@ impl HmacSha3
     // Clears keyed state; call [[reset]] before reusing this value.
     mtd finalize(destination: [..] u8) fail
     {
-        if not .initialized
+        if not .digestSize
         {
             fail Errors.BadParameterError{"HMAC-SHA-3 needs an initialized sequence"}
         }
@@ -69,9 +63,7 @@ impl HmacSha3
         }
 
         Hash.finalizeHmacSha3Sponges(ref .inner, ref .outer, destination)
-        .initialized = false
-        .digestSize  = 0
-        .blockSize   = 0
+        .digestSize = 0
     }
 
     // Clears keyed state when this value leaves scope.
@@ -89,9 +81,7 @@ impl HmacSha3
     {
         .inner.clear()
         .outer.clear()
-        .digestSize  = 0
-        .blockSize   = 0
-        .initialized = false
+        .digestSize = 0
     }
 
     // Computes HMAC-SHA-3 for `data` with the requested standard digest size.

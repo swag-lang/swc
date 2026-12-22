@@ -75,9 +75,6 @@ public:
     void addPostRaOptimPass(MicroPass& pass) { postRaOptimPasses_.push_back(&pass); }
     void addFinalPass(MicroPass& pass) { finalPasses_.push_back(&pass); }
 
-    // Back-compat shim: addLoopPass routes to the RA loop (legalize+regalloc).
-    void addLoopPass(MicroPass& pass) { raLoopPasses_.push_back(&pass); }
-
     Result run(MicroPassContext& context) const;
 
 private:

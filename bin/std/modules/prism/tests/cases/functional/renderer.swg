@@ -1639,6 +1639,34 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     Swag.require(view.status().completedFrame == 3 and view.takeFrame().width == 0 and published.reserved == 0)
 }
 
+// A failed wait of the notifier fails the pending copies with its error and frees their slots.
+#test
+{
+    var device: RecordingDevice
+    device.holdQueues = true
+    let gpu: IDevice = ref device
+    let target       = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    var output: ViewOutput
+    let published = ref output.published
+    defer published.readback.release(gpu)
+    var view:     View
+    var profiler: FrameProfiler
+    view.ready.init()
+    view.wake.init()
+
+    expect published.notifier.check("wait for frame copy")
+    published.reserveReadback()
+    published.current.request.serial = 1
+    published.startReadback(ref view, gpu, target)
+    published.notifier.failure = .VK_ERROR_DEVICE_LOST
+    published.notifier.failed.raise()
+    published.publishReady(ref view, gpu, ref profiler)
+    let failure = view.status().failure
+    Swag.require(failure == "cannot render the scene: wait for frame copy returned VkResult.VK_ERROR_DEVICE_LOST", failure)
+    Swag.require(published.reserved == 0 and published.hasReadbackRoom() and device.waited == 0)
+}
+
 // A renderer given a device thread records the passes of a view as jobs of the frame's graph,
 // which the workers of the pool run while the device thread is free, and submits them from the
 // device thread once they are all recorded. It draws what a renderer recording in place draws.

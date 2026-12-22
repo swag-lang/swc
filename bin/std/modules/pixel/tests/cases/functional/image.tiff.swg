@@ -1445,11 +1445,11 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     Swag.require(err13 != null)
 }
 
-// Error: unsupported bit depth (24-bit).
+// Error: unsupported bit depth (40-bit).
 #test
 {
-    const PixelData: [3] u8 = [0, 0, 0]
-    let bytes = buildTiff(true, 1, 1, 1, 1, 1, 1, 24, PixelData, null, false)
+    const PixelData: [5] u8 = [0, 0, 0, 0, 0]
+    let bytes = buildTiff(true, 1, 1, 1, 1, 1, 1, 40, PixelData, null, false)
     Swag.require(tiffDecodeFails(bytes.toSlice()))
 }
 

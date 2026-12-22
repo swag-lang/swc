@@ -218,14 +218,14 @@ impl SceneReader
             }
 
         case "Camera":
-            .reportAnimation(prim, "UsdGeomCamera.timeSamples")
             builder.scene.nodes[index].camera = cast(u32, builder.scene.cameras.count)
             builder.scene.cameras.add(readCamera(builder, prim, inside.world))
+            try builder.animateCamera(prim, inside.world)
 
         case "DistantLight", "SphereLight", "RectLight", "DiskLight", "CylinderLight":
-            .reportAnimation(prim, "UsdLuxLightAPI.timeSamples")
             builder.scene.nodes[index].light = cast(u32, builder.scene.lights.count)
             builder.scene.lights.add(readLight(builder, prim, inside.world))
+            try builder.animateLight(prim, inside.world)
 
         default:
             if isDrawable(typeName)

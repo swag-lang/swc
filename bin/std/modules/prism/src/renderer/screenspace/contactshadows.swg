@@ -30,16 +30,16 @@ struct ScreenContactShadows
 
 impl ScreenContactShadows
 {
-    private const CommonSource = #include("shaders/screenspace.glsl")
-    private const ShadowSource = #include("shaders/contactshadow.comp")
+    private const CommonSource = #run shaderText(#include("shaders/screenspace.glsl"))
+    private const ShadowSource = #run shaderText(#include("shaders/contactshadow.comp"))
 
     // Returns the compute stage of the pass.
     func source()->String
     {
         var result = String.from("#version 450\n")
-        result += cast(string, #include("../shaders/depthguide.glsl"))
-        result += cast(string, CommonSource)
-        result += cast(string, ShadowSource)
+        result += #run shaderText(#include("../shaders/depthguide.glsl"))
+        result += CommonSource
+        result += ShadowSource
         return result
     }
 

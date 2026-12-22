@@ -99,8 +99,18 @@ struct AnimationReport
     }
 }
 
+// The material variants of the scene, from [[Prism.ViewCommands.VariantState]].
+struct MaterialVariantReport
+{
+    public
+    {
+        variant:  u64     // One-based number of the variant shown, or zero for the scene's own materials.
+        variants: Array!{String}     // Name of every variant of the scene.
+    }
+}
+
 // What a host remembers of its scene so that commands can answer without holding it: the counts,
-// nodes, clips, bounds and cameras. The host builds it with [[Prism.SceneSummary.of]] before it
+// nodes, clips, variants, bounds and cameras. The host builds it with [[Prism.SceneSummary.of]] before it
 // hands the scene to its view.
 struct SceneSummary
 {
@@ -109,8 +119,9 @@ struct SceneSummary
         counts:      SceneCounts                   // What the scene holds.
         nodes:       Array!{SceneNodeInfo}         // Every node, by index.
         clips:       Array!{AnimationClipInfo}     // Every clip.
+        variants:    Array!{String}                // Name of every material variant, by index.
         bounds:      Bounds                        // The bounds of the scene.
-        cameras:     SceneCameras                  // Authored perspective cameras and their transform tracks.
+        cameras:     SceneCameras                  // Authored cameras with the tracks of their transforms and optics.
         authored:    OrbitCamera                   // The view of the first camera of the scene, when it has one.
         hasAuthored: bool                          // Whether `authored` is the view of a camera of the scene.
     }
@@ -124,6 +135,7 @@ impl SceneSummary
         var result: #returntype
         result.bounds = scene.bounds()
         result.counts = sceneCounts(scene, result.bounds)
+        result.variants.add(scene.variants.toSlice())
         for node, index in scene.nodes
         {
             result.nodes.add({index, node.name, node.mesh == NoMesh ? -1 : cast(s64, node.mesh),
@@ -152,7 +164,9 @@ impl SceneSummary
 }
 
 private struct FovArguments { degrees: f32 }
+private struct ProjectionArguments { orthographic: bool }
 private struct PresetArguments { view: CameraPreset }
+private struct VariantArguments { variant: u64 }
 private struct FitArguments { authored: bool }
 private struct NodeListArguments { offset: u64; count: u64 = 100 }
 
@@ -173,8 +187,16 @@ impl ViewCommands
     const SetFov = Commands.Spec{
         name: "prism.view.camera.fov.set",
         title: "Set Field of View",
-        description: "Change the vertical field of view of the 3D camera.",
+        description: "Change the vertical field of view of the 3D camera, which becomes a perspective one.",
         argumentHelp: "Pass --degrees with a vertical angle above 1 and below 170 degrees.",
+        argumentRequired: true}
+
+    // Chooses a perspective or an orthographic view and returns a [[Prism.CameraChange]].
+    const SetProjection = Commands.Spec{
+        name: "prism.view.camera.projection.set",
+        title: "Set Projection",
+        description: "Show the scene in perspective or in an orthographic view of the same height at the target.",
+        argumentHelp: "Pass --orthographic=true or --orthographic=false.",
         argumentRequired: true}
 
     // Turns the camera to one of the usual views and returns a [[Prism.CameraChange]].
@@ -219,6 +241,20 @@ impl ViewCommands
         argumentHelp: "Pass --player with its number from 1, or the next number to add one (default 1). Then any of --clip with a clip number from 1, or 0 for none, --time in seconds, --speed, --weight from 0 to 1, --looping=true or false, --paused=true or false.",
         argumentRequired: true}
 
+    // Reads the material variants of the scene as a [[Prism.MaterialVariantReport]].
+    const VariantState = Commands.Spec{
+        name: "prism.scene.variant.get",
+        title: "Read Material Variants",
+        description: "List the material variants of the scene and the one it shows."}
+
+    // Shows a material variant of the scene and returns a [[Prism.CameraChange]].
+    const SetVariant = Commands.Spec{
+        name: "prism.scene.variant.set",
+        title: "Set Material Variant",
+        description: "Show the scene with the materials of one of its variants.",
+        argumentHelp: "Pass --variant with a variant number from 1, or 0 for the scene's own materials.",
+        argumentRequired: true}
+
     // Registers the commands that follow the camera, the scene and the animation of the host, as far
     // as it gave them, on `target`.
     //
@@ -240,7 +276,25 @@ impl ViewCommands
                                               fail BadParameterError{"The field of view needs --degrees above 1 and below 170"}
                                           }
 
+                                          provider.camera.setOrthographic(false)
                                           provider.camera.verticalFov = Math.Angle.fromDegrees(input.degrees)
+                                          let change = provider.cameraChanged()
+                                          if receive
+                                          {
+                                              try receive(change)
+                                          }
+                                      }})
+        bindings.add(Commands.Binding{spec: SetProjection, disabled: cameraDisabled, reason: cameraReason,
+                                      invoke: func|provider = me|(_, arguments, receive) fail
+                                      {
+                                          var input: ProjectionArguments
+                                          let parsed = try CommandLine.parse(ref input, arguments)
+                                          if not parsed.isSet(ref input.orthographic)
+                                          {
+                                              fail BadParameterError{"The projection needs --orthographic"}
+                                          }
+
+                                          provider.camera.setOrthographic(input.orthographic)
                                           let change = provider.cameraChanged()
                                           if receive
                                           {
@@ -342,6 +396,39 @@ impl ViewCommands
                                               if receive
                                               {
                                                   try receive(sceneNodeList(unwrap provider.summary, input.offset, input.count))
+                                              }
+                                          }})
+        }
+
+        if .summary and .variantChanged
+        {
+            bindings.add(Commands.Binding{spec: VariantState,
+                                          invoke: func|provider = me|(name, arguments, receive) fail
+                                          {
+                                              try requireNoArguments(name, arguments)
+                                              if receive
+                                              {
+                                                  let shown  = provider.view.currentVariant()
+                                                  var report = MaterialVariantReport{variant: shown == NoVariant ? 0_u64 : shown + 1_u64}
+                                                  report.variants.add((unwrap provider.summary).variants.toSlice())
+                                                  try receive(report)
+                                              }
+                                          }})
+            bindings.add(Commands.Binding{spec: SetVariant,
+                                          invoke: func|provider = me|(_, arguments, receive) fail
+                                          {
+                                              var input: VariantArguments
+                                              let parsed = try CommandLine.parse(ref input, arguments)
+                                              if not parsed.isSet(ref input.variant) or input.variant > (unwrap provider.summary).variants.count
+                                              {
+                                                  fail BadParameterError{"The variant must be from 0 to the number of variants of the scene"}
+                                              }
+
+                                              provider.view.setVariant(input.variant == 0 ? NoVariant : cast(u32, input.variant - 1))
+                                              let change = provider.variantChanged!()
+                                              if receive
+                                              {
+                                                  try receive(change)
                                               }
                                           }})
         }

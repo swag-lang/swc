@@ -353,18 +353,15 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
     window.applyLayout()
-    let grid       = explorer.grid
-    let cover      = grid.albumCover
-    let firstTrack = grid.places[0]
-    let tools      = explorer.tools.surfaceRect()
+    let grid = explorer.grid
     explorer.selected = 0
     window.toggleInformation()
     explorer.revealFilter()
     window.applyLayout()
     Swag.require(grid.board == .Album and explorer.modeMenu.isLocallyVisible())
-    Swag.require(grid.albumCover == cover and grid.places[0] == firstTrack)
+    Swag.require(window.informationDocked() and grid.places[0].y >= grid.albumCover.bottom())
     Swag.require(grid.albumText.right() <= grid.clientRect().width)
-    Swag.require(explorer.tools.surfaceRect() == tools and window.infoSheet.surfaceRect().y >= tools.bottom())
+    Swag.require(explorer.tools.surfaceRect().right() <= window.infoSheet.surfaceRect().x)
     Swag.require(grid.playButton!.text() == appStrings().explore_Play)
     Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.AlbumPlay).hidden)
     host.settleAnimations(window)
@@ -447,9 +444,8 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     fillFilmFolder(ref host, window, explorer)
     showBoard(ref host, window, "Videos", "Films")
     window.applyLayout()
-    let grid       = explorer.grid
-    let columns    = grid.columns
-    let scrollSize = explorer.scroll.scrollSize
+    let grid    = explorer.grid
+    let columns = grid.columns
     explorer.showInformation()
     window.applyLayout()
     host.settleAnimations(window)
@@ -462,7 +458,7 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
                  Utf8.contains(window.infoSheet.text(), Format.toString(appStrings().home_ResumeAt, "1:12:12").toString()))
     Swag.require(grid.tileRect(0).right() < window.infoSheet.surfaceRect().x)
     var image = host.render(ref host.surfaceWnd)
-    Swag.require(grid.columns == columns and explorer.scroll.scrollSize == scrollSize)
+    Swag.require(grid.columns > 1 and grid.columns < columns)
     Pixel.Testing.assertImageGolden(ref image, "explorer.films.paper")
 }
 

@@ -46,7 +46,7 @@ using Core, Pixel, Pdf
     Swag.require(Slice.equals(first.pixels.toSlice(), cached.pixels.toSlice()))
 
     let paper = entry.fitted.pixels
-    surface.invalidatePhysicalRect({paper.x + 2, paper.y + 2, paper.width * 0.5, paper.height * 0.5})
+    surface.invalidateRect({Math.floor((paper.x + 2) / surface.dpiScale), Math.floor((paper.y + 2) / surface.dpiScale), Math.ceil(paper.width * 0.5 / surface.dpiScale), Math.ceil(paper.height * 0.5 / surface.dpiScale)})
     surface.paint()
     let clipped = surface.captureFrame(0, 0, surface.rc.width, surface.rc.height)
     Swag.require(surface.renderFailure.isEmpty() and clipped.isValid())

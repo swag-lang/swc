@@ -237,10 +237,10 @@ impl Decoder
                     s = extendSign(.readLocalEntropyBits(ref bits, ref count, s), s)
                 }
 
-                s += deref previousDc
+                s += #wrap deref previousDc
                 deref previousDc = s
 
-                p[0] = cast(s16, (s * q[0]))
+                p[0] = cast #wrap(s16, s * #wrap q[0])
                 let ph     = unwrap block.ac
                 let lookup = ph.baselineAc.storage()
 
@@ -298,7 +298,7 @@ impl Decoder
 
                     #static if Factor != 8
                     {
-                        let value = cast(s16, (amplitude * q[k]))
+                        let value = cast #wrap(s16, amplitude * q[k])
                         p[ZigzagToTransposed[k]] = value
                         ac |= value
                     }

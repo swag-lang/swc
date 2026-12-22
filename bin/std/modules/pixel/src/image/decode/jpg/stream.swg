@@ -384,9 +384,17 @@ impl Decoder
             var count = 0
             huffNumt[0] = 0
             .readMarkerBytes(ref huffNumt[1], 16)
+
+            // More codes than a length can hold would fill the lookup tables past their end.
+            var available = 1_s32
             for i in 1 to 16
             {
-                count += huffNumt[i]
+                count     += huffNumt[i]
+                available = available * 2 - huffNumt[i]
+                if available < 0
+                {
+                    fail InvalidFormatError{"JPEG Huffman table has too many codes"}
+                }
             }
 
             if count > 255
@@ -483,7 +491,7 @@ impl Decoder
                         value = (value << 8) + .getBits1(8)
                     }
 
-                    qbuf[i] = cast(s16, value)
+                    qbuf[i] = cast #wrap(s16, value)
                 }
             }
 
@@ -555,6 +563,11 @@ impl Decoder
             if .compSampH[i] < 1 or .compSampH[i] > 4 or .compSampV[i] < 1 or .compSampV[i] > 4
             {
                 fail InvalidFormatError{"JPEG component sampling factors accept values from 1 through 4"}
+            }
+
+            if .compQuant[i] >= MaxQuantTables
+            {
+                fail InvalidFormatError{"JPEG component selects an invalid quantization table"}
             }
         }
     }

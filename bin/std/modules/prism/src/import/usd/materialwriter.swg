@@ -10,6 +10,14 @@ using Core, Core.Math
 // written beside it, for the materials that have some.
 impl SceneWriter
 {
+    // What the shaders of a material hold besides its properties.
+    struct MaterialLook
+    {
+        isColored: bool     // Whether the diffuse color is the vertex color.
+        isTinted:  bool     // Whether vertex colors tint the base color.
+        isLayered: bool     // Whether it has an OpenPBR surface too.
+    }
+
     // Writes every material under the scope `scopeName`, and the textures they read.
     mtd writeMaterials(scopeName: string) fail
     {
@@ -26,11 +34,26 @@ impl SceneWriter
             try checkExportCancellation()
             let prim = .addPrim(materials, material.name, "Material", "Material")
             .materialPaths.add(.layer.pathOf(prim))
-            try .writeSurface(prim, material, .colored[index])
-            if needsOpenPbr(material, .tinted[index] and not .colored[index])
-            {
-                try .writeOpenPbr(prim, material, .tinted[index])
-            }
+            .materialChannels = .objects.channelsOf(.Material, cast(u32, index))
+            let look = MaterialLook{
+                isColored: .colored[index],
+                isTinted: .tinted[index],
+                isLayered: needsOpenPbr(material, .tinted[index] and not .colored[index]) or .animatesLayers(material)}
+            try .writeNetworks(prim, material, look)
+            try .animateMaterial(prim, material, look)
+        }
+    }
+
+    // Writes the shaders of `source` under its prim `material`.
+    //
+    // They are the same prims with the same attributes at every time of the clip, which changes
+    // their numbers alone: what an animated property hides at one time is written all the same.
+    mtd writeNetworks(material: u32, source: Material, look: MaterialLook) fail
+    {
+        try .writeSurface(material, source, look.isColored)
+        if look.isLayered
+        {
+            try .writeOpenPbr(material, source, look.isTinted)
         }
     }
 
@@ -39,12 +62,13 @@ impl SceneWriter
     // white, and every primitive must have vertex colors.
     private mtd findColored()
     {
-        for ref material in .scene.materials
+        for ref material, index in .scene.materials
         {
             let color = material.baseColor
             .colored.add(color.x == 1 and
                          color.y == 1 and
                          color.z == 1 and
+                         not .objects.tints(cast(u32, index)) and
                          not .hasImage(material.texture(.BaseColor)))
         }
 
@@ -133,14 +157,14 @@ impl SceneWriter
         // Emission, refraction and coat.
         let glow = source.emissive * source.emissiveStrength
         var emissive: String
-        if glow != Vector3.Zero
+        if glow != Vector3.Zero or .animates(.Emissive) or .animates(.EmissiveStrength)
         {
             emissive = try .writeTexture(material, source, .Emissive, scale: {glow.x, glow.y, glow.z, 1})
         }
 
         .writeInput(shader, "inputs:emissiveColor", glow, emissive, "rgb")
         .writeInput(shader, "inputs:ior", source.ior, "", "")
-        if source.clearcoat.factor > 0
+        if source.clearcoat.factor > 0 or .animates(.Clearcoat)
         {
             let coat      = source.clearcoat
             let intensity = try .writeTexture(material, source, .Clearcoat, scale: {coat.factor, 1, 1, 1})
@@ -175,11 +199,10 @@ impl SceneWriter
     // the transmission cover the background.
     private mtd writeOpacity(shader: u32, source: Material, base: string)
     {
-        let isMasked = source.alphaMode == .Mask and source.alphaCutoff > 0
-        if isMasked
+        if source.alphaMode == .Mask and (source.alphaCutoff > 0 or .animates(.AlphaCutoff))
         {
             .writeInput(shader, "inputs:opacity", source.baseColor.w, base, "a")
-            .writeInput(shader, "inputs:opacityThreshold", source.alphaCutoff, "", "")
+            .writeInput(shader, "inputs:opacityThreshold", .cutoffOf(source), "", "")
             return
         }
 
@@ -190,12 +213,18 @@ impl SceneWriter
         }
 
         // Metals transmit nothing. The other inputs stay at their defaults for an opaque surface.
-        if source.transmission > 0 and
+        if (source.transmission > 0 or .animates(.Transmission)) and
            not .hasImage(source.texture(.Transmission)) and
            not source.unlit
         {
             .writeInput(shader, "inputs:opacity", 1 - source.transmission * (1 - source.metallic), "", "")
         }
+    }
+
+    // Returns the threshold of a masked surface. An animated one that reaches zero would blend.
+    mtd const cutoffOf(source: Material)->f32
+    {
+        return .animates(.AlphaCutoff) ? Math.max(source.alphaCutoff, 1e-4) : source.alphaCutoff
     }
 
     // Writes a number input: `value`, or `channel` of the texture prim `texture` when it is not
@@ -259,7 +288,7 @@ impl SceneWriter
 
         var kind        = slot
         let name        = Reflection.enumName(TextureSlot, ref kind, fullyQualified: false)
-        let coordinates = .writeTexCoord(material, reference, name)
+        let coordinates = .writeTexCoord(material, reference, name, .animatesCoordinates(slot))
         let shader      = .addShader(material, name, "UsdUVTexture")
         let prim        = ref .layer.prims[shader]
 
@@ -271,12 +300,12 @@ impl SceneWriter
         prim.authorToken("inputs:wrapS", wrapToken(sampler.wrapS))
         prim.authorToken("inputs:wrapT", wrapToken(sampler.wrapT))
         prim.connect("inputs:st", "float2", coordinates)
-        if scale != Vector4{1, 1, 1, 1}
+        if scale != Vector4{1, 1, 1, 1} or .isAnimated()
         {
             prim.author("inputs:scale", "float4", scalarValue!{Vector4}(.Vec4f, scale))
         }
 
-        if bias != Vector4{}
+        if bias != Vector4{} or ((slot == .Occlusion or slot == .Normal) and .isAnimated())
         {
             prim.author("inputs:bias", "float4", scalarValue!{Vector4}(.Vec4f, bias))
         }
@@ -291,8 +320,9 @@ impl SceneWriter
     }
 
     // Writes the prims that read the coordinates of `reference`, and returns the attribute that
-    // holds them. Textures of one material share the reader of a coordinate set.
-    private mtd writeTexCoord(material: u32, reference: TextureRef, textureName: string)->String
+    // holds them. Textures of one material share the reader of a coordinate set. `isMoving` keeps a
+    // transform that is the identity at rest.
+    private mtd writeTexCoord(material: u32, reference: TextureRef, textureName: string, isMoving: bool)->String
     {
         let set    = texCoordName(reference.texCoord)
         let name   = Format.toString("TexCoord_%", set)
@@ -311,7 +341,7 @@ impl SceneWriter
         }
 
         let result = Format.toString("%.outputs:result", .layer.pathOf(reader))
-        if reference.transform.isIdentity()
+        if reference.transform.isIdentity() and not isMoving
         {
             return result
         }

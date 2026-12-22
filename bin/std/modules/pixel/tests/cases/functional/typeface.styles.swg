@@ -31,9 +31,7 @@ using Core
     Swag.require(originalBitmap.width == width and originalBitmap.rows == height)
     Swag.require(not ordinary.forceBold and not ordinary.forceItalic)
 
-    var outcome: Swag.Error
-    discard catch TypeFace.loadStyledAt(path, 2, .Bold) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try TypeFace.loadStyledAt(path, 2, .Bold))
     Swag.require((expect TypeFace.loadStyledAt(path, 0, .Bold)) == bold)
     discard expect File.delete(path)
     Swag.require((expect TypeFace.loadStyledAt(path, 0, .Bold)) == bold)

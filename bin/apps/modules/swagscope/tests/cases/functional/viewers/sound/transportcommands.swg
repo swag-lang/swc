@@ -39,7 +39,7 @@ func soundAction(window: *ViewerWindow, id: string)->maybe *const Lens.Entry
         Swag.require(entry.defaultKey.key == command.defaultKey and entry.defaultKey.modifiers == .None)
         window.lens.runChosen()
         Swag.require(Math.isEqualEpsilon(sound.volume, 0.5 + command.delta, 0.001))
-        Swag.require(Math.isEqualEpsilon(sound.volumeSlider.value(), sound.volume, 0.001))
+        Swag.require(Math.isEqualEpsilon(sound.volumeControl.slider.value(), sound.volume, 0.001))
 
         window.viewerFocusTarget()?.setFocus()
         host.keyPress(command.undoKey)

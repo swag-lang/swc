@@ -26,9 +26,7 @@
 
     for limit in [0_u64, Prefix.count]
     {
-        var outcome: Swag.Error
-        discard catch File.readAllBytes(StatusPath, maxBytes: limit) into outcome
-        Swag.require(outcome.value() is Errors.OverflowError)
+        requireError(try File.readAllBytes(StatusPath, maxBytes: limit), Errors.OverflowError)
     }
 }
 
@@ -90,9 +88,7 @@
     Swag.require(bytes.count == 3 and bytes[0] == 11 and bytes[1] == 44 and bytes[2] == 33)
     for mode in [File.FileMode.Create, .Truncate]
     {
-        var invalid: Swag.Error
-        discard catch File.open(path, mode, .Read, .Read) into invalid
-        Swag.require(invalid.value() is Errors.BadParameterError)
+        requireError(try File.open(path, mode, .Read, .Read), Errors.BadParameterError)
     }
 
     let preserved = expect File.readAllBytes(path)

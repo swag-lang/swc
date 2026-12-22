@@ -21,18 +21,12 @@ using Swag, Core
     let face  = expect Face.load(bytes.toSlice())
     defer face.destroy()
 
-    var outcome: Swag.Error
-    discard catch face.size.scaleHorizontal(1000) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try face.size.scaleHorizontal(1000))
 
     expect face.setPixelSize(65535, 65535)
-    outcome = {}
-    discard catch face.size.scaleHorizontal(Swag.S32.Max) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try face.size.scaleHorizontal(Swag.S32.Max))
 
-    outcome = {}
-    discard catch face.size.scaleVertical(Swag.S32.Min) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try face.size.scaleVertical(Swag.S32.Min))
 }
 
 // The reciprocal and division paths must round identically at signed limits.
@@ -97,7 +91,5 @@ using Swag, Core
     }
 
     let largeScale = expect PointScale.create(16, Swag.U16.Max)
-    var rejected: Swag.Error
-    discard catch largeScale.applyFour(cast(Math.Simd.S32x4, [0_s32, 0, -8193, 0])) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try largeScale.applyFour(cast(Math.Simd.S32x4, [0_s32, 0, -8193, 0])))
 }

@@ -359,13 +359,9 @@ func failWithTemporary() fail
 #test
 {
     let previous = Swag.getContext().allocator
-    var error: Swag.Error
-    catch failWith(previous) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try failWith(previous), Errors.InvalidFormatError)
     Swag.require(Swag.getContext().allocator == previous)
 
-    var temporary: Swag.Error
-    catch failWithTemporary() into temporary
-    Swag.require(temporary.value() is Errors.InvalidFormatError)
+    requireError(try failWithTemporary(), Errors.InvalidFormatError)
     Swag.require(Swag.getContext().allocator == previous)
 }

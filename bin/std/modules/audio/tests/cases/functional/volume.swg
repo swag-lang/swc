@@ -25,7 +25,5 @@ using Swag, Core, Core.Errors
     discard expect createNoSoundEngine()
     defer destroyEngine()
 
-    var failure: Swag.Error
-    discard catch setOutputVolumeDb(NotANumber) into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
+    requireError(try setOutputVolumeDb(NotANumber), Errors.BadParameterError)
 }

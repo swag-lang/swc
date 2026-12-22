@@ -34,7 +34,5 @@ struct PendingOuter
     }
 
     // A duplicate first key of a nested object is still found.
-    var outcome: Swag.Error
-    catch CoreTests.readAndDelete!{PendingOuter, Serialization.Read.Json}(ref decoder, "{\"first\":{\"a\":1,\"a\":2}}") into outcome
-    Swag.require(Errors.message(outcome.value()) == "JSON object contains a duplicate property")
+    requireError(try CoreTests.readAndDelete!{PendingOuter, Serialization.Read.Json}(ref decoder, "{\"first\":{\"a\":1,\"a\":2}}"), message: "JSON object contains a duplicate property")
 }

@@ -36,3 +36,17 @@ using Core, Gui, Viewers
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.rtf.styles.fr.paper")
 }
+
+// A sheet carries its header, a table with merged cells, a boxed passage, its note and its footer.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("rtf/pages.rtf"), false, "viewer.rtf.pages.encre", 800, 760)
+}
+
+// Nested list labels hang before their text on a small sheet.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("rtf/lists.rtf"), true, "viewer.rtf.lists.paper", 640, 480)
+}

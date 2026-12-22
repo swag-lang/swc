@@ -375,6 +375,16 @@ func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow
         Swag.require(false, viewerLoadTimeout(window))
     }
 
+    // The symbols of a source file arrive after its text, without holding it back.
+    if window.currentView is Code.Panel
+    {
+        let view = assume cast(*Code.Panel, window.currentView)
+        if view.symbolLoad.isPending()
+        {
+            completeViewerBackgroundLoad(host, ref view.symbolLoad)
+        }
+    }
+
     window.updateLoadingIndicator()
     expireViewerLoadingLinger(window)
     for 64 where window.readingState.restoring and (window.outgoingView or window.readingCover.isLocallyVisible())

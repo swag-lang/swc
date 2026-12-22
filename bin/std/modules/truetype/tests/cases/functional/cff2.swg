@@ -104,9 +104,7 @@ private func checkCff2Outlines(face: *Face, references: [..] const Cff2GlyphRefe
     Swag.require(index.count() == Count)
     Swag.require(index.item(0).count == 0 and index.item(Count - 1)[0] == 0xAA)
 
-    var rejected: Swag.Error
-    discard catch readCffIndexWithCount!{4}(bytes.toSlice()[until bytes.count - 1], 0) into rejected
-    Swag.require(not rejected.isEmpty())
+    requireError(try readCffIndexWithCount!{4}(bytes.toSlice()[until bytes.count - 1], 0))
 }
 
 #test
@@ -129,20 +127,16 @@ private func checkCff2Outlines(face: *Face, references: [..] const Cff2GlyphRefe
     let count  = expect blendCff2Operands(ref variations, 2, values)
     Swag.require(count == 3 and values[0] == 777.0 and values[1] == 15.0 and values[2] == -15.0)
 
-    var rejected: Swag.Error
     values[9] = -1.0
-    discard catch blendCff2Operands(ref variations, 2, values) into rejected
-    Swag.require(not rejected.isEmpty())
+    requireError(try blendCff2Operands(ref variations, 2, values))
 
     // A region reference must name an existing row.
     bytes[bytes.count - 1] = 3
-    discard catch readCff2VariationStore(bytes.toSlice(), 0) into rejected
-    Swag.require(not rejected.isEmpty())
+    requireError(try readCff2VariationStore(bytes.toSlice(), 0))
     bytes[bytes.count - 1] = 1
 
     writeBigU32(ref bytes, 18, 62)
-    discard catch readCff2VariationStore(bytes.toSlice(), 0) into rejected
-    Swag.require(not rejected.isEmpty())
+    requireError(try readCff2VariationStore(bytes.toSlice(), 0))
 }
 
 #test
@@ -163,9 +157,7 @@ private func checkCff2Outlines(face: *Face, references: [..] const Cff2GlyphRefe
     Swag.require(font.dictionaryIndex(5) == 1 and font.dictionaryIndex(9) == 1)
 
     bytes[10] = 1
-    var rejected: Swag.Error
-    discard catch readCffFdSelect(ref font, 0) into rejected
-    Swag.require(not rejected.isEmpty())
+    requireError(try readCffFdSelect(ref font, 0))
 }
 
 #test
@@ -188,9 +180,7 @@ private func checkCff2Outlines(face: *Face, references: [..] const Cff2GlyphRefe
         backing.cff.isCff2      = true
         backing.cff.charStrings = expect readCffIndexWithCount!{4}(bytes.toSlice(), 0)
         var builder = OutlineBuilder.create(ref backing, 20, 20, 1000)
-        var rejected: Swag.Error
-        discard catch runType2Charstring(ref backing.cff, 0, ref builder) into rejected
-        Swag.require(not rejected.isEmpty())
+        requireError(try runType2Charstring(ref backing.cff, 0, ref builder))
     }
 }
 
@@ -199,9 +189,7 @@ private func checkCff2Outlines(face: *Face, references: [..] const Cff2GlyphRefe
     var bytes = loadFontBytes("cff2-serif-fixture.otf")
     let table = parseTestTableRecord(ref bytes, TAG_CFF2)
     writeBigU32(ref bytes, table + 12, 5)
-    var rejected: Swag.Error
-    discard catch Face.load(bytes.toSlice()) into rejected
-    Swag.require(not rejected.isEmpty())
+    requireError(try Face.load(bytes.toSlice()))
 }
 
 #test
@@ -217,7 +205,5 @@ private func checkCff2Outlines(face: *Face, references: [..] const Cff2GlyphRefe
     backing.cff.isCff2      = true
     backing.cff.charStrings = expect readCffIndexWithCount!{4}(Bytes, 0)
     var builder = OutlineBuilder.create(ref backing, 65_535, 65_535, 16)
-    var rejected: Swag.Error
-    discard catch runType2Charstring(ref backing.cff, 0, ref builder) into rejected
-    Swag.require(not rejected.isEmpty())
+    requireError(try runType2Charstring(ref backing.cff, 0, ref builder))
 }

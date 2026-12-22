@@ -309,9 +309,8 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
     traced.awaitStaged()
     let oldNodes = traced.blasNodeArray.buffer
     device.bufferQuota = 0
-    var denied: Swag.Error
-    discard catch traced.update(gpu, func||()->bool => false) into denied
-    Swag.require(not denied.isEmpty() and traced.pendingUpload and traced.revision == 0)
+    requireError(try traced.update(gpu, func||()->bool => false))
+    Swag.require(traced.pendingUpload and traced.revision == 0)
     Swag.require(traced.blasNodeArray.buffer == oldNodes)
 
     traced.stage(1, proxy.streams.view(proxy.indices.toSlice()), 0)
@@ -324,8 +323,8 @@ func sphereStreams(levels: u32)->{streams: GeometryStreams, indices: Array!{u32}
 
     Swag.require(expect traced.update(gpu, func||()->bool => false))
     device.bufferQuota = 1
-    catch hardware.publishProxies(gpu, traced) into denied
-    Swag.require(not denied.isEmpty() and hardware.pendingProxies)
+    requireError(try hardware.publishProxies(gpu, traced))
+    Swag.require(hardware.pendingProxies)
     Swag.require(hardware.bottoms[0].isValid() and not hardware.proxyInputs[1].positions.isValid())
     device.bufferQuota = Swag.U32.Max
     expect renderer.updateTracedScene()

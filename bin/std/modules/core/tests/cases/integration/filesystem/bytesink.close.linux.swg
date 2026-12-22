@@ -44,9 +44,7 @@ func checkFileCloseError()
     Swag.require(systemError.errorID == FileTooLarge)
     Swag.require(sink.position() == Bytes.count)
 
-    var rejected: Swag.Error
-    catch sink.writeByte(0x33) into rejected
-    Swag.require(rejected.value() is Errors.BadParameterError)
+    requireError(try sink.writeByte(0x33), Errors.BadParameterError)
     expect sink.close()
     Swag.require(sink.position() == Bytes.count)
     let stored = expect File.readAllBytes(path)
@@ -68,9 +66,7 @@ func checkFileCloseError()
     Swag.require(directError.errorID == FileTooLarge)
     Swag.require(prefixed.position() == 1 and not prefixed.stream.isOpen())
 
-    var directRejected: Swag.Error
-    catch prefixed.writeByte(0x33) into directRejected
-    Swag.require(directRejected.value() is Errors.BadParameterError)
+    requireError(try prefixed.writeByte(0x33), Errors.BadParameterError)
     expect prefixed.close()
     expect prefixed.close()
     Swag.require(prefixed.position() == 1)
@@ -115,8 +111,6 @@ func checkFileCloseError()
     Swag.require(systemError.errorID == cast(u64, Linux.EBADF))
 
     expect sink.close()
-    var rejected: Swag.Error
-    catch sink.writeByte(0x33) into rejected
-    Swag.require(rejected.value() is Errors.BadParameterError)
+    requireError(try sink.writeByte(0x33), Errors.BadParameterError)
     Swag.require(sink.position() == 0)
 }

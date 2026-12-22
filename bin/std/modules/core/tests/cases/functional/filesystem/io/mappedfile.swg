@@ -79,9 +79,7 @@
         return completed == 0
     }
 
-    var failure: Swag.Error
-    discard catch File.MappedFile.openSnapshot(fileName, progress: cancel) into failure
-    Swag.require(failure.value() is File.SnapshotCopyCancelledError)
+    requireError(try File.MappedFile.openSnapshot(fileName, progress: cancel), File.SnapshotCopyCancelledError)
     Swag.require(cancelledAt > 0 and cancelledAt < total)
     let original = expect File.readAllBytes(fileName)
     Swag.require(Slice.equals(original.toSlice(), source.toSlice()))
@@ -157,10 +155,7 @@
 
     expect mapped.resize(8192)
     Swag.require(expect mapped.size() == 8192)
-    var rangeErrorOutcome: Swag.Error
-    discard catch mapped.map(8190, 4) into rangeErrorOutcome
-    let rangeError = rangeErrorOutcome.value()
-    Swag.require(rangeError != null)
+    requireError(try mapped.map(8190, 4))
 
     var region = expect mapped.map(4096, 4096)
     region.writableBytes()[0] = 42

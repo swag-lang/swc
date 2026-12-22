@@ -90,18 +90,12 @@ func buildTwoGlyphCffWithFdSelectPrefix()->Array!{u8}
     let valueS32 = expect readS32(ReaderS32Bytes, 0)
     Swag.require(valueS32 == -128)
 
-    let valueF2Dot14 = expect readF2Dot14(FixedPointBytes, 0)
+    let valueF2Dot14 = peekF2Dot14(FixedPointBytes, 0)
     Swag.require(Math.abs(valueF2Dot14 - 0.5) < 0.0001)
 
-    var err6Outcome: Swag.Error
-    discard catch assertRange(ReaderBytes, 0, 16) into err6Outcome
-    let err6 = err6Outcome.value()
-    Swag.require(err6 != null)
+    requireError(try assertRange(ReaderBytes, 0, 16))
 
-    var errOverflowOutcome: Swag.Error
-    discard catch assertRange(ReaderBytes, Swag.U64.Max, 1) into errOverflowOutcome
-    let errOverflow = errOverflowOutcome.value()
-    Swag.require(errOverflow != null)
+    requireError(try assertRange(ReaderBytes, Swag.U64.Max, 1))
 }
 
 #test
@@ -119,14 +113,11 @@ func buildTwoGlyphCffWithFdSelectPrefix()->Array!{u8}
     // CFF INDEX offsets are one-based and must be monotonic. Otherwise a later
     // item can point backward even though the final offset remains in bounds.
     const BadCffIndex: [8] u8 = [0x00, 0x02, 0x01, 0x01, 0x03, 0x02, 0xAA, 0xBB]
-    var rejected: Swag.Error
-    discard catch readCffIndex(BadCffIndex, 0) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try readCffIndex(BadCffIndex, 0))
 
     // The declared entry count also needs a complete packed offset table.
     const TruncatedCffIndex: [6] u8 = [0x00, 0x01, 0x02, 0x00, 0x01, 0x00]
-    discard catch readCffIndex(TruncatedCffIndex, 0) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try readCffIndex(TruncatedCffIndex, 0))
 }
 
 #test
@@ -143,9 +134,7 @@ func buildTwoGlyphCffWithFdSelectPrefix()->Array!{u8}
 
     var invalidEnd = IndexBytes
     invalidEnd[15] = 3
-    var rejected: Swag.Error
-    discard catch readCffIndex(invalidEnd, 1) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try readCffIndex(invalidEnd, 1))
 }
 
 #test
@@ -172,9 +161,7 @@ func buildTwoGlyphCffWithFdSelectPrefix()->Array!{u8}
             let field = 2 + (position + 1) * width
             let saved = bytes[field]
             bytes[field] = 0
-            var rejected: Swag.Error
-            discard catch readCffIndex(bytes.toSlice(), 0) into rejected
-            Swag.require(rejected.value() != null)
+            requireError(try readCffIndex(bytes.toSlice(), 0))
             bytes[field] = saved
         }
     }
@@ -270,9 +257,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     var overlongCharset = buildPredefinedCffCharset(33)
     overlongCharset.add([0x01, 0x00, 0x02, 0x02])
 
-    var rejected: Swag.Error
-    discard catch parseCffFont(overlongCharset.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffFont(overlongCharset.toSlice()))
 }
 
 #test
@@ -289,9 +274,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     overlongEncoding[17] = 0xAE
     overlongEncoding.add([0x01, 0x01, 0xFF, 0x01])
 
-    var rejected: Swag.Error
-    discard catch parseCffFont(overlongEncoding.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffFont(overlongEncoding.toSlice()))
 }
 
 #test
@@ -305,9 +288,7 @@ private func lookupCffName(thread: *const Threading.Thread)
         0x00, 0x02, 0x01, 0x01, 0x02, 0x03, 0x0E, 0x0E,           // CharStrings INDEX
         0x00     // Charset format 0, missing glyph SID
         ]
-    var rejected: Swag.Error
-    discard catch parseCffFont(TruncatedCharset) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffFont(TruncatedCharset))
 
     // A format-0 encoding's declared code count must fit its table extent.
     const TruncatedEncoding: [33] u8 = [
@@ -318,9 +299,7 @@ private func lookupCffName(thread: *const Threading.Thread)
         0x00, 0x02, 0x01, 0x01, 0x02, 0x03, 0x0E, 0x0E,           // CharStrings INDEX
         0x00, 0x01     // Encoding format 0, count 1, missing code
         ]
-    rejected = {}
-    discard catch parseCffFont(TruncatedEncoding) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffFont(TruncatedEncoding))
 }
 
 #test
@@ -329,9 +308,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     var invalidSidBytes = buildPredefinedCffCharset(34)
     invalidSidBytes.add([0x00, 0x01, 0x87, 0x01, 0x87])
 
-    var rejected: Swag.Error
-    discard catch parseCffFont(invalidSidBytes.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffFont(invalidSidBytes.toSlice()))
 }
 
 #test
@@ -340,9 +317,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     var truncated = buildCffWithFdSelectPrefix()
     truncated.add([0x00])
 
-    var rejected: Swag.Error
-    discard catch parseCffFont(truncated.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffFont(truncated.toSlice()))
 }
 
 #test
@@ -351,21 +326,15 @@ private func lookupCffName(thread: *const Threading.Thread)
     var missingCount = buildCffWithFdSelectPrefix()
     missingCount.add([0x03])
 
-    var rejected: Swag.Error
-    discard catch parseCffFont(missingCount.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffFont(missingCount.toSlice()))
 
     var missingRange = buildCffWithFdSelectPrefix()
     missingRange.add([0x03, 0x00, 0x01])
-    rejected = {}
-    discard catch parseCffFont(missingRange.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffFont(missingRange.toSlice()))
 
     var missingSentinel = buildCffWithFdSelectPrefix()
     missingSentinel.add([0x03, 0x00, 0x01, 0x00, 0x00, 0x00])
-    rejected = {}
-    discard catch parseCffFont(missingSentinel.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffFont(missingSentinel.toSlice()))
 }
 
 #test
@@ -374,15 +343,11 @@ private func lookupCffName(thread: *const Threading.Thread)
     var invalidFormat0 = buildCffWithFdSelectPrefix()
     invalidFormat0.add([0x00, 0x01])
 
-    var rejected: Swag.Error
-    discard catch parseCffFont(invalidFormat0.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffFont(invalidFormat0.toSlice()))
 
     var invalidFormat3 = buildCffWithFdSelectPrefix()
     invalidFormat3.add([0x03, 0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01])
-    rejected = {}
-    discard catch parseCffFont(invalidFormat3.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffFont(invalidFormat3.toSlice()))
 }
 
 #test
@@ -417,9 +382,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     {
         bytes[57] = format
         let limit = format == 1 ? 60 : 61
-        var rejected: Swag.Error
-        discard catch parseCffFont(bytes[until limit]) into rejected
-        Swag.require(not rejected.isEmpty())
+        requireError(try parseCffFont(bytes[until limit]))
     }
 
     bytes[57] = 0
@@ -475,11 +438,9 @@ private func lookupCffName(thread: *const Threading.Thread)
     Swag.require(font.glyphIndexByCid(419) == 220 and font.glyphIndexByCid(498) == 218)
     Swag.require(font.glyphIndexByCid(500) == 299 and font.glyphIndexByCid(701) == 0)
 
-    var rejected:  Swag.Error
     var truncated: CffFont
     truncated.block = Ranges[0 until Ranges.count - 1]
-    discard catch readCidCharset(ref truncated, 3, 300) into rejected
-    Swag.require(not rejected.isEmpty())
+    requireError(try readCidCharset(ref truncated, 3, 300))
 }
 
 #test
@@ -493,9 +454,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     var outOfRangeSentinel = buildCffWithFdSelectPrefix()
     outOfRangeSentinel.add([0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x02])
 
-    var rejected: Swag.Error
-    discard catch parseCffFont(outOfRangeSentinel.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffFont(outOfRangeSentinel.toSlice()))
 }
 
 #test
@@ -509,9 +468,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     var missingGlyphZero = buildTwoGlyphCffWithFdSelectPrefix()
     missingGlyphZero.add([0x03, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02])
 
-    var rejected: Swag.Error
-    discard catch parseCffFont(missingGlyphZero.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffFont(missingGlyphZero.toSlice()))
 }
 
 #test
@@ -531,9 +488,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     var duplicateRangeStart = buildTwoGlyphCffWithFdSelectPrefix()
     duplicateRangeStart.add([0x03, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02])
 
-    var rejected: Swag.Error
-    discard catch parseCffFont(duplicateRangeStart.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffFont(duplicateRangeStart.toSlice()))
 }
 
 #test
@@ -547,9 +502,7 @@ private func lookupCffName(thread: *const Threading.Thread)
         0x00, 0x02, 0x01, 0x01, 0x02, 0x03, 0x0E, 0x0E,           // CharStrings INDEX
         0x01, 0x01, 0x41, 0x01                                    // Format-1 range: two GIDs, only one non-.notdef glyph
         ]
-    var rejected: Swag.Error
-    discard catch parseCffFont(OverlongRange) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffFont(OverlongRange))
 
     // Format 0 has the same bound when its explicit code count exceeds the glyphs.
     const OverlongCodes: [35] u8 = [
@@ -560,9 +513,7 @@ private func lookupCffName(thread: *const Threading.Thread)
         0x00, 0x02, 0x01, 0x01, 0x02, 0x03, 0x0E, 0x0E,           // CharStrings INDEX
         0x00, 0x02, 0x41, 0x42                                    // Format-0 encoding: two codes, one available GID
         ]
-    rejected = {}
-    discard catch parseCffFont(OverlongCodes) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffFont(OverlongCodes))
 }
 
 #test
@@ -571,9 +522,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     faceData.face.setGlyphCount(1)
     faceData.indexToLocFormat = 2
 
-    var rejected: Swag.Error
-    discard catch buildGlyphLocations(ref faceData) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try buildGlyphLocations(ref faceData))
 }
 
 #test
@@ -588,9 +537,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     faceData.tables.add({tag: TAG_LOCA, offset: 0, length: 4})
     faceData.tables.add({tag: TAG_GLYF, offset: 4, length: 4})
 
-    var rejected: Swag.Error
-    discard catch buildGlyphLocations(ref faceData) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try buildGlyphLocations(ref faceData))
 }
 
 #test
@@ -605,9 +552,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     faceData.tables.add({tag: TAG_LOCA, offset: 0, length: 4})
     faceData.tables.add({tag: TAG_GLYF, offset: 4, length: 4})
 
-    var rejected: Swag.Error
-    discard catch buildGlyphLocations(ref faceData) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try buildGlyphLocations(ref faceData))
 }
 
 #test
@@ -622,9 +567,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     writeBigU32(ref bytes, locaOffset + 0, 4)
     writeBigU32(ref bytes, locaOffset + 4, 0)
 
-    var rejected: Swag.Error
-    discard catch Face.load(bytes.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try Face.load(bytes.toSlice()))
 }
 
 #test
@@ -643,9 +586,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     Swag.require(readBigU16(ref bytes, headOffset + 50) == 1)
     writeBigU32(ref bytes, locaOffset + cast(u64, glyphCount) * 4, glyfLength + 1)
 
-    var rejected: Swag.Error
-    discard catch Face.load(bytes.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try Face.load(bytes.toSlice()))
 }
 
 #test
@@ -660,17 +601,13 @@ private func lookupCffName(thread: *const Threading.Thread)
     let glyphCount = readBigU16(ref bytes, maxpOffset + 4)
     writeBigU16(ref bytes, hheaOffset + 34, 0)
 
-    var rejected: Swag.Error
-    discard catch Face.load(bytes.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try Face.load(bytes.toSlice()))
 
     bytes = loadFontBytes("arial-regular.ttf")
     let resetHheaRecord = parseTestTableRecord(ref bytes, TAG_HHEA)
     let resetHheaOffset = readBigU32(ref bytes, resetHheaRecord + 8)
     writeBigU16(ref bytes, resetHheaOffset + 34, glyphCount + 1)
-    rejected = {}
-    discard catch Face.load(bytes.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try Face.load(bytes.toSlice()))
 }
 
 #test
@@ -678,12 +615,10 @@ private func lookupCffName(thread: *const Threading.Thread)
     // Even an optional table the face parser does not otherwise consume must fit
     // within the font before its directory record is accepted.
     var bytes      = loadFontBytes("arial-regular.ttf")
-    let dsigRecord = parseTestTableRecord(ref bytes, imageTag('D'_u32, 'S'_u32, 'I'_u32, 'G'_u32))
+    let dsigRecord = parseTestTableRecord(ref bytes, tableTag("DSIG"))
     writeBigU32(ref bytes, dsigRecord + 8, cast(u32, bytes.count + 1))
 
-    var rejected: Swag.Error
-    discard catch Face.load(bytes.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try Face.load(bytes.toSlice()))
 }
 
 // The CFF operand pool keeps each operator's slice, including empty operators.
@@ -717,28 +652,21 @@ private func lookupCffName(thread: *const Threading.Thread)
 #test
 {
     const UnterminatedReal: [2] u8 = [30, 0x12]
-    var rejected: Swag.Error
-    discard catch parseCffDict(UnterminatedReal) into rejected
-    let error = rejected.value()
-    Swag.require(error != null)
+    requireError(try parseCffDict(UnterminatedReal))
 }
 
 #test
 {
     // CFF real nibble 0xD is reserved and must not be silently skipped.
     const ReservedRealNibble: [2] u8 = [30, 0xDF]
-    var rejected: Swag.Error
-    discard catch parseCffDict(ReservedRealNibble) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffDict(ReservedRealNibble))
 }
 
 #test
 {
     // A CFF real sign is only valid before its mantissa digits.
     const TrailingRealSign: [3] u8 = [30, 0x1E, 0x1F]
-    var rejected: Swag.Error
-    discard catch parseCffDict(TrailingRealSign) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffDict(TrailingRealSign))
 }
 
 #test
@@ -749,9 +677,7 @@ private func lookupCffName(thread: *const Threading.Thread)
     Swag.require(Math.isEqualEpsilon(parsed.value, 0.0005, 1e-12))
 
     const RepeatedExponent: [3] u8 = [0x5B, 0xC4, 0xFF]
-    var rejected: Swag.Error
-    discard catch readCffReal(RepeatedExponent, 0) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try readCffReal(RepeatedExponent, 0))
 }
 
 #test
@@ -799,36 +725,28 @@ private func lookupCffName(thread: *const Threading.Thread)
 {
     // Exponent accumulation must reject values that cannot fit its signed counter.
     const OversizedExponent: [7] u8 = [0x1B, 0x21, 0x47, 0x48, 0x36, 0x48, 0xF0]
-    var rejected: Swag.Error
-    discard catch readCffReal(OversizedExponent, 0) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try readCffReal(OversizedExponent, 0))
 }
 
 #test
 {
     // A syntactically valid real whose final value exceeds f64 must fail instead of returning infinity.
     const InfiniteReal: [3] u8 = [0x1B, 0x30, 0x9F]     // 1E309
-    var rejected: Swag.Error
-    discard catch readCffReal(InfiniteReal, 0) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try readCffReal(InfiniteReal, 0))
 }
 
 #test
 {
     // Escaped CFF DICT operators require a second byte.
     const TruncatedEscape: [1] u8 = [0x0C]
-    var rejected: Swag.Error
-    discard catch parseCffDict(TruncatedEscape) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffDict(TruncatedEscape))
 }
 
 #test
 {
     // Compact positive and negative integers require their continuation byte.
     const TruncatedPositive: [1] u8 = [0xF7]
-    var rejected: Swag.Error
-    discard catch parseCffDict(TruncatedPositive) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffDict(TruncatedPositive))
 }
 
 #test
@@ -836,35 +754,23 @@ private func lookupCffName(thread: *const Threading.Thread)
     // The 16-bit integer marker requires both bytes of its operand.
     const MissingWord: [1] u8 = [0x1C]
     const ShortWord:   [2] u8 = [0x1C, 0x00]
-    var rejected: Swag.Error
-    discard catch parseCffDict(MissingWord) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffDict(MissingWord))
 
-    rejected = {}
-    discard catch parseCffDict(ShortWord) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffDict(ShortWord))
 }
 
 #test
 {
     const TruncatedNegative: [1] u8 = [0xFB]
-    var rejected: Swag.Error
-    discard catch parseCffDict(TruncatedNegative) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parseCffDict(TruncatedNegative))
 }
 
 #test
 {
-    var err7Outcome: Swag.Error
-    catch checkFaceLoad(BrokenFontBytes) into err7Outcome
-    let err7 = err7Outcome.value()
-    Swag.require(err7 != null)
+    requireError(try checkFaceLoad(BrokenFontBytes))
 
-    var empty:       Array!{u8}
-    var err8Outcome: Swag.Error
-    catch checkFaceLoad(empty.toSlice()) into err8Outcome
-    let err8 = err8Outcome.value()
-    Swag.require(err8 != null)
+    var empty: Array!{u8}
+    requireError(try checkFaceLoad(empty.toSlice()))
 }
 
 // Separate workers share the first CFF parse and the last face releases it.
@@ -907,8 +813,8 @@ private func lookupCffName(thread: *const Threading.Thread)
     let second = unwrap (expect tasks[1].take())
     source = {}
 
-    let firstImpl  = expect getFaceImpl(first)
-    let secondImpl = expect getFaceImpl(second)
+    let firstImpl  = faceImpl(first)
+    let secondImpl = faceImpl(second)
     Swag.require(firstImpl.cffFont() == secondImpl.cffFont())
     Swag.require(firstImpl.cffFont().charStrings.count() == first.glyphCount)
     Swag.require(first.size.metrics.xPpem == second.size.metrics.xPpem)
@@ -934,16 +840,12 @@ func checkPackedOffsetBoundaries!{width: u8}()
     const VectorPairs = width == 2 ? 8 : 4
     let next = (VectorPairs + 1) * width + width - 1
     bytes[next] = VectorPairs - 1
-    var rejected: Swag.Error
-    discard catch validatePackedOffsets!{width}(ref bytes[0], OffsetCount - 1) into rejected
-    Swag.require(not rejected.isEmpty())
+    requireError(try validatePackedOffsets!{width}(ref bytes[0], OffsetCount - 1))
 
     // A descending last offset must also be caught after the SIMD loop.
     bytes[next] = VectorPairs + 1
     bytes[OffsetCount * width - 1] = 0
-    rejected    = {}
-    discard catch validatePackedOffsets!{width}(ref bytes[0], OffsetCount - 1) into rejected
-    Swag.require(not rejected.isEmpty())
+    requireError(try validatePackedOffsets!{width}(ref bytes[0], OffsetCount - 1))
 }
 
 #test
@@ -971,9 +873,7 @@ func checkPackedOffsetBoundaries!{width: u8}()
     truncated.face.setGlyphCount(1)
     truncated.tables.add({tag: TAG_LOCA, offset: 0, length: 4})
     truncated.tables.add({tag: TAG_GLYF, offset: 4, length: 2})
-    var rejected: Swag.Error
-    catch buildGlyphLocations(ref truncated) into rejected
-    Swag.require(not rejected.isEmpty())
+    requireError(try buildGlyphLocations(ref truncated))
 }
 
 #test
@@ -991,15 +891,11 @@ func checkPackedOffsetBoundaries!{width: u8}()
         writeBigU32(ref bytes, record + 8, 0xFFFF_FFF8)
         writeBigU32(ref bytes, record + 12, 16)
 
-        var overflowed: Swag.Error
-        catch checkFaceLoad(bytes.toSlice()) into overflowed
-        Swag.require(overflowed.value() != null)
+        requireError(try checkFaceLoad(bytes.toSlice()))
 
         writeBigU32(ref bytes, record + 8, cast(u32, bytes.count))
         writeBigU32(ref bytes, record + 12, 1)
-        var truncated: Swag.Error
-        catch checkFaceLoad(bytes.toSlice()) into truncated
-        Swag.require(truncated.value() != null)
+        requireError(try checkFaceLoad(bytes.toSlice()))
 
         writeBigU32(ref bytes, record + 12, 0)
         expect checkFaceLoad(bytes.toSlice())

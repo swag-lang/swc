@@ -213,9 +213,7 @@
 
     const Malformed: [6] u8 = ['s', 'k', 'i', 'p', 0xFF, 'z']
     discard expect File.writeAllBytes(fileName, Malformed)
-    var outcome: Swag.Error
-    discard catch stream.readUtf8Chunk(4) into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    requireError(try stream.readUtf8Chunk(4), Errors.InvalidFormatError)
     Swag.require(expect stream.position() == 4)
 
     discard expect File.writeAllText(fileName, "goneé!")

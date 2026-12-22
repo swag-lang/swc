@@ -6,3 +6,6 @@ ui_EncodingMarked   indicateur d’ordre des octets
 ui_EncodingDeclared déclaré par la page
 ui_EncodingDetected déduit des octets
 ui_ReaderView       Mode lecture
+ui_Back             Page précédente de l’historique
+ui_Forward          Page suivante de l’historique
+ui_LinkMissing      Le fichier lié est introuvable.

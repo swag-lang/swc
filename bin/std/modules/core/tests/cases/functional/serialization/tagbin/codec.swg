@@ -411,15 +411,11 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
     bytes[49] = 0x00
 
     // The modified payload must fail checksum validation before noncanonical payload parsing.
-    var error: Swag.Error
-    discard catch Serialization.TagBin.decode(bytes.toSlice()) into error
-    Swag.require(error.value() is Errors.SerializationError)
+    requireError(try Serialization.TagBin.decode(bytes.toSlice()), Errors.SerializationError)
 
     bytes       = expect Serialization.TagBin.encode(ref root)
     bytes.count -= 1
-    var truncated: Swag.Error
-    discard catch Serialization.TagBin.decode(bytes.toSlice()) into truncated
-    Swag.require(truncated.value() is Errors.SerializationError)
+    requireError(try Serialization.TagBin.decode(bytes.toSlice()), Errors.SerializationError)
 }
 
 #test
@@ -440,9 +436,7 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
     header.writeLittleEndian(8_u64)
     header.writeLittleEndian(Hash.crc32c(bytes.toSlice()[48 until bytes.count]))
 
-    var error: Swag.Error
-    discard catch Serialization.TagBin.decode(bytes.toSlice()) into error
-    Swag.require(error.value() is Errors.SerializationError)
+    requireError(try Serialization.TagBin.decode(bytes.toSlice()), Errors.SerializationError)
 }
 
 #test
@@ -575,9 +569,7 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
     var header = ByteStream.openWrite(ref bytes)
     header.setPosition(44)
     header.writeLittleEndian(Hash.crc32c(bytes.toSlice()[48 until bytes.count]))
-    var error: Swag.Error
-    discard catch Serialization.TagBin.decode(bytes.toSlice()) into error
-    Swag.require(error.value() is Errors.SerializationError)
+    requireError(try Serialization.TagBin.decode(bytes.toSlice()), Errors.SerializationError)
 }
 
 #test
@@ -595,9 +587,7 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
     var header = ByteStream.openWrite(ref bytes)
     header.setPosition(44)
     header.writeLittleEndian(Hash.crc32c(bytes.toSlice()[48 until bytes.count]))
-    var error: Swag.Error
-    discard catch Serialization.TagBin.decode(bytes.toSlice()) into error
-    Swag.require(error.value() is Errors.SerializationError)
+    requireError(try Serialization.TagBin.decode(bytes.toSlice()), Errors.SerializationError)
 }
 
 #test
@@ -625,9 +615,7 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
         bytes[index] = 0
     }
 
-    var error: Swag.Error
-    discard catch Serialization.TagBin.decode(bytes.toSlice()) into error
-    Swag.require(error.value() is Errors.SerializationError)
+    requireError(try Serialization.TagBin.decode(bytes.toSlice()), Errors.SerializationError)
 }
 
 #test
@@ -644,9 +632,7 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
     header.setPosition(36)
     header.writeLittleEndian(3_u64)
     header.writeLittleEndian(Hash.crc32c(bytes.toSlice()[48 until bytes.count]))
-    var error: Swag.Error
-    discard catch Serialization.TagBin.decode(bytes.toSlice()) into error
-    Swag.require(error.value() is Errors.SerializationError)
+    requireError(try Serialization.TagBin.decode(bytes.toSlice()), Errors.SerializationError)
 }
 
 #test
@@ -666,9 +652,7 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
     var header = ByteStream.openWrite(ref bytes)
     header.setPosition(44)
     header.writeLittleEndian(Hash.crc32c(bytes.toSlice()[48 until bytes.count]))
-    var error: Swag.Error
-    discard catch Serialization.TagBin.decode(bytes.toSlice()) into error
-    Swag.require(error.value() is Errors.SerializationError)
+    requireError(try Serialization.TagBin.decode(bytes.toSlice()), Errors.SerializationError)
 }
 
 #test
@@ -685,9 +669,7 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
     var header = ByteStream.openWrite(ref bytes)
     header.setPosition(44)
     header.writeLittleEndian(Hash.crc32c(bytes.toSlice()[48 until bytes.count]))
-    var error: Swag.Error
-    discard catch Serialization.TagBin.decode(bytes.toSlice()) into error
-    Swag.require(error.value() is Errors.SerializationError)
+    requireError(try Serialization.TagBin.decode(bytes.toSlice()), Errors.SerializationError)
 }
 
 #test

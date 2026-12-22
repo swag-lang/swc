@@ -85,8 +85,11 @@ Reference product: [LibreOffice Calc Guide](https://books.libreoffice.org/en/CG7
   Calc’s two frames are about 30 px taller at 96 dpi and include subtitles, manually placed
   legends and callouts. Scope keeps each cell annotation's author and paragraphs as a worksheet note beside the cell
   address, outside its displayed value. A click on the note marker opens it and search matches the
-  note text, but the saved annotation date is not read. Other drawing objects and the SVM preview
-  parts are still skipped.
+  note text, but the saved annotation date is not read. Pictures, text boxes, rectangles, ellipses,
+  lines with arrow heads, polygons, the common polygonal custom shapes and groups are drawn at their
+  cell or sheet anchor (`ods/drawings.ods`). Callouts lose their pointer, elbow connectors are drawn
+  straight, freehand paths, polylines and other custom shapes keep only their text, dashes and
+  gradient, hatch and bitmap fills are flat, and SVM previews and form controls are skipped.
   Clustered, stacked, percentage and horizontal `chart:bar` objects, a `chart:line` series among
   the bars, a series on `secondary-y` with its own number style and title, axis number styles,
   value data labels with their saved position and a legend above or below the plot now share the
@@ -107,7 +110,8 @@ Reference product: [LibreOffice Calc Guide](https://books.libreoffice.org/en/CG7
   without moving the plot (`ods/chart-callouts.ods`; Calc's shadow, the paragraph padding and
   the arrow size are not read). The title and subtitle positions are approximations of Calc's
   automatic layout, Scope omits the gray plot wall and chooses its own value tick step (1 where
-  Calc picks 2). Chart types other than line, bar and scatter are still omitted.
+  Calc picks 2). Pie, ring and area charts follow Calc's direction, start angle, ring order, point
+  colors and percentage labels. Net, stock, bubble and 3D charts are still omitted.
   [QGIS download statistics](https://github.com/qgis/QGIS/blob/12b5a43ac32e71cb4f34a543da7097d489d87f4d/doc/qgis-download-stats.ods)
   [Employee Attrition Analysis](https://github.com/shark090604/Employee-Attrition-Analysis/blob/4f65584ffd0a5222c1f2e57fb206837597180e58/Employee_Attrition_Analysis.ods).
 - Next: preserve marker direction, the plot layout (`chart:coordinate-region`), scatter series

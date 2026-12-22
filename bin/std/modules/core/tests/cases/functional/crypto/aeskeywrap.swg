@@ -78,9 +78,7 @@ func aesKeyWrapHexBytes(text: string)->Array!{u8}
     Memory.set(wrapped.buffer, 0_u8, wrapped.count)
     var output: [16] u8
     Memory.set(output.buffer, 0xA5_u8, output.count)
-    var error: Swag.Error
-    discard catch Crypto.aesKeyUnwrap(key.toSlice(), wrapped, output) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try Crypto.aesKeyUnwrap(key.toSlice(), wrapped, output), Errors.BadParameterError)
     for byte in output
     {
         Swag.require(byte == 0xA5)
@@ -90,8 +88,7 @@ func aesKeyWrapHexBytes(text: string)->Array!{u8}
     Memory.set(paddedWrapped.buffer, 0_u8, paddedWrapped.count)
     var paddedOutput: [8] u8
     Memory.set(paddedOutput.buffer, 0x5A_u8, paddedOutput.count)
-    discard catch Crypto.aesKeyUnwrapWithPadding(key.toSlice(), paddedWrapped, paddedOutput) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try Crypto.aesKeyUnwrapWithPadding(key.toSlice(), paddedWrapped, paddedOutput), Errors.BadParameterError)
     for byte in paddedOutput
     {
         Swag.require(byte == 0x5A)

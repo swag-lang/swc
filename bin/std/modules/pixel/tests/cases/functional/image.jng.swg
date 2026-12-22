@@ -103,17 +103,12 @@ func buildJng(width, height: u8, jpeg: [..] const u8, alphaDepth: u8 = 0, rawAlp
     let source = Image.create(4, 3, .RGB8)
     let jpeg   = expect source.encodeToBytes("image.jpg")
     let wrong  = buildJng(3, 4, jpeg.toSlice())
-    var error: Swag.Error
-    discard catch Image.decode("dimensions.jng", wrong.toSlice(), {decodePixels: false}) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("dimensions.jng", wrong.toSlice(), {decodePixels: false}), InvalidFormatError)
     var jng = buildJng(4, 3, jpeg.toSlice())
-    discard catch Image.decode("limited.jng", jng.toSlice(), {maxPixels: 11}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Image.decode("truncated.jng", jng.toSlice()[until jng.count - 1]) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("limited.jng", jng.toSlice(), {maxPixels: 11}), UnsupportedFormatError)
+    requireError(try Image.decode("truncated.jng", jng.toSlice()[until jng.count - 1]), InvalidFormatError)
     jng[jng.count - 1] ^= 0x80
-    discard catch Image.decode("checksum.jng", jng.toSlice(), {decodePixels: false}) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("checksum.jng", jng.toSlice(), {decodePixels: false}), InvalidFormatError)
 }
 
 #test

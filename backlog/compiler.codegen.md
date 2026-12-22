@@ -686,3 +686,27 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: reproduce it on Windows, then either give the register path a stack slot for the hook, as
   the System V path has, or refuse the signature with a diagnostic.
 - Done when: a Windows case holds the count of such a result, or the declaration is rejected.
+
+### compiler.codegen.042 — A large local struct can lose its field defaults when it grows
+
+- Evidence: in `bin/apps/modules/swagscope/src/viewers/ods/workbook.swg`, append two `string` fields
+  after `rowHasChart` in the private `Reader`, without using them. In Release on Linux,
+  `apps test swagscope --test-file functional/viewers/ods` then fails at `charts.swg:65`, where the text of
+  a cell is no longer read; the unchanged source passes. An earlier compiler showed `noteDepth` at 0 in
+  place of `Swag.U64.Max` after `var reader: Reader`, and memory faults followed.
+- Evidence: the compiler was built from e177d68e3b. Later code generation fixes were not tried. The
+  reader avoids the failure by keeping its drawing strings in a separate `DrawingReader`.
+- Next: repeat it with the current compiler and in DevMode, then reduce it to a struct with a
+  512-entry array, owned strings and scalar defaults, and compare the emitted initialization.
+- Done when: the cause is known, a native case holds the defaults of such a struct at several sizes,
+  and the two extra fields leave the ODS tests passing.
+
+### compiler.codegen.043 — Constant enum argument fails to materialize in an `Array.add` call
+
+- Evidence: building Swag Scope in Release stopped in codegen of a method returning
+  `Array!{ImageChannel}`, on `result.add(.Red)` inside `switch #complete`. `ImageChannel` is
+  declared by the Pixel module. `CodeGenCallHelpers.Call.cpp:989` fails on
+  `materializeTypedConstantPayload(codeGen, argPayload, constantTypeRef, argView.cstRef())`.
+  Writing `ImageChannel.Red` compiles. The crash is not reduced outside the application.
+- Next: reduce it with an imported enum and the `#fwd T` and slice overloads of `Array.add`.
+- Done when: the inferred literal compiles and a compiler test covers it.

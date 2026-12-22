@@ -60,9 +60,7 @@ func makeMalformedImage()->Image
     let image = makeMalformedImage()
     Swag.require(not image.isValid())
 
-    var error: Swag.Error
-    discard catch image.encode("image.bmp") into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try image.encode("image.bmp"), Errors.InvalidFormatError)
 }
 
 // Fixed-format callers keep the same clipboard bytes and decoder limits as filename dispatch.
@@ -90,12 +88,8 @@ func makeMalformedImage()->Image
     Swag.require(fromBmp.pixelFormat == expectedDib.pixelFormat)
     Swag.require(Slice.equals(fromBmp.pixels.toSlice(), expectedDib.pixels.toSlice()))
 
-    var pngError: Swag.Error
-    discard catch Png.decode(png.toSlice(), {maxInputBytes: 1}) into pngError
-    Swag.require(pngError.value() is Errors.UnsupportedFormatError)
-    var bmpError: Swag.Error
-    discard catch Bmp.decode(bmp.toSlice(), {maxPixels: 1}) into bmpError
-    Swag.require(bmpError.value() is Errors.UnsupportedFormatError)
+    requireError(try Png.decode(png.toSlice(), {maxInputBytes: 1}), Errors.UnsupportedFormatError)
+    requireError(try Bmp.decode(bmp.toSlice(), {maxPixels: 1}), Errors.UnsupportedFormatError)
 }
 
 // Type-erased encoder options are rejected before any typed cast.
@@ -104,25 +98,15 @@ func makeMalformedImage()->Image
     let image = Image.create(2, 2, .RGBA8)
     let wrongOptions: maybe any = true
 
-    var bmpErrorOutcome: Swag.Error
-    discard catch image.encode("image.bmp", wrongOptions) into bmpErrorOutcome
-    Swag.require(bmpErrorOutcome.value() != null)
+    requireError(try image.encode("image.bmp", wrongOptions))
 
-    var pngErrorOutcome: Swag.Error
-    discard catch image.encode("image.png", wrongOptions) into pngErrorOutcome
-    Swag.require(pngErrorOutcome.value() != null)
+    requireError(try image.encode("image.png", wrongOptions))
 
-    var jpgErrorOutcome: Swag.Error
-    discard catch image.encode("image.jpg", wrongOptions) into jpgErrorOutcome
-    Swag.require(jpgErrorOutcome.value() != null)
+    requireError(try image.encode("image.jpg", wrongOptions))
 
-    var tgaErrorOutcome: Swag.Error
-    discard catch image.encode("image.tga", wrongOptions) into tgaErrorOutcome
-    Swag.require(tgaErrorOutcome.value() != null)
+    requireError(try image.encode("image.tga", wrongOptions))
 
-    var tiffErrorOutcome: Swag.Error
-    discard catch image.encode("image.tiff", wrongOptions) into tiffErrorOutcome
-    Swag.require(tiffErrorOutcome.value() != null)
+    requireError(try image.encode("image.tiff", wrongOptions))
 }
 
 // BMP rejects grayscale, while TGA accepts 8-bit grayscale alongside its color layouts.
@@ -133,20 +117,11 @@ func makeMalformedImage()->Image
     {
         var image = Image.create(3, 2, format)
         image.clear()
-        var bmpErrorOutcome: Swag.Error
-        discard catch image.encode("image.bmp") into bmpErrorOutcome
-        let bmpError = bmpErrorOutcome.value()
-        Swag.require(bmpError != null)
+        requireError(try image.encode("image.bmp"))
         if format != .Gray8
         {
-            var tgaErrorOutcome: Swag.Error
-            discard catch image.encode("image.tga") into tgaErrorOutcome
-            let tgaError = tgaErrorOutcome.value()
-            Swag.require(tgaError != null)
-            var rleErrorOutcome: Swag.Error
-            discard catch image.encode("image.tga", Tga.EncodeOptions{rle: true}) into rleErrorOutcome
-            let rleError = rleErrorOutcome.value()
-            Swag.require(rleError != null)
+            requireError(try image.encode("image.tga"))
+            requireError(try image.encode("image.tga", Tga.EncodeOptions{rle: true}))
         }
     }
 }

@@ -18,24 +18,6 @@ Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/W
   declared styles and whole-document reading and printing preserve the proper order.
 - Related: app.scope.viewers.002, app.scope.viewers.009
 
-### app.scope.odt.002 — Connect ODT notes, comments and revisions to source ranges
-
-- Evidence: `Odt.Reader` flattens bounded note and comment text into labels and skips tracked
-  changes. In the French ministry's Base guide, notes 1 and 2 belong to cells C1 and A6 of
-  `conversions_critères`. Writer keeps their numeric markers in the table and places their
-  bodies below it on page 18. Scope joins each citation directly to its body within the cell
-  (for example, `[Footnote: 1Si un critère…]`). At 96 dpi the A6 row measures 26 px in Writer
-  and 104 px in Scope. Writer also supports displaying saved changes with attribution.
-  [Base guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_base_version_72-mode_d_emploi.odt)
-  [Writer review guide](https://help.libreoffice.org/latest/en-US/text/shared/guide/redlining.html).
-- Next: preserve note IDs, kind, citations and separate bodies, including references in table
-  headers or cells. Keep the Base guide's cells to their authored marker and provide two-way
-  navigation to the separate body. Preserve comment authors and anchors and add review cases
-  with tracked insertions and deletions and separate original and current text projections.
-- Done when: footnotes, endnotes and comments have stable markers and reference return; their
-  text and authors stay inspectable; the current text and saved changes can be reviewed in place.
-- Related: app.scope.docx.003, app.scope.docx.005
-
 ### app.scope.odt.003 — Preserve complex Writer tables and drawing anchors
 
 - Evidence: Scope preserves repeated cells and rows, basic cell styles, declared table widths,
@@ -126,3 +108,15 @@ Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/W
 - Done when: later body content and unrelated images do not delay first content, and navigation,
   search, print and cancellation preserve the opened revision.
 - Related: app.scope.odt.001, app.scope.docx.011, app.scope.viewers.009
+
+### app.scope.odt.007 — Place long list labels and picture bullets as Writer does
+
+- Evidence: list labels and heading numbers follow their list styles (`odt/lists.odt`). A label wider
+  than its hanging indent is followed by a 3 pt gap, where LibreOffice 24.2 moves the text to the next
+  default tab stop, as `2.b.1.` and `Article IV :` show in that fixture. A
+  `text:list-level-style-image` level shows a plain bullet instead of its picture.
+- Next: advance a wide label to the next tab stop of its paragraph, and project the picture of an
+  image level within the document's picture budget.
+- Done when: the text after every label of `odt/lists.odt` starts where Writer places it, and picture
+  bullets show their picture.
+- Related: app.scope.odt.004

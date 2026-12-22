@@ -55,7 +55,5 @@ func putIccWord(buffer: [*] u8, offset: u64, value: u32)
     }
 
     putIccWord(bytes.buffer, 136, bytes.count - 2)
-    var error: Swag.Error
-    discard catch Raw.readTiffPreviewProfile(bytes[until bytes.count]) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.readTiffPreviewProfile(bytes[until bytes.count]), InvalidFormatError)
 }

@@ -166,8 +166,7 @@ struct Panel
         playButton:      *IconButton
         optionsButton:   *IconButton
         tracksButton:    *IconButton
-        muteButton:      *IconButton
-        volumeSlider:    *Slider
+        volumeControl:   *Viewer.VolumeControl
     }
 
     seekOverlay:   maybe *SeekOverlay
@@ -453,8 +452,6 @@ private impl Panel
         let strings = texts()
         .playButton.toolTip            = .playing ? strings.ui_TipPause : strings.ui_TipPlay
         .timeline.toolTip              = strings.ui_TipSeek
-        .muteButton.toolTip            = strings.ui_TipMute
-        .volumeSlider.toolTip          = strings.ui_TipVolume
         .tracksButton.toolTip          = strings.ui_TipTracks
         .optionsButton.toolTip         = strings.ui_TipOptions
         .bottomVeil.timeButton.toolTip = strings.ui_TipTime
@@ -1014,9 +1011,7 @@ impl Panel
     mtd setMuted(muted: bool)
     {
         .muted = muted
-        .muteButton.setChecked(muted)
-        .muteButton.setIcon(.theme().icon(muted ? .VolumeMute : .Volume, themeActionIconSize(.themeMetrics())))
-        .volumeSlider.enable(.audioReady and not muted)
+        .volumeControl.showMuted(muted)
         if .voice
         {
             catch .voice.setVolume(muted or .sceneSilent ? 0 : .volume)
@@ -1026,9 +1021,8 @@ impl Panel
     // Sets the playback volume, from 0 to 1.
     mtd setVolume(volume: f32)
     {
-        let requested = Math.clamp(volume, 0, 1)
-        .volume = requested
-        .volumeSlider.setValueWithoutGesture(requested)
+        .volume = Math.clamp(volume, 0, 1)
+        .volumeControl.showVolume(.volume)
         if .voice and not .muted and not .sceneSilent
         {
             catch .voice.setVolume(.volume)
@@ -1538,8 +1532,7 @@ private impl Panel
         if not .thumbnail and not .audioReady and audioCount
         {
             .audioReady = true
-            .muteButton.enable(true)
-            .volumeSlider.enable(not .muted)
+            .volumeControl.setReady(true)
             if not Sound.acquireEngine()
             {
                 fail UnsupportedFormatError{texts().err_AudioEngine}
@@ -1699,7 +1692,7 @@ private impl Panel
         entries.add(texts.cmd_SeekForward, .SeekForward, func|view = me|() { view.seekRelative(SeekSeconds) }, disabled: not .hasFrame, defaultKey: {modifiers: .None, key: .Right}, bindId: "scope.video.seekForward")
         entries.add(texts.cmd_PreviousFrame, .ChevronLeft, func|view = me|() { discard view.stepFrame(false) }, disabled: not ready, defaultKey: {modifiers: .Control, key: .Left}, bindId: "scope.video.previousFrame")
         entries.add(texts.cmd_NextFrame, .ChevronRight, func|view = me|() { discard view.stepFrame(true) }, disabled: not ready, defaultKey: {modifiers: .Control, key: .Right}, bindId: "scope.video.nextFrame")
-        entries.add(texts.cmd_Mute, .VolumeMute, func|view = me|() { view.setMuted(not view.muted) }, checked: .muted, disabled: not .muteButton.isEnabled(), defaultKey: {modifiers: .None, key: .M}, bindId: "scope.video.mute")
+        entries.add(texts.cmd_Mute, .VolumeMute, func|view = me|() { view.setMuted(not view.muted) }, checked: .muted, disabled: not .volumeControl.muteButton.isEnabled(), defaultKey: {modifiers: .None, key: .M}, bindId: "scope.video.mute")
         let strings = Film.texts()
         entries.add(strings.cmd_Subtitles, .Wrap, func|view = me|() { view.showChoices(view.tracksButton, func|view|(page) { view.describeSubtitles(page) }) }, disabled: not ready, bindId: "scope.video.subtitles")
         entries.add(strings.cmd_LoadSubtitles, .OpenFile, func|view = me|() { view.promptSubtitle() }, disabled: not ready or .subtitleLoad.started, bindId: "scope.video.loadSubtitles")
@@ -1730,15 +1723,17 @@ private impl Panel
     // Creates the transport inside the host's command group.
     mtd createVeils()
     {
-        .bottomVeil = BottomVeil.create(.commands)
+        .bottomVeil = BottomVeil.create(.commands,
+                                        func|view = me|() { view.sendCommandEvent("scope.video.mute") },
+                                        func|view = me|(volume) { view.setVolume(volume) },
+                                        func|view = me|(step) { view.sendCommandEvent(FilmCommands.Volume, [step > 0 ? "--step=1" : "--step=-1"]) })
         .bottomVeil.dockStyle = .Center
 
         .timeline      = .bottomVeil.timeline
         .playButton    = .bottomVeil.playButton
         .optionsButton = .bottomVeil.optionsButton
         .tracksButton  = .bottomVeil.tracksButton
-        .muteButton    = .bottomVeil.muteButton
-        .volumeSlider  = .bottomVeil.volumeSlider
+        .volumeControl = .bottomVeil.volumeControl
 
         let strings = texts()
         .playButton.toolTip = strings.ui_TipPlay
@@ -1756,13 +1751,6 @@ private impl Panel
 
         .bottomVeil.timeButton.toolTip    = strings.ui_TipTime
         .bottomVeil.timeButton.sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.video.goToTime") }
-
-        .muteButton.toolTip = strings.ui_TipMute
-        .muteButton.enable(false)
-        .muteButton.sigCheckedChanged += func|view = me|(_) { view.sendCommandEvent("scope.video.mute") }
-
-        .volumeSlider.toolTip    = strings.ui_TipVolume
-        .volumeSlider.sigChanged += func|view = me|(slider) { view.setVolume(slider.value()) }
 
         .tracksButton.toolTip = strings.ui_TipTracks
         .tracksButton.enable(false)

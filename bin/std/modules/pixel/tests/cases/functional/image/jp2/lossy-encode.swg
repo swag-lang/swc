@@ -42,9 +42,7 @@ using Core, Core.Errors
         Swag.require(Math.abs(cast(s32, pixels[i]) - sample[i]) <= 32)
     }
 
-    var error: Swag.Error
-    discard catch image.encodeToBytes("scan.jp2", Jp2.EncodeOptions{compression: .Lossy, quality: 0}) into error
-    Swag.require(error.value() is BadParameterError)
+    requireError(try image.encodeToBytes("scan.jp2", Jp2.EncodeOptions{compression: .Lossy, quality: 0}), BadParameterError)
 }
 
 #test
@@ -62,9 +60,7 @@ using Core, Core.Errors
     }
 
     let alpha = Image.create(11, 9, .GrayAlpha8)
-    var error: Swag.Error
-    discard catch alpha.encodeToBytes("image.j2k") into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try alpha.encodeToBytes("image.j2k"), UnsupportedFormatError)
 }
 
 private func checkLossyAlpha!{T}(alpha, color: PixelFormat)

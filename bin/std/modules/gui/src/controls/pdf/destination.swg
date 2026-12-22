@@ -38,6 +38,33 @@ internal func displayedPagePoint(point: Math.Point, region: PageRegion)->Math.Po
     }
 }
 
+// Returns where a point of a page `size` large lands once the page takes `quarterTurns`
+// clockwise quarter turns, both measured from the top-left corner.
+internal func turnedPagePoint(point, size: Math.Point, quarterTurns: u32)->Math.Point
+{
+    switch quarterTurns % 4
+    {
+    case 1:  return Math.Point{size.y - point.y, point.x}
+    case 2:  return Math.Point{size.x - point.x, size.y - point.y}
+    case 3:  return Math.Point{point.y, size.x - point.x}
+    default: return point
+    }
+}
+
+// Turns a rectangle the way [[turnedPagePoint]] turns its corners.
+internal func turnedPageRect(rect: Math.Rectangle, size: Math.Point, quarterTurns: u32)->Math.Rectangle
+{
+    if quarterTurns % 4 == 0
+    {
+        return rect
+    }
+
+    let first = turnedPagePoint({rect.x, rect.y}, size, quarterTurns)
+    let last  = turnedPagePoint({rect.right(), rect.bottom()}, size, quarterTurns)
+    return Math.Rectangle{Math.min(first.x, last.x), Math.min(first.y, last.y),
+                          Math.abs(last.x - first.x), Math.abs(last.y - first.y)}
+}
+
 internal struct DestinationResolver
 {
     names:       HashTable!{String, u32}
@@ -107,6 +134,8 @@ impl DestinationResolver
         let source = sources[page.value]
         var outcome: Swag.Error
         var region:  PageRegion
+
+        // A destination is a place of the document, so the turn a reader adds for display is not in it.
         catch { region = try pageBox(parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.rotate) } into outcome
         if outcome.value() != null
         {

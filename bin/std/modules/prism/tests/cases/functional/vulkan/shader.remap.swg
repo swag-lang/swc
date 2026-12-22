@@ -53,8 +53,6 @@ using Core
     Swag.require(stage.outputs[0].location == 2)
 
     let malformed: [3] u32 = [1, 2, 3]
-    var failure:   Swag.Error
     var copy = malformed
-    discard catch Vulkan.Shader.Remap{bindings: bindings}.apply(copy) into failure
-    Swag.require(failure.value() != null)
+    requireError(try Vulkan.Shader.Remap{bindings: bindings}.apply(copy))
 }

@@ -625,7 +625,7 @@ namespace PostRaPeephole
         if (!ctx.builder || !ctx.encoder)
             return;
         const auto& cfg = ctx.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+        if (!cfg.hasExactFlow())
             return;
 
         const auto refs      = cfg.instructionRefs();

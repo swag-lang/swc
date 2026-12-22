@@ -35,19 +35,13 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
 
     for size in frame.count where size != Identifier.count
     {
-        var truncated: Swag.Error
-        discard catch SnappyFrame.decompress(frame.toSlice()[until size], Text.count) into truncated
-        Swag.require(truncated.value() is Errors.InvalidFormatError)
+        requireError(try SnappyFrame.decompress(frame.toSlice()[until size], Text.count), Errors.InvalidFormatError)
     }
 
     frame[Identifier.count + 4] ^= 1
-    var checksum: Swag.Error
-    discard catch SnappyFrame.decompress(frame.toSlice(), Text.count) into checksum
-    Swag.require(checksum.value() is Errors.InvalidFormatError)
+    requireError(try SnappyFrame.decompress(frame.toSlice(), Text.count), Errors.InvalidFormatError)
 
-    var overlap: Swag.Error
-    discard catch SnappyFrame.decompressInto(frame.toSlice(), frame.toSlice()) into overlap
-    Swag.require(overlap.value() is Errors.BadParameterError)
+    requireError(try SnappyFrame.decompressInto(frame.toSlice(), frame.toSlice()), Errors.BadParameterError)
 }
 
 #[Swag.TestTag("stress")]
@@ -98,14 +92,10 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
     Swag.require(Slice.equals(output.toSlice()[1 until size + 1], input.toSlice()))
     Swag.require(output[0] == 0x37 and output[output.count - 1] == 0xA7)
 
-    var limited: Swag.Error
-    discard catch SnappyFrame.decompressInto(output.toSlice()[until input.count - 1], stream.toSlice()) into limited
-    Swag.require(limited.value() is Errors.UnsupportedFormatError)
+    requireError(try SnappyFrame.decompressInto(output.toSlice()[until input.count - 1], stream.toSlice()), Errors.UnsupportedFormatError)
 
     stream[Identifier.count + 4] ^= 1
-    var corrupt: Swag.Error
-    discard catch SnappyFrame.decompress(stream.toSlice(), input.count) into corrupt
-    Swag.require(corrupt.value() is Errors.InvalidFormatError)
+    requireError(try SnappyFrame.decompress(stream.toSlice(), input.count), Errors.InvalidFormatError)
 }
 
 #test
@@ -114,9 +104,7 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
     frame.add(Identifier)
     const Reserved: [?] u8 = [2, 0, 0, 0]
     frame.add(Reserved)
-    var unsupported: Swag.Error
-    discard catch SnappyFrame.decompress(frame.toSlice(), 0) into unsupported
-    Swag.require(unsupported.value() is Errors.UnsupportedFormatError)
+    requireError(try SnappyFrame.decompress(frame.toSlice(), 0), Errors.UnsupportedFormatError)
 
     frame.resize(Identifier.count)
     var large = Array!{u8}.createBuffer(64 * 1024 + 1)
@@ -126,9 +114,7 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
     prefix[0] = Math.nativeToLittleEndian(cast(u32, (packed.count + 4) << 8))
     prefix[1] = 0
     frame.add(packed.toSlice())
-    var malformed: Swag.Error
-    discard catch SnappyFrame.decompress(frame.toSlice(), large.count) into malformed
-    Swag.require(malformed.value() is Errors.InvalidFormatError)
+    requireError(try SnappyFrame.decompress(frame.toSlice(), large.count), Errors.InvalidFormatError)
 }
 
 #test
@@ -178,7 +164,5 @@ const Identifier: [?] u8 = [0xFF, 6, 0, 0, 's', 'N', 'a', 'P', 'p', 'Y']
     let output = expect SnappyFrame.decompress(packed.toSlice(), input.count)
     Swag.require(Slice.equals(output.toSlice(), input.toSlice()))
 
-    var limited: Swag.Error
-    discard catch SnappyFrame.decompress(packed.toSlice(), input.count - 1) into limited
-    Swag.require(limited.value() is Errors.UnsupportedFormatError)
+    requireError(try SnappyFrame.decompress(packed.toSlice(), input.count - 1), Errors.UnsupportedFormatError)
 }

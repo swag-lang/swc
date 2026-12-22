@@ -207,9 +207,7 @@ func requireSound(name: string, encoding: SoundFileEncoding, packets, bytes: u64
 
     var reader = expect Reader.openMemory("damaged.m1v", bytes.toSlice())
     var picture: PlanarFrame
-    var problem: Swag.Error
-    discard catch reader.decodeFramePlanesInto(ref picture, 0) into problem
-    Swag.require(problem.value() is InvalidFormatError)
+    requireError(try reader.decodeFramePlanesInto(ref picture, 0), InvalidFormatError)
 
     let last = reader.frameCount() - 1
     expect reader.decodeFramePlanesInto(ref picture, last)
@@ -222,8 +220,6 @@ func requireSound(name: string, encoding: SoundFileEncoding, packets, bytes: u64
     let bytes = expect File.readAllBytes(videoFixturePath("generated-mpeg2-frames.m2v"))
     for size in [4_u64, 12, 60]
     {
-        var problem: Swag.Error
-        discard catch Reader.openMemory("short.m2v", bytes[until size]) into problem
-        Swag.require(problem.value() is InvalidFormatError)
+        requireError(try Reader.openMemory("short.m2v", bytes[until size]), InvalidFormatError)
     }
 }

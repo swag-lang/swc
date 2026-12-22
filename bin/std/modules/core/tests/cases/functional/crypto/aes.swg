@@ -49,23 +49,17 @@ func assertAesVector(keyText, expectedText: string)
 #test
 {
     var invalidKey: [17] u8
-    var keyError:   Swag.Error
-    discard catch Crypto.Aes.create(invalidKey) into keyError
-    Swag.require(keyError.value() is Errors.BadParameterError)
+    requireError(try Crypto.Aes.create(invalidKey), Errors.BadParameterError)
 
     var aes:    Crypto.Aes
     var block:  [16] u8
     var output: [16] u8
-    var uninitializedError: Swag.Error
-    discard catch aes.encryptBlock(block, output) into uninitializedError
-    Swag.require(uninitializedError.value() is Errors.BadParameterError)
+    requireError(try aes.encryptBlock(block, output), Errors.BadParameterError)
 
     var key: [16] u8
     expect aes.reset(key)
     var shortBlock: [15] u8
-    var inputError: Swag.Error
-    discard catch aes.encryptBlock(shortBlock, output) into inputError
-    Swag.require(inputError.value() is Errors.BadParameterError)
+    requireError(try aes.encryptBlock(shortBlock, output), Errors.BadParameterError)
 }
 
 #test

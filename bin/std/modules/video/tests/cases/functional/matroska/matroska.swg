@@ -69,9 +69,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     expect layout.validateInfoTiming()
 
     layout.durationTicks = Swag.F64.Max
-    var rejected: Swag.Error
-    discard catch layout.validateInfoTiming() into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try layout.validateInfoTiming(), InvalidFormatError)
 }
 
 // A Cluster signature and timestamp inside a Block payload are not Segment-level cluster offsets.
@@ -268,10 +266,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     }
 
     var untimed = expect Reader.open(videoFixturePath("matroska-video-laced-no-duration.mkv"))
-    var missingTimingOutcome: Swag.Error
-    discard catch untimed.decodeFrame(0) into missingTimingOutcome
-    let missingTiming = missingTimingOutcome.value()
-    Swag.require((missingTiming is UnsupportedFormatError))
+    requireError(try untimed.decodeFrame(0), UnsupportedFormatError)
 }
 
 // A DTS track's first core header supplies the exact 5.1 speaker mask that Matroska's channel
@@ -584,9 +579,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     const Truncated: [5] u8 = [0x1A, 0x45, 0xDF, 0xA3, 0x80]
     for path in ["broken.mkv", "broken.webm"]
     {
-        var outcome: Swag.Error
-        discard catch Reader.openMemory(path, Truncated) into outcome
-        Swag.require(outcome.value() is InvalidFormatError)
+        requireError(try Reader.openMemory(path, Truncated), InvalidFormatError)
     }
 }
 
@@ -608,10 +601,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     Swag.require(clusterOffset != Swag.U64.Max)
     bytes[clusterOffset] = 0
 
-    var unsupportedOutcome: Swag.Error
-    discard catch Reader.openMemory("unsupported.mkv", bytes.toSlice()) into unsupportedOutcome
-    let unsupported = unsupportedOutcome.value()
-    Swag.require((unsupported is UnsupportedFormatError))
+    requireError(try Reader.openMemory("unsupported.mkv", bytes.toSlice()), UnsupportedFormatError)
 }
 
 // A file-backed reader returns after metadata even when the first media cluster is malformed.
@@ -630,10 +620,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 
     var reader = expect Reader.open(fileName)
     Swag.require(reader.frameCount() == 0)
-    var clusterErrorOutcome: Swag.Error
-    discard catch reader.decodeFrame(0) into clusterErrorOutcome
-    let clusterError = clusterErrorOutcome.value()
-    Swag.require((clusterError is InvalidFormatError))
+    requireError(try reader.decodeFrame(0), InvalidFormatError)
 }
 
 // Cancellation can come from a viewer thread while a file-backed reader is about to build its
@@ -642,10 +629,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 {
     var reader = expect Reader.open(videoFixturePath("ffmpeg-h264-two-aac.mkv"))
     reader.requestCancel()
-    var cancelledOutcome: Swag.Error
-    discard catch reader.decodeFrame(0) into cancelledOutcome
-    let cancelled = cancelledOutcome.value()
-    Swag.require((cancelled is BadParameterError))
+    requireError(try reader.decodeFrame(0), BadParameterError)
 }
 
 // A string element states its length, and a writer that reserved room for a longer value fills the
@@ -873,9 +857,7 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     Swag.require(reader.streamInfo().unavailablePictureCodec.isEmpty())
 
     // Pictures alone cannot be read from it.
-    var error: Swag.Error
-    discard catch Reader.open(videoFixturePath("audio-only-flac.mka"), pictureOnly: true) into error
-    Swag.require(error.value() != null)
+    requireError(try Reader.open(videoFixturePath("audio-only-flac.mka"), pictureOnly: true))
 }
 
 // Unsupported pictures leave the container's Opus tracks readable at their original indices.

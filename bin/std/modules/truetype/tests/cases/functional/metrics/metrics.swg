@@ -6,7 +6,7 @@ using Swag, Core
     faceScope.init("arial-regular.ttf")
     let face     = unwrap faceScope.face
     let faceData = getFaceData(face)
-    let hmtx     = expect getTableSlice(faceData, TAG_HMTX, 0x93)
+    let hmtx     = expect getTableSlice(faceData, TAG_HMTX, .MissingHmtx)
 
     // Query before loading any outline; the active pixel size is irrelevant.
     let glyphA    = face.glyphIndex('A')
@@ -21,9 +21,7 @@ using Swag, Core
     let expectedLast    = expect readU16(hmtx, finalLongMetric)
     Swag.require(expect face.getAdvanceWidth(lastGlyph) == expectedLast)
 
-    var invalid: Swag.Error
-    discard catch face.getAdvanceWidth(face.glyphCount) into invalid
-    Swag.require(invalid.value() != null)
+    requireError(try face.getAdvanceWidth(face.glyphCount))
 }
 
 // CFF and Type 1 advances use the widths their charstrings declare.

@@ -86,12 +86,8 @@ func sonyLosslessField(writer: *ByteStream, tag, kind: u16, count, value: u32)
     Swag.require(small.image.width == 1 and small.image.height == 1 and small.orientation == 6)
     Swag.require(Memory.compare(small.image.pixels.storage(), full.image.pixels.storage() + 3, 3) == 0)
 
-    var error: Swag.Error
-    discard catch Raw.loadPreview(name, {maxDecodedBytes: 31}, rasterSide: 1) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Raw.decodeSonySensor(fixture.toSlice(), {maxDecodedBytes: 31}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Raw.loadPreview(name, {maxDecodedBytes: 31}, rasterSide: 1), UnsupportedFormatError)
+    requireError(try Raw.decodeSonySensor(fixture.toSlice(), {maxDecodedBytes: 31}), UnsupportedFormatError)
     fixture[fixture.count - 1] = 0
-    discard catch Raw.decodeSonySensor(fixture.toSlice(), {}) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodeSonySensor(fixture.toSlice(), {}), InvalidFormatError)
 }

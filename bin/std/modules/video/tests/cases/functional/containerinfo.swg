@@ -92,9 +92,7 @@ const NestedChapters = [
         Swag.require((expect reader.readAttachment(0, 512, buffer)) == 0)
         Swag.require((expect reader.readAttachment(0, Swag.U64.Max, buffer)) == 0)
         Swag.require((expect reader.readAttachment(1, 0, buffer)) == 0 and reader.attachment(1)!.name == "empty.txt")
-        var rejected: Swag.Error
-        discard catch reader.readAttachment(2, 0, buffer) into rejected
-        Swag.require(rejected.value() is BadParameterError)
+        requireError(try reader.readAttachment(2, 0, buffer), BadParameterError)
 
         Swag.require((expect reader.decodeFrame(reader.frameAtTime(1.0))).isValid())
         Swag.require((expect reader.readAttachment(0, 1, buffer[until 1])) == 1 and buffer[0] == 1)

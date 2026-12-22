@@ -153,10 +153,7 @@ func barsAssertFrame(frame: Image, index: u64)
     expect reader.decodeFrameInto(ref frame, 256)
     barsAssertFrame(frame, 256)
 
-    var pastEndOutcome: Swag.Error
-    discard catch reader.decodeFrame(BarsFrameCount) into pastEndOutcome
-    let pastEnd = pastEndOutcome.value()
-    Swag.require((pastEnd is BadParameterError))
+    requireError(try reader.decodeFrame(BarsFrameCount), BadParameterError)
 }
 
 // The same stream read from memory decodes to the same frames as read from the file: only the
@@ -233,9 +230,7 @@ const WrittenFrameCount = 300_u64
     expect writer.end()
 
     let before = buffer.toArray()
-    var rejected: Swag.Error
-    discard catch writer.addFrame(frame) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try writer.addFrame(frame), BadParameterError)
     Swag.require(writer.frameCount() == 1)
     Swag.require(Slice.equals(buffer.toSlice(), before.toSlice()))
 }
@@ -300,8 +295,5 @@ const HoleFrameCount = 600_u64
     reader = expect Reader.open(fileName)
     Swag.require(not reader.frameCount())
 
-    var holeErrorOutcome: Swag.Error
-    discard catch reader.decodeFrame(HoleFrameCount / 2) into holeErrorOutcome
-    let holeError = holeErrorOutcome.value()
-    Swag.require((holeError is InvalidFormatError))
+    requireError(try reader.decodeFrame(HoleFrameCount / 2), InvalidFormatError)
 }

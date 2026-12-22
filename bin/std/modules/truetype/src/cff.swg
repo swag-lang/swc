@@ -133,7 +133,7 @@ impl CffDict
                 {
                     if not variations
                     {
-                        try fault(0x08)
+                        try fault(.BrokenTable)
                     }
 
                     let depth = try blendCff2Operands(unwrap variations, vsIndex, .operands.toSlice()[first to])
@@ -147,14 +147,14 @@ impl CffDict
                 {
                     if not variations or sawIndex or sawBlend or .operands.count - first != 1
                     {
-                        try fault(0x08)
+                        try fault(.BrokenTable)
                     }
 
-                    vsIndex  = try cff2UInt(.operands[first])
+                    vsIndex  = try cffUInt(.operands[first])
                     sawIndex = true
                     if vsIndex >= variations!.data.count
                     {
-                        try fault(0x08)
+                        try fault(.BrokenTable)
                     }
                 }
             }
@@ -178,6 +178,7 @@ impl CffDict
                 continue
             }
 
+            // The value 255 introduces a fixed-point number in a charstring only.
             if b0 == 28
             {
                 .operands.add(cast(f64, (try readS16(data, pos + 1))))
@@ -194,33 +195,22 @@ impl CffDict
                 .operands.add(real.value)
                 pos = real.next
             }
-            else if b0 >= 32 and b0 <= 246
+            else if b0 >= 32 and b0 <= 254
             {
-                .operands.add(cast(f64, (cast(s32, b0) - 139)))
-                pos += 1
-            }
-            else if b0 >= 247 and b0 <= 250
-            {
-                let b1 = try readU8(data, pos + 1)
-                .operands.add(cast(f64, ((cast(s32, b0) - 247) * 256 + cast(s32, b1) + 108)))
-                pos += 2
-            }
-            else if b0 >= 251 and b0 <= 254
-            {
-                let b1 = try readU8(data, pos + 1)
-                .operands.add(cast(f64, (-(cast(s32, b0) - 251) * 256 - cast(s32, b1) - 108)))
-                pos += 2
+                let size = b0 <= 246 ? 1_u64 : 2
+                .operands.add(cast(f64, shortCffInteger(b0, size == 1 ? 0 : try readU8(data, pos + 1))))
+                pos += size
             }
             else
             {
-                try fault(0x08)
+                try fault(.BrokenTable)
             }
 
             #static if cff2
             {
                 if .operands.count - first > MaxCff2CharstringStack
                 {
-                    try fault(0x82)
+                    try fault(.StackOverflow)
                 }
             }
         }
@@ -229,7 +219,7 @@ impl CffDict
         {
             if .operands.count != first
             {
-                try fault(0x08)
+                try fault(.BrokenTable)
             }
         }
 
@@ -237,31 +227,53 @@ impl CffDict
         .operands.resize(first)
     }
 
+    private mtd const find(op: u16)->maybe *const CffDictOp
+    {
+        for ref entry in .ops where entry.op == op
+        {
+            return entry
+        }
+
+        return null
+    }
+
     // Returns one operand of an operator, or `fallback` when either is absent.
     mtd const value(op: u16, index: u32, fallback: f64)->f64
     {
-        for entry in .ops where entry.op == op
-        {
-            if index >= entry.count
-            {
-                return fallback
-            }
-
-            return .operands[entry.first + index]
-        }
-
-        return fallback
+        let entry = .find(op)
+        return entry and index < entry.count ? .operands[entry.first + index] : fallback
     }
 
-    mtd const has(op: u16)->bool
+    // Returns one operand that counts or addresses something, which cannot be negative or fractional.
+    mtd const unsigned(op: u16, index: u32 = 0, fallback: u32 = 0)->u32 fail =>
+        try cffUInt(.value(op, index, cast(f64, fallback)))
+
+    mtd const has(op: u16)->bool => .find(op) != null
+}
+
+func cffUInt(value: f64)->u32 fail
+{
+    if not Math.isFinite(value) or value < 0.0 or value > Swag.U32.Max or Math.floor(value) != value
     {
-        for entry in .ops where entry.op == op
-        {
-            return true
-        }
-
-        return false
+        try fault(.BrokenTable)
     }
+
+    return cast(u32, value)
+}
+
+// Decodes the one- or two-byte integers a DICT and a charstring share.
+//
+// `first` runs from 32 to 254, and only the values above 246 use `second`.
+#[Swag.Inline]
+func shortCffInteger(first, second: u8)->s32
+{
+    let lead = cast(s32, first)
+    if lead <= 246
+    {
+        return lead - 139
+    }
+
+    return lead <= 250 ? (lead - 247) * 256 + second + 108 : (251 - lead) * 256 - second - 108
 }
 
 enum CffEncoding
@@ -314,21 +326,12 @@ struct CffFont
     fdPrivate:      Array!{CffPrivate}
     defaultPrivate: CffPrivate
     charstringType: u32 = 2
-    unitsPerEm:     u16 = 1000
 
     // An explicit CFF2 FontMatrix must agree with the SFNT design units.
     matrixScale: f64
     variations:  Cff2VariationStore
 
-    // Identity and metrics a bare CFF has to supply itself, because it ships without the
-    // sfnt tables an OpenType file would state them in.
-    fontName: String
-    xMin:     s16
-    yMin:     s16
-    xMax:     s16
-    yMax:     s16
-    italic:   bool
-    bold:     bool
+    using header: ProgramHeader
 }
 
 impl CffFont
@@ -344,7 +347,7 @@ impl CffFont
         return ref .fdPrivate[.dictionaryIndex(gid)]
     }
 
-    // Format 0 indexes directly. In format 3, find the last range start at or before the glyph.
+    // Format 0 indexes directly. The others list the glyph each range starts at.
     mtd const dictionaryIndex(gid: u32)->u32
     {
         if not .fdSelect.count or gid >= .charStrings.count()
@@ -352,51 +355,13 @@ impl CffFont
             return 0
         }
 
-        let data = .fdSelect.buffer
-        if data[0] == 0
+        let table = .fdSelect.buffer
+        switch table[0]
         {
-            return data[1 + gid]
+        case 0:  return table[1 + gid]
+        case 4:  return WideFdSelect.dictionaryOf(table, gid)
+        default: return NarrowFdSelect.dictionaryOf(table, gid)
         }
-
-        if data[0] == 4
-        {
-            let ranges = data + 5
-            var first  = 0_u32
-            var end    = readPackedOffset(data + 1, 4)
-            while end - first > 1
-            {
-                let middle = first + (end - first) / 2
-                if readPackedOffset(ranges + cast(u64, middle) * 6, 4) <= gid
-                {
-                    first = middle
-                }
-                else
-                {
-                    end = middle
-                }
-            }
-
-            return readPackedOffset(ranges + cast(u64, first) * 6 + 4, 2)
-        }
-
-        let ranges = data + 3
-        var first  = 0_u32
-        var end    = cast(u32, Math.make16(data[1], data[2]))
-        while end - first > 1
-        {
-            let middle = first + (end - first) / 2
-            let entry  = ranges + middle * 3
-            if Math.make16(entry[0], entry[1]) <= gid
-            {
-                first = middle
-            }
-            else
-            {
-                end = middle
-            }
-        }
-
-        return ranges[first * 3 + 2]
     }
 
     mtd glyphIndexByCode(code: u32)->u32
@@ -459,11 +424,6 @@ impl CffFont
     private mtd buildCidIndex!{dense: bool}()
     {
         let charset = unwrap .cidCharset
-        let context = Swag.getContext()
-        let previousAllocator = context.allocator
-        context.allocator = .cidAllocator orelse previousAllocator
-        defer context.allocator = previousAllocator
-
         #static if dense
         {
             .denseCidToGid.resize(.largestCid + 1)
@@ -541,23 +501,21 @@ impl CffFont
             if not .cidIndexReady.isRaised()
             {
                 // Use a dense index when it needs at most eight bytes per glyph.
-                if .largestCid < .charStrings.count() * 4
+                Memory.withAllocator(.cidAllocator orelse Swag.getContext().allocator)
                 {
-                    .buildCidIndex!{true}()
-                }
-                else
-                {
-                    .buildCidIndex!{false}()
+                    if .largestCid < .charStrings.count() * 4
+                    {
+                        .buildCidIndex!{true}()
+                    }
+                    else
+                    {
+                        .buildCidIndex!{false}()
+                    }
                 }
             }
         }
 
-        if .denseCidToGid.count
-        {
-            return .denseCidToGid[cid]
-        }
-
-        return .cidToGid.getOrDefault(cid, 0)
+        return .denseCidToGid.count ? .denseCidToGid[cid] : .cidToGid.getOrDefault(cid, 0)
     }
 
     // Returns the name a string identifier selects, from the standard vocabulary or the
@@ -573,7 +531,7 @@ impl CffFont
         let customSid = sid - cast(u32, StandardStrings.count)
         if customSid >= .strings.count()
         {
-            try fault(0x08)
+            try fault(.BrokenTable)
         }
 
         let custom = .strings.item(customSid)
@@ -581,15 +539,92 @@ impl CffFont
     }
 }
 
+// The two FDSelect formats made of glyph ranges, which differ only in the width of their fields.
+//
+// A count of ranges follows the format byte. Each range holds its first glyph and its dictionary,
+// and a last glyph index closes the list.
+private struct FdSelectRanges!{glyphBytes: u8, dictionaryBytes: u8} {}
+
+private alias NarrowFdSelect = FdSelectRanges!{2, 1}
+private alias WideFdSelect   = FdSelectRanges!{4, 2}
+
+private impl FdSelectRanges
+{
+    const RangeBytes = cast(u64, glyphBytes) + dictionaryBytes
+
+    // Finds the last range that starts at or before the glyph.
+    func dictionaryOf(table: [*] const u8, gid: u32)->u32
+    {
+        let ranges = table + 1 + glyphBytes
+        var first  = 0_u32
+        var end    = readPackedOffset(table + 1, glyphBytes)
+        while end - first > 1
+        {
+            let middle = first + (end - first) / 2
+            if readPackedOffset(ranges + middle * RangeBytes, glyphBytes) <= gid
+            {
+                first = middle
+            }
+            else
+            {
+                end = middle
+            }
+        }
+
+        return readPackedOffset(ranges + first * RangeBytes + glyphBytes, dictionaryBytes)
+    }
+
+    // Requires ranges that cover every glyph in order and name an existing dictionary.
+    func validate(block: [..] const u8, offset: u64, glyphCount: u32, dictionaryCount: u64)->[..] const u8 fail
+    {
+        let head  = try getSlice(block, offset, 1_u64 + glyphBytes)
+        let count = readPackedOffset(head.buffer + 1, glyphBytes)
+        if not count or count > glyphCount
+        {
+            try fault(.BrokenTable)
+        }
+
+        let table = try getSlice(block, offset, head.count + count * RangeBytes + glyphBytes)
+        var range = table.buffer + head.count
+        var start = readPackedOffset(range, glyphBytes)
+        if start
+        {
+            try fault(.BrokenTable)
+        }
+
+        for count
+        {
+            let end        = readPackedOffset(range + RangeBytes, glyphBytes)
+            let dictionary = readPackedOffset(range + glyphBytes, dictionaryBytes)
+            if end <= start or end > glyphCount or dictionary >= dictionaryCount
+            {
+                try fault(.BrokenTable)
+            }
+
+            start = end
+            range += RangeBytes
+        }
+
+        if start != glyphCount
+        {
+            try fault(.BrokenTable)
+        }
+
+        return table
+    }
+}
+
 func clampToS16(value: f64)->s16 => cast(s16, Math.clamp(Math.round(value), cast(f64, Swag.S16.Min), cast(f64, Swag.S16.Max)))
 
 // Answers whether a PostScript weight name describes a bold face.
-func isBoldWeightName(weight: string)->bool => weight == "Bold" or
-                                               weight == "Black" or
-                                               weight == "Heavy" or
-                                               weight == "Semibold" or
-                                               weight == "Demi" or
-                                               weight == "DemiBold"
+func isBoldWeightName(weight: string)->bool
+{
+    switch weight
+    {
+    case "Bold", "Black", "Heavy", "Semibold", "Demi", "DemiBold": return true
+    default: return false
+    }
+}
 
 // Returns the offset added to a subroutine number before it indexes the subroutine array.
 func subrBias(count: u32)->s32
@@ -635,7 +670,7 @@ func readCffIndexWithCount!{countSize: u64}(block: [..] const u8, offset: u64)->
     let offSize = try readU8(block, offset + countSize)
     if offSize < 1 or offSize > 4
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
     // Offsets are one-based. The last offset gives the end of the data and bounds
@@ -645,7 +680,7 @@ func readCffIndexWithCount!{countSize: u64}(block: [..] const u8, offset: u64)->
     let dataStart = table + offsets.count
     if readPackedOffset(offsets.buffer, offSize) != 1
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
     var lastOffset: u32
@@ -660,7 +695,7 @@ func readCffIndexWithCount!{countSize: u64}(block: [..] const u8, offset: u64)->
     let dataLength = cast(u64, lastOffset) - 1
     if dataLength > block.count - dataStart or dataStart + dataLength > Swag.U32.Max
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
     result.offsets    = offsets
@@ -696,7 +731,7 @@ func readCffReal(data: [..] const u8, offset: u64)->{ value: f64, next: u64 } fa
     {
         if pos >= data.count
         {
-            try fault(0x08)
+            try fault(.BrokenTable)
         }
 
         let byte = peekU8(data, pos)
@@ -706,45 +741,30 @@ func readCffReal(data: [..] const u8, offset: u64)->{ value: f64, next: u64 } fa
             let nibble = half == 0 ? byte >> 4 : byte & 0x0F
             if nibble <= 9
             {
-                let digit = cast(f64, nibble)
                 if inExponent
                 {
-                    let exponentDigit = cast(s32, nibble)
-                    if exponent > (Swag.S32.Max - exponentDigit) / 10
+                    if exponent > (Swag.S32.Max - nibble) / 10
                     {
-                        try fault(0x08)
+                        try fault(.BrokenTable)
                     }
 
-                    exponent         = exponent * 10 + exponentDigit
+                    exponent         = exponent * 10 + nibble
                     hasExponentDigit = true
-                }
-                else if inFraction
-                {
-                    hasMantissaDigit = true
-                    if significantDigits < 17
-                    {
-                        decimalExponent -= 1
-                        if significantDigits or nibble
-                        {
-                            mantissa = mantissa * 10.0 + digit
-                            significantDigits += 1
-                        }
-                    }
                 }
                 else
                 {
+                    // Digits past the significant ones only move the decimal point.
                     hasMantissaDigit = true
-                    if significantDigits < 17
+                    let isSignificant = significantDigits < 17
+                    if isSignificant == inFraction
                     {
-                        if significantDigits or nibble
-                        {
-                            mantissa = mantissa * 10.0 + digit
-                            significantDigits += 1
-                        }
+                        decimalExponent += inFraction ? -1 : 1
                     }
-                    else
+
+                    if isSignificant and (significantDigits or nibble)
                     {
-                        decimalExponent += 1
+                        mantissa = mantissa * 10.0 + nibble
+                        significantDigits += 1
                     }
                 }
             }
@@ -752,7 +772,7 @@ func readCffReal(data: [..] const u8, offset: u64)->{ value: f64, next: u64 } fa
             {
                 if hasDecimalPoint or inExponent
                 {
-                    try fault(0x08)
+                    try fault(.BrokenTable)
                 }
 
                 inFraction      = true
@@ -762,7 +782,7 @@ func readCffReal(data: [..] const u8, offset: u64)->{ value: f64, next: u64 } fa
             {
                 if inExponent or not hasMantissaDigit
                 {
-                    try fault(0x08)
+                    try fault(.BrokenTable)
                 }
 
                 inExponent  = true
@@ -770,13 +790,13 @@ func readCffReal(data: [..] const u8, offset: u64)->{ value: f64, next: u64 } fa
             }
             else if nibble == 0x0D
             {
-                try fault(0x08)
+                try fault(.BrokenTable)
             }
             else if nibble == 0x0E
             {
                 if hasSign or hasMantissaDigit or hasDecimalPoint or inExponent
                 {
-                    try fault(0x08)
+                    try fault(.BrokenTable)
                 }
 
                 negative = true
@@ -786,7 +806,7 @@ func readCffReal(data: [..] const u8, offset: u64)->{ value: f64, next: u64 } fa
             {
                 if not hasMantissaDigit or (inExponent and not hasExponentDigit)
                 {
-                    try fault(0x08)
+                    try fault(.BrokenTable)
                 }
 
                 done = true
@@ -798,18 +818,10 @@ func readCffReal(data: [..] const u8, offset: u64)->{ value: f64, next: u64 } fa
     var value = mantissa
     if significantDigits
     {
-        if expNegative
-        {
-            decimalExponent -= cast(s64, exponent)
-        }
-        else
-        {
-            decimalExponent += cast(s64, exponent)
-        }
-
+        decimalExponent += expNegative ? -cast(s64, exponent) : cast(s64, exponent)
         if decimalExponent > 308
         {
-            try fault(0x08)
+            try fault(.BrokenTable)
         }
         else if decimalExponent < -341
         {
@@ -817,28 +829,21 @@ func readCffReal(data: [..] const u8, offset: u64)->{ value: f64, next: u64 } fa
         }
         else
         {
-            var remainingExponent = decimalExponent
-            while remainingExponent > 0
+            // One power of ten would leave the finite range before the scaled value does.
+            var remaining = Math.abs(decimalExponent)
+            while remaining
             {
-                let step  = Math.min(cast(s32, remainingExponent), 300)
+                let step  = Math.min(remaining, 300)
                 let power = Math.pow(10.0_f64, cast(f64, step))
-                value *= power
-                remainingExponent -= step
-            }
-
-            while remainingExponent < 0
-            {
-                let step  = Math.min(cast(s32, -remainingExponent), 300)
-                let power = Math.pow(10.0_f64, cast(f64, step))
-                value /= power
-                remainingExponent += step
+                value     = decimalExponent > 0 ? value * power : value / power
+                remaining -= step
             }
         }
     }
 
     if not Math.isFinite(value)
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
     result.value = negative ? -value : value
@@ -857,8 +862,8 @@ func parseCffDict(data: [..] const u8)->CffDict fail
 private func readCffPrivate(font: *CffFont, dict: *const CffDict, privateDict: *CffDict)->CffPrivate fail
 {
     var result: #returntype
-    let size   = cast(u64, dict.value(CFF_OP_PRIVATE, 0, 0))
-    let offset = cast(u64, dict.value(CFF_OP_PRIVATE, 1, 0))
+    let size   = try dict.unsigned(CFF_OP_PRIVATE)
+    let offset = cast(u64, try dict.unsigned(CFF_OP_PRIVATE, 1))
     if not size or not offset
     {
         return result
@@ -869,7 +874,7 @@ private func readCffPrivate(font: *CffFont, dict: *const CffDict, privateDict: *
     result.nominalWidth = privateDict.value(CFF_OP_NOMINAL_WIDTH, 0, 0)
 
     // The subroutine offset is stated relative to the private DICT, not to the file.
-    let subrs = cast(u64, privateDict.value(CFF_OP_SUBRS, 0, 0))
+    let subrs = try privateDict.unsigned(CFF_OP_SUBRS)
     if subrs
     {
         result.subrs = try readCffIndex(font.block, offset + subrs)
@@ -950,7 +955,7 @@ func readCidCharset(font: *CffFont, offset: u64, glyphCount: u32) fail
         {
             if recordSize > font.block.count - pos
             {
-                try fault(0x03)
+                try fault(.BrokenFile)
             }
 
             let entry = font.block.buffer + pos
@@ -959,7 +964,7 @@ func readCidCharset(font: *CffFont, offset: u64, glyphCount: u32) fail
             let count = left + 1
             if count > glyphCount - glyph
             {
-                try fault(0x08)
+                try fault(.BrokenTable)
             }
 
             if glyph == 1 and first == 1 and count == glyphCount - 1
@@ -976,7 +981,7 @@ func readCidCharset(font: *CffFont, offset: u64, glyphCount: u32) fail
     }
     else
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
     font.cidIsIdentity = differences == 0
@@ -994,7 +999,7 @@ private func readCffCharset(font: *CffFont, offset: u64) fail
     let glyphCount = font.charStrings.count()
     if not glyphCount
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
     // The predefined identity charset needs no per-glyph storage for a CID font.
@@ -1011,9 +1016,10 @@ private func readCffCharset(font: *CffFont, offset: u64) fail
 
     if offset == 0
     {
+        // ISOAdobe numbers its glyphs like the first standard strings.
         if glyphCount > 229
         {
-            try fault(0x08)
+            try fault(.BrokenTable)
         }
 
         for gid in 1_u32 until glyphCount
@@ -1021,28 +1027,17 @@ private func readCffCharset(font: *CffFont, offset: u64) fail
             sids[gid] = gid
         }
     }
-    else if offset == 1
+    else if offset <= 2
     {
-        if glyphCount > CffExpertCharset.count
+        let predefined: [..] const u16 = offset == 1 ? CffExpertCharset : CffExpertSubsetCharset
+        if glyphCount > predefined.count
         {
-            try fault(0x08)
+            try fault(.BrokenTable)
         }
 
         for gid in 1_u32 until glyphCount
         {
-            sids[gid] = CffExpertCharset[gid]
-        }
-    }
-    else if offset == 2
-    {
-        if glyphCount > CffExpertSubsetCharset.count
-        {
-            try fault(0x08)
-        }
-
-        for gid in 1_u32 until glyphCount
-        {
-            sids[gid] = CffExpertSubsetCharset[gid]
+            sids[gid] = predefined[gid]
         }
     }
     else
@@ -1055,7 +1050,7 @@ private func readCffCharset(font: *CffFont, offset: u64) fail
             var entry  = values.buffer
             for gid in 1_u32 until glyphCount
             {
-                sids[gid] = Math.make16(entry[0], entry[1])
+                sids[gid] = Math.readBigEndian!{u16}(entry)
                 entry     += 2
             }
         }
@@ -1069,22 +1064,22 @@ private func readCffCharset(font: *CffFont, offset: u64) fail
                 // The format byte and each preceding range were already checked.
                 if rangeSize > source.count - pos
                 {
-                    try fault(0x03)
+                    try fault(.BrokenFile)
                 }
 
                 let range = source.buffer + pos
-                let first = cast(u32, Math.make16(range[0], range[1]))
-                let left  = format == 1 ? cast(u32, range[2]) : cast(u32, Math.make16(range[2], range[3]))
+                let first = readPackedOffset(range, 2)
+                let left  = format == 1 ? cast(u32, range[2]) : readPackedOffset(range + 2, 2)
                 let count = left + 1
                 if count > glyphCount - gid
                 {
-                    try fault(0x08)
+                    try fault(.BrokenTable)
                 }
 
                 pos += rangeSize
                 for offsetInRange in count
                 {
-                    sids[gid + offsetInRange] = first + cast(u32, offsetInRange)
+                    sids[gid + offsetInRange] = first + offsetInRange
                 }
 
                 gid += count
@@ -1092,7 +1087,7 @@ private func readCffCharset(font: *CffFont, offset: u64) fail
         }
         else
         {
-            try fault(0x08)
+            try fault(.BrokenTable)
         }
     }
 
@@ -1128,12 +1123,12 @@ private func readCffEncoding(font: *CffFont, offset: u64) fail
         pos += 1
         if cast(u32, count) + 1 > font.charStrings.count()
         {
-            try fault(0x08)
+            try fault(.BrokenTable)
         }
 
         for i in count
         {
-            font.codeToGid[cast(u32, try readU8(font.block, pos))] = cast(u32, i) + 1
+            font.codeToGid[try readU8(font.block, pos)] = cast(u32, i) + 1
             pos += 1
         }
     }
@@ -1148,7 +1143,7 @@ private func readCffEncoding(font: *CffFont, offset: u64) fail
             let left  = cast(u32, try readU8(font.block, pos + 1))
             if first + left > Swag.U8.Max
             {
-                try fault(0x08)
+                try fault(.BrokenTable)
             }
 
             pos += 2
@@ -1156,7 +1151,7 @@ private func readCffEncoding(font: *CffFont, offset: u64) fail
             {
                 if gid >= font.charStrings.count()
                 {
-                    try fault(0x08)
+                    try fault(.BrokenTable)
                 }
 
                 font.codeToGid[first + cast(u32, k)] = gid
@@ -1166,7 +1161,7 @@ private func readCffEncoding(font: *CffFont, offset: u64) fail
     }
     else
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
     if (format & 0x80) != 0
@@ -1203,7 +1198,7 @@ func readCffFdSelect(font: *const CffFont, offset: u64)->[..] const u8 fail
         let table = try getSlice(font.block, offset, 1_u64 + glyphCount)
         for fd in table[1 to] where fd >= fdCount
         {
-            try fault(0x08)
+            try fault(.BrokenTable)
         }
 
         return table
@@ -1211,46 +1206,15 @@ func readCffFdSelect(font: *const CffFont, offset: u64)->[..] const u8 fail
 
     if format == 4 and font.isCff2
     {
-        return try readCff2FdSelect(font, offset)
+        return try WideFdSelect.validate(font.block, offset, glyphCount, fdCount)
     }
 
     if format != 3
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
-    let count = try readU16(font.block, offset + 1)
-    if not count
-    {
-        try fault(0x08)
-    }
-
-    let table = try getSlice(font.block, offset, 5_u64 + cast(u64, count) * 3)
-    var range = table.buffer + 3
-    var start = cast(u32, Math.make16(range[0], range[1]))
-    if start
-    {
-        try fault(0x08)
-    }
-
-    for count
-    {
-        let end = cast(u32, Math.make16(range[3], range[4]))
-        if end <= start or end > glyphCount or range[2] >= fdCount
-        {
-            try fault(0x08)
-        }
-
-        start = end
-        range += 3
-    }
-
-    if start != glyphCount
-    {
-        try fault(0x08)
-    }
-
-    return table
+    return try NarrowFdSelect.validate(font.block, offset, glyphCount, fdCount)
 }
 
 private func readCffFdArray(font: *CffFont, offset: u64, privateDict: *CffDict) fail
@@ -1275,7 +1239,7 @@ func parseCffFont(block: [..] const u8)->CffFont fail
     let headerSize = cast(u64, peekU8(block, 2))
     if headerSize < 4
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
     let names   = try readCffIndex(block, headerSize)
@@ -1284,33 +1248,22 @@ func parseCffFont(block: [..] const u8)->CffFont fail
     result.globalSubrs = try readCffIndex(block, result.strings.end)
     if not topDict.count()
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
     let top = try parseCffDict(topDict.item(0))
     result.isCid = top.has(CFF_OP_ROS)
-    result.charstringType = cast(u32, top.value(CFF_OP_CHARSTRING_TYPE, 0, 2))
+    result.charstringType = try top.unsigned(CFF_OP_CHARSTRING_TYPE, fallback: 2)
     if result.charstringType != 2
     {
-        try fault(0x07)
+        try fault(.Unimplemented)
     }
 
-    // The font matrix scales charstring units to the em square; its reciprocal is the
-    // units-per-em the rest of the module measures a design in.
-    let matrixScale = top.value(CFF_OP_FONT_MATRIX, 0, 0.001)
-    if matrixScale > 0
-    {
-        let upem = Math.round(1.0 / matrixScale)
-        if upem >= 16 and upem <= 16_384
-        {
-            result.unitsPerEm = cast(u16, upem)
-        }
-    }
-
-    let charStrings = cast(u64, top.value(CFF_OP_CHARSTRINGS, 0, 0))
+    result.setMatrixScale(top.value(CFF_OP_FONT_MATRIX, 0, 0.001))
+    let charStrings = try top.unsigned(CFF_OP_CHARSTRINGS)
     if not charStrings
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
     result.charStrings = try readCffIndex(block, charStrings)
@@ -1321,37 +1274,30 @@ func parseCffFont(block: [..] const u8)->CffFont fail
     result.xMax     = clampToS16(top.value(CFF_OP_FONT_BBOX, 2, cast(f64, result.unitsPerEm)))
     result.yMax     = clampToS16(top.value(CFF_OP_FONT_BBOX, 3, cast(f64, result.unitsPerEm)))
     result.italic   = top.value(CFF_OP_ITALIC_ANGLE, 0, 0) != 0
-    result.bold     = isBoldWeightName(try result.stringOf(cast(u32, top.value(CFF_OP_WEIGHT, 0, 0))))
+    result.bold     = isBoldWeightName(try result.stringOf(try top.unsigned(CFF_OP_WEIGHT)))
 
     var privateDict: CffDict
     result.defaultPrivate = try readCffPrivate(ref result, ref top, ref privateDict)
 
     if result.isCid
     {
-        let fdArray = cast(u64, top.value(CFF_OP_FD_ARRAY, 0, 0))
+        let fdArray = try top.unsigned(CFF_OP_FD_ARRAY)
         if fdArray
         {
             try readCffFdArray(ref result, fdArray, ref privateDict)
         }
 
-        let fdSelect = cast(u64, top.value(CFF_OP_FD_SELECT, 0, 0))
+        let fdSelect = try top.unsigned(CFF_OP_FD_SELECT)
         if fdSelect
         {
             result.fdSelect = try readCffFdSelect(ref result, fdSelect)
         }
     }
 
-    try readCffCharset(ref result, cast(u64, top.value(CFF_OP_CHARSET, 0, 0)))
-    try readCffEncoding(ref result, cast(u64, top.value(CFF_OP_ENCODING, 0, 0)))
+    try readCffCharset(ref result, try top.unsigned(CFF_OP_CHARSET))
+    try readCffEncoding(ref result, try top.unsigned(CFF_OP_ENCODING))
     return result
 }
 
-func parseCffProgram(block: [..] const u8, cff2: bool)->CffFont fail
-{
-    if cff2
-    {
-        return try parseCff2Font(block)
-    }
-
-    return try parseCffFont(block)
-}
+func parseCffProgram(block: [..] const u8, cff2: bool)->CffFont fail =>
+    cff2 ? try parseCff2Font(block) : try parseCffFont(block)

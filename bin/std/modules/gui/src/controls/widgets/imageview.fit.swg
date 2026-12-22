@@ -15,6 +15,7 @@ impl ImageView
     // The worker borrows `.image`. All paths that replace its pixels drain this preview first.
     mtd resetFittedPreview()
     {
+        .resetFilteredPicture()
         let fit = ref .fitPreview
         if fit.task.isPending()
         {
@@ -38,7 +39,11 @@ impl ImageView
     mtd areaFittedTexture(painter: *Painter)->Texture
     {
         let fit = ref .fitPreview
-        if not fit.enabled or not .isFitted or not .image.isValid() or not .surface
+        if not fit.enabled or
+           .pixelFilter.isActive() or
+           not .isFitted or
+           not .image.isValid() or
+           not .surface
         {
             return {}
         }

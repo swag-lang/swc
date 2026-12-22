@@ -320,10 +320,7 @@ func ddsRoundtrip(source: Image)->Image
     Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
 
     let truncated = ddsCompressedFixture(0x31495441, Blocks[until Blocks.count - 1], hasAlpha: false)
-    var badReader: #decltype(expect ImageReader.decode("bc4.dds", nnBytes(truncated.toSlice())))
-    var openError: Swag.Error
-    catch { badReader = try ImageReader.decode("bc4.dds", nnBytes(truncated.toSlice())) } into openError
-    Swag.require(openError.value() != null)
+    requireError(try ImageReader.decode("bc4.dds", nnBytes(truncated.toSlice())))
 }
 
 // Unsigned ATI2 BC5 retains both channels and decodes to opaque RG pixels.
@@ -365,10 +362,7 @@ func ddsRoundtrip(source: Image)->Image
     Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
 
     let truncated = ddsCompressedFixture(0x32495441, Blocks[until Blocks.count - 1], hasAlpha: false)
-    var badReader: #decltype(expect ImageReader.decode("bc5.dds", nnBytes(truncated.toSlice())))
-    var openError: Swag.Error
-    catch { badReader = try ImageReader.decode("bc5.dds", nnBytes(truncated.toSlice())) } into openError
-    Swag.require(openError.value() != null)
+    requireError(try ImageReader.decode("bc5.dds", nnBytes(truncated.toSlice())))
 }
 
 // DX10 DDS maps DXGI format 80 to the same unsigned BC4 payload contract.
@@ -574,10 +568,7 @@ func ddsRoundtrip(source: Image)->Image
 #test
 {
     const Invalid: [12] u8 = ['D', 'D', 'S', ' ', 0, 0, 0, 0, 0, 0, 0, 0]
-    var errorOutcome: Swag.Error
-    discard catch Image.decode("bad.dds", Invalid) into errorOutcome
-    let error = errorOutcome.value()
-    Swag.require(error != null)
+    requireError(try Image.decode("bad.dds", Invalid))
 }
 
 // Padded BGR rows cover a vector group and an odd tail without reading
@@ -795,9 +786,7 @@ func ddsRoundtrip(source: Image)->Image
                      probe.width == 71 and
                      probe.height == 3 and
                      probe.pixels.isEmpty())
-        var problem: Swag.Error
-        discard catch Image.decode("hdr.dds", bytes[until bytes.count - 1]) into problem
-        Swag.require(problem.value() != null)
+        requireError(try Image.decode("hdr.dds", bytes[until bytes.count - 1]))
     }
 }
 
@@ -815,9 +804,7 @@ func ddsRoundtrip(source: Image)->Image
                  probe.width == 16 and
                  probe.height == 8 and
                  probe.pixels.isEmpty())
-    var truncated: Swag.Error
-    discard catch Image.decode(Name, texture.toSlice()[until texture.count - 1]) into truncated
-    Swag.require(truncated.value() != null)
+    requireError(try Image.decode(Name, texture.toSlice()[until texture.count - 1]))
 }
 
 // BC7 payload extraction preserves the container blocks and decodes after the reader closes.

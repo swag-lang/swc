@@ -28,33 +28,44 @@ func checkWoffPadding(block: [..] const u8, start, end: u64) fail
 {
     if end < start or end - start > 3
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
-    var offset = start
-    while offset < end
+    for byte in try getSlice(block, start, end - start) where byte
     {
-        if try readU8(block, offset) != 0
+        try fault(.BrokenTable)
+    }
+}
+
+// Optional metadata and private blocks use a zero offset and length when absent, and
+// otherwise fit in the file after the fixed header and directory.
+private func checkWoffBlock(block: [..] const u8, offset, length: u32, directoryEnd: u64) fail
+{
+    if not offset
+    {
+        if length
         {
-            try fault(0x08)
+            try fault(.BrokenTable)
         }
 
-        offset += 1
+        return
     }
+
+    if not length or offset < directoryEnd or (offset & 3) != 0
+    {
+        try fault(.BrokenTable)
+    }
+
+    try assertRange(block, offset, length)
 }
 
 // Parses the WOFF1 header and table directory without expanding compressed tables.
 func readWoffDirectory(block: [..] const u8)->{ header: WoffHeader, tables: Array!{WoffTableRecord}, largeCompressedTables: u16 } fail
 {
     var result: #returntype
-    if block.count < 44
+    if block.count < 44 or peekU32(block, 0) != TAG_WOFF
     {
-        try fault(0x08)
-    }
-
-    if try readU32(block, 0) != TAG_WOFF
-    {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
     result.header.flavor           = try readU32(block, 4)
@@ -68,7 +79,7 @@ func readWoffDirectory(block: [..] const u8)->{ header: WoffHeader, tables: Arra
        result.header.flavor != TAG_TRUE and
        result.header.flavor != TAG_OTTO
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
     // The reconstructed sfnt searchRange is stored in 16 bits, so at most 4095
@@ -78,55 +89,24 @@ func readWoffDirectory(block: [..] const u8)->{ header: WoffHeader, tables: Arra
        not result.header.numTables or
        result.header.numTables > 4095
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
     let directoryEnd = 44_u64 + cast(u64, result.header.numTables) * 20
     try assertRange(block, 44, directoryEnd - 44)
 
-    // Optional metadata and private blocks must use an all-zero pair when absent,
-    // and otherwise fit in the file after the fixed header and directory.
     let metadataOffset     = try readU32(block, 24)
     let metadataLength     = try readU32(block, 28)
     let metadataOrigLength = try readU32(block, 32)
-    if metadataOffset == 0
+    try checkWoffBlock(block, metadataOffset, metadataLength, directoryEnd)
+    if (metadataOffset != 0) != (metadataOrigLength != 0)
     {
-        if metadataLength or metadataOrigLength
-        {
-            try fault(0x08)
-        }
-    }
-    else
-    {
-        if not metadataLength or
-           not metadataOrigLength or
-           metadataOffset < directoryEnd or
-           (metadataOffset & 3) != 0
-        {
-            try fault(0x08)
-        }
-
-        try assertRange(block, metadataOffset, metadataLength)
+        try fault(.BrokenTable)
     }
 
     let privateOffset = try readU32(block, 36)
     let privateLength = try readU32(block, 40)
-    if privateOffset == 0
-    {
-        if privateLength
-        {
-            try fault(0x08)
-        }
-    }
-    else
-    {
-        if not privateLength or privateOffset < directoryEnd or (privateOffset & 3) != 0
-        {
-            try fault(0x08)
-        }
-
-        try assertRange(block, privateOffset, privateLength)
-    }
+    try checkWoffBlock(block, privateOffset, privateLength, directoryEnd)
 
     result.tables.resize(result.header.numTables)
     var physicalOrder: Array!{u64}
@@ -148,7 +128,7 @@ func readWoffDirectory(block: [..] const u8)->{ header: WoffHeader, tables: Arra
            record.offset < directoryEnd or
            (record.offset & 3) != 0
         {
-            try fault(0x08)
+            try fault(.BrokenTable)
         }
 
         try assertRange(block, record.offset, record.compLength)
@@ -166,60 +146,35 @@ func readWoffDirectory(block: [..] const u8)->{ header: WoffHeader, tables: Arra
 
     if expectedSfntSize != result.header.totalSfntSize
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
     // Check padding and overlap in file order. At a shared offset, visit empty blocks first.
+    // The metadata and private blocks follow every table, in that order.
     physicalOrder.sort()
-    var previousDataEnd = directoryEnd
+    var previousEnd = directoryEnd
     for entry in physicalOrder
     {
         let offset = entry >> 32
         let length = entry & Swag.U32.Max
-        try checkWoffPadding(block, previousDataEnd, offset)
-        previousDataEnd = offset + length
+        try checkWoffPadding(block, previousEnd, offset)
+        previousEnd = offset + length
     }
 
-    let metadataEnd = cast(u64, metadataOffset) + metadataLength
-    let privateEnd  = cast(u64, privateOffset) + privateLength
-    if (metadataOffset != 0 and cast(u64, metadataOffset) < previousDataEnd) or
-       (privateOffset != 0 and cast(u64, privateOffset) < previousDataEnd) or
-       (privateOffset != 0 and metadataOffset != 0 and cast(u64, privateOffset) < metadataEnd)
-    {
-        try fault(0x08)
-    }
-
-    var lastBlockEnd = previousDataEnd
     if metadataOffset
     {
-        try checkWoffPadding(block, previousDataEnd, metadataOffset)
-        lastBlockEnd = metadataEnd
+        try checkWoffPadding(block, previousEnd, metadataOffset)
+        previousEnd = cast(u64, metadataOffset) + metadataLength
     }
 
     if privateOffset
     {
-        let privatePaddingStart = metadataOffset ? metadataEnd : previousDataEnd
-        try checkWoffPadding(block, privatePaddingStart, privateOffset)
-        lastBlockEnd = privateEnd
+        try checkWoffPadding(block, previousEnd, privateOffset)
+        previousEnd = cast(u64, privateOffset) + privateLength
     }
 
-    try checkWoffPadding(block, lastBlockEnd, result.header.length)
-
+    try checkWoffPadding(block, previousEnd, result.header.length)
     return result
-}
-
-private func writeWoffU16(bytes: *Array!{u8}, offset: u64, value: u16)
-{
-    bytes[offset]     = cast(u8, value >> 8)
-    bytes[offset + 1] = cast(u8, value & 0xFF)
-}
-
-private func writeWoffU32(bytes: *Array!{u8}, offset: u64, value: u32)
-{
-    bytes[offset]     = cast(u8, (value >> 24) & 0xFF)
-    bytes[offset + 1] = cast(u8, (value >> 16) & 0xFF)
-    bytes[offset + 2] = cast(u8, (value >> 8) & 0xFF)
-    bytes[offset + 3] = cast(u8, value & 0xFF)
 }
 
 // The validated directory assigns every table its own destination range.
@@ -247,7 +202,7 @@ private func inflateWoffTables(block: [..] const u8, tables: [..] const WoffTabl
                 let decoded = try zlib.decompressInto(Swag.makeSlice(output, record.origLength), bytes)
                 if decoded != record.origLength
                 {
-                    try fault(0x08)
+                    try fault(.BrokenTable)
                 }
             }
 
@@ -274,29 +229,24 @@ func inflateWoff(block: [..] const u8)->Array!{u8} fail
     var result: #returntype
     result.reserve(header.totalSfntSize)
     result.resize(12_u64 + cast(u64, header.numTables) * 16)
-    writeWoffU32(ref result, 0, header.flavor)
-    writeWoffU16(ref result, 4, header.numTables)
 
-    var searchPower   = 1_u32
-    var entrySelector = 0_u16
-    while searchPower * 2 <= header.numTables
-    {
-        searchPower   *= 2
-        entrySelector += 1
-    }
-
+    let searchPower = Math.roundDownToPowerOf2(cast(u32, header.numTables))
     let searchRange = searchPower * 16
-    writeWoffU16(ref result, 6, cast(u16, searchRange))
-    writeWoffU16(ref result, 8, entrySelector)
-    writeWoffU16(ref result, 10, cast(u16, cast(u32, header.numTables) * 16 - searchRange))
+    let sfnt        = result.storage()
+    Math.writeBigEndian(sfnt, header.flavor)
+    Math.writeBigEndian(sfnt + 4, header.numTables)
+    Math.writeBigEndian(sfnt + 6, cast(u16, searchRange))
+    Math.writeBigEndian(sfnt + 8, cast(u16, Math.trailingZeros(searchPower)))
+    Math.writeBigEndian(sfnt + 10, cast(u16, cast(u32, header.numTables) * 16 - searchRange))
 
-    for record, index in directory.tables
+    var entry = sfnt + 12
+    for record in directory.tables
     {
-        let directoryOffset = 12_u64 + cast(u64, index) * 16
-        writeWoffU32(ref result, directoryOffset, record.tag)
-        writeWoffU32(ref result, directoryOffset + 4, record.checksum)
-        writeWoffU32(ref result, directoryOffset + 8, cast(u32, record.sfntOffset))
-        writeWoffU32(ref result, directoryOffset + 12, record.origLength)
+        Math.writeBigEndian(entry, record.tag)
+        Math.writeBigEndian(entry + 4, record.checksum)
+        Math.writeBigEndian(entry + 8, cast(u32, record.sfntOffset))
+        Math.writeBigEndian(entry + 12, record.origLength)
+        entry += 16
     }
 
     if directory.largeCompressedTables >= 2 and Swag.workerCount() > 1
@@ -321,7 +271,7 @@ func inflateWoff(block: [..] const u8)->Array!{u8} fail
 
         if result.count - record.sfntOffset != record.origLength
         {
-            try fault(0x08)
+            try fault(.BrokenTable)
         }
 
         result.resize((result.count + 3) & ~3_u64)

@@ -140,15 +140,14 @@ using Core, Core.Math
     renderer.destroyView(stale)
     let replacement = renderer.createView()
     Swag.require(replacement.slot == stale.slot and replacement.generation != stale.generation)
-    var error: Swag.Error
     let before = device.submissions.count
-    catch renderer.renderViews(ref world, views) into error
-    Swag.require(error.value() != null and device.submissions.count == before)
+    requireError(try renderer.renderViews(ref world, views))
+    Swag.require(device.submissions.count == before)
     views[0].view = replacement
     let feedback: [1] ViewTexture = [{material: 0, target: second}]
     views[1].textures = feedback
-    catch renderer.renderViews(ref world, views) into error
-    Swag.require(error.value() != null and device.submissions.count == before)
+    requireError(try renderer.renderViews(ref world, views))
+    Swag.require(device.submissions.count == before)
     views[1].textures = []
     expect renderer.renderViews(ref world, views)
 }
@@ -406,9 +405,8 @@ impl IRenderOverlay for SlotOverlay
     let submissions = device.submissions.count
     right.threadId = 0
     left.failDraw  = true
-    var error: Swag.Error
-    catch renderer.renderViews(ref world, views) into error
-    Swag.require(error.value() is Errors.BadParameterError and right.threadId == 0)
+    requireError(try renderer.renderViews(ref world, views), Errors.BadParameterError)
+    Swag.require(right.threadId == 0)
     Swag.require(device.submissions.count == submissions)
     let skipped = unwrap renderer.views[views[1].view.slot - 1].state
     Swag.require(skipped.frameProfiler.recordCount.load() == skipped.frameProfiler.frameFirst)

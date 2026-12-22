@@ -83,9 +83,7 @@ func waitForFrameProgress(thread: *const Threading.Thread)
     secondSlice.header.firstMb = 0
     secondSlice.header.type    = H264.SliceTypeI
 
-    var rejected: Swag.Error
-    discard catch secondSlice.decodeData() into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try secondSlice.decodeData(), InvalidFormatError)
 }
 
 // For picture-order type 1, delta_pic_order_cnt[1] adjusts the bottom count after the top
@@ -205,10 +203,8 @@ func waitForFrameProgress(thread: *const Threading.Thread)
 
     let offset = decoder.video.avc.frames[0].offset
     decoder.video.avc.frames[0].offset = source.size()
-    var rejected: Swag.Error
-    var frame:    Image
-    discard catch idecoder.decodeFrame(ref source, ref frame) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    var frame: Image
+    requireError(try idecoder.decodeFrame(ref source, ref frame), InvalidFormatError)
 
     decoder.video.avc.frames[0].offset = offset
     decoder.video.avc.seekTo(57)

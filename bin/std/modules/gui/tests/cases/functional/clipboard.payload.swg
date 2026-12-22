@@ -17,10 +17,7 @@ using Swag, Core
     // Every incomplete header and payload fails before any out-of-bounds read or slice.
     for size in encoded.count
     {
-        var errorOutcome: Swag.Error
-        discard catch Clipboard.TypedPayload.decode(encoded.toSlice()[0 until size]) into errorOutcome
-        let error = errorOutcome.value()
-        Swag.require(error != null)
+        requireError(try Clipboard.TypedPayload.decode(encoded.toSlice()[0 until size]))
     }
 
     for i in 8
@@ -28,10 +25,7 @@ using Swag, Core
         encoded[4 + i] = 255
     }
 
-    var oversizedOutcome: Swag.Error
-    discard catch Clipboard.TypedPayload.decode(encoded.toSlice()) into oversizedOutcome
-    let oversized = oversizedOutcome.value()
-    Swag.require(oversized != null)
+    requireError(try Clipboard.TypedPayload.decode(encoded.toSlice()))
 
     let empty      = Clipboard.TypedPayload{crc: type.crc}
     var emptyBytes = empty.encode()

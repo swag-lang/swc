@@ -214,13 +214,11 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     expect catalog.run("main", "prism.view.render.get", [], func|ref read|(value) fail { read = Format.toString("%", value) })
     Swag.require(Utf8.contains(read.toString(), "Aces"))
 
-    var invalid: Swag.Error
-    catch catalog.run("main", "prism.view.render.set", ["--render.volumetricFog.density", "-1"]) into invalid
-    Swag.require(invalid.value() != null and changes == 1)
+    requireError(try catalog.run("main", "prism.view.render.set", ["--render.volumetricFog.density", "-1"]))
+    Swag.require(changes == 1)
 
-    var mixed: Swag.Error
-    catch catalog.run("main", "prism.view.render.set", ["--quality", "Reference", "--render.toneMapper", "Clamp"]) into mixed
-    Swag.require(mixed.value() != null and options.options.render.toneMapper == .Aces and changes == 1)
+    requireError(try catalog.run("main", "prism.view.render.set", ["--quality", "Reference", "--render.toneMapper", "Clamp"]))
+    Swag.require(options.options.render.toneMapper == .Aces and changes == 1)
 
     expect catalog.run("main", "prism.view.render.set", ["--quality", "Reference"])
     Swag.require(options.options.quality == .Reference and changes == 2)
@@ -258,9 +256,8 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
 
     expect catalog.run("main", "prism.view.camera.fov.set", ["--degrees", "60"])
     Swag.require(Math.abs(camera.verticalFov.toDegrees() - 60) < 0.001 and changes == 1)
-    var tooWide: Swag.Error
-    catch catalog.run("main", "prism.view.camera.fov.set", ["--degrees", "180"]) into tooWide
-    Swag.require(tooWide.value() != null and changes == 1)
+    requireError(try catalog.run("main", "prism.view.camera.fov.set", ["--degrees", "180"]))
+    Swag.require(changes == 1)
 
     expect catalog.run("main", "prism.view.camera.preset", ["--view", "Right"])
     Swag.require(Math.abs(camera.yaw.toDegrees() - 90) < 0.001 and camera.pitch.toDegrees() == 0 and changes == 2)
@@ -269,18 +266,14 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
 
     expect catalog.run("main", "prism.view.camera.fit")
     Swag.require(camera.distance > 1 and camera.sceneRadius > 1 and changes == 4)
-    var noCamera: Swag.Error
-    catch catalog.run("main", "prism.view.camera.fit", ["--authored=true"]) into noCamera
-    Swag.require(noCamera.value() != null)
+    requireError(try catalog.run("main", "prism.view.camera.fit", ["--authored=true"]))
 
     let height = camera.halfHeightAt(camera.distance)
     expect catalog.run("main", "prism.view.camera.projection.set", ["--orthographic=true"])
     Swag.require(camera.halfHeight == height)
     expect catalog.run("main", "prism.view.camera.projection.set", ["--orthographic=false"])
     Swag.require(not camera.isOrthographic() and Math.isEqualEpsilon(camera.halfHeightAt(camera.distance), height, 1e-4))
-    var noProjection: Swag.Error
-    catch catalog.run("main", "prism.view.camera.projection.set") into noProjection
-    Swag.require(noProjection.value() != null)
+    requireError(try catalog.run("main", "prism.view.camera.projection.set"))
 
     var stats: String
     expect catalog.run("main", "prism.scene.stats", [], func|ref stats|(value) fail { stats = Format.toString("%", value) })
@@ -289,9 +282,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     var nodes: String
     expect catalog.run("main", "prism.scene.node.list", ["--offset", "1", "--count", "1"], func|ref nodes|(value) fail { nodes = Format.toString("%", value) })
     Swag.require(Utf8.contains(nodes.toString(), "total"))
-    var emptyPage: Swag.Error
-    catch catalog.run("main", "prism.scene.node.list", ["--count", "0"]) into emptyPage
-    Swag.require(emptyPage.value() != null)
+    requireError(try catalog.run("main", "prism.scene.node.list", ["--count", "0"]))
 
     var clips = 0_u64
     var length: f32
@@ -304,15 +295,12 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
         }
     })
     Swag.require(clips == 1 and length == 2)
-    var noClip: Swag.Error
-    catch catalog.run("main", "prism.animation.set", ["--clip", "2"]) into noClip
-    Swag.require(noClip.value() != null and players.isEmpty())
-    var beyond: Swag.Error
-    catch catalog.run("main", "prism.animation.set", ["--player", "3", "--paused", "true"]) into beyond
-    Swag.require(beyond.value() != null and players.isEmpty())
-    var heavy: Swag.Error
-    catch catalog.run("main", "prism.animation.set", ["--weight", "2"]) into heavy
-    Swag.require(heavy.value() != null and players.isEmpty())
+    requireError(try catalog.run("main", "prism.animation.set", ["--clip", "2"]))
+    Swag.require(players.isEmpty())
+    requireError(try catalog.run("main", "prism.animation.set", ["--player", "3", "--paused", "true"]))
+    Swag.require(players.isEmpty())
+    requireError(try catalog.run("main", "prism.animation.set", ["--weight", "2"]))
+    Swag.require(players.isEmpty())
 }
 
 // Profile status and invalid combinations are handled by the view command without opening a device.
@@ -342,17 +330,11 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
                  Utf8.contains(encoded, "\"report\""),
                  encoded)
 
-    var mixed: Swag.Error
-    catch catalog.run("main", name, ["--start", "--stop"]) into mixed
-    Swag.require(mixed.value() != null)
+    requireError(try catalog.run("main", name, ["--start", "--stop"]))
 
-    var zero: Swag.Error
-    catch catalog.run("main", name, ["--duration-ms=0"]) into zero
-    Swag.require(zero.value() != null)
+    requireError(try catalog.run("main", name, ["--duration-ms=0"]))
 
-    var tooLong: Swag.Error
-    catch catalog.run("main", name, ["--duration-ms=60001"]) into tooLong
-    Swag.require(tooLong.value() != null)
+    requireError(try catalog.run("main", name, ["--duration-ms=60001"]))
 
     expect catalog.run("main", name, ["--stop"], func(value) fail
     {
@@ -374,7 +356,6 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     })
     Swag.require(stoppedIdle)
 
-    var unknown: Swag.Error
-    catch catalog.run("main", toggle, ["--duration-ms=1"]) into unknown
-    Swag.require(unknown.value() != null and view.profileStatus().phase == .Idle)
+    requireError(try catalog.run("main", toggle, ["--duration-ms=1"]))
+    Swag.require(view.profileStatus().phase == .Idle)
 }

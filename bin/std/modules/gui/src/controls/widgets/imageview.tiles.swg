@@ -92,7 +92,32 @@ impl ImageViewTileRender
 
 private alias PaintImageRegion = func||(bounds: Math.Rectangle)->Image
 
-private func rasterizeTiles(rasterize: PaintImageRegion, requested: [..] const Math.Rectangle)->Array!{ImageViewTilePixels}
+// Rasterizes a tile and runs the pixel filter of the view over it, when there is one.
+private func presentTile(rasterize: PaintImageRegion, filter: maybe *const ImageViewFilterState, bounds: Math.Rectangle)->Image
+{
+    if not filter
+    {
+        return rasterize(bounds)
+    }
+
+    let source = rasterize(bounds)
+    return filter.filtered(ref source)
+}
+
+// Returns the texels a tile holds: its own, and one more on each side when smooth sampling reads
+// its neighbours, so two tiles blend alike along the edge they share.
+private func borderedTile(bounds: Math.Rectangle, size: Math.Point, bordered: bool)->Math.Rectangle
+{
+    if not bordered
+    {
+        return bounds
+    }
+
+    return Math.Rectangle.intersect({bounds.x - 1, bounds.y - 1, bounds.width + 2, bounds.height + 2},
+                                    {0, 0, Math.ceil(size.x), Math.ceil(size.y)})
+}
+
+private func rasterizeTiles(rasterize: PaintImageRegion, filter: maybe *const ImageViewFilterState, size: Math.Point, bordered: bool, requested: [..] const Math.Rectangle)->Array!{ImageViewTilePixels}
 {
     var completed: #returntype
     if Swag.isCancelled()
@@ -113,12 +138,15 @@ private func rasterizeTiles(rasterize: PaintImageRegion, requested: [..] const M
         let tiles = requested[block.first until block.end]
         if tiles.count > 1
         {
-            let image = rasterize(block.bounds)
+            let whole = borderedTile(block.bounds, size, bordered)
+            let image = presentTile(rasterize, filter, whole)
             if image.isValid() and not Swag.isCancelled()
             {
                 for bounds in tiles
                 {
-                    let clip = Math.Rectangle{bounds.x - block.bounds.x, bounds.y - block.bounds.y, bounds.width, bounds.height}
+                    var clip = borderedTile(bounds, size, bordered)
+                    clip.x -= whole.x
+                    clip.y -= whole.y
                     completed.add({bounds, image.cropped(clip)})
                 }
 
@@ -133,7 +161,7 @@ private func rasterizeTiles(rasterize: PaintImageRegion, requested: [..] const M
                 break
             }
 
-            var image = rasterize(bounds)
+            var image = presentTile(rasterize, filter, borderedTile(bounds, size, bordered))
             if Swag.isCancelled()
             {
                 return completed
@@ -310,7 +338,12 @@ impl ImageView
         painter.setTransform(transform)
         defer painter.setTransform(base)
 
-        let overview = .uploadedTexture
+        let sampling = painter.interpolationMode()
+        painter.setInterpolationMode(.sampling)
+        defer painter.setInterpolationMode(sampling)
+
+        let filtered = .filteredTexture(painter)
+        let overview = filtered.isValid() ? filtered : .uploadedTexture
         let tint     = .themeColors().imageRect_Fg
         if overview.isValid() and
            source.width * density <= overview.width + 0.5 and
@@ -371,10 +404,11 @@ impl ImageView
                     tileDensity,
                     scale,
                     rasterize,
+                    overview,
                     retainPrevious: vector and overview.isValid())
     }
 
-    private mtd paintTiles(painter: *Painter, source, pixels, viewport: Math.Rectangle, size, density: Math.Point, scale: f32, rasterize: PaintImageRegion, retainPrevious: bool)
+    private mtd paintTiles(painter: *Painter, source, pixels, viewport: Math.Rectangle, size, density: Math.Point, scale: f32, rasterize: PaintImageRegion, overview: Texture, retainPrevious: bool)
     {
         let render   = ref .tileRender
         let renderer = painter.renderer()
@@ -425,7 +459,8 @@ impl ImageView
             }
         }
 
-        let overview   = .uploadedTexture
+        let bordered   = .sampling == .Linear and not .hasDrawing()
+        let filter     = .pixelFilter.isActive() and not .hasDrawing() ? ref .pixelFilter : null
         let tint       = .themeColors().imageRect_Fg
         let background = .surface != null and (overview.isValid() or .regionReader.isOpen())
         let idle       = not render.task.isPending() and not render.task.isDone()
@@ -454,7 +489,7 @@ impl ImageView
                     }
                     else
                     {
-                        let image = rasterize(bounds)
+                        let image = presentTile(rasterize, filter, borderedTile(bounds, size, bordered))
                         texture = render.upload(renderer, bounds, ref image)
                     }
                 }
@@ -474,7 +509,19 @@ impl ImageView
                     }
 
                     let destination = viewportTileDestination(painter, bounds, {source.x, source.y}, density)
-                    painter.drawTexture(destination, texture, tint)
+                    if bordered
+                    {
+                        // The texture spans its border too, and only the tile's own area is covered.
+                        let held  = borderedTile(bounds, size, bordered)
+                        let brush = Brush{type: .Texture, texture: texture, color: tint, uvMode: .Fill, hasPaintRect: true,
+                                          paintRect: {source.x + held.x / density.x, source.y + held.y / density.y,
+                                                      held.width / density.x, held.height / density.y}}
+                        painter.fillRect(destination, brush)
+                    }
+                    else
+                    {
+                        painter.drawTexture(destination, texture, tint)
+                    }
                 }
                 else if usePrevious
                 {
@@ -514,8 +561,8 @@ impl ImageView
             render.taskScale    = scale
             render.taskViewport = pixels
             render.rasterize    = rasterize
-            render.task.submit(func|render|()->Array!{ImageViewTilePixels} =>
-                               rasterizeTiles(render.rasterize, render.requested.toSlice()),
+            render.task.submit(func|render, filter, size, bordered|()->Array!{ImageViewTilePixels} =>
+                               rasterizeTiles(render.rasterize, filter, size, bordered, render.requested.toSlice()),
                                .taskNotifier(ref render.task))
         }
     }

@@ -90,9 +90,7 @@ func createSelfReferencingFile(root: string, name: string)->Guid128 fail
     Swag.require(reader.references()[0].targetId == secondTarget)
     reader.close()
 
-    var failure: Swag.Error
-    discard catch catalog.delete(secondTarget) into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
+    requireError(try catalog.delete(secondTarget), Errors.BadParameterError)
     expect catalog.delete(secondTarget, force: true)
     Swag.require(catalog.missingTargets().contains(secondTarget))
     expect FileStore.removeReference(sourcePath.toString(), 0)

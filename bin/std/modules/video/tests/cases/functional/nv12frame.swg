@@ -50,24 +50,19 @@ using Swag, Core, Core.Errors, Core.Serialization, Pixel
     expect frame.convertFrom(ref image)
     const Expected: [6] u8 = [16, 16, 16, 16, 128, 128]
     Swag.require(Memory.compare(frame.bytes.storage(), ref Expected[0], Expected.count) == 0)
-    var rejected: Swag.Error
     let odd = Image.create(3, 2, .RGB8)
-    discard catch frame.convertFrom(ref odd) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try frame.convertFrom(ref odd), BadParameterError)
     let gray = Image.create(2, 2, .Gray8)
-    discard catch frame.convertFrom(ref gray) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    requireError(try frame.convertFrom(ref gray), UnsupportedFormatError)
     var truncated = Image.create(2, 2, .RGB8, Swag.makeSlice(ref Black[0], Black.count))
     truncated.pixels.resize(1)
-    discard catch frame.convertFrom(ref truncated) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try frame.convertFrom(ref truncated), BadParameterError)
 
     const InvalidRgba: string = "{\"pixels\":[0,0,0,0],\"metadata\":[],\"byteCount\":4,\"width\":2,\"height\":2,\"rowStride\":2,\"pixelFormat\":3,\"alphaMode\":0,\"bitsPerPixel\":32,\"bytesPerPixel\":1}"
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
     let invalid = expect decoder.readAll!{Image}(cast([..] const u8, InvalidRgba))
     defer Memory.delete(invalid)
-    discard catch frame.convertFrom(invalid) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try frame.convertFrom(invalid), BadParameterError)
     Swag.require(frame.width == 2 and frame.height == 2)
     Swag.require(Memory.compare(frame.bytes.storage(), ref Expected[0], Expected.count) == 0)
 }
@@ -107,15 +102,12 @@ using Swag, Core, Core.Errors, Core.Serialization, Pixel
     Swag.require(Memory.compare(frame.bytes.storage(), ref Expected[0], Expected.count) == 0)
 
     planar.matrix = .Bt601
-    var rejected: Swag.Error
-    discard catch frame.convertFrom(ref planar) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    requireError(try frame.convertFrom(ref planar), UnsupportedFormatError)
     Swag.require(Memory.compare(frame.bytes.storage(), ref Expected[0], Expected.count) == 0)
 
     planar.resize(4, 4, fullHeightChroma: true)
     planar.matrix = .Bt709
     Swag.require(planar.isValid())
-    discard catch frame.convertFrom(ref planar) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    requireError(try frame.convertFrom(ref planar), UnsupportedFormatError)
     Swag.require(Memory.compare(frame.bytes.storage(), ref Expected[0], Expected.count) == 0)
 }

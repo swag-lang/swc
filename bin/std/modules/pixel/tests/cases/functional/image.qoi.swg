@@ -13,9 +13,7 @@ using Swag, Core
     var image = Image.create(1, 1, .RGBA8)
     image.pixels.resize(1)
 
-    var errorOutcome: Swag.Error
-    catch { discard try image.encodeToBytes("truncated.qoi") } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try image.encodeToBytes("truncated.qoi"))
 }
 
 // Decode every QOI chunk family and map the file's top-down rows to Image storage.
@@ -165,10 +163,7 @@ using Swag, Core
     options.maxDecodedBytes = 0
     options.decodePixels    = false
 
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try Image.decode("wide-row.qoi", Bytes, options) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("wide-row.qoi", Bytes, options))
 }
 
 // Malformed headers, truncated chunks, oversized runs, and missing end markers fail cleanly.

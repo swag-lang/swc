@@ -50,9 +50,7 @@ using Swag, Core
 
     // Only one image per level streams.
     let cube = expect File.readAllBytes(getTestFixturePath("imageset-cube.ktx2"))
-    var rejected: Swag.Error
-    catch { discard try Ktx2Levels.parse(cube.toSlice()); } into rejected
-    Swag.require(not rejected.isEmpty())
+    requireError(try Ktx2Levels.parse(cube.toSlice()))
 }
 
 // A header whose global data or level range ends past the last file offset is refused.
@@ -66,8 +64,6 @@ using Swag, Core
         Math.writeLittleEndian!{u64}(file.storage() + field, Swag.U64.Max - 8)
         Math.writeLittleEndian!{u64}(file.storage() + field + 8, 64)
 
-        var rejected: Swag.Error
-        catch { discard try Ktx2Levels.parse(file.toSlice()); } into rejected
-        Swag.require(rejected.value() is Errors.InvalidFormatError)
+        requireError(try Ktx2Levels.parse(file.toSlice()), Errors.InvalidFormatError)
     }
 }

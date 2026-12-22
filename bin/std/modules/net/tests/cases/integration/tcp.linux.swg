@@ -38,15 +38,11 @@ using Core
 {
     var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
     let endpoint = expect listener.localEndpoint()
-    var error: Swag.Error
-    discard catch TcpListener.listen(endpoint) into error
-    Swag.require(error.value() is NetworkError)
+    requireError(try TcpListener.listen(endpoint), NetworkError)
 
     for backlog in [0, -1]
     {
-        var invalid: Swag.Error
-        discard catch TcpListener.listen(endpoint, backlog) into invalid
-        Swag.require(invalid.value() is Errors.BadParameterError)
+        requireError(try TcpListener.listen(endpoint, backlog), Errors.BadParameterError)
     }
 
     // Failed binds and validation leave the existing listener usable.
@@ -198,8 +194,6 @@ using Core
     let reply = cast([..] const u8, "x")
     Swag.require(expect replacementPeer.write(reply) == reply.count)
     var received: [1] u8
-    var error:    Swag.Error
-    discard catch closed.read(received) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try closed.read(received), Errors.BadParameterError)
     Swag.require(expect replacement.read(received) == 1 and received[0] == 'x')
 }

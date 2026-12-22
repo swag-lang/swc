@@ -687,3 +687,199 @@ private func edgeSpread(image: *Image, row: s32)->s32
     Swag.require(shown.x >= client.x - 0.01 and shown.right() <= client.right() + 0.01)
     Swag.require(shown.y >= client.y - 0.01 and shown.bottom() <= client.bottom() + 0.01)
 }
+
+// A pixel filter changes what is presented, tiled or not, and leaves the decoded pixels alone.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(200, 100)
+    let view  = ImageView.create(ref host.root, {0, 0, 200, 100})
+    var image = Image.create(20, 10, .RGB8)
+    image.fill(Color.fromRgb(200, 40, 90))
+    view.setImage(image)
+    view.setPixelFilter(func(picture) => picture.inspected({rendition: .Green}))
+    host.paint()
+    view.pixelFilter.task.wait()
+
+    // The end of the job asks for the repaint that shows it.
+    view.surface!.isDirty = false
+    host.pump()
+    Swag.require(view.surface.isDirty)
+    var shown = host.render()
+    Swag.require(shown.pixelColor(100, 50) == Color.fromRgb(40, 40, 40))
+    Swag.require(view.picture()!.pixelColor(3, 3) == Color.fromRgb(200, 40, 90))
+
+    // The filter survives a new picture, whose overview and tiles both go through it.
+    var large = Image.create(1000, 500, .RGB8)
+    large.fill(Color.fromRgb(10, 220, 90))
+    let overview = large.resized(200, 100)
+    view.takeImage(ref large, ref overview)
+    host.paint()
+    view.pixelFilter.task.wait()
+    shown = host.render()
+    Swag.require(shown.pixelColor(100, 50) == Color.fromRgb(220, 220, 220))
+    view.setZoom(1)
+    host.paint()
+    view.tileRender.task.wait()
+    shown = host.render()
+    Swag.require(view.tileRender.current.tiles.count() != 0)
+    Swag.require(shown.pixelColor(100, 50) == Color.fromRgb(220, 220, 220))
+
+    view.setPixelFilter(null)
+    host.paint()
+    view.tileRender.task.wait()
+    shown = host.render()
+    Swag.require(shown.pixelColor(100, 50) == Color.fromRgb(10, 220, 90))
+}
+
+// A movie frame is filtered as it is uploaded, whether it is already shown or sought later.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 220)
+    let view = ImageView.create(ref host.root, {0, 0, 300, 200})
+    expect view.loadMovie(guiTestFixturePath("imageset-animation.webp").toString())
+    view.setPaused(true)
+    view.setPixelFilter(func(picture) => picture.inspected({rendition: .Alpha}))
+    for index in view.movie.frameCount
+    {
+        view.setFrameIndex(index)
+        let alpha = view.movie.frame.pixelColor(0, 0).a
+        let shown = host.render()
+        let area  = view.contentRect()
+        Swag.require(shown.pixelColor(cast(s32, area.x) + 1, cast(s32, area.y) + 1) == Color.fromRgb(alpha, alpha, alpha))
+    }
+}
+
+// Fitting one extent spans the viewport on that axis, follows a resize, and ends with a zoom.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 220)
+    let view  = ImageView.create(ref host.root, {0, 0, 300, 200})
+    var image = Image.create(100, 400, .RGB8)
+    image.fill(Argb.White)
+    view.setImage(image)
+    Swag.require(view.fit == .Whole and Math.isEqualEpsilon(view.effectiveZoom(), 0.5, 0.001))
+    view.zoomToFit(.Width)
+    Swag.require(view.isFitted and Math.isEqualEpsilon(view.effectiveZoom(), 3, 0.001))
+    view.setPanOffset({0, 10000})
+    Swag.require(view.panOffset.y == 500 and view.fit == .Width)
+    view.setPosition({0, 0, 200, 200})
+    Swag.require(Math.isEqualEpsilon(view.effectiveZoom(), 2, 0.001) and view.panOffset.y == 300)
+    view.rotateClockwise()
+    Swag.require(Math.isEqualEpsilon(view.effectiveZoom(), 0.5, 0.001))
+    view.zoomToFit(.Height)
+    Swag.require(Math.isEqualEpsilon(view.effectiveZoom(), 2, 0.001))
+    view.setZoom(1.5)
+    Swag.require(not view.isFitted and view.fit == .Whole)
+}
+
+// Smooth sampling blends across the edge of a tile as it does inside one.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(240, 40)
+    var image = Image.create(1024, 16, .RGB8)
+    for y in image.height
+    {
+        for x in image.width
+        {
+            let level = cast(u8, x * 16 & 0xFF)
+            let at    = y * image.rowStride + x * 3
+            image.pixels[at], image.pixels[at + 1], image.pixels[at + 2] = level
+        }
+    }
+
+    let overview = image.resized(128, 2)
+    let whole    = ImageView.create(ref host.root, {0, 0, 240, 40})
+    whole.setSampling(.Linear)
+    whole.setImage(image)
+    whole.setZoom(8)
+    let expected = host.render()
+
+    let tiled = ImageView.create(ref host.root, {0, 0, 240, 40})
+    tiled.setSampling(.Linear)
+    var copy = image
+    tiled.takeImage(ref copy, ref overview)
+    tiled.setZoom(8)
+    host.paint()
+    tiled.tileRender.task.wait()
+    let shown = host.render()
+    Swag.require(tiled.tileRender.current.tiles.count() >= 2)
+    for x in shown.width
+    {
+        let a = cast(s32, shown.pixelColor(x, 20).r)
+        let b = cast(s32, expected.pixelColor(x, 20).r)
+        Swag.require(Math.abs(a - b) <= 2, Format.toString("%: % %", x, a, b))
+    }
+
+    // Flat squares have no blended column between two texels.
+    whole.bringToFront()
+    whole.setSampling(.Pixel)
+    let flat = host.render()
+    Swag.require(flat.pixelColor(120, 20) == flat.pixelColor(126, 20))
+}
+
+// The pixel grid outlines source pixels once they are large enough, and only then.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(100, 100)
+    let view  = ImageView.create(ref host.root, {0, 0, 100, 100})
+    var image = Image.create(10, 10, .RGB8)
+    image.fill(Argb.White)
+    view.setImage(image)
+    view.setPixelGrid(8)
+    Swag.require(view.showsPixelGrid())
+    let grid = host.render()
+    Swag.require(grid.pixelColor(30, 35).r < 230 and grid.pixelColor(35, 40).r < 230)
+    Swag.require(grid.pixelColor(35, 35) == Color.fromRgb(255, 255, 255))
+
+    view.setZoom(6)
+    Swag.require(not view.showsPixelGrid())
+    view.setPixelGrid(0)
+    view.zoomToFit()
+    let plain = host.render()
+    Swag.require(plain.pixelColor(30, 35) == Color.fromRgb(255, 255, 255))
+}
+
+// The visible region follows the pan and the orientation, and a region-backed picture counts the
+// same samples as a decoded one.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(100, 100)
+    let view  = ImageView.create(ref host.root, {0, 0, 100, 100})
+    var image = Image.create(40, 600, .RGB8)
+    for offset in image.byteCount
+    {
+        image.pixels[offset] = cast(u8, offset * 31 & 0xFF)
+    }
+
+    view.setImage(image)
+    Swag.require(view.visibleRegion() == Math.Rectangle{0, 0, 40, 600})
+    view.setZoom(10)
+    view.setPanOffset({10000, 10000})
+    Swag.require(view.visibleRegion() == Math.Rectangle{0, 0, 10, 10})
+
+    // Mirroring centres the picture again; its left edge then shows the last columns.
+    view.mirrorHorizontally()
+    Swag.require(view.visibleRegion() == Math.Rectangle{15, 295, 10, 10})
+    view.setPanOffset({10000, 10000})
+    Swag.require(view.visibleRegion() == Math.Rectangle{30, 0, 10, 10})
+
+    let whole   = expect view.histogram()
+    let encoded = expect image.encode("sample.bmp")
+    var reader  = expect ImageReader.decode("sample.bmp", unwrap encoded.toSlice())
+    Swag.require(view.takeImageReader(ref reader, 0))
+    let regional = expect view.histogram()
+    Swag.require(regional.pixelCount == whole.pixelCount and regional.highlightPixels == whole.highlightPixels)
+    for channel in [ImageChannel.Red, .Green, .Blue]
+    {
+        Swag.require(regional.channel(channel).mean == whole.channel(channel).mean)
+    }
+
+    let part = expect view.histogram({region: {0, 100, 40, 300}})
+    Swag.require(part.pixelCount == 12000)
+}

@@ -397,27 +397,36 @@ IdentifierRef SemaHelpers::resolveCodeParamIdentifier(const Sema& sema, const ui
     return IdentifierRef::invalid();
 }
 
-uint32_t SemaHelpers::uniqSlotIndex(const TokenId tokenId)
+namespace
 {
-    SWC_ASSERT(Token::isCompilerUniq(tokenId));
-    return static_cast<uint32_t>(tokenId) - static_cast<uint32_t>(TokenId::CompilerUniq0);
+    uint32_t uniqSlotIndex(const TokenId tokenId)
+    {
+        SWC_ASSERT(Token::isCompilerUniq(tokenId));
+        return static_cast<uint32_t>(tokenId) - static_cast<uint32_t>(TokenId::CompilerUniq0);
+    }
 }
 
-AstNodeRef SemaHelpers::uniqSyntaxScopeNodeRef(Sema& sema)
+namespace
 {
-    return sema.frame().syntaxScopeNodeRef();
+    AstNodeRef uniqSyntaxScopeNodeRef(Sema& sema)
+    {
+        return sema.frame().syntaxScopeNodeRef();
+    }
 }
 
-SemaInlinePayload* SemaHelpers::mixinInlinePayloadForUniq(Sema& sema)
+namespace
 {
-    auto* inlinePayload = sema.frame().currentInlinePayload();
-    if (!inlinePayload || !inlinePayload->sourceFunction)
-        return nullptr;
-    if (!inlinePayload->sourceFunction->attributes().hasRtFlag(RtAttributeFlagsE::Mixin))
-        return nullptr;
-    if (uniqSyntaxScopeNodeRef(sema) != inlinePayload->inlineRootRef)
-        return nullptr;
-    return inlinePayload;
+    SemaInlinePayload* mixinInlinePayloadForUniq(Sema& sema)
+    {
+        auto* inlinePayload = sema.frame().currentInlinePayload();
+        if (!inlinePayload || !inlinePayload->sourceFunction)
+            return nullptr;
+        if (!inlinePayload->sourceFunction->attributes().hasRtFlag(RtAttributeFlagsE::Mixin))
+            return nullptr;
+        if (uniqSyntaxScopeNodeRef(sema) != inlinePayload->inlineRootRef)
+            return nullptr;
+        return inlinePayload;
+    }
 }
 
 namespace

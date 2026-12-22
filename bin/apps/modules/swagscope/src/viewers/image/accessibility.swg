@@ -7,7 +7,7 @@ private const ImageNode = Accessibility.NodeId{.Graphic, 0}
 
 // The array positions are the stable virtual action keys. The Lens owns the names, shortcuts,
 // applicability and callbacks, including the changing play/pause label.
-private const ImageCommands: [17] string = [
+private const ImageCommands: [23] string = [
     "scope.image.tipFit",
     "scope.image.zoomIn",
     "scope.image.zoomOut",
@@ -24,7 +24,13 @@ private const ImageCommands: [17] string = [
     "scope.image.previousPage",
     "scope.image.nextPage",
     "scope.image.playPause",
-    "scope.image.copyImage"]
+    "scope.image.copyImage",
+    PictureCommands.Histogram,
+    PictureCommands.Clipping,
+    PictureCommands.FitWidth,
+    PictureCommands.FitHeight,
+    PictureCommands.Smooth,
+    PictureCommands.PixelGrid]
 
 impl Panel
 {

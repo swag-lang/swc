@@ -123,11 +123,8 @@ func imageFiles()->ImageFiles
     files.write("limit.png", bytes.toSlice())
     let json = imagesDocument(#raw """{"uri": "limit.png"}""")
 
-    var error: Swag.Error
     let options = ImportOptions{maxInputBytes: json.count + bytes.count - 1}
-    discard catch Scene.decode(json, "", files.directory, options) into error
-    Swag.require(error.value() is Errors.OverflowError)
-    Swag.require(Errors.message(error.value()) == Format.toString("glTF input exceeds the limit of % bytes", options.maxInputBytes))
+    requireError(try Scene.decode(json, "", files.directory, options), Errors.OverflowError, Format.toString("glTF input exceeds the limit of % bytes", options.maxInputBytes))
 
     let scene = expect Scene.decode(json, "", files.directory, {maxInputBytes: json.count + bytes.count})
     Swag.require(scene.images[0].width == 32)

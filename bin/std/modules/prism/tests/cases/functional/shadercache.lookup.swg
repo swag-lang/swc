@@ -17,9 +17,7 @@ using Core
     let found = cache.find({text: text, stage: .Compute})
     Swag.require(found.origin == .Missing and found.words.isEmpty() and found.error.count > 0)
 
-    var failure: Swag.Error
-    discard catch cache.load({text: text, stage: .Compute}) into failure
-    Swag.require(failure.value() != null)
+    requireError(try cache.load({text: text, stage: .Compute}))
     Swag.require(cache.stats().missing == 2 and cache.stats().compiled == 0)
     Swag.require(not File.exists(Path.combine(directory, ShaderToolchainFileName)))
 }

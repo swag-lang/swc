@@ -265,11 +265,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
         reader.close()
         reader.close()
         Swag.require(not reader.isOpen() and retained.isValid())
-        var errorOutcome: Swag.Error
-        var invalid:      #decltype(expect reader.read(0))
-        catch { invalid = try reader.read(0) } into errorOutcome
-        let error = errorOutcome.value()
-        Swag.require(error != null)
+        requireError(try reader.read(0))
     }
 }
 
@@ -365,11 +361,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     Swag.require(reader.info.frames.count == 1)
     let decoded = expect reader.read(0)
     Swag.require(decoded.pixelColor(0, 0).argb == 0xFFFF0000)
-    var rangeErrorOutcome: Swag.Error
-    var missing: #decltype(expect reader.read(1))
-    catch { missing = try reader.read(1) } into rangeErrorOutcome
-    let rangeError = rangeErrorOutcome.value()
-    Swag.require(rangeError != null)
+    requireError(try reader.read(1))
 
     for name in ["imageset-animation.webp", "imageset-animation.apng", "imageset-animation.gif", "imageset-pages-raw.tiff", "imageset-icons.ico", "imageset-array.dds", "imageset-array.ktx2", "imageset-parts.exr", "imageset-layers-0.psd"]
     {
@@ -419,10 +411,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
 
     var options: DecodeOptions
     options.maxRetainedBytes = 1
-    var failure: Swag.Error
-    var limited: #decltype(expect ImageReader.decode("still.bmp", bytes))
-    catch { limited = try ImageReader.decode("still.bmp", bytes, options) } into failure
-    Swag.require(failure.value() is UnsupportedFormatError)
+    requireError(try ImageReader.decode("still.bmp", bytes, options), UnsupportedFormatError)
 }
 
 // Custom probes take precedence over a wrong extension, use the extension to resolve ties, and reject ambiguity.
@@ -444,10 +433,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     let hinted = expect Image.decode("tied.sigspecific", nnBytes(Ambiguous))
     Swag.require(hinted.pixelColor(0, 0).argb == 0xFF008000)
 
-    var failure: Swag.Error
-    var image:   #decltype(expect Image.decode("tied.unknown", nnBytes(Ambiguous)))
-    catch { image = try Image.decode("tied.unknown", nnBytes(Ambiguous)) } into failure
-    Swag.require(failure.value() is InvalidFormatError)
+    requireError(try Image.decode("tied.unknown", nnBytes(Ambiguous)), InvalidFormatError)
 }
 
 // Two-character signatures alone do not claim ordinary text with the same beginning.

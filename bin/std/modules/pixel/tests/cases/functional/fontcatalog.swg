@@ -44,12 +44,10 @@ using Core
     defer discard catch File.delete(path.toString())
     var catalog: FontCatalog
     discard expect catalog.addFile(getTestFixturePath("segoeui.ttf"))
-    var outcome: Swag.Error
-    discard catch catalog.addFile(path.toString()) into outcome
-    Swag.require(outcome.value() != null and catalog.toSlice().count == 1)
-    outcome = {}
-    discard catch catalog.addFile(makeTempImagePath(".missing")) into outcome
-    Swag.require(outcome.value() != null and catalog.toSlice().count == 1)
+    requireError(try catalog.addFile(path.toString()))
+    Swag.require(catalog.toSlice().count == 1)
+    requireError(try catalog.addFile(makeTempImagePath(".missing")))
+    Swag.require(catalog.toSlice().count == 1)
 }
 
 // Enumeration order cannot decide which duplicate family/style wins.

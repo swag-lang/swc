@@ -21,9 +21,7 @@ using Swag, Core, Core.Errors
             Swag.require(Slice.equals(decoded.pixels.toSlice(), image.pixels.toSlice()))
 
             // The missing end is noticed after several batches.
-            var error: Swag.Error
-            discard catch Image.decode("batches.jxr", encoded.toSlice()[until encoded.count - 2000]) into error
-            Swag.require(error.value() is InvalidFormatError)
+            requireError(try Image.decode("batches.jxr", encoded.toSlice()[until encoded.count - 2000]), InvalidFormatError)
         }
     }
 }

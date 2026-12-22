@@ -32,17 +32,7 @@ struct Type1Font
     glyphNames:     Array!{string}
     nameToGid:      HashTable!{string, u32}
     codeToGid:      HashTable!{u32, u32}
-    unitsPerEm:     u16 = 1000
-
-    // Identity and metrics the cleartext header declares, standing in for the sfnt tables
-    // a Type 1 program has none of.
-    fontName: String
-    xMin:     s16
-    yMin:     s16
-    xMax:     s16
-    yMax:     s16
-    italic:   bool
-    bold:     bool
+    using header:   ProgramHeader
 }
 
 impl Type1Font
@@ -114,6 +104,12 @@ private const EexecPowers: [8] u16 = #run
     return powers
 }
 
+// Advances the cipher past one byte. Only bits 8 to 15 feed the output, and higher bits never
+// feed back into them.
+#[Swag.Inline]
+private func nextEexecState(state: u32, cipher: u8)->u32 =>
+    (cast(u32, cipher) + #wrap state) * #wrap EexecC1 + #wrap EexecC2
+
 #[Swag.Inline]
 private func decryptEexecLanes(cipher: Math.Simd.U16x8, state: *u32)->Math.Simd.S16x8
 {
@@ -135,15 +131,13 @@ private func decryptEexecLanes(cipher: Math.Simd.U16x8, state: *u32)->Math.Simd.
 
 private func eexecDecryptInto(output: [*] u8, data: [..] const u8, key: u16, skip: u64)
 {
-    // Only bits 8–15 feed the output. Higher bits never feed back into them.
     var state = cast(u32, key)
-    var input = data.buffer
-    for skip
+    for byte in data[until skip]
     {
-        state = (cast(u32, deref input) + #wrap state) * #wrap EexecC1 + #wrap EexecC2
-        input += 1
+        state = nextEexecState(state, byte)
     }
 
+    let input  = data.buffer + skip
     let length = data.count - skip
     var done   = 0_u64
     while length - done >= 16
@@ -159,7 +153,7 @@ private func eexecDecryptInto(output: [*] u8, data: [..] const u8, key: u16, ski
     {
         let cipher = input[index]
         output[index] = cipher ^ cast #wrap(u8, state >> 8)
-        state         = (cast(u32, cipher) + #wrap state) * #wrap EexecC1 + #wrap EexecC2
+        state         = nextEexecState(state, cipher)
     }
 }
 
@@ -174,16 +168,20 @@ func findBytes(data: [..] const u8, from: u64, needle: string)->u64
     return relative == Swag.U64.Max ? data.count : from + relative
 }
 
+// Returns the position just after the first occurrence of a dictionary key, or the end of the
+// data when it is absent.
+private func afterKey(data: [..] const u8, key: string)->u64 => Math.min(findBytes(data, 0, key) + key.count, data.count)
+
 private func isPostScriptSpace(c: u8)->bool => c == ' ' or c == '\t' or c == '\r' or c == '\n' or c == '\f' or c == 0
 
-private func isPostScriptDelimiter(c: u8)->bool => isPostScriptSpace(c) or
-                                                   c == '/' or
-                                                   c == '[' or
-                                                   c == ']' or
-                                                   c == '{' or
-                                                   c == '}' or
-                                                   c == '(' or
-                                                   c == ')'
+private func isPostScriptDelimiter(c: u8)->bool
+{
+    switch c
+    {
+    case '/', '[', ']', '{', '}', '(', ')': return true
+    default: return isPostScriptSpace(c)
+    }
+}
 
 private func skipPostScriptSpaces(data: [..] const u8, from: u64)->u64
 {
@@ -221,9 +219,9 @@ private func readPostScriptNumber(data: [..] const u8, from: u64)->{ value: f64,
     }
 
     var value = 0.0_f64
-    while pos < data.count and data[pos] >= '0' and data[pos] <= '9'
+    while pos < data.count and Latin1.isDigit(data[pos])
     {
-        value = value * 10.0 + cast(f64, (data[pos] - '0'))
+        value = value * 10.0 + cast(f64, data[pos] - '0')
         pos   += 1
     }
 
@@ -231,9 +229,9 @@ private func readPostScriptNumber(data: [..] const u8, from: u64)->{ value: f64,
     {
         pos += 1
         var scale = 0.1_f64
-        while pos < data.count and data[pos] >= '0' and data[pos] <= '9'
+        while pos < data.count and Latin1.isDigit(data[pos])
         {
-            value += cast(f64, (data[pos] - '0')) * scale
+            value += cast(f64, data[pos] - '0') * scale
             scale *= 0.1
             pos   += 1
         }
@@ -255,83 +253,45 @@ func unwrapPfb(bytes: [..] const u8)->Array!{u8} fail
         return result
     }
 
-    if bytes.count < 2
-    {
-        try fault(0x03)
-    }
-
     result.reserve(bytes.count)
-    let data = bytes
-    var pos  = 0_u64
+    var pos = 0_u64
     while pos < bytes.count
     {
-        if pos + 2 > bytes.count or data[pos] != 0x80
+        if pos + 2 > bytes.count or bytes[pos] != 0x80
         {
-            try fault(0x03)
+            try fault(.BrokenFile)
         }
 
-        let kind = data[pos + 1]
+        let kind = bytes[pos + 1]
         pos += 2
         if kind == 3
         {
             if pos != bytes.count
             {
-                try fault(0x03)
+                try fault(.BrokenFile)
             }
 
             return result
         }
 
-        if kind != 1 and kind != 2
+        if (kind != 1 and kind != 2) or pos + 4 > bytes.count
         {
-            try fault(0x03)
+            try fault(.BrokenFile)
         }
 
-        if pos + 4 > bytes.count
-        {
-            try fault(0x03)
-        }
-
-        var size = 0_u64
-        for k in 4_u64
-        {
-            size |= cast(u64, data[pos + k]) << (k * 8)
-        }
-
+        let size = Math.readLittleEndian!{u32}(bytes.buffer + pos)
         pos += 4
-        if pos + size > bytes.count
+        if size > bytes.count - pos
         {
-            try fault(0x03)
+            try fault(.BrokenFile)
         }
 
-        result.add(try getSlice(bytes, pos, size))
+        result.add(bytes[pos until pos + size])
         pos += size
     }
 
-    try fault(0x03)
+    try fault(.BrokenFile)
     return result
-}
-
-private const HexDigits: [256] u8 = #run
-{
-    var digits: [256] u8
-    for index in digits.count
-    {
-        digits[index] = 0xFF
-    }
-
-    for value in 10
-    {
-        digits[cast(u32, '0') + value] = cast(u8, value)
-    }
-
-    for value in 6
-    {
-        digits[cast(u32, 'A') + value] = cast(u8, value + 10)
-        digits[cast(u32, 'a') + value] = cast(u8, value + 10)
-    }
-
-    return digits
 }
 
 // The common PFA line contains adjacent hexadecimal digits. Whitespace and
@@ -358,6 +318,7 @@ private func scanHexPairs(input: [*] const u8, output: *Math.Simd.U16x8)->bool
 // Recognizes and decrypts the hexadecimal form in one pass over its digits.
 private func decryptHexPrivateSection(data: [..] const u8)->{hex: bool, bytes: Array!{u8}}
 {
+    var result: #returntype
     var prefixEnd = 0_u64
     var digits    = 0_u32
     while prefixEnd < data.count and digits < 4
@@ -369,9 +330,9 @@ private func decryptHexPrivateSection(data: [..] const u8)->{hex: bool, bytes: A
             continue
         }
 
-        if HexDigits[c] == 0xFF
+        if Latin1.hexValue(c) == 0xFF
         {
-            return {false, Array!{u8}{}}
+            return result
         }
 
         digits += 1
@@ -379,16 +340,15 @@ private func decryptHexPrivateSection(data: [..] const u8)->{hex: bool, bytes: A
 
     if digits < 4
     {
-        return {false, Array!{u8}{}}
+        return result
     }
 
     let trailer = findBytes(data, 0, "cleartomark")
     if trailer < prefixEnd
     {
-        return {false, Array!{u8}{}}
+        return result
     }
 
-    var result: #returntype
     result.bytes.reserve(data.count / 2)
     let output = unwrap result.bytes.buffer
     var high   = 0_u8
@@ -417,12 +377,12 @@ private func decryptHexPrivateSection(data: [..] const u8)->{hex: bool, bytes: A
         let index = source
         let c     = input[source]
         source += 1
-        let value = HexDigits[c]
+        let value = Latin1.hexValue(c)
         if value == 0xFF
         {
             if index < trailer and not isPostScriptSpace(c)
             {
-                return {false, Array!{u8}{}}
+                return result
             }
 
             continue
@@ -447,7 +407,7 @@ private func decryptHexPrivateSection(data: [..] const u8)->{hex: bool, bytes: A
             count         += 1
         }
 
-        state = (cast(u32, cipher) + #wrap state) * #wrap EexecC1 + #wrap EexecC2
+        state = nextEexecState(state, cipher)
     }
 
     result.hex         = true
@@ -489,13 +449,7 @@ func readCharstringData(data: [..] const u8, from: u64)->{ bytes: [..] const u8,
 
 private func parseType1Subrs(font: *Type1Font, data: [..] const u8, lenIV: s32) fail
 {
-    let marker = findBytes(data, 0, "/Subrs")
-    if marker >= data.count
-    {
-        return
-    }
-
-    let count = readPostScriptNumber(data, marker + 6)
+    let count = readPostScriptNumber(data, afterKey(data, "/Subrs"))
     let total = cast(u64, count.value)
     if not total or total > 65_536
     {
@@ -529,13 +483,7 @@ private const NotDefName = ".notdef"
 
 private func parseType1CharStrings(font: *Type1Font, data: [..] const u8, lenIV: s32) fail
 {
-    var pos = findBytes(data, 0, "/CharStrings")
-    if pos >= data.count
-    {
-        try fault(0xBA)
-    }
-
-    pos += 12
+    var pos = afterKey(data, "/CharStrings")
     let declaredCount = readPostScriptNumber(data, pos).value
 
     // An entry needs at least a name, a length and an operator.
@@ -611,19 +559,13 @@ private func parseType1CharStrings(font: *Type1Font, data: [..] const u8, lenIV:
 
     if font.charstrings.count < 2
     {
-        try fault(0xBA)
+        try fault(.CorruptGlyphs)
     }
 }
 
 private func parseType1Encoding(font: *Type1Font, clear: [..] const u8) fail
 {
-    let marker = findBytes(clear, 0, "/Encoding")
-    if marker >= clear.count
-    {
-        return
-    }
-
-    let token = readPostScriptToken(clear, marker + 9)
+    let token = readPostScriptToken(clear, afterKey(clear, "/Encoding"))
     if token.text == "StandardEncoding"
     {
         for code in 256_u32
@@ -761,58 +703,25 @@ private func readType1Bounds(font: *Type1Font, clear: [..] const u8, from: u64)
 
 private func parseType1Header(font: *Type1Font, clear: [..] const u8)
 {
-    let matrix = findBytes(clear, 0, "/FontMatrix")
-    if matrix < clear.count
-    {
-        let open = findBytes(clear, matrix, "[")
-        if open < clear.count
-        {
-            let scale = readPostScriptNumber(clear, open + 1)
-            if scale.value > 0
-            {
-                let upem = Math.round(1.0 / scale.value)
-                if upem >= 16 and upem <= 16_384
-                {
-                    font.unitsPerEm = cast(u16, upem)
-                }
-            }
-        }
-    }
+    let matrix = afterKey(clear, "/FontMatrix")
+    font.setMatrixScale(readPostScriptNumber(clear, findBytes(clear, matrix, "[") + 1).value)
 
     font.xMax = cast(s16, font.unitsPerEm)
     font.yMax = cast(s16, font.unitsPerEm)
+    readType1Bounds(font, clear, afterKey(clear, "/FontBBox"))
 
-    const BoundsKey = "/FontBBox"
-    let bounds = findBytes(clear, 0, BoundsKey)
-    if bounds < clear.count
+    let name = skipPostScriptSpaces(clear, afterKey(clear, "/FontName"))
+    if name < clear.count and clear[name] == '/'
     {
-        readType1Bounds(font, clear, bounds + BoundsKey.count)
+        font.fontName = String.from(readPostScriptToken(clear, name + 1).text)
     }
 
-    let name = findBytes(clear, 0, "/FontName")
-    if name < clear.count
-    {
-        let slash = skipPostScriptSpaces(clear, name + 9)
-        if slash < clear.count and clear[slash] == '/'
-        {
-            font.fontName = String.from(readPostScriptToken(clear, slash + 1).text)
-        }
-    }
+    font.italic = readPostScriptNumber(clear, afterKey(clear, "/ItalicAngle")).value != 0
 
-    let italic = findBytes(clear, 0, "/ItalicAngle")
-    if italic < clear.count
+    let weight = skipPostScriptSpaces(clear, afterKey(clear, "/Weight"))
+    if weight < clear.count and (clear[weight] == '(' or clear[weight] == '/')
     {
-        font.italic = readPostScriptNumber(clear, italic + 12).value != 0
-    }
-
-    let weight = findBytes(clear, 0, "/Weight")
-    if weight < clear.count
-    {
-        let slash = skipPostScriptSpaces(clear, weight + 7)
-        if slash < clear.count and (clear[slash] == '(' or clear[slash] == '/')
-        {
-            font.bold = isBoldWeightName(readPostScriptToken(clear, slash + 1).text)
-        }
+        font.bold = isBoldWeightName(readPostScriptToken(clear, weight + 1).text)
     }
 }
 
@@ -821,6 +730,7 @@ func parseType1Font(bytes: [..] const u8)->Type1Font fail
 {
     var result: #returntype
 
+    // Only a PFB container needs a copy.
     var program: Array!{u8}
     var flat = bytes
     if bytes.count and bytes[0] == 0x80
@@ -832,17 +742,15 @@ func parseType1Font(bytes: [..] const u8)->Type1Font fail
     let marker = findBytes(flat, 0, "eexec")
     if marker >= flat.count
     {
-        try fault(0x02)
+        try fault(.UnknownFormat)
     }
 
-    let clear   = try getSlice(flat, 0, marker)
-    let start   = skipPostScriptSpaces(flat, marker + 5)
-    let encoded = try getSlice(flat, start, flat.count - start)
-    var hex     = decryptHexPrivateSection(encoded)
-
-    if hex.hex
+    let clear   = flat[until marker]
+    let encoded = flat[skipPostScriptSpaces(flat, marker + 5) to]
+    var decoded = decryptHexPrivateSection(encoded)
+    if decoded.hex
     {
-        result.privateSection = #move hex.bytes
+        result.privateSection = #move decoded.bytes
     }
     else
     {
@@ -854,13 +762,13 @@ func parseType1Font(bytes: [..] const u8)->Type1Font fail
 
     // Charstrings carry random padding of their own; the private section states how much.
     var lenIV  = 4_s32
-    let lenPos = findBytes(decrypted, 0, "/lenIV")
+    let lenPos = afterKey(decrypted, "/lenIV")
     if lenPos < decrypted.count
     {
-        let value = readPostScriptNumber(decrypted, lenPos + 6)
-        if value.value == -1 or (value.value >= 0 and value.value <= 255)
+        let value = readPostScriptNumber(decrypted, lenPos).value
+        if value == -1 or (value >= 0 and value <= 255)
         {
-            lenIV = cast(s32, value.value)
+            lenIV = cast(s32, value)
         }
     }
 

@@ -9,9 +9,7 @@ private func assertInvalidChromaOffset(payload: [..] const u8)
     slice.header.refCount[0] = 1
     slice.bits.init(payload)
 
-    var rejected: Swag.Error
-    discard catch slice.parseWeights(hasChroma: true) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try slice.parseWeights(hasChroma: true), InvalidFormatError)
 }
 
 // Both weighted chroma offsets use the same signed range as luma offsets.

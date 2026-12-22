@@ -10,9 +10,7 @@
     Swag.require(path == "/media/a b\tc\nd\\e")
     for line in ["", "37 25 8:1 / relative rw - ext4 /dev/sda1 rw", "37 25 8:1 / /bad\\04 rw - ext4 /dev/sda1 rw", "37 25 8:1 / /bad\\000 rw - ext4 /dev/sda1 rw"]
     {
-        var error: Swag.Error
-        discard catch Directory.mountPointNative(line) into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try Directory.mountPointNative(line), Errors.InvalidFormatError)
     }
 }
 
@@ -92,13 +90,9 @@
     let notDirectory = Path.combine(file, "not-a-directory")
     for path in ["", file.toString(), notDirectory.toString()]
     {
-        var outcome: Swag.Error
-        discard catch Directory.freeSpace(path) into outcome
-        Swag.require(not outcome.isEmpty())
+        requireError(try Directory.freeSpace(path))
     }
 
     let missing = CoreTests.makeFilesystemTestPath("missing_space_query")
-    var missingOutcome: Swag.Error
-    discard catch Directory.freeSpace(missing) into missingOutcome
-    Swag.require(not missingOutcome.isEmpty())
+    requireError(try Directory.freeSpace(missing))
 }

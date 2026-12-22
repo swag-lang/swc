@@ -53,22 +53,23 @@ struct RichEditCtrl
 {
     public
     {
-        using frameWnd:           FrameWnd                     // Embedded frame behavior and presentation.
-        flags = RichEditFlags.None                             // Active editor behavior flags.
-        lineSpacing:              f32                          // Extra vertical spacing, in logical pixels, between display lines.
-        overwriteMode:            bool                         // Whether typed text replaces the rune under the caret.
-        tabSize:                  s32 = 4                      // Tab width in spaces; values below one act as one.
-        marginLeft:               f32                          // Blank space between the view and the left text edge.
-        marginRight:              f32                          // Blank space between the right text edge and the view.
-        lexer:                    maybe IRichEditLexer         // Optional lexer responsible for assigning style indices.
-        form  = RichEditForm.RichEditCtrl                      // Current theme treatment.
-        sigIsReadOnly:            SigArray!{func||(*bool)}     // Lets owners impose read-only state in addition to `flags`.
-        sigChanged:               SigArray!{func||(*Wnd)}      // Emitted after document content changes.
-        sigModified:              SigArray!{func||(*Wnd)}      // Emitted when the modified state toggles.
+        using frameWnd:           FrameWnd                                            // Embedded frame behavior and presentation.
+        flags = RichEditFlags.None                                                    // Active editor behavior flags.
+        lineSpacing:              f32                                                 // Extra vertical spacing, in logical pixels, between display lines.
+        overwriteMode:            bool                                                // Whether typed text replaces the rune under the caret.
+        tabSize:                  s32 = 4                                             // Tab width in spaces; values below one act as one.
+        marginLeft:               f32                                                 // Blank space between the view and the left text edge.
+        marginRight:              f32                                                 // Blank space between the right text edge and the view.
+        lexer:                    maybe IRichEditLexer                                // Optional lexer responsible for assigning style indices.
+        form  = RichEditForm.RichEditCtrl                                             // Current theme treatment.
+        sigIsReadOnly:            SigArray!{func||(*bool)}                            // Lets owners impose read-only state in addition to `flags`.
+        sigChanged:               SigArray!{func||(*Wnd)}                             // Emitted after document content changes.
+        sigModified:              SigArray!{func||(*Wnd)}                             // Emitted when the modified state toggles.
         sigScrollPositionChanged: SigArray!{func||(*Wnd, Math.Point, Math.Point)}     // Emitted with old and new scroll positions.
-        sigCaretMoved:            SigArray!{func||(*Wnd)}      // Emitted after the caret reaches another place, by the keyboard, the pointer, an edit, or a call that places it.
-        querySelectionScope:      maybe func||()->RichEditSelectionScope     // Reports the current loaded span during selection commands, without opening the source.
-        backgroundColorModel:     String                       // Optional theme color expression used for the editor background.
+        sigCaretMoved:            SigArray!{func||(*Wnd)}                             // Emitted after the caret reaches another place, by the keyboard, the pointer, an edit, or a call that places it.
+        querySelectionScope:      maybe func||()->RichEditSelectionScope              // Reports the current loaded span during selection commands, without opening the source.
+        queryTextMarks:           maybe func||(*Array!{RichEditTextMark})             // Adds the runes to frame, each time the text is painted.
+        backgroundColorModel:     String                                              // Optional theme color expression used for the editor background.
 
         // Appearance of each style index a lexer can assign to a rune, and of the selection. Fill
         // these in to give the control its syntax colors.

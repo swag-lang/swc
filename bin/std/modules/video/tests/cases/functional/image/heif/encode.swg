@@ -57,7 +57,5 @@ func checkEncodedHeif(image: *const Image, options: Jpg.EncodeOptions)
     checkEncodedHeif(ref image, {})
 
     image.pixels[3] = 128
-    var rejected: Swag.Error
-    discard catch image.encodeToBytes("image.heif") into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    requireError(try image.encodeToBytes("image.heif"), UnsupportedFormatError)
 }

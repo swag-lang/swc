@@ -94,7 +94,7 @@ namespace
     bool mustPreserveRegAfterInstruction(const MicroPassContext& context, MicroInstrRef instRef, MicroReg reg)
     {
         const auto& cfg = context.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+        if (!cfg.hasExactFlow())
             return scanRegLivenessAfterInstruction(context, instRef, reg, true);
         return MicroPassHelpers::isRegisterLiveAfterInstruction(context, instRef, reg, true);
     }

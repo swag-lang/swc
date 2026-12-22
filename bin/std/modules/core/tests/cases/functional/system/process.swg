@@ -236,9 +236,7 @@ func systemExecutablePath(name: string)->String
 
     let arguments = Format.toString("/c echo started > \"%\"", marker.toString())
     let info      = Env.StartInfo{fileName: shell.toString(), nativeArguments: arguments.toString(), affinityMask: 0x8000000000000000}
-    var outcome: Swag.Error
-    discard catch Env.runProcess(info) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try Env.runProcess(info))
 
     Threading.Thread.sleep(Time.Duration.fromMilliseconds(200))
     Swag.require(not File.exists(marker.toString()))

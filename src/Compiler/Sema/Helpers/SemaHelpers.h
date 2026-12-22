@@ -170,9 +170,6 @@ namespace SemaHelpers
     Result requireRuntimeIsDependency(SymbolFunction*& outRuntimeFn, Sema& sema, const SourceCodeRef& codeRef);
 
     Result requireRuntimeErrorContextDependency(Sema& sema, const SourceCodeRef& codeRef);
-    Result requireRuntimePushErrDependency(Sema& sema, const SourceCodeRef& codeRef);
-    Result requireRuntimePopErrDependency(Sema& sema, const SourceCodeRef& codeRef);
-    Result requireRuntimeCatchErrDependency(Sema& sema, const SourceCodeRef& codeRef);
     Result requireRuntimeCatchScopeDependencies(Sema& sema, const SourceCodeRef& codeRef);
     Result requireRuntimePopScopeDependencies(Sema& sema, const SourceCodeRef& codeRef);
 
@@ -186,7 +183,6 @@ namespace SemaHelpers
     Result  attachIndirectReturnRuntimeStorageIfNeeded(Sema& sema, AstNodeRef payloadNodeRef, const AstNode& storageNode, const SymbolFunction& calledFn, std::string_view privateName);
     Result  attachIndirectReturnRuntimeStorageIfNeeded(Sema& sema, const AstNode& node, const SymbolFunction& calledFn, std::string_view privateName);
 
-    TypeRef borrowedAggregateArgumentRuntimeStorageTypeRef(Sema& sema, const SymbolFunction& calledFn, TypeRef paramTypeRef);
     TypeRef smallByValueArrayRuntimeStorageTypeRef(Sema& sema, AstNodeRef exprRef, TypeRef exprTypeRef, ConstantRef exprCstRef);
     Result  attachBorrowedAggregateArgumentRuntimeStorageIfNeeded(Sema& sema, const SymbolFunction& calledFn, TypeRef paramTypeRef, AstNodeRef argRef);
 
@@ -234,11 +230,8 @@ namespace SemaHelpers
     IdentifierRef resolveIdentifier(Sema& sema, const SourceCodeRef& codeRef);
     IdentifierRef resolveCodeParamIdentifier(const Sema& sema, uint32_t slot);
 
-    uint32_t           uniqSlotIndex(TokenId tokenId);
-    AstNodeRef         uniqSyntaxScopeNodeRef(Sema& sema);
-    SemaInlinePayload* mixinInlinePayloadForUniq(Sema& sema);
-    IdentifierRef      ensureCurrentScopeUniqIdentifier(Sema& sema, TokenId tokenId);
-    IdentifierRef      resolveUniqIdentifier(Sema& sema, TokenId tokenId);
+    IdentifierRef ensureCurrentScopeUniqIdentifier(Sema& sema, TokenId tokenId);
+    IdentifierRef resolveUniqIdentifier(Sema& sema, TokenId tokenId);
 
     Result checkBinaryOperandTypes(Sema& sema, AstNodeRef nodeRef, TokenId op, AstNodeRef leftRef, AstNodeRef rightRef, const SemaNodeView& leftView, const SemaNodeView& rightView);
     Result castBinaryRightToLeft(Sema& sema, TokenId op, AstNodeRef nodeRef, const SemaNodeView& leftView, SemaNodeView& rightView, CastKind castKind);

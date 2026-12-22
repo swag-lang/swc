@@ -150,9 +150,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
         }
 
         // Even when a later unopened frame covers the canvas, the invalid frame must fail the read.
-        var errorOutcome: Swag.Error
-        discard catch reader.read(8) into errorOutcome
-        Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
+        requireError(try reader.read(8), Errors.InvalidFormatError)
         let recovered = expect reader.read(3)
         let left      = anchorDisposal == 1 ? 2 : 0
         assertGifPixelAt(recovered, 0, 0, Colors[left, 0], Colors[left, 1], Colors[left, 2], 255)
@@ -163,15 +161,11 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
 #test
 {
     let path = getTestFixturePath("test.gif")
-    var limitError: Swag.Error
-    discard catch Image.load(path, {maxFrames: 1}) into limitError
-    Swag.require(limitError.value() is Errors.UnsupportedFormatError)
+    requireError(try Image.load(path, {maxFrames: 1}), Errors.UnsupportedFormatError)
 
     let bytes     = expect File.readAllBytes(path)
     let truncated = Swag.makeSlice(bytes.storage(), bytes.count - 1)
-    var formatError: Swag.Error
-    discard catch Image.decode("missing-trailer.gif", truncated, {decodePixels: false}) into formatError
-    Swag.require(formatError.value() is Errors.InvalidFormatError)
+    requireError(try Image.decode("missing-trailer.gif", truncated, {decodePixels: false}), Errors.InvalidFormatError)
 }
 
 // Direct decoder exposes frame iteration metadata for animated GIFs.
@@ -262,10 +256,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
         0, 0, 0, 255, 255, 255,
         0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0,
         2, 1, 1, 0, 0x3B]
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try Image.decode("missing-eoi.gif", MissingEndCode) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("missing-eoi.gif", MissingEndCode))
 }
 
 // GIF LZW streams begin with clear; the minimal clear/literal/end stream still decodes.
@@ -286,10 +277,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
         0, 0, 0, 255, 255, 255,
         0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0,
         2, 2, 0x49, 0x01, 0, 0x3B]
-    var invalidImage: Image
-    var errorOutcome: Swag.Error
-    catch { invalidImage = try Image.decode("missing-initial-clear.gif", MissingClearCode) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("missing-initial-clear.gif", MissingClearCode))
 }
 
 // Interlaced two-row GIFs skip empty passes without mapping a row outside the frame.
@@ -352,9 +340,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
     var tooShort = Bytes
     tooShort[6]  = 20
     tooShort[30] = 20
-    var errorOutcome: Swag.Error
-    discard catch Image.decode("packed-phrases-overflow.gif", tooShort) into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("packed-phrases-overflow.gif", tooShort))
 }
 
 // Paired short LZW phrases can be followed by self-references, longer phrases, and a clear.
@@ -436,9 +422,7 @@ func assertEncodedGifRoundtrip(src: Image, expectedPf: PixelFormat)
 
     bytes[6] = WidthLow - 1
     bytes[frameOffset + 5] = WidthLow - 1
-    var errorOutcome: Swag.Error
-    discard catch Image.decode("dense-literal-overflow.gif", nnBytes(bytes.toSlice())) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
+    requireError(try Image.decode("dense-literal-overflow.gif", nnBytes(bytes.toSlice())), Errors.InvalidFormatError)
 }
 
 // LZW codes cross sub-blocks while interlaced rows are restored in all four passes.
@@ -587,15 +571,11 @@ func wideGifPaletteFixture(withTransparency, invalidIndex: bool, width: u8 = 33,
 #test
 {
     let bytes = wideGifPaletteFixture(true, true)
-    var errorOutcome: Swag.Error
-    discard catch Image.decode("wide-invalid-palette.gif", nnBytes(bytes.toSlice())) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
+    requireError(try Image.decode("wide-invalid-palette.gif", nnBytes(bytes.toSlice())), Errors.InvalidFormatError)
 
     let canvasBytes = wideGifPaletteFixture(true, true, width: 99, height: 3)
     var reader      = expect ImageReader.decode("wide-invalid-palette.gif", nnBytes(canvasBytes.toSlice()))
-    var canvasError: Swag.Error
-    discard catch reader.read(0) into canvasError
-    Swag.require(canvasError.value() is Errors.InvalidFormatError)
+    requireError(try reader.read(0), Errors.InvalidFormatError)
 }
 
 func gifPalette32Fixture(withAlpha: bool, invalidOffset: u64 = 0xFFFF_FFFF_FFFF_FFFF_u64)->Array!{u8}
@@ -677,9 +657,7 @@ func gifPalette32Fixture(withAlpha: bool, invalidOffset: u64 = 0xFFFF_FFFF_FFFF_
     for offset in [22, 78]
     {
         let bytes = gifPalette32Fixture(true, offset)
-        var errorOutcome: Swag.Error
-        discard catch Image.decode("palette32-invalid.gif", nnBytes(bytes.toSlice())) into errorOutcome
-        Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
+        requireError(try Image.decode("palette32-invalid.gif", nnBytes(bytes.toSlice())), Errors.InvalidFormatError)
     }
 }
 
@@ -760,9 +738,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
     }
 
     let invalid = paddedGifPaletteFixture(32, 129, false)
-    var errorOutcome: Swag.Error
-    discard catch Image.decode("padded-palette-invalid.gif", nnBytes(invalid.toSlice())) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
+    requireError(try Image.decode("padded-palette-invalid.gif", nnBytes(invalid.toSlice())), Errors.InvalidFormatError)
 }
 
 // Skipping a transparent SIMD block still rejects indices outside its palette.
@@ -770,9 +746,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
 {
     let bytes  = paddedGifPaletteFixture(32, 13, true, firstIndex: 129)
     var reader = expect ImageReader.decode("invalid-transparent-palette.gif", nnBytes(bytes.toSlice()))
-    var errorOutcome: Swag.Error
-    discard catch reader.read(0) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
+    requireError(try reader.read(0), Errors.InvalidFormatError)
 }
 
 // A literal allowed by LZW is still invalid when it has no palette entry.
@@ -784,9 +758,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
         0, 0, 0, 255, 255, 255,
         0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0,
         2, 2, 0x54, 0x01, 0, 0x3B]
-    var errorOutcome: Swag.Error
-    discard catch Image.decode("invalid-palette-index.gif", Bytes) into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("invalid-palette-index.gif", Bytes))
 }
 
 #test
@@ -975,9 +947,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
 {
     var src: Image
     src.init(1, 1, .Gray16)
-    var errorOutcome: Swag.Error
-    catch { discard try src.encodeToBytes("unsupported.gif") } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try src.encodeToBytes("unsupported.gif"))
 }
 
 // A truncated public pixel array must be rejected before the encoder reads its storage.
@@ -985,9 +955,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
 {
     var src = Image.create(1, 1, .RGB8)
     src.pixels.count = 0
-    var errorOutcome: Swag.Error
-    catch { discard try src.encodeToBytes("truncated.gif") } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try src.encodeToBytes("truncated.gif"))
 }
 
 // Encode RGBA8 with GIF's single transparent index.

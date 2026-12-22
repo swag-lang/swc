@@ -11,6 +11,15 @@ struct Texts
     ui_Details:                 string = "Rich text document · % paragraphs"
     ui_StylesSimplified:        string = " · some styles simplified"
     ui_UnsupportedFontCodePage: string = " · unsupported font code page %"
+    ui_ColumnsSimplified:       string = " · text columns shown as one"
+    ui_OneTable:                string = " · 1 table"
+    ui_Tables:                  string = " · % tables"
+    ui_OneNote:                 string = " · 1 note"
+    ui_Notes:                   string = " · % notes"
+    ui_OneComment:              string = " · 1 comment"
+    ui_Comments:                string = " · % comments"
+    ui_CommentsTitle:           string = "Comments"
+    ui_Revisions:               string = " · tracked changes shown"
     ui_OneImage:                string = " · 1 image"
     ui_OneOmitted:              string = " · 1 image or object not shown"
     ui_Images:                  string = " · % images"
@@ -20,7 +29,6 @@ struct Texts
     ui_ObjectOmitted:           string = "[Embedded object not shown]"
     err_Invalid:                string = "This rich text document has a damaged structure."
     err_TooLarge:               string = "This rich text document is too large to open safely."
-    err_CodePage:               string = "This rich text document uses an unsupported code page."
 }
 
 private const FrenchStringsName = "lang/fr/scope.rtf.tweak"

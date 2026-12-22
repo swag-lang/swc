@@ -106,13 +106,9 @@ using Swag, Core, Core.Errors
 #test
 {
     let source = Image.create(2, 2, .Gray8)
-    var error: Swag.Error
-    discard catch source.encodeToBytes("frame.cin", Cineon.EncodeOptions{bitDepth: 11}) into error
-    Swag.require(error.value() is BadParameterError)
-    discard catch source.encodeToBytes("frame.cin", Dpx.EncodeOptions{}) into error
-    Swag.require(error.value() is BadParameterError)
+    requireError(try source.encodeToBytes("frame.cin", Cineon.EncodeOptions{bitDepth: 11}), BadParameterError)
+    requireError(try source.encodeToBytes("frame.cin", Dpx.EncodeOptions{}), BadParameterError)
 
     let withAlpha = Image.create(2, 2, .RGBA16)
-    discard catch withAlpha.encodeToBytes("frame.cin") into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try withAlpha.encodeToBytes("frame.cin"), UnsupportedFormatError)
 }

@@ -31,7 +31,5 @@ using Swag, Core, Core.Errors, Pixel
     let extent = Slice.findSubslice(bytes.toSlice(), "ispe")
     Swag.require(extent != U64.Max and bytes[extent + 11] == 34)
     bytes[extent + 11] = 35
-    var error: Swag.Error
-    discard catch Image.decode(path, bytes.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode(path, bytes.toSlice()), InvalidFormatError)
 }

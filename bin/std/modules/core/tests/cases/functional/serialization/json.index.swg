@@ -40,9 +40,7 @@
         Swag.require(error.value() is Serialization.SyntaxError, source)
     }
 
-    var error: Swag.Error
-    discard catch reader.indexValues("[1,2]", 2) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try reader.indexValues("[1,2]", 2), Errors.UnsupportedFormatError)
 }
 
 // Visiting a named sequence leaves the surrounding document out of the object index.

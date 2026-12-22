@@ -167,30 +167,23 @@ func makeCineon(raster: [..] const u8, columns, rows: u32, channels, depth, pack
 #test
 {
     var bytes = makeCineon([1_u8, 2], 2, 1, 1, 8, 0, false)
-    var error: Swag.Error
     let valid = bytes.toSlice()
-    discard catch Image.decode("limited.cin", valid, {maxPixels: 1}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Image.decode("limited.cin", valid, {maxDecodedBytes: 1}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Image.decode("short.cin", valid[until valid.count - 1], {decodePixels: false}) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("limited.cin", valid, {maxPixels: 1}), UnsupportedFormatError)
+    requireError(try Image.decode("limited.cin", valid, {maxDecodedBytes: 1}), UnsupportedFormatError)
+    requireError(try Image.decode("short.cin", valid[until valid.count - 1], {decodePixels: false}), InvalidFormatError)
 
     let header = bytes.storage()
     header[197] = 255
-    discard catch Image.decode("metric.cin", valid) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Image.decode("metric.cin", valid), UnsupportedFormatError)
     header[197] = 0
     header[681] = 1
     header[198] = 12
-    discard catch Image.decode("cell.cin", valid) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("cell.cin", valid), InvalidFormatError)
     header[681] = 0
     header[198] = 8
     putCineonWord(header + 20, 1024, false)
     let image = expect Image.decode("stale-size.cin", valid)
     Swag.require(image.width == 2 and image.height == 1)
     putCineonWord(header + 4, Swag.U32.Max - 3, false)
-    discard catch Image.decode("offset.cin", valid) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("offset.cin", valid), InvalidFormatError)
 }

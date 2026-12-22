@@ -4,23 +4,17 @@ using Core, Core.Errors, Pixel
 
 private func assertInvalidSourceOptions(options: SourceOptions)
 {
-    var failure: Swag.Error
-    discard catch Source.open(options) into failure
-    Swag.require(failure.value() is BadParameterError)
+    requireError(try Source.open(options), BadParameterError)
 }
 
 private func assertInvalidMonitorIndex(monitorIndex: u64)
 {
-    var failure: Swag.Error
-    discard catch Source.openMonitor(monitorIndex) into failure
-    Swag.require(failure.value() is BadParameterError)
+    requireError(try Source.openMonitor(monitorIndex), BadParameterError)
 }
 
 private func assertInvalidMonitor(monitor: Env.Monitor)
 {
-    var failure: Swag.Error
-    discard catch Source.openMonitor(monitor) into failure
-    Swag.require(failure.value() is BadParameterError)
+    requireError(try Source.openMonitor(monitor), BadParameterError)
 }
 
 // Shared dimension validation rejects invalid values before opening a display or allocating a frame.

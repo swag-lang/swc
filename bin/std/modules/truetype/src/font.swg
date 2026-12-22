@@ -1,36 +1,36 @@
 using Swag, Core
 
 #[ConstExpr]
-func imageTag(x1, x2, x3, x4: u32)->u32 => (x1 << 24) | (x2 << 16) | (x3 << 8) | x4
+func tableTag(name: string)->u32 => Math.make32(name[0], name[1], name[2], name[3])
 
-const TAG_CMAP = imageTag('c'_u32, 'm'_u32, 'a'_u32, 'p'_u32)
-const TAG_GLYF = imageTag('g'_u32, 'l'_u32, 'y'_u32, 'f'_u32)
-const TAG_GPOS = imageTag('G'_u32, 'P'_u32, 'O'_u32, 'S'_u32)
-const TAG_HEAD = imageTag('h'_u32, 'e'_u32, 'a'_u32, 'd'_u32)
-const TAG_HHEA = imageTag('h'_u32, 'h'_u32, 'e'_u32, 'a'_u32)
-const TAG_HMTX = imageTag('h'_u32, 'm'_u32, 't'_u32, 'x'_u32)
-const TAG_VHEA = imageTag('v'_u32, 'h'_u32, 'e'_u32, 'a'_u32)
-const TAG_VMTX = imageTag('v'_u32, 'm'_u32, 't'_u32, 'x'_u32)
-const TAG_LOCA = imageTag('l'_u32, 'o'_u32, 'c'_u32, 'a'_u32)
-const TAG_MAXP = imageTag('m'_u32, 'a'_u32, 'x'_u32, 'p'_u32)
-const TAG_NAME = imageTag('n'_u32, 'a'_u32, 'm'_u32, 'e'_u32)
-const TAG_POST = imageTag('p'_u32, 'o'_u32, 's'_u32, 't'_u32)
-const TAG_KERN = imageTag('k'_u32, 'e'_u32, 'r'_u32, 'n'_u32)
-const TAG_COLR = imageTag('C'_u32, 'O'_u32, 'L'_u32, 'R'_u32)
-const TAG_CPAL = imageTag('C'_u32, 'P'_u32, 'A'_u32, 'L'_u32)
-const TAG_OS2  = imageTag('O'_u32, 'S'_u32, '/'_u32, '2'_u32)
-const TAG_CFF  = imageTag('C'_u32, 'F'_u32, 'F'_u32, ' '_u32)
-const TAG_CFF2 = imageTag('C'_u32, 'F'_u32, 'F'_u32, '2'_u32)
+const TAG_CMAP = tableTag("cmap")
+const TAG_GLYF = tableTag("glyf")
+const TAG_GPOS = tableTag("GPOS")
+const TAG_HEAD = tableTag("head")
+const TAG_HHEA = tableTag("hhea")
+const TAG_HMTX = tableTag("hmtx")
+const TAG_VHEA = tableTag("vhea")
+const TAG_VMTX = tableTag("vmtx")
+const TAG_LOCA = tableTag("loca")
+const TAG_MAXP = tableTag("maxp")
+const TAG_NAME = tableTag("name")
+const TAG_POST = tableTag("post")
+const TAG_KERN = tableTag("kern")
+const TAG_COLR = tableTag("COLR")
+const TAG_CPAL = tableTag("CPAL")
+const TAG_OS2  = tableTag("OS/2")
+const TAG_CFF  = tableTag("CFF ")
+const TAG_CFF2 = tableTag("CFF2")
 
 // Container signatures found at offset zero of a font file. The sfnt wrappers
 // carry TrueType or CFF outlines, and ttcf selects a collection member. WOFF1 is
 // rebuilt as sfnt; WOFF2 is recognized so the parser can report it unsupported.
 const TAG_SFNT = 0x0001_0000_u32
-const TAG_TRUE = imageTag('t'_u32, 'r'_u32, 'u'_u32, 'e'_u32)
-const TAG_TTCF = imageTag('t'_u32, 't'_u32, 'c'_u32, 'f'_u32)
-const TAG_OTTO = imageTag('O'_u32, 'T'_u32, 'T'_u32, 'O'_u32)
-const TAG_WOFF = imageTag('w'_u32, 'O'_u32, 'F'_u32, 'F'_u32)
-const TAG_WOF2 = imageTag('w'_u32, 'O'_u32, 'F'_u32, '2'_u32)
+const TAG_TRUE = tableTag("true")
+const TAG_TTCF = tableTag("ttcf")
+const TAG_OTTO = tableTag("OTTO")
+const TAG_WOFF = tableTag("wOFF")
+const TAG_WOF2 = tableTag("wOF2")
 
 // One ordered glyph layer from a version-0 `COLR` color glyph.
 public struct ColorGlyphLayer
@@ -77,6 +77,39 @@ struct GposPairLookup
 {
     firstSubtable: u64
     subtableCount: u32
+}
+
+// Identity and metrics a bare PostScript program states itself, because it ships without the sfnt
+// tables an OpenType file would state them in.
+struct ProgramHeader
+{
+    fontName:   String
+    unitsPerEm: u16 = 1000
+    xMin:       s16
+    yMin:       s16
+    xMax:       s16
+    yMax:       s16
+    italic:     bool
+    bold:       bool
+}
+
+impl ProgramHeader
+{
+    // The font matrix scales charstring units to the em square; its reciprocal is the
+    // units-per-em the rest of the module measures a design in.
+    mtd setMatrixScale(scale: f64)
+    {
+        if scale <= 0
+        {
+            return
+        }
+
+        let unitsPerEm = Math.round(1.0 / scale)
+        if unitsPerEm >= 16 and unitsPerEm <= 16_384
+        {
+            .unitsPerEm = cast(u16, unitsPerEm)
+        }
+    }
 }
 
 // Forward names borrow the owned font data or a static vocabulary. The reverse index
@@ -131,20 +164,17 @@ impl GlyphNames
 
     mtd buildIndex()
     {
-        let context = Swag.getContext()
-        let previousAllocator = context.allocator
-
         // Allocate the reverse index with the same allocator as the forward names.
-        context.allocator = .entries.allocator orelse .postOffsets.allocator orelse previousAllocator
-        defer context.allocator = previousAllocator
-
-        let glyphCount = .count()
-        .byName.reserve(glyphCount * 2)
-        for glyphIndex in glyphCount
+        Memory.withAllocator(.entries.allocator orelse .postOffsets.allocator orelse Swag.getContext().allocator)
         {
-            if let name = .nameOf(cast(u32, glyphIndex))
+            let glyphCount = .count()
+            .byName.reserve(glyphCount * 2)
+            for glyphIndex in glyphCount
             {
-                .byName.add(name, cast(u32, glyphIndex), updateValue: false)
+                if let name = .nameOf(cast(u32, glyphIndex))
+                {
+                    .byName.add(name, cast(u32, glyphIndex), updateValue: false)
+                }
             }
         }
 
@@ -168,72 +198,6 @@ impl GlyphNames
         }
 
         return .byName.getOrDefault(name, 0)
-    }
-}
-
-// Retains validated vertical metrics in their packed form until a caller needs
-// stable addresses for the individual entries.
-struct VerticalMetricTable
-{
-    late bytes:     [..] const u8
-    late allocator: IAllocator
-    glyphCount:     u32
-    longCount:      u32
-    lastAdvance:    u16
-    values:         Array!{GlyphVerticalMetrics}
-    ready:          Swag.AtomicFlag
-    lock:           Swag.Mutex
-}
-
-impl VerticalMetricTable
-{
-    func create(bytes: [..] const u8, glyphCount, longCount: u32, allocator: IAllocator)->*VerticalMetricTable
-    {
-        let table = Memory.new!{VerticalMetricTable}(allocator)
-        table.bytes      = bytes
-        table.allocator  = allocator
-        table.glyphCount = glyphCount
-        table.longCount  = longCount
-        let last = bytes.buffer + cast(u64, longCount - 1) * 4
-        table.lastAdvance = Math.make16(last[0], last[1])
-        return table
-    }
-
-    #[Swag.Inline]
-    mtd const glyph(glyphIndex: u32)->GlyphVerticalMetrics
-    {
-        var result: #returntype
-        if glyphIndex < .longCount
-        {
-            let entry   = .bytes.buffer + cast(u64, glyphIndex) * 4
-            let advance = Math.make16(entry[0], entry[1])
-            let bearing = cast #bit(s16, Math.make16(entry[2], entry[3]))
-            result.set(advance, bearing)
-        }
-        else
-        {
-            let offset  = cast(u64, .longCount) * 4 + cast(u64, glyphIndex - .longCount) * 2
-            let entry   = .bytes.buffer + offset
-            let bearing = cast #bit(s16, Math.make16(entry[0], entry[1]))
-            result.set(.lastAdvance, bearing)
-        }
-
-        return result
-    }
-
-    mtd entries()->[..] const GlyphVerticalMetrics
-    {
-        if not .ready.isRaised()
-        {
-            Sync.scopedLock(ref .lock)
-            if not .ready.isRaised()
-            {
-                .values = decodeVerticalMetrics(.bytes, .glyphCount, .longCount, .allocator)
-                .ready.raise()
-            }
-        }
-
-        return .values.toSlice()
     }
 }
 
@@ -339,44 +303,12 @@ impl FaceImpl
 {
     mtd opDrop()
     {
-        // These buffers belong to the face, so release capacity instead of only
-        // clearing elements; the reusable glyph workspace dies with the face too.
-        .tables.free()
         if .ownsVerticalMetrics
         {
             let metrics   = unwrap .verticalMetrics
             let allocator = metrics.allocator
             Memory.delete(metrics, allocator)
         }
-
-        .outlinePoints.free()
-        .outlineTags.free()
-        .outlineContours.free()
-        .bitmapPixels.free()
-        .colorBitmapPixels.free()
-        .rasterCommands.free()
-        .rasterEdges.free()
-        .rasterRowEdgeIndices.free()
-        .rasterRowOffsets.free()
-        .rasterRowCursors.free()
-        .rasterCells.free()
-        .kernPairs.free()
-        .gposPairSubtables.free()
-        .gposPairLookups.free()
-        Swag.drop(ref .postNames)
-        Swag.init(ref .postNames, 1)
-        .programTables.advances.free()
-        .programTables.cmap.free()
-
-        // A custom drop owns nested cleanup, so release each string and parser
-        // table explicitly and reset its fields afterwards.
-        .face.releaseMetadataStrings()
-        Swag.init(ref .face, 1)
-        Swag.drop(ref .cff)
-        Swag.init(ref .cff, 1)
-        Swag.drop(ref .type1)
-        Swag.init(ref .type1, 1)
-        .fontData.free()
     }
 
     mtd const fontBytes()->[..] const u8
@@ -435,8 +367,7 @@ impl FaceImpl
         }
 
         let index = Math.min(glyphIndex, cast(u32, .numLongMetrics - 1))
-        let entry = .horizontalMetrics.buffer + cast(u64, index) * 4
-        return Math.make16(entry[0], entry[1])
+        return Math.readBigEndian!{u16}(.horizontalMetrics.buffer + cast(u64, index) * 4)
     }
 
     // Reads a validated pair of offsets for a glyph whose index the caller has checked.
@@ -451,12 +382,12 @@ impl FaceImpl
 
         if .indexToLocFormat == 0
         {
-            let entry = locations.buffer + cast(u64, glyphIndex) * 2
-            return {readPackedOffset(entry, 2) * 2, readPackedOffset(entry + 2, 2) * 2}
+            let entry = cast([*] const u16, locations.buffer) + glyphIndex
+            return {cast(u32, Math.bigEndianToNative(entry[0])) * 2, cast(u32, Math.bigEndianToNative(entry[1])) * 2}
         }
 
-        let entry = locations.buffer + cast(u64, glyphIndex) * 4
-        return {readPackedOffset(entry, 4), readPackedOffset(entry + 4, 4)}
+        let entry = cast([*] const u32, locations.buffer) + glyphIndex
+        return {Math.bigEndianToNative(entry[0]), Math.bigEndianToNative(entry[1])}
     }
 
     // Returns the glyph selected by a PostScript glyph name, or zero when no name matches.
@@ -496,17 +427,7 @@ impl FaceImpl
 
         case .Type1:
             let names = ref .type1Font().glyphNames
-            if glyphIndex >= names.count
-            {
-                return null
-            }
-
-            if not names[glyphIndex].count
-            {
-                return null
-            }
-
-            return names[glyphIndex]
+            return glyphIndex < names.count and names[glyphIndex].count ? names[glyphIndex] : null
 
         case .Glyf:
             return .postGlyphNames().nameOf(glyphIndex)
@@ -537,18 +458,12 @@ impl FaceImpl
     }
 }
 
-func getFaceImpl(face: maybe *Face)->*FaceImpl fail
-{
-    if not face
-    {
-        try fault(0x23)
-    }
+// The public Face is the first field of its backing store.
+#[Swag.Inline]
+func faceImpl(face: *Face)->*FaceImpl => cast(*FaceImpl, cast(*void, face))
 
-    let safeFace = unwrap face
-    return cast(*FaceImpl, cast(*void, safeFace))
-}
-
-func getSlotImpl(slot: *GlyphSlot)->*FaceImpl fail => try getFaceImpl(slot.face)
+#[Swag.Inline]
+func faceImpl(face: *const Face)->*const FaceImpl => cast(*const FaceImpl, cast(*const void, face))
 
 func findTable(faceData: *const FaceImpl, tag: u32)->TableRecord
 {
@@ -569,24 +484,28 @@ func findTable(faceData: *const FaceImpl, tag: u32)->TableRecord
         return {}
     }
 
-    for it in faceData.tables
+    for ref record in faceData.tables where record.tag == tag
     {
-        if it.tag == tag
-        {
-            return deref it
-        }
+        return deref record
     }
 
     return {}
 }
 
-func getTableSlice(faceData: *FaceImpl, tag: u32, missingCode: u8)->[..] const u8 fail
+// Returns the bytes of an optional table, or null when the face has none.
+func findTableBytes(faceData: *const FaceImpl, tag: u32)->maybe [..] const u8 fail
 {
     let record = findTable(faceData, tag)
-    if not record.tag
+    return record.tag ? try getSlice(faceData.fontBytes(), record.offset, record.length) : null
+}
+
+func getTableSlice(faceData: *const FaceImpl, tag: u32, missing: FontFault)->[..] const u8 fail
+{
+    let table = try findTableBytes(faceData, tag)
+    if not table
     {
-        try fault(missingCode)
+        try fault(missing)
     }
 
-    return try getSlice(faceData.fontBytes(), record.offset, record.length)
+    return unwrap table
 }

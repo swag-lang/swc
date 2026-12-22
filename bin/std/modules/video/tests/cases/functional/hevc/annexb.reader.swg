@@ -69,9 +69,7 @@ func expectReferencePicture(reader: *Reader, picture: *PlanarFrame, bytes: [..] 
         expectReferencePicture(ref reader, ref picture, expected.toSlice(), index, 2)
     }
 
-    var rejected: Swag.Error
-    discard catch reader.decodeFramePlanesInto(ref picture, 12) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try reader.decodeFramePlanesInto(ref picture, 12), BadParameterError)
 }
 
 // Two independent slices per Main picture, with AUD and no VUI timing.
@@ -399,11 +397,9 @@ func requireReferenceDigest(picture: *const PlanarFrame, digests: [..] const u8,
     let incomplete: [5] u8 = [0, 0, 1, 0x40, 1]
     let forbidden:  [6] u8 = [0, 0, 1, 0xC0, 1, 0x80]
     let temporal:   [6] u8 = [0, 0, 1, 0x40, 0, 0x80]
-    var rejected:   Swag.Error
     for bytes in [incomplete[until incomplete.count], forbidden[until forbidden.count], temporal[until temporal.count]]
     {
-        discard catch Reader.openMemory("invalid.hevc", bytes) into rejected
-        Swag.require(rejected.value() is InvalidFormatError)
+        requireError(try Reader.openMemory("invalid.hevc", bytes), InvalidFormatError)
     }
 }
 

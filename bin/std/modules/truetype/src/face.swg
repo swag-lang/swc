@@ -154,14 +154,19 @@ private func detectProgramSource(bytes: [..] const u8)->{ source: OutlineSource,
 func loadFaceBytes(bytes: [..] const u8, faceIndex: u32, fallbackFamilyName: string, allocator: maybe IAllocator, fileName: maybe string = null, source: maybe *const FontSource = null)->*Face fail
 {
     let allocationAllocator = unwrap (allocator orelse Swag.getContext().allocator)
-    let context = Swag.getContext()
-    let previousAllocator   = context.allocator
-    context.allocator = allocationAllocator
-    defer context.allocator = previousAllocator
-
     let faceData = Memory.new!{FaceImpl}(allocationAllocator)
     faceData.allocationAllocator = allocationAllocator
     defer #fail Memory.delete(faceData, allocationAllocator)
+    Memory.withAllocator(allocationAllocator)
+    {
+        try openFace(faceData, bytes, faceIndex, fallbackFamilyName, fileName, source)
+    }
+
+    return ref faceData.face
+}
+
+private func openFace(faceData: *FaceImpl, bytes: [..] const u8, faceIndex: u32, fallbackFamilyName: string, fileName: maybe string, source: maybe *const FontSource) fail
+{
     var memberIndex = faceIndex
     if let path = fileName
     {
@@ -173,18 +178,17 @@ func loadFaceBytes(bytes: [..] const u8, faceIndex: u32, fallbackFamilyName: str
     let input = fileName ? faceData.fontData.toSlice() : bytes
     if not input.count
     {
-        try fault(0x06)
+        try fault(.InvalidArgument)
     }
 
-    if input.count >= 4 and try readU32(input, 0) == TAG_WOFF
+    if peekU32(input, 0) == TAG_WOFF
     {
         if faceIndex
         {
-            try fault(0x0F)
+            try fault(.FaceIndex)
         }
 
-        var normalized = try inflateWoff(input)
-        faceData.fontData = #move normalized
+        faceData.fontData = try inflateWoff(input)
     }
     else if let shared = source
     {
@@ -208,17 +212,16 @@ func loadFaceBytes(bytes: [..] const u8, faceIndex: u32, fallbackFamilyName: str
     if detected.sfnt
     {
         try parseFace(faceData, memberIndex, fallbackFamilyName)
-        return ref faceData.face
+        return
     }
 
     if faceIndex
     {
-        try fault(0x0F)
+        try fault(.FaceIndex)
     }
 
     faceData.outlineSource = detected.source
     try parseProgramFace(faceData, fallbackFamilyName)
-    return ref faceData.face
 }
 
 // Converts a 26.6 point size to an integer pixels-per-em value at the requested DPI.
@@ -227,7 +230,7 @@ private func pointsToPpem(pointSize: s32, dpi: u32)->u32 fail
 {
     if pointSize <= 0 or not dpi
     {
-        try fault(0x17)
+        try fault(.InvalidPixelSize)
     }
 
     let numerator   = cast(u64, pointSize) * cast(u64, dpi)
@@ -235,7 +238,7 @@ private func pointsToPpem(pointSize: s32, dpi: u32)->u32 fail
     let ppem        = (numerator + denominator / 2) / denominator
     if not ppem or ppem > Swag.U16.Max
     {
-        try fault(0x17)
+        try fault(.InvalidPixelSize)
     }
 
     return cast(u32, ppem)
@@ -254,22 +257,6 @@ public impl Face
         .version   = version
         .designer  = designer
         .copyright = copyright
-    }
-
-    // Releases the owned strings even when this read-only public metadata is
-    // nested in an owner with a custom destructor.
-    internal mtd releaseMetadataStrings()
-    {
-        .familyName.opDrop()
-        Swag.init(ref .familyName, 1)
-        .styleName.opDrop()
-        Swag.init(ref .styleName, 1)
-        .version.opDrop()
-        Swag.init(ref .version, 1)
-        .designer.opDrop()
-        Swag.init(ref .designer, 1)
-        .copyright.opDrop()
-        Swag.init(ref .copyright, 1)
     }
 
     internal mtd setUnderline(position, thickness: s16)
@@ -366,7 +353,7 @@ public impl Face
     {
         if not familyName.count
         {
-            try fault(0x06)
+            try fault(.InvalidArgument)
         }
 
         return try loadFaceBytes(bytes, 0, familyName, allocator)
@@ -466,7 +453,7 @@ public impl Face
     // invalid immediately. Call this method exactly once.
     mtd destroy()
     {
-        let faceData  = cast(*FaceImpl, cast(*void, me))
+        let faceData  = faceImpl(me)
         let allocator = faceData.allocationAllocator
         Memory.delete(faceData, allocator)
     }
@@ -488,22 +475,10 @@ public impl Face
            pixelWidth > Swag.U16.Max or
            pixelHeight > Swag.U16.Max
         {
-            try fault(0x17)
+            try fault(.InvalidPixelSize)
         }
 
-        var width  = pixelWidth
-        var height = pixelHeight
-        if not width
-        {
-            width = height
-        }
-
-        if not height
-        {
-            height = width
-        }
-
-        try .size.setPixelMetrics(width, height)
+        try .size.setPixelMetrics(pixelWidth ? pixelWidth : pixelHeight, pixelHeight ? pixelHeight : pixelWidth)
     }
 
     // Selects a character size expressed in 26.6 points at the requested resolutions.
@@ -526,32 +501,12 @@ public impl Face
            not horizontalDpi or
            not verticalDpi
         {
-            try fault(0x17)
+            try fault(.InvalidPixelSize)
         }
 
-        var widthPpem  = 0_u32
-        var heightPpem = 0_u32
-        if charWidth26_6
-        {
-            widthPpem = try pointsToPpem(charWidth26_6, horizontalDpi)
-        }
-
-        if charHeight26_6
-        {
-            heightPpem = try pointsToPpem(charHeight26_6, verticalDpi)
-        }
-
-        if not widthPpem
-        {
-            widthPpem = heightPpem
-        }
-
-        if not heightPpem
-        {
-            heightPpem = widthPpem
-        }
-
-        try .size.setPixelMetrics(widthPpem, heightPpem)
+        let widthPpem  = charWidth26_6 ? try pointsToPpem(charWidth26_6, horizontalDpi) : 0
+        let heightPpem = charHeight26_6 ? try pointsToPpem(charHeight26_6, verticalDpi) : 0
+        try .setPixelSize(widthPpem, heightPpem)
     }
 
     // Returns whether the face contains supported kerning pairs.
@@ -560,7 +515,7 @@ public impl Face
     // inexpensive check to skip pair lookups for faces carrying neither.
     mtd const hasKerning()->bool
     {
-        let faceData = cast(*const FaceImpl, cast(*const void, me))
+        let faceData = faceImpl(me)
         return not faceData.gposPairSubtables.isEmpty() or
                faceData.kernData != null or
                not faceData.kernPairs.isEmpty()
@@ -575,10 +530,10 @@ public impl Face
     {
         if glyphIndex >= .glyphCount
         {
-            try fault(0x10)
+            try fault(.GlyphIndex)
         }
 
-        let faceData = cast(*const FaceImpl, cast(*const void, me))
+        let faceData = faceImpl(me)
         if let metrics = faceData.verticalMetrics
         {
             return ref metrics.entries()[glyphIndex]
@@ -596,11 +551,10 @@ public impl Face
     {
         if glyphIndex >= .glyphCount
         {
-            try fault(0x10)
+            try fault(.GlyphIndex)
         }
 
-        let faceData = cast(*const FaceImpl, cast(*const void, me))
-        return faceData.glyphAdvance(glyphIndex)
+        return faceImpl(me).glyphAdvance(glyphIndex)
     }
 
     // Returns the ordered COLR version 0 layers for a glyph.
@@ -613,8 +567,7 @@ public impl Face
     // palette indices and malformed or unsupported layer and palette records fail.
     mtd const getColorLayers(baseGlyph: u32, paletteIndex: u16 = 0)->Array!{ColorGlyphLayer} fail
     {
-        let faceData = cast(*const FaceImpl, cast(*const void, me))
-        return try readColorGlyphLayers(faceData, baseGlyph, paletteIndex)
+        return try readColorGlyphLayers(faceImpl(me), baseGlyph, paletteIndex)
     }
 
     // Returns horizontal kerning between two glyph indices in font design units.
@@ -626,8 +579,7 @@ public impl Face
     // Missing pairs and invalid glyph indices return zero.
     mtd const getKerningDesignUnits(leftGlyph, rightGlyph: u32)->s16
     {
-        let faceData = cast(*const FaceImpl, cast(*const void, me))
-        return lookupKerningDesignUnits(faceData, leftGlyph, rightGlyph)
+        return lookupKerningDesignUnits(faceImpl(me), leftGlyph, rightGlyph)
     }
 
     // Returns horizontal kerning between two glyph indices.
@@ -646,7 +598,7 @@ public impl Face
     // same rules, were discarded along with the rest.
     mtd const getKerning(leftGlyph, rightGlyph: u32)->Vector
     {
-        let faceData = cast(*const FaceImpl, cast(*const void, me))
+        let faceData = faceImpl(me)
         var result: #returntype
         let units    = lookupKerningDesignUnits(faceData, leftGlyph, rightGlyph)
         if not units
@@ -664,8 +616,7 @@ public impl Face
     // be read; zero also identifies the font's conventional missing-glyph entry.
     mtd glyphIndex(charCode: rune)->u32
     {
-        let faceData = cast(*FaceImpl, cast(*void, me))
-        return catch lookupGlyphIndex(faceData, cast(u32, charCode)) orelse 0
+        return catch lookupGlyphIndex(faceImpl(me), cast(u32, charCode)) orelse 0
     }
 
     // Returns whether the selected character map contains a glyph for `charCode`.
@@ -678,8 +629,7 @@ public impl Face
     // beyond U+10FFFF makes no calls. Keep the face alive for the duration of the visit.
     mtd const visitCharacters(first: u32, visitor: func||(rune, u32)->bool)
     {
-        let faceData = cast(*const FaceImpl, cast(*const void, me))
-        visitMappedCharacters(faceData, first, visitor)
+        visitMappedCharacters(faceImpl(me), first, visitor)
     }
 
     // Resolves a PostScript glyph name to a glyph index.
@@ -693,11 +643,7 @@ public impl Face
     // let face  = try TrueType.Face.load(bytes)
     // let glyph = face.glyphIndexByName("fi")
     // ```
-    mtd glyphIndexByName(name: string)->u32
-    {
-        let faceData = cast(*FaceImpl, cast(*void, me))
-        return faceData.glyphIndexByName(name)
-    }
+    mtd glyphIndexByName(name: string)->u32 => faceImpl(me).glyphIndexByName(name)
 
     // Returns the name assigned to a glyph index, or null when the font has no name for it.
     //
@@ -712,38 +658,26 @@ public impl Face
     //     Swag.print("glyph name: ", name)
     // }
     // ```
-    mtd glyphName(glyphIndex: u32)->maybe string
-    {
-        let faceData = cast(*FaceImpl, cast(*void, me))
-        return faceData.glyphName(glyphIndex)
-    }
+    mtd glyphName(glyphIndex: u32)->maybe string => faceImpl(me).glyphName(glyphIndex)
 
     // Resolves a code through the font program's own built-in encoding.
     //
     // This is the encoding the font file declares, not a Unicode map: a CFF states one in
     // its `Encoding` structure and a Type 1 program in its `/Encoding` array. Zero is
     // returned for a face that declares none, and for an unused code.
-    mtd glyphIndexByCode(code: u32)->u32
-    {
-        let faceData = cast(*FaceImpl, cast(*void, me))
-        return faceData.glyphIndexByCode(code)
-    }
+    mtd glyphIndexByCode(code: u32)->u32 => faceImpl(me).glyphIndexByCode(code)
 
     // Resolves a character identifier through a CID-keyed CFF charset.
     //
     // Composite document fonts address a CID-keyed program by identifier rather than by
     // glyph index, and the two coincide only when the font says so. Zero is returned for
     // any face that is not CID-keyed.
-    mtd glyphIndexByCid(cid: u32)->u32
-    {
-        let faceData = cast(*FaceImpl, cast(*void, me))
-        return faceData.glyphIndexByCid(cid)
-    }
+    mtd glyphIndexByCid(cid: u32)->u32 => faceImpl(me).glyphIndexByCid(cid)
 
     // Returns whether this face stores its outlines as PostScript charstrings.
     mtd const isPostScript()->bool
     {
-        let faceData = cast(*const FaceImpl, cast(*const void, me))
+        let faceData = faceImpl(me)
         return faceData.outlineSource != .Glyf
     }
 
@@ -756,8 +690,7 @@ public impl Face
     // [[TrueType.Face.glyphIndex]] gives for `charCode` alone.
     mtd glyphIndexVariant(charCode, selector: rune)->u32
     {
-        let faceData = cast(*FaceImpl, cast(*void, me))
-        let variant  = catch lookupVariationGlyph(faceData, cast(u32, charCode), cast(u32, selector)) orelse 0
+        let variant = lookupVariationGlyph(faceImpl(me), cast(u32, charCode), cast(u32, selector))
         return variant != 0 ? variant : .glyphIndex(charCode)
     }
 
@@ -768,8 +701,7 @@ public impl Face
     // all when it ships no `cmap` format-14 subtable.
     mtd hasVariant(charCode, selector: rune)->bool
     {
-        let faceData = cast(*FaceImpl, cast(*void, me))
-        return catch hasVariationSequence(faceData, cast(u32, charCode), cast(u32, selector)) orelse false
+        return hasVariationSequence(faceImpl(me), cast(u32, charCode), cast(u32, selector))
     }
 
     // Loads a glyph by index into the face's reusable slot.
@@ -792,8 +724,7 @@ public impl Face
     // [[TrueType.Face.loadGlyph]], except lookup failures are reported.
     mtd loadChar(charCode: rune, loadFlags = LoadFlag.Default) fail
     {
-        let faceData = try getFaceImpl(me)
-        let idx      = try lookupGlyphIndex(faceData, cast(u32, charCode))
+        let idx = try lookupGlyphIndex(faceImpl(me), cast(u32, charCode))
         try .loadGlyph(idx, loadFlags)
     }
 
@@ -828,7 +759,7 @@ public impl Face
     // rendering, but not before size-independent SDF or MSDF generation.
     mtd hintVertical() fail
     {
-        let faceData = try getFaceImpl(me)
+        let faceData = faceImpl(me)
         let o        = ref .glyph.outline
         if o.pointCount <= 0
         {

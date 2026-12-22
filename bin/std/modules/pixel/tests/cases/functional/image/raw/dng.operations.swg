@@ -97,7 +97,5 @@ func appendGain(bytes: *Array!{u8}, second: f32)
     var reader     = Raw.Reader{bytes: bytes.toSlice(), littleEndian: true}
     let operations = expect Raw.readDngStage3Operations({ref reader, 0, 7, cast(u32, bytes.count)})
     Swag.require(operations.isEmpty())
-    var error: Swag.Error
-    discard catch Raw.readDngStage3Operations({ref reader, 0, 7, cast(u32, bytes.count - 1)}) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.readDngStage3Operations({ref reader, 0, 7, cast(u32, bytes.count - 1)}), InvalidFormatError)
 }

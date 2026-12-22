@@ -89,9 +89,7 @@
     var replacement = renderer.acquireRenderTarget(1, 1)
     Swag.require(replacement.handle == oldTarget.handle)
 
-    var errorOutcome: Swag.Error
-    discard catch renderer.draw(ref painter) into errorOutcome
-    Swag.require(errorOutcome.value() is RenderResourceError)
+    requireError(try renderer.draw(ref painter), RenderResourceError)
     painter.begin()
     painter.end()
     expect renderer.draw(ref painter)
@@ -116,9 +114,7 @@
     var replacement = renderer.createRenderTarget(1, 1)
     Swag.require(replacement.colorBuffer.handle == oldTarget.colorBuffer.handle)
 
-    var errorOutcome: Swag.Error
-    discard catch renderer.draw(ref painter) into errorOutcome
-    Swag.require(errorOutcome.value() is RenderResourceError)
+    requireError(try renderer.draw(ref painter), RenderResourceError)
     Swag.require(renderer.readRenderTarget(replacement, 0, 0, 1, 1).isValid())
 }
 
@@ -180,9 +176,7 @@
         Swag.require(generation.isCurrent())
     }
 
-    var exhausted: Swag.Error
-    catch { discard try TextureGeneration.claim() } into exhausted
-    Swag.require(exhausted.value() is RenderResourceError)
+    requireError(try TextureGeneration.claim(), RenderResourceError)
 
     let available = generations.count - 1
     generations[available].release()

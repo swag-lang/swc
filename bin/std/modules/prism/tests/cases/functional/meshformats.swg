@@ -51,9 +51,7 @@ private func putFacet(bytes: *Array!{u8}, a, b, c: Vector3, normal: Vector3)
     // Whatever the extension, a binary STL is not claimed by content; a cut file is refused.
     var cut: Array!{u8}
     cut.add(bytes.toSlice()[0 until bytes.count - 10])
-    var error: Swag.Error
-    discard catch Scene.decode(cut.toSlice(), "part.stl") into error
-    Swag.require(error.value() != null)
+    requireError(try Scene.decode(cut.toSlice(), "part.stl"))
 }
 
 #test
@@ -64,11 +62,8 @@ private func putFacet(bytes: *Array!{u8}, a, b, c: Vector3, normal: Vector3)
     let primitive = scene.meshes[0].primitives[0]
     Swag.require(primitive.positions[1].x == 2 and primitive.normals[2].z == 1)
 
-    var error: Swag.Error
-    discard catch Scene.decode("solid empty\nendsolid empty\n", "part.stl") into error
-    Swag.require(error.value() != null)
-    discard catch Scene.decode("solid bad\nfacet normal 0 0 1\nvertex 0 0 x\n", "part.stl") into error
-    Swag.require(error.value() != null)
+    requireError(try Scene.decode("solid empty\nendsolid empty\n", "part.stl"))
+    requireError(try Scene.decode("solid bad\nfacet normal 0 0 1\nvertex 0 0 x\n", "part.stl"))
 }
 
 // ASCII PLY keeps shared vertices, reads normals and colors, and fans polygons into triangles.
@@ -85,9 +80,7 @@ private func putFacet(bytes: *Array!{u8}, a, b, c: Vector3, normal: Vector3)
 
     // A face that names a missing vertex, and a cloud without faces, fail.
     let broken = "ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_index\nend_header\n0 0 0\n3 0 1 2\n"
-    var error: Swag.Error
-    discard catch Scene.decode(broken, "scan.ply") into error
-    Swag.require(error.value() != null)
+    requireError(try Scene.decode(broken, "scan.ply"))
 
     // A colored cloud without faces is drawn as points.
     let cloud  = "ply\nformat ascii 1.0\nelement vertex 2\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nend_header\n0 0 0 255 0 0\n10 0 0 0 255 0\n"
@@ -95,8 +88,7 @@ private func putFacet(bytes: *Array!{u8}, a, b, c: Vector3, normal: Vector3)
     let points = marked.meshes[0].marks[0]
     Swag.require(marked.triangleCount() == 0 and points.kind == .Points and points.count() == 2)
     Swag.require(points.colors[0].x == 1 and points.colors[1].y == 1 and points.positions[1].x == 10)
-    discard catch Scene.decode("ply\nformat ascii 1.0\nelement vertex 0\nproperty float x\nproperty float y\nproperty float z\nend_header\n", "scan.ply") into error
-    Swag.require(error.value() != null)
+    requireError(try Scene.decode("ply\nformat ascii 1.0\nelement vertex 0\nproperty float x\nproperty float y\nproperty float z\nend_header\n", "scan.ply"))
 }
 
 // Binary PLY reads both byte orders and skips elements it does not use.

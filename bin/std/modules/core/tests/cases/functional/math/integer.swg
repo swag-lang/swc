@@ -362,23 +362,13 @@ func expectedAbs8(value: s8)->s8
     Swag.require(expect Math.lcm(Swag.S64.Max, 1) == Swag.S64.Max)
     Swag.require(expect Math.lcm(Swag.S64.Max / 2, 2) == Swag.S64.Max - 1)
 
-    var gcdOverflow: Swag.Error
-    discard catch Math.gcd(Swag.S64.Min, 0) into gcdOverflow
-    Swag.require(gcdOverflow.value() is Errors.OverflowError)
+    requireError(try Math.gcd(Swag.S64.Min, 0), Errors.OverflowError)
 
-    var gcdOverflowReversed: Swag.Error
-    discard catch Math.gcd(0, Swag.S64.Min) into gcdOverflowReversed
-    Swag.require(gcdOverflowReversed.value() is Errors.OverflowError)
+    requireError(try Math.gcd(0, Swag.S64.Min), Errors.OverflowError)
 
-    var gcdOverflowBothMin: Swag.Error
-    discard catch Math.gcd(Swag.S64.Min, Swag.S64.Min) into gcdOverflowBothMin
-    Swag.require(gcdOverflowBothMin.value() is Errors.OverflowError)
+    requireError(try Math.gcd(Swag.S64.Min, Swag.S64.Min), Errors.OverflowError)
 
-    var lcmOverflow: Swag.Error
-    discard catch Math.lcm(Swag.S64.Min, 1) into lcmOverflow
-    Swag.require(lcmOverflow.value() is Errors.OverflowError)
+    requireError(try Math.lcm(Swag.S64.Min, 1), Errors.OverflowError)
 
-    var lcmOverflowProduct: Swag.Error
-    discard catch Math.lcm(Swag.S64.Max, 2) into lcmOverflowProduct
-    Swag.require(lcmOverflowProduct.value() is Errors.OverflowError)
+    requireError(try Math.lcm(Swag.S64.Max, 2), Errors.OverflowError)
 }

@@ -40,9 +40,7 @@ func isLimited(model: string, options: ImportOptions)->bool
 #test
 {
     let bytes = package3mf(tinyModel())
-    var error: Swag.Error
-    discard catch Scene.decode(bytes.toSlice(), "part.zip") into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try Scene.decode(bytes.toSlice(), "part.zip"), Errors.UnsupportedFormatError)
 
     var plain: TestPackage
     plain.addPart("readme.txt", "hello")
@@ -92,9 +90,7 @@ func isLimited(model: string, options: ImportOptions)->bool
 
     var encrypted: TestPackage
     encrypted.addPart("_rels/.rels", TestRelationships3mf, flags: 1)
-    var error: Swag.Error
-    discard catch Scene.decode(encrypted.finish().toSlice(), "part.3mf") into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try Scene.decode(encrypted.finish().toSlice(), "part.3mf"), Errors.UnsupportedFormatError)
 }
 
 // Whatever byte is damaged, or wherever the package is cut, the import ends with a scene or a
@@ -175,11 +171,8 @@ func isLimited(model: string, options: ImportOptions)->bool
     }
 
     // A document type could define entities that expand without bound: none is accepted.
-    var error: Swag.Error
-    discard catch load3mf(Format.toString("<!DOCTYPE model [<!ENTITY a \"b\">]>%", tinyModel())) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
-    discard catch load3mf(Format.toString("%<model/>", tinyModel())) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try load3mf(Format.toString("<!DOCTYPE model [<!ENTITY a \"b\">]>%", tinyModel())), Errors.UnsupportedFormatError)
+    requireError(try load3mf(Format.toString("%<model/>", tinyModel())), Errors.InvalidFormatError)
 }
 
 // Components that contain themselves fail, and those that multiply stop at the node limit.
@@ -220,9 +213,7 @@ func isLimited(model: string, options: ImportOptions)->bool
     let needed = packed.count + TestRelationships3mf.count + model.toSlice().count
     for bytes in [packed.count - 1, packed.count, needed - 1]
     {
-        var error: Swag.Error
-        discard catch Scene.decode(packed.toSlice(), "part.3mf", options: {maxInputBytes: bytes}) into error
-        Swag.require(error.value() is Errors.OverflowError)
+        requireError(try Scene.decode(packed.toSlice(), "part.3mf", options: {maxInputBytes: bytes}), Errors.OverflowError)
     }
 
     Swag.require((expect Scene.decode(packed.toSlice(), "part.3mf", options: {maxInputBytes: needed})).triangleCount() == 1)

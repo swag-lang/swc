@@ -21,10 +21,7 @@ func createDirectoryJunction(link, target: string)->bool
     Swag.require(expect Directory.freeSpace(temp) > 0)
 
     let missing = CoreTests.makeFilesystemTestPath("core_free_space_missing")
-    var errOutcome: Swag.Error
-    discard catch Directory.freeSpace(missing) into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err is Errors.FileNotFoundError)
+    requireError(try Directory.freeSpace(missing), Errors.FileNotFoundError)
 }
 
 #test
@@ -52,10 +49,7 @@ func createDirectoryJunction(link, target: string)->bool
     Swag.require(Directory.exists(leaf))
     expect Directory.create(leaf, recurse: true)
 
-    var errOutcome: Swag.Error
-    discard catch Directory.create(leaf) into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    requireError(try Directory.create(leaf))
 }
 
 // Selection does not prevent traversal, and special entries have their own option.
@@ -106,9 +100,7 @@ func createDirectoryJunction(link, target: string)->bool
     let dirName = Path.combine(CoreTests.makeFilesystemTestPath("core_directory_missing"), Guid64.random().toString())
     Swag.require(not Directory.exists(dirName))
 
-    var errOutcome: Swag.Error
-    discard catch Directory.enumerate(dirName, {}) into errOutcome
-    Swag.require(errOutcome.value() != null)
+    requireError(try Directory.enumerate(dirName, {}))
 }
 
 // A drive letter without a mounted root is rejected before its path is queried.
@@ -142,17 +134,11 @@ func createDirectoryJunction(link, target: string)->bool
 // Empty paths are rejected before they can act like the current directory.
 #test
 {
-    var createError: Swag.Error
-    discard catch Directory.create("", recurse: true) into createError
-    Swag.require(createError.value() is Errors.BadParameterError)
+    requireError(try Directory.create("", recurse: true), Errors.BadParameterError)
 
-    var deleteError: Swag.Error
-    discard catch Directory.delete("", recurse: true) into deleteError
-    Swag.require(deleteError.value() is Errors.BadParameterError)
+    requireError(try Directory.delete("", recurse: true), Errors.BadParameterError)
 
-    var enumerateError: Swag.Error
-    discard catch Directory.enumerate("", {}) into enumerateError
-    Swag.require(enumerateError.value() is Errors.BadParameterError)
+    requireError(try Directory.enumerate("", {}), Errors.BadParameterError)
 }
 
 // Recursive deletion removes a directory link without walking into its target.

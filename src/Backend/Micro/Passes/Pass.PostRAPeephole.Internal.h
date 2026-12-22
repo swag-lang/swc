@@ -63,6 +63,12 @@ namespace PostRaPeephole
         bool isPrivateFrameBase(MicroReg reg) const;
     };
 
+    // The operands of an unclaimed copy between two distinct integer registers, neither of them the
+    // private frame base. Null for any other instruction. The other forms also bound its width.
+    const MicroInstrOperand* distinctIntCopy(const Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst);
+    const MicroInstrOperand* scalarIntCopy(const Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst);
+    const MicroInstrOperand* fullIntCopy(const Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst);
+
     // Whether the encoder would still have to legalize this form. Legalization has already run,
     // so a rewrite is only allowed to a form that needs none.
     bool hasConformanceIssue(const Context& ctx, const MicroInstr& inst, const MicroInstrOperand* ops);

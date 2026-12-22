@@ -19,24 +19,15 @@ func timerTestCallback(_: *Time.Timer)
 
 #test
 {
-    var zeroFailure: Swag.Error
-    discard catch Time.Timer.create(0_ms, ref timerTestCallback) into zeroFailure
-    Swag.require(zeroFailure.value() is Errors.BadParameterError)
-    Swag.require(Errors.message(zeroFailure.value()) == "timer delay must be positive and finite")
+    requireError(try Time.Timer.create(0_ms, ref timerTestCallback), Errors.BadParameterError, "timer delay must be positive and finite")
 
     var infiniteDelay = Time.Duration.fromSeconds(1)
     let seconds       = cast(*f64, ref infiniteDelay)
     deref seconds = Swag.F64.Inf
-    var infiniteFailure: Swag.Error
-    discard catch Time.Timer.create(infiniteDelay, ref timerTestCallback) into infiniteFailure
-    Swag.require(infiniteFailure.value() is Errors.BadParameterError)
-    Swag.require(Errors.message(infiniteFailure.value()) == "timer delay must be positive and finite")
+    requireError(try Time.Timer.create(infiniteDelay, ref timerTestCallback), Errors.BadParameterError, "timer delay must be positive and finite")
 
     let tooLong = Time.Duration.fromSeconds(cast(f64, Swag.U32.Max) / 1000.0)
-    var rangeFailure: Swag.Error
-    discard catch Time.Timer.create(tooLong, ref timerTestCallback) into rangeFailure
-    Swag.require(rangeFailure.value() is Errors.OverflowError)
-    Swag.require(Errors.message(rangeFailure.value()) == "timer delay must be between 1 and 4294967294 milliseconds")
+    requireError(try Time.Timer.create(tooLong, ref timerTestCallback), Errors.OverflowError, "timer delay must be between 1 and 4294967294 milliseconds")
 }
 
 #test

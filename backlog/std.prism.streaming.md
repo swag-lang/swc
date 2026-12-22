@@ -2506,3 +2506,17 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   first drawable cut, CPU streaming time, storage bytes and GPU time against the mapped
   upload path on each target.
 - Related: std.assets.013, std.prism.streaming.074, std.prism.streaming.153
+
+### std.prism.streaming.155 — Measure BC1 mip error during encoding
+
+- Evidence: `withinBc1Error` decodes each candidate mip into a full
+  RGBA image and scans it against the source before accepting BC1.
+- Next: accumulate the maximum RGB channel error and sum of squared
+  RGB errors as the encoder writes each block. Evaluate the palette
+  and indices from the emitted BC1 codes, counting only texels inside
+  the mip. Compare against the current checks on odd-sized mips, small
+  tails, and textures that fall back to BC7.
+- Done when: BC1 validation needs no decoded mip buffer, the preview
+  and full-chain acceptance decisions and cooked bytes match the
+  current path, and cold cooking is faster on BC1-heavy inputs.
+- Related: std.prism.streaming.001

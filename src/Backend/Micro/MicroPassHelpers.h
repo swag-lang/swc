@@ -20,6 +20,20 @@ namespace MicroPassHelpers
 
     void invalidateCfgAndSsa(MicroPassContext& context);
 
+    // A call, a jump or any other terminator.
+    inline bool transfersControl(const MicroInstr& inst)
+    {
+        const MicroInstrFlags flags = MicroInstr::info(inst.op).flags;
+        return flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction);
+    }
+
+    // Control can enter at the instruction or leave through it, so a scan of consecutive
+    // instructions stops there.
+    inline bool endsStraightLine(const MicroInstr& inst)
+    {
+        return inst.op == MicroInstrOpcode::Label || transfersControl(inst);
+    }
+
     // On x64 these ALU operations set ZF/SF/PF from their result, as `cmp result, 0` does.
     // Multiply leaves those flags undefined and shifts depend on the count.
     inline bool isFlagReuseSafeMicroOp(const MicroOp op)
@@ -35,6 +49,17 @@ namespace MicroPassHelpers
             default:
                 return false;
         }
+    }
+
+    // Matches a 64-bit add or subtract of an immediate to the stack pointer and reads its amount.
+    inline bool matchStackAdjust(uint64_t& outAmount, const MicroInstr& inst, const MicroInstrOperand* ops, MicroReg stackPointer, MicroOp op)
+    {
+        if (inst.op != MicroInstrOpcode::OpBinaryRegImm || !ops || ops[0].reg != stackPointer || ops[1].opBits != MicroOpBits::B64 ||
+            ops[2].microOp != op || ops[3].hasWideImmediateValue())
+            return false;
+
+        outAmount = ops[3].valueU64;
+        return true;
     }
 
     struct RegTouch
@@ -361,6 +386,25 @@ namespace MicroPassHelpers
     // live until the next call on this worker.
     const NaturalLoopMap& naturalLoopsFor(MicroSsaState* sharedSsa, const MicroControlFlowGraph& cfg, const MicroDomTree& dom);
 
+    // Dominators and natural loops together, for a pass that looks at the loops of a function once.
+    struct LoopNest
+    {
+        MicroDomTree   dom;
+        NaturalLoopMap loops;
+    };
+
+    // False when the function has no loop, more than one entry, or control flow that keeps
+    // liveness from being known.
+    bool findLoopNest(LoopNest& out, const MicroControlFlowGraph& cfg);
+
+    // True when the only edge into the loop from outside comes from the instruction above its header.
+    bool entersOnlyFromAbove(const MicroControlFlowGraph& cfg, const NaturalLoop& loop);
+
+    // The instruction above the header, when it falls into the loop and the loop has a single edge
+    // in from outside: code inserted between the two runs once, on entry. Invalid otherwise.
+    // `instrRefs` are the instructions of the graph, in order.
+    MicroInstrRef findLoopPreheader(const MicroStorage& storage, const MicroControlFlowGraph& cfg, const NaturalLoop& loop, std::span<const MicroInstrRef> instrRefs);
+
     // The unique entry instruction of the per-instruction CFG, or
     // K_INVALID_NODE when there is no entry or more than one.
     uint32_t findSingleCfgEntry(const MicroControlFlowGraph& cfg);
@@ -465,6 +509,12 @@ namespace MicroPassHelpers
     // float, conversion and packed operation leave the flags alone.
     bool instructionCpuFlagsDependOnOperands(const MicroInstr& inst);
     bool instructionActuallyDefinesCpuFlags(const MicroInstr& inst, const MicroInstrOperand* ops);
+    // The same test, reading the operands only for the opcodes whose answer depends on them.
+    inline bool instructionActuallyDefinesCpuFlags(const MicroInstr& inst, const MicroOperandStorage& operands)
+    {
+        return MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::DefinesCpuFlags) &&
+               instructionActuallyDefinesCpuFlags(inst, instructionCpuFlagsDependOnOperands(inst) ? inst.ops(operands) : nullptr);
+    }
     // Coarse flags guard. Distinguish the flag-writing ANDN from otherwise
     // flag-neutral three-register operations; keep existing barriers for other opcode families.
     inline bool instructionMayDefineCpuFlags(const MicroInstr& inst, const MicroOperandStorage& operands)

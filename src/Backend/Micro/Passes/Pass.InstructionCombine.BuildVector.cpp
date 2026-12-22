@@ -111,7 +111,7 @@ namespace InstructionCombine
             if (!reg.isVirtualFloat())
                 return false;
             const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
-            if (!def.valid() || def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::ClearReg)
+            if (!def.isInstruction(MicroInstrOpcode::ClearReg))
                 return false;
             const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
             return ops && ops[1].opBits == MicroOpBits::B128;
@@ -124,7 +124,7 @@ namespace InstructionCombine
         bool resolveBaseAlias(const Context& ctx, const MicroReg reg, const MicroReg base, const MicroInstrRef atRef, const MicroInstrRef loadRef, uint64_t& outOffset)
         {
             const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
-            if (!def.valid() || def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::LoadAddrRegMem)
+            if (!def.isInstruction(MicroInstrOpcode::LoadAddrRegMem))
                 return false;
             const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
             if (!ops || ops[1].reg != base)
@@ -271,7 +271,7 @@ namespace InstructionCombine
             {
                 const MicroInstrRef ref  = it.current;
                 const MicroInstr*   inst = &*it;
-                if (isControlOrCall(*inst))
+                if (MicroPassHelpers::endsStraightLine(*inst))
                     return false;
                 const MicroInstrOperand* ops = inst->ops(*ctx.operands);
                 if (!ops)
@@ -838,10 +838,8 @@ namespace InstructionCombine
                 (cmp[1].opBits != MicroOpBits::B64 && (cmp[1].opBits != MicroOpBits::B32 || !isValueZeroExtended32(ctx, indexValue))))
                 continue;
 
-            const MicroInstrRef      branchRef = ctx.nextRef(use.instRef);
-            const MicroInstr*        branch    = ctx.instruction(branchRef);
-            const MicroInstrOperand* args      = branch ? branch->ops(*ctx.operands) : nullptr;
-            uint32_t                 targetId  = 0;
+            const auto [branchRef, branch, args] = ctx.nextView(use.instRef);
+            uint32_t targetId                    = 0;
             if (!branch || branch->op != MicroInstrOpcode::JumpCond || !MicroLabelHelpers::tryGetJumpTargetLabelId(targetId, *branch, args))
                 continue;
 
@@ -1111,7 +1109,7 @@ namespace InstructionCombine
                 const MicroInstrRef ref      = it.current;
                 const bool          trailing = covered == full;
                 const MicroInstr*   inst     = &*it;
-                if (isControlOrCall(*inst))
+                if (MicroPassHelpers::endsStraightLine(*inst))
                     return trailing;
                 const MicroInstrOperand* ops = inst->ops(*ctx.operands);
                 if (!ops)

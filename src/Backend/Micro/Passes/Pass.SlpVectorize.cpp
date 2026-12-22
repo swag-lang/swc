@@ -542,7 +542,7 @@ namespace
             return false;
         const auto*    ops   = inst.ops(*fn.operands);
         const uint64_t scale = ops[layout.mulIdx].valueU64;
-        if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
+        if (!isAmcScale(scale))
             return false;
         uint32_t baseKey     = K_INVALID_ID;
         uint32_t indexKey    = K_INVALID_ID;
@@ -1428,20 +1428,9 @@ namespace
                                 default: return K_INVALID_ID;
                             }
 
-                            const uint64_t  splatValue = n0.imm;
-                            const uint32_t* knownSplat = plan_->splatRegs.find(splatValue);
-                            uint32_t        splatReg   = K_INVALID_ID;
-                            if (knownSplat)
-                            {
-                                splatReg = *knownSplat;
-                            }
-                            else
-                            {
-                                splatReg = allocReg();
-                                if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::LoadSplat, .dst = splatReg, .imm = splatValue}))
-                                    return K_INVALID_ID;
-                                plan_->splatRegs.emplace(splatValue, splatReg);
-                            }
+                            const uint32_t splatReg = splatRegisterOf(n0.imm);
+                            if (splatReg == K_INVALID_ID)
+                                return K_INVALID_ID;
 
                             const uint32_t dstReg = allocReg();
                             if (nonDestructive_)
@@ -1545,20 +1534,9 @@ namespace
                     if (!allEqual(&SlpValue::imm))
                         return K_INVALID_ID;
 
-                    const uint64_t  splatValue = n0.imm;
-                    const uint32_t* knownSplat = plan_->splatRegs.find(splatValue);
-                    uint32_t        splatReg   = K_INVALID_ID;
-                    if (knownSplat)
-                    {
-                        splatReg = *knownSplat;
-                    }
-                    else
-                    {
-                        splatReg = allocReg();
-                        if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::LoadSplat, .dst = splatReg, .imm = splatValue}))
-                            return K_INVALID_ID;
-                        plan_->splatRegs.emplace(splatValue, splatReg);
-                    }
+                    const uint32_t splatReg = splatRegisterOf(n0.imm);
+                    if (splatReg == K_INVALID_ID)
+                        return K_INVALID_ID;
                     remember(tuple, tupleHash, sorted, sortedHash, splatReg);
                     return splatReg;
                 }
@@ -1606,6 +1584,20 @@ namespace
         }
 
         uint32_t allocReg() const { return plan_->nextPlanReg++; }
+
+        // The plan register whose lanes all hold `value`, loaded on the first request. K_INVALID_ID
+        // when the plan has no room for the load.
+        uint32_t splatRegisterOf(uint64_t value)
+        {
+            if (const uint32_t* known = plan_->splatRegs.find(value))
+                return *known;
+
+            const uint32_t reg = allocReg();
+            if (!append(plan_->ops, PlanInstr{.kind = PlanInstr::Kind::LoadSplat, .dst = reg, .imm = value}))
+                return K_INVALID_ID;
+            plan_->splatRegs.emplace(value, reg);
+            return reg;
+        }
 
         bool reserveInstruction()
         {
@@ -1793,11 +1785,8 @@ namespace
                 return false;
 
             const MicroInstrDef& info = MicroInstr::info(inst->op);
-            if (inst->op == MicroInstrOpcode::Label ||
-                info.flags.has(MicroInstrFlagsE::WritesMemory) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction))
+            if (MicroPassHelpers::endsStraightLine(*inst) ||
+                info.flags.has(MicroInstrFlagsE::WritesMemory))
             {
                 return false;
             }

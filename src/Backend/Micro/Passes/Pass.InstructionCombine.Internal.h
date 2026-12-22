@@ -209,18 +209,49 @@ namespace InstructionCombine
 
     //===-- Shared helpers --------------------------------------------------===//
 
-    inline bool skipSingleUseIntCopy(Context& ctx, MicroSsaState::ReachingDef& def, MicroInstrRef& copyRef, MicroOpBits bits)
+    // The widths a copy may move for a reader of `bits` to see through it.
+    enum class CopyWidth : uint8_t
     {
-        if (def.valid() && !def.isPhi && def.inst && def.inst->op == MicroInstrOpcode::LoadRegReg)
-        {
-            const auto* copy = def.inst->ops(*ctx.operands);
-            if (!copy || !copy[1].reg.isVirtualInt() || copy[2].opBits != bits ||
-                ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
-                return false;
-            copyRef = def.instRef;
-            def     = ctx.ssa->reachingDef(copy[1].reg, copyRef);
-        }
+        Exact,
+        AtLeast,
+    };
+
+    // When `def` is an integer register copy, replace it with the definition of the register the
+    // copy reads, and report that register and the copy. Fails, leaving every output unchanged,
+    // on a copy another instruction reads or one of the wrong width. Any other definition is
+    // left for the caller to classify.
+    inline bool skipSingleUseIntCopy(const Context& ctx, MicroSsaState::ReachingDef& def, MicroReg& reg, MicroInstrRef& copyRef, MicroOpBits bits, CopyWidth width = CopyWidth::Exact)
+    {
+        if (!def.isInstruction(MicroInstrOpcode::LoadRegReg))
+            return true;
+
+        const MicroInstrOperand* copy = def.inst->ops(*ctx.operands);
+        if (!copy || !copy[1].reg.isVirtualInt())
+            return false;
+        if (width == CopyWidth::Exact ? copy[2].opBits != bits : getNumBits(copy[2].opBits) < getNumBits(bits))
+            return false;
+        if (ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
+            return false;
+
+        copyRef = def.instRef;
+        reg     = copy[1].reg;
+        def     = ctx.ssa->reachingDef(reg, copyRef);
         return true;
+    }
+
+    inline bool skipSingleUseIntCopy(const Context& ctx, MicroSsaState::ReachingDef& def, MicroInstrRef& copyRef, MicroOpBits bits, CopyWidth width = CopyWidth::Exact)
+    {
+        MicroReg copiedReg;
+        return skipSingleUseIntCopy(ctx, def, copiedReg, copyRef, bits, width);
+    }
+
+    // True when `def` is the unary `op` at width `bits`, and only one instruction reads it.
+    inline bool isSingleUseUnary(const Context& ctx, const MicroSsaState::ReachingDef& def, MicroOp op, MicroOpBits bits)
+    {
+        if (!def.isInstruction(MicroInstrOpcode::OpUnaryReg) || ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
+            return false;
+        const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
+        return ops && ops[1].opBits == bits && ops[2].microOp == op;
     }
 
     bool        isSameOpBitsInt(MicroOpBits a, MicroOpBits b);
@@ -228,7 +259,6 @@ namespace InstructionCombine
     bool        isRightAbsorbing(MicroOp op, MicroOpBits opBits, uint64_t imm, uint64_t& outResult);
     bool        tryReassociate(MicroOp firstOp, uint64_t firstImm, MicroOp secondOp, uint64_t secondImm, MicroOpBits opBits, MicroOp& outOp, uint64_t& outImm);
     bool        isMemFoldableOp(MicroOp op);
-    bool        isControlOrCall(const MicroInstr& inst);
     bool        writesMemory(const MicroInstr& inst);
     MicroOpBits useReadBits(const MicroInstr& useInst, const MicroInstrOperand* useOps, MicroReg reg);
 

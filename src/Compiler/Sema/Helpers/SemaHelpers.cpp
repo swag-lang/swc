@@ -57,6 +57,15 @@ bool SemaHelpers::isVariadicTypeRefOrAlias(Sema& sema, TypeRef typeRef)
     return sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), typeRef).isAnyVariadic();
 }
 
+const Ast* SemaHelpers::owningAst(Sema& sema, const AstNode& node)
+{
+    if (sema.ast().tryFindNodeRef(&node).isValid())
+        return &sema.ast();
+
+    const SourceFile* sourceFile = sema.srcView(node.srcViewRef()).file();
+    return sourceFile ? &sourceFile->ast() : nullptr;
+}
+
 bool SemaHelpers::isVariadicTypeNode(Sema& sema, AstNodeRef typeNodeRef)
 {
     if (typeNodeRef.isInvalid())

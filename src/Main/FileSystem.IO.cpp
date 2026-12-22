@@ -15,6 +15,20 @@ namespace
         return FileSystem::describeIoProblem(problem);
     }
 
+    // Pauses before opening again a file another program holds. The first call starts the two
+    // seconds the retries may last; false once they are over.
+    bool waitForSharingRetry(std::chrono::steady_clock::time_point& ioDeadline)
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if (ioDeadline == std::chrono::steady_clock::time_point{})
+            ioDeadline = now + std::chrono::seconds(2);
+        if (now >= ioDeadline)
+            return false;
+
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        return true;
+    }
+
     template<typename BUF>
     Result readBinaryFileImpl(const fs::path& path, BUF& outData, FileSystem::IoErrorInfo& error, size_t extraCapacity = 0)
     {
@@ -39,13 +53,8 @@ namespace
             if (!sharingError)
                 return Result::Error;
 
-            const auto now = std::chrono::steady_clock::now();
-            if (retryDeadline == std::chrono::steady_clock::time_point{})
-                retryDeadline = now + std::chrono::seconds(2);
-            if (now >= retryDeadline)
+            if (!waitForSharingRetry(retryDeadline))
                 return Result::Error;
-
-            std::this_thread::sleep_for(std::chrono::milliseconds(25));
             file.clear();
         }
 
@@ -140,12 +149,8 @@ Result FileSystem::writeBinaryFile(const fs::path& path, const void* data, const
         if (!sharingError)
             return Result::Error;
 
-        const auto now = std::chrono::steady_clock::now();
-        if (retryDeadline == std::chrono::steady_clock::time_point{})
-            retryDeadline = now + std::chrono::seconds(2);
-        if (now >= retryDeadline)
+        if (!waitForSharingRetry(retryDeadline))
             return Result::Error;
-        std::this_thread::sleep_for(std::chrono::milliseconds(25));
         file.clear();
     }
     error = {};

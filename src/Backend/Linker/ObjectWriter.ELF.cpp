@@ -43,14 +43,6 @@ namespace
         return false;
     }
 
-    uint32_t appendString(ByteArray& table, std::string_view text)
-    {
-        const auto offset = static_cast<uint32_t>(table.size());
-        table.append(text);
-        table.pushBack(std::byte{0});
-        return offset;
-    }
-
     void appendSymbol(ByteArray& table, uint32_t name, uint8_t info, uint16_t section, uint64_t value, uint64_t size)
     {
         table.appendLe32(name);
@@ -181,7 +173,7 @@ bool buildElfObject(ByteArray& outBytes, Diagnostic& outDiag, const LinkImage& i
                 if (size > section.virtualSize() - symbol->value)
                     return objectError(outDiag, "a function extends beyond its section");
             }
-            appendSymbol(symbols.bytes, appendString(strings.bytes, name.view()), (local ? 0 : 0x10) | type, static_cast<uint16_t>(symbol->sectionIndex + 1), symbol->value, size);
+            appendSymbol(symbols.bytes, strings.bytes.appendStringEntry(name.view()), (local ? 0 : 0x10) | type, static_cast<uint16_t>(symbol->sectionIndex + 1), symbol->value, size);
             if (local)
                 ++symbols.info;
         }
@@ -189,7 +181,7 @@ bool buildElfObject(ByteArray& outBytes, Diagnostic& outDiag, const LinkImage& i
     for (const Utf8& name : undefined)
     {
         symbolIndices.emplace(name, static_cast<uint32_t>(symbols.bytes.size() / 24));
-        appendSymbol(symbols.bytes, appendString(strings.bytes, name.view()), 0x10, 0, 0, 0);
+        appendSymbol(symbols.bytes, strings.bytes.appendStringEntry(name.view()), 0x10, 0, 0, 0);
     }
 
     const uint32_t symbolsIndex = static_cast<uint32_t>(sections.size());
@@ -260,8 +252,8 @@ bool buildElfObject(ByteArray& outBytes, Diagnostic& outDiag, const LinkImage& i
     names.type = K_STRTAB;
     names.bytes.pushBack(std::byte{0});
     for (size_t index = 1; index < sections.size(); ++index)
-        sections[index].nameOffset = appendString(names.bytes, sections[index].name.view());
-    names.nameOffset = appendString(names.bytes, names.name.view());
+        sections[index].nameOffset = names.bytes.appendStringEntry(sections[index].name.view());
+    names.nameOffset = names.bytes.appendStringEntry(names.name.view());
     sections.push_back(std::move(names));
 
     ByteArray bytes(64);

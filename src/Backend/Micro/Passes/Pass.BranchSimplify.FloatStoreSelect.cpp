@@ -276,11 +276,6 @@ namespace
         return -delta < static_cast<int64_t>(bSize);
     }
 
-    bool isFloatScalarBits(MicroOpBits bits)
-    {
-        return bits == MicroOpBits::B32 || bits == MicroOpBits::B64;
-    }
-
     bool isArmFloatOp(MicroOp op)
     {
         switch (op)
@@ -378,7 +373,7 @@ namespace
                 else
                 {
                     const uint32_t size    = byteSize(access.bits);
-                    const bool     tracked = access.kind == AccessKind::Write && access.plainMove && access.value.isVirtualFloat() && isFloatScalarBits(access.bits);
+                    const bool     tracked = access.kind == AccessKind::Write && access.plainMove && access.value.isVirtualFloat() && isDwordOrQword(access.bits);
                     // A store to exactly a tracked location replaces it.
                     if (tracked)
                         std::erase_if(state.stores, [&](const TrackedStore& store) { return store.size == size && store.address.sameRoot(address) && store.address.disp == address.disp; });
@@ -495,7 +490,7 @@ namespace
         if (!compare || compare->op != MicroInstrOpcode::CmpRegReg)
             return false;
         const MicroInstrOperand* compareOps = compare->ops(operands);
-        if (!compareOps || !compareOps[0].reg.isVirtualFloat() || !compareOps[1].reg.isVirtualFloat() || !isFloatScalarBits(compareOps[2].opBits))
+        if (!compareOps || !compareOps[0].reg.isVirtualFloat() || !compareOps[1].reg.isVirtualFloat() || !isDwordOrQword(compareOps[2].opBits))
             return false;
         out.lhs         = compareOps[0].reg;
         out.rhs         = compareOps[1].reg;
@@ -573,7 +568,7 @@ namespace
             {
                 if (access.kind == AccessKind::Read && access.base.isInstructionPointer())
                 {
-                    allowed = inst->op == MicroInstrOpcode::OpBinaryRegMem && ops[0].reg.isVirtualFloat() && isFloatScalarBits(ops[2].opBits) &&
+                    allowed = inst->op == MicroInstrOpcode::OpBinaryRegMem && ops[0].reg.isVirtualFloat() && isDwordOrQword(ops[2].opBits) &&
                               isArmFloatOp(ops[3].microOp) && isReadOnlyConstant(*context.builder, ref);
                     if (allowed)
                         ++operations;
@@ -588,7 +583,7 @@ namespace
                         }
                     }
                 }
-                else if (access.plainMove && access.value.isVirtualFloat() && isFloatScalarBits(access.bits))
+                else if (access.plainMove && access.value.isVirtualFloat() && isDwordOrQword(access.bits))
                 {
                     Address address;
                     if (!resolveAddress(address, state, access.base, access.index, access.scale, access.disp))
@@ -643,7 +638,7 @@ namespace
                 {
                     case MicroInstrOpcode::OpBinaryRegReg:
                     {
-                        allowed = ops[0].reg.isVirtualFloat() && ops[1].reg.isVirtualFloat() && isFloatScalarBits(ops[2].opBits) && isArmFloatOp(ops[3].microOp);
+                        allowed = ops[0].reg.isVirtualFloat() && ops[1].reg.isVirtualFloat() && isDwordOrQword(ops[2].opBits) && isArmFloatOp(ops[3].microOp);
                         operations += allowed;
                         const auto form = forms.find(ops[0].reg.packed);
                         if (allowed && ops[3].microOp == MicroOp::FloatXor && ops[1].reg != ops[0].reg && form != forms.end() && form->second.stage == 1)
@@ -655,7 +650,7 @@ namespace
                         break;
                     }
                     case MicroInstrOpcode::OpBinaryRegRegReg:
-                        allowed = ops[0].reg.isVirtualFloat() && ops[1].reg.isVirtualFloat() && ops[2].reg.isVirtualFloat() && isFloatScalarBits(ops[3].opBits) && isArmFloatOp(ops[4].microOp);
+                        allowed = ops[0].reg.isVirtualFloat() && ops[1].reg.isVirtualFloat() && ops[2].reg.isVirtualFloat() && isDwordOrQword(ops[3].opBits) && isArmFloatOp(ops[4].microOp);
                         operations += allowed;
                         break;
                     case MicroInstrOpcode::LoadRegReg:

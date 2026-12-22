@@ -191,28 +191,7 @@ void UseAfterFreeCheck::run(Sanitizer& sanitizer, const SanitizerState& state, c
                     continue;
 
                 SanitizerLocation fieldLocation;
-                bool              haveLocation = false;
-                if (argInfo->value.isStackAddr())
-                {
-                    fieldLocation.fromSlot = true;
-                    fieldLocation.slot     = argInfo->value.stackOffset;
-                    fieldLocation.offset   = field->offset();
-                    haveLocation           = true;
-                }
-                else if (argInfo->hasOriginSlot)
-                {
-                    fieldLocation.fromSlot = true;
-                    fieldLocation.slot     = argInfo->originSlot;
-                    fieldLocation.offset   = field->offset();
-                    haveLocation           = true;
-                }
-                else if (argInfo->hasAddressLocation)
-                {
-                    fieldLocation = argInfo->addressLocation;
-                    fieldLocation.offset += field->offset();
-                    haveLocation = true;
-                }
-                if (!haveLocation)
+                if (!argInfo->fieldLocation(fieldLocation, field->offset()))
                     continue;
 
                 const SourceCodeRef* released = nullptr;

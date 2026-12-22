@@ -222,18 +222,7 @@ namespace
         if (expected.empty())
             return false;
 
-        const Ast* declAst = nullptr;
-        if (sema.ast().tryFindNodeRef(decl).isValid())
-        {
-            declAst = &sema.ast();
-        }
-        else
-        {
-            const SourceView& declSrcView = sema.compiler().srcView(decl->srcViewRef());
-            if (const SourceFile* sourceFile = declSrcView.file())
-                declAst = &sourceFile->ast();
-        }
-
+        const Ast* declAst = SemaHelpers::owningAst(sema, *decl);
         if (!declAst)
             return false;
 

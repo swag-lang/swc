@@ -51,6 +51,15 @@ impl ByteBitmap
     mtd const contains(value: u8)->bool => (.words[value >> 6] & (1_u64 << (value & 63))) != 0
 }
 
+// What a program can reach from some of its instructions without consuming a byte.
+struct Closure
+{
+    reads:      Array!{u32}     // The instructions waiting for a byte.
+    hasMatch:   bool            // Whether a match can end here.
+    hasAssert:  bool            // Whether an assertion stands on the way.
+    hasBackref: bool            // Whether a backreference does; nothing is followed beyond it.
+}
+
 // A compiled pattern, in the form every engine reads.
 struct Program
 {
@@ -145,8 +154,6 @@ impl Program
         return cast(u32, .insts.count) - 1
     }
 
-    mtd emitByteRange(lo, hi: u8, next: u32)->u32 fail => try .addInst({kind: .ByteRange, lo: lo, hi: hi, next: next})
-
     // Emits the automaton for one node, continuing at 'next' once the node has matched.
     //
     // Emission runs backwards, from the end of the pattern towards its start, so every
@@ -197,20 +204,11 @@ impl Program
             return try .addInst({kind: .Save, slot: 2 * current.capture, next: inner})
 
         case .Concat:
-            var tail = next
-            if .reverse
+            let items = ast.children(current)
+            var tail  = next
+            for i in items.count
             {
-                for var i = 0_u32; i < current.count; i += 1
-                {
-                    tail = try .emit(ast, ast.kids[current.first + i], tail)
-                }
-            }
-            else
-            {
-                for var i = current.count; i > 0; i -= 1
-                {
-                    tail = try .emit(ast, ast.kids[current.first + i - 1], tail)
-                }
+                tail = try .emit(ast, items[.emitRank(i, items.count)], tail)
             }
 
             return tail
@@ -218,11 +216,10 @@ impl Program
         case .Alternate:
 
             // The branches are tried in order, so the chain of splits keeps their order.
-            var entry = try .emit(ast, ast.kids[current.first + current.count - 1], next)
-            for var i = current.count - 1; i > 0; i -= 1
+            var entry = NoNode
+            for child in ast.children(current).reversed()
             {
-                let branch = try .emit(ast, ast.kids[current.first + i - 1], next)
-                entry = try .addInst({kind: .Split, next: branch, alt: entry})
+                entry = try .addBranch(try .emit(ast, child, next), entry)
             }
 
             return entry
@@ -232,29 +229,23 @@ impl Program
         }
     }
 
+    // Which of 'count' consecutive items is emitted at step 'index'. Emission runs from the end
+    // of what is matched to its start, and the reverse program reads the subject the other way.
+    mtd const emitRank!{T}(index, count: T)->T => .reverse ? index : count - 1 - index
+
+    // Puts one more branch in front of an alternation; 'NoNode' stands for an empty one.
+    mtd addBranch(branch, others: u32)->u32 fail
+    {
+        return others == NoNode ? branch : try .addInst({kind: .Split, next: branch, alt: others})
+    }
+
     // Emits one scalar value as the bytes of its UTF-8 encoding.
     mtd emitLiteral(value: rune, next: u32)->u32 fail
     {
-        var buffer: [4] u8
-        let count = Utf8.encodeRune(buffer, value)
-
-        var pc = next
-        if .reverse
-        {
-            for var i = 0_u32; i < count; i += 1
-            {
-                pc = try .emitByteRange(buffer[i], buffer[i], pc)
-            }
-        }
-        else
-        {
-            for var i = count; i > 0; i -= 1
-            {
-                pc = try .emitByteRange(buffer[i - 1], buffer[i - 1], pc)
-            }
-        }
-
-        return pc
+        var sequence: ByteSequence
+        sequence.count = Utf8.encodeRune(sequence.lo, value)
+        sequence.hi    = sequence.lo
+        return try .emitSequence(sequence, next)
     }
 
     // Emits one class as the alternation of the byte sequences that encode it.
@@ -289,21 +280,16 @@ impl Program
             }
 
             singles += 1
-            for var b = cast(u32, seq.lo[0]); b <= cast(u32, seq.hi[0]); b += 1
+            for byte in seq.lo[0] to seq.hi[0]
             {
-                single.add(cast(u8, b))
+                single.add(byte)
             }
         }
 
         var entry = NoNode
-        if not longer.isEmpty()
+        for ref sequence in longer.reversed()
         {
-            entry = try .emitSequence(longer.back(), next)
-            for var i = longer.count - 1; i > 0; i -= 1
-            {
-                let branch = try .emitSequence(longer[i - 1], next)
-                entry = try .addInst({kind: .Split, next: branch, alt: entry})
-            }
+            entry = try .addBranch(try .emitSequence(sequence, next), entry)
         }
 
         if singles == 0
@@ -312,41 +298,23 @@ impl Program
         }
 
         // One interval is a byte range, which every engine reads without a table.
-        var ascii = NoNode
-        if singles == 1 and sequences.count == 1
+        if sequences.count == 1
         {
-            ascii = try .emitSequence(sequences[0], next)
-        }
-        else
-        {
-            .byteSets.add(single)
-            ascii = try .addInst({kind: .ByteSet, slot: cast(u32, .byteSets.count) - 1, next: next})
+            return try .emitSequence(sequences[0], next)
         }
 
-        if entry == NoNode
-        {
-            return ascii
-        }
-
-        return try .addInst({kind: .Split, next: ascii, alt: entry})
+        .byteSets.add(single)
+        let ascii = try .addInst({kind: .ByteSet, slot: cast(u32, .byteSets.count) - 1, next: next})
+        return try .addBranch(ascii, entry)
     }
 
     mtd emitSequence(sequence: ByteSequence, next: u32)->u32 fail
     {
         var pc = next
-        if .reverse
+        for i in sequence.count
         {
-            for var i = 0_u32; i < sequence.count; i += 1
-            {
-                pc = try .emitByteRange(sequence.lo[i], sequence.hi[i], pc)
-            }
-        }
-        else
-        {
-            for var i = sequence.count; i > 0; i -= 1
-            {
-                pc = try .emitByteRange(sequence.lo[i - 1], sequence.hi[i - 1], pc)
-            }
+            let rank = .emitRank(i, sequence.count)
+            pc = try .addInst({kind: .ByteRange, lo: sequence.lo[rank], hi: sequence.hi[rank], next: pc})
         }
 
         return pc
@@ -360,23 +328,21 @@ impl Program
         let child   = ast.kids[current.first]
         let greedy  = current.greedy
 
-        if current.minCount == 0 and current.maxCount == RepeatInfinite
-        {
-            let split = try .addInst({kind: .Split})
-            let body  = try .emit(ast, child, split)
-            .setSplit(split, body, next, greedy)
-            return split
-        }
-
         if current.maxCount == RepeatInfinite
         {
-            // One or more, preceded by the copies the low bound requires.
             let split = try .addInst({kind: .Split})
             let body  = try .emit(ast, child, split)
             .setSplit(split, body, next, greedy)
 
+            // The loop decides before its body when nothing is required. Otherwise its body is
+            // the last required copy, preceded by the others.
+            if current.minCount == 0
+            {
+                return split
+            }
+
             var entry = body
-            for var i = 1_u32; i < current.minCount; i += 1
+            for current.minCount - 1
             {
                 entry = try .emit(ast, child, entry)
             }
@@ -387,7 +353,7 @@ impl Program
         // A bounded form: the optional copies first, nested so that leaving one leaves them
         // all, then the required ones in front.
         var tail = next
-        for var i = current.minCount; i < current.maxCount; i += 1
+        for current.maxCount - current.minCount
         {
             let body  = try .emit(ast, child, tail)
             let split = try .addInst({kind: .Split})
@@ -395,7 +361,7 @@ impl Program
             tail = split
         }
 
-        for var i = 0_u32; i < current.minCount; i += 1
+        for current.minCount
         {
             tail = try .emit(ast, child, tail)
         }
@@ -484,25 +450,19 @@ impl Program
     // `ab|cd` fails that test, which is why it is not enough to collect the sets.
     mtd const fixedSetSequence(sets: *Array!{ByteSet}, maxLength: u32)->bool
     {
-        var roots: Array!{u32}
-        roots.add(.start)
-
-        var seen: Array!{bool}
-        seen.resize(.insts.count)
-
-        for var depth = 0_u32; depth <= maxLength; depth += 1
+        var root = .start
+        for depth in 0 to maxLength
         {
-            var reachable: Array!{u32}
-            var reachesMatch = false
-            seen.fill(false)
-
-            if not .closeOverKeepingMatch(roots.toSlice(), ref reachable, ref seen, ref reachesMatch)
+            // Past an assertion or a backreference, the shape is not a plain chain of bytes.
+            let closure = .closeOver([root])
+            if closure.hasAssert or closure.hasBackref
             {
                 return false
             }
 
             // The end of the chain: nothing left to read, and a match is what is left.
-            if reachesMatch
+            let reachable = ref closure.reads
+            if closure.hasMatch
             {
                 return reachable.isEmpty() and depth > 0
             }
@@ -514,11 +474,11 @@ impl Program
 
             // Every byte read here has to continue at the same place, or one offset would
             // depend on what another accepted.
-            let continuation = .insts[reachable[0]].next
+            root = .insts[reachable[0]].next
             var set: ByteSet
             for pc in reachable
             {
-                if .insts[pc].next != continuation
+                if .insts[pc].next != root
                 {
                     return false
                 }
@@ -527,52 +487,9 @@ impl Program
             }
 
             sets.add(set)
-            roots.clear()
-            roots.add(continuation)
         }
 
         return false
-    }
-
-    // The same walk as 'closeOver', but a match is reported rather than refused.
-    mtd const closeOverKeepingMatch(roots: [..] const u32, out: *Array!{u32}, seen: *Array!{bool}, reachesMatch: *bool)->bool
-    {
-        var stack: Array!{u32}
-        stack.add(roots)
-
-        while not stack.isEmpty()
-        {
-            let pc = stack.popBack()
-            if seen[pc]
-            {
-                continue
-            }
-
-            seen[pc] = true
-
-            switch .insts[pc].kind
-            {
-            case .Split:
-                stack.add(.insts[pc].next)
-                stack.add(.insts[pc].alt)
-
-            case .Save:
-                stack.add(.insts[pc].next)
-
-            case .ByteRange, .ByteSet:
-                out.add(pc)
-
-            case .Match:
-                deref reachesMatch = true
-
-            default:
-
-                // An assertion or a backreference: the shape is not a plain chain of bytes.
-                return false
-            }
-        }
-
-        return true
     }
 
     // What every match must hold at each of its first offsets.
@@ -583,54 +500,42 @@ impl Program
     //
     // The walk stops as soon as a match can end, or as soon as a backreference appears: past
     // that point there is nothing every match must hold.
-    mtd const collectPositionSets(sets: *Array!{ByteSet}, scores: *Array!{u32}, counts: *Array!{u32}, maxDepth: u32)
+    mtd const collectPositionSets(maxDepth: u32)->Array!{ByteSet}
     {
-        var roots: Array!{u32}
+        var result: #returntype
+        var roots:  Array!{u32}
         roots.add(.start)
 
-        var seen: Array!{bool}
-        seen.resize(.insts.count)
-
-        for var depth = 0_u32; depth < maxDepth; depth += 1
+        for maxDepth
         {
-            var reachable: Array!{u32}
-            seen.fill(false)
-            if not .closeOver(roots.toSlice(), ref reachable, ref seen)
+            let closure = .closeOver(roots.toSlice())
+            if closure.hasMatch or closure.hasBackref or closure.reads.isEmpty()
             {
-                return
-            }
-
-            if reachable.isEmpty()
-            {
-                return
+                break
             }
 
             var set: ByteSet
-            for pc in reachable
+            roots.clear()
+            for pc in closure.reads
             {
                 .addAcceptedBytes(pc, ref set)
-            }
-
-            sets.add(set)
-            scores.add(setScore(ref set))
-            counts.add(set.members)
-
-            roots.clear()
-            for pc in reachable
-            {
                 roots.add(.insts[pc].next)
             }
+
+            result.add(set)
         }
+
+        return result
     }
 
-    // Collects the byte reads a set of program counters leads to without consuming anything.
-    //
-    // Returns false when the walk meets the end of a match or a backreference, which is where
-    // the caller must stop: nothing is required of the offsets beyond it.
-    mtd const closeOver(roots: [..] const u32, out: *Array!{u32}, seen: *Array!{bool})->bool
+    // Follows a set of program counters through everything that consumes nothing.
+    mtd const closeOver(roots: [..] const u32)->Closure
     {
-        var stack: Array!{u32}
+        var result: #returntype
+        var stack:  Array!{u32}
+        var seen:   Array!{bool}
         stack.add(roots)
+        seen.resize(.insts.count)
 
         while not stack.isEmpty()
         {
@@ -642,24 +547,32 @@ impl Program
 
             seen[pc] = true
 
-            switch .insts[pc].kind
+            let inst = .insts[pc]
+            switch inst.kind
             {
             case .Split:
-                stack.add(.insts[pc].next)
-                stack.add(.insts[pc].alt)
+                stack.add(inst.next)
+                stack.add(inst.alt)
 
-            case .Save, .Assert:
-                stack.add(.insts[pc].next)
+            case .Save:
+                stack.add(inst.next)
+
+            case .Assert:
+                result.hasAssert = true
+                stack.add(inst.next)
 
             case .ByteRange, .ByteSet:
-                out.add(pc)
+                result.reads.add(pc)
 
-            default:
-                return false
+            case .Backref:
+                result.hasBackref = true
+
+            case .Match:
+                result.hasMatch = true
             }
         }
 
-        return true
+        return result
     }
 
     // Groups the bytes that every instruction treats identically.
@@ -670,47 +583,32 @@ impl Program
     // from its neighbour cannot share its class.
     mtd computeByteClasses()
     {
+        // Whether each byte is told apart from the one before it. The last entry is the end of
+        // an interval that reaches the last byte.
         var boundary: [257] bool
-        boundary[0] = true
 
         for ref inst in .insts
         {
-            if inst.kind == InstKind.ByteRange
+            if inst.kind == .ByteRange
             {
                 boundary[inst.lo] = true
                 boundary[cast(u32, inst.hi) + 1] = true
-                continue
             }
-
-            if inst.kind != InstKind.ByteSet
+            else if inst.kind == .ByteSet
             {
-                continue
-            }
-
-            // Every byte where the set starts or stops accepting is a boundary, the same way
-            // the ends of an interval are.
-            for var b = 1_u32; b < 256; b += 1
-            {
-                if .byteSets[inst.slot].contains(cast(u8, b)) != .byteSets[inst.slot].contains(cast(u8, (b - 1)))
+                let set = ref .byteSets[inst.slot]
+                for b in 1_u32 until 256 where set.contains(cast(u8, b)) != set.contains(cast(u8, (b - 1)))
                 {
                     boundary[b] = true
                 }
-            }
-
-            if .byteSets[inst.slot].contains(0)
-            {
-                boundary[0] = true
             }
         }
 
         if .hasWordAssert
         {
-            for var b = 1_u32; b < 256; b += 1
+            for b in 1_u32 until 256 where isWordByte(cast(u8, b)) != isWordByte(cast(u8, (b - 1)))
             {
-                if isWordByte(cast(u8, b)) != isWordByte(cast(u8, (b - 1)))
-                {
-                    boundary[b] = true
-                }
+                boundary[b] = true
             }
         }
 
@@ -722,7 +620,7 @@ impl Program
         }
 
         var current = 0_u8
-        for var b = 0_u32; b < 256; b += 1
+        for b in 256
         {
             if b != 0 and boundary[b]
             {
@@ -823,12 +721,7 @@ func assertionHolds(kind: AssertKind, hay: [..] const u8, pos: u64)->bool
         afterIsWord = Unicode.isWord(after.c)
     }
 
-    if kind == AssertKind.WordBoundary
-    {
-        return beforeIsWord != afterIsWord
-    }
-
-    return beforeIsWord == afterIsWord
+    return (beforeIsWord != afterIsWord) == (kind == .WordBoundary)
 }
 
 // Whether an offset falls between two bytes that encode one scalar value.
@@ -903,20 +796,9 @@ func appendUtf8Sequences(out: *Array!{ByteSequence}, lowValue, highValue: rune)
         }
     }
 
-    let length = encodedLength(lo)
-    if length == 1
-    {
-        var seq: ByteSequence
-        seq.count = 1
-        seq.lo[0] = cast(u8, lo)
-        seq.hi[0] = cast(u8, hi)
-        out.add(seq)
-        return
-    }
-
     // Split until every trailing byte of the interval spans its whole range, which is what
     // lets one sequence of independent byte intervals describe the whole interval.
-    for var i = 1_u32; i < length; i += 1
+    for i in 1_u32 until encodedLength(lo)
     {
         let mask = (1_rune << (6 * i)) - 1
         if (lo & ~mask) == (hi & ~mask)
@@ -940,15 +822,8 @@ func appendUtf8Sequences(out: *Array!{ByteSequence}, lowValue, highValue: rune)
     }
 
     var seq: ByteSequence
-    var lowBytes, highBytes: [4] u8
-    seq.count = Utf8.encodeRune(lowBytes, lo)
-    discard Utf8.encodeRune(highBytes, hi)
-    for var i = 0_u32; i < seq.count; i += 1
-    {
-        seq.lo[i] = lowBytes[i]
-        seq.hi[i] = highBytes[i]
-    }
-
+    seq.count = Utf8.encodeRune(seq.lo, lo)
+    discard Utf8.encodeRune(seq.hi, hi)
     out.add(seq)
 }
 

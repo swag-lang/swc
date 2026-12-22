@@ -1,12 +1,6 @@
 #global namespace Parser.Regex
 #global internal
 
-// The engine for the one construct an automaton cannot express: a backreference.
-//
-// A backreference makes the language non-regular — what it matches depends on what a group
-// matched earlier — so no automaton can decide it, and this engine explores the branches one
-// after another instead of all at once. It is used for nothing else, and a step budget keeps
-// a pathological pattern from running away with the process.
 // One capture slot as it was before a branch changed it.
 //
 // A branch that fails has to leave the slots the way it found them. Writing them down as they
@@ -26,6 +20,12 @@ struct ChoicePoint
     mark: u64     // How much of the trail to undo before taking it.
 }
 
+// The engine for the one construct an automaton cannot express: a backreference.
+//
+// A backreference makes the language non-regular — what it matches depends on what a group
+// matched earlier — so no automaton can decide it, and this engine explores the branches one
+// after another instead of all at once. It is used for nothing else, and a step budget keeps
+// a pathological pattern from running away with the process.
 struct Backtracker
 {
     trail:         Array!{TrailEntry}      // Slots to put back when a branch fails.
@@ -357,7 +357,7 @@ impl Backtracker
                 return NoSlot
             }
 
-            for var i = 0_u64; i < referenceBytes; i += 1
+            for i in referenceBytes
             {
                 if .interruptible and not .spendSteps()
                 {

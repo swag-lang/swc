@@ -59,6 +59,14 @@ struct Flags
     dotAll:     bool = true     // Whether '.' also matches a line feed.
 }
 
+// One member of a character class: a nested class, or one scalar value.
+struct ClassItem
+{
+    isClass: bool          // Whether 'value' is the member, rather than 'scalar'.
+    value:   RuneClass     // The nested class.
+    scalar:  rune          // The scalar value.
+}
+
 // The parsed form of a pattern.
 //
 // The tree is stored as three flat arrays rather than as linked values: a node names its
@@ -166,23 +174,15 @@ impl Ast
         return cast(u32, .nodes.count) - 1
     }
 
-    mtd addChildren(children: [..] const u32)->{ first: u32, count: u32 }
+    // Adds a child list and returns the index of its first entry.
+    mtd addChildren(children: [..] const u32)->u32
     {
-        var result: #returntype
-        result.first = cast(u32, .kids.count)
-        result.count = cast(u32, children.count)
         .kids.add(children)
-        return result
+        return cast(u32, (.kids.count - children.count))
     }
 
-    mtd addChild(child: u32)->{ first: u32, count: u32 }
-    {
-        var result: #returntype
-        result.first = cast(u32, .kids.count)
-        result.count = 1
-        .kids.add(child)
-        return result
-    }
+    // The children of one node, in order.
+    mtd const children(node: Node) => .kids[node.first until node.first + node.count]
 
     // Wraps a list of nodes into one node of 'kind', collapsing the trivial cases.
     mtd addList(kind: NodeKind, children: [..] const u32)->u32
@@ -197,8 +197,7 @@ impl Ast
             return children[0]
         }
 
-        let range = .addChildren(children)
-        return .addNode({kind: kind, first: range.first, count: range.count})
+        return .addNode({kind: kind, first: .addChildren(children), count: cast(u32, children.count)})
     }
 
     // Adds a class node. The class is final: its case is already folded, because folding a
@@ -233,6 +232,13 @@ impl Ast
         {
             value.negate()
         }
+    }
+
+    // Consumes the character that spells an assertion, and adds its node.
+    mtd addAssertion(assertion: AssertKind)->u32
+    {
+        .advance()
+        return .addNode({kind: .Assert, assertion: assertion})
     }
 
     // Adds a literal node, which becomes a class when the flags fold its case.
@@ -293,22 +299,19 @@ impl Ast
 
         for
         {
-            var minCount, maxCount: u32
+            var minCount = 0_u32
+            var maxCount = RepeatInfinite
             switch .peek()
             {
             case '*':
                 .advance()
-                minCount = 0
-                maxCount = RepeatInfinite
 
             case '+':
                 .advance()
                 minCount = 1
-                maxCount = RepeatInfinite
 
             case '?':
                 .advance()
-                minCount = 0
                 maxCount = 1
 
             case '{':
@@ -325,37 +328,29 @@ impl Ast
                 return current
             }
 
-            if not .canRepeat(current)
+            // An assertion may not repeat, so '^*' is a syntax error rather than a silent no-op.
+            if .nodes[current].kind == .Assert
             {
                 fail SyntaxError{"nothing to repeat"}
             }
 
-            var greedy = true
-            if .peek() == '?'
-            {
-                .advance()
-                greedy = false
-            }
-            else if .peek() == '+'
+            let greedy = not .eat('?')
+            if greedy and .peek() == '+'
             {
                 // A possessive form would need atomic groups; reject it rather than
                 // silently matching something else.
                 fail SyntaxError{"possessive repetition is not supported"}
             }
 
-            let range = .addChild(current)
-            current = .addNode({kind: .Repeat, minCount: minCount, maxCount: maxCount, greedy: greedy, first: range.first, count: range.count})
+            current = .addNode({kind: .Repeat,
+                                minCount: minCount,
+                                maxCount: maxCount,
+                                greedy: greedy,
+                                first: .addChildren([current]),
+                                count: 1})
         }
 
         return current
-    }
-
-    // Returns whether an item may carry a repetition operator. An assertion may not, so
-    // '^*' is a syntax error rather than a silent no-op.
-    mtd const canRepeat(node: u32)->bool
-    {
-        let kind = .nodes[node].kind
-        return kind != NodeKind.Assert
     }
 
     // Parses '{n}', '{n,}' or '{n,m}'. An opening brace that does not spell one of those is
@@ -374,27 +369,16 @@ impl Ast
 
         result.minCount = .parseNumber()
         result.maxCount = result.minCount
-
-        if .peek() == ','
+        if .eat(',')
         {
-            .advance()
-            if .isDigit(.peek())
-            {
-                result.maxCount = .parseNumber()
-            }
-            else
-            {
-                result.maxCount = RepeatInfinite
-            }
+            result.maxCount = .isDigit(.peek()) ? .parseNumber() : RepeatInfinite
         }
 
-        if .peek() != '}'
+        if not .eat('}')
         {
             .pos = start
             return result
         }
-
-        .advance()
 
         if result.maxCount != RepeatInfinite and result.maxCount < result.minCount
         {
@@ -455,12 +439,10 @@ impl Ast
             return .addClassNode(cls)
 
         case '^':
-            .advance()
-            return .addNode({kind: .Assert, assertion: .flags.multiline ? AssertKind.StartLine : AssertKind.StartText})
+            return .addAssertion(.flags.multiline ? .StartLine : .StartText)
 
         case '$':
-            .advance()
-            return .addNode({kind: .Assert, assertion: .flags.multiline ? AssertKind.EndLine : AssertKind.EndText})
+            return .addAssertion(.flags.multiline ? .EndLine : .EndText)
 
         case '\\':
             return try .parseEscape()
@@ -565,8 +547,7 @@ impl Ast
 
         .flags = savedFlags
 
-        let range = .addChild(inner)
-        return .addNode({kind: .Group, capture: capture, first: range.first, count: range.count})
+        return .addNode({kind: .Group, capture: capture, first: .addChildren([inner]), count: 1})
     }
 
     mtd newCapture(name: String)->u32
@@ -658,20 +639,16 @@ impl Ast
         switch value
         {
         case 'A':
-            .advance()
-            return .addNode({kind: .Assert, assertion: AssertKind.StartText})
+            return .addAssertion(.StartText)
 
         case 'z':
-            .advance()
-            return .addNode({kind: .Assert, assertion: AssertKind.EndText})
+            return .addAssertion(.EndText)
 
         case 'b':
-            .advance()
-            return .addNode({kind: .Assert, assertion: AssertKind.WordBoundary})
+            return .addAssertion(.WordBoundary)
 
         case 'B':
-            .advance()
-            return .addNode({kind: .Assert, assertion: AssertKind.NotWordBoundary})
+            return .addAssertion(.NotWordBoundary)
 
         case '1', '2', '3', '4', '5', '6', '7', '8', '9':
             .advance()
@@ -679,94 +656,40 @@ impl Ast
             return .addNode({kind: .Backref, reference: cast(u32, (value - '0'))})
         }
 
-        let cls = try .parseClassEscape()
-        if cls.isClass
-        {
-            return .addClassNode(cls.value)
-        }
-
-        return .addLiteralNode(cls.scalar)
+        let item = try .parseClassEscape()
+        return item.isClass ? .addClassNode(item.value) : .addLiteralNode(item.scalar)
     }
 
     // Parses the escape sequences that mean a class or a single scalar value, which are the
     // ones a character class also accepts. The cursor is on the character after the backslash.
-    mtd parseClassEscape()->{ isClass: bool, value: RuneClass, scalar: rune } fail
+    mtd parseClassEscape()->ClassItem fail
     {
-        var result: #returntype
-
         let value = .peek()
+        .advance()
+
         switch value
         {
-        case 'd', 'D', 'w', 'W', 's', 'S', 'l', 'L', 'u', 'U':
-            .advance()
-            result.isClass = true
-            result.value   = .shorthandClass(value)
-            return result
-
-        case 'p', 'P':
-            .advance()
-            result.isClass = true
-            result.value   = try .parseUnicodeClass(value == 'P')
-            return result
-
-        case 'a':
-            .advance()
-            result.scalar = '\a'
-            return result
-
-        case 'e':
-            .advance()
-            result.scalar = 0x1B
-            return result
-
-        case 'f':
-            .advance()
-            result.scalar = '\f'
-            return result
-
-        case 'n':
-            .advance()
-            result.scalar = '\n'
-            return result
-
-        case 'r':
-            .advance()
-            result.scalar = '\r'
-            return result
-
-        case 't':
-            .advance()
-            result.scalar = '\t'
-            return result
-
-        case 'v':
-            .advance()
-            result.scalar = '\v'
-            return result
-
-        case '0':
-            .advance()
-            result.scalar = 0
-            return result
-
-        case 'x':
-            .advance()
-            result.scalar = try .parseHexEscape()
-            return result
+        case 'd', 'D', 'w', 'W', 's', 'S', 'l', 'L', 'u', 'U': return {isClass: true, value: .shorthandClass(value)}
+        case 'p', 'P': return {isClass: true, value: try .parseUnicodeClass(value == 'P')}
+        case 'a':      return {scalar: '\a'}
+        case 'e':      return {scalar: 0x1B}
+        case 'f':      return {scalar: '\f'}
+        case 'n':      return {scalar: '\n'}
+        case 'r':      return {scalar: '\r'}
+        case 't':      return {scalar: '\t'}
+        case 'v':      return {scalar: '\v'}
+        case '0':      return {scalar: 0}
+        case 'x':      return {scalar: try .parseHexEscape()}
         }
 
         // Any other escaped punctuation is that character. An escaped letter or digit that
         // is not one of the sequences above is a mistake, not a literal.
-        if (value >= 'a' and value <= 'z') or
-           (value >= 'A' and value <= 'Z') or
-           (value >= '0' and value <= '9')
+        if value < 0x80 and Latin1.isLetterOrDigit(cast(u8, value))
         {
             fail SyntaxError{"unknown escape sequence"}
         }
 
-        .advance()
-        result.scalar = value
-        return result
+        return {scalar: value}
     }
 
     // Parses '\xHH' and '\x{H...}'; the cursor is just after the 'x'.
@@ -813,22 +736,13 @@ impl Ast
 
     mtd hexDigit(value: rune)->u32 fail
     {
-        if value >= '0' and value <= '9'
+        switch value
         {
-            return cast(u32, (value - '0'))
+        case '0' to '9': return cast(u32, (value - '0'))
+        case 'a' to 'f': return cast(u32, (value - 'a')) + 10
+        case 'A' to 'F': return cast(u32, (value - 'A')) + 10
+        default:         fail SyntaxError{"invalid hexadecimal escape"}
         }
-
-        if value >= 'a' and value <= 'f'
-        {
-            return cast(u32, (value - 'a')) + 10
-        }
-
-        if value >= 'A' and value <= 'F'
-        {
-            return cast(u32, (value - 'A')) + 10
-        }
-
-        fail SyntaxError{"invalid hexadecimal escape"}
     }
 
     // Returns the class of a one-letter shorthand, negated for its upper-case spelling.
@@ -915,9 +829,12 @@ impl Ast
             }
 
             let low = try .parseClassItem()
+
+            // A range, unless the '-' is the last character of the class.
+            let isRange = .peek() == '-' and .peekAt(1) != ']' and .peekAt(1) != 0
             if low.isClass
             {
-                if .peek() == '-' and .peekAt(1) != ']' and .peekAt(1) != 0
+                if isRange
                 {
                     fail SyntaxError{"a class cannot be the bound of a range"}
                 }
@@ -926,8 +843,7 @@ impl Ast
                 continue
             }
 
-            // A range, unless the '-' is the last character of the class.
-            if .peek() == '-' and .peekAt(1) != ']' and .peekAt(1) != 0
+            if isRange
             {
                 .advance()
                 let high = try .parseClassItem()
@@ -936,14 +852,15 @@ impl Ast
                     fail SyntaxError{"a class cannot be the bound of a range"}
                 }
 
-                var lo = low.scalar
-                var hi = high.scalar
-                if lo > hi
+                if low.scalar > high.scalar
                 {
-                    swap(ref lo, ref hi)
+                    result.add(high.scalar, low.scalar)
+                }
+                else
+                {
+                    result.add(low.scalar, high.scalar)
                 }
 
-                result.add(lo, hi)
                 continue
             }
 
@@ -967,29 +884,24 @@ impl Ast
     }
 
     // Parses one member of a character class: a scalar value or a nested class.
-    mtd parseClassItem()->{ isClass: bool, value: RuneClass, scalar: rune } fail
+    mtd parseClassItem()->ClassItem fail
     {
-        if .peek() != '\\'
+        let value = .peek()
+        .advance()
+        if value != '\\'
         {
-            var result: #returntype
-            result.scalar = .peek()
-            .advance()
-            return result
+            return {scalar: value}
         }
 
-        .advance()
         if .atEnd()
         {
             fail SyntaxError{"pattern ends with a backslash"}
         }
 
         // Inside a class, '\b' is a backspace rather than a word boundary.
-        if .peek() == 'b'
+        if .eat('b')
         {
-            .advance()
-            var result: #returntype
-            result.scalar = 0x08
-            return result
+            return {scalar: '\b'}
         }
 
         return try .parseClassEscape()
@@ -1052,9 +964,9 @@ impl Ast
             return current.count > 0 and .nodeStartsAnchored(.kids[current.first])
 
         case .Alternate:
-            for var i = 0_u32; i < current.count; i += 1
+            for child in .children(current)
             {
-                if not .nodeStartsAnchored(.kids[current.first + i])
+                if not .nodeStartsAnchored(child)
                 {
                     return false
                 }
@@ -1083,11 +995,7 @@ impl Ast
             var shortest = Ceiling
             for ref r in .classes[current.classIndex].ranges
             {
-                let length = encodedLength(r.lo)
-                if length < shortest
-                {
-                    shortest = length
-                }
+                shortest = Math.min(shortest, encodedLength(r.lo))
             }
 
             return shortest == Ceiling ? 0 : shortest
@@ -1096,15 +1004,14 @@ impl Ast
             return .minLength(.kids[current.first])
 
         case .Repeat:
-            let inner = .minLength(.kids[current.first])
-            let total = cast(u64, inner) * current.minCount
-            return total > Ceiling ? Ceiling : cast(u32, total)
+            let total = cast(u64, .minLength(.kids[current.first])) * current.minCount
+            return cast(u32, Math.min(total, Ceiling))
 
         case .Concat:
             var total = 0_u32
-            for var i = 0_u32; i < current.count; i += 1
+            for child in .children(current)
             {
-                total += .minLength(.kids[current.first + i])
+                total += .minLength(child)
                 if total > Ceiling
                 {
                     return Ceiling
@@ -1115,13 +1022,9 @@ impl Ast
 
         case .Alternate:
             var shortest = Ceiling
-            for var i = 0_u32; i < current.count; i += 1
+            for child in .children(current)
             {
-                let length = .minLength(.kids[current.first + i])
-                if length < shortest
-                {
-                    shortest = length
-                }
+                shortest = Math.min(shortest, .minLength(child))
             }
 
             return current.count == 0 ? 0 : shortest
@@ -1150,84 +1053,77 @@ impl Ast
         var result: #returntype
 
         let rootNode = .nodes[.root]
-        if rootNode.kind != NodeKind.Concat
+        if rootNode.kind != .Concat
         {
             return result
         }
 
-        var bestStart = 0_u32
-        var bestEnd   = 0_u32
-        var bestScore = 0xFFFF_u32
+        let items     = .children(rootNode)
+        var best      = items[0 until 0]
+        var bestStart = 0_u64
+        var bestScore = Swag.U32.Max
 
-        var index = 1_u32
-        while index < rootNode.count
+        // The first item cannot be the literal: nothing would precede it.
+        var index = 1_u64
+        while index < items.count
         {
-            if .nodes[.kids[rootNode.first + index]].kind != NodeKind.Literal
+            let start = index
+            while index < items.count and .nodes[items[index]].kind == .Literal
+            {
+                index += 1
+            }
+
+            if index == start
             {
                 index += 1
                 continue
             }
 
-            var last = index
-            while last + 1 < rootNode.count and .nodes[.kids[rootNode.first + last + 1]].kind == NodeKind.Literal
-            {
-                last += 1
-            }
-
-            let score = .literalRunScore(rootNode, index, last)
+            let run   = items[start until index]
+            let score = .literalRunScore(run)
             if score < bestScore
             {
                 bestScore = score
-                bestStart = index
-                bestEnd   = last
+                bestStart = start
+                best      = run
             }
-
-            index = last + 1
         }
 
-        if bestScore == 0xFFFF
+        if best.count == 0
         {
             return result
         }
 
         var buffer: [4] u8
-        for var i = bestStart; i <= bestEnd; i += 1
+        for node in best
         {
-            let value = .nodes[.kids[rootNode.first + i]].value
-            let count = Utf8.encodeRune(buffer, value)
-            for var b = 0_u32; b < count; b += 1
-            {
-                result.bytes.add(buffer[b])
-            }
+            let count = Utf8.encodeRune(buffer, .nodes[node].value)
+            result.bytes.add(buffer[0 until count])
         }
 
-        // The part of the pattern before the literal, as one node.
-        var prefixKids: Array!{u32}
-        for var i = 0_u32; i < bestStart; i += 1
-        {
-            prefixKids.add(.kids[rootNode.first + i])
-        }
-
-        result.prefixRoot = .addList(.Concat, prefixKids.toSlice())
+        // The part of the pattern before the literal, as one node. Its items are copied,
+        // because the list they come from grows while the node is added.
+        var prefix: Array!{u32}
+        prefix.add(items[0 until bestStart])
+        result.prefixRoot = .addList(.Concat, prefix.toSlice())
         result.found      = true
         return result
     }
 
     // How often a run of literals is expected to appear in ordinary text, per thousand bytes.
     // A rarer run is a better place to look.
-    mtd const literalRunScore(rootNode: Node, first, last: u32)->u32
+    mtd const literalRunScore(run: [..] const u32)->u32
     {
-        var rarest = 0xFFFF_u32
-        var second = 0xFFFF_u32
+        var rarest = Swag.U32.Max
+        var second = Swag.U32.Max
 
         var buffer: [4] u8
-        for var i = first; i <= last; i += 1
+        for node in run
         {
-            let value = .nodes[.kids[rootNode.first + i]].value
-            let count = Utf8.encodeRune(buffer, value)
-            for var b = 0_u32; b < count; b += 1
+            let count = Utf8.encodeRune(buffer, .nodes[node].value)
+            for byte in buffer[0 until count]
             {
-                let score = cast(u32, ByteFrequency[buffer[b]])
+                let score = cast(u32, ByteFrequency[byte])
                 if score < rarest
                 {
                     second = rarest
@@ -1240,14 +1136,8 @@ impl Ast
             }
         }
 
-        if second == 0xFFFF
-        {
-            return rarest
-        }
-
         // Two bytes are compared at once, so what stops the scan is the pair.
-        let paired = (rarest * second) / 1000
-        return paired < 1 ? 1 : paired
+        return second == Swag.U32.Max ? rarest : pairedRate(rarest, second)
     }
 }
 

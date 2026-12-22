@@ -56,6 +56,9 @@ const SequenceVerifyCost = 20_u32       // What checking one candidate against a
 const InnerCandidateCost = 80_u32       // What one inner-literal candidate costs: two short walks.
 const AutomatonCost      = 3000_u32     // What reading a thousand bytes costs with no scan at all.
 
+// The most bytes a scan compares against directly; a larger set needs the shuffles.
+const MaxScanBytes = 3_u32
+
 // How many offsets of a match are examined when looking for the rarest bytes in it.
 const PrefilterDepth = 12_u32
 
@@ -101,6 +104,19 @@ impl ByteSet
 
         .members += 1
         .weight  += cast(u32, ByteFrequency[value])
+    }
+
+    // Writes the bytes of the set, lowest first, and returns how many there are.
+    mtd const listBytes(dest: [..] u8)->u32
+    {
+        var count = 0_u32
+        for b in 256 where .contains(cast(u8, b))
+        {
+            dest[count] = cast(u8, b)
+            count       += 1
+        }
+
+        return count
     }
 
     // Whether one byte belongs to the set. This is on the hot path of a scan that decides its
@@ -157,71 +173,44 @@ impl Prefilter
         var sequence: Array!{ByteSet}
         if program.fixedSetSequence(ref sequence, PrefilterSequenceDepth)
         {
-            var rarest    = 0_u32
-            var bestScore = 0xFFFF_u32
-            var singles   = true
-
-            for var i = 0_u64; i < sequence.count; i += 1
+            // A sequence of single bytes is a literal, and comparing a literal outright beats
+            // testing it set by set — except for a lone byte, which is a plain byte scan.
+            if sequence.count == 1 and sequence[0].members == 1
             {
-                let score = setScore(ref sequence[i])
-                if score < bestScore
-                {
-                    bestScore = score
-                    rarest    = cast(u32, i)
-                }
+                result.kind       = .Bytes
+                result.byteCount  = sequence[0].listBytes(result.bytes)
+                result.complete   = true
+                result.spanLength = 1
+                return result
+            }
 
-                if setCount(ref sequence[i]) != 1
+            var rarest  = 0_u32
+            var singles = true
+            for ref set, i in sequence
+            {
+                singles = singles and set.members == 1
+                if set.weight < sequence[rarest].weight
                 {
-                    singles = false
+                    rarest = cast(u32, i)
                 }
             }
 
-            // A sequence of single bytes is a literal, and comparing a literal outright beats
-            // testing it set by set — except for a lone byte, which is a plain byte scan.
             if not singles
             {
                 result.kind       = .Sequence
-                result.sequence   = sequence
                 result.scanAt     = rarest
                 result.complete   = true
                 result.spanLength = sequence.count
 
                 // The rarest offset is what the vector loop looks for, and a comparison beats
                 // a shuffle when the set is small enough to compare against directly.
-                if setCount(ref sequence[rarest]) <= 3
+                if sequence[rarest].members <= MaxScanBytes
                 {
-                    for var b = 0_u32; b < 256; b += 1
-                    {
-                        if not sequence[rarest].contains(cast(u8, b))
-                        {
-                            continue
-                        }
-
-                        result.bytes[result.byteCount] = cast(u8, b)
-                        result.byteCount += 1
-                    }
-
-                    result.addSecondScan(ref sequence, rarest, bestScore)
+                    result.byteCount = sequence[rarest].listBytes(result.bytes)
+                    result.addSecondScan(ref sequence)
                 }
 
-                return result
-            }
-
-            if sequence.count == 1
-            {
-                result.kind       = .Bytes
-                result.byteCount  = 1
-                result.complete   = true
-                result.spanLength = 1
-
-                for var b = 0_u32; b < 256; b += 1
-                {
-                    if sequence[0].contains(cast(u8, b))
-                    {
-                        result.bytes[0] = cast(u8, b)
-                    }
-                }
-
+                result.sequence = #move sequence
                 return result
             }
         }
@@ -239,14 +228,7 @@ impl Prefilter
 
         // What every match must hold at each of its first offsets. A pattern whose first byte
         // is common — `(?i)sherlock` begins with `s` or `S` — is usually rare a few bytes in.
-        var sets:   Array!{ByteSet}
-        var scores: Array!{u32}
-        var counts: Array!{u32}
-        program.collectPositionSets(ref sets, ref scores, ref counts, PrefilterDepth)
-        if sets.isEmpty()
-        {
-            return result
-        }
+        let sets = program.collectPositionSets(PrefilterDepth)
 
         // Every offset is a candidate scan, and so is every pair of offsets; the cheapest of
         // them wins, and none of them wins against reading the subject with the automaton.
@@ -255,37 +237,29 @@ impl Prefilter
         var bestLow    = NoPosition
         var bestHigh   = NoPosition
 
-        for var i = 0_u64; i < sets.count; i += 1
+        for ref set, i in sets
         {
-            let scan = counts[i] <= 3 ? ScanCostBytes : ScanCostSet
-            let cost = scan + scores[i] * CandidateCost
+            let scan = set.members <= MaxScanBytes ? ScanCostBytes : ScanCostSet
+            let cost = scan + set.weight * CandidateCost
             if cost < bestCost
             {
                 bestCost   = cost
                 bestSingle = cast(u32, i)
-                bestLow    = NoPosition
             }
         }
 
         // Two offsets tested together stop on the product of their rates, which is what turns
         // a hopeless scan into a good one — at the price of a slower scan.
-        for var i = 0_u64; i < sets.count; i += 1
+        for ref low, i in sets
         {
-            for var j = i + 1; j < sets.count; j += 1
+            for j in i + 1 until sets.count
             {
-                var rate = (scores[i] * scores[j]) / 1000
-                if rate < 1
-                {
-                    rate = 1
-                }
-
-                let cost = ScanCostPair + rate * CandidateCost
+                let cost = ScanCostPair + pairedRate(low.weight, sets[j].weight) * CandidateCost
                 if cost < bestCost
                 {
-                    bestCost   = cost
-                    bestSingle = NoPosition
-                    bestLow    = cast(u32, i)
-                    bestHigh   = cast(u32, j)
+                    bestCost = cost
+                    bestLow  = cast(u32, i)
+                    bestHigh = cast(u32, j)
                 }
             }
         }
@@ -306,23 +280,10 @@ impl Prefilter
         }
 
         result.offsets[0] = bestSingle
-        if counts[bestSingle] <= 3
+        if sets[bestSingle].members <= MaxScanBytes
         {
             result.kind      = .Bytes
-            result.byteCount = counts[bestSingle]
-
-            var written = 0_u32
-            for var b = 0_u32; b < 256; b += 1
-            {
-                if not sets[bestSingle].contains(cast(u8, b))
-                {
-                    continue
-                }
-
-                result.bytes[written] = cast(u8, b)
-                written += 1
-            }
-
+            result.byteCount = sets[bestSingle].listBytes(result.bytes)
             return result
         }
 
@@ -335,15 +296,17 @@ impl Prefilter
     // automaton included.
     mtd const estimatedCost(candidateCost: u32)->u32
     {
+        var scanCost = 0_u32
         switch .kind
         {
-        case .None:     return AutomatonCost
-        case .Bytes:    return ScanCostBytes + .candidatesPerThousand() * candidateCost
-        case .Literal:  return ScanCostLiteral + .candidatesPerThousand() * candidateCost
-        case .Set:      return ScanCostSet + .candidatesPerThousand() * candidateCost
-        case .PairSet:  return ScanCostPair + .candidatesPerThousand() * candidateCost
-        case .Sequence: return ScanCostSet + .candidatesPerThousand() * candidateCost
+        case .None:           return AutomatonCost
+        case .Bytes:          scanCost = ScanCostBytes
+        case .Literal:        scanCost = ScanCostLiteral
+        case .Set, .Sequence: scanCost = ScanCostSet
+        case .PairSet:        scanCost = ScanCostPair
         }
+
+        return scanCost + .candidatesPerThousand() * candidateCost
     }
 
     // Adds a second offset to the scan when testing two of them stops far more often than
@@ -355,67 +318,38 @@ impl Prefilter
     //
     // The vector loop compares each offset against two bytes, so a set of three stays with the
     // scan that looks at a single offset.
-    mtd addSecondScan(sequence: *const Array!{ByteSet}, rarest: u32, rarestScore: u32)
+    mtd addSecondScan(sequence: *const Array!{ByteSet})
     {
         const MaxBytesPerOffset = 2_u32
-        if setCount(ref sequence[rarest]) > MaxBytesPerOffset
+        let rarest = ref sequence[.scanAt]
+        if rarest.members > MaxBytesPerOffset
         {
             return
         }
 
-        var second      = 0_u32
-        var secondScore = 0xFFFF_u32
-
-        for var i = 0_u64; i < sequence.count; i += 1
+        var second = NoPosition
+        for ref set, i in deref sequence where i != .scanAt and set.members <= MaxBytesPerOffset
         {
-            if cast(u32, i) == rarest
+            if second == NoPosition or set.weight < sequence[second].weight
             {
-                continue
-            }
-
-            if setCount(ref sequence[i]) > MaxBytesPerOffset
-            {
-                continue
-            }
-
-            let score = setScore(ref sequence[i])
-            if score < secondScore
-            {
-                secondScore = score
-                second      = cast(u32, i)
+                second = cast(u32, i)
             }
         }
 
-        if secondScore == 0xFFFF
+        if second == NoPosition
         {
             return
         }
 
         // Two offsets stop on the product of their rates, which is worth the second vector
         // only when the offsets it saves the verification of cost more than reading it.
-        var paired = (rarestScore * secondScore) / 1000
-        if paired < 1
-        {
-            paired = 1
-        }
-
-        let oneOffset  = ScanCostBytes + rarestScore * SequenceVerifyCost
+        let paired     = pairedRate(rarest.weight, sequence[second].weight)
+        let oneOffset  = ScanCostBytes + rarest.weight * SequenceVerifyCost
         let twoOffsets = ScanCostTwoOffsets + paired * SequenceVerifyCost
-        if twoOffsets >= oneOffset
+        if twoOffsets < oneOffset
         {
-            return
-        }
-
-        .scanAt2 = second
-        for var b = 0_u32; b < 256; b += 1
-        {
-            if not sequence[second].contains(cast(u8, b))
-            {
-                continue
-            }
-
-            .bytes2[.byteCount2] = cast(u8, b)
-            .byteCount2 += 1
+            .scanAt2    = second
+            .byteCount2 = sequence[second].listBytes(.bytes2)
         }
     }
 
@@ -447,32 +381,26 @@ impl Prefilter
 
         case .Bytes:
             var total = 0_u32
-            for var i = 0_u32; i < .byteCount; i += 1
+            for byte in .bytes[0 until .byteCount]
             {
-                total += cast(u32, ByteFrequency[.bytes[i]])
+                total += cast(u32, ByteFrequency[byte])
             }
 
             return total
 
         case .Set:
-            return setScore(ref .sets[0])
+            return .sets[0].weight
 
         case .PairSet:
-            let paired = (setScore(ref .sets[0]) * setScore(ref .sets[1])) / 1000
-            return paired < 1 ? 1 : paired
+            return pairedRate(.sets[0].weight, .sets[1].weight)
 
         case .Sequence:
-            return setScore(ref .sequence[.scanAt])
+            return .sequence[.scanAt].weight
 
         case .Literal:
             let rarest = cast(u32, ByteFrequency[.literal[.rareLow]])
-            if .rareHigh == .rareLow
-            {
-                return rarest
-            }
-
-            let paired = (rarest * cast(u32, ByteFrequency[.literal[.rareHigh]])) / 1000
-            return paired < 1 ? 1 : paired
+            let second = cast(u32, ByteFrequency[.literal[.rareHigh]])
+            return .rareHigh == .rareLow ? rarest : pairedRate(rarest, second)
         }
     }
 
@@ -480,33 +408,23 @@ impl Prefilter
     // comparing sixteen at a time.
     mtd pickRareBytes()
     {
-        var bestScore = 0xFFFF_u32
-        for var i = 0_u32; i < .literal.count; i += 1
+        .rareLow  = .rarestByte(NoPosition)
+        .rareHigh = .literal.count > 1 ? .rarestByte(.rareLow) : .rareLow
+    }
+
+    // The offset of the rarest byte of the literal, leaving one offset out.
+    mtd const rarestByte(except: u32)->u32
+    {
+        var best = NoPosition
+        for value, i in .literal where i != except
         {
-            let score = cast(u32, ByteFrequency[.literal[i]])
-            if score < bestScore
+            if best == NoPosition or ByteFrequency[value] < ByteFrequency[.literal[best]]
             {
-                bestScore = score
-                .rareLow  = i
+                best = cast(u32, i)
             }
         }
 
-        .rareHigh = .rareLow
-        bestScore = 0xFFFF_u32
-        for var i = 0_u32; i < .literal.count; i += 1
-        {
-            if i == .rareLow
-            {
-                continue
-            }
-
-            let score = cast(u32, ByteFrequency[.literal[i]])
-            if score < bestScore
-            {
-                bestScore = score
-                .rareHigh = i
-            }
-        }
+        return best
     }
 
     mtd const isEnabled() => .kind != PrefilterKind.None
@@ -529,20 +447,7 @@ impl Prefilter
                 return count
             }
 
-            var hit = count
-            if .byteCount == 1
-            {
-                hit = findByte(hay, from, .bytes[0])
-            }
-            else if .byteCount == 2
-            {
-                hit = findByte2(hay, from, .bytes[0], .bytes[1])
-            }
-            else
-            {
-                hit = findByte3(hay, from, .bytes[0], .bytes[1], .bytes[2])
-            }
-
+            let hit = .findBytes(hay, from)
             return hit >= count ? count : hit - .offsets[0]
 
         case .Set:
@@ -552,7 +457,7 @@ impl Prefilter
                 return count
             }
 
-            let hit = .findSet(hay, from, 0)
+            let hit = .findSet(hay, from, ref .sets[0])
             return hit >= count ? count : hit - .offsets[0]
 
         case .Sequence:
@@ -564,6 +469,18 @@ impl Prefilter
         case .Literal:
             return .findLiteral(hay, at)
         }
+    }
+
+    // Scans for the few bytes compared against directly.
+    #[Swag.Inline]
+    mtd const findBytes(hay: [..] const u8, at: u64)->u64
+    {
+        if .byteCount == 1
+        {
+            return findByte(hay, at, .bytes[0])
+        }
+
+        return findAnyByte(hay, at, .bytes[0], .bytes[1], .bytes[.byteCount - 1])
     }
 
     // Scans for a fixed shape: one byte set per offset.
@@ -583,45 +500,15 @@ impl Prefilter
         var pos = at
         while pos + length <= count
         {
-            var candidate = count
+            var candidate = 0_u64
             if .byteCount2 != 0
             {
                 candidate = .findTwoOffsets(hay, pos)
-                if candidate >= count
-                {
-                    return count
-                }
             }
             else
             {
-                var hit = count
-                if .byteCount == 1
-                {
-                    hit = findByte(hay, pos + .scanAt, .bytes[0])
-                }
-                else if .byteCount == 2
-                {
-                    hit = findByte2(hay, pos + .scanAt, .bytes[0], .bytes[1])
-                }
-                else if .byteCount == 3
-                {
-                    hit = findByte3(hay, pos + .scanAt, .bytes[0], .bytes[1], .bytes[2])
-                }
-                else
-                {
-                    hit = .findSet(hay, pos + .scanAt, .scanAt)
-                }
-
-                if hit >= count
-                {
-                    return count
-                }
-
-                if hit < .scanAt
-                {
-                    return count
-                }
-
+                let from = pos + .scanAt
+                let hit  = .byteCount != 0 ? .findBytes(hay, from) : .findSet(hay, from, ref .sequence[.scanAt])
                 candidate = hit - .scanAt
             }
 
@@ -634,13 +521,8 @@ impl Prefilter
             // every hit, and an indexed container access is a call.
             let shape   = .sequence.storage()
             var matched = true
-            for var i = 0_u64; i < length; i += 1
+            for i in length where not shape[i].contains(data[candidate + i])
             {
-                if shape[i].contains(data[candidate + i])
-                {
-                    continue
-                }
-
                 matched = false
                 break
             }
@@ -666,7 +548,7 @@ impl Prefilter
         let data  = hay.buffer
         let first = .scanAt
         let last  = .scanAt2
-        let far   = first > last ? first : last
+        let far   = Math.max(first, last)
 
         let firstA  = Simd.splat(.bytes[0])
         let firstB  = Simd.splat(.byteCount > 1 ? .bytes[1] : .bytes[0])
@@ -731,13 +613,12 @@ impl Prefilter
     // A byte belongs to the set when the table entry of its low nibble names its high nibble.
     // Two byte shuffles answer that for sixteen bytes at once: one reads the table entry of
     // every low nibble, the other turns every high nibble into the bit that would name it.
-    mtd const findSet(hay: [..] const u8, at: u64, which: u64)->u64
+    mtd const findSet(hay: [..] const u8, at: u64, wanted: *const ByteSet)->u64
     {
         let count = hay.count
         let data  = hay.buffer
         var pos   = at
 
-        let wanted    = .kind == PrefilterKind.Sequence ? ref .sequence[which] : ref .sets[which]
         let lowTable  = Simd.load(cast([*] const u8, ref wanted.lowHalf[0]))
         let highTable = Simd.load(cast([*] const u8, ref wanted.highHalf[0]))
 
@@ -895,13 +776,8 @@ impl Prefilter
 // The offset that means "no position was chosen".
 const NoPosition = 0xFFFF_FFFF_u32
 
-// How many bytes one set holds.
-#[Swag.Inline]
-func setCount(set: *const ByteSet)->u32 => set.members
-
-// How often the bytes of a set appear in a thousand bytes of ordinary text.
-#[Swag.Inline]
-func setScore(set: *const ByteSet)->u32 => set.weight
+// How many offsets out of a thousand pass two tests at once, from how many pass each of them.
+func pairedRate(first, second: u32)->u32 => Math.max((first * second) / 1000, 1)
 
 // Marks the bytes of a vector that belong to a set, one bit per byte.
 #[Swag.Inline]
@@ -983,43 +859,8 @@ func findByte(hay: [..] const u8, at: u64, value: u8)->u64
     return count
 }
 
-// The same, for either of two bytes.
-func findByte2(hay: [..] const u8, at: u64, first, second: u8)->u64
-{
-    let count = hay.count
-    let data  = hay.buffer
-    var pos   = at
-
-    let wanted1 = Simd.splat(first)
-    let wanted2 = Simd.splat(second)
-    while pos + 16 <= count
-    {
-        let chunk = Simd.load(data + pos)
-        let mask  = Simd.bitmask((chunk == wanted1) | (chunk == wanted2))
-        if mask != 0
-        {
-            return pos + Math.trailingZeros(mask)
-        }
-
-        pos += 16
-    }
-
-    while pos < count
-    {
-        let value = data[pos]
-        if value == first or value == second
-        {
-            return pos
-        }
-
-        pos += 1
-    }
-
-    return count
-}
-
-// The same, for any of three bytes.
-func findByte3(hay: [..] const u8, at: u64, first, second, third: u8)->u64
+// The same, for any of three bytes, some of which may be equal.
+func findAnyByte(hay: [..] const u8, at: u64, first, second, third: u8)->u64
 {
     let count = hay.count
     let data  = hay.buffer

@@ -431,10 +431,7 @@ public impl RegExp
         // The whole match is always known, whether or not the pattern has capture groups.
         if rank == 0
         {
-            result.found      = true
-            result.span.start = .matchStart
-            result.span.end   = .matchEnd
-            return result
+            return {true, .matchedSpan()}
         }
 
         let opening = 2 * cast(u64, rank)
@@ -450,9 +447,7 @@ public impl RegExp
             return result
         }
 
-        result.found = true
-        result.span  = {start, end}
-        return result
+        return {true, {start, end}}
     }
 
     // Returns what every capture group that took part in the last match matched, in order.
@@ -645,12 +640,7 @@ private impl RegExp
             const AnchoredBudgetBase = 4096_u64
             const AnchoredBudgetRate = 256_u64
 
-            var budget = AnchoredBudgetBase + AnchoredBudgetRate * limit
-            if budget > Regex.BacktrackBudget
-            {
-                budget = Regex.BacktrackBudget
-            }
-
+            let budget = Math.min(AnchoredBudgetBase + AnchoredBudgetRate * limit, Regex.BacktrackBudget)
             if .backtracker.run(ref .program, hay, start, limit, true, wholeSubject, budget)
             {
                 .keepSlots(.backtracker.slots.buffer)
@@ -743,6 +733,7 @@ private impl RegExp
     }
 
     // Finds the leftmost occurrence at or after 'at' the cheapest way the pattern allows.
+    #[Swag.Inline]
     mtd spanAt(hay: [..] const u8, at, limit: u64, anchored: bool)->SpanSearch
     {
         // A pattern that can only match at the start of the subject is searched there and
@@ -774,7 +765,7 @@ private impl RegExp
     // cheaper ones hand over to it when their attempts stop paying.
     mtd twoPassSpanAt(hay: [..] const u8, at, limit: u64)->SpanSearch
     {
-        let forward = .forwardDfa.searchForward(ref .program, ref .prefilter, hay, at, limit, false)
+        let forward = .forwardDfa.searchForward(ref .program, ref .prefilter, hay, at, limit)
         if forward.quit or not forward.found
         {
             return {quit: forward.quit}
@@ -1044,11 +1035,7 @@ private impl RegExp
 
             // An empty occurrence must not be found again at the same place, and the next
             // offset is the next scalar value rather than the next byte.
-            at = step.end + 1
-            while at < limit and (subject[at] & 0xC0) == 0x80
-            {
-                at += 1
-            }
+            at = nextScalarOffset(hay, step.end)
         }
 
         if held != 0
@@ -1074,31 +1061,17 @@ private impl RegExp
             return result
         }
 
+        let span = .matchedSpan()
         result.found = true
-        result.span  = .matchedSpan()
-
-        if result.span.end > result.span.start
-        {
-            result.next = result.span.end
-            return result
-        }
-
-        result.next = result.span.end + 1
-        while result.next < subject.count and (subject[result.next] & 0xC0) == 0x80
-        {
-            result.next += 1
-        }
-
+        result.span  = span
+        result.next  = span.end > span.start ? span.end : nextScalarOffset(cast([..] const u8, subject), span.end)
         return result
     }
 
     // The span of the whole match.
     mtd const matchedSpan()->Span
     {
-        var result: #returntype
-        result.start = .matchStart
-        result.end   = .matchEnd
-        return result
+        return {.matchStart, .matchEnd}
     }
 
     // The text of the whole match.
@@ -1155,7 +1128,21 @@ private impl RegExp
     }
 }
 
+// The offset of the scalar value that follows the one at 'at': a match never starts inside the
+// encoding of one.
+private func nextScalarOffset(hay: [..] const u8, at: u64)->u64
+{
+    var result = at + 1
+    while result < hay.count and (hay[result] & 0xC0) == 0x80
+    {
+        result += 1
+    }
+
+    return result
+}
+
 // The outcome of an attempt anchored at one offset, from where the automaton says it ends.
+#[Swag.Inline]
 private func foundSpan(start, end: u64)->SpanSearch
 {
     if end == Regex.QuitOffset

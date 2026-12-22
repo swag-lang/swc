@@ -121,10 +121,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   owner), and a source says which codecs it decompresses itself; the loader decompresses the
   rest on the CPU before the decode. The file source submits batches to an `io_uring` ring on
   Linux and to I/O threads of its own elsewhere, so no pool worker blocks; the Windows I/O ring
-  replaces those threads behind the same interface. DirectStorage on PC (GDeflate decompressed on
-  the GPU into a destination buffer), Xbox Velocity (DirectStorage with BCPack) and the PS5 I/O
-  complex (Kraken in hardware) each become a source that accepts reads of its codec with a device
-  destination; nothing above the source changes. On the GPU, a streamed texture is reallocated
+  replaces those threads behind the same interface. DirectStorage on PC, Xbox Velocity and PS5
+  need device-targeted pack requests (std.assets.013) and device-side lifetime and synchronization
+  (std.prism.streaming.154). On the GPU, a streamed texture is reallocated
   to change its resident levels: going finer creates a texture of the new size, writes the new
   levels, copies the resident ones into it on the GPU (`IDevice.copyTextureLevels`), takes a new
   table entry and writes it into the material records that read the texture, and retires the old
@@ -775,8 +774,9 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
      one pass over the camera's kept draws now).
   3. Let GLB bytes given in memory defer geometry and images through a `MemorySource` with an
      explicit lifetime. `Scene.load` already reads GLB files by range when deferral is enabled.
-  6. Batched OS I/O: the Windows I/O ring, fixed buffers, direct reads by default and platform
-     sources (DirectStorage, Velocity, PS5), in std.assets.002.
+  6. Batched OS I/O: the Windows I/O ring, fixed buffers and direct reads by default in
+     std.assets.002. GPU-targeted pack reads and platform integration are in std.assets.013
+     and std.prism.streaming.154.
   10. Extend mounted world packs with independently cooked geometry levels and texture tiles.
       The current packs stream deferred geometry and images from a self-contained GLB resource.
       Give the catalog independent resource identities so cook outputs can be shared across
@@ -2485,3 +2485,24 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   currently copies loader output into mapped upload memory, while cooked
   textures can read directly into that memory.
 - Related: std.prism.streaming.040, std.prism.streaming.083
+
+### std.prism.streaming.154 — Stream cooked mesh cluster pages into device memory
+
+- Next: split page placement into reservation and publication. Reserve and charge a range
+  in `ClusterPagePool` before submitting device-targeted I/O. Publish residency after the
+  storage write is complete and visible to shader reads. Keep in-flight ranges alive through
+  cancel or failure, then reclaim them. Keep host reads available for classic LOD merges
+  that consume page bytes on the CPU.
+- Validate a single page from a cooked pack on each target before scaling up to scene streaming.
+  - Windows PC: use DirectStorage buffer requests and GDeflate GPU decompression. Prove a
+    D3D12 destination can be shared with Vulkan with correct fence and resource-state handling,
+    or use a D3D12 backend for the destination.
+  - Xbox Series X|S: use the GDK DirectStorage queue, native GPU destination and supported
+    general-purpose hardware codec for mesh pages. BCPack applies to texture payloads.
+  - PS5: use the SDK storage queue and hardware Kraken decompression into a GPU-visible
+    range. Verify the SDK alignment, completion and memory visibility requirements.
+- Done when: each target draws the same pages through its device path and the host fallback,
+  and a failed or cancelled read never publishes a partial page. Compare the time to the
+  first drawable cut, CPU streaming time, storage bytes and GPU time against the mapped
+  upload path on each target.
+- Related: std.assets.013, std.prism.streaming.074, std.prism.streaming.153

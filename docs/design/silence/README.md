@@ -749,8 +749,13 @@ the screen to its work.
   - **Search.** There is no permanent filter field. The search glyph, `Ctrl F` or `/` (or a
     printable key typed on the listing) opens the filename field in place on the header line,
     with its match options; Escape puts it away and gives the keys back to the listing. A query
-    in force stays as a chip.
-  - **Chips.** Each filter in force, the text query and a file kind, stands as a small chip
+    in force stays as chips. The match options also hold the scope: this folder, or **Search
+    Below** for its subfolders. Results take the place of the listing with their location, a
+    search under way offers **Stop** in the foot, and the places it left out are listed there.
+    Lifting the query puts the folder back where it was. An empty result offers **Search Below**
+    and **Clear Filter** as quiet links under its sentence.
+  - **Chips.** Each filter in force, the name looked for, each file fact of the query, the
+    search below and a file kind, stands as a small chip
     on the Arc selection ground between the breadcrumb and the View button. Pressing a chip or
     its cross lifts that filter. A narrow cell squeezes the chips, then drops them, before it
     squeezes the path further.
@@ -767,7 +772,8 @@ the screen to its work.
     outside dismisses it. Archives offer **Extract All**. Thumbnail views offer **Captions** and
     **Organization** (automatic, grid, covers or posters). Film and music thumbnails also offer
     **Artwork** (online or local pictures). In Details, **Columns** chooses, fits and resets the
-    columns. **Refresh** stays at the foot.
+    columns. **Hidden Items**, off by default, lists hidden files and dot files in faint ink.
+    **Refresh** stays at the foot.
   - **Foot.** A single quiet line under the listing, inset like the page: the count of its
     items and their total size, then what is chosen ("1 selected", "3 selected, 24 MB"), or
     "N of M items" while a filter is in force. With several files chosen, **Open** and

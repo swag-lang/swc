@@ -339,9 +339,20 @@ impl Panel
                 }
             }
 
-            .sigLeftDoubleClicked += func|panel = me|(_, _) { panel.activateSelection() }
-            .sigExpanded  += func|panel = me|(_, line) { panel.toggleRow(line.index) }
-            .sigCollapsed += func|panel = me|(_, line) { panel.toggleRow(line.index) }
+            .sigLeftDoubleClicked += func|panel = me|(_, _)
+            {
+                panel.activateSelection()
+            }
+
+            .sigExpanded += func|panel = me|(_, line)
+            {
+                panel.toggleRow(line.index)
+            }
+
+            .sigCollapsed += func|panel = me|(_, line)
+            {
+                panel.toggleRow(line.index)
+            }
 
             .sigRightClicked += func|panel = me|(_, point)
             {
@@ -629,7 +640,7 @@ impl Panel
         let window = viewerWindowFor(me)
         if .selected.directory
         {
-            window.showLocationMenu(.selected.path, position, directory: true, place: true, analyze: false)
+            window.showLocationMenu(.selected.path, position, directory: true, analyze: false)
             return
         }
 

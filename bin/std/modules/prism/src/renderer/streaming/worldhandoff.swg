@@ -50,6 +50,8 @@ internal struct WorldChanges
     lightGenerations:  Array!{u32}
     lightCount:        u64
     fogVolumes:        WorldFogVolumes
+    materials:         Array!{WorldMaterial}
+    materialRevision:  u64
     placementRevision: u64     // Revisions of the source once the packet is applied.
     depthRevision:     u64
     lightingRevision:  u64
@@ -98,8 +100,15 @@ internal impl WorldChanges
         .lights.add(source.lights.records.toSlice())
         .lightGenerations.clear()
         .lightGenerations.add(source.lights.generations.toSlice())
-        .lightCount        = source.lights.liveCount
-        .fogVolumes        = source.fogVolumes
+        .lightCount = source.lights.liveCount
+        .fogVolumes = source.fogVolumes
+        if .materialRevision != source.materialRevision
+        {
+            .materials.clear()
+            .materials.add(source.materials.toSlice())
+            .materialRevision = source.materialRevision
+        }
+
         .placementRevision = source.placementRevision
         .depthRevision     = source.depthRevision
         .lightingRevision  = source.lightingRevision
@@ -133,8 +142,15 @@ internal impl WorldChanges
         target.lights.records.add(.lights.toSlice())
         target.lights.generations.clear()
         target.lights.generations.add(.lightGenerations.toSlice())
-        target.lights.liveCount  = .lightCount
-        target.fogVolumes        = .fogVolumes
+        target.lights.liveCount = .lightCount
+        target.fogVolumes       = .fogVolumes
+        if target.materialRevision != .materialRevision
+        {
+            target.materials.clear()
+            target.materials.add(.materials.toSlice())
+            target.materialRevision = .materialRevision
+        }
+
         target.placementRevision = .placementRevision
         target.depthRevision     = .depthRevision
         target.lightingRevision  = .lightingRevision
@@ -268,7 +284,7 @@ internal impl RenderWorld
 // The render thread calls [[Prism.WorldHandoff.receive]] before drawing its mirror. The hand-off
 // copies the current state of slots named in the source's change log. The first hand-off and
 // any hand-off that can no longer follow that log carry a whole copy. Each publication carries
-// all lights and fog volumes.
+// all lights, fog volumes and animated materials.
 //
 // Three packets circulate. The writer collects changes when a packet is free, while the reader
 // applies published packets in order. When the reader holds both available packets, a later
@@ -284,6 +300,7 @@ struct WorldHandoff
     received:         u64               // Next serial the reader applies.
     revision:         u64               // Placement revision of the source at the last publish.
     lightingRevision: u64               // Light and fog state of the source at the last publish.
+    materialRevision: u64               // Animated materials of the source at the last publish.
     cursor:           ChangeCursor      // Where the writer read the source's change log up to.
     captured:         HashSet!{u32}     // Slots already recorded in the packet being filled.
 }
@@ -302,7 +319,8 @@ impl WorldHandoff
         if cursor.origin == .cursor.origin and
            cursor.serial == .cursor.serial and
            source.placementRevision == .revision and
-           source.lightingRevision == .lightingRevision
+           source.lightingRevision == .lightingRevision and
+           source.materialRevision == .materialRevision
         {
             return true
         }
@@ -347,6 +365,7 @@ impl WorldHandoff
         .cursor           = cursor
         .revision         = source.placementRevision
         .lightingRevision = source.lightingRevision
+        .materialRevision = source.materialRevision
         packet.serial     = .published
         .published        += 1
         Swag.atomicStore(ref .states[.writer], PacketReady)

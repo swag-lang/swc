@@ -19,9 +19,10 @@ shows stay visible, or the first one.
 
 A blend shape channel gives one morph target per shape, and its percentage weighs the two shapes
 around it. Each animation stack becomes one clip that blends its layers by their weights, with curves
-sampled where they are not straight and repeated outside their keys as the file says. Animated
-materials, visibility, cameras and lights are left out, as are area lights, whose size no file states,
-and meshes stored as NURBS or patches. [[Prism.Scene.skippedPrimitives]] counts the lines and NURBS
+sampled where they are not straight and repeated outside their keys as the file says. The curves of
+visibility, materials, lights and cameras animate the converted values of the scene, such as the
+roughness a highlight becomes. Area lights, whose size no file states, and meshes stored as NURBS or
+patches are left out. [[Prism.Scene.skippedPrimitives]] counts the lines and NURBS
 curves left out.
 
 The scene is converted to meters and to a right-handed space with Y up by a root node, present

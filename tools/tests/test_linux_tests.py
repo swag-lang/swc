@@ -72,6 +72,12 @@ class LinuxCampaignTests(unittest.TestCase):
         self.assertIn('--no-test-native', sandbox)
         self.assertEqual([stage.name for stage in workspace[-2:]], ['workspace-include-witness', 'workspace-parallel-determinism'])
 
+    def test_native_execution_keeps_error_fixtures_out_of_the_linker(self):
+        commands = {stage.name: stage.command for stage in self.plan('native', execution='native')}
+        self.assertIn('--no-test-jit', commands['native'])
+        self.assertNotIn('--no-test-jit', commands['errors-native-owning'])
+        self.assertNotIn('--no-test-jit', commands['errors-native-pointer'])
+
     def test_expected_sema_diagnostics_use_one_worker(self):
         normal, errors = self.plan('sema')
         self.assertEqual(normal.command[normal.command.index('--num-cores') + 1], '0')

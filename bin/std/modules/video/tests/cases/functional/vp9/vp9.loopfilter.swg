@@ -5,7 +5,7 @@ using Core
 // A flat edge at column 32 uses the wider filter and adjusts three samples on each side.
 #test
 {
-    var frame: PlanarFrame
+    var frame: Vp9.Surface
     frame.resize(64, 8)
     for row in 8_u64
     {
@@ -28,7 +28,7 @@ using Core
 // A flat 16x16 transform edge filters seven samples on each side.
 #test
 {
-    var frame: PlanarFrame
+    var frame: Vp9.Surface
     frame.resize(32, 8)
     for row in 8_u64
     {
@@ -67,7 +67,7 @@ using Core
                                  [109, 102, 112, 230, 112, 0, 251, 0],
                                  [112, 100, 116, 230, 112, 0, 255, 0],
                                  [112, 100, 112, 230, 112, 0, 250, 0]]
-    var frame: PlanarFrame
+    var frame: Vp9.Surface
     frame.resize(8, 8)
     for row in 8_u64
     {
@@ -78,7 +78,7 @@ using Core
     }
 
     let limits = Vp9.loopThresholds(24, sharpness: 0)
-    Vp9.filterHorizontal!{4}(frame.luma.storage() + 4 * cast(u64, frame.strideLuma), frame.strideLuma, ref limits)
+    Vp9.filterHorizontal!{u8, 4}(frame.luma.storage() + 4 * cast(u64, frame.strideLuma), frame.strideLuma, ref limits)
     for row in 8_u64
     {
         for column in 8_u64
@@ -100,7 +100,7 @@ using Core
                                  [30, 30, 30, 30, 230, 230, 230, 230],
                                  [0, 0, 24, 3, 0, 0, 0, 0]]
     const Padding = 104_u8
-    var frame: PlanarFrame
+    var frame: Vp9.Surface
     frame.resize(32, 16)
     Memory.set(frame.chromaB.storage(), Padding, frame.chromaB.count)
     Memory.set(frame.chromaR.storage(), 73, frame.chromaR.count)
@@ -113,7 +113,7 @@ using Core
     }
 
     let limits = Vp9.loopThresholds(24, sharpness: 0)
-    Vp9.filterVertical!{4}(frame.chromaB.storage() + 8, frame.strideChroma, ref limits)
+    Vp9.filterVertical!{u8, 4}(frame.chromaB.storage() + 8, frame.strideChroma, ref limits)
     for sample in frame.chromaB.count
     {
         let row    = sample / frame.strideChroma
@@ -127,7 +127,7 @@ using Core
 #test
 {
     const Samples = [100_u8, 100, 104, 104, 108, 108, 108, 108]
-    var frame: PlanarFrame
+    var frame: Vp9.Surface
     frame.resize(64, 8)
     for row in 8_u64
     {
@@ -168,7 +168,7 @@ using Core
                                  [107, 101, 116, 230, 113, 255, 112, 0],
                                  [108, 100, 112, 230, 112, 250, 112, 0]]
     const Padding = 101_u8
-    var frame: PlanarFrame
+    var frame: Vp9.Surface
     frame.resize(16, 16)
     Memory.set(frame.luma.storage(), Padding, frame.luma.count)
     for row in 8_u64
@@ -183,7 +183,7 @@ using Core
     let limits = [Vp9.loopThresholds(24, sharpness: 0), Vp9.loopThresholds(8, sharpness: 0)]
     for ref limit, index in limits
     {
-        Vp9.filterVertical!{8}(frame.luma.storage() + 8 * index * frame.strideLuma + 8, frame.strideLuma, limit)
+        Vp9.filterVertical!{u8, 8}(frame.luma.storage() + 8 * index * frame.strideLuma + 8, frame.strideLuma, limit)
     }
 
     for sample in frame.luma.count
@@ -200,7 +200,7 @@ using Core
 // The shared loop-filter parameters allow the chroma job to run independently.
 #test
 {
-    var serial: PlanarFrame
+    var serial: Vp9.Surface
     serial.resize(576, 256)
     let planes: [3] [*] u8 = [serial.luma.storage(), serial.chromaB.storage(), serial.chromaR.storage()]
     let widths  = [serial.strideLuma, serial.strideChroma, serial.strideChroma]

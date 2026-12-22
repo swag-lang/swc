@@ -1,8 +1,8 @@
 /*
 Video reads and writes timed sequences of [[Pixel.Image]] frames. File-backed AVI, ISO-BMFF,
 Matroska, and MPEG program and transport stream readers also expose streamed sound tracks through
-[[Audio.SoundFile]], and Matroska readers expose timed text through [[Video.Subtitle.Track]]. Standalone subtitle documents use the same track
-and cue model.
+[[Audio.SoundFile]], and Matroska and ISO-BMFF readers expose timed text through [[Video.Subtitle.Track]].
+Standalone subtitle documents use the same track and cue model.
 
 Reading and writing are streamed: [[Video.Reader]] opens a stream by reading its
 metadata and decodes one frame at a time, and [[Video.Writer]] encodes one frame
@@ -64,6 +64,7 @@ The built-in formats cover these streams.
 - ISO-BMFF (`.mp4`, `.m4v`, and `.mov`) reads Motion JPEG, MPEG-1, MPEG-2,
   H.264, H.265, VP9, and ProRes pictures, writes
   Motion JPEG, and exposes AAC-LC, AC-3, and MPEG Layer II and III audio from classic sample tables.
+  H.264 and VP9 pictures and AAC-LC audio are also read from movie fragments of one track each.
   Motion JPEG output can write a pixel aspect ratio. [[Video.Mp4.FragmentedWriter]] separately
   writes already encoded H.264 packets as bounded fragments, optionally interleaved with up to four
   AAC-LC sound tracks, and can resume after the last complete fragment of a stopped recording.
@@ -88,7 +89,12 @@ The built-in formats cover these streams.
   write and rebuild that index using temporary disk storage. [[Video.Reader]] reads samples
   by scanning fragment headers and
   recovers complete fragments after an
-  interrupted final write. The classic reader expands compact sample tables into direct packet
+  interrupted final write. 3GPP timed text (`tx3g`) and WebVTT (`wvtt`) tracks with classic
+  sample tables are read at open into subtitle tracks on the picture timeline, following their
+  edit lists, with the default track first. A text track whose tables are malformed or whose
+  edits change its speed is left out of the list, and a damaged text sample counts as a
+  discarded cue; the pictures play either way. Chapters come from every chapter track, or from the
+  `chpl` list of the movie when there is none. The classic reader expands compact sample tables into direct packet
   offsets while payloads remain in the file. Exact composition timestamps are retained for
   variable-rate playback and coded display reordering.
   [[Video.H264.AnnexBAccessUnit]] converts start-code-delimited H.264 encoder output into the
@@ -110,16 +116,22 @@ The built-in formats cover these streams.
   reports how long its pictures take to encode and how many slots the capture missed.
   [[Video.FramePacer]] assigns monotonic capture timestamps to exact constant-rate video slots
   and reports skipped frames without retaining pictures.
+- ISO-BMFF and Matroska readers describe every declared track ([[Video.TrackInfo]]) and chapter
+  ([[Video.ChapterInfo]]). Matroska also lists attached files ([[Video.AttachmentInfo]]), read on
+  demand through [[Video.Reader.readAttachment]]. A malformed chapter or attachment list is left
+  out whole, and the media plays without it. Ordered Matroska editions are listed and not played.
 - Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-1, MPEG-2,
   MPEG-4 Part 2, RealVideo 4, ProRes, VP9, and
   unscaled VP8 pictures of versions 0 through 3 with stable coded dimensions and 8-bit 4:2:0
   samples. A Matroska file with sound and no picture track (`.mka`) opens with its sound tracks
   and no pictures. VP8 supports undisplayed key and prediction pictures. VP8 seeks rebuild prediction
   from the preceding key picture, including the undisplayed references on the way. VP9 is read the
-  same way here and from the classic sample tables of ISO-BMFF: Profile 0 pictures, 8-bit 4:2:0,
-  whose displayed size is the size their track declares. Packets and superframes may hold
-  undisplayed pictures or show a stored picture again; only displayed pictures are counted. A
-  picture that names no color matrix takes the one its container declares. The reader
+  same way here and from the classic sample tables of ISO-BMFF: 4:2:0, 4:2:2, 4:4:0, and 4:4:4
+  pictures of 8, 10, or 12 bits, but not RGB. A picture whose coded size differs from the size its
+  track declares is returned at its own. Deeper samples are rounded to eight bits, and 4:4:0 chroma
+  is interpolated to 4:4:4. Packets and superframes may hold undisplayed pictures or show a stored
+  picture again; only displayed pictures are counted. A picture that names no color matrix takes the
+  one its container declares. The reader
   exposes every AAC-LC, AC-3,
   independent E-AC-3, DTS Core, FLAC, MPEG Layer II and III, Vorbis, and Opus audio track with up to eight
   channels that its decoder supports. A picture

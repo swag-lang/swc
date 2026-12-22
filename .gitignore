@@ -16,3 +16,6 @@ __pycache__/
 *.parity.cpu.png
 *.parity.gpu.png
 *.actual.txt
+
+# Pictures the Prism development oracle records to compare by hand.
+/bin/std/modules/prism/tests/goldens/scratch/

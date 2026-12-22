@@ -116,7 +116,15 @@ func profiledCube()->Prism.Scene
     }
 
     let stats = view.frameStats()
-    Swag.require(stats.gpuTimed and stats.passMs("forward") > 0 and stats.passesMs <= stats.gpuMs)
+    Swag.require(stats.gpuTimed and stats.passMs("forward") > 0)
+
+    // The passes of the compute queue overlap those of the graphics queue: their times can add up
+    // to more than the frame takes.
+    for pass in stats.passes
+    {
+        Swag.require(pass.endMs <= stats.gpuMs)
+    }
+
     Swag.require(stats.jobMs("readback") == 0 and stats.jobMs("copy readback pixels") > 0)
 
     view.setHud({frameRate: false})

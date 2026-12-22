@@ -10,11 +10,10 @@ public const Argon2MinSaltSize = 8
 // Smallest tag Argon2 produces, in bytes.
 public const Argon2MinTagSize = 4
 
-private const Argon2Words        = Argon2BlockSize / #sizeof(u64)
-private const Argon2SyncPoints   = 4
-private const Argon2AddressCount = Argon2Words
-private const Argon2Version      = 0x13
-private const Argon2TypeId       = 2
+private const Argon2Words      = Argon2BlockSize / #sizeof(u64)
+private const Argon2SyncPoints = 4
+private const Argon2Version    = 0x13_u32
+private const Argon2TypeId     = 2_u32
 
 // Cost parameters for one Argon2id derivation.
 //
@@ -38,6 +37,21 @@ private func truncate32(value: u64)->u64 => value & 0xFFFF_FFFF
 private alias Argon2Quad  = #simd [4] u64
 private alias Argon2Order = #simd [8] u32
 private const Argon2Quads = Argon2Words / 4
+
+// The shape of the memory, shared by every lane.
+private struct Argon2Layout
+{
+    blocks:        [*] u64
+    lanes:         u64
+    passes:        u64
+    segmentLength: u64
+    laneLength:    u64
+}
+
+private impl Argon2Layout
+{
+    mtd const block(lane, index: u64)->[*] u64 => .blocks + (lane * .laneLength + index) * Argon2Words
+}
 
 // Each pair of dword indices selects one complete qword.
 private const Argon2Diagonal1: Argon2Order = [2, 3, 4, 5, 6, 7, 0, 1]
@@ -112,48 +126,27 @@ private func permuteQuadRow(block: [*] Argon2Quad)
 #[Swag.Inline]
 private func permuteQuadColumns(block, left, right: [*] const Argon2Quad, target: [*] Argon2Quad, accumulate: bool)
 {
-    let row0 = block[0]
-    let row1 = block[4]
-    let row2 = block[8]
-    let row3 = block[12]
-    let row4 = block[16]
-    let row5 = block[20]
-    let row6 = block[24]
-    let row7 = block[28]
-
-    var a0 = joinHalves!{false}(row0, row1)
-    var b0 = joinHalves!{false}(row2, row3)
-    var c0 = joinHalves!{false}(row4, row5)
-    var d0 = joinHalves!{false}(row6, row7)
-    var a1 = joinHalves!{true}(row0, row1)
-    var b1 = joinHalves!{true}(row2, row3)
-    var c1 = joinHalves!{true}(row4, row5)
-    var d1 = joinHalves!{true}(row6, row7)
+    var a0 = joinHalves!{false}(block[0], block[4])
+    var b0 = joinHalves!{false}(block[8], block[12])
+    var c0 = joinHalves!{false}(block[16], block[20])
+    var d0 = joinHalves!{false}(block[24], block[28])
+    var a1 = joinHalves!{true}(block[0], block[4])
+    var b1 = joinHalves!{true}(block[8], block[12])
+    var c1 = joinHalves!{true}(block[16], block[20])
+    var d1 = joinHalves!{true}(block[24], block[28])
 
     permuteQuad(ref a0, ref b0, ref c0, ref d0)
     permuteQuad(ref a1, ref b1, ref c1, ref d1)
 
-    if accumulate
+    let rows = [
+        joinHalves!{false}(a0, a1), joinHalves!{true}(a0, a1),
+        joinHalves!{false}(b0, b1), joinHalves!{true}(b0, b1),
+        joinHalves!{false}(c0, c1), joinHalves!{true}(c0, c1),
+        joinHalves!{false}(d0, d1), joinHalves!{true}(d0, d1)]
+    for row in rows.count
     {
-        target[0]  ^= joinHalves!{false}(a0, a1) ^ left[0] ^ right[0]
-        target[4]  ^= joinHalves!{true}(a0, a1) ^ left[4] ^ right[4]
-        target[8]  ^= joinHalves!{false}(b0, b1) ^ left[8] ^ right[8]
-        target[12] ^= joinHalves!{true}(b0, b1) ^ left[12] ^ right[12]
-        target[16] ^= joinHalves!{false}(c0, c1) ^ left[16] ^ right[16]
-        target[20] ^= joinHalves!{true}(c0, c1) ^ left[20] ^ right[20]
-        target[24] ^= joinHalves!{false}(d0, d1) ^ left[24] ^ right[24]
-        target[28] ^= joinHalves!{true}(d0, d1) ^ left[28] ^ right[28]
-    }
-    else
-    {
-        target[0]  = joinHalves!{false}(a0, a1) ^ left[0] ^ right[0]
-        target[4]  = joinHalves!{true}(a0, a1) ^ left[4] ^ right[4]
-        target[8]  = joinHalves!{false}(b0, b1) ^ left[8] ^ right[8]
-        target[12] = joinHalves!{true}(b0, b1) ^ left[12] ^ right[12]
-        target[16] = joinHalves!{false}(c0, c1) ^ left[16] ^ right[16]
-        target[20] = joinHalves!{true}(c0, c1) ^ left[20] ^ right[20]
-        target[24] = joinHalves!{false}(d0, d1) ^ left[24] ^ right[24]
-        target[28] = joinHalves!{true}(d0, d1) ^ left[28] ^ right[28]
+        let mixed = rows[row] ^ left[4 * row] ^ right[4 * row]
+        target[4 * row] = accumulate ? target[4 * row] ^ mixed : mixed
     }
 }
 
@@ -182,50 +175,54 @@ private func compress(destination: [*] u64, x, y: [*] const u64, scratch: [*] Ar
     }
 }
 
+private func hashNumber(hash: *Hash.Blake2b, value: u32)
+{
+    let bytes = Math.nativeToLittleEndian(value)
+    hash.update(Swag.makeSlice(cast([*] const u8, ref bytes), #sizeof(u32)))
+}
+
+// Hashes the size of `data`, then its bytes.
+private func hashSized(hash: *Hash.Blake2b, data: [..] const u8)
+{
+    hashNumber(hash, cast(u32, data.count))
+    hash.update(data)
+}
+
 // RFC 9106 variable-length hash `H'`. BLAKE2b caps its digest at 64 bytes, so a
 // longer request chains 64-byte digests and keeps 32 bytes of each.
 private func variableHash(input: [..] const u8, destination: [..] u8) fail
 {
-    var prefix: [4] u8
-    Math.writeLittleEndian!{u32}(ref prefix[0], cast(u32, destination.count))
-
+    var hash = try Hash.Blake2b.create(Math.min(destination.count, cast(u64, Hash.Blake2bMaxDigestSize)))
+    hashNumber(ref hash, cast(u32, destination.count))
+    hash.update(input)
     if destination.count <= Hash.Blake2bMaxDigestSize
     {
-        var hash = try Hash.Blake2b.create(destination.count)
-        hash.update(prefix)
-        hash.update(input)
         try hash.finalize(destination)
         return
     }
 
     var current: [Hash.Blake2bMaxDigestSize] u8
     defer secureClear(current)
-
-    var hash = try Hash.Blake2b.create(Hash.Blake2bMaxDigestSize)
-    hash.update(prefix)
-    hash.update(input)
     try hash.finalize(current)
 
     // Each full round contributes its first 32 bytes. The tail is hashed at its
     // exact length rather than truncated, because BLAKE2b binds the digest
     // length into its state and the two do not agree.
-    const strideSize = Hash.Blake2bMaxDigestSize / 2
-    var written = 0_u64
-    while destination.count - written > Hash.Blake2bMaxDigestSize
+    const StrideSize = Hash.Blake2bMaxDigestSize / 2
+    var remaining = destination
+    while true
     {
-        Swag.memcpy(destination.buffer + written, ref current[0], strideSize)
-        written += strideSize
-        if destination.count - written > Hash.Blake2bMaxDigestSize
+        Swag.memcpy(remaining.buffer, current.buffer, StrideSize)
+        remaining = remaining[StrideSize to]
+        if remaining.count <= Hash.Blake2bMaxDigestSize
         {
-            try Hash.Blake2b.compute(current, current)
+            break
         }
+
+        try Hash.Blake2b.compute(current, current)
     }
 
-    let remaining = destination.count - written
-    var tail: [Hash.Blake2bMaxDigestSize] u8
-    defer secureClear(tail)
-    try Hash.Blake2b.compute(current, tail[0 until remaining])
-    Swag.memcpy(destination.buffer + written, ref tail[0], remaining)
+    try Hash.Blake2b.compute(current, remaining)
 }
 
 // Regenerates the block of pseudo-random addresses used by the data-independent passes.
@@ -240,8 +237,9 @@ private func nextAddresses(addresses, input: [*] u64, zero: [*] const u64, scrat
 
 // A segment owns its destination blocks and scratch. References into other lanes only
 // reach completed slices, so joining each slice makes those reads safe.
-private func fillSegment(blocks: [*] u64, lanes, passes, segmentLength, laneLength, blockCount, pass, slice, lane: u64)
+private func fillSegment(layout: *const Argon2Layout, pass, slice, lane: u64)
 {
+    let {lanes, passes, segmentLength, laneLength} = deref layout
     var zero:      [Argon2Words] u64
     var input:     [Argon2Words] u64
     var addresses: [Argon2Words] u64
@@ -255,18 +253,16 @@ private func fillSegment(blocks: [*] u64, lanes, passes, segmentLength, laneLeng
     let independent = not pass and slice < Argon2SyncPoints / 2
     if independent
     {
-        Swag.memset(ref input[0], 0, Argon2BlockSize)
         input[0] = pass
         input[1] = lane
         input[2] = slice
-        input[3] = blockCount
+        input[3] = lanes * laneLength
         input[4] = passes
         input[5] = Argon2TypeId
     }
 
     let firstSlice = not pass and not slice
     let sliceStart = slice * segmentLength
-    let laneStart  = lane * laneLength
     let firstStep  = firstSlice ? 2_u64 : 0_u64
     if firstSlice
     {
@@ -281,14 +277,14 @@ private func fillSegment(blocks: [*] u64, lanes, passes, segmentLength, laneLeng
     let powerOfTwo  = (lanes & laneMask) == 0
 
     let firstIndex = sliceStart + firstStep
-    var current    = blocks + ((laneStart + firstIndex) * Argon2Words)
-    var previous   = firstIndex ? current - Argon2Words : blocks + ((laneStart + laneLength - 1) * Argon2Words)
+    var current    = layout.block(lane, firstIndex)
+    var previous   = layout.block(lane, (firstIndex ? firstIndex : laneLength) - 1)
     for step in firstStep until segmentLength
     {
         var random: u64
         if independent
         {
-            let address = step % Argon2AddressCount
+            let address = step % Argon2Words
             if address == 0
             {
                 nextAddresses(addresses.buffer, input.buffer, zero.buffer, scratch.buffer)
@@ -320,8 +316,7 @@ private func fillSegment(blocks: [*] u64, lanes, passes, segmentLength, laneLeng
             offset -= laneLength
         }
 
-        let reference = blocks + ((referenceLane * laneLength + offset) * Argon2Words)
-        compress(current, previous, reference, scratch.buffer, pass != 0)
+        compress(current, previous, layout.block(referenceLane, offset), scratch.buffer, pass != 0)
         previous = current
         current  += Argon2Words
     }
@@ -403,43 +398,29 @@ public func argon2id(password, salt, secret, associatedData: [..] const u8, para
     }
 
     let lanes         = cast(u64, parameters.parallelism)
-    let passes        = cast(u64, parameters.iterations)
     let segmentLength = cast(u64, parameters.memoryKib) / (Argon2SyncPoints * lanes)
     let laneLength    = segmentLength * Argon2SyncPoints
     let blockCount    = laneLength * lanes
 
     // The initial hash binds every parameter, so no two configurations can share
     // a derivation even with the same password and salt.
-    var seed: [Hash.Blake2bMaxDigestSize] u8
-    defer secureClear(seed)
-
     var initial = try Hash.Blake2b.create(Hash.Blake2bMaxDigestSize)
-    var scalar: [4] u8
-    Math.writeLittleEndian!{u32}(ref scalar[0], parameters.parallelism)
-    initial.update(scalar)
-    Math.writeLittleEndian!{u32}(ref scalar[0], cast(u32, destination.count))
-    initial.update(scalar)
-    Math.writeLittleEndian!{u32}(ref scalar[0], parameters.memoryKib)
-    initial.update(scalar)
-    Math.writeLittleEndian!{u32}(ref scalar[0], parameters.iterations)
-    initial.update(scalar)
-    Math.writeLittleEndian!{u32}(ref scalar[0], Argon2Version)
-    initial.update(scalar)
-    Math.writeLittleEndian!{u32}(ref scalar[0], Argon2TypeId)
-    initial.update(scalar)
-    Math.writeLittleEndian!{u32}(ref scalar[0], cast(u32, password.count))
-    initial.update(scalar)
-    initial.update(password)
-    Math.writeLittleEndian!{u32}(ref scalar[0], cast(u32, salt.count))
-    initial.update(scalar)
-    initial.update(salt)
-    Math.writeLittleEndian!{u32}(ref scalar[0], cast(u32, secret.count))
-    initial.update(scalar)
-    initial.update(secret)
-    Math.writeLittleEndian!{u32}(ref scalar[0], cast(u32, associatedData.count))
-    initial.update(scalar)
-    initial.update(associatedData)
-    try initial.finalize(seed)
+    for value in [parameters.parallelism, cast(u32, destination.count), parameters.memoryKib,
+                  parameters.iterations, Argon2Version, Argon2TypeId]
+    {
+        hashNumber(ref initial, value)
+    }
+
+    hashSized(ref initial, password)
+    hashSized(ref initial, salt)
+    hashSized(ref initial, secret)
+    hashSized(ref initial, associatedData)
+
+    // The seed is followed by a slot and a lane number to derive the first blocks.
+    const SeedSize = Hash.Blake2bMaxDigestSize
+    var origin: [SeedSize + 8] u8
+    defer secureClear(origin)
+    try initial.finalize(origin[until SeedSize])
 
     // Each block is written before it can be referenced in the first pass.
     let memorySize = blockCount * Argon2BlockSize
@@ -452,29 +433,26 @@ public func argon2id(password, salt, secret, associatedData: [..] const u8, para
 
     // The first two blocks of every lane come straight from the seed; everything
     // else is produced by the compression function.
-    var origin: [Hash.Blake2bMaxDigestSize + 8] u8
-    defer secureClear(origin)
-    Swag.memcpy(ref origin[0], ref seed[0], Hash.Blake2bMaxDigestSize)
+    let layout = Argon2Layout{blocks, lanes, parameters.iterations, segmentLength, laneLength}
     for lane in lanes
     {
         for slot in 2
         {
-            Math.writeLittleEndian!{u32}(ref origin[Hash.Blake2bMaxDigestSize], cast(u32, slot))
-            Math.writeLittleEndian!{u32}(ref origin[Hash.Blake2bMaxDigestSize + 4], cast(u32, lane))
-            let target = (lane * laneLength + slot) * Argon2Words
-            try variableHash(origin, Swag.makeSlice(cast([*] u8, (blocks + target)), Argon2BlockSize))
+            Math.writeLittleEndian!{u32}(origin.buffer + SeedSize, cast(u32, slot))
+            Math.writeLittleEndian!{u32}(origin.buffer + SeedSize + 4, cast(u32, lane))
+            try variableHash(origin, Swag.makeSlice(cast([*] u8, layout.block(lane, slot)), Argon2BlockSize))
         }
     }
 
-    for pass in passes
+    for pass in parameters.iterations
     {
         for slice in Argon2SyncPoints
         {
             // The structured join is Argon2's slice boundary. No worker waits on a
             // sibling, and the owning memory stays alive until every lane is finished.
-            parallel for |blocks, lanes, passes, segmentLength, laneLength, blockCount, pass, slice| lane in lanes
+            parallel for |layout, pass, slice| lane in lanes
             {
-                fillSegment(blocks, lanes, passes, segmentLength, laneLength, blockCount, pass, slice, lane)
+                fillSegment(ref layout, pass, slice, lane)
             }
         }
     }
@@ -482,19 +460,14 @@ public func argon2id(password, salt, secret, associatedData: [..] const u8, para
     // The tag folds the last block of every lane together.
     var final: [Argon2Words] u64
     defer secureClear(final)
-    for i in Argon2Words
+    for lane in lanes
     {
-        final[i] = blocks[((lanes - 1) * laneLength + laneLength - 1) * Argon2Words + cast(u64, i)]
-    }
-
-    for lane in lanes - 1
-    {
-        let last = (lane * laneLength + laneLength - 1) * Argon2Words
+        let last = layout.block(lane, laneLength - 1)
         for i in Argon2Words
         {
-            final[i] ^= blocks[last + cast(u64, i)]
+            final[i] ^= last[i]
         }
     }
 
-    try variableHash(Swag.makeSlice(cast([*] const u8, ref final[0]), Argon2BlockSize), destination)
+    try variableHash(Swag.makeSlice(cast([*] const u8, final.buffer), Argon2BlockSize), destination)
 }

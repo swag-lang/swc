@@ -73,7 +73,8 @@ struct ViewCameraState
         distance:           f32              // Distance to the orbit target.
         yawDegrees:         f32              // Rotation around world Y.
         pitchDegrees:       f32              // Elevation above the horizon.
-        verticalFovDegrees: f32              // Vertical field of view.
+        verticalFovDegrees: f32              // Vertical field of view of the perspective view.
+        halfHeight:         f32              // Half the height an orthographic view shows, in world units, 0 in perspective.
     }
 }
 
@@ -106,6 +107,10 @@ struct ViewCommands
         // Called with the players a command would set, before it sets them, so that the host can
         // take them over or refuse them by failing. Without it any list of players is accepted.
         acceptPlayers: maybe func||(players: [..] const AnimationPlayer) fail
+
+        // Called after the view took another material variant, to request or schedule a frame. The
+        // variant commands need it and `summary`.
+        variantChanged: maybe func||()->CameraChange
     }
 }
 
@@ -225,7 +230,7 @@ impl ViewCommands
                      let camera = provider.camera
                      try receive(ViewCameraState{target: camera.target, position: camera.position(), distance: camera.distance,
                                                  yawDegrees: camera.yaw.toDegrees(), pitchDegrees: camera.pitch.toDegrees(),
-                                                 verticalFovDegrees: camera.verticalFov.toDegrees()})
+                                                 verticalFovDegrees: camera.verticalFov.toDegrees(), halfHeight: camera.halfHeight})
                  }
              }},
             {spec: MoveCamera, disabled: cameraDisabled, reason: cameraReason,

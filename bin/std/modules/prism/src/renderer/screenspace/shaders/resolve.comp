@@ -141,7 +141,7 @@ void main()
     vec2       uv     = texelCenter(p, size);
     float      depth  = surface.depth;
     vec3  position = worldFromLinearDepth(view, uv, depth);
-    vec3  v        = normalize(view.camera.xyz - position);
+    vec3  v        = normalize(towardCamera(view, position));
     vec3  n        = surface.normal;
     float nv       = max(dot(n, v), 1e-4);
     float alpha    = max(surface.roughness * surface.roughness, MinAlpha);
@@ -199,7 +199,7 @@ void main()
         float density = max(dot(source.normal, sourceL), 1e-3);
         float value   = nl;
 #else
-        vec3  sourceV     = normalize(view.camera.xyz - sourcePosition);
+        vec3  sourceV     = normalize(towardCamera(view, sourcePosition));
         float sourceAlpha = max(source.roughness * source.roughness, MinAlpha);
         float sourceNv    = max(dot(source.normal, sourceV), 1e-4);
         float sourceNh    = max(dot(source.normal, normalize(sourceV + sourceL)), 0.0);
@@ -239,7 +239,7 @@ void main()
             vec2 previous = previousRasterUV(view, ray.xy, hitMotion.xy, pc.previousDepth);
             float expectedDepth = exp2(hitMotion.z);
             float historyShare = (1.0 - support) * borderFade(previous, 0.05);
-            float footprint = distanceToHit * coneTan * focalPixels / max(expectedDepth, 1e-4);
+            float footprint = distanceToHit * coneTan * focalPixels / viewSpread(view, max(expectedDepth, 1e-4));
             float changing;
             vec4 prior = hitHistory(view, previous, expectedDepth, log2(max(footprint, 1.0)), changing);
             light += prior.rgb * (historyShare / max(view.exposure.y, 1e-8));

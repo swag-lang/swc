@@ -491,7 +491,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     }
 
     // The action buttons keep their own height in the taller strip that carries the total.
-    Swag.require(panel.refreshButton.position.height == 32)
+    Swag.require(panel.refreshButton.position.height == Viewer.ReadingCellSize)
     Swag.require(panel.refreshButton.position.vertCenter() == panel.refreshButton.parent!.clientRect().vertCenter())
     Swag.require(panel.mapButton.position.width >= panel.mapButton.itf.measureContent({}).x)
 

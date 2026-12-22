@@ -38,6 +38,18 @@ impl Sha256
     }
 
     #[Swag.Inline]
+    mtd const hmacPrefixState()->*const ([8] u32) => ref .state
+
+    // Compresses one digest block from the keyed state `prefix`.
+    #[Swag.Inline]
+    mtd compressHmacDigestBlock(prefix: *const ([8] u32), block: [*] const u8)->[*] const u32
+    {
+        .state = deref prefix
+        .transformBlocks(block, 1)
+        return .state.buffer
+    }
+
+    #[Swag.Inline]
     mtd finishHmacInner()->[*] const u32
     {
         finalizeShaBlocks(me)
@@ -49,7 +61,7 @@ impl Sha256
     {
         const DigestSize = DigestWords * #sizeof(u32)
         const BitLength  = (ShaBlockSize + DigestSize) * 8
-        Crypto.writeSha2Digest!{DigestWords}(digest, .data.buffer)
+        Crypto.writeSha2Digest!{u32, DigestWords}(digest, .data.buffer)
         .data[DigestSize] = 0x80
         Swag.memset(.data.buffer + DigestSize + 1, 0, ShaLengthOffset - DigestSize - 1)
         Math.writeBigEndian!{u64}(.data.buffer + ShaLengthOffset, BitLength)

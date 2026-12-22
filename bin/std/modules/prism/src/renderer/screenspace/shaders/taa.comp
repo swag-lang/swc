@@ -274,8 +274,7 @@ void main()
         bool skyRidge = locks && centerDepth >= 1.0;
         if ((skyRidge || previousGap) && all(lessThan(abs(motion * size), vec2(0.01))))
         {
-            vec4 eye = view.previousViewProjection * vec4(view.camera.xyz, 1.0);
-            if (max(max(abs(eye.x), abs(eye.y)), abs(eye.w)) < 1e-5)
+            if (isEyeStill(view))
             {
                 keepGap = previousGap;
                 if (skyRidge)

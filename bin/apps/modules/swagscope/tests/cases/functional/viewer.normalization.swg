@@ -60,7 +60,7 @@ using Core, Gui, Viewers
     window.showSearch()
     window.applyLayout()
     Swag.require(window.searchBox.position.width >= 120)
-    Swag.require(window.searchBar.position.right() <= window.infoSheet.position.x)
+    Swag.require(window.searchBar.surfaceRect().right() <= window.infoSheet.surfaceRect().x)
     Swag.require(window.searchBox.surfaceRect().right() <= window.searchCloseButton.surfaceRect().x)
     Swag.require(window.searchNavigation.position.y == window.searchBox.position.y)
     Swag.require(window.searchOptionsButton.position.y == window.searchNavigation.position.y)

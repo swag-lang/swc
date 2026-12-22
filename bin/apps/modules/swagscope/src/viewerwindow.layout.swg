@@ -330,6 +330,139 @@ impl ViewerWindow
         .infoSheet.setFillHeight(true)
     }
 
+    // Gives the sheet its air from the top and the bottom of the window or pane it stands in.
+    private mtd setInformationMargins(top, bottom: f32)
+    {
+        if .infoSheet.margin.y == top and .infoSheet.margin.w == bottom
+        {
+            return
+        }
+
+        .infoSheet.margin.y = top
+        .infoSheet.margin.w = bottom
+        .infoSheet.itf.onLayout()
+    }
+
+    // Reports whether the window has the room to keep the information beside the document: not in
+    // full screen, nor in a cell or a window too narrow for both.
+    mtd docksInformation()->bool
+    {
+        if .fullScreen
+        {
+            return false
+        }
+
+        let metrics = .themeMetrics()
+        let panel   = RightPanelMinWidth + metrics.floating_Inset + metrics.splitView_BarSize
+        let outline = .mainSplitter.isPaneVisible(LeftPanelIndex) ? panel : 0
+        return .clientRect().width >= DocumentMinWidth + panel + outline
+    }
+
+    // Reports whether the information stands beside the document now.
+    mtd informationDocked()->bool => .infoSheet != null and .infoSheet.docked and .infoSheet.isLocallyVisible()
+
+    mtd rememberInformationWidth()
+    {
+        if .informationDocked()
+        {
+            .informationWidth = .mainSplitter.items[RightPanelIndex]!.size
+        }
+    }
+
+    // Stands the information in the right lane when the window has the room, or floats it over the
+    // document, then shows what the lane holds.
+    mtd placeInformation()
+    {
+        if .infoSheet == null
+        {
+            return
+        }
+
+        let docked = .docksInformation()
+        if docked != .infoSheet.docked
+        {
+            .rememberInformationWidth()
+            .infoSheet.setParent(docked ? .informationHost : cast(*Wnd, me))
+            .infoSheet.setDocked(docked)
+            if not docked and .infoSheet.isLocallyVisible()
+            {
+                .infoSheet.bringToFront()
+            }
+        }
+
+        .refreshRightLane()
+    }
+
+    // Gives the right lane to the information, else to the panel of the viewer, else to neither.
+    //
+    // The lane holds one panel at a time: opening either closes the other.
+    private mtd refreshRightLane()
+    {
+        let item        = unwrap .mainSplitter.items[RightPanelIndex]
+        let information = .informationDocked()
+        let button      = .currentSidePanelButton
+        let side        = not information and
+                          not .fullScreen and
+                          button and
+                          button.id != OutlineToggleId and
+                          button.isChecked
+        let view    = information ? .informationHost : side ? .currentSidePanelHost orelse .sidePanelPlaceholder : .sidePanelPlaceholder
+        let changed = item.view != view
+        if changed
+        {
+            item.view.hide()
+            .mainSplitter.setPaneVisible(RightPanelIndex, false)
+            item.view = view
+        }
+
+        let shown = information or side
+        view.show(shown)
+        if changed and shown
+        {
+            let gutter = .themeMetrics().floating_Inset
+            if information
+            {
+                item.size = .informationWidth > 0 ? .informationWidth : .themeMetrics().infoSheet_Width
+            }
+            else
+            {
+                item.size = (.rightPanelWidth > 0 ? .rightPanelWidth : RightPanelDefaultWidth) + gutter
+            }
+
+            item.size = Math.clamp(item.size, item.minimumSize, item.maximumSize)
+        }
+
+        if .mainSplitter.isPaneVisible(RightPanelIndex) != shown
+        {
+            .mainSplitter.setPaneVisible(RightPanelIndex, shown)
+            .mainSplitter.applyLayout()
+        }
+    }
+
+    // Follows the toggle of the panel a viewer keeps beside its document.
+    mtd sidePanelToggled(button: *IconButton)
+    {
+        if .currentSidePanelButton != button
+        {
+            return
+        }
+
+        if button.id == OutlineToggleId
+        {
+            .updateOutlineCaptionState()
+            .placeInformation()
+        }
+        else if button.isChecked and .informationDocked()
+        {
+            .keepInformation(false)
+            .closeInformation()
+        }
+        else
+        {
+            .refreshRightLane()
+        }
+    }
+
     // Builds the document with its home, the faint line of readings at its foot,
     // and the loading and search overlays drawn above the active viewer.
     private mtd createDocumentPanel()
@@ -407,6 +540,11 @@ impl ViewerWindow
 
         .mainSplitter.setPaneVisible(LeftPanelIndex, false)
         .mainSplitter.setPaneVisible(RightPanelIndex, false)
+        with .informationHost = Wnd.create!{Wnd}(.mainSplitter)
+        {
+            .backgroundStyle = .Transparent
+            .hide()
+        }
     }
 
     // A splitter inside a cell shares the available width between the document and its optional side panel.

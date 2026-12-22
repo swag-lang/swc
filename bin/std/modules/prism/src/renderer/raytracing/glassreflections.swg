@@ -143,9 +143,9 @@ struct GlassReflectionPass
 
 impl GlassReflectionPass
 {
-    private const ScreenSource  = #include("../screenspace/shaders/screenspace.glsl")
-    private const HistorySource = #include("shaders/glassreflections.temporal.comp")
-    private const SpatialSource = #include("shaders/glassreflections.spatial.comp")
+    private const ScreenSource  = #run shaderText(#include("../screenspace/shaders/screenspace.glsl"))
+    private const HistorySource = #run shaderText(#include("shaders/glassreflections.temporal.comp"))
+    private const SpatialSource = #run shaderText(#include("shaders/glassreflections.spatial.comp"))
 
     // Narrower lobes trace a mirror ray. Wider lobes use probes and the environment.
     const GlossyThreshold = 0.1_f32
@@ -155,8 +155,8 @@ impl GlassReflectionPass
     private func filterSource(sourceCode: string)->String
     {
         var result = String.from("#version 450\n")
-        result += cast(string, #include("../shaders/depthguide.glsl"))
-        result += cast(string, ScreenSource)
+        result += #run shaderText(#include("../shaders/depthguide.glsl"))
+        result += ScreenSource
         result += sourceCode
         return result
     }

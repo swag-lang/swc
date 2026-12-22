@@ -131,21 +131,26 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: the new slice forms match reference planes, incomplete sets fail before publishing,
   and common-mode pictures remain exact.
 
-### std.video.015 — Improve H.264 bit allocation and 1080p60/4K60 capture throughput
+### std.video.015 — Reach 1080p60/4K60 capture throughput and narrow the H.264 rate gap to x264
 
-- Evidence: `Mp4.SoftwareRecording` still needs scene-cut detection and a packet bound for
-  PCM fallback at QP 51. On the scene transition, Swag measures 43.34 dB luma
-  PSNR at 1.502 Mbit/s and x264 44.52 dB at 1.421 Mbit/s. A codec-only slice benchmark favored
-  eight slices, while a live two-screen run lost more slots under a different capture load.
-- Next: profile region estimation, motion search, and intra scoring on the same mixed 1080p input.
-  Compare slice waves with estimation before writing, remaining packed estimator/forward 4×4 work,
-  8×8/16×8 partitions, and trellis or adaptive dead-zone choices. Reuse motion search for exact QP 0.
-  Zero-residual guards stayed in control noise and scalar unrolling spilled. If CABAC is selected,
-  plan Main-profile support. Add scene-cut input to rate control and preserve target-rate accuracy.
-  Choose the slice count after measuring concurrent capture and readback at 1080p60 and
-  4K60. Expose per-frame encode latency and dropped-slot counters.
+- Evidence: at equal luma PSNR over six generated sources, x264 (Constrained Baseline, medium, one
+  reference) still needs about 6 percent fewer bits than `H264.Encoder`, 17 percent fewer on
+  scrolling screen content. One 1080p picture takes about 150 million instructions on scrolling
+  screen content and 670 million on moving camera content, a quarter more than before
+  partitions on the latter. No capture rate was measured on idle hardware. A codec-only slice
+  benchmark favored eight slices, while a live two-screen run lost more slots under a different
+  capture load.
+- Next: measure concurrent capture and readback at 1080p60 and 4K60 with
+  `Mp4.SoftwareRecording.peakVideoEncodeLatency` and `droppedFrameCount`, then choose the slice
+  count. Profile whole-block transformed distances, coefficient weighing and Intra_4x4 scoring,
+  the largest costs left, and compare slice waves. Reuse the motion search for exact QP 0.
+  Rate control still overshoots by about 13 percent on a two-second clip its key picture
+  dominates.
+  `Mp4.trimSoftwareRecording` copies packets beside newly encoded ones and requires the exact
+  AVC configuration of the encoder. CABAC and the 8×8 transform need a Main or High configuration,
+  so trimming must first accept both the old and the new one.
 - Done when: both capture rates produce playable files at useful bitrates in the native decoder
-  and a reference player, with measurable rate, latency and dropped frames. Consider a platform
+  and a reference player, with measured rate, latency and dropped frames. Consider a platform
   encoder only if the software path cannot meet the required profile.
 - Related: app.capture.011, std.video.016, platform.portability.099
 
@@ -344,45 +349,44 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   an SDR conversion matches a reference chart with documented defaults for unspecified values.
 - Related: std.video.009, std.pixel.001, std.pixel.003, app.scope.video.007
 
-### std.video.047 — Probe video containers and tracks before choosing a decoder
+### std.video.047 — Report playable tracks before choosing a decoder
 
-- Evidence: `Reader.findDecoder` selects by extension. The Matroska reader can probe track
-  support and open playable sound when an enabled picture codec is unavailable. FFmpeg probes
-  container headers and exposes stream information separately from opening a decoder.
+- Evidence: `Reader.open` selects a container by its first bytes, whatever the extension says.
+  `Reader.tryDetectFormat` still answers only for an MP4 or Matroska whose track descriptions fit
+  its 4096-byte prefix, and `canOpen` by extension alone. The Matroska reader can probe track
+  support and open playable sound when an enabled picture codec is unavailable; ISO BMFF cannot.
+  FFmpeg probes container headers and exposes stream information separately from opening a decoder.
   [FFmpeg demuxing API](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/avformat.h)
-- Next: define a bounded probe that prefers strong signatures, uses extensions for ambiguous
-  inputs and reports per-track codec and playback availability. Let callers open a supported
-  audio track when the picture is unavailable, including audio-only ISO BMFF.
-- Done when: an extensionless MP4 or Matroska is recognized, renamed data is classified
-  consistently, and an unsupported picture track leaves supported sound playable with a
-  clear reason for the picture limitation.
+- Next: define a bounded probe over a file that reports per-track codec and playback
+  availability. Let callers open a supported audio track when the picture is unavailable,
+  including audio-only ISO BMFF.
+- Done when: renamed data is classified consistently before opening, and an unsupported picture
+  track leaves supported sound playable with a clear reason for the picture limitation.
 - Related: std.audio.025, app.scope.video.020
 
 ### std.video.048 — Complete MPEG transport stream sound and long-capture opening
 
 - Evidence: the reader indexes one program in a single pass at open, which costs the reading time
-  of the whole file before the first picture. MPEG Layer II and LATM sound have no decoder in the
-  audio module, so broadcast programs often open silent. TrueHD tracks that interleave AC-3, AAC
+  of the whole file before the first picture. LATM sound has no decoder in the audio module, so
+  some broadcast programs open silent. TrueHD tracks that interleave AC-3, AAC
   that FFmpeg stores as private data in `.m2ts`, and DVB or PGS subtitles are not offered. A
   program that changes its sequence parameters or picture track fails to open.
 - Next: decode the first pictures from a bounded prefix and finish the index in the background, as
-  the Matroska reader does. Add Layer II and LATM to the audio module, then their stream types here.
+  the Matroska reader does. Add LATM framing to the audio module, then its stream type here.
 - Done when: a capture of several gigabytes shows its first picture without a full read, and a DVB
-  broadcast with Layer II or LATM sound plays in sync.
+  broadcast with LATM sound plays in sync.
 - Related: std.video.038, std.video.049, std.video.053
 
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
 - Evidence: MPEG-1 and MPEG-2 pictures decode from program and transport streams, elementary
   streams, Matroska and ISO-BMFF, checked against FFmpeg on generated streams only: no ISO/IEC 13818-4 conformance
-  stream has been decoded. MPEG Layer II and the linear PCM of DVD video have no decoder in the
-  audio module, so such programs open silent. Opening reads the whole file before the first
+  stream has been decoded. Opening reads the whole file before the first
   picture. AVI does not accept its MPEG-2 FourCCs, and a stream that changes its picture
   dimensions fails. The interlaced frames state no field order to a consumer.
-- Next: run the conformance streams, then add Layer II and DVD linear PCM to the audio module and
-  offer them here. Publish the field order with the frame, and finish the index in the background.
-- Done when: the conformance streams match their references, and a DVD title with Layer II or
-  linear PCM sound plays in sync and shows its first picture without a full read.
+- Next: run the conformance streams, then publish the field order with the frame, and finish the index in the background.
+- Done when: the conformance streams match their references, and a DVD title
+  shows its first picture without a full read.
 - Related: std.video.048, std.video.006
 
 ### std.video.050 — Decode ProRes picture tracks in QuickTime files

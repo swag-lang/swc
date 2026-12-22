@@ -10,7 +10,7 @@ struct FlowConnection
 
 struct FlowLink
 {
-    source, destination: Location
+    source, destination:        Location
     nextIncoming, nextOutgoing: u32 = NoIndex
 }
 
@@ -28,9 +28,9 @@ struct FlowIndex
 
 struct FlowEndpoint
 {
-    link: u32
-    location: Location
-    available: bool
+    link:        u32
+    location:    Location
+    available:   bool
     name, track: String
 }
 
@@ -38,7 +38,7 @@ struct FlowReport
 {
     selection: Location
     incoming, outgoing: Array!{FlowEndpoint}
-    hasMore: bool
+    hasMore:   bool
 }
 
 private enum FlowDirection
@@ -85,7 +85,7 @@ impl Document
                 event.flowNode = NoIndex
                 if let node = nodes.tryFind(key)
                 {
-                    node.value = cast(u32, .flows.nodes.count)
+                    node.value     = cast(u32, .flows.nodes.count)
                     event.flowNode = node.value
                     .flows.nodes.add({location: {cast(u32, trackIndex), cast(u32, index)}})
                 }
@@ -99,8 +99,8 @@ impl Document
                 try checkCancelled()
             }
 
-            let connection = ref connections[index]
-            let source = nodes.getOrDefault(connection.source, NoIndex)
+            let connection  = ref connections[index]
+            let source      = nodes.getOrDefault(connection.source, NoIndex)
             let destination = nodes.getOrDefault(connection.destination, NoIndex)
             if source == NoIndex and destination == NoIndex
             {
@@ -112,17 +112,17 @@ impl Document
             if source != NoIndex
             {
                 let node = ref .flows.nodes[source]
-                link.source = node.location
+                link.source       = node.location
                 link.nextOutgoing = node.outgoing
-                node.outgoing = linkId
+                node.outgoing     = linkId
             }
 
             if destination != NoIndex
             {
                 let node = ref .flows.nodes[destination]
-                link.destination = node.location
+                link.destination  = node.location
                 link.nextIncoming = node.incoming
-                node.incoming = linkId
+                node.incoming     = linkId
             }
 
             .flows.links.add(link)
@@ -168,22 +168,23 @@ impl Document
         for direction in [FlowDirection.Incoming, FlowDirection.Outgoing]
         {
             let outgoing = direction == .Outgoing
-            let items = outgoing ? ref result.outgoing : ref result.incoming
-            var id = .firstFlow(selection, outgoing)
+            let items    = outgoing ? ref result.outgoing : ref result.incoming
+            var id       = .firstFlow(selection, outgoing)
             while id != NoIndex and items.count < limit
             {
-                let link = ref .flows.links[id]
+                let link     = ref .flows.links[id]
                 let location = outgoing ? link.destination : link.source
                 var endpoint = FlowEndpoint{link: id, location: location, available: .contains(location)}
                 if endpoint.available
                 {
-                    endpoint.name = .eventName(location)
+                    endpoint.name  = .eventName(location)
                     endpoint.track = .tracks[location.track].label
                 }
 
                 items.add(#move endpoint)
                 id = outgoing ? link.nextOutgoing : link.nextIncoming
             }
+
             result.hasMore = result.hasMore or id != NoIndex
         }
 

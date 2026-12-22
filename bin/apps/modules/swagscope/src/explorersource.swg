@@ -14,8 +14,8 @@ struct ExplorerSource
 
 struct ExplorerSourceMember
 {
-    path:   String
-    record: u64
+    path:    String
+    record:  u64
     chunkId: Guid128
 }
 
@@ -36,6 +36,7 @@ impl Explorer
         {
             return cached
         }
+
         return null
     }
 
@@ -61,6 +62,7 @@ impl Explorer
                 break
             }
         }
+
         return source
     }
 
@@ -93,8 +95,11 @@ impl Explorer
     mtd openArchiveEntryTab(index: u64)
     {
         let workspace = .window.workspace
-        if not workspace or workspace.scenes.count >= ViewerWorkspace.MaxScenes or
-           not .hasArchiveEntry(index) or .entries[index].archiveLink or .listing.archive.isDebian()
+        if not workspace or
+           workspace.scenes.count >= ViewerWorkspace.MaxScenes or
+           not .hasArchiveEntry(index) or
+           .entries[index].archiveLink or
+           .listing.archive.isDebian()
         {
             return
         }
@@ -106,7 +111,7 @@ impl Explorer
 
     mtd const entrySource(index: u64)->ExplorerSource
     {
-        let entry = ref .entries[index]
+        let entry  = ref .entries[index]
         var source = .sourceFor(.listing.path)
         if entry.directory
         {
@@ -116,6 +121,7 @@ impl Explorer
         {
             source.members.add({path: entry.path, record: entry.archiveIndex, chunkId: entry.chunkId})
         }
+
         return source
     }
 
@@ -130,7 +136,8 @@ impl Explorer
         }
 
         if not .listing.isContainer() or
-           (.sourceStep == 0 and .openingSource.revision.sameFile(.openingSource.revision) and
+           (.sourceStep == 0 and
+            .openingSource.revision.sameFile(.openingSource.revision) and
             not .openingSource.revision.sameVersion(.listing.sourceRevision()))
         {
             .finishSource("", appStrings().ui_OpenStopped)
@@ -138,8 +145,10 @@ impl Explorer
         }
 
         let target = ref .openingSource.members[.sourceStep]
-        for ref entry, index in .entries where entry.archiveIndex == target.record and entry.path == target.path and
-                                               entry.chunkId == target.chunkId and .isReaderEntry(index)
+        for ref entry, index in .entries where entry.archiveIndex == target.record and
+                                               entry.path == target.path and
+                                               entry.chunkId == target.chunkId and
+                                               .isReaderEntry(index)
         {
             if .sourceStep + 1 == .openingSource.members.count and .openingSource.folder.isEmpty()
             {
@@ -152,6 +161,7 @@ impl Explorer
                 .pendingOpenAction = TabCommands.OpenItem
                 .requestPreview()
             }
+
             return
         }
 
@@ -168,7 +178,7 @@ impl Explorer
         }
 
         var source = #move .openingSource
-        let step = .sourceStep + 1
+        let step   = .sourceStep + 1
         let folder = step < source.members.count ? source.members[step].folder() : source.folder
         .navigate(fileName, folder)
         .openingSource = #move source
@@ -178,10 +188,10 @@ impl Explorer
 
 impl ViewerWindow
 {
-    mtd openExplorerSource(source: ExplorerSource)
+    mtd openExplorerSource(source: #move ExplorerSource)
     {
         let folder = source.members.count ? source.members[0].folder() : source.folder
-        let state = ExplorerFolderState{path: source.root, folder: folder}
+        let state  = ExplorerFolderState{path: source.root, folder: folder}
         .openExplorer(state.path, restore: ref state)
         let explorer = unwrap .explorer
         explorer.openingSource = #move source

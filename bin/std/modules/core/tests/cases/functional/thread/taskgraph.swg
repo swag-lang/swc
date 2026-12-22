@@ -322,7 +322,7 @@ struct JobFailure
         return
     }
 
-    var workers: Array!{*Work}
+    var workers:  Array!{*Work}
     var occupied: AtomicValue!{u32}
     var release = Core.Sync.Event.create()
     var allBusy = Core.Sync.Event.create()
@@ -365,7 +365,7 @@ struct JobFailure
     let step = graph.add(func||(_) { Core.Threading.Thread.sleep(Core.Time.Duration.fromMilliseconds(25)) })
     graph.pin(step, ref device)
     var shown = false
-    let show = graph.addCaller(func|ref shown|(_) { shown = true })
+    let show  = graph.addCaller(func|ref shown|(_) { shown = true })
     graph.precede(step, show)
     graph.start()
     graph.waitFor(show, helpPool: false)

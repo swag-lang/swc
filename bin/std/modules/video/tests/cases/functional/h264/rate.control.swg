@@ -107,3 +107,33 @@ using Swag, Core, Core.Errors
     Swag.require(rejected.value() is OverflowError)
     Swag.require(fractional.fullnessBits == 100 and fractional.fractionalBits == 1)
 }
+
+#test
+{
+    // Overspending raises the quantizer while the reservoir still holds most of its bits, and
+    // the quantizer settles where pictures of that complexity fit the budget.
+    var control = expect H264.RateControl.create(30_000, 30_000, 30, 10, 51)
+    var qp      = control.chooseQp(false, false)
+    for 40
+    {
+        // Pictures of 1,000 bits at QP 42, for a budget of 1,000 bits each.
+        let bits = 1_000 * Math.pow(2.0, (42 - cast(f64, qp)) / 6)
+        expect control.observe(cast(u64, bits / 8), 1, qp)
+        let next = control.chooseQp(false, false)
+        Swag.require(next <= qp + 2 and qp <= next + 2)
+        qp = next
+    }
+
+    Swag.require(qp >= 41 and qp <= 43)
+
+    // A key picture costs far more than the pictures after it, which are judged by their own kind.
+    expect control.observe(1_000, 1, qp, isKeyFrame: true)
+    Swag.require(control.chooseQp(false, false) <= qp + 2)
+    for 12
+    {
+        qp = control.chooseQp(false, false)
+        expect control.observe(cast(u64, 125 * Math.pow(2.0, (42 - cast(f64, qp)) / 6)), 1, qp)
+    }
+
+    Swag.require(qp <= 45)
+}

@@ -5,10 +5,10 @@ using Core
 
 private struct PreviewReservation
 {
-    file:    String
-    bytes:   u64
-    work:    u64
-    retired: bool
+    file:     String
+    bytes:    u64
+    work:     u64
+    retired:  bool
     inMemory: bool
 }
 
@@ -266,6 +266,7 @@ impl PreviewPool
                 .memoryFiles.removeAtOrdered(i)
                 break
             }
+
             .reservations.removeAtOrdered(index)
             return
         }

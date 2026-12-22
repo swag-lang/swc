@@ -1,6 +1,6 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component.
-//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, H.264, H.265, or VP9 video and AAC-LC or MPEG Layer III audio, classic AAC-LC or MPEG Layer III audio-only files, plus bounded H.264 and AAC-LC movie fragments with simple final audio edits.
-//! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, multiple tracks in one movie fragment, movie fragments of pictures other than H.264, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/H.264/H.265/VP9, and audio codecs other than AAC-LC or Layer III.
+//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, H.264, H.265, or VP9 video and AAC-LC or MPEG Layer II or III audio, classic AAC-LC or MPEG Layer II or III audio-only files, plus bounded H.264 and AAC-LC movie fragments with simple final audio edits.
+//! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, multiple tracks in one movie fragment, movie fragments of pictures other than H.264, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/H.264/H.265/VP9, and audio codecs other than AAC-LC, AC-3, or MPEG Layers II and III.
 //! Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.
 //
 #global namespace Mp4
@@ -286,7 +286,8 @@ struct Track
     isMpeg2:           bool     // MPEG-2 video, or MPEG-1, which the same decoder reads.
     isVp9:             bool
     isAac:             bool
-    isMp3:             bool
+    isMpegAudio:       bool     // MPEG audio, whose frames state the layer.
+    mpegLayer:         SoundFileEncoding
     isAc3:             bool
     editMediaTime:     s64
     editDuration:      u64
@@ -486,7 +487,7 @@ impl Layout
 
     mtd const hasUnsupportedFragmentAudioTrack()->bool
     {
-        for ref track in .audioTracks where track.isMp3 or track.isAc3
+        for ref track in .audioTracks where track.isMpegAudio or track.isAc3
         {
             return true
         }
@@ -748,7 +749,7 @@ impl Layout
                 }
                 else if candidate.handler == AudioHandlerId and
                         candidate.hasDescription and
-                        (candidate.isAac or candidate.isMp3 or candidate.isAc3)
+                        (candidate.isAac or candidate.isMpegAudio or candidate.isAc3)
                 {
                     .audioTracks.add(#move candidate)
                     var fragments: AudioFragmentSamples
@@ -1474,8 +1475,8 @@ impl Track
         }
         else if objectType == 0x69 or objectType == 0x6B
         {
-            // std/audio checks the Layer III frame header while building the packet index.
-            .isMp3 = true
+            // std/audio checks the frame headers while building the packet index.
+            .isMpegAudio = true
         }
     }
 
@@ -2022,12 +2023,15 @@ impl Track
         return result
     }
 
-    // Expands this AAC or Layer III track into the packet index consumed by std/audio.
+    // Selects the decoder of the layer the first packet states.
+    mtd const mpegDecoder()->PacketDecoder => .mpegLayer == .Mp2 ? PacketDecoder.mp2() : PacketDecoder.mp3()
+
+    // Expands this AAC, AC-3, or MPEG audio track into the packet index consumed by std/audio.
     //
     // The duration a sample table states is a presentation time, and a writer is free to spread it
     // across packets so that a track's total lands on a clock it cares about. What a packet decodes
     // to is the codec's business, not the container's: AAC-LC access units have a fixed duration,
-    // while Layer III packets state theirs in the frame header. The table is still required to
+    // while MPEG audio packets state theirs in the frame header. The table is still required to
     // describe every packet, because a table that does not is a broken one.
     mtd buildSoundPackets(source: *ByteSource)->{ packets: Array!{SoundPacket}, frameCount: u64, maxPacketFrames: u32 } fail
     {
@@ -2049,18 +2053,23 @@ impl Track
         for frame in frames
         {
             var frameSamples = AacFrameSamples
-            if .isMp3
+            if .isMpegAudio
             {
                 if frame.size < 4
                 {
-                    fail InvalidFormatError{"MP4 Layer III packet is shorter than its frame header"}
+                    fail InvalidFormatError{"MP4 MPEG audio packet is shorter than its frame header"}
                 }
 
                 var header: [4] u8
                 try source.seek(frame.offset)
                 let headerSlice = Swag.makeSlice(ref header[0], header.count)
                 try source.readExact(headerSlice)
-                frameSamples = (try Audio.mp3FrameInfo(headerSlice)).sampleFrames
+                if result.packets.isEmpty()
+                {
+                    .mpegLayer = Audio.mpegAudioEncoding(headerSlice)
+                }
+
+                frameSamples = (try Audio.elementaryFrame(.mpegLayer, headerSlice)).sampleFrames
             }
             else if .isAc3
             {
@@ -2327,7 +2336,7 @@ impl IDecoder for Decoder
                 {
                     let packetLayout = try audioTrack.buildSoundPackets(source)
                     var options: PacketStreamOptions
-                    if layout.hasVideo and (audioTrack.isMp3 or audioTrack.isAc3)
+                    if layout.hasVideo and (audioTrack.isMpegAudio or audioTrack.isAc3)
                     {
                         let audioTimes = try audioTrack.sampleTimes()
                         if audioTimes.count and audioTrack.timescale
@@ -2373,7 +2382,7 @@ impl IDecoder for Decoder
                             {
                                 options.leadingTrimFrames  = leading
                                 options.trailingTrimFrames = decodedFrames - leading - audibleFrames
-                                if audioTrack.isMp3
+                                if audioTrack.isMpegAudio
                                 {
                                     options.timelineStartSeconds = 0
                                 }
@@ -2381,13 +2390,13 @@ impl IDecoder for Decoder
                         }
                     }
 
-                    if audioTrack.isMp3 and audioTrack.timescale != audioTrack.sampleRate
+                    if audioTrack.isMpegAudio and audioTrack.timescale != audioTrack.sampleRate
                     {
-                        fail UnsupportedFormatError{"MP4 Layer III tracks with a non-sample-rate clock are unsupported"}
+                        fail UnsupportedFormatError{"MP4 MPEG audio tracks with a non-sample-rate clock are unsupported"}
                     }
 
                     let decoder = audioTrack.isAc3 ? PacketDecoder.ac3() :
-                                  (audioTrack.isMp3 ? PacketDecoder.mp3() : PacketDecoder.aacLc())
+                                  (audioTrack.isMpegAudio ? audioTrack.mpegDecoder() : PacketDecoder.aacLc())
                     let sound = try SoundFile.openPacketStream(path, decoder, audioTrack.sampleRate, audioTrack.channelCount, packetLayout.frameCount, packetLayout.packets.toSlice(), audioTrack.aacConfig.toSlice(), options)
                     .soundTracks.add(#move sound)
                 }

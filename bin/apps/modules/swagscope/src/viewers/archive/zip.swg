@@ -858,7 +858,7 @@ impl Zip
     // Publishes a validated member as a read-only file in memory. The pool owns its name.
     func openEntry(archiveFileName: string, entry: *const ZipEntry, fileName: string, pool: *PreviewPool, sourceRange: maybe *MemberRange = null, expectedVersion: File.Version = {})->String fail
     {
-        let key = Guid128.random().toString()
+        let key    = Guid128.random().toString()
         var plain: Array!{u8}
         let cached = try reserveEntry(archiveFileName, entry, key, pool, expectedVersion, ref plain)
         defer pool.finish(key, written: false, needsCleanup: false)
@@ -866,6 +866,7 @@ impl Zip
         {
             plain = try loadEntryBytes(archiveFileName, entry, sourceRange, expectedVersion)
         }
+
         try checkArchiveCancellation()
         var file = try File.MemoryFile.create(fileName, #move plain)
         return try pool.publishMemory(key, #move file)
@@ -880,7 +881,7 @@ impl Zip
                       expectedVersion: File.Version = {}) fail
     {
         var plain: Array!{u8}
-        let cached = try reserveEntry(archiveFileName, entry, destination, pool, expectedVersion, ref plain)
+        let cached          = try reserveEntry(archiveFileName, entry, destination, pool, expectedVersion, ref plain)
         var ownsDestination = false
         var written         = false
         defer

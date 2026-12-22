@@ -122,6 +122,31 @@ impl HeadlessFixture
         .gui.pump()
     }
 
+    // Runs the interface until the recording export has landed: it composes the annotated frames.
+    mtd waitMediaExport()
+    {
+        let deadline = Time.monotonicMicroseconds() + 60_000_000
+        while .main.mediaExportJob
+        {
+            Swag.require(Time.monotonicMicroseconds() < deadline, "the recording export must finish")
+            Thread.sleep(1_ms)
+            .gui.pump()
+        }
+    }
+
+    // Exports `files` from `library` and runs the interface until the last one has landed.
+    mtd exportLibraryFiles(library: *LibraryWnd, files: Array!{String}, folder: String)
+    {
+        library.beginExport(files, folder)
+        let deadline = Time.monotonicMicroseconds() + 60_000_000
+        while library.exporting
+        {
+            Swag.require(Time.monotonicMicroseconds() < deadline, "the library export must finish")
+            Thread.sleep(1_ms)
+            .gui.pump()
+        }
+    }
+
     mtd setupLibraryWnd()->*LibraryWnd
     {
         .main.libWnd      = Wnd.create!{LibraryWnd}(.main, {0, 0, 520, 420})
@@ -535,6 +560,24 @@ func testOpenResidentPanel(host: *Gui.Testing.HeadlessHost, main: *MainWnd, plac
 }
 
 func testSamePixels(a, b: *const Image)->bool => a.byteCount == b.byteCount and Memory.compare(a.pixels.storage(), b.pixels.storage(), a.byteCount) == 0
+
+// Records three frames beside a new capture file and makes the capture an animation over them.
+func testRecordedCapture()->*Capture
+{
+    var pictures: [3] Image
+    pictures[0] = testFramePicture(10, 0)
+    pictures[1] = testFramePicture(40, 8)
+    pictures[2] = testFramePicture(70, 16)
+
+    with let result = Memory.new!{Capture}()
+    {
+        .file = testTempCapturePath()
+        expect testWriteFrames(Capture.mediaPathOf(.file), pictures, 100_000)
+        expect .adoptRecording()
+    }
+
+    return result
+}
 
 // Writes `pictures` to the frame file `path`, `step` microseconds apart.
 func testWriteFrames(path: string, pictures: [..] const Image, step: u64) fail

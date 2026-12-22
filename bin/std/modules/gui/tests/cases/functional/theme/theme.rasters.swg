@@ -74,7 +74,7 @@ func checkThemeRaster(source: [..] const u8, bytes: [..] const u8, size: s32, un
     Swag.require(unusual.width == 8 * 37 and unusual.height == 13 * 37)
 
     var custom: IconAtlas
-    custom.embedded = true
+    custom.embedded      = true
     custom.pendingSource = Swag.makeString(IconSource.buffer, IconSource.count)
     Swag.require(custom.image(32).width == 8 * 32)
     expect custom.setup("<svg width='24' height='24'><rect width='24' height='24' fill='red'/></svg>")

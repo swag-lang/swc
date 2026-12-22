@@ -28,7 +28,7 @@ using Core, Gui, Viewers
 // A producer notebook renders its document in the preview.
 #test
 {
-    let path = scopeTestFixturePath("ipynb/field-notes.ipynb")
+    let path      = scopeTestFixturePath("ipynb/field-notes.ipynb")
     let thumbnail = unwrap Notebook.viewerPlugin().thumbnail
     let image     = expect thumbnail(path, 96)
     Swag.require(image.isValid() and image.height == 96 and image.width < image.height)

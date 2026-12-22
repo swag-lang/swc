@@ -116,11 +116,11 @@ func mapTileColor(colors: *const ThemeColors, index: u32, alternate: bool)->Colo
 {
     let palette = [colors.fileKind_Code, colors.fileKind_Image, colors.fileKind_Video,
                    colors.fileKind_Audio, colors.fileKind_Document, colors.fileKind_Archive]
-    let base = palette[index % palette.count].toHsl()
+    let base  = palette[index % palette.count].toHsl()
     let shift = cast(f32, (index >> 16) % 17) / 360.0
-    let hue = Math.wrap(base.h + shift - 8.0 / 360.0, 0.0, 1.0)
+    let hue   = Math.wrap(base.h + shift - 8.0 / 360.0, 0.0, 1.0)
     let light = colors.ground.toHsl().l > 0.5
-    let tone = light ? (alternate ? 0.83 : 0.64) : (alternate ? 0.55 : 0.36)
+    let tone  = light ? (alternate ? 0.83 : 0.64) : (alternate ? 0.55 : 0.36)
     return Color.fromHsl(hue, Math.max(base.s, 0.78), tone)
 }
 
@@ -172,8 +172,8 @@ struct Map
     hoverPath:  String
     pointer:    Math.Point
     pointerInside: bool
-    layoutPaths: Array!{String}
-    layoutMode: MapMode
+    layoutPaths:   Array!{String}
+    layoutMode:    MapMode
     layoutPending: bool
 }
 
@@ -193,8 +193,11 @@ impl Map
 
     mtd refreshTiles()
     {
-        if .pointerInside and .hovered != NoEntry and .mode == .layoutMode and
-           .geometry == .clientRect() and .retainLayout()
+        if .pointerInside and
+           .hovered != NoEntry and
+           .mode == .layoutMode and
+           .geometry == .clientRect() and
+           .retainLayout()
         {
             .layoutPending = true
         }
@@ -202,6 +205,7 @@ impl Map
         {
             .layout(.clientRect())
         }
+
         .syncHover()
         .invalidate()
     }
@@ -233,14 +237,17 @@ impl Map
         {
             return false
         }
+
         for sector in .sectors where remap[sector.entry] == NoEntry
         {
             return false
         }
+
         for ref tile in .tiles
         {
             tile.entry = remap[tile.entry]
         }
+
         for ref sector in .sectors
         {
             sector.entry = remap[sector.entry]
@@ -263,8 +270,8 @@ impl Map
     {
         .tiles.clear()
         .sectors.clear()
-        .geometry = rect
-        .layoutMode = .mode
+        .geometry      = rect
+        .layoutMode    = .mode
         .layoutPending = false
         .rememberPaths()
         if .panel.projected.map.isEmpty()
@@ -613,6 +620,7 @@ private impl IWnd for Map
                 .layout(.clientRect())
                 .invalidate()
             }
+
             evt.accepted = false
             return
         }
@@ -642,7 +650,7 @@ private impl IWnd for Map
             return
         }
 
-        .pointer = .surfaceToLocal(evt.surfacePos)
+        .pointer       = .surfaceToLocal(evt.surfacePos)
         .pointerInside = .clientRect().contains(.pointer)
         let entry = .entryAt(.pointer)
         if entry == NoEntry
@@ -673,15 +681,18 @@ private impl Map
     {
         if .mode == .Sunburst
         {
-            let x = point.x - .bands.center.x
-            let y = point.y - .bands.center.y
+            let x      = point.x - .bands.center.x
+            let y      = point.y - .bands.center.y
             let radius = Math.sqrt(x * x + y * y)
-            let angle = Math.wrap(Math.atan2(x, -y), 0_f32, Math.ConstF32.TwoPi)
-            for sector in .sectors where radius >= sector.inner and radius <= sector.outer and
-                                         angle >= sector.first and angle <= sector.last
+            let angle  = Math.wrap(Math.atan2(x, -y), 0_f32, Math.ConstF32.TwoPi)
+            for sector in .sectors where radius >= sector.inner and
+                                         radius <= sector.outer and
+                                         angle >= sector.first and
+                                         angle <= sector.last
             {
                 return sector.remainder ? NoEntry : sector.entry
             }
+
             return NoEntry
         }
 
@@ -985,8 +996,8 @@ private impl Map
             if reading <= width and (tall or width - reading >= 100)
             {
                 let ink = mapLabelInk(background, colors.softText)
-                let x = tall ? bounds.x : bounds.right() - reading
-                let y = tall ? center + 16 : center
+                let x   = tall ? bounds.x : bounds.right() - reading
+                let y   = tall ? center + 16 : center
                 painter.drawString(x, mono.opticalLineTop(y), value, mono, ink)
                 if not tall
                 {
@@ -995,7 +1006,7 @@ private impl Map
             }
         }
 
-        let ink = mapLabelInk(background, colors.text)
+        let ink     = mapLabelInk(background, colors.text)
         let caption = flameCaption(title, font, width, scale, file)
         painter.drawString(bounds.x, font.opticalLineTop(center), caption, font, ink)
     }
@@ -1008,8 +1019,10 @@ private impl Map
         }
 
         let background = mapTileColor(colors, node.colorIndex, node.alternateTone)
-        let entry = ref node.entry
-        if .panel.query.hasTypeFilter and not entry.directory and entry.extension != .panel.query.typeFilter
+        let entry      = ref node.entry
+        if .panel.query.hasTypeFilter and
+           not entry.directory and
+           entry.extension != .panel.query.typeFilter
         {
             return Color.lerp(colors.ground, background, 0.35)
         }
@@ -1156,5 +1169,4 @@ private impl Map
             .panel.selectEntry(item.id)
         }
     }
-
 }

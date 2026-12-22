@@ -11,24 +11,24 @@ struct SavedTrack
 
 struct SavedTrackLayout
 {
-    filter: String
+    filter:    String
     collapsed: Array!{u32}
-    tracks: Array!{SavedTrack}
+    tracks:    Array!{SavedTrack}
 }
 
 struct TrackLayoutTrack
 {
     track, group: u32
-    sourceKey: u64
-    label, id: String
+    sourceKey:    u64
+    label, id:    String
     shown, selected, hidden, expanded, pinned: bool
 }
 
 struct TrackLayoutGroup
 {
-    group, process: u32
+    group, process:  u32
     label, sourceId: String
-    collapsed: bool
+    collapsed:       bool
 }
 
 struct TrackLayoutReport
@@ -102,7 +102,7 @@ impl Timeline
             group.collapsed = groups.tryFind(.document.tracks[group.firstTrack].process) != null
         }
 
-        .trackFilter = saved.filter
+        .trackFilter   = saved.filter
         .revealedTrack = NoIndex
         .layoutTracks()
         .sigAnalysisInput.call(me)
@@ -155,15 +155,15 @@ impl Panel
         if not .trackFinder
         {
             let parent = unwrap .body
-            let size = .themeMetrics()
+            let size   = .themeMetrics()
             let finder = Wnd.create!{Wnd}(parent, "scope.trace.trackFinder", {0, 0, 0, size.editBox_Height})
             finder.dockStyle = .Top
             finder.margin.w  = size.action_Gap
-            .trackFinder = finder
+            .trackFinder     = finder
             with let close = Viewer.createReadingButton(finder, .WndClose)
             {
-                .dockStyle = .Right
-                .toolTip = texts().ui_CloseTrackFinder
+                .dockStyle  = .Right
+                .toolTip    = texts().ui_CloseTrackFinder
                 .sigPressed += func|view = me|(_) { view.sendCommandEvent(TraceCommands.FindTracks) }
             }
 
@@ -176,6 +176,7 @@ impl Panel
                 let arg = Format.toString("--query=%", field.text())
                 view.sendCommandEvent(TraceCommands.FilterTracks, [arg.toString()])
             }
+
             field.hookOnEvent = func|view = me|(_, evt)
             {
                 switch evt

@@ -39,15 +39,16 @@ impl MemoryFile
 
     internal func publish(path: String, bytes: #move Array!{u8})->MemoryFile fail
     {
-        let id = Guid128.random()
+        let id      = Guid128.random()
         let version = Version{host: .Memory, id: id.words, sizeBytes: bytes.count, linkCount: 1}
-        let data = MemoryFileData{bytes: SharedBytes.create(#move bytes), version: version}
+        let data    = MemoryFileData{bytes: SharedBytes.create(#move bytes), version: version}
         g_MemoryMutex.lock()
         defer g_MemoryMutex.unlock()
         if g_MemoryFiles.tryFind(path)
         {
             fail Errors.BadParameterError{"memory file name already exists"}
         }
+
         g_MemoryFiles.add(path, data)
         return MemoryFile{name: path}
     }
@@ -75,7 +76,7 @@ impl MemoryFile
 internal func memoryRootPath()->String fail
 {
     let relative = Format.toString("%-%", MemoryComponent, Guid128.random())
-    var path = try Path.absolute(Path.combine(Env.getSpecialDirectory(.Temp), relative))
+    var path     = try Path.absolute(Path.combine(Env.getSpecialDirectory(.Temp), relative))
     Path.normalize(ref path)
     return path
 }
@@ -95,6 +96,7 @@ internal func memoryFileData(name: string)->MemoryFileData
     {
         return current.value
     }
+
     return {}
 }
 
@@ -106,6 +108,7 @@ internal func memoryFileInfo(name: string, result: *FileInfo)->bool
         deref result = FileInfo{fullName: String.from(name), attributes: .ReadOnly, size: memory.version.size()}
         return true
     }
+
     return false
 }
 

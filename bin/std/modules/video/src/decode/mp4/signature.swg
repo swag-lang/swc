@@ -164,3 +164,9 @@ impl IVideoSignatureProbe for Decoder
 {
     mtd impl matchesSignature(bytes: [..] const u8)->bool => catch hasVideoSignature(bytes) orelse false
 }
+
+impl IVideoContainerProbe for Decoder
+{
+    // The movie often lies past the prefix, after the media data or beside long sample tables.
+    mtd impl matchesContainer(bytes: [..] const u8)->bool => bytes.count >= 12 and Utf8.startsWith(bytes[4 to], "ftyp")
+}

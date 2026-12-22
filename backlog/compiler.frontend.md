@@ -147,3 +147,15 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: selecting a suggestion repairs the diagnosed source span on the matching version,
   and a stale file is refused.
 - Related: compiler.query.003, compiler.query.004, compiler.command.002.
+
+### compiler.frontend.019 — A local lambda with an expression body returns a wrong struct
+
+- Evidence: with `struct P { a, b: u32, c: [3] u64 }`, the local
+  `let make = func(enc: u32)->P => {a: 7, b: enc}` compiles without a diagnostic, and the fields of
+  `make(9)` hold other values than 7 and 9. The same lambda written with a block and `return`, and a
+  named function with the same expression body, return the right struct. Seen through the JIT in
+  the devmode configuration.
+- Next: find where the expression body of a local lambda loses the hidden return pointer, or the
+  type of its struct literal, that the other two forms keep. Add a runtime test for each form.
+- Done when: the three forms return the same struct through the JIT and in native executables of
+  both configurations.

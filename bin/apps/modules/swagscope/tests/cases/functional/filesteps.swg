@@ -367,7 +367,7 @@ func selectedPath(explorer: *Explorer)->string
     let folder = fileStepTestFolder()
     defer discard catch Directory.delete(folder, recurse: true)
     let neighbor = fileStepText(folder, "Neighbor.txt", "Neighbor")
-    let archive = Path.combine(folder, "Documents.zip")
+    let archive  = Path.combine(folder, "Documents.zip")
     var members: [2] ZipFixtureEntry
     for name, index in ["A.txt", "B.txt"]
     {
@@ -384,15 +384,18 @@ func selectedPath(explorer: *Explorer)->string
     left.openExplorer(folder)
     completeExplorer(ref host, unwrap left.explorer)
     Swag.require(workspace.toggleExplorerPane(left))
-    let scene = unwrap workspace.scene()
-    let right = unwrap scene.views[scene.viewInCell(1)].document
+    let scene   = unwrap workspace.scene()
+    let right   = unwrap scene.views[scene.viewInCell(1)].document
     let listing = left.explorer
     listing.revealReader(archive)
     listing.activate(listing.selected)
     completeQueuedViewerFile(ref host, right)
     let rightExplorer = unwrap right.explorer
     completeExplorer(ref host, rightExplorer)
-    Swag.require(left.isExploring() and right.isExploring() and rightExplorer.listing.isArchive and right.linkedFileSource == left)
+    Swag.require(left.isExploring() and
+                 right.isExploring() and
+                 rightExplorer.listing.isArchive and
+                 right.linkedFileSource == left)
     workspace.selectView(scene.viewInCell(1))
     rightExplorer.activate(rightExplorer.shown[0])
     completeArchiveMemberOpen(ref host, rightExplorer)
@@ -431,7 +434,7 @@ func selectedPath(explorer: *Explorer)->string
     var drop = DragDropEvent{kind: .Drop, data: ref data, surfacePos: destination.surfaceRect().center(), allowed: .Copy}
     Swag.require(workspace.dropFiles(ref drop) and drop.effect == .Copy)
     listing.draggingFile = false
-    listing.dragEntry = Swag.U64.Max
+    listing.dragEntry    = Swag.U64.Max
     completeArchiveMemberOpen(ref host, replay)
     completeQueuedViewerFile(ref host, destination)
     Swag.require(destination.linkedFileSource == left and Utf8.endsWith(destination.logicalFile(), "/A.txt"))
@@ -469,8 +472,8 @@ func createDelayedFile(host: Viewer.Host)
 {
     let folder = fileStepTestFolder()
     defer discard catch Directory.delete(folder, recurse: true)
-    let slow  = fileStepText(folder, "A.slow", "Wait for a simulated renderer")
-    let other = fileStepText(folder, "B.txt", "Keep this cell")
+    let slow      = fileStepText(folder, "A.slow", "Wait for a simulated renderer")
+    let other     = fileStepText(folder, "B.txt", "Keep this cell")
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
@@ -489,7 +492,9 @@ func createDelayedFile(host: Viewer.Host)
     expireViewerLoadingDelay(document)
     Swag.require(document.currentFile.isEmpty() and document.openingFile.absoluteFileName == slow)
     Swag.require(document.loadingOverlay.isLocallyVisible())
-    Swag.require(caption.parent == document.readingLine and caption.close.isVisible() and caption.title.text() == "A.slow")
+    Swag.require(caption.parent == document.readingLine and
+                 caption.close.isVisible() and
+                 caption.title.text() == "A.slow")
 
     host.clickWnd(caption.close)
     let scene = unwrap workspace.scene()

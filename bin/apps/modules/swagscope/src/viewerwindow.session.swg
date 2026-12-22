@@ -159,9 +159,9 @@ impl ViewerWindow
         .hideViewerRecent()
         .pendingRecentViewer = recentViewer
         .pendingViewerVisit  = viewerVisit or remember or fileStep or preserveViewerBar
-        .pendingLocation = {}
-        .fileRequest     += 1
-        .fileRequestedAt = Time.monotonicTicks()
+        .pendingLocation     = {}
+        .fileRequest         += 1
+        .fileRequestedAt     = Time.monotonicTicks()
         if .choiceLoad.started
         {
             .choiceLoad.task.cancel()
@@ -219,11 +219,11 @@ impl ViewerWindow
             .workspace.adoptPrimary(fileName.count ? fileName : archiveMember)
         }
 
-        .pendingFile   = fileName
-        .pendingMember = archiveMember
+        .pendingFile         = fileName
+        .pendingMember       = archiveMember
         .pendingMemberRecord = archiveRecord
-        .pendingContent = {}
-        .hasPendingContent = false
+        .pendingContent      = {}
+        .hasPendingContent   = false
         .pendingFailure.clear()
         .pendingFileStep = fileStep
         .pendingEmpty.clear()
@@ -445,6 +445,7 @@ impl ViewerWindow
             {
                 .privacy.track(classified.absoluteFileName, classified.privacy)
             }
+
             if not classified.exists or .pendingFileStep and classified.isDirectory
             {
                 if .pendingFileStep or not .explorerFiles.isEmpty()
@@ -571,7 +572,7 @@ impl ViewerWindow
 
         .pendingFile.clear()
         .pendingMember.clear()
-        .pendingContent = {}
+        .pendingContent    = {}
         .hasPendingContent = false
         .pendingFailure.clear()
         .pendingEmpty.clear()
@@ -632,15 +633,16 @@ impl ViewerWindow
 
         .currentFile.clear()
         .committedMember.clear()
-        .currentContent = {}
+        .currentContent    = {}
         .hasCurrentContent = false
-        .openingRequest = 0
-        .openingFile    = {}
+        .openingRequest    = 0
+        .openingFile       = {}
         .explorerFiles.clear()
         if not forExplorer
         {
             .linkedFileSource = null
         }
+
         .folderFilesPath.clear()
 
         // When navigating into a nested archive the next listing still needs its preview.
@@ -1277,6 +1279,7 @@ impl ViewerWindow
             .window          = me
             .hostServices    = services
         }
+
         if .openingRequest and .openingFile.embedded
         {
             pluginHost.sourceContent = ref .openingFile.content
@@ -1570,11 +1573,11 @@ impl ViewerWindow
     private mtd publishOpenedFile()
     {
         var classified = #move .openingFile
-        .openingRequest  = 0
-        .currentFile     = #move classified.absoluteFileName
-        .currentContent  = #move classified.content
-        .hasCurrentContent = classified.embedded
-        .committedMember = .pendingMember.toString()
+        .openingRequest        = 0
+        .currentFile           = #move classified.absoluteFileName
+        .currentContent        = #move classified.content
+        .hasCurrentContent     = classified.embedded
+        .committedMember       = .pendingMember.toString()
         .committedMemberRecord = .pendingMemberRecord
         .pendingMember.clear()
         .workspace?.updateDocumentPath(me, .currentFile)
@@ -1595,8 +1598,10 @@ impl ViewerWindow
         .siblingsDirty = true
         .rebuildSiblings()
         .trackFolderReading(.playMode)
-        if .pendingViewerVisit and .committedMember.isEmpty() and
-           .activeChoiceIndex < .choices.count and .instances[.activeChoiceIndex].failureReason.isEmpty()
+        if .pendingViewerVisit and
+           .committedMember.isEmpty() and
+           .activeChoiceIndex < .choices.count and
+           .instances[.activeChoiceIndex].failureReason.isEmpty()
         {
             .rememberViewerRecent(.currentFile, .choices[.activeChoiceIndex].key)
         }

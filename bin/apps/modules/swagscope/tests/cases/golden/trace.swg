@@ -105,7 +105,7 @@ func frameGoldenTrace(window: *ViewerWindow)
     expect host.app.setLanguage("fr")
     defer expect host.app.setLanguage(ReferenceLanguage)
 
-    let view = assume cast(*Panel, window.currentView)
+    let view     = assume cast(*Panel, window.currentView)
     let timeline = unwrap view.timeline
     expect view.runCommand(TraceCommands.ToggleFrameAnalysis, [])
     expect view.runCommand(TraceCommands.SetFrameBudget, ["--budget-ms=13"])
@@ -137,7 +137,7 @@ func frameGoldenTrace(window: *ViewerWindow)
     defer host.shutdown()
     completeQueuedViewerFile(ref host, window)
 
-    let view = assume cast(*Panel, window.currentView)
+    let view     = assume cast(*Panel, window.currentView)
     let timeline = unwrap view.timeline
     var selected: Location
     for ref track, trackIndex in timeline.document.tracks where track.label == "Worker"

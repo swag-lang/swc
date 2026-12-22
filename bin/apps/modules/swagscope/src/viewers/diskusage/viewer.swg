@@ -160,8 +160,8 @@ impl Panel
         let bar = stripFor(me, 56)
         discard addHeaderAction(bar, .Export, texts().ui_Export, Action.Export)
         .refreshButton = addHeaderAction(bar, .Update, texts().ui_Refresh, Action.Refresh)
-        .stop = addHeaderAction(bar, .Stop, texts().ui_Stop, Action.Stop)
-        .pause = addHeaderAction(bar, .Pause, texts().ui_Pause, Action.Pause)
+        .stop          = addHeaderAction(bar, .Stop, texts().ui_Stop, Action.Stop)
+        .pause         = addHeaderAction(bar, .Pause, texts().ui_Pause, Action.Pause)
         with .metric = ComboBox.create(bar, {0, 0, 144, 32}, "scope.diskUsage.sizeMetric")
         {
             .dockStyle = .Right
@@ -189,10 +189,11 @@ impl Panel
         let statusBar = stripFor(me, .themeMetrics().hintLine_Height, .Bottom)
         with .spinner = Spinner.create(statusBar)
         {
-            .dockStyle = .Left
+            .dockStyle       = .Left
             .backgroundStyle = .Transparent
             .hide()
         }
+
         .status = addLabel(statusBar, "", dock: .Center, fixed: true)
     }
 
@@ -303,6 +304,7 @@ impl Panel
             .setQuietText(texts().ui_ClearType)
             .hide()
         }
+
         addSectionTitle(tools, texts().ui_FileTypes)
         .createTypeList(parent)
     }
@@ -373,7 +375,7 @@ impl Panel
             .addColumn(texts().ui_Extension, 84)
             .header.addColumn(texts().ui_Size, 76, {}, .Right)
             .header.addColumn(texts().ui_Files, 72, {}, .Right)
-            .onFillVirtualLine   = ref fillTypeRow
+            .onFillVirtualLine       = ref fillTypeRow
             .header.sigColumnClicked += func|panel = me|(_, column)
             {
                 let columns = ["Extension", "Size", "Files"]
@@ -383,10 +385,13 @@ impl Panel
                     panel.sendCommandEvent(TypeSortAction, [option.toString()])
                 }
             }
+
             .sigSelectionChanged += func|panel = me|(list)
             {
                 let index = list.focusIndex
-                if not panel.updating and index < panel.projected.types.count and list.isLineSelected(index)
+                if not panel.updating and
+                   index < panel.projected.types.count and
+                   list.isLineSelected(index)
                 {
                     let option = Format.toString("--extension=%", panel.projected.types[index].name)
                     panel.sendCommandEvent(FilterTypeAction, [option.toString()])
@@ -398,14 +403,14 @@ impl Panel
     mtd refresh()
     {
         .stopTimer(ref .liveTimer)
-        .live = .Unavailable
-        .livePending = false
-        .cached = false
-        .restoring = false
-        .upgradePending = false
-        .preview = {}
-        .volumeMetadata = false
-        .folderScan = false
+        .live                    = .Unavailable
+        .livePending             = false
+        .cached                  = false
+        .restoring               = false
+        .upgradePending          = false
+        .preview                 = {}
+        .volumeMetadata          = false
+        .folderScan              = false
         .resetPending            = true
         .awaitingFirstProjection = true
         .query.visibleRoot       = 0
@@ -438,7 +443,7 @@ impl Panel
             return
         }
 
-        let scan = .state == .Running
+        let scan   = .state == .Running
         let follow = .livePending and .state == .Complete
         if not scan and
            not follow and
@@ -459,11 +464,11 @@ impl Panel
                     revealPath: #move .revealPending,
                     revealDirectory: .revealDirectory,
                     toggles: #move .toggles}
-        .requestRevision   = .displayRevision
-        .query.reveal      = false
-        .resetPending      = false
-        .projectPending    = false
-        .livePending       = false
+        .requestRevision = .displayRevision
+        .query.reveal    = false
+        .resetPending    = false
+        .projectPending  = false
+        .livePending     = false
         let panel = me
         .work.start(func|panel|()->WorkResult fail
         {
@@ -698,6 +703,7 @@ impl Panel
         {
             .query.visibleRoot = 0
         }
+
         .resultsPending = mode != .Tree
         .clearSelection()
         .filesList.setVirtualCount(0)
@@ -831,13 +837,13 @@ private impl IWnd for Panel
         let error     = .work.finishDiagnostic(ref outcome)
         if not cancelled
         {
-            .cached = outcome.cached
-            .restoring = outcome.restoring
+            .cached         = outcome.cached
+            .restoring      = outcome.restoring
             .upgradePending = outcome.upgradePending
-            .preview = outcome.preview
+            .preview        = outcome.preview
             .volumeMetadata = outcome.volumeMetadata
-            .folderScan = outcome.folderScan
-            .live = outcome.live
+            .folderScan     = outcome.folderScan
+            .live           = outcome.live
             if .displayRevision == .requestRevision
             {
                 .resultsPending = outcome.resultsPending
@@ -881,20 +887,22 @@ private impl IWnd for Panel
             {
                 .stopTimer(ref .liveTimer)
             }
+
             .livePending = .livePending or (outcome.liveMore and .state == .Complete)
-            .nextPath = #move outcome.path
+            .nextPath    = #move outcome.path
         }
 
         if not cancelled and outcome.projection.ready and .displayRevision == .requestRevision
         {
-            .discarded = #move .projected
-            .projected = #move outcome.projection
+            .discarded               = #move .projected
+            .projected               = #move outcome.projection
             .awaitingFirstProjection = false
-            .query.visibleRoot = .projected.root.id
+            .query.visibleRoot       = .projected.root.id
             if outcome.selectionRemoved
             {
                 .clearSelection()
             }
+
             .publishProjection()
         }
         else
@@ -928,7 +936,7 @@ private func stripFor(parent: *Wnd, height: f32, dock = DockStyle.Top)->*Wnd
 
 private func addHeaderAction(parent: *Wnd, icon: ThemeIcons, title: string, command: WndId)->*IconButton
 {
-    let size = themeRowIconSize(parent.themeMetrics())
+    let size        = themeRowIconSize(parent.themeMetrics())
     with let button = IconButton.create(parent, parent.theme().icon(icon, size), {0, 0, 32, 32}, command, flags: .IconOnly | .CenterContent)
     {
         .dockStyle = .Right
@@ -936,6 +944,7 @@ private func addHeaderAction(parent: *Wnd, icon: ThemeIcons, title: string, comm
         .toolTip   = title
         .setForm(.Rectangle)
     }
+
     return button
 }
 

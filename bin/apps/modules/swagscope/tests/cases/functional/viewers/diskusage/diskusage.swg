@@ -229,6 +229,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
         Swag.require(Time.monotonicMicroseconds() < finish)
         Threading.Thread.sleep(1_ms)
     }
+
     panel.resultsMode.setSelectedIndex(0)
     settleUsageResults(ref host, panel)
 
@@ -237,15 +238,15 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     Swag.require(panel.projected.types.count == 3)
     Swag.require(panel.folderScan and not panel.volumeMetadata)
 
-    panel.typesList.header.sigColumnClicked.call(panel.typesList.header, 2)
+    panel.typesList.header.sigColumnClicked.call(panel.typesList.header, 2_u32)
     settleUsageResults(ref host, panel)
     Swag.require(panel.projected.types[0].name == ".txt")
-    panel.typesList.header.sigColumnClicked.call(panel.typesList.header, 2)
+    panel.typesList.header.sigColumnClicked.call(panel.typesList.header, 2_u32)
     settleUsageResults(ref host, panel)
     Swag.require(panel.projected.types.back().name == ".txt")
 
     panel.projected.omittedRows = 12_345
-    panel.projected.failures = 2
+    panel.projected.failures    = 2
     panel.refreshReadings()
     let unreadable = Format.toString(texts().ui_Partial, "2")
     let omitted    = Format.toString(texts().ui_OmittedRows, "12 345")
@@ -253,7 +254,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     Swag.require(not Utf8.contains(panel.status.text(), "12 345"))
     Swag.require(Utf8.contains(panel.status.toolTip, omitted.toString()))
     panel.projected.omittedRows = 0
-    panel.projected.failures = 0
+    panel.projected.failures    = 0
     panel.refreshReadings()
     let names = window.lens.commandNames()
     for report in Lens.HandleReport.audit(CommandLine.argumentViews(names.toSlice()).toSlice())
@@ -641,10 +642,12 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     waitForAnalysis(ref host, reader, nested)
     Swag.require(source.isExploring() and Path.equals(explorer.requested, root))
     Swag.require(workspace.scenes.count == 1 and scene.views.count == 2 and workspace.activeDocument() == source)
-    let caption = reader.cellCaption
+    let caption    = reader.cellCaption
     let folderIcon = reader.theme().fileGlyph("nested", true)
     Swag.require(caption.isLocallyVisible() and caption.parent == reader.readingLine)
-    Swag.require(caption.title.text() == "nested" and caption.icon.index == folderIcon.index and caption.icon.color == folderIcon.color)
+    Swag.require(caption.title.text() == "nested" and
+                 caption.icon.index == folderIcon.index and
+                 caption.icon.color == folderIcon.color)
     let volume = unwrap Path.rootName(nested)
     Swag.require(reader.directoryGlyph(volume, 16) == reader.scopeIcon(.Drive, 16))
 }
@@ -716,6 +719,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     {
         filtered = expect worker.run(ref request)
     }
+
     Swag.require(filtered.projection.rows.count == 1)
     Swag.require(filtered.projection.rows[0].entry.name == "large.bin")
     Swag.require(filtered.projection.map.count == MapEntryLimit)
@@ -741,7 +745,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     worker.model.entries.add({path: Path.combine(root, "a.txt"), name: "a.txt", parent: 0, bytes: 6})
     worker.model.entries[0].children.add(1)
     var request = WorkRequest{project: true, query: {mode: .Duplicates}}
-    let first = expect worker.run(ref request)
+    let first   = expect worker.run(ref request)
     Swag.require(first.hasMore and first.projection.duplicateGroups == 0)
 
     request.query.mode = .Tree
@@ -756,7 +760,10 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     {
         resumed = expect worker.run(ref request)
     }
-    Swag.require(resumed.hasMore and resumed.projection.duplicateGroups == 1 and resumed.projection.rows.count == 2)
+
+    Swag.require(resumed.hasMore and
+                 resumed.projection.duplicateGroups == 1 and
+                 resumed.projection.rows.count == 2)
 }
 
 // Closing an unfinished scan preserves its totals and resumes the remaining directories.
@@ -764,7 +771,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
 {
     let root = makeUsageFixture()
     defer discard catch Directory.delete(root, recurse: true)
-    let cache = expect FileIndexCache.path(root)
+    let cache    = expect FileIndexCache.path(root)
     let progress = expect FileIndexCache.diskProgressPath(root)
     defer FileIndexCache.clearDiskProgress(root)
     defer discard catch File.delete(cache)
@@ -772,12 +779,13 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     scope
     {
         var closed: Worker
-        closed.rootPath = root
+        closed.rootPath    = root
         closed.pendingSave = true
         expect closed.index.begin(root, allocations: true)
         Swag.require(closed.index.advanceBatch() and closed.index.scanning())
         closed.saveProgress()
     }
+
     Swag.require(File.exists(progress))
     var searchable: FileIndex.Index
     Swag.require(FileIndexCache.loadForSearch(ref searchable, root, preferNames: true))
@@ -796,19 +804,21 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     {
         outcome = expect reopened.run(ref request)
     }
+
     Swag.require(outcome.cached and outcome.hasMore and outcome.projection.ready)
     Swag.require(outcome.projection.root.files == 1 and outcome.projection.root.bytes == 6)
     while outcome.hasMore
     {
         outcome = expect reopened.run(ref request)
     }
+
     Swag.require(outcome.projection.root.files == 3 and outcome.projection.root.bytes == 18)
     Swag.require(File.exists(cache) and not File.exists(progress))
 
     var completed: Worker
     completed.paths.add(root)
     request.reset = true
-    outcome = expect completed.run(ref request)
+    outcome       = expect completed.run(ref request)
     Swag.require(outcome.restoring and outcome.preview.hasTotals and not outcome.projection.ready)
     Swag.require(outcome.preview.files == 3 and outcome.preview.logicalBytes == 18)
     request.reset = false
@@ -816,6 +826,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     {
         outcome = expect completed.run(ref request)
     }
+
     Swag.require(outcome.cached and outcome.projection.root.files == 3 and outcome.projection.root.bytes == 18)
 }
 
@@ -828,23 +839,23 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     worker.paths.add(root)
     worker.disableCache = true
     var request = WorkRequest{scan: true, reset: true, project: true, query: {mode: .Duplicates}}
-    var result = expect worker.run(ref request)
+    var result  = expect worker.run(ref request)
     request.reset = false
     while result.hasMore or result.resultsPending
     {
         request.scan = result.hasMore
-        result = expect worker.run(ref request)
+        result       = expect worker.run(ref request)
     }
 
     Swag.require(result.projection.root.bytes == 18 and result.projection.duplicateGroups == 1)
     request.scan = false
-    worker.live = {}
+    worker.live  = {}
     worker.live.volumes.add({state: LiveState.Following})
     let rootEntry = ref worker.model.entries[1]
-    rootEntry.journal = 0
+    rootEntry.journal   = 0
     rootEntry.reference = 100
     discard worker.live.volumes[0].directories.add(100, 1)
-    var fileId = NoEntry
+    var fileId   = NoEntry
     var nestedId = NoEntry
     for ref entry, offset in worker.model.entries.toSlice()[2 to]
     {
@@ -859,9 +870,10 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
             nestedId = cast(u32, offset + 2)
         }
     }
+
     Swag.require(fileId != NoEntry)
 
-    let first = Path.combine(root, "a.txt")
+    let first         = Path.combine(root, "a.txt")
     let originalCount = worker.model.entries.count
     expect File.writeAllText(first, "edited")
     worker.live.volumes[0].changes.add({identity: 200, parentIdentity: 100})
@@ -871,6 +883,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     {
         result = expect worker.run(ref request)
     }
+
     Swag.require(result.projection.root.bytes == 18 and result.projection.duplicateGroups == 0)
     Swag.require(worker.duplicates.cursor == originalCount and worker.model.entries.count == originalCount)
 
@@ -883,15 +896,18 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
         .changes.add({parentIdentity: 100, name: "a.txt"})
         .changes.add({parentIdentity: 100, name: "another.bin", namespaceChanged: true})
     }
+
     while not worker.live.volumes[0].changes.isEmpty()
     {
         worker.live.apply(ref worker.model, 0, limit: 128)
     }
+
     result = expect worker.run(ref request)
     while result.resultsPending
     {
         result = expect worker.run(ref request)
     }
+
     Swag.require(result.projection.root.files == 4 and result.projection.root.bytes == 40)
     Swag.require(result.projection.map[0].bytes == 40 and result.projection.duplicateGroups == 1)
     let binary = unwrap result.projection.typeIndex.tryFind(String.from(".bin"))
@@ -930,6 +946,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
         discard .resolved.add(300, nested)
         .changes.add({parentIdentity: 300, name: "new.txt", namespaceChanged: true})
     }
+
     worker.live.apply(ref worker.model, 0, limit: 128)
     result = expect worker.run(ref request)
     Swag.require(result.projection.root.files == 4 and result.projection.root.bytes == 31)
@@ -955,21 +972,24 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
                 nested = cast(u32, id + 1)
             }
         }
+
         Swag.require(nested and model.entries[nested].reference)
-        let before = model.entries.count
+        let before        = model.entries.count
         let rootReference = model.entries[1].reference
-        let identity = model.entries[nested].reference
-        let renamed = Path.combine(root, "renamed")
+        let identity      = model.entries[nested].reference
+        let renamed       = Path.combine(root, "renamed")
         expect File.move(renamed, Path.combine(root, "nested"))
         with let volume = ref live.volumes[0]
         {
             .changes.add({identity: identity, parentIdentity: rootReference, name: "nested", namespaceChanged: true})
             .changes.add({identity: identity, parentIdentity: rootReference, name: "renamed", namespaceChanged: true})
         }
+
         while not live.volumes[0].changes.isEmpty()
         {
             live.apply(ref model, 0, limit: 128)
         }
+
         Swag.require(model.entries.count == before and model.pending.isEmpty())
         Swag.require(model.entries[nested].path == renamed and model.entries[0].bytes == 18)
         for id in model.entries[nested].children
@@ -1098,6 +1118,7 @@ struct UsageCapture
         case .Flame:    window.sendCommandEvent("scope.diskUsage.showDiskFlameGraph")
         case .Treemap:  break
         }
+
         if capture.mode == .Treemap and capture.light
         {
             discard expect window.lens.runCommand(FilterTypeAction, ["--extension=.zip"])
@@ -1141,6 +1162,7 @@ struct UsageCapture
         Swag.require(mapLabelInk(parent, colors.text).contrastRatio(parent) >= 4.5)
         Swag.require(mapLabelInk(child, colors.softText).contrastRatio(child) >= 4.5)
     }
+
     #static if #os == Swag.TargetOs.Windows
     {
         Swag.require(first == mapColorIndex("c:/projects/ONE"))

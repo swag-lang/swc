@@ -195,7 +195,7 @@ impl ViewerWorkspace
         }
 
         .adoptExplorerTab()
-        let scene = unwrap .scene()
+        let scene    = unwrap .scene()
         let existing = scene.folderTreeIndex()
         if existing != Swag.U64.Max
         {
@@ -227,8 +227,8 @@ impl ViewerWorkspace
         scene.columnCuts.resize(2, 3, 0.64)
         let view = scene.views.emplaceInitAddress()
         view.cellPlusOne = 1
-        view.leftPane = true
-        view.treeMode = true
+        view.leftPane    = true
+        view.treeMode    = true
         view.explorerHistory.push("")
         ViewerWorkspace.attachDocument(me, view, remember: false)
         .showScene()
@@ -250,8 +250,9 @@ impl ViewerWorkspace
         if scene.hasFolderTreeLayout()
         {
             let cell = scene.viewInCell(2)
-            return cell != Swag.U64.Max and (scene.views[cell].document == source or
-                                            scene.viewInCell(1) == scene.viewIndex(source))
+            return cell != Swag.U64.Max and
+                   (scene.views[cell].document == source or
+                    scene.viewInCell(1) == scene.viewIndex(source))
         }
 
         if scene.cellCount() != 2 or scene.views.count > 2
@@ -494,7 +495,9 @@ impl ViewerWorkspace
 
         let local = document.explorer
         if not document.committedMember.isEmpty() and
-           (not explorer.listing.isContainer() or not local or local.locationText() != explorer.locationText())
+           (not explorer.listing.isContainer() or
+            not local or
+            local.locationText() != explorer.locationText())
         {
             return null
         }
@@ -633,7 +636,7 @@ impl ViewerWorkspace
                 }
             }
             else if let document = scene.views[index].document where not document.isExploring() or
-                                                                      document.linkedFileSource == scene.views[source].document
+                                                                     document.linkedFileSource == scene.views[source].document
             {
                 return cell
             }
@@ -658,7 +661,8 @@ impl ViewerWorkspace
             return index
         }
 
-        if let document = scene.views[index].document where not scene.views[index].leftPane and document.isExploring() and
+        if let document = scene.views[index].document where not scene.views[index].leftPane and
+                                                            document.isExploring() and
                                                             ((scene.views[source].document?.explorer?.treeMode orelse false) or
                                                              not document.explorer!.listing.isArchive)
         {
@@ -752,8 +756,10 @@ impl ViewerWorkspace
                 .layoutScene()
                 return scene.views.back().document
             }
+
             return scene.views[target].document
         }
+
         return null
     }
 
@@ -770,6 +776,7 @@ impl ViewerWorkspace
         {
             document.queueFile(path, fileStep: true, restoreResume: true)
         }
+
         document.linkedFileSource = source
         document.refreshFileSteps()
         .refreshLinkedMarks()
@@ -785,12 +792,14 @@ impl ViewerWorkspace
             return false
         }
 
-        if target.explorer and target.explorer.listing.path == explorer.listing.path and
-           target.explorer.listingMatchesRequest and not target.explorer.load.started
+        if target.explorer and
+           target.explorer.listing.path == explorer.listing.path and
+           target.explorer.listingMatchesRequest and
+           not target.explorer.load.started
         {
             let entry = ref explorer.entries[index]
             for ref candidate, position in target.explorer.entries where candidate.archiveIndex == entry.archiveIndex and
-                                                                            candidate.path == entry.path
+                                                                         candidate.path == entry.path
             {
                 target.explorer.openArchiveReader(position, fileStep: not playback, playback: playback, autoplayScene: autoplayScene)
                 target.linkedFileSource = source
@@ -827,6 +836,7 @@ impl ViewerWorkspace
                 return .openLinkedExplorerFile(source, path)
             }
         }
+
         return false
     }
 
@@ -848,13 +858,15 @@ impl ViewerWorkspace
 
             let entry = explorer.dragEntry
             let cell  = .explorerContentCell(scene, index)
-            if cell == Swag.U64.Max or not explorer.hasArchiveEntry(entry) or explorer.dragListing != explorer.listingRevision
+            if cell == Swag.U64.Max or
+               not explorer.hasArchiveEntry(entry) or
+               explorer.dragListing != explorer.listingRevision
             {
                 return false
             }
 
             let target = scene.viewInCell(cell)
-            let rect = target == Swag.U64.Max ? .gridCellRect(scene, cell) : .dropRect(scene, target)
+            let rect   = target == Swag.U64.Max ? .gridCellRect(scene, cell) : .dropRect(scene, target)
             if not rect.contains(.surfaceToLocal(evt.surfacePos)) or not evt.allowed.has(.Copy)
             {
                 .clearDropHighlight()
@@ -871,9 +883,11 @@ impl ViewerWorkspace
                 .dropView = cell
                 .dropHighlight?.showTargetIn(rect)
             }
+
             evt.effect = .Copy
             return true
         }
+
         return false
     }
 
@@ -892,7 +906,7 @@ impl ViewerWorkspace
             return false
         }
 
-        let cell = .explorerContentCell(scene, index)
+        let cell   = .explorerContentCell(scene, index)
         var target = cell == Swag.U64.Max ? .explorerFollowing(scene, index) : scene.viewInCell(cell)
         if target == Swag.U64.Max
         {

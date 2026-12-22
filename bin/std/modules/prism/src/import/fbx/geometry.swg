@@ -7,17 +7,17 @@ private const MaxTexCoordSets = 8_u32
 // Vertices of one control point compared before a corner gets a vertex of its own.
 private const MaxSharingProbes = 32_u32
 
-private enum Mapping
+enum Mapping
 {
-    None     // The layer is absent or mapped in a way that is not read, such as by edge.
+    None     // The layer is absent or mapped in a way that is not read.
     Corner
     Point
     Polygon
     Whole
 }
 
-// One attribute of a geometry: normals, colors, coordinates or materials.
-private struct Attribute
+// One attribute of a geometry: normals, tangents, colors, coordinates or materials.
+struct Attribute
 {
     name:    string = ""
     mapping: Mapping
@@ -27,7 +27,7 @@ private struct Attribute
     indices: Array!{s64}     // Value read for each mapped element, when `indexed`.
 }
 
-private struct Polygon
+struct Polygon
 {
     first: u32     // First corner in the index array.
     count: u32
@@ -37,6 +37,7 @@ private struct Polygon
 private struct Corner
 {
     normal:    Vector3
+    tangent:   Vector4
     color:     Vector4
     texCoords: [MaxTexCoordSets] Vector2
 }
@@ -50,6 +51,8 @@ struct GeometrySource
     corners:   Array!{u32}     // Control point of each corner.
     polygons:  Array!{Polygon}
     normals:   Attribute
+    tangents:  Attribute     // Read only for a material that needs them, with `binormals`.
+    binormals: Attribute
     colors:    Attribute
     materials: Attribute
     texCoords: Array!{Attribute}
@@ -227,6 +230,59 @@ impl GeometrySource
             set = document.nextNamed(set)
         }
 
+        if not result.normals.isPresent()
+        {
+            try smoothNormals(document, ref result, element)
+        }
+
+        return result
+    }
+
+    // Reads the tangents the file stores along its first coordinate set, when the direction of the
+    // binormals tells the orientation of the mapping. Without both, Prism computes them.
+    mtd readTangents(document: *const Document, element: u32) fail
+    {
+        let limit     = .corners.count
+        let tangents  = document.child(element, "LayerElementTangent")
+        let binormals = document.child(element, "LayerElementBinormal")
+        if not .normals.isPresent() or tangents == Missing or binormals == Missing
+        {
+            return
+        }
+
+        .tangents  = try Attribute.read(document, tangents, "Tangents", "TangentsIndex", 3, limit)
+        .binormals = try Attribute.read(document, binormals, "Binormals", "BinormalsIndex", 3, limit)
+        if not .tangents.isPresent() or not .binormals.isPresent()
+        {
+            .tangents.mapping = .None
+        }
+    }
+
+    // Returns the slot of the material of polygon `index`, for a model with `slotCount` materials.
+    // A polygon outside those slots gives `slotCount`.
+    private mtd const slotOf(index: u32, slotCount: u32)->u32 fail
+    {
+        if not .materials.isPresent()
+        {
+            return 0
+        }
+
+        let first  = .polygons[index].first
+        let offset = try .materials.locate(first, .corners[first], index)
+        let value  = offset == Missing ? -1_f64 : .materials.values[offset]
+        return value >= 0 and value < slotCount ? cast(u32, value) : slotCount
+    }
+
+    // Returns, for each of `slotCount` materials, whether a polygon shows it.
+    mtd const usedSlots(slotCount: u32)->Array!{bool} fail
+    {
+        var result: #returntype
+        result.resize(cast(u64, slotCount) + 1)
+        for index in cast(u32, .polygons.count)
+        {
+            result[try .slotOf(index, slotCount)] = true
+        }
+
         return result
     }
 
@@ -251,17 +307,9 @@ impl GeometrySource
         var starts:       Array!{u32}
         polygonSlots.reserve(.polygons.count)
         starts.resize(cast(u64, slotCount) + 2)
-        for polygon, index in .polygons
+        for index in cast(u32, .polygons.count)
         {
-            var slot = 0_u32
-            if .materials.isPresent()
-            {
-                let offset = try .materials.locate(polygon.first, .corners[polygon.first], cast(u32, index))
-                let value  = offset == Missing ? -1_f64 : .materials.values[offset]
-                slot = value >= 0 and value < slotCount ? cast(u32, value) : slotCount
-            }
-
-            slot = Math.min(slot, slotCount)
+            let slot = try .slotOf(index, slotCount)
             polygonSlots.add(slot)
             starts[slot + 1] += 1
         }
@@ -312,20 +360,20 @@ impl GeometrySource
 // Builds the primitive of one material slot at a time.
 private struct PartBuilder
 {
-    source:       *const GeometrySource
-    budget:       *MeshBudget
-    part:         MeshPart
-    latest:       Array!{u32}     // Last vertex made from each control point, plus one.
-    previous:     Array!{u32}     // Vertex made before from the same control point, plus one.
-    positions:    Array!{Vector3}
-    vertices:     Array!{u32}     // Vertex of each corner of the current polygon.
-    cutter:       PolygonCutter
+    source:    *const GeometrySource
+    budget:    *MeshBudget
+    part:      MeshPart
+    latest:    Array!{u32}     // Last vertex made from each control point, plus one.
+    previous:  Array!{u32}     // Vertex made before from the same control point, plus one.
+    positions: Array!{Vector3}
+    vertices:  Array!{u32}     // Vertex of each corner of the current polygon.
+    cutter:    PolygonCutter
 }
 
 // Returns the area vector of `corners`, twice the area long and along the normal of a polygon wound
 // counter-clockwise. It is taken around the first corner, so a polygon far from the origin keeps
 // its precision.
-private func polygonNormal(corners: [..] const Vector3)->Vector3
+func polygonNormal(corners: [..] const Vector3)->Vector3
 {
     var result: #returntype
     for index in 1 until corners.count - 1
@@ -406,6 +454,11 @@ private impl PartBuilder
             }
         }
 
+        if source.tangents.isPresent()
+        {
+            values.tangent = try .tangentAt(corner, point, polygon, values.normal)
+        }
+
         if source.colors.isPresent()
         {
             let offset = try source.colors.locate(corner, point, polygon)
@@ -448,10 +501,33 @@ private impl PartBuilder
         return try .addVertex(point, values)
     }
 
+    // Returns the tangent of a corner. Its W gives the binormal the side the file states.
+    mtd const tangentAt(corner, point, polygon: u32, normal: Vector3)->Vector4 fail
+    {
+        func vectorAt(attribute: *const Attribute, corner, point, polygon: u32)->Vector3 fail
+        {
+            let offset = try attribute.locate(corner, point, polygon)
+            return offset == Missing ? {} : {attribute.at(offset, 0), attribute.at(offset, 1), attribute.at(offset, 2)}
+        }
+
+        let binormal = try vectorAt(ref .source.binormals, corner, point, polygon)
+        var tangent  = (try vectorAt(ref .source.tangents, corner, point, polygon)).normalizedOrZero()
+        if tangent.isZero()
+        {
+            // A mapping without direction leaves any tangent of the surface.
+            let axis = Math.abs(normal.x) < 0.9 ? Vector3.UnitX : Vector3.UnitY
+            tangent = (axis - normal * normal.dot(axis)).normalizedOrZero()
+        }
+
+        let side = normal.cross(tangent).dot(binormal)
+        return {tangent.x, tangent.y, tangent.z, side < 0 ? -1 : 1}
+    }
+
     mtd const matches(vertex: u32, values: Corner)->bool
     {
         let primitive = ref .part.primitive
         if (not primitive.normals.isEmpty() and primitive.normals[vertex] != values.normal) or
+           (not primitive.tangents.isEmpty() and primitive.tangents[vertex] != values.tangent) or
            (not primitive.colors.isEmpty() and primitive.colors[vertex] != values.color)
         {
             return false
@@ -479,6 +555,11 @@ private impl PartBuilder
         if .source.normals.isPresent()
         {
             primitive.normals.add(values.normal)
+        }
+
+        if .source.tangents.isPresent()
+        {
+            primitive.tangents.add(values.tangent)
         }
 
         if .source.colors.isPresent()

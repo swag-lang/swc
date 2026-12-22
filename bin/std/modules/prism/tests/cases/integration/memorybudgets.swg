@@ -102,10 +102,10 @@ func budgetedCube()->Prism.Scene
         return {positions: sphere.positions, normals: sphere.positions, indices: sphere.indices}
     }
 
-    let fallback  = replacementSphere(0)
-    let streams   = Prism.GeometryStreams.build(ref fallback)
-    let view      = streams.view(fallback.indices.toSlice())
-    let buffers   = expect renderer.createGeometry(view)
+    let fallback = replacementSphere(0)
+    let streams  = Prism.GeometryStreams.build(ref fallback)
+    let view     = streams.view(fallback.indices.toSlice())
+    let buffers  = expect renderer.createGeometry(view)
     mesh.levels.resize(2)
     renderer.publishMeshLevel(mesh, 1, view, Prism.geometryHead(ref fallback, streams), buffers)
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})

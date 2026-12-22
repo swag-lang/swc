@@ -44,7 +44,7 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
 {
     var source: Streaming.MemorySource
     source.add("header", "ready")
-    var loader = Streaming.Loader.create({})
+    var loader  = Streaming.Loader.create({})
     let request = loader.request({source: ref source, resource: "header", size: 5})
     loader.waitFor(request)
     let other = loader.retainReady(request)
@@ -66,7 +66,7 @@ func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}
 
     var source: Streaming.MemorySource
     source.add("header", "ready")
-    var loader = Streaming.Loader.create({submitOnWorker: true}, "Test Loader", decodeWorkers: 2)
+    var loader  = Streaming.Loader.create({submitOnWorker: true}, "Test Loader", decodeWorkers: 2)
     var decoded: AtomicValue!{u64}
     let request = loader.request({source: ref source, resource: "header", size: 5, decode: func|ref decoded|(context: *Streaming.DecodeContext) fail
     {
@@ -652,7 +652,7 @@ impl Streaming.ISource for ObservedReadSource
     source.add("base", "bbbb")
     source.add("detail", "d")
     var loader = Streaming.Loader.create({manual: true, stagingBudget: 10, maxReadsInFlight: 2})
-    let held = loader.request({source: ref source, resource: "held", size: 6})
+    let held   = loader.request({source: ref source, resource: "held", size: 6})
     discard pumped(ref loader)
     source.flush()
     discard pumped(ref loader)

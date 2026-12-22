@@ -123,8 +123,8 @@ internal impl Renderer
             if request.settings.shadows.enabled
             {
                 let tracedShadows = request.settings.shadows.traced.enabled
-                let onGpu = gpuCulling and request.settings.gpuShadowCulling
-                let plan = jobs.device(func|renderer, profiler, prepared, world, frame, tracedShadows, onGpu|(_) fail
+                let onGpu         = gpuCulling and request.settings.gpuShadowCulling
+                let plan          = jobs.device(func|renderer, profiler, prepared, world, frame, tracedShadows, onGpu|(_) fail
                 {
                     if renderer.lightGrid.lightCount()
                     {
@@ -133,7 +133,7 @@ internal impl Renderer
                         try renderer.refreshShadowBias()
                         try renderer.shadows.prepare(renderer.device, renderer.settings.shadows)
                         var virtual = try renderer.prepareVirtualShadows(world)
-                        virtual.outputHeight = renderer.settings.resolution.dynamic ? frame.outputHeight : 0
+                        virtual.outputHeight  = renderer.settings.resolution.dynamic ? frame.outputHeight : 0
                         prepared.tracesShadow = tracedShadows and
                                                 frame.screenSpace and
                                                 (prepared.emissive or prepared.traces or prepared.reflects) and
@@ -293,6 +293,7 @@ internal impl Renderer
         {
             jobs.precede(prepared.lists, trace)
         }
+
         return result
     }
 }

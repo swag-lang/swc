@@ -268,11 +268,14 @@ impl Renderer
     mtd cameraMeshPipelines(depth, shading, gbuffer, visibility: u32)->{depth, shading, gbuffer, visibility: u32} fail
     {
         let missing = PipelineCache.Missing
-        let d = try .meshPipelineFor(depth)
-        let s = try .meshPipelineFor(shading)
-        let g = gbuffer != missing ? try .meshPipelineFor(gbuffer) : missing
-        let v = visibility != missing ? try .meshPipelineFor(visibility) : missing
-        if d == missing or s == missing or (gbuffer != missing and g == missing) or (visibility != missing and v == missing)
+        let d       = try .meshPipelineFor(depth)
+        let s       = try .meshPipelineFor(shading)
+        let g       = gbuffer != missing ? try .meshPipelineFor(gbuffer) : missing
+        let v       = visibility != missing ? try .meshPipelineFor(visibility) : missing
+        if d == missing or
+           s == missing or
+           (gbuffer != missing and g == missing) or
+           (visibility != missing and v == missing)
         {
             return {missing, missing, missing, missing}
         }

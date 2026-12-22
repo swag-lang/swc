@@ -949,7 +949,7 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
     // Turn about a fixed eye as the cube uncovers the floor. The floor's
     // motion agrees with pure camera rotation even behind the moving cube.
     var renderer = antiAliasingRenderer(gpu, ref scene, true)
-    renderer.settings.resolution.maxScale = 0.5
+    renderer.settings.resolution.maxScale  = 0.5
     renderer.settings.resolution.upscaling = .Temporal
     var world: Prism.RenderWorld
     world.extract(ref scene)
@@ -963,12 +963,12 @@ func partialPixels(image, other: Pixel.Image, full: f32)->{count: u32, differenc
     }
 
     let eye = camera.position()
-    camera.yaw = Angle.fromDegrees(4)
+    camera.yaw    = Angle.fromDegrees(4)
     camera.target += eye - camera.position()
     world.setTransform(moving, Matrix4x4.createTranslation({1.2, 0, 0}))
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let exposed = pixelOf(camera, {-1.2, 0.3, 0.3}, 96, 64)
-    let turned = expect gpu.readTarget(target)
+    let turned  = expect gpu.readTarget(target)
     Swag.require(Math.abs(meanRed(turned, exposed) - trail[0]) <= 6, "a pure turn cannot carry the moving cube onto the floor")
 }
 
@@ -1354,8 +1354,10 @@ func linearContrast(image: Pixel.Image, low, high: {x: s32, y: s32})->f32
             {
                 x = (cast(f32, frame) - 12) * (3.31 / 64 * 1.5)
             }
+
             world.setTransform(moving, Matrix4x4.createTranslation({x, 0, 0}))
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+
             // At 1.5 pixels per frame the last sample alone selects one
             // particular half-pixel phase. Check every phase and the mean.
             if variant == 4 and frame >= Frames - Cycle

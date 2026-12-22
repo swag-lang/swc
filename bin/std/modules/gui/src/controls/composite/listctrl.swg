@@ -381,6 +381,7 @@ impl IWnd for ListView
             {
                 .list.ensureVisibleLine(.list.focusIndex)
             }
+
             evt.accepted = true
             return
 
@@ -1978,11 +1979,11 @@ impl ListCtrl
 
         .collectVisibleLines(ref .lines, roots)
         .mapIndexes()
-        .focusIndex              = .visibleRowForIdentity(focus)
+        .focusIndex    = .visibleRowForIdentity(focus)
         .listView.keyRangeAnchor = .visibleRowForIdentity(keyStart)
-        .hotIndex                = .visibleRowForIdentity(hot)
-        .leftIndex               = .visibleRowForIdentity(left)
-        .dropMarkIndex           = .visibleRowForIdentity(drop)
+        .hotIndex      = .visibleRowForIdentity(hot)
+        .leftIndex     = .visibleRowForIdentity(left)
+        .dropMarkIndex = .visibleRowForIdentity(drop)
         if .dropMarkIndex == Swag.U32.Max
         {
             .dropMark = .None
@@ -2099,19 +2100,23 @@ impl ListCtrl
             {
                 .focusIndex = Swag.U32.Max
             }
+
             if .hotIndex >= count
             {
                 .hotIndex = Swag.U32.Max
             }
+
             if .leftIndex >= count
             {
                 .leftIndex = Swag.U32.Max
             }
+
             if .dropMarkIndex >= count
             {
                 .dropMarkIndex = Swag.U32.Max
-                .dropMark = .None
+                .dropMark      = .None
             }
+
             if .listView.keyRangeAnchor >= count
             {
                 .listView.keyRangeAnchor = Swag.U32.Max

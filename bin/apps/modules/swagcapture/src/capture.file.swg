@@ -43,6 +43,7 @@ impl Capture
     {
         .changed        = true
         .linkedUpToDate = false
+        .exportStamp    = 0
 
         // During an interactive form drag this runs twice per mouse move (undo() +
         // pushUndo()). The full-view invalidate here would repaint every form and the
@@ -610,14 +611,19 @@ impl Capture
     // preview images. The model chunk is rewritten so older readers see the same values as the
     // manifest; every other stored chunk keeps its exact bytes and identifier.
     // `unlink` removes the link to an external image.
-    func updateFileMetadata(file: String, title: maybe string = null, tags: maybe *const Array!{String} = null, favorite: maybe *const bool = null, rating: maybe *const u8 = null, unlink = false) fail
+    func updateFileMetadata(file: String, title: maybe string = null, tags: maybe *const Array!{String} = null, favorite: maybe *const bool = null, rating: maybe *const u8 = null, unlink = false, link: string = "", linkUpToDate = false) fail
     {
-        if title == null and not tags and not favorite and not rating and not unlink
+        if title == null and
+           not tags and
+           not favorite and
+           not rating and
+           not unlink and
+           link.count == 0
         {
             return
         }
 
-        try rewriteFileMetadata(file, file, title, tags, favorite, rating, false, unlink)
+        try rewriteFileMetadata(file, file, title, tags, favorite, rating, false, unlink, link, linkUpToDate)
     }
 
     // Duplicates a document with a fresh container identity, keeping encoded images and media
@@ -648,7 +654,7 @@ impl Capture
         try writeScc(snapshot)
     }
 
-    private func rewriteFileMetadata(source: String, target: String, title: maybe string, tags: maybe *const Array!{String}, favorite: maybe *const bool, rating: maybe *const u8, duplicate: bool, unlink: bool) fail
+    private func rewriteFileMetadata(source: String, target: String, title: maybe string, tags: maybe *const Array!{String}, favorite: maybe *const bool, rating: maybe *const u8, duplicate: bool, unlink: bool, link: string = "", linkUpToDate = false) fail
     {
         var reader: Scc.Reader
         try reader.initialize(source)
@@ -698,6 +704,11 @@ impl Capture
             model.linkedImage.clear()
             model.linkedUpToDate = true
         }
+        else if link.count
+        {
+            model.linkedImage    = link
+            model.linkedUpToDate = linkUpToDate
+        }
 
         var writer: Scc.Writer
         writer.copyHeaderFrom(ref reader)
@@ -745,7 +756,7 @@ impl Capture
             fail Core.Errors.InvalidFormatError{"Capture library metadata uses an unsupported format"}
         }
 
-        if favorite or rating or unlink
+        if favorite or rating or unlink or link.count
         {
             let metadata = try decodeValue!{CaptureLibraryMetadata}(metadataBytes, tagBinMetadataType())
             defer Memory.delete(metadata)
@@ -764,6 +775,11 @@ impl Capture
             {
                 metadata.linkedImage.clear()
                 metadata.linkedUpToDate = true
+            }
+            else if link.count
+            {
+                metadata.linkedImage    = link
+                metadata.linkedUpToDate = linkUpToDate
             }
 
             writer.manifest().profileData = try TagBin.encodeNamed(metadata, CaptureLibraryMetadata, tagBinMetadataType())

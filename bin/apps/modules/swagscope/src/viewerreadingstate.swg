@@ -188,7 +188,11 @@ impl ViewerReadingState
         .scrolls.clear()
         .textBookmarks.clear()
         .textBookmarkIdentity = ""
-        if key != "pdf" and key != "comic" and key != "hex" and key != "trace" and not (session.view is Viewers.Pptx.Panel)
+        if key != "pdf" and
+           key != "comic" and
+           key != "hex" and
+           key != "trace" and
+           not (session.view is Viewers.Pptx.Panel)
         {
             var path: Array!{u32}
             .captureScrolls(unwrap session.view, ref path)

@@ -300,7 +300,7 @@ for index in reader.info.frames.count
 | TIFF | Pages in the linked directory chain of classic TIFF and BigTIFF files |
 | ICO/CUR | Every PNG or supported DIB entry; the largest entry is the representative |
 | DDS/KTX2 | Mip levels, array layers, cube faces, and volume slices in supported pixel/block formats |
-| OpenEXR | Scanline parts with supported RGB(A)/Y half/float channels and compression |
+| OpenEXR | Scanline and tiled parts with RGB(A) or Y half/float channels, in every compression except HTJ2K |
 | PSD | The composite followed by nonempty raster layers; layer effects and masks are not rendered |
 | Other registered codecs | One representative image, without an additional interface requirement |
 
@@ -332,8 +332,8 @@ finalize the file.
 [[Pixel.Image.load]] and [[Pixel.Image.decode]] retain a still-image contract:
 the first composited GIF/WebP frame, the PNG default image (which can be a separate
 APNG poster), the first TIFF page or EXR part, the PSD composite, the largest icon
-entry, or the base texture's first subresource. Unsupported compression, tiled EXR,
-deep EXR, and unsupported channel layouts still fail explicitly.
+entry, or the base texture's first subresource. Unsupported compression, deep
+EXR, and unsupported channel layouts still fail explicitly.
 
 [[Pixel.DecodeOptions]] bounds encoded bytes, indexed frames, pixels per image,
 and decoded buffer size. The reader checks geometry before pixel allocation;
@@ -389,9 +389,13 @@ write straight-alpha file samples.
 PNG preserves 8- and 16-bit grayscale or RGB samples with optional alpha. EXR
 preserves half- and full-float Y, YA, RGB, and RGBA scanlines. DDS and KTX2 preserve
 their supported uncompressed integer and floating layouts; their decoders also read
-BC1 through BC5 and BC7 block-compressed textures, and KTX2 also reads ETC2 RGB8/RGBA8 and
-ASTC 4x4 LDR blocks. Other general-purpose codecs convert to
+packed 16- and 32-bit colors and BC1 through BC7 textures, and KTX2 also reads ETC2, EAC and
+two-dimensional ASTC blocks of every size. Other general-purpose codecs convert to
 the nearest supported 8-bit RGB/RGBA representation.
+
+Texture samples keep their range. Signed channels, BC6H, HDR ASTC and packed floats become
+half floats, 16-bit signed channels become full floats, and EAC and 10-bit colors become 16-bit
+samples. A two-channel signed or EAC texture stores its channels in red and green, with zero blue.
 
 The PSD decoder imports the flattened composite of PSD and PSB files, and [[Pixel.ImageReader]]
 also indexes their raster layers. It reads bitmap, grayscale, duotone, indexed, RGB, CMYK and Lab

@@ -39,7 +39,6 @@ private func matches(block: Simd.U8x32, byte: u8)->u32
 
 // Returns the offset of the `]` that ends the array whose elements start at `start`, or `U64.Max`
 // when anything but plain elements comes before it.
-#[Swag.Safety(.BoundCheck | .Overflow, false)]
 private func arrayEnd(text: string, start: u64)->u64
 {
     #[Swag.Inline]
@@ -48,11 +47,11 @@ private func arrayEnd(text: string, start: u64)->u64
         return byte == ']' or byte == '[' or byte == '#' or byte == '/' or byte == '"' or byte == '\''
     }
 
-    let source = text.buffer
+    let source = text
     var at     = start
     while text.count - at >= 32
     {
-        let block = Simd.loadWide(source + at)
+        let block = Simd.loadWide(source[at until at + 32].buffer)
         let stops = matches(block, ']') |
                     matches(block, '#') |
                     matches(block, '/') |
@@ -77,14 +76,13 @@ private func arrayEnd(text: string, start: u64)->u64
 }
 
 // Counts the bytes of `text` equal to `byte`.
-#[Swag.Safety(.BoundCheck | .Overflow, false)]
 private func countByte(text: string, byte: u8)->u64
 {
     var result = 0_u64
     var at     = 0_u64
     while text.count - at >= 32
     {
-        result += Swag.countOnes(matches(Simd.loadWide(text.buffer + at), byte))
+        result += Swag.countOnes(matches(Simd.loadWide(text[at until at + 32].buffer), byte))
         at     += 32
     }
 
@@ -97,8 +95,8 @@ private func countByte(text: string, byte: u8)->u64
     return result
 }
 
-#[Swag.Inline, Swag.Safety(.BoundCheck | .Overflow, false)]
-private func skipSpaces(source: [*] const u8, at: u64)->u64
+#[Swag.Inline]
+private func skipSpaces(source: string, at: u64)->u64
 {
     // A space after a comma is all there is most of the time.
     var result = at
@@ -115,8 +113,7 @@ private func skipSpaces(source: [*] const u8, at: u64)->u64
 }
 
 // Returns the end of the element that `at` is in, before the comma that follows it, or `end`.
-#[Swag.Safety(.BoundCheck | .Overflow, false)]
-private func elementEnd(source: [*] const u8, at, end: u64, layout: ElementText)->u64
+private func elementEnd(source: string, at, end: u64, layout: ElementText)->u64
 {
     var result = at
     if not layout.rows
@@ -157,8 +154,8 @@ private func elementEnd(source: [*] const u8, at, end: u64, layout: ElementText)
 }
 
 // Reads the unsigned decimal digits at `at`, which it moves after them, onto `number`.
-#[Swag.Inline, Swag.Safety(.BoundCheck | .Overflow, false)]
-private func readDigits(source: [*] const u8, at: *u64, limit: u64, number: u64)->u64
+#[Swag.Inline]
+private func readDigits(source: string, at: *u64, limit: u64, number: u64)->u64
 {
     var result = number
     var next   = deref at
@@ -167,7 +164,7 @@ private func readDigits(source: [*] const u8, at: *u64, limit: u64, number: u64)
     // high bit when the byte is not one.
     while next + 8 <= limit
     {
-        var word = cast([*] const u64, source + next)[0]
+        var word = cast([*] const u64, source[next until next + 8].buffer)[0]
         if ((word + #wrap 0x4646_4646_4646_4646) | (word - #wrap 0x3030_3030_3030_3030)) & 0x8080_8080_8080_8080
         {
             break
@@ -196,8 +193,8 @@ private const MaxDigits = 19_u64
 
 // Reads a number that converts to a double with one exact operation, which is most of them.
 // Returns false, without moving `at`, for the others and for what is not a number.
-#[Swag.Inline, Swag.Safety(.BoundCheck | .Overflow, false)]
-private func readPlainFloat(source: [*] const u8, at: *u64, limit: u64, output: *f64)->bool
+#[Swag.Inline]
+private func readPlainFloat(source: string, at: *u64, limit: u64, output: *f64)->bool
 {
     const PowersOfTen: [23] f64 = [1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
                                    1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22]
@@ -266,10 +263,10 @@ private func readPlainFloat(source: [*] const u8, at: *u64, limit: u64, output: 
 }
 
 // Reads one number of `kind`, whose packed form is a `T`.
-#[Swag.Inline, Swag.Safety(.BoundCheck | .Overflow, false)]
+#[Swag.Inline]
 private func readNumber!{T}(text: string, at: *u64, end: u64, kind: ComponentKind, output: *T)->bool
 {
-    let source = text.buffer
+    let source = text
     if kind == .Half or kind == .Float or kind == .Double
     {
         var number: f64
@@ -330,19 +327,18 @@ private func readNumber!{T}(text: string, at: *u64, end: u64, kind: ComponentKin
 
 // Reads the elements of `run` into `target`, the storage of the whole array. Returns false unless
 // the run is nothing but its elements.
-#[Swag.Safety(.BoundCheck | .Overflow, false)]
-private func readRun!{T}(text: string, run: TextRun, target: [*] T, kind: ComponentKind, layout: ElementText)->bool
+private func readRun!{T}(text: string, run: TextRun, target: [..] T, kind: ComponentKind, layout: ElementText)->bool
 {
-    let source  = text.buffer
+    let source  = text
     let rows    = Math.max(layout.rows, 1_u64)
     let columns = layout.columns
     var at      = run.start
-    var output  = target + run.first * rows * columns
+    var output  = run.first * rows * columns
     for index in run.first until run.first + run.count
     {
         // Skips `byte` and the spaces before it.
         #[Swag.Inline]
-        func accept(source: [*] const u8, at: *u64, byte: u8)->bool
+        func accept(source: string, at: *u64, byte: u8)->bool
         {
             let next = skipSpaces(source, deref at)
             deref at = next + 1
@@ -380,7 +376,7 @@ private func readRun!{T}(text: string, run: TextRun, target: [*] T, kind: Compon
 
                 at = skipSpaces(source, at)
                 let place = layout.isQuaternion ? (column + 3) & 3 : column
-                if at >= run.end or not readNumber(text, ref at, run.end, kind, ref output[place])
+                if at >= run.end or not readNumber(text, ref at, run.end, kind, ref target[output + place])
                 {
                     return false
                 }
@@ -413,7 +409,7 @@ func readPlainArray(scanner: *TextScanner, type: ValueType)->Array!{u8} fail
     let text   = scanner.text
     let start  = scanner.offset + 1
     let end    = arrayEnd(text, start)
-    if layout.kind == .Bool or end == Swag.U64.Max or skipSpaces(text.buffer, start) == end
+    if layout.kind == .Bool or end == Swag.U64.Max or skipSpaces(text, start) == end
     {
         return result
     }
@@ -431,7 +427,7 @@ func readPlainArray(scanner: *TextScanner, type: ValueType)->Array!{u8} fail
     var at = start
     while at < end
     {
-        let next = end - at > RunBytes ? elementEnd(text.buffer, at + RunBytes, end, element) : end
+        let next = end - at > RunBytes ? elementEnd(text, at + RunBytes, end, element) : end
         runs.add(TextRun{start: at, end: next})
         at = next
     }
@@ -465,9 +461,9 @@ func readPlainArray(scanner: *TextScanner, type: ValueType)->Array!{u8} fail
 
     result.reserve(count * size)
     result.count = count * size
-    let target = result.storage()
-    parallel for |ref runs, text, element, target, layout| index in runs.count
+    parallel for |ref runs, ref result, text, element, layout| index in runs.count
     {
+        let target = result.toSlice()
         if Swag.isCancelled()
         {
             continue
@@ -477,9 +473,9 @@ func readPlainArray(scanner: *TextScanner, type: ValueType)->Array!{u8} fail
         switch componentSize(layout.kind)
         {
         case 1:  run.isRead = readRun!{u8}(text, deref run, target, layout.kind, element)
-        case 2:  run.isRead = readRun!{u16}(text, deref run, cast([*] u16, target), layout.kind, element)
-        case 4:  run.isRead = readRun!{u32}(text, deref run, cast([*] u32, target), layout.kind, element)
-        default: run.isRead = readRun!{u64}(text, deref run, cast([*] u64, target), layout.kind, element)
+        case 2:  run.isRead = readRun!{u16}(text, deref run, writableScalarsOf!{u16}(target), layout.kind, element)
+        case 4:  run.isRead = readRun!{u32}(text, deref run, writableScalarsOf!{u32}(target), layout.kind, element)
+        default: run.isRead = readRun!{u64}(text, deref run, writableScalarsOf!{u64}(target), layout.kind, element)
         }
     }
 

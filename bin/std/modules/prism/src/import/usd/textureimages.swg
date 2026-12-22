@@ -307,31 +307,29 @@ private impl TextureImages
             return
         }
 
-        let isGray  = image.pixelFormat.isGrayscale()
-        var opaque  = true
-        var uniform = true
+        let isGray   = image.pixelFormat.isGrayscale()
+        var opaque   = true
+        var uniform  = true
         let channels = ByteChannels.of(image)
         for y in image.height
         {
             if channels.size
             {
                 // The order of the color channels does not matter here.
-                #[Swag.Safety(.BoundCheck | .Overflow, false)]
+                let size      = channels.size
+                let start     = cast(u64, y) * cast(u64, image.width) * size
+                let line      = image.pixels.toSlice()[start until start + cast(u64, image.width) * size]
+                var different = 0_u8
+                var alpha     = 255_u8
+                for x in cast(u64, image.width)
                 {
-                    let size  = channels.size
-                    let start = image.pixels.storage() + cast(u64, y) * cast(u64, image.width) * size
-                    var different = 0_u8
-                    var alpha     = 255_u8
-                    for x in cast(u64, image.width)
-                    {
-                        let texel = start + x * size
-                        different |= (texel[0] ^ texel[1]) | (texel[1] ^ texel[2])
-                        alpha     &= size == 4 ? texel[3] : 255
-                    }
-
-                    opaque  = opaque and alpha == 255
-                    uniform = uniform and different == 0
+                    let texel = line[x * size until (x + 1) * size]
+                    different |= (texel[0] ^ texel[1]) | (texel[1] ^ texel[2])
+                    alpha     &= size == 4 ? texel[3] : 255
                 }
+
+                opaque  = opaque and alpha == 255
+                uniform = uniform and different == 0
             }
             else
             {
@@ -517,14 +515,14 @@ private impl TextureImages
         }
 
         let bytes  = ByteChannels.of(source)
-        let output = target.pixels.storage() + channel
+        let output = target.pixels.toSlice()
         let pitch  = cast(u64, target.rowStride)
         var work   = ChannelBake{source, term, bytes, encode, columns, rows, stride}
-        parallel for |ref work, ref table, output, pitch| row in rows
+        parallel for |ref work, ref table, output, pitch, channel| row in rows
         {
             if not Swag.isCancelled()
             {
-                work.writeRow(row, output + (work.rows - 1 - row) * pitch, table.buffer)
+                work.writeRow(row, output[(work.rows - 1 - row) * pitch + channel until output.count], table)
             }
         }
     }
@@ -573,8 +571,7 @@ private struct ChannelBake
 private impl ChannelBake
 {
     // Writes row `row`, from the top, at `line`. `table` holds the result of each byte.
-    #[Swag.Safety(.BoundCheck | .Overflow, false)]
-    mtd const writeRow(row: u64, line: [*] u8, table: [*] const u8)
+    mtd const writeRow(row: u64, line: [..] u8, table: [..] const u8)
     {
         let source    = .source
         let width     = cast(u64, source.width)
@@ -592,12 +589,13 @@ private impl ChannelBake
                 return
             }
 
-            let first = channel == 0 ? .bytes.first : channel == 2 ? 2 - .bytes.first : channel
-            let start = source.pixels.storage() + cast(u64, source.height - 1 - sourceRow) * width * .bytes.size + first
+            let first  = channel == 0 ? .bytes.first : channel == 2 ? 2 - .bytes.first : channel
+            let start  = cast(u64, source.height - 1 - sourceRow) * width * .bytes.size
+            let texels = source.pixels.toSlice()[start until start + width * .bytes.size]
             for column in .columns
             {
                 let sourceColumn = width == .columns ? column : column * width / .columns
-                line[column * .stride] = table[start[sourceColumn * .bytes.size]]
+                line[column * .stride] = table[texels[sourceColumn * .bytes.size + first]]
             }
 
             return

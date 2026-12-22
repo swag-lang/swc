@@ -173,6 +173,20 @@ func componentSize(kind: ComponentKind)->u32
     }
 }
 
+// Views packed bytes as the scalars of type `T` they hold. A plain slice cast would keep the count.
+#[Swag.Inline]
+func scalarsOf!{T}(bytes: [..] const u8)->[..] const T
+{
+    return Swag.makeSlice(cast([*] const T, bytes.buffer), bytes.count / #sizeof(T))
+}
+
+// Views packed bytes as scalars of type `T` to write.
+#[Swag.Inline]
+func writableScalarsOf!{T}(bytes: [..] u8)->[..] T
+{
+    return Swag.makeSlice(cast([*] T, bytes.buffer), bytes.count / #sizeof(T))
+}
+
 impl Value
 {
     // Makes a scalar token, string, asset path or path expression.

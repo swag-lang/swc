@@ -53,7 +53,6 @@ struct NumberText
     scratch: ConcatBuffer     // Where the general conversion of Core writes.
 }
 
-#[Swag.Safety(.BoundCheck | .Overflow, false)]
 impl NumberText
 {
     // Makes room for `size` more bytes.
@@ -65,10 +64,17 @@ impl NumberText
         }
     }
 
+    // Returns the storage after the text written so far.
+    #[Swag.Inline]
+    private mtd room()->[..] u8
+    {
+        return Swag.makeSlice(.bytes.storage() + .bytes.count, .bytes.capacity - .bytes.count)
+    }
+
     #[Swag.Inline]
     mtd put(byte: u8)
     {
-        .bytes.storage()[.bytes.count] = byte
+        .room()[0]   = byte
         .bytes.count += 1
     }
 
@@ -117,7 +123,7 @@ impl NumberText
         }
 
         let count  = digits.count - start
-        let target = .bytes.storage() + .bytes.count
+        let target = .room()
         for index in count
         {
             target[index] = digits[start + index]
@@ -169,7 +175,7 @@ impl NumberText
         StrConv.Dtoa.appendInvariant(ref .scratch, value, 'g', precision, false)
         for bucket in .scratch
         {
-            Memory.copy(.bytes.storage() + .bytes.count, unwrap bucket.data, bucket.count)
+            Memory.copy(.room()[0 until bucket.count].buffer, unwrap bucket.data, bucket.count)
             .bytes.count += bucket.count
         }
     }
@@ -179,7 +185,7 @@ impl NumberText
     // The number is rounded to six digits, then up to nine, until a reader would find it again.
     // The check is the arithmetic a reader does, as the scaled number and the power of ten are
     // both exact.
-    #[Swag.Safety(.BoundCheck | .Overflow | .NaN, false)]
+    #[Swag.Safety(.NaN, false)]
     mtd putSingle(value: f32)
     {
         let single     = cast #bit(f32, cast #bit(u32, value) & 0x7FFF_FFFF)

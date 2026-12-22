@@ -174,20 +174,27 @@ private impl VertexWelder
         return result
     }
 
-    #[Swag.Inline, Swag.Safety(.BoundCheck | .Overflow, false)]
-    func hashOf(point: u32, row: [*] const f32, stride: u64)->u64
+    #[Swag.Inline]
+    func hashOf(point: u32, row: [..] const f32)->u64
     {
         var hash = cast(u64, point) * #wrap 0x9E37_79B9_7F4A_7C15
-        for index in stride
+        for number in row
         {
-            hash = (hash ^ (hash >> 29) ^ cast #bit(u32, row[index])) * #wrap 0xBF58_476D_1CE4_E5B9
+            hash = (hash ^ (hash >> 29) ^ cast #bit(u32, number)) * #wrap 0xBF58_476D_1CE4_E5B9
         }
 
         return hash ^ (hash >> 32)
     }
 
+    // Returns the attributes of `vertex`, none when the stride is zero.
+    #[Swag.Inline]
+    mtd const rowOf(vertex: u64)->[..] const f32
+    {
+        let start = vertex * .stride
+        return .rows.toSlice()[start until start + .stride]
+    }
+
     // Doubles the hash table.
-    #[Swag.Safety(.BoundCheck | .Overflow, false)]
     mtd grow()
     {
         var slots: Array!{u32}
@@ -195,7 +202,7 @@ private impl VertexWelder
         let mask = slots.count - 1
         for point, vertex in .points
         {
-            var slot = hashOf(point, .rows.storage() + vertex * .stride, .stride) & mask
+            var slot = hashOf(point, .rowOf(vertex)) & mask
             while slots[slot]
             {
                 slot = (slot + 1) & mask
@@ -209,13 +216,12 @@ private impl VertexWelder
 
     // Returns the vertex at `point` with the attributes `row`, one made for `corner`, the drawn
     // corner `drawn`, when none has them.
-    #[Swag.Safety(.BoundCheck | .Overflow, false)]
     mtd vertexOf(point: u32, corner: VertexCorner, drawn: u32, row: [..] const f32)->u32
     {
         #[Swag.Inline]
-        func isSame(first, second: [*] const f32, count: u64)->bool
+        func isSame(first, second: [..] const f32)->bool
         {
-            for index in count where cast #bit(u32, first[index]) != cast #bit(u32, second[index])
+            for index in first.count where cast #bit(u32, first[index]) != cast #bit(u32, second[index])
             {
                 return false
             }
@@ -229,11 +235,11 @@ private impl VertexWelder
         }
 
         let mask = .slots.count - 1
-        var slot = hashOf(point, row.buffer, .stride) & mask
+        var slot = hashOf(point, row) & mask
         while .slots[slot]
         {
             let vertex = .slots[slot] - 1
-            if .points[vertex] == point and isSame(.rows.storage() + vertex * .stride, row.buffer, .stride)
+            if .points[vertex] == point and isSame(.rowOf(vertex), row)
             {
                 return vertex
             }
@@ -284,7 +290,7 @@ private impl CornerRanks
     }
 
     // Returns the number of members before the member `corner`.
-    #[Swag.Inline, Swag.Safety(.BoundCheck | .Overflow, false)]
+    #[Swag.Inline]
     mtd const rankOf(corner: u32)->u32
     {
         let below = .words[corner / 64] & ((1_u64 << (corner % 64)) - 1)
@@ -336,8 +342,7 @@ private impl VertexAttributes
 
     // Fills `row`, of `stride` numbers, with the attributes of corner `corner`, of face `face` at point
     // `point`.
-    #[Swag.Safety(.BoundCheck | .Overflow, false)]
-    mtd const read(topology: *const Topology, face, point, corner: u64, row: [*] f32)
+    mtd const read(topology: *const Topology, face, point, corner: u64, row: [..] f32)
     {
         var column = 0_u64
         if .normals.isPresent()
@@ -970,7 +975,7 @@ impl SceneReader
                 {
                     let corner = topology.faceStarts[face] + cast(u32, side)
                     let slot   = drawn.firstSlots[index] + cast(u32, side)
-                    attributes.read(topology, face, point, corner, row.storage())
+                    attributes.read(topology, face, point, corner, row.toSlice())
                     let vertex = welder.vertexOf(point, {face, corner}, slot, row.toSlice())
                     vertices[slot] = welder.firstSlots[vertex]
                 }
@@ -1012,11 +1017,10 @@ impl SceneReader
             for point, index in welder.points
             {
                 let vertex = ranks.rankOf(welder.firstSlots[index])
-                let start  = index * welder.stride
                 points[vertex]  = point
                 corners[vertex] = welder.corners[index]
                 primitive.positions[vertex] = topology.points[point]
-                attributes.store(welder.rows[start until start + welder.stride], vertex, primitive)
+                attributes.store(welder.rowOf(index), vertex, primitive)
             }
         }
 
@@ -1053,7 +1057,7 @@ impl SceneReader
             for point, side in points
             {
                 let corner = topology.faceStarts[face] + cast(u32, side)
-                attributes.read(topology, face, point, corner, row.storage())
+                attributes.read(topology, face, point, corner, row.toSlice())
                 faceVertices.add(welder.vertexOf(point, {face, corner}, corner, row.toSlice()))
             }
 
@@ -1072,9 +1076,8 @@ impl SceneReader
         attributes.allocate(vertexCount, primitive)
         for point, vertex in welder.points
         {
-            let start = vertex * welder.stride
             primitive.positions.add(topology.points[point])
-            attributes.store(welder.rows[start until start + welder.stride], vertex, primitive)
+            attributes.store(welder.rowOf(vertex), vertex, primitive)
         }
 
         // Tangents split vertices, so the joints and the targets that name points come first.

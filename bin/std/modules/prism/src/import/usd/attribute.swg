@@ -144,7 +144,7 @@ func integersOf(value: *const Value)->Array!{s64}
         if value.type == .Int
         {
             // What indices are, almost always.
-            let numbers = cast([*] const s32, value.bytes.storage())
+            let numbers = scalarsOf!{s32}(value.bytes.toSlice())
             for ref element, index in result
             {
                 deref element = numbers[index]

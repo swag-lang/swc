@@ -43,15 +43,14 @@ private func isTextType(type: ValueType)->bool
 
 // Writes the packed elements from `first` until `end` of an array, with their parentheses, and a
 // comma before each one but the first of the array.
-#[Swag.Safety(.BoundCheck | .Overflow, false)]
 private func putNumbers(output: *NumberText, value: Value, layout: ElementLayout, first, end: u64)
 {
     // Writes one scalar.
     #[Swag.Inline]
-    func putNumber(output: *NumberText, bytes: [*] const u8, kind: ComponentKind)
+    func putNumber(output: *NumberText, bytes: [..] const u8, kind: ComponentKind)
     {
         #[Swag.Inline]
-        func load!{T}(from: [*] const u8)->T => cast([*] const T, from)[0]
+        func load!{T}(from: [..] const u8)->T => cast([*] const T, from[0 until #sizeof(T)].buffer)[0]
 
         #[Swag.Inline]
         func putSigned(output: *NumberText, value: s64)
@@ -90,7 +89,7 @@ private func putNumbers(output: *NumberText, value: Value, layout: ElementLayout
             output.putText(", ")
         }
 
-        let bytes = value.bytes.storage() + index * stride
+        let bytes = value.bytes.toSlice()[index * stride until (index + 1) * stride]
         if layout.count == 1
         {
             putNumber(output, bytes, layout.kind)
@@ -113,7 +112,7 @@ private func putNumbers(output: *NumberText, value: Value, layout: ElementLayout
                 }
 
                 let source = isQuaternion ? (column + 3) % 4 : row * columns + column
-                putNumber(output, bytes + source * size, layout.kind)
+                putNumber(output, bytes[source * size until (source + 1) * size], layout.kind)
             }
 
             output.put(')')

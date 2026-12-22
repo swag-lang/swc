@@ -55,11 +55,10 @@ impl Stencils
     // Returns the rows of `values`, which holds `width` numbers per input.
     mtd const apply(values: [..] const f32, width: u64)->Array!{f32}
     {
-        Swag.assert(values.count >= .inputCount * width)
         var result: #returntype
         let count = .rowCount()
         result.resize(count * width)
-        let output = result.storage()
+        let output = result.toSlice()
         if .firstSharing != Swag.U64.Max and .sharedEnd > .firstSharing
         {
             .applyRows(0, count, values, width, output)
@@ -74,7 +73,7 @@ impl Stencils
     }
 
     // Computes the rows from `first` until `end`, which do not depend on one another, in parallel.
-    private mtd const applyRange(first, end: u64, values: [..] const f32, width: u64, output: [*] f32)
+    private mtd const applyRange(first, end: u64, values: [..] const f32, width: u64, output: [..] f32)
     {
         let self = me
         parallel for |self, first, end, values, width, output| task in (end - first + TaskRows - 1) / TaskRows
@@ -86,19 +85,20 @@ impl Stencils
 
     // Computes the rows from `first` until `end`, in order, into `output`, which holds them all and
     // starts at zero.
-    #[Swag.Safety(.BoundCheck | .Overflow, false)]
-    private mtd const applyRows(first, end: u64, values: [..] const f32, width: u64, output: [*] f32)
+    private mtd const applyRows(first, end: u64, values: [..] const f32, width: u64, output: [..] f32)
     {
-        let sources = .sources.storage()
-        let weights = .weights.storage()
+        let sources = .sources.toSlice()
+        let weights = .weights.toSlice()
         for row in first until end
         {
-            let target = output + row * width
+            let target = output[row * width until (row + 1) * width]
             for term in .starts[row] until .starts[row + 1]
             {
-                let weight = weights[term]
-                let source = cast(u64, sources[term])
-                let from   = source < .inputCount ? values.buffer + source * width : cast([*] const f32, output) + (source - .inputCount) * width
+                let weight  = weights[term]
+                let source  = cast(u64, sources[term])
+                let isInput = source < .inputCount
+                let place   = (isInput ? source : source - .inputCount) * width
+                let from    = (isInput ? values : cast([..] const f32, output))[place until place + width]
                 if width == 3
                 {
                     target[0] += from[0] * weight

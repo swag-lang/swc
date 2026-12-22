@@ -10,12 +10,27 @@ public const Sha3MaxRate = 168
 #[Swag.NoCopy, Swag.Opaque]
 public struct Sha3
 {
+    sponge:     KeccakSponge
+    digestSize: u64
+}
+
+// The absorbing state shared by SHA-3 and SHAKE. A zero `rate` marks a sequence that is not started.
+internal struct KeccakSponge
+{
     state:      [25] u64
     buffer:     [Sha3MaxRate] u8
     bufferSize: u64
     rate:       u64
-    digestSize: u64
 }
+
+// Rates of the two SHAKE and KMAC security strengths, in bytes.
+internal const Shake128Rate = 168_u64
+internal const Shake256Rate = 136_u64
+
+// The domain bits that follow the message, with the first padding bit.
+private const Sha3Suffix  = 0x06_u8
+private const ShakeSuffix = 0x1F_u8
+private const KmacSuffix  = 0x04_u8
 
 private const KeccakRoundConstants: [24] u64 = [
     0x0000000000000001, 0x0000000000008082, 0x800000000000808A, 0x8000000080008000,
@@ -191,8 +206,8 @@ private func buildEmptyKmacPrefixState(rate: u64)->[25] u64
     return state
 }
 
-private const EmptyKmac128PrefixState = #run buildEmptyKmacPrefixState(168)
-private const EmptyKmac256PrefixState = #run buildEmptyKmacPrefixState(136)
+private const EmptyKmac128PrefixState = #run buildEmptyKmacPrefixState(Shake128Rate)
+private const EmptyKmac256PrefixState = #run buildEmptyKmacPrefixState(Shake256Rate)
 
 #[Swag.Inline]
 private func xorKeccakBytes(state: *[25] u64, offset: u64, data: [..] const u8)
@@ -264,35 +279,60 @@ private func absorbFullKeccakBlocks(state: *[25] u64, rate: u64, data: [..] cons
     return data[offset to]
 }
 
-private func updateKeccak(state: *[25] u64, buffer: *[Sha3MaxRate] u8, buffered: *u64, rate: u64, data: [..] const u8)
+impl KeccakSponge
 {
-    if not data.count
+    mtd update(data: [..] const u8)
     {
-        return
-    }
-
-    let input  = data.buffer
-    var offset = 0_u64
-    if deref buffered
-    {
-        offset = Math.min(data.count, rate - deref buffered)
-        Swag.memcpy((deref buffer).buffer + deref buffered, input, offset)
-        deref buffered += offset
-        if deref buffered < rate
+        if not data.count
         {
             return
         }
 
-        absorbKeccak(state, (deref buffer).buffer, rate)
-        Crypto.secureClear(deref buffer)
-        deref buffered = 0
+        let input  = data.buffer
+        var offset = 0_u64
+        if .bufferSize
+        {
+            offset = Math.min(data.count, .rate - .bufferSize)
+            Swag.memcpy(.buffer.buffer + .bufferSize, input, offset)
+            .bufferSize += offset
+            if .bufferSize < .rate
+            {
+                return
+            }
+
+            absorbKeccak(ref .state, .buffer.buffer, .rate)
+            Crypto.secureClear(.buffer)
+            .bufferSize = 0
+        }
+
+        let tail = absorbFullKeccakBlocks(ref .state, .rate, data[offset to])
+        if tail.count
+        {
+            .bufferSize = tail.count
+            Swag.memcpy(.buffer.buffer, tail.buffer, tail.count)
+        }
     }
 
-    let tail = absorbFullKeccakBlocks(state, rate, data[offset to])
-    if tail.count
+    // Pads the pending bytes and absorbs the last block.
+    #[Swag.Inline]
+    mtd finishInput(suffix: u8)
     {
-        deref buffered = tail.count
-        Swag.memcpy((deref buffer).buffer, tail.buffer, tail.count)
+        finalizeKeccak(ref .state, .buffer[until .bufferSize], .rate, suffix)
+    }
+
+    mtd finalize(suffix: u8, destination: [..] u8)
+    {
+        .finishInput(suffix)
+        squeezeKeccak(ref .state, .rate, destination)
+        .clear()
+    }
+
+    mtd clear()
+    {
+        if .rate
+        {
+            Crypto.secureClear(me)
+        }
     }
 }
 
@@ -340,7 +380,7 @@ private func seedHmacSha3Sponges(inner, outer: *[25] u64, key: [..] const u8, ra
     let bytes = cast([*] u8, (deref inner).buffer)
     if key.count > rate
     {
-        computeKeccak(key, rate, 0x06, Swag.makeSlice(bytes, digestSize))
+        computeKeccak(key, rate, Sha3Suffix, Swag.makeSlice(bytes, digestSize))
     }
     else if key.count
     {
@@ -377,15 +417,16 @@ private func seedHmacSha3Sponges(inner, outer: *[25] u64, key: [..] const u8, ra
     right[24] = last[1]
 }
 
-internal func resetHmacSha3Sponges(inner, outer: *Sha3, key: [..] const u8, rate, digestSize: u64)
+internal func resetHmacSha3Sponges(inner, outer: *Sha3, key: [..] const u8, digestSize: u64)
 {
+    let rate = sha3Rate(digestSize)
     inner.clear()
     outer.clear()
-    inner.rate       = rate
-    outer.rate       = rate
-    inner.digestSize = digestSize
-    outer.digestSize = digestSize
-    seedHmacSha3Sponges(ref inner.state, ref outer.state, key, rate, digestSize)
+    inner.sponge.rate = rate
+    outer.sponge.rate = rate
+    inner.digestSize  = digestSize
+    outer.digestSize  = digestSize
+    seedHmacSha3Sponges(ref inner.sponge.state, ref outer.sponge.state, key, rate, digestSize)
 }
 
 #[Swag.Inline]
@@ -402,7 +443,7 @@ private func finalizeHmacSha3Outer(inner: *const ([25] u64), outer: *[25] u64, r
 
     let tailBits = cast(u32, (digestSize % 8) * 8)
     let tailMask = (1_u64 << tailBits) - 1
-    let last     = ((deref inner)[complete] & tailMask) | (0x06_u64 << tailBits)
+    let last     = ((deref inner)[complete] & tailMask) | (cast(u64, Sha3Suffix) << tailBits)
     finishKeccak(outer, rate, complete, last)
     squeezeKeccak(outer, rate, destination)
 }
@@ -410,7 +451,7 @@ private func finalizeHmacSha3Outer(inner: *const ([25] u64), outer: *[25] u64, r
 internal func computeHmacSha3(key, data: [..] const u8, destination: [..] u8)
 {
     let digestSize = destination.count
-    let rate       = 200 - 2 * digestSize
+    let rate       = sha3Rate(digestSize)
     var state: [2] [25] u64
     defer Crypto.secureClear(state)
 
@@ -419,16 +460,15 @@ internal func computeHmacSha3(key, data: [..] const u8, destination: [..] u8)
     seedHmacSha3Sponges(inner, outer, key, rate, digestSize)
 
     let tail = absorbFullKeccakBlocks(inner, rate, data)
-    finalizeKeccak(inner, tail, rate, 0x06)
+    finalizeKeccak(inner, tail, rate, Sha3Suffix)
 
     finalizeHmacSha3Outer(inner, outer, rate, destination)
 }
 
 internal func finalizeHmacSha3Sponges(inner, outer: *Sha3, destination: [..] u8)
 {
-    let rate = inner.rate
-    finalizeKeccak(ref inner.state, inner.buffer[until inner.bufferSize], rate, 0x06)
-    finalizeHmacSha3Outer(ref inner.state, ref outer.state, rate, destination)
+    inner.sponge.finishInput(Sha3Suffix)
+    finalizeHmacSha3Outer(ref inner.sponge.state, ref outer.sponge.state, inner.sponge.rate, destination)
     inner.clear()
     outer.clear()
 }
@@ -436,7 +476,7 @@ internal func finalizeHmacSha3Sponges(inner, outer: *Sha3, destination: [..] u8)
 #[Swag.Inline]
 internal func seedEmptyKmacKeccak(state: *[25] u64, rate: u64)
 {
-    if rate == 168
+    if rate == Shake128Rate
     {
         deref state = EmptyKmac128PrefixState
     }
@@ -473,30 +513,29 @@ internal func finalizeKmacKeccak(state: *[25] u64, rate: u64, data, trailer: [..
     {
         xorKeccakBytes(state, tail.count, trailer[until room])
         permuteKeccak!{true}(state)
-        finalizeKeccak(state, trailer[room to], rate, 0x04)
+        finalizeKeccak(state, trailer[room to], rate, KmacSuffix)
     }
     else
     {
         xorKeccakBytes(state, tail.count, trailer)
         let size   = tail.count + trailer.count
-        let marker = 0x04_u64 << cast(u32, (size % 8) * 8)
+        let marker = cast(u64, KmacSuffix) << cast(u32, (size % 8) * 8)
         finishKeccak(state, rate, size / 8, marker)
     }
 
     squeezeKeccak(state, rate, destination)
 }
 
-private func sha3Rate(digestSize: u64)->u64 fail
-{
-    switch digestSize
-    {
-    case 28: return 144
-    case 32: return 136
-    case 48: return 104
-    case 64: return 72
-    }
+// The capacity is twice the digest size, and the rate takes the rest of the 200-byte state.
+#[Swag.Inline]
+private func sha3Rate(digestSize: u64)->u64 => 200 - 2 * digestSize
 
-    fail Errors.BadParameterError{"SHA-3 digest size must be 28, 32, 48, or 64 bytes"}
+private func checkSha3DigestSize(digestSize: u64) fail
+{
+    if digestSize != 28 and digestSize != 32 and digestSize != 48 and digestSize != 64
+    {
+        fail Errors.BadParameterError{"SHA-3 digest size must be 28, 32, 48, or 64 bytes"}
+    }
 }
 
 public impl Sha3
@@ -512,24 +551,23 @@ public impl Sha3
     // Replaces prior state and starts a SHA-3 sequence for a supported digest size.
     mtd reset(digestSize: u64) fail
     {
-        let rate = try sha3Rate(digestSize)
-
+        try checkSha3DigestSize(digestSize)
         .clear()
-        .rate       = rate
-        .digestSize = digestSize
+        .sponge.rate = sha3Rate(digestSize)
+        .digestSize  = digestSize
     }
 
     // Includes `data` in the running SHA-3 digest.
     mtd update(data: [..] const u8)
     {
-        Swag.assert(.rate != 0, "SHA-3 needs an initialized sequence")
-        updateKeccak(ref .state, ref .buffer, ref .bufferSize, .rate, data)
+        Swag.assert(.digestSize != 0, "SHA-3 needs an initialized sequence")
+        .sponge.update(data)
     }
 
     // Finalizes the sequence into a destination of exactly the configured digest size and clears the sponge state.
     mtd finalize(destination: [..] u8) fail
     {
-        if not .rate
+        if not .digestSize
         {
             fail Errors.BadParameterError{"SHA-3 needs an initialized sequence"}
         }
@@ -539,18 +577,14 @@ public impl Sha3
             fail Errors.BadParameterError{"SHA-3 destination length must match the configured digest size"}
         }
 
-        finalizeKeccak(ref .state, .buffer[until .bufferSize], .rate, 0x06)
-        squeezeKeccak(ref .state, .rate, destination)
-        .clear()
+        .sponge.finalize(Sha3Suffix, destination)
+        .digestSize = 0
     }
 
     // Clears the sponge state and configured output length.
     mtd clear()
     {
-        Crypto.secureClear(.state)
-        Crypto.secureClear(.buffer)
-        .bufferSize = 0
-        .rate       = 0
+        .sponge.clear()
         .digestSize = 0
     }
 
@@ -559,18 +593,14 @@ public impl Sha3
     // `destination.count` selects the standard digest size: 28, 32, 48, or 64 bytes.
     func compute(data: [..] const u8, destination: [..] u8) fail
     {
-        let rate = try sha3Rate(destination.count)
-        computeKeccak(data, rate, 0x06, destination)
+        try checkSha3DigestSize(destination.count)
+        computeKeccak(data, sha3Rate(destination.count), Sha3Suffix, destination)
     }
 
     // Clears state when this value leaves scope.
     mtd opDrop()
     {
-        // clear() wipes the sponge and buffer before resetting the rate.
-        if .rate
-        {
-            .clear()
-        }
+        .clear()
     }
 }
 
@@ -580,11 +610,7 @@ public impl Sha3
 #[Swag.NoCopy, Swag.Opaque]
 public struct Shake
 {
-    state:      [25] u64
-    buffer:     [Sha3MaxRate] u8
-    bufferSize: u64
-    rate:       u64
-    suffix:     u8
+    sponge: KeccakSponge
 }
 
 private func shakeRate(securityBits: u64)->u64 fail
@@ -594,7 +620,7 @@ private func shakeRate(securityBits: u64)->u64 fail
         fail Errors.BadParameterError{"SHAKE security strength must be 128 or 256 bits"}
     }
 
-    return securityBits == 128 ? 168 : 136
+    return securityBits == 128 ? Shake128Rate : Shake256Rate
 }
 
 public impl Shake
@@ -612,38 +638,31 @@ public impl Shake
     {
         let rate = try shakeRate(securityBits)
         .clear()
-        .rate   = rate
-        .suffix = 0x1F
+        .sponge.rate = rate
     }
 
     // Includes `data` in the running SHAKE input.
     mtd update(data: [..] const u8)
     {
-        Swag.assert(.rate != 0, "SHAKE needs an initialized sequence")
-        updateKeccak(ref .state, ref .buffer, ref .bufferSize, .rate, data)
+        Swag.assert(.sponge.rate != 0, "SHAKE needs an initialized sequence")
+        .sponge.update(data)
     }
 
     // Finalizes the input into any requested number of output bytes, then clears the sponge state.
     mtd finalize(destination: [..] u8) fail
     {
-        if not .rate
+        if not .sponge.rate
         {
             fail Errors.BadParameterError{"SHAKE needs an initialized sequence"}
         }
 
-        finalizeKeccak(ref .state, .buffer[until .bufferSize], .rate, .suffix)
-        squeezeKeccak(ref .state, .rate, destination)
-        .clear()
+        .sponge.finalize(ShakeSuffix, destination)
     }
 
     // Clears the sponge state and selected variant.
     mtd clear()
     {
-        Crypto.secureClear(.state)
-        Crypto.secureClear(.buffer)
-        .bufferSize = 0
-        .rate       = 0
-        .suffix     = 0
+        .sponge.clear()
     }
 
     // Computes SHAKE output in one operation.
@@ -652,7 +671,7 @@ public impl Shake
     func compute(data: [..] const u8, securityBits: u64, destination: [..] u8) fail
     {
         let rate = try shakeRate(securityBits)
-        computeKeccak(data, rate, 0x1F, destination)
+        computeKeccak(data, rate, ShakeSuffix, destination)
     }
 
     // Clears state when this value leaves scope.

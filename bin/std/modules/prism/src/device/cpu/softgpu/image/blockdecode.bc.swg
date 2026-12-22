@@ -45,7 +45,7 @@ func decodeBc1Color(block: [*] const u8, srgb, opaqueOnly: bool, texels: [*] Mat
         alpha[3] = 0
     }
 
-    var selectors = readU32(block + 4)
+    var selectors = Math.readLittleEndian!{u32}(block + 4)
     for index in 16
     {
         let choice = selectors & 3
@@ -85,7 +85,7 @@ func decodeBc4Channel(block: [*] const u8, values: [*] u32)
     }
 
     // Selectors are 48 bits starting at the third byte, the first texel in the lowest bits.
-    let low  = readU32(block + 2)
+    let low  = Math.readLittleEndian!{u32}(block + 2)
     let high = readU16(block + 6)
     for index in 16
     {

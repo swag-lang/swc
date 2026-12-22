@@ -5,11 +5,17 @@ using Core, Gui
 
 namespace FilmCommands
 {
-    const Speed         = "scope.video.setSpeed"
-    const Volume        = "scope.video.setVolume"
-    const Audio         = "scope.video.selectAudioTrack"
-    const Subtitle      = "scope.video.selectSubtitle"
-    const SubtitleStyle = "scope.video.subtitleStyle"
+    const Speed           = "scope.video.setSpeed"
+    const Volume          = "scope.video.setVolume"
+    const Audio           = "scope.video.selectAudioTrack"
+    const Subtitle        = "scope.video.selectSubtitle"
+    const SubtitleStyle   = "scope.video.subtitleStyle"
+    const Chapters        = "scope.video.chapters"
+    const Chapter         = "scope.video.goToChapter"
+    const Edition         = "scope.video.selectEdition"
+    const PreviousChapter = "scope.video.previousChapter"
+    const NextChapter     = "scope.video.nextChapter"
+    const RedoSeek        = "scope.video.redoSeek"
 }
 
 private struct VolumeOptions { percent: u32; step: s32 }

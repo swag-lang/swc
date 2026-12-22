@@ -179,14 +179,31 @@ struct Panel
     frameExporting:  bool
     frameExportPath: String
 
+    // Timeline previews: one low-priority decode at a time on a reader of its own.
+    preview:         maybe *TimelinePreview
+    previewTiles:    PreviewTiles
+    previewLoad:     Swag.Task!{PreviewTile}
+    previewReader:   Video.Reader     // Owned by the task while it runs.
+    previewWanted:   Swag.AtomicValue!{u64}     // Place under the pointer, read by the running task.
+    previewLoading:  u64
+    previewDecoding: bool
+    previewCost:     u64
+    previewRest:     Time.Stopwatch
+    previewIdle:     Time.Stopwatch
+    previewSeekWait: Time.Stopwatch
+
     subtitleLoad:        Viewer.BackgroundLoad!{LoadedSubtitle}
     pendingSubtitle:     String
     subtitleDelay:       f64
     manualSubtitleIndex: u32 = Swag.U32.Max
-    previousSeek:        f64 = -1
+    seekHistory:         Viewer.History!{f64}     // Times the reader left by a deliberate jump.
     loopStart:           f64 = -1     // Second a looped passage starts at, negative without one.
     loopEnd:             f64 = -1     // Second it ends at, negative while only its start is set.
     helpLine:            maybe *HintLine
+
+    chapters:        ChapterMarks
+    chapterShown:    u64 = NoChapter     // Chapter named beside the time.
+    pendingChapters: ChapterMarks        // Handed to the GUI with the opened reader.
 
     // The veils leave when the hand rests away from them, unless a timeline is being dragged or
     // an options page is open.
@@ -333,6 +350,9 @@ private impl Panel
 
         .decode.wait()
         .frameExport.wait()
+        .previewLoad.wait()
+        .previewReader.close()
+        .previewTiles.clear()
         .decodeExecutor.close()
         if .decodeWake.isValid()
         {
@@ -403,7 +423,11 @@ private impl Panel
 
         let subtitlesRetired = .subtitleLoad.retire()
         .frameExport.cancel()
-        if .decode.isPending() or .frameExport.isPending() or not subtitlesRetired
+        .previewLoad.cancel()
+        if .decode.isPending() or
+           .frameExport.isPending() or
+           .previewLoad.isPending() or
+           not subtitlesRetired
         {
             return false
         }
@@ -438,6 +462,7 @@ private impl Panel
 
         .refreshDetails()
         .refreshControls()
+        .refreshChapterMarks()
 
         // The sheet's snapshot holds words of the interface, such as a channel layout or where an
         // attached subtitle file comes from, so it is written again in the new language.
@@ -562,6 +587,7 @@ impl Panel
         let info = .video.streamInfo()
         describeIsoBmffFileType(sheet, info.isoBmffFileType)
         describeIsoBmffColor(sheet, info.isoBmffColor)
+        .describeChapterInformation(sheet)
 
         let color = info.avcColor
         if color.range == .Unspecified
@@ -795,6 +821,8 @@ impl Panel
             .bottomVeil.setTime(Viewer.timeText(seconds), Viewer.durationText(duration))
         }
 
+        .refreshChapter()
+
         // What the index has reached is what the timeline shows as read.
         let known = .video.frameCount()
         if known and duration > 0
@@ -821,7 +849,13 @@ impl Panel
             return
         }
 
-        .previousSeek = .currentSeconds()
+        .seekHistory.visit(.currentSeconds())
+        .moveTo(seconds)
+    }
+
+    // Moves the film, and the scene that shares its clock, without recording where it stood.
+    private mtd moveTo(seconds: f64)
+    {
         .seekSeconds(seconds)
         if .sceneSeek
         {
@@ -911,16 +945,22 @@ impl Panel
         return true
     }
 
+    // Returns to where the last jump left from; [[Panel.redoSeek]] comes back.
     mtd undoSeek()
     {
-        if .previousSeek < 0
+        if .hasFrame and .seekHistory.canGoBack()
         {
-            return
+            .moveTo(.seekHistory.back(.currentSeconds()))
         }
+    }
 
-        let target = .previousSeek
-        .previousSeek = -1
-        .seekSeconds(target)
+    // Comes back to where the last return left from.
+    mtd redoSeek()
+    {
+        if .hasFrame and .seekHistory.canGoForward()
+        {
+            .moveTo(.seekHistory.forward(.currentSeconds()))
+        }
     }
 
     mtd seekRelative(seconds: f64)
@@ -1040,6 +1080,7 @@ private impl IWnd for Panel
             .finishSubtitles()
             .refreshTime()
             .refreshSubtitle()
+            .updatePreview()
             .settleVeils(.veilClock.elapsedMilliseconds())
         }
     }
@@ -1135,6 +1176,18 @@ private impl IWnd for Panel
             return
         }
 
+        let direction = Viewer.historyKeyDirection(evt)
+        if direction
+        {
+            evt.accepted = direction < 0 ? .seekHistory.canGoBack() : .seekHistory.canGoForward()
+            if evt.accepted
+            {
+                .sendCommandEvent(direction < 0 ? "scope.video.undoSeek" : FilmCommands.RedoSeek)
+            }
+
+            return
+        }
+
         let control = evt.modifiers == .Control
         let shift   = evt.modifiers == .Shift
         let plain   = evt.modifiers == .None
@@ -1179,6 +1232,9 @@ private impl IWnd for Panel
 
         case .Home where plain:
             .sendCommandEvent("scope.video.goToTime", ["--position=0"])
+
+        case .PageUp, .PageDown where plain and .chapters.list().count:
+            .sendCommandEvent(evt.key == .PageDown ? FilmCommands.NextChapter : FilmCommands.PreviousChapter)
 
         case .MediaStop where plain:
             .sendCommandEvent("scope.video.stop")
@@ -1426,7 +1482,9 @@ private impl Panel
         // A stream whose samples are not square is stored with fewer columns than it is shown
         // with; the view stretches the picture back to the shape it was mastered in.
         .imageView.setDisplaySize(.video.displayWidth(), .video.displayHeight())
+        .chapters = #move .pendingChapters
         try .finishMetadata()
+        .refreshChapterMarks()
 
         .refreshTransport()
         discard .showFrame(0)
@@ -1629,8 +1687,11 @@ private impl Panel
 
             entries.add(strings.cmd_Speed, .PlaybackSpeed, func|view = me|() { view.showChoices(view.optionsButton, func|view|(page) { view.describeSpeeds(page) }) }, bindId: "scope.video.speed")
             entries.add(texts.cmd_Options, .Options, func|view = me|() { view.showOptions() }, bindId: "scope.video.options")
+            .describeChapterCommands(entries)
             return
         }
+
+        .describeChapterCommands(entries)
 
         entries.add(.playing ? texts.cmd_Pause : texts.cmd_Play, .playing ? .Pause : .Play, func|view = me|() { view.requestPlaybackToggle() }, disabled: not ready, defaultKey: {modifiers: .None, key: .Space}, bindId: "scope.video.playPause")
         entries.add(texts.cmd_Stop, .Stop, func|view = me|() { view.requestPlaybackStop() }, disabled: not .hasFrame or (.frameIndex == 0 and not .playing), bindId: "scope.video.stop")
@@ -1657,7 +1718,8 @@ private impl Panel
             entries.add(strings.cmd_LoopClear, .RepeatAll, func|view = me|() { view.clearLoop() }, bindId: "scope.video.loopClear")
         }
 
-        entries.add(strings.cmd_UndoSeek, .ChevronLeft, func|view = me|() { view.undoSeek() }, disabled: .previousSeek < 0, bindId: "scope.video.undoSeek")
+        entries.add(strings.cmd_UndoSeek, .ChevronLeft, func|view = me|() { view.undoSeek() }, disabled: not .seekHistory.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.video.undoSeek")
+        entries.add(strings.cmd_RedoSeek, .ChevronRight, func|view = me|() { view.redoSeek() }, disabled: not .seekHistory.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: FilmCommands.RedoSeek)
         entries.add(strings.cmd_PlaybackHelp, .Information, func|view = me|() { view.showPlaybackHelp() }, bindId: "scope.video.playbackHelp")
         entries.add(strings.cmd_AudioTrack, .AudioTracks, func|view = me|() { view.showChoices(view.tracksButton, func|view|(page) { view.describeAudioTracks(page) }) }, disabled: not .audio or .video.audioTrackCount() < 2, bindId: "scope.video.audioTrack")
         entries.add(strings.cmd_Tracks, .AudioTracks, func|view = me|() { view.showTracks() }, disabled: not .tracksButton.isEnabled(), bindId: "scope.video.tracks")
@@ -1685,6 +1747,11 @@ private impl Panel
         {
             view.sendCommandEvent("scope.video.playPause")
             view.notePlaybackGesture()
+        }
+
+        .timeline.sigPointer += func|view = me|(_)
+        {
+            view.showPreview()
         }
 
         .bottomVeil.timeButton.toolTip    = strings.ui_TipTime
@@ -1844,6 +1911,7 @@ private impl Panel
         .pointerMoved()
         let sheet = OptionSheet.View.create(anchor, build, owner: me)
         .optionsOpen = true
+        .showPreview()
         sheet.doModal(anchor, autoDestroy: true)
         .optionsOpen = false
         .refreshControls()
@@ -1937,7 +2005,9 @@ private func openViewerReader(view: *Panel)->bool
 
     view.fileVersion         = catch video.sourceVersion() orelse {}
     view.presentationCadence = distinctPresentationCadence(ref video)
-    view.pendingVideo        = #move video
+    view.pendingChapters     = readChapterMarks(ref video)
+
+    view.pendingVideo = #move video
     Atomic.exchange(ref view.openState, OpenSucceeded)
     return true
 }

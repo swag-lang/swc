@@ -34,7 +34,7 @@ impl HmacSha224
         var pad: [64] u8
         if key.count > pad.count
         {
-            var hashed = sha2HmacDigestBytes!{7}(Hash.Sha224.compute(key))
+            var hashed = sha2DigestBytes!{7}(Hash.Sha224.compute(key))
             Swag.memcpy(ref pad[0], ref hashed[0], #sizeof(hashed))
             secureClear(hashed)
         }
@@ -44,13 +44,13 @@ impl HmacSha224
         }
 
         .inner.reset()
-        xorSha2HmacPad!{0x36}(pad.buffer)
+        xorSha2HmacPad!{0x36, Hash.ShaBlockSize}(pad.buffer)
         .inner.update(pad)
 
         .outer.reset()
 
         // Convert the inner pad into the outer pad in the same buffer.
-        xorSha2HmacPad!{0x36 ^ 0x5C}(pad.buffer)
+        xorSha2HmacPad!{0x36 ^ 0x5C, Hash.ShaBlockSize}(pad.buffer)
         .outer.update(pad)
         .initialized = true
         secureClear(pad)
@@ -72,7 +72,7 @@ impl HmacSha224
         let innerDigest = .inner.finishHmacInner()
         let outerDigest = .outer.finishHmacOuter(innerDigest)
         var result: #returntype
-        writeSha2HmacDigest!{7}(outerDigest, result.buffer)
+        writeSha2Digest!{7}(outerDigest, result.buffer)
         .clear()
         return result
     }
@@ -80,7 +80,7 @@ impl HmacSha224
     // Clears all keyed state held by this value.
     mtd clear()
     {
-        secureClear(Swag.makeSlice(cast([*] u8, me), #sizeof(HmacSha224)))
+        secureClear(me)
     }
 
     // Clears keyed state when this value leaves scope.

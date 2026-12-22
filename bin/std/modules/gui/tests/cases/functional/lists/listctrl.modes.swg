@@ -74,6 +74,8 @@ using Swag, Core, Pixel
     Swag.require(theme.fileGlyph("report.pdf", false).color == colors.fileKind_Document)
     Swag.require(theme.fileGlyph("notes.txt", false).color.a == 0)
     Swag.require(theme.fileGlyph("Captures", true).color == colors.fileKind_Folder)
+    Swag.require(Theme.fileIcon("photo.JPG") == .FileImage and Theme.fileIcon("film.mkv") == .FileVideo)
+    Swag.require(Theme.fileIcon("report.pdf") == .File and Theme.fileIcon("notes") == .File)
 
     // Direct requests must carry the same semantic tint in both palettes, without fileGlyph.
     for light in [false, true]

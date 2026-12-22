@@ -473,7 +473,7 @@ func exrUnalignedFloatFixture(names: [..] const string, width = 1_u32)->ConcatBu
     var chunk: u64
     for offset in original.count - 16
     {
-        if Exr.readU64(original.storage() + offset) == offset + scanline
+        if Math.readLittleEndian!{u64}(original.storage() + offset) == offset + scanline
         {
             chunk = offset + scanline + 8
             break
@@ -693,7 +693,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
         Swag.require(Memory.compare(ref Samples[0], image.pixels.storage(), Samples.count * 2) == 0)
 
         // The first chunk starts just past this part's full offset table.
-        let chunksStart = Exr.readU64(bytes.buffer + tableOffset)
+        let chunksStart = Math.readLittleEndian!{u64}(bytes.buffer + tableOffset)
         var nextHeader  = 8_u64
         var part        = expect Exr.Part.parse(bytes, ref nextHeader, false, true, {})
         Swag.require(expect part.readChunkTable(bytes.count, nextHeader) == chunksStart)
@@ -724,7 +724,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
                                0x4B00, 0x4C00, 0x4D00, 0x4E00, 0x4F00]
     var tableOffset: u64
     var duplicate = exrTiledFixture(5, 3, 3, 2, Samples, tableOffset: ref tableOffset).moveToArray()
-    let second    = Exr.readU64(duplicate.storage() + tableOffset + 8)
+    let second    = Math.readLittleEndian!{u64}(duplicate.storage() + tableOffset + 8)
     let secondHdr = cast([*] u32, duplicate.storage() + second)
     secondHdr[0] = 0
     secondHdr[1] = 0
@@ -733,7 +733,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     Swag.require(outcome.value() is Errors.InvalidFormatError)
 
     var outside = exrTiledFixture(5, 3, 3, 2, Samples, tableOffset: ref tableOffset).moveToArray()
-    let first   = Exr.readU64(outside.storage() + tableOffset)
+    let first   = Math.readLittleEndian!{u64}(outside.storage() + tableOffset)
     cast([*] u32, outside.storage() + first)[0] = 2
     discard catch Image.decode("outside-tile.exr", outside.toSlice()) into outcome
     Swag.require(outcome.value() is Errors.InvalidFormatError)

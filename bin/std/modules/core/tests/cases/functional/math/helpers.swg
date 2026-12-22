@@ -63,3 +63,26 @@ using Swag
     Swag.require(Math.nativeToLittleEndian(-100_s8) == -100_s8)
     Swag.require(Math.bigEndianToNative(-100_s8) == -100_s8)
 }
+
+// Stored integers are read and written at any address, in the byte order the format asks for.
+#test
+{
+    let stored: [9] u8 = [0xFF, 1, 2, 3, 4, 5, 6, 7, 8]
+    let source         = stored.buffer + 1
+    Swag.require(Math.readBigEndian!{u16}(source) == 0x0102)
+    Swag.require(Math.readBigEndian!{u32}(source) == 0x0102_0304)
+    Swag.require(Math.readBigEndian!{u64}(source) == 0x0102_0304_0506_0708)
+    Swag.require(Math.readLittleEndian!{u16}(source) == 0x0201)
+    Swag.require(Math.readLittleEndian!{u32}(source) == 0x0403_0201)
+    Swag.require(Math.readLittleEndian!{u64}(source) == 0x0807_0605_0403_0201)
+    Swag.require(Math.readBigEndian!{s16}(stored.buffer) == -255)
+
+    var target: [9] u8
+    Math.writeBigEndian!{u32}(target.buffer + 1, 0x0102_0304)
+    Math.writeLittleEndian!{u32}(target.buffer + 5, 0x0807_0605)
+    Swag.require(target[0] == 0)
+    for index in 1 to 8
+    {
+        Swag.require(target[index] == stored[index])
+    }
+}

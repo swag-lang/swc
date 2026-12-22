@@ -61,8 +61,9 @@ no longer needs the answer.
 [[Prism.Scene.registerImporter]] adds a format the same way `std/pixel` adds an image codec.
 
 USD imports the composed stage: sublayers, references, payloads, variants and instances, then
-meshes, basic shapes, `UsdPreviewSurface` and common MaterialX surfaces, lights, cameras, skeletons
-and transform animation. A subdivision surface is drawn as its control mesh.
+meshes, subdivision surfaces brought to their limit, curves, basic shapes, `UsdPreviewSurface` and
+common MaterialX surfaces with their UDIM tiles, material variants, lights, dome lights, cameras,
+skeletons, blend shapes, and the animation of transforms, visibility and mesh points.
 [[Prism.Usd.Importer]] lists what a scene keeps, and [[Prism.Scene.ignoredExtensions]] what it left
 out. [[Prism.Usd.save]] writes a scene of any origin as a USD text, binary or package file.
 

@@ -133,7 +133,9 @@ impl Subdivision
             let normal = slope.cross(slopesV[index])
             let least  = slope.length() * slopesV[index].length() * Parallel
             isFlat.add(not (normal.length() > least))
-            result.add(isFlat.back() ? {} : normal.normalized())
+
+            // A small face has a short normal: only its length relative to the tangents tells it is flat.
+            result.add(isFlat.back() ? {} : normal / normal.length())
         }
 
         // Where the tangents tell nothing, average the faces around.

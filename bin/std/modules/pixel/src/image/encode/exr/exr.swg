@@ -1,6 +1,7 @@
 //! Format: OpenEXR scanline encoder.
-//! Supported: Single-part, uncompressed Y, YA, RGB, and RGBA scanlines in half or full float.
-//! Not supported: Compression, tiles, deep data, multipart files, auxiliary channels, or previews.
+//! Supported: Single-part, Y, YA, RGB, and RGBA scanlines in half or full float, with every
+//!            compression up to B44A and Zstandard.
+//! Not supported: DWAA, DWAB, HTJ2K, tiles, deep data, or previews. `encodeChannels` writes other channels and parts.
 //! Role: This file writes fast, lossless HDR interchange from every packed Pixel image.
 //
 #global namespace Exr
@@ -522,12 +523,134 @@ private func writeIntegerScanlines(destination: [*] u8, source: *const Image, fi
     }
 }
 
+// Writes the offset table and the rows, each after its row number and size.
+private func writeStoredScanlines(destination: [*] u8, source: *const Image, fileOffset: u64, integerInput, fullFloat: bool) fail
+{
+    if integerInput
+    {
+        try writeIntegerScanlines(destination, source, fileOffset)
+    }
+    else if fullFloat
+    {
+        writeChannelLayout!{u32}(destination, source, fileOffset)
+    }
+    else
+    {
+        writeChannelLayout!{u16}(destination, source, fileOffset)
+    }
+}
+
+struct CompressedBlock
+{
+    bytes: Array!{u8}
+    error: Swag.Error
+}
+
+// Work that the threads compressing an image share.
+private struct BlockJob
+{
+    blocks:    [..] CompressedBlock
+    stored:    [..] const u8
+    planes:    [..] const ChunkPlane
+    rowBytes:  u64
+    height:    u64
+    blockRows: u64
+    options:   EncodeOptions
+}
+
+private impl BlockJob
+{
+    mtd const compress(first, end: u64)
+    {
+        var scratch: CompressScratch
+        for block in first until end
+        {
+            // Rows follow the offset table, and each one starts with its number and size.
+            let firstRow = block * .blockRows
+            let rows     = Math.min(.blockRows, .height - firstRow)
+            scratch.block.grow(rows * .rowBytes)
+            scratch.block.count = rows * .rowBytes
+            for row in rows
+            {
+                let input = .stored.buffer + .height * 8 + (firstRow + row) * (.rowBytes + 8) + 8
+                Memory.copy(scratch.block.storage() + row * .rowBytes, input, .rowBytes)
+            }
+
+            catch
+            {
+                let packed = try compressBlock(ref scratch, .planes, rows, .options)
+                .blocks[block].bytes.add(packed)
+            } into .blocks[block].error
+        }
+    }
+}
+
+// Compresses stored rows in blocks, and writes their offset table and data in file order.
+private func writeCompressedBlocks(result: *ConcatBuffer, stored: [..] const u8, rowBytes, height, channels: u64, pixelType: u32, options: EncodeOptions) fail
+{
+    let blockRows = scanlinesPerChunk(cast(u8, options.compression))
+    let count     = (height + blockRows - 1) / blockRows
+    var blocks: Array!{CompressedBlock}
+    blocks.resize(count)
+    let sampleBytes = pixelType == HalfSamples ? 2_u64 : 4_u64
+    let width       = rowBytes / channels / sampleBytes
+    var planes: Array!{ChunkPlane}
+    for index in channels
+    {
+        planes.add({pixelType: pixelType, ySampling: 1, sampleBytes: sampleBytes, width: width, rows: blockRows, firstRow: 0, offset: index * width * sampleBytes, stride: rowBytes})
+    }
+
+    const ParallelBytes = 128_u64 * 1024
+    let workers        = Swag.workerCount()
+    let work: BlockJob = {blocks.toSlice(), stored, planes.toSlice(), rowBytes, height, blockRows, options}
+    if workers > 1 and count >= 2 and height * rowBytes >= ParallelBytes
+    {
+        // Several batches per worker balance blocks of unequal cost.
+        let batches = Math.min(count, cast(u64, workers) * 4)
+        let job     = ref work
+        parallel for |job, batches| batch in batches
+        {
+            job.compress(job.blocks.count * batch / batches, job.blocks.count * (batch + 1) / batches)
+        }
+    }
+    else
+    {
+        work.compress(0, count)
+    }
+
+    var offset = result.count() + count * 8
+    for ref block in blocks
+    {
+        try block.error.raise()
+        result.addNative(Math.nativeToLittleEndian(offset))
+        offset += 8 + block.bytes.count
+    }
+
+    for ref block, index in blocks
+    {
+        writeU32(result, cast(u32, index * blockRows))
+        writeU32(result, cast(u32, block.bytes.count))
+        result.addBytes(block.bytes.toSlice())
+    }
+}
+
 internal impl IImageEncoder for Encoder
 {
     mtd impl format()->ImageFormat => {"EXR - OpenEXR", ".exr"}
 
-    mtd impl encode(result: *ConcatBuffer, image: Image, _: maybe any) fail
+    mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
     {
+        var userOptions: EncodeOptions
+        if options.buffer != null
+        {
+            if Swag.kindOf(options) != EncodeOptions
+            {
+                fail BadParameterError{"OpenEXR encoder options must be Exr.EncodeOptions"}
+            }
+
+            userOptions = deref cast(*const EncodeOptions, unwrap options.buffer)
+        }
+
         if not image.isValid() or not image.pixelFormat.isPacked()
         {
             fail InvalidFormatError{"invalid packed image"}
@@ -605,7 +728,7 @@ internal impl IImageEncoder for Encoder
         let scanlineBytes = cast(u64, source.height) * (rowBytes + 16)
 
         // Leave room for the fixed attributes and the complete scanline data in one bucket.
-        if not result.count()
+        if not result.count() and userOptions.compression == .None
         {
             result.grow(512 + scanlineBytes)
         }
@@ -620,8 +743,8 @@ internal impl IImageEncoder for Encoder
 
         channels.addNative(0_u8)
         writeAttribute(result, "channels", "chlist", unwrap channels.toSlice())
-        const NoCompression: [1] u8 = [0]
-        writeAttribute(result, "compression", "compression", NoCompression)
+        let method: [1] u8 = [cast(u8, userOptions.compression)]
+        writeAttribute(result, "compression", "compression", method)
 
         var box: ConcatBuffer
         writeU32(ref box, 0)
@@ -640,18 +763,17 @@ internal impl IImageEncoder for Encoder
         result.addNative(0_u8)
 
         let fileOffset = result.count()
-        let scanlines  = result.reserveInPlace(scanlineBytes)
-        if integerInput
+        if userOptions.compression == .None
         {
-            try writeIntegerScanlines(scanlines, source, fileOffset)
+            try writeStoredScanlines(result.reserveInPlace(scanlineBytes), source, fileOffset, integerInput, fullFloat)
+            return
         }
-        else if fullFloat
-        {
-            writeChannelLayout!{u32}(scanlines, source, fileOffset)
-        }
-        else
-        {
-            writeChannelLayout!{u16}(scanlines, source, fileOffset)
-        }
+
+        // Compressed blocks start from the same rows, which are laid out in a temporary buffer.
+        var stored: Array!{u8}
+        stored.grow(scanlineBytes)
+        stored.count = scanlineBytes
+        try writeStoredScanlines(stored.storage(), source, 0, integerInput, fullFloat)
+        try writeCompressedBlocks(result, stored.toSlice(), rowBytes, cast(u64, source.height), names.count, pixelType, userOptions)
     }
 }

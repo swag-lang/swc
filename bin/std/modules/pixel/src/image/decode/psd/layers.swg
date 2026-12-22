@@ -58,7 +58,7 @@ private impl BlockWalker
     {
         for 4
         {
-            if .section.count < 12 or isBlockSignature(readU32(.section.buffer))
+            if .section.count < 12 or isBlockSignature(Math.readBigEndian!{u32}(.section.buffer))
             {
                 break
             }
@@ -66,7 +66,7 @@ private impl BlockWalker
             .section = .section[1 to]
         }
 
-        if .section.count < 12 or not isBlockSignature(readU32(.section.buffer))
+        if .section.count < 12 or not isBlockSignature(Math.readBigEndian!{u32}(.section.buffer))
         {
             return false
         }
@@ -79,7 +79,7 @@ private impl BlockWalker
             fail InvalidFormatError{"PSD additional block is truncated"}
         }
 
-        let size = wide ? readU64(.section.buffer + 8) : readU32(.section.buffer + 8)
+        let size = wide ? Math.readBigEndian!{u64}(.section.buffer + 8) : Math.readBigEndian!{u32}(.section.buffer + 8)
         if size > .section.count - start
         {
             fail InvalidFormatError{"PSD additional block exceeds its section"}
@@ -116,11 +116,11 @@ private func readLayerName(extra: [..] const u8, offset: u64, big: bool)->String
                 continue
             }
 
-            let units = Math.min(cast(u64, readU32(walker.data.buffer)), (walker.data.count - 4) / 2)
+            let units = Math.min(cast(u64, Math.readBigEndian!{u32}(walker.data.buffer)), (walker.data.count - 4) / 2)
             var text: Array!{u16}
             for i in units
             {
-                let unit = readU16(walker.data.buffer + 4 + i * 2)
+                let unit = Math.readBigEndian!{u16}(walker.data.buffer + 4 + i * 2)
                 if not unit
                 {
                     break
@@ -184,7 +184,7 @@ impl Decoder
             fail InvalidFormatError{"PSD layer count is truncated"}
         }
 
-        let signedCount  = cast(s32, cast #bit(s16, readU16(buffer.buffer)))
+        let signedCount  = cast(s32, cast #bit(s16, Math.readBigEndian!{u16}(buffer.buffer)))
         let count        = cast(u32, Math.abs(signedCount))
         let format       = try .header.layout.pixelFormat(true)
         let channelBytes = 2 + .header.sizeBytes()
@@ -197,11 +197,11 @@ impl Decoder
                 fail InvalidFormatError{"PSD layer record is truncated"}
             }
 
-            let top      = cast #bit(s32, readU32(buffer.buffer + offset))
-            let left     = cast #bit(s32, readU32(buffer.buffer + offset + 4))
-            let bottom   = cast #bit(s32, readU32(buffer.buffer + offset + 8))
-            let right    = cast #bit(s32, readU32(buffer.buffer + offset + 12))
-            let channels = readU16(buffer.buffer + offset + 16)
+            let top      = cast #bit(s32, Math.readBigEndian!{u32}(buffer.buffer + offset))
+            let left     = cast #bit(s32, Math.readBigEndian!{u32}(buffer.buffer + offset + 4))
+            let bottom   = cast #bit(s32, Math.readBigEndian!{u32}(buffer.buffer + offset + 8))
+            let right    = cast #bit(s32, Math.readBigEndian!{u32}(buffer.buffer + offset + 12))
+            let channels = Math.readBigEndian!{u16}(buffer.buffer + offset + 16)
             offset += 18
             let width  = cast(s64, right) - left
             let height = cast(s64, bottom) - top
@@ -224,17 +224,17 @@ impl Decoder
 
             for channels
             {
-                let id = cast #bit(s16, readU16(buffer.buffer + offset))
+                let id = cast #bit(s16, Math.readBigEndian!{u16}(buffer.buffer + offset))
                 layer.channels.add({id: id, count: .header.readSize(buffer.buffer + offset + 2)})
                 offset += channelBytes
             }
 
-            if readU32(buffer.buffer + offset) != SignatureBlock
+            if Math.readBigEndian!{u32}(buffer.buffer + offset) != SignatureBlock
             {
                 fail InvalidFormatError{"PSD layer blend signature is invalid"}
             }
 
-            let extraLength = cast(u64, readU32(buffer.buffer + offset + 12))
+            let extraLength = cast(u64, Math.readBigEndian!{u32}(buffer.buffer + offset + 12))
             offset += 16
             if extraLength > buffer.count - offset
             {
@@ -323,7 +323,7 @@ impl Layer
 
             let source      = channel.bytes[2 to]
             var plane: Plane
-            let compression = readU16(channel.bytes.buffer)
+            let compression = Math.readBigEndian!{u16}(channel.bytes.buffer)
             switch compression
             {
             case CompressionRaw:

@@ -93,8 +93,7 @@ namespace PostRaPeephole
             probe.op          = op;
             probe.numOperands = static_cast<uint8_t>(ops.size());
 
-            MicroConformanceIssue issue;
-            return !ctx.encoder->queryConformanceIssue(issue, probe, ops.data());
+            return !hasConformanceIssue(ctx, probe, ops.data());
         }
 
         // The consumer a reload folds into: a binary operation reading the
@@ -1386,9 +1385,8 @@ namespace PostRaPeephole
         MicroInstrOperand retainedCopy[3] = {copy[0], copy[1], copy[2]};
         retainedCopy[0].reg               = load[0].reg;
         retainedCopy[1].reg               = copy[0].reg;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, inst, directLoad) ||
-            ctx.encoder->queryConformanceIssue(issue, *copyInst, retainedCopy) || !ctx.claimAll({ref, copyRef}))
+        if (hasConformanceIssue(ctx, inst, directLoad) ||
+            hasConformanceIssue(ctx, *copyInst, retainedCopy) || !ctx.claimAll({ref, copyRef}))
             return false;
         ctx.emitRewrite(ref, inst.op, directLoad);
         ctx.emitRewrite(copyRef, copyInst->op, retainedCopy);
@@ -1437,8 +1435,7 @@ namespace PostRaPeephole
         MicroInstr probe  = *test;
         probe.op          = regTest ? MicroInstrOpcode::TestMemReg : MicroInstrOpcode::TestMemImm;
         probe.numOperands = 4;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, probe, rewritten) || !ctx.claimAll({ref, testRef}))
+        if (hasConformanceIssue(ctx, probe, rewritten) || !ctx.claimAll({ref, testRef}))
             return false;
         ctx.emitRewrite(ref, probe.op, rewritten);
         ctx.emitErase(testRef);
@@ -1573,8 +1570,7 @@ namespace PostRaPeephole
         MicroInstr probe               = inst;
         probe.op                       = MicroInstrOpcode::LoadZeroExtRegMem;
         probe.numOperands              = 5;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, probe, rewritten))
+        if (hasConformanceIssue(ctx, probe, rewritten))
             return false;
         if (shiftRef.isValid() ? !ctx.claimAll({ref, shiftRef, extRef}) : !ctx.claimAll({ref, extRef}))
             return false;
@@ -2937,8 +2933,7 @@ namespace PostRaPeephole
             }
             if (touch.use && !changed)
                 return false;
-            MicroConformanceIssue issue;
-            if (changed && ctx.encoder->queryConformanceIssue(issue, inst, rewritten.ops))
+            if (changed && hasConformanceIssue(ctx, inst, rewritten.ops))
                 return false;
             if (changed)
                 rewrites.push_back(rewritten);
@@ -2954,7 +2949,7 @@ namespace PostRaPeephole
                 return false;
             MicroInstrOperand result[4] = {rootOps[0], rootOps[1], rootOps[2], rootOps[3]};
             result[0].reg               = dst;
-            if (ctx.encoder->queryConformanceIssue(issue, *root, result) || !ctx.claimAll(observed.span()))
+            if (hasConformanceIssue(ctx, *root, result) || !ctx.claimAll(observed.span()))
                 return false;
             ctx.emitRewrite(rootRef, root->op, result);
             ctx.emitErase(copyRef);
@@ -3012,9 +3007,8 @@ namespace PostRaPeephole
         rewrittenMultiply[1].reg               = src;
         MicroInstrOperand rewrittenShift[4]    = {shiftOps[0], shiftOps[1], shiftOps[2], shiftOps[3]};
         rewrittenShift[0].reg                  = dst;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, *multiply, rewrittenMultiply) ||
-            ctx.encoder->queryConformanceIssue(issue, *shift, rewrittenShift) ||
+        if (hasConformanceIssue(ctx, *multiply, rewrittenMultiply) ||
+            hasConformanceIssue(ctx, *shift, rewrittenShift) ||
             !ctx.claimAll({multiplyRef, shiftRef, copyRef}))
             return false;
 

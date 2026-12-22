@@ -299,8 +299,7 @@ namespace PostRaPeephole
         refs[numRefs++] = selectRef;
         if (narrow)
             refs[numRefs++] = extendRef;
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && ctx.encoder->queryConformanceIssue(issue, loadProbe, rewrittenLoad)) ||
+        if (hasConformanceIssue(ctx, loadProbe, rewrittenLoad) ||
             !ctx.claimAll(std::span{refs.data(), numRefs}))
             return false;
         if (narrow)
@@ -677,9 +676,8 @@ namespace PostRaPeephole
         widenedAdd[2].opBits              = MicroOpBits::B64;
         MicroInstrOperand widenedShift[4] = {shifted[0], shifted[1], shifted[2], shifted[3]};
         widenedShift[1].opBits            = MicroOpBits::B64;
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && (ctx.encoder->queryConformanceIssue(issue, addInst, widenedAdd) ||
-                             ctx.encoder->queryConformanceIssue(issue, *shift, widenedShift))) ||
+        if (hasConformanceIssue(ctx, addInst, widenedAdd) ||
+            hasConformanceIssue(ctx, *shift, widenedShift) ||
             !ctx.claimAll({copyRef, andRef, xorRef, shiftRef, addRef}))
             return false;
         ctx.emitErase(copyRef);
@@ -756,27 +754,20 @@ namespace PostRaPeephole
         increment[1].opBits               = MicroOpBits::B32;
         increment[2].microOp              = MicroOp::Add;
 
-        MicroInstr loadProbe;
-        loadProbe.op          = MicroInstrOpcode::LoadZeroExtAmcRegMem;
-        loadProbe.numOperands = 7;
-        MicroInstr incrementProbe;
-        incrementProbe.op          = MicroInstrOpcode::OpUnaryReg;
-        incrementProbe.numOperands = 3;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, loadProbe, loads.resultOps) ||
-            ctx.encoder->queryConformanceIssue(issue, loadProbe, loads.otherOps) ||
-            ctx.encoder->queryConformanceIssue(issue, *merge, widenedAdd) ||
-            ctx.encoder->queryConformanceIssue(issue, *shift, widenedShift) ||
-            (ceil && ctx.encoder->queryConformanceIssue(issue, incrementProbe, increment)) ||
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, loads.resultOps) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, loads.otherOps) ||
+            hasConformanceIssue(ctx, *merge, widenedAdd) ||
+            hasConformanceIssue(ctx, *shift, widenedShift) ||
+            (ceil && hasConformanceIssue(ctx, MicroInstrOpcode::OpUnaryReg, increment)) ||
             !ctx.claimAll({loads.resultRef, loads.otherRef, copyRef, mergeRef, xorRef, shiftRef, combineRef, extendRef}))
             return false;
 
-        ctx.emitRewrite(loads.resultRef, loadProbe.op, loads.resultOps, true);
-        ctx.emitRewrite(loads.otherRef, loadProbe.op, loads.otherOps, true);
+        ctx.emitRewrite(loads.resultRef, MicroInstrOpcode::LoadZeroExtAmcRegMem, loads.resultOps, true);
+        ctx.emitRewrite(loads.otherRef, MicroInstrOpcode::LoadZeroExtAmcRegMem, loads.otherOps, true);
         ctx.emitErase(copyRef);
         ctx.emitRewrite(mergeRef, merge->op, widenedAdd);
         if (ceil)
-            ctx.emitRewrite(xorRef, incrementProbe.op, increment);
+            ctx.emitRewrite(xorRef, MicroInstrOpcode::OpUnaryReg, increment);
         else
             ctx.emitErase(xorRef);
         ctx.emitRewrite(shiftRef, shift->op, widenedShift);
@@ -839,46 +830,33 @@ namespace PostRaPeephole
             !ctx.areCpuFlagsDeadAfter(selectRef))
             return false;
 
-        MicroInstrOperand clear[2] = {};
-        clear[0].reg               = result;
-        clear[1].opBits            = bits;
-        MicroInstr clearProbe;
-        clearProbe.op               = MicroInstrOpcode::ClearReg;
-        clearProbe.numOperands      = 2;
-        MicroInstrOperand negate[3] = {};
-        negate[0].reg               = flag;
-        negate[1].opBits            = bits;
-        negate[2].microOp           = MicroOp::Negate;
-        MicroInstr negateProbe;
-        negateProbe.op                = MicroInstrOpcode::OpUnaryReg;
-        negateProbe.numOperands       = 3;
+        MicroInstrOperand clear[2]    = {};
+        clear[0].reg                  = result;
+        clear[1].opBits               = bits;
+        MicroInstrOperand negate[3]   = {};
+        negate[0].reg                 = flag;
+        negate[1].opBits              = bits;
+        negate[2].microOp             = MicroOp::Negate;
         MicroInstrOperand subtract[3] = {};
         subtract[0].reg               = result;
         subtract[1].reg               = result;
         subtract[2].opBits            = bits;
-        MicroInstr subtractProbe;
-        subtractProbe.op           = MicroInstrOpcode::SubtractBorrowRegReg;
-        subtractProbe.numOperands  = 3;
-        MicroInstrOperand apply[4] = {};
-        apply[0].reg               = result;
-        apply[1].reg               = value;
-        apply[2].opBits            = bits;
-        apply[3].microOp           = MicroOp::Xor;
-        MicroInstr applyProbe;
-        applyProbe.op          = MicroInstrOpcode::OpBinaryRegReg;
-        applyProbe.numOperands = 4;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, clearProbe, clear) ||
-            ctx.encoder->queryConformanceIssue(issue, negateProbe, negate) ||
-            ctx.encoder->queryConformanceIssue(issue, subtractProbe, subtract) ||
-            ctx.encoder->queryConformanceIssue(issue, applyProbe, apply) ||
+        MicroInstrOperand apply[4]    = {};
+        apply[0].reg                  = result;
+        apply[1].reg                  = value;
+        apply[2].opBits               = bits;
+        apply[3].microOp              = MicroOp::Xor;
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::ClearReg, clear) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::OpUnaryReg, negate) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::SubtractBorrowRegReg, subtract) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegReg, apply) ||
             !ctx.claimAll({compareRef, copyRef, notRef, selectRef}))
             return false;
 
-        ctx.emitRewrite(compareRef, clearProbe.op, clear);
-        ctx.emitRewrite(copyRef, negateProbe.op, negate);
-        ctx.emitRewrite(notRef, subtractProbe.op, subtract);
-        ctx.emitRewrite(selectRef, applyProbe.op, apply);
+        ctx.emitRewrite(compareRef, MicroInstrOpcode::ClearReg, clear);
+        ctx.emitRewrite(copyRef, MicroInstrOpcode::OpUnaryReg, negate);
+        ctx.emitRewrite(notRef, MicroInstrOpcode::SubtractBorrowRegReg, subtract);
+        ctx.emitRewrite(selectRef, MicroInstrOpcode::OpBinaryRegReg, apply);
         return true;
     }
 
@@ -939,57 +917,41 @@ namespace PostRaPeephole
             !ctx.areCpuFlagsDeadAfter(selectRef))
             return false;
 
-        MicroInstrOperand copy[3] = {};
-        copy[0].reg               = result;
-        copy[1].reg               = right;
-        copy[2].opBits            = bits;
-        MicroInstr copyProbe;
-        copyProbe.op                = MicroInstrOpcode::LoadRegReg;
-        copyProbe.numOperands       = 3;
+        MicroInstrOperand copy[3]   = {};
+        copy[0].reg                 = result;
+        copy[1].reg                 = right;
+        copy[2].opBits              = bits;
         MicroInstrOperand negate[3] = {};
         negate[0].reg               = result;
         negate[1].opBits            = bits;
         negate[2].microOp           = MicroOp::Negate;
-        MicroInstr negateProbe;
-        negateProbe.op            = MicroInstrOpcode::OpUnaryReg;
-        negateProbe.numOperands   = 3;
-        MicroInstrOperand test[3] = {};
-        test[0].reg               = flag;
-        test[1].opBits            = MicroOpBits::B8;
-        test[2].valueU64          = 1;
-        MicroInstr testProbe;
-        testProbe.op                = MicroInstrOpcode::TestRegImm;
-        testProbe.numOperands       = 3;
+        MicroInstrOperand test[3]   = {};
+        test[0].reg                 = flag;
+        test[1].opBits              = MicroOpBits::B8;
+        test[2].valueU64            = 1;
         MicroInstrOperand choose[4] = {};
         choose[0].reg               = result;
         choose[1].reg               = right;
         choose[2].cpuCond           = MicroCond::NotEqual;
         choose[3].opBits            = bits;
-        MicroInstr chooseProbe;
-        chooseProbe.op           = MicroInstrOpcode::LoadCondRegReg;
-        chooseProbe.numOperands  = 4;
-        MicroInstrOperand add[4] = {};
-        add[0].reg               = result;
-        add[1].reg               = left;
-        add[2].opBits            = bits;
-        add[3].microOp           = MicroOp::Add;
-        MicroInstr addProbe;
-        addProbe.op          = MicroInstrOpcode::OpBinaryRegReg;
-        addProbe.numOperands = 4;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, copyProbe, copy) ||
-            ctx.encoder->queryConformanceIssue(issue, negateProbe, negate) ||
-            ctx.encoder->queryConformanceIssue(issue, testProbe, test) ||
-            ctx.encoder->queryConformanceIssue(issue, chooseProbe, choose) ||
-            ctx.encoder->queryConformanceIssue(issue, addProbe, add) ||
+        MicroInstrOperand add[4]    = {};
+        add[0].reg                  = result;
+        add[1].reg                  = left;
+        add[2].opBits               = bits;
+        add[3].microOp              = MicroOp::Add;
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, copy) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::OpUnaryReg, negate) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::TestRegImm, test) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadCondRegReg, choose) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegReg, add) ||
             !ctx.claimAll({maskRef, sumRef, differenceRef, compareRef, selectRef}))
             return false;
 
-        ctx.emitRewrite(maskRef, copyProbe.op, copy);
-        ctx.emitRewrite(sumRef, negateProbe.op, negate);
-        ctx.emitRewrite(differenceRef, testProbe.op, test);
-        ctx.emitRewrite(compareRef, chooseProbe.op, choose);
-        ctx.emitRewrite(selectRef, addProbe.op, add);
+        ctx.emitRewrite(maskRef, MicroInstrOpcode::LoadRegReg, copy);
+        ctx.emitRewrite(sumRef, MicroInstrOpcode::OpUnaryReg, negate);
+        ctx.emitRewrite(differenceRef, MicroInstrOpcode::TestRegImm, test);
+        ctx.emitRewrite(compareRef, MicroInstrOpcode::LoadCondRegReg, choose);
+        ctx.emitRewrite(selectRef, MicroInstrOpcode::OpBinaryRegReg, add);
         return true;
     }
 
@@ -2591,13 +2553,9 @@ namespace PostRaPeephole
             (inst.op != MicroInstrOpcode::LoadAddrRegMem && !ctx.areCpuFlagsDeadAfter(ref)))
             return false;
 
-        MicroInstr probe;
-        probe.op          = MicroInstrOpcode::LoadAddrAmcRegMem;
-        probe.numOperands = 8;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, probe, folded) || !ctx.claimAll({defRef, ref}))
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrAmcRegMem, folded) || !ctx.claimAll({defRef, ref}))
             return false;
-        ctx.emitRewrite(defRef, probe.op, folded, def->op != MicroInstrOpcode::LoadAddrAmcRegMem);
+        ctx.emitRewrite(defRef, MicroInstrOpcode::LoadAddrAmcRegMem, folded, def->op != MicroInstrOpcode::LoadAddrAmcRegMem);
         ctx.emitErase(ref);
         return true;
     }
@@ -2700,14 +2658,10 @@ namespace PostRaPeephole
         folded[4].opBits            = MicroOpBits::B64;
         folded[5].valueU64          = scale;
         folded[6].valueU64          = address[6].valueU64;
-        MicroInstr probe;
-        probe.op          = MicroInstrOpcode::LoadAddrAmcRegMem;
-        probe.numOperands = 8;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, probe, folded) ||
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrAmcRegMem, folded) ||
             !ctx.claimAll({addressRef, addRef, foldCopy ? copyRef : addressRef}))
             return false;
-        ctx.emitRewrite(addressRef, probe.op, folded, true);
+        ctx.emitRewrite(addressRef, MicroInstrOpcode::LoadAddrAmcRegMem, folded, true);
         ctx.emitErase(addRef);
         if (foldCopy)
             ctx.emitErase(copyRef);
@@ -2816,8 +2770,7 @@ namespace PostRaPeephole
         MicroInstr probe;
         probe.op          = out.op;
         probe.numOperands = out.operandCount;
-        MicroConformanceIssue issue;
-        return !ctx.encoder->queryConformanceIssue(issue, probe, folded);
+        return !hasConformanceIssue(ctx, probe, folded);
     }
 
     // Eliminate a common LEA when each live read of its value addresses an
@@ -3002,13 +2955,9 @@ namespace PostRaPeephole
         indexed[4].opBits            = MicroOpBits::B64;
         indexed[5].valueU64          = 1;
         indexed[6].valueU64          = disp;
-        MicroInstr probe;
-        probe.op          = MicroInstrOpcode::LoadAddrAmcRegMem;
-        probe.numOperands = 8;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, probe, indexed) || !ctx.claimAll({leaRef, addRef}))
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrAmcRegMem, indexed) || !ctx.claimAll({leaRef, addRef}))
             return false;
-        ctx.emitRewrite(addRef, probe.op, indexed, true);
+        ctx.emitRewrite(addRef, MicroInstrOpcode::LoadAddrAmcRegMem, indexed, true);
         ctx.emitErase(leaRef);
         return true;
     }
@@ -3059,13 +3008,9 @@ namespace PostRaPeephole
         scaled[3].opBits            = MicroOpBits::B64;
         scaled[4].opBits            = MicroOpBits::B64;
         scaled[5].valueU64          = 2;
-        MicroInstr probe;
-        probe.op          = MicroInstrOpcode::LoadAddrAmcRegMem;
-        probe.numOperands = 8;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, probe, scaled) || !ctx.claimAll({doubleRef, addRef}))
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrAmcRegMem, scaled) || !ctx.claimAll({doubleRef, addRef}))
             return false;
-        ctx.emitRewrite(addRef, probe.op, scaled, true);
+        ctx.emitRewrite(addRef, MicroInstrOpcode::LoadAddrAmcRegMem, scaled, true);
         ctx.emitErase(doubleRef);
         return true;
     }
@@ -3116,26 +3061,19 @@ namespace PostRaPeephole
         scaledAddress[3].opBits            = address[3].opBits;
         scaledAddress[4].opBits            = MicroOpBits::B64;
         scaledAddress[5].valueU64          = factor - 1;
-        MicroInstr scaledProbe;
-        scaledProbe.op          = MicroInstrOpcode::LoadAddrAmcRegMem;
-        scaledProbe.numOperands = 8;
 
         MicroInstrOperand add[4] = {};
         add[0].reg               = result;
         add[1].reg               = other;
         add[2].opBits            = address[3].opBits;
         add[3].microOp           = MicroOp::Add;
-        MicroInstr addProbe;
-        addProbe.op          = MicroInstrOpcode::OpBinaryRegReg;
-        addProbe.numOperands = 4;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, scaledProbe, scaledAddress) ||
-            ctx.encoder->queryConformanceIssue(issue, addProbe, add) ||
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrAmcRegMem, scaledAddress) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegReg, add) ||
             !ctx.claimAll({multiplyRef, ref}))
             return false;
 
-        ctx.emitRewrite(multiplyRef, scaledProbe.op, scaledAddress, true);
-        ctx.emitRewrite(ref, addProbe.op, add, true);
+        ctx.emitRewrite(multiplyRef, MicroInstrOpcode::LoadAddrAmcRegMem, scaledAddress, true);
+        ctx.emitRewrite(ref, MicroInstrOpcode::OpBinaryRegReg, add, true);
         return true;
     }
 
@@ -3227,12 +3165,11 @@ namespace PostRaPeephole
             !ctx.areCpuFlagsDeadAfter(ref))
             return false;
 
-        MicroInstrOperand     firstSelectOps[4]  = {select[0], select[1], firstSetOps[1], select[3]};
-        MicroInstrOperand     secondSelectOps[4] = {select[0], select[1], secondSetOps[1], select[3]};
-        MicroInstr            selectProbe        = inst;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, selectProbe, firstSelectOps) ||
-            ctx.encoder->queryConformanceIssue(issue, selectProbe, secondSelectOps) ||
+        MicroInstrOperand firstSelectOps[4]  = {select[0], select[1], firstSetOps[1], select[3]};
+        MicroInstrOperand secondSelectOps[4] = {select[0], select[1], secondSetOps[1], select[3]};
+        MicroInstr        selectProbe        = inst;
+        if (hasConformanceIssue(ctx, selectProbe, firstSelectOps) ||
+            hasConformanceIssue(ctx, selectProbe, secondSelectOps) ||
             !ctx.claimAll({firstCmpRef, firstSetRef, secondCmpRef, secondSetRef, orRef, initialRef, ref}))
             return false;
 
@@ -3303,15 +3240,11 @@ namespace PostRaPeephole
         MicroInstrOperand clear[2] = {};
         clear[0].reg               = zero[0].reg;
         clear[1].opBits            = zero[1].opBits;
-        MicroInstr clearProbe;
-        clearProbe.op          = MicroInstrOpcode::ClearReg;
-        clearProbe.numOperands = 2;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, clearProbe, clear) ||
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::ClearReg, clear) ||
             !ctx.claimAll({cmpRef, zeroRef, selectRef}))
             return false;
 
-        ctx.emitRewrite(cmpRef, clearProbe.op, clear);
+        ctx.emitRewrite(cmpRef, MicroInstrOpcode::ClearReg, clear);
         ctx.emitRewrite(zeroRef, cmp->op, std::span{cmp->ops(*ctx.operands), cmp->numOperands}, true);
         return true;
     }
@@ -3827,8 +3760,7 @@ namespace PostRaPeephole
             MicroInstr        probe   = inst;
             probe.op                  = MicroInstrOpcode::TestRegReg;
             probe.numOperands         = 3;
-            MicroConformanceIssue issue;
-            if ((ctx.encoder && ctx.encoder->queryConformanceIssue(issue, probe, test)) || !ctx.claimAll({ref}))
+            if (hasConformanceIssue(ctx, probe, test) || !ctx.claimAll({ref}))
                 return false;
             ctx.emitRewrite(ref, probe.op, test);
             return true;
@@ -3849,8 +3781,7 @@ namespace PostRaPeephole
         MicroInstr probe          = inst;
         probe.op                  = MicroInstrOpcode::TestRegImm;
         probe.numOperands         = 3;
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && ctx.encoder->queryConformanceIssue(issue, probe, test)) || !ctx.claimAll({ref}))
+        if (hasConformanceIssue(ctx, probe, test) || !ctx.claimAll({ref}))
             return false;
         ctx.emitRewrite(ref, probe.op, test);
         return true;

@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
@@ -156,6 +157,20 @@ namespace PostRaPeephole
     {
         return reg.isValid() &&
                (reg == stackPointer || reg == framePointer || reg == localStackBase);
+    }
+
+    bool hasConformanceIssue(const Context& ctx, const MicroInstr& inst, const MicroInstrOperand* ops)
+    {
+        MicroConformanceIssue issue;
+        return ctx.encoder && ctx.encoder->queryConformanceIssue(issue, inst, ops);
+    }
+
+    bool hasConformanceIssue(const Context& ctx, const MicroInstrOpcode op, const std::span<const MicroInstrOperand> ops)
+    {
+        MicroInstr inst;
+        inst.op          = op;
+        inst.numOperands = static_cast<uint8_t>(ops.size());
+        return hasConformanceIssue(ctx, inst, ops.data());
     }
 
     bool isTriviallyErasableNoEffect(const MicroInstr& inst, const MicroInstrOperand* ops)

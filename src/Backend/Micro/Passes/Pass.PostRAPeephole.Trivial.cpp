@@ -541,8 +541,7 @@ namespace PostRaPeephole
         MicroInstr probe;
         probe.op          = subtract ? MicroInstrOpcode::OpBinaryMemReg : MicroInstrOpcode::OpBinaryMemImm;
         probe.numOperands = 5;
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && ctx.encoder->queryConformanceIssue(issue, probe, folded)) ||
+        if (hasConformanceIssue(ctx, probe, folded) ||
             !ctx.claimAll({loadRef, updateRef, storeRef}))
             return false;
 

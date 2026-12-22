@@ -263,8 +263,7 @@ namespace PostRaPeephole
             MicroInstr probe;
             probe.op          = rewrite.newOp;
             probe.numOperands = rewrite.numOps;
-            MicroConformanceIssue issue;
-            if (ctx.encoder->queryConformanceIssue(issue, probe, rewrite.ops))
+            if (hasConformanceIssue(ctx, probe, rewrite.ops))
                 return false;
         }
 

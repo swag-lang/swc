@@ -695,11 +695,7 @@ namespace PostRaPeephole
                     extend[2].opBits            = MicroOpBits::B32;
                     extend[3].opBits            = ops[2].opBits;
 
-                    MicroInstr probe;
-                    probe.op          = MicroInstrOpcode::LoadZeroExtRegReg;
-                    probe.numOperands = 4;
-                    MicroConformanceIssue issue;
-                    if (!ctx.encoder->queryConformanceIssue(issue, probe, extend) && ctx.claimAll({ref}))
+                    if (!hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtRegReg, extend) && ctx.claimAll({ref}))
                         ctx.emitRewrite(ref, MicroInstrOpcode::LoadZeroExtRegReg, extend, true);
                 }
                 transferIntegerWidthDemand(demand, ctx, analysis.pendingActions, ref);

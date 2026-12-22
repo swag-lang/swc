@@ -447,6 +447,11 @@ impl ViewerWindow
         }
         else
         {
+            if .isExploring() and .explorer!.search.active
+            {
+                .addPathAction(menu, texts.explore_ShowInItsFolder, ViewerCommands.ShowInItsFolder)
+            }
+
             .addPathAction(menu, texts.ui_MenuLocate, ViewerCommands.Locate)
         }
 
@@ -909,7 +914,7 @@ internal func pathActionGlyph(id: WndId)->ThemeIcons
     switch id
     {
     case TabCommands.OpenItem:                                        return .Duplicate
-    case ViewerCommands.Locate:                                       return .ParentFolder
+    case ViewerCommands.Locate, ViewerCommands.ShowInItsFolder:       return .ParentFolder
     case ViewerCommands.OpenDefault, ViewerCommands.OpenSystemFolder: return .OpenExternal
     case ViewerCommands.OpenWith:                                     return .Options
     case ViewerCommands.CopyPath, ViewerCommands.CopyLocation:        return .Link
@@ -921,7 +926,7 @@ internal func pathActionGlyph(id: WndId)->ThemeIcons
 
 internal func isPathMenuAction(id: WndId)->bool
 {
-    return Slice.contains([TabCommands.OpenItem, ViewerCommands.OpenPlace, ViewerCommands.PinFolder, ViewerCommands.Locate, ViewerCommands.OpenDefault,
+    return Slice.contains([TabCommands.OpenItem, ViewerCommands.OpenPlace, ViewerCommands.PinFolder, ViewerCommands.ShowInItsFolder, ViewerCommands.Locate, ViewerCommands.OpenDefault,
                            ViewerCommands.OpenWith, ViewerCommands.CopyPath, ViewerCommands.CopyName,
                            ViewerCommands.CopyLocation, ViewerCommands.OpenSystemFolder,
                            ViewerCommands.RevealArchive],

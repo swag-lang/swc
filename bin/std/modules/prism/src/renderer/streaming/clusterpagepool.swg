@@ -127,7 +127,7 @@ impl ClusterPagePool
     const NoChunk = Swag.U32.Max
 
     // What the shaders that read the pages insert before their code.
-    const Source = #include("../shaders/clusterpage.glsl")
+    const Source = #run shaderText(#include("../shaders/clusterpage.glsl"))
 
     // Words of one chunk, and bits of the corner of a page in a corner address: the address of
     // the last corner of the last word fits the 31 bits of a vertex offset.

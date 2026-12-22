@@ -9906,7 +9906,7 @@ namespace
     bool eraseCfgUnreachable(MicroBuilder& builder, MicroStorage& storage, const MicroOperandStorage&)
     {
         const MicroControlFlowGraph& cfg = builder.controlFlowGraph();
-        if (!cfg.instructionCount() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+        if (!cfg.instructionCount() || !cfg.hasExactFlow())
             return false;
 
         // Repeated structural rounds and later functions reuse these capacities.

@@ -695,6 +695,24 @@ namespace
         return true;
     }
 
+    // Inference already evaluated this definition with the same operands
+    // and width. Flags still depend on the current instruction stream.
+    bool foldKnownDefinition(const MicroSsaState& ssaState, const MicroPassContext& context, const std::vector<KnownValue>& knownValues, const std::vector<uint8_t>& knownFlags, MicroInstrRef instRef, MicroInstr& inst, MicroInstrOperand* ops, MicroOpBits bits)
+    {
+        KnownValue resultValue;
+        if (!tryGetKnownDefinition(resultValue, ssaState, knownValues, knownFlags, ops[0].reg, instRef))
+            return false;
+
+        if (!MicroPassHelpers::areCpuFlagsDeadAfter(*context.instructions, *context.operands, instRef, context.builder))
+            return false;
+
+        inst.op          = MicroInstrOpcode::LoadRegImm;
+        ops[1].opBits    = bits;
+        ops[2].valueU64  = resultValue.value;
+        inst.numOperands = 3;
+        return true;
+    }
+
     bool tryFoldBinaryRegImm(const MicroSsaState& ssaState, const MicroPassContext& context, const std::vector<KnownValue>& knownValues, const std::vector<uint8_t>& knownFlags, MicroInstrRef instRef, MicroInstr& inst, MicroInstrOperand* ops)
     {
         if (inst.op != MicroInstrOpcode::OpBinaryRegImm)
@@ -704,19 +722,7 @@ namespace
         if (!ops[0].reg.isVirtualInt())
             return false;
 
-        // Inference already evaluated this definition with the same operands
-        // and width. Flags still depend on the current instruction stream.
-        KnownValue resultValue;
-        if (!tryGetKnownDefinition(resultValue, ssaState, knownValues, knownFlags, ops[0].reg, instRef))
-            return false;
-
-        if (!MicroPassHelpers::areCpuFlagsDeadAfter(*context.instructions, *context.operands, instRef, context.builder))
-            return false;
-
-        inst.op          = MicroInstrOpcode::LoadRegImm;
-        ops[2].valueU64  = resultValue.value;
-        inst.numOperands = 3;
-        return true;
+        return foldKnownDefinition(ssaState, context, knownValues, knownFlags, instRef, inst, ops, ops[1].opBits);
     }
 
     bool tryFoldBinaryRegReg(const MicroSsaState& ssaState, const MicroPassContext& context, const std::vector<KnownValue>& knownValues, const std::vector<uint8_t>& knownFlags, MicroInstrRef instRef, MicroInstr& inst, MicroInstrOperand* ops)
@@ -758,18 +764,7 @@ namespace
         if (!ops[0].reg.isVirtualInt() || !ops[1].reg.isVirtualInt())
             return false;
 
-        KnownValue resultValue;
-        if (!tryGetKnownDefinition(resultValue, ssaState, knownValues, knownFlags, ops[0].reg, instRef))
-            return false;
-
-        if (!MicroPassHelpers::areCpuFlagsDeadAfter(*context.instructions, *context.operands, instRef, context.builder))
-            return false;
-
-        inst.op          = MicroInstrOpcode::LoadRegImm;
-        ops[1].opBits    = ops[2].opBits;
-        ops[2].valueU64  = resultValue.value;
-        inst.numOperands = 3;
-        return true;
+        return foldKnownDefinition(ssaState, context, knownValues, knownFlags, instRef, inst, ops, ops[2].opBits);
     }
 
     bool tryFoldExtend(const MicroSsaState& ssaState, const std::vector<KnownValue>& knownValues, const std::vector<uint8_t>& knownFlags, MicroInstrRef instRef, MicroInstr& inst, MicroInstrOperand* ops)

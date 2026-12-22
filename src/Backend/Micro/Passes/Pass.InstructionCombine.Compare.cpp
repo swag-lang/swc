@@ -400,7 +400,7 @@ namespace InstructionCombine
         bool hasUnchangedComparedMemory(const Context& ctx, MicroInstrRef cmpRef, MicroInstrRef loadRef)
         {
             const MicroControlFlowGraph& cfg = ctx.builder->controlFlowGraph();
-            if (cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+            if (!cfg.hasExactFlow())
                 return false;
             const uint32_t first = cfg.indexOf(cmpRef);
             const uint32_t last  = cfg.indexOf(loadRef);

@@ -30,7 +30,7 @@ bool MicroPassHelpers::isRegisterLiveAfterInstruction(const MicroPassContext& co
 {
     SWC_ASSERT(context.builder);
     const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-    if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+    if (!cfg.hasExactFlow())
         return true;
 
     const std::span<const MicroInstrRef> instructionRefs  = cfg.instructionRefs();
@@ -969,7 +969,7 @@ bool MicroPassHelpers::areCpuFlagsRedefinedBeforeBoundary(const MicroStorage& st
 bool MicroPassHelpers::areCpuFlagsDeadAfterInCfg(MicroBuilder& builder, MicroInstrRef afterRef)
 {
     const auto& cfg = builder.controlFlowGraph();
-    if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+    if (!cfg.hasExactFlow())
         return false;
     const uint32_t index = cfg.indexOf(afterRef);
     if (index == MicroControlFlowGraph::K_NO_INDEX)
@@ -1244,7 +1244,7 @@ void MicroPassHelpers::computePhysicalLiveness(MicroPhysLiveness& out, const Mic
         return;
 
     const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-    if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+    if (!cfg.hasExactFlow())
         return;
 
     const auto     instructionRefs = cfg.instructionRefs();
@@ -1479,7 +1479,7 @@ void MicroPassHelpers::NaturalLoop::collectBody(const MicroControlFlowGraph& cfg
 
 bool MicroPassHelpers::findLoopNest(LoopNest& out, const MicroControlFlowGraph& cfg)
 {
-    if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+    if (!cfg.hasLoop() || !cfg.hasExactFlow())
         return false;
     const uint32_t entry = findSingleCfgEntry(cfg);
     if (entry == MicroDomTree::K_INVALID_NODE)

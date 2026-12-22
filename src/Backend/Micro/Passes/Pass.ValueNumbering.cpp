@@ -718,7 +718,7 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
     if (!context.builder)
         return Result::Continue;
     const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-    if (cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+    if (!cfg.hasExactFlow())
         return Result::Continue;
 
     const uint32_t n = cfg.instructionCount();

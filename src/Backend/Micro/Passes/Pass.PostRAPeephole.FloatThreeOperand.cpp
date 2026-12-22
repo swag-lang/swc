@@ -1197,7 +1197,7 @@ namespace PostRaPeephole
         if (!ctx.builder)
             return;
         const auto& cfg = ctx.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+        if (!cfg.hasExactFlow())
             return;
         const bool allowFusion = !eraseClears && ctx.encoder && ctx.encoder->supportsFusedFloatMultiplyAdd() && ctx.builder->backendBuildCfg().math.fma;
         const auto refs        = cfg.instructionRefs();

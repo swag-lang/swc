@@ -363,7 +363,7 @@ namespace PostRaPeephole
                 return false;
 
         const auto& cfg = ctx.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.addressTakenLabelIndices().empty())
+        if (!cfg.hasExactFlow() || !cfg.addressTakenLabelIndices().empty())
             return false;
         const auto     refs    = cfg.instructionRefs();
         const uint32_t current = cfg.indexOf(ref);

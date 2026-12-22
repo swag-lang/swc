@@ -26,8 +26,18 @@ run through it.
 | PDF | Attachments and page images |
 | RTF, notebooks, HTML, Markdown, SVG | Embedded pictures |
 | MP3, FLAC, M4A, MP4, MKV | Cover art, and the attachments of a Matroska file |
-| GLB, glTF, binary FBX | Textures |
+| GLB, glTF, FBX | Objects, and the textures of GLB, glTF and binary FBX |
+| OBJ, STL, USD | Objects |
+| USDZ, 3MF | The files of the package, and its objects |
 | SCC | Chunks |
+
+The objects of a 3D scene are the nodes that place a mesh. The `Objects` folder follows the hierarchy:
+a folder for a group, a file for an object, and both for an object that holds others. When a scene has
+objects, its embedded textures move to a `Textures` folder; a scene of a single object lists its textures
+alone. [contents.scenes.swg](../../bin/apps/modules/swagscope/src/viewers/archive/contents.scenes.swg)
+converts an object to USDZ when it is previewed, opened or extracted, so its size is not listed. The
+object keeps its place, materials, textures, skin and animation. Lights, cameras and the environment
+stay out. The whole scene is imported once and shared while the Explorer shows it.
 
 Not listed yet: SVG outputs of a notebook, embedded data of a text FBX, and the EMF or WMF
 drawings of an older Office document.
@@ -65,7 +75,7 @@ Archive decoder and variant limits are tracked in the [archive backlog](../../ba
 | Html, MarkdownText | Valid embedded data such as a typed data URL or inline SVG can become an item when the adapter supports it. A link or a reference to a local or remote asset is a separate destination. |
 | Picture | [Pixel](../../bin/std/modules/pixel/src/image/decode/decode.swg) supplies the codec registry. ICO/CUR variants, TIFF pages, GIF/APNG/WebP/MNG and other decoded animation frames, HEIF items, camera RAW previews, PSD/XCF layers, EXR parts, FITS image units, and DDS/KTX2 texture surfaces require type-specific capabilities. Some decoders return a single raster or composite. That alone establishes neither layer listing nor independent child reads. Picture also selects SVG/SVGZ. JPEG and other still pictures are usually leaves, but can include thumbnails, previews, or metadata. Pixel knows [EXIF GPS fields](../../bin/std/modules/pixel/src/image/exif.swg). Opening the same source bytes retains its metadata for the image viewer; a GPS map is additional viewer work. |
 | Film, Sound | [Video](../../bin/std/modules/video/src/decode) registers ISO Base Media (MP4/MOV and relatives), Matroska (MKV/WebM/MKA), AVI, Y4M, MJPEG and raw H.264/H.265. MP4 and Matroska offer track selection. Tracks belong to the media timeline unless an adapter supplies a standalone representation. Matroska attachments, cover art, subtitle payloads and ISO Base Media items need explicit capabilities. The Matroska reader identifies the attachments element; it has no attachment action. Sound selects M4A/M4B/MKA and [Audio's registry](../../bin/std/modules/audio/src/file/soundfile.swg) of WAV, AIFF, FLAC, MP3, AAC, AC-3, E-AC-3, DTS and Ogg. Tagged artwork is a candidate where the source exposes the image. An elementary stream typically has no standalone child files. |
-| Model | [Prism's importers](../../bin/std/modules/prism/src/import) register glTF/GLB, OBJ, STL and PLY. glTF/GLB can supply images from embedded buffers or data URIs. Referenced textures, buffers and OBJ sidecars are separate sources. Scene nodes, materials, meshes and animations are logical destinations unless an adapter explicitly produces an export. |
+| Model | [Prism's importers](../../bin/std/modules/prism/src/import) register glTF/GLB, OBJ, STL and PLY. glTF/GLB can supply images from embedded buffers or data URIs. Referenced textures, buffers and OBJ sidecars are separate sources. Nodes that place a mesh are exported to USDZ on demand. Materials and animations are logical destinations. |
 | Typeface, Midi | The font viewer selects TTF, TTC, OTF and WOFF. Faces in a collection, glyphs and font tables can be inspected with the appropriate viewer operation. Binary also recognizes font structures and WOFF2 has an explicit selector. MIDI tracks are logical destinations and may need a generated MIDI export if opened separately. |
 | Code, PlainText, Captions, Table, Trace | Source code, text, standalone subtitles, CSV/TSV/TAB, and Perfetto traces primarily expose structured parts of one document. Use their existing line, row, cue or event navigation. A child merits an Explorer entry when there is a readable, independently typed payload. Hex remains a byte-level fallback. |
 

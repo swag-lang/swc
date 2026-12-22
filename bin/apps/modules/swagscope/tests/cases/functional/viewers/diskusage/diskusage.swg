@@ -448,6 +448,123 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     }
 }
 
+// The tree folds from its marks in one click, its columns take the widths the reader drags, and the
+// map lights one entry at a time, names it in full and offers the menu of its kind.
+#test
+{
+    let root = makeUsageFixture()
+    defer discard catch Directory.delete(root, recurse: true)
+    var host: Testing.HeadlessHost
+    host.setup(1_100, 760)
+    defer host.shutdown()
+    registerAppStrings(ref host.app.resources)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    Swag.require(window.openLocationViewer("diskusage", [root]))
+    let panel  = assume cast(*Panel, window.locationView.view)
+    let finish = Time.monotonicMicroseconds() + 10_000_000
+    while not panel.projected.ready or panel.state != .Complete
+    {
+        host.pump()
+        Swag.require(Time.monotonicMicroseconds() < finish)
+        Threading.Thread.sleep(1_ms)
+    }
+
+    discard host.render(ref host.surfaceWnd)
+
+    func screenPoint(wnd: *Wnd, position: Math.Point)->Math.Point
+    {
+        var result = wnd.localToSurface(position)
+        wnd.surface!.surfaceToScreen(ref result)
+        return result
+    }
+
+    func rowNamed(panel: *Panel, name: string)->u32
+    {
+        for row, index in panel.projected.rows where row.entry.name == name
+        {
+            return cast(u32, index)
+        }
+
+        return NoEntry
+    }
+
+    // The action buttons keep their own height in the taller strip that carries the total.
+    Swag.require(panel.refreshButton.position.height == 32)
+    Swag.require(panel.refreshButton.position.vertCenter() == panel.refreshButton.parent!.clientRect().vertCenter())
+    Swag.require(panel.mapButton.position.width >= panel.mapButton.itf.measureContent({}).x)
+
+    // One click on the mark folds the folder and leaves the selection alone.
+    let list   = panel.filesList
+    let folder = rowNamed(panel, "nested")
+    Swag.require(folder != NoEntry and panel.projected.rows[folder].expandable)
+    let expanded = panel.projected.rows[folder].expanded
+    let cell     = list.cellTextRect(folder, 0)
+    let mark     = Math.Point{cell.x - list.iconSize - list.header.itemPadding - panel.themeMetrics().list_ExpandSize, cell.vertCenter()}
+    host.click(screenPoint(list.listView, mark))
+    settleUsageResults(ref host, panel)
+    Swag.require(panel.projected.rows[rowNamed(panel, "nested")].expanded != expanded)
+    Swag.require(not panel.hasSelection)
+    host.click(screenPoint(list.listView, mark))
+    settleUsageResults(ref host, panel)
+    Swag.require(panel.projected.rows[rowNamed(panel, "nested")].expanded == expanded)
+
+    // A dragged separator keeps the width it was given, the first column's included.
+    let header = list.header
+    let width  = header.itemWidthAt(0)
+    let edge   = Math.Point{header.itemViewPositionForColumn(0) + width + 1, header.clientRect().vertCenter()}
+    host.drag(screenPoint(header, edge), screenPoint(header, edge - Math.Point{90, 0}))
+    window.applyLayout()
+    Swag.require(Math.abs(header.itemWidthAt(0) - (width - 90)) <= 1, Format.toString("%", header.itemWidthAt(0)))
+
+    // Between two files of a folder, the pointer lights one or the other, never the folder.
+    let map = panel.map
+    var textFile, binaryFile, heading: Math.Rectangle
+    for tile in map.tiles
+    {
+        switch panel.projected.map[tile.entry].entry.name.toString()
+        {
+        case "nested": heading = tile.headingRect
+        case "b.txt":  textFile = tile.rect
+        case "c.bin":  binaryFile = tile.rect
+        }
+    }
+
+    let first = textFile.center()
+    let last  = binaryFile.center()
+    for step in 0 to 40
+    {
+        let part = cast(f32, step) / 40
+        host.moveMouse(screenPoint(map, first + (last - first) * part))
+        let node = unwrap panel.projected.entry(map.hovered)
+        Swag.require(node.name == "b.txt" or node.name == "c.bin", node.name)
+    }
+
+    Swag.require(Utf8.contains(map.toolTip, Path.combine(root, "nested", "c.bin").toString()) and Utf8.contains(map.toolTip, "%"))
+    host.moveMouse(screenPoint(map, heading.center()))
+    Swag.require((unwrap panel.projected.entry(map.hovered)).name == "nested")
+
+    // The folder of the map and of the tree offers what the Explorer offers, less the analysis.
+    var chosen: bool
+    host.app.sigFrame += func|host = ref host, ref chosen|(_)
+    {
+        if let menu = host.capturedPopupMenu() where not chosen
+        {
+            Swag.require(menu.items[0]!.id == ViewerCommands.OpenPlace)
+            for item in menu.items
+            {
+                Swag.require(item!.id != "scope.location.openDiskusage")
+            }
+
+            chosen = true
+            Swag.require(host.clickPopupMenuItem(ViewerCommands.CopyLocation))
+        }
+    }
+
+    host.click(screenPoint(map, heading.center()), .Right)
+    host.app.sigFrame.clear()
+    Swag.require(chosen and panel.selected.name == "nested")
+}
+
 // The folder menu keeps its analysis action below the general commands and uses the linked reader.
 #test
 {

@@ -270,9 +270,19 @@ impl ViewerWindow
         }
     }
 
-    mtd queueArchiveMember(path: string, record: u64, fileStep: bool)
+    // A member that a play mode brings up starts from its beginning and leaves the bar as it is,
+    // like the next file of a folder.
+    mtd queueArchiveMember(path: string, record: u64, fileStep: bool, playback = false, autoplayScene = false)
     {
-        .queueFile("", remember: false, keepSequence: true, fileStep: fileStep, restoreResume: true, archiveMember: path, archiveRecord: record)
+        .queueFile("",
+                   remember: false,
+                   autoplayScene: autoplayScene,
+                   preserveViewerBar: playback,
+                   keepSequence: true,
+                   fileStep: fileStep,
+                   restoreResume: not playback,
+                   archiveMember: path,
+                   archiveRecord: record)
     }
 
     mtd finishArchiveMember(fileName: string, reason: string = "")

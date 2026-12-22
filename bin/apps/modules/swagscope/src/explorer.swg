@@ -3900,11 +3900,11 @@ impl Explorer
         }
     }
 
-    mtd openArchiveReader(index: u64, fileStep = false)
+    mtd openArchiveReader(index: u64, fileStep = false, playback = false, autoplayScene = false)
     {
         .selected = index
         .window.explorerFiles = .visibleFiles
-        .window.queueArchiveMember(.readerEntryPath(index), .entries[index].archiveIndex, fileStep)
+        .window.queueArchiveMember(.readerEntryPath(index), .entries[index].archiveIndex, fileStep, playback, autoplayScene)
         .pendingOpen       = index
         .pendingOpenAction = null
         .requestPreview()

@@ -776,7 +776,7 @@ impl ViewerWorkspace
         return true
     }
 
-    mtd openLinkedContainerEntry(explorer: *Explorer, index: u64)->bool
+    mtd openLinkedContainerEntry(explorer: *Explorer, index: u64, playback = false, autoplayScene = false)->bool
     {
         let source = explorer.window
         let target = .linkedExplorerDestination(source)
@@ -792,7 +792,7 @@ impl ViewerWorkspace
             for ref candidate, position in target.explorer.entries where candidate.archiveIndex == entry.archiveIndex and
                                                                             candidate.path == entry.path
             {
-                target.explorer.openArchiveReader(position, fileStep: true)
+                target.explorer.openArchiveReader(position, fileStep: not playback, playback: playback, autoplayScene: autoplayScene)
                 target.linkedFileSource = source
                 return true
             }

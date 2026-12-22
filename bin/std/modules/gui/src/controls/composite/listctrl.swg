@@ -23,7 +23,7 @@ enum ListFlags
     PreserveSelectionOnEmptyClick     // Keeps selection when empty space is clicked.
     HotTrack                // Highlights the row under the pointer.
     Ellipsis                // Ends overflowing cell text with an ellipsis.
-    StretchFirstColumn      // Gives the first column whatever width the other columns leave.
+    StretchFirstColumn      // Gives the first column whatever width the other columns leave, until the user resizes one.
 }
 
 // Says where a drop hovering a list would land.
@@ -123,8 +123,10 @@ struct ListCtrl
         sigCheckedChanged:    SigArray!{func||(*Wnd)}                         // Emitted after the checked row set changes.
         sigRightClicked:      SigArray!{func||(*Wnd, Math.Point)}             // Emitted for a right click, with the local position.
         sigLeftDoubleClicked: SigArray!{func||(*Wnd, Math.Point)}             // Emitted for a left double click, with the local position.
-        sigExpanded:          SigArray!{func||(*Wnd, *ListLine)}              // Emitted after a row expands.
-        sigCollapsed:         SigArray!{func||(*Wnd, *ListLine)}              // Emitted after a row collapses.
+        // Emitted after a row expands or collapses. A virtual list owns no child row: it passes the
+        // transient row, whose `index` is the row clicked, and its source answers with other rows.
+        sigExpanded:          SigArray!{func||(*Wnd, *ListLine)}
+        sigCollapsed:         SigArray!{func||(*Wnd, *ListLine)}
         sigKeyPressed:        SigArray!{func||(*Wnd, *KeyEvent)}              // Emitted for a key press before the list reads it; accept the event to claim the key.
         onFillVirtualLine:    maybe func(*ListCtrl, maybe *ListLine, u32)     // Fills a transient row before a virtual row is painted.
         compareLines:         maybe func(maybe *ListLine, maybe *ListLine, u32, bool)->s32     // Compares two rows for custom sorting.
@@ -139,6 +141,7 @@ struct ListCtrl
     turningLine:      maybe *ListLine             // Row whose disclosure mark is turning, if any.
     turn:             f32                         // Quarter turn of that mark, from right (0) to down (1).
     emptyText:        String                      // Sentence shown, faint, in a list with no row.
+    columnsChosen:    bool                        // Whether the user resized a column, which ends the stretching of the first.
 
     // The ground of the row under the pointer comes in, and the one of the row it left goes out,
     // over a quick beat, so a pointer crossing the list leaves no flicker behind it.
@@ -276,6 +279,12 @@ impl IWnd for ListView
         if .list.focusIndex < .list.lines.count
         {
             focusLine = .list.lines[.list.focusIndex]
+        }
+
+        var transient: ListLine
+        if .list.fillExpandable(.list.focusIndex, ref transient)
+        {
+            focusLine = ref transient
         }
 
         let shift = evt.modifiers.has(.Shift)
@@ -590,6 +599,28 @@ impl IWnd for ListView
                         .invalidate()
                         return
                     }
+                }
+            }
+        }
+
+        // A virtual row answers on its disclosure mark alone; its source keeps the hierarchy.
+        var transient: ListLine
+        if .list.fillExpandable(idx, ref transient)
+        {
+            var bounds = Math.Rectangle{0, 0, .displayWidth(), .list.lineHeight()}
+            for itemIt, itemIndex in transient.items where itemIndex == 0
+            {
+                let mark = .cellLayout(ref transient, unwrap itemIt, itemIndex, bounds, false).expand
+                let x    = .surfaceToLocal(evt.surfacePos).x
+                if x >= mark.x and x < mark.right()
+                {
+                    if evt.kind != .Released
+                    {
+                        .list.toggleExpand(ref transient)
+                    }
+
+                    .discardMouseRelease = true
+                    return
                 }
             }
         }
@@ -1520,6 +1551,8 @@ impl ListCtrl
             .header.form             = .Round
             .header.sigLayoutChanged += func|list|(_)
             {
+                // Stretching the first column again would undo the width under the pointer.
+                list.columnsChosen = list.columnsChosen or list.header.moving
                 list.computeLayout()
             }
 
@@ -1735,7 +1768,7 @@ impl ListCtrl
         // The first column takes the room the others leave in the actual viewport.
         // Measuring the outer scroll window would create a false horizontal overflow
         // whenever a vertical bar reserves its gutter.
-        if .listFlags.has(.StretchFirstColumn) and .header != null and not .header.items.isEmpty()
+        if .listFlags.has(.StretchFirstColumn) and not .columnsChosen and .header != null and not .header.items.isEmpty()
         {
             let metrics = .themeMetrics()
             let others  = .header.contentWidth() - .header.itemWidthAt(0)
@@ -2494,6 +2527,12 @@ impl ListCtrl
             return
         }
 
+        if .isVirtual
+        {
+            .sigExpanded.call(me, line)
+            return
+        }
+
         line.expanded = true
         .sigExpanded.call(me, line)
         .turnMark(line)
@@ -2533,6 +2572,12 @@ impl ListCtrl
     {
         if not line.canExpand() or not line.expanded
         {
+            return
+        }
+
+        if .isVirtual
+        {
+            .sigCollapsed.call(me, line)
             return
         }
 
@@ -2631,6 +2676,19 @@ impl ListCtrl
 
 private impl ListCtrl
 {
+    // Fills `line` with the virtual row at `index`, and reports whether it shows a disclosure mark.
+    mtd fillExpandable(index: u32, line: *ListLine)->bool
+    {
+        if not .isVirtual or index >= .virtualCount or not .onFillVirtualLine
+        {
+            return false
+        }
+
+        .onFillVirtualLine(me, line, index)
+        line.index = index
+        return line.canExpand() and not line.canCheck
+    }
+
     mtd const skipSectionHeadings(index: u32, forward: bool)->u32
     {
         if .isVirtual

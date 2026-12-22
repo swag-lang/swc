@@ -66,10 +66,11 @@ struct DisplayEntry
 
 struct Row
 {
-    entry:    DisplayEntry
-    depth:    u16
-    expanded: bool
-    group:    u32
+    entry:      DisplayEntry
+    depth:      u16
+    expanded:   bool
+    expandable: bool     // Whether the row is a folder that holds something to show.
+    group:      u32
 }
 
 struct FileType
@@ -428,6 +429,7 @@ impl ProjectionBuilder
         .result.rows.add({entry: displayEntry(id, ref .model.entries[id]),
                           depth: depth,
                           expanded: expanded,
+                          expandable: .model.entries[id].directory and not .model.entries[id].children.isEmpty(),
                           group: group})
     }
 

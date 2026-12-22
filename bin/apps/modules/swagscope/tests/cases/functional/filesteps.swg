@@ -648,3 +648,80 @@ func createDelayedFile(host: Viewer.Host)
     expireViewerLoadingLinger(window)
     Swag.require(not overlay.isLocallyVisible())
 }
+
+// The arrows of a picture read from an archive walk the pictures of the archive, past its other
+// files, and come round like those of a folder.
+#test
+{
+    let title  = expect File.readAllBytes(scopeTestFixturePath("png/title.png"))
+    let sample = expect File.readAllBytes(scopeTestFixturePath("png/sample.png"))
+    let path   = Testing.tempFilePath("scope-archive-pictures-", ".zip")
+    defer discard catch File.delete(path)
+    let bytes = storedZipBytes([StoredZipFile{"a.png", title.toSlice()},
+                                StoredZipFile{"b.txt", "Not a picture"},
+                                StoredZipFile{"c.png", sample.toSlice()},
+                                StoredZipFile{"d.png", title.toSlice()}])
+    expect File.writeAllBytes(path, bytes.toSlice())
+
+    var host: Testing.HeadlessHost
+    host.setup(900, 560)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(path)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+
+    func member(window: *ViewerWindow)->string => unwrap Path.fileName(window.committedMember)
+
+    func finish(host: *Testing.HeadlessHost, window: *ViewerWindow)
+    {
+        host.pumpPostedEvents()
+        completeArchiveMemberOpen(host, unwrap window.explorer)
+        completeQueuedViewerFile(host, window)
+    }
+
+    openArchiveMember(ref host, explorer, 0)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(member(window) == "a.png" and window.currentView is Viewers.Picture.Panel)
+
+    window.viewerFocusTarget()?.setFocus()
+    host.keyPress(.Right)
+    finish(ref host, window)
+    Swag.require(member(window) == "c.png", window.committedMember)
+    window.navigateImage(1)
+    finish(ref host, window)
+    Swag.require(member(window) == "d.png", window.committedMember)
+    window.navigateImage(1)
+    finish(ref host, window)
+    Swag.require(member(window) == "a.png", window.committedMember)
+    window.navigateImage(-1)
+    finish(ref host, window)
+    Swag.require(member(window) == "d.png", window.committedMember)
+
+    // A folder play mode reads on through the same pictures.
+    window.setPlayMode(.Folder)
+    Swag.require(window.slideTimer != null)
+    Swag.require(reportViewerFinished(unwrap window.currentView) == .Next)
+    finish(ref host, window)
+    Swag.require(member(window) == "a.png", window.committedMember)
+    host.fireTimer(window.slideTimer)
+    finish(ref host, window)
+    Swag.require(member(window) == "c.png", window.committedMember)
+
+    // The shuffle gives every other picture its turn, then starts a round with another one.
+    window.setPlayMode(.Shuffle)
+    var seen: Array!{String}
+    seen.add(member(window))
+    for 2
+    {
+        Swag.require(window.continueFile(.Shuffle))
+        finish(ref host, window)
+        Swag.require(not seen.contains(String.from(member(window))) and member(window) != "b.txt")
+        seen.add(member(window))
+    }
+
+    let last = String.from(member(window))
+    Swag.require(window.continueFile(.Shuffle))
+    finish(ref host, window)
+    Swag.require(member(window) != last.toString())
+}

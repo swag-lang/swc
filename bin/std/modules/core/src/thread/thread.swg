@@ -186,9 +186,7 @@ impl Thread
     mtd waitFor(timeout: Time.Duration)->bool fail
     {
         Swag.assert(.isValid())
-        if not Math.isFinite(timeout.seconds) or
-           timeout.seconds < 0 or
-           timeout.seconds >= 18_446_744_073_709_550.0
+        if not timeout.isValidTimeout()
         {
             fail BadParameterError{"thread timeout is outside the supported range"}
         }

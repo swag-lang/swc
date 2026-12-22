@@ -761,7 +761,7 @@ impl FastReader
         }
     }
 
-    // Reads a borrowed `string` or `string?` field. Its text is owned by a sidecar entry, and the
+    // Reads a borrowed `string` or `maybe string` field. Its text is owned by a sidecar entry, and the
     // owners an earlier decode left for the same field are released once the view is replaced.
     private mtd readBorrowedText(field: *const FastField, destination: [*]u8, pos: *u64, end: u64, nodeKind: u8, sidecar: maybe *Array!{Serialization.UnknownField}) fail
     {

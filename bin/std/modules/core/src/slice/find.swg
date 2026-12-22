@@ -276,7 +276,7 @@ func equals!{T}(dst, src: maybe [..] const T)->bool
         return false
     }
 
-    if not dst.count or not src.count
+    if not dst.count
     {
         return true
     }

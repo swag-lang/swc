@@ -45,17 +45,6 @@ internal enum WallClockKind
     Local
 }
 
-internal struct WallClockFields
-{
-    year:        u16
-    month:       u16
-    day:         u16
-    hour:        u16
-    minute:      u16
-    second:      u16
-    millisecond: u16
-}
-
 // Stores a calendar date and a time of day, without a time zone.
 #[Swag.Operators(opEquals, opCompare)]
 struct DateTime
@@ -74,99 +63,35 @@ struct DateTime
 
 impl DateTime
 {
-    internal mtd setWallClock(fields: WallClockFields)
-    {
-        .year        = fields.year
-        .month       = fields.month
-        .day         = fields.day
-        .hour        = fields.hour
-        .minute      = fields.minute
-        .second      = fields.second
-        .millisecond = fields.millisecond
-    }
-
     // Returns the current UTC date and time.
-    func utcNow()->DateTime
-    {
-        var result: #returntype
-        result.setWallClock(readWallClock(.Utc))
-        return result
-    }
+    func utcNow()->DateTime => readWallClock(.Utc)
 
     // Returns this date and time, read as UTC, in the local time zone.
     //
     // The offset is the one in force on that date, daylight saving included, so a file written in
     // winter reads in winter time in summer. A value the system cannot convert is returned as is.
-    mtd const toLocal()->DateTime
-    {
-        var result: #returntype
-        result.setWallClock(localWallClock(WallClockFields{.year, .month, .day, .hour, .minute, .second, .millisecond}))
-        return result
-    }
+    mtd const toLocal()->DateTime => localWallClock(me)
 
     // Returns the current local date and time.
-    func now()->DateTime
-    {
-        var result: #returntype
-        result.setWallClock(readWallClock(.Local))
-        return result
-    }
+    func now()->DateTime => readWallClock(.Local)
 
     // Replaces this value with the current local date and time.
     mtd setNow()
     {
-        .setWallClock(readWallClock(.Local))
+        deref me = now()
     }
 
     // Returns whether every component is in range and the day exists in its month.
-    mtd const isValid()->bool
-    {
-        if not .isDateValid()
-        {
-            return false
-        }
-
-        if .hour >= 24
-        {
-            return false
-        }
-
-        if .minute >= 60
-        {
-            return false
-        }
-
-        if .second >= 60
-        {
-            return false
-        }
-
-        if .millisecond >= 1000
-        {
-            return false
-        }
-
-        return true
-    }
+    mtd const isValid()->bool => .isDateValid() and .hour < 24 and .minute < 60 and .second < 60 and .millisecond < 1000
 
     private mtd const isDateValid()->bool
     {
-        if .year == 0 or .year > 9999
-        {
-            return false
-        }
-
-        if .month == 0 or .month > 12
-        {
-            return false
-        }
-
-        if .day == 0 or .day > daysInMonth(.year, .month)
-        {
-            return false
-        }
-
-        return true
+        return .year >= 1 and
+               .year <= 9999 and
+               .month >= 1 and
+               .month <= 12 and
+               .day >= 1 and
+               .day <= daysInMonth(.year, .month)
     }
 
     // Returns the day of the week of this date. Panics when the date components are invalid.
@@ -174,13 +99,9 @@ impl DateTime
     {
         Swag.assert(.isDateValid(), "invalid date")
 
-        // Count from March so the leap day falls at the end of the year.
-        let marchMonth: u32 = (.month + 9) % 12
-        let marchYear:  u32 = .year - marchMonth / 10
-        var dayNumber       = 365 * marchYear + #wrap marchYear / 4 + #wrap marchYear / 400 +
-                              #wrap (marchMonth * 306 + 5) / 10 + #wrap .day - 1 - #wrap marchYear / 100
-        dayNumber += 3
-        return DayOfWeekValues[dayNumber % 7]
+        // The first day of year 1 was a Monday.
+        let daysSinceYear1 = dateToTicks(.year, .month, .day) / TicksPerDay
+        return DayOfWeekValues[(daysSinceYear1 + 1) % 7]
     }
 
     // Returns the English name of `month`, numbered from 1 to 12.
@@ -258,6 +179,22 @@ impl DateTime
         fail SyntaxError{}
     }
 
+    // Returns whether `text` starts like `layout`, where a zero stands for any digit.
+    private func hasLayout(text, layout: string)->bool
+    {
+        if text.count < layout.count
+        {
+            return false
+        }
+
+        for expected, i in layout where expected == '0' ? not Latin1.isDigit(text[i]) : text[i] != expected
+        {
+            return false
+        }
+
+        return true
+    }
+
     // Parses a date, optionally followed by a time, at the start of `str` and returns it with the number of bytes consumed.
     //
     // The date is either `YYYY-MM-DD` or `DAYOFWEEK MONTH DAY YYYY` with English names. An
@@ -296,17 +233,7 @@ impl DateTime
                 fail SyntaxError{}
             }
         }
-        else if buf.count >= 10 and
-                Latin1.isDigit(buf[0]) and
-                Latin1.isDigit(buf[1]) and
-                Latin1.isDigit(buf[2]) and
-                Latin1.isDigit(buf[3]) and
-                buf[4] == '-' and
-                Latin1.isDigit(buf[5]) and
-                Latin1.isDigit(buf[6]) and
-                buf[7] == '-' and
-                Latin1.isDigit(buf[8]) and
-                Latin1.isDigit(buf[9])
+        else if hasLayout(buf, "0000-00-00")
         {
             result.value.year = try parseU16(ref buf, ref result.eat)
             try parseSep(ref buf, '-', ref result.eat)
@@ -319,43 +246,27 @@ impl DateTime
             fail SyntaxError{}
         }
 
-        if buf.count >= 6 and
-           buf[0] == ' ' and
-           Latin1.isDigit(buf[1]) and
-           Latin1.isDigit(buf[2]) and
-           buf[3] == ':' and
-           Latin1.isDigit(buf[4]) and
-           Latin1.isDigit(buf[5])
+        if hasLayout(buf, " 00:00")
         {
             try parseSep(ref buf, ' ', ref result.eat)
         }
 
         // Time
-        if buf.count >= 5 and
-           Latin1.isDigit(buf[0]) and
-           Latin1.isDigit(buf[1]) and
-           buf[2] == ':' and
-           Latin1.isDigit(buf[3]) and
-           Latin1.isDigit(buf[4])
+        if hasLayout(buf, "00:00")
         {
             result.value.hour = try parseU8(ref buf, ref result.eat)
             try parseSep(ref buf, ':', ref result.eat)
             result.value.minute = try parseU8(ref buf, ref result.eat)
 
             // Seconds
-            if buf.count >= 3 and
-               buf[0] == ':' and
-               Latin1.isDigit(buf[1]) and
-               Latin1.isDigit(buf[2])
+            if hasLayout(buf, ":00")
             {
                 try parseSep(ref buf, ':', ref result.eat)
                 result.value.second = try parseU8(ref buf, ref result.eat)
             }
 
             // Milliseconds
-            if buf.count >= 2 and
-               buf[0] == '.' and
-               Latin1.isDigit(buf[1])
+            if hasLayout(buf, ".0")
             {
                 try parseSep(ref buf, '.', ref result.eat)
                 var fraction       = 0_u16

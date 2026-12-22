@@ -277,18 +277,10 @@ impl Deque
                             break = break to Up,
                             continue = break to Down)
                 }
-                else if Reflection.isStruct(T)
-                {
-                    #inject(stmt,
-                            item = cast(*const T, itemPtr),
-                            index = itemIndex,
-                            break = break to Up,
-                            continue = break to Down)
-                }
                 else
                 {
                     #inject(stmt,
-                            item = itemPtr[0],
+                            item = visitedValue(itemPtr),
                             index = itemIndex,
                             break = break to Up,
                             continue = break to Down)
@@ -324,18 +316,10 @@ impl Deque
                             break = break to Up,
                             continue = break to Down)
                 }
-                else if Reflection.isStruct(T)
-                {
-                    #inject(stmt,
-                            item = cast(*const T, itemPtr),
-                            index = itemIndex,
-                            break = break to Up,
-                            continue = break to Down)
-                }
                 else
                 {
                     #inject(stmt,
-                            item = itemPtr[0],
+                            item = visitedValue(itemPtr),
                             index = itemIndex,
                             break = break to Up,
                             continue = break to Down)

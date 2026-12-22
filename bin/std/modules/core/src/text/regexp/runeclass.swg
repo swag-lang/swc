@@ -40,10 +40,7 @@ impl RuneClass
     // Adds every interval of another class.
     mtd addClass(other: RuneClass)
     {
-        for range in other.ranges
-        {
-            .ranges.add(range)
-        }
+        .ranges.add(other.ranges.toSlice())
     }
 
     // Adds a Unicode table, expanding the strided entries the tables use for scattered blocks.
@@ -79,7 +76,7 @@ impl RuneClass
         .ranges.sort(func||(left, right) { return left.lo <=> right.lo })
 
         var writeIndex = 0_u64
-        for var readIndex = 1_u64; readIndex < .ranges.count; readIndex += 1
+        for readIndex in 1_u64 until .ranges.count
         {
             let currentRange = .ranges[readIndex]
             if currentRange.lo <= .ranges[writeIndex].hi + 1
@@ -140,67 +137,19 @@ impl RuneClass
         var folded: RuneClass
         for ref range in .ranges
         {
-            if range.hi - range.lo >= WidestFoldedRange
+            if range.hi - range.lo < WidestFoldedRange
             {
-                // Case mappings outside a wide range still matter at its edges. Walk the
-                // compact case table instead of every scalar in the range.
-                for ref caseRange in Unicode.TableCaseRanges
-                {
-                    var start = range.lo
-                    var end   = range.hi
-                    if start < caseRange.lo
-                    {
-                        start = caseRange.lo
-                    }
-
-                    if end > caseRange.hi
-                    {
-                        end = caseRange.hi
-                    }
-
-                    if start > end
-                    {
-                        continue
-                    }
-
-                    var scalar = start
-                    while scalar <= end
-                    {
-                        let upper = Unicode.toUpper(scalar)
-                        let lower = Unicode.toLower(scalar)
-                        if upper != scalar
-                        {
-                            folded.addRune(upper)
-                        }
-
-                        if lower != scalar
-                        {
-                            folded.addRune(lower)
-                        }
-
-                        scalar += 1
-                    }
-                }
-
+                folded.addOtherCases(range.lo, range.hi)
                 continue
             }
 
-            var scalar = range.lo
-            while scalar <= range.hi
+            // Case mappings outside a wide range still matter at its edges. Walk the
+            // compact case table instead of every scalar in the range.
+            for ref caseRange in Unicode.TableCaseRanges
             {
-                let upper = Unicode.toUpper(scalar)
-                let lower = Unicode.toLower(scalar)
-                if upper != scalar
-                {
-                    folded.addRune(upper)
-                }
-
-                if lower != scalar
-                {
-                    folded.addRune(lower)
-                }
-
-                scalar += 1
+                let lo = range.lo > caseRange.lo ? range.lo : caseRange.lo
+                let hi = range.hi < caseRange.hi ? range.hi : caseRange.hi
+                folded.addOtherCases(lo, hi)
             }
         }
 
@@ -211,6 +160,29 @@ impl RuneClass
 
         .addClass(folded)
         .normalize()
+    }
+
+    // Adds the upper and lower case of every scalar value between two bounds, where they differ
+    // from it.
+    mtd addOtherCases(lo, hi: rune)
+    {
+        var scalar = lo
+        while scalar <= hi
+        {
+            let upper = Unicode.toUpper(scalar)
+            let lower = Unicode.toLower(scalar)
+            if upper != scalar
+            {
+                .addRune(upper)
+            }
+
+            if lower != scalar
+            {
+                .addRune(lower)
+            }
+
+            scalar += 1
+        }
     }
 
     // Returns whether one scalar value belongs to the class.
@@ -237,18 +209,6 @@ impl RuneClass
         }
 
         return false
-    }
-
-    // Returns whether every scalar value of the class is an ASCII one, which is what lets a
-    // class become a plain byte range instead of a UTF-8 automaton.
-    mtd const isAscii()->bool
-    {
-        if .ranges.isEmpty()
-        {
-            return true
-        }
-
-        return .ranges.back().hi < 0x80
     }
 }
 

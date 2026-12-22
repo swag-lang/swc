@@ -101,7 +101,7 @@ impl TaskState
 // `T` is the type of the value the work produces; a task that produces nothing leaves it out.
 // The body can fail: [[Swag.Task.take]] hands over either the value or the error, once.
 //
-// A task owns the closure it runs. Everything that closure reaches by address -- an `&` capture,
+// A task owns the closure it runs. Everything that closure reaches by address -- a `ref` capture,
 // a borrowed buffer, the task value itself -- must stay alive until the task is observed
 // finished, which is what [[Swag.Task.wait]] establishes. A task cannot be copied: the runtime
 // borrows its storage while the work is in flight.
@@ -351,16 +351,15 @@ private func taskEntry(node: *WorkNode)
         return
     }
 
-    let safeRun = run orelse func() {}
     if state.priority == .Background
     {
         let previous = __hostThreadEnterBackground()
-        runInScope(ref state.cancelScope, safeRun)
+        runInScope(ref state.cancelScope, run)
         __hostThreadLeaveBackground(previous)
     }
     else
     {
-        runInScope(ref state.cancelScope, safeRun)
+        runInScope(ref state.cancelScope, run)
     }
 
     if let notify = state.notify
@@ -400,12 +399,7 @@ internal func runTaskBody(body: func||())
 // four hundred bytes of the owner's stack against one page reservation and its release.
 private const GroupInlineCapacity = 4_u32
 
-// Children of one [[Swag.TaskGroup]] beyond the inline storage, allocated in blocks so a node
-// never moves.
-//
-// The bootstrap allocator rounds every request up to one host page. Size each block to fill
-// that page, accounting for the allocation header and the aligned block header.
-
+// One child of a [[Swag.TaskGroup]], and the storage the scheduler borrows to run it.
 #[Swag.NoDoc]
 struct GroupChild
 {
@@ -415,8 +409,13 @@ struct GroupChild
     group:        maybe *TaskGroup        // The group the child belongs to.
 }
 
-private const GroupBlockCapacity = cast(u32, ((AllocatorHostCommitGranularity - BootstrapAllocationHeaderSize - 2 * #sizeof(u64)) / #sizeof(GroupChild)))
+// The bootstrap allocator rounds every request up to one host page. Size each block to fill
+// that page, accounting for the allocation header and the aligned block header.
+private const GroupBlockStorage  = AllocatorHostCommitGranularity - BootstrapAllocationHeaderSize - 2 * #sizeof(u64)
+private const GroupBlockCapacity = cast(u32, GroupBlockStorage / #sizeof(GroupChild))
 
+// Children of one [[Swag.TaskGroup]] beyond the inline storage, allocated in blocks so a node
+// never moves.
 #[Swag.NoDoc]
 struct GroupBlock
 {
@@ -453,11 +452,12 @@ struct GroupBlock
 //
 // ```swag
 // var results: [4] u64
+// scope
 // {
 //     var group: Swag.TaskGroup
 //     for index in 4
 //     {
-//         group.spawn(func|&results, index|() { results[index] = compute(index) })
+//         group.spawn(func|ref results, index|() { results[index] = compute(index) })
 //     }
 // }
 // // Every child has finished here.

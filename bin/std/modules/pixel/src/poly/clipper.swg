@@ -16,9 +16,9 @@ const Unassigned    = -1
 const Skip          = -2
 const HorizontalVal = -1.0e+40
 
-public alias CInt  = s64     // Signed integer coordinate used by clipping operations.
-alias ClipperPath  = Array!{IntPoint}
-alias ClipperPaths = Array!{ClipperPath}
+public alias CInt         = s64     // Signed integer coordinate used by clipping operations.
+public alias ClipperPath  = Array!{IntPoint}        // One closed contour, as a sequence of vertices.
+public alias ClipperPaths = Array!{ClipperPath}     // The contours of a polygon, outlines and holes alike.
 
 // Selects whether an input path belongs to the subject or clipping set.
 public enum PolyType
@@ -193,9 +193,9 @@ struct Join
 // subject.add({x: 0, y: 80})
 //
 // var transform: Clipper.Transform
-// transform.addPath(&subject, .Subject)
+// transform.addPath(ref subject, .Subject)
 // var solution: Clipper.ClipperPaths
-// transform.execute(.Union, &solution, .NonZero, .NonZero)
+// transform.execute(.Union, ref solution, .NonZero, .NonZero)
 // ```
 #[Swag.Opaque]
 public struct Transform
@@ -340,7 +340,7 @@ impl Transform
     // needs three or more edges meeting so closely that no adjacent pair remains, and nothing has
     // yet produced one; the alternative — finishing the sweep on a beam that was never applied —
     // would hand back geometry no caller could tell apart from a good result.
-    mtd execute(clipT: ClipType, solution: *ClipperPaths, subjFillT, clipFillT: PolyFillType)
+    public mtd execute(clipT: ClipType, solution: *ClipperPaths, subjFillT, clipFillT: PolyFillType)
     {
         .subjFillType  = subjFillT
         .clipFillType  = clipFillT
@@ -356,7 +356,11 @@ impl Transform
         .disposeAllOutRecs()
     }
 
-    mtd addPath(pg: *ClipperPath, polyType: PolyType)
+    // Adds one closed contour to the subject or to the clipping set.
+    //
+    // A contour left with fewer than three distinct corners, once repeated and collinear vertices are
+    // dropped, encloses nothing and is ignored. The vertices are copied: `pg` can change afterwards.
+    public mtd addPath(pg: *ClipperPath, polyType: PolyType)
     {
         var highI = cast(s64, pg.count) - 1
         if highI < 2

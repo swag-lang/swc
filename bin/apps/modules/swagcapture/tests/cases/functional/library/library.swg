@@ -377,11 +377,14 @@ impl IAllocator for LibraryRejectAllocator
     g_Library.loaded = true
     g_Library.onDeleteFile.clear()
 
-    let lib  = f.setupLibraryWnd()
+    f.main.libWnd = LibraryWnd.create(f.main)
+    let lib  = f.main.libWnd
     let view = lib.view
+    lib.fill()
 
-    // The part of the handler LibraryWnd.fill() installs that drops the matching view item.
-    g_Library.onDeleteFile += func|libWnd = lib|(file) { libWnd.view.removeFile(file) }
+    // The page keeps its cells until the whole batch left the library, and is rebuilt once.
+    var shownMeanwhile: Array!{u64}
+    g_Library.onDeleteFile += func|ref shownMeanwhile, view|(_) { shownMeanwhile.add(view.items.count) }
 
     // Three real capture files, registered in the library and the view.
     var paths: Array!{String}
@@ -424,6 +427,11 @@ impl IAllocator for LibraryRejectAllocator
     }
 
     lib.removeSelected()
+    Swag.require(shownMeanwhile.count == 3)
+    for shown in shownMeanwhile
+    {
+        Swag.require(shown == 3)
+    }
 
     // Every selection is gone from the view, the library, and its original location,
     // but soft-delete keeps a recoverable copy in the recycle bin.
@@ -454,16 +462,124 @@ impl IAllocator for LibraryRejectAllocator
     view.selModel.select(2)
     view.focusItem = 2
 
-    view.removeFile("a.scc")
+    view.removeFiles([String.from("a.scc")])
     Swag.require(view.items.count == 3 and view.allItems.count == 3)
     Swag.require(view.items[1].fi.fullName == "c.scc")
     Swag.require(view.selModel.isSelected(1) and not view.selModel.isSelected(2))
     Swag.require(view.focusItem == 1)
 
-    view.removeFile("c.scc")
+    view.removeFiles([String.from("c.scc")])
     Swag.require(view.items.count == 2)
     Swag.require(view.selModel.isEmpty())
     Swag.require(view.items[view.focusItem].fi.fullName == "d.scc")
+}
+
+// Captures leaving together leave the keys where one of them alone would: on a selected capture
+// that stays, else on the cell taking the place of the last one removed, else on the last cell.
+#test
+{
+    var f: HeadlessFixture
+    f.setup()
+    defer f.shutdown()
+    let view = f.setupLibraryWnd().view
+
+    for name in ["a.scc", "b.scc", "c.scc", "d.scc", "e.scc", "f.scc"]
+    {
+        discard testAddLibraryItem(view, name, 10, 1)
+    }
+
+    view.selModel.select(0)
+    view.selModel.select(3)
+    view.focusItem = 0
+    view.removeFiles([String.from("a.scc"), String.from("absent.scc")])
+    Swag.require(view.items.count == 5 and view.allItems.count == 5)
+    Swag.require(view.selModel.isSelected(2) and view.selModel.selectedCount() == 1)
+    Swag.require(view.items[view.focusItem].fi.fullName == "d.scc")
+
+    // The order the files are given in changes nothing.
+    view.removeFiles([String.from("d.scc"), String.from("b.scc")])
+    Swag.require(view.items.count == 3)
+    Swag.require(view.selModel.isEmpty())
+    Swag.require(view.items[view.focusItem].fi.fullName == "e.scc")
+
+    view.focusItem = 2
+    view.removeFiles([String.from("f.scc"), String.from("e.scc")])
+    Swag.require(view.items.count == 1 and view.focusItem == 0)
+
+    view.removeFiles([String.from("c.scc")])
+    Swag.require(view.items.isEmpty() and view.allItems.isEmpty() and view.focusItem == Swag.U32.Max)
+}
+
+// Whatever narrows or widens the page keeps the order the library is sorted by, and the cells it
+// keeps selected.
+#test
+{
+    var f: HeadlessFixture
+    f.setup()
+    defer f.shutdown()
+    f.main.libWnd = LibraryWnd.create(f.main)
+    let lib  = f.main.libWnd
+    let view = lib.view
+
+    func requireBySize(view: *LibraryView, count: u64)
+    {
+        Swag.require(view.items.count == count)
+        for i in 1 until count
+        {
+            Swag.require(view.items[i - 1].fi.size > view.items[i].fi.size)
+        }
+    }
+
+    // Neither the index nor the dates follow the sizes.
+    discard testAddLibraryItem(view, "one.scc", 20, 4, title: "Login")
+    let favorite = testAddLibraryItem(view, "two.scc", 40, 1, title: "Login")
+    discard testAddLibraryItem(view, "three.scc", 10, 3)
+    discard testAddLibraryItem(view, "four.scc", 30, 2, title: "Login")
+    favorite.capture!.favorite = true
+    lib.setSortMethod(.FileSize)
+    requireBySize(view, 4)
+    view.selModel.select(1)
+    view.focusItem = 1
+
+    lib.setSearch("login")
+    requireBySize(view, 3)
+    lib.setSearch("")
+    requireBySize(view, 4)
+    Swag.require(view.selModel.isSelected(1) and view.selModel.selectedCount() == 1 and view.focusItem == 1)
+    Swag.require(view.items[1].fi.fullName == "four.scc")
+
+    lib.favoritesOnly = true
+    view.filter()
+    requireBySize(view, 1)
+    lib.favoritesOnly = false
+    view.filter()
+    requireBySize(view, 4)
+
+    lib.applyDateFilter({year: testDate(3).year, month: testDate(3).month, day: 3})
+    Swag.require(view.items.count == 1 and view.items[0].fi.size == 10)
+    lib.applyDateFilter({})
+    requireBySize(view, 4)
+
+    lib.onLibraryFileDeleted("two.scc")
+    requireBySize(view, 3)
+}
+
+// The search reads the name of a file, not the folder it stands in: every capture of the library
+// shares that folder, and typing a word of its path would show them all.
+#test
+{
+    var f: HeadlessFixture
+    f.setup()
+    defer f.shutdown()
+    let lib  = f.setupLibraryWnd()
+    let view = lib.view
+
+    discard testAddLibraryItem(view, Path.combine(Library.getFolder(), "alpha.scc"), 10, 1)
+    discard testAddLibraryItem(view, Path.combine(Library.getFolder(), "swag logo.scc"), 10, 2)
+    lib.setSearch("swag")
+    Swag.require(view.items.count == 1 and view.items[0].name() == "swag logo")
+    lib.setSearch("alpha")
+    Swag.require(view.items.count == 1 and view.items[0].name() == "alpha")
 }
 
 // The library search box matches captures by title, linked image path or file name,
@@ -1238,6 +1354,21 @@ impl IAllocator for LibraryRejectAllocator
     g_UpdatingLib = false
     view.sort()
     Swag.require(view.items[0] == across and view.items[1] == nearly and view.items[2] == down)
+
+    // A search keeps that order, and clearing it brings every capture back to its place.
+    nearly.capture!.title = "Kept"
+    down.capture!.title   = "Kept"
+    lib.setSearch("kept")
+    Swag.require(view.items.count == 2 and view.items[0] == nearly and view.items[1] == down)
+    lib.setSearch("")
+    Swag.require(view.items[0] == across and view.items[1] == nearly and view.items[2] == down)
+
+    // A capture ranked since then takes its place among the others.
+    let twin = testAddLibraryItem(view, "twin.scc", 10, 1)
+    twin.haar = down.haar
+    view.sort()
+    Swag.require(view.items[0] == across and view.items[1] == nearly)
+    Swag.require(view.items[2] == down and view.items[3] == twin)
 }
 
 // A long page title takes room from the search before it is cut: the search narrows down to its

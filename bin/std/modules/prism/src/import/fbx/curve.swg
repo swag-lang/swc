@@ -15,12 +15,17 @@ private enum KeyFlags: u32
     Constant         = 0x0000_0002
     Cubic            = 0x0000_0008
     ConstantNext     = 0x0000_0100     // On a constant key: the segment holds the value of its end.
+    Tcb              = 0x0000_0200     // On a cubic key: the file states a tension, a continuity and a bias.
     User             = 0x0000_0400     // On a cubic key: the file states the slopes.
     FlatNearEqual    = 0x0000_1000     // On an automatic key: flat beside a key of equal value.
+    TimeIndependent  = 0x0000_2000     // On an automatic key: along the neighbors, whatever their distances.
     NoOvershoot      = 0x0000_4000     // On an automatic key: the slope stays within the neighbors.
     WeightedRight    = 0x0100_0000
     WeightedNextLeft = 0x0200_0000
 }
+
+// Keys closer than this in value count as equal for `FlatNearEqual`.
+private const NearEqual = 0.001_f64
 
 private enum Segment
 {
@@ -37,8 +42,9 @@ private struct CurveKey
     value:       f64
     segment:     Segment
     flags:       u32
-    rightSlope:  f64     // Slope per second leaving the key.
+    rightSlope:  f64     // Slope per second leaving the key. As stored, a bias on an automatic key.
     leftSlope:   f64     // Slope per second reaching the key.
+    bias:        f64     // On a `Tcb` key: how much the tangents lean on the segment before.
     rightWeight: f64     // Share of the segment covered by the tangent leaving the key.
     nextWeight:  f64     // Share of the segment covered by the tangent reaching the next key.
 }
@@ -99,13 +105,15 @@ impl Curve
                 key.flags      = cast(u32, flags[record] & 0xFFFF_FFFF)
                 key.rightSlope = finite(data[record * 4])
                 key.leftSlope  = finite(data[record * 4 + 1])     // Moved to the next key below.
-                let weights = cast #bit(u32, cast(f32, data[record * 4 + 2]))
-                if key.has(.WeightedRight)
+                key.bias       = finite(data[record * 4 + 2])
+                let weights    = cast #bit(u32, cast(f32, data[record * 4 + 2]))
+                let isWeighted = not key.has(.Cubic) or not key.has(.Tcb)     // Else this is the bias.
+                if isWeighted and key.has(.WeightedRight)
                 {
                     key.rightWeight = Math.min(cast(f64, weights & 0xFFFF) / 10000, 1)
                 }
 
-                if key.has(.WeightedNextLeft)
+                if isWeighted and key.has(.WeightedNextLeft)
                 {
                     key.nextWeight = Math.min(cast(f64, weights >> 16) / 10000, 1)
                 }
@@ -131,54 +139,112 @@ impl Curve
     // the slopes of the keys that leave them to the application.
     private mtd solveSlopes()
     {
-        var reaching = 0_f64
+        var reaching       = 0_f64
+        var reachingWeight = 1.0_f64 / 3
         for index in .keys.count
         {
             let key    = ref .keys[index]
             let stored = key.leftSlope
             key.leftSlope = reaching
             reaching      = stored
-            if key.has(.Cubic) and not key.has(.User)
+            if key.has(.Cubic) and key.has(.Tcb)
             {
-                key.leftSlope  = .automaticSlope(index)
-                key.rightSlope = key.leftSlope
+                .solveTcb(index, tension: key.rightSlope, continuity: stored)
+                reaching = 0
             }
+            else if key.has(.Cubic) and not key.has(.User)
+            {
+                // The two sides of an automatic key store its bias with opposite signs.
+                key.leftSlope  = .automaticSlope(index, -key.leftSlope, reachingWeight)
+                key.rightSlope = .automaticSlope(index, key.rightSlope, reachingWeight)
+            }
+
+            reachingWeight = key.nextWeight
         }
     }
 
-    // Returns the slope through key `index` along the line between its neighbors.
-    private mtd const automaticSlope(index: u64)->f64
+    // Returns the slope of the segment that starts at key `index`, zero outside the curve.
+    private mtd const segmentSlope(index: u64)->f64
     {
-        let key  = ref .keys[index]
-        let edge = index == 0 or index + 1 == .keys.count
-        if .keys.count < 2 or (edge and key.has(.NoOvershoot))
+        if index + 1 >= .keys.count
         {
             return 0
         }
 
-        let before = ref .keys[index ? index - 1 : 0]
-        let after  = ref .keys[Math.min(index + 1, .keys.count - 1)]
+        return (.keys[index + 1].value - .keys[index].value) / seconds(.keys[index].time, .keys[index + 1].time)
+    }
+
+    // Computes both slopes of key `index` as a Kochanek-Bartels spline does. The only segment beside
+    // an end key counts in full instead of half.
+    private mtd solveTcb(index: u64, tension, continuity: f64)
+    {
+        let key    = ref .keys[index]
+        let before = index ? .segmentSlope(index - 1) : 0
+        let after  = .segmentSlope(index)
+        let isEdge = index == 0 or index + 1 == .keys.count
+        let factor = (isEdge ? 1.0 : 0.5) * (1 - tension)
+        let lead   = factor * (1 + key.bias)
+        let trail  = factor * (1 - key.bias)
+        key.leftSlope  = finite(lead * (1 - continuity) * before + trail * (1 + continuity) * after)
+        key.rightSlope = finite(lead * (1 + continuity) * before + trail * (1 - continuity) * after)
+    }
+
+    // Returns the slope of the automatic key `index` for one of its sides.
+    //
+    // `bias` is a percentage that pulls the slope toward that of the segment after the key, or
+    // before it when negative. `leftWeight` is the share of the segment before the key that its
+    // tangent covers.
+    private mtd const automaticSlope(index: u64, bias, leftWeight: f64)->f64
+    {
+        let key    = ref .keys[index]
+        let isEdge = index == 0 or index + 1 == .keys.count
+        if .keys.count < 2 or (isEdge and key.has(.NoOvershoot))
+        {
+            return 0
+        }
+
         if key.has(.FlatNearEqual) and
-           ((index and before.value == key.value) or (index + 1 < .keys.count and after.value == key.value))
+           ((index and Math.abs(.keys[index - 1].value - key.value) <= NearEqual) or
+            (index + 1 < .keys.count and Math.abs(.keys[index + 1].value - key.value) <= NearEqual))
         {
             return 0
         }
 
-        let slope = (after.value - before.value) / seconds(before.time, after.time)
+        // Beyond 500 percent, a bias also steepens the slope by an amount of its own.
+        let isBiased = not key.has(.TimeIndependent)
+        let excess   = isBiased ? Math.max(Math.abs(bias) / 100 - 5, 0) : 0
+        let extra    = 40 * excess * excess
+        if isEdge
+        {
+            return finite(.segmentSlope(index ? index - 1 : 0) + (bias > 0 ? extra : -extra))
+        }
+
+        let before = ref .keys[index - 1]
+        let after  = ref .keys[index + 1]
+        let left   = .segmentSlope(index - 1)
+        let right  = .segmentSlope(index)
+        var slope  = (after.value - before.value) / seconds(before.time, after.time)
+        if isBiased
+        {
+            // Halfway to the slope of a parabola through the three keys.
+            let position = seconds(before.time, key.time) / seconds(before.time, after.time)
+            slope = (slope + left * (1 - position) + right * position) / 2
+
+            let target = bias > 0 ? right : left
+            let toward = Math.abs(target - slope) > 1.0e-5 ? target - slope : bias
+            slope += (target - slope) * Math.abs(bias) / 100 + (toward > 0 ? extra : -extra)
+        }
+
         if not key.has(.NoOvershoot)
         {
-            return slope
+            return finite(slope)
         }
 
-        // Three times the slope of a segment is the steepest tangent that stays within its values.
-        let left  = 3 * (key.value - before.value) / seconds(before.time, key.time)
-        let right = 3 * (after.value - key.value) / seconds(key.time, after.time)
-        if left * right <= 0
-        {
-            return 0
-        }
-
-        return slope > 0 ? Math.min(slope, Math.min(left, right)) : Math.max(slope, Math.max(left, right))
+        // The handle of a tangent stays within the values of its segment.
+        let direction = slope >= 0 ? 1.0_f64 : -1
+        let leftMost  = leftWeight > 0 ? Math.max(direction * left / leftWeight, 0) : 0
+        let rightMost = key.rightWeight > 0 ? Math.max(direction * right / key.rightWeight, 0) : 0
+        return finite(direction * Math.min(direction * slope, Math.min(leftMost, rightMost)))
     }
 
     // Returns the index of the last key at or before `time`, zero before the first one.

@@ -1,6 +1,6 @@
 //! Format: Opus audio decoder.
-//! Supported: RFC 6716 packets with every frame-packing code, the SILK, CELT, and hybrid modes at every bandwidth and frame size, mono and stereo streams on mono or stereo output, redundant transition frames, the output gain of the Ogg header, packets handed over raw or inside runs of Ogg pages, and the trimming the Ogg granule positions ask for.
-//! Not supported: Packet-loss concealment, so an empty frame plays as silence and a mode switch coded without redundancy joins its neighbours without a concealed crossfade; and multistream channel mappings.
+//! Supported: RFC 6716 packets with every frame-packing code, the SILK, CELT, and hybrid modes at every bandwidth and frame size, mono and stereo streams on mono or stereo output, multistream packets of one to eight channels with the Vorbis channel order (mapping family 1) or none (family 255), redundant transition frames, the output gain of the Ogg header, packets handed over raw or inside runs of Ogg pages, and the trimming the Ogg granule positions ask for.
+//! Not supported: Packet-loss concealment, so an empty frame plays as silence and a mode switch coded without redundancy joins its neighbours without a concealed crossfade; and ambisonic channel mappings.
 //! Role: This file owns Opus packet syntax, mode dispatch and mixing, and PCM output.
 //
 #global namespace Opus
@@ -157,18 +157,11 @@ internal func roundOpusPcm16(samples: Simd.F32x4)->Simd.S32x4
     return Simd.truncateToS32(whole) - positiveHalf + negativeHalf
 }
 
-// Decodes Opus packets, one run of Ogg pages or one raw packet per call.
+// Decodes the packets of one elementary stream, of one or two channels.
 //
-// The codec keeps the SILK and CELT states across frames and, when it decodes page runs, the
-// granule position the last run ended on, which is what trims the first and last runs exactly as
-// the container promised.
-#[Swag.ReflectPublic]
-private struct Decoder
+// The SILK and CELT states carry over from frame to frame.
+private struct StreamDecoder
 {
-    // Every registered codec starts with the registry's own header: a voice destroys one through
-    // this, reading back the concrete type and the allocator the instance was made with.
-    using base: Audio.Codec
-
     channels:       u32
     gainQ8:         s32
     declipMem:      [2] f32
@@ -181,146 +174,200 @@ private struct Decoder
     redundant:      Array!{f32}     // The 5 ms redundant CELT frame of a transition.
     output:         Array!{s16}     // Reusable storage for interleaved output.
     outputCount:    u64             // Samples written in the current packet.
-    packet:         Array!{u8}      // Packet being assembled across pages.
-
-    serial:                   u32
-    firstAudioSequence:       u32
-    headerPacketsOnAudioPage: u32
-    granule:                  u64
-    granuleKnown:             bool
 }
 
-private impl Decoder
+// How the frames of one packet lie in the bytes that hold it.
+private struct PacketLayout
 {
-    mtd resetState()
+    info:       FrameInfo
+    sizes:      [MaxFramesPerPacket] u32     // Size of every frame, in bytes.
+    count:      u32
+    dataOffset: u64     // Where the first frame starts.
+    byteSize:   u64     // Bytes the packet occupies, padding included.
+}
+
+// Finds the frames of a packet, RFC 6716 clause 3.2.
+//
+// A self-delimited packet, appendix B, also states the size of its last frame, or of all of
+// them when they are equal. Another packet can follow it in `packet`.
+private func packetLayout(packet: [..] const u8, selfDelimited: bool)->PacketLayout fail
+{
+    if not packet.count
+    {
+        fail InvalidFormatError{"Opus packet is empty"}
+    }
+
+    var result: PacketLayout
+    result.info = frameInfo(packet[0])
+    let sizes   = cast([*] u32, ref result.sizes[0])
+    var count   = 1_u32
+    var pos     = 1_u64
+    var len     = cast(s64, packet.count) - 1
+    var padding = 0_u64
+    switch cast(u32, packet[0]) & 3
+    {
+    case 0:
+        sizes[0] = selfDelimited ? try parseFrameSize(packet, ref pos, ref len) : cast(u32, len)
+
+    case 1:
+        count = 2
+        if selfDelimited
+        {
+            sizes[0] = try parseFrameSize(packet, ref pos, ref len)
+        }
+        else if len & 1
+        {
+            fail InvalidFormatError{"Opus packet splits an odd length into two equal frames"}
+        }
+        else
+        {
+            sizes[0] = cast(u32, (len / 2))
+        }
+
+        sizes[1] = sizes[0]
+
+    case 2:
+        count = 2
+        let first = try parseFrameSize(packet, ref pos, ref len)
+        sizes[0] = first
+        sizes[1] = selfDelimited ? try parseFrameSize(packet, ref pos, ref len) : cast(u32, len) - first
+
+    default:
+        if len < 1
+        {
+            fail InvalidFormatError{"Opus packet is truncated"}
+        }
+
+        let flags = cast(u32, packet[pos])
+        pos   += 1
+        len   -= 1
+        count = flags & 63
+        if not count or cast(u64, result.info.frameSize) * count > MaxPacketFrames
+        {
+            fail InvalidFormatError{"Opus packet states an invalid frame count"}
+        }
+
+        if flags & 0x40
+        {
+            while true
+            {
+                if len <= 0
+                {
+                    fail InvalidFormatError{"Opus packet padding is truncated"}
+                }
+
+                let p = cast(s64, packet[pos])
+                pos += 1
+                len -= 1
+                let bytes = p == 255 ? 254_s64 : p
+                len     -= bytes
+                padding += cast(u64, bytes)
+                if p != 255
+                {
+                    break
+                }
+            }
+
+            if len < 0
+            {
+                fail InvalidFormatError{"Opus packet padding exceeds the packet"}
+            }
+        }
+
+        if flags & 0x80
+        {
+            var stated = 0_s64
+            for i in count - 1
+            {
+                sizes[i] = try parseFrameSize(packet, ref pos, ref len)
+                stated   += cast(s64, sizes[i])
+            }
+
+            if selfDelimited
+            {
+                sizes[count - 1] = try parseFrameSize(packet, ref pos, ref len)
+            }
+            else if stated > len
+            {
+                fail InvalidFormatError{"Opus packet frame sizes exceed the packet"}
+            }
+            else
+            {
+                sizes[count - 1] = cast(u32, len - stated)
+            }
+        }
+        else
+        {
+            let each = selfDelimited ? cast(s64, try parseFrameSize(packet, ref pos, ref len)) : len / count
+            if not selfDelimited and each * count != len
+            {
+                fail InvalidFormatError{"Opus packet length is not a multiple of its frame count"}
+            }
+
+            for i in count
+            {
+                sizes[i] = cast(u32, each)
+            }
+        }
+    }
+
+    if sizes[count - 1] > MaxFrameBytes
+    {
+        fail InvalidFormatError{"Opus frame is larger than the format allows"}
+    }
+
+    var end = pos
+    for i in count
+    {
+        end += sizes[i]
+    }
+
+    end += padding
+    if end > packet.count
+    {
+        fail InvalidFormatError{"Opus frame runs past its packet"}
+    }
+
+    result.count      = count
+    result.dataOffset = pos
+    result.byteSize   = selfDelimited ? end : packet.count
+    return result
+}
+
+private impl StreamDecoder
+{
+    mtd initialize(channels: u32, gainQ8: s32)
+    {
+        .channels = channels
+        .gainQ8   = gainQ8
+        .silk     = SilkDecoder.create(channels)
+        .celt     = CeltDecoder.create(channels)
+        .pcm.resize(cast(u64, Frame20Ms) * 3 * channels)
+        .silkPcm.resize(cast(u64, Frame20Ms) * 3 * channels)
+        .redundant.resize(cast(u64, Frame5Ms) * channels)
+    }
+
+    mtd reset()
     {
         .silk.reset()
         .celt.reset()
         .prevMode       = 0
         .prevRedundancy = false
-        .granuleKnown   = false
         .declipMem      = [0.0_f32, 0.0_f32]
-        .packet.clear()
     }
 
-    // Reads the identification header, from the Ogg header pages or from the bare header a
-    // Matroska track carries.
-    mtd readConfig(config: [..] const u8) fail
+    // Decodes every frame of a packet and returns the number of sample frames it plays.
+    mtd decodePacketFrames(packet: [..] const u8, selfDelimited: bool)->u64 fail
     {
-        var head: Array!{u8}
-        if config.count >= 4 and
-           config[0] == 'O' and
-           config[1] == 'g' and
-           config[2] == 'g' and
-           config[3] == 'S'
+        let layout = try packetLayout(packet, selfDelimited)
+        var pos    = layout.dataOffset
+        for size in layout.sizes[until layout.count]
         {
-            var hasSerial = false
-            var completed = 0_u32
-            var offset    = 0_u64
-            while offset < config.count and completed < 2
-            {
-                let page      = try Ogg.readPageHeader(config, offset)
-                let pageBytes = page.totalBytes()
-                if pageBytes > config.count - offset
-                {
-                    fail InvalidFormatError{"Opus header pages are truncated"}
-                }
-
-                let body = config[offset + page.headerBytes until offset + pageBytes]
-                if not hasSerial and
-                   (page.flags & Ogg.FirstPage) and
-                   body.count >= 8 and
-                   body[0] == 'O' and
-                   body[1] == 'p' and
-                   body[2] == 'u' and
-                   body[3] == 's' and
-                   body[4] == 'H' and
-                   body[5] == 'e' and
-                   body[6] == 'a' and
-                   body[7] == 'd'
-                {
-                    .serial   = page.serial
-                    hasSerial = true
-                }
-
-                if hasSerial and page.serial == .serial
-                {
-                    var at = 0_u64
-                    var completedOnPage = 0_u32
-                    for index in page.segments
-                    {
-                        let size = cast(u64, page.lacing[index])
-                        if completed == 0
-                        {
-                            head.add(body[at until at + size])
-                        }
-
-                        at += size
-                        if size < 255
-                        {
-                            completed       += 1
-                            completedOnPage += 1
-                            if completed == 2
-                            {
-                                if index + 1 < cast(u64, page.segments)
-                                {
-                                    .firstAudioSequence       = page.sequence
-                                    .headerPacketsOnAudioPage = completedOnPage
-                                }
-                                else
-                                {
-                                    .firstAudioSequence       = page.sequence == Swag.U32.Max ? 0 : page.sequence + 1
-                                    .headerPacketsOnAudioPage = 0
-                                }
-
-                                break
-                            }
-                        }
-                    }
-                }
-
-                offset += pageBytes
-            }
-
-            if completed < 2
-            {
-                fail InvalidFormatError{"Opus stream ends inside its header packets"}
-            }
-        }
-        else
-        {
-            head.add(config)
+            try .decodeFrame(packet[pos until pos + size], layout.info)
+            pos += size
         }
 
-        if head.count < 19 or
-           head[0] != 'O' or
-           head[1] != 'p' or
-           head[2] != 'u' or
-           head[3] != 's' or
-           head[4] != 'H' or
-           head[5] != 'e' or
-           head[6] != 'a' or
-           head[7] != 'd'
-        {
-            fail InvalidFormatError{"Opus identification header is missing"}
-        }
-
-        if (head[8] >> 4) != 0
-        {
-            fail UnsupportedFormatError{"Opus stream uses an unknown version"}
-        }
-
-        .channels = cast(u32, head[9])
-        if not .channels or .channels > 2
-        {
-            fail UnsupportedFormatError{"Opus stream needs one or two channels"}
-        }
-
-        .gainQ8 = cast(s32, cast #bit (s16, (cast(u16, head[16]) | (cast(u16, head[17]) << 8))))
-        if head[18] != 0
-        {
-            fail UnsupportedFormatError{"Opus stream uses a multistream channel mapping"}
-        }
+        return cast(u64, layout.info.frameSize) * layout.count
     }
 
     // Decodes one frame of a packet and appends its samples to `.output`.
@@ -665,130 +712,307 @@ private impl Decoder
             Simd.store(destination + i, Simd.packSigned(low, high))
         }
     }
+}
 
-    // Splits a packet into its frames, RFC 6716 clause 3.2, and decodes each of them.
+// Marks an output channel that plays nothing, as a mapping table spells it.
+private const SilentChannel = 255_u32
+private const MaxChannels   = 8_u32
+
+// How the channels of a sound map onto the elementary streams of its packets.
+internal struct ChannelMapping
+{
+    channels:    u32
+    streams:     u32     // Elementary streams of every packet.
+    coupled:     u32     // Number of leading streams that decode to a stereo pair.
+    speakerMask: u32     // WAVE speaker mask, or zero when the channels have no position.
+    sources:     [MaxChannels] u32     // Decoded stream channel each output channel plays.
+}
+
+// Reads the channel mapping of an `OpusHead` packet, RFC 7845 clause 5.1.1.
+//
+// Family 1 orders the channels as Vorbis does; the output follows WAVE.
+internal func readChannelMapping(head: [..] const u8)->ChannelMapping fail
+{
+    if head.count < 19
+    {
+        fail InvalidFormatError{"Opus identification header is truncated"}
+    }
+
+    var result: ChannelMapping
+    let family = head[18]
+    result.channels = cast(u32, head[9])
+    if not family
+    {
+        if not result.channels or result.channels > 2
+        {
+            fail UnsupportedFormatError{"Opus stream needs one or two channels"}
+        }
+
+        result.streams     = 1
+        result.coupled     = result.channels - 1
+        result.speakerMask = Vorbis.speakerMask(result.channels)
+        result.sources[1]  = 1
+        return result
+    }
+
+    if family != 1 and family != 255
+    {
+        fail UnsupportedFormatError{"Opus stream uses an unsupported channel mapping family"}
+    }
+
+    if not result.channels or result.channels > MaxChannels
+    {
+        fail UnsupportedFormatError{"Opus stream needs one to eight channels"}
+    }
+
+    if head.count < 21 + cast(u64, result.channels)
+    {
+        fail InvalidFormatError{"Opus channel mapping table is truncated"}
+    }
+
+    result.streams     = cast(u32, head[19])
+    result.coupled     = cast(u32, head[20])
+    result.speakerMask = family == 1 ? Vorbis.speakerMask(result.channels) : 0
+    if not result.streams or result.coupled > result.streams or result.streams + result.coupled > 255
+    {
+        fail InvalidFormatError{"Opus channel mapping states an invalid stream count"}
+    }
+
+    for channel in result.channels
+    {
+        let source = cast(u32, head[21 + cast(u64, channel)])
+        if source != SilentChannel and source >= result.streams + result.coupled
+        {
+            fail InvalidFormatError{"Opus channel mapping names a missing stream"}
+        }
+
+        result.sources[family == 1 ? Vorbis.channelSlot(result.channels, channel) : channel] = source
+    }
+
+    return result
+}
+
+// Decodes Opus packets, one run of Ogg pages or one raw packet per call.
+//
+// A packet of a multichannel sound holds one packet of every elementary stream, the stereo pairs
+// first. The codec keeps the state of every stream and, when it decodes page runs, the granule
+// position the last run ended on, which is what trims the first and last runs exactly as the
+// container promised.
+#[Swag.ReflectPublic]
+private struct Decoder
+{
+    // Every registered codec starts with the registry's own header: a voice destroys one through
+    // this, reading back the concrete type and the allocator the instance was made with.
+    using base: Audio.Codec
+
+    channels:   u32
+    gainQ8:     s32
+    streams:    Array!{StreamDecoder}     // Elementary streams in packet order.
+    coupled:    u32                       // Number of leading streams that decode to a stereo pair.
+    sources:    [MaxChannels] u32         // Decoded stream channel each output channel plays.
+    direct:     bool                      // The only stream already holds the channels in output order.
+    mixed:      Array!{s16}               // Interleaved output of a multichannel packet.
+    mixedCount: u64                       // Samples written in the current packet.
+    packet:     Array!{u8}                // Packet being assembled across pages.
+
+    serial:                   u32
+    firstAudioSequence:       u32
+    headerPacketsOnAudioPage: u32
+    granule:                  u64
+    granuleKnown:             bool
+}
+
+private impl Decoder
+{
+    mtd resetState()
+    {
+        for ref stream in .streams
+        {
+            stream.reset()
+        }
+
+        .granuleKnown = false
+        .packet.clear()
+    }
+
+    // The samples of a sound of one stream are read where the stream wrote them.
+    mtd interleaved()->*Array!{s16} => .direct ? ref .streams[0].output : ref .mixed
+
+    // Reads the identification header, from the Ogg header pages or from the bare header a
+    // Matroska track carries.
+    mtd readConfig(config: [..] const u8) fail
+    {
+        var head: Array!{u8}
+        if config.count >= 4 and
+           config[0] == 'O' and
+           config[1] == 'g' and
+           config[2] == 'g' and
+           config[3] == 'S'
+        {
+            var hasSerial = false
+            var completed = 0_u32
+            var offset    = 0_u64
+            while offset < config.count and completed < 2
+            {
+                let page      = try Ogg.readPageHeader(config, offset)
+                let pageBytes = page.totalBytes()
+                if pageBytes > config.count - offset
+                {
+                    fail InvalidFormatError{"Opus header pages are truncated"}
+                }
+
+                let body = config[offset + page.headerBytes until offset + pageBytes]
+                if not hasSerial and
+                   (page.flags & Ogg.FirstPage) and
+                   body.count >= 8 and
+                   body[0] == 'O' and
+                   body[1] == 'p' and
+                   body[2] == 'u' and
+                   body[3] == 's' and
+                   body[4] == 'H' and
+                   body[5] == 'e' and
+                   body[6] == 'a' and
+                   body[7] == 'd'
+                {
+                    .serial   = page.serial
+                    hasSerial = true
+                }
+
+                if hasSerial and page.serial == .serial
+                {
+                    var at = 0_u64
+                    var completedOnPage = 0_u32
+                    for index in page.segments
+                    {
+                        let size = cast(u64, page.lacing[index])
+                        if completed == 0
+                        {
+                            head.add(body[at until at + size])
+                        }
+
+                        at += size
+                        if size < 255
+                        {
+                            completed       += 1
+                            completedOnPage += 1
+                            if completed == 2
+                            {
+                                if index + 1 < cast(u64, page.segments)
+                                {
+                                    .firstAudioSequence       = page.sequence
+                                    .headerPacketsOnAudioPage = completedOnPage
+                                }
+                                else
+                                {
+                                    .firstAudioSequence       = page.sequence == Swag.U32.Max ? 0 : page.sequence + 1
+                                    .headerPacketsOnAudioPage = 0
+                                }
+
+                                break
+                            }
+                        }
+                    }
+                }
+
+                offset += pageBytes
+            }
+
+            if completed < 2
+            {
+                fail InvalidFormatError{"Opus stream ends inside its header packets"}
+            }
+        }
+        else
+        {
+            head.add(config)
+        }
+
+        if head.count < 19 or
+           head[0] != 'O' or
+           head[1] != 'p' or
+           head[2] != 'u' or
+           head[3] != 's' or
+           head[4] != 'H' or
+           head[5] != 'e' or
+           head[6] != 'a' or
+           head[7] != 'd'
+        {
+            fail InvalidFormatError{"Opus identification header is missing"}
+        }
+
+        if (head[8] >> 4) != 0
+        {
+            fail UnsupportedFormatError{"Opus stream uses an unknown version"}
+        }
+
+        let mapping = try readChannelMapping(head.toSlice())
+        .channels = mapping.channels
+        .coupled  = mapping.coupled
+        .sources  = mapping.sources
+        .direct   = mapping.streams == 1 and
+                    .channels == 1 + .coupled and
+                    .sources[0] == 0 and
+                    (.channels == 1 or .sources[1] == 1)
+        .streams.clear()
+        .streams.resize(mapping.streams)
+        .gainQ8 = cast(s32, cast #bit (s16, (cast(u16, head[16]) | (cast(u16, head[17]) << 8))))
+    }
+
+    // Decodes the packet of every stream and puts their channels in output order.
     mtd decodePacketFrames(packet: [..] const u8)->u64 fail
     {
-        if not packet.count
+        if .direct
         {
-            fail InvalidFormatError{"Opus packet is empty"}
+            return try .streams[0].decodePacketFrames(packet, false)
         }
 
-        let info  = frameInfo(packet[0])
-        var sizes: [MaxFramesPerPacket] u32
-        var count = 1_u32
-        var pos   = 1_u64
-        var len   = cast(s64, packet.count) - 1
-        switch cast(u32, packet[0]) & 3
+        // Every packet but the last one states its own length, RFC 6716 appendix B.
+        var rest   = packet
+        var frames = 0_u64
+        for ref stream, index in .streams
         {
-        case 0:
-            sizes[0] = cast(u32, len)
-
-        case 1:
-            if len & 1
+            let selfDelimited = index + 1 < .streams.count
+            stream.outputCount = 0
+            let used     = try packetLayout(rest, selfDelimited)
+            let produced = try stream.decodePacketFrames(rest, selfDelimited)
+            if index and produced != frames
             {
-                fail InvalidFormatError{"Opus packet splits an odd length into two equal frames"}
+                fail InvalidFormatError{"Opus packet mixes streams of different durations"}
             }
 
-            count    = 2
-            sizes[0] = cast(u32, (len / 2))
-            sizes[1] = sizes[0]
+            frames = produced
+            rest   = rest[used.byteSize until]
+        }
 
-        case 2:
-            count = 2
-            let first = try parseFrameSize(packet, ref pos, ref len)
-            sizes[0] = first
-            sizes[1] = cast(u32, len) - first
-
-        default:
-            if len < 1
+        let base = .mixedCount
+        .mixedCount += frames * .channels
+        .mixed.growResize(.mixedCount)
+        for channel in .channels
+        {
+            let target = .mixed.storage() + base + channel
+            let source = .sources[channel]
+            if source == SilentChannel
             {
-                fail InvalidFormatError{"Opus packet is truncated"}
+                for frame in frames
+                {
+                    target[frame * .channels] = 0
+                }
+
+                continue
             }
 
-            let flags = cast(u32, packet[pos])
-            pos   += 1
-            len   -= 1
-            count = flags & 63
-            if not count or cast(u64, info.frameSize) * count > MaxPacketFrames
+            // Stereo pairs come first, two decoded channels each, then the single channels.
+            let paired = source < 2 * .coupled
+            let stream = ref .streams[paired ? source / 2 : source - .coupled]
+            let input  = stream.output.storage() + (paired ? source & 1 : 0)
+            let stride = paired ? 2_u32 : 1_u32
+            for frame in frames
             {
-                fail InvalidFormatError{"Opus packet states an invalid frame count"}
-            }
-
-            if flags & 0x40
-            {
-                while true
-                {
-                    if len <= 0
-                    {
-                        fail InvalidFormatError{"Opus packet padding is truncated"}
-                    }
-
-                    let p = cast(s64, packet[pos])
-                    pos += 1
-                    len -= 1
-                    len -= p == 255 ? 254 : p
-                    if p != 255
-                    {
-                        break
-                    }
-                }
-
-                if len < 0
-                {
-                    fail InvalidFormatError{"Opus packet padding exceeds the packet"}
-                }
-            }
-
-            if flags & 0x80
-            {
-                var last = len
-                for i in count - 1
-                {
-                    let before = len
-                    sizes[i] = try parseFrameSize(packet, ref pos, ref len)
-                    last     -= (before - len) + cast(s64, sizes[i])
-                }
-
-                if last < 0
-                {
-                    fail InvalidFormatError{"Opus packet frame sizes exceed the packet"}
-                }
-
-                sizes[count - 1] = cast(u32, last)
-            }
-            else
-            {
-                let each = len / count
-                if each * count != len
-                {
-                    fail InvalidFormatError{"Opus packet length is not a multiple of its frame count"}
-                }
-
-                for i in count
-                {
-                    sizes[i] = cast(u32, each)
-                }
+                target[frame * .channels] = input[frame * stride]
             }
         }
 
-        if sizes[count - 1] > MaxFrameBytes
-        {
-            fail InvalidFormatError{"Opus frame is larger than the format allows"}
-        }
-
-        for i in count
-        {
-            if pos + sizes[i] > packet.count
-            {
-                fail InvalidFormatError{"Opus frame runs past its packet"}
-            }
-
-            try .decodeFrame(packet[pos until pos + sizes[i]], info)
-            pos += sizes[i]
-        }
-
-        return cast(u64, info.frameSize) * count
+        return frames
     }
 
     // Decodes every packet of one run of pages and returns the frames the run completes, after
@@ -886,8 +1110,9 @@ private impl Decoder
 
         if produced < expected
         {
-            .output.growResize(expected * .channels)
-            let padding = .output.storage() + produced * .channels
+            let output = .interleaved()
+            output.growResize(expected * .channels)
+            let padding = output.storage() + produced * .channels
             Memory.clear(padding, (expected - produced) * .channels * #sizeof(s16))
         }
 
@@ -909,11 +1134,11 @@ impl IPacketCodec for Decoder
             fail InvalidFormatError{"Opus stream shape differs from its container track"}
         }
 
-        .silk = SilkDecoder.create(.channels)
-        .celt = CeltDecoder.create(.channels)
-        .pcm.resize(cast(u64, Frame20Ms) * 3 * .channels)
-        .silkPcm.resize(cast(u64, Frame20Ms) * 3 * .channels)
-        .redundant.resize(cast(u64, Frame5Ms) * .channels)
+        for ref stream, index in .streams
+        {
+            stream.initialize(index < .coupled ? 2 : 1, .gainQ8)
+        }
+
         .resetState()
     }
 
@@ -921,7 +1146,8 @@ impl IPacketCodec for Decoder
 
     mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
-        .outputCount = 0
+        .streams[0].outputCount = 0
+        .mixedCount = 0
         var frames: u64
         if packet.count >= 4 and
            packet[0] == 'O' and
@@ -941,7 +1167,7 @@ impl IPacketCodec for Decoder
         let produced = Math.min(frames * .channels * #sizeof(s16), destinationSize)
         if produced
         {
-            Memory.copy(destination, .output.storage(), produced)
+            Memory.copy(destination, .interleaved().storage(), produced)
         }
 
         return produced

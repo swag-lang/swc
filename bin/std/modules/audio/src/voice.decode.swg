@@ -496,7 +496,7 @@ impl Voice
         {
             let packet          = file.packets[packetIndex]
             let packetStartByte = file.packetStarts[packetIndex] * bytesPerFrame
-            let packetEndByte   = packetStartByte + packet.byteSize
+            let packetEndByte   = packetStartByte + packet.sampleFrameCount * bytesPerFrame
             if logicalByteOffset >= packetEndByte
             {
                 packetIndex += 1
@@ -504,11 +504,19 @@ impl Voice
             }
 
             let packetSkipBytes = logicalByteOffset - packetStartByte
-            let readBytes       = Math.min(cast(u64, packet.byteSize) - packetSkipBytes, length - writtenBytes)
-            try .stream.seek(packet.sourceOffset + packetSkipBytes)
-            if try .stream.read(Swag.makeSlice(cast([*] u8, destBuffer) + writtenBytes, readBytes)) != readBytes
+            let readBytes       = Math.min(packetEndByte - logicalByteOffset, length - writtenBytes)
+            let part            = Swag.makeSlice(cast([*] u8, destBuffer) + writtenBytes, readBytes)
+            if packet.byteSize
             {
-                fail InvalidFormatError{"PCM source chunk is truncated"}
+                try .stream.seek(packet.sourceOffset + packetSkipBytes)
+                if try .stream.read(part) != readBytes
+                {
+                    fail InvalidFormatError{"PCM source chunk is truncated"}
+                }
+            }
+            else
+            {
+                Memory.set(cast([*] u8, destBuffer) + writtenBytes, pcmSilence(file.encoding), readBytes)
             }
 
             writtenBytes      += readBytes

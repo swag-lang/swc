@@ -263,20 +263,12 @@ private func identify(body: [..] const u8)->StreamInfo fail
         }
 
         result.kind          = .Opus
-        result.channels      = cast(u32, body[9])
         result.preSkip       = cast(u64, body[10]) | (cast(u64, body[11]) << 8)
         result.sampleRate    = Opus.OutputRate
         result.headerPackets = 2
-        if body[18] != 0
-        {
-            fail UnsupportedFormatError{"Opus stream uses a multistream channel mapping"}
-        }
-
-        if not result.channels or result.channels > 2
-        {
-            fail UnsupportedFormatError{"Opus stream needs one or two channels"}
-        }
-
+        let mapping = try Opus.readChannelMapping(body)
+        result.channels    = mapping.channels
+        result.speakerMask = mapping.speakerMask
         return result
     }
 

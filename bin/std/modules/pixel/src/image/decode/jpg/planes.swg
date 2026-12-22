@@ -1,0 +1,384 @@
+//! Format: Joint Photographic Experts Group (JPEG) decoder component.
+//! Supported: Twelve-bit frames, and the samples of lossless frames.
+//! Role: This file transforms and converts samples that the eight-bit pipeline cannot hold.
+//
+#global namespace Jpg
+
+using Swag, Core, Core.Errors
+
+internal
+{
+    struct SamplePlane
+    {
+        samples: Array!{u16}
+        stride:  u64
+        shift:   s32      // Low bits that the file leaves out.
+        ready:   bool     // Whether a scan stores the component.
+    }
+
+    // The samples of a frame, one plane per component.
+    struct SamplePlanes
+    {
+        planes:     [MaxComponents] SamplePlane
+        maxH, maxV: s32
+        scale:      Array!{u16}     // The stored form of each sample value.
+        color:      SampleColor
+    }
+
+    enum SampleColor
+    {
+        Gray
+        Rgb
+        Chroma          // YCbCr.
+        Ink             // Ink amounts, with black last.
+        InvertedInk     // The light that each ink leaves.
+        InkChroma       // YCbCr light, with inverted black last.
+    }
+}
+
+private
+{
+    const RowsPerBatch      = 16
+    const TransformPassBits = 1
+
+    #[Swag.Inline]
+    func splat8(value: s32)->Math.Simd.S32x8
+    {
+        return [value, value, value, value, value, value, value, value]
+    }
+
+    // One pass of the accurate integer transform of libjpeg over eight columns.
+    #[Swag.Inline]
+    func transformPass(v: [*] Math.Simd.S32x8, shift: s32)
+    {
+        using Math.Simd
+        let round  = splat8(1 << (shift - 1))
+        let even   = (v[2] + v[6]) * splat8(4433)
+        let even2  = even - v[6] * splat8(15137)
+        let even3  = even + v[2] * splat8(6270)
+        let sum    = ((v[0] + v[4]) << 13) + round
+        let gap    = ((v[0] - v[4]) << 13) + round
+        let base0  = sum + even3
+        let base3  = sum - even3
+        let base1  = gap + even2
+        let base2  = gap - even2
+        let cross  = (v[7] + v[3] + v[5] + v[1]) * splat8(9633)
+        let outer  = (v[7] + v[1]) * splat8(-7373)
+        let inner  = (v[5] + v[3]) * splat8(-20995)
+        let third  = (v[7] + v[3]) * splat8(-16069) + cross
+        let fourth = (v[5] + v[1]) * splat8(-3196) + cross
+        let odd0   = v[7] * splat8(2446) + outer + third
+        let odd1   = v[5] * splat8(16819) + inner + fourth
+        let odd2   = v[3] * splat8(25172) + inner + third
+        let odd3   = v[1] * splat8(12299) + outer + fourth
+        v[0] = (base0 + odd3) >> shift
+        v[7] = (base0 - odd3) >> shift
+        v[1] = (base1 + odd2) >> shift
+        v[6] = (base1 - odd2) >> shift
+        v[2] = (base2 + odd1) >> shift
+        v[5] = (base2 - odd1) >> shift
+        v[3] = (base3 + odd0) >> shift
+        v[4] = (base3 - odd0) >> shift
+    }
+
+    // Reconstructs a block of twelve-bit samples. The coefficients and weights come column by column.
+    func transformBlock(coefficients: [*] const s16, weights: [*] const u16, target: [*] u16, stride: u64)
+    {
+        const Center = 2048
+        const Limit  = 4095
+        var ac: s32
+        for index in 1 until 64
+        {
+            ac |= coefficients[index]
+        }
+
+        let dc = cast(s32, coefficients[0]) * weights[0]
+        if ac == 0
+        {
+            let value = cast(u16, Math.clamp(((dc + 4) >> 3) + Center, 0, Limit))
+            for y in 8_u64
+            {
+                for x in 8
+                {
+                    target[y * stride + x] = value
+                }
+            }
+
+            return
+        }
+
+        var values: [64] s32
+        for column in 8
+        {
+            for row in 8
+            {
+                values[row * 8 + column] = cast(s32, coefficients[column * 8 + row]) * weights[column * 8 + row]
+            }
+        }
+
+        transformPass(cast([*] Math.Simd.S32x8, ref values), 13 - TransformPassBits)
+        var columns: [64] s32
+        for row in 8
+        {
+            for column in 8
+            {
+                columns[column * 8 + row] = values[row * 8 + column]
+            }
+        }
+
+        transformPass(cast([*] Math.Simd.S32x8, ref columns), 13 + TransformPassBits + 3)
+        for row in 8_u64
+        {
+            for column in 8_u64
+            {
+                target[row * stride + column] = cast(u16, Math.clamp(columns[column * 8 + row] + Center, 0, Limit))
+            }
+        }
+    }
+
+    // One row of the image, with the samples of each component repeated to its width.
+    struct SampleRow
+    {
+        rows:  [MaxComponents] maybe [*] const u16
+        scale: [*] const u16
+        limit: s32
+    }
+}
+
+private impl SampleRow
+{
+    #[Swag.Inline]
+    mtd const scaled(value: s32)->u16 => .scale[Math.clamp(value, 0, .limit)]
+
+    // Writes three channels per pixel. Eight-bit rows store blue first.
+    mtd const write!{T, Color: SampleColor}(target: [*] T, count: u64)
+    {
+        const First = #sizeof(T) == 1 ? 2 : 0
+        const Last  = 2 - First
+        let center = (.limit + 1) >> 1
+        let first  = unwrap .rows[0]
+        let second = unwrap .rows[1]
+        let third  = unwrap .rows[2]
+        var output = target
+        for x in count
+        {
+            var red   = cast(s32, first[x])
+            var green = cast(s32, second[x])
+            var blue  = cast(s32, third[x])
+            #static if Color == .Chroma or Color == .InkChroma
+            {
+                const Half = 1_s64 << 15
+                let luma = red
+                let cb   = cast(s64, green - center)
+                let cr   = cast(s64, blue - center)
+                red   = luma + cast(s32, (cr * 91881 + Half) >> 16)
+                green = luma + cast(s32, (cb * -22554 - cr * 46802 + Half) >> 16)
+                blue  = luma + cast(s32, (cb * 116130 + Half) >> 16)
+            }
+
+            #static if Color == .Ink
+            {
+                let light = .limit - (unwrap .rows[3])[x]
+                red   = light - red
+                green = light - green
+                blue  = light - blue
+            }
+
+            #static if Color == .InvertedInk or Color == .InkChroma
+            {
+                let black = .limit - (unwrap .rows[3])[x]
+                red   = Math.clamp(red, 0, .limit) - black
+                green = Math.clamp(green, 0, .limit) - black
+                blue  = Math.clamp(blue, 0, .limit) - black
+            }
+
+            output[First] = cast(T, .scaled(red))
+            output[1]     = cast(T, .scaled(green))
+            output[Last]  = cast(T, .scaled(blue))
+            output        += 3
+        }
+    }
+
+    mtd const writeGray!{T, Channels: u64}(target: [*] T, count: u64)
+    {
+        for x in count
+        {
+            let value = cast(T, .scaled(cast(s32, (unwrap .rows[0])[x])))
+            for channel in Channels
+            {
+                target[x * Channels + channel] = value
+            }
+        }
+    }
+}
+
+impl Decoder
+{
+    // The eight-bit pipeline renders every other frame.
+    mtd const needsPlanes()->bool => .losslessFlag or .precision != 8
+
+    // Fills the planes with the samples of the coefficients.
+    private mtd transformPlanes(planes: *SamplePlanes) fail
+    {
+        for component in .compsInFrame
+        {
+            let plane       = ref planes.planes[component]
+            let coefficient = ref .coefficients[component]
+            let weights     = cast([*] const u16, .quant[.compQuant[component]].storage())
+            let across      = cast(u64, coefficient.blockNumX)
+            plane.stride = across * 8
+            plane.samples.resize(plane.stride * cast(u64, coefficient.blockNumY) * 8)
+            try parallel for |plane, coefficient, weights, across| row in cast(u64, coefficient.blockNumY)
+            {
+                try checkDecodeCancellation()
+                let blocks = coefficient.values.storage() + row * across * 64
+                let target = plane.samples.storage() + row * 8 * plane.stride
+                for column in across
+                {
+                    transformBlock(blocks + column * 64, weights, target + column * 8, plane.stride)
+                }
+            }
+        }
+    }
+
+    private mtd const writePlaneRow!{T}(planes: *const SamplePlanes, source: *const SampleRow, target: [*] T, keepGray: bool)
+    {
+        let count = cast(u64, .imageSizeX)
+        switch planes.color
+        {
+        case .Gray:
+            if keepGray
+            {
+                source.writeGray!{T, 1}(target, count)
+            }
+            else
+            {
+                source.writeGray!{T, 3}(target, count)
+            }
+
+        case .Rgb:
+            source.write!{T, SampleColor.Rgb}(target, count)
+
+        case .Chroma:
+            source.write!{T, SampleColor.Chroma}(target, count)
+
+        case .Ink:
+            source.write!{T, SampleColor.Ink}(target, count)
+
+        case .InvertedInk:
+            source.write!{T, SampleColor.InvertedInk}(target, count)
+
+        case .InkChroma:
+            source.write!{T, SampleColor.InkChroma}(target, count)
+        }
+    }
+
+    // Converts a batch of rows, counted from the top of the image.
+    private mtd const writePlaneRows(planes: *const SamplePlanes, image: *Image, first, last: s32)
+    {
+        let width  = cast(u64, .imageSizeX)
+        var wide: [MaxComponents] Array!{u16}
+        var source = SampleRow{scale: unwrap planes.scale.buffer, limit: (1 << .precision) - 1}
+        for y in first until last
+        {
+            for component in .compsInFrame
+            {
+                let plane = ref planes.planes[component]
+                let row   = unwrap plane.samples.buffer + cast(u64, y * .compSampV[component] / planes.maxV) * plane.stride
+                let ratio = planes.maxH / .compSampH[component]
+                source.rows[component] = row
+                if ratio == 1 and plane.shift == 0
+                {
+                    continue
+                }
+
+                wide[component].resize(width)
+                let target = wide[component].storage()
+                for x in width
+                {
+                    target[x] = cast #wrap(u16, cast(u32, row[x / cast(u64, ratio)]) << plane.shift)
+                }
+
+                source.rows[component] = target
+            }
+
+            let keepGray = image.pixelFormat == .Gray8 or image.pixelFormat == .Gray16
+            let target   = image.pixels.storage() + cast(u64, .imageSizeY - 1 - y) * cast(u64, image.rowStride)
+            if .precision > 8
+            {
+                .writePlaneRow!{u16}(planes, ref source, cast([*] u16, target), keepGray)
+            }
+            else
+            {
+                .writePlaneRow!{u8}(planes, ref source, target, keepGray)
+            }
+        }
+    }
+
+    // Decodes a frame through complete sample planes.
+    mtd renderPlanes()->Image fail
+    {
+        var result: #returntype
+        let gray   = .compsInFrame == 1
+        let format = .precision > 8 ? (gray ? PixelFormat.Gray16 : .RGB16) : gray and .decOptions.keepJpegGrayscale ? .Gray8 : .BGR8
+        try .decOptions.checkImage(.imageSizeX, .imageSizeY, format)
+
+        var planes: SamplePlanes
+        planes.maxH = Math.max(.compSampH[0], .compSampH[1], .compSampH[2], .compSampH[3])
+        planes.maxV = Math.max(.compSampV[0], .compSampV[1], .compSampV[2], .compSampV[3])
+        for component in .compsInFrame where planes.maxH % .compSampH[component] or planes.maxV % .compSampV[component]
+        {
+            fail UnsupportedFormatError{"JPEG component sampling ratios must divide the MCU sampling grid"}
+        }
+
+        if .losslessFlag
+        {
+            try .initFrame()
+            try .decodeLosslessScans(ref planes)
+        }
+        else
+        {
+            try .start()
+        }
+
+        result.init(.imageSizeX, .imageSizeY, format)
+        if not .decOptions.decodePixels
+        {
+            result.metadata = #move .metadata
+            return result
+        }
+
+        if not .losslessFlag
+        {
+            try .transformPlanes(ref planes)
+        }
+
+        switch .compsInFrame
+        {
+        case 1:  planes.color = .Gray
+        case 3:  planes.color = .scanType == RGBH1V1 or .scanType == RgbGeneric ? .Rgb : .Chroma
+        default: planes.color = .adobeTransform == 2 ? .InkChroma : .hasAdobeMarker ? .InvertedInk : .Ink
+        }
+
+        let limit = (1_u32 << .precision) - 1
+        let range = .precision > 8 ? 65535_u32 : 255_u32
+        planes.scale.resize(limit + 1)
+        for ref entry, value in planes.scale
+        {
+            deref entry = cast(u16, (cast(u32, value) * range + limit / 2) / limit)
+        }
+
+        result.allocPixels()
+        let source: *const Decoder      = me
+        let shared: *const SamplePlanes = ref planes
+        let target = ref result
+        parallel for |source, shared, target| batch in (.imageSizeY + RowsPerBatch - 1) / RowsPerBatch
+        {
+            let first = cast(s32, batch * RowsPerBatch)
+            source.writePlaneRows(shared, target, first, Math.min(first + RowsPerBatch, source.imageSizeY))
+        }
+
+        result.metadata = #move .metadata
+        return result
+    }
+}

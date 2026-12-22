@@ -219,6 +219,12 @@ private
     // Pixel area below which splitting a batch into bands costs more than the rasterization saves.
     const CpuBandPixelThreshold: u64 = 64 * 1024
 
+    // Smallest gradient, which costs more per pixel, that is worth splitting into bands.
+    const CpuGradientBandPixelThreshold: u64 = 4096
+
+    // Smallest command stream that can hold a group of draws worth sharing between workers.
+    const CpuMinGroupCommands: u64 = 64
+
     // Rows per raster block, amortizing triangle setup without tying blocks to worker count.
     const CpuBandRows: s32 = 16
 
@@ -5317,7 +5323,7 @@ private impl RenderCpu
                        .colorMask.g and
                        .colorMask.b and
                        not .colorMask.a
-        let threshold = gradient ? 4096_u64 : CpuBandPixelThreshold
+        let threshold = gradient ? CpuGradientBandPixelThreshold : CpuBandPixelThreshold
         if bounds.area() < threshold or
            bounds.rows() <= CpuBandRows or
            Swag.workerCount() <= 1
@@ -7489,6 +7495,8 @@ private impl RenderCpu
                          .stencilWrite or
                          .overlapMode or
                          .program == CpuProgram_Backdrop or
+                         cast(u64, image.width) * cast(u64, image.height) >= CpuGradientBandPixelThreshold and
+                         image.height > CpuBandRows and
                          Swag.workerCount() > 1
         let transform = .deviceTransform()
         let bounds    = needsRange ? .triangleRangeBounds(image, painter, triangles, transform) :
@@ -8435,7 +8443,8 @@ impl RenderCpu
         .resetDrawState()
         .contentScale = painter.contentScale()
         let commands     = painter.commandBuffer.toSlice()
-        let available    = cast(u64, Swag.workerCount())
+        // Asking for the worker count starts the pool, so a stream too short to hold a group does not.
+        let available    = commands.count >= CpuMinGroupCommands ? cast(u64, Swag.workerCount()) : 1_u64
         let minScanGroup = available >= 4 ? 64_u64 : 256_u64
         while nextCommand < commands.count
         {

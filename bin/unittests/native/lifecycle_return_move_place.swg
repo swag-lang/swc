@@ -33,7 +33,7 @@ impl WidePlace
     }
 }
 
-// Fits a register, so it returns by value and runs no hook.
+// Fits a register, and still returns through caller storage because it has a hook.
 struct NarrowPlace
 {
     value: s32

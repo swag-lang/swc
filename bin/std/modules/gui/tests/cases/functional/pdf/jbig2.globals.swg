@@ -63,17 +63,13 @@ private func requireSharedImages(bytes: [..] const u8, width, height: s32, count
     let wrapped = sharedSymbolPdf(local.toSlice(), packed.toSlice(), 399, 400, ImageFilter, "/Filter /FlateDecode")
     requireSharedImages(wrapped.toSlice(), 399, 400, 1, 0x5B714D6C)
 
-    var error: Swag.Error
     let invalidFilter = sharedSymbolPdf(local.toSlice(), shared.toSlice(), 399, 400, ImageFilter, "/Filter /JBIG2Decode")
-    discard catch Document.decode(invalidFilter.toSlice()) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Document.decode(invalidFilter.toSlice()), UnsupportedFormatError)
 
     shared[6] = 1     // Shared segments belong to page zero.
-    discard catch decodeJbig2Bitmap(local.toSlice(), 399, 400, shared.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try decodeJbig2Bitmap(local.toSlice(), 399, 400, shared.toSlice()), InvalidFormatError)
 
     shared[6] = 0
     shared[3] = 0     // The dictionary must not reuse the local page-information number.
-    discard catch decodeJbig2Bitmap(local.toSlice(), 399, 400, shared.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try decodeJbig2Bitmap(local.toSlice(), 399, 400, shared.toSlice()), InvalidFormatError)
 }

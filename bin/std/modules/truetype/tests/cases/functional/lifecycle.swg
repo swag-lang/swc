@@ -24,16 +24,10 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
 
 #test
 {
-    var err3Outcome: Swag.Error
-    catch checkFaceLoad(BrokenFontBytes) into err3Outcome
-    let err3 = err3Outcome.value()
-    Swag.require(err3 != null)
+    requireError(try checkFaceLoad(BrokenFontBytes))
 
-    var empty:       Array!{u8}
-    var err4Outcome: Swag.Error
-    catch checkFaceLoad(empty.toSlice()) into err4Outcome
-    let err4 = err4Outcome.value()
-    Swag.require(err4 != null)
+    var empty: Array!{u8}
+    requireError(try checkFaceLoad(empty.toSlice()))
 }
 
 #test
@@ -62,15 +56,9 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
     Swag.require(face.size.metrics.xPpem == 24)
     Swag.require(face.size.metrics.yPpem == 24)
 
-    var err8Outcome: Swag.Error
-    discard catch face.setPixelSize(0, 0) into err8Outcome
-    let err8 = err8Outcome.value()
-    Swag.require(err8 != null)
+    requireError(try face.setPixelSize(0, 0))
 
-    var err9Outcome: Swag.Error
-    discard catch face.setPixelSize(Swag.U16.Max + 1, 16) into err9Outcome
-    let err9 = err9Outcome.value()
-    Swag.require(err9 != null)
+    requireError(try face.setPixelSize(Swag.U16.Max + 1, 16))
 
     Swag.require(face.hasChar('A'))
     Swag.require(not face.hasChar(0x10FFFF))
@@ -88,9 +76,7 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
     Swag.require(face.size.metrics.xScale > 0)
     Swag.require(face.size.metrics.ascender > 0)
 
-    var oversizedSizeOutcome: Swag.Error
-    discard catch face.setPixelSize(65535, 65535) into oversizedSizeOutcome
-    Swag.require(oversizedSizeOutcome.value() != null)
+    requireError(try face.setPixelSize(65535, 65535))
     Swag.require(face.size.metrics.xPpem == 4095)
 }
 
@@ -100,9 +86,8 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
     var zeroUnitsFace = ref zeroUnitsData.face
     zeroUnitsFace.setHeader(0, 0, 0, 0, 0)
     zeroUnitsFace.initializeRecords()
-    var zeroUnitsOutcome: Swag.Error
-    discard catch zeroUnitsFace.setPixelSize(16, 16) into zeroUnitsOutcome
-    Swag.require(zeroUnitsOutcome.value() != null and zeroUnitsFace.size.metrics.xPpem == 0)
+    requireError(try zeroUnitsFace.setPixelSize(16, 16))
+    Swag.require(zeroUnitsFace.size.metrics.xPpem == 0)
 }
 
 #test
@@ -122,14 +107,10 @@ func assertFixtureFontLoads(fileName: string, expectedStyle: StyleFlag)
 
     let face = expect Face.loadFile(path)
     defer face.destroy()
-    var badIndex: Swag.Error
-    discard catch Face.loadFile(path, 1) into badIndex
-    Swag.require(badIndex.value() != null)
+    requireError(try Face.loadFile(path, 1))
 
     discard expect File.writeAllBytes(path, BrokenFontBytes)
-    var badFile: Swag.Error
-    discard catch Face.loadFile(path) into badFile
-    Swag.require(badFile.value() != null)
+    requireError(try Face.loadFile(path))
 
     discard expect face.setPixelSize(0, 18)
     discard expect face.loadChar('A', .Render)

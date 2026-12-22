@@ -40,17 +40,13 @@ func fillLetters(output: [..] u8)
 
     for size in HuffmanFrame.count
     {
-        var error: Swag.Error
-        discard catch Zstd.decompress(HuffmanFrame[until size], expected.count) into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try Zstd.decompress(HuffmanFrame[until size], expected.count), Errors.InvalidFormatError)
     }
 
     var corrupt: Array!{u8}
     corrupt.add(HuffmanFrame)
     corrupt[corrupt.count - 1] ^= 0x80
-    var error: Swag.Error
-    discard catch Zstd.decompress(corrupt.toSlice(), expected.count) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try Zstd.decompress(corrupt.toSlice(), expected.count), Errors.InvalidFormatError)
 }
 
 #test
@@ -79,12 +75,8 @@ func fillLetters(output: [..] u8)
 
     Swag.require(Slice.equals(destination[UnknownSize to], Suffix))
 
-    var limitError: Swag.Error
-    discard catch Zstd.decompress(UnknownSizeFrame, UnknownSize - 1) into limitError
-    Swag.require(limitError.value() is Errors.UnsupportedFormatError)
-    var overlapError: Swag.Error
-    discard catch Zstd.decompressInto(frames.toSlice(), frames.toSlice()) into overlapError
-    Swag.require(overlapError.value() is Errors.BadParameterError)
+    requireError(try Zstd.decompress(UnknownSizeFrame, UnknownSize - 1), Errors.UnsupportedFormatError)
+    requireError(try Zstd.decompressInto(frames.toSlice(), frames.toSlice()), Errors.BadParameterError)
 }
 
 #test
@@ -126,9 +118,7 @@ func fillLetters(output: [..] u8)
 #test
 {
     const DictionaryHeader: [?] u8 = [0x28, 0xB5, 0x2F, 0xFD, 0x21, 7, 0, 1, 0, 0]
-    var error: Swag.Error
-    discard catch Zstd.decompress(DictionaryHeader, 0) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try Zstd.decompress(DictionaryHeader, 0), Errors.UnsupportedFormatError)
 }
 
 #test
@@ -281,26 +271,16 @@ func fillLetters(output: [..] u8)
     Swag.require(written == input.count)
     Swag.require(Slice.equals(output.toSlice()[1 until input.count + 1], bytes))
 
-    var limited: Swag.Error
-    discard catch Zstd.decompressInto(output.toSlice()[1 until input.count], packed.toSlice()) into limited
-    Swag.require(limited.value() is Errors.UnsupportedFormatError)
-    var ownedLimit: Swag.Error
-    discard catch Zstd.decompress(packed.toSlice(), input.count - 1) into ownedLimit
-    Swag.require(ownedLimit.value() is Errors.UnsupportedFormatError)
+    requireError(try Zstd.decompressInto(output.toSlice()[1 until input.count], packed.toSlice()), Errors.UnsupportedFormatError)
+    requireError(try Zstd.decompress(packed.toSlice(), input.count - 1), Errors.UnsupportedFormatError)
 
     // The advertised 8 MiB cannot come from a one-byte run-length block.
     const OversizedFrame: [?] u8 = [0x28, 0xB5, 0x2F, 0xFD, 0x80, 0x38, 0, 0, 0x80, 0, 11, 0, 0, 0x37]
-    var oversized: Swag.Error
-    discard catch Zstd.decompress(OversizedFrame, 32 * ChunkBytes) into oversized
-    Swag.require(oversized.value() is Errors.InvalidFormatError)
+    requireError(try Zstd.decompress(OversizedFrame, 32 * ChunkBytes), Errors.InvalidFormatError)
 
     packed[packed.count - 1] ^= 1
-    var corrupt: Swag.Error
-    discard catch Zstd.decompressInto(output.toSlice()[1 until input.count + 1], packed.toSlice()) into corrupt
-    Swag.require(corrupt.value() is Errors.InvalidFormatError)
-    var ownedCorrupt: Swag.Error
-    discard catch Zstd.decompress(packed.toSlice(), input.count) into ownedCorrupt
-    Swag.require(ownedCorrupt.value() is Errors.InvalidFormatError)
+    requireError(try Zstd.decompressInto(output.toSlice()[1 until input.count + 1], packed.toSlice()), Errors.InvalidFormatError)
+    requireError(try Zstd.decompress(packed.toSlice(), input.count), Errors.InvalidFormatError)
     Swag.require(output[0] == 0xA5 and output[output.count - 1] == 0x5A)
     packed[packed.count - 1] ^= 1
 
@@ -408,9 +388,7 @@ func fillLetters(output: [..] u8)
 
     // Move the final stream's end marker back one bit while retaining its size.
     streams[streams.count - 1] >>= 1
-    var truncated: Swag.Error
-    catch table.decodeFour(output, streams.toSlice()) into truncated
-    Swag.require(truncated.value() is Errors.InvalidFormatError)
+    requireError(try table.decodeFour(output, streams.toSlice()), Errors.InvalidFormatError)
 }
 
 #test
@@ -498,17 +476,11 @@ func fillLetters(output: [..] u8)
         Swag.require(byte == 0xA7)
     }
 
-    var limited: Swag.Error
-    discard catch Zstd.decompressInto(output.toSlice()[until expected.count - 1], frames.toSlice()) into limited
-    Swag.require(limited.value() is Errors.UnsupportedFormatError)
+    requireError(try Zstd.decompressInto(output.toSlice()[until expected.count - 1], frames.toSlice()), Errors.UnsupportedFormatError)
 
     frames[badChecksum] ^= 1
-    var corrupt: Swag.Error
-    discard catch Zstd.decompress(frames.toSlice(), expected.count) into corrupt
-    Swag.require(corrupt.value() is Errors.InvalidFormatError)
-    var borrowedCorrupt: Swag.Error
-    discard catch Zstd.decompressInto(output.toSlice(), frames.toSlice()) into borrowedCorrupt
-    Swag.require(borrowedCorrupt.value() is Errors.InvalidFormatError)
+    requireError(try Zstd.decompress(frames.toSlice(), expected.count), Errors.InvalidFormatError)
+    requireError(try Zstd.decompressInto(output.toSlice(), frames.toSlice()), Errors.InvalidFormatError)
 }
 
 // Raw and run-length blocks declare exact sizes even when their frame header omits one.
@@ -632,9 +604,7 @@ func writePairedLiteralStream(packed: *Array!{u8}, start, count: u64)
 
         streams.resize(fourth)
         writePairedLiteralStream(ref streams, 3 * segment, tail - 1)
-        var truncated: Swag.Error
-        catch table.decodeFour(plain, streams.toSlice()) into truncated
-        Swag.require(truncated.value() is Errors.InvalidFormatError)
+        requireError(try table.decodeFour(plain, streams.toSlice()), Errors.InvalidFormatError)
     }
 }
 

@@ -24,9 +24,7 @@ using Core, Core.Errors, Pixel, Pdf
     let globals = expect Base64.decode(Globals)
     bytes[119] = 0x11     // Give run code zero a one-bit prefix, alongside existing codes 1 and 2.
 
-    var outcome: Swag.Error
-    discard catch decodeJbig2Bitmap(bytes.toSlice(), 37, 20, globals.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decodeJbig2Bitmap(bytes.toSlice(), 37, 20, globals.toSlice()), InvalidFormatError)
 
     var objects: Array!{u8}
     addStreamObject(ref objects, 5, "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 37 /Height 20 /BitsPerComponent 1 /Filter /JBIG2Decode /DecodeParms << /JBIG2Globals 6 0 R >>", bytes.toSlice())

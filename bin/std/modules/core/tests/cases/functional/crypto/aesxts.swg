@@ -90,14 +90,11 @@ func aesXtsHexBytes(text: string)->Array!{u8}
     var tweak:  [Crypto.AesXtsTweakSize] u8
     var input:  [15] u8
     var output: [15] u8
-    var error:  Swag.Error
-    discard catch Crypto.aesXtsCrypt(key, tweak, input, output, false) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try Crypto.aesXtsCrypt(key, tweak, input, output, false), Errors.BadParameterError)
 
     var shortKey: [48] u8
     var block:    [16] u8
-    discard catch Crypto.aesXtsCrypt(shortKey, tweak, block, block, false) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try Crypto.aesXtsCrypt(shortKey, tweak, block, block, false), Errors.BadParameterError)
 }
 
 #test

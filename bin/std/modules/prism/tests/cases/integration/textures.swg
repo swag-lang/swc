@@ -64,12 +64,8 @@ const SampleFragment = """
     requireTexel(level1, 1, 0, {11, 12, 13, 14})
 
     // A view past the last level, or pixels of the wrong size, fail.
-    var missingLevel: Swag.Error
-    discard catch gpu.readTexture({texture, level: 2}) into missingLevel
-    Swag.require(missingLevel.value() != null)
-    var wrongSize: Swag.Error
-    discard catch gpu.writeTexture({texture, level: 1}, bytesOf(small)[0 until 16]) into wrongSize
-    Swag.require(wrongSize.value() != null)
+    requireError(try gpu.readTexture({texture, level: 2}))
+    requireError(try gpu.writeTexture({texture, level: 1}, bytesOf(small)[0 until 16]))
 }
 
 // Texture passes draw into every face and level of a renderable cube, which then builds its mips.

@@ -588,26 +588,20 @@ AstNodeRef Parser::parseGenerated(TaskContext& ctx, Ast& ast, SourceView& srcVie
     // AST, so concurrent generated parses for the same source file must serialize here.
     const std::scoped_lock generatedParseLock(ast_->generatedParseMutex());
 
-    firstToken_                     = &srcView.tokens().front();
-    lastToken_                      = &srcView.tokens().back();
-    curToken_                       = startTokRef.isValid() ? &srcView.tokens()[startTokRef.get()] : firstToken_;
-    depthParen_                     = 0;
-    depthBracket_                   = 0;
-    depthCurly_                     = 0;
-    lastErrorToken_                 = TokenRef::invalid();
-    fwdPassMode_                    = FwdParseMode::Copy;
-    fwdCurMode_                     = FwdParseMode::Copy;
-    fwdDeclActive_                  = false;
-    fwdSeenParam_                   = false;
-    fwdStmtTrigger_                 = false;
-    fwdReparseDepth_                = 0;
-    closureCaptureStopDepthParen_   = 0xFFFFFFFFu;
-    closureCaptureStopDepthBracket_ = 0xFFFFFFFFu;
-    closureCaptureStopDepthCurly_   = 0xFFFFFFFFu;
-    lastStatementRef_               = AstNodeRef::invalid();
-    blockHeaderDepthParen_          = 0xFFFFFFFFu;
-    blockHeaderDepthBracket_        = 0xFFFFFFFFu;
-    blockHeaderDepthCurly_          = 0xFFFFFFFFu;
+    firstToken_      = &srcView.tokens().front();
+    lastToken_       = &srcView.tokens().back();
+    curToken_        = startTokRef.isValid() ? &srcView.tokens()[startTokRef.get()] : firstToken_;
+    depthParen_      = 0;
+    depthBracket_    = 0;
+    depthCurly_      = 0;
+    lastErrorToken_  = TokenRef::invalid();
+    fwdPassMode_     = FwdParseMode::Copy;
+    fwdCurMode_      = FwdParseMode::Copy;
+    fwdDeclActive_   = false;
+    fwdSeenParam_    = false;
+    fwdStmtTrigger_  = false;
+    fwdReparseDepth_ = 0;
+    resetStatementContext();
 
     SourceView*      previousSrcView = Ast::setThreadSourceViewOverride(&srcView);
     const AstNodeRef result          = parseGeneratedContent(mode);
@@ -1059,14 +1053,8 @@ void Parser::expectEndStatement()
     skipTo({TokenId::SymRightCurly, TokenId::SymRightParen, TokenId::SymRightBracket, TokenId::SymSemiColon}, SkipUntilFlagsE::EolBefore);
 }
 
-void Parser::parse(TaskContext& ctx, Ast& ast)
+void Parser::resetStatementContext()
 {
-    ctx_ = &ctx;
-    ast_ = &ast;
-
-    firstToken_                     = &ast_->srcView().tokens().front();
-    lastToken_                      = &ast_->srcView().tokens().back();
-    curToken_                       = firstToken_;
     closureCaptureStopDepthParen_   = 0xFFFFFFFFu;
     closureCaptureStopDepthBracket_ = 0xFFFFFFFFu;
     closureCaptureStopDepthCurly_   = 0xFFFFFFFFu;
@@ -1074,6 +1062,17 @@ void Parser::parse(TaskContext& ctx, Ast& ast)
     blockHeaderDepthParen_          = 0xFFFFFFFFu;
     blockHeaderDepthBracket_        = 0xFFFFFFFFu;
     blockHeaderDepthCurly_          = 0xFFFFFFFFu;
+}
+
+void Parser::parse(TaskContext& ctx, Ast& ast)
+{
+    ctx_ = &ctx;
+    ast_ = &ast;
+
+    firstToken_ = &ast_->srcView().tokens().front();
+    lastToken_  = &ast_->srcView().tokens().back();
+    curToken_   = firstToken_;
+    resetStatementContext();
 
     // Force the first node to be invalid, so that AstNodeRef 0 is invalid
     (void) ast_->makeNode<AstNodeId::Invalid>(TokenRef::invalid());

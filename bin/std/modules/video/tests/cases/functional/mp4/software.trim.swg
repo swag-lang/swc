@@ -42,9 +42,7 @@ using Swag, Core, Pixel, Audio
         fail Errors.InvalidFormatError{"render failed"}
     }
 
-    var failure: Swag.Error
-    discard catch Mp4.trimSoftwareRecording(source, target, 2, 15, edits: Mp4.SoftwareTrimEdits{Ranges, renderer}) into failure
-    Swag.require(failure.value() is Errors.InvalidFormatError)
+    requireError(try Mp4.trimSoftwareRecording(source, target, 2, 15, edits: Mp4.SoftwareTrimEdits{Ranges, renderer}), Errors.InvalidFormatError)
     Swag.require(expect File.readAllText(target) == "previous destination")
 }
 
@@ -219,10 +217,7 @@ func softwareTrimSource(rate: u32)->String
     defer discard catch File.delete(source)
     defer discard catch File.delete(target)
     discard expect File.writeAllText(target, "previous destination")
-    var failure: Swag.Error
-    discard catch Mp4.trimSoftwareRecording(source, target, 8, 8) into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
-    discard catch Mp4.trimSoftwareRecording(source, target, 8, 20) into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
+    requireError(try Mp4.trimSoftwareRecording(source, target, 8, 8), Errors.BadParameterError)
+    requireError(try Mp4.trimSoftwareRecording(source, target, 8, 20), Errors.BadParameterError)
     Swag.require(expect File.readAllText(target) == "previous destination")
 }

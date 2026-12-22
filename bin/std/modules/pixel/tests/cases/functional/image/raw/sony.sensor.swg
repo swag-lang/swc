@@ -121,19 +121,14 @@ const SonyPackedFixture: [64] u8 = [
     Swag.require(loaded.samples.count == 64)
     Swag.require(Memory.compare(loaded.samples.storage(), Samples.buffer, #sizeof(Samples)) == 0)
 
-    var error: Swag.Error
-    discard catch Raw.loadSonySensor(name, {maxInputBytes: fixture.count - 1}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Raw.decodeSonySensor(fixture.toSlice(), {maxDecodedBytes: 127}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Raw.decodeSonySensor(fixture.toSlice()[0 until fixture.count - 1], {}) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.loadSonySensor(name, {maxInputBytes: fixture.count - 1}), UnsupportedFormatError)
+    requireError(try Raw.decodeSonySensor(fixture.toSlice(), {maxDecodedBytes: 127}), UnsupportedFormatError)
+    requireError(try Raw.decodeSonySensor(fixture.toSlice()[0 until fixture.count - 1], {}), InvalidFormatError)
 
     // Set the first packet's minimum index equal to its maximum index.
     fixture[fixture.count - 64 + 3] |= 0x3C
     fixture[fixture.count - 64 + 3] &= 0xFB
-    discard catch Raw.decodeSonySensor(fixture.toSlice(), {}) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodeSonySensor(fixture.toSlice(), {}), InvalidFormatError)
 }
 
 #test

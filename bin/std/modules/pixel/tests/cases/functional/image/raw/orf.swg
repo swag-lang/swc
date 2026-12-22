@@ -142,9 +142,7 @@ func makeOrfFixture(large, thumb: [..] const u8, variant: OrfFixtureNote, trunca
     Swag.require(image.width == 1 and image.height == 1)
 
     let malformed = makeOrfFixture(large.toSlice(), thumb.toSlice()[0 until 0], .Olympus, truncatedPreview: true)
-    var outcome: Swag.Error
-    discard catch Image.decode("malformed.orf", malformed.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("malformed.orf", malformed.toSlice()), InvalidFormatError)
 }
 
 #test

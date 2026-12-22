@@ -49,7 +49,7 @@ private func groupTranslation(transform: string)->{x: f32, y: f32, valid: bool}
 // Draw writes `rotate(angle) translate(x y)`: the shape turns counter-clockwise about the page origin
 // and then moves by the translation, so a shape without `x` and `y` turns about its own top-left
 // corner. The canvas turns clockwise about the box's center.
-private func placeTransform(transform: string, shape: *Pptx.SlideShape)->bool
+func placeTransform(transform: string, shape: *Pptx.SlideShape)->bool
 {
     if transform.count > 256
     {
@@ -106,7 +106,7 @@ private func placeTransform(transform: string, shape: *Pptx.SlideShape)->bool
 
 private func isQuarterTurn(rotation: f32)->bool => Math.abs(Math.abs(rotation) - 90) < 0.0001
 
-private func polygonClipPath(pointsText, viewBoxText: string)->String
+func polygonClipPath(pointsText, viewBoxText: string)->String
 {
     if pointsText.count == 0 or pointsText.count > 8192
     {

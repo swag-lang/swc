@@ -32,7 +32,7 @@ body { margin: 0; background: white }
     Swag.require(page.pixelColor(62, 17) == white)
     Swag.require(page.pixelColor(15, 49) == Color.fromArgb(Argb.Yellow))
     Swag.require(page.pixelColor(16, 48) == red)
-    Swag.require(page.pixelColor(60, 42) == white)
+    Swag.require(page.pixelColor(60, 42) == red and page.pixelColor(90, 53) == green)
 
     // The crop starts on the second column of a tile. Clipping must keep the phase at the box.
     let crop = expect HtmlView.renderFixedImage(source.toString(), {100, 60}, {19, 10, 21, 5}, 1)

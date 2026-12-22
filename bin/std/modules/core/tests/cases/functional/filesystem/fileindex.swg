@@ -202,15 +202,14 @@ using Swag
     var other: FileIndex.Index
     expect other.begin(sub)
     while other.advance() {}
-    var interrupted: Swag.Error
-    catch other.save(snapshot, stopDuringSnapshot) into interrupted
-    Swag.require(not interrupted.isEmpty() and stops == 4)
+    requireError(try other.save(snapshot, stopDuringSnapshot))
+    Swag.require(stops == 4)
     expect restored.load(snapshot)
     Swag.require(restored.count() == index.count())
 
     stops = 0
-    catch other.load(snapshot, stopDuringSnapshot) into interrupted
-    Swag.require(not interrupted.isEmpty() and stops == 4 and other.count() == 2)
+    requireError(try other.load(snapshot, stopDuringSnapshot))
+    Swag.require(stops == 4 and other.count() == 2)
 
     let volume = FileIndex.volumeLocation(root)
     if not volume.identity.isEmpty()
@@ -221,9 +220,8 @@ using Swag
 
     let damaged = Path.combine(root, "damaged.snapshot")
     discard expect File.writeAllBytes(damaged, data)
-    var error: Swag.Error
-    catch restored.load(damaged) into error
-    Swag.require(not error.isEmpty() and restored.count() == index.count())
+    requireError(try restored.load(damaged))
+    Swag.require(restored.count() == index.count())
 }
 
 #test

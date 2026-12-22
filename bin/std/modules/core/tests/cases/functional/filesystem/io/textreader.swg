@@ -203,9 +203,7 @@ using Swag
 
     const Malformed: [8] u8 = [0xEF, 0xBB, 0xBF, 'o', 'k', '\r', '\n', 0xC3]
     discard expect File.writeAllBytes(fileName, Malformed)
-    var outcome: Swag.Error
-    discard catch File.readAllText(fileName, normalizeEol: true) into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    requireError(try File.readAllText(fileName, normalizeEol: true), Errors.InvalidFormatError)
 }
 
 // A reader can be opened again once closed, on another file, and reads that file from its start.
@@ -242,23 +240,17 @@ using Swag
     expect reader.open(fileName)
     defer reader.close()
 
-    var line:      String
-    var lineError: Swag.Error
-    discard catch reader.readLine(ref line) into lineError
-    Swag.require(lineError.value() is Errors.InvalidFormatError)
+    var line: String
+    requireError(try reader.readLine(ref line), Errors.InvalidFormatError)
 
     reader.close()
     discard expect File.writeAllBytes(fileName, ['a'_u8, 0xC3])
     expect reader.open(fileName)
-    var finalLineError: Swag.Error
-    discard catch reader.readLine(ref line) into finalLineError
-    Swag.require(finalLineError.value() is Errors.InvalidFormatError)
+    requireError(try reader.readLine(ref line), Errors.InvalidFormatError)
 
     reader.close()
     expect reader.open(fileName)
-    var textError: Swag.Error
-    discard catch reader.readToEnd() into textError
-    Swag.require(textError.value() is Errors.InvalidFormatError)
+    requireError(try reader.readToEnd(), Errors.InvalidFormatError)
 }
 
 // UTF-8 validation belongs to the line being read, including at delimiter scan boundaries.
@@ -299,9 +291,7 @@ using Swag
         for Endings.count
         {
             Swag.require(expect reader.readLine(ref line) and Slice.equals(line.toSlice(), Ascii[until length]))
-            var outcome: Swag.Error
-            discard catch reader.readLine(ref line) into outcome
-            Swag.require(outcome.value() is Errors.InvalidFormatError)
+            requireError(try reader.readLine(ref line), Errors.InvalidFormatError)
             Swag.require(expect reader.readLine(ref line) and Slice.equals(line.toSlice(), expected.toSlice()))
         }
     }
@@ -394,9 +384,7 @@ using Swag
     discard expect File.writeAllBytes(fileName, payload)
     expect reader.open(fileName)
     Swag.require(expect reader.readLine(ref line))
-    var outcome: Swag.Error
-    discard catch reader.readToEnd() into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    requireError(try reader.readToEnd(), Errors.InvalidFormatError)
 }
 
 // A CR at the end of the 64 KiB read window consumes a following LF from the next refill.

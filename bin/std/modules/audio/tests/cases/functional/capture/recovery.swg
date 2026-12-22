@@ -37,14 +37,11 @@ using Swag, Core, Core.Errors
     expect recovery.deviceLost(10)
     expect recovery.deviceLost(50)
     Swag.require(recovery.nextRetryTick() == 110 and queue.sampleEnd() == 50)
-    var rejected: Swag.Error
-    discard catch recovery.retryFailed(109) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try recovery.retryFailed(109), BadParameterError)
     Swag.require(recovery.nextRetryTick() == 110 and queue.sampleEnd() == 50)
     expect recovery.deviceRestored(110)
     expect recovery.deviceRestored(111)
-    discard catch recovery.retryFailed(210) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try recovery.retryFailed(210), BadParameterError)
     Swag.require(queue.sampleEnd() == 110 and not recovery.isLost())
 }
 
@@ -52,23 +49,18 @@ using Swag, Core, Core.Errors
 #test
 {
     var queue = expect CaptureQueue.create(1, 1, 0, 1, tolerance: 0)
-    var rejected: Swag.Error
-    discard catch CaptureRecovery.create(ref queue, 0) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try CaptureRecovery.create(ref queue, 0), BadParameterError)
     var recovery = expect CaptureRecovery.create(ref queue, 2)
-    discard catch recovery.deviceLost(Swag.U64.Max - 1) into rejected
-    Swag.require(rejected.value() is OverflowError)
+    requireError(try recovery.deviceLost(Swag.U64.Max - 1), OverflowError)
     Swag.require(not recovery.isLost() and not queue.sourceIsLost() and queue.sampleEnd() == 0)
     expect recovery.deviceLost(1)
-    discard catch recovery.retryFailed(Swag.U64.Max - 1) into rejected
-    Swag.require(rejected.value() is OverflowError)
+    requireError(try recovery.retryFailed(Swag.U64.Max - 1), OverflowError)
     Swag.require(recovery.isLost() and queue.sourceIsLost())
     Swag.require(recovery.nextRetryTick() == 3 and queue.sampleEnd() == 1)
     expect recovery.retryFailed(3)
     Swag.require(recovery.nextRetryTick() == 5 and queue.sampleEnd() == 3)
 
-    discard catch CaptureRecovery.create(ref queue, 1) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try CaptureRecovery.create(ref queue, 1), BadParameterError)
 }
 
 // Four hours of missed retries keep constant state and one precise sample gap.

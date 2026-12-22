@@ -84,9 +84,7 @@ private func withFillByte(bytes: [..] const u8)->Array!{u8}
     for progressive in [false, true]
     {
         let bytes = expect image.encodeToBytes("damaged.jpg", Jpg.EncodeOptions{quality: 80, progressive: progressive})
-        var errorOutcome: Swag.Error
-        catch { discard try Image.decode("damaged.jpg", bytes.toSlice()[until bytes.count / 2]) } into errorOutcome
-        Swag.require(errorOutcome.value() is InvalidFormatError)
+        requireError(try Image.decode("damaged.jpg", bytes.toSlice()[until bytes.count / 2]), InvalidFormatError)
     }
 }
 

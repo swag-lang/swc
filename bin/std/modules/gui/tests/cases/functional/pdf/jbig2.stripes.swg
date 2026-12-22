@@ -9,9 +9,7 @@ private func requireStripedSamples(samples: [..] const u8)
 
 private func requireInvalidStripes(samples: [..] const u8)
 {
-    var error: Swag.Error
-    discard catch decodeJbig2Bitmap(samples, 399, 400) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try decodeJbig2Bitmap(samples, 399, 400), InvalidFormatError)
 }
 
 // PDF.js bitmap-stripe and bitmap-stripe-single. The unknown-height fixture shares the first stream's regions.

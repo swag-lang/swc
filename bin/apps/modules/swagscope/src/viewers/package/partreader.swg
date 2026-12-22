@@ -255,7 +255,8 @@ impl PartReader
     }
 }
 
-private func safeExternalTarget(target: string)->bool
+// Whether a link target is a plain web or mail address that the reader can hand to the browser.
+func safeExternalTarget(target: string)->bool
 {
     for value in cast([..] const u8, target)
     {

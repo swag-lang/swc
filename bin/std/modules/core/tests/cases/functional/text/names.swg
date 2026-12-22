@@ -81,9 +81,7 @@ using Swag
     Swag.require(spans[0].start == 0 and spans[0].length == 6)
     Swag.require(spans[1].start == 7 and spans[1].length == 5)
 
-    var invalidPatternError: Swag.Error
-    discard catch Text.NameMatcher.create("[", {regularExpression: true}) into invalidPatternError
-    Swag.require(invalidPatternError.value() != null)
+    requireError(try Text.NameMatcher.create("[", {regularExpression: true}))
 
     let zeroWidth = expect Text.NameMatcher.create(#raw "a*", {regularExpression: true})
     Swag.require(not zeroWidth.isMatch("bbb"))

@@ -50,9 +50,7 @@ func recordPlacementFocus(_: *Env.Window, focused: bool)
     Swag.require(Env.processWindowMessages() and not g_PlacementFocused)
 
     // A hidden drawable still has geometry, but the X11 server rejects keyboard focus.
-    var outcome: Swag.Error
-    catch window.requestFocus() into outcome
-    Swag.require(outcome.value() is Swag.SystemError)
+    requireError(try window.requestFocus(), Swag.SystemError)
     expect window.setPosition(19, -7)
     expect window.setClientSize(110, 70)
     Swag.require(geometry(ref window) == Math.Rectangle{19, -7, 110, 70})
@@ -63,18 +61,14 @@ func recordPlacementFocus(_: *Env.Window, focused: bool)
     let outside: [4]Math.Point = [{-32769, 0}, {32768, 0}, {0, -32769}, {0, 32768}]
     for point in outside
     {
-        catch window.setPosition(cast(s32, point.x), cast(s32, point.y)) into outcome
-        Swag.require(outcome.value() is Errors.BadParameterError)
+        requireError(try window.setPosition(cast(s32, point.x), cast(s32, point.y)), Errors.BadParameterError)
     }
 
     Swag.require(geometry(ref window) == Math.Rectangle{19, -7, 110, 70})
     expect window.close()
-    catch window.hide() into outcome
-    Swag.require(outcome.value() is Errors.BadParameterError)
-    catch window.requestFocus() into outcome
-    Swag.require(outcome.value() is Errors.BadParameterError)
-    catch window.setPosition(0, 0) into outcome
-    Swag.require(outcome.value() is Errors.BadParameterError)
+    requireError(try window.hide(), Errors.BadParameterError)
+    requireError(try window.requestFocus(), Errors.BadParameterError)
+    requireError(try window.setPosition(0, 0), Errors.BadParameterError)
     g_PlacementFocused = false
 }
 

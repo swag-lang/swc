@@ -497,9 +497,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(created == 25 + 2 + 4)
 
     device.bufferQuota = 3
-    var error: Swag.Error
-    discard catch renderer.upload(ref scene) into error
-    Swag.require(Errors.message(error.value()) == "the recording device is out of buffers")
+    requireError(try renderer.upload(ref scene), message: "the recording device is out of buffers")
     Swag.require(device.liveCount() == created - 4)
 
     // The scene the renderer no longer holds is not drawn, even though its world places meshes.
@@ -539,9 +537,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 
     discard world.add(0, Matrix4x4.createTranslation({0.125, 0, 0}))
     device.bufferQuota = 0
-    var error: Swag.Error
-    discard catch renderer.render(ref world, camera, target, {0, 0, 0, 1}) into error
-    Swag.require(Errors.message(error.value()) == "the recording device is out of buffers")
+    requireError(try renderer.render(ref world, camera, target, {0, 0, 0, 1}), message: "the recording device is out of buffers")
     Swag.require(renderer.drawTable().buffer.buffer == previous and renderer.drawTable().buffer.count == previousCount)
 
     device.bufferQuota = Swag.U32.Max

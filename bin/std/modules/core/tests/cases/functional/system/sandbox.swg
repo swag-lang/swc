@@ -90,10 +90,7 @@ func sandboxTestOutsidePath()->String
     let outside = sandboxTestOutsidePath()
     expect Env.guardWrite(inside.toString())
 
-    var errOutcome: Swag.Error
-    catch Env.guardWrite(outside.toString()) into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    requireError(try Env.guardWrite(outside.toString()))
     Swag.require(not Env.isInsideSandbox(outside.toString()))
 }
 
@@ -115,20 +112,14 @@ func sandboxTestOutsidePath()->String
 
     let outside = sandboxTestOutsidePath()
     Swag.require(not Env.isInsideCorpus(outside.toString()))
-    var errOutcome: Swag.Error
-    catch Env.guardWrite(outside.toString()) into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    requireError(try Env.guardWrite(outside.toString()))
 }
 
 // An empty root is a launcher mistake, and answering it with a grant would turn a corpus that
 // was never configured into one that contains everything.
 #test
 {
-    var errOutcome: Swag.Error
-    catch Env.grantCorpus("") into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    requireError(try Env.grantCorpus(""))
 }
 
 // Granting the same root again is the no-op a hook running twice needs; a different one is
@@ -143,10 +134,7 @@ func sandboxTestOutsidePath()->String
 
     expect Env.grantCorpus(corpus)
 
-    var errOutcome: Swag.Error
-    catch Env.grantCorpus(Env.getSpecialDirectory(.Temp).toString()) into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    requireError(try Env.grantCorpus(Env.getSpecialDirectory(.Temp).toString()))
     Swag.require(Env.corpusRoot() == corpus)
 }
 
@@ -275,10 +263,7 @@ func sandboxTestOutsidePath()->String
     discard expect File.writeAllBytes(path.toString(), payload)
     Swag.require(File.exists(path.toString()))
 
-    var errOutcome: Swag.Error
-    discard catch File.writeAllBytes(outside.toString(), payload) into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err is Errors.SandboxError)
+    requireError(try File.writeAllBytes(outside.toString(), payload), Errors.SandboxError)
     Swag.require(not File.exists(outside.toString()))
 }
 
@@ -303,17 +288,13 @@ func sandboxTestOutsidePath()->String
     let linked = createSandboxTestDirectoryLink(link.toString(), target.toString())
     Swag.require(linked)
 
-    var errorOutcome: Swag.Error
-    discard catch File.writeAllText(Path.combine(link.toString(), "escaped.txt"), "escape") into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.SandboxError)
+    requireError(try File.writeAllText(Path.combine(link.toString(), "escaped.txt"), "escape"), Errors.SandboxError)
     Swag.require(expect File.readAllText(targetFile.toString()) == "keep")
 
     // Removing the link itself is safe; traversing it to remove a child is still refused.
     let targetChild = Path.combine(target.toString(), "child")
     expect Directory.create(targetChild.toString())
-    var deleteOutcome: Swag.Error
-    catch Directory.delete(Path.combine(link.toString(), "child"), recurse: true) into deleteOutcome
-    Swag.require(deleteOutcome.value() is Errors.SandboxError)
+    requireError(try Directory.delete(Path.combine(link.toString(), "child"), recurse: true), Errors.SandboxError)
     Swag.require(Directory.exists(targetChild.toString()))
 
     expect Directory.delete(link.toString(), recurse: true)

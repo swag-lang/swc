@@ -288,9 +288,7 @@ func assertStringValues(values: Array!{String}, expected: [..] const string)->bo
 #test
 {
     var options: UnsupportedOptions
-    var error:   Swag.Error
-    discard catch CommandLine.parse(ref options, ["-point", "0,0"]) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try CommandLine.parse(ref options, ["-point", "0,0"]), Errors.UnsupportedFormatError)
 }
 
 // A double dash, a different case, and the '-'/'_' separators all reach the same field.
@@ -452,11 +450,9 @@ struct NestedSettings
     Swag.require(result.isSet(ref settings.render) and not result.isSet(ref settings.grid))
     Swag.require(result.isSet(ref settings.render.fog.density))
 
-    var failure: Swag.Error
-    discard catch CommandLine.parse(ref settings, ["--render.budget", "9"]) into failure
-    Swag.require(failure.value() != null and settings.render.budget == 7)
-    discard catch CommandLine.parse(ref settings, ["--grid.on", "true"]) into failure
-    Swag.require(failure.value() != null)
+    requireError(try CommandLine.parse(ref settings, ["--render.budget", "9"]))
+    Swag.require(settings.render.budget == 7)
+    requireError(try CommandLine.parse(ref settings, ["--grid.on", "true"]))
 }
 
 // The options of a struct are listed from its type, nested ones by their path, with what each takes.

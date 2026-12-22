@@ -49,9 +49,7 @@ func isNear(a, b: Vector3)->bool => (a - b).length() < 1e-6
         Swag.require(Math.abs(scene.bounds().max.x / unit.size - 1) < 1e-5)
     }
 
-    var error: Swag.Error
-    discard catch load3mf(modelPart3mf("unit=\"parsec\"", resources, "<item objectid=\"1\"/>")) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try load3mf(modelPart3mf("unit=\"parsec\"", resources, "<item objectid=\"1\"/>")), Errors.InvalidFormatError)
 }
 
 // Components nest, apply their transform before the one that places them, and share their mesh.
@@ -112,9 +110,7 @@ func isNear(a, b: Vector3)->bool => (a - b).length() < 1e-6
     nested.addPart("_rels/.rels", TestRelationships3mf)
     nested.addPart("3D/main.model", root)
     nested.addPart("3D/Objects/a.model", modelPart3mf("", component, ""))
-    var error: Swag.Error
-    discard catch Scene.decode(nested.finish().toSlice(), "part.3mf") into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try Scene.decode(nested.finish().toSlice(), "part.3mf"), Errors.InvalidFormatError)
 }
 
 // A required extension the importer does not read fails the import and is named. An optional one

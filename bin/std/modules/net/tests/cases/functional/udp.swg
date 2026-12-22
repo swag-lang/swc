@@ -39,9 +39,7 @@ using Core
     expect socket.joinMulticast(group)
     expect socket.leaveMulticast(group)
 
-    var error: Swag.Error
-    discard catch socket.joinMulticast(IpAddress.ipv4([192, 0, 2, 1])) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try socket.joinMulticast(IpAddress.ipv4([192, 0, 2, 1])), Errors.BadParameterError)
 }
 
 #test
@@ -49,9 +47,7 @@ using Core
     var socket = expect DatagramSocket.bind({address: [127, 0, 0, 1], port: 0})
     expect socket.setReadTimeout(50)
     var buffer: [1] u8
-    var error:  Swag.Error
-    discard catch socket.receiveFrom(buffer) into error
-    Swag.require(error.value() is NetworkError)
+    requireError(try socket.receiveFrom(buffer), NetworkError)
     expect socket.setReadTimeout(0)
 }
 
@@ -94,18 +90,13 @@ using Core
 {
     let group = IpAddress.ipv4([239, 1, 2, 3])
     var socket: DatagramSocket
-    var error:  Swag.Error
-    discard catch socket.joinMulticast(group) into error
-    Swag.require(error.value() is Errors.BadParameterError)
-    discard catch socket.leaveMulticast(group) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try socket.joinMulticast(group), Errors.BadParameterError)
+    requireError(try socket.leaveMulticast(group), Errors.BadParameterError)
 
     socket = expect DatagramSocket.bind({address: [0, 0, 0, 0], port: 0})
     socket.close()
-    discard catch socket.joinMulticast(group) into error
-    Swag.require(error.value() is Errors.BadParameterError)
-    discard catch socket.leaveMulticast(group) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try socket.joinMulticast(group), Errors.BadParameterError)
+    requireError(try socket.leaveMulticast(group), Errors.BadParameterError)
 }
 
 #test
@@ -113,17 +104,11 @@ using Core
     var socket = expect DatagramSocket.bind({address: [127, 0, 0, 1], port: 0})
     socket.close()
 
-    var error: Swag.Error
-    discard catch socket.setBroadcast(true) into error
-    Swag.require(error.value() is Errors.BadParameterError)
-    discard catch socket.setReadTimeout(1) into error
-    Swag.require(error.value() is Errors.BadParameterError)
-    discard catch socket.localAddress() into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try socket.setBroadcast(true), Errors.BadParameterError)
+    requireError(try socket.setReadTimeout(1), Errors.BadParameterError)
+    requireError(try socket.localAddress(), Errors.BadParameterError)
     let destination = SocketEndpoint{address: IpAddress.ipv4([127, 0, 0, 1]), port: 9}
-    discard catch socket.sendTo(destination, cast([..] const u8, "x")) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try socket.sendTo(destination, cast([..] const u8, "x")), Errors.BadParameterError)
     var buffer: [1] u8
-    discard catch socket.receiveFrom(buffer) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try socket.receiveFrom(buffer), Errors.BadParameterError)
 }

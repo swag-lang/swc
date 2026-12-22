@@ -67,13 +67,9 @@ using Swag, Core, Core.Errors
     Swag.require(Slice.equals(single.pixels.toSlice(), decoded.pixels.toSlice()))
 
     let source = Image.create(65536, 1, .Gray8)
-    var error: Swag.Error
-    discard catch source.encode("test.sgi") into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try source.encode("test.sgi"), UnsupportedFormatError)
     let unsupported = Image.create(1, 1, .GrayAlpha8)
-    discard catch unsupported.encode("test.sgi") into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try unsupported.encode("test.sgi"), UnsupportedFormatError)
     let wrong = Image.create(1, 1, .RGB8)
-    discard catch wrong.encode("test.sgi", Png.EncodeOptions{}) into error
-    Swag.require(error.value() is BadParameterError)
+    requireError(try wrong.encode("test.sgi", Png.EncodeOptions{}), BadParameterError)
 }

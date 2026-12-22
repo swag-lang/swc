@@ -79,11 +79,8 @@ private func checkGlyphOrigin(page: *const Page, itemIndex, codeIndex: u64, x, y
 
     // The writer refuses vertical text before it opens the destination.
     let document = #move expect Document.decode(bytes.toSlice())
-    var error: Swag.Error
-    discard catch document.encode() into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
-    catch { try document.save(fileName) } into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try document.encode(), Errors.UnsupportedFormatError)
+    requireError(try document.save(fileName), Errors.UnsupportedFormatError)
     let original = expect File.readAllBytes(fileName)
     Swag.require(Slice.equals(original.toSlice(), bytes.toSlice()))
 }

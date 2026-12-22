@@ -53,6 +53,42 @@ struct Texts
     ui_Opaque:      string = "none, every pixel is opaque"     // Transparency reading of a picture whose alpha hides nothing.
     ui_Transparent: string = "% transparent"     // Share of pixels the alpha hides wholly.
     ui_Translucent: string = "% translucent"     // Share of pixels the alpha lets show through.
+
+    // Inspection of the decoded pixels: scaling, histogram, channels and clipping.
+    ui_FitWidth:           string = "Fit Width"
+    ui_FitHeight:          string = "Fit Height"
+    ui_ZoomTo:             string = "Zoom to a Percentage…"         // Command and prompt asking for any zoom level.
+    ui_ZoomToValue:        string = "Zoom to %"                     // Lens row for a typed percentage, its sign included.
+    ui_ZoomRange:          string = "A percentage from % to %."     // Help of the zoom prompt; the smallest and largest levels.
+    ui_SmoothScaling:      string = "Smooth Scaling"                // Whether an enlarged picture blends its pixels.
+    ui_PixelGrid:          string = "Pixel Grid"                    // Lines between the pixels of an enlarged picture.
+    ui_GridThreshold:      string = "Pixel Grid From"               // Smallest zoom showing the pixel grid.
+    ui_Histogram:          string = "Histogram"
+    ui_CloseHistogram:     string = "Close Histogram"
+    ui_InspectionOptions:  string = "Inspection Options"       // Sheet of the counted pixels and the clipping thresholds.
+    ui_HistogramCounting:  string = "Reading the pixels…"      // Shown until the first count ends.
+    ui_HistogramScope:     string = "% · % × % px · % bit"     // The pixels counted, their extent, then the depth of a channel.
+    ui_HistogramLevel:     string = "level % · % px"           // Value under the pointer, then the pixels holding it.
+    ui_ScopeTitle:         string = "Counted Pixels"
+    ui_ScopeImage:         string = "Whole Image"
+    ui_ScopeVisible:       string = "Visible Area"
+    ui_ShowClipping:       string = "Show Clipping"     // Marks the pixels at the ends of the scale over the picture.
+    ui_Clipped:            string = "shadows % · highlights %"     // Shares of the pixels clipped to black and to white.
+    ui_ShadowThreshold:    string = "Shadow Threshold"
+    ui_HighlightThreshold: string = "Highlight Threshold"
+    ui_ShowChannel:        string = "Show Channel"        // Lens row, before the channel it isolates.
+    ui_ChannelColor:       string = "Color"               // The picture as decoded.
+    ui_ChannelOpaque:      string = "No Transparency"     // The colors with the alpha ignored.
+    ui_ChannelRed:         string = "Red"
+    ui_ChannelGreen:       string = "Green"
+    ui_ChannelBlue:        string = "Blue"
+    ui_ChannelAlpha:       string = "Alpha"
+    ui_ChannelLuminance:   string = "Luminance"
+    ui_ColumnChannel:      string = "Channel"
+    ui_ColumnMinimum:      string = "Min"
+    ui_ColumnMean:         string = "Mean"
+    ui_ColumnMaximum:      string = "Max"
+    cmd_ReadHistogram:     string = "Read Histogram"     // Typed command returning the statistics to a caller.
 }
 
 private const FrenchStringsName = "lang/fr/scope.image.tweak"

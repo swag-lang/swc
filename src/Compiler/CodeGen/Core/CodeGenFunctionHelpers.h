@@ -93,10 +93,6 @@ namespace CodeGenFunctionHelpers
     bool                  isBorrowedIndirectParameter(CodeGen& codeGen, const SymbolFunction& symbolFunc, const SymbolVariable& symVar, const FunctionParameterInfo* paramInfo = nullptr);
     bool                  isByValueAggregateParameter(CodeGen& codeGen, const SymbolFunction& symbolFunc, const SymbolVariable& symVar, const FunctionParameterInfo* paramInfo = nullptr);
 
-    // ABI-indirect value handles (strings, slices, interfaces, any) are read-only
-    // for the duration of a call.
-    bool isImmutableIndirectParameter(CodeGen& codeGen, const SymbolVariable& symVar, const FunctionParameterInfo& paramInfo);
-
     // Mark the address register immutable for optimization. Handles have no
     // lifecycle or mutable receiver, so forwarding them preserves the mark.
     void markImmutableIndirectParameter(CodeGen& codeGen, const SymbolVariable& symVar, const FunctionParameterInfo& paramInfo, MicroReg reg);
@@ -128,8 +124,6 @@ namespace CodeGenFunctionHelpers
     bool needsPersistentCompilerRunReturn(const TaskContext& ctx, TypeRef typeRef);
     void emitPersistCompilerRunValue(CodeGen& codeGen, TypeRef typeRef, MicroReg dstStorageReg, MicroReg srcStorageReg, MicroReg localStackBaseReg, uint32_t localStackSize);
 
-    Result emitFallibleWrapperPreNode(CodeGen& codeGen, AstNodeRef nodeRef);
-    Result emitFallibleWrapperPostNode(CodeGen& codeGen, AstNodeRef nodeRef);
 }
 
 SWC_END_NAMESPACE();

@@ -68,18 +68,14 @@ private func setCompositeTestGlyphs(faceData: *FaceImpl, first, second: [..] con
     setCompositeTestGlyphs(ref faceData, parentGlyph.toSlice(), childGlyph.toSlice())
 
     // The second component's parent point index is outside the assembled outline.
-    var rejected: Swag.Error
-    discard catch appendCompositeGlyph(ref faceData, compositeGlyph.toSlice(), 16, 16, 0) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try appendCompositeGlyph(ref faceData, compositeGlyph.toSlice(), 16, 16, 0))
 
     // A valid parent index still fails when the child point index is outside its outline.
     faceData.outlinePoints.clear()
     faceData.outlineContours.clear()
     writeBigU16(ref compositeGlyph, 22, 0)
     writeBigU16(ref compositeGlyph, 24, 1)
-    rejected = {}
-    discard catch appendCompositeGlyph(ref faceData, compositeGlyph.toSlice(), 16, 16, 0) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try appendCompositeGlyph(ref faceData, compositeGlyph.toSlice(), 16, 16, 0))
 }
 
 #test
@@ -135,7 +131,7 @@ private func setCompositeTestGlyphs(faceData: *FaceImpl, first, second: [..] con
     Swag.require(glyphIndex > 0)
 
     let faceData     = getFaceData(face)
-    let glyf         = expect getTableSlice(faceData, TAG_GLYF, 0x10)
+    let glyf         = expect getTableSlice(faceData, TAG_GLYF, .InvalidReference)
     let range        = faceData.glyphByteRange(glyphIndex)
     let glyphData    = expect getSlice(glyf, range.start, range.stop - range.start)
     let contourCount = expect readS16(glyphData, 0)

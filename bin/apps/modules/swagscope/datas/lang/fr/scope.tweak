@@ -8,6 +8,8 @@ ui_CloseFile    Fermer le fichier
 ui_Viewer       Visionneuse
 ui_SameKind     Seulement les fichiers du même type
 ui_Options      Options
+ui_TipMute      Couper ou rétablir le son (M)
+ui_Volume       Volume
 ui_PlayMode     Mode de lecture
 ui_PlayOnce     S'arrêter à la fin
 ui_PlayRepeat   Répéter le fichier
@@ -586,6 +588,19 @@ help_TextBookmarkPrevious  Aller au signet précédent.
 help_TextBookmarkNext  Aller au signet suivant.
 help_TextBookmarkClear  Supprimer tous les signets du texte.
 help_TextBookmarkRename  Renommer un signet du texte.
+help_TextLogFollow  Rester à la fin du journal quand de nouvelles lignes sont ajoutées.
+help_TextLogOpenAtEnd  Ouvrir les journaux sur leurs dernières lignes. Un journal repris s’ouvre toujours là où vous l’avez laissé.
+help_TextLogNextEvent  Aller à l’événement reconnu suivant du journal.
+help_TextLogPreviousEvent  Aller à l’événement reconnu précédent du journal.
+help_TextLogNextError  Aller à l’erreur suivante du journal, fatale ou non.
+help_TextLogPreviousError  Aller à l’erreur précédente du journal, fatale ou non.
+help_TextLogNextWarning  Aller à l’avertissement suivant du journal.
+help_TextLogPreviousWarning  Aller à l’avertissement précédent du journal.
+help_TextLogShow  Lister les événements du journal à côté du texte, tous ou d’une seule gravité.
+help_TextLogGoToEvent  Sélectionner un événement du journal dans son texte.
+help_TextLogGoToTime  Sélectionner le premier événement listé du journal à une heure donnée.
+help_TextLogZoomTime  Lister seulement les événements de la période choisie du journal et la diviser en périodes plus courtes.
+help_TextLogAllTimes  Lister à nouveau les événements du journal à toutes les heures.
 help_TextWrap  Renvoyer les longues lignes à la largeur de la fenêtre au lieu de défiler latéralement.
 help_TextNumbers  Afficher les numéros de ligne à côté du texte.
 help_TextBlanks  Afficher les espaces et les tabulations sous forme de marques visibles.
@@ -644,6 +659,9 @@ help_CodeSetZoom  Régler le zoom du code sur un pourcentage.
 help_CodeZoomMenu  Ouvrir le menu des niveaux de zoom.
 help_CodeLanguageSwag  Lire le fichier comme du code source Swag.
 help_CodeMatchingDelimiter  Aller au délimiteur qui correspond à celui du curseur.
+help_CodeDelimiterMarks  Encadrer le délimiteur au curseur et son correspondant, ou signaler qu’il n’en a pas.
+help_CodeNextSymbol  Sélectionner le nom de la déclaration suivante, fonction ou type par exemple.
+help_CodePreviousSymbol  Sélectionner le nom de la déclaration précédente, fonction ou type par exemple.
 help_CodeWrap  Retourner à la ligne les lignes longues selon la largeur de la fenêtre, ou arrêter.
 help_CodeNumbers  Afficher ou masquer les numéros de ligne.
 help_CodeBlanks  Afficher ou masquer les espaces et les tabulations.
@@ -681,6 +699,8 @@ help_MarkdownOptions  Ouvrir les options de lecture.
 help_HtmlSetZoom  Régler le zoom de la page sur un pourcentage.
 help_HtmlReaderView  Afficher seulement l’article de la page, sans son environnement, ou la page entière.
 help_HtmlZoomMenu  Ouvrir le menu des niveaux de zoom.
+help_HtmlBack  Revenir au passage quitté avant le dernier lien suivi.
+help_HtmlForward  Retourner au passage quitté en revenant en arrière.
 help_ImageOptions  Ouvrir les options d’affichage de l’image.
 help_ImageTipPrevious  Afficher l’image précédente du dossier.
 help_ImageTipNext  Afficher l’image suivante du dossier.
@@ -708,6 +728,15 @@ help_ImageNextPage  Afficher la page ou l’image suivante.
 help_ImageZoomMenu  Ouvrir le menu des niveaux de zoom.
 help_ImagePlayPause  Lancer ou mettre en pause l’animation.
 help_ImagePlayMode  Choisir comment l’animation se répète.
+help_ImageHistogram  Afficher ou fermer la répartition des tons à côté de l’image.
+help_ImageShowClipping  Marquer les pixels qui atteignent le seuil des ombres ou des hautes lumières.
+help_ImageSetChannel  Afficher un seul canal de l’image, ou ses couleurs sans la transparence.
+help_ImageConfigureInspection  Choisir les pixels comptés, les seuils d’écrêtage et le zoom de la grille de pixels.
+help_ImageFitWidth  Faire correspondre la largeur de l’image à la fenêtre.
+help_ImageFitHeight  Faire correspondre la hauteur de l’image à la fenêtre.
+help_ImageSetZoom  Afficher l’image à un pourcentage quelconque de sa taille.
+help_ImageSmoothScaling  Fondre les pixels voisins quand l’image change d’échelle, ou garder des bords nets.
+help_ImagePixelGrid  Dessiner le bord des pixels quand l’image est assez agrandie.
 help_MidiConfigure  Choisir comment les notes sont dessinées.
 help_MidiZoom25  Afficher la partition à 25 %.
 help_MidiZoom50  Afficher la partition à 50 %.
@@ -835,6 +864,11 @@ help_PdfFit  Ajuster une page entière à la fenêtre.
 help_PdfFitWidth  Ajuster la largeur de la page à la fenêtre.
 help_PdfLayoutContinuous  Faire défiler les pages les unes après les autres.
 help_PdfLayoutSingle  Afficher une page à la fois.
+help_PdfLayoutFacing  Afficher deux pages côte à côte à la fois.
+help_PdfLayoutContinuousFacing  Faire défiler les pages deux par deux.
+help_PdfCoverPage  Laisser la première page seule quand les pages sont affichées deux par deux.
+help_PdfRotateClockwise  Faire pivoter les pages d’un quart de tour vers la droite, sans modifier le fichier.
+help_PdfRotateCounterClockwise  Faire pivoter les pages d’un quart de tour vers la gauche, sans modifier le fichier.
 help_PdfPresentation  Afficher les pages en plein écran, une à la fois.
 help_PdfZoomMenu  Ouvrir le menu des niveaux de zoom.
 help_PdfCopyText  Copier le texte sélectionné dans le presse-papiers.

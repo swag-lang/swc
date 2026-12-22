@@ -94,25 +94,19 @@ func makeX3fTestFile(jpeg, thumbnail: [..] const u8, version: u32, rotation: u32
     var writer = ByteStream.openWrite(ref file)
     writer.setPosition(file.count - 4)
     writer.writeLittleEndian(Swag.U32.Max)
-    var boundsError: Swag.Error
-    discard catch Image.decode("bad-directory.x3f", file.toSlice()) into boundsError
-    Swag.require(boundsError.value() is InvalidFormatError)
+    requireError(try Image.decode("bad-directory.x3f", file.toSlice()), InvalidFormatError)
 
     writer.setPosition(file.count - 4)
     writer.writeLittleEndian(directory)
     writer.setPosition(cast(u64, directory) + 8)
     writer.writeLittleEndian(Swag.U32.Max)
-    var countError: Swag.Error
-    discard catch Image.decode("bad-count.x3f", file.toSlice()) into countError
-    Swag.require(countError.value() is InvalidFormatError)
+    requireError(try Image.decode("bad-count.x3f", file.toSlice()), InvalidFormatError)
 
     writer.setPosition(cast(u64, directory) + 8)
     writer.writeLittleEndian(2_u32)
     writer.setPosition(cast(u64, directory) + 16)
     writer.writeLittleEndian(Swag.U32.Max)
-    var sectionError: Swag.Error
-    discard catch Image.decode("bad-section.x3f", file.toSlice()) into sectionError
-    Swag.require(sectionError.value() is InvalidFormatError)
+    requireError(try Image.decode("bad-section.x3f", file.toSlice()), InvalidFormatError)
 }
 
 const SigmaTestMakerOffset = 56

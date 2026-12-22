@@ -129,15 +129,11 @@ using Swag, Core
     var type2: CffFont
     type2.block       = indexBytes.toSlice()
     type2.charStrings = expect readCffIndex(type2.block, 0)
-    var type2Outcome: Swag.Error
-    discard catch runType2Charstring(ref type2, 0, null) into type2Outcome
-    Swag.require(type2Outcome.value() != null)
+    requireError(try runType2Charstring(ref type2, 0, null))
 
     var type1: Type1Font
     type1.charstrings.add(type1.storeCode(code.toSlice(), -1))
-    var type1Outcome: Swag.Error
-    discard catch runType1Charstring(ref type1, 0, null) into type1Outcome
-    Swag.require(type1Outcome.value() != null)
+    requireError(try runType1Charstring(ref type1, 0, null))
 }
 
 // Escaped operators that push also reject overflow instead of silently changing the program.
@@ -146,14 +142,10 @@ using Swag, Core
     var state: Type2State
     state.depth = MaxCharstringStack
 
-    var duplicateOutcome: Swag.Error
-    discard catch execType2Escape(ref state, 27) into duplicateOutcome
-    Swag.require(duplicateOutcome.value() != null)
+    requireError(try execType2Escape(ref state, 27))
 
     state.depth = MaxCharstringStack
-    var randomOutcome: Swag.Error
-    discard catch execType2Escape(ref state, 23) into randomOutcome
-    Swag.require(randomOutcome.value() != null)
+    requireError(try execType2Escape(ref state, 23))
 }
 
 // Type 1 OtherSubr retains the full set of values it returns to the charstring stack.
@@ -218,11 +210,9 @@ using Swag, Core
     Swag.require(expect runType2Charstring(ref font, 0, null) == 50)
     Swag.require(expect type2CharstringWidth(ref font, 0) == 50)
 
-    var face:  FaceImpl
+    var face: FaceImpl
     var builder = OutlineBuilder.create(ref face, 1000, 1000, 1000)
-    var error: Swag.Error
-    discard catch runType2Charstring(ref font, 0, ref builder) into error
-    Swag.require(error.value() != null)
+    requireError(try runType2Charstring(ref font, 0, ref builder))
 }
 
 // Literal widths and fallback arithmetic agree with the full interpreter.

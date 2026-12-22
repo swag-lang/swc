@@ -40,9 +40,6 @@ func requireFormat(name, stated, extension: string)
 {
     requireFormat("ffmpeg-mpeg1.m1v", "clip.m2v", ".m2v")
 
-    var error: Swag.Error
-    discard catch Reader.openMemory("clip", cast([..] const u8, "no video here")) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Reader.openMemory("clip.mkv", cast([..] const u8, "no video here")) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Reader.openMemory("clip", cast([..] const u8, "no video here")), UnsupportedFormatError)
+    requireError(try Reader.openMemory("clip.mkv", cast([..] const u8, "no video here")), InvalidFormatError)
 }

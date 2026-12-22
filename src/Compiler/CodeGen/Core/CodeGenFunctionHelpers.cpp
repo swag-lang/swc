@@ -613,28 +613,33 @@ bool CodeGenFunctionHelpers::isByValueAggregateParameter(CodeGen& codeGen, const
     return normalizedParam.isSystemVStorage() || (isAggregate && !normalizedParam.isIndirect);
 }
 
-bool CodeGenFunctionHelpers::isImmutableIndirectParameter(CodeGen& codeGen, const SymbolVariable& symVar, const FunctionParameterInfo& paramInfo)
+namespace
 {
-    if (!paramInfo.isIndirect || !symVar.hasExtraFlag(SymbolVariableFlagsE::Parameter))
-        return false;
+    // ABI-indirect value handles (strings, slices, interfaces, any) are read-only
+    // for the duration of a call.
+    bool isImmutableIndirectParameter(CodeGen& codeGen, const SymbolVariable& symVar, const CodeGenFunctionHelpers::FunctionParameterInfo& paramInfo)
+    {
+        if (!paramInfo.isIndirect || !symVar.hasExtraFlag(SymbolVariableFlagsE::Parameter))
+            return false;
 
-    // A parameter whose address the body takes can be written through that address.
-    if (symVar.hasExtraFlag(SymbolVariableFlagsE::NeedsAddressableStorage))
-        return false;
+        // A parameter whose address the body takes can be written through that address.
+        if (symVar.hasExtraFlag(SymbolVariableFlagsE::NeedsAddressableStorage))
+            return false;
 
-    TaskContext&  ctx     = codeGen.ctx();
-    const TypeRef typeRef = symVar.typeRef();
-    if (!typeRef.isValid())
-        return false;
+        TaskContext&  ctx     = codeGen.ctx();
+        const TypeRef typeRef = symVar.typeRef();
+        if (!typeRef.isValid())
+            return false;
 
-    // By-value handles and structs cannot change in caller storage during the
-    // call, so reads can move out of loops or across stores/calls. Observing
-    // external changes requires a pointer; array parameters remain writable views.
-    const TypeInfo& storageType = ctx.typeMgr().unwrapAliasEnumTypeOrSelf(ctx, typeRef);
-    if (storageType.isStructOrAggregateStruct())
-        return true;
+        // By-value handles and structs cannot change in caller storage during the
+        // call, so reads can move out of loops or across stores/calls. Observing
+        // external changes requires a pointer; array parameters remain writable views.
+        const TypeInfo& storageType = ctx.typeMgr().unwrapAliasEnumTypeOrSelf(ctx, typeRef);
+        if (storageType.isStructOrAggregateStruct())
+            return true;
 
-    return storageType.isStringOrSlice() || storageType.isInterface() || storageType.isAny();
+        return storageType.isStringOrSlice() || storageType.isInterface() || storageType.isAny();
+    }
 }
 
 void CodeGenFunctionHelpers::markImmutableIndirectParameter(CodeGen& codeGen, const SymbolVariable& symVar, const FunctionParameterInfo& paramInfo, MicroReg reg)

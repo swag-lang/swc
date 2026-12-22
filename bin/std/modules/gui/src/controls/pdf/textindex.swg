@@ -39,10 +39,17 @@ struct TextRun
 // it. Runs are ordered as they read — lines from top to bottom, each line from left to right —
 // and the page text inserts one space per word gap and one line feed per line break, which is
 // the plain-text shape a search or a copy expects.
+//
+// The runs are laid out on the page turned the way most of its text reads upright, so a table set
+// sideways, or a page a reader turned, keeps its lines, and a page's text is the same whatever
+// turn it is displayed through.
 struct TextIndex
 {
     text: String
     runs: Array!{TextRun}
+
+    quarterTurns: u32       // Clockwise turns from the displayed page to the page the runs are laid out on.
+    pageSize:     Point     // Size of the displayed page.
 }
 
 // Reading-order construction state for one run.
@@ -64,6 +71,8 @@ impl TextIndex
     func build(page: *const Page, includeRuns = true)->TextIndex
     {
         var result: #returntype
+        result.pageSize     = {page.width, page.height}
+        result.quarterTurns = uprightTurns(page)
 
         var seeds: Array!{TextRunSeed}
         for ref item, itemIndex in page.items
@@ -73,7 +82,7 @@ impl TextIndex
                 continue
             }
 
-            var seed = seedRun(page, item, cast(u32, itemIndex), includeRuns)
+            var seed = seedRun(page, item, cast(u32, itemIndex), includeRuns, result.quarterTurns)
             if seed.run.rect.width <= 0 or seed.run.rect.height <= 0
             {
                 continue
@@ -142,6 +151,47 @@ impl TextIndex
             result.emitLine(ref seeds, scan, lineEnd, lineStart != 0, includeRuns)
             lineStart = 1
             scan      = lineEnd
+        }
+
+        return result
+    }
+
+    // Returns how many clockwise quarter turns bring most of the page's text upright.
+    private func uprightTurns(page: *const Page)->u32
+    {
+        var weights: [4] u64
+        var first = Swag.U32.Max
+        for ref item in page.items where item.kind == .Text and not item.text.isEmpty()
+        {
+            let m = item.transform
+            if m.m11 * m.m22 - m.m12 * m.m21 <= 0
+            {
+                continue
+            }
+
+            // A baseline running down the page needs three turns, one running up needs one.
+            var turns = 0_u32
+            if Math.abs(m.m12) > Math.abs(m.m11)
+            {
+                turns = m.m12 > 0 ? 3 : 1
+            }
+            else if m.m11 < 0
+            {
+                turns = 2
+            }
+
+            weights[turns] += item.text.length
+            if first == Swag.U32.Max
+            {
+                first = turns
+            }
+        }
+
+        // The direction of the first run settles a tie the same way however the page is turned.
+        var result = first == Swag.U32.Max ? 0_u32 : first
+        for turns in 4_u32 where weights[turns] > weights[result]
+        {
+            result = turns
         }
 
         return result
@@ -223,13 +273,21 @@ impl TextIndex
     }
 
     // Builds the geometry of one text item.
-    private func seedRun(page: *const Page, item: *const Item, itemIndex: u32, includeRuns: bool)->TextRunSeed
+    private func seedRun(page: *const Page, item: *const Item, itemIndex: u32, includeRuns: bool, quarterTurns: u32)->TextRunSeed
     {
         var result: #returntype
         result.run.item = itemIndex
         result.text     = item.text.toString()
 
-        let m = item.transform
+        var m = item.transform
+        switch quarterTurns
+        {
+        case 1:  m.multiply(Transform2{0, 1, -1, 0, page.height, 0})
+        case 2:  m.multiply(Transform2{-1, 0, 0, -1, page.width, page.height})
+        case 3:  m.multiply(Transform2{0, -1, 1, 0, 0, page.width})
+        default: break
+        }
+
         let axisAligned = Math.abs(m.m12) < 0.001 and Math.abs(m.m21) < 0.001 and m.m11 > 0 and m.m22 > 0
 
         // The local box of the run: the origin sits one em above the baseline, so the run
@@ -347,8 +405,9 @@ impl TextIndex
 
     // Returns the byte offset in the page text nearest a page-space point, with how far the
     // answering run was. `Swag.U64.Max` when the page holds no text.
-    mtd const positionAt(point: Point)->{ offset: u64, distance: f32 }
+    mtd const positionAt(displayed: Point)->{ offset: u64, distance: f32 }
     {
+        let point = turnedPagePoint(displayed, .pageSize, .quarterTurns)
         var result: #returntype
         result.offset   = Swag.U64.Max
         result.distance = Swag.F32.Max
@@ -453,8 +512,15 @@ impl TextIndex
                 rect.width = (x1 - x0) * run.scaleX
             }
 
-            rects.add(rect)
+            rects.add(.displayedRect(rect))
         }
+    }
+
+    // Returns where a rectangle of the page the runs are laid out on stands on the displayed page.
+    private mtd const displayedRect(rect: Rectangle)->Rectangle
+    {
+        let size = .quarterTurns & 1 ? Point{.pageSize.y, .pageSize.x} : .pageSize
+        return turnedPageRect(rect, size, 4 - .quarterTurns)
     }
 
     // Returns the word around a byte offset of the page text, the double-click gesture.

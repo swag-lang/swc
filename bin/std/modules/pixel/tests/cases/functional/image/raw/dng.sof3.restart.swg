@@ -58,16 +58,12 @@ const MonoRestartSamples: [35] u16 = [
 {
     var source = PairRestart
     source[82] = 0xD2
-    var outcome: Swag.Error
-    catch { discard try Raw.decodeDngLosslessJpeg(source, 40, 8, 8) } into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Raw.decodeDngLosslessJpeg(source, 40, 8, 8), InvalidFormatError)
 }
 
 #test
 {
     var source = PairRestart
     source[52] = 7
-    var outcome: Swag.Error
-    catch { discard try Raw.decodeDngLosslessJpeg(source, 40, 8, 8) } into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try Raw.decodeDngLosslessJpeg(source, 40, 8, 8), UnsupportedFormatError)
 }

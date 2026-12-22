@@ -16,9 +16,7 @@ func findSegment(source: [..] const u8, marker: u8)->u64
 
 func requireRefused(bytes: [..] const u8)
 {
-    var error: Swag.Error
-    discard catch Image.decode("malformed.jpg", bytes) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("malformed.jpg", bytes), InvalidFormatError)
 }
 
 func encodeSample()->Array!{u8}

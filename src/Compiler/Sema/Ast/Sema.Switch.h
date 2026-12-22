@@ -43,7 +43,6 @@ using SwitchSeenCases = SwitchCaseOrigins<ConstantRef>;
 
 namespace SemaSwitch
 {
-    bool            isDynamicType(Sema& sema, const TypeInfo& originalType);
     const TypeInfo* enumType(Sema& sema, const TypeInfo& originalType);
     TypeRef         caseCastTypeRef(Sema& sema, TypeRef switchTypeRef);
     Result          normalizeExprTypeInfoIfNeeded(Sema& sema, AstNodeRef exprRef, SemaNodeView& exprView);

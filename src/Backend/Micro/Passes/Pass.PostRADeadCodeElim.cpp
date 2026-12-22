@@ -87,7 +87,7 @@ Result MicroPostRaDeadCodeElimPass::run(MicroPassContext& context)
     MicroStorage& storage = *context.instructions;
 
     const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-    if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+    if (!cfg.hasExactFlow())
         return Result::Continue;
 
     const auto instructionRefs = cfg.instructionRefs();

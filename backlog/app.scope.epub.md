@@ -23,8 +23,7 @@ still requires bounded local reading in one executable with its own Swag impleme
 
 Prioritize on-demand chapter and resource loading on large books (app.scope.epub.004).
 The remaining reading work includes fixed-layout spreads (app.scope.epub.002), highlighting
-authored Media Overlay cues (app.scope.epub.003), and package styles and CJK typography
-(app.scope.epub.005).
+authored Media Overlay cues (app.scope.epub.003), and CJK typography (app.scope.epub.005).
 
 The comparison sources are the [calibre E-book viewer manual](https://github.com/kovidgoyal/calibre/blob/master/manual/viewer.rst),
 [Thorium Reader 3.5.0 release notes](https://github.com/edrlab/thorium-reader/blob/v3.5.0/changelogs/CHANGELOG-v3.5.0.md),
@@ -87,24 +86,14 @@ runtime dependencies.
   without blocking access to other chapters.
 - Related: app.scope.archive.001, app.scope.viewers.004, app.scope.viewers.009
 
-### app.scope.epub.005 — Preserve package styles and CJK typography
+### app.scope.epub.005 — Preserve CJK typography and complete paged layout
 
-- Evidence: linked CSS loses its base for `background-image`; the view supports one centered,
-  contained background image. EPUB fonts, line spacing control, vertical writing and ruby layout
-  remain unavailable. Paged layout falls back to Flow for tables, floats, positioned content,
-  nested scrolling regions and oversized replacements. In the published [Little Go Book EPUB](https://github.com/karlseguin/the-little-go-book/releases/download/latest/go.epub),
-  Chapter 2's authored `h1 { font-size: 2em }` wraps across two oversized lines at 100% in
-  Scope and fits on one line in [Foliate JS](https://github.com/johnfactotum/foliate-js). Both
-  readers preserve the adjacent code's indentation and syntax colors. Scope resolves the `em`
-  declaration after applying its own default heading multiplier. In [Pro Git](https://github.com/progit/progit2/releases/download/2.1.450/progit.epub),
-  Foliate loads the published M+ 1mn face for the code block in “Branches in a Nutshell,”
-  where Scope renders a system monospace fallback.
-- Next: reduce that heading to a relative-size regression against the inherited font, then use
-  a package-relative stylesheet fixture for background and font resources. Add separate licensed
-  CJK fixtures for vertical axes, ruby and page progression.
-- Done when: authored relative font sizes resolve against the inherited size, stylesheet assets
-  stay offline and package confined, supported faces and CJK passages render, select and search
-  correctly, and unsupported paged content retains an explicit Flow fallback.
+- Evidence: line spacing control, vertical writing and ruby layout are unavailable. Paged layout
+  falls back to Flow for tables, floats, positioned content, nested scrolling regions and oversized
+  replacements. Fonts published as WOFF2 fall back on the reader's own faces.
+- Next: add separate licensed CJK fixtures for vertical axes, ruby and page progression.
+- Done when: CJK passages render, select and search correctly, and unsupported paged content retains
+  an explicit Flow fallback.
 - Related: app.scope.epub.002, app.scope.epub.004, std.gui.html.027.
 
 ### app.scope.epub.006 — Keep named reading locations with the book's app state

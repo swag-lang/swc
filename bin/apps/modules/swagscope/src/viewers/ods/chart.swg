@@ -33,6 +33,10 @@ private struct LineStyle
     arrow:        bool     // A floating line ends in an arrow head (`draw:marker-end`).
     centered:     bool     // The text of a floating frame is centered horizontally.
     middle:       bool     // The text of a floating frame is centered vertically.
+    percent:      bool     // The labels show the share of a pie slice.
+    category:     bool     // The labels show the category of a pie slice.
+    reversed:     bool     // The axis runs backwards (`chart:reverse-direction`).
+    startAngle:   u32      // Where a pie starts, in degrees clockwise from the top.
     shifted:      bool     // The category axis puts its points between the tick marks (`loext:major-origin` 0.5).
 }
 
@@ -40,7 +44,7 @@ private struct LineStyle
 private const SeriesPalette = [0xFF004586_u32, 0xFFFF420E_u32, 0xFFFFD320_u32, 0xFF579D1C_u32,
                                0xFF7E0021_u32, 0xFF83CAFF_u32, 0xFF314004_u32, 0xFFAECF00_u32]
 
-private func chartLength(value: string)->{pixels: f32, valid: bool}
+func chartLength(value: string)->{pixels: f32, valid: bool}
 {
     let size = Odf.canvasPoints(value)
     return {cast(f32, size.value * 4 / 3), size.valid}
@@ -159,9 +163,17 @@ private func readLineStyle(scan: *Package.Scanner, first: *const Package.Token)-
             result.gapWidth     = Math.min(500, catch StrConv.toU32(token.attribute("gap-width") orelse "") orelse 100)
             result.overlap      = Math.clamp(catch StrConv.toS32(token.attribute("overlap") orelse "") orelse 0, -100, 100)
 
-            result.vertical   = token.attribute("vertical") == "true"
-            result.stack      = token.attribute("percentage") == "true" ? .Percent : token.attribute("stacked") == "true" ? .Values : .None
-            result.labels     = token.attribute("data-label-number") == "value"
+            result.vertical = token.attribute("vertical") == "true"
+            result.stack    = token.attribute("percentage") == "true" ? .Percent : token.attribute("stacked") == "true" ? .Values : .None
+            let shown = token.attribute("data-label-number")
+            result.labels   = shown == "value" or shown == "value-and-percentage"
+            result.percent  = shown == "percentage" or shown == "value-and-percentage"
+            result.category = token.attribute("data-label-text") == "true"
+            result.reversed = token.attribute("reverse-direction") == "true"
+
+            // Calc counts the angle of the first slice counter-clockwise from the right, 90 degrees by default.
+            let angle = Math.clamp(catch StrConv.toS32(token.attribute("angle-offset") orelse "") orelse 90, -360, 360)
+            result.startAngle = cast(u32, (450 - angle) % 360)
             result.smooth     = token.attribute("interpolation") == "cubic-spline" or token.attribute("interpolation") == "b-spline"
             result.labelStyle = token.attribute("link-data-style-to-source") == "false"
             result.shifted    = token.attribute("major-origin") == "0.5"
@@ -302,6 +314,10 @@ private func isLine(kind: string)->bool => isClass(kind, "line")
 
 private func isBar(kind: string)->bool => isClass(kind, "bar")
 
+private func isArea(kind: string)->bool => isClass(kind, "area")
+
+private func isRound(kind: string)->bool => isClass(kind, "circle") or isClass(kind, "ring")
+
 private func isScatter(kind: string)->bool => isClass(kind, "scatter")
 
 private func applyBarSpacing(chart: *Xlsx.WorksheetChart, style: *const LineStyle)
@@ -317,7 +333,7 @@ private func applyBarSpacing(chart: *Xlsx.WorksheetChart, style: *const LineStyl
     }
 }
 
-// Reads the cached projection of a line, column or scatter chart, with stacked, percentage and
+// Reads the cached projection of a line, column, area, pie, ring or scatter chart, with stacked, percentage and
 // horizontal bars, a line group over the columns, a secondary value axis and one shared domain
 // for the scatter series; other chart classes stay omitted.
 private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
@@ -329,6 +345,8 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
     data.read(source)
     var bars    = false
     var scatter = false
+    var round   = false
+    var started = false
     var domain: String     // The cell range of the scatter series' shared horizontal values.
     chart.gapWidth = 100
     var pointIndex = 0_u64
@@ -360,9 +378,7 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
 
         if token.isElement("style") and
            (token.attribute("family") == "chart" or token.attribute("family") == "graphic") and
-           not chart.line and
-           not chart.columns and
-           not scatter
+           not started
         {
             if styles.count >= 128
             {
@@ -378,17 +394,31 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
             bars          = isBar(kind)
             scatter       = isScatter(kind)
             chart.columns = bars
+            chart.area    = isArea(kind)
+            round         = isRound(kind)
+            started       = true
+            if round
+            {
+                chart.pie           = isClass(kind, "ring") ? .Doughnut : .Pie
+                chart.pieReversed   = true
+                chart.pieVaryColors = true
+                for index in chart.pieColors.count
+                {
+                    chart.pieColors[index] = SeriesPalette[index % SeriesPalette.count]
+                }
+            }
+
             if scatter
             {
                 chart.scatter = .LinesAndMarkers
             }
 
-            if (not chart.line and not bars and not scatter) or token.empty
+            if (not chart.line and not bars and not scatter and not chart.area and not round) or token.empty
             {
                 return {}
             }
         }
-        else if chart.line or bars or scatter
+        else if started
         {
             if afterPlot and (token.isElement("line") or token.isElement("frame"))
             {
@@ -446,6 +476,14 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
                         chart.horizontal = style.vertical
                         chart.columns    = not style.vertical
                     }
+                    else if chart.area
+                    {
+                        chart.stack = style.stack
+                    }
+                    else if round
+                    {
+                        chart.pieRotation = style.startAngle
+                    }
 
                     applyBarSpacing(ref chart, style)
                     smooth = style.smooth
@@ -473,6 +511,21 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
                     if not secondary
                     {
                         applyBarSpacing(ref chart, style)
+                    }
+
+                    if round
+                    {
+                        // The value axis turns the slices and the category axis orders the rings.
+                        if axis == "y"
+                        {
+                            chart.pieReversed = not style.reversed
+                        }
+                        else if axis == "x"
+                        {
+                            chart.pieOuterFirst = style.reversed
+                        }
+
+                        break
                     }
 
                     if axis == "x"
@@ -577,6 +630,8 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
                 if chart.series.count >= Xlsx.ChartSeriesColors.count or
                    (kind.count and chart.line and not isLine(kind)) or
                    (kind.count and scatter and not isScatter(kind)) or
+                   (kind.count and chart.area and not isArea(kind)) or
+                   (kind.count and round and not isRound(kind)) or
                    (kind.count and bars and not isBar(kind) and not asLine)
                 {
                     return {}
@@ -591,9 +646,10 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
                     series.curveMarker  = style.marker
                     series.curveVisible = style.stroke
                     series.curveWidth   = style.width
-                    series.color        = bars and not asLine ? style.fill : style.color
+                    series.color        = (bars and not asLine) or chart.area or round ? style.fill : style.color
                     series.labels       = style.labels
                     series.labelPlace   = style.labelPlace
+                    series.pieLabels    = {value: style.labels, category: style.category, percent: style.percent, present: round}
                     series.smooth       = smooth and (not bars or asLine)
                     if style.labels and style.labelStyle and style.dataStyle.count
                     {
@@ -612,7 +668,7 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
                 pointIndex = 0
             }
             else if token.isElement("data-point") and
-                    bars and
+                    (bars or round) and
                     not chart.series.isEmpty() and
                     not chart.series[chart.series.count - 1].asLine
             {
@@ -646,72 +702,18 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
         }
     }
 
+    if chart.pie == .Doughnut
+    {
+        // Calc gives the hole the thickness of a ring.
+        chart.pieHole = cast(u32, 100 / (chart.series.count + 1))
+    }
+
     return cached ? #move chart : Xlsx.WorksheetChart{}
 }
 
-// Reads a package-local embedded line or column chart. The document's replacement preview is left inert.
-func readChartFrame(scan: *Package.Scanner, frame: *const Package.Token, parts: maybe *const Package.PartReader, anchor: Xlsx.Address, absolute = false)->Xlsx.WorksheetPicture
+// Reads the chart an embedded object holds, or an empty chart. The document's replacement preview is left inert.
+func readChartObject(parts: *const Package.PartReader, target: string)->Xlsx.WorksheetChart
 {
-    if frame.empty
-    {
-        return {}
-    }
-
-    let x      = chartLength(frame.attribute("x") orelse "0")
-    let y      = chartLength(frame.attribute("y") orelse "0")
-    let width  = chartLength(frame.attribute("width") orelse "")
-    let height = chartLength(frame.attribute("height") orelse "")
-    var depth  = 1_u32
-    var target: String
-    var token:  Package.Token
-    while depth and scan.next(ref token)
-    {
-        if token.kind == .Start
-        {
-            if depth == 1 and token.isElement("object") and target.isEmpty()
-            {
-                target = token.attribute("href") orelse ""
-            }
-
-            if not token.empty
-            {
-                depth += 1
-            }
-        }
-        else if token.kind == .End
-        {
-            depth -= 1
-        }
-    }
-
-    // An end cell replaces the saved extent: Calc resizes the frame with its cells.
-    let endCell   = frame.attribute("end-cell-address") orelse ""
-    let endX      = chartLength(frame.attribute("end-x") orelse "0")
-    let endY      = chartLength(frame.attribute("end-y") orelse "0")
-    var last: Xlsx.Address
-    var anchored  = false
-    let separator = Utf8.lastIndexOf(endCell, '.'_rune)
-    if separator != Swag.U64.Max and endX.valid and endY.valid
-    {
-        last     = catch Xlsx.referenceAddress(endCell[separator + 1 to]) orelse Xlsx.Address{Swag.U32.Max, Swag.U32.Max}
-        anchored = last.row != Swag.U32.Max and last.row >= anchor.row and last.column >= anchor.column
-    }
-
-    if not parts or not x.valid or not y.valid
-    {
-        return {}
-    }
-
-    if absolute
-    {
-        anchored = false
-    }
-
-    if not anchored and (not width.valid or not height.valid or width.pixels <= 0 or height.pixels <= 0)
-    {
-        return {}
-    }
-
     if Utf8.contains(target, ":") or Utf8.contains(target, "#") or Utf8.contains(target, "?")
     {
         return {}
@@ -725,21 +727,5 @@ func readChartFrame(scan: *Package.Scanner, frame: *const Package.Token, parts: 
 
     let path   = Format.toString("%/content.xml", directory)
     let source = catch parts.text(path, required: false, limit: 512 * 1024) orelse ""
-    var chart  = catch readEmbeddedChart(source) orelse Xlsx.WorksheetChart{}
-    if chart.series.isEmpty()
-    {
-        return {}
-    }
-
-    if absolute
-    {
-        return Xlsx.WorksheetPicture.absoluteChart({x.pixels, y.pixels}, {width.pixels, height.pixels}, #move chart)
-    }
-
-    if anchored
-    {
-        return Xlsx.WorksheetPicture.spanningChart(anchor, {x.pixels, y.pixels}, last, {endX.pixels, endY.pixels}, #move chart)
-    }
-
-    return Xlsx.WorksheetPicture.anchoredChart(anchor, {x.pixels, y.pixels}, {width.pixels, height.pixels}, #move chart)
+    return catch readEmbeddedChart(source) orelse Xlsx.WorksheetChart{}
 }

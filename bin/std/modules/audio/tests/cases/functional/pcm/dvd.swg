@@ -24,9 +24,7 @@ func decodeDvdPcm(description: u8, packet: [..] const u8)->Array!{s16} fail
     Swag.require(deep.bitsPerSample == 24 and deep.sampleRate == 96_000 and deep.channels == 6)
     Swag.require(deep.groupBytes() == 4 * 6 * 3)
 
-    var error: Swag.Error
-    discard catch dvdPcmFormat(0xC1) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try dvdPcmFormat(0xC1), InvalidFormatError)
 }
 
 // Four high halves come first, then the low bits of the four samples: a nibble or a byte each.
@@ -58,9 +56,6 @@ func decodeDvdPcm(description: u8, packet: [..] const u8)->Array!{s16} fail
     Swag.require(Slice.equals((expect decodeDvdPcm(0x81, packet.toSlice())).toSlice(), plain.toSlice()))
 
     // Half a group cannot be told apart from its low bits.
-    var error: Swag.Error
-    discard catch decodeDvdPcm(0x81, packet.toSlice()[until packet.count - 6]) into error
-    Swag.require(error.value() is InvalidFormatError)
-    discard catch decodeDvdPcm(0x81, []) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try decodeDvdPcm(0x81, packet.toSlice()[until packet.count - 6]), InvalidFormatError)
+    requireError(try decodeDvdPcm(0x81, []), InvalidFormatError)
 }

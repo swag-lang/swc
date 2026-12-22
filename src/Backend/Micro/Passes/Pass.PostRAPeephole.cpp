@@ -41,7 +41,7 @@ namespace
         auto&       storage  = *context.instructions;
         auto&       operands = *context.operands;
         const auto& cfg      = context.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+        if (!cfg.hasExactFlow())
             return false;
         const auto refs = cfg.instructionRefs();
         for (uint32_t index = 0; index + 9 < refs.size(); ++index)
@@ -130,7 +130,7 @@ namespace
         auto&       storage  = *context.instructions;
         auto&       operands = *context.operands;
         const auto& cfg      = context.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+        if (!cfg.hasExactFlow())
             return false;
         const auto refs = cfg.instructionRefs();
         for (uint32_t index = 0; index + 3 < refs.size(); ++index)
@@ -213,7 +213,7 @@ namespace
         auto&       storage  = *context.instructions;
         auto&       operands = *context.operands;
         const auto& cfg      = context.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+        if (!cfg.hasExactFlow())
             return false;
         const auto refs = cfg.instructionRefs();
         for (uint32_t index = 0; index + 5 < refs.size(); ++index)
@@ -279,7 +279,7 @@ namespace
         auto&       storage  = *context.instructions;
         auto&       operands = *context.operands;
         const auto& cfg      = context.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+        if (!cfg.hasExactFlow())
             return false;
         const auto refs = cfg.instructionRefs();
         for (uint32_t index = 0; index + 7 < refs.size(); ++index)
@@ -371,7 +371,7 @@ namespace
         auto&       storage  = *context.instructions;
         auto&       operands = *context.operands;
         const auto& cfg      = context.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.hasLabels())
+        if (!cfg.hasExactFlow() || !cfg.hasLabels())
             return false;
         const auto                 refs = cfg.instructionRefs();
         SmallVector<MicroInstrRef> erasures;
@@ -443,7 +443,7 @@ namespace
         MicroStorage&        storage  = *context.instructions;
         MicroOperandStorage& operands = *context.operands;
         const auto&          cfg      = context.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.hasLabels())
+        if (!cfg.hasExactFlow() || !cfg.hasLabels())
             return false;
 
         const auto      refs = cfg.instructionRefs();
@@ -742,7 +742,7 @@ namespace
         MicroStorage&        storage  = *context.instructions;
         MicroOperandStorage& operands = *context.operands;
         const auto&          cfg      = context.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.hasLabels())
+        if (!cfg.hasExactFlow() || !cfg.hasLabels())
             return false;
 
         const auto     refs  = cfg.instructionRefs();
@@ -1157,7 +1157,7 @@ namespace
             return false;
 
         const auto& cfg = context.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+        if (!cfg.hasExactFlow())
             return false;
 
         const auto refs = cfg.instructionRefs();
@@ -1332,7 +1332,7 @@ namespace
         MicroStorage&        storage  = *context.instructions;
         MicroOperandStorage& operands = *context.operands;
         const auto&          cfg      = context.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.hasLabels())
+        if (!cfg.hasExactFlow() || !cfg.hasLabels())
             return false;
 
         const auto                                       refs = cfg.instructionRefs();
@@ -1658,7 +1658,7 @@ namespace
             return false;
 
         const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+        if (!cfg.hasExactFlow())
             return false;
         const auto     refs  = cfg.instructionRefs();
         const uint32_t count = cfg.instructionCount();

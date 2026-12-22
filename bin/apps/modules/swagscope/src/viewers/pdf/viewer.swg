@@ -104,8 +104,9 @@ struct ViewerContent
 // the number of pages requested and the pixel budget in loadThumbnailBatch.
 struct ThumbnailBatch
 {
-    first:  u64
-    images: Array!{Image}
+    first:    u64
+    rotation: u32     // The quarter turns the images were drawn with.
+    images:   Array!{Image}
 }
 
 private const ThumbnailSide  = 192_u32
@@ -280,6 +281,7 @@ internal func loadThumbnailBatch(view: *const PdfView, first, end: u64)->Thumbna
     result.first = first
     result.images.resize(end - first)
     var reader = catch view.forkReader() orelse Pdf.Reader{}
+    result.rotation = reader.rotation()
     for index in first until Math.min(end, reader.pageCount())
     {
         if Swag.isCancelled()
@@ -597,7 +599,15 @@ private impl IWnd for Panel
             let loadError = loadErrorOutcome.value()
             if loadError == null
             {
-                .installThumbnails(ref batch)
+                // A batch drawn before the pages were turned is drawn again.
+                if batch.rotation == .pdfView.rotation
+                {
+                    .installThumbnails(ref batch)
+                }
+                else
+                {
+                    .requestThumbnails()
+                }
             }
 
             return
@@ -672,6 +682,8 @@ private impl IWnd for Panel
         case .D0 where evt.modifiers == .Control:                  .sendCommandEvent("scope.viewer.zoomReset")
         case .F where evt.modifiers == .None:                      .sendCommandEvent("scope.pdf.fit")
         case .W where evt.modifiers == .None:                      .sendCommandEvent("scope.pdf.fitWidth")
+        case .R where evt.modifiers == .None:                      .sendCommandEvent("scope.pdf.rotateClockwise")
+        case .R where evt.modifiers == .Shift:                     .sendCommandEvent("scope.pdf.rotateCounterClockwise")
         case .P where evt.modifiers == (.Control | .Shift):        .sendCommandEvent("scope.pdf.presentation")
         default: evt.accepted = false
         }
@@ -956,6 +968,25 @@ private impl Panel
         .zoomLabel.setText(Viewer.zoomText(.zoomPercent()))
     }
 
+    // Reports whether the layout pairs pages, so that a cover has a place to stand alone in.
+    mtd showsPairs()->bool => .pdfView.pageLayout == .Facing or .pdfView.pageLayout == .ContinuousFacing
+
+    // Turns the pages, and their thumbnails with them. The file keeps its own rotation.
+    internal mtd setRotation(quarterTurns: u32)
+    {
+        let previous = .pdfView.rotation
+        .pdfView.setRotation(quarterTurns)
+        if .pdfView.rotation == previous
+        {
+            return
+        }
+
+        .clearThumbnails()
+        .requestThumbnails()
+        .gallery.invalidate()
+        .services.informationChanged(me)
+    }
+
     // Shows the pages at `percent` of their actual size.
     internal mtd setZoomPercent(percent: u32)
     {
@@ -1204,6 +1235,26 @@ private impl Panel
         entries.add(strings.ui_FitWidth, .FitWidth, func|view = me|() { view.pdfView.zoomToFitWidth() }, checked: .pdfView.zoomMode == .FitWidth, defaultKey: {modifiers: .None, key: .W}, bindId: "scope.pdf.fitWidth")
         entries.add(strings.ui_Continuous, .Outline, func|view = me|() { view.pdfView.setPageLayout(.Continuous) }, checked: .pdfView.pageLayout == .Continuous, bindId: "scope.pdf.layoutContinuous")
         entries.add(strings.ui_SinglePage, .File, func|view = me|() { view.pdfView.setPageLayout(.Single) }, checked: .pdfView.pageLayout == .Single, bindId: "scope.pdf.layoutSingle")
+        entries.add(strings.ui_Facing, .Columns, func|view = me|() { view.pdfView.setPageLayout(.Facing) }, checked: .pdfView.pageLayout == .Facing, bindId: "scope.pdf.layoutFacing")
+        entries.add(strings.ui_ContinuousFacing, .Columns, func|view = me|() { view.pdfView.setPageLayout(.ContinuousFacing) }, checked: .pdfView.pageLayout == .ContinuousFacing, bindId: "scope.pdf.layoutContinuousFacing")
+        entries.add(strings.ui_CoverPage,
+                    .File,
+                    func|view = me|() { view.pdfView.setCoverPage(not view.pdfView.coverPage) },
+                    disabled: not .showsPairs(),
+                    checked: .pdfView.coverPage,
+                    bindId: "scope.pdf.coverPage")
+        entries.add(strings.ui_RotateClockwise,
+                    .Redo,
+                    func|view = me|() { view.setRotation(view.pdfView.rotation + 1) },
+                    disabled: not .pdfView.pageCount(),
+                    defaultKey: {modifiers: .None, key: .R},
+                    bindId: "scope.pdf.rotateClockwise")
+        entries.add(strings.ui_RotateCounterClockwise,
+                    .Undo,
+                    func|view = me|() { view.setRotation(view.pdfView.rotation + 3) },
+                    disabled: not .pdfView.pageCount(),
+                    defaultKey: {modifiers: .Shift, key: .R},
+                    bindId: "scope.pdf.rotateCounterClockwise")
         if let window = maybeViewerWindowFor(me)
         {
             let presenting = window.presentsPdf(me)
@@ -1651,6 +1702,18 @@ private impl Panel
         menu.addSeparator()
         menu.addItem(texts().ui_Continuous, "scope.pdf.layoutContinuous", .theme().icon(.Outline, themeRowIconSize(.themeMetrics())), checked: .pdfView.pageLayout == .Continuous)
         menu.addItem(texts().ui_SinglePage, "scope.pdf.layoutSingle", .theme().icon(.File, themeRowIconSize(.themeMetrics())), checked: .pdfView.pageLayout == .Single)
+        menu.addItem(texts().ui_Facing, "scope.pdf.layoutFacing", .theme().icon(.Columns, themeRowIconSize(.themeMetrics())), checked: .pdfView.pageLayout == .Facing)
+        menu.addItem(texts().ui_ContinuousFacing, "scope.pdf.layoutContinuousFacing", .theme().icon(.Columns, themeRowIconSize(.themeMetrics())), checked: .pdfView.pageLayout == .ContinuousFacing)
+        menu.addItem(texts().ui_CoverPage, "scope.pdf.coverPage", disabled: not .showsPairs(), checked: .pdfView.coverPage)
+        menu.addSeparator()
+        menu.addItem(texts().ui_RotateClockwise,
+                     "scope.pdf.rotateClockwise",
+                     .theme().icon(.Redo, themeRowIconSize(.themeMetrics())),
+                     rightName: .keyShortcutName("scope.pdf.rotateClockwise", "R"))
+        menu.addItem(texts().ui_RotateCounterClockwise,
+                     "scope.pdf.rotateCounterClockwise",
+                     .theme().icon(.Undo, themeRowIconSize(.themeMetrics())),
+                     rightName: .keyShortcutName("scope.pdf.rotateCounterClockwise", "Shift+R"))
         discard menu.doModal(.zoomLabel, autoDestroy: true)
     }
 

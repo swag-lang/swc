@@ -46,15 +46,12 @@ using Swag, Core, Core.Errors, Pixel
         }
     }
 
-    var error: Swag.Error
-    discard catch Image.load(rgbaPath, DecodeOptions{maxDecodedBytes: 1767}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Image.load(rgbaPath, DecodeOptions{maxDecodedBytes: 1767}), UnsupportedFormatError)
     var bytes = expect File.readAllBytes(rgbaPath)
     let ispe  = Slice.findSubslice(bytes.toSlice(), "ispe")
     Swag.require(ispe != U64.Max)
     bytes[ispe + 11] = 18
-    discard catch Image.decode(rgbaPath, bytes.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode(rgbaPath, bytes.toSlice()), InvalidFormatError)
 }
 
 #test
@@ -94,9 +91,6 @@ using Swag, Core, Core.Errors, Pixel
     // FFmpeg decoded the first reduced level as RGBA64LE before the item rotation.
     Swag.require(Hash.Crc32.compute(preview.pixels.toSlice()) == 0x88AFB650)
 
-    var error: Swag.Error
-    discard catch Heif.loadReducedPreview(path, 17) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Heif.loadReducedPreview(path, 0) into error
-    Swag.require(error.value() is BadParameterError)
+    requireError(try Heif.loadReducedPreview(path, 17), UnsupportedFormatError)
+    requireError(try Heif.loadReducedPreview(path, 0), BadParameterError)
 }

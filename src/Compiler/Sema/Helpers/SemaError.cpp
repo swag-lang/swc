@@ -274,21 +274,24 @@ SourceCodeRange SemaError::getNodeCodeRange(Sema& sema, AstNodeRef atNodeRef, Re
     SWC_UNREACHABLE();
 }
 
-SemaError::SymbolDiagnosticOrigin SemaError::symbolDiagnosticOrigin(const Sema& sema, const Symbol& symbol)
+namespace
 {
-    if (!symbol.decl() || symbol.srcViewRef().isInvalid())
-        return SymbolDiagnosticOrigin::Unknown;
+    SemaError::SymbolDiagnosticOrigin symbolDiagnosticOrigin(const Sema& sema, const Symbol& symbol)
+    {
+        if (!symbol.decl() || symbol.srcViewRef().isInvalid())
+            return SemaError::SymbolDiagnosticOrigin::Unknown;
 
-    const SourceFile* sourceFile = sema.ownerSourceFile(symbol.srcViewRef());
-    if (!sourceFile)
-        return SymbolDiagnosticOrigin::Unknown;
+        const SourceFile* sourceFile = sema.ownerSourceFile(symbol.srcViewRef());
+        if (!sourceFile)
+            return SemaError::SymbolDiagnosticOrigin::Unknown;
 
-    if (sourceFile->hasFlag(FileFlagsE::ImportedApi) || sourceFile->hasFlag(FileFlagsE::Runtime))
-        return SymbolDiagnosticOrigin::ExternalDependency;
-    if (sourceFile->hasFlag(FileFlagsE::Module) || sourceFile->hasFlag(FileFlagsE::ModuleSrc) || sourceFile->hasFlag(FileFlagsE::CustomSrc))
-        return SymbolDiagnosticOrigin::CurrentModule;
+        if (sourceFile->hasFlag(FileFlagsE::ImportedApi) || sourceFile->hasFlag(FileFlagsE::Runtime))
+            return SemaError::SymbolDiagnosticOrigin::ExternalDependency;
+        if (sourceFile->hasFlag(FileFlagsE::Module) || sourceFile->hasFlag(FileFlagsE::ModuleSrc) || sourceFile->hasFlag(FileFlagsE::CustomSrc))
+            return SemaError::SymbolDiagnosticOrigin::CurrentModule;
 
-    return SymbolDiagnosticOrigin::Unknown;
+        return SemaError::SymbolDiagnosticOrigin::Unknown;
+    }
 }
 
 bool SemaError::isCurrentModuleSymbol(const Sema& sema, const Symbol& symbol)

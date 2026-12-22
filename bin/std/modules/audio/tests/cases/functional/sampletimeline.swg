@@ -52,9 +52,7 @@ using Swag, Core, Core.Errors
 #test
 {
     var timeline = expect SampleTimeline.createWithOrigin(48_000, 1_000_000_000, 1_000_000_000)
-    var rejected: Swag.Error
-    discard catch timeline.place(999_999_999, 480) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try timeline.place(999_999_999, 480), BadParameterError)
     Swag.require(timeline.sampleEnd() == 0)
     let first = expect timeline.place(1_100_000_000, 480)
     Swag.require(first.startSample == 4_800 and first.silenceFrames == 4_800)
@@ -69,20 +67,14 @@ using Swag, Core, Core.Errors
 // Invalid input and overflows leave the committed sample end intact.
 #test
 {
-    var rejected: Swag.Error
-    discard catch SampleTimeline.create(0, 1_000) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch SampleTimeline.create(2, Swag.U64.Max) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try SampleTimeline.create(0, 1_000), BadParameterError)
+    requireError(try SampleTimeline.create(2, Swag.U64.Max), BadParameterError)
 
     var timeline = expect SampleTimeline.create(48_000, 1_000_000_000)
-    discard catch timeline.place(0, 0) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try timeline.place(0, 0), BadParameterError)
     discard expect timeline.place(100, 1)
-    discard catch timeline.place(99, 1) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch timeline.place(100 + 20_834, Swag.U64.Max) into rejected
-    Swag.require(rejected.value() is OverflowError)
+    requireError(try timeline.place(99, 1), BadParameterError)
+    requireError(try timeline.place(100 + 20_834, Swag.U64.Max), OverflowError)
     Swag.require(timeline.sampleEnd() == 1)
     let next = expect timeline.place(100 + 20_834, 1)
     Swag.require(next.startSample == 1 and next.acceptedFrames == 1)
@@ -102,14 +94,13 @@ using Swag, Core, Core.Errors
     Swag.require(expect timeline.advanceTo(1_100_000_000) == 0)
     Swag.require(timeline.sampleEnd() == 4_800)
 
-    var rejected: Swag.Error
-    discard catch timeline.advanceTo(1_099_999_999) into rejected
-    Swag.require(rejected.value() is BadParameterError and timeline.sampleEnd() == 4_800)
+    requireError(try timeline.advanceTo(1_099_999_999), BadParameterError)
+    Swag.require(timeline.sampleEnd() == 4_800)
     Swag.require(expect timeline.advanceTo(1_120_000_000) == 960)
 
     var huge = expect SampleTimeline.createWithOrigin(Swag.U32.Max, 1, 0)
-    discard catch huge.advanceTo(Swag.U64.Max) into rejected
-    Swag.require(rejected.value() is OverflowError and huge.sampleEnd() == 0)
+    requireError(try huge.advanceTo(Swag.U64.Max), OverflowError)
+    Swag.require(huge.sampleEnd() == 0)
     Swag.require(expect huge.advanceTo(1) == Swag.U32.Max)
 
     var implicit = expect SampleTimeline.create(1_000, 1_000)

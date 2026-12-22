@@ -238,12 +238,8 @@ namespace PostRaPeephole
     //     mov rdi, rax ; imul rdi, rcx ; mov rax, rdi   ->   imul rax, rcx ; mov rdi, rax
     bool tryFoldCopyRoundTrip(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef))
-            return false;
-        const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg ||
-            ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg) ||
-            (copy[2].opBits != MicroOpBits::B32 && copy[2].opBits != MicroOpBits::B64))
+        const MicroInstrOperand* copy = scalarIntCopy(ctx, copyRef, copyInst);
+        if (!copy)
             return false;
         const MicroInstrRef opRef = ctx.nextRef(copyRef);
         const MicroInstr*   op    = ctx.instruction(opRef);
@@ -428,12 +424,8 @@ namespace PostRaPeephole
     // rewrites that could introduce a new read of either register.
     bool tryCoalesceLocalCopyChain(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.encoder)
-            return false;
-        const auto* copy = inst.ops(*ctx.operands);
-        if (!copy || !copy[0].reg.isInt() || !copy[1].reg.isInt() ||
-            copy[0].reg == copy[1].reg || copy[2].opBits != MicroOpBits::B64 ||
-            ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg))
+        const MicroInstrOperand* copy = fullIntCopy(ctx, ref, inst);
+        if (!ctx.encoder || !copy)
             return false;
         const MicroReg dst = copy[0].reg;
         const MicroReg src = copy[1].reg;
@@ -513,11 +505,8 @@ namespace PostRaPeephole
     // read of `b` comes before anything writes `a`, and `b` dies within the straight line.
     bool tryForwardSiblingCopy(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef) || !ctx.encoder)
-            return false;
-        const MicroInstrOperand* copy = copyInst.ops(*ctx.operands);
-        if (!copy || copy[2].opBits != MicroOpBits::B64 || !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg ||
-            ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg))
+        const MicroInstrOperand* copy = fullIntCopy(ctx, copyRef, copyInst);
+        if (!ctx.encoder || !copy)
             return false;
         const MicroReg second = copy[0].reg;
         const MicroReg source = copy[1].reg;
@@ -607,12 +596,8 @@ namespace PostRaPeephole
     // when that is its last use.
     bool tryRetargetAddressResultCopy(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef))
-            return false;
-        const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg ||
-            ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg) ||
-            (copy[2].opBits != MicroOpBits::B32 && copy[2].opBits != MicroOpBits::B64))
+        const MicroInstrOperand* copy = scalarIntCopy(ctx, copyRef, copyInst);
+        if (!copy)
             return false;
         const MicroInstrRef addressRef = ctx.previousRef(copyRef);
         const MicroInstr*   address    = ctx.instruction(addressRef);
@@ -675,12 +660,8 @@ namespace PostRaPeephole
     // wraps with `(idx + 1) & (count - 1)`).
     bool tryFoldMaskedIndexIncrement(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef))
-            return false;
-        const MicroInstrOperand* copy = copyInst.ops(*ctx.operands);
-        if (!copy || (copy[2].opBits != MicroOpBits::B64 && copy[2].opBits != MicroOpBits::B32) || !copy[0].reg.isInt() || !copy[1].reg.isInt() ||
-            copy[0].reg == copy[1].reg || ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg) ||
-            !ctx.isRegDeadAfterCurrent(copy[1].reg))
+        const MicroInstrOperand* copy = scalarIntCopy(ctx, copyRef, copyInst);
+        if (!copy || !ctx.isRegDeadAfterCurrent(copy[1].reg))
             return false;
         const MicroOpBits bits = copy[2].opBits;
 
@@ -715,12 +696,8 @@ namespace PostRaPeephole
     // must prove that the old address result in s has no remaining reader.
     bool tryFoldCommutativeAddressCopy(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
-        const auto* copy = inst.ops(*ctx.operands);
-        if (!copy || !copy[0].reg.isInt() || !copy[1].reg.isInt() ||
-            copy[0].reg == copy[1].reg || ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg) ||
-            (copy[2].opBits != MicroOpBits::B32 && copy[2].opBits != MicroOpBits::B64))
+        const MicroInstrOperand* copy = scalarIntCopy(ctx, ref, inst);
+        if (!copy)
             return false;
         const MicroInstrRef addressRef = ctx.nextRef(ref);
         const MicroInstr*   address    = ctx.instruction(addressRef);
@@ -755,12 +732,8 @@ namespace PostRaPeephole
     // directly. The old destination must be dead, including along CFG successors.
     bool tryCommuteBinaryResultCopy(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
-        const auto* copy = inst.ops(*ctx.operands);
-        if (!copy || !copy[0].reg.isInt() || !copy[1].reg.isInt() ||
-            copy[0].reg == copy[1].reg || ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg) ||
-            (copy[2].opBits != MicroOpBits::B32 && copy[2].opBits != MicroOpBits::B64))
+        const MicroInstrOperand* copy = scalarIntCopy(ctx, ref, inst);
+        if (!copy)
             return false;
         const MicroInstrRef binaryRef = ctx.previousRef(ref);
         const MicroInstr*   binary    = ctx.instruction(binaryRef);
@@ -851,11 +824,8 @@ namespace PostRaPeephole
     // original register is free for the selected replacement value.
     bool tryRetargetFloatConversionBeforeCompare(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef) || !ctx.encoder)
-            return false;
-        const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || copy[2].opBits != MicroOpBits::B64 || !copy[0].reg.isInt() || !copy[1].reg.isInt() ||
-            copy[0].reg == copy[1].reg || ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg))
+        const MicroInstrOperand* copy = fullIntCopy(ctx, copyRef, copyInst);
+        if (!ctx.encoder || !copy)
             return false;
 
         const auto [producerRef, producer, produced] = ctx.previousView(copyRef);
@@ -1778,11 +1748,8 @@ namespace PostRaPeephole
     // with LEA. This removes the carry copy without joining their live ranges.
     bool tryRetargetLoadedValueBeforeOffset(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef) || !ctx.encoder)
-            return false;
-        const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || copy[2].opBits != MicroOpBits::B64 || !copy[0].reg.isInt() || !copy[1].reg.isInt() ||
-            copy[0].reg == copy[1].reg || ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg))
+        const MicroInstrOperand* copy = fullIntCopy(ctx, copyRef, copyInst);
+        if (!ctx.encoder || !copy)
             return false;
 
         const auto [loadRef, load, loaded] = ctx.previousView(copyRef);
@@ -1824,12 +1791,8 @@ namespace PostRaPeephole
     // that base. A store of the selected value may precede the final copy.
     bool tryRetargetOffsetSelectResult(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef) || !ctx.encoder)
-            return false;
-        const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || copy[2].opBits != MicroOpBits::B64 || !copy[0].reg.isInt() || !copy[1].reg.isInt() ||
-            copy[0].reg == copy[1].reg || ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg) ||
-            !ctx.isRegDeadAfterCurrent(copy[1].reg))
+        const MicroInstrOperand* copy = fullIntCopy(ctx, copyRef, copyInst);
+        if (!ctx.encoder || !copy || !ctx.isRegDeadAfterCurrent(copy[1].reg))
             return false;
         const MicroReg result = copy[0].reg;
         const MicroReg other  = copy[1].reg;
@@ -1912,12 +1875,8 @@ namespace PostRaPeephole
     // destination when ABI-aware liveness proves its old result is dead.
     bool tryFoldIntegerAddResultCopy(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef))
-            return false;
-        const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg ||
-            ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg) ||
-            (copy[2].opBits != MicroOpBits::B32 && copy[2].opBits != MicroOpBits::B64))
+        const MicroInstrOperand* copy = scalarIntCopy(ctx, copyRef, copyInst);
+        if (!copy)
             return false;
         const MicroInstrRef addRef = ctx.previousRef(copyRef);
         const MicroInstr*   add    = ctx.instruction(addRef);
@@ -2122,12 +2081,8 @@ namespace PostRaPeephole
     //     M -= A; A = M                 A -= M
     bool tryFoldUnsignedCeilAverage64(Context& ctx, const MicroInstrRef resultCopyRef, const MicroInstr& resultCopyInst)
     {
-        if (ctx.isClaimed(resultCopyRef))
-            return false;
-        const auto* resultCopy = resultCopyInst.ops(*ctx.operands);
-        if (!resultCopy || resultCopy[2].opBits != MicroOpBits::B64 || !resultCopy[0].reg.isInt() || !resultCopy[1].reg.isInt() ||
-            resultCopy[0].reg == resultCopy[1].reg || ctx.isPrivateFrameBase(resultCopy[0].reg) ||
-            ctx.isPrivateFrameBase(resultCopy[1].reg) || !ctx.isRegDeadAfterCurrent(resultCopy[1].reg))
+        const MicroInstrOperand* resultCopy = fullIntCopy(ctx, resultCopyRef, resultCopyInst);
+        if (!resultCopy || !ctx.isRegDeadAfterCurrent(resultCopy[1].reg))
             return false;
         const MicroReg result = resultCopy[0].reg;
         const MicroReg merged = resultCopy[1].reg;
@@ -2184,12 +2139,8 @@ namespace PostRaPeephole
     //     M -= A; A = M                  A >>= 1, b64
     bool tryFoldUnsignedCeilAverage(Context& ctx, MicroInstrRef resultCopyRef, const MicroInstr& resultCopyInst)
     {
-        if (ctx.isClaimed(resultCopyRef))
-            return false;
-        const auto* resultCopy = resultCopyInst.ops(*ctx.operands);
-        if (!resultCopy || resultCopy[2].opBits != MicroOpBits::B32 || !resultCopy[0].reg.isInt() || !resultCopy[1].reg.isInt() ||
-            resultCopy[0].reg == resultCopy[1].reg || ctx.isPrivateFrameBase(resultCopy[0].reg) ||
-            ctx.isPrivateFrameBase(resultCopy[1].reg) || !ctx.isRegDeadAfterCurrent(resultCopy[1].reg))
+        const MicroInstrOperand* resultCopy = distinctIntCopy(ctx, resultCopyRef, resultCopyInst);
+        if (!resultCopy || resultCopy[2].opBits != MicroOpBits::B32 || !ctx.isRegDeadAfterCurrent(resultCopy[1].reg))
             return false;
         const MicroReg result = resultCopy[0].reg;
         const MicroReg merged = resultCopy[1].reg;
@@ -2249,11 +2200,8 @@ namespace PostRaPeephole
     // sweep; post-RA sees the final reader set and can update the whole window.
     bool tryRetargetSelectedValueCopy(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef) || !ctx.encoder)
-            return false;
-        const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || copy[2].opBits != MicroOpBits::B64 || !copy[0].reg.isInt() || !copy[1].reg.isInt() ||
-            copy[0].reg == copy[1].reg || ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg))
+        const MicroInstrOperand* copy = fullIntCopy(ctx, copyRef, copyInst);
+        if (!ctx.encoder || !copy)
             return false;
         const MicroReg result   = copy[0].reg;
         const MicroReg selected = copy[1].reg;
@@ -2308,12 +2256,8 @@ namespace PostRaPeephole
     //     cmovDD  B, T
     bool tryRetargetSelectedIntermediate(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef))
-            return false;
-        const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || (copy[2].opBits != MicroOpBits::B32 && copy[2].opBits != MicroOpBits::B64) ||
-            !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg ||
-            ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg))
+        const MicroInstrOperand* copy = scalarIntCopy(ctx, copyRef, copyInst);
+        if (!copy)
             return false;
         const MicroReg temporary = copy[0].reg;
         const MicroReg result    = copy[1].reg;
@@ -2484,12 +2428,8 @@ namespace PostRaPeephole
     //     mov     R, A
     bool tryFoldConditionalChainResultCopy(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef))
-            return false;
-        const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || (copy[2].opBits != MicroOpBits::B32 && copy[2].opBits != MicroOpBits::B64) || !copy[0].reg.isInt() || !copy[1].reg.isInt() ||
-            copy[0].reg == copy[1].reg || ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg) ||
-            !ctx.isRegDeadAfterCurrent(copy[1].reg))
+        const MicroInstrOperand* copy = scalarIntCopy(ctx, copyRef, copyInst);
+        if (!copy || !ctx.isRegDeadAfterCurrent(copy[1].reg))
             return false;
 
         const MicroReg result                              = copy[0].reg;
@@ -2549,13 +2489,8 @@ namespace PostRaPeephole
     // exactly the true arm, while A is the false arm. A must die at the copy.
     bool tryFoldConditionalResultCopy(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef))
-            return false;
-        const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || (copy[2].opBits != MicroOpBits::B32 && copy[2].opBits != MicroOpBits::B64) ||
-            !copy[0].reg.isInt() || !copy[1].reg.isInt() ||
-            copy[0].reg == copy[1].reg || ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg) ||
-            !ctx.isRegDeadAfterCurrent(copy[1].reg))
+        const MicroInstrOperand* copy = scalarIntCopy(ctx, copyRef, copyInst);
+        if (!copy || !ctx.isRegDeadAfterCurrent(copy[1].reg))
             return false;
 
         const auto [selectRef, select, ops] = ctx.previousView(copyRef);
@@ -2587,12 +2522,8 @@ namespace PostRaPeephole
     // both registers held the same value, and the temporary dies at the copy.
     bool tryRetargetNegatedConditionalResultCopy(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef))
-            return false;
-        const auto* result = copyInst.ops(*ctx.operands);
-        if (!result || result[2].opBits != MicroOpBits::B64 || !result[0].reg.isInt() || !result[1].reg.isInt() ||
-            result[0].reg == result[1].reg || ctx.isPrivateFrameBase(result[0].reg) || ctx.isPrivateFrameBase(result[1].reg) ||
-            !ctx.isRegDeadAfterCurrent(result[1].reg))
+        const MicroInstrOperand* result = fullIntCopy(ctx, copyRef, copyInst);
+        if (!result || !ctx.isRegDeadAfterCurrent(result[1].reg))
             return false;
 
         const auto [selectRef, select, selected] = ctx.previousView(copyRef);
@@ -2629,12 +2560,8 @@ namespace PostRaPeephole
     // This exposes preceding arithmetic to the input-copy folds on the next sweep.
     bool tryRetargetUnaryResultCopy(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef))
-            return false;
-        const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg ||
-            ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg) ||
-            (copy[2].opBits != MicroOpBits::B32 && copy[2].opBits != MicroOpBits::B64))
+        const MicroInstrOperand* copy = scalarIntCopy(ctx, copyRef, copyInst);
+        if (!copy)
             return false;
         const MicroInstrRef opRef = ctx.previousRef(copyRef);
         const MicroInstr*   op    = ctx.instruction(opRef);
@@ -2664,11 +2591,8 @@ namespace PostRaPeephole
     // provides that register.
     bool tryFactorCommonConditionalShift(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef) || !ctx.encoder)
-            return false;
-        const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg ||
-            ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg))
+        const MicroInstrOperand* copy = distinctIntCopy(ctx, copyRef, copyInst);
+        if (!ctx.encoder || !copy)
             return false;
         const MicroReg result = copy[0].reg;
         const MicroReg common = copy[1].reg;
@@ -3179,11 +3103,8 @@ namespace PostRaPeephole
     // because the rewrite respectively overwrites B and preserves A.
     bool tryFactorCommonConditionalBinary(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef) || !ctx.encoder)
-            return false;
-        const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg ||
-            ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg))
+        const MicroInstrOperand* copy = distinctIntCopy(ctx, copyRef, copyInst);
+        if (!ctx.encoder || !copy)
             return false;
         const MicroReg result = copy[0].reg;
         const MicroReg common = copy[1].reg;
@@ -3277,12 +3198,8 @@ namespace PostRaPeephole
     // then form the final sum directly in the original result register.
     bool tryFoldSelectedIntegerAdd(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef) || !ctx.encoder)
-            return false;
-        const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg ||
-            ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg) ||
-            (copy[2].opBits != MicroOpBits::B32 && copy[2].opBits != MicroOpBits::B64))
+        const MicroInstrOperand* copy = scalarIntCopy(ctx, copyRef, copyInst);
+        if (!ctx.encoder || !copy)
             return false;
         const MicroReg result      = copy[0].reg;
         const MicroReg alternative = copy[1].reg;

@@ -214,10 +214,7 @@ func assertDateTime(value: Time.DateTime, year, month, day, hour, minute, second
 {
     for text in ["Thursda", "Thursday Feb 29 2024", "ThursdayFebruary 29 2024", "Friday February 29 2024"]
     {
-        var errorOutcome: Swag.Error
-        discard catch Time.DateTime.parse(text) into errorOutcome
-        let error = errorOutcome.value()
-        Swag.require(error is Errors.SyntaxError)
+        requireError(try Time.DateTime.parse(text), Errors.SyntaxError)
     }
 
     let unchecked = expect Time.DateTime.parse("Friday February 29 2024", checkDate: false)
@@ -230,10 +227,7 @@ func assertDateTime(value: Time.DateTime, year, month, day, hour, minute, second
 {
     for text in ["Sunday January 1 0", "Sunday February 1 0", "Sunday January 0 2024", "Sunday February 30 2024"]
     {
-        var errorOutcome: Swag.Error
-        discard catch Time.DateTime.parse(text) into errorOutcome
-        let error = errorOutcome.value()
-        Swag.require(error is Errors.SyntaxError)
+        requireError(try Time.DateTime.parse(text), Errors.SyntaxError)
     }
 
     let unchecked = expect Time.DateTime.parse("Sunday January 1 0", checkDate: false)
@@ -247,9 +241,7 @@ func assertDateTime(value: Time.DateTime, year, month, day, hour, minute, second
 
     for text in ["Sunday January 256 65535", "Sunday January 255 65536"]
     {
-        var error: Swag.Error
-        discard catch Time.DateTime.parse(text, checkDate: false) into error
-        Swag.require(error.value() is Errors.SyntaxError)
+        requireError(try Time.DateTime.parse(text, checkDate: false), Errors.SyntaxError)
     }
 }
 

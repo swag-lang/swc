@@ -20,7 +20,6 @@ using Core
     Swag.require((expect catalog.addDirectory(child)) == 0)
     Swag.require(catalog.toSlice().count == 2)
     Swag.require((unwrap catalog.findFace("Segoe UI", .Bold)).faceIndex == 1)
-    var outcome: Swag.Error
-    discard catch catalog.addDirectory(Path.combine(root, "absent")) into outcome
-    Swag.require(outcome.value() != null and catalog.toSlice().count == 2)
+    requireError(try catalog.addDirectory(Path.combine(root, "absent")))
+    Swag.require(catalog.toSlice().count == 2)
 }

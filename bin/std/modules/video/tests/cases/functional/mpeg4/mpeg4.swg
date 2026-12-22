@@ -540,10 +540,8 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
     Swag.require((bytes[byteOffset] & bitMask) != 0)
     bytes[byteOffset] = bytes[byteOffset] & (0xFF_u8 - bitMask)
 
-    var invalid:  Mpeg4.Decoder
-    var rejected: Swag.Error
-    discard catch invalid.configure(bytes.toSlice()[volStart until volEnd]) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    var invalid: Mpeg4.Decoder
+    requireError(try invalid.configure(bytes.toSlice()[volStart until volEnd]), InvalidFormatError)
 }
 
 // The decoder stores MPEG-4 chroma in 4:2:0 planes, so other declared formats are unsupported.
@@ -572,9 +570,7 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
     bytes[lowByte]  = bytes[lowByte] & (0xFF_u8 - lowMask)
 
     var unsupported: Mpeg4.Decoder
-    var rejected:    Swag.Error
-    discard catch unsupported.configure(bytes.toSlice()[volStart until volEnd]) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    requireError(try unsupported.configure(bytes.toSlice()[volStart until volEnd]), UnsupportedFormatError)
 }
 
 // A resync header repeats the forward and backward motion-code ranges. Zero has no legal range
@@ -590,16 +586,13 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
     decoder.layer.quantPrecision    = 5
     decoder.layer.timeIncrementBits = 1
 
-    var header:   Mpeg4.PlaneHeader
+    var header: Mpeg4.PlaneHeader
     var index  = 0_u64
     var reader = Mpeg4.BitReader.create(Swag.makeSlice(ref ZeroForward[0], ZeroForward.count))
-    var rejected: Swag.Error
-    discard catch decoder.readPacketHeader(ref reader, ref header, ref index) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try decoder.readPacketHeader(ref reader, ref header, ref index), InvalidFormatError)
 
     reader = Mpeg4.BitReader.create(Swag.makeSlice(ref ZeroBackward[0], ZeroBackward.count))
-    discard catch decoder.readPacketHeader(ref reader, ref header, ref index) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try decoder.readPacketHeader(ref reader, ref header, ref index), InvalidFormatError)
 }
 
 // A full 4096-by-4096 plane needs sixteen bits to name every macroblock in a packet header.
@@ -630,7 +623,5 @@ func mpeg4ReferencePass(values: [*] s32, stride: u64, shift: u32, rounding, bias
     Swag.require(header.timeIncrement == 0)
 
     reader = Mpeg4.BitReader.create([0x1C_u8])
-    var rejected: Swag.Error
-    discard catch Mpeg4.readPlaneHeader(ref layer, ref reader, ref header) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Mpeg4.readPlaneHeader(ref layer, ref reader, ref header), InvalidFormatError)
 }

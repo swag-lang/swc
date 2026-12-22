@@ -72,9 +72,7 @@ func aesCmacHexBytes(text: string)->Array!{u8}
 {
     var invalidKey: [20] u8
     var message:    [16] u8
-    var error:      Swag.Error
-    discard catch Crypto.AesCmac.compute(invalidKey, message) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try Crypto.AesCmac.compute(invalidKey, message), Errors.BadParameterError)
 }
 
 #test

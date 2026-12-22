@@ -82,10 +82,8 @@ func realVideoCompare(name: string)
     Swag.require(reader.frameCount() == FrameCount)
     Swag.require(reader.syncFrameAt(1) == 8 and reader.syncFrameAt(9) == FrameCount)
 
-    var frame:   PlanarFrame
-    var pastEnd: Swag.Error
-    catch reader.decodeFramePlanesInto(ref frame, FrameCount) into pastEnd
-    Swag.require(pastEnd.value() is BadParameterError)
+    var frame: PlanarFrame
+    requireError(try reader.decodeFramePlanesInto(ref frame, FrameCount), BadParameterError)
 
     for index in [7_u64, 8, 3, 12, 0]
     {
@@ -244,9 +242,7 @@ func realVideoCompare(name: string)
     stream.hasEmittedTime = true
 
     const LateClock: [1] SampleEntry = [SampleEntry{2, 1, 40, false}]
-    var error: Swag.Error
-    discard catch stream.appendFrames(LateClock) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try stream.appendFrames(LateClock), InvalidFormatError)
     Swag.require(stream.frames.count == 2 and stream.nextRank == 2)
 
     // Equal timestamps are stable-appended after existing ranks and do not invalidate them.
@@ -303,9 +299,7 @@ func realVideoClockPacket(timestamp, kind: u32)->[13] u8
     let behind = realVideoClockPacket(8191, 3)
     discard expect clock.presentationTime(anchor, anchor[0 until 0], Swag.S64.Min)
 
-    var error: Swag.Error
-    discard catch clock.presentationTime(behind, behind[0 until 0], Swag.S64.Min) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try clock.presentationTime(behind, behind[0 until 0], Swag.S64.Min), InvalidFormatError)
 }
 
 // Truncated entropy data fails normally, and a decoder can restart at the next intact I picture.
@@ -323,18 +317,14 @@ func realVideoClockPacket(timestamp, kind: u32)->[13] u8
     var frame: PlanarFrame
     for length in [0_u64, 1, 9, 14, packet.count / 2]
     {
-        var error: Swag.Error
-        catch decoder.decode(packet[0 until length], ref frame) into error
-        Swag.require(error.value() is InvalidFormatError)
+        requireError(try decoder.decode(packet[0 until length], ref frame), InvalidFormatError)
         expect decoder.decode(packet, ref frame)
         Swag.require(frame.width == 96 and frame.height == 64)
     }
 
     let predicted = container.video.realvideo.frames[1]
     decoder.reset()
-    var missingReference: Swag.Error
-    catch decoder.decode(bytes.toSlice()[predicted.offset until predicted.offset + predicted.size], ref frame) into missingReference
-    Swag.require(missingReference.value() is InvalidFormatError)
+    requireError(try decoder.decode(bytes.toSlice()[predicted.offset until predicted.offset + predicted.size], ref frame), InvalidFormatError)
 }
 
 // Two slices use the packet framing found in Matroska RealVideo tracks.
@@ -361,8 +351,6 @@ func realVideoClockPacket(timestamp, kind: u32)->[13] u8
     const backwards: [19] u8 = [1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 42, 43]
     for bytes in [empty[0 until 0], short[0 until 2], marker[0 until 10], offset[0 until 10], backwards[0 until 19]]
     {
-        var error: Swag.Error
-        discard catch RealVideo.Packet.open(bytes) into error
-        Swag.require(error.value() != null)
+        requireError(try RealVideo.Packet.open(bytes))
     }
 }

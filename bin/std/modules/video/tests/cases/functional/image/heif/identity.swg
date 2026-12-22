@@ -30,9 +30,7 @@ func sourcePicture(name: string)->Image
     Swag.require(Slice.equals(image.pixels.toSlice(), reference.pixels.toSlice()))
 
     // The final crop fits this budget, but the raster it derives from is larger.
-    var rejected: Swag.Error
-    discard catch Image.load(path, DecodeOptions{maxPixels: 1536}) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    requireError(try Image.load(path, DecodeOptions{maxPixels: 1536}), UnsupportedFormatError)
 }
 
 #test
@@ -61,7 +59,6 @@ func sourcePicture(name: string)->Image
     let path     = videoFixturePath(IdentityPicture)
     var data     = expect File.readAllBytes(path)
     let geometry = DecodeOptions{decodePixels: false}
-    var rejected: Swag.Error
 
     // The first dimg link normally points from identity 2 to its coded item 1.
     const Target = 0xB8_u64
@@ -70,15 +67,13 @@ func sourcePicture(name: string)->Image
     {
         // Self-reference, a cycle through the other identity, and a missing source.
         data[Target + 1] = replacement
-        discard catch Image.decode(path, data.toSlice(), geometry) into rejected
-        Swag.require(rejected.value() is InvalidFormatError)
+        requireError(try Image.decode(path, data.toSlice(), geometry), InvalidFormatError)
     }
 
     // Move the first reference onto identity 3, which gives it two sources.
     data[Target - 3] = 3
     data[Target + 1] = 1
-    discard catch Image.decode(path, data.toSlice(), geometry) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Image.decode(path, data.toSlice(), geometry), InvalidFormatError)
 
     let grid  = videoFixturePath(IdentityGrid)
     var tiles = expect File.readAllBytes(grid)
@@ -87,8 +82,7 @@ func sourcePicture(name: string)->Image
     const GridTarget = 0x105_u64
     Swag.require(tiles[GridTarget] == 0 and tiles[GridTarget + 1] == 2)
     tiles[GridTarget + 1] = 6
-    discard catch Image.decode(grid, tiles.toSlice()) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Image.decode(grid, tiles.toSlice()), InvalidFormatError)
 }
 
 // Both output tiles now refer to the same coded source and apply different crop chains.

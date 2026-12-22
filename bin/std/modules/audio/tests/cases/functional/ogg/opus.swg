@@ -104,9 +104,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     Swag.require(expect packetFrameCount(.Opus, Swag.makeSlice(ref packet[0], packet.count)) == 1_920)
 
     var truncated: [1] u8 = [0x0B]
-    var outcome:   Swag.Error
-    discard catch packetFrameCount(.Opus, Swag.makeSlice(ref truncated[0], truncated.count)) into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    requireError(try packetFrameCount(.Opus, Swag.makeSlice(ref truncated[0], truncated.count)), Errors.InvalidFormatError)
 }
 
 // Stereo tones in 20 ms CELT frames: the transform layer, its allocation, spreading, and stereo
@@ -338,10 +336,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     }
 
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
-    var errOutcome: Swag.Error
-    discard catch SoundFile.load(path.toString()) into errOutcome
-    let err = errOutcome.value()
-    Swag.require((err is Errors.UnsupportedFormatError))
+    requireError(try SoundFile.load(path.toString()), Errors.UnsupportedFormatError)
 }
 
 // A six-channel stream codes two stereo pairs and two single channels in every packet. The channels
@@ -415,8 +410,6 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     Swag.require((expect decoder.decodePacket(ref samples[0], #sizeof(samples), Packet)) == #sizeof(samples))
     for count in 1_u64 until Packet.count
     {
-        var outcome: Swag.Error
-        discard catch decoder.decodePacket(ref samples[0], #sizeof(samples), Packet[until count]) into outcome
-        Swag.require(outcome.value() is Errors.InvalidFormatError)
+        requireError(try decoder.decodePacket(ref samples[0], #sizeof(samples), Packet[until count]), Errors.InvalidFormatError)
     }
 }

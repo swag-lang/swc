@@ -296,9 +296,7 @@ func parses(bytes: [..] const u8)->bool
     var cutSource: Streaming.Pack.Source
     cutSource.open(index, "pack", ref cutMemory)
     Swag.require(not loadRange(ref cutSource, "texture", size - 10, 10).ok)
-    var cutFailure: Swag.Error
-    discard catch cutSource.readResource("texture") into cutFailure
-    Swag.require(not cutFailure.isEmpty())
+    requireError(try cutSource.readResource("texture"))
 
     var table: Array!{u8}
     table.add(pack.bytes.toSlice())
@@ -308,9 +306,7 @@ func parses(bytes: [..] const u8)->bool
     var version: Array!{u8}
     version.add(pack.bytes.toSlice())
     version[8] += 1
-    var error: Swag.Error
-    discard catch Streaming.Pack.Index.indexSize(version.toSlice()) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try Streaming.Pack.Index.indexSize(version.toSlice()), Errors.UnsupportedFormatError)
 
     Swag.require(not parses(pack.bytes.toSlice()[0 until 100]))
     Swag.require(not parses("not a pack, only text of more than sixty-four bytes in all, nothing else"))
@@ -415,9 +411,7 @@ func parses(bytes: [..] const u8)->bool
 
     var damaged = read
     damaged.stored[damaged.chunks[1].storedOffset + 3] ^= 0x40
-    var failure: Swag.Error
-    discard catch damaged.unpackChunks() into failure
-    Swag.require(failure.value() is Errors.InvalidFormatError)
+    requireError(try damaged.unpackChunks(), Errors.InvalidFormatError)
 }
 
 // Different resources share a compression batch. Repeated finishes must

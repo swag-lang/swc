@@ -40,9 +40,7 @@ using Swag, Core, Core.Errors
         var clock = expect CaptureClockDrift.create(48_000, 1_000_000)
         Swag.require(not expect clock.observe(0, 0))
 
-        var rejected: Swag.Error
-        discard catch clock.observe(1_000_000_000, rejectedFrames) into rejected
-        Swag.require(rejected.value() is BadParameterError)
+        requireError(try clock.observe(1_000_000_000, rejectedFrames), BadParameterError)
         Swag.require(not clock.estimateIsReady() and clock.inputClockDriftPpm() == 0)
 
         Swag.require(expect clock.observe(1_000_000_000, acceptedFrames))
@@ -58,11 +56,10 @@ using Swag, Core, Core.Errors
     Swag.require(not expect clock.observe(100, 500))
     Swag.require(expect clock.observe(1_000_100, 48_500))
     Swag.require(clock.estimateIsReady() and clock.inputClockDriftPpm() == 0)
-    var rejected: Swag.Error
-    discard catch clock.observe(1_000_100, 49_000) into rejected
-    Swag.require(rejected.value() is BadParameterError and clock.inputClockDriftPpm() == 0)
-    discard catch clock.observe(2_000_100, 100_000) into rejected
-    Swag.require(rejected.value() is BadParameterError and clock.inputClockDriftPpm() == 0)
+    requireError(try clock.observe(1_000_100, 49_000), BadParameterError)
+    Swag.require(clock.inputClockDriftPpm() == 0)
+    requireError(try clock.observe(2_000_100, 100_000), BadParameterError)
+    Swag.require(clock.inputClockDriftPpm() == 0)
     Swag.require(expect clock.observe(2_000_100, 96_500))
     Swag.require(clock.inputClockDriftPpm() == 0)
     clock.reset(9_000_000, 0)
@@ -113,19 +110,13 @@ using Swag, Core, Core.Errors
     expect resampler.end(ref output)
     Swag.require(output.count >= 47_994 and output.count <= 47_996)
     var different = expect Resampler.create(44_100, 48_000, 1)
-    var rejected: Swag.Error
-    discard catch clock.applyTo(ref different) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try clock.applyTo(ref different), BadParameterError)
 }
 
 // Invalid estimator formats are rejected at construction.
 #test
 {
-    var rejected: Swag.Error
-    discard catch CaptureClockDrift.create(0, 1_000_000) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch CaptureClockDrift.create(48_000, 0) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch CaptureClockDrift.create(48_000, 1_000_000, 61) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try CaptureClockDrift.create(0, 1_000_000), BadParameterError)
+    requireError(try CaptureClockDrift.create(48_000, 0), BadParameterError)
+    requireError(try CaptureClockDrift.create(48_000, 1_000_000, 61), BadParameterError)
 }

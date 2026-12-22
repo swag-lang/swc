@@ -102,8 +102,6 @@ using Core, Pixel, Pdf
     var reader = expect Reader.open(fileName)
     for 2
     {
-        var error: Swag.Error
-        catch { discard try reader.loadPage(0) } into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try reader.loadPage(0), Errors.InvalidFormatError)
     }
 }

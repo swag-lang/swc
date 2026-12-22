@@ -952,6 +952,9 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/case
 
 - MIDI: tracks at the left with their colour dot and channel (a muted track faint), a piano roll
   on bar rules, the play head in Voltage; transport and tempo on a mini-bar.
+- Sound, MIDI and Video end their transport with the same volume control: the mute button, then the
+  slider. Moving the slider while muted lets the sound be heard again. A bar with no room for the
+  slider leaves mute and volume to the options.
 - Table: the file name as title, a mono line of rows, columns, separator and encoding; the
   header with the column name and its inferred type in faint mono; numbers right-aligned in
   mono; hairlines between rows; the chosen row on the Arc ground; a sum of the chosen numeric

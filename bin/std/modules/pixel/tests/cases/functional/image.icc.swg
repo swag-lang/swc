@@ -82,8 +82,6 @@ func rgbMatrixProfile()->[280] u8
     image.metadata.add(#move icc)
     const Original: [1] u8 = [128]
 
-    var failure: Swag.Error
-    catch { discard try image.convertIccToSrgb() } into failure
-    Swag.require(failure.value() is UnsupportedFormatError)
+    requireError(try image.convertIccToSrgb(), UnsupportedFormatError)
     Swag.require(image.pixels[0] == Original[0] and image.metadata.count == 1)
 }

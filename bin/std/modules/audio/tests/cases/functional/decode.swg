@@ -33,11 +33,8 @@ func audioPcmPacketSound()->SoundFile fail
     Swag.require(voice.streamCurSeek == file.payloadSize())
 
     let first = expect file.packet(0)
-    let malformed:        [1] SoundPacket = [SoundPacket{first.sourceOffset, 3, 1}]
-    var chunkSizeOutcome: Swag.Error
-    discard catch SoundFile.openPcmPacketStream(file.sourcePath(), .Pcm16, 44_100, 2, malformed) into chunkSizeOutcome
-    let chunkSize = chunkSizeOutcome.value()
-    Swag.require((chunkSize is Errors.InvalidFormatError))
+    let malformed: [1] SoundPacket = [SoundPacket{first.sourceOffset, 3, 1}]
+    requireError(try SoundFile.openPcmPacketStream(file.sourcePath(), .Pcm16, 44_100, 2, malformed), Errors.InvalidFormatError)
 }
 
 #test
@@ -133,14 +130,10 @@ func audioPcmPacketSound()->SoundFile fail
 
     expect File.writeAllBytes(path, bytes.toSlice()[0 until file.dataOffset + 1])
 
-    var rejected: Swag.Error
-    discard catch file.readPayload(0, file.dataSize) into rejected
-    Swag.require(rejected.value() is Errors.InvalidFormatError)
-    discard catch voice.readBuffer() into rejected
-    Swag.require(rejected.value() is Errors.InvalidFormatError)
+    requireError(try file.readPayload(0, file.dataSize), Errors.InvalidFormatError)
+    requireError(try voice.readBuffer(), Errors.InvalidFormatError)
     var destination: [4] s16
-    catch file.decodePcm16(0, destination) into rejected
-    Swag.require(rejected.value() is Errors.InvalidFormatError)
+    requireError(try file.decodePcm16(0, destination), Errors.InvalidFormatError)
 }
 
 // PCM packet ranges accept an exact end boundary and reject overflow or a one-byte overrun.
@@ -158,14 +151,10 @@ func audioPcmPacketSound()->SoundFile fail
     Swag.require(Slice.equals(bytes.toSlice(), Source[4 to]))
 
     const PastEnd: [1] SoundPacket = [SoundPacket{5, 4, 1}]
-    var pastEndError: Swag.Error
-    discard catch SoundFile.openPcmPacketStream(path, .Pcm16, 48_000, 2, PastEnd) into pastEndError
-    Swag.require(pastEndError.value() is Errors.InvalidFormatError)
+    requireError(try SoundFile.openPcmPacketStream(path, .Pcm16, 48_000, 2, PastEnd), Errors.InvalidFormatError)
 
     const WrappedOffset: [1] SoundPacket = [SoundPacket{Swag.U64.Max, 4, 1}]
-    var wrappedOffsetError: Swag.Error
-    discard catch SoundFile.openPcmPacketStream(path, .Pcm16, 48_000, 2, WrappedOffset) into wrappedOffsetError
-    Swag.require(wrappedOffsetError.value() is Errors.InvalidFormatError)
+    requireError(try SoundFile.openPcmPacketStream(path, .Pcm16, 48_000, 2, WrappedOffset), Errors.InvalidFormatError)
 }
 
 // A complete PCM frame larger than the normal read window is still delivered to the consumer.

@@ -53,11 +53,8 @@ using Swag, Core, Core.Errors
 #test
 {
     let alpha = Image.create(1, 1, .RGBAF32)
-    var error: Swag.Error
-    discard catch alpha.encodeToBytes("alpha.pfm") into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try alpha.encodeToBytes("alpha.pfm"), UnsupportedFormatError)
 
     let gray = Image.create(1, 1, .GrayF32)
-    discard catch gray.encodeToBytes("gray.pfm", Cineon.EncodeOptions{}) into error
-    Swag.require(error.value() is BadParameterError)
+    requireError(try gray.encodeToBytes("gray.pfm", Cineon.EncodeOptions{}), BadParameterError)
 }

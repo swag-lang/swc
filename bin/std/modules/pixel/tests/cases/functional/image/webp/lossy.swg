@@ -351,15 +351,10 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
     let unsupported = Image.create(1, 1, .Gray16)
     let wide        = Image.create(16384, 1, .RGB8)
     let supported   = Webp.EncodeOptions{compression: .Lossy}
-    var failure: Swag.Error
-    discard catch image.encodeToBytes("invalid.webp", Webp.EncodeOptions{compression: .Lossy, quality: 101}) into failure
-    Swag.require(failure.value() is BadParameterError)
-    discard catch image.encodeToBytes("invalid.webp", 75_u8) into failure
-    Swag.require(failure.value() is BadParameterError)
-    discard catch unsupported.encodeToBytes("invalid.webp", supported) into failure
-    Swag.require(failure.value() is UnsupportedFormatError)
-    discard catch wide.encodeToBytes("invalid.webp", supported) into failure
-    Swag.require(failure.value() is UnsupportedFormatError)
+    requireError(try image.encodeToBytes("invalid.webp", Webp.EncodeOptions{compression: .Lossy, quality: 101}), BadParameterError)
+    requireError(try image.encodeToBytes("invalid.webp", 75_u8), BadParameterError)
+    requireError(try unsupported.encodeToBytes("invalid.webp", supported), UnsupportedFormatError)
+    requireError(try wide.encodeToBytes("invalid.webp", supported), UnsupportedFormatError)
 
     let encoded = expect image.encodeToBytes("lossy-single.webp", supported)
     let decoded = expect Image.decode("lossy-single.webp", encoded.toSlice())

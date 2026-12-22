@@ -138,9 +138,7 @@ func hasNoVerticalMetrics(face: *Face)->bool fail => (try face.getVerticalMetric
     defer face.destroy()
     Swag.require(expect hasNoVerticalMetrics(face))
 
-    var outcome: Swag.Error
-    discard catch face.getVerticalMetrics(face.glyphCount) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try face.getVerticalMetrics(face.glyphCount))
 }
 
 #test
@@ -149,9 +147,7 @@ func hasNoVerticalMetrics(face: *Face)->bool fail => (try face.getVerticalMetric
     let vmtxRecord = findTestTableRecord(ref bytes, TAG_VMTX)
     writeBigU32(ref bytes, vmtxRecord + 12, 2)
 
-    var outcome: Swag.Error
-    catch checkFaceLoad(bytes.toSlice()) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try checkFaceLoad(bytes.toSlice()))
 }
 
 // A full group of long records, both scalar tails, and a group of short records retain their signed bearings.

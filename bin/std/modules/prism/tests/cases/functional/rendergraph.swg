@@ -64,9 +64,7 @@ func transient(width: u32 = 4)->TargetDesc => {width: width, height: 4, format: 
     graph.read(pass, early)
     graph.write(pass, shown)
     let alone: [1] IRenderPass = [ref reader]
-    var error: Swag.Error
-    discard catch graph.execute(gpu, alone) into error
-    Swag.require(Errors.message(error.value()) == "the render graph reads 'early' before any pass writes it")
+    requireError(try graph.execute(gpu, alone), message: "the render graph reads 'early' before any pass writes it")
     Swag.require(not reader.recorded)
 }
 

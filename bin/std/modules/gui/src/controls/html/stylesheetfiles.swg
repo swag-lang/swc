@@ -7,6 +7,7 @@ struct HtmlStyleSource
     files:     maybe *HtmlStyleFiles
     directory: string = ""
     root:      string = ""
+    linked:    bool     // The rules come from a file of their own, whose folder their references start from.
 }
 
 struct HtmlStyleFile
@@ -41,16 +42,7 @@ impl HtmlStyleFiles
             return {}
         }
 
-        // The query and fragment belong to the URL and do not name a local filesystem entry.
-        let query    = Utf8.indexOf(location, '?'_rune)
-        let fragment = Utf8.indexOf(location, '#'_rune)
-        let end      = Math.min(location.count, Math.min(query, fragment))
-        if not end
-        {
-            return {}
-        }
-
-        let fileName = htmlLocalResourcePath(directory, location[until end], root)
+        let fileName = htmlLocalResourceFile(directory, location, root)
         if fileName.isEmpty()
         {
             return {}
@@ -89,11 +81,12 @@ impl HtmlStyleFiles
 struct HtmlImportPrelude
 {
     location: String
+    supports: String     // The condition of a `supports()` qualifier, or empty when there is none.
     media:    string = ""
 }
 
-// Reads a plain CSS import with a quoted string or url(...), followed by an optional media list.
-// Layer and supports clauses stay outside this path until those conditions can be evaluated.
+// Reads a CSS import with a quoted string or url(...), followed by an optional `supports()` clause
+// and media list. A layered import stays outside this path until layers order the cascade.
 func htmlImportPrelude(source: string)->HtmlImportPrelude
 {
     let value = Latin1.trim(source)
@@ -159,9 +152,22 @@ func htmlImportPrelude(source: string)->HtmlImportPrelude
     }
 
     let keyword = token[until keywordEnd]
-    if Utf8.compare(keyword, "layer", .Latin1NoCase) == 0 or Utf8.compare(keyword, "supports", .Latin1NoCase) == 0
+    if Utf8.compare(keyword, "layer", .Latin1NoCase) == 0
     {
         return {}
+    }
+
+    if Utf8.compare(keyword, "supports", .Latin1NoCase) == 0
+    {
+        if keywordEnd >= token.count or token[keywordEnd] != '('
+        {
+            return {}
+        }
+
+        // The clause holds either a whole condition or one bare declaration.
+        let condition = htmlReadBalanced(token, ref keywordEnd)
+        result.supports = Format.toString("(%)", condition)
+        token = Latin1.trim(token[keywordEnd to])
     }
 
     result.media = token

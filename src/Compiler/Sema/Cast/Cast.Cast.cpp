@@ -2017,8 +2017,11 @@ Result Cast::cast(Sema& sema, SemaNodeView& view, TypeRef dstTypeRef, CastKind c
         }
     }
 
+    // A bare literal has no runtime type to fall back on, so its range error always stands.
+    const bool typedConstant = effectiveFlags.has(CastFlagsE::FromExplicitNode) || !sema.typeMgr().get(srcTypeRef).isIntUnsized();
+
     Result result = castAllowed(sema, castRequest, view.typeRef(), dstTypeRef);
-    if (result == Result::Error && srcCstRef.isValid() && effectiveFlags.has(CastFlagsE::FromExplicitNode) &&
+    if (result == Result::Error && srcCstRef.isValid() && typedConstant &&
         (castRequest.failure.diagId == DiagnosticId::sema_err_literal_overflow || castRequest.failure.diagId == DiagnosticId::sema_err_signed_unsigned))
     {
         const auto* inlinePayload = sema.frame().currentInlinePayload();
@@ -2029,9 +2032,18 @@ Result Cast::cast(Sema& sema, SemaNodeView& view, TypeRef dstTypeRef, CastKind c
             // runtime cast and its safety guard instead of rejecting the inline expansion.
             castRequest.setConstantFoldingSrc(ConstantRef::invalid());
             castRequest.failure = {};
-            sema.clearConstant(view.nodeRef());
-            sema.setType(view.nodeRef(), srcTypeRef);
-            view.recompute(sema);
+
+            // An explicit cast holds the folded constant itself. An implicit one wraps its
+            // source, which keeps the constant and materializes it as the runtime operand.
+            if (effectiveFlags.has(CastFlagsE::FromExplicitNode))
+            {
+                sema.clearConstant(view.nodeRef());
+                sema.setType(view.nodeRef(), srcTypeRef);
+                view.recompute(sema);
+            }
+            else
+                sema.setFoldedTypedConst(view.nodeRef());
+
             result = castAllowed(sema, castRequest, srcTypeRef, dstTypeRef);
         }
     }

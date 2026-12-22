@@ -28,9 +28,7 @@ using Core
     Swag.require(Slice.equals(restored.pixels.toSlice(), image.pixels.toSlice()))
     Swag.require(restored.metadata.count == 1 and restored.metadata[0].opCompare(image.metadata[0]) == 0)
 
-    var error: Swag.Error
-    discard catch SccImage.read(ref reader, id, maxBytes: 15) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try SccImage.read(ref reader, id, maxBytes: 15), Errors.InvalidFormatError)
 
     writer.initialize(kind)
     let descriptor = expect reader.readStoredChunk(id)
@@ -38,6 +36,5 @@ using Core
     expect writer.saveAtomic(incomplete)
     reader.close()
     expect reader.initialize(incomplete)
-    discard catch SccImage.read(ref reader, id) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try SccImage.read(ref reader, id), Errors.InvalidFormatError)
 }

@@ -172,13 +172,9 @@ func constantImage(radiance: Vector3)->Pixel.Image
     let environment = expect baker.bake(wide, {specularSamples: 1})
     Swag.require(environment.radiance.size == 128)
 
-    var error: Swag.Error
-    discard catch baker.bake(wide, {format: .Rgba8}) into error
-    Swag.require(error.value() != null)
+    requireError(try baker.bake(wide, {format: .Rgba8}))
     var narrow = Pixel.Image.create(1, 1, .RGBF32)
-    var tooSmall: Swag.Error
-    discard catch baker.bake(narrow) into tooSmall
-    Swag.require(tooSmall.value() != null)
+    requireError(try baker.bake(narrow))
 }
 
 // A rotation turns world directions into the environment by its inverse.

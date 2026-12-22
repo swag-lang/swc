@@ -91,9 +91,7 @@ func makeKodakFixture(littleEndian: bool)->Array!{u8}
         }
     }
 
-    var outcome: Swag.Error
-    discard catch Raw.unpackKodakBlock(Predictive[until 3], 3, values.buffer, false, true, false) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Raw.unpackKodakBlock(Predictive[until 3], 3, values.buffer, false, true, false), InvalidFormatError)
 }
 
 #test
@@ -121,15 +119,12 @@ func makeKodakFixture(littleEndian: bool)->Array!{u8}
         Swag.require(thumb.format == .Kodak and thumb.image.width == 1 and thumb.image.height == 1)
         Swag.require(thumb.orientation == 8 and thumb.encodedBytes == 6)
 
-        var outcome: Swag.Error
-        discard catch Image.decode("preview.dcr", bytes, {maxPixels: 7}) into outcome
-        Swag.require(outcome.value() is UnsupportedFormatError)
+        requireError(try Image.decode("preview.dcr", bytes, {maxPixels: 7}), UnsupportedFormatError)
 
         // The declared strip still fits, but its final block ends beyond the encoded bytes.
         putKodakInteger(bytes, KodakRoot + 2 + 13 * 12 + 8, 4, 9, littleEndian)
         expect File.writeAllBytes(fileName, bytes)
-        discard catch Raw.loadPreview(fileName) into outcome
-        Swag.require(outcome.value() is InvalidFormatError)
+        requireError(try Raw.loadPreview(fileName), InvalidFormatError)
     }
 }
 

@@ -299,9 +299,7 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
     Swag.require(reduced.image.width == 1 and reduced.image.height == 1)
     Swag.require(Memory.compare(small.pixels.storage(), reduced.image.pixels.storage(), 3) == 0)
 
-    var error: Swag.Error
-    discard catch Raw.loadPreview(fileName, {maxDecodedBytes: 16}, rasterSide: 1) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Raw.loadPreview(fileName, {maxDecodedBytes: 16}, rasterSide: 1), UnsupportedFormatError)
 }
 
 #test
@@ -932,8 +930,6 @@ func makeSensorDng(littleEndian: bool, encoded: maybe [..] const u8 = null, opco
 
         // The middle knot now repeats the first knot's x position.
         writeSensorValue(bytes, Curve + 8, 4, 0, littleEndian)
-        var error: Swag.Error
-        catch Raw.prepareDngColorProfile(ref fields, ref profile, identity, identity, {1, 1, 1}, 0.25, 1, true) into error
-        Swag.require(error.value() is InvalidFormatError)
+        requireError(try Raw.prepareDngColorProfile(ref fields, ref profile, identity, identity, {1, 1, 1}, 0.25, 1, true), InvalidFormatError)
     }
 }

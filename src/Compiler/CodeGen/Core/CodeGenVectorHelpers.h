@@ -41,9 +41,6 @@ namespace CodeGenVectorHelpers
     // Load a 16-byte constant through the constant segment.
     MicroReg loadVectorConstant(CodeGen& codeGen, TypeRef typeRef, std::span<const std::byte> bytes);
 
-    // An all-ones vector, built without a constant from any live register.
-    MicroReg allOnes(CodeGen& codeGen, MicroReg anyVecReg);
-
     // dst = ~src, through an all-ones xor.
     MicroReg bitwiseNot(CodeGen& codeGen, MicroReg srcReg);
     MicroReg bitwiseNot(CodeGen& codeGen, MicroReg srcReg, MicroOpBits vectorBits);
@@ -65,10 +62,6 @@ namespace CodeGenVectorHelpers
     // Use an immediate shift for constant counts below the lane width when supported.
     // Otherwise return an invalid register so the caller can use emitVariableShift.
     MicroReg emitConstantShift(CodeGen& codeGen, TokenId tokId, MicroReg valueReg, const TypeInfo& laneType, AstNodeRef countOperandRef, MicroOpBits vectorBits = MicroOpBits::B128);
-
-    // Shift by an immediate count. Byte lanes use word shifts and masks
-    // to remove bits that crossed lane boundaries.
-    MicroReg emitLaneShiftImm(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType, uint32_t count, bool shiftLeft);
 
     // Rotate every lane, reducing immediate or register counts modulo the lane
     // width to match Swag.rol and Swag.ror.

@@ -36,9 +36,7 @@ func metadataTableRecord(bytes: *Array!{u8}, tag: u32)->u64
 
     writeBigU32(ref bytes, faceOffset + 20, Swag.U32.Max)
     let broken = FontSource.copy(bytes.toSlice())
-    var error: Swag.Error
-    catch { discard try broken.sfntTableDirectory(1) } into error
-    Swag.require(error.value() != null)
+    requireError(try broken.sfntTableDirectory(1))
 }
 
 func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
@@ -114,7 +112,7 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
 {
     var bytes  = loadFontBytes("arial-regular.ttf")
     let record = metadataTableRecord(ref bytes, TAG_POST)
-    writeBigU32(ref bytes, record, imageTag('x'_u32, 'o'_u32, 's'_u32, 't'_u32))
+    writeBigU32(ref bytes, record, tableTag("xost"))
 
     let metadata = expect Face.metadataAt(bytes.toSlice(), 0)
     Swag.require(not metadata.isFixedPitch and metadata.italicAngle == 0)
@@ -179,26 +177,18 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
 #test
 {
     var bytes = loadFontBytes("arial-regular.ttf")
-    var outcome: Swag.Error
-    discard catch Face.metadataAt(bytes.toSlice(), 1) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try Face.metadataAt(bytes.toSlice(), 1))
 
-    outcome = {}
     let os2Record = metadataTableRecord(ref bytes, TAG_OS2)
     writeBigU32(ref bytes, os2Record + 12, 7)
-    discard catch Face.metadataAt(bytes.toSlice(), 0) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try Face.metadataAt(bytes.toSlice(), 0))
 
-    outcome = {}
     writeBigU32(ref bytes, os2Record, 0)
     let headRecord = metadataTableRecord(ref bytes, TAG_HEAD)
     writeBigU32(ref bytes, headRecord + 12, 45)
-    discard catch Face.metadataAt(bytes.toSlice(), 0) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try Face.metadataAt(bytes.toSlice(), 0))
 
-    outcome = {}
-    discard catch Face.metadataAt(WoffBytes, 0) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try Face.metadataAt(WoffBytes, 0))
 }
 
 // A catalog can inspect metadata even when glyph data is unavailable.
@@ -211,9 +201,7 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
     writeBigU32(ref bytes, loca, 0)
     let metadata = expect Face.metadataAt(bytes.toSlice(), 0)
     Swag.require(metadata.familyName == "Arial" and metadata.weight == 400)
-    var outcome: Swag.Error
-    catch checkFaceLoad(bytes.toSlice()) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try checkFaceLoad(bytes.toSlice()))
 }
 
 // Typographic records do not replace the legacy names used by the existing Face API.

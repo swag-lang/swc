@@ -91,10 +91,7 @@ using Swag, Core
     }
 
     let bytes = buildTiff(true, 1, 1, 3, 2, 1, 1, 8, Pixels, null, false, iccProfile: IccProfile)
-    var limited: Image
-    var error:   Swag.Error
-    catch { limited = try decodeTiff(bytes.toSlice(), {maxRetainedBytes: 4}) } into error
-    Swag.require(error.value() != null)
+    requireError(try decodeTiff(bytes.toSlice(), {maxRetainedBytes: 4}))
 }
 
 // Each row of a padded 16 × 16 tile is one PackBits run.
@@ -693,10 +690,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
 
     samples[Width - 1] = 2
     let invalid = buildTiff(false, Width, 1, 1, 3, 1, 1, 8, samples, Palette, false, 2)
-    var discarded: Image
-    var outcome:   Swag.Error
-    catch { discarded = try decodeTiff(nnBytes(invalid.toSlice())) } into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try decodeTiff(nnBytes(invalid.toSlice())))
 }
 
 // Literal-heavy LZW crosses an early width transition and ends with an odd output size.
@@ -1105,10 +1099,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     options.maxDecodedBytes = 0
     options.decodePixels    = false
 
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try decodeTiff(nnBytes(buf.toSlice()), options) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try decodeTiff(nnBytes(buf.toSlice()), options))
 }
 
 // Error: bad byte-order signature.
@@ -1121,11 +1112,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     cb.addNative(0_u8)
     cb.addNative(8_u32)
 
-    var err11Outcome: Swag.Error
-    var img: #decltype(expect decodeTiff(nnBytes(cb.toSlice())))
-    catch { img = try decodeTiff(nnBytes(cb.toSlice())) } into err11Outcome
-    let err11 = err11Outcome.value()
-    Swag.require(err11 != null)
+    requireError(try decodeTiff(nnBytes(cb.toSlice())))
 }
 
 // Decode a hand-built MSB-first LZW stream.
@@ -1162,10 +1149,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     writer.finish()
 
     let buf = buildTiff(true, 1, 1, 1, 1, 5, 1, 8, nnBytes(writer.bytes.toSlice()), null, false)
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try decodeTiff(nnBytes(buf.toSlice())) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try decodeTiff(nnBytes(buf.toSlice())))
 }
 
 #test
@@ -1181,10 +1165,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     writer.finish()
 
     let buf = buildTiff(true, 1, 1, 1, 1, 5, 1, 8, nnBytes(writer.bytes.toSlice()), null, false)
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try decodeTiff(nnBytes(buf.toSlice())) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try decodeTiff(nnBytes(buf.toSlice())))
 }
 
 // Decode horizontal differencing (Predictor=2) after LZW expansion.
@@ -1395,9 +1376,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
         Swag.require(destination[index] == sample)
     }
 
-    var truncated: Swag.Error
-    catch { try Tiff.unpackLzw(destination, expected.count, writer.bytes.storage(), size - 1, ref dictionary) } into truncated
-    Swag.require(truncated.value() != null)
+    requireError(try Tiff.unpackLzw(destination, expected.count, writer.bytes.storage(), size - 1, ref dictionary))
 }
 
 // Exercise independent literal streams across every TIFF LZW code-width edge.
@@ -1438,11 +1417,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     pix.addNative(0_u8)
 
     let buf = buildTiff(true, 1, 1, 5, 1, 1, 1, 8, nnBytes(pix.toSlice()), null, false)
-    var err13Outcome: Swag.Error
-    var img: #decltype(expect decodeTiff(nnBytes(buf.toSlice())))
-    catch { img = try decodeTiff(nnBytes(buf.toSlice())) } into err13Outcome
-    let err13 = err13Outcome.value()
-    Swag.require(err13 != null)
+    requireError(try decodeTiff(nnBytes(buf.toSlice())))
 }
 
 // Error: unsupported bit depth (40-bit).
@@ -1514,9 +1489,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
 {
     var src = Image.create(1, 1, .RGB8)
     src.pixels.count = 0
-    var errorOutcome: Swag.Error
-    catch { discard try src.encodeToBytes("truncated.tiff") } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try src.encodeToBytes("truncated.tiff"))
 }
 
 // Encode an RGBA8 image: alpha survives the round-trip.
@@ -1723,10 +1696,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     Swag.require(last.pixelColor(0, 0) == Color.fromRgb(17, 17, 17))
 
     deref cast(*u32, (pages.storage() + link)) = first
-    var invalid: ImageReader
-    var outcome: Swag.Error
-    catch { invalid = try ImageReader.decode("memory.tiff", nnBytes(pages.toSlice())) } into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try ImageReader.decode("memory.tiff", nnBytes(pages.toSlice())))
 }
 
 // Unordered fields keep the first value of a duplicate tag.

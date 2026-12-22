@@ -57,13 +57,10 @@ func pagePattern(width, height: s32, format: PixelFormat, seed: u32)->Image
     }
 
     // A refused page leaves the others intact.
-    var outcome: Swag.Error
-    discard catch writer.addPage(Image{}) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try writer.addPage(Image{}), InvalidFormatError)
     expect writer.end()
     expect writer.end()
-    discard catch writer.addPage(images[0]) into outcome
-    Swag.require(outcome.value() is BadParameterError)
+    requireError(try writer.addPage(images[0]), BadParameterError)
 
     var reader = expect ImageReader.load(path)
     Swag.require(reader.info.frames.count == Formats.count)
@@ -86,7 +83,5 @@ func pagePattern(width, height: s32, format: PixelFormat, seed: u32)->Image
     let path = makeTempTiffPath()
     defer catch File.delete(path)
     var writer = expect Tiff.PageWriter.create(path)
-    var outcome: Swag.Error
-    discard catch writer.end() into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try writer.end(), InvalidFormatError)
 }

@@ -92,9 +92,7 @@ using Core, Core.Errors
     Swag.require(shown.refreshFrameFlags == 1 and shown.sizeFromReference)
     Swag.require(shown.sizeReferenceIndex == 0 and not shown.renderSizeExplicit)
 
-    var outcome: Swag.Error
-    discard catch Vp9.parseKeyFrameHeader(hiddenPacket) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try Vp9.parseKeyFrameHeader(hiddenPacket), UnsupportedFormatError)
 }
 
 // FFmpeg decodes the synthesized show-existing packet as a second presentation of reference slot 0.
@@ -107,9 +105,7 @@ using Core, Core.Errors
     Swag.require(header.showExistingIndex == 0 and header.refreshFrameFlags == 0)
     Swag.require(header.width == 0 and header.height == 0)
 
-    var outcome: Swag.Error
-    discard catch Vp9.parseKeyFrameHeader(packet) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try Vp9.parseKeyFrameHeader(packet), UnsupportedFormatError)
 }
 
 // A keyframe parser rejects truncated syntax, bad markers, and valid interframe headers distinctly.
@@ -117,31 +113,26 @@ using Core, Core.Errors
 {
     let bytes  = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
     let packet = bytes.toSlice()[44 until bytes.count]
-    var outcome: Swag.Error
 
     for count in [0_u64, 1, 5, 8]
     {
-        discard catch Vp9.parseKeyFrameHeader(packet[until count]) into outcome
-        Swag.require(outcome.value() is InvalidFormatError)
+        requireError(try Vp9.parseKeyFrameHeader(packet[until count]), InvalidFormatError)
     }
 
     var malformed: Array!{u8}
     malformed.add(packet)
     malformed[0] &= 0x3F
-    discard catch Vp9.parseKeyFrameHeader(malformed.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Vp9.parseKeyFrameHeader(malformed.toSlice()), InvalidFormatError)
 
     malformed.clear()
     malformed.add(packet)
     malformed[1] ^= 0x80
-    discard catch Vp9.parseKeyFrameHeader(malformed.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Vp9.parseKeyFrameHeader(malformed.toSlice()), InvalidFormatError)
 
     malformed.clear()
     malformed.add(packet)
     malformed[0] ^= 0x04
-    discard catch Vp9.parseKeyFrameHeader(malformed.toSlice()) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try Vp9.parseKeyFrameHeader(malformed.toSlice()), UnsupportedFormatError)
 }
 
 // A selected reference is immediately followed by the render size, even if it is the first reference.
@@ -167,9 +158,7 @@ using Core, Core.Errors
     Swag.require(not explicit.sizeFromReference and explicit.width == 240 and explicit.height == 136)
     Swag.require(explicit.renderSizeExplicit and explicit.renderWidth == 192 and explicit.renderHeight == 108)
 
-    var outcome: Swag.Error
-    discard catch Vp9.parseFrameHeader(LastSize[until 7]) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Vp9.parseFrameHeader(LastSize[until 7]), InvalidFormatError)
 }
 
 // FFmpeg's vp9_superframe_split reports these packet sizes. FFprobe reports 24 displayed pictures.
@@ -216,10 +205,8 @@ using Core, Core.Errors
     let repeatPacket = expect ivfPacket(bytes.toSlice(), 1)
     let key          = expect Vp9.parseFrameHeader(keyPacket)
     let repeat       = expect Vp9.parseFrameHeader(repeatPacket)
-    var slots:   Vp9.ReferenceSlots
-    var outcome: Swag.Error
-    discard catch slots.resolve(ref repeat, 1) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    var slots: Vp9.ReferenceSlots
+    requireError(try slots.resolve(ref repeat, 1), InvalidFormatError)
 
     let picture = expect slots.resolve(ref key, 0)
     slots.refresh(key.refreshFrameFlags, ref picture)
@@ -237,9 +224,7 @@ using Core, Core.Errors
 
     var header = Vp9.ParsedFrameHeader{kind: .Inter, lastReference: 5, goldenReference: 5, altReference: 1,
                                        sizeFromReference: true, sizeReferenceIndex: 5}
-    var outcome: Swag.Error
-    discard catch slots.resolve(ref header, 8) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try slots.resolve(ref header, 8), InvalidFormatError)
 
     header.altReference = 5
     let current = expect slots.resolve(ref header, 8)
@@ -275,9 +260,7 @@ using Core, Core.Errors
 
     func reject(bytes: [..] const u8)
     {
-        var outcome: Swag.Error
-        discard catch Vp9.indexPacket(bytes) into outcome
-        Swag.require(outcome.value() is InvalidFormatError)
+        requireError(try Vp9.indexPacket(bytes), InvalidFormatError)
     }
 
     reject(NoStartMarker[until 0])
@@ -309,9 +292,8 @@ using Core, Core.Errors
     }
 
     var reader = Vp9.BitReader{bytes: Bytes, position: BitCount - 1}
-    var outcome: Swag.Error
-    discard catch reader.read(2) into outcome
-    Swag.require(outcome.value() is InvalidFormatError and reader.position == BitCount - 1)
+    requireError(try reader.read(2), InvalidFormatError)
+    Swag.require(reader.position == BitCount - 1)
 }
 
 // FFmpeg traces the lossless key layout through its 112-byte compressed header.
@@ -397,31 +379,26 @@ using Core, Core.Errors
 {
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
-    var outcome: Swag.Error
     for count in [0_u64, 17, 18, 129, 130]
     {
-        discard catch Vp9.parseKeyFrameLayout(packet[until count]) into outcome
-        Swag.require(outcome.value() is InvalidFormatError)
+        requireError(try Vp9.parseKeyFrameLayout(packet[until count]), InvalidFormatError)
     }
 
     var changed: Array!{u8}
     changed.add(packet)
     changed[17] |= 1
-    discard catch Vp9.parseKeyFrameLayout(changed.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Vp9.parseKeyFrameLayout(changed.toSlice()), InvalidFormatError)
 
     let layout = expect Vp9.parseKeyFrameLayout(packet)
     var context: Vp9.ProbabilityContext
-    discard catch Vp9.readCompressedHeader(packet[18 until 19], ref layout, ref context) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
-    discard catch Vp9.startRangeReader([0x80_u8]) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Vp9.readCompressedHeader(packet[18 until 19], ref layout, ref context), InvalidFormatError)
+    requireError(try Vp9.startRangeReader([0x80_u8]), InvalidFormatError)
 
     var cursor = Vp9.TileCursor{remaining: 2}
-    discard catch cursor.next([0xFF_u8, 0xFF, 0xFF, 0xFF]) into outcome
-    Swag.require(outcome.value() is InvalidFormatError and cursor.offset == 0 and cursor.remaining == 2)
-    discard catch cursor.next([0_u8, 0, 1]) into outcome
-    Swag.require(outcome.value() is InvalidFormatError and cursor.offset == 0 and cursor.remaining == 2)
+    requireError(try cursor.next([0xFF_u8, 0xFF, 0xFF, 0xFF]), InvalidFormatError)
+    Swag.require(cursor.offset == 0 and cursor.remaining == 2)
+    requireError(try cursor.next([0_u8, 0, 1]), InvalidFormatError)
+    Swag.require(cursor.offset == 0 and cursor.remaining == 2)
 }
 
 // Decodes the first tile up to and including its first superblock and returns the top left block. Its
@@ -574,19 +551,14 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
 // Invalid input is rejected before the truncated tiles are reconstructed.
 #test
 {
-    var outcome: Swag.Error
-
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
-    discard catch decodeVp9Picture(packet[until 130]) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
-    discard catch decodeVp9Picture(packet[until packet.count / 2]) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decodeVp9Picture(packet[until 130]), InvalidFormatError)
+    requireError(try decodeVp9Picture(packet[until packet.count / 2]), InvalidFormatError)
 
     let cropped    = expect File.readAllBytes(videoFixturePath("vp9-profile0-neutral-crop.ivf"))
     let cropPacket = expect ivfPacket(cropped.toSlice(), 0)
-    discard catch decodeVp9Picture(cropPacket[until 21]) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decodeVp9Picture(cropPacket[until 21]), InvalidFormatError)
 }
 
 // Chroma uses DCT and the four luma transforms use all four combinations of DCT and ADST.
@@ -720,9 +692,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
 {
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx16-odd.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
-    var outcome: Swag.Error
-    discard catch decodeVp9Picture(packet[until packet.count / 2]) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decodeVp9Picture(packet[until packet.count / 2]), InvalidFormatError)
 }
 
 // Check the first unavailable decision as each possible short byte tail is reached.
@@ -742,9 +712,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
         }
 
         Swag.require(digest == Digests[size])
-        var outcome: Swag.Error
-        discard catch reader.read(cast(u8, (73 * Counts[size] + 19) & 255)) into outcome
-        Swag.require(outcome.value() is InvalidFormatError)
+        requireError(try reader.read(cast(u8, (73 * Counts[size] + 19) & 255)), InvalidFormatError)
     }
 }
 
@@ -808,9 +776,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     var corrupt: Array!{u8}
     corrupt.add(hidden)
     corrupt[1] ^= 0x10
-    var outcome: Swag.Error
-    discard catch Vp9.parseFrameHeader(corrupt.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Vp9.parseFrameHeader(corrupt.toSlice()), InvalidFormatError)
 }
 
 // The hidden picture refreshes slots 2 and 5 before the next subframe replays slot 2.
@@ -875,13 +841,10 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
         Swag.require(not (expect decoder.decodeFrame(hidden.toSlice())))
     }
 
-    var outcome: Swag.Error
-    discard catch decoder.decodeFrame(hidden.toSlice()[until 22]) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decoder.decodeFrame(hidden.toSlice()[until 22]), InvalidFormatError)
     let interSource = expect File.readAllBytes(videoFixturePath("vp9-profile0-altref.ivf"))
     let interPacket = expect ivfPacket(interSource.toSlice(), 1)
-    discard catch decoder.decodeFrame(interPacket[until 20]) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decoder.decodeFrame(interPacket[until 20]), InvalidFormatError)
 
     hidden[4] &= 0xE0
     hidden[5] &= 0x1F
@@ -894,8 +857,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     }
 
     decoder.reset()
-    discard catch decoder.decodeFrame([0x88_u8]) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decoder.decodeFrame([0x88_u8]), InvalidFormatError)
 }
 
 // A corrupt second frame leaves the successful first refresh in the same superframe available.
@@ -916,9 +878,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     var decoder: Vp9.Decoder
     discard expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0))
     Swag.require(not (expect decoder.decodeFrame(superframe.toSlice()[until split])))
-    var outcome: Swag.Error
-    discard catch decoder.decodeFrame(superframe.toSlice()[split until split + spans.frameSizes[1]]) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decoder.decodeFrame(superframe.toSlice()[split until split + spans.frameSizes[1]]), InvalidFormatError)
 
     let first = unwrap (expect decoder.decodeFrame([0x8A_u8]))
     Swag.require(first.info.decodeIndex == 1 and first.frame().width == 32)
@@ -1009,16 +969,13 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     let key    = expect ivfPacket(source.toSlice(), 0)
     let inter  = expect ivfPacket(source.toSlice(), 1)
     var decoder: Vp9.Decoder
-    var outcome: Swag.Error
-    discard catch decoder.decodeFrame(inter) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decoder.decodeFrame(inter), InvalidFormatError)
     let original = unwrap (expect decoder.decodeFrame(key))
     let luma     = original.frame().luma.storage()
     let cb       = original.frame().chromaB.storage()
     let cr       = original.frame().chromaR.storage()
 
-    discard catch decoder.decodeFrame(inter[until 16]) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decoder.decodeFrame(inter[until 16]), InvalidFormatError)
     const ExplicitMotion = [0x87_u8, 0x24, 0x02, 0x48, 0x40, 0x00, 0x00, 0x00,
                             0x00, 0xE0, 0x3F, 0x01, 0xFC, 0x00, 0x00, 0x00,
                             0x00, 0x7F, 0x5C, 0xBC, 0x1E, 0x00, 0x00, 0x00]
@@ -1086,11 +1043,8 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
                          half.extraBits == base.extraBits)
         }
 
-        var outcome: Swag.Error
-        discard catch half.readHalf() into outcome
-        Swag.require(outcome.value() is InvalidFormatError)
-        discard catch base.read(128) into outcome
-        Swag.require(outcome.value() is InvalidFormatError)
+        requireError(try half.readHalf(), InvalidFormatError)
+        requireError(try base.read(128), InvalidFormatError)
     }
 }
 
@@ -1166,9 +1120,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
             // This picture requests context 2 and all eight references, then runs out of tile bits.
             const TruncatedRefresh = [0x86_u8, 0x3F, 0xC0, 0x02, 0x1E, 0x00, 0x00, 0x00, 0x00,
                                       0x10, 0x3F, 0xE1, 0xAA, 0xB4, 0x90, 0x00, 0x00, 0x00, 0x5F]
-            var outcome: Swag.Error
-            discard catch decoder.decodeFrame(TruncatedRefresh) into outcome
-            Swag.require(outcome.value() is InvalidFormatError)
+            requireError(try decoder.decodeFrame(TruncatedRefresh), InvalidFormatError)
             let current = unwrap (expect decoder.decodeFrame([0x88_u8]))
             Swag.require(current.info.decodeIndex == 2)
             let old = unwrap (expect decoder.decodeFrame([0x89_u8]))
@@ -1201,23 +1153,19 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     compact.add(original[14 until original.count])
     compact[9] = 4     // Two compressed bytes and one header padding bit.
 
-    var outcome: Swag.Error
     let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
     let storage  = retained.frame().luma.storage()
     Swag.require(retained.info.decodeIndex == 3)
-    discard catch decoder.decodeFrame(compact.toSlice()[until 12]) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decoder.decodeFrame(compact.toSlice()[until 12]), InvalidFormatError)
 
     var shortHeader: Array!{u8}
     shortHeader.add(compact.toSlice()[until 11])
     shortHeader.add(compact.toSlice()[12 until compact.count])
     shortHeader[9] = 2     // Only one compressed byte.
-    discard catch decoder.decodeFrame(shortHeader.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decoder.decodeFrame(shortHeader.toSlice()), InvalidFormatError)
 
     compact[7] |= 0x40     // Nonzero base quantizer adds two transform-mode bits.
-    discard catch decoder.decodeFrame(compact.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decoder.decodeFrame(compact.toSlice()), InvalidFormatError)
     compact[7] &= 0xBF
 
     let stillRetained = unwrap (expect decoder.decodeFrame([0x88_u8]))
@@ -1290,9 +1238,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     var decoder: Vp9.Decoder
     let original = unwrap (expect decoder.decodeFrame(expect ivfPacket(key.toSlice(), 0)))
     let storage  = original.frame().luma.storage()
-    var outcome: Swag.Error
-    discard catch decoder.decodeFrame(packet[until last.offset]) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decoder.decodeFrame(packet[until last.offset]), InvalidFormatError)
     let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
     Swag.require(retained.info.decodeIndex == 0 and retained.frame().width == 96)
     Swag.require(retained.frame().luma.storage() == storage)
@@ -1348,17 +1294,14 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     rejected.add(packet)
     rejected[1] |= 0x3F     // Refresh every reference if this coded frame succeeds.
     rejected[2] |= 0xC0
-    var outcome: Swag.Error
-    discard catch decoder.decodeFrame(rejected.toSlice()[until last.offset]) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decoder.decodeFrame(rejected.toSlice()[until last.offset]), InvalidFormatError)
 
     for byte in sizeOffset until sizeOffset + 4
     {
         rejected[byte] = 0     // Declare a zero-length second tile.
     }
 
-    discard catch decoder.decodeFrame(rejected.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decoder.decodeFrame(rejected.toSlice()), InvalidFormatError)
     let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
     Swag.require(retained.info.decodeIndex == 0 and retained.frame().luma.storage() == luma)
     let other = unwrap (expect decoder.decodeFrame([0x89_u8]))
@@ -1505,9 +1448,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
                               0x29, 0xFD, 0xBF, 0xFF, 0x1B, 0xFF, 0x4B, 0xFF, 0xAB, 0xFF,
                               0xC8, 0x7F, 0xF7, 0xBF, 0xF5, 0x7F, 0xFB, 0xB0, 0x00, 0x00,
                               0x00, 0x7F]
-            var outcome: Swag.Error
-            discard catch decoder.decodeFrame(Rejected) into outcome
-            Swag.require(outcome.value() is InvalidFormatError)
+            requireError(try decoder.decodeFrame(Rejected), InvalidFormatError)
             let current = unwrap (expect decoder.decodeFrame([0x88_u8]))
             Swag.require(current.info.decodeIndex == 2)
             let old = unwrap (expect decoder.decodeFrame([0x89_u8]))
@@ -1534,9 +1475,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
             truncated.add(packet[until prefix + 2])
             truncated.add(packet[prefix + layout.compressedSize until packet.count])
             truncated[prefix - 1] = 2 << 3
-            var outcome: Swag.Error
-            discard catch decoder.decodeFrame(truncated.toSlice()) into outcome
-            Swag.require(outcome.value() is InvalidFormatError)
+            requireError(try decoder.decodeFrame(truncated.toSlice()), InvalidFormatError)
         }
 
         let picture = unwrap (expect decoder.decodeFrame(packet))
@@ -1614,9 +1553,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
             const Rejected = [0x86_u8, 0x3F, 0xC0, 0x92, 0x68, 0x00, 0x00, 0x00, 0x00, 0x90,
                               0x29, 0xC9, 0xFF, 0xE3, 0x7D, 0xA7, 0xED, 0xFF, 0xA7, 0x7D,
                               0xEF, 0xFE, 0xAF, 0xE5, 0x00, 0x00, 0x00, 0x00, 0x7F]
-            var outcome: Swag.Error
-            discard catch decoder.decodeFrame(Rejected) into outcome
-            Swag.require(outcome.value() is InvalidFormatError)
+            requireError(try decoder.decodeFrame(Rejected), InvalidFormatError)
             let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
             Swag.require(retained.info.decodeIndex == 2)
             let old = unwrap (expect decoder.decodeFrame([0x89_u8]))
@@ -1686,9 +1623,7 @@ func assertVp9TileRetry(packet, truncated: [..] const u8, truncatedIndex: u32)
     var decoder: Vp9.Decoder
     let original = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
     let luma     = original.frame().luma.storage()
-    var outcome: Swag.Error
-    discard catch decoder.decodeFrame(truncated) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decoder.decodeFrame(truncated), InvalidFormatError)
 
     let shown = unwrap (expect decoder.decodeFrame([0x88_u8]))
     Swag.require(shown.info.decodeIndex == 0 and shown.frame().luma.storage() == luma)
@@ -1724,9 +1659,7 @@ func assertVp9TileRetry(packet, truncated: [..] const u8, truncatedIndex: u32)
             var rejected: Array!{u8}
             rejected.add(expect ivfPacket(source.toSlice(), 1))
             rejected[1] = 0xFF     // A successful submission would refresh every slot.
-            var outcome: Swag.Error
-            discard catch decoder.decodeFrame(rejected.toSlice()[until 35]) into outcome
-            Swag.require(outcome.value() is InvalidFormatError)
+            requireError(try decoder.decodeFrame(rejected.toSlice()[until 35]), InvalidFormatError)
             let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
             Swag.require(retained.info.decodeIndex == 0 and retained.frame().luma.storage() == keyStorage[0])
             Swag.require(retained.frame().chromaB.storage() == keyStorage[1] and retained.frame().chromaR.storage() == keyStorage[2])
@@ -1808,9 +1741,7 @@ func assertVp9TileRetry(packet, truncated: [..] const u8, truncatedIndex: u32)
         if index == 9
         {
             // The failed packet requests a refresh of every reference slot.
-            var badTile: Swag.Error
-            discard catch decoder.decodeFrame(Truncated) into badTile
-            Swag.require(badTile.value() is InvalidFormatError)
+            requireError(try decoder.decodeFrame(Truncated), InvalidFormatError)
 
             let retained = unwrap (expect decoder.decodeFrame([0x88_u8]))
             Swag.require(retained.info.decodeIndex == index - 1 and vp9Digest(retained.frame()) == previousDigest)

@@ -72,9 +72,7 @@
 #test
 {
     var closed: File.FileStream
-    var error:  Swag.Error
-    discard catch closed.nativeFileDescriptor() into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try closed.nativeFileDescriptor(), Errors.BadParameterError)
     let path = CoreTests.makeFilesystemTestPath("linux-borrowed-descriptor")
     defer discard catch File.delete(path)
     var stream     = expect File.open(path, .CreateNew, .ReadWrite, .Read)
@@ -85,8 +83,7 @@
     stream.close()
     Swag.require(Linux.fstat(descriptor, ref info) == -1 and Linux.errno() == Linux.EBADF)
     var live = expect File.openReadLive(path)
-    discard catch live.nativeFileDescriptor() into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try live.nativeFileDescriptor(), Errors.BadParameterError)
 }
 
 // Some device files accept a seek but return a different position from the requested offset.

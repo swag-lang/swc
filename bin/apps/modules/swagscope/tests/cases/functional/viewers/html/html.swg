@@ -118,7 +118,7 @@ func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
     Swag.require(view.hookOnChildEvent(view.view, ref resetZoom) and view.zoomPercent == 100)
 
     let source = expect File.readAllText(fileName)
-    let offset = source.indexOf("immutable")
+    let offset = HtmlDocumentText.parse(source.toString()).text.indexOf("immutable")
     Swag.require(offset != Swag.U64.Max)
     let match    = Viewer.SearchMatch{offset: offset, length: "immutable".count}
     let revealed = result.revealMatch(match, "immutable")

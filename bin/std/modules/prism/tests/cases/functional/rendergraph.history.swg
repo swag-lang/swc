@@ -188,7 +188,5 @@ func historyBarrier(barriers: [..] const Barrier, texture: TextureHandle)->Barri
     let early  = graph.addPass("early")
     graph.read(early, next.current)
     graph.write(early, output)
-    var error: Swag.Error
-    discard catch graph.execute(gpu, recorders) into error
-    Swag.require(Errors.message(error.value()) == "the render graph reads 'temporal' before any pass writes it")
+    requireError(try graph.execute(gpu, recorders), message: "the render graph reads 'temporal' before any pass writes it")
 }

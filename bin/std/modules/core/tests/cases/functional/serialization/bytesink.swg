@@ -99,10 +99,7 @@ func writeSinkStream(sink: *ByteSink)->Array!{u8}
 
     // A patch cannot reach past what was written, and an empty one changes nothing.
     const Overrun: [3] u8 = [0, 0, 0]
-    var pastEndOutcome: Swag.Error
-    discard catch sink.patch(expected.count - 2, Overrun) into pastEndOutcome
-    let pastEnd = pastEndOutcome.value()
-    Swag.require(pastEnd is BadParameterError)
+    requireError(try sink.patch(expected.count - 2, Overrun), BadParameterError)
     var none: Array!{u8}
     expect sink.patch(expected.count, none.toSlice())
     return expected
@@ -127,17 +124,11 @@ func writeByteSinkAtOverflowingPosition(sink: *ByteSink, bytes: [..] const u8) f
     expect sink.close()
     expect sink.close()
 
-    var closedWriteOutcome: Swag.Error
-    discard catch sink.writeText("after close") into closedWriteOutcome
-    Swag.require(closedWriteOutcome.value() is BadParameterError)
+    requireError(try sink.writeText("after close"), BadParameterError)
 
-    var closedPatchOutcome: Swag.Error
-    discard catch sink.patch(0, cast([..] const u8, "x")) into closedPatchOutcome
-    Swag.require(closedPatchOutcome.value() is BadParameterError)
+    requireError(try sink.patch(0, cast([..] const u8, "x")), BadParameterError)
 
-    var closedFlushOutcome: Swag.Error
-    discard catch sink.flush() into closedFlushOutcome
-    Swag.require(closedFlushOutcome.value() is BadParameterError)
+    requireError(try sink.flush(), BadParameterError)
     Swag.require(sink.position() == expected.count)
 
     let actual = expect File.readAllBytes(fileName)
@@ -160,9 +151,7 @@ func writeByteSinkAtOverflowingPosition(sink: *ByteSink, bytes: [..] const u8) f
     expect sink.close()
     Swag.require((expect File.readAllText(fileName)) == "SIZEBODYEND")
 
-    var missing: Swag.Error
-    discard catch ByteSink.openAppendFile(CoreTests.makeFilesystemTestPath("bytesink-missing.bin").toString()) into missing
-    Swag.require(missing.value() is FileNotFoundError)
+    requireError(try ByteSink.openAppendFile(CoreTests.makeFilesystemTestPath("bytesink-missing.bin").toString()), FileNotFoundError)
 }
 
 // A memory sink appends after whatever its buffer already holds, and its offsets stay relative
@@ -196,16 +185,13 @@ func writeByteSinkAtOverflowingPosition(sink: *ByteSink, bytes: [..] const u8) f
     Memory.copy(target, "BODY".buffer, 4)
     expect sink.patch(6, cast([..] const u8, "DM"))
 
-    var overflow: Swag.Error
-    discard catch sink.reserveMemory(Swag.U64.Max) into overflow
-    Swag.require(overflow.value() is OverflowError and sink.position() == 10)
+    requireError(try sink.reserveMemory(Swag.U64.Max), OverflowError)
+    Swag.require(sink.position() == 10)
     expect sink.writeText(" end")
     expect sink.close()
     Swag.require(buffer.toString() == "prefix start DMDY end")
 
-    var closed: Swag.Error
-    discard catch sink.reserveMemory(1) into closed
-    Swag.require(closed.value() is BadParameterError)
+    requireError(try sink.reserveMemory(1), BadParameterError)
 }
 
 // A file sink reports that it has no memory reservation and accepts ordinary writes afterwards.
@@ -231,9 +217,7 @@ func writeByteSinkAtOverflowingPosition(sink: *ByteSink, bytes: [..] const u8) f
     var sink = ByteSink.createMemory(ref buffer)
     sink.written = Swag.U64.Max - 1
 
-    var overflowOutcome: Swag.Error
-    discard catch writeByteSinkAtOverflowingPosition(ref sink, [0xAA_u8, 0xBB]) into overflowOutcome
-    Swag.require(overflowOutcome.value() is OverflowError)
+    requireError(try writeByteSinkAtOverflowingPosition(ref sink, [0xAA_u8, 0xBB]), OverflowError)
     Swag.require(sink.position() == Swag.U64.Max - 1)
     Swag.require(buffer.toString() == "prefix")
 }
@@ -376,9 +360,7 @@ struct ByteSinkShortPod!{Width: u64}
     var sink = ByteSink.createMemory(ref buffer)
     let value: String = "owned string"
 
-    var errorOutcome: Swag.Error
-    discard catch sink.writeNative(value) into errorOutcome
-    Swag.require(errorOutcome.value() is BadParameterError)
+    requireError(try sink.writeNative(value), BadParameterError)
     Swag.require(sink.position() == 0)
     Swag.require(buffer.toString() == "prefix")
 }
@@ -402,16 +384,10 @@ struct ByteSinkShortPod!{Width: u64}
     Swag.require(buffer.toString() == "prefix keptdXYa!")
     Swag.require(sink.position() == 5)
 
-    var closedWriteOutcome: Swag.Error
-    discard catch sink.writeText("after close") into closedWriteOutcome
-    Swag.require(closedWriteOutcome.value() is BadParameterError)
+    requireError(try sink.writeText("after close"), BadParameterError)
 
-    var closedPatchOutcome: Swag.Error
-    discard catch sink.patch(0, cast([..] const u8, "x")) into closedPatchOutcome
-    Swag.require(closedPatchOutcome.value() is BadParameterError)
+    requireError(try sink.patch(0, cast([..] const u8, "x")), BadParameterError)
 
-    var closedFlushOutcome: Swag.Error
-    discard catch sink.flush() into closedFlushOutcome
-    Swag.require(closedFlushOutcome.value() is BadParameterError)
+    requireError(try sink.flush(), BadParameterError)
     Swag.require(buffer.toString() == "prefix keptdXYa!")
 }

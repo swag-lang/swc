@@ -212,9 +212,7 @@ func requireNear(actual, expected: Vector4)
     let gpu: IDevice = device
     if not gpu.features().storageTextures
     {
-        var error: Swag.Error
-        discard catch gpu.createTexture({width: 4, height: 4, format: .Rgba16Float, mipmaps: false, storage: true}, []) into error
-        Swag.require(error.value() != null)
+        requireError(try gpu.createTexture({width: 4, height: 4, format: .Rgba16Float, mipmaps: false, storage: true}, []))
         return
     }
 
@@ -327,9 +325,7 @@ func requireNear(actual, expected: Vector4)
     let gpu: IDevice = device
     if gpu.features().maxColorImages < 2
     {
-        var error: Swag.Error
-        discard catch gpu.createTarget({width: 4, height: 4, colorCount: 2}) into error
-        Swag.require(error.value() != null)
+        requireError(try gpu.createTarget({width: 4, height: 4, colorCount: 2}))
         return
     }
 
@@ -424,9 +420,7 @@ func requireNear(actual, expected: Vector4)
     requireNear(drawTexel(gpu, sample, {layersEntry.index, samplerEntry.index, 0, 1}), {1, 0, 0, 1})
 
     // A view past the slices or the layers is refused.
-    var error: Swag.Error
-    discard catch gpu.readTexture({layers, 0, 0, 3}) into error
-    Swag.require(error.value() != null)
+    requireError(try gpu.readTexture({layers, 0, 0, 3}))
 
     gpu.destroyDescriptor(volumeEntry)
     gpu.destroyDescriptor(layersEntry)
@@ -444,9 +438,7 @@ func requireNear(actual, expected: Vector4)
     let gpu: IDevice = device
     if not gpu.features().rayQuery
     {
-        var error: Swag.Error
-        discard catch gpu.createAccelerationStructure({level: .Top, maxInstances: 1}) into error
-        Swag.require(error.value() != null)
+        requireError(try gpu.createAccelerationStructure({level: .Top, maxInstances: 1}))
         return
     }
 
@@ -531,9 +523,7 @@ func requireNear(actual, expected: Vector4)
     let topData = blobs[1].toSlice()
     let child   = accelerationWord(topData, AccelerationReferences)
     setAccelerationWord(topData, AccelerationReferences, 2)
-    var invalidReference: Swag.Error
-    catch device.deserializeAcceleration(restored, data) into invalidReference
-    Swag.require(invalidReference.value() != null)
+    requireError(try device.deserializeAcceleration(restored, data))
     setAccelerationWord(topData, AccelerationReferences, child)
     expect device.deserializeAcceleration(restored, data)
 

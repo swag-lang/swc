@@ -63,7 +63,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
     {
         if glyphCount > MacStandardGlyphNames.count
         {
-            try fault(0x9B)
+            try fault(.InvalidPost)
         }
 
         names.entries.add(Swag.makeSlice(ref MacStandardGlyphNames[0], glyphCount))
@@ -75,7 +75,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
         let count = try readU16(postTable, 32)
         if count != glyphCount
         {
-            try fault(0x9B)
+            try fault(.InvalidPost)
         }
 
         let indices = try getSlice(postTable, 34, cast(u64, count) * 2)
@@ -113,7 +113,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
         let customOffset = 34 + cast(u64, count) * 2
         if customCount > postTable.count - customOffset
         {
-            try fault(0x9B)
+            try fault(.InvalidPost)
         }
 
         names.postOffsets.allocator = Swag.getContext().allocator
@@ -169,13 +169,13 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
             {
                 if offset >= postTable.count
                 {
-                    try fault(0x03)
+                    try fault(.BrokenFile)
                 }
 
                 let length = postTable.buffer[offset]
                 if length >= postTable.count - offset
                 {
-                    try fault(0x03)
+                    try fault(.BrokenFile)
                 }
 
                 offsets[index] = cast(u32, offset)
@@ -195,7 +195,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
         let count = try readU16(postTable, 32)
         if count != glyphCount
         {
-            try fault(0x9B)
+            try fault(.InvalidPost)
         }
 
         try assertRange(postTable, 34, count)
@@ -206,7 +206,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
             let nameIndex = cast(s32, glyphIndex) + cast(s32, offset)
             if nameIndex < 0 or nameIndex >= MacStandardGlyphNames.count
             {
-                try fault(0x9B)
+                try fault(.InvalidPost)
             }
 
             names.entries.add(MacStandardGlyphNames[cast(u32, nameIndex)])

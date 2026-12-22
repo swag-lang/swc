@@ -215,9 +215,7 @@ using Swag, Core, Core.Errors
 #test
 {
     var unsupported = expect CaptureQueue.create(32_000, 1, 0, 32_000)
-    var rejected: Swag.Error
-    discard catch CaptureAacTrack.create(ref unsupported) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try CaptureAacTrack.create(ref unsupported), BadParameterError)
 
     var queue = expect CaptureQueue.create(48_000, 1, 0, 48_000)
     var track = expect CaptureAacTrack.create(ref queue)
@@ -240,6 +238,5 @@ using Swag, Core, Core.Errors
                  info.validFrames == 0 and
                  info.syntheticFrames == 0 and
                  not info.sourceInterrupted)
-    discard catch track.nextPacket(ref packet, ref info) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try track.nextPacket(ref packet, ref info), BadParameterError)
 }

@@ -20,9 +20,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
 
     for size in LinkedFrame.count
     {
-        var error: Swag.Error
-        discard catch Lz4Frame.decompress(LinkedFrame[until size], LinkedText.count) into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try Lz4Frame.decompress(LinkedFrame[until size], LinkedText.count), Errors.InvalidFormatError)
     }
 }
 
@@ -33,18 +31,14 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     for index in [6_u64, 27, 44, LinkedFrame.count - 1]
     {
         frame[index] ^= 0x80
-        var error: Swag.Error
-        discard catch Lz4Frame.decompress(frame.toSlice(), LinkedText.count) into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try Lz4Frame.decompress(frame.toSlice(), LinkedText.count), Errors.InvalidFormatError)
         frame[index] ^= 0x80
     }
 
     // Only the descriptor changes. An independent block cannot see the first block.
     frame[4] = 0x74
     frame[6] = 0xBD
-    var historyError: Swag.Error
-    discard catch Lz4Frame.decompress(frame.toSlice(), LinkedText.count) into historyError
-    Swag.require(historyError.value() is Errors.InvalidFormatError)
+    requireError(try Lz4Frame.decompress(frame.toSlice(), LinkedText.count), Errors.InvalidFormatError)
 }
 
 #test
@@ -71,13 +65,9 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     let skipped = expect Lz4Frame.decompress(Skippable, 0)
     Swag.require(not skipped.count)
 
-    var limitError: Swag.Error
-    discard catch Lz4Frame.decompress(LinkedFrame, LinkedText.count - 1) into limitError
-    Swag.require(limitError.value() is Errors.UnsupportedFormatError)
+    requireError(try Lz4Frame.decompress(LinkedFrame, LinkedText.count - 1), Errors.UnsupportedFormatError)
 
-    var overlapError: Swag.Error
-    discard catch Lz4Frame.decompressInto(frames.toSlice(), frames.toSlice()) into overlapError
-    Swag.require(overlapError.value() is Errors.BadParameterError)
+    requireError(try Lz4Frame.decompressInto(frames.toSlice(), frames.toSlice()), Errors.BadParameterError)
 }
 
 #test
@@ -204,9 +194,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     let decoded = expect Lz4Frame.decompress(frame.toSlice(), data.count)
     Swag.require(Slice.equals(decoded.toSlice(), data.toSlice()))
 
-    var limitError: Swag.Error
-    discard catch Lz4Frame.decompress(frame.toSlice(), data.count - 1) into limitError
-    Swag.require(limitError.value() is Errors.UnsupportedFormatError)
+    requireError(try Lz4Frame.decompress(frame.toSlice(), data.count - 1), Errors.UnsupportedFormatError)
 
     // Clear the decoded-size flag, omit its eight bytes, and replace the header checksum.
     var withoutSize: Array!{u8}
@@ -214,8 +202,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     withoutSize.add(frame.toSlice()[HeaderSize to])
     let decodedWithoutSize = expect Lz4Frame.decompress(withoutSize.toSlice(), data.count)
     Swag.require(Slice.equals(decodedWithoutSize.toSlice(), data.toSlice()))
-    discard catch Lz4Frame.decompress(withoutSize.toSlice(), data.count - 1) into limitError
-    Swag.require(limitError.value() is Errors.UnsupportedFormatError)
+    requireError(try Lz4Frame.decompress(withoutSize.toSlice(), data.count - 1), Errors.UnsupportedFormatError)
 
     buffer.resize(data.count + 4096)
     Memory.set(buffer.storage() + data.count, 0xA7, buffer.count - data.count)
@@ -228,9 +215,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     }
 
     frame[frame.count - 1] ^= 0x80
-    var checksumError: Swag.Error
-    discard catch Lz4Frame.decompressInto(buffer.toSlice(), frame.toSlice()) into checksumError
-    Swag.require(checksumError.value() is Errors.InvalidFormatError)
+    requireError(try Lz4Frame.decompressInto(buffer.toSlice(), frame.toSlice()), Errors.InvalidFormatError)
 }
 
 // A short final match can use the wide stores if the caller's output has spare space.
@@ -285,10 +270,7 @@ const Skippable: [?] u8 = [0x5A, 0x2A, 0x4D, 0x18, 3, 0, 0, 0, 11, 22, 33]
     }
 
     let offset = Header.count + 5 * (Stored.count + BlockBytes + Digest.count) + Stored.count + BlockBytes
-    var error: Swag.Error
-    discard catch Lz4Frame.decompressInto(output.toSlice(), frame.toSlice()[until offset + 3]) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try Lz4Frame.decompressInto(output.toSlice(), frame.toSlice()[until offset + 3]), Errors.InvalidFormatError)
     frame[offset] ^= 0x80
-    discard catch Lz4Frame.decompressInto(output.toSlice(), frame.toSlice()) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try Lz4Frame.decompressInto(output.toSlice(), frame.toSlice()), Errors.InvalidFormatError)
 }

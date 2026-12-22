@@ -5,63 +5,89 @@ private const PackedBaseMinimum = 17
 
 func readColorGlyphLayers(faceData: *const FaceImpl, baseGlyph: u32, paletteIndex: u16)->Array!{ColorGlyphLayer} fail
 {
-    var result: Array!{ColorGlyphLayer}
     if baseGlyph >= faceData.face.glyphCount
     {
-        try fault(0x10)
+        try fault(.GlyphIndex)
     }
 
-    let colrRecord = findTable(faceData, TAG_COLR)
-    if not colrRecord.tag
+    var result: #returntype
+    let colr = try findTableBytes(faceData, TAG_COLR)
+    if not colr
     {
         return result
     }
 
-    let colr = try getSlice(faceData.fontBytes(), colrRecord.offset, colrRecord.length)
-    try assertRange(colr, 0, 14)
-    let colrHeader  = colr.buffer
-    let colrVersion = Math.make16(colrHeader[0], colrHeader[1])
-    if colrVersion > 1
+    let records = try findColorLayerRecords(faceData, colr, baseGlyph)
+    if not records
     {
-        try fault(0x07)
+        return result
     }
 
-    // Both headers describe the v0 layer records in their first 14 bytes.
-    let colrHeaderSize = colrVersion == 0 ? 14_u64 : 34_u64
-    if colrVersion == 1
+    let palette    = try openPalette(faceData, paletteIndex)
+    let layerCount = cast(u32, records.count / 4)
+    let layers     = result.emplaceAddress(layerCount)
+    var record     = records.buffer
+    for layerIndex in layerCount
     {
-        try assertRange(colr, 0, colrHeaderSize)
+        let glyph = Math.readBigEndian!{u16}(record)
+        let entry = Math.readBigEndian!{u16}(record + 2)
+        record += 4
+        if glyph >= faceData.face.glyphCount
+        {
+            try fault(.BrokenTable)
+        }
+
+        // The last index stands for the color of the text rather than for a palette entry.
+        if entry == 0xFFFF
+        {
+            layers[layerIndex].init(glyph, entry, false, 0)
+            continue
+        }
+
+        if entry >= palette.count / 4
+        {
+            try fault(.BrokenTable)
+        }
+
+        // A palette stores each color as blue, green, red and alpha bytes.
+        let argb = Math.readLittleEndian!{u32}(palette.buffer + cast(u64, entry) * 4)
+        layers[layerIndex].init(glyph, entry, true, argb)
     }
 
-    let baseGlyphCount     = Math.make16(colrHeader[2], colrHeader[3])
-    let baseRecordsOffset  = cast(u64, readPackedOffset(colrHeader + 4, 4))
-    let layerRecordsOffset = cast(u64, readPackedOffset(colrHeader + 8, 4))
-    let layerRecordCount   = Math.make16(colrHeader[12], colrHeader[13])
-    if baseGlyphCount and baseRecordsOffset < colrHeaderSize
+    return result
+}
+
+// Returns the four-byte layer records of a base glyph, or null when it has no color form.
+private func findColorLayerRecords(faceData: *const FaceImpl, colr: [..] const u8, baseGlyph: u32)->maybe [..] const u8 fail
+{
+    // Both header versions describe the v0 layer records in their first 14 bytes.
+    let version = try readU16(colr, 0)
+    if version > 1
     {
-        try fault(0x08)
+        try fault(.Unimplemented)
     }
 
-    if layerRecordCount and layerRecordsOffset < colrHeaderSize
+    let headerSize = version == 0 ? 14_u64 : 34_u64
+    try assertRange(colr, 0, headerSize)
+    let baseCount    = peekU16(colr, 2)
+    let basesOffset  = peekU32(colr, 4)
+    let layersOffset = peekU32(colr, 8)
+    let layerCount   = peekU16(colr, 12)
+    let bases        = try colorRecords(colr, headerSize, basesOffset, baseCount, 6)
+    let layers       = try colorRecords(colr, headerSize, layersOffset, layerCount, 4)
+    if baseCount and
+       layerCount and
+       basesOffset < layersOffset + layers.count and
+       layersOffset < basesOffset + bases.count
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
-    try assertRange(colr, baseRecordsOffset, cast(u64, baseGlyphCount) * 6)
-    try assertRange(colr, layerRecordsOffset, cast(u64, layerRecordCount) * 4)
-    if baseGlyphCount and
-       layerRecordCount and
-       baseRecordsOffset < layerRecordsOffset + cast(u64, layerRecordCount) * 4 and
-       layerRecordsOffset < baseRecordsOffset + cast(u64, baseGlyphCount) * 6
-    {
-        try fault(0x08)
-    }
-
-    let records = colr.buffer + baseRecordsOffset
+    let records = bases.buffer
     var selected: maybe [*] const u8
-    if baseGlyphCount < PackedBaseMinimum
+    if baseCount < PackedBaseMinimum
     {
-        selected = try scanColorBases(records, baseGlyphCount, faceData.face.glyphCount, baseGlyph)
+        selected = try scanColorBases(records, baseCount, faceData.face.glyphCount, baseGlyph)
     }
     else
     {
@@ -69,67 +95,76 @@ func readColorGlyphLayers(faceData: *const FaceImpl, baseGlyph: u32, paletteInde
         let validated = ref faceData.colorBaseGlyphsValidated
         if not validated.isRaised()
         {
-            try validateColorBases(records, baseGlyphCount, faceData.face.glyphCount)
+            try validateColorBases(records, baseCount, faceData.face.glyphCount)
             cast #unconst (*Swag.AtomicFlag, validated).raise()
         }
 
-        selected = findColorBaseGlyph(records, baseGlyphCount, baseGlyph)
+        selected = findColorBaseGlyph(records, baseCount, baseGlyph)
     }
 
     if not selected
     {
-        return result
+        return null
     }
 
-    let firstLayer = Math.make16(selected[2], selected[3])
-    let layerCount = Math.make16(selected[4], selected[5])
-    if cast(u32, firstLayer) + cast(u32, layerCount) > layerRecordCount
+    let firstLayer = cast(u64, Math.readBigEndian!{u16}(selected + 2))
+    let usedLayers = cast(u64, Math.readBigEndian!{u16}(selected + 4))
+    if firstLayer + usedLayers > layerCount
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
-    let cpalRecord = findTable(faceData, TAG_CPAL)
-    if not cpalRecord.tag
+    return layers[firstLayer * 4 until (firstLayer + usedLayers) * 4]
+}
+
+// Returns an array of fixed-size records, which cannot overlap the header unless it is empty.
+private func colorRecords(table: [..] const u8, headerSize: u64, offset: u32, count: u16, recordSize: u64)->[..] const u8 fail
+{
+    if count and offset < headerSize
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
-    let cpal = try getSlice(faceData.fontBytes(), cpalRecord.offset, cpalRecord.length)
+    return try getSlice(table, offset, cast(u64, count) * recordSize)
+}
+
+// Returns the four-byte color records of one palette.
+private func openPalette(faceData: *const FaceImpl, paletteIndex: u16)->[..] const u8 fail
+{
+    let cpal    = try getTableSlice(faceData, TAG_CPAL, .BrokenTable)
+    let version = try readU16(cpal, 0)
+    if version > 1
+    {
+        try fault(.Unimplemented)
+    }
+
     try assertRange(cpal, 0, 12)
-    let cpalHeader  = cpal.buffer
-    let cpalVersion = Math.make16(cpalHeader[0], cpalHeader[1])
-    if cpalVersion > 1
-    {
-        try fault(0x07)
-    }
-
-    let paletteEntryCount  = Math.make16(cpalHeader[2], cpalHeader[3])
-    let paletteCount       = Math.make16(cpalHeader[4], cpalHeader[5])
-    let colorRecordCount   = Math.make16(cpalHeader[6], cpalHeader[7])
-    let colorRecordsOffset = cast(u64, readPackedOffset(cpalHeader + 8, 4))
+    let entryCount   = peekU16(cpal, 2)
+    let paletteCount = peekU16(cpal, 4)
+    let colorCount   = peekU16(cpal, 6)
     if paletteIndex >= paletteCount
     {
-        try fault(0x06)
+        try fault(.InvalidArgument)
     }
 
-    let paletteIndicesEnd = 12_u64 + cast(u64, paletteCount) * 2
-    let cpalHeaderSize    = paletteIndicesEnd + (cpalVersion == 0 ? 0 : 12)
-    try assertRange(cpal, 0, cpalHeaderSize)
+    let indicesEnd = 12_u64 + cast(u64, paletteCount) * 2
+    let headerSize = indicesEnd + (version == 0 ? 0 : 12)
+    try assertRange(cpal, 0, headerSize)
 
     // CPAL v1 appends three offsets for optional palette metadata.
-    if cpalVersion == 1
+    if version == 1
     {
         let metadataSizes = [cast(u64, paletteCount) * 4,
                              cast(u64, paletteCount) * 2,
-                             cast(u64, paletteEntryCount) * 2]
+                             cast(u64, entryCount) * 2]
         for size, index in metadataSizes
         {
-            let offset = try readU32(cpal, paletteIndicesEnd + cast(u64, index) * 4)
+            let offset = peekU32(cpal, indicesEnd + cast(u64, index) * 4)
             if offset
             {
-                if offset < cpalHeaderSize
+                if offset < headerSize
                 {
-                    try fault(0x08)
+                    try fault(.BrokenTable)
                 }
 
                 try assertRange(cpal, offset, size)
@@ -137,52 +172,9 @@ func readColorGlyphLayers(faceData: *const FaceImpl, baseGlyph: u32, paletteInde
         }
     }
 
-    if colorRecordCount and colorRecordsOffset < cpalHeaderSize
-    {
-        try fault(0x08)
-    }
-
-    try assertRange(cpal, colorRecordsOffset, cast(u64, colorRecordCount) * 4)
-
-    let paletteIndexRecord = cpal.buffer + 12 + cast(u64, paletteIndex) * 2
-    let paletteFirstColor  = Math.make16(paletteIndexRecord[0], paletteIndexRecord[1])
-    if cast(u32, paletteFirstColor) + cast(u32, paletteEntryCount) > colorRecordCount
-    {
-        try fault(0x08)
-    }
-
-    // The record ranges already cover the layer run and the selected palette.
-    let colors = cpal.buffer + colorRecordsOffset + cast(u64, paletteFirstColor) * 4
-    let layers = result.emplaceAddress(layerCount)
-    var record = colr.buffer + layerRecordsOffset + cast(u64, firstLayer) * 4
-    for layerIndex in layerCount
-    {
-        let glyph = Math.make16(record[0], record[1])
-        let entry = Math.make16(record[2], record[3])
-        record += 4
-        if glyph >= faceData.face.glyphCount
-        {
-            try fault(0x08)
-        }
-
-        var hasColor = false
-        var argb     = 0_u32
-        if entry != 0xFFFF
-        {
-            if entry >= paletteEntryCount
-            {
-                try fault(0x08)
-            }
-
-            let color = colors + cast(u64, entry) * 4
-            argb     = Math.make32(color[3], color[2], color[1], color[0])
-            hasColor = true
-        }
-
-        layers[layerIndex].init(glyph, entry, hasColor, argb)
-    }
-
-    return result
+    let colors     = try colorRecords(cpal, headerSize, peekU32(cpal, 8), colorCount, 4)
+    let firstColor = peekU16(cpal, 12 + cast(u64, paletteIndex) * 2)
+    return try getSlice(colors, cast(u64, firstColor) * 4, cast(u64, entryCount) * 4)
 }
 
 private func scanColorBases(records: [*] const u8, count: u16, glyphCount, baseGlyph: u32)->maybe [*] const u8 fail
@@ -192,10 +184,10 @@ private func scanColorBases(records: [*] const u8, count: u16, glyphCount, baseG
     var previousGlyph: u16
     for index in count
     {
-        let glyph = Math.make16(entry[0], entry[1])
+        let glyph = Math.readBigEndian!{u16}(entry)
         if glyph >= glyphCount or (index and glyph <= previousGlyph)
         {
-            try fault(0x08)
+            try fault(.BrokenTable)
         }
 
         if glyph == baseGlyph
@@ -218,7 +210,7 @@ private func findColorBaseGlyph(records: [*] const u8, count: u16, baseGlyph: u3
     {
         let index  = low + (high - low) / 2
         let record = records + index * 6
-        let glyph  = Math.make16(record[0], record[1])
+        let glyph  = Math.readBigEndian!{u16}(record)
         if glyph == baseGlyph
         {
             return record
@@ -239,7 +231,7 @@ private func findColorBaseGlyph(records: [*] const u8, count: u16, baseGlyph: u3
 
 private func validateColorBases(records: [*] const u8, count: u16, glyphCount: u32) fail
 {
-    var previousGlyph = Math.make16(records[0], records[1])
+    var previousGlyph = Math.readBigEndian!{u16}(records)
     var entry         = records + 6
     var remaining     = count - 1
 
@@ -270,7 +262,7 @@ private func validateColorBases(records: [*] const u8, count: u16, glyphCount: u
 
         if Math.Simd.anyTrue(unordered)
         {
-            try fault(0x08)
+            try fault(.BrokenTable)
         }
 
         previousGlyph = previous[7]
@@ -278,10 +270,10 @@ private func validateColorBases(records: [*] const u8, count: u16, glyphCount: u
 
     for remaining
     {
-        let glyph = Math.make16(entry[0], entry[1])
+        let glyph = Math.readBigEndian!{u16}(entry)
         if glyph <= previousGlyph
         {
-            try fault(0x08)
+            try fault(.BrokenTable)
         }
 
         previousGlyph = glyph
@@ -291,6 +283,6 @@ private func validateColorBases(records: [*] const u8, count: u16, glyphCount: u
     // A strictly increasing directory is bounded if its last glyph is valid.
     if previousGlyph >= glyphCount
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 }

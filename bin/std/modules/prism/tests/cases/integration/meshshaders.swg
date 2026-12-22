@@ -105,9 +105,7 @@ func drawMeshes(gpu: IDevice, target: TargetHandle, pipeline: PipelineHandle, co
     let features     = gpu.features()
     if not features.meshShaders
     {
-        var error: Swag.Error
-        discard catch gpu.createPipeline({shaders: {glslMesh: TriangleMesh, glslFragment: MeshColorFragment, name: "test.MeshColorFragment"}}) into error
-        Swag.require(error.value() != null)
+        requireError(try gpu.createPipeline({shaders: {glslMesh: TriangleMesh, glslFragment: MeshColorFragment, name: "test.MeshColorFragment"}}))
         return
     }
 

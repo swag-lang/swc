@@ -150,11 +150,7 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
     var res: Resources.Bundle
     registerDefaultStrings(ref res)
 
-    var errOutcome: Swag.Error
-    discard catch applyLanguage(ref res, "xx") into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
-    Swag.require(err is Core.Errors.BadParameterError)
+    requireError(try applyLanguage(ref res, "xx"), Core.Errors.BadParameterError)
     Swag.require(activeLanguage() == "en")
     Swag.require(strings().dlg_Ok == "OK")
 }
@@ -166,11 +162,7 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
     registerDefaultStrings(ref res)
     registerLanguage("xx", "Xhosa")
 
-    var errOutcome: Swag.Error
-    discard catch applyLanguage(ref res, "xx") into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
-    Swag.require(err is Core.Errors.FileNotFoundError)
+    requireError(try applyLanguage(ref res, "xx"), Core.Errors.FileNotFoundError)
     Swag.require(activeLanguage() == "en")
     Swag.require(strings().dlg_Ok == "OK")
 }
@@ -243,11 +235,7 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
     Swag.require(theme.rects.btnPush_Hot.corner == 5)
 
     // An unknown key is a sheet error carrying its line.
-    var errOutcome: Swag.Error
-    discard catch theme.applySheet("/ThemeColors\nnotAColor 0xFF000000\n") into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
-    Swag.require(err is Core.Errors.SyntaxError)
+    requireError(try theme.applySheet("/ThemeColors\nnotAColor 0xFF000000\n"), Core.Errors.SyntaxError)
 }
 
 // A sheet resource resolves through a bundle, embedded content included.
@@ -262,9 +250,5 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
     expect theme.loadSheet(ref res, "themes/custom.tweak")
     Swag.require(theme.metrics.btnPush_Width == 123)
 
-    var errOutcome: Swag.Error
-    discard catch theme.loadSheet(ref res, "themes/missing.tweak") into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
-    Swag.require(err is Core.Errors.FileNotFoundError)
+    requireError(try theme.loadSheet(ref res, "themes/missing.tweak"), Core.Errors.FileNotFoundError)
 }

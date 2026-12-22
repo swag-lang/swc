@@ -147,9 +147,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
     var trimmed       = expect SoundFile.openPacketStream(path, .AacLc, 44_100, 2, decodedFrames, packets.toSlice(), Config, {leadingTrimFrames: Lead,
                                                                                                                               trailingTrimFrames: Tail})
     Swag.require(trimmed.sampleFrameCount() == decodedFrames - Lead - Tail)
-    var invalidPadding: Swag.Error
-    discard catch SoundFile.openPacketStream(path, .AacLc, 44_100, 2, decodedFrames, packets.toSlice(), Config, {trailingTrimFrames: 1_024}) into invalidPadding
-    Swag.require(invalidPadding.value() is BadParameterError)
+    requireError(try SoundFile.openPacketStream(path, .AacLc, 44_100, 2, decodedFrames, packets.toSlice(), Config, {trailingTrimFrames: 1_024}), BadParameterError)
     var withTerminal: Array!{SoundPacket}
     withTerminal.add(packets.toSlice())
     withTerminal.add({0, 1, 0})
@@ -318,10 +316,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
     var window = expect SoundFile.openPacketStream(path, .AacLc, 44_100, 2, packets.count * 1024, packets.toSlice(), Config, {timelineStartSeconds: 125.5, displayName: "Commentary", language: "eng"})
     Swag.require(window.timelineStartSeconds() == 125.5 and window.sampleFrameCount() == full.sampleFrameCount())
     Swag.require(window.displayName() == "Commentary" and window.language() == "eng")
-    var invalidTimelineOutcome: Swag.Error
-    discard catch SoundFile.openPacketStream(path, .AacLc, 44_100, 2, packets.count * 1024, packets.toSlice(), Config, {timelineStartSeconds: -1}) into invalidTimelineOutcome
-    let invalidTimeline = invalidTimelineOutcome.value()
-    Swag.require((invalidTimeline is BadParameterError))
+    requireError(try SoundFile.openPacketStream(path, .AacLc, 44_100, 2, packets.count * 1024, packets.toSlice(), Config, {timelineStartSeconds: -1}), BadParameterError)
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
@@ -457,9 +452,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
-    var error: Swag.Error
-    discard catch SoundFile.load(temporary) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try SoundFile.load(temporary), Errors.UnsupportedFormatError)
 }
 
 // The reader rejects a channel configuration that the packet decoder cannot initialize.
@@ -472,9 +465,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
-    var error: Swag.Error
-    discard catch SoundFile.load(temporary) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try SoundFile.load(temporary), Errors.UnsupportedFormatError)
 }
 
 // The ADTS reader rejects the valid 7350 Hz index that the packet decoder does not implement.
@@ -486,9 +477,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
-    var error: Swag.Error
-    discard catch SoundFile.load(temporary) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try SoundFile.load(temporary), Errors.UnsupportedFormatError)
 }
 
 // Long offline ranges deliver the serial PCM in order, including after a failed speculative batch.

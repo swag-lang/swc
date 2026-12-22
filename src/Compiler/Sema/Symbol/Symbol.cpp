@@ -49,30 +49,36 @@ namespace
 
 namespace SymbolInternal
 {
-    bool sameGenericEvalBindings(std::span<const GenericEvalBindingKey> lhs, std::span<const SemaClone::ParamBinding> rhs)
+    namespace
     {
-        if (lhs.size() != rhs.size())
-            return false;
-
-        for (size_t i = 0; i < lhs.size(); ++i)
+        bool sameGenericEvalBindings(std::span<const GenericEvalBindingKey> lhs, std::span<const SemaClone::ParamBinding> rhs)
         {
-            if (lhs[i].idRef != rhs[i].idRef ||
-                lhs[i].exprRef != rhs[i].exprRef ||
-                lhs[i].typeRef != rhs[i].typeRef ||
-                lhs[i].cstRef != rhs[i].cstRef)
+            if (lhs.size() != rhs.size())
                 return false;
-        }
 
-        return true;
+            for (size_t i = 0; i < lhs.size(); ++i)
+            {
+                if (lhs[i].idRef != rhs[i].idRef ||
+                    lhs[i].exprRef != rhs[i].exprRef ||
+                    lhs[i].typeRef != rhs[i].typeRef ||
+                    lhs[i].cstRef != rhs[i].cstRef)
+                    return false;
+            }
+
+            return true;
+        }
     }
 
-    void copyGenericEvalBindings(std::vector<GenericEvalBindingKey>& out, std::span<const SemaClone::ParamBinding> bindings)
+    namespace
     {
-        out.clear();
-        out.reserve(bindings.size());
+        void copyGenericEvalBindings(std::vector<GenericEvalBindingKey>& out, std::span<const SemaClone::ParamBinding> bindings)
+        {
+            out.clear();
+            out.reserve(bindings.size());
 
-        for (const auto& binding : bindings)
-            out.push_back({.idRef = binding.idRef, .exprRef = binding.exprRef, .typeRef = binding.typeRef, .cstRef = binding.cstRef});
+            for (const auto& binding : bindings)
+                out.push_back({.idRef = binding.idRef, .exprRef = binding.exprRef, .typeRef = binding.typeRef, .cstRef = binding.cstRef});
+        }
     }
 
     template<typename T>

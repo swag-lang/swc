@@ -73,9 +73,7 @@ using Core, Core.Errors
         Swag.require(pixel.a == Expected[(x + 1) % Expected.count])
     }
 
-    var error: Swag.Error
-    discard catch Jp2.writeReconstructedTile(ref image, planes, .Reversible, 0, 0, Width, 1) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Jp2.writeReconstructedTile(ref image, planes, .Reversible, 0, 0, Width, 1), UnsupportedFormatError)
 }
 
 #test

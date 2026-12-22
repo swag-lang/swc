@@ -461,10 +461,7 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
     let swapped14 = expect Dts.frameInfo(littleEndian14.toSlice())
     Swag.require(swapped14.frameBytes == packedInfo.frameBytes and swapped14.speakerMask == packedInfo.speakerMask)
 
-    var errOutcome: Swag.Error
-    discard catch Dts.frameInfo(bytes.toSlice()[0 until 8]) into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    requireError(try Dts.frameInfo(bytes.toSlice()[0 until 8]))
 }
 
 private func dtsDecodePcm(path: string)->Array!{s16}
@@ -678,9 +675,7 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     defer discard catch File.delete(path.toString())
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
 
-    var error: Swag.Error
-    discard catch SoundFile.load(path.toString()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try SoundFile.load(path.toString()), InvalidFormatError)
 }
 
 // The packed LFE filter preserves the scalar tap sum, clipping, and interleaved channel gaps.

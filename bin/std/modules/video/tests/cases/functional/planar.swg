@@ -160,8 +160,5 @@ func assertPlanarMatchesPacked(reader: *Reader, index: u64)
     Swag.require(not reader.hasPlanarFrames())
 
     var picture: PlanarFrame
-    var planarErrorOutcome: Swag.Error
-    catch reader.decodeFramePlanesInto(ref picture, 0) into planarErrorOutcome
-    let planarError = planarErrorOutcome.value()
-    Swag.require(planarError != null)
+    requireError(try reader.decodeFramePlanesInto(ref picture, 0))
 }

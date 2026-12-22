@@ -363,7 +363,7 @@ namespace PostRaPeephole
                 return false;
 
         const auto& cfg = ctx.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.addressTakenLabelIndices().empty())
+        if (!cfg.hasExactFlow() || !cfg.addressTakenLabelIndices().empty())
             return false;
         const auto     refs    = cfg.instructionRefs();
         const uint32_t current = cfg.indexOf(ref);
@@ -3074,12 +3074,8 @@ namespace PostRaPeephole
     // into that register. Keep the reverse copy until DCE proves it unnecessary.
     bool tryInvertResultZeroSelect(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef))
-            return false;
-        const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg ||
-            ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg) ||
-            (copy[2].opBits != MicroOpBits::B32 && copy[2].opBits != MicroOpBits::B64))
+        const MicroInstrOperand* copy = scalarIntCopy(ctx, copyRef, copyInst);
+        if (!copy)
             return false;
         const MicroInstrRef selectRef = ctx.previousRef(copyRef);
         const MicroInstr*   select    = ctx.instruction(selectRef);

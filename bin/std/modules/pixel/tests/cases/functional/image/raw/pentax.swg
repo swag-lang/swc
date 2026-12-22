@@ -38,12 +38,8 @@ using Swag, Core, Core.Errors
     let decoded = expect Raw.decodePentaxSensor(fixture, {})
     Swag.require(Memory.compare(decoded.samples.storage(), Samples.buffer, #sizeof(Samples)) == 0)
 
-    var error: Swag.Error
-    discard catch Raw.decodePentaxSensor(fixture, {maxDecodedBytes: 31}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Raw.decodePentaxSensor(fixture[0 until fixture.count - 1], {}) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodePentaxSensor(fixture, {maxDecodedBytes: 31}), UnsupportedFormatError)
+    requireError(try Raw.decodePentaxSensor(fixture[0 until fixture.count - 1], {}), InvalidFormatError)
     fixture[266] = 0
-    discard catch Raw.decodePentaxSensor(fixture, {}) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodePentaxSensor(fixture, {}), InvalidFormatError)
 }

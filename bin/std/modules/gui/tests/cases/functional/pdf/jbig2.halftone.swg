@@ -31,13 +31,10 @@ using Core, Core.Errors, Pixel, Pdf
         Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == expected)
     }
 
-    var outcome: Swag.Error
     samples[samples.count - 1] = 0
-    discard catch decodeJbig2Bitmap(samples.toSlice(), 399, 400) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decodeJbig2Bitmap(samples.toSlice(), 399, 400), InvalidFormatError)
 
     samples[samples.count - 1] = 0x80
     samples[406] = 0
-    discard catch decodeJbig2Bitmap(samples.toSlice(), 399, 400) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decodeJbig2Bitmap(samples.toSlice(), 399, 400), InvalidFormatError)
 }

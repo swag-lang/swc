@@ -105,6 +105,7 @@ enum MeshCookOwner
         Swag.require(enteredDecode and ended)
         Swag.check(outcome.cancelled == (owner != .Shared))
         Swag.check((outcome.bytes != 0) == (owner == .Shared))
+        cache.waitPublications()
         Swag.check(cache.lookup(MeshCook.cooker(), key).isHit() == (owner == .Shared))
         if owner == .Shared
         {

@@ -51,8 +51,8 @@ struct CookedMesh
 private enum CookedMeshDeliveryFlag: u8
 {
     Complete
-    Published
-    PublishedBase
+    Paged
+    PagedBase
 }
 
 impl MeshCook
@@ -247,13 +247,30 @@ impl MeshCook
     // Returns whether a pack with a hierarchy is in the cache; failures are ignored, as the next
     // run cooks the primitive again.
     mtd const write(cooked: CookedMesh, dag: CookedClusterDag, cache: *Cook.Cache)->bool
-        => .write(cooked, dag, cache, null)
+    {
+        let bytes = .pack(cooked, dag)
+        cache.publish(cooker(), .key, bytes.toSlice())
+        return not dag.groups.isEmpty() and File.exists(cache.localPath(cooker(), .key).toString())
+    }
 
-    internal mtd const write(cooked: CookedMesh, dag: CookedClusterDag, cache: *Cook.Cache, context: maybe *const Streaming.DecodeContext)->bool
+    mtd const enqueuePack(cooked: CookedMesh, dag: CookedClusterDag, cache: *Cook.Cache, context: *Streaming.DecodeContext)
+    {
+        if context.isCancelled()
+        {
+            return
+        }
+
+        var bytes = .pack(cooked, dag)
+        if not context.isCancelled()
+        {
+            context.publication = cache.enqueuePublication(cooker(), .key, #move bytes)
+        }
+    }
+
+    private mtd const pack(cooked: CookedMesh, dag: CookedClusterDag)->Array!{u8}
     {
         var writer = Streaming.Pack.Writer.create(cooker().producer(), .key.value64())
-        let paged  = not dag.groups.isEmpty()
-        if paged
+        if not dag.groups.isEmpty()
         {
             MeshPageCook.writeDag(ref writer, dag)
         }
@@ -269,19 +286,7 @@ impl MeshCook
             writer.add(cast(u32, CookedSection.MeshBuffers), Resource, parts.toSlice(), descriptor.toSlice())
         }
 
-        if context and context.isCancelled()
-        {
-            return false
-        }
-
-        let bytes = writer.finish()
-        if context and context.isCancelled()
-        {
-            return false
-        }
-
-        cache.publish(cooker(), .key, bytes.toSlice())
-        return paged and File.exists(cache.localPath(cooker(), .key).toString())
+        return writer.finish()
     }
 }
 
@@ -516,17 +521,17 @@ func decodeCookedMesh(context: *Streaming.DecodeContext, file: *const PrimitiveF
     }
 
     let cooked = MeshCook.cook(ref primitive, context)
-    if publish and not context.isCancelled()
-    {
-        discard cook.write(cooked, {}, cache, context)
-    }
-
     if context.isCancelled()
     {
         return false
     }
 
     appendCookedMesh(ref context.output, cooked, false)
+    if publish
+    {
+        cook.enqueuePack(cooked, {}, cache, context)
+    }
+
     return true
 }
 
@@ -541,13 +546,16 @@ private func decodePagedMesh(context: *Streaming.DecodeContext, primitive: *cons
         return false
     }
 
+    let baseOnly = publish and cache.canReopenPublication()
     var cooked: CookedMesh
-    var complete  = cookMeshHierarchy(ref cooked, dag, head, view, context, baseOnly: publish)
-    var published = false
+    var complete  = cookMeshHierarchy(ref cooked, dag, head, view, context, baseOnly: baseOnly)
+    var pagedPack = false
     if complete and publish and not context.isCancelled()
     {
-        published = cook.write(cooked, dag, cache, context)
-        if not published and not context.isCancelled()
+        cook.enqueuePack(cooked, dag, cache, context)
+        let state = context.publication.state()
+        pagedPack = baseOnly and (state == .Pending or state == .Committed)
+        if baseOnly and not pagedPack and not context.isCancelled()
         {
             complete = cookMeshHierarchy(ref cooked, dag, head, view, context)
         }
@@ -558,7 +566,7 @@ private func decodePagedMesh(context: *Streaming.DecodeContext, primitive: *cons
         return false
     }
 
-    appendCookedMesh(ref context.output, cooked, published)
+    appendCookedMesh(ref context.output, cooked, pagedPack)
     return complete
 }
 
@@ -586,7 +594,7 @@ func cookMeshHierarchy(cooked: *CookedMesh, dag: CookedClusterDag, head: Streame
 
 // Reserve the complete in-memory delivery before copying the coarsest level.
 // Otherwise the largest levels can each force a copy of all previous ones.
-func appendCookedMesh(output: *Array!{u8}, cooked: CookedMesh, published: bool)
+func appendCookedMesh(output: *Array!{u8}, cooked: CookedMesh, pagedPack: bool)
 {
     let descriptor = MeshCook.descriptorOf(cooked)
     var end        = output.count + descriptor.count
@@ -603,16 +611,16 @@ func appendCookedMesh(output: *Array!{u8}, cooked: CookedMesh, published: bool)
         appendCookedBytes(output, cooked.levels[cooked.levels.count - 1 - index].toSlice())
     }
 
-    // The footer is only in the loader delivery. The on-disk pack keeps its existing layout.
+    // The footer describes delivery shape. The loader carries the separate write receipt.
     let baseOnly = cooked.levels.count < cooked.infos.count
-    Swag.assert(not baseOnly or (published and cooked.levels.count == 1))
-    let flag = baseOnly ? CookedMeshDeliveryFlag.PublishedBase :
-               published ? CookedMeshDeliveryFlag.Published : CookedMeshDeliveryFlag.Complete
+    Swag.assert(not baseOnly or (pagedPack and cooked.levels.count == 1))
+    let flag = baseOnly ? CookedMeshDeliveryFlag.PagedBase :
+               pagedPack ? CookedMeshDeliveryFlag.Paged : CookedMeshDeliveryFlag.Complete
     output.add(cast(u8, flag))
 }
 
 // Returns the levels a cooking decode delivered in `data`, coarsest first, and their parts.
-func cookedLevelsOf(data: [..] const u8)->{levels: [..] const CookedMeshLevel, parts: Array!{[..] const u8}, published: bool} fail
+func cookedLevelsOf(data: [..] const u8)->{levels: [..] const CookedMeshLevel, parts: Array!{[..] const u8}, pagedPack: bool} fail
 {
     var head: CookedMeshDescriptor
     if data.count <= #sizeof(CookedMeshDescriptor)
@@ -635,12 +643,12 @@ func cookedLevelsOf(data: [..] const u8)->{levels: [..] const CookedMeshLevel, p
     }
 
     let flag = data[end]
-    if flag > cast(u8, CookedMeshDeliveryFlag.PublishedBase)
+    if flag > cast(u8, CookedMeshDeliveryFlag.PagedBase)
     {
         fail Errors.InvalidFormatError{"a cooked primitive delivered an invalid descriptor"}
     }
 
-    let partCount = flag == cast(u8, CookedMeshDeliveryFlag.PublishedBase) ? 1 : levels.count
+    let partCount = flag == cast(u8, CookedMeshDeliveryFlag.PagedBase) ? 1 : levels.count
     var parts: Array!{[..] const u8}
     var offset    = size
     for level in levels[0 until partCount]
@@ -663,7 +671,7 @@ func cookedLevelsOf(data: [..] const u8)->{levels: [..] const CookedMeshLevel, p
     var result: #returntype
     result.levels    = levels
     result.parts     = #move parts
-    result.published = flag != cast(u8, CookedMeshDeliveryFlag.Complete)
+    result.pagedPack = flag != cast(u8, CookedMeshDeliveryFlag.Complete)
     return result
 }
 

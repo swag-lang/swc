@@ -158,9 +158,11 @@ Cooking is asynchronous through a [[Prism.Streaming.Loader]]: [[Prism.Cook.Cache
 computes the key of a recipe and finds its result on loader workers, hashing on those workers the
 inputs the source index does not know, read through the loader's source in batches. The owner
 then reads the result, or cooks it in the decode of a loader request keyed by the result's key,
-so that identical cooks in flight run once, by priority, cancelled when their last holder
-releases them, and publishes it from there unless it was cancelled. [[Prism.Cook.Graph]] cooks a
-hierarchy of assets through the same cache.
+so that identical cooks in flight run once, by priority, and stop if their last holder releases
+them. Renderer cooks queue finished packs on a bounded background writer and make the drawable
+payload available while the pack is being written. Paged meshes wait for a readable local pack
+before fetching finer cuts from it. [[Prism.Cook.Graph]] cooks a hierarchy of assets through the
+same cache.
 
 A cache is opened in place, must not move once open, and must outlive the requests and graphs
 that use it. It is safe to use from several threads.
@@ -189,9 +191,11 @@ struct Cache
     options:  CacheOptions
     tiers:    Array!{*CacheTier}
     sources:  SourceIndex
-    mutex:    Mutex
-    counters: CacheStats
-    cookers:  HashTable!{String, u32}     // Version of each registered cooker.
+    mutex:            Mutex
+    counters:         CacheStats
+    cookers:          HashTable!{String, u32}     // Version of each registered cooker.
+    writes:           PackWrites
+    beforeLocalWrite: maybe func||(name: string)    // Test seam for a slow or suspended local tier.
 
     internal temporaryDirectory: String     // Private to this cache, removed once the workers have stopped.
 }
@@ -213,6 +217,8 @@ struct CacheTier
     jobs:         Array!{*TierJob}
     running:      bool
     offlineUntil: u64     // Ticks of the monotonic clock until which the tier is skipped.
+    queuedWrites: u64     // Streaming writes charged to this tier, including its current write.
+    queuedBytes:  u64
 }
 
 #[Swag.NoDoc]
@@ -233,6 +239,7 @@ struct TierJob
     key:       u64
     whole:     bool           // Whether a find reads and checks the whole file, to copy it.
     bytes:     Array!{u8}     // What a write writes; the file a find read whole.
+    charge:    u64           // Bytes reserved for a streaming write in the shared tier.
     found:     bool
     mutex:     Mutex
     done:      Condition
@@ -282,9 +289,10 @@ impl Cache
         .evict()
     }
 
-    // Saves the source index, waits for the writes to shared tiers, and stops their threads.
+    // Finishes queued writes, saves the source index, and stops the cache workers.
     mtd opDrop()
     {
+        .writes.close()
         catch .flush()
         for tier in .tiers
         {
@@ -391,7 +399,35 @@ impl Cache
     // ignored: the cache only saves time.
     mtd publish(cooker: Cooker, key: Key, pack: [..] const u8)
     {
-        .put(fileName(cooker, key), pack)
+        discard .put(fileName(cooker, key), pack)
+    }
+
+    // Queues a streaming pack if the cache has room. A decoder never waits for admission.
+    internal mtd enqueuePublication(cooker: Cooker, key: Key, pack: #move Array!{u8})->Publication
+    {
+        if pack.isEmpty()
+        {
+            return {}
+        }
+
+        for tier in .tiers where tier.access != .Read
+        {
+            return .writes.enqueue(me, fileName(cooker, key), #move pack)
+        }
+
+        return {}
+    }
+
+    internal mtd waitPublications() => .writes.wait()
+
+    internal mtd const canReopenPublication()->bool
+    {
+        for tier in .tiers where not tier.shared and tier.access == .ReadWrite
+        {
+            return true
+        }
+
+        return false
     }
 
     // Removes the result of `cooker` under `key` from the writable local tiers.
@@ -440,7 +476,7 @@ impl Cache
     {
         let name  = resultName(manifest.cooker, manifest.sourceKey, ManifestExtension)
         let bytes = manifest.encode()
-        .put(name, bytes.toSlice())
+        discard .put(name, bytes.toSlice())
     }
 
     // Returns the manifests of the readable local tiers, for a [[Prism.Cook.ReverseIndex]].
@@ -851,15 +887,21 @@ internal impl Cache
     }
 
     // Writes the file `name` to every writable tier.
-    mtd put(name: string, bytes: [..] const u8)
+    mtd put(name: string, bytes: [..] const u8, boundedShared = false)->bool
     {
+        var committed = false
         for tier in .tiers where tier.access != .Read
         {
             let path = Path.combine(tier.path, name)
             if tier.shared
             {
-                .postShared(tier, path, bytes)
+                .postShared(tier, path, bytes, boundedShared)
                 continue
+            }
+
+            if let before = .beforeLocalWrite
+            {
+                before(name)
             }
 
             catch writeReplacing(path, bytes)
@@ -875,7 +917,10 @@ internal impl Cache
             }
 
             .addUsed(tier, bytes.count)
+            committed = committed or (tier.access == .ReadWrite and File.exists(path))
         }
+
+        return committed
     }
 
     // Adds `bytes` to what a local tier holds, and evicts when it exceeds the budget.
@@ -1016,17 +1061,31 @@ internal impl Cache
     }
 
     // Writes `bytes` to the file `path` of a shared tier, in the background.
-    mtd postShared(tier: *CacheTier, path: string, bytes: [..] const u8)
+    mtd postShared(tier: *CacheTier, path: string, bytes: [..] const u8, bounded: bool)
     {
         if tier.isOffline()
         {
             return
         }
 
+        if bounded
+        {
+            tier.mutex.lock()
+            defer tier.mutex.unlock()
+            if not canQueuePack(tier.queuedWrites, tier.queuedBytes, bytes.count)
+            {
+                return
+            }
+
+            tier.queuedWrites += 1
+            tier.queuedBytes  += bytes.count
+        }
+
         let job = Memory.new!{TierJob}()
         job.kind      = .Write
         job.path      = path
         job.abandoned = true
+        job.charge    = bounded ? bytes.count : 0
         job.bytes.add(bytes)
         tier.post(job)
         .mutex.lock()
@@ -1098,6 +1157,15 @@ impl CacheTier
 
             let current = unwrap job
             current.run()
+            if current.charge
+            {
+                current.bytes.free()
+                .mutex.lock()
+                .queuedWrites -= 1
+                .queuedBytes  -= current.charge
+                .mutex.unlock()
+            }
+
             current.mutex.lock()
             current.finished = true
             if current.abandoned

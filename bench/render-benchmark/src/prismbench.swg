@@ -626,7 +626,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
             proxied = true
         }
 
-        let meshLoads = meshStats.loader.queued + meshStats.loader.reading + meshStats.loader.waiting + meshStats.loader.decoding + meshStats.loader.ready
+        let meshLoads = meshStats.loader.queued + meshStats.loader.reading + meshStats.loader.waiting + meshStats.loader.decoding + meshStats.loader.ready + meshStats.pendingPacks
         let settled = meshStats.residentLevels == levels and meshStats.residentRegions == regions
         levels  = meshStats.residentLevels
         regions = meshStats.residentRegions

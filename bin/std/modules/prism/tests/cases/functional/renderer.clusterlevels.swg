@@ -606,7 +606,7 @@ private impl Renderer
         var bytes: Array!{u8}
         appendCookedMesh(ref bytes, cooked, false)
         let delivery = expect cookedLevelsOf(bytes.toSlice())
-        Swag.require(not delivery.published and delivery.parts.count == 1)
+        Swag.require(not delivery.pagedPack and delivery.parts.count == 1)
         Swag.require(delivery.parts[0] == original.toSlice())
     }
 }

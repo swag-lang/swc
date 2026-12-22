@@ -14,8 +14,14 @@ using Core
     {
         let directory = cookDirectory()
         defer catch Directory.delete(directory, true)
+        var gate: CookWriteGate
         var cache: Cook.Cache
         cache.open({tiers: [{path: directory}]})
+        defer gate.release()
+        if not Swag.jit()
+        {
+            cache.beforeLocalWrite = func|ref gate|(name: string) { gate.hold(name) }
+        }
         var activity: ViewActivityLog
         let streaming = MeshStreaming.create(ref cache, true)
         defer Memory.delete(streaming)
@@ -55,7 +61,7 @@ using Core
         streaming.loader.waitFor(classic)
         let output = streaming.loader.data(other)
         let cooked = expect cookedLevelsOf(output)
-        Swag.check(cooked.published and cooked.parts.count == 1 and cooked.levels.count > 1)
+        Swag.check(cooked.pagedPack and cooked.parts.count == 1 and cooked.levels.count > 1)
         if not cancel
         {
             Swag.check(streaming.loader.data(first).buffer == output.buffer)
@@ -69,6 +75,15 @@ using Core
 
         Swag.check(streaming.ready.count == (cancel ? 2 : 3))
         Swag.check(counts.queued == 0 and counts.cooking == 0 and counts.cooked == 2)
+        if not Swag.jit()
+        {
+            Swag.require(streaming.loader.publication(other).state() == .Pending)
+            Swag.require(streaming.loader.publication(classic).state() == .Pending)
+            Swag.require(not File.exists(cache.localPath(MeshCook.cooker(), streaming.meshes[1].cook.key).toString()))
+        }
+
+        gate.release()
+        cache.waitPublications()
         Swag.check(cache.lookup(MeshCook.cooker(), streaming.meshes[1].cook.key).isHit())
         Swag.check(cache.lookup(MeshCook.cooker(), streaming.meshes[2].cook.key).isHit())
     }
@@ -113,6 +128,7 @@ using Core
     let cooked   = expect cookedLevelsOf(streaming.loader.data(mesh.request))
     let geometry = expect geometryOf(cooked.parts[0])
     Swag.check(geometry.view.indices.count == file.indexCount)
+    cache.waitPublications()
     Swag.check(cache.lookup(MeshCook.cooker(), mesh.cook.key).isHit())
 }
 
@@ -147,7 +163,7 @@ using Core
     streaming.readLookup(0)
     streaming.loader.waitFor(mesh.request)
     let cooked = expect cookedLevelsOf(streaming.loader.data(mesh.request))
-    Swag.check(cooked.parts.count > 1 and not cooked.published)
+    Swag.check(cooked.parts.count > 1 and not cooked.pagedPack)
     Swag.check(not cache.lookup(MeshCook.cooker(), missed.lookup.key).isHit())
 
     streaming.stop(0)
@@ -155,6 +171,7 @@ using Core
     streaming.loader.waitFor(mesh.head)
     streaming.readLookup(0)
     streaming.loader.waitFor(mesh.request)
+    cache.waitPublications()
     Swag.check(mesh.cook.key != missed.lookup.key and cache.lookup(MeshCook.cooker(), mesh.cook.key).isHit())
 }
 
@@ -164,12 +181,19 @@ using Core
     let directory = cookDirectory()
     defer catch Directory.delete(directory, true)
     let path  = Path.combine(directory, "shared.png")
-    let image = Pixel.Image.create(17, 9, .RGBA8)
+    var image = Pixel.Image.create(17, 9, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(255, 0, 0))
     let bytes = expect image.encode("shared.png")
     discard expect File.writeAllBytes(path.toString(), bytes)
 
+    var gate: CookWriteGate
     var cache: Cook.Cache
     cache.open({tiers: [{path: directory}]})
+    defer gate.release()
+    if not Swag.jit()
+    {
+        cache.beforeLocalWrite = func|ref gate|(name: string) { gate.hold(name) }
+    }
     var activity: ViewActivityLog
     let streaming = ImageStreaming.create({}, ref cache, true)
     defer Memory.delete(streaming)
@@ -207,8 +231,30 @@ using Core
     Swag.check(streaming.loader.state(other) == .Ready and streaming.loader.data(other).count > 0)
     Swag.check(streaming.loader.state(linear) == .Ready and streaming.loader.data(linear).count > 0)
     Swag.check(counts.queued == 0 and counts.cooking == 0 and counts.cooked == 2)
-    Swag.check(cache.lookup(TextureCook.cooker(), streaming.images[1].cook.key).isHit())
-    Swag.check(cache.lookup(TextureCook.cooker(), streaming.images[2].cook.key).isHit())
+    for index in 1 until 3
+    {
+        let cook = streaming.images[index].cook
+        let cooked = expect cook.cook(image)
+        var delivery: Array!{u8}
+        deliverCookedTexture(ref delivery, cooked)
+        Swag.require(streaming.loader.data(streaming.images[index].whole) == delivery.toSlice())
+        if not Swag.jit()
+        {
+            Swag.require(not File.exists(cache.localPath(TextureCook.cooker(), cook.key)))
+        }
+    }
+
+    Swag.require(not gate.timeout.isRaised())
+    gate.release()
+    cache.waitPublications()
+    for index in 1 until 3
+    {
+        let cook = streaming.images[index].cook
+        let pack = expect File.readAllBytes(cache.localPath(TextureCook.cooker(), cook.key))
+        let cooked = expect cook.cook(image)
+        let expected = TextureCook.pack(cooked, cook.key)
+        Swag.require(pack.toSlice() == expected.toSlice())
+    }
 }
 
 // A replacement read after a cache miss remains drawable and cannot populate the old key.
@@ -249,5 +295,6 @@ using Core
     streaming.loader.waitFor(texture.head)
     streaming.readLookup(texture)
     streaming.loader.waitFor(texture.whole)
+    cache.waitPublications()
     Swag.check(texture.cook.key != missed.key and cache.lookup(TextureCook.cooker(), texture.cook.key).isHit())
 }

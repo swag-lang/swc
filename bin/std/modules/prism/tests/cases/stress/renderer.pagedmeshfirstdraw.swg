@@ -39,7 +39,9 @@ using Core
         {
             let elapsed = watch.elapsedMicroseconds()
             let image   = expect gpu.readTarget(target)
-            let cache   = renderer.cookCache!.stats()
+            let store = unwrap renderer.cookCache
+            store.waitPublications()
+            let cache = store.stats()
             Swag.require(cache.misses > 0 and cache.published > 0)
             Console.printf("first paged draw in % us, % triangles, frame hash %\n", elapsed, stats.drawnTriangles, Hash.xxHash64(image.pixels.toSlice()))
             return

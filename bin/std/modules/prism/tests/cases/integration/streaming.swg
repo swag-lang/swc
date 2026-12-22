@@ -493,9 +493,11 @@ func streamedSquare(path: string)->Prism.Scene
         var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
         var scene    = streamedSquare(path)
         expect renderer.upload(ref scene)
+        let cache = unwrap renderer.cookCache
         cold     = drawUntil(gpu, ref renderer, ref scene, target, func(stats: Prism.ImageStreamingStats)->bool => stats.complete == 1)
         packKey  = renderer.imageStreaming!.images[0].cook.key
-        packPath = renderer.cookCache!.localPath(TextureCook.cooker(), packKey)
+        packPath = cache.localPath(TextureCook.cooker(), packKey)
+        cache.waitPublications()
         Swag.require(renderer.imageStreamingStats().changes == 1 and File.exists(packPath))
     }
 
@@ -581,6 +583,7 @@ func streamedSquare(path: string)->Prism.Scene
         cold = drawUntil(gpu, ref renderer, ref scene, target, func(stats: ImageStreamingStats)->bool => stats.complete == 1)
         let image = streamed(ref renderer, 0)
         let cache = unwrap renderer.cookCache
+        cache.waitPublications()
         Swag.require(not image.cook.cpuKey.isEmpty() and image.cook.key != image.cook.cpuKey)
         Swag.require(File.exists(cache.localPath(TextureCook.cooker(), image.cook.key)))
         Swag.require(not File.exists(cache.localPath(TextureCook.cooker(), image.cook.cpuKey)))

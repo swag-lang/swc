@@ -207,9 +207,11 @@ const LevelBytes = 262_144_u64
         drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().drawable == 2)
         Swag.require(streamed(ref renderer, 0).format == .Bc4)
         Swag.require(streamed(ref renderer, 1).format == .Bc7)
+        let cache = unwrap renderer.cookCache
+        cache.waitPublications()
         let scalar   = streamed(ref renderer, 0)
         let key      = scalar.cook.key
-        let pack     = expect Prism.Streaming.Pack.Index.load(renderer.cookCache!.localPath(TextureCook.cooker(), key))
+        let pack     = expect Prism.Streaming.Pack.Index.load(cache.localPath(TextureCook.cooker(), key))
         let resource = pack.find(TextureCook.Resource)
         Swag.require(pack.part(resource, pack.partCount(resource) - 1).size == TextureFormat.Bc4.byteCount(17, 9))
         if pass
@@ -454,6 +456,7 @@ const LevelBytes = 262_144_u64
         drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(r: *Renderer)->bool => r.imageStreamingStats().complete == 1)
         let texture = streamed(ref renderer, 0)
         let cache   = unwrap renderer.cookCache
+        cache.waitPublications()
         Swag.require(texture.format == .Bc7 and not texture.cook.cpuKey.isEmpty())
         Swag.require(texture.cook.cpuKey != texture.cook.key)
         Swag.require(File.exists(cache.localPath(TextureCook.cooker(), texture.cook.cpuKey)))

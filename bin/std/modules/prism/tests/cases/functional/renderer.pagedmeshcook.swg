@@ -22,7 +22,7 @@ func referenceCuts(path: string)->CookedMesh
 func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
 {
     let cooked = expect cookedLevelsOf(data)
-    Swag.require(not cooked.published and cooked.parts.count == reference.levels.count)
+    Swag.require(not cooked.pagedPack and cooked.parts.count == reference.levels.count)
     for part, number in cooked.parts
     {
         let level = reference.levels.count - 1 - number
@@ -67,7 +67,8 @@ func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
         streaming.loader.waitFor(mesh.request)
 
         let cold = expect cookedLevelsOf(streaming.loader.data(mesh.request))
-        Swag.require(cold.published and cold.parts.count == 1 and cold.levels.count == reference.levels.count)
+        Swag.require(cold.pagedPack and cold.parts.count == 1 and cold.levels.count == reference.levels.count)
+        cache.waitPublications()
         Swag.require(cold.parts[0] == reference.levels.back().toSlice())
         for info, number in cold.levels
         {
@@ -156,5 +157,73 @@ func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
     streaming.readLookup(0)
     streaming.loader.waitFor(mesh.request)
     requireCompleteCuts(streaming.loader.data(mesh.request), reference)
+    cache.waitPublications()
     Swag.require(cache.stats().published == 0)
+}
+
+// Rendering the coarsest cut must not open the pack while publication is blocked.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var files     = documentFiles()
+    let path      = writeWavesDocument(ref files, 48, 0.025)
+    let reference = referenceCuts(path.toString())
+    let scene     = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    for failWrite in [false, true]
+    {
+        let directory = cookDirectory()
+        defer catch Directory.delete(directory, true)
+        var gate: CookWriteGate
+        var device: RecordingDevice
+        let gpu: IDevice = ref device
+        let target = expect gpu.createTarget({width: 64, height: 64})
+        defer gpu.destroyTarget(target)
+        var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+        defer gate.release()
+        let cache = unwrap renderer.cookCache
+        cache.beforeLocalWrite = func|ref gate|(name: string) { gate.hold(name) }
+        renderer.settings.shadows.enabled = false
+        expect renderer.upload(ref scene)
+        let streaming = unwrap renderer.meshStreaming
+        let mesh      = ref streaming.meshes[0]
+        streaming.loader.waitFor(mesh.head)
+        streaming.readLookup(0)
+        streaming.loader.waitFor(mesh.request)
+        let pack = cache.localPath(MeshCook.cooker(), mesh.cook.key)
+
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let stats = renderer.meshStreamingStats()
+        Swag.require(stats.drawnTriangles == reference.infos.back().indexCount / 3 and stats.pendingPacks == 1)
+        Swag.require(not mesh.reopen and not mesh.head.isValid() and not File.exists(pack.toString()))
+        Swag.require(renderer.streamingNeedsService())
+        Swag.require(not gate.timeout.isRaised())
+        if failWrite
+        {
+            expect Directory.create(pack.toString(), true)
+        }
+
+        gate.release()
+        cache.waitPublications()
+        if failWrite
+        {
+            streaming.followDemandOf(0)
+            Swag.require(mesh.packless and mesh.request.isValid() and not mesh.head.isValid())
+            streaming.loader.waitFor(mesh.request)
+            requireCompleteCuts(streaming.loader.data(mesh.request), reference)
+        }
+        else
+        {
+            drawMeshesUntil(ref renderer, ref world, camera, target, func(renderer: *Renderer)->bool => (unwrap renderer.meshStreaming).meshes[0].cuts)
+            Swag.require(mesh.pack and not mesh.packless)
+        }
+    }
 }

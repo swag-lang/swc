@@ -327,7 +327,7 @@ func drawMeshesUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld,
                         stats.reading == 0 and
                         stats.waiting == 0 and
                         stats.decoding == 0 and
-                        stats.ready == 0 and
+                        stats.ready == 0 and meshStats.pendingPacks == 0 and
                         meshStats.fading == 0 and
                         done(renderer)
         idle = quiet ? idle + 1 : 0

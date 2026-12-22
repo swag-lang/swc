@@ -974,3 +974,44 @@ The functional tests compare the initial cut and every later pack cut
 byte for byte with the complete in-memory cook. They also check the
 complete delivery after publication or reopen fails, including a failed
 header read followed by a repaired pack.
+
+## First draw while a cold pack is written
+
+The renderer hands serialized mesh and texture packs to a bounded cache
+writer. The first drawable payload can reach the renderer while the write
+is in progress. Paged meshes open the pack after a readable local file is
+acknowledged. If publication fails, the renderer keeps the base and cooks
+the full set of cuts from the source. A full queue skips persistence for
+that delivery.
+
+`renderer.cachefirstdraw.swg` adds 250 ms before each local pack write,
+leaving source manifests and discovery at their normal speed. It measures
+from scene upload to the first 64 by 64 offscreen CPU frame with the paged
+wave mesh or the 256 by 256 PNG texture. Source generation, import, renderer
+creation, frame readback and pack hashing are outside the timer.
+
+The Windows native Release comparison against `022f85228d` used an Intel
+Core Ultra 9 185H. Each series used 12 fresh processes per build in six
+ABBA blocks after one warm-up per build. Every process used a fresh cache.
+
+| First draw median | Before | After | Reduction | Faster blocks |
+| --- | ---: | ---: | ---: | ---: |
+| Paged mesh | 426.55 ms | 159.34 ms | 62.6% | 6/6 |
+| Texture | 283.22 ms | 118.11 ms | 58.3% | 6/6 |
+| Paged mesh during other builds and tests | 562.14 ms | 283.87 ms | 49.5% | 6/6 |
+| Texture during other builds and tests | 295.53 ms | 243.04 ms | 17.8% | 3/6 |
+
+In the first two rows, mesh times ranged from 407.73 to 3,012.44 ms before
+and 137.32 to 2,713.06 ms after. Texture times ranged from 276.32 to
+2,102.53 ms before and 109.20 to 801.71 ms after. With the new writer,
+each asset drew before its pack existed in 11 of the 12 trials in each
+series. The reference always drew after publication.
+
+All runs produced the same first-frame hashes (`7476263502628281060`
+for the mesh and `4883600675554071261` for the texture) and the same
+whole-pack hashes (`14532760987359047524` and `10049998320694070303`,
+respectively). The 87 focused Release tests passed. They compare the
+cooked texture payloads and mesh cuts byte for byte, and hold pack writes
+to verify early delivery, queue saturation and fallback on write failure.
+The two focused Vulkan cases passed on both versions, comparing the
+cold and cached texture frames for the CPU and Vulkan cooking paths.

@@ -226,6 +226,7 @@ struct DecodeContext
     dependencies: Array!{[..] const u8}
     entry:        maybe *LoadEntry
     profile:      StreamingPhases
+    publication:  Cook.Publication
 }
 
 impl DecodeContext
@@ -298,6 +299,7 @@ struct LoadEntry
     releaseDestination: maybe func||()     // Gives a borrowed destination back to its owner.
     skipped:            maybe func||(RequestFailureKind)
     output:             Array!{u8}     // Data delivered by a decode.
+    publication:        Cook.Publication
     parameters:         Array!{u8}     // Parameters of the decode, kept until the entry is freed.
     charged:            u64            // Staging bytes charged to the budget.
     error:              String
@@ -632,6 +634,20 @@ impl Loader
         }
 
         return resultOf(entry)
+    }
+
+    // Copies the receipt from a ready decode independently of its payload and ticket.
+    internal mtd publication(request: Request)->Cook.Publication
+    {
+        .lock()
+        defer .unlock()
+        let entry = .entryOf(request)
+        if entry and entry.state == .Ready
+        {
+            return entry.publication
+        }
+
+        return {}
     }
 
     // Returns why a load failed, including the cause of a failed dependency, or empty otherwise.
@@ -1161,6 +1177,7 @@ private impl Loader
         .chargeStaging(entry, 0)
         .releaseStaged(entry)
         entry.output.free()
+        entry.publication = {}
         entry.parameters.free()
         entry.read.resource.clear()
         entry.read.profileAsset.clear()
@@ -1896,6 +1913,7 @@ private impl Loader
                     .staging.give(inflated)
                     .releaseStaged(entry)
                     entry.output = #move context.output
+                    entry.publication = #move context.publication
                     .chargeStaging(entry, entry.output.count)
                 }
                 else if inflated.memory

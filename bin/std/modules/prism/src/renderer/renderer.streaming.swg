@@ -450,7 +450,7 @@ internal impl Renderer
 
         if let meshes = .meshStreaming
         {
-            if meshes.loader.needsService() or not meshes.ready.isEmpty()
+            if meshes.loader.needsService() or meshes.pendingPacks or not meshes.ready.isEmpty()
             {
                 return true
             }

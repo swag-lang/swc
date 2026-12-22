@@ -245,6 +245,15 @@ impl TextureCook
     // cooks the image again.
     mtd const write(cooked: CookedLevels, cache: *Cook.Cache)
     {
+        let key   = .keyOf(cooked)
+        let bytes = pack(cooked, key)
+        cache.publish(cooker(), key, bytes.toSlice())
+    }
+
+    mtd const keyOf(cooked: CookedLevels)->Cook.Key => not cooked.vulkanBc7 and not .cpuKey.isEmpty() ? .cpuKey : .key
+
+    func pack(cooked: CookedLevels, key: Cook.Key)->Array!{u8}
+    {
         var parts: Array!{[..] const u8}
         for index in cooked.levels.count
         {
@@ -254,11 +263,9 @@ impl TextureCook
         let levelCount = cast(u32, cooked.levels.count)
         let tailCount  = levelCount - ImageStreaming.tailLevel(cooked.width, cooked.height, levelCount)
         let descriptor = CookedTextureDescriptor{cast(u32, cooked.format), cooked.width, cooked.height, levelCount}
-        let key        = not cooked.vulkanBc7 and not .cpuKey.isEmpty() ? .cpuKey : .key
         var writer     = Streaming.Pack.Writer.create(cooker().producer(), key.value64())
         writer.addRaw(cast(u32, CookedSection.Texture), Resource, parts.toSlice(), Swag.makeSlice(cast([*] const u8, ref descriptor), #sizeof(CookedTextureDescriptor)), prefixParts: tailCount)
-        let bytes = writer.finish()
-        cache.publish(cooker(), key, bytes.toSlice())
+        return writer.finish()
     }
 }
 
@@ -537,19 +544,23 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
         return cooked.format
     }
 
-    if cook.enabled and not cook.key.isEmpty()
+    deliverCookedTexture(ref context.output, cooked)
+    if cook.enabled and not cook.key.isEmpty() and not context.isCancelled()
     {
         // A source replaced after lookup can still be displayed from the decoded bytes.
-        let key     = not cooked.vulkanBc7 and not cook.cpuKey.isEmpty() ? cook.cpuKey : cook.key
+        let key     = cook.keyOf(cooked)
         let digests = [Hash.Md5.compute(context.input)]
         let recipe  = cook.recipe("", 0, 0, vulkanBc7: cooked.vulkanBc7)
         if recipe.sourceKey(digests, []) == key and not context.isCancelled()
         {
-            cook.write(cooked, cache)
+            var bytes = TextureCook.pack(cooked, key)
+            if not context.isCancelled()
+            {
+                discard cache.enqueuePublication(TextureCook.cooker(), key, #move bytes)
+            }
         }
     }
 
-    deliverCookedTexture(ref context.output, cooked)
     return cooked.format
 }
 

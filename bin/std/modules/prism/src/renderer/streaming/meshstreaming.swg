@@ -18,6 +18,7 @@ struct MeshStreamingStats
         regions:          u32     // Clusters of the hierarchies of dense cooked primitives, every level, resident or not.
         residentRegions:  u32     // Of them, those on the GPU.
         pendingRegions:   u32     // Demanded clusters without residency, including those still awaiting admission or a transfer.
+        pendingPacks:     u32     // Cooked meshes whose cache write has not yet been acknowledged by streaming.
         loadedRegions:    u32     // Clusters written to the GPU since the upload.
         releasedRegions:  u32     // Clusters dropped since the upload, because no view needed them or the memory budget gave their bytes to others.
         drawnRegions:     u32     // Cluster draws of the last camera, including instances.
@@ -272,6 +273,7 @@ internal struct StreamedMesh
     uploadSequence:   u64
     uploadLevel:      u32
     cookedDelivery:   Streaming.Request                // Cooked delivery whose levels already have a GPU range.
+    publication:      Cook.Publication                 // Local cache write for that delivery.
     pack:             maybe *Streaming.Pack.Source     // The pack its levels are read from.
     levelRevision:    u64                              // Changes if the layout behind a pending plan is replaced.
     levels:           Array!{StreamedMeshLevel}        // Levels of detail, finest first, once known.
@@ -326,6 +328,7 @@ internal struct MeshStreaming
     localFiles:      Streaming.FileSource
     late source:     *Streaming.FileSource
     retiredPacks:    Array!{*Streaming.Pack.Source}
+    pendingPacks:    u32
     cache:           maybe *Cook.Cache     // Where primitives are cooked; null for none. Borrowed from the renderer.
     onDemand:        bool     // Whether a primitive missing from the cache is cooked, or read whole without cooking.
     meshes:          Array!{StreamedMesh}
@@ -507,6 +510,7 @@ internal impl MeshStreaming
         }
 
         .meshes.clear()
+        .pendingPacks = 0
         .active.clear()
         .owners.clear()
         .ready.clear()
@@ -790,6 +794,7 @@ internal impl MeshStreaming
     mtd stop(index: u32)
     {
         let streamed = ref .meshes[index]
+        .trackPublication(streamed, {})
         .forget(streamed.head)
         .forget(streamed.request)
         streamed.head          = {}
@@ -807,6 +812,47 @@ internal impl MeshStreaming
             .loader.release(cluster.request)
             cluster.request = {}
         }
+    }
+
+    mtd trackPublication(mesh: *StreamedMesh, publication: Cook.Publication)
+    {
+        if mesh.publication.state() != .Unqueued
+        {
+            .pendingPacks -= 1
+        }
+
+        mesh.publication = publication
+        if publication.state() != .Unqueued
+        {
+            .pendingPacks += 1
+        }
+    }
+
+    // Returns whether the receipt still controls how this mesh can request detail.
+    mtd followPublication(index: u32)->bool
+    {
+        let mesh  = ref .meshes[index]
+        let state = mesh.publication.state()
+        if state == .Unqueued or state == .Pending
+        {
+            return state == .Pending
+        }
+
+        .trackPublication(mesh, {})
+        if state == .Failed
+        {
+            .keepCookedLevels(index)
+            return true
+        }
+
+        if mesh.cook.paged
+        {
+            mesh.reopen = true
+            .begin(index)
+            return true
+        }
+
+        return false
     }
 
     // Cooks a primitive again from its ranges, when its pack is missing, is not the one it needs,
@@ -1160,6 +1206,11 @@ internal impl MeshStreaming
     // primitive that kept only some of the levels it cooked reads its pack again for the others.
     mtd updateLevels(index: u32, baseOnly = false)
     {
+        if .followPublication(index)
+        {
+            return
+        }
+
         let streamed = ref .meshes[index]
         if streamed.stage == .Resident and streamed.levels.count
         {
@@ -1360,6 +1411,7 @@ internal impl MeshStreaming
         var result: #returntype
         result.primitives = cast(u32, .meshes.count)
         result.active     = cast(u32, .active.items.count)
+        result.pendingPacks = .pendingPacks
         for index in .active.items
         {
             let streamed = ref .meshes[index]
@@ -2490,7 +2542,7 @@ internal impl Renderer
                 .publishMeshLevel(streamed, base, geometry.view, geometry.head, buffers)
             }
 
-            streamed.awaitingClusters = cooked.published and not streamed.packless
+            streamed.awaitingClusters = cooked.pagedPack and not streamed.packless
             let wanted = streaming.wantedLevel(streamed)
             for level in reversed(streamed.resident)
             {
@@ -2534,13 +2586,21 @@ internal impl Renderer
             }
         }
 
+        let publication = streaming.loader.publication(delivery.request)
         streamed.stage = .Resident
         streaming.forget(streamed.request)
         streamed.request = {}
-        if streamed.cook.enabled and streamed.cook.paged and not streamed.packless
+        if streamed.cook.enabled and not streamed.packless
         {
-            streamed.reopen = true
-            streaming.begin(delivery.mesh)
+            if publication.state() != .Unqueued
+            {
+                streaming.trackPublication(streamed, publication)
+                discard streaming.followPublication(delivery.mesh)
+            }
+            else if not streamed.pack
+            {
+                streaming.keepCookedLevels(delivery.mesh)
+            }
         }
     }
 

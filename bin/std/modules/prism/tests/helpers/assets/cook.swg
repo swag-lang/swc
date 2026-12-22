@@ -54,3 +54,36 @@ func countCookFiles(directory: string, extension: string)->u64
 
     return result
 }
+
+// Blocks pack writes while leaving source manifests and discovery usable.
+struct CookWriteGate
+{
+    released: AtomicFlag
+    timeout:  AtomicFlag
+}
+
+impl CookWriteGate
+{
+    mtd hold(name: string)
+    {
+        if not Utf8.endsWith(name, Cook.Cache.PackExtension)
+        {
+            return
+        }
+
+        var clock: Time.Stopwatch
+        clock.start()
+        while not .released.isRaised()
+        {
+            if clock.elapsedMilliseconds() >= 5000
+            {
+                discard .timeout.raise()
+                return
+            }
+
+            Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+        }
+    }
+
+    mtd release() { discard .released.raise() }
+}

@@ -109,7 +109,9 @@ func checkCookedLevels(subdivisions: u32)
         Swag.require(stats.cooked == 1 and stats.levels >= 4 and stats.residentLevels < stats.levels)
         Swag.require(streamedMesh(ref renderer, 0).cook.paged == paged)
         levelCount = stats.levels
-        Swag.require(File.exists(renderer.cookCache!.localPath(MeshCook.cooker(), streamedMesh(ref renderer, 0).cook.key)))
+        let cache = unwrap renderer.cookCache
+        cache.waitPublications()
+        Swag.require(File.exists(cache.localPath(MeshCook.cooker(), streamedMesh(ref renderer, 0).cook.key)))
 
         // From afar the coarsest level is drawn, close by a finer one read from the pack, and
         // level zero where no error is allowed.
@@ -507,7 +509,7 @@ func checkCookedLevels(subdivisions: u32)
     cooked.infos.add({bytes: level.count, indexCount: cast(u32, view.indices.count)})
     cooked.levels.add(#move level)
     var bytes: Array!{u8}
-    appendCookedMesh(ref bytes, cooked, published: false)
+    appendCookedMesh(ref bytes, cooked, pagedPack: false)
     source.add("recooked", bytes.toSlice())
     let request = streaming.loader.request({source: ref source, resource: "recooked", size: bytes.count})
     mesh.request      = request
@@ -739,7 +741,7 @@ func checkCookedLevels(subdivisions: u32)
         output.clear()
         appendCookedMesh(ref output, mesh, published)
         let decoded = expect cookedLevelsOf(output.toSlice())
-        Swag.require(decoded.published == published and decoded.parts.count == 5)
+        Swag.require(decoded.pagedPack == published and decoded.parts.count == 5)
         var offset = MeshCook.descriptorOf(mesh).count
         for part, index in decoded.parts
         {

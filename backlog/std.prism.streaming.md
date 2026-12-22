@@ -2403,24 +2403,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Related: std.prism.geometry.021, std.prism.geometry.084,
   std.prism.streaming.151
 
-### std.prism.streaming.148 — Deliver cooked assets before slow cache persistence completes
-
-- Evidence: the mesh and texture decoders write the cooked
-  result to the cache before returning their drawable payload.
-  Publication writes each local tier synchronously and may
-  then run eviction. A finished payload waits for disk work,
-  and a busy cache can occupy every dedicated decode worker
-  while other visible bases wait to decode.
-- Next: delay local writes or eviction after a raster payload
-  has been produced and trace readiness for that payload and
-  an independent small mesh. Bound background persistence
-  and track its acknowledgement separately from drawable data,
-  including paged levels that must reopen the committed pack.
-- Done when: completed raster payloads and unrelated decodes
-  can advance during slow cache writes, and the paged path
-  only reopens a published pack.
-- Related: std.prism.streaming.061
-
 ### std.prism.streaming.150 — Restore a paused texture tail after a refused mip downgrade
 
 - Evidence: a memory-budget refusal during `publishImageDrops`
@@ -2454,7 +2436,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   image until a valid replacement arrives.
 - Done when: the late failure leaves the repaired pack usable
   by future activations and the current tail stays visible.
-- Related: std.prism.streaming.091, std.prism.streaming.148
+- Related: std.prism.streaming.091
 
 ### std.prism.streaming.153 — Read cooked mesh cluster pages into mapped upload buffers
 

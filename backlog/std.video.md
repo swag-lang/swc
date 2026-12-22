@@ -96,12 +96,11 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Evidence: profile 0 matches libvpx on its conformance vectors and plays from Matroska, WebM and
   classic MP4. Profiles 1 through 3 are refused: other chroma samplings, RGB and 10 or 12 bits per
   sample. A displayed picture of another size than its track, a hidden picture after the displayed
-  one in a superframe, and VP9 in fragmented MP4 are refused too. The inverse transforms of 16x16
-  and 32x32 blocks with many coefficients and most directional intra modes run one sample at a time.
+  one in a superframe, and VP9 in fragmented MP4 are refused too. Reading coefficients takes about
+  half of the instructions of a noisy 1080p clip.
   [FFmpeg VP9 decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/vp9.c)
 - Next: generalize reconstruction and the loop filter over chroma sampling and sample depth,
-  reusing the deep planes of H.264 and HEVC. Measure the scalar kernels on ordinary clips before
-  vectorizing them.
+  reusing the deep planes of H.264 and HEVC.
 - Done when: the profile 1 through 3 libvpx vectors match, tracks that change size present each
   picture at its size, and fragmented VP9 MP4 seeks against reference planes.
 - Related: std.video.011, std.video.046, app.scope.binary.011

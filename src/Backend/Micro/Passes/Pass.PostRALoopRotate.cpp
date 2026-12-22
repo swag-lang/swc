@@ -102,13 +102,6 @@ namespace
         }
     }
 
-    // Nothing executes the bytes right after this instruction.
-    bool endsFallThrough(const MicroInstr& inst, const MicroInstrOperand* ops)
-    {
-        return inst.op == MicroInstrOpcode::Ret || inst.op == MicroInstrOpcode::TailCall || inst.op == MicroInstrOpcode::TailCallIndirect || inst.op == MicroInstrOpcode::Trap ||
-               MicroInstrInfo::isUnconditionalJumpInstruction(inst, ops);
-    }
-
     // A header carrying more than this around its compare is not worth
     // duplicating for the one jump the rotation removes.
     using MicroOptimizationLimits::PostRALoopRotate::K_MAX_TEST_RUN;
@@ -1773,7 +1766,7 @@ namespace
                 // instead: the header test then jumps to it and falls into the body.
                 const MicroInstr* lastExit  = storage.ptr(order[bodyOrdinal - 1]);
                 MicroCond         exitCond  = MicroCond::Unconditional;
-                const bool        movesExit = lastExit && endsFallThrough(*lastExit, lastExit->ops(operands)) &&
+                const bool        movesExit = lastExit && MicroInstrInfo::endsFallThrough(*lastExit, lastExit->ops(operands)) &&
                                        MicroPassHelpers::invertLayoutBranchCondition(exitCond, cond);
                 rotations.push_back({.testBegin    = testBegin,
                                      .testEnd      = testEnd,

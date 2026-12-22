@@ -60,11 +60,6 @@ namespace
         }
     }
 
-    bool isScalarFloatBits(const MicroOpBits opBits)
-    {
-        return opBits == MicroOpBits::B32 || opBits == MicroOpBits::B64;
-    }
-
     // IEEE-754 bit patterns of the identity constants, per width.
     uint64_t floatBitsOfOne(const MicroOpBits opBits)
     {
@@ -329,7 +324,7 @@ namespace
             return false;
         const MicroInstrOperand* cmpOps = cmp->ops(operands);
         const MicroOpBits        bits   = cmpOps[2].opBits;
-        if (!isScalarFloatBits(bits) || !cmpOps[0].reg.isVirtualFloat() || !cmpOps[1].reg.isVirtualFloat())
+        if (!isDwordOrQword(bits) || !cmpOps[0].reg.isVirtualFloat() || !cmpOps[1].reg.isVirtualFloat())
             return false;
 
         KnownValue threshold;
@@ -538,7 +533,7 @@ namespace
                 {
                     const MicroOp     op     = ops[3].microOp;
                     const MicroOpBits opBits = ops[2].opBits;
-                    if ((!isFloatArithmeticOp(op) && op != MicroOp::FloatSqrt) || !isScalarFloatBits(opBits) || !ops[1].reg.isVirtualFloat())
+                    if ((!isFloatArithmeticOp(op) && op != MicroOp::FloatSqrt) || !isDwordOrQword(opBits) || !ops[1].reg.isVirtualFloat())
                         return false;
 
                     KnownValue rhs;
@@ -1016,7 +1011,7 @@ namespace
     {
         if (inst.op != MicroInstrOpcode::OpBinaryRegRegReg || !ops)
             return false;
-        if (!ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualFloat() || !ops[2].reg.isVirtualFloat() || !isScalarFloatBits(ops[3].opBits))
+        if (!ops[0].reg.isVirtualFloat() || !ops[1].reg.isVirtualFloat() || !ops[2].reg.isVirtualFloat() || !isDwordOrQword(ops[3].opBits))
             return false;
 
         KnownValue rhs;
@@ -1039,7 +1034,7 @@ namespace
 
         const MicroOp     op     = ops[3].microOp;
         const MicroOpBits opBits = ops[2].opBits;
-        if (!isFloatArithmeticOp(op) || !isScalarFloatBits(opBits))
+        if (!isFloatArithmeticOp(op) || !isDwordOrQword(opBits))
             return false;
 
         KnownValue rhs;

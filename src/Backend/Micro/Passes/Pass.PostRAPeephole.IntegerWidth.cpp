@@ -92,11 +92,6 @@ namespace PostRaPeephole
             bool                      modelled = false;
         };
 
-        bool isFullWidth(const MicroOpBits bits)
-        {
-            return bits == MicroOpBits::B32 || bits == MicroOpBits::B64;
-        }
-
         IntegerWidthEffect modelIntegerWidth(const MicroInstr& inst, const MicroInstrOperand* ops, const IntegerWidthDemand& after)
         {
             IntegerWidthEffect effect;
@@ -106,7 +101,7 @@ namespace PostRaPeephole
                 return effect;
 
             const auto define = [&](const MicroReg reg, const MicroOpBits bits) {
-                if (isFullWidth(bits))
+                if (isDwordOrQword(bits))
                     effect.fullDef = reg;
             };
             const auto read = [&](const MicroReg reg, const uint32_t width) {
@@ -593,9 +588,9 @@ namespace PostRaPeephole
                 case MicroInstrOpcode::SetCondReg:
                     return true;
                 case MicroInstrOpcode::ClearReg:
-                    return isFullWidth(ops[1].opBits);
+                    return isDwordOrQword(ops[1].opBits);
                 case MicroInstrOpcode::LoadRegImm:
-                    return isFullWidth(ops[1].opBits) && ops[2].valueU64 <= 0xFF;
+                    return isDwordOrQword(ops[1].opBits) && ops[2].valueU64 <= 0xFF;
                 default:
                     return false;
             }
@@ -609,7 +604,7 @@ namespace PostRaPeephole
             const auto* copy    = ctx.storage->ptr(copyRef);
             const auto* ops     = copy->ops(*ctx.operands);
             if (copyIndex == 0 || block.begin != copyIndex - 1 || ctx.isClaimed(copyRef) ||
-                copy->op != MicroInstrOpcode::LoadZeroExtRegReg || !ops || ops[3].opBits != MicroOpBits::B8 || !isFullWidth(ops[2].opBits) ||
+                copy->op != MicroInstrOpcode::LoadZeroExtRegReg || !ops || ops[3].opBits != MicroOpBits::B8 || !isDwordOrQword(ops[2].opBits) ||
                 ctx.storage->ptr(analysis.refs[block.begin])->op != MicroInstrOpcode::Label)
                 return false;
             const MicroReg dst = ops[0].reg;

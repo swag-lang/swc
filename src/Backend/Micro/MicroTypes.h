@@ -81,6 +81,12 @@ inline uint32_t getNumBytes(MicroOpBits opBits)
     return getNumBits(opBits) / 8;
 }
 
+// The widths a scalar float has, and the ones an integer operation writes a whole register at.
+inline bool isDwordOrQword(MicroOpBits opBits)
+{
+    return opBits == MicroOpBits::B32 || opBits == MicroOpBits::B64;
+}
+
 enum class MicroOp : uint8_t
 {
     Add,

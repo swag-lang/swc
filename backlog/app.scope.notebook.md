@@ -65,3 +65,14 @@ Reference product: Jupyter notebook format. It is feature evidence for this view
 - Done when: supported inline markup has a readable inert equivalent, unknown markup remains
   readable in context, and literal code preserves its original characters.
 - Related: app.scope.notebook.003
+
+### app.scope.notebook.005 — Lay out only the visible cells of a long notebook
+
+- Evidence: opening a notebook of 2,000 cells holds the interface thread for about 0.3 s to build
+  its views, then 0.1 s to lay them out and 0.1 s for the first paint, in a headless Release run.
+  Parsing takes 4 ms of it. A notebook of a few dozen cells takes about 50 ms in all.
+- Next: create the views of the cells near the viewport first and the others in slices, with an
+  estimated height that a measured one replaces without moving the reading position.
+- Done when: the first cells of a long notebook show without a pause that grows with the number of
+  cells, and search, the outline and printing still reach every cell.
+- Related: app.scope.docx.011

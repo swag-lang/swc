@@ -28,6 +28,7 @@ namespace ViewerCommands
     const OpenLink          = "scope.file.openLink"
     const OpenDefault       = "scope.file.openDefault"
     const OpenWith          = "scope.file.openWith"
+    const ExploreContents   = "scope.file.exploreContents"
     const Locate            = "scope.file.locate"
     const CopyPath          = "scope.file.copyPath"
     const CopyName          = "scope.file.copyName"
@@ -395,7 +396,7 @@ impl ViewerWindow
                          [ViewerCommands.ComputeSha256, ViewerCommands.CancelSha256, ViewerCommands.CopySha256],
                          inMenu: false)
             .addCommands(func()->string => appStrings().lens_File,
-                         [ViewerCommands.OpenDefault, ViewerCommands.OpenWith, ViewerCommands.Locate,
+                         [ViewerCommands.ExploreContents, ViewerCommands.OpenDefault, ViewerCommands.OpenWith, ViewerCommands.Locate,
                           ViewerCommands.CopyPath, ViewerCommands.CopyName, ViewerCommands.Forget],
                          menuGroup: func()->string => appStrings().menu_ThisFile)
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.OpenLink, inMenu: false)
@@ -511,6 +512,7 @@ impl ViewerWindow
         .registerKeyShortcut(.Alt, .Left, ViewerCommands.Back)
         .registerKeyShortcut(.Alt, .Right, ViewerCommands.Forward)
         .registerKeyShortcut(.Alt, .Up, ViewerCommands.Up)
+        .registerKeyShortcut(.Alt, .Down, ViewerCommands.ExploreContents)
         .registerKeyShortcut(.Control, .L, ViewerCommands.EditLocation)
         .registerKeyShortcut(Input.KeyModifiers.Control | .Shift, .C, ViewerCommands.CopyPath)
         .registerKeyShortcut(.Control, .D1, ViewerCommands.Modes[0])
@@ -1460,6 +1462,13 @@ impl ViewerWindow
             evt.argumentHelp     = "Use --url with the web address from the document."
             evt.argumentRequired = true
 
+        case ViewerCommands.ExploreContents:
+            let returns = .exploredDocument().count != 0
+            name     = returns ? texts.cmd_ReadDocument : texts.cmd_ExploreContents
+            icon     = .commandGlyph(pathActionGlyph(evt.id))
+            hidden   = not returns and Viewers.Archive.contentsKind(.contentsTarget()) == .None
+            evt.help = returns ? texts.help_ReadDocument : texts.help_ExploreContents
+
         case ViewerCommands.OpenDefault:
             name   = texts.ui_MenuOpenDefault
             icon   = .commandGlyph(pathActionGlyph(evt.id))
@@ -2303,6 +2312,9 @@ impl ViewerWindow
 
         case ViewerCommands.NextFile:
             .navigate(1)
+
+        case ViewerCommands.ExploreContents:
+            .toggleContents()
 
         case ViewerCommands.OpenDefault, ViewerCommands.OpenWith,
              ViewerCommands.Locate, ViewerCommands.CopyPath, ViewerCommands.CopyName:

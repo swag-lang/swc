@@ -48,6 +48,29 @@ private func referenceScaleCol(imgDst: *Image, imgSrc: *const Image, col: s64, c
     }
 }
 
+// Byte columns, one at a time, summed in double precision.
+private func referenceScaleByteCol(imgDst: *Image, imgSrc: *const Image, col: s64, contrib: *const ResizeTools.LineContrib)
+{
+    let srcCol = imgSrc.pixels.storage() + cast(u64, col) * imgSrc.bytesPerPixel
+    let dstCol = imgDst.pixels.storage() + cast(u64, col) * imgDst.bytesPerPixel
+    for y in imgDst.height
+    {
+        let contribution = contrib.row[y]
+        for channel in imgDst.bytesPerPixel
+        {
+            var sum: f64
+            var weight = contribution.weights.storage()
+            for var sourceY = contribution.left; sourceY <= contribution.right; sourceY += 1
+            {
+                sum    += deref weight * srcCol[cast(u64, sourceY) * cast(u64, imgSrc.rowStride) + channel]
+                weight += 1
+            }
+
+            dstCol[cast(u64, y) * cast(u64, imgDst.rowStride) + channel] = cast(u8, Math.round(sum))
+        }
+    }
+}
+
 private func requireResizeMatches(actual, expected: *const Image)
 {
     if actual.pixelFormat == .RGBAF32
@@ -152,7 +175,7 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
     {
         if legacy
         {
-            ResizeTools.scaleCol(ref result, ref intermediate, column, ref vertical)
+            referenceScaleByteCol(ref result, ref intermediate, column, ref vertical)
         }
         else if format == .RGBAF32
         {
@@ -369,6 +392,14 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
 
         for mode in [Image.ResizeMode.Bilinear, .Bicubic]
         {
+            // Wider than the runs the column pass sums, and one pixel past a run.
+            for size in [[129_s32, 9], [33, 66]]
+            {
+                let expected = serialFilteredResize(ref source, size[0], size[1], mode)
+                let actual   = source.resized(size[0], size[1], mode)
+                Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
+            }
+
             let expected = serialFilteredResize(ref source, 11, 9, mode)
             let actual   = source.resized(11, 9, mode)
             Swag.require(actual.alphaMode == .Straight)
@@ -381,6 +412,36 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
             var target = Image.create(3, 5, format)
             source.resizedInto(ref target, 11, 9, mode)
             Swag.require(Memory.compare(target.pixels.storage(), expected.pixels.storage(), expected.byteCount) == 0)
+        }
+    }
+}
+
+// Nearest sampling copies whole pixels of every depth from the exact floor of their place.
+#test
+{
+    var pattern = Image.create(13, 7, .RGBA8)
+    for index in pattern.byteCount
+    {
+        pattern.pixels[index] = cast(u8, (index * 47 + index / 13 + 29) & 0xFF)
+    }
+
+    for format in [PixelFormat.Gray8, .RGB8, .BGRA8, .RGBA16]
+    {
+        let source = pattern.convertedTo(format)
+        let depth  = cast(u64, source.bytesPerPixel)
+        for size in [[31_s32, 19], [5, 3], [13, 20], [1, 1]]
+        {
+            let actual = source.resized(size[0], size[1], .Nearest)
+            assertImage(actual, size[0], size[1], format)
+            for y in size[1]
+            {
+                for x in size[0]
+                {
+                    let from = cast(u64, y * 7 / size[1]) * cast(u64, source.rowStride) + cast(u64, x * 13 / size[0]) * depth
+                    let at   = cast(u64, y) * cast(u64, actual.rowStride) + cast(u64, x) * depth
+                    Swag.require(Memory.compare(actual.pixels.storage() + at, source.pixels.storage() + from, depth) == 0)
+                }
+            }
         }
     }
 }

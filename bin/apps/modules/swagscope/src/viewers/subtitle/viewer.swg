@@ -38,6 +38,7 @@ struct CueRow
     height:   f32
     visible:  bool
     wordsTop: f32
+    natural:  f32 = Swag.F32.Max     // Width its widest line takes unbroken, once measured.
     lines:    Array!{CueLine}
 }
 
@@ -137,6 +138,7 @@ struct CueSheet
     late panel: *Panel
 
     rows:        Array!{CueRow}
+    wordEnds:    Array!{u64}     // Where the paragraph being wrapped may be measured.
     layoutWidth: f32
     wordsOrigin: Math.Point
 }
@@ -183,51 +185,118 @@ impl CueSheet
     }
 
     // Splits the words of cue `index` into the lines they take at `width`, breaking between words
-    // and at the line breaks the cue carries.
-    mtd wrapCue(index: u64, width: f32, result: *Array!{CueLine})
+    // and at the line breaks the cue carries. A cue known to fit is not measured again: the whole
+    // track is laid out at every width the window takes.
+    mtd wrapCue(index: u64, width: f32, row: *CueRow)
     {
-        let font  = .wordsFont()
         let words = .panel.track!.cueContent(index)
-        result.clear()
-
-        var lineStart = 0_u64
-        var lastBreak = Swag.U64.Max
-        var scan      = 0_u64
-        while scan <= words.count
+        let fits  = row.natural <= width
+        var widest: f32
+        var start:  u64
+        row.lines.clear()
+        for
         {
-            let atEnd = scan == words.count
-            if atEnd or words[scan] == '\n'
+            let stop = Math.min(Utf8.indexOf(words, "\n", start), words.count)
+            if fits
             {
-                result.add(CueLine{lineStart, scan})
-                lineStart = scan + 1
-                lastBreak = Swag.U64.Max
-                scan      += 1
-                continue
+                row.lines.add(CueLine{start, stop})
+            }
+            else
+            {
+                widest = Math.max(widest, .wrapParagraph(words, start, stop, width, ref row.lines))
             }
 
-            // A line only grows wider as it takes characters, so a word overflows exactly when it
-            // does with its last character: the line is measured there and at each space, not at
-            // every character, which made a relayout quadratic in the length of a line.
-            if words[scan] == ' '
+            if stop == words.count
             {
-                lastBreak = scan
+                break
             }
 
-            let wordEnd = words[scan] == ' ' or
-                          scan + 1 == words.count or
-                          words[scan + 1] == ' ' or
-                          words[scan + 1] == '\n'
-            if lastBreak != Swag.U64.Max and
-               wordEnd and
-               Painter.measureString(words[lineStart until scan + 1], font).width > width
-            {
-                result.add(CueLine{lineStart, lastBreak})
-                lineStart = lastBreak + 1
-                lastBreak = Swag.U64.Max
-            }
-
-            scan += 1
+            start = stop + 1
         }
+
+        if not fits
+        {
+            row.natural = widest
+        }
+    }
+
+    // Adds the lines that `words[start until stop]` takes at `width`. Returns the width of the
+    // whole paragraph on one line, or `F32.Max` when it is too long to have been measured whole.
+    private mtd wrapParagraph(words: string, start, stop: u64, width: f32, lines: *Array!{CueLine})->f32
+    {
+        // A line only grows wider as it takes characters, so the first word that overflows it is
+        // bisected. No line of the column holds more words than the first probe takes.
+        const FirstProbe = 64_u64
+
+        // A line is measured at the end of each word and after each space.
+        .wordEnds.clear()
+        for at in start until stop where words[at] == ' ' or at + 1 == stop or words[at + 1] == ' '
+        {
+            .wordEnds.add(at + 1)
+        }
+
+        let font    = .wordsFont()
+        let count   = .wordEnds.count
+        var natural = start == stop ? 0.0_f32 : Swag.F32.Max
+        var line    = start
+        var first   = 0_u64
+        while first < count
+        {
+            var fitting  = first     // The ends before this one fit.
+            var overflow = count     // This one and those after it do not.
+            while fitting < overflow
+            {
+                let probe = overflow == count ? Math.min(fitting + FirstProbe, count) - 1 :
+                            fitting + (overflow - fitting) / 2
+                let measured = Painter.measureString(words[line until .wordEnds[probe]], font).width
+                if line == start and .wordEnds[probe] == stop
+                {
+                    natural = measured
+                }
+
+                if measured > width
+                {
+                    overflow = probe
+                }
+                else
+                {
+                    fitting = probe + 1
+                }
+            }
+
+            if overflow == count
+            {
+                break
+            }
+
+            // The line ends at the last space it reached. A word wider than the column is not cut.
+            let end   = .wordEnds[overflow]
+            var space = end - 1
+            while space > line and words[space] != ' '
+            {
+                space -= 1
+            }
+
+            if words[space] != ' '
+            {
+                if end == stop
+                {
+                    break
+                }
+
+                space = end
+            }
+
+            lines.add(CueLine{line, space})
+            line = space + 1
+            while first < count and .wordEnds[first] <= line
+            {
+                first += 1
+            }
+        }
+
+        lines.add(CueLine{line, stop})
+        return natural
     }
 
     // Measures every row at the width of the view, and tells the scroll window how tall the list is.
@@ -239,7 +308,15 @@ impl CueSheet
             return
         }
 
-        let column    = .column()
+        // Before the page has a width every word would take a line of its own; the first real width
+        // lays the cues out.
+        let column = .column()
+        if column.width <= 0
+        {
+            .rows.clear()
+            return
+        }
+
         let timestamp = Format.toString("→ %", clockText(.panel.duration))
         let timeRight = TimesX + Painter.measureString(timestamp, .monoFont()).width + RowPadding
         .wordsOrigin = column.width < timeRight + 136 ?
@@ -252,16 +329,16 @@ impl CueSheet
         .rows.resize(track.cueCount())
         for ref row, index in .rows
         {
-            row.lines.clear()
             row.top     = y
             row.visible = .panel.matchesDuration(index)
             if not row.visible
             {
                 row.height = 0
+                row.lines.clear()
                 continue
             }
 
-            .wrapCue(index, words, ref row.lines)
+            .wrapCue(index, words, row)
             row.wordsTop = .wordsOrigin.y + (track.cueVoiceCount(index) != 0 ? WordsLeading : 0)
             row.height   = Math.max(TimesHeight, row.wordsTop + cast(f32, row.lines.count) * WordsLeading) + 2 * RowPadding
             y += row.height
@@ -443,6 +520,8 @@ impl IWnd for CueSheet
     {
         if evt.kind == .ThemeChanged and .rows.count
         {
+            // The font may have changed with it.
+            .rows.clear()
             .relayout()
         }
 

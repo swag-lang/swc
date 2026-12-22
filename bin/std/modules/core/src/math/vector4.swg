@@ -391,7 +391,16 @@ impl Vector4
     // Returns the unsigned angle between this vector and `other`, in radians within [0, π].
     //
     // The result is NaN when either vector is zero.
-    mtd const angleTo(other: Vector4)->f32 => Math.acos(.angleCosineTo(other))
+    mtd const angleTo(other: Vector4)->f32
+    {
+        // The cosine is NaN for a zero vector, which acos rejects in a build with safety checks.
+        if .isZero() or other.isZero()
+        {
+            return Swag.F32.NaN
+        }
+
+        return Math.acos(.angleCosineTo(other))
+    }
 
     // Returns the linear interpolation from `src` to `dst` at `factor`.
     //

@@ -608,3 +608,211 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
     expect renderer.uploadDrawTable(ref world)
     requireMatrix(renderer.drawTable().records[first.slot].model, moved, 0)
 }
+
+// Refreshing a node leaves alone the skins it does not reach: their poses, set since from
+// elsewhere, stay, and the change log does not name them. A joint outside the node of its skin,
+// the node itself, and morph weights changed on any node deform it again.
+#test
+{
+    var scene:      Scene
+    var mesh = triangles([Vector3.Zero])
+    var influences: SkinInfluences
+    influences.joints.resize(12)
+    let weight = Vector4{1, 0, 0, 0}
+    influences.weights.add([weight, weight, weight])
+    mesh.primitives[0].influences.add(#move influences)
+    scene.meshes.add(#move mesh)
+
+    var morphed = triangles([Vector3.Zero])
+    var target: MorphTarget
+    target.positions.add([Vector3.UnitX, Vector3.UnitX, Vector3.UnitX])
+    morphed.primitives[0].targets.add(#move target)
+    morphed.weights.add(0)
+    scene.meshes.add(#move morphed)
+
+    var skin: Skin
+    skin.joints.add(3)
+    skin.inverseBindMatrices.add(Matrix4x4.createIdentity())
+    scene.skins.add(#move skin)
+    scene.lights.add(Light{kind: .Point, intensity: 1})
+    scene.nodes.add(Node{mesh: 0, skin: 0})
+    scene.nodes.add(Node{light: 0})
+
+    // The joint hangs from another node than its skin.
+    var arm = Node{}
+    arm.children.add(3)
+    scene.nodes.add(#move arm)
+    scene.nodes.add(Node{})
+    scene.nodes.add(Node{mesh: 1})
+    scene.roots.add([0_u32, 1, 2, 4])
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    let skinned = world.instanceOf(0)
+    let morph   = world.instanceOf(4)
+    let posed   = [Matrix4x4.createTranslation({0, 9, 0})]
+    world.setJointMatrices(skinned, posed)
+
+    var cursor = world.changeCursor()
+    scene.nodes[1].translation.x = 5
+    world.refresh(ref scene, [1_u32])
+    Swag.require(changedSince(ref world, cursor).isEmpty(), "an unrelated refresh touched a deformed instance")
+    Swag.require(world.deformation[world.deformationOf(skinned.slot).joints + 1].w == 9)
+
+    func requireExtracted(world: *const RenderWorld, scene: *const Scene)
+    {
+        var fresh: RenderWorld
+        fresh.extract(scene)
+        for node in [0_u32, 4]
+        {
+            let slot     = world.instanceOf(node).slot
+            let control  = fresh.instanceOf(node).slot
+            let range    = world.deformationOf(slot)
+            let expected = fresh.deformationOf(control)
+            for element in world.jointCounts[slot] * 3
+            {
+                Swag.require(world.deformation[range.joints + element] == fresh.deformation[expected.joints + element])
+            }
+
+            if world.weightCounts[slot]
+            {
+                Swag.require(world.deformation[range.weights] == fresh.deformation[expected.weights])
+            }
+
+            Swag.require(world.boxes[slot].center == fresh.boxes[control].center and world.boxes[slot].extent == fresh.boxes[control].extent)
+        }
+    }
+
+    // The parent of the joint moves.
+    cursor = world.changeCursor()
+    scene.nodes[2].translation.y = 3
+    world.refresh(ref scene, [2_u32])
+    Swag.require(changedSince(ref world, cursor).toSlice() == [skinned.slot])
+    requireExtracted(ref world, ref scene)
+
+    // The node of the skin moves under a joint that stays.
+    scene.nodes[0].translation.z = 2
+    world.refresh(ref scene, [0_u32])
+    requireExtracted(ref world, ref scene)
+
+    // Weights change on a node the refresh does not name.
+    cursor = world.changeCursor()
+    scene.nodes[4].weights.add(0.5)
+    world.refresh(ref scene, [1_u32])
+    Swag.require(changedSince(ref world, cursor).toSlice() == [morph.slot])
+    requireExtracted(ref world, ref scene)
+
+    // A skin hidden while its joint moves takes the pose of the joint when shown again.
+    scene.nodes[0].visible = false
+    world.refresh(ref scene, [0_u32])
+    scene.nodes[3].translation.x = 4
+    world.refresh(ref scene, [3_u32])
+    scene.nodes[0].visible = true
+    world.refresh(ref scene, [0_u32])
+    requireExtracted(ref world, ref scene)
+}
+
+// Every placement of a deformed node takes the pose of its node with its own transform, whichever
+// of them are live, and a second deformed node takes its own.
+#test
+{
+    var scene:      Scene
+    var mesh = triangles([Vector3.Zero, Vector3.UnitZ])
+    var influences: SkinInfluences
+    influences.joints.resize(12)
+    let weight = Vector4{1, 0, 0, 0}
+    influences.weights.add([weight, weight, weight])
+    mesh.primitives[1].influences.add(#move influences)
+    scene.meshes.add(#move mesh)
+
+    var morphed = triangles([Vector3.Zero])
+    var target: MorphTarget
+    target.positions.add([Vector3.UnitX, Vector3.UnitX, Vector3.UnitX])
+    morphed.primitives[0].targets.add(#move target)
+    morphed.weights.add(0.75)
+    scene.meshes.add(#move morphed)
+
+    for joint in [3_u32, 4]
+    {
+        var skin: Skin
+        skin.joints.add(joint)
+        skin.inverseBindMatrices.add(Matrix4x4.createIdentity())
+        scene.skins.add(#move skin)
+    }
+
+    for index in 3
+    {
+        var node = Node{mesh: index == 1 ? 1 : 0}
+        node.skin = index == 0 ? 0 : index == 2 ? 1 : NoSkin
+        for placement in 4
+        {
+            var place = Transform3.Identity
+            place.position = {cast(f32, placement) * 10, cast(f32, index) * 5, 0}
+            node.instances.add(place)
+        }
+
+        scene.nodes.add(#move node)
+        scene.roots.add(cast(u32, index))
+    }
+
+    scene.nodes.add(Node{translation: {1, 2, 3}})
+    scene.nodes.add(Node{translation: {-4, 0, 6}})
+    scene.roots.add([3_u32, 4])
+
+    let rig  = AnimationRig.create(ref scene)
+    var pose = AnimationInstance.create(ref rig)
+    var world: RenderWorld
+    world.extract(ref scene)
+    pose.bind(ref world)
+
+    // The first placement of one node and a middle one of another are gone.
+    let removed = [world.instancesOf(0)[0], world.instancesOf(2)[1]]
+    for instance in removed
+    {
+        world.remove(instance)
+    }
+
+    for node in 3_u32
+    {
+        for instance in world.instancesOf(node) where world.contains(instance)
+        {
+            world.setLocalBounds(instance, Bounds{})
+        }
+    }
+
+    pose.evaluate(ref world)
+    Swag.require(pose.morphWeights(1) == [0.75_f32], "each placement completed the weights again")
+    for node in 3_u32
+    {
+        var live = 0_u32
+        for instance, placement in world.instancesOf(node) where world.contains(instance)
+        {
+            live += 1
+
+            // One placement alone, as the only one of its node.
+            var alone = scene
+            let place = scene.nodes[node].instances[placement]
+            alone.nodes[node].instances.clear()
+            alone.nodes[node].instances.add(place)
+            let aloneRig  = AnimationRig.create(ref alone)
+            var alonePose = AnimationInstance.create(ref aloneRig)
+            var control: RenderWorld
+            control.extract(ref alone)
+            alonePose.bind(ref control)
+            alonePose.evaluate(ref control)
+
+            let expected = control.instanceOf(node)
+            requireMatrix(world.transform(instance), control.transform(expected))
+            Swag.require(world.jointSkin(instance) == control.jointSkin(expected))
+            Swag.require(world.boxes[instance.slot].center == control.boxes[expected.slot].center and
+                         world.boxes[instance.slot].extent == control.boxes[expected.slot].extent)
+            let count = world.jointCount(instance) * 3 + (world.morphWeightCount(instance) + 3) / 4
+            for element in count
+            {
+                Swag.require(world.deformation[world.deformFirst[instance.slot] + element] == control.deformation[control.deformFirst[expected.slot] + element])
+            }
+        }
+
+        Swag.require(live == (node == 1 ? 4_u32 : 3))
+    }
+}

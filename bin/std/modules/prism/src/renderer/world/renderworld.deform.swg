@@ -257,14 +257,60 @@ private impl RenderWorld
         }
     }
 
-    // Sets the joint matrices, the weights and the box of every deformed extracted node from the
-    // node world transforms.
+    // Sets the joint matrices, the weights and the box of the deformed extracted nodes that the
+    // current extraction or refresh reaches, from the node world transforms.
     mtd deformNodes(scene: *const Scene)
     {
-        for node in .deformedNodes
+        for node in .deformedNodes where .needsDeform(scene, node)
         {
             .deformNode(scene, node)
         }
+    }
+
+    // Reports whether the current extraction or refresh placed node `index` or a joint of its skin,
+    // or whether the scene now gives the node other morph weights than its instances have.
+    mtd const needsDeform(scene: *const Scene, index: u32)->bool
+    {
+        if .nodeRefreshes[index] == .refreshes
+        {
+            return true
+        }
+
+        let first = .firstLivePlacement(.instancesOf(index))
+        if not first.isValid()
+        {
+            return false
+        }
+
+        let slot = first.slot
+        if .jointCounts[slot]
+        {
+            for joint in scene.skins[scene.nodes[index].skin].joints
+            {
+                if joint < .nodeRefreshes.count and .nodeRefreshes[joint] == .refreshes
+                {
+                    return true
+                }
+            }
+        }
+
+        let count = .weightCounts[slot]
+        if not count
+        {
+            return false
+        }
+
+        let weights = scene.morphWeights(index)
+        let current = cast([*] const f32, ref .deformation[.deformationOf(slot).weights])
+        for position in count
+        {
+            if current[position] != (position < weights.count ? weights[position] : 0)
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Deforms the instances of node `index`, one per placement, as its scene and its joints

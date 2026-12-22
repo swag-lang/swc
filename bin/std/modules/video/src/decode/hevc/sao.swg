@@ -8,48 +8,20 @@
 
 using Core
 
-// Returns the sign of a difference, which is what an edge offset class is derived from.
-#[Swag.Inline]
-private func signOf(value: s32)->s32
-{
-    if value > 0
-    {
-        return 1
-    }
+// Offsets are looked up in a byte table with this bias, which makes every entry positive: the
+// largest magnitude the syntax can state is 31 shifted by two.
+private const SaoOffsetBias = 128_u16
 
-    if value < 0
-    {
-        return -1
-    }
+// A byte shuffle answers zero for an index whose top bit is set. Setting it in the high byte of
+// each lane widens the table entry the low byte selects.
+private const SaoIndexBase = 0x8000_u16
+private const SaoFlatEdge  = 0x8002_u16
 
-    return 0
-}
-
-// Returns the same sign for eight samples at once, as the lane values 1, 0 and -1.
-//
-// A comparison answers with a lane of ones, which is minus one read as a number, so the two
-// comparisons carry the whole answer and the subtraction the clause writes never runs.
-#[Swag.Inline]
-private func signOfDifference(centre, other: Simd.S16x8)->Simd.S16x8 => cast #bit(Simd.S16x8, (other > centre)) - cast #bit(Simd.S16x8, (centre > other))
-#[Swag.Inline]
-private func signOfDifference(centre, other: Simd.S16x16)->Simd.S16x16 => cast #bit(Simd.S16x16, (other > centre)) - cast #bit(Simd.S16x16, (centre > other))
-
-// Each offset is a signed word. The two bytes of a shuffle index select
-// the word's low and high byte without narrowing the offset.
-#[Swag.Inline]
-private func lookupSaoOffsets(table: Simd.U8x16, entries: Simd.S16x8)->Simd.S16x8
-{
-    let indices = entries * Simd.splat(0x0202_s16) + Simd.splat(0x0100_s16)
-    return cast #bit(Simd.S16x8, Simd.shuffle(table, cast #bit(Simd.U8x16, indices)))
-}
-
-// The wide shuffle selects within each half, so the table holds the same offsets in both.
-#[Swag.Inline]
-private func lookupSaoOffsets(table: Simd.U8x32, entries: Simd.S16x16)->Simd.S16x16
-{
-    let indices = entries * Simd.splatWide(0x0202_s16) + Simd.splatWide(0x0100_s16)
-    return cast #bit(Simd.S16x16, Simd.shuffle(table, cast #bit(Simd.U8x32, indices)))
-}
+// The deblocked lines kept for each component: two pairs, one for each half of a picture filtered
+// in parallel, then the first line of the second half. A pair holds the current line and the one
+// above it, each in the slot its parity selects.
+private const SaoSavedLines = 5_u64
+private const SaoSplitLine  = 4_u64
 
 // Table 8-13: the two neighbours each edge offset class compares a sample against.
 const SaoEdgeHPos: [4, 2] s8 = [[-1, 1], [0, 0], [-1, 1], [1, -1]]
@@ -67,14 +39,275 @@ struct SaoParameters
     eoClass:      [3] u8
 }
 
-private struct SaoEdgeBlock
+// The values of SaoParameters.typeIdx that carry offsets.
+private const SaoBand = 1_u8
+private const SaoEdge = 2_u8
+
+// Which samples of a block may not be compared with its neighbours on one side.
+struct SaoGuard
 {
-    source:      [*] const u16
-    destination: [*] u16
-    stride:      u64
-    rx, ry:      s32
-    width:       s32
-    height:      s32
+    column: bool     // The outer column, without the corner.
+    row:    bool     // The outer row, without the corner.
+    corner: bool
+}
+
+// A span of adjacent blocks of one row that share the same offsets.
+struct SaoRun
+{
+    offsets: [32] u8     // Biased offset of each entry, repeated for both halves of a wide shuffle.
+    start:   u64         // First sample of the span on each line, and the one after its last.
+    end:     u64
+    begin:   u64     // Same limits without the samples whose neighbours leave the picture.
+    limit:   u64
+    h0, h1:  s32     // Horizontal distances of the two neighbours of an edge class.
+    kind:    u8      // SaoParameters.typeIdx, never zero.
+    band:    u8      // First of the four bands that carry an offset.
+    eoClass: u8
+    guarded: bool     // `guards` names samples to leave alone; the span is then one block.
+    guards:  [2] SaoGuard
+}
+
+private impl SaoRun
+{
+    // Lays the four signed offsets out as the entries of the run's kind. An edge class leaves
+    // entry two flat.
+    mtd setOffsets(values: [*] const s16)
+    {
+        Memory.set(ref .offsets, cast(u8, SaoOffsetBias), #sizeof(.offsets))
+        for index in 4_u32
+        {
+            let entry  = .kind == SaoEdge and index > 1 ? index + 1 : index
+            let biased = cast(u8, values[index] + cast(s16, SaoOffsetBias))
+            .offsets[entry]      = biased
+            .offsets[entry + 16] = biased
+        }
+    }
+
+    // Puts back the samples of one line that `guards` protects.
+    mtd const restoreLine(destination: [*] u16, source: [*] const u16, isTop, isBottom: bool)
+    {
+        for side in 2
+        {
+            let guard  = ref .guards[side]
+            let dx     = SaoEdgeHPos[.eoClass, side]
+            let dy     = SaoEdgeVPos[.eoClass, side]
+            let corner = dx > 0 ? .end - 1 : .start
+            let isRow  = dy < 0 ? isTop : dy > 0 and isBottom
+            if isRow and guard.row
+            {
+                let first = dx < 0 ? .start + 1 : .start
+                let end   = dx > 0 ? .end - 1 : .end
+                Memory.copy(destination + first, source + first, (end - first) * #sizeof(u16))
+            }
+
+            if isRow ? guard.corner : guard.column
+            {
+                destination[corner] = source[corner]
+            }
+        }
+    }
+}
+
+// Reports whether two blocks shift the samples of one component the same way.
+private func hasSameOffsets(x, y: *const SaoParameters, component: u32)->bool
+{
+    if x.typeIdx[component] != y.typeIdx[component] or
+       x.bandPosition[component] != y.bandPosition[component] or
+       x.eoClass[component] != y.eoClass[component]
+    {
+        return false
+    }
+
+    for entry in 1_u32 until 5
+    {
+        if x.offsets[component, entry] != y.offsets[component, entry]
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+// The geometry and the saved lines of one component.
+private struct SaoPlane
+{
+    samples:   [*] u16     // First sample of the picture, past the padding.
+    saved:     [*] u16     // SaoSavedLines deblocked lines, `stride` samples apart.
+    stride:    u64
+    width:     u32
+    height:    u32
+    ctbWidth:  u32
+    ctbHeight: u32
+    bitDepth:  u32
+    component: u32
+}
+
+private impl SaoPlane
+{
+    #[Swag.Inline]
+    mtd const line(y: u32)->[*] u16 => .samples + cast(u64, y) * .stride
+
+    // Returns the slot that keeps line `y` for one half of the picture.
+    #[Swag.Inline]
+    mtd const savedLine(half, y: u32)->[*] u16 => .saved + cast(u64, half * 2 + (y & 1)) * .stride
+
+    #[Swag.Inline]
+    mtd const splitLine()->[*] u16 => .saved + SaoSplitLine * .stride
+
+    mtd const saveLine(destination: [*] u16, y: u32)
+    {
+        Memory.copy(destination, .line(y), cast(u64, .width) * #sizeof(u16))
+    }
+}
+
+// Shifts samples by the table entries their lanes select, clause 8.7.3.2.
+#[Swag.Inline]
+private func addSaoOffsets(samples, entries: Simd.U16x16, offsets: Simd.U8x32, maxima: Simd.U16x16)->Simd.U16x16
+{
+    let biased = samples + cast #bit(Simd.U16x16, Simd.shuffle(offsets, cast #bit(Simd.U8x32, entries)))
+    return Math.min(Simd.subSaturating(biased, Simd.splatWide(SaoOffsetBias)), maxima)
+}
+
+#[Swag.Inline]
+private func addSaoOffsets(samples, entries: Simd.U16x8, offsets: Simd.U8x16, maxima: Simd.U16x8)->Simd.U16x8
+{
+    let biased = samples + cast #bit(Simd.U16x8, Simd.shuffle(offsets, cast #bit(Simd.U8x16, entries)))
+    return Math.min(Simd.subSaturating(biased, Simd.splat(SaoOffsetBias)), maxima)
+}
+
+#[Swag.Inline]
+private func addSaoOffset(sample: u16, entry: u32, offsets: [*] const u8, maximum: u16)->u16
+{
+    let value = cast(s32, sample) + cast(s32, offsets[entry]) - cast(s32, SaoOffsetBias)
+    return cast(u16, Math.clamp(value, 0, cast(s32, maximum)))
+}
+
+// Shifts samples by how they compare with two neighbours.
+//
+// A true comparison is a lane of ones, which is minus one read as a number, so the four
+// comparisons add up to entries zero through four. Entry two is flat.
+#[Swag.Inline]
+private func offsetSaoEdges(destination: [*] u16, centre, first, second: [*] const u16, offsets: Simd.U8x32, maxima: Simd.U16x16)
+{
+    let samples = cast #bit(Simd.S16x16, Simd.loadWide(centre))
+    let one     = cast #bit(Simd.S16x16, Simd.loadWide(first))
+    let two     = cast #bit(Simd.S16x16, Simd.loadWide(second))
+    let entries = Simd.splatWide(SaoFlatEdge) +
+                  cast #bit(Simd.U16x16, (one > samples)) -
+                  cast #bit(Simd.U16x16, (samples > one)) +
+                  cast #bit(Simd.U16x16, (two > samples)) -
+                  cast #bit(Simd.U16x16, (samples > two))
+    Simd.store(destination, addSaoOffsets(cast #bit(Simd.U16x16, samples), entries, offsets, maxima))
+}
+
+#[Swag.Inline]
+private func offsetSaoEdges(destination: [*] u16, centre, first, second: [*] const u16, offsets: Simd.U8x16, maxima: Simd.U16x8)
+{
+    let samples = cast #bit(Simd.S16x8, Simd.load(centre))
+    let one     = cast #bit(Simd.S16x8, Simd.load(first))
+    let two     = cast #bit(Simd.S16x8, Simd.load(second))
+    let entries = Simd.splat(SaoFlatEdge) +
+                  cast #bit(Simd.U16x8, (one > samples)) -
+                  cast #bit(Simd.U16x8, (samples > one)) +
+                  cast #bit(Simd.U16x8, (two > samples)) -
+                  cast #bit(Simd.U16x8, (samples > two))
+    Simd.store(destination, addSaoOffsets(cast #bit(Simd.U16x8, samples), entries, offsets, maxima))
+}
+
+// Applies an edge offset to the samples of one line whose two neighbours exist.
+//
+// The sources are saved lines or the line below, never the line written, so the last vector can
+// overlap the one before it.
+private func filterSaoEdgeLine(destination: [*] u16,
+                               centre,
+                               first,
+                               second: [*] const u16,
+                               count: u64,
+                               offsets: [*] const u8,
+                               maximum: u16)
+{
+    if count >= 16
+    {
+        let table  = Simd.loadWide(offsets)
+        let maxima = Simd.splatWide(maximum)
+        let last   = count - 16
+        var column = 0_u64
+        while column < last
+        {
+            offsetSaoEdges(destination + column, centre + column, first + column, second + column, table, maxima)
+            column += 16
+        }
+
+        offsetSaoEdges(destination + last, centre + last, first + last, second + last, table, maxima)
+        return
+    }
+
+    if count >= 8
+    {
+        let table  = Simd.load(offsets)
+        let maxima = Simd.splat(maximum)
+        let last   = count - 8
+        offsetSaoEdges(destination, centre, first, second, table, maxima)
+        offsetSaoEdges(destination + last, centre + last, first + last, second + last, table, maxima)
+        return
+    }
+
+    for column in count
+    {
+        let sample = centre[column]
+        let above  = (sample > first[column] ? 1_u32 : 0) + (sample > second[column] ? 1_u32 : 0)
+        let below  = (sample < first[column] ? 1_u32 : 0) + (sample < second[column] ? 1_u32 : 0)
+        destination[column] = addSaoOffset(sample, 2 + above - below, offsets, maximum)
+    }
+}
+
+// Applies a band offset to the samples of one line, from its saved copy.
+//
+// Only four consecutive bands carry offsets. Every other distance from the first band selects one
+// of the zero entries that follow them in the table.
+private func filterSaoBandLine(destination: [*] u16,
+                               source: [*] const u16,
+                               count: u64,
+                               offsets: [*] const u8,
+                               band: u8,
+                               bitDepth: u32)
+{
+    const LastEntry = 7_u16
+    let shift   = bitDepth - 5
+    let maximum = cast(u16, ((1_u32 << bitDepth) - 1))
+    var column  = 0_u64
+    if count >= 8
+    {
+        let table     = Simd.loadWide(offsets)
+        let maxima    = Simd.splatWide(maximum)
+        let positions = Simd.splatWide(cast(u16, band))
+        while column + 16 <= count
+        {
+            let samples = Simd.loadWide(source + column)
+            let bands   = ((samples >> shift) - positions) & Simd.splatWide(31_u16)
+            let entries = Math.min(bands, Simd.splatWide(LastEntry)) | Simd.splatWide(SaoIndexBase)
+            Simd.store(destination + column, addSaoOffsets(samples, entries, table, maxima))
+            column += 16
+        }
+
+        if column + 8 <= count
+        {
+            let samples = Simd.load(source + column)
+            let bands   = ((samples >> shift) - Simd.lowHalf(positions)) & Simd.splat(31_u16)
+            let entries = Math.min(bands, Simd.splat(LastEntry)) | Simd.splat(SaoIndexBase)
+            Simd.store(destination + column, addSaoOffsets(samples, entries, Simd.lowHalf(table), Simd.lowHalf(maxima)))
+            column += 8
+        }
+    }
+
+    while column < count
+    {
+        let sample = source[column]
+        let bands  = (cast(s32, (sample >> shift)) - cast(s32, band)) & 31
+        destination[column] = addSaoOffset(sample, cast(u32, Math.min(bands, cast(s32, LastEntry))), offsets, maximum)
+        column += 1
+    }
 }
 
 impl Decoder
@@ -202,10 +435,6 @@ impl Decoder
     }
 
     // Applies the sample adaptive offset of every coding tree block, clause 8.7.3.
-    //
-    // The filter reads the deblocked picture and writes a new one, so the samples one block reads
-    // are never the ones an earlier block wrote. Swapping the picture with the retained scratch
-    // storage makes that separation free; each block then writes every destination sample once.
     mtd applySampleAdaptiveOffset()
     {
         let sps = unwrap .activeSps
@@ -214,445 +443,272 @@ impl Decoder
             return
         }
 
-        let frame      = unwrap .current
-        let columns    = cast(u64, sps.widthInCtbs)
-        let components = frame.chromaWidth ? 3_u32 : 1_u32
-        var active     = 0_u32
-        for component in components
-        {
-            // A plane without offsets already holds its final samples.
-            var hasOffsets = false
-            for ref parameters in .sao where parameters.typeIdx[component]
-            {
-                hasOffsets = true
-                break
-            }
-
-            if not hasOffsets
-            {
-                continue
-            }
-
-            let plane   = component == 0 ? ref frame.luma : component == 1 ? ref frame.chromaB : ref frame.chromaR
-            let scratch = component == 0 ? ref .saoSource : component == 1 ? ref .saoSourceChromaB : ref .saoSourceChromaR
-            scratch.resize(plane.count)
-            Core.swap(scratch, plane)
-
-            active |= 1_u32 << component
-        }
-
-        if not active
-        {
-            return
-        }
+        .prepareSaoStorage()
 
         const MinParallelSaoPixels = 1280_u64 * 720
-        let rows = cast(u64, sps.heightInCtbs)
+        let rows = sps.heightInCtbs
         if rows > 1 and
            cast(u64, sps.width) * sps.height >= MinParallelSaoPixels and
            Swag.workerCount() > 1
         {
-            // Every task reads the immutable deblocked samples, including across this row split.
-            let middle  = rows / 2
-            let decoder = me
-            var jobs: Swag.TaskGroup
-            jobs.spawn(func|decoder, active, middle, columns|()
+            // Each half overwrites a line the other one compares with, so both lines beside the
+            // split are saved before either half starts.
+            let middle = rows / 2
+            for component in .saoComponentCount()
             {
-                decoder.applySaoRows!{true}(active, 0, middle, columns)
-            })
-            .applySaoRows!{true}(active, middle, rows, columns)
-            return
-        }
-
-        .applySaoRows!{true}(active, 0, rows, columns)
-    }
-
-    // Applies the offsets of one coding tree block row in place, once the rows around it are
-    // deblocked.
-    //
-    // The filter reads deblocked samples, including one line of the row above and one of the row
-    // below, and the row above already holds its offsets. The scratch plane keeps the deblocked
-    // lines the picture no longer has: each row copies its own lines and the first line of the
-    // next row there before it is changed, and a row that follows one without offsets copies the
-    // line above as well.
-    mtd applySaoCtbRow(row: u32)
-    {
-        let sps = unwrap .activeSps
-        if not sps.saoEnabled
-        {
-            return
-        }
-
-        let frame      = unwrap .current
-        let columns    = cast(u64, sps.widthInCtbs)
-        let parameters = .sao.storage() + cast(u64, row) * columns
-        let components = frame.chromaWidth ? 3_u32 : 1_u32
-        for component in components
-        {
-            var active = false
-            for rx in columns where parameters[rx].typeIdx[component]
-            {
-                active = true
-                break
+                let plane = .saoPlane(component)
+                let split = middle * plane.ctbHeight
+                plane.saveLine(plane.savedLine(1, split - 1), split - 1)
+                plane.saveLine(plane.splitLine(), split)
             }
 
-            let wasActive = .offsetRowActive[component]
-            .offsetRowActive[component] = active
-            if not active
+            let decoder = me
+            var jobs: Swag.TaskGroup
+            jobs.spawn(func|decoder, middle|()
+            {
+                decoder.applySaoRows(0, middle, 0)
+            })
+            .applySaoRows(middle, rows, 1)
+            return
+        }
+
+        .applySaoRows(0, rows, 0)
+    }
+
+    // Applies the offsets of one coding tree block row, once the rows around it are deblocked.
+    //
+    // The rows of a picture come in order: the last deblocked line of each stays among the saved
+    // lines for the next one.
+    mtd applySaoCtbRow(row: u32)
+    {
+        if not .activeSps!.saoEnabled
+        {
+            return
+        }
+
+        .prepareSaoStorage()
+        for component in .saoComponentCount()
+        {
+            let plane = .saoPlane(component)
+            .offsetRowActive[component] = .applySaoRow(ref plane, row, 0, .offsetRowActive[component], null)
+        }
+    }
+
+    #[Swag.Inline]
+    private mtd const saoComponentCount()->u32 => .current!.chromaWidth ? 3_u32 : 1_u32
+
+    private mtd prepareSaoStorage()
+    {
+        .saoLines.resize(3 * SaoSavedLines * .current!.strideLuma)
+        .saoRuns.resize(2 * cast(u64, .activeSps!.widthInCtbs))
+    }
+
+    private mtd saoPlane(component: u32)->SaoPlane
+    {
+        let sps    = unwrap .activeSps
+        let frame  = unwrap .current
+        let luma   = component == 0
+        let plane  = luma ? ref frame.luma : component == 1 ? ref frame.chromaB : ref frame.chromaR
+        let stride = luma ? frame.strideLuma : frame.strideChroma
+        let scaleX = luma ? 1_u32 : sps.subWidthC
+        let scaleY = luma ? 1_u32 : sps.subHeightC
+
+        with var result: SaoPlane
+        {
+            .samples   = plane.storage() + cast(u64, FramePadding) * stride + cast(u64, FramePadding)
+            .saved     = me.saoLines.storage() + cast(u64, component) * SaoSavedLines * frame.strideLuma
+            .stride    = stride
+            .width     = sps.width / scaleX
+            .height    = sps.height / scaleY
+            .ctbWidth  = sps.ctbSize / scaleX
+            .ctbHeight = sps.ctbSize / scaleY
+            .bitDepth  = luma ? sps.bitDepthLuma : sps.bitDepthChroma
+            .component = component
+        }
+
+        return result
+    }
+
+    // Filters a range of coding tree block rows that `half` has to itself.
+    private mtd applySaoRows(firstRow, endRow, half: u32)
+    {
+        let isSplit = endRow < .activeSps!.heightInCtbs
+        for component in .saoComponentCount()
+        {
+            // The second half finds the line above it already saved.
+            let plane = .saoPlane(component)
+            var saved = firstRow != 0
+            for row in firstRow until endRow
+            {
+                let below: maybe [*] const u16 = isSplit and row + 1 == endRow ? plane.splitLine() : null
+                saved = .applySaoRow(ref plane, row, half, saved, below)
+            }
+        }
+    }
+
+    // Applies the offsets of one coding tree block row in place, and returns whether it had any.
+    //
+    // The filter compares deblocked samples, so each line is saved before it changes and stays
+    // available to the line below it. `aboveSaved` tells whether the row above did that for its
+    // last line; it otherwise left that line as deblocking did. `below` replaces the line under
+    // the row when another task may already have changed it.
+    private mtd applySaoRow(plane: *const SaoPlane, row, half: u32, aboveSaved: bool, below: maybe [*] const u16)->bool
+    {
+        let runs  = .saoRuns.storage() + cast(u64, half) * cast(u64, .activeSps!.widthInCtbs)
+        let count = .gatherSaoRuns(runs, plane, row)
+        if not count
+        {
+            return false
+        }
+
+        let top     = row * plane.ctbHeight
+        let bottom  = Math.min(top + plane.ctbHeight, plane.height)
+        let maximum = cast(u16, ((1_u32 << plane.bitDepth) - 1))
+        if top and not aboveSaved
+        {
+            plane.saveLine(plane.savedLine(half, top - 1), top - 1)
+        }
+
+        for y in top until bottom
+        {
+            let destination = plane.line(y)
+            let centre      = plane.savedLine(half, y)
+            plane.saveLine(centre, y)
+
+            let above = plane.savedLine(half, y + 1)
+            var under: [*] const u16 = destination + plane.stride
+            if below and y + 1 == bottom
+            {
+                under = below
+            }
+
+            for index in count
+            {
+                let run   = runs + index
+                let width = run.limit - run.begin
+                if run.kind == SaoBand
+                {
+                    filterSaoBandLine(destination + run.begin, centre + run.begin, width, ref run.offsets[0], run.band, plane.bitDepth)
+                    continue
+                }
+
+                var first:  [*] const u16 = centre
+                var second: [*] const u16 = centre
+                if run.eoClass
+                {
+                    if y == 0 or y + 1 == plane.height
+                    {
+                        continue
+                    }
+
+                    first  = above
+                    second = under
+                }
+
+                filterSaoEdgeLine(destination + run.begin,
+                                  centre + run.begin,
+                                  first + run.begin + run.h0,
+                                  second + run.begin + run.h1,
+                                  width,
+                                  ref run.offsets[0],
+                                  maximum)
+                if run.guarded
+                {
+                    run.restoreLine(destination, centre, y == top, y + 1 == bottom)
+                }
+            }
+        }
+
+        return true
+    }
+
+    // Describes the blocks of one row that carry offsets, joining neighbours that share them, and
+    // returns the number of spans.
+    private mtd const gatherSaoRuns(runs: [*] SaoRun, plane: *const SaoPlane, row: u32)->u64
+    {
+        let columns    = cast(u64, .activeSps!.widthInCtbs)
+        let parameters = .sao.storage() + cast(u64, row) * columns
+        let component  = plane.component
+        let isGuarded  = .sliceParams.count > 1 or not .activePps!.loopFilterAcrossTiles
+        var count      = 0_u64
+        for rx in columns
+        {
+            let block = parameters + rx
+            let kind  = block.typeIdx[component]
+            let start = rx * cast(u64, plane.ctbWidth)
+            let end   = Math.min(start + cast(u64, plane.ctbWidth), cast(u64, plane.width))
+            if not kind or start >= end
             {
                 continue
             }
 
-            let plane       = component == 0 ? ref frame.luma : component == 1 ? ref frame.chromaB : ref frame.chromaR
-            let scratch     = component == 0 ? ref .saoSource : component == 1 ? ref .saoSourceChromaB : ref .saoSourceChromaR
-            let stride      = component == 0 ? frame.strideLuma : frame.strideChroma
-            let planeWidth  = component == 0 ? sps.width : sps.width / sps.subWidthC
-            let planeHeight = component == 0 ? sps.height : sps.height / sps.subHeightC
-            let ctbHeight   = component == 0 ? sps.ctbSize : sps.ctbSize / sps.subHeightC
-            if scratch.count != plane.count
+            let run = runs + count
+            if count and not isGuarded
             {
-                scratch.resize(plane.count)
+                let previous = run - 1
+                if previous.end == start and hasSameOffsets(block, block - 1, component)
+                {
+                    previous.end = end
+                    continue
+                }
             }
 
-            let top   = row * ctbHeight
-            let first = row and not wasActive ? top - 1 : top
-            let last  = Math.min(top + ctbHeight, planeHeight - 1)
-            let line  = cast(u64, (first + FramePadding)) * stride + cast(u64, FramePadding)
-            for index in cast(u64, (last - first + 1))
+            run.start   = start
+            run.end     = end
+            run.kind    = kind
+            run.band    = block.bandPosition[component]
+            run.eoClass = block.eoClass[component]
+            run.guarded = false
+            run.setOffsets(ref block.offsets[component, 1])
+            if kind == SaoEdge
             {
-                Memory.copy(scratch.storage() + line + index * stride, plane.storage() + line + index * stride, cast(u64, planeWidth) * #sizeof(u16))
+                run.h0 = SaoEdgeHPos[run.eoClass, 0]
+                run.h1 = SaoEdgeHPos[run.eoClass, 1]
+                if isGuarded
+                {
+                    .guardSaoRun(run, cast(s32, rx), cast(s32, row))
+                }
             }
 
-            .applySaoRows!{false}(1_u32 << component, cast(u64, row), cast(u64, row) + 1, columns)
+            count += 1
         }
+
+        // A sample whose comparison would leave the picture keeps the value deblocking gave it.
+        for index in count
+        {
+            let run      = runs + index
+            let hasSides = run.kind == SaoEdge and run.h0
+            run.begin = hasSides ? Math.max(run.start, 1) : run.start
+            run.limit = hasSides ? Math.min(run.end, cast(u64, plane.width) - 1) : run.end
+        }
+
+        return count
     }
 
-    private mtd applySaoRows!{CopyUnchanged: bool}(active: u32, firstRow, endRow, columns: u64)
-    {
-        for component in 3_u32 where active & (1_u32 << component)
-        {
-            for ry in firstRow until endRow
-            {
-                let row = .sao.storage() + ry * columns
-                var rx  = 0_u64
-                while rx < columns
-                {
-                    let parameters = row + rx
-                    var endRx      = rx + 1
-
-                    // Adjacent blocks without offsets can copy each row as one span.
-                    if not parameters.typeIdx[component]
-                    {
-                        while endRx < columns and not row[endRx].typeIdx[component]
-                        {
-                            endRx += 1
-                        }
-
-                        // Row filtering already has these samples in the destination plane.
-                        #static if not CopyUnchanged
-                        {
-                            rx = endRx
-                            continue
-                        }
-                    }
-
-                    .applySaoBlock(parameters, component, cast(s32, rx), cast(s32, endRx), cast(s32, ry))
-                    rx = endRx
-                }
-            }
-        }
-    }
-
-    // Applies one block's offsets or copies a span of unchanged blocks, clause 8.7.3.2.
-    private mtd applySaoBlock(parameters: *const SaoParameters, component: u32, rx, endRx, ry: s32)
-    {
-        let sps      = unwrap .activeSps
-        let frame    = unwrap .current
-        let scaleX   = component == 0 ? 1_s32 : cast(s32, sps.subWidthC)
-        let scaleY   = component == 0 ? 1_s32 : cast(s32, sps.subHeightC)
-        let bitDepth = component == 0 ? sps.bitDepthLuma : sps.bitDepthChroma
-        let maximum  = cast(s32, ((1_u32 << bitDepth) - 1))
-
-        let ctbWidth    = cast(s32, sps.ctbSize) / scaleX
-        let ctbHeight   = cast(s32, sps.ctbSize) / scaleY
-        let planeWidth  = cast(s32, (component == 0 ? sps.width : sps.width / sps.subWidthC))
-        let planeHeight = cast(s32, (component == 0 ? sps.height : sps.height / sps.subHeightC))
-        let x0          = rx * ctbWidth
-        let y0          = ry * ctbHeight
-        let width       = Math.min(endRx * ctbWidth, planeWidth) - x0
-        let height      = Math.min(ctbHeight, planeHeight - y0)
-        if width <= 0 or height <= 0
-        {
-            return
-        }
-
-        var source:      [*] const u16
-        var destination: [*] u16
-        var stride:      u64
-        if not component
-        {
-            source      = .saoSource.storage()
-            destination = frame.luma.storage()
-            stride      = frame.strideLuma
-        }
-        else
-        {
-            source      = component == 1 ? .saoSourceChromaB.storage() : .saoSourceChromaR.storage()
-            destination = component == 1 ? frame.chromaB.storage() : frame.chromaR.storage()
-            stride      = frame.strideChroma
-        }
-
-        let origin = cast(u64, FramePadding) * stride + cast(u64, FramePadding)
-        let kind   = parameters.typeIdx[component]
-
-        if not kind
-        {
-            var line  = origin + cast(u64, y0) * stride + cast(u64, x0)
-            let bytes = cast(u64, width) * #sizeof(u16)
-            for height
-            {
-                Memory.copy(ref destination[line], ref source[line], bytes)
-                line += stride
-            }
-
-            return
-        }
-
-        if kind == 1
-        {
-            // Only four consecutive bands carry offsets. Every other distance from the first
-            // band selects one of the zero entries at the end of the table.
-            let shift     = bitDepth - 5
-            let zeros     = Simd.splat(0_s16)
-            let lastEntry = Simd.splat(7_s16)
-            let masks     = Simd.splat(31_s16)
-            let maxima    = Simd.splat(cast(s16, maximum))
-            let positions = Simd.splat(cast(s16, parameters.bandPosition[component]))
-            let offsets   = [parameters.offsets[component, 1], parameters.offsets[component, 2],
-                             parameters.offsets[component, 3], parameters.offsets[component, 4],
-                             0_s16, 0, 0, 0]
-            let table = cast #bit(Simd.U8x16, offsets)
-
-            let zerosWide     = Simd.splatWide(0_s16)
-            let lastEntryWide = Simd.splatWide(7_s16)
-            let masksWide     = Simd.splatWide(31_s16)
-            let maximaWide    = Simd.splatWide(cast(s16, maximum))
-            let positionsWide = Simd.splatWide(cast(s16, parameters.bandPosition[component]))
-            let tableWide     = Simd.join(table, table)
-
-            for row in height
-            {
-                let line   = origin + cast(u64, (y0 + row)) * stride + cast(u64, x0)
-                var column = 0_s32
-
-                while column + 16 <= width
-                {
-                    let samples = Simd.loadWide(ref source[line + cast(u64, column)])
-                    let bands   = (cast #bit(Simd.S16x16, (samples >> shift)) - positionsWide) & masksWide
-                    let offset  = lookupSaoOffsets(tableWide, Math.min(bands, lastEntryWide))
-
-                    let values = cast #bit(Simd.S16x16, samples) + offset
-                    Simd.store(ref destination[line + cast(u64, column)], cast #bit(Simd.U16x16, Math.max(Math.min(values, maximaWide), zerosWide)))
-                    column += 16
-                }
-
-                if column + 8 <= width
-                {
-                    let samples = Simd.load(ref source[line + cast(u64, column)])
-                    let bands   = (cast #bit(Simd.S16x8, (samples >> shift)) - positions) & masks
-                    let offset  = lookupSaoOffsets(table, Math.min(bands, lastEntry))
-
-                    let values = cast #bit(Simd.S16x8, samples) + offset
-                    Simd.store(ref destination[line + cast(u64, column)], cast #bit(Simd.U16x8, Math.max(Math.min(values, maxima), zeros)))
-                    column += 8
-                }
-
-                while column < width
-                {
-                    let value  = cast(s32, source[line + cast(u64, column)])
-                    let band   = (cast(s32, (cast(u32, value) >> shift)) - cast(s32, parameters.bandPosition[component])) & 31
-                    let offset = band < 4 ? cast(s32, parameters.offsets[component, cast(u32, band) + 1]) : 0
-                    destination[line + cast(u64, column)] = cast(u16, Math.clamp(value + offset, 0, maximum))
-                    column += 1
-                }
-            }
-
-            return
-        }
-
-        // Edge offset: a sample is shifted by how it compares with two neighbours.
-        let eoClass = cast(u32, parameters.eoClass[component])
-        let h0      = cast(s32, SaoEdgeHPos[eoClass, 0])
-        let h1      = cast(s32, SaoEdgeHPos[eoClass, 1])
-        let v0      = cast(s32, SaoEdgeVPos[eoClass, 0])
-        let v1      = cast(s32, SaoEdgeVPos[eoClass, 1])
-
-        // A sample whose comparison would leave the picture keeps the value deblocking gave it,
-        // and the samples that do are a border of the picture rather than a property of the
-        // sample. Trimming the block to where both neighbours exist takes the four tests out of
-        // the loop, which then addresses three lines instead of recomputing three offsets.
-        let xBegin = Math.max(x0, -Math.min(h0, h1))
-        let xEnd   = Math.min(x0 + width, planeWidth - Math.max(h0, h1))
-        let yBegin = Math.max(y0, -Math.min(v0, v1))
-        let yEnd   = Math.min(y0 + height, planeHeight - Math.max(v0, v1))
-
-        // The filter below writes only positions whose two neighbours exist. Copy the border it
-        // excludes, and copy the whole block when no such position exists.
-        if xBegin >= xEnd or yBegin >= yEnd
-        {
-            for row in height
-            {
-                let line = origin + cast(u64, (y0 + row)) * stride + cast(u64, x0)
-                Memory.copy(ref destination[line], ref source[line], cast(u64, width) * #sizeof(u16))
-            }
-
-            return
-        }
-
-        for y in y0 until yBegin
-        {
-            let line = origin + cast(u64, y) * stride + cast(u64, x0)
-            Memory.copy(ref destination[line], ref source[line], cast(u64, width) * #sizeof(u16))
-        }
-
-        for y in yBegin until yEnd
-        {
-            let line = origin + cast(u64, y) * stride
-            if xBegin > x0
-            {
-                Memory.copy(ref destination[line + cast(u64, x0)], ref source[line + cast(u64, x0)], cast(u64, (xBegin - x0)) * #sizeof(u16))
-            }
-
-            if xEnd < x0 + width
-            {
-                Memory.copy(ref destination[line + cast(u64, xEnd)], ref source[line + cast(u64, xEnd)], cast(u64, (x0 + width - xEnd)) * #sizeof(u16))
-            }
-        }
-
-        for y in yEnd until y0 + height
-        {
-            let line = origin + cast(u64, y) * stride + cast(u64, x0)
-            Memory.copy(ref destination[line], ref source[line], cast(u64, width) * #sizeof(u16))
-        }
-
-        // Two neighbor comparisons produce entries zero through four. Entry two is flat.
-        let zeros   = Simd.splat(0_s16)
-        let twos    = Simd.splat(2_s16)
-        let maxima  = Simd.splat(cast(s16, maximum))
-        let offsets = [parameters.offsets[component, 1], parameters.offsets[component, 2], 0_s16,
-                       parameters.offsets[component, 3], parameters.offsets[component, 4], 0, 0, 0]
-        let table = cast #bit(Simd.U8x16, offsets)
-
-        let twosWide   = Simd.splatWide(2_s16)
-        let zerosWide  = Simd.splatWide(0_s16)
-        let maximaWide = Simd.splatWide(cast(s16, maximum))
-        let tableWide  = Simd.join(table, table)
-
-        for y in yBegin until yEnd
-        {
-            let centreLine = origin + cast(u64, y) * stride
-            let firstLine  = origin + cast(u64, (y + v0)) * stride
-            let secondLine = origin + cast(u64, (y + v1)) * stride
-            var x          = xBegin
-
-            while x + 16 <= xEnd
-            {
-                let centre = cast #bit(Simd.S16x16, Simd.loadWide(ref source[centreLine + cast(u64, x)]))
-                let first  = cast #bit(Simd.S16x16, Simd.loadWide(ref source[firstLine + cast(u64, (x + h0))]))
-                let second = cast #bit(Simd.S16x16, Simd.loadWide(ref source[secondLine + cast(u64, (x + h1))]))
-
-                let category = twosWide + signOfDifference(centre, first) + signOfDifference(centre, second)
-                let shift    = lookupSaoOffsets(tableWide, category)
-
-                Simd.store(ref destination[centreLine + cast(u64, x)], cast #bit(Simd.U16x16, Math.max(Math.min(centre + shift, maximaWide), zerosWide)))
-                x += 16
-            }
-
-            if x + 8 <= xEnd
-            {
-                let centre = cast #bit(Simd.S16x8, Simd.load(ref source[centreLine + cast(u64, x)]))
-                let first  = cast #bit(Simd.S16x8, Simd.load(ref source[firstLine + cast(u64, (x + h0))]))
-                let second = cast #bit(Simd.S16x8, Simd.load(ref source[secondLine + cast(u64, (x + h1))]))
-
-                let category = twos + signOfDifference(centre, first) + signOfDifference(centre, second)
-                let shift    = lookupSaoOffsets(table, category)
-
-                Simd.store(ref destination[centreLine + cast(u64, x)], cast #bit(Simd.U16x8, Math.max(Math.min(centre + shift, maxima), zeros)))
-                x += 8
-            }
-
-            while x < xEnd
-            {
-                let centre = cast(s32, source[centreLine + cast(u64, x)])
-                let first  = cast(s32, source[firstLine + cast(u64, (x + h0))])
-                let second = cast(s32, source[secondLine + cast(u64, (x + h1))])
-
-                var edge = 2 + signOf(centre - first) + signOf(centre - second)
-                if edge <= 2
-                {
-                    edge = edge == 2 ? 0 : edge + 1
-                }
-
-                let offset = parameters.offsets[component, cast(u32, edge)]
-                destination[centreLine + cast(u64, x)] = cast(u16, Math.clamp(centre + cast(s32, offset), 0, maximum))
-                x += 1
-            }
-        }
-
-        let pps = unwrap .activePps
-        if .sliceParams.count > 1 or not pps.loopFilterAcrossTiles
-        {
-            let offset = origin + cast(u64, y0) * stride + cast(u64, x0)
-            let block  = SaoEdgeBlock{source + offset, destination + offset, stride, rx, ry, width, height}
-            .restoreSaoEdges(ref block, eoClass)
-        }
-    }
-
-    // An edge filter may use a sample outside the CTB only when its slice and tile allow it.
-    // Interior samples use the same SIMD pass. A diagonal corner compares with the diagonal
-    // CTB directly, since the two side neighbours can belong to different slices.
-    private mtd const restoreSaoEdges(block: *const SaoEdgeBlock, eoClass: u32)
+    // Finds the samples of one block whose neighbours belong to a slice or tile it may not read.
+    //
+    // A diagonal corner compares with the diagonal block directly, since the two side neighbours
+    // can belong to different slices.
+    private mtd const guardSaoRun(run: *SaoRun, rx, ry: s32)
     {
         let sps     = unwrap .activeSps
-        let columns = cast(u64, sps.widthInCtbs)
-        let address = cast(u64, block.ry) * columns + cast(u64, block.rx)
+        let columns = cast(s32, sps.widthInCtbs)
+        let rows    = cast(s32, sps.heightInCtbs)
+        let address = cast(u64, ry * columns + rx)
         for side in 2
         {
-            let dx        = cast(s32, SaoEdgeHPos[eoClass, side])
-            let dy        = cast(s32, SaoEdgeVPos[eoClass, side])
-            let nx        = block.rx + dx
-            let ny        = block.ry + dy
-            let hasColumn = dx and nx >= 0 and nx < cast(s32, sps.widthInCtbs)
-            let hasRow    = dy and ny >= 0 and ny < cast(s32, sps.heightInCtbs)
-            let edgeX     = cast(u64, (dx > 0 ? block.width - 1 : 0))
-            let edgeY     = cast(u64, (dy > 0 ? block.height - 1 : 0))
+            let nx        = rx + cast(s32, SaoEdgeHPos[run.eoClass, side])
+            let ny        = ry + cast(s32, SaoEdgeVPos[run.eoClass, side])
+            let hasColumn = nx != rx and nx >= 0 and nx < columns
+            let hasRow    = ny != ry and ny >= 0 and ny < rows
 
-            if hasColumn and not .canFilterAcrossBlocks(address, cast(u64, block.ry) * columns + cast(u64, nx))
-            {
-                let firstY = dy < 0 ? 1 : 0
-                let endY   = dy > 0 ? block.height - 1 : block.height
-                for y in firstY until endY
-                {
-                    let index = cast(u64, y) * block.stride + edgeX
-                    block.destination[index] = block.source[index]
-                }
-            }
+            var guard: SaoGuard
+            guard.column = hasColumn and not .canFilterAcrossBlocks(address, cast(u64, ry * columns + nx))
+            guard.row    = hasRow and not .canFilterAcrossBlocks(address, cast(u64, ny * columns + rx))
+            guard.corner = hasColumn and hasRow and not .canFilterAcrossBlocks(address, cast(u64, ny * columns + nx))
 
-            if hasRow and not .canFilterAcrossBlocks(address, cast(u64, ny) * columns + cast(u64, block.rx))
-            {
-                let firstX = dx < 0 ? 1 : 0
-                let endX   = dx > 0 ? block.width - 1 : block.width
-                let offset = edgeY * block.stride + cast(u64, firstX)
-                Memory.copy(block.destination + offset, block.source + offset, cast(u64, (endX - firstX)) * #sizeof(u16))
-            }
-
-            if hasColumn and
-               hasRow and
-               not .canFilterAcrossBlocks(address, cast(u64, ny) * columns + cast(u64, nx))
-            {
-                let corner = edgeY * block.stride + edgeX
-                block.destination[corner] = block.source[corner]
-            }
+            run.guards[side] = guard
+            run.guarded      = run.guarded or guard.column or guard.row or guard.corner
         }
     }
 }

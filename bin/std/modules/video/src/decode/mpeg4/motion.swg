@@ -155,6 +155,15 @@ func loadPixels(source: [*] const u8)->Math.Simd.U8x16
     return cast #bit(Math.Simd.U8x16, Math.Simd.splat(cast([*] const u64, source)[0]))
 }
 
+// Stores the low eight pixels on one line and the high eight on the next.
+#[Swag.Inline]
+func storePixelPair(destination: [*] u8, stride: u64, pixels: Math.Simd.U8x16)
+{
+    let lines = cast #bit(Math.Simd.U64x2, pixels)
+    cast([*] u64, destination)[0] = lines[0]
+    cast([*] u64, (destination + stride))[0] = lines[1]
+}
+
 #[Swag.Inline]
 private func interpolatePair(a, b: Math.Simd.U8x16, rounding: u32)->Math.Simd.U8x16
 {

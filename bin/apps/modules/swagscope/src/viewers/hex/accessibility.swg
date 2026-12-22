@@ -107,7 +107,7 @@ impl Accessibility.ISource for GridView
 
         let first = Math.min(.topRow * .bytesPerRow, .doc.fileSize)
         let count = Math.min(Math.min(.visibleRows(), MaximumRows) * .bytesPerRow, .doc.fileSize - first)
-        if not .doc.ensure(first, count)
+        if not .doc.covers(first, count)
         {
             root.state   = .Unavailable
             root.actions &= ~.Copy

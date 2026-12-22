@@ -2968,3 +2968,63 @@ otherwise identical stream at slice QP zero decodes that sample to 128.
 
 - `h264-pcm-deblock-qp.h264`, 1190 bytes, SHA-256 `16b1aa9117caf525e66f27273ced631471c756ca24ceb7acf6e164194c646cbd`.
 - `h264-pcm-deblock-qp.yuv`, 1536 bytes, SHA-256 `dd4fa30f75903e3f9a2463992ac2a3aadeb32b0cb7150fa6b6a5dac806fc9187`.
+
+### MPEG transport streams
+
+FFmpeg 6.1.1 generated the `ffmpeg-ts-*` streams from its own synthetic sources. The `.sha256`
+files hold one SHA-256 per displayed picture, over the planar 4:2:0 output of FFmpeg's decoder;
+the ones of `two-programs` cover program 10. All commands use `-bitexact`, `-pix_fmt yuv420p`,
+`-threads 1`, and `-f mpegts`.
+
+```sh
+ffmpeg -f lavfi -i testsrc2=s=128x96:r=25:d=1.6 -f lavfi -i sine=440:d=1.6:r=48000 \
+  -c:v libx264 -preset veryfast -crf 36 -bf 2 -b_strategy 0 \
+  -x264-params open-gop=1:keyint=10:min-keyint=10:scenecut=0:aud=1 \
+  -c:a aac -b:a 32k -ac 1 -metadata:s:a language=fra -output_ts_offset 95441.9 \
+  ffmpeg-ts-avc-open-gop-wrap.ts
+ffmpeg -f lavfi -i testsrc2=s=128x96:r=24:d=1 -f lavfi -i sine=440:d=1:r=48000 \
+  -c:v libx265 -preset fast -crf 38 \
+  -x265-params keyint=8:open-gop=1:bframes=3:pools=1:frame-threads=1 \
+  -c:a ac3 -b:a 64k -ac 1 ffmpeg-ts-hevc-cra.ts
+ffmpeg -f lavfi -i testsrc2=s=96x64:r=25:d=0.4 -f lavfi -i smptebars=s=64x64:r=25:d=0.4 \
+  -f lavfi -i sine=300:d=0.4 -map 0 -map 1 -map 2 \
+  -c:v libx264 -preset veryfast -crf 36 -g 5 -c:a libmp3lame -b:a 32k \
+  -program program_num=10:st=0:st=2 -program program_num=20:st=1 ffmpeg-ts-two-programs.ts
+```
+
+The offset of the first stream makes its 33-bit clock wrap between two pictures. These fixtures use
+the same license as this repository.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-ts-avc-open-gop-wrap.ts` | 32,524 | `f6777bddca085d6380b4fff95a58065fce5f36131c347fb5a8c9a4d1d26b62ce` |
+| `ffmpeg-ts-avc-open-gop-wrap.sha256` | 1,280 | `8c87011664b368324326d731e4aa6ccf9fc6543cc187567ae2fe6cf810f45047` |
+| `ffmpeg-ts-hevc-cra.ts` | 28,200 | `82d72d797738f7facd44e5382c1183e9819128eec3bb3177d5e053888f9170f3` |
+| `ffmpeg-ts-hevc-cra.sha256` | 768 | `9df9f99b59a9da6c15fea9cae9b6a515c288915224c03ffa8b143188588c2e0e` |
+| `ffmpeg-ts-two-programs.ts` | 13,160 | `94f7e215a95c1f0f3d64b01929540fa524059d1d789e60fa35e8794dc1da739a` |
+| `ffmpeg-ts-two-programs.sha256` | 320 | `3cf479e4c0c608f931b3b8c5457e511cc11555b81b1d45ca5fdd98a8a4c16c9a` |
+
+## MPEG-1 and MPEG-2 video
+
+The `generated-mpeg2-*.m2v` streams come from a random bitstream writer: it draws macroblock types,
+motion vectors, matrices, tables and coefficients within what ISO/IEC 13818-2 allows. No available
+encoder writes field pictures, dual-prime or 16x8 prediction, or concealment vectors. The
+`ffmpeg-*` files are FFmpeg 6.1.1 encodings of its `testsrc2` picture at 64x48 and 25 fps, with a
+440 Hz `sine` tone where they carry sound. Each `.sha256` file holds one digest a picture, of its
+three planes as `ffmpeg -flags bitexact -idct simple` decodes them.
+
+| Local file | What it exercises | Size | SHA-256 |
+| --- | --- | --- | --- |
+| `generated-mpeg2-fields.m2v` | Field pictures alone, 4:2:0, with an open group | 3,841 | `5605427a57768d19c3a4fe0cb2b51b1a4f12aff5ac6a3a384e8cbd871f72e888` |
+| `generated-mpeg2-frames.m2v` | Interlaced frame pictures alone, 4:2:0 | 3,770 | `bfc5368f3ac5aee82ff4a0d7856ad3677a4101bb46cfe5eb42b35932c5bf0f2f` |
+| `generated-mpeg2-422.m2v` | Frame and field pictures mixed, 4:2:2 | 5,625 | `6b3d35b16bd10e4e0d7eb8d805a292b50a821fd48f9332ac37c2337e4f6c2177` |
+| `generated-mpeg2-film.m2v` | A cadence of three and two fields | 2,494 | `a584ffd6c22e7250a26f2036354c71d113630d072cffac401b6bbe3320c34846` |
+| `ffmpeg-mpeg1.m1v` | `-c:v mpeg1video -g 9 -bf 2 -q:v 6` | 5,250 | `95d1f038534d502c702bd871fc7a812be5cc9a858f7f6291e24330982d39f12c` |
+| `ffmpeg-mpeg2.mkv` | `-c:v mpeg2video -g 9 -bf 2 -q:v 6` | 6,280 | `b9baed1ca5a75c4327512a86566b047f7408f43fdb549fa481a8abb552418918` |
+| `ffmpeg-mpeg2.mp4` | The pictures of `ffmpeg-mpeg2.mkv`, copied | 6,706 | `45d0d08a3f5d93942ca57ad70eabad3ef77c9c0c74ab79293ca45bd7d192a5fd` |
+| `ffmpeg-mpeg2-ac3.vob` | `-c:v mpeg2video -g 9 -bf 2 -q:v 8 -c:a ac3 -b:a 96k -f vob` | 18,432 | `ad899e3d69d0c3d8f60ed7a0be2c7c6a4fdf9d3436540a6a952bc22a042f62c7` |
+| `ffmpeg-mpeg1-mp3.mpg` | `-c:v mpeg1video -g 9 -bf 2 -q:v 8 -c:a libmp3lame -b:a 64k -f mpeg` | 14,336 | `1f356fc6e4474b8667d5803452521a657b1c7d49b5badf32b6fce52079642fa9` |
+| `ffmpeg-ts-mpeg2-ac3.ts` | The packets of `ffmpeg-mpeg2-ac3.vob`, `-map 0:v -map 0:a -c copy -bitexact -f mpegts` | 23,876 | `74f0a248ffbe3a30ad6705e050570de198528ee0c2207f4131b8eb09d4b1ebd3` |
+| `generated-ts-mpeg2-fields.ts` | `-fflags +genpts -r 25 -i generated-mpeg2-fields.m2v -c copy -f mpegts` | 7,520 | `0b14acdd9ff82a102003de861f97925f25ffe21b9ac6d56429f4d8400399107c` |
+
+All of them are synthetic and use the license of this repository.

@@ -797,10 +797,18 @@ internal impl MeshStreaming
 
     // Releases every load of a primitive that is not resident. A queued delivery keeps its old
     // request handle and is skipped when the frame sees that the primitive no longer holds it.
+    //
+    // The loads leave in one batch, so none of them starts a read of another that is about to leave.
     mtd stop(index: u32)
     {
+        let streaming = me
+        .trackPublication(ref .meshes[index], {})
+        .loader.batch(func|streaming, index|() { streaming.releaseLoads(index) })
+    }
+
+    mtd releaseLoads(index: u32)
+    {
         let streamed = ref .meshes[index]
-        .trackPublication(streamed, {})
         .forget(streamed.head)
         .forget(streamed.request)
         streamed.head          = {}
@@ -813,7 +821,7 @@ internal impl MeshStreaming
             level.ready   = false
         }
 
-        for ref cluster in streamed.clusters.clusters
+        for ref cluster in streamed.clusters.clusters where cluster.request.isValid()
         {
             .loader.release(cluster.request)
             cluster.request = {}
@@ -861,12 +869,14 @@ internal impl MeshStreaming
         return false
     }
 
-    // Cooks a primitive again from its ranges, when its pack is missing, is not the one it needs,
-    // or a level of it could not be read.
+    // Cooks a primitive again from its ranges, when its pack is missing or is not the one it needs.
+    // The ranges are used as they are when nothing is cooked on demand.
     mtd recook(index: u32)
     {
+        let streamed = ref .meshes[index]
+        streamed.cook.enabled = streamed.cook.enabled and .onDemand
         .stop(index)
-        .loadWhole(index, true)
+        .loadWhole(index, streamed.cook.enabled)
     }
 
     // Cooks a primitive again when the pack it read is not one it can use, unless the pack is the

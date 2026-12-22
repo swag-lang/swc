@@ -584,8 +584,9 @@ namespace MicroOptimizationLimits
         // [analysis-budget] Bound forward reader checks before redirecting a floating-point producer.
         inline constexpr uint32_t K_MAX_COPY_FOLD_LOOKAHEAD = 12;
 
-        // [analysis-budget] Bound the multiply-to-accumulate distance when folding a memory operand.
-        inline constexpr uint32_t K_MAX_PRODUCT_GAP = 6;
+        // [analysis-budget] Bound the multiply-to-accumulate distance when contracting a product. The
+        // widest loop the vectorizer interleaves holds four products and four loads between the two.
+        inline constexpr uint32_t K_MAX_PRODUCT_GAP = 12;
 
         // [analysis-budget] Bound the forward search for a consumer that can take a memory operand.
         inline constexpr uint32_t K_LOAD_CONSUMER_SCAN = 12;

@@ -29,6 +29,17 @@ impl JournalStamp
 {
     // Reports whether this cursor identifies an observed journal.
     mtd const isValid()->bool => .id != 0
+
+    // Selects the earlier position for cursors from the same journal.
+    // A valid older cursor from another journal is returned so a subsequent read reports the gap.
+    mtd const startingAt(older: JournalStamp)->JournalStamp
+    {
+        if older.id and (older.id != .id or older.next < .next)
+        {
+            return older
+        }
+        return deref me
+    }
 }
 
 // Captures the current end of the volume journal for an existing path.

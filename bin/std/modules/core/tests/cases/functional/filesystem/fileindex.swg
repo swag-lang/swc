@@ -59,6 +59,37 @@ using Swag
 
 #test
 {
+    let root = CoreTests.makeFilesystemTestPath("core_fileindex_partial")
+    defer discard catch Directory.delete(root, recurse: true)
+    let nested = Path.combine(root, "nested")
+    expect Directory.create(nested, recurse: true)
+    expect File.writeAllText(Path.combine(root, "before.txt"), "already read")
+    expect File.writeAllText(Path.combine(nested, "after.txt"), "still pending")
+    let checkpoint = Path.combine(Env.sandboxRoot(), "fileindex-partial.checkpoint")
+    defer discard catch File.delete(checkpoint)
+
+    var started: FileIndex.Index
+    expect started.begin(root, allocations: true)
+    Swag.require(started.advanceBatch() and started.scanning() and started.count() == 3)
+    expect started.saveProgress(checkpoint)
+
+    var restored: FileIndex.Index
+    expect restored.load(checkpoint)
+    Swag.require(restored.scanning() and restored.count() == 3 and restored.includesAllocations())
+    let skipPreviouslyRead = func|original = root.toString()|(directory: string)->bool
+    {
+        Swag.require(not Path.equals(directory, original))
+        return true
+    }
+    while restored.advanceBatch(skipPreviouslyRead)
+    {
+    }
+    var found: Array!{u32}
+    Swag.require(restored.count() == 4 and restored.search("after.txt", ref found) == 1)
+}
+
+#test
+{
     var names: Array!{FileIndex.VolumeName}
     names.add({id: 20, parent: 5, name: "before"})
     names.add({id: 21, parent: 20, name: "child"})

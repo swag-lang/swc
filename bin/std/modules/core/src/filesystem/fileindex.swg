@@ -221,44 +221,57 @@ impl Index
             return false
         }
 
-        while .nextDir < .entries.count
+        while .nextDir < .entries.count and not Swag.isCancelled()
         {
             let id = .nextDir
-            .nextDir += 1
             if not .entries[id].attributes.has(.Directory) or .entries[id].attributes.has(.ReparsePoint)
             {
+                .nextDir += 1
                 continue
             }
 
             let folder = .path(id)
             if visitDirectory and not visitDirectory(folder)
             {
+                .nextDir += 1
                 continue
             }
 
             let children = catch Directory.enumerate(folder, {}) as error
             {
+                if Swag.isCancelled()
+                {
+                    return false
+                }
+                .nextDir += 1
                 .errors += 1
                 .failedDirectory = id
                 .failure = Errors.message(error)
                 return true
             }
 
+            if Swag.isCancelled()
+            {
+                return false
+            }
+            let firstEntry = .entries.count
             for ref child in children
             {
-                if Swag.isCancelled()
-                {
-                    .active = false
-                    return false
-                }
-
                 .appendChild(id, child)
+            }
+            .nextDir += 1
+            if .allocations
+            {
+                .observeAllocations(firstEntry)
             }
 
             return true
         }
 
-        .active = false
+        if not Swag.isCancelled()
+        {
+            .active = false
+        }
         return false
     }
 
@@ -278,10 +291,11 @@ impl Index
         }
 
         var batches: Array!{DirectoryBatch}
-        while .nextDir < .entries.count and batches.count < DirectoryLimit
+        var next = .nextDir
+        while next < .entries.count and batches.count < DirectoryLimit and not Swag.isCancelled()
         {
-            let id = .nextDir
-            .nextDir += 1
+            let id = next
+            next += 1
             if not .entries[id].attributes.has(.Directory) or .entries[id].attributes.has(.ReparsePoint)
             {
                 continue
@@ -293,8 +307,13 @@ impl Index
             }
         }
 
+        if Swag.isCancelled()
+        {
+            return false
+        }
         if batches.isEmpty()
         {
+            .nextDir = next
             .active = false
             return false
         }
@@ -311,14 +330,13 @@ impl Index
             }
         }
 
+        if Swag.isCancelled()
+        {
+            return false
+        }
         let firstEntry = .entries.count
         for ref batch in batches
         {
-            if Swag.isCancelled()
-            {
-                .active = false
-                return false
-            }
             if batch.error.count
             {
                 .errors += 1
@@ -332,9 +350,10 @@ impl Index
             }
             for ref child in batch.entries
             {
-                .appendChild(batch.parent, child, observe: false)
+                .appendChild(batch.parent, child)
             }
         }
+        .nextDir = next
         if .allocations
         {
             .observeAllocations(firstEntry)
@@ -595,8 +614,15 @@ impl Index
     // failures. Returns false without changing this index if the volume cannot be read.
     mtd tryVolumeMetadata(root: string)->bool
     {
+        return .tryVolumeMetadata(root, "")
+    }
+
+    // Reads metadata for a volume and retains completed MFT packets in `progressPath`
+    // so that a later attempt can resume the name enumeration.
+    mtd tryVolumeMetadata(root, progressPath: string)->bool
+    {
         var staged: Index
-        if not staged.tryVolumeNames(root)
+        if not staged.tryVolumeNames(root, null, progressPath)
         {
             return false
         }
@@ -903,7 +929,21 @@ impl Index
     // Writing or stopping the operation early leaves the previous snapshot in place.
     mtd const save(fileName: string, checkpoint: maybe Checkpoint) fail
     {
-        if .active or .entries.isEmpty()
+        if .active
+        {
+            fail Errors.BadParameterError{}
+        }
+        try .saveProgress(fileName, checkpoint)
+    }
+
+    // Saves the entries and traversal position of an unfinished or completed directory index.
+    //
+    // Load the resulting snapshot with [[Core.FileIndex.Index.load]]. If scanning was in
+    // progress, the loaded index can continue with [[Core.FileIndex.Index.advanceBatch]].
+    // A failed write leaves the previous snapshot in place.
+    mtd const saveProgress(fileName: string, checkpoint: maybe Checkpoint = null) fail
+    {
+        if .entries.isEmpty()
         {
             fail Errors.BadParameterError{}
         }
@@ -917,13 +957,18 @@ impl Index
             var bytes: Array!{u8}
             writeSnapshotValue(ref bytes, SnapshotMagic)
             writeSnapshotValue(ref bytes, SnapshotRevision)
-            writeSnapshotValue(ref bytes, (.allocations ? 1_u32 : 0_u32) | (.namesOnly ? 2_u32 : 0_u32) | (.volumeMetadata ? 4_u32 : 0_u32))
+            writeSnapshotValue(ref bytes, (.allocations ? 1_u32 : 0_u32) | (.namesOnly ? 2_u32 : 0_u32) |
+                                          (.volumeMetadata ? 4_u32 : 0_u32) | (.active ? 8_u32 : 0_u32))
             writeSnapshotValue(ref bytes, .errors)
             writeSnapshotValue(ref bytes, .entries.count)
             writeSnapshotValue(ref bytes, .names.count)
             writeSnapshotValue(ref bytes, .folded.count)
             writeSnapshotValue(ref bytes, .journal.id)
             writeSnapshotValue(ref bytes, .journal.next)
+            if .active
+            {
+                writeSnapshotValue(ref bytes, .nextDir)
+            }
             try stream.writeAll(bytes.toSlice())
             try writeSnapshotBytes(ref stream, .names.toSlice(), checkpoint)
             try writeSnapshotBytes(ref stream, .folded.toSlice(), checkpoint)
@@ -1003,7 +1048,9 @@ impl Index
         let nameBytes = try reader.readValue!{u64}()
         let foldedBytes = try reader.readValue!{u64}()
         let journal = JournalStamp{try reader.readValue!{u64}(), try reader.readValue!{s64}()}
-        if flags > 7 or not count or count > Swag.U32.Max
+        let active = (flags & 8) != 0
+        let nextDir = active ? try reader.readValue!{u32}() : 0_u32
+        if flags > 15 or not count or count > Swag.U32.Max or (active and ((flags & 6) != 0 or nextDir > count))
         {
             fail Errors.BadParameterError{}
         }
@@ -1062,7 +1109,7 @@ impl Index
             fail Errors.BadParameterError{}
         }
         try checkSnapshotWork(checkpoint)
-        deref me = {entries: #move entries, names: #move names, folded: #move folded,
+        deref me = {entries: #move entries, names: #move names, folded: #move folded, active: active, nextDir: nextDir,
                     errors: errors, allocations: (flags & 1) != 0, namesOnly: (flags & 2) != 0, volumeMetadata: (flags & 4) != 0, journal: journal}
     }
 
@@ -1107,15 +1154,10 @@ impl Index
         }
     }
 
-    private mtd appendChild(parent: u32, child: *const File.FileInfo, observe = true)
+    private mtd appendChild(parent: u32, child: *const File.FileInfo)
     {
         let name = Path.fileName(child.fullName) orelse child.fullName.toString()
         .append(name, parent, child)
-        if observe and .allocations and not child.isDirectory() and
-           not (child.attributes & (.ReparsePoint | .Offline | .RecallOnOpen | .RecallOnDataAccess | .Device))
-        {
-            .observeAllocation(cast(u32, .entries.count - 1), child.fullName)
-        }
     }
 
     private mtd append(name: string, parent: u32, info: *const File.FileInfo)

@@ -169,8 +169,8 @@ struct Map
     hoverPresence: f32
     left:          u32 = NoEntry
     leftPresence:  f32
-    hoverPath:  String
-    pointer:    Math.Point
+    hoverPath:     String
+    pointer:       Math.Point
     pointerInside: bool
     layoutPaths:   Array!{String}
     layoutMode:    MapMode
@@ -855,7 +855,7 @@ private impl Map
             let entry      = ref node.entry
             let background = .tileColor(node, sector.remainder, colors)
             painter.fillPath(ref sector.path, background)
-            let chosen = entry.id == .panel.query.selected
+            let chosen   = entry.id == .panel.query.selected
             let presence = .outlinePresence(entry.id)
             if not sector.remainder and presence > 0
             {
@@ -963,7 +963,7 @@ private impl Map
             let entry      = ref node.entry
             let background = .tileColor(node, tile.remainder, colors)
             painter.fillRect(tile.rect, background)
-            let chosen = entry.id == .panel.query.selected
+            let chosen   = entry.id == .panel.query.selected
             let presence = .outlinePresence(entry.id)
             if not tile.remainder and presence > 0
             {

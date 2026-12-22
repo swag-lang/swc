@@ -354,7 +354,10 @@ func performInPlaceEdit(capture: *Capture, surface: *Surface, main: *MainWnd, ta
         inPlaceWnd.app().renderer.removeTexture(ref capture.backTexture)
     }
 
+    // The hidden window the overlay belongs to stands beside the main one: it goes after it.
+    let owner = inPlaceWnd.newMain
     surface.destroy()
+    owner.destroy()
     if not accepted
     {
         Memory.delete(capture)

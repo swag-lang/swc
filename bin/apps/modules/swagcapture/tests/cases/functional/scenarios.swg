@@ -92,6 +92,69 @@ func scenarioNewCapture(main: *MainWnd, application: string)->String
     return capture.file
 }
 
+// An edit waits for the automatic save. A capture taken before it runs must not lose the edit.
+#test
+{
+    var f: ScenarioFixture
+    f.setup()
+    defer f.shutdown()
+
+    let path = scenarioNewCapture(f.main, "Edited before the next one")
+    defer scenarioDeleteCaptureFiles(path)
+    let edited = unwrap f.main.editWnd.getCapture()
+    discard testAddShape(edited, 8, 10, 30, 20)
+    edited.hasChanged()
+    Swag.require(edited.changed)
+
+    f.main.newCapture(Gui.Testing.indexedImage(80, 60), sourceKind: .Screen)
+    let next = String.from(f.main.editWnd.getCapture()!.file)
+    defer scenarioDeleteCaptureFiles(next)
+    Swag.require(g_CaptureSaves.flush().isEmpty())
+
+    let saved = expect Capture.load(path)
+    defer Memory.delete(saved)
+    Swag.require(saved.forms.count == 1)
+}
+
+// A capture enters the library without holding the window while its picture is compressed: a
+// worker writes the file. What acts on the file meanwhile waits for it.
+#test
+{
+    var f: ScenarioFixture
+    f.setup()
+    defer f.shutdown()
+
+    f.main.newCapture(Gui.Testing.indexedImage(96, 64), sourceKind: .Screen)
+    let first = String.from(f.main.editWnd.getCapture()!.file)
+    defer scenarioDeleteCaptureFiles(first)
+    Swag.require(g_CaptureSaves.writing(first))
+    Swag.require(not f.main.editWnd.getCapture()!.changed)
+    Swag.require(f.main.recentWnd.recentView.items.count == 1 and f.main.recentWnd.timer != null)
+
+    // The page of the library lists it at once.
+    f.toggleLibrary()
+    Swag.require(not g_CaptureSaves.writing(first) and File.exists(first))
+    Swag.require(f.main.libWnd.view.allItems.count == 1)
+    f.toggleLibrary()
+
+    // So does a deletion from the recent strip find it.
+    f.main.newCapture(Gui.Testing.indexedImage(80, 60), sourceKind: .Screen)
+    let second = String.from(f.main.editWnd.getCapture()!.file)
+    defer scenarioDeleteCaptureFiles(second)
+    Swag.require(g_CaptureSaves.writing(second))
+    f.main.recentWnd.removeRecent()
+    Swag.require(not File.exists(second) and g_Library.files.count == 1)
+    Swag.require(f.main.recentWnd.recentView.items.count == 1)
+
+    // The strip collects the save by itself.
+    f.main.newCapture(Gui.Testing.indexedImage(70, 50), sourceKind: .Screen)
+    let third = String.from(f.main.editWnd.getCapture()!.file)
+    defer scenarioDeleteCaptureFiles(third)
+    g_CaptureSaves.pending!.task.wait()
+    f.gui.fireTimer(f.main.recentWnd.timer)
+    Swag.require(g_CaptureSaves.pending == null and g_Library.files.count == 2)
+}
+
 func scenarioDeleteCaptureFiles(path: String)
 {
     discard catch File.delete(path)

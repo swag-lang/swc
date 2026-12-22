@@ -137,6 +137,35 @@ impl ExplorerFolderTree
         .buildRoots()
     }
 
+    // Reads the tree again under a new choice of hidden items. The branch the Explorer stands in
+    // opens again; the others are read when they are next opened.
+    mtd refreshHidden()
+    {
+        if .retiring
+        {
+            return
+        }
+
+        .pressed = null
+        .pending = null
+        .scan.task.cancel()
+        .queued.clear()
+        for ref entry in .entries
+        {
+            deref entry = {}
+        }
+
+        for ref section in .sections
+        {
+            deref section = {}
+        }
+
+        .list.updateRootLines([])
+        .manualFold = false
+        .revealing  = not .current.isEmpty()
+        .buildRoots()
+    }
+
     mtd refreshPlaces()
     {
         if .retiring
@@ -558,8 +587,27 @@ impl ExplorerFolderTree
         line.forceExpandMark        = false
         for ref folder in folders
         {
-            let name = Path.fileName(folder.fullName) orelse folder.fullName.toString()
-            discard .addLine(name, line, folderTreePath(folder.fullName), .theme().icon(.Folder, .list.iconSize))
+            let name   = Path.fileName(folder.fullName) orelse folder.fullName.toString()
+            let path   = folderTreePath(folder.fullName)
+            let hidden = explorerHiddenName(name, cast(u64, folder.attributes))
+
+            // The branch the Explorer stands in stays whole, hidden folders included.
+            if hidden and
+               not .explorer.window.showHiddenItems and
+               not Path.equals(path, .current) and
+               not Utf8.startsWith(.current, Path.combine(path, ""))
+            {
+                continue
+            }
+
+            let added = .addLine(name, line, path, .theme().icon(.Folder, .list.iconSize))
+            if hidden
+            {
+                let item  = added.itemAt(0)
+                let faint = .themeColors().faintText
+                item.colorFg    = faint
+                item.icon.color = faint
+            }
         }
 
         if not reason.isEmpty()
@@ -637,7 +685,7 @@ impl ExplorerFolderTree
             let path = .entries[line.index].path.toString()
             if path.count
             {
-                .explorer.window.showLocationMenu(path, position, directory: true, place: true)
+                .explorer.window.showLocationMenu(path, position, directory: true)
             }
         }
     }

@@ -323,8 +323,8 @@ private impl NamedReader
                 // A list of one value covers every polygon.
                 let image = images[images.count > 1 ? Math.min(index, images.count - 1) : 0]
                 let slot  = slots.isEmpty() ? 0_s64 : slots[slots.count > 1 ? Math.min(index, slots.count - 1) : 0]
-                if cast(u64, image) >= textures.count or
-                   cast(u64, slot) >= materials.count or
+                if cast #bit (u64, image) >= textures.count or
+                   cast #bit (u64, slot) >= materials.count or
                    isSeen[cast(u64, slot)]
                 {
                     continue

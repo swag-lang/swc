@@ -448,31 +448,8 @@ impl IWnd for RecentWnd
                 return
             }
 
-            // The 1s save timer isn't cancelled when the selection is cleared
-            // (e.g. onDeleteFile sets .selected to the Max sentinel), so only save
-            // into a valid recent item to avoid indexing out of range.
-            if .recentView.selected < .recentView.items.count
+            if .saveEdited(capture)
             {
-                capture.computePreview()
-                let item = unwrap .recentView.items[.recentView.selected]
-                if item.ownerApp
-                {
-                    item.ownerApp.renderer.removeTexture(ref item.preview)
-                }
-
-                item.ownerApp = .app()
-                item.preview  = .app().renderer.addImage(capture.preview)
-                .invalidate()
-
-                .main.libWnd.view.updateRecent(capture)
-
-                // The snapshot happens now; a worker produces the file and
-                // atomically replaces it, and the next tick collects the outcome.
-                catch capture.scheduleSave()
-                {
-                    MessageDlg.error(unwrap .main.surface, Format.toString(appStrings().msg_FailedSaveCapture, capture.file))
-                }
-
                 return
             }
         }
@@ -555,6 +532,41 @@ impl IWnd for RecentWnd
 
 impl RecentWnd
 {
+    // Refreshes the thumbnail of the edited `capture`, the selected item of the strip, and
+    // schedules its save. Returns false when the strip does not show it.
+    mtd saveEdited(capture: *Capture)->bool
+    {
+        // The 1s save timer isn't cancelled when the selection is cleared
+        // (e.g. onDeleteFile sets .selected to the Max sentinel), so only save
+        // into a valid recent item to avoid indexing out of range.
+        if .recentView.selected >= .recentView.items.count
+        {
+            return false
+        }
+
+        capture.computePreview()
+        let item = unwrap .recentView.items[.recentView.selected]
+        if item.ownerApp
+        {
+            item.ownerApp.renderer.removeTexture(ref item.preview)
+        }
+
+        item.ownerApp = .app()
+        item.preview  = .app().renderer.addImage(capture.preview)
+        .invalidate()
+
+        .main.libWnd.view.updateRecent(capture)
+
+        // The snapshot happens now; a worker produces the file and
+        // atomically replaces it, and the next tick collects the outcome.
+        catch capture.scheduleSave()
+        {
+            MessageDlg.error(unwrap .main.surface, Format.toString(appStrings().msg_FailedSaveCapture, capture.file))
+        }
+
+        return true
+    }
+
     private mtd clearRequestedFile()
     {
         .stopTimer(ref .selectionSpinnerTimer)

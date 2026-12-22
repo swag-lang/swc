@@ -363,8 +363,9 @@ impl Capture
 
     // Schedules the automatic save. The snapshot is taken here, on the interface
     // thread, then a job worker produces the container and atomically replaces the
-    // file, so editing never waits on compression or disk.
-    mtd scheduleSave() fail
+    // file, so editing never waits on compression or disk. `newFile` names the first save of a
+    // capture, which enters the index of the library once its file exists.
+    mtd scheduleSave(newFile = false) fail
     {
         if .isPrivate()
         {
@@ -373,6 +374,7 @@ impl Capture
 
         Swag.assert(not g_CaptureSaves.pending)
         let job = try .snapshotSave()
+        job.newFile = newFile
         g_CaptureSaves.adopt(job)
         job.task.submit(func|job|()
         {

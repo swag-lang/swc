@@ -84,7 +84,7 @@ impl PointWeights
                 result.clusters.add({bone, try readMatrix(graph, cluster.object)})
                 for point, index in points
                 {
-                    if cast(u64, point) >= pointCount
+                    if cast #bit (u64, point) >= pointCount
                     {
                         fail invalidError("FBX cluster % refers to vertex % of %", graph.idOf(cluster.object), point, pointCount)
                     }
@@ -339,7 +339,7 @@ impl ShapeTarget
 
         for point, index in points
         {
-            if cast(u64, point) >= pointCount
+            if cast #bit (u64, point) >= pointCount
             {
                 fail invalidError("FBX shape % refers to vertex % of %", graph.idOf(.shape), point, pointCount)
             }

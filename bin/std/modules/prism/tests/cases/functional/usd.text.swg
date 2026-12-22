@@ -474,7 +474,7 @@ func fixture(name: string, loc = #callerlocation)->Array!{u8}
     let source = fixture("constructs.usda")
     for length in source.count
     {
-        survive(source[until length])
+        survive(source.toSlice()[until length])
     }
 
     const Replacements = "\0\"'()[]{}<>@#/=.,;:-\\ \n09aeZ\u00FF"

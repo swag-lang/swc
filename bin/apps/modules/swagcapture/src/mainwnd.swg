@@ -629,8 +629,15 @@ impl IWnd for MainWnd
         .stopTimer(ref .metadataTimer)
         .checkPrivateClipboard(closing: true)
         .stopTimer(ref .privacyTimer)
-        discard g_CaptureSaves.flush()
-        .saveAppState()
+
+        // The window behind an in-place editor closes with it, while the application goes on: the
+        // saves under way and the state are not its own.
+        if not .inPlaceEdit
+        {
+            discard g_CaptureSaves.flush()
+            .saveAppState()
+        }
+
         .monitorGlyphs.clear()
         .icons.free()
         .appIcon.release(.app().renderer)

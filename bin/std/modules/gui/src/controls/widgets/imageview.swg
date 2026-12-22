@@ -858,9 +858,9 @@ impl ImageView
     // samples. The view never owns the picture, so `view` is borrowed for the call alone.
     //
     // ```swag
-    // try reader.decodeFramePlanesInto(&picture, index)
+    // try reader.decodeFramePlanesInto(ref picture, index)
     // let planes = picture.view()
-    // view.updateVideoFrame(&planes)
+    // view.updateVideoFrame(ref planes)
     // ```
     mtd updateVideoFrame(view: *const YuvPlanarView)
     {
@@ -915,8 +915,8 @@ impl ImageView
     // else behaves like [[Gui.ImageView.setImage]], which copies and refits.
     //
     // ```swag
-    // try decoder.decodeFrameInto(&frame, index)
-    // view.exchangeImage(&frame)     // `frame` now owns the picture that just left the screen
+    // try decoder.decodeFrameInto(ref frame, index)
+    // view.exchangeImage(ref frame)     // `frame` now owns the picture that just left the screen
     // ```
     mtd exchangeImage(image: *Image)
     {

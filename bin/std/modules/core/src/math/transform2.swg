@@ -22,6 +22,9 @@ struct Transform2
     }
 }
 
+// Returns whether `value` is finite and stays finite once converted to `f32`.
+private func fitsF32(value: f64)->bool => Math.isFinite(value) and Math.abs(value) <= cast(f64, Swag.F32.Max)
+
 impl Transform2
 {
     const Identity = Transform2{1, 0, 0, 1, 0, 0}     // Identity transform, which leaves every point in place
@@ -195,19 +198,12 @@ impl Transform2
         let inverseM22 = m11 / determinant
         let inverseTx  = -(cast(f64, .tx) * inverseM11 + cast(f64, .ty) * inverseM21)
         let inverseTy  = -(cast(f64, .tx) * inverseM12 + cast(f64, .ty) * inverseM22)
-        let maxF32     = cast(f64, Swag.F32.Max)
-        if not Math.isFinite(inverseM11) or
-           Math.abs(inverseM11) > maxF32 or
-           not Math.isFinite(inverseM12) or
-           Math.abs(inverseM12) > maxF32 or
-           not Math.isFinite(inverseM21) or
-           Math.abs(inverseM21) > maxF32 or
-           not Math.isFinite(inverseM22) or
-           Math.abs(inverseM22) > maxF32 or
-           not Math.isFinite(inverseTx) or
-           Math.abs(inverseTx) > maxF32 or
-           not Math.isFinite(inverseTy) or
-           Math.abs(inverseTy) > maxF32
+        if not fitsF32(inverseM11) or
+           not fitsF32(inverseM12) or
+           not fitsF32(inverseM21) or
+           not fitsF32(inverseM22) or
+           not fitsF32(inverseTx) or
+           not fitsF32(inverseTy)
         {
             return Identity
         }

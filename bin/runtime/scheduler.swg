@@ -427,8 +427,7 @@ internal func runWork(sched: *Scheduler, node: *WorkNode, accounted: bool)
     let background = accounted and node.background
     if entry
     {
-        let safeEntry = entry orelse func(unused: *WorkNode) {}
-        safeEntry(node)
+        entry(node)
         releaseWorkAllocatorThreadCache()
     }
 

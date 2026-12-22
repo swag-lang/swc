@@ -29,7 +29,7 @@ the source files' licences.
 | Videos | `mp4/synthetic-field.mp4`, `mp4/ffmpeg-h264-baseline.mp4` |
 | Videos/Containers | `mkv/ffmpeg-h264-two-aac.mkv`, `avi/sample.avi` |
 | Audio containers | `m4a/sine-aac.m4a`, `mka/sine-aac.mka`, `mka/sine-flac.mka` |
-| 3D meshes | `stl/tetrahedron.stl`, `ply/tetrahedron.ply` |
+| 3D meshes | `stl/tetrahedron.stl`, `ply/tetrahedron.ply`, `usda/tetrahedron.usda`, `usdz/tetrahedron.usdz` |
 | Documents | `txt/field-notes.txt`, `csv/sample.csv`, `json/document.json`, `srt/sample.srt`, `txt/comprehensive.txt` |
 | Store root | `md/sample.md` |
 
@@ -272,6 +272,10 @@ the Tracks element starts beyond the initial probe. SHA-256:
 binary STL and ASCII PLY with vertex colors, written by a short Python script and covered by this
 repository's licence. SHA-256: `7e5d8d5f74a722f1da434e3f7d5af75b01297e00cad2bac7f3c5b9737f4d6733`
 (STL) and `c01ee874f222b2544629aed1d56c606d19b827fd65f621d9cc68780cda856fd9` (PLY).
+`usda/tetrahedron.usda` and `usdz/tetrahedron.usdz` hold the same tetrahedron, written by OpenUSD
+26.11 from a short Python script: a `Mesh` prim with vertex colors, and its package. SHA-256:
+`6d0f80217458fb800f0c595cefdf1929fe5c336bf4b630c70bd5ca8510e862ce` (USDA) and
+`5c0c6130cf43b3f537dcb3f657cb8a846f4d29c5876c19b4f0c7a226e41db6e7` (USDZ).
 
 `mp4/synthetic-field.mp4` is a generated six-second 320×180 H.264 clip at 25 fps. FFmpeg's
 `lavfi` color source and animated drawboxes create three moving field markers, with synthetic

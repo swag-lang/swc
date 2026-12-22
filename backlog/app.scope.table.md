@@ -13,14 +13,14 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
   can be reached while focus, selection and scroll position stay in place. A worker prepares
   cell previews for the viewport from the indexed revision. A jump supersedes work for the
   previous position. The source limit is 512 MiB. The initial numeric summary is collected
-  during indexing, and a sort requested during opening runs on the complete index.
-- Next: bound the decoding cost of unusually large individual records. Move whole-file search,
-  sort and requested summaries to cancellable jobs, with bounded sort key storage and explicit
-  partial results.
+  during indexing. Filters, sorts and the sum of the rows they keep run on a cancellable worker
+  over the complete index, and the lines on screen stay until it answers.
+- Next: bound the decoding cost of unusually large individual records and the storage of sort
+  keys. Move whole-file search to a cancellable job with explicit partial results.
 - Done when: navigation stays responsive during analysis, and search, sorting, copying and
   counts keep their exact row identity across window boundaries. Closing or replacing a file
   retires pending work promptly.
-- Related: app.scope.table.003, app.scope.table.006, app.scope.viewers.004, app.scope.viewers.009
+- Related: app.scope.table.006, app.scope.viewers.004, app.scope.viewers.009
 
 ### app.scope.table.002 — Most table import decisions cannot be corrected
 
@@ -37,17 +37,6 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
   and encoding can be changed; detection confidence and parse warnings are visible; and the
   chosen dialect, including header presence, persists.
 
-### app.scope.table.003 — Table columns cannot be filtered, hidden, reordered, or frozen
-
-- Evidence: a click on a column's header sorts the rows on it through a view index over the source
-  rows, ascending then descending, quantities by value and words in natural order, empty cells last
-  and equal cells in file order. Every column is presented unconditionally and only one sorts at a
-  time. Wide or noisy datasets cannot be reduced to the fields and records under investigation.
-- Next: add column presentation state and composable value/text filters to that view index, then
-  visibility, width, order, frozen leading columns, and a secondary sort.
-- Done when: operations stay bounded through app.scope.table.001, source row numbers remain available,
-  multi-column stable sort and composable filters can be cleared, and no operation rewrites the file.
-
 ### app.scope.table.004 — Add declared types and precise sorting for table columns
 
 - Evidence: the first 128 rows infer text, integer, decimal or year-first date. The information
@@ -61,15 +50,15 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
   declared dates and times sort chronologically across valid spellings, and supported numeric
   formats can be selected without changing source spelling.
 
-### app.scope.table.005 — Add bounded cell-range copying and streamed table export
+### app.scope.table.005 — Add bounded cell-range copying to tables
 
-- Evidence: clipboard commands act on whole rows or the sorted column. Column ranges, rectangles,
-  disjoint cells, a copy budget and export of visible rows remain open.
-- Next: add a source-backed range selection model and streaming serializers for TSV, CSV,
-  JSON Lines and plain text.
+- Evidence: clipboard commands act on whole rows, or on one column, of the lines and columns
+  shown. The visible rows stream to a CSV, TSV or JSON Lines file on a worker. Column ranges,
+  rectangles, disjoint cells, a copy budget and a plain text export remain open.
+- Next: add a source-backed range selection model, and let the export take that range.
 - Done when: keyboard and pointer ranges work across virtual rows, copy has a declared size
-  bound, export can stream the full range, and long cells preserve exact text and quoting.
-- Related: app.scope.table.001, app.scope.table.003
+  bound, export can stream the selected range, and long cells preserve exact text and quoting.
+- Related: app.scope.table.001
 
 ### app.scope.table.006 — Extend frequency reports into table exploration
 
@@ -90,14 +79,14 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 - Done when: each report states whether its scope is exact or sampled, high cardinality remains
   bounded, matching source rows are reachable, and long analysis can be cancelled.
 
-### app.scope.table.007 — Table navigation has no stable row identity or direct cell address
+### app.scope.table.007 — Table navigation has no cell cursor and no history
 
-- Evidence: `:` and a number in the lens go to that row as the row readout counts it, in the
-  order on screen. There is no jump to a source row once sorted, to a column, or to an `R:C`
-  cell; sorting and filtering from app.scope.table.003 make those coordinate systems diverge.
-- Next: define source and view coordinates before adding a name/address box and navigation history.
-- Done when: direct jumps identify their coordinate space, headers are searchable, current cell
-  and source row remain visible, and back/forward survives sort and filter changes where possible.
+- Evidence: `:` in the lens takes a row, `R:C`, or a column by number or heading, and names the
+  shown row and the source row apart once they differ. The readout keeps both. The current column
+  only follows such a jump: neither the arrow keys nor a click move it, and a jump cannot be undone.
+- Next: move the current cell with the keyboard and the pointer, then record jumps in a history.
+- Done when: the current cell can be reached without an address, and back/forward survives sort
+  and filter changes where possible.
 
 ### app.scope.table.008 — Fixed-width and whitespace-aligned records have no table view
 
@@ -134,4 +123,4 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
   the key columns and exact or typed equality policy.
 - Done when: reordered records align by key, unmatched and duplicate keys remain visible, changed
   fields link to both original cells, and large inputs can cancel or use bounded indexing.
-- Related: app.scope.table.001, app.scope.table.003, app.scope.table.007, app.scope.viewers.004
+- Related: app.scope.table.001, app.scope.table.007, app.scope.viewers.004

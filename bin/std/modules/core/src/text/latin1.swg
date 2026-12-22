@@ -226,24 +226,13 @@ func makeLower(buffer: [..] u8)
 #[Inline]
 private func upperUtf8Byte(buffer: [..] const u8, index: u64)->u8
 {
-    #[Inline, ConstExpr]
-    func isLowerUtf8(c: u8)->bool
-    {
-        if isAscii(c) and isLower(c)
-        {
-            return true
-        }
-
-        return cast(bool, (CharProperties[c] & .LowerUtf8))
-    }
-
     let value = buffer[index]
     if isAscii(value)
     {
         return toUpper(value)
     }
 
-    if index and buffer[index - 1] == 0xC3 and isLowerUtf8(value)
+    if index and buffer[index - 1] == 0xC3 and CharProperties[value] & .LowerUtf8
     {
         return value - 0x20
     }
@@ -255,24 +244,13 @@ private func upperUtf8Byte(buffer: [..] const u8, index: u64)->u8
 #[Inline]
 private func lowerUtf8Byte(buffer: [..] const u8, index: u64)->u8
 {
-    #[Inline, ConstExpr]
-    func isUpperUtf8(c: u8)->bool
-    {
-        if isAscii(c) and isUpper(c)
-        {
-            return true
-        }
-
-        return cast(bool, (CharProperties[c] & .UpperUtf8))
-    }
-
     let value = buffer[index]
     if isAscii(value)
     {
         return toLower(value)
     }
 
-    if index and buffer[index - 1] == 0xC3 and isUpperUtf8(value)
+    if index and buffer[index - 1] == 0xC3 and CharProperties[value] & .UpperUtf8
     {
         return value + 0x20
     }
@@ -363,104 +341,33 @@ func compare(src, dst: [..] const u8, ignoreCase = false)->s32
 #[Swag.Sanity(Swag.SafetyWhat.All, false)]
 func compareNatural(src, dst: [..] const u8, ignoreCase = false)->s32
 {
-    func compareLeft(src, dst: [..] const u8)->s32
+    // Compares the digit runs that start `src` and `dst`. A `fractional` run compares from its
+    // first digit, like the digits after a decimal point. Any other run is larger when it is
+    // longer, and its first difference decides between equal lengths.
+    func compareDigits(src, dst: [..] const u8, fractional: bool)->s32
     {
-        var csrc   = src.count
-        var cdst   = dst.count
-        var ai, bi = 0
+        var bias  = 0
+        var index = 0_u64
         for
         {
-            let ca = not csrc ? 0 : src[ai]
-            let cb = not cdst ? 0 : dst[bi]
-
-            let dga = ca >= '0'_u8 and ca <= '9'_u8
-            let dgb = cb >= '0'_u8 and cb <= '9'_u8
-
-            if not dga and not dgb
+            let ca = index < src.count ? src[index] : 0
+            let cb = index < dst.count ? dst[index] : 0
+            if not isDigit(ca) or not isDigit(cb)
             {
-                return 0
+                return isDigit(ca) == isDigit(cb) ? bias : isDigit(ca) ? 1 : -1
             }
 
-            if not dga
+            if not bias
             {
-                return -1
-            }
-
-            if not dgb
-            {
-                return 1
-            }
-
-            if ca < cb
-            {
-                return -1
-            }
-
-            if ca > cb
-            {
-                return 1
-            }
-
-            ai, bi     += 1
-            csrc, cdst -= 1
-        }
-
-        return 0
-    }
-
-    func compareRight(src, dst: [..] const u8)->s32
-    {
-        var bias   = 0
-        var csrc   = src.count
-        var cdst   = dst.count
-        var ai, bi = 0
-        for
-        {
-            let ca = not csrc ? 0 : src[ai]
-            let cb = not cdst ? 0 : dst[bi]
-
-            let dga = ca >= '0'_u8 and ca <= '9'_u8
-            let dgb = cb >= '0'_u8 and cb <= '9'_u8
-
-            if not dga and not dgb
-            {
-                return bias
-            }
-
-            if not dga
-            {
-                return -1
-            }
-
-            if not dgb
-            {
-                return 1
-            }
-
-            if ca < cb
-            {
-                if not bias
+                bias = ca <=> cb
+                if fractional and bias
                 {
-                    bias = -1
+                    return bias
                 }
             }
-            else if ca > cb
-            {
-                if not bias
-                {
-                    bias = 1
-                }
-            }
-            else if not ca and not cb
-            {
-                return bias
-            }
 
-            ai, bi     += 1
-            csrc, cdst -= 1
+            index += 1
         }
-
-        return 0
     }
 
     var ai, bi = 0_u64
@@ -491,11 +398,9 @@ func compareNatural(src, dst: [..] const u8, ignoreCase = false)->s32
         var cb = dst[bi]
 
         // A UTF-8 continuation byte is never part of an ASCII decimal run.
-        if ca >= '0'_u8 and ca <= '9'_u8 and cb >= '0'_u8 and cb <= '9'_u8
+        if isDigit(ca) and isDigit(cb)
         {
-            let left   = src[ai to]
-            let right  = dst[bi to]
-            let result = ca == '0'_u8 or cb == '0'_u8 ? compareLeft(left, right) : compareRight(left, right)
+            let result = compareDigits(src[ai to], dst[bi to], fractional: ca == '0' or cb == '0')
             if result
             {
                 return result
@@ -508,14 +413,9 @@ func compareNatural(src, dst: [..] const u8, ignoreCase = false)->s32
             cb = upperUtf8Byte(dst, bi)
         }
 
-        if ca < cb
+        if ca != cb
         {
-            return -1
-        }
-
-        if ca > cb
-        {
-            return 1
+            return ca <=> cb
         }
 
         ai, bi += 1

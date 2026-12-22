@@ -224,6 +224,8 @@ Decodes reflected Swag values through a format backend such as [[Core.Serializat
 [[Core.Serialization.Decoder.readAll]] returns a new value that the caller releases:
 
 ```swag
+using Core.Serialization
+
 let bytes   = try File.readAllBytes(fileName)
 var decoder: Decoder!{Read.TagBin}
 let value   = try decoder.readAll!{MyStruct}(bytes.toSlice())

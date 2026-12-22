@@ -433,7 +433,7 @@ func compareTreeCulling(gpu: Prism.IDevice, occlusion: bool)
     var seed = 0x2545_F491_u64
     for index in 1 until order.count
     {
-        seed = seed * 6364136223846793005 + 1442695040888963407
+        seed = seed * #wrap 6364136223846793005 + #wrap 1442695040888963407
         let other = (seed >> 33) % (index + 1)
         let kept  = order[index]
         order[index] = order[other]

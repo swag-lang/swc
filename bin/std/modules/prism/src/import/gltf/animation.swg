@@ -4,9 +4,8 @@ using Core, Core.Math
 
 // Skins, morph targets and animations: the parts of a glTF document that move a scene.
 //
-// `KHR_animation_pointer` channels, which animate properties other than node transforms and
-// morph weights, are skipped: the extension stays in `Scene.ignoredExtensions`, and a document
-// that requires it is refused like any other unread required extension.
+// `KHR_animation_pointer` channels name their property by a JSON pointer ([[parsePointer]]). One
+// that the scene cannot hold is skipped, and lists the extension in `Scene.ignoredExtensions`.
 impl Parser
 {
     // Reads the joint influence sets and the morph targets of `primitive` into `result`, whose
@@ -250,11 +249,53 @@ impl Parser
         return .sceneNodes[node]
     }
 
-    // Reads every animation. Channels that target no imported node, or a property through
-    // `KHR_animation_pointer`, are dropped.
+    // Returns the property that the JSON pointer `pointer` names, its index being that of its owner
+    // in `scene`, or [[UnknownPointer]] when the scene holds no such property.
+    mtd pointedProperty(scene: *Scene, pointer: string)->PointedProperty
+    {
+        let property = parsePointer(pointer)
+        if not property.known
+        {
+            return UnknownPointer
+        }
+
+        switch property.path.target()
+        {
+        case .Node:
+
+            // A node outside the imported scene animates nothing that could be missed.
+            return property.index < .document.nodes.count ? property : UnknownPointer
+
+        case .Material:
+            if property.index >= scene.materials.count or
+               (property.path.isTextureTransform() and not scene.materials[property.index].texture(property.slot).isPresent())
+            {
+                return UnknownPointer
+            }
+
+        case .Light:
+            if property.index >= scene.lights.count
+            {
+                return UnknownPointer
+            }
+
+        case .Camera:
+            if property.index >= scene.cameras.count or
+               (scene.cameras[property.index].kind == .Orthographic) != Utf8.contains(pointer, "/orthographic/")
+            {
+                return UnknownPointer
+            }
+        }
+
+        return property
+    }
+
+    // Reads every animation. Channels that target no imported node are dropped, and so are those
+    // whose pointer names nothing the scene holds.
     mtd importAnimations(scene: *Scene)->Array!{Animation} fail
     {
         var result: #returntype
+        var unread = false
         for entry, index in .document.animations
         {
             var animation: Animation
@@ -269,33 +310,58 @@ impl Parser
                 }
 
                 var path:     AnimationPath
+                var target = channel.target.node
+                var slot:     TextureSlot
                 let pathName: string = channel.target.path
                 switch pathName
                 {
-                case "translation": path = .Translation
-                case "rotation":    path = .Rotation
-                case "scale":       path = .Scale
-                case "weights":     path = .Weights
-                case "pointer":     continue
-                default:            fail invalidError("glTF % animates the unknown property \"%\"", user, channel.target.path)
+                case "translation":
+                    path = .Translation
+
+                case "rotation":
+                    path = .Rotation
+
+                case "scale":
+                    path = .Scale
+
+                case "weights":
+                    path = .Weights
+
+                case "pointer":
+                    let property = .pointedProperty(scene, channel.target.extensions.KHR_animation_pointer.pointer)
+                    if not property.known
+                    {
+                        unread = true
+                        continue
+                    }
+
+                    path   = property.path
+                    target = property.index
+                    slot   = property.slot
+
+                default:
+                    fail invalidError("glTF % animates the unknown property \"%\"", user, channel.target.path)
                 }
 
-                if channel.target.node == Missing
+                if target == Missing
                 {
                     continue
                 }
 
-                let node = try .importedNode(channel.target.node, user)
-                if node == Missing
+                if path.target() == .Node
                 {
-                    continue
+                    target = try .importedNode(target, user)
+                    if target == Missing
+                    {
+                        continue
+                    }
                 }
 
                 // Weights need a mesh with targets, one value per target.
-                var components: u32 = path == .Rotation ? 4 : 3
+                var components = path.components()
                 if path == .Weights
                 {
-                    let mesh        = scene.nodes[node].mesh
+                    let mesh        = scene.nodes[target].mesh
                     let targetCount = mesh == NoMesh ? 0 : scene.meshes[mesh].targetCount()
                     if targetCount == 0
                     {
@@ -315,10 +381,15 @@ impl Parser
                     fail invalidError("glTF % shares a sampler with a channel of another shape", user)
                 }
 
-                animation.channels.add({node, path, channel.sampler})
+                animation.channels.add({target, path, channel.sampler, slot})
             }
 
             result.add(#move animation)
+        }
+
+        if unread
+        {
+            scene.ignoredExtensions.add("KHR_animation_pointer")
         }
 
         return result
@@ -364,14 +435,22 @@ impl Parser
         }
 
         // Rotations and weights may be normalized integers; under KHR_mesh_quantization,
-        // translations and scales may be integers too.
+        // translations and scales may be integers too. A visibility is a boolean, stored in bytes.
         var allowed = Encoding.Float
         switch path
         {
         case .Rotation, .Weights:
             allowed |= Encoding.Normalized
 
+        case .Visibility:
+            allowed |= Encoding.Uint8
+
         default:
+            if path.target() != .Node
+            {
+                allowed |= Encoding.Normalized
+            }
+
             if .quantized
             {
                 allowed |= Encoding.Normalized | Encoding.Integer

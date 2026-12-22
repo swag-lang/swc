@@ -431,9 +431,11 @@ private func checkLargeVp8Picture(reader: *Reader, picture: *PlanarFrame, rank: 
     }
 
     Swag.require(reader.audioTrackCount() == 1)
+
+    // The first displayed picture comes at 40 milliseconds, and sound is heard from there.
     let sound = unwrap reader.audioTrack(0)
     Swag.require(sound.sampleEncoding() == .Opus and sound.sampleRateHz() == 48_000)
-    Swag.require(sound.numChannels() == 1 and sound.sampleFrameCount() == 19_200)
+    Swag.require(sound.numChannels() == 1 and sound.sampleFrameCount() == 19_200 - 1_920)
     Swag.require(Math.isEqualEpsilon(sound.timelineStartSeconds(), 0.0, 0.000001))
 }
 

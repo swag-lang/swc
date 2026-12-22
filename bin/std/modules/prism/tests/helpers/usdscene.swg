@@ -17,11 +17,13 @@ impl Usd.IAssetSource for EmptyAssetSource
 func sceneOfUsda(body: string, metadata: string = "metersPerUnit = 1", options: ImportOptions = {})->Scene fail
 {
     var source: EmptyAssetSource
-    let text  = Format.toString("#usda 1.0\n(\n%\n)\n%", metadata, body)
-    let layer = try Usd.readText(text.toSlice(), "test.usda")
+    let text   = Format.toString("#usda 1.0\n(\n%\n)\n%", metadata, body)
+    let layer  = try Usd.readText(text.toSlice(), "test.usda")
     let assets: Usd.IAssetSource = ref source
-    let stage = try Usd.compose(layer, assets)
-    return try Usd.buildScene(stage.layer, assets, options)
+    let stage  = try Usd.compose(layer, assets)
+    var result = try Usd.buildScene(stage.layer, assets, options, stage.variants.toSlice())
+    result.ignoredExtensions.add(stage.missing.toSlice())
+    return result
 }
 
 // Returns the message of the failure of `sceneOfUsda`, empty when it succeeds.
@@ -66,4 +68,54 @@ func facesOutward(primitive: *const Primitive)->bool
     }
 
     return true
+}
+
+// Encodes `scene`, reads it back through the whole importer, and checks what must survive.
+func roundTripUsd(scene: Scene, format: Usd.FileFormat, options: Usd.ExportOptions = {})->Scene
+{
+    let bytes = expect Usd.encode(scene, format, options)
+    if format == .Package
+    {
+        var source = expect Usd.PackageSource.open(bytes.toSlice())
+        let name   = source.package.defaultLayer()
+        let layer  = expect Usd.readLayer(unwrap source.package.read(name), name)
+        let stage  = expect Usd.compose(layer, ref source)
+        Swag.require(stage.missing.isEmpty())
+        return expect Usd.buildScene(stage.layer, ref source, {}, stage.variants.toSlice())
+    }
+
+    var source = Usd.FileSource.create(null, Swag.U64.Max, 0)
+    let layer  = expect Usd.readLayer(bytes.toSlice(), "scene.usd")
+    let stage  = expect Usd.compose(layer, ref source)
+    Swag.require(stage.missing.isEmpty())
+    return expect Usd.buildScene(stage.layer, ref source, {}, stage.variants.toSlice())
+}
+
+// Returns vertex `vertex` of mesh node `node`, morphed then skinned, in the world.
+func deformed(scene: *const Scene, node: u32, vertex: u64)->Vector3
+{
+    let placed    = ref scene.nodes[node]
+    let primitive = ref scene.meshes[placed.mesh].primitives[0]
+    let skin      = ref scene.skins[placed.skin]
+    let world     = scene.worldTransforms()
+    var point     = primitive.positions[vertex]
+    for ref target, index in primitive.targets where not target.positions.isEmpty()
+    {
+        point += target.positions[vertex] * placed.weights[index]
+    }
+
+    var result: Vector3
+    for ref set in primitive.influences
+    {
+        let weights         = set.weights[vertex]
+        let weight: [4] f32 = [weights.x, weights.y, weights.z, weights.w]
+        for slot in 4 where weight[slot] > 0
+        {
+            let joint  = set.joints[vertex * 4 + slot]
+            let matrix = skin.inverseBindMatrices[joint].multiplied(world[skin.joints[joint]])
+            result += matrix.transformPoint(point) * weight[slot]
+        }
+    }
+
+    return result
 }

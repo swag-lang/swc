@@ -91,7 +91,8 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   replaces a built-in decoder, and has none yet.
   Published Khronos samples for each feature are fixtures of `gltf.khronos.swg`. Animations,
   skins, morph targets and up to four `JOINTS_n`/`WEIGHTS_n` sets import (std.prism.025);
-  `KHR_animation_pointer` channels are listed as ignored and skipped. An import run as a
+  `KHR_animation_pointer` channels import when the scene model has their property, and the extension is
+  listed as ignored otherwise. An import run as a
   cancelled `Swag.Task` fails with `Prism.ImportCancelledError`.
   Import cost scales with the document: NodePerformanceTest (10 002 nodes, 10 000 meshes and
   materials, a 12.4 MB JSON chunk) imported in 4.3 s because the JSON decoder grew its arrays
@@ -132,7 +133,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   338 049 against 230 342). Decoding the images one after another takes 498, 1 040, 524 and
   333 ms of one core; the decoders themselves and the page faults that parallel decoding
   doubles are std.pixel.image.082.
-- Next: read `KHR_animation_pointer` with std.prism.025.
+- Next: import every scene of the benchmark ladder and list the extensions it still ignores.
 - Done when: every scene of the benchmark ladder whose extensions have decoders imports.
 - Related: std.prism.013, std.prism.streaming.001, std.prism.025, std.pixel.image.082, app.scope.model.001, app.scope.model.005
 
@@ -500,13 +501,16 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   `-animation FirstFrame` went from FLIP 0.0139, covered 0.162, PSNR 34.1 dB to 0.0069, 0.078,
   40.5 dB: the fireflies light the leaf as the reference does. The other animation and lighting
   scenes and DamagedHelmet kept their image scores exactly.
+- Evidence: clips also animate node visibility and the properties of materials, lights and cameras
+  (`AnimationPath`, `KHR_animation_pointer`). Materials are shared by the copies of a scene in one
+  world, and their shaders are chosen at upload for everything the clips can turn on. On an idle
+  four-core machine, 102 400 static nodes and no animated material add 0.4 us per frame to the
+  material tables; 256 animated materials take 0.16 ms, and a clip that moves no node poses none (`stress/animation.properties.swg`).
 - Next: give the render world cameras and reflection probes placed by nodes, as new `NodeItem`
   kinds, so animated cameras and probes follow their nodes (the view takes its camera from the
   caller today); measure the Animator on an idle machine and against the frame budget, then
   cut the CPU work the measurement shows (the hierarchy and the joint poses use full 4x4
-  products of affine matrices); read `KHR_animation_pointer` (until then it stays listed in
-  `Scene.ignoredExtensions` and its channels, animated visibility among them, are dropped);
-  compare frames with the glTF Sample Viewer at fixed times in the benchmark.
+  products of affine matrices); compare frames with the glTF Sample Viewer at fixed times in the benchmark.
 - Done when: every animation-tier scene plays as in the glTF Sample Viewer, and a thousand
   skinned characters animate within frame budget.
 
@@ -1197,15 +1201,12 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Done when: a layered transparent texture and a clipped lattice draw as their file describes.
 - Related: std.prism.006, app.scope.model.005
 
-### std.prism.192 — Make the mesh streaming tests pass on Linux in Release
+### std.prism.192 — Run the functional Prism pass on Linux with a shader compiler
 
-- Evidence: with the published Linux compiler, `-bc release` and four cores, three functional
-  tests fail: `meshheaders.swg:7` (`released`), `renderer.meshpages.swg:252` (missing clusters did
-  not change the cut) and `renderer.streaming.swg:563` (`written[0] >= 3`).
-- Evidence: `worldstreaming.swg`, `worldstreaming.shared.swg` and `hlod.streaming.swg` run together end
-  in a segmentation fault of the test process, at a different test each time.
-- Next: run each alone and with one worker to tell timing from a wrong expectation, and get a
-  native stack for the crash.
+- Evidence: every functional file passes natively in Release on Linux except `cpudevice.draw`,
+  `cpudevice.render`, `cpudevice.targets`, `cpudevice.threads` and `virtualshadows.pages`, which
+  stop because the host has no shader compiler and no cooked shader.
+- Next: run those five files on a Linux host with the shaderc adapter.
 - Done when: the functional Prism pass is green on Linux.
 - Related: std.prism.streaming.001
 
@@ -1214,43 +1215,55 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Evidence: `Prism.Fbx.Importer` leaves out NURBS surfaces, patches, area and volume lights,
   shininess and reflection maps, and the 6.x texture layers after the first. A texture turned by
   other than quarter turns and scaled unevenly loses its turn.
-- Evidence: animated materials, cameras, lights and visibility are not read, because
-  `AnimationPath` has no channel for them.
+- Evidence: the curves of visibility, materials, lights and cameras animate the converted values
+  (`tests/cases/functional/fbx.animation.swg`), checked on built documents only. The offset of the film
+  (`FilmOffsetX`, `FilmOffsetY`) and animated texture placements are not read.
 - Evidence: 6.x reading was checked on version 6100 samples only, and file tangents on built data only.
-- Next: add the missing channel kinds to the scene model and map the FBX curve nodes to them, then
-  tessellate NURBS surfaces. Render one textured and one animated character, and confirm the light
+- Next: tessellate NURBS surfaces. Render one textured and one animated character, and confirm the light
   intensity scale and the Stingray property names on real files.
-- Done when: the animated properties are read, and those characters look as in an independent viewer.
+- Done when: NURBS surfaces import, and those characters look as in an independent viewer.
 - Related: std.prism.025, app.scope.model.007
 
 ### std.prism.194 — Import the USD features a scene still loses
 
-- Evidence: `Prism.Usd.Importer` composes a stage and builds a scene from it. Subdivision surfaces
-  are drawn as their control mesh. Curves, dome lights, UDIM tiles, blend-shape inbetweens and
-  animated visibility, lights, cameras and mesh points are left out. The prototypes of a skinned
-  point instancer keep their rest pose. The crate reader drops array edits and the value types it
-  does not know without a message. The prim and value limits of the readers are fixed, and do not
-  follow `ImportOptions`: a stage of four million prims takes about 6 GB.
+- Evidence: `Prism.Usd.Importer` leaves these out, and names most of them in
+  `Scene.ignoredExtensions`: animated lights, cameras and shader inputs, animated curves, point
+  clouds and instancers, Hermite curves, NURBS patches and trimmed NURBS curves, tetrahedral meshes
+  and volumes. A variant set that changes more than material bindings stays with its selection. The
+  shear of a moving instanced node is lost. Loop subdivision takes triangles only.
   Composition does not apply relocates, value clips or variable expressions in asset paths, and 18
   of 400 dense random scenes without reference cycles differ from OpenUSD, mostly where
   `specializes` combines with other arcs.
-- Next: report the dropped crate values in `Scene.ignoredExtensions`, then derive the reader limits
-  from `ImportOptions`. Add Catmull-Clark subdivision before the other prim types: it changes the
-  look of most production assets.
+- Next: apply relocates, then variable expressions and value clips.
 - Done when: a stage using each feature renders like `usdview`, or names what it lost.
 - Related: std.prism.006
 
 ### std.prism.195 — Keep more of a scene in a USD export
 
-- Evidence: `Prism.Usd.encode` writes one animation clip and `UsdPreviewSurface` networks. Sheen,
-  iridescence, anisotropy, volume, dispersion, transmission color and material variants are lost:
-  the colored light under the tinted glass of `duo-split.glb` turns white after a round trip. A
-  scene that instances a skinned mesh is refused.
-- Next: write an OpenPBR MaterialX network beside the preview surface, which the importer already
-  reads in part, and material variants as a variant set.
-- Done when: `duo-split.glb` renders the same image after a round trip, and a scene with an
-  instanced skinned mesh exports.
+- Evidence: `Prism.Usd.encode` writes the transforms, morph weights and visibility of a clip, not its
+  light, camera and material channels, and does not say so. The instances of a skinned mesh are read
+  back as separate nodes. A normal scale other than one is reported by the `UsdValidation`
+  rule `NonCompliantScaleValues`.
+- Next: write the light, camera and material channels, or name the ones USD cannot hold.
+- Done when: every channel of a clip is written or named.
 - Related: std.prism.194
+
+### std.prism.196 — Share one mechanism that collects changed objects for batch work
+
+- Evidence: several systems collect what changed before processing it in a batch, each its own way.
+  `RenderWorld` appends slots to a change ring that jobs write with an atomic cursor. `DirtyRecords`
+  collects marked table records on one thread, keeps duplicates and sorts them when it writes.
+  `RenderWorld.casters` lists the instances of the meshes whose animated materials change their shadow.
+  `AnimationRig.livelyItems` lists the items a still pose can change. `VirtualShadows` merges its page
+  invalidations after a sort.
+- Lead: a dense set would give them stable storage, one mark per object, an atomic append and a state
+  bit: a slot array, a packed index list and a per-slot flag claimed with one atomic exchange. Reading
+  it would need no sort, and a steady frame no allocation.
+- Next: measure `DirtyRecords.write` and `VirtualShadows.mergeInvalidations` on a scene that changes
+  ten thousand records per frame. Prototype the set for `DirtyRecords` alone, where a duplicate mark
+  costs a sort, and compare both on that scene and on one that changes sixty-four records.
+- Done when: the measured callers share the set and none is slower, or the measurements reject it.
+- Related: std.prism.025
 
 ## Previous entry identifiers
 

@@ -87,6 +87,28 @@ private var g_ProcessLoader:      Loader
 private var g_ProcessLoaderReady: bool
 private var g_ProcessLoaderMutex: Swag.Mutex
 
+// The first instance the process closed. It is never destroyed.
+private var g_KeptInstance:      VkInstance
+private var g_KeptInstanceMutex: Swag.Mutex
+
+// Ends the use of `instance`, whose devices and messenger are already destroyed.
+//
+// The Vulkan loader unloads the drivers with the last instance of the process, and the Intel driver
+// for Windows then corrupts the heap or hangs while it frees the data of its threads. The first
+// instance closed is therefore kept until the process ends, which holds every driver loaded.
+internal func closeInstance(vki: *const InstanceTable, instance: VkInstance)
+{
+    g_KeptInstanceMutex.lock()
+    defer g_KeptInstanceMutex.unlock()
+    if g_KeptInstance == cast(VkInstance, 0)
+    {
+        g_KeptInstance = instance
+        return
+    }
+
+    vki.vkDestroyInstance(instance, null)
+}
+
 // Owns the system Vulkan loader and its entry points that need no instance.
 //
 // The loader library stays open while this value lives. Instance and device tables resolved

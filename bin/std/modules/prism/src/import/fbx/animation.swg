@@ -49,6 +49,39 @@ private struct ModelMotion
     scale:       Motion
 }
 
+// An animated property of a visibility, a material, a light or a camera.
+private struct PropertyMotion
+{
+    name:     string = ""
+    isVector: bool
+    motion:   Motion
+}
+
+// The animated properties of one object, which convert together to the values of a scene.
+private struct ObjectMotion
+{
+    object:     u32
+    properties: Array!{PropertyMotion}
+}
+
+// Keyframes baked from curves, and what they took from the numbers clips may hold.
+private struct Baked
+{
+    sampler: AnimationSampler
+    cost:    u64
+}
+
+// Properties of a material that a material object can animate.
+private const MaterialPaths: [..] const AnimationPath = [
+    .BaseColor, .Metallic, .Roughness, .NormalScale, .Emissive, .SpecularColor,
+    .Ior, .Transmission, .Clearcoat, .ClearcoatRoughness]
+
+private const LightPaths: [..] const AnimationPath = [.LightColor, .LightIntensity, .LightRange, .InnerConeAngle, .OuterConeAngle]
+
+private const CameraPaths: [..] const AnimationPath = [.VerticalFov, .CameraAspect, .NearPlane, .FarPlane, .XMagnify, .YMagnify]
+
+private const VisibilityProperty = "Visibility"
+
 // Converts one animation stack to a clip.
 #[Swag.NoCopy]
 private struct ClipBuilder
@@ -62,6 +95,8 @@ private struct ClipBuilder
     modelOf:   HashTable!{u32, u32}     // Index in `models` of each animated model.
     weights:   Array!{Motion}
     weightOf:  HashTable!{u32, u32}     // Index in `weights` of each animated blend shape channel.
+    objects:   Array!{ObjectMotion}
+    objectOf:  HashTable!{u32, u32}     // Index in `objects` of each object with another animated property.
     start:     s64
     stop:      s64
     clip:      Animation
@@ -80,6 +115,7 @@ func buildAnimations(builder: *const SceneBuilder)->Array!{Animation} fail
         try clip.readStack(cast(u32, index))
         try clip.bakeModels()
         try clip.bakeWeights()
+        try clip.bakeObjects()
         if not clip.clip.channels.isEmpty()
         {
             result.add(#move clip.clip)
@@ -241,6 +277,14 @@ private impl ClipBuilder
             {
                 .growSpan(motion)
             }
+
+            for ref entry in .objects
+            {
+                for ref property in entry.properties
+                {
+                    .growSpan(ref property.motion)
+                }
+            }
         }
     }
 
@@ -316,9 +360,10 @@ private impl ClipBuilder
     // Reads curve node `node` as the next track of the property `target` names.
     mtd addTrack(node: u32, target: Link, track: #move Track) fail
     {
-        let graph = .graph
-        let layer = track.layer!.object
+        let graph                         = .graph
+        let layer                         = track.layer!.object
         var motion:     maybe *Motion
+        var number:     [1] string        = [""]
         var components: [..] const string = ["d|X", "d|Y", "d|Z"]
         switch target.property
         {
@@ -360,7 +405,28 @@ private impl ClipBuilder
             motion = ref .weights[.weightOf[target.object]]
 
         default:
-            return
+            let kind = graph.objects[target.object].kind
+            if kind != .Material and
+               kind != .Attribute and
+               (kind != .Model or target.property != VisibilityProperty)
+            {
+                return
+            }
+
+            // A color has a curve per component, and the curve of a number has the name the
+            // application chose.
+            let property = .propertyOf(target, node)
+            if not property.isVector
+            {
+                number[0]  = .numberOf(node)
+                components = number
+                if not number[0].count
+                {
+                    return
+                }
+            }
+
+            motion = ref property.motion
         }
 
         let animated         = unwrap motion
@@ -379,6 +445,63 @@ private impl ClipBuilder
         {
             animated.tracks.add(#move track)
         }
+    }
+
+    // Returns the motion of the property `target` names, created at rest the first time. The curves
+    // of `node` tell a color from a number.
+    mtd propertyOf(target: Link, node: u32)->*PropertyMotion
+    {
+        if not .objectOf.contains(target.object)
+        {
+            .objectOf.add(target.object, cast(u32, .objects.count))
+            .objects.add({object: target.object})
+        }
+
+        let entry = ref .objects[.objectOf[target.object]]
+        for ref known in entry.properties where known.name == target.property
+        {
+            return known
+        }
+
+        var isVector: bool
+        for link in .graph.childrenOf(node)
+        {
+            isVector = isVector or link.property == "d|X" or link.property == "d|Y" or link.property == "d|Z"
+        }
+
+        let reader = PropertyReader{.graph, target.object}
+        let usual  = usualValue(target.property)
+        let rest   = isVector ? reader.color(target.property, {usual, usual, usual}) : Vector3{cast(f32, reader.real(target.property, usual)), 0, 0}
+        entry.properties.add({target.property, isVector, {rest: rest}})
+        return ref entry.properties[entry.properties.count - 1]
+    }
+
+    // Returns the value of a property that neither the object nor its template states.
+    func usualValue(property: string)->f32
+    {
+        switch property
+        {
+        case "Color", "OrthoZoom", "Visibility", "BumpFactor",
+             "DiffuseFactor", "EmissiveFactor", "SpecularFactor":
+            return 1
+
+        case "Intensity":   return 100
+        case "OuterAngle", "Cone angle": return 45
+        case "FieldOfView": return 40
+        case "FocalLength": return 35
+        default: return 0
+        }
+    }
+
+    // Returns the name of the first curve of `node`, empty without a curve.
+    mtd const numberOf(node: u32)->string
+    {
+        for link in .graph.childrenOf(node) where .graph.objects[link.object].kind == .Curve
+        {
+            return link.property
+        }
+
+        return ""
     }
 
     // Returns the motion of model object `object`, created at rest the first time.
@@ -505,9 +628,196 @@ private impl ClipBuilder
         }
     }
 
-    // Samples a node property where its curves need it, and adds the channel unless the property
-    // stays at `rest`.
-    mtd bake(node: u32, path: AnimationPath, sources: Array!{Source}, rest: [..] const f32, evaluate: func||(s64, *Array!{f32})) fail
+    // Bakes the visibility of nodes, and the values of the materials, lights and cameras.
+    mtd bakeObjects() fail
+    {
+        for ref entry in .objects
+        {
+            try checkImportCancellation("FBX")
+            var sources: Array!{Source}
+            for ref property in entry.properties where property.motion.isAnimated()
+            {
+                sources.add({ref property.motion})
+            }
+
+            if sources.isEmpty()
+            {
+                continue
+            }
+
+            switch .graph.objects[entry.object].kind
+            {
+            case .Model:     try .bakeVisibility(entry, sources)
+            case .Material:  try .bakeMaterial(entry, ref sources)
+            case .Attribute: try .bakeAttribute(entry, ref sources)
+            default:         break
+            }
+        }
+    }
+
+    mtd bakeVisibility(entry: *const ObjectMotion, sources: Array!{Source}) fail
+    {
+        let model = ref .builder.models[.builder.modelOf[entry.object]]
+        if model.isHidden
+        {
+            return
+        }
+
+        let motion = sources[0].motion
+        var baked  = try .sample(sources, 1, func|motion|(time, values) { values.add(motion.vectorAt(time).x != 0 ? 1 : 0) })
+        baked.sampler.interpolation = .Step
+        let rest = .builder.scene.nodes[model.node].visible ? 1_f32 : 0
+        .addChannel(model.node, .Visibility, #move baked, [rest])
+    }
+
+    // Bakes the values that material object `entry` gives to every scene material made from it.
+    mtd bakeMaterial(entry: *const ObjectMotion, sources: *Array!{Source}) fail
+    {
+        let library = ref .builder.materials
+        let known   = library.lookup.tryFind(entry.object)
+        if not known
+        {
+            return
+        }
+
+        // Factors multiply, and a roughness is not in proportion to its highlight.
+        let isBent = sources.count > 1 or Utf8.startsWith(entry.properties[0].name, "Shininess")
+        for ref source in sources where isBent
+        {
+            source.use = .Weight
+        }
+
+        let source = ref library.entries[known.value]
+        let scene  = .builder.scene
+        for textured in [false, true]
+        {
+            var targets: Array!{u32}
+            for variant in source.variants where variant.textured == textured
+            {
+                targets.add(variant.index)
+            }
+
+            if targets.isEmpty()
+            {
+                continue
+            }
+
+            var material = scene.materials[targets[0]]
+            let work     = ref material
+            let graph    = .graph
+            let baked    = try .sample(deref sources, numberCount(MaterialPaths), func|entry, library, source, work, graph, textured|(time, values)
+            {
+                var animated: Array!{AnimatedValue}
+                library.setNumbers(source, readerAt(graph, entry, time, ref animated), work, textured)
+                for path in MaterialPaths
+                {
+                    values.add(materialNumbers(work, path, .BaseColor)[0 until path.components()])
+                }
+            })
+
+            for target in targets
+            {
+                // A surface that clears during the clip blends from the start.
+                let material = ref scene.materials[target]
+                for index in baked.sampler.times.count where baked.sampler.values[index * baked.sampler.components + 3] < 1
+                {
+                    material.alphaMode = .Blend
+                    break
+                }
+
+                var first: u32
+                for path in MaterialPaths
+                {
+                    let count = path.components()
+                    .addPart(target, path, ref baked.sampler, first, materialNumbers(material, path, .BaseColor)[0 until count])
+                    first += count
+                }
+            }
+        }
+    }
+
+    // Bakes the values that light or camera object `entry` gives to every light or camera made
+    // from it.
+    mtd bakeAttribute(entry: *const ObjectMotion, sources: *Array!{Source}) fail
+    {
+        let builder = .builder
+        let known   = builder.placed.tryFind(entry.object)
+        if not known
+        {
+            return
+        }
+
+        // A field of view is not in proportion to the length of the lens.
+        let graph   = .graph
+        let isLight = graph.classOf(entry.object) == "Light"
+        for ref source in sources where not isLight
+        {
+            source.use = .Weight
+        }
+
+        let paths = isLight ? LightPaths : CameraPaths
+        let baked = try .sample(deref sources, numberCount(paths), func|builder, entry, graph, isLight, paths|(time, values)
+        {
+            var animated: Array!{AnimatedValue}
+            var light:    Light
+            var camera:   Camera
+            let reader = readerAt(graph, entry, time, ref animated)
+            if isLight
+            {
+                light = builder.lightOf(reader)
+            }
+            else
+            {
+                camera = builder.cameraOf(reader)
+            }
+
+            for path in paths
+            {
+                let numbers = isLight ? lightNumbers(ref light, path) : cameraNumbers(ref camera, path)
+                values.add(numbers[0 until path.components()])
+            }
+        })
+
+        for target in known.value
+        {
+            var first: u32
+            for path in paths
+            {
+                let count = path.components()
+                let rest  = isLight ? lightNumbers(ref builder.scene.lights[target], path) :
+                            cameraNumbers(ref builder.scene.cameras[target], path)
+                .addPart(target, path, ref baked.sampler, first, rest[0 until count])
+                first += count
+            }
+        }
+    }
+
+    // Returns how many numbers the properties `paths` take together.
+    func numberCount(paths: [..] const AnimationPath)->u32
+    {
+        var result: u32
+        for path in paths
+        {
+            result += path.components()
+        }
+
+        return result
+    }
+
+    // Returns a reader of the object of `entry` as it is at `time`, whose curves write `values`.
+    func readerAt(graph: *const ObjectGraph, entry: *const ObjectMotion, time: s64, values: *Array!{AnimatedValue})->PropertyReader
+    {
+        for ref property in entry.properties where property.motion.isAnimated()
+        {
+            values.add({property.name, property.motion.vectorAt(time), property.isVector})
+        }
+
+        return {graph, entry.object, values.toSlice()}
+    }
+
+    // Samples `components` numbers where the curves of `sources` need it. Motions without a curve
+    // give no keyframe.
+    mtd sample(sources: Array!{Source}, components: u32, evaluate: func||(s64, *Array!{f32}))->Baked fail
     {
         // Merge the keys of every curve inside the clip.
         var keys:       Array!{s64}
@@ -530,21 +840,18 @@ private impl ClipBuilder
             }
         }
 
+        var result: #returntype
         if not trackCount
         {
-            return
+            return result
         }
 
         keys.add(.start)
         keys.add(.stop)
         keys.sort()
 
-        with var sampler: AnimationSampler
-        {
-            .components = cast(u32, rest.count)
-        }
-
-        var used = 0_u64
+        let sampler = ref result.sampler
+        sampler.components = components
         for key, index in keys
         {
             if index and key == keys[index - 1]
@@ -573,9 +880,9 @@ private impl ClipBuilder
             }
 
             let count = cast(s64, Math.min(pieces, MaxPieces))
-            let size  = cast(u64, count) * (rest.count + trackCount)
+            let size  = cast(u64, count) * (components + trackCount)
             try .charge(size)
-            used += size
+            result.cost += size
             for piece in 1 to count
             {
                 // Times closer than an `f32` tells apart still have to increase.
@@ -592,6 +899,38 @@ private impl ClipBuilder
             }
         }
 
+        return result
+    }
+
+    // Samples a node property, and adds the channel unless the property stays at `rest`.
+    mtd bake(node: u32, path: AnimationPath, sources: Array!{Source}, rest: [..] const f32, evaluate: func||(s64, *Array!{f32})) fail
+    {
+        .addChannel(node, path, try .sample(sources, cast(u32, rest.count), evaluate), rest)
+    }
+
+    // Adds the numbers of `sampler` from `first` on, as many as `rest` holds, as a channel.
+    mtd addPart(target: u32, path: AnimationPath, sampler: *const AnimationSampler, first: u32, rest: [..] const f32)
+    {
+        if sampler.times.isEmpty()
+        {
+            return
+        }
+
+        var part = Baked{{times: sampler.times, components: cast(u32, rest.count)}}
+        part.sampler.values.reserve(sampler.times.count * rest.count)
+        for index in sampler.times.count
+        {
+            part.sampler.values.add(sampler.values.toSlice()[index * sampler.components + first until (index * sampler.components + first + rest.count)])
+        }
+
+        .addChannel(target, path, #move part, rest)
+    }
+
+    // Adds `baked` as the channel of property `path` of object `target`, unless it stays at `rest`.
+    mtd addChannel(target: u32, path: AnimationPath, baked: #move Baked, rest: [..] const f32)
+    {
+        let sampler = ref baked.sampler
+
         // A property that never changes needs one key, or none at rest.
         var isConstant = true
         var isRest     = true
@@ -603,18 +942,18 @@ private impl ClipBuilder
 
         if isRest
         {
-            deref .remaining += used
+            deref .remaining += baked.cost
             return
         }
 
         if isConstant
         {
-            deref .remaining += used
+            deref .remaining += baked.cost
             sampler.times.resize(1)
             sampler.values.resize(rest.count)
         }
 
-        .clip.channels.add({node, path, cast(u32, .clip.samplers.count)})
-        .clip.samplers.add(#move sampler)
+        .clip.channels.add({target, path, cast(u32, .clip.samplers.count)})
+        .clip.samplers.add(#move deref sampler)
     }
 }

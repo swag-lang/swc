@@ -1,4 +1,4 @@
-//! Format: 8-bit VP9 loop filter.
+//! Format: VP9 loop filter.
 //! Role: Smooths the block and transform edges of a reconstructed frame.
 //
 #global namespace Vp9
@@ -11,13 +11,15 @@ struct LoopThresholds
     inside: s32
     edge:   s32
     high:   s32
+    unit:   s32     // One step of an 8-bit sample at the depth of the picture.
 }
 
-func loopThresholds(level, sharpness: s32)->LoopThresholds
+func loopThresholds(level, sharpness: s32, bitDepth = 8_u32)->LoopThresholds
 {
     let reduced = level >> (cast(s32, sharpness > 0) + cast(s32, sharpness > 4))
     let inside  = max(1, sharpness ? min(reduced, 9 - sharpness) : reduced)
-    return {inside: inside, edge: 2 * (level + 2) + inside, high: level >> 4}
+    let unit    = 1_s32 << (bitDepth - 8)
+    return {inside: inside * unit, edge: (2 * (level + 2) + inside) * unit, high: (level >> 4) * unit, unit: unit}
 }
 
 // The filter level of a block by its segment, first reference and whether it codes a nonzero motion.
@@ -69,7 +71,7 @@ private alias LoopLines = [16] Simd.S16x8
 //
 // Returns how many samples may have changed on each side.
 #[Swag.Inline]
-private func filterLines!{Width: u32}(lines: *LoopLines, limits: *const LoopThresholds)->u32
+private func filterLines!{T, Width: u32}(lines: *LoopLines, limits: *const LoopThresholds)->u32
 {
     let p3        = (deref lines)[4]
     let p2        = (deref lines)[5]
@@ -90,7 +92,8 @@ private func filterLines!{Width: u32}(lines: *LoopLines, limits: *const LoopThre
         return 0
     }
 
-    let one  = Simd.splat(1_s16)
+    let unit = T == u8 ? 1_s32 : limits.unit
+    let one  = Simd.splat(cast(s16, unit))
     var flat = Simd.splat(0_u16)
     #static if Width != 4
     {
@@ -101,8 +104,8 @@ private func filterLines!{Width: u32}(lines: *LoopLines, limits: *const LoopThre
     if Width == 4 or Simd.anyTrue(active & ~flat)
     {
         let high       = variation > Simd.splat(cast(s16, limits.high))
-        let signedMin  = Simd.splat(-128_s16)
-        let signedMax  = Simd.splat(127_s16)
+        let signedMin  = Simd.splat(cast(s16, -128 * unit))
+        let signedMax  = Simd.splat(cast(s16, 128 * unit - 1))
         let zero       = Simd.splat(0_s16)
         let kept       = Simd.select(high, max(min(outer, signedMax), signedMin), zero)
         let adjustment = max(min(kept + 3 * delta, signedMax), signedMin)
@@ -113,6 +116,15 @@ private func filterLines!{Width: u32}(lines: *LoopLines, limits: *const LoopThre
         (deref lines)[7] = p0 + Simd.select(active, left, zero)
         (deref lines)[8] = q0 - Simd.select(active, right, zero)
         (deref lines)[9] = q1 - side
+        #static if T == u16
+        {
+            // Storing bytes saturates them, but words need their own limits.
+            let highest = Simd.splat(cast(s16, 256 * unit - 1))
+            for index in 6_u32 until 10
+            {
+                (deref lines)[index] = max(min((deref lines)[index], highest), zero)
+            }
+        }
     }
 
     #static if Width != 4
@@ -150,16 +162,18 @@ private func filterLines!{Width: u32}(lines: *LoopLines, limits: *const LoopThre
                 // Slide a window of fifteen samples, whose center counts twice, over the original ones.
                 let source = [(deref lines)[0], (deref lines)[1], (deref lines)[2], (deref lines)[3], p3, p2, p1, p0,
                               q0, q1, q2, q3, (deref lines)[12], (deref lines)[13], (deref lines)[14], (deref lines)[15]]
-                var sum = 7 * source[0] + 8
+
+                // The sum of sixteen 12-bit samples needs every bit of an unsigned lane.
+                var sum = cast #bit(Simd.U16x8, 7 * source[0] + 8)
                 for index in 1_u32 until 9
                 {
-                    sum += source[index]
+                    sum += cast #bit(Simd.U16x8, source[index])
                 }
 
                 for index in 1_u32 until 15
                 {
-                    (deref lines)[index] = Simd.select(smooth, (sum + source[index]) >> 4, (deref lines)[index])
-                    sum += source[min(index + 8, 15_u32)] - source[index > 7 ? index - 7 : 0_u32]
+                    (deref lines)[index] = Simd.select(smooth, cast #bit(Simd.S16x8, (sum + cast #bit(Simd.U16x8, source[index])) >> 4), (deref lines)[index])
+                    sum += cast #bit(Simd.U16x8, source[min(index + 8, 15_u32)] - source[index > 7 ? index - 7 : 0_u32])
                 }
 
                 reach = 7
@@ -168,12 +182,6 @@ private func filterLines!{Width: u32}(lines: *LoopLines, limits: *const LoopThre
     }
 
     return reach
-}
-
-#[Swag.Inline]
-private func loadLine(source: [*] const u8)->Simd.S16x8
-{
-    return cast #bit(Simd.S16x8, Simd.widenLow(cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, source)[0]))))
 }
 
 // Turns eight rows of eight bytes into their columns, two in each result.
@@ -193,8 +201,25 @@ private func transposeBytes(rows: *const ([8] Simd.U8x16))->[4] Simd.U8x16
 }
 
 #[Swag.Inline]
-private func loadColumns(pixel: [*] const u8, stride: u32, lines: [*] Simd.S16x8)
+private func loadColumns!{T}(pixel: [*] const T, stride: u32, lines: [*] Simd.S16x8)
 {
+    #static if T == u16
+    {
+        var words: [8] Simd.U16x8
+        for index in 8_u32
+        {
+            words[index] = Simd.load(pixel + cast(u64, index) * stride)
+        }
+
+        Simd.transpose8x8(ref words)
+        for index in 8_u32
+        {
+            lines[index] = cast #bit(Simd.S16x8, words[index])
+        }
+
+        return
+    }
+
     var rows: [8] Simd.U8x16
     for index in 8_u32
     {
@@ -210,8 +235,25 @@ private func loadColumns(pixel: [*] const u8, stride: u32, lines: [*] Simd.S16x8
 }
 
 #[Swag.Inline]
-private func storeColumns(pixel: [*] u8, stride: u32, lines: [*] const Simd.S16x8)
+private func storeColumns!{T}(pixel: [*] T, stride: u32, lines: [*] const Simd.S16x8)
 {
+    #static if T == u16
+    {
+        var words: [8] Simd.U16x8
+        for index in 8_u32
+        {
+            words[index] = cast #bit(Simd.U16x8, lines[index])
+        }
+
+        Simd.transpose8x8(ref words)
+        for index in 8_u32
+        {
+            Simd.store(pixel + cast(u64, index) * stride, words[index])
+        }
+
+        return
+    }
+
     var columns: [8] Simd.U8x16
     for index in 8_u32
     {
@@ -228,46 +270,54 @@ private func storeColumns(pixel: [*] u8, stride: u32, lines: [*] const Simd.S16x
 }
 
 // Filters the eight samples along the vertical edge on the left of `pixel`.
-func filterVertical!{Width: u32}(pixel: [*] u8, stride: u32, limits: *const LoopThresholds)
+func filterVertical!{T, Width: u32}(pixel: [*] T, stride: u32, limits: *const LoopThresholds)
 {
     var lines: LoopLines
     #static if Width == 16
     {
-        loadColumns(pixel - 8, stride, ref lines[0])
-        loadColumns(pixel, stride, ref lines[8])
+        loadColumns!{T}(pixel - 8, stride, ref lines[0])
+        loadColumns!{T}(pixel, stride, ref lines[8])
     }
     else
     {
-        loadColumns(pixel - 4, stride, ref lines[4])
+        loadColumns!{T}(pixel - 4, stride, ref lines[4])
     }
 
-    let reach = filterLines!{Width}(ref lines, limits)
+    let reach = filterLines!{T, Width}(ref lines, limits)
     if Width == 16 and reach == 7
     {
-        storeColumns(pixel - 8, stride, ref lines[0])
-        storeColumns(pixel, stride, ref lines[8])
+        storeColumns!{T}(pixel - 8, stride, ref lines[0])
+        storeColumns!{T}(pixel, stride, ref lines[8])
     }
     else if reach
     {
-        storeColumns(pixel - 4, stride, ref lines[4])
+        storeColumns!{T}(pixel - 4, stride, ref lines[4])
     }
 }
 
 // Filters the eight samples along the horizontal edge above `pixel`.
-func filterHorizontal!{Width: u32}(pixel: [*] u8, stride: u32, limits: *const LoopThresholds)
+func filterHorizontal!{T, Width: u32}(pixel: [*] T, stride: u32, limits: *const LoopThresholds)
 {
     const First = Width == 16 ? 0_u32 : 4_u32
     var lines: LoopLines
     let top = pixel - 8 * cast(s64, stride)
     for index in First until 16 - First
     {
-        lines[index] = loadLine(top + cast(u64, index) * stride)
+        lines[index] = loadEight!{T}(top + cast(u64, index) * stride)
     }
 
-    let reach = filterLines!{Width}(ref lines, limits)
+    let reach = filterLines!{T, Width}(ref lines, limits)
     for index in 8 - reach until 8 + reach
     {
-        Simd.storeLow8(top + cast(u64, index) * stride, Simd.packUnsigned(lines[index], lines[index]))
+        let output = top + cast(u64, index) * stride
+        #static if T == u8
+        {
+            Simd.storeLow8(output, Simd.packUnsigned(lines[index], lines[index]))
+        }
+        else
+        {
+            Simd.store(output, cast #bit(Simd.U16x8, lines[index]))
+        }
     }
 }
 
@@ -287,21 +337,20 @@ struct LoopRow
     levels:     [8] u8
 }
 
-// Collects the edges of one plane in the superblock at the given cell.
-func collectLoopRows(grid: *BlockGrid, column, row: u32, chroma: bool)->[8] LoopRow
+// Collects the edges of luma, or of chroma with the given shifts, in the superblock at a cell.
+func collectLoopRows(grid: *BlockGrid, column, row: u32, chroma: bool, shiftX = 0_u32, shiftY = 0_u32)->[8] LoopRow
 {
-    let shift   = cast(u32, chroma)
     let rows    = min(8_u32, grid.rows - row)
     let columns = min(8_u32, grid.columns - column)
     var result: [8] LoopRow
-    for unitY in (rows + shift) >> shift
+    for unitY in (rows + shiftY) >> shiftY
     {
-        let y       = unitY << shift
+        let y       = unitY << shiftY
         let line    = ref result[unitY]
-        let lastRow = chroma and row + y == grid.rows - 1
-        for unit in (columns + shift) >> shift
+        let lastRow = shiftY != 0 and row + y == grid.rows - 1
+        for unit in (columns + shiftX) >> shiftX
         {
-            let x     = unit << shift
+            let x     = unit << shiftX
             let block = grid.at(column + x, row + y)
             let level = block.filterLevel
             if not level
@@ -316,7 +365,7 @@ func collectLoopRows(grid: *BlockGrid, column, row: u32, chroma: bool)->[8] Loop
             let whole      = block.skip and block.isInter()
             let left       = not whole or not (x & (BlockColumns[block.size] - 1))
             let top        = not whole or not (y & (BlockRows[block.size] - 1))
-            let lastColumn = chroma and column + x == grid.columns - 1
+            let lastColumn = shiftX != 0 and column + x == grid.columns - 1
             let transform  = chroma ? block.chromaTransform : block.transform
             if transform >= 2
             {
@@ -360,7 +409,7 @@ func collectLoopRows(grid: *BlockGrid, column, row: u32, chroma: bool)->[8] Loop
     return result
 }
 
-private func filterLoopRows(samples: [*] u8, stride: u32, rows: *const ([8] LoopRow), count: u32, firstColumn, firstRow, lastInner: bool, limits: *const ([64] LoopThresholds))
+private func filterLoopRows!{T}(samples: [*] T, stride: u32, rows: *const ([8] LoopRow), count: u32, firstColumn, firstRow, lastInner: bool, limits: *const ([64] LoopThresholds))
 {
     for index in count
     {
@@ -378,20 +427,20 @@ private func filterLoopRows(samples: [*] u8, stride: u32, rows: *const ([8] Loop
             remaining &= remaining - 1
             if edges.sixteen & bit
             {
-                filterVertical!{16}(pixel, stride, threshold)
+                filterVertical!{T, 16}(pixel, stride, threshold)
             }
             else if edges.eight & bit
             {
-                filterVertical!{8}(pixel, stride, threshold)
+                filterVertical!{T, 8}(pixel, stride, threshold)
             }
             else if edges.four & bit
             {
-                filterVertical!{4}(pixel, stride, threshold)
+                filterVertical!{T, 4}(pixel, stride, threshold)
             }
 
             if row.inner & bit
             {
-                filterVertical!{4}(pixel + 4, stride, threshold)
+                filterVertical!{T, 4}(pixel + 4, stride, threshold)
             }
         }
     }
@@ -412,20 +461,20 @@ private func filterLoopRows(samples: [*] u8, stride: u32, rows: *const ([8] Loop
             remaining &= remaining - 1
             if edges.sixteen & bit
             {
-                filterHorizontal!{16}(pixel, stride, threshold)
+                filterHorizontal!{T, 16}(pixel, stride, threshold)
             }
             else if edges.eight & bit
             {
-                filterHorizontal!{8}(pixel, stride, threshold)
+                filterHorizontal!{T, 8}(pixel, stride, threshold)
             }
             else if edges.four & bit
             {
-                filterHorizontal!{4}(pixel, stride, threshold)
+                filterHorizontal!{T, 4}(pixel, stride, threshold)
             }
 
             if inner & bit
             {
-                filterHorizontal!{4}(pixel + 4 * cast(u64, stride), stride, threshold)
+                filterHorizontal!{T, 4}(pixel + 4 * cast(u64, stride), stride, threshold)
             }
         }
     }
@@ -433,7 +482,7 @@ private func filterLoopRows(samples: [*] u8, stride: u32, rows: *const ([8] Loop
 
 private struct LoopFilterWork
 {
-    frame:       *PlanarFrame
+    frame:       *Surface
     grid:        *BlockGrid
     limits:      [64] LoopThresholds
     rowProgress: [*] u32     // Superblocks completed in each row.
@@ -442,34 +491,39 @@ private struct LoopFilterWork
 
 impl LoopFilterWork
 {
-    private mtd filterSuperblock(column, row: u32)
+    private mtd filterSuperblock!{T}(column, row: u32)
     {
         let frame = .frame
         let grid  = .grid
         let rows  = min(8_u32, grid.rows - row)
         let luma  = collectLoopRows(grid, column, row, false)
-        filterLoopRows(frame.luma.storage() + cast(u64, row * 8) * frame.strideLuma + column * 8,
-                       frame.strideLuma,
-                       ref luma,
-                       rows,
-                       column == 0,
-                       row == 0,
-                       true,
-                       ref .limits)
+        filterLoopRows!{T}(cast([*] T, frame.luma.storage()) + cast(u64, row * 8) * frame.strideLuma + column * 8,
+                           frame.strideLuma,
+                           ref luma,
+                           rows,
+                           column == 0,
+                           row == 0,
+                           true,
+                           ref .limits)
 
-        // The last chroma row of an odd frame holds four samples, which leaves it no middle edge.
-        let chroma    = collectLoopRows(grid, column, row, true)
-        let offset    = cast(u64, row * 4) * frame.strideChroma + column * 4
-        let lastInner = row + rows < grid.rows or not (rows & 1)
-        filterLoopRows(frame.chromaB.storage() + offset, frame.strideChroma, ref chroma, (rows + 1) / 2, column == 0, row == 0, lastInner, ref .limits)
-        filterLoopRows(frame.chromaR.storage() + offset, frame.strideChroma, ref chroma, (rows + 1) / 2, column == 0, row == 0, lastInner, ref .limits)
+        // The last row of halved chroma in an odd frame holds four samples, which leaves it no middle edge.
+        let shiftX     = frame.format.shiftX
+        let shiftY     = frame.format.shiftY
+        let chroma     = collectLoopRows(grid, column, row, true, shiftX, shiftY)
+        let offset     = cast(u64, row * (8_u32 >> shiftY)) * frame.strideChroma + column * (8_u32 >> shiftX)
+        let chromaRows = (rows + shiftY) >> shiftY
+        let lastInner  = row + rows < grid.rows or not shiftY or not (rows & 1)
+        for samples in [frame.chromaB.storage(), frame.chromaR.storage()]
+        {
+            filterLoopRows!{T}(cast([*] T, samples) + offset, frame.strideChroma, ref chroma, chromaRows, column == 0, row == 0, lastInner, ref .limits)
+        }
     }
 
     // Filters whole superblock rows until none is left.
     //
     // A superblock changes samples of the row above, so it follows the right neighbor of the one above
     // it. Rows start in order: a lane only ever waits for a row another running lane has claimed.
-    mtd run()
+    mtd run!{T}()
     {
         let rows    = (.grid.rows + 7) / 8
         let columns = (.grid.columns + 7) / 8
@@ -494,7 +548,7 @@ impl LoopFilterWork
                     }
                 }
 
-                .filterSuperblock(column * 8, row * 8)
+                .filterSuperblock!{T}(column * 8, row * 8)
                 Atomic.exchange(.rowProgress + row, column + 1)
             }
         }
@@ -502,14 +556,26 @@ impl LoopFilterWork
 }
 
 // Filters a complete frame on up to `workers` threads.
-func filterFrame(frame: *PlanarFrame, grid: *BlockGrid, sharpness: u8, workers: u32)
+func filterFrame(frame: *Surface, grid: *BlockGrid, sharpness: u8, workers: u32)
+{
+    if frame.format.bitDepth == 8
+    {
+        filterSamples!{u8}(frame, grid, sharpness, workers)
+    }
+    else
+    {
+        filterSamples!{u16}(frame, grid, sharpness, workers)
+    }
+}
+
+private func filterSamples!{T}(frame: *Surface, grid: *BlockGrid, sharpness: u8, workers: u32)
 {
     var progress: Array!{u32}
     progress.resize((grid.rows + 7) / 8)
     var work = LoopFilterWork{frame: frame, grid: grid, rowProgress: progress.storage()}
     for ref limit, level in work.limits
     {
-        deref limit = loopThresholds(cast(s32, level), sharpness)
+        deref limit = loopThresholds(cast(s32, level), sharpness, frame.format.bitDepth)
     }
 
     let shared = ref work
@@ -519,9 +585,9 @@ func filterFrame(frame: *PlanarFrame, grid: *BlockGrid, sharpness: u8, workers: 
     {
         jobs.spawn(func|shared|()
         {
-            shared.run()
+            shared.run!{T}()
         })
     }
 
-    work.run()
+    work.run!{T}()
 }

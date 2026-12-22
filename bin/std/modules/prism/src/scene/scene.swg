@@ -29,8 +29,9 @@ struct Scene
         imageFiles:        Array!{ImageFile}           // Where each image the importer left undecoded is stored, indexed like `images`; empty otherwise.
         lights:            Array!{Light}               // Punctual lights placed by nodes.
         cameras:           Array!{Camera}              // Cameras placed by nodes.
+        environment:       Pixel.Image                 // Radiance around the scene, in nits, laid out as [[Prism.View.setEnvironment]] reads it; empty when the source gives none.
         skins:             Array!{Skin}                // Joint hierarchies that deform skinned meshes.
-        animations:        Array!{Animation}           // Clips that animate nodes and morph weights.
+        animations:        Array!{Animation}           // Clips that animate nodes, morph weights, visibility, materials, lights and cameras.
         variants:          Array!{String}              // Names of the material variants primitives can switch to.
         ignoredExtensions: Array!{String}              // Extensions the source file uses that the importer did not read.
 

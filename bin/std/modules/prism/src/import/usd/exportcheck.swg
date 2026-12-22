@@ -55,18 +55,25 @@ func checkAnimation(scene: Scene, index: u32) fail
     let clip = ref scene.animations[index]
     for ref channel, channelIndex in clip.channels
     {
-        if channel.node >= scene.nodes.count or channel.sampler >= clip.samplers.count
+        var targets: u64
+        switch channel.path.target()
         {
-            fail invalidError("USD cannot store animation %: channel % refers to a missing node or sampler", index, channelIndex)
+        case .Node:     targets = scene.nodes.count
+        case .Material: targets = scene.materials.count
+        case .Light:    targets = scene.lights.count
+        case .Camera:   targets = scene.cameras.count
         }
 
-        let node       = ref scene.nodes[channel.node]
-        var components = 3_u64
-        switch channel.path
+        if channel.target >= targets or channel.sampler >= clip.samplers.count
         {
-        case .Translation, .Scale: break
-        case .Rotation: components = 4
-        case .Weights:  components = node.mesh == NoMesh ? 0 : scene.meshes[node.mesh].targetCount()
+            fail invalidError("USD cannot store animation %: channel % refers to a missing object or sampler", index, channelIndex)
+        }
+
+        var components = cast(u64, channel.path.components())
+        if channel.path == .Weights
+        {
+            let mesh = scene.nodes[channel.target].mesh
+            components = mesh == NoMesh ? 0 : scene.meshes[mesh].targetCount()
         }
 
         let sampler = ref clip.samplers[channel.sampler]
@@ -159,6 +166,19 @@ private func checkMesh(scene: Scene, mesh: Mesh, index: u64) fail
                               primitive.material)
         }
 
+        for ref mapping in primitive.variants
+        {
+            if mapping.variant >= scene.variants.count or
+               (mapping.material != NoMaterial and mapping.material >= scene.materials.count)
+            {
+                fail invalidError("USD cannot store mesh %: primitive % gives variant % the material %, and one of them is missing",
+                                  index,
+                                  part,
+                                  mapping.variant,
+                                  mapping.material)
+            }
+        }
+
         try checkGeometry(primitive, index, part)
     }
 }
@@ -241,11 +261,6 @@ private func checkNode(scene: Scene, node: Node, index: u32) fail
 
 private func checkSkinnedNode(scene: Scene, node: Node, index: u32) fail
 {
-    if not node.instances.isEmpty()
-    {
-        fail unsupportedError("USD cannot store node %: it instances a skinned mesh", index)
-    }
-
     let jointCount = scene.skins[node.skin].joints.count
     for ref primitive in scene.meshes[node.mesh].primitives
     {

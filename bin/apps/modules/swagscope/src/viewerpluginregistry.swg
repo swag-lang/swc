@@ -49,7 +49,16 @@ private func isCompoundSelector(selector: string)->bool => selector[0] == '.' an
 
 private impl NameKey
 {
-    func from(fileName: string)->NameKey => NameKey{String.toLower(Path.fileName(fileName)), String.toLower(Path.extension(fileName))}
+    // An empty name has no part, so it selects no viewer but the wildcard one.
+    func from(fileName: string)->NameKey
+    {
+        if not fileName.count
+        {
+            return {}
+        }
+
+        return {String.toLower(Path.fileName(fileName)), String.toLower(Path.extension(fileName))}
+    }
 
     // Whether the name ends with the compound selector `suffix`, with something before it.
     mtd const hasCompoundExtension(suffix: string)->bool => suffix.count > .extension.count and
@@ -449,7 +458,7 @@ impl ViewerPluginRegistry
     }
 
     // Checks whether one viewer is offered without reading the file when its name suffices.
-    mtd const offersViewer(fileName: string, pluginIndex: u64)->bool
+    mtd const offersViewer(fileName: string, pluginIndex: u64, probe = true)->bool
     {
         let plugin = ref .plugins[pluginIndex]
         let key    = NameKey.from(fileName)
@@ -459,7 +468,7 @@ impl ViewerPluginRegistry
             return true
         }
 
-        if not plugin.probe
+        if not probe or not plugin.probe
         {
             return false
         }

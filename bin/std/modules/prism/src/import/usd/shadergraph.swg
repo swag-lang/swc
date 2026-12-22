@@ -104,10 +104,38 @@ struct ShaderGraph
     reads:   Array!{TextureRead}
     readsDisplayColor: bool
     steps:   u32
+    cutoff:  f32     // Opacity below which a comparison node hides the surface, zero without one.
+    unknown: Array!{String}     // Nodes that were not understood: what they feed is wrong.
+    lost:    Array!{String}     // Features understood that a scene cannot hold.
+}
+
+impl TextureRead
+{
+    mtd const matches(other: TextureRead)->bool
+    {
+        return .path == other.path and
+               .colorSpace == other.colorSpace and
+               .wrapS == other.wrapS and
+               .wrapT == other.wrapT and
+               .hasFallback == other.hasFallback and
+               .fallback == other.fallback and
+               .coordinates.matches(other.coordinates)
+    }
 }
 
 impl CoordinateMap
 {
+    mtd const matches(other: CoordinateMap)->bool
+    {
+        return .primvar == other.primvar and
+               .uu == other.uu and
+               .uv == other.uv and
+               .u0 == other.u0 and
+               .vu == other.vu and
+               .vv == other.vv and
+               .v0 == other.v0
+    }
+
     // Applies this map after `first`.
     mtd const after(first: CoordinateMap)->CoordinateMap
     {
@@ -160,6 +188,47 @@ impl CoordinateMap
 
 impl ShaderGraph
 {
+    // Records that a node of the network was not understood.
+    mtd ignore(node: string)
+    {
+        .unknown.add(node)
+    }
+
+    // Records that a feature of the surface has no place in a scene.
+    mtd lose(feature: string)
+    {
+        .lost.add(feature)
+    }
+
+    // Lists what the network lost in the scene.
+    mtd report()
+    {
+        for list in [ref .unknown, ref .lost]
+        {
+            for feature in deref list
+            {
+                .builder.ignore(deref feature)
+            }
+        }
+    }
+
+    // Returns the material that holds the shader `prim`, or `prim` itself without one.
+    mtd const materialOf(prim: u32)->u32
+    {
+        var current = prim
+        while current != NoPrim
+        {
+            if .builder.stage.prims[current].typeName == "Material"
+            {
+                return current
+            }
+
+            current = .builder.stage.prims[current].parent
+        }
+
+        return prim
+    }
+
     // Returns the value of input `name` of shader `prim`, not authored when it has none.
     mtd input(prim: u32, name: string)->Signal => .evaluate(prim, Format.toString("inputs:%", name), 0)
 
@@ -338,7 +407,7 @@ impl ShaderGraph
             return .evaluateMaterialX(prim, id[3 to], output, depth)
         }
 
-        .builder.ignore(id.isEmpty() ? "USD shader without an id" : id.toString())
+        .ignore(id.isEmpty() ? "USD shader without an id" : id.toString())
         return {}
     }
 
@@ -366,6 +435,12 @@ impl ShaderGraph
     {
         var result = Signal{scale: [1, 1, 1, 1], offset: [0, 0, 0, 0], isAuthored: true}
         result.read = cast(u32, .reads.count)
+        for ref known, index in .reads where known.matches(read)
+        {
+            result.read = cast(u32, index)
+            return result
+        }
+
         .reads.add(read)
         return result
     }
@@ -498,7 +573,7 @@ impl ShaderGraph
             return CoordinateMap{u0: u, v0: v}.after(.coordinatesOf(prim, "in1", depth))
         }
 
-        .builder.ignore(id)
+        .ignore(id)
         return {primvar: "st"}
     }
 

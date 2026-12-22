@@ -1,4 +1,4 @@
-//! Restores OpenEXR PXR24 byte planes for unit-sampled HALF and FLOAT channels.
+//! Restores OpenEXR PXR24 byte planes for HALF, FLOAT and UINT channels.
 //
 #global namespace Exr
 
@@ -35,15 +35,32 @@ func restorePxr24Float(planes: [*] const u8, output: [*] u8, width: u64)
     }
 }
 
-func decodePxr24(packed: [..] const u8, expected, width, rows: u64, channels: [..] const Channel, scratch: *ScanlineScratch) fail
+func restorePxr24Integer(planes: [*] const u8, output: [*] u8, width: u64)
 {
-    var encodedPixelBytes: u64
-    for channel in channels
+    var value: u32
+    for column in width
     {
-        encodedPixelBytes += channel.pixelType == 1 ? 2 : 3
+        var delta: u32
+        for byte in 4_u64
+        {
+            delta = (delta << 8) | planes[byte * width + column]
+        }
+
+        value = cast #wrap(u32, cast(u64, value) + delta)
+        let sample = Math.nativeToLittleEndian(value)
+        Memory.copy(output + column * 4, ref sample, 4)
+    }
+}
+
+func decodePxr24(packed: [..] const u8, expected, firstRow, rows: u64, planes: [..] const ChunkPlane, scratch: *ScanlineScratch) fail
+{
+    // Only FLOAT samples drop their lowest byte.
+    var encodedBytes = expected
+    for ref plane in planes where plane.pixelType == FloatSamples
+    {
+        encodedBytes -= plane.width * plane.rows
     }
 
-    let encodedBytes = encodedPixelBytes * width * rows
     scratch.unpacked.clear()
     try scratch.zlib.decompress(ref scratch.unpacked, packed, encodedBytes, maxOutputSize: encodedBytes)
     if scratch.unpacked.count != encodedBytes
@@ -53,25 +70,26 @@ func decodePxr24(packed: [..] const u8, expected, width, rows: u64, channels: [.
 
     scratch.reordered.grow(expected)
     scratch.reordered.count = expected
-    var planes   = scratch.unpacked.storage()
-    let rowBytes = expected / rows
-    for row in rows
+    var source = scratch.unpacked.storage()
+    for row in firstRow until firstRow + rows
     {
-        var output = scratch.reordered.storage() + row * rowBytes
-        for channel in channels
+        for ref plane in planes where row % plane.ySampling == 0
         {
             // Prediction restarts in each row and channel.
-            if channel.pixelType == 1
+            let output = scratch.reordered.storage() + plane.offset + (row / plane.ySampling - plane.firstRow) * plane.stride
+            switch plane.pixelType
             {
-                restorePxr24Half(planes, output, width)
-                planes += width * 2
-                output += width * 2
-            }
-            else
-            {
-                restorePxr24Float(planes, output, width)
-                planes += width * 3
-                output += width * 4
+            case HalfSamples:
+                restorePxr24Half(source, output, plane.width)
+                source += plane.width * 2
+
+            case FloatSamples:
+                restorePxr24Float(source, output, plane.width)
+                source += plane.width * 3
+
+            default:
+                restorePxr24Integer(source, output, plane.width)
+                source += plane.width * 4
             }
         }
     }

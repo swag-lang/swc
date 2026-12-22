@@ -23,7 +23,8 @@ struct StackLayer
 // A layer and all its sublayers, strongest first.
 struct LayerStack
 {
-    layers: Array!{StackLayer}
+    layers:    Array!{StackLayer}
+    relocates: Relocates
     timeCodesPerSecond: f64
 }
 
@@ -152,6 +153,11 @@ impl LayerSet
             return known
         }
 
+        for message in layer.ignored
+        {
+            .report("layer \"%\": %", path, deref message)
+        }
+
         let index = cast(u32, .loaded.count + 1)
         .loaded.add(#move layer)
         .registerLayer(ref .loaded[index - 1])
@@ -172,11 +178,44 @@ impl LayerSet
         var chain: Array!{u32}
         stack.timeCodesPerSecond = .timeCodesPerSecond(layer)
         try .addToStack(ref stack, layer, {}, ref chain)
+        .readRelocates(ref stack)
 
         let index = cast(u32, .stacks.count)
         .stacks.add(#move stack)
         .layerStacks[layer] = index
         return index
+    }
+
+    // Gathers the relocates of the layers of `stack`, which all describe the same namespace.
+    private mtd readRelocates(stack: *LayerStack)
+    {
+        let name = .layer(stack.layers[0].layer).identifier
+        for ref entry in stack.layers
+        {
+            let field = .layer(entry.layer).field("layerRelocates")
+            if not field or field.type != .Relocates
+            {
+                continue
+            }
+
+            for index in field.strings.count / 2
+            {
+                let source = field.strings[index * 2]
+                let target = field.strings[index * 2 + 1]
+                let isPath = isPrimPath(source, .limits.maxDepth) and
+                             (target.isEmpty() or isPrimPath(target, .limits.maxDepth))
+                let reason = isPath ? stack.relocates.add(source, target) : "its paths are not prims"
+                if reason.count
+                {
+                    .report("layer \"%\": the relocate of <%> to <%> is ignored: %", name, source, target, reason)
+                }
+            }
+        }
+
+        for ref pair in stack.relocates.finish()
+        {
+            .report("layer \"%\": the relocate of <%> to <%> is ignored: another one conflicts with it", name, pair.source, pair.target)
+        }
     }
 
     // Appends `layer` and its sublayers. `chain` holds the layers being added, to stop at a cycle.
@@ -190,11 +229,6 @@ impl LayerSet
         chain.add(layer)
         defer chain.removeBack()
         stack.layers.add(StackLayer{layer, offset})
-
-        if .layer(layer).field("layerRelocates") != null
-        {
-            .report("layer \"%\": relocates are not supported", .layer(layer).identifier)
-        }
 
         for index in .layer(layer).subLayers.count
         {

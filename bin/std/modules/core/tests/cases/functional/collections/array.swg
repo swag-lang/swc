@@ -114,7 +114,7 @@ func assertConstArrayBorrows(values: *const Array!{s32})->s32
         total += deref item + cast(s32, index)
     }
 
-    for item, index in (deref values).reversed()
+    for item, index in values.reversed()
     {
         #assert(#typeof(item) == s32)
         total += item + cast(s32, index)
@@ -134,11 +134,11 @@ func inspectFwdArrayPlane(value: #fwd FwdArrayPlane)->bool
 
 func storedFwdArrayPlaneMatches(value: *const FwdArrayPlane, width, height: u32)->bool
 {
-    return (deref value).width == width and
-           (deref value).height == height and
-           (deref value).samples.count == 0 and
-           (deref value).samples.capacity == 0 and
-           not (deref value).samples.buffer
+    return value.width == width and
+           value.height == height and
+           value.samples.count == 0 and
+           value.samples.capacity == 0 and
+           not value.samples.buffer
 }
 
 #test
@@ -178,8 +178,8 @@ func storedFwdArrayPlaneMatches(value: *const FwdArrayPlane, width, height: u32)
 
 func assertConstArrayEnds!{T}(values: *const Array!{T})->T
 {
-    let front = (deref values).frontPtr()
-    let back  = (deref values).backPtr()
+    let front = values.frontPtr()
+    let back  = values.backPtr()
     #assert(#typeof(front) == *const T)
     #assert(#typeof(back) == *const T)
     return deref front + deref back
@@ -190,7 +190,7 @@ func callArrayPtr2(values: *Array!{s32}, x, y, w: u64)
 {
     #assert(#safety(Swag.SafetyWhat.BoundCheck))
     #assert(not #safety(Swag.SafetyWhat.Overflow))
-    discard (deref values).ptr2(x, y, w)
+    discard values.ptr2(x, y, w)
 }
 
 func arrayPtr2Rejects(values: *Array!{s32}, x, y, w: u64)->bool

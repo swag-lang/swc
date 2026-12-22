@@ -1,4 +1,4 @@
-//! Format: 8-bit VP9 quantized coefficients with transforms through 32x32.
+//! Format: VP9 quantized coefficients with transforms through 32x32.
 //! Role: Applies the picture quantizers and adds the inverse transform to the predictor.
 //
 #global namespace Vp9
@@ -12,12 +12,6 @@ enum IntraTransform
     AdstDct     // Vertical ADST.
     DctAdst     // Horizontal ADST.
     AdstAdst
-}
-
-struct BlockQuantizer
-{
-    dc: s32
-    ac: s32
 }
 
 func intraTransformType(mode: IntraMode, chroma: bool)->IntraTransform
@@ -36,83 +30,74 @@ func intraTransformType(mode: IntraMode, chroma: bool)->IntraTransform
     }
 }
 
-func blockQuantizer(quantization: *const Quantization, chroma: bool)->BlockQuantizer
-{
-    const Dc: [256] s32 = [
-        4, 8, 8, 9, 10, 11, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19,
-        20, 21, 22, 23, 24, 25, 26, 26, 27, 28, 29, 30, 31, 32, 32, 33,
-        34, 35, 36, 37, 38, 38, 39, 40, 41, 42, 43, 43, 44, 45, 46, 47,
-        48, 48, 49, 50, 51, 52, 53, 53, 54, 55, 56, 57, 57, 58, 59, 60,
-        61, 62, 62, 63, 64, 65, 66, 66, 67, 68, 69, 70, 70, 71, 72, 73,
-        74, 74, 75, 76, 77, 78, 78, 79, 80, 81, 81, 82, 83, 84, 85, 85,
-        87, 88, 90, 92, 93, 95, 96, 98, 99, 101, 102, 104, 105, 107, 108, 110,
-        111, 113, 114, 116, 117, 118, 120, 121, 123, 125, 127, 129, 131, 134, 136, 138,
-        140, 142, 144, 146, 148, 150, 152, 154, 156, 158, 161, 164, 166, 169, 172, 174,
-        177, 180, 182, 185, 187, 190, 192, 195, 199, 202, 205, 208, 211, 214, 217, 220,
-        223, 226, 230, 233, 237, 240, 243, 247, 250, 253, 257, 261, 265, 269, 272, 276,
-        280, 284, 288, 292, 296, 300, 304, 309, 313, 317, 322, 326, 330, 335, 340, 344,
-        349, 354, 359, 364, 369, 374, 379, 384, 389, 395, 400, 406, 411, 417, 423, 429,
-        435, 441, 447, 454, 461, 467, 475, 482, 489, 497, 505, 513, 522, 530, 539, 549,
-        559, 569, 579, 590, 602, 614, 626, 640, 654, 668, 684, 700, 717, 736, 755, 775,
-        796, 819, 843, 869, 896, 925, 955, 988, 1022, 1058, 1098, 1139, 1184, 1232, 1282, 1336]
-    const Ac: [256] s32 = [
-        4, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-        23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38,
-        39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54,
-        55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70,
-        71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86,
-        87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102,
-        104, 106, 108, 110, 112, 114, 116, 118, 120, 122, 124, 126, 128, 130, 132, 134,
-        136, 138, 140, 142, 144, 146, 148, 150, 152, 155, 158, 161, 164, 167, 170, 173,
-        176, 179, 182, 185, 188, 191, 194, 197, 200, 203, 207, 211, 215, 219, 223, 227,
-        231, 235, 239, 243, 247, 251, 255, 260, 265, 270, 275, 280, 285, 290, 295, 300,
-        305, 311, 317, 323, 329, 335, 341, 347, 353, 359, 366, 373, 380, 387, 394, 401,
-        408, 416, 424, 432, 440, 448, 456, 465, 474, 483, 492, 501, 510, 520, 530, 540,
-        550, 560, 571, 582, 593, 604, 615, 627, 639, 651, 663, 676, 689, 702, 715, 729,
-        743, 757, 771, 786, 801, 816, 832, 848, 864, 881, 898, 915, 933, 951, 969, 988,
-        1007, 1026, 1046, 1066, 1087, 1108, 1129, 1151, 1173, 1196, 1219, 1243, 1267, 1292, 1317, 1343,
-        1369, 1396, 1423, 1451, 1479, 1508, 1537, 1567, 1597, 1628, 1660, 1692, 1725, 1759, 1793, 1828]
-    let index = cast(s32, quantization.baseIndex)
-    let dc    = clamp(index + (chroma ? quantization.uvDcDelta : quantization.yDcDelta), 0, 255)
-    let ac    = clamp(index + (chroma ? quantization.uvAcDelta : 0_s8), 0, 255)
-    return {dc: Dc[dc], ac: Ac[ac]}
-}
-
 // The transforms from here on serve one line of wide integers or one line in each lane of a vector.
 #[Swag.Inline]
 private func roundLanes!{T}(value: T)->T => (value + 8192) >> 14
 
+// Applies a quantizer to one coefficient.
+//
+// A corrupt stream of deep samples can exceed 32 bits. The reference decoder drops the bits above.
+#[Swag.Inline]
+private func dequantize!{Size: u32}(coefficient, factor: s32)->s32
+{
+    return cast #wrap(s32, cast(s64, coefficient) * factor / (Size == 32 ? 2 : 1))
+}
+
 // A DCT with only the DC coefficient contributes the same residual to every pixel.
-func addLossyDcResidual!{Size: u32}(dst: [*] u8, stride: u32, coefficient: s32, quantizer: BlockQuantizer)
+func addLossyDcResidual!{T, Size: u32}(dst: [*] T, stride: u32, coefficient: s32, quantizer: BlockQuantizer, bitDepth: u32)
 {
     const Cos16 = 11585_s64
     const Shift = Size == 4 ? 4_u32 : (Size == 8 ? 5_u32 : 6_u32)
-    let dc     = cast(s64, coefficient) * quantizer.dc / (Size == 32 ? 2 : 1)
+    let dc     = cast(s64, dequantize!{Size}(coefficient, quantizer.dc))
     let first  = roundLanes(dc * Cos16)
     let second = roundLanes(first * Cos16)
     let delta  = cast(s32, second + (1_s32 << (Shift - 1))) >> Shift
-    let add    = Simd.splat(cast(u8, clamp(delta, 0, 255)))
-    let sub    = Simd.splat(cast(u8, clamp(-delta, 0, 255)))
-    for row in Size
+    #static if T == u16
     {
-        let line = dst + row * stride
-        if Size == 4
+        let maximum = maximumSample!{T}(bitDepth)
+        let wide    = Simd.splat(clamp(delta, -maximum, maximum))
+        let words   = Simd.packSigned(wide, wide)
+        for row in Size
         {
-            let pixels = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u32, line)[0]))
-            Simd.storeLow4(line, Simd.subSaturating(Simd.addSaturating(pixels, add), sub))
-        }
-        else if Size == 8
-        {
-            let pixels = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, line)[0]))
-            Simd.storeLow8(line, Simd.subSaturating(Simd.addSaturating(pixels, add), sub))
-        }
-        else
-        {
-            for chunk in Size / 16
+            let line = dst + row * stride
+            if Size == 4
             {
-                let pixels  = line + 16 * chunk
-                let samples = Simd.load(pixels)
-                Simd.store(pixels, Simd.subSaturating(Simd.addSaturating(samples, add), sub))
+                storeFour!{T}(line, loadFour!{T}(line) + wide, maximum)
+                continue
+            }
+
+            for chunk in Size / 8
+            {
+                let pixels = line + 8 * chunk
+                storeEight!{T}(pixels, loadEight!{T}(pixels) + words, maximum)
+            }
+        }
+    }
+    else
+    {
+        let add = Simd.splat(cast(u8, clamp(delta, 0, 255)))
+        let sub = Simd.splat(cast(u8, clamp(-delta, 0, 255)))
+        for row in Size
+        {
+            let line = dst + row * stride
+            if Size == 4
+            {
+                let pixels = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u32, line)[0]))
+                Simd.storeLow4(line, Simd.subSaturating(Simd.addSaturating(pixels, add), sub))
+            }
+            else if Size == 8
+            {
+                let pixels = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, line)[0]))
+                Simd.storeLow8(line, Simd.subSaturating(Simd.addSaturating(pixels, add), sub))
+            }
+            else
+            {
+                for chunk in Size / 16
+                {
+                    let pixels  = line + 16 * chunk
+                    let samples = Simd.load(pixels)
+                    Simd.store(pixels, Simd.subSaturating(Simd.addSaturating(samples, add), sub))
+                }
             }
         }
     }
@@ -144,42 +129,6 @@ private func inverseAdstLine4!{T}(x0, x1, x2, x3: T)->[4] T
             roundLanes(third), roundLanes(first + second - middle)]
 }
 
-private func addLossyResidualWide4(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, transform: IntraTransform)
-{
-    let horizontalAdst = transform == .DctAdst or transform == .AdstAdst
-    let verticalAdst   = transform == .AdstDct or transform == .AdstAdst
-    var rows: [16] s32
-    for row in 4_u32
-    {
-        let source = coefficients + row * 4
-        let dc     = cast(s64, row ? quantizer.ac : quantizer.dc)
-        let ac     = cast(s64, quantizer.ac)
-        let x0     = source[0] * dc
-        let x1     = source[1] * ac
-        let x2     = source[2] * ac
-        let x3     = source[3] * ac
-        let line   = horizontalAdst ? inverseAdstLine4(x0, x1, x2, x3) : inverseDctLine4(x0, x1, x2, x3)
-        for column in 4_u32
-        {
-            rows[row * 4 + column] = cast(s32, line[column])
-        }
-    }
-
-    for column in 4_u32
-    {
-        let x0   = cast(s64, rows[column])
-        let x1   = cast(s64, rows[column + 4])
-        let x2   = cast(s64, rows[column + 8])
-        let x3   = cast(s64, rows[column + 12])
-        let line = verticalAdst ? inverseAdstLine4(x0, x1, x2, x3) : inverseDctLine4(x0, x1, x2, x3)
-        for row in 4_u32
-        {
-            let offset = row * stride + column
-            dst[offset] = cast(u8, clamp(dst[offset] + ((line[row] + 8) >> 4), 0_s64, 255))
-        }
-    }
-}
-
 #[Swag.Inline]
 private func inverseParallel4(rows: *[4] Simd.U32x4, adst: bool)
 {
@@ -192,50 +141,46 @@ private func inverseParallel4(rows: *[4] Simd.U32x4, adst: bool)
                   cast #bit(Simd.U32x4, line[2]), cast #bit(Simd.U32x4, line[3])]
 }
 
-#[Swag.Inline]
-private func addLossyPrediction4(residual: Simd.U32x4, pixels: [*] const u8)->Simd.S32x4
-{
-    let bytes = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u32, pixels)[0]))
-    let wide  = Simd.widenLow(Simd.widenLow(bytes))
-    return ((cast #bit(Simd.S32x4, residual) + 8) >> 4) + cast #bit(Simd.S32x4, wide)
-}
-
-func addLossyResidual4(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, transform: IntraTransform)
+func addLossyResidual4!{T}(dst: [*] T, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, transform: IntraTransform, bitDepth: u32)
 {
     const DcLane: Simd.S32x4 = [1, 0, 0, 0]
-    let ac    = Simd.splat(quantizer.ac)
-    let first = Simd.load(coefficients) * (ac + DcLane * (quantizer.dc - quantizer.ac))
-    let row1  = Simd.load(coefficients + 4) * ac
-    let row2  = Simd.load(coefficients + 8) * ac
-    let row3  = Simd.load(coefficients + 12) * ac
-    let bits  = abs(first) | abs(row1) | abs(row2) | abs(row3)
+    let ac             = Simd.splat(quantizer.ac)
+    let first          = Simd.load(coefficients) * (ac + DcLane * (quantizer.dc - quantizer.ac))
+    let row1           = Simd.load(coefficients + 4) * ac
+    let row2           = Simd.load(coefficients + 8) * ac
+    let row3           = Simd.load(coefficients + 12) * ac
+    let bits           = cast #bit(Simd.U32x4, abs(first) | abs(row1) | abs(row2) | abs(row3))
+    let horizontalAdst = transform == .DctAdst or transform == .AdstAdst
+    let verticalAdst   = transform == .AdstDct or transform == .AdstAdst
 
     // At most 44577 times the largest input magnitude is accumulated in one pass.
     // Below 2^14 both passes including rounding fit signed 32 bits.
-    if Simd.anyTrue(bits > Simd.splat(16383_s32))
+    if Simd.anyTrue(bits > Simd.splat(16383_u32))
     {
-        addLossyResidualWide4(dst, stride, coefficients, quantizer, transform)
+        var wide: [16] s32
+        Simd.store(wide.buffer, first)
+        Simd.store(wide.buffer + 4, row1)
+        Simd.store(wide.buffer + 8, row2)
+        Simd.store(wide.buffer + 12, row3)
+        transformRowsWide!{T, 4}(wide.buffer, 4, horizontalAdst)
+        addColumnsWide!{T, 4}(dst, stride, wide.buffer, 4, verticalAdst, bitDepth)
         return
     }
 
     var rows = [cast #bit(Simd.U32x4, first), cast #bit(Simd.U32x4, row1),
                 cast #bit(Simd.U32x4, row2), cast #bit(Simd.U32x4, row3)]
-    let horizontalAdst = transform == .DctAdst or transform == .AdstAdst
-    let verticalAdst   = transform == .AdstDct or transform == .AdstAdst
     Simd.transpose4x4(ref rows)
     inverseParallel4(ref rows, horizontalAdst)
     Simd.transpose4x4(ref rows)
     inverseParallel4(ref rows, verticalAdst)
 
-    let line0  = addLossyPrediction4(rows[0], dst)
-    let line1  = addLossyPrediction4(rows[1], dst + stride)
-    let line2  = addLossyPrediction4(rows[2], dst + stride * 2)
-    let line3  = addLossyPrediction4(rows[3], dst + stride * 3)
-    let packed = cast #bit(Simd.U32x4, Simd.packUnsigned(Simd.packSigned(line0, line1), Simd.packSigned(line2, line3)))
-    cast([*] u32, dst)[0] = packed[0]
-    cast([*] u32, dst + stride)[0]     = packed[1]
-    cast([*] u32, dst + stride * 2)[0] = packed[2]
-    cast([*] u32, dst + stride * 3)[0] = packed[3]
+    var residual: [4] Simd.S32x4
+    for row in 4_u32
+    {
+        residual[row] = (cast #bit(Simd.S32x4, rows[row]) + 8) >> 4
+    }
+
+    addSquare4!{T}(dst, stride, ref residual, maximumSample!{T}(bitDepth))
 }
 
 private func inverseDctLine8!{T, Step: u32}(source: [*] const T)->[8] T
@@ -397,19 +342,16 @@ private func inverseVerticalDct8!{High: bool}(rows: *const ([8] Simd.U16x8))->[8
 }
 
 #[Swag.Inline]
-private func addDctPrediction8(residual0, residual1: Simd.U32x4, pixels: [*] u8)
+private func addDctPrediction8!{T}(residual0, residual1: Simd.U32x4, pixels: [*] T, maximum: s32)
 {
-    let bytes      = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u64, pixels)[0]))
-    let prediction = cast #bit(Simd.S16x8, Simd.widenLow(bytes))
-    let low        = (cast #bit(Simd.S32x4, residual0) + 16) >> 5
-    let high       = (cast #bit(Simd.S32x4, residual1) + 16) >> 5
+    let low  = (cast #bit(Simd.S32x4, residual0) + 16) >> 5
+    let high = (cast #bit(Simd.S32x4, residual1) + 16) >> 5
 
-    // Any narrowed residual beyond signed-word range already clips for every byte predictor.
-    let words = Simd.addSaturating(Simd.packSigned(low, high), prediction)
-    Simd.storeLow8(pixels, Simd.packUnsigned(words, words))
+    // Any narrowed residual beyond signed-word range already clips for every predictor.
+    storeEight!{T}(pixels, Simd.addSaturating(Simd.packSigned(low, high), loadEight!{T}(pixels)), maximum)
 }
 
-private func tryAddDctResidual8(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer)->bool
+private func tryAddDctResidual8!{T}(dst: [*] T, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, bitDepth: u32)->bool
 {
     const DcLane: Simd.S32x4 = [1, 0, 0, 0]
     let ac = Simd.splat(quantizer.ac)
@@ -426,7 +368,7 @@ private func tryAddDctResidual8(dst: [*] u8, stride: u32, coefficients: [*] cons
     }
 
     // The 4095 input bound keeps every horizontal result within signed words.
-    if Simd.anyTrue(magnitude > Simd.splat(4095_s32))
+    if Simd.anyTrue(cast #bit(Simd.U32x4, magnitude) > Simd.splat(4095_u32))
     {
         return false
     }
@@ -440,49 +382,10 @@ private func tryAddDctResidual8(dst: [*] u8, stride: u32, coefficients: [*] cons
     let high = inverseVerticalDct8!{true}(ref rows)
     for row in 8_u32
     {
-        addDctPrediction8(low[row], high[row], dst + row * stride)
+        addDctPrediction8!{T}(low[row], high[row], dst + row * stride, maximumSample!{T}(bitDepth))
     }
 
     return true
-}
-
-private func addLossyResidualWide8(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, transform: IntraTransform)
-{
-    let horizontalAdst = transform == .DctAdst or transform == .AdstAdst
-    let verticalAdst   = transform == .AdstDct or transform == .AdstAdst
-    var rows:   [64] s32
-    var source: [8] s64
-    let ac = cast(s64, quantizer.ac)
-    for row in 8_u32
-    {
-        let dc = cast(s64, row ? quantizer.ac : quantizer.dc)
-        source[0] = coefficients[row * 8] * dc
-        for column in 1_u32 until 8
-        {
-            source[column] = coefficients[row * 8 + column] * ac
-        }
-
-        let line = inverseLine!{s64, 8}(source.buffer, horizontalAdst)
-        for column in 8_u32
-        {
-            rows[row * 8 + column] = cast(s32, line[column])
-        }
-    }
-
-    for column in 8_u32
-    {
-        for row in 8_u32
-        {
-            source[row] = rows[row * 8 + column]
-        }
-
-        let line = inverseLine!{s64, 8}(source.buffer, verticalAdst)
-        for row in 8_u32
-        {
-            let offset = row * stride + column
-            dst[offset] = cast(u8, clamp(dst[offset] + ((line[row] + 16) >> 5), 0_s64, 255))
-        }
-    }
 }
 
 private func inverseDctLine16!{T, Step: u32}(source: [*] const T)->[16] T
@@ -581,6 +484,70 @@ private func inverseAdstLine16!{T}(source: [*] const T)->[16] T
             first[3], second[3], second[7], first[7], first[5], -second[5], second[1], -first[1]]
 }
 
+// Transforms one line whose values may exceed the lanes of a vector.
+//
+// The reference decoder gives up on a line of deep samples with a value no conforming stream reaches. The
+// same limit keeps the results of every accepted line inside 32 bits.
+private func inverseWideLine!{T, Size: u32}(source: [*] const s64, adst: bool)->[Size] s64
+{
+    #static if T == u16
+    {
+        const Limit = 1_s64 << 25
+        for index in Size
+        {
+            if abs(source[index]) >= Limit
+            {
+                var empty: #returntype
+                return empty
+            }
+        }
+    }
+
+    return inverseLine!{s64, Size}(source, adst)
+}
+
+// Transforms the first `activeRows` rows of a square of `Size` in place, one at a time.
+private func transformRowsWide!{T, Size: u32}(rows: [*] s32, activeRows: u32, adst: bool)
+{
+    var source: [Size] s64
+    for row in activeRows
+    {
+        for column in Size
+        {
+            source[column] = rows[row * Size + column]
+        }
+
+        let line = inverseWideLine!{T, Size}(source.buffer, adst)
+        for column in Size
+        {
+            rows[row * Size + column] = cast(s32, line[column])
+        }
+    }
+}
+
+// Transforms the columns of a square of `Size` and adds them to the prediction, one at a time.
+private func addColumnsWide!{T, Size: u32}(dst: [*] T, stride: u32, rows: [*] const s32, activeRows: u32, adst: bool, bitDepth: u32)
+{
+    const Shift = Size == 4 ? 4_u32 : (Size == 8 ? 5_u32 : 6_u32)
+    const Round = 1_s64 << (Shift - 1)
+    let maximum = cast(s64, maximumSample!{T}(bitDepth))
+    var source: [Size] s64
+    for column in Size
+    {
+        for row in activeRows
+        {
+            source[row] = rows[row * Size + column]
+        }
+
+        let line = inverseWideLine!{T, Size}(source.buffer, adst)
+        for row in Size
+        {
+            let offset = row * stride + column
+            dst[offset] = cast(T, clamp(dst[offset] + ((line[row] + Round) >> Shift), 0_s64, maximum))
+        }
+    }
+}
+
 // Transforms the first `activeRows` rows of a square of `Size` in place, four at a time.
 private func transformRows!{Size: u32}(rows: [*] s32, activeRows: u32, adst: bool)
 {
@@ -622,7 +589,7 @@ private func transformRows!{Size: u32}(rows: [*] s32, activeRows: u32, adst: boo
 }
 
 // Transforms the columns of a square of `Size` and adds them to the prediction, four at a time.
-private func addColumns!{Size: u32}(dst: [*] u8, stride: u32, rows: [*] const s32, activeRows: u32, adst: bool)
+private func addColumns!{T, Size: u32}(dst: [*] T, stride: u32, rows: [*] const s32, activeRows: u32, adst: bool, bitDepth: u32)
 {
     var source: [Size] Simd.S32x4
     for group in Size / 4
@@ -637,11 +604,7 @@ private func addColumns!{Size: u32}(dst: [*] u8, stride: u32, rows: [*] const s3
         for row in Size
         {
             let pixels = dst + cast(u64, row) * stride + column
-            let bytes  = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u32, pixels)[0]))
-            let pred   = cast #bit(Simd.S32x4, Simd.widenLow(Simd.widenLow(bytes)))
-            let sum    = pred + ((lines[row] + 32) >> 6)
-            let packed = Simd.packSigned(sum, sum)
-            Simd.storeLow4(pixels, Simd.packUnsigned(packed, packed))
+            storeFour!{T}(pixels, loadFour!{T}(pixels) + ((lines[row] + 32) >> 6), maximumSample!{T}(bitDepth))
         }
     }
 }
@@ -649,7 +612,12 @@ private func addColumns!{Size: u32}(dst: [*] u8, stride: u32, rows: [*] const s3
 #[Swag.Inline]
 private func inverseLine!{T, Size: u32}(source: [*] const T, adst: bool)->[Size] T
 {
-    #static if Size == 8
+    #static if Size == 4
+    {
+        return adst ? inverseAdstLine4!{T}(source[0], source[1], source[2], source[3]) :
+               inverseDctLine4!{T}(source[0], source[1], source[2], source[3])
+    }
+    else if Size == 8
     {
         return adst ? inverseAdstLine8!{T}(source) : inverseDctLine8!{T, 1}(source)
     }
@@ -679,73 +647,63 @@ private func fitsLanes!{Size: u32}(rows: [*] const s32, activeRows: u32, adst: b
     return not Simd.anyTrue(magnitude > Simd.splat(limit))
 }
 
-private func addLargeResidual!{Size: u32}(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, activeRows: u32, horizontalAdst, verticalAdst: bool)
+private func addLargeResidual!{T, Size: u32}(dst: [*] T, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, activeRows: u32, horizontalAdst, verticalAdst: bool, bitDepth: u32)
 {
     var rows: [Size * Size] s32
     let ac = Simd.splat(quantizer.ac)
     for vector in activeRows * Size / 4
     {
-        let scaled = Simd.load(coefficients + vector * 4) * ac
+        let samples = Simd.load(coefficients + vector * 4)
+        #static if T == u16 and Size == 32
+        {
+            // Halving needs the bits of the product that a lane drops.
+            const MaxFactor = 65535_s32
+            if Simd.anyTrue(abs(samples) > Simd.splat(MaxFactor))
+            {
+                for lane in 4_u32
+                {
+                    rows[vector * 4 + lane] = dequantize!{Size}(samples[lane], quantizer.ac)
+                }
+
+                continue
+            }
+        }
+
+        let scaled = samples * ac
         Simd.store(rows.buffer + vector * 4, Size == 32 ? (scaled - (scaled >> 31)) >> 1 : scaled)
     }
 
-    rows[0] = Size == 32 ? coefficients[0] * quantizer.dc / 2 : coefficients[0] * quantizer.dc
+    rows[0] = dequantize!{Size}(coefficients[0], quantizer.dc)
     if fitsLanes!{Size}(rows.buffer, activeRows, horizontalAdst)
     {
         transformRows!{Size}(rows.buffer, activeRows, horizontalAdst)
     }
     else
     {
-        var source: [Size] s64
-        for row in activeRows
-        {
-            for column in Size
-            {
-                source[column] = rows[row * Size + column]
-            }
-
-            let line = inverseLine!{s64, Size}(source.buffer, horizontalAdst)
-            for column in Size
-            {
-                rows[row * Size + column] = cast(s32, line[column])
-            }
-        }
+        transformRowsWide!{T, Size}(rows.buffer, activeRows, horizontalAdst)
     }
 
     if fitsLanes!{Size}(rows.buffer, activeRows, verticalAdst)
     {
-        addColumns!{Size}(dst, stride, rows.buffer, activeRows, verticalAdst)
-        return
+        addColumns!{T, Size}(dst, stride, rows.buffer, activeRows, verticalAdst, bitDepth)
     }
-
-    var source: [Size] s64
-    for column in Size
+    else
     {
-        for row in activeRows
-        {
-            source[row] = rows[row * Size + column]
-        }
-
-        let line = inverseLine!{s64, Size}(source.buffer, verticalAdst)
-        for row in Size
-        {
-            let offset = row * stride + column
-            dst[offset] = cast(u8, clamp(dst[offset] + ((line[row] + 32) >> 6), 0_s64, 255))
-        }
+        addColumnsWide!{T, Size}(dst, stride, rows.buffer, activeRows, verticalAdst, bitDepth)
     }
 }
 
-func addLossyResidual16(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, transform: IntraTransform, scan, endOfBlock: u32)
+func addLossyResidual16!{T}(dst: [*] T, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, transform: IntraTransform, scan, endOfBlock, bitDepth: u32)
 {
     if endOfBlock == 1 and transform == .DctDct
     {
-        addLossyDcResidual!{16}(dst, stride, coefficients[0], quantizer)
+        addLossyDcResidual!{T, 16}(dst, stride, coefficients[0], quantizer, bitDepth)
         return
     }
 
     let horizontalAdst = transform == .DctAdst or transform == .AdstAdst
     let verticalAdst   = transform == .AdstDct or transform == .AdstAdst
-    addLargeResidual!{16}(dst, stride, coefficients, quantizer, coefficientRows16(scan, endOfBlock), horizontalAdst, verticalAdst)
+    addLargeResidual!{T, 16}(dst, stride, coefficients, quantizer, coefficientRows16(scan, endOfBlock), horizontalAdst, verticalAdst, bitDepth)
 }
 
 #[Swag.Inline]
@@ -766,7 +724,7 @@ private func inverseHybridParallel8(first, second: *[4] Simd.U32x4, adst: bool)
     }
 }
 
-private func tryAddHybridResidual8(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, transform: IntraTransform)->bool
+private func tryAddHybridResidual8!{T}(dst: [*] T, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, transform: IntraTransform, bitDepth: u32)->bool
 {
     const DcLane: Simd.S32x4 = [1, 0, 0, 0]
     let ac = Simd.splat(quantizer.ac)
@@ -788,7 +746,7 @@ private func tryAddHybridResidual8(dst: [*] u8, stride: u32, coefficients: [*] c
     }
 
     // Below 4096 the rounded sums in both transform passes fit signed double words.
-    if Simd.anyTrue(magnitude > Simd.splat(4095_s32))
+    if Simd.anyTrue(cast #bit(Simd.U32x4, magnitude) > Simd.splat(4095_u32))
     {
         return false
     }
@@ -810,23 +768,32 @@ private func tryAddHybridResidual8(dst: [*] u8, stride: u32, coefficients: [*] c
     for row in 4_u32
     {
         let pixels = dst + row * stride
-        addDctPrediction8(blocks[0, row], blocks[1, row], pixels)
-        addDctPrediction8(blocks[2, row], blocks[3, row], pixels + 4 * stride)
+        addDctPrediction8!{T}(blocks[0, row], blocks[1, row], pixels, maximumSample!{T}(bitDepth))
+        addDctPrediction8!{T}(blocks[2, row], blocks[3, row], pixels + 4 * stride, maximumSample!{T}(bitDepth))
     }
 
     return true
 }
 
-func addLossyResidual8(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, transform: IntraTransform)
+func addLossyResidual8!{T}(dst: [*] T, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, transform: IntraTransform, bitDepth: u32)
 {
-    let packed = transform == .DctDct ? tryAddDctResidual8(dst, stride, coefficients, quantizer) :
-                 tryAddHybridResidual8(dst, stride, coefficients, quantizer, transform)
+    let packed = transform == .DctDct ? tryAddDctResidual8!{T}(dst, stride, coefficients, quantizer, bitDepth) :
+                 tryAddHybridResidual8!{T}(dst, stride, coefficients, quantizer, transform, bitDepth)
     if packed
     {
         return
     }
 
-    addLossyResidualWide8(dst, stride, coefficients, quantizer, transform)
+    var rows: [64] s32
+    let ac = Simd.splat(quantizer.ac)
+    for vector in 16_u32
+    {
+        Simd.store(rows.buffer + vector * 4, Simd.load(coefficients + vector * 4) * ac)
+    }
+
+    rows[0] = dequantize!{8}(coefficients[0], quantizer.dc)
+    transformRowsWide!{T, 8}(rows.buffer, 8, transform == .DctAdst or transform == .AdstAdst)
+    addColumnsWide!{T, 8}(dst, stride, rows.buffer, 8, transform == .AdstDct or transform == .AdstAdst, bitDepth)
 }
 
 private func inverseDctLine32!{T}(source: [*] const T)->[32] T
@@ -931,13 +898,13 @@ private func inverseDctLine32!{T}(source: [*] const T)->[32] T
     return result
 }
 
-func addLossyResidual32(dst: [*] u8, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, endOfBlock: u32)
+func addLossyResidual32!{T}(dst: [*] T, stride: u32, coefficients: [*] const s32, quantizer: BlockQuantizer, endOfBlock, bitDepth: u32)
 {
     if endOfBlock == 1
     {
-        addLossyDcResidual!{32}(dst, stride, coefficients[0], quantizer)
+        addLossyDcResidual!{T, 32}(dst, stride, coefficients[0], quantizer, bitDepth)
         return
     }
 
-    addLargeResidual!{32}(dst, stride, coefficients, quantizer, coefficientRows32(endOfBlock), false, false)
+    addLargeResidual!{T, 32}(dst, stride, coefficients, quantizer, coefficientRows32(endOfBlock), false, false, bitDepth)
 }

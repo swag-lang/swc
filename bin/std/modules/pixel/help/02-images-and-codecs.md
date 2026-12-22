@@ -35,6 +35,11 @@ Zstandard, JPEG, JPEG 2000 or WebP compression. Signed and 32-bit integer sample
 The TIFF encoder writes every packed [[Pixel.PixelFormat]] at its own depth, with the first `ICC`
 metadata record. [[Pixel.Tiff.EncodeOptions]] selects no compression, PackBits, LZW or Deflate.
 
+The OpenEXR encoder keeps full-float samples and writes every other format as half floats.
+[[Pixel.Exr.EncodeOptions]] selects its compression, which is off by default. `Rle`, `Zips`, `Zip`,
+`Piz` and `Zstd` are lossless. `Pxr24` rounds full floats to 24 bits, and `B44` and `B44A` store half
+floats at a fixed rate with a small loss.
+
 The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.jpe`,
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file
 loads as one stored JPEG image with its stereo layout intact. The TGA decoder also
@@ -121,8 +126,8 @@ Seattle FilmWorks (`.sfw`) reads SFW94A JPEG pictures in their display orientati
 Kodak Photo CD (`.pcd`) opens the Base image with its stored rotation and converts
 PhotoYCC into RGB8. An image reader can select Image Pac resolutions through 16Base
 or browse Photo CD Overview album pages.
-JPEG 2000 (`.jp2`, `.j2k`, `.j2c`, `.jpc`) decodes gray and RGB images up to 16 bits
-per component, with explicitly defined straight alpha. JP2 also decodes enumerated
+JPEG 2000 (`.jp2`, `.j2k`, `.j2c`, `.jpc`) and its high-throughput form (`.jph`, `.jhc`) decode
+gray and RGB images up to 16 bits per component, with explicitly defined straight alpha. JP2 also decodes enumerated
 sYCC with per-component precision and 4:4:4, 4:2:2, or 4:2:0 sampling. JP2 palettes
 can expand indexed components to gray or RGB and combine them with straight alpha.
 It supports reversible 5/3 and irreversible 9/7 transforms, all five Part 1 packet
@@ -300,7 +305,7 @@ for index in reader.info.frames.count
 | TIFF | Pages in the linked directory chain of classic TIFF and BigTIFF files |
 | ICO/CUR | Every PNG or supported DIB entry; the largest entry is the representative |
 | DDS/KTX2 | Mip levels, array layers, cube faces, and volume slices in supported pixel/block formats |
-| OpenEXR | Scanline and tiled parts with RGB(A) or Y half/float channels, in every compression except HTJ2K |
+| OpenEXR | Each part's layers, views, remaining channels, and mipmap or ripmap levels, in every compression except HTJ2K |
 | PSD | The composite followed by nonempty raster layers; layer effects and masks are not rendered |
 | Other registered codecs | One representative image, without an additional interface requirement |
 
@@ -310,6 +315,36 @@ including zero for unspecified delays; clients choose their fallback duration.
 The loop count means total plays, with zero for unlimited playback. GIF repeat
 counts are converted to this convention. Forward reads reuse the canvas; backward
 seeks replay the necessary frames. Pixels are not cached by the reader.
+
+In an OpenEXR part, the unqualified channels come first, followed by each layer or view
+that holds colors, then every remaining channel, such as depth, as a gray image. The frame name joins
+the part and layer names. Luminance with subsampled chroma becomes RGB, and integer samples become
+full floats. Frames of a part with several levels carry their horizontal level number, and their
+dimensions tell ripmap levels apart. Deep parts are flattened: colors accumulate from the nearest
+sample behind the transparency of the others, and other channels show the nearest sample.
+
+[[Pixel.Exr.ChannelReader]] reads the stored samples instead. It lists the parts, channels and levels, then
+returns any selection of channels in the original half, float or integer type. An optional region
+restricts the work to the blocks it touches. Deep parts hold any number of samples per pixel, which
+[[Pixel.Exr.ChannelReader.readDeep]] returns with the position of each pixel's first sample.
+
+```swag
+let reader  = try Exr.ChannelReader.load("render.exr")
+let samples = try reader.read(0, ["Z", "id"])
+let depth   = samples[0].floats()
+let objects = samples[1].integers()
+```
+
+[[Pixel.Exr.encodeChannels]] writes such channels, in one or several parts. Every channel has its own sample
+type and fills the data window of its part. Dots in a name group channels into layers.
+
+```swag
+let channels: [2] Exr.ChannelSource = [
+    {"Z", .Float, samples[0].bytes.toSlice()},
+    {"id", .Uint, samples[1].bytes.toSlice()}]
+let parts: [1] Exr.PartSource = [{"data", reader.parts[0].windows, channels, {compression: .Zip}}]
+let file = try Exr.encodeChannels(parts)
+```
 
 Use [[Pixel.Png.AnimationWriter]] to stream lossless 8- or 16-bit RGBA animation
 to an APNG file. Supply one canvas image and a rational duration per frame. The
@@ -332,8 +367,8 @@ finalize the file.
 [[Pixel.Image.load]] and [[Pixel.Image.decode]] retain a still-image contract:
 the first composited GIF/WebP frame, the PNG default image (which can be a separate
 APNG poster), the first TIFF page or EXR part, the PSD composite, the largest icon
-entry, or the base texture's first subresource. Unsupported compression, deep
-EXR, and unsupported channel layouts still fail explicitly.
+entry, or the base texture's first subresource. Unsupported compression and
+unsupported channel layouts still fail explicitly.
 
 [[Pixel.DecodeOptions]] bounds encoded bytes, indexed frames, pixels per image,
 and decoded buffer size. The reader checks geometry before pixel allocation;
@@ -387,7 +422,7 @@ write straight-alpha file samples.
 ## Codec precision
 
 PNG preserves 8- and 16-bit grayscale or RGB samples with optional alpha. EXR
-preserves half- and full-float Y, YA, RGB, and RGBA scanlines. DDS and KTX2 preserve
+preserves half- and full-float Y, YA, RGB, and RGBA scanlines with its lossless compressions. DDS and KTX2 preserve
 their supported uncompressed integer and floating layouts; their decoders also read
 packed 16- and 32-bit colors and BC1 through BC7 textures, and KTX2 also reads ETC2, EAC and
 two-dimensional ASTC blocks of every size. Other general-purpose codecs convert to

@@ -1097,8 +1097,8 @@ Its 2,548 bytes have SHA-256
 track declares 96×64, the size of the first key. Its 4,086 bytes have SHA-256
 `ab05e5aafe9d3c563469beb5e3af2b6cd93a5bf21ce33a4b3895e365cd98de78`.
 
-The CRC-32 values in `vp9.container.swg` are those of the planes FFmpeg 6.1.1 decodes. For
-`vp9-intra-only.webm` only the 96×64 pictures are compared, since FFmpeg scales the others.
+The CRC-32 values in `vp9.container.swg` are those of the planes FFmpeg 6.1.1 decodes. Those of
+`vp9-intra-only.webm` come from the libvpx 1.14.0 interface, since FFmpeg scales pictures to one size.
 All six files are covered by this repository's licence.
 
 `vp9-inter.webm` holds 48 displayed 96×64 Profile 0 pictures at 25 fps in groups of 16. Each group
@@ -1113,12 +1113,19 @@ Its 14,437 bytes have SHA-256
 and bit-exact flags. Its 14,608 bytes have SHA-256
 `8cb518f7cfa49d3358afa54c80a70551554354251e2285cc9a3889621e3107db`.
 
+Two copies made the same way hold one movie fragment per group. `vp9-inter-fragmented.mp4`, with
+`-movflags frag_keyframe+empty_moov`, counts sample offsets from an explicit origin. Its 15,013 bytes
+have SHA-256 `b7a0c8ee79065690fa88321430f72164e1af69b6cf95d56c7d13fd1a5b657811`. `vp9-inter-dash.mp4`,
+with `-movflags dash+frag_keyframe`, counts them from each fragment and starts with segment indexes.
+Its 15,141 bytes have SHA-256
+`627339f1ccf971d9dcaa3ae32c73ba715409acf8bc4e2a940310475316658d12`.
+
 `vp9-inter-hidden-blocks.webm` splits every superframe, so each hidden picture has a block of its
 own at the time of the displayed picture after it. The EBML writer described above laid out
 the 54 blocks, seven to a cluster. Its 14,837 bytes have SHA-256
 `f49dedbdd164ea9e58cf007910ff83000164aeec16d3006cdc6452e5e166c540`.
 
-FFmpeg 6.1.1 decodes identical planes from the three files; `vp9.inter.swg` holds their CRC-32
+FFmpeg 6.1.1 decodes identical planes from the five files; `vp9.inter.swg` holds their CRC-32
 values. The files are covered by this repository's licence.
 
 `vp9-profile0.ivf` is one lossless 96×64 profile-zero VP9 key picture generated
@@ -1134,8 +1141,8 @@ The following lossless one-frame 96×64 VP9 IVF files use the same test pattern
 and FFmpeg 7.1.5/libvpx-vp9 settings as the Profile 0 fixture, selecting the
 listed pixel format and codec profile. FFprobe confirms each reported profile,
 depth, and chroma layout; YUV fixtures signal studio range, while `gbrp` RGB
-fixtures signal full range. These fixtures also check only uncompressed
-keyframe headers, not picture decoding.
+fixtures signal full range. The YUV pictures are compared with the native samples that
+libvpx 1.14.0 decodes; the RGB ones check headers and their refusal.
 
 - `vp9-profile1-422.ivf`: 3,648 bytes, `yuv422p`, SHA-256
   `46427dd4c2b922a7b20d6777232ebcd9b1f95e91aa379c096a10eef93a2c8c18`.
@@ -1357,6 +1364,40 @@ expected samples, of which the test keeps one MD5 of all displayed pictures.
 | `inter-multitile` | 6 of 520×200 | `-crf 50 -tile-columns 1 -tile-rows 1 -aq-mode 1` | `4c17ed397435adb747b8b0cbb3311e84f903646c9b4c7dcf74d9b21b27f777cf` |
 | `inter-segmented` | 21 of 96×64 | `-deadline realtime -cpu-used 6 -b:v 60k -aq-mode 3`; predicted segment maps | `4e9c686830bcda2e9877912b61f4cf2534afda4c9380a7c8d65f0a0bd2097f1a` |
 | `inter-resize` | 20 | one key and four size changes without another, 175×143, 96×80, 161×97, 88×72 and 128×96, through the libvpx encoder interface on a procedural texture | `a351511f21ad12b73a8676dc32aa583fa5ce523db5fe7babdcd9824927ef2f62` |
+
+The other profiles have clips of eight 98×74 pictures. FFmpeg 6.1.1 with libvpx 1.14.0 encodes each
+from `testsrc2=s=99x75:r=25:d=0.32,rotate=0.03*n,noise=alls=5:allf=t:all_seed=7` with
+`-threads 1 -deadline good -cpu-used 1 -b:v 0` and bit-exact flags. Libvpx decodes the expected native
+samples, and FFmpeg's own decoder agrees.
+
+| Fixture | Format and quality | Bytes | SHA-256 |
+| --- | --- | --- | --- |
+| `vp9-profile1-inter-422.ivf` | `yuv422p`, `-crf 40` | 6,747 | `35b05be4d382e9f2bbcf236e864ecb9dd08ba3aabc7ebed26becbb546c0abc13` |
+| `vp9-profile1-inter-440.ivf` | `yuv440p`, `-crf 40` | 6,680 | `d552b18dc4742c69b62998f9d1646e731351f713ebeaf7a6f959d216572ff1af` |
+| `vp9-profile1-inter-444.ivf` | `yuv444p`, `-crf 40` | 7,978 | `5fee7d6df93c753e00be70a0d6228f310f4115a2b968b2fdfec01819361dd719` |
+| `vp9-profile2-inter-10.ivf` | `yuv420p10le`, `-crf 30` | 10,399 | `496f26b93e5e1c5ebd696174023dd1bfd9f9aa2a04ccadc110e54af7df91cf06` |
+| `vp9-profile2-inter-12.ivf` | `yuv420p12le`, `-crf 12` | 27,275 | `68535e1f0c5d7a47e75cd9d617a8f1d0ce89ddc5504ebe47e99a1de8fc8eac8e` |
+| `vp9-profile3-inter-422-10.ivf` | `yuv422p10le`, `-crf 40` | 6,662 | `13b0d5191c92013f00199c36602ff0a3c1eb83b8ba37713869f8f7fbc4f84a34` |
+| `vp9-profile3-inter-440-10.ivf` | `yuv440p10le`, `-crf 40` | 6,725 | `7201fcd58a4b7f26e763b83897afbf8f80653067e652b59ec370d50f87bd948c` |
+| `vp9-profile3-inter-444-12.ivf` | `yuv444p12le`, `-crf 40` | 8,049 | `a75421b4dd51d2c3fb74764be80d8780d4351a91f3f4387f0f131281dc4c7509` |
+
+`vp9-deep.webm` (10,736 bytes, SHA-256
+`65caf728bfd661ea92904d3419d8e507a4e48e49b47b8dc844fcddfc03289f73`) holds the packets of
+`vp9-profile2-inter-10.ivf`, and `vp9-422.mp4` (7,419 bytes, SHA-256
+`864c3d46a07900fa8a8e2d9695a19438801f6296bab93676e1c1c035972a02d6`) those of
+`vp9-profile1-inter-422.ivf`. FFmpeg 6.1.1 copied both with `-c copy -fflags +bitexact`.
+
+`vp9-profile3-inter-resize.ivf` resizes 10-bit 4:2:2 pictures like `vp9-profile0-inter-resize.ivf`,
+with two pictures per size at 220 kbit/s. Libvpx decodes the expected samples; FFmpeg's own decoder
+differs from it on scaled references. Its 26,253 bytes have SHA-256
+`42cefff14814b4e27ab11cb3f468c6e6230c68ee7556443a462cf0914df24562`.
+
+`vp9-profile0-lossless-segmented.ivf` is `vp9-profile0.ivf` with a header that adds one segment whose
+absolute quantizer index is 30 to its lossless base, which keeps the lossless transform but scales its
+coefficients. Libvpx and FFmpeg agree on the picture. Its 2,554 bytes have SHA-256
+`af5f51fbec7e5705f0c8f073da6d880887f2238764e058fbe25aa1eb49620e57`.
+
+These files and their procedural sources use the repository's licence.
 
 `vp9-profile0-key-multitile-lossless.ivf` is a 512×193 lossless key with two
 tile columns and two tile rows. Its source is FFmpeg's
@@ -2988,9 +3029,17 @@ eight-bit samples written by FFmpeg 6.1.1 (`ffmpeg -i <stream> -f rawvideo -`).
 | `jvt-capama3-sand-f-start.h264` | `CAPAMA3_Sand_F` | A field pair among adaptive frames, first 3 frames | 42 016 | `2374b2e61633ae10876b08990bebc6dd93b8d50394a3be55f2e4f3fe7eb30471` |
 | `jvt-ts-hcaff1-hhi.ts` | `HCAFF1_HHI` | The pictures of `jvt-hcaff1-hhi.h264` in a transport stream | 22,184 | `47b87cc00d9a023b856a0a0b87d5514786bc055f94470b55bc7409dfb5450906` |
 | `jvt-ts-capama3-sand-f-start.ts` | `CAPAMA3_Sand_F` | The pictures of `jvt-capama3-sand-f-start.h264` in a transport stream | 43,804 | `f5c41a179cd1fd19400cafdf387893b89574999a93a416787c78e363a4d42e46` |
+| `jvt-fields-hcaff1-hhi.mp4` | `HCAFF1_HHI` | Each field of `jvt-hcaff1-hhi.h264` as an MP4 sample of its own | 20,801 | `c446077eac982d98a876d7c73845842714fa61856d69ef0febf31cd6eab646e8` |
+| `jvt-fields-hcaff1-hhi-fragmented.mp4` | `HCAFF1_HHI` | The same in MP4 fragments of five samples | 20,996 | `e0d51bc28f4d9d1c66305bb43caebd0a16299e8b5258e92551e1642cf8d257a6` |
+| `jvt-fields-hcaff1-hhi-twice.mkv` | `HCAFF1_HHI` | The stream twice in Matroska, with clusters that start on a second field | 40,893 | `03672ca0d04919f4f5059dcdfbb03fd3c855420aa0fb7eb9d33db1dc2e23ef5d` |
+| `jvt-fields-hcaff1-hhi-lone.mp4` | `HCAFF1_HHI` | Each field as an MP4 sample, without the second fields of pictures 1 and 5 | 19,537 | `06ad7b3724d814e6b32c0383dd2037624bb4318bc7b521c17ea98e4f98d8ca58` |
 
 The two transport streams were written by a script for this repository. Each field or frame has its
 own PES packet, which starts with an access unit delimiter and states its time.
+
+The fragmented and the lone-field `jvt-fields-` files were written by a script for this repository, which takes the times
+of the pictures from their order counts. FFmpeg 6.1.1 remuxed files of that script into the other
+two with `-c copy`, and `-cluster_time_limit 90` for Matroska.
 
 `conformance.swg` checks one generated stream the same way. `ffmpeg-h264-default-scaling.h264` (1 692
 bytes, SHA-256 `c5f7f21fe93d8d7137444a48b1d976ccd51d007f2c7785fbf15fbeaa68db4565`) states its
@@ -3093,5 +3142,32 @@ three planes as `ffmpeg -flags bitexact -idct simple` decodes them.
 | `ffmpeg-mpeg2-pcm24-stereo.pcm` | FFmpeg's decode of that sound, PCM16 | 23,040 | `bc5162cc7e7ff5fb9745ca25b96ec8b02afb5bc13fd4d7128f15bac304366a13` |
 | `ffmpeg-mpeg2-pcm16-5.1.vob` | Six pictures of `ffmpeg-mpeg2.mkv` with 0.12 s of sines, `-c:a pcm_dvd -sample_fmt s16`, 5.1 | 73,728 | `532fd619e522d41e274a2d6ba31f61aa8f286b02e3bfeb3f0faa9f72a9240b64` |
 | `ffmpeg-mpeg2-pcm16-5.1.pcm` | FFmpeg's decode of that sound, PCM16 | 69,120 | `b2624abca831296e55f68e431c4491784e7f6cbb41d9baa67ea9d259039523c4` |
+| `ffmpeg-h264-late-picture.mkv` | libx264 `testsrc` 64x48 delayed by 0.48 s, beside FLAC sound, SubRip text and two chapters that start at zero | 19,047 | `3ce81e64c7aba930c15fbd8080804ebb3a6f062e551647fe1814fd3e105859b3` |
+| `ffmpeg-h264-late-picture.pcm` | FFmpeg's decode of that sound from 0.48 s on, PCM16 | 30,720 | `b30f4f0e44de4e96546810be57ee976753a03a0fad3811370c01fcd6d854ce56` |
+
+All of them are synthetic and use the license of this repository.
+
+## Apple ProRes video
+
+The `generated-prores-*.mov` streams come from a random bitstream writer: it draws coefficients,
+quantisation matrices, quantisers, slice widths, slice header forms and alpha runs, with every
+coefficient sum inside the range of the transform. Their frames are progressive, top field first and
+bottom field first in turn. The `ffmpeg-prores-*` files are FFmpeg 6.1.1 encodings of its `testsrc2`
+picture at 25 fps.
+
+Each `.sha256` file holds one digest a picture, of its three planes as FFmpeg decodes them:
+little-endian 16-bit samples of 10 bits for 4:2:2 and 12 bits for 4:4:4. The frame without chroma has
+its chroma at 512 rather than at the 511 of FFmpeg. The `-alpha.sha256` files hold one digest a
+picture of the alpha the stream was made from, rounded to 8 bits.
+
+| Local file | What it holds | Size | SHA-256 |
+| --- | --- | --- | --- |
+| `ffmpeg-prores-422.mov` | `-c:v prores_ks -profile:v 2 -vendor apl0 -pix_fmt yuv422p10le`, 66x34, 4 frames | 7,586 | `cc611474a58b96e5a78d9d41d6cc4752895cdccf94311d31dff103e490672604` |
+| `ffmpeg-prores-422.mkv` | The same frames, copied: no atom header, and the profile in the private data | 7,386 | `ff066a4ee9a96c881b9736c4468eef800ea75b7e68ac5a2f56920f9d288c65fa` |
+| `ffmpeg-prores-pcm-96khz.mov` | The same frames, copied beside `sine=r=96000` in `pcm_s24le`: a version 2 sound description | 13,899 | `eb68ad07613046c856fcdba93d825c4bd40ae610aa0866ffbdc1a4c777e80760` |
+| `ffmpeg-prores-interlaced.mov` | `-vf setfield=bff -c:v prores_ks -flags:v +ildct -profile:v 3 -pix_fmt yuv422p10le`, 66x34, 3 frames | 9,283 | `96fd5c1a7d6fdb848114bab864b99b9b6f07ea656b87b327e4e9653e7ad091fe` |
+| `ffmpeg-prores-4444.mov` | `-c:v prores_ks -profile:v 4 -alpha_bits 16 -pix_fmt yuva444p10le`, 50x34, 3 frames whose alpha is a moving ramp | 29,791 | `6bce05826da267fe732748e92f4883839c8e4f132300c5bc56fc0a64aeac6871` |
+| `generated-prores-422.mov` | 54x37, 6 frames, one of them without chroma | 5,073 | `dda72ee7f8f77b41cfe7ddaa0381e849bcedab8fc4a72fa926260889cdc3449a` |
+| `generated-prores-4444.mov` | 41x30, 6 frames with 8-bit alpha | 3,830 | `894d4713b0f43eb6007dc5de29e42e29283cacba634832e9f26fd914e2ec0518` |
 
 All of them are synthetic and use the license of this repository.

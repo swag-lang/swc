@@ -423,12 +423,8 @@ private func writeMonoHalf!{Upper: bool}(real, imaginary, delay: [*] f64, destin
 
         var nextA = Simd.permute2(futureEven, futureOdd, MixA)
         var nextB = Simd.permute2(futureEven, futureOdd, MixB)
-        #static if Upper
-        {
-            nextA *= Simd.permute(Simd.load(ref g_MonoWindow[254 - offset]), Reverse)
-            nextB *= Simd.permute(Simd.load(ref g_MonoWindow[252 - offset]), Reverse)
-        }
-
+        nextA *= Simd.permute(Simd.load(ref g_MonoWindow[254 - offset]), Reverse)
+        nextB *= Simd.permute(Simd.load(ref g_MonoWindow[252 - offset]), Reverse)
         Simd.store(delay + offset, nextA)
         Simd.store(delay + offset + 2, nextB)
     }
@@ -476,9 +472,9 @@ private func imdctLong(coefficients: [*] const f64, output: [*] s16, stride: u32
         writeSynthesisSample(output, highEven * stride, -lowReal, WINDOW[highEven], delay[highEven])
         writeSynthesisSample(output, highOdd * stride, highImag, WINDOW[highOdd], delay[highOdd])
 
-        // Save the first half directly and the second with the mirrored window.
-        delay[lowEven]  = -highReal
-        delay[lowOdd]   = lowImag
+        // The overlap goes through the mirrored window.
+        delay[lowEven]  = -highReal * WINDOW[highOdd]
+        delay[lowOdd]   = lowImag * WINDOW[highEven]
         delay[highEven] = lowImag * WINDOW[lowOdd]
         delay[highOdd]  = -highReal * WINDOW[lowEven]
     }
@@ -731,12 +727,8 @@ private func writeStereoHalf!{Upper: bool, Stride: u32}(fft: *const StereoSpectr
 
         var nextA = Simd.permute2(futureEven, futureOdd, MixFirst)
         var nextB = Simd.permute2(futureEven, futureOdd, MixLast)
-        if Upper
-        {
-            nextA *= Simd.permute(Simd.load(ref g_StereoWindow[508 - offset]), ReverseFrames)
-            nextB *= Simd.permute(Simd.load(ref g_StereoWindow[504 - offset]), ReverseFrames)
-        }
-
+        nextA *= Simd.permute(Simd.load(ref g_StereoWindow[508 - offset]), ReverseFrames)
+        nextB *= Simd.permute(Simd.load(ref g_StereoWindow[504 - offset]), ReverseFrames)
         Simd.store(delay + offset, nextA)
         Simd.store(delay + offset + 4, nextB)
     }
@@ -1416,7 +1408,7 @@ private func readChannelMantissas!{Guarded: bool, WideDither: bool, Dither: bool
         {
             let firstBits  = cast(u32, code - 1)
             let secondBits = cast(u32, codes[bin + 1] - 1)
-            if (((deref mantissas.reader).bitPos & 7) + firstBits + secondBits) <= 32
+            if ((mantissas.reader.bitPos & 7) + firstBits + secondBits) <= 32
             {
                 let values = mantissas.readSignedPair!{Guarded}(firstBits, secondBits)
                 output[bin]     = cast(f64, values[0]) * gains[bin]

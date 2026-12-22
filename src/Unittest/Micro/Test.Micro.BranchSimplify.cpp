@@ -3044,6 +3044,144 @@ SWC_TEST_END()
 
 namespace
 {
+    enum class BranchChainShape
+    {
+        ExitsWhenOther, // The last link jumps away and falls into the shared target.
+        JumpsWhenEqual, // Every link jumps to the shared target.
+        ReadsCopy,      // The code past the chain reads the copy made inside it.
+        RedefinedCopy,  // The copy made inside the chain has another definition.
+    };
+
+    // cmp.b8 v, C0; je .hit; w = zext v; cmp.b32 w, Ci; je .hit ...
+    void emitEqualityBranchChain(MicroBuilder& builder, std::span<const uint64_t> constants, BranchChainShape shape)
+    {
+        const MicroReg base   = MicroReg::virtualIntReg(9);
+        const MicroReg value  = MicroReg::virtualIntReg(10);
+        const MicroReg wide   = MicroReg::virtualIntReg(11);
+        const MicroReg result = CallConv::get(CallConvKind::Swag).intReturn;
+        const auto     hit    = builder.createLabel();
+        const auto     other  = builder.createLabel();
+        builder.emitLoadRegMem(value, base, 0, MicroOpBits::B8);
+        if (shape == BranchChainShape::RedefinedCopy)
+            builder.emitLoadRegImm(wide, ApInt(uint64_t{7}, 64), MicroOpBits::B64);
+        for (size_t i = 0; i < constants.size(); ++i)
+        {
+            if (i == 1)
+                builder.emitLoadZeroExtendRegReg(wide, value, MicroOpBits::B32, MicroOpBits::B8);
+            if (i == 0)
+                builder.emitCmpRegImm(value, ApInt(constants[i], 64), MicroOpBits::B8);
+            else
+                builder.emitCmpRegImm(wide, ApInt(constants[i], 64), MicroOpBits::B32);
+            if (i + 1 == constants.size() && shape != BranchChainShape::JumpsWhenEqual)
+                builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, other);
+            else
+                builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, hit);
+        }
+
+        const auto emitHit = [&] {
+            builder.placeLabel(hit);
+            if (shape == BranchChainShape::RedefinedCopy)
+                builder.emitLoadMemReg(base, 8, wide, MicroOpBits::B32);
+            builder.emitLoadMemImm(base, 4, ApInt(uint64_t{1}, 32), MicroOpBits::B32);
+            builder.emitLoadRegImm(result, ApInt(uint64_t{1}, 64), MicroOpBits::B64);
+            builder.emitRet();
+        };
+        const auto emitOther = [&] {
+            builder.placeLabel(other);
+            if (shape == BranchChainShape::ReadsCopy)
+                builder.emitLoadMemReg(base, 8, wide, MicroOpBits::B32);
+            builder.emitLoadMemImm(base, 4, ApInt(uint64_t{2}, 32), MicroOpBits::B32);
+            builder.emitLoadRegImm(result, ApInt(uint64_t{2}, 64), MicroOpBits::B64);
+            builder.emitRet();
+        };
+        if (shape == BranchChainShape::JumpsWhenEqual)
+        {
+            emitOther();
+            emitHit();
+        }
+        else
+        {
+            emitHit();
+            emitOther();
+        }
+    }
+
+    // Program order of the only instruction of `op`, or SIZE_MAX.
+    size_t ordinalOfOpcode(const MicroBuilder& builder, const MicroInstrOpcode op)
+    {
+        size_t ordinal = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            if (inst.op == op)
+                return ordinal;
+            ++ordinal;
+        }
+        return SIZE_MAX;
+    }
+}
+
+// Exits that reach the selected code become a range test and one bit test, whether
+// the last link leaves or jumps like the others.
+SWC_TEST_BEGIN(BranchSimplify_EqualityBranchesBecomeBitTest)
+{
+    const std::array<uint64_t, 4> constants = {32, 9, 10, 13};
+    for (const BranchChainShape shape : {BranchChainShape::ExitsWhenOther, BranchChainShape::JumpsWhenEqual, BranchChainShape::ReadsCopy})
+    {
+        MicroBuilder builder(ctx);
+        emitEqualityBranchChain(builder, constants, shape);
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+        if (countConditionalJumps(builder) != 2 || countLoadImmValue(builder, (1ULL << 32) | (1ULL << 9) | (1ULL << 10) | (1ULL << 13)) != 1)
+            return Result::Error;
+        // Both exits may read the copy, so it runs before the first of them.
+        if (ordinalOfOpcode(builder, MicroInstrOpcode::LoadZeroExtRegReg) > ordinalOfOpcode(builder, MicroInstrOpcode::JumpCond))
+            return Result::Error;
+    }
+
+    // A byte never holds 269, whose low bits are 13: the compare goes and the mask leaves it out.
+    MicroBuilder builder(ctx);
+    emitEqualityBranchChain(builder, std::array<uint64_t, 4>{32, 269, 9, 10}, BranchChainShape::ExitsWhenOther);
+    SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+    if (countConditionalJumps(builder) != 2 || countLoadImmValue(builder, (1ULL << 32) | (1ULL << 9) | (1ULL << 10)) != 1)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// Constants wider apart than a word, repeated constants and a copy whose older value the
+// target reads all keep their compares.
+SWC_TEST_BEGIN(BranchSimplify_EqualityBranchesKept)
+{
+    struct Case
+    {
+        std::array<uint64_t, 4> constants;
+        BranchChainShape        shape;
+    };
+    constexpr std::array cases = {
+        Case{.constants = {1, 40, 100, 200}, .shape = BranchChainShape::ExitsWhenOther},
+        Case{.constants = {9, 10, 9, 10}, .shape = BranchChainShape::JumpsWhenEqual},
+        Case{.constants = {32, 9, 10, 9}, .shape = BranchChainShape::RedefinedCopy},
+    };
+    for (const Case& test : cases)
+    {
+        MicroBuilder builder(ctx);
+        emitEqualityBranchChain(builder, test.constants, test.shape);
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            if (inst.op == MicroInstrOpcode::OpBinaryRegRegReg && inst.ops(builder.operands())[4].microOp == MicroOp::ShiftRight)
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+namespace
+{
     uint32_t countBinaryRegRegOps(const MicroBuilder& builder, MicroOp op)
     {
         uint32_t count = 0;
@@ -3098,7 +3236,7 @@ SWC_TEST_BEGIN(BranchSimplify_WideEqualityChainBecomesOr)
 
     SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
 
-    if (countConditionalJumps(builder) != 0 || countBinaryRegRegOps(builder, MicroOp::Or) != 2 || countBinaryRegRegOps(builder, MicroOp::ShiftRight) != 0)
+    if (countConditionalJumps(builder) != 0 || countBinaryRegRegOps(builder, MicroOp::Or) != 2 || ordinalOfOpcode(builder, MicroInstrOpcode::OpBinaryRegRegReg) != SIZE_MAX)
         return Result::Error;
     return Result::Continue;
 }

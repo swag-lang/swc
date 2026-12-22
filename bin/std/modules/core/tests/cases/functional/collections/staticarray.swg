@@ -66,8 +66,8 @@ func visitStructStaticArrayReverse(values: *StaticArray!{StaticArrayVisitProbe, 
 
 func assertConstStaticArrayEnds(values: *const StaticArray!{s32, 4_u64})->s32
 {
-    let front = (deref values).frontPtr()
-    let back  = (deref values).backPtr()
+    let front = values.frontPtr()
+    let back  = values.backPtr()
     #assert(#typeof(front) == *const s32)
     #assert(#typeof(back) == *const s32)
     return deref front + deref back

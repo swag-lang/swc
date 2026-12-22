@@ -215,23 +215,41 @@ const Fold = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n"
     Swag.require(load(#stringof(Triangle, "f 1 2 3\n")).meshes[0].primitives[0].colors.isEmpty())
 }
 
-// The elements that a file with faces cannot show are counted, one per statement.
+// Points and lines become marks of the current mesh and material, and curves are counted.
 #test
 {
     Swag.require(load(#stringof(Triangle, "f 1 2 3\n")).skippedPrimitives == 0)
-    let mixed = load(#stringof(Triangle, "f 1 2 3\np 1\np 1 2 3\nl 1 2\nl 1 2 3 1\n"))
-    Swag.require(mixed.skippedPrimitives == 4 and mixed.triangleCount() == 1)
-    Swag.require(load(#stringof(Triangle, "p 1 2\n")).skippedPrimitives == 0)
+    let mixed = load(#stringof(Triangle, "vt 0 0\nvn 0 0 1\nf 1 2 3\np 2\np 3 2 -3\nl 1 2\nl 1 2/1/1 3 1\ncurv 0 1 1 2\n"))
+    Swag.require(mixed.skippedPrimitives == 1 and mixed.triangleCount() == 1 and mixed.meshes[0].marks.count == 2)
+    let points = ref mixed.meshes[0].marks[0]
+    let lines  = ref mixed.meshes[0].marks[1]
+    Swag.require(points.kind == .Points and
+                 points.indices.toSlice() == [0_u32, 1, 0, 2] and
+                 points.positions[0] == Vector3{1, 0, 0})
+    Swag.require(lines.kind == .Lines and
+                 lines.indices.toSlice() == [0_u32, 1, 0, 1, 1, 2, 2, 0] and
+                 lines.positions.count == 3)
+
+    let groups = load(#stringof(Triangle, "o A\nf 1 2 3\nl 1 2\no B\nl 2 3\no A\nl 1 3\n"))
+    Swag.require(groups.meshes.count == 2 and groups.meshes[0].marks[0].count() == 2)
+    Swag.require(groups.meshes[1].name == "B" and
+                 groups.meshes[1].primitives.isEmpty() and
+                 groups.meshes[1].marks[0].positions.count == 2)
+    Swag.require(isFailure!{Errors.OverflowError}(#stringof(Triangle, "l 1 2 3\n"), {maxIndices: 3}))
 }
 
-// Files without faces show their points, or all their vertices.
+// Files that draw nothing show all their vertices: as points with their colors, or as shapes.
 #test
 {
     const Tetrahedron = 4_u64
     Swag.require(load(Triangle).triangleCount() == 3 * Tetrahedron)
-    Swag.require(load(#stringof(Triangle, "l 1 2 3\np 1\n")).triangleCount() == 3 * Tetrahedron)
-    let points = load(#stringof(Triangle, "v 5 5 5 1 0 0\np 2 -1\n"))
-    Swag.require(points.triangleCount() == 2 * Tetrahedron and points.nodes.count == 1)
-    Swag.require(points.meshes[0].primitives[0].colors[7].y == 0)
+    Swag.require(load(#stringof(Triangle, "curv 0 1 1 2\n")).triangleCount() == 3 * Tetrahedron)
+    let colored = load(#stringof(Triangle, "v 5 5 5 1 0 0\n"))
+    Swag.require(colored.meshes[0].primitives.isEmpty() and colored.nodes.count == 1)
+    let marks = ref colored.meshes[0].marks[0]
+    Swag.require(marks.kind == .Points and
+                 marks.count() == 4 and
+                 marks.colors[0].y == 1 and
+                 marks.colors[3].y == 0)
     Swag.require(isFailure!{Errors.OverflowError}(Triangle, {maxVertices: 11}))
 }

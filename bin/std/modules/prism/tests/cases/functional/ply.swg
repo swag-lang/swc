@@ -238,9 +238,9 @@ func isInvalid(bytes: [..] const u8)->bool
     let head  = Format.toString("%property uchar red\nproperty uchar green\nproperty uchar blue\nproperty uchar alpha\nend_header\n", Xyz)
     let rows  = "nan nan nan 0 0 0 0\n0 0 0 255 0 0 255\n0 -nan 0 0 0 0 0\n0 0 nan(ind) 0 0 0 0\n-1.#IND 0 0 0 0 0 0\n10 0 0 0 255 0 255\ninf 0 0 0 0 0 0\n"
     let scene = expect decodeText(join("element vertex 7\n", head, rows))
-    let cloud = ref scene.meshes[0].primitives[0]
-    Swag.require(scene.triangleCount() == 8 and cloud.positions.count == 8 and cloud.colors.count == 8)
-    Swag.require(cloud.colors[0] == Vector4{1, 0, 0, 1} and cloud.colors[4] == Vector4{0, 1, 0, 1})
+    let cloud = ref scene.meshes[0].marks[0]
+    Swag.require(cloud.kind == .Points and cloud.count() == 2 and cloud.colors.count == 2)
+    Swag.require(cloud.colors[0] == Vector4{1, 0, 0, 1} and cloud.colors[1] == Vector4{0, 1, 0, 1})
     Swag.require(scene.materials[cloud.material].alphaMode == .Opaque)
     let bounds = cloud.bounds()
     Swag.require(bounds.min.x > -1 and bounds.max.x > 9 and bounds.max.x < 11)
@@ -330,7 +330,7 @@ func isInvalid(bytes: [..] const u8)->bool
     Swag.require(scene.meshes[0].primitives[0].indices.toSlice() == [0_u32, 1, 3])
 
     let cloud = expect decodeText(Format.toString("%3 0 1 2\n3 0 1 1\n0\n4 0 1 2 0\n", head))
-    Swag.require(cloud.triangleCount() == 16)
+    Swag.require(cloud.triangleCount() == 16 and cloud.meshes[0].marks.isEmpty())
 }
 
 // Colors are scaled by their type, under each name writers give them.
@@ -373,8 +373,8 @@ func isInvalid(bytes: [..] const u8)->bool
 #test
 {
     let scene = expect decodeText(Format.toString("element vertex 2\n%property float nx\nproperty float ny\nproperty float nz\nproperty float f_dc_0\nproperty float f_dc_1\nproperty float f_dc_2\nproperty float f_rest_0\nproperty float opacity\nend_header\n0 0 0 0 0 0 0 9 -9 1 5\n1 0 0 0 0 0 0 0 0 1 5\n", Xyz))
-    let cloud = ref scene.meshes[0].primitives[0]
-    Swag.require(scene.triangleCount() == 8 and cloud.colors.count == 8)
+    let cloud = ref scene.meshes[0].marks[0]
+    Swag.require(cloud.count() == 2 and cloud.colors.count == 2)
     Swag.require(cloud.colors[0].y == 1 and cloud.colors[0].z == 0)
     requireNear(cloud.colors[0].x, 0.2140411)
 }

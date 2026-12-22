@@ -83,6 +83,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   coordinate set a material reads (up to `TEXCOORD_3`), `COLOR_0`, sparse accessors, and
   `KHR_mesh_quantization` attributes decoded to floats; materials with every ratified material
   extension, `KHR_texture_transform` and `KHR_materials_variants`; textures with their samplers.
+  Points, lines, line loops and line strips become the marks of their mesh (std.prism.197).
   Extensions the document uses and the importer does not read are listed in
   `Scene.ignoredExtensions`; a required one still fails the file. Both meshopt extensions are
   decoded by `Prism.Meshopt`, `KHR_draco_mesh_compression` by `Prism.Draco.GltfDecoder` and
@@ -1278,6 +1279,22 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   costs a sort, and compare both on that scene and on one that changes sixty-four records.
 - Done when: the measured callers share the set and none is slower, or the measurements reject it.
 - Related: std.prism.025
+
+### std.prism.197 — Finish the points and lines of a scene
+
+- Evidence: `Mesh.marks` holds the points and lines of glTF, OBJ, FBX and colored point clouds,
+  drawn by `src/renderer/marks/` in one pass and one draw call per set and instance. They are
+  unlit even when the file gives normals, ignore the base color texture and the fog, keep their rest position
+  under skins and morph targets, cast no shadow and are missing from traced reflections. Blended
+  sets are not sorted by depth. Point clouds without colors stay lit tetrahedra, four
+  vertices and twelve indices each, since points of one color show no relief. FBX NURBS curves, OBJ curves and surfaces
+  are counted in `Scene.skippedPrimitives`. A USD export writes `Points` and `BasisCurves`, whose
+  sizes in pixels are lost, and a USD import reads both back as shapes.
+- Next: shade points from the depth around them, and measure it against the tetrahedra on a scan
+  of several million points. Then add normals and textures if real files need them.
+- Done when: an uncolored scan shows its relief as points, and every remaining gap is either read or
+  stated in the documentation as a choice.
+- Related: std.prism.006, std.prism.193, std.prism.194, std.prism.195
 
 ## Previous entry identifiers
 

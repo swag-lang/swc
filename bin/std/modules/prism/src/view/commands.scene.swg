@@ -24,6 +24,8 @@ struct SceneCounts
         meshes:            u64              // Meshes placed by nodes.
         primitives:        u64              // Primitives of every mesh.
         triangles:         u64              // Triangles of the geometry held in memory; geometry left in files is not counted.
+        points:            u64              // Points drawn beside the triangles.
+        lines:             u64              // Line segments drawn beside the triangles.
         materials:         u64              // Surfaces used by primitives.
         textures:          u64              // Images read through samplers.
         images:            u64              // Decoded images.
@@ -32,7 +34,7 @@ struct SceneCounts
         skins:             u64              // Joint hierarchies.
         animations:        u64              // Clips.
         variants:          u64              // Material variants.
-        skippedPrimitives: u64              // Point and line primitives the importer left out.
+        skippedPrimitives: u64              // Curves and surfaces the importer left out.
         boundsMin:         Math.Vector3     // Smallest corner of the scene, in world units.
         boundsMax:         Math.Vector3     // Largest corner of the scene, in world units.
     }
@@ -560,6 +562,15 @@ private func sceneCounts(scene: *const Scene, bounds: Bounds)->SceneCounts
         for primitive in mesh.primitives
         {
             result.triangles += primitive.indices.count / 3
+        }
+
+        for ref marks in mesh.marks
+        {
+            switch marks.kind
+            {
+            case .Points: result.points += marks.count()
+            case .Lines:  result.lines += marks.count()
+            }
         }
     }
 

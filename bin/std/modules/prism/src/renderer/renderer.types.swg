@@ -234,6 +234,7 @@ internal impl ViewPassStorage
 internal struct ViewPassState
 {
     pickingPass:          PickingPass
+    marksPass:            MarksPass
     palettePass:          JointPalettePass
     clusterPass:          LightClusterPass
     depthPass:            DepthPrepass

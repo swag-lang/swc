@@ -17,14 +17,12 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
     var document = try Document.read(bytes, baseDirectory, options)
     var scene: Scene
     scene.skippedPrimitives = document.curveCount
-    if document.faces.isEmpty()
+    if document.faces.isEmpty() and document.marks.isEmpty()
     {
         try addPointCloud(ref scene, ref document)
         return scene
     }
 
-    // Points only show in a file without faces.
-    scene.skippedPrimitives += document.pointCount
     document.publishMaterials(ref scene)
 
     // Loading the maps stops early when cancelled, leaving the materials incomplete.
@@ -33,42 +31,27 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
     try builder.build(ref scene)
     if scene.meshes.isEmpty()
     {
-        fail invalidError("OBJ document has no face with an area")
+        fail invalidError("OBJ document has no face with an area, no point and no line")
     }
 
     try addTangents(ref scene, options)
     return scene
 }
 
-// Shows a file without faces by its points, or by all its vertices when it has none, as it often
-// describes curves, which a scene cannot draw.
+// Shows a file that draws nothing by all its vertices, as it often describes a scan, or curves,
+// which a scene cannot draw.
 private func addPointCloud(scene: *Scene, document: *const Document) fail
 {
-    var cloud: Primitive
-    if document.points.isEmpty() or document.curveCount
-    {
-        cloud.positions = document.positions
-        cloud.colors    = document.colors
-    }
-    else
-    {
-        for index in document.points
-        {
-            cloud.positions.add(document.positions[index])
-            if not document.colors.isEmpty()
-            {
-                cloud.colors.add(document.colors[index])
-            }
-        }
-    }
-
-    if cloud.positions.isEmpty()
+    if document.positions.isEmpty()
     {
         fail invalidError("OBJ document has no face and no vertex")
     }
 
-    var mesh: Mesh
-    mesh.primitives.add(try markPoints(ref cloud, "OBJ", document.options))
+    var cloud: Primitive
+    var mesh:  Mesh
+    cloud.positions = document.positions
+    cloud.colors    = document.colors
+    try addCloud(ref mesh, #move cloud, "OBJ", document.options)
     scene.meshes.add(#move mesh)
     scene.nodes.add(Node{mesh: 0})
     scene.roots.add(0)

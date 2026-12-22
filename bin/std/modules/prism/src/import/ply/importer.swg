@@ -946,7 +946,7 @@ private impl Builder
         let isBlended = .resolveAlpha()
         if .primitive.indices.isEmpty()
         {
-            mesh.primitives.add(try markPoints(ref .primitive, "PLY", .options))
+            try addCloud(ref mesh, #move .primitive, "PLY", .options)
         }
         else
         {
@@ -1040,7 +1040,7 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
 }
 
 // Imports PLY files, in ASCII and in binary of either byte order: polygon meshes, triangle strips,
-// range scans, point clouds, and Gaussian splats shown as the cloud of their centres. Vertices
+// range scans, point clouds, and Gaussian splats shown as the colored points of their centres. Vertices
 // without a finite position are left out, with the faces that use them.
 //
 // The neighbouring samples of a range scan make a surface, open where the depth jumps. Faces can

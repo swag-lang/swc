@@ -182,6 +182,7 @@ impl Renderer
         }
 
         .meshFirst.add(cast(u32, .primitives.count))
+        try .marks.append(.device, scene, 0, 0, .defaultMaterial)
         try .deformation.addSkins(.device, scene)
 
         // Only explicit traced lighting selects ray queries for the probes. A blended
@@ -447,6 +448,10 @@ impl Renderer
             entries.add(try .device.createSamplerDescriptor(handle))
         }
 
+        let markSets   = .marks.sets.count
+        let markRanges = .marks.ranges.count
+        try .marks.append(.device, scene, cast(u32, .meshFirst.count - 1), cast(u32, .materials.count), .defaultMaterial)
+        defer #fail .marks.truncate(.device, markSets, markRanges)
         if not .packFiles
         {
             .packFiles       = Memory.new!{Streaming.FileSource}()
@@ -612,6 +617,7 @@ internal impl Renderer
 
         .streamTrim  = false
         .thinShadows = false
+        .marks.clear(.device)
         .cullPrimitives.clear()
         .cullMeshes.clear()
         .cullRevision += 1

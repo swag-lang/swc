@@ -23,6 +23,7 @@ struct ViewerInformation
     retiredExtractions:  Array!{String}
     onlinePending:       bool
     extractionAttempted: bool
+    extractionTimer:     maybe *Timer     // Tries again once other previews release their decode work.
     extractionFailure:   String
     locationName:        String
     status:              String
@@ -49,6 +50,8 @@ struct ViewerInformation
 
 impl ViewerInformation
 {
+    const ExtractionRetryDelay: Time.Duration = 50_ms
+
     func create(parent: *Wnd, window: *ViewerWindow)->*ViewerInformation
     {
         let result = Wnd.create!{ViewerInformation}(parent, "scope.information.source")
@@ -273,6 +276,7 @@ impl ViewerInformation
         {
             if not .preview.started and
                not .extractionAttempted and
+               not .extractionTimer and
                .entry.archiveIndex < .archive.entries.count
             {
                 .extractionAttempted    = true
@@ -382,7 +386,8 @@ impl ViewerInformation
         .preview.start(me)
     }
 
-    mtd hasPendingWork()->bool => (.preview.started and not .preview.isDone()) or
+    mtd hasPendingWork()->bool => .extractionTimer != null or
+                                  (.preview.started and not .preview.isDone()) or
                                   (.pdfPreview.started and not .pdfPreview.isDone()) or
                                   (.digest.load.started and not .digest.load.isDone()) or
                                   .needsRetirement
@@ -1075,7 +1080,15 @@ impl IWnd for ViewerInformation
                               .preview.settings == .settings
             if not .preview.task.isCancelled() and .preview.path == .entry.path and sameSubject
             {
-                if .preview.opening
+                if .preview.opening and .preview.poolBusy
+                {
+                    .extractionAttempted = false
+                    if not .extractionTimer
+                    {
+                        .extractionTimer = .addTimer(ExtractionRetryDelay)
+                    }
+                }
+                else if .preview.opening
                 {
                     .extractionFailure = .preview.error
                     .extracted         = .preview.temporary
@@ -1132,6 +1145,17 @@ impl IWnd for ViewerInformation
         {
             .window.refreshInformation()
         }
+    }
+
+    mtd impl onTimerEvent(evt: *TimerEvent)
+    {
+        if evt.timer != .extractionTimer
+        {
+            return
+        }
+
+        .stopTimer(ref .extractionTimer)
+        .request()
     }
 
     mtd impl onCommandEvent(evt: *CommandEvent)

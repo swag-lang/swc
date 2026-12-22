@@ -51,7 +51,7 @@ func skipAndStop(a: [..] const s32, stop: s32, visited: *u64)->s32
             continue
         }
 
-        result = result * 3 ^ v
+        result        = result * 3 ^ v
         deref visited = i + 100
     }
 

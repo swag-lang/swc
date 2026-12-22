@@ -8441,7 +8441,8 @@ impl RenderCpu
 
         .resetDrawState()
         .contentScale = painter.contentScale()
-        let commands     = painter.commandBuffer.toSlice()
+        let commands = painter.commandBuffer.toSlice()
+
         // Asking for the worker count starts the pool, so a stream too short to hold a group does not.
         let available    = commands.count >= CpuMinGroupCommands ? cast(u64, Swag.workerCount()) : 1_u64
         let minScanGroup = available >= 4 ? 64_u64 : 256_u64

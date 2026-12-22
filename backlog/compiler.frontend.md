@@ -180,3 +180,18 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: treat a failed constraint as a rejected candidate when the generic arguments are written,
   as inference does, and report it only when no candidate is left.
 - Done when: explicit and inferred arguments select the same overload.
+
+### compiler.frontend.023 — An inlined argument is sometimes not a value
+
+- Evidence: on 2026-12-22 one Release build of Prism on Windows, with four other builds running, stopped on
+  `softgpu/spirv/decoder.swg:238`, in the inline method `typeOf(index)` that returns `ref .mod.types[index]`:
+  `'__inline_arg_66284' is not a value expression`, with the note that it is an integer. The same
+  sources and compiler had built twenty minutes earlier, and 43 forced analyses since then passed,
+  17 of them with the processor busy.
+- Lead: the home of an inlined argument, wider since 7bbb6542c3, is read through a pre-resolved identifier
+  whose value flag comes from `setSymbol`. Something clears or replaces that payload while the
+  index expression waits for another type.
+- Impact: a correct program is rejected, rarely, depending on the order of the semantic jobs.
+- Next: make the diagnostic of this case print the payload kind and flags of the node, then repeat
+  `sema --rebuild-module` on Prism with several `--num-cores` values until it occurs again.
+- Done when: the cause is found and a test forces the job order that exposes it.

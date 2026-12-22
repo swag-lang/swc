@@ -62,10 +62,10 @@ func signedRegion(values: [..] const s32, at: u64)->s32
 {
     switch values[at]
     {
-    case -20 to -5: return values[at] * 3
-    case -4 to 4: return values[at] + 100
+    case -20 to -5:       return values[at] * 3
+    case -4 to 4:         return values[at] + 100
     case 5 to 2000000000: return values[at] - 7
-    default: return 0
+    default:              return 0
     }
 }
 
@@ -92,7 +92,7 @@ func testAroundStore(values: [*] u8, at, written: u64)->u32
 func bothOrders(bytes: [*] const s8, at: u64)->u32
 {
     let asUnsigned = cast([*] const u8, bytes)
-    var result = 0_u32
+    var result     = 0_u32
     if asUnsigned[at] < 0x80
     {
         result += 1
@@ -113,7 +113,7 @@ func bothOrders(bytes: [*] const s8, at: u64)->u32
 
 #test
 {
-    var text: [512] u8
+    var text:     [512] u8
     var expected: Counts
     var previous = 0_u32
     for i in 512
@@ -180,7 +180,7 @@ func bothOrders(bytes: [*] const s8, at: u64)->u32
 
 #test
 {
-    let bytes: [5] s8 = [0, 3, 127, -128, -1]
+    let bytes:   [5] s8  = [0, 3, 127, -128, -1]
     let results: [5] u32 = [3, 1, 1, 2, 6]
     for i in 5
     {

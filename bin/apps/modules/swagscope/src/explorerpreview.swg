@@ -380,6 +380,7 @@ struct ExplorerPreview
     temporary:       String
     error:           String
     failure:         ThumbnailFailure
+    poolBusy:        bool     // Other previews hold the decode work this one needs; trying again later can succeed.
     index:           u64
     generation:      u64
     opening:         bool
@@ -414,7 +415,8 @@ impl ExplorerPreview
         .archiveRange = {}
         .linkTarget.clear()
         .error.clear()
-        .failure = .None
+        .failure  = .None
+        .poolBusy = false
         .clearTemporary()
         .archivePool    = null
         .service.models = null
@@ -466,7 +468,8 @@ impl ExplorerPreview
         {
             catch operation.produce() as e
             {
-                operation.error = Viewers.Archive.previewFailureText(e)
+                operation.error    = Viewers.Archive.previewFailureText(e)
+                operation.poolBusy = Viewers.Archive.isSharedWorkFailure(e)
                 if not operation.opening and not operation.image.isValid()
                 {
                     operation.failure = thumbnailFailure(e)

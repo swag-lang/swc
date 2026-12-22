@@ -346,17 +346,6 @@ ships; history lives in Git, not here.
   samples agree with the CPU fallback at the same face and mip level.
 - Related: std.pixel.002, std.pixel.image.042
 
-### std.pixel.image.075 — Read deep OpenEXR data with bounded sample counts
-
-- Evidence: the OpenEXR parser rejects deep parts. OpenEXR exposes separate deep input with
-  per-pixel sample counts and channel samples.
-  [OpenEXR deep tiled input API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfDeepTiledInputPart.h)
-- Next: extend `Pixel.Exr.ChannelReader` with a typed deep result, and add an optional projection for deep scanline and tiled
-  parts, bounding the aggregate count before allocating channel data.
-- Done when: a sparse deep fixture preserves the reference channel and depth samples and
-  its projection, and a declared count beyond the caller's budget is rejected before allocation.
-- Related: std.pixel.image.036
-
 ### std.pixel.image.076 — Decode JPEG XL float mantissas, HDR transfers and CMYK
 
 - Evidence: the decoder covers the modular and VarDCT tools of libjxl 0.7. It refuses modular

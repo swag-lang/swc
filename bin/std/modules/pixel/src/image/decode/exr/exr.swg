@@ -4,7 +4,8 @@
 //!            Each layer or view with colors is one image, and every other channel is a gray image.
 //!            Luminance and subsampled chroma channels become RGB.
 //!            Retains both header windows and can project onto the display window.
-//! Not supported: Deep parts and HTJ2K data.
+//!            Deep parts are flattened from the nearest sample to the farthest.
+//! Not supported: HTJ2K and Zstandard data.
 //! Role: This file reconstructs high-dynamic-range channels into half/full-float Pixel images.
 //
 #global namespace Exr
@@ -912,6 +913,7 @@ struct Part
     chunkCount:       u64
     tableChunkCount:  u64
     tableOffset:      u64
+    deep:             bool     // Pixels hold any number of samples.
     tiled:            bool
     tile:             TileDescription
 }
@@ -1047,11 +1049,12 @@ impl Part
             fail InvalidFormatError{"OpenEXR required attributes are missing"}
         }
 
-        result.tiled = multipart ? partType == "tiledimage" : tiledVersion
+        result.deep  = partType == "deepscanline" or partType == "deeptile"
+        result.tiled = multipart or result.deep ? partType == "tiledimage" or partType == "deeptile" : tiledVersion
         if multipart and
            (not hasChunkCount or
             not result.name.count or
-            (partType != "scanlineimage" and partType != "tiledimage"))
+            (partType != "scanlineimage" and partType != "tiledimage" and not result.deep))
         {
             fail UnsupportedFormatError{"OpenEXR parts require a name, chunk count, and supported image type"}
         }
@@ -1069,6 +1072,11 @@ impl Part
         if result.compression > DwabCompression
         {
             fail UnsupportedFormatError{"OpenEXR compression is not NONE, RLE, ZIPS, ZIP, PIZ, PXR24, B44, B44A, DWAA, or DWAB"}
+        }
+
+        if result.deep and result.compression > 3
+        {
+            fail UnsupportedFormatError{"OpenEXR deep compression is not NONE, RLE, ZIPS, or ZIP"}
         }
 
         let width  = result.windows.data.width()
@@ -1099,9 +1107,9 @@ impl Part
             }
 
             result.unitSampling = false
-            if result.tiled
+            if result.tiled or result.deep
             {
-                fail InvalidFormatError{"OpenEXR tiled image has a subsampled channel"}
+                fail InvalidFormatError{"OpenEXR tiled or deep image has a subsampled channel"}
             }
 
             let xSampling = cast(s64, channel.xSampling)
@@ -1846,6 +1854,12 @@ impl Part
         result.init(width, height, group.pixelFormat)
         result.allocPixels()
 
+        if .deep
+        {
+            try .decodeDeep(buffer, deref group, level, index, multipart, options, ref result)
+            return result
+        }
+
         let linesPerChunk = scanlinesPerChunk(.compression)
         let toLinear      = .linearTable()
         var seenRows: Array!{bool}
@@ -1943,11 +1957,6 @@ func readVersion(buffer: [..] const u8)->u32 fail
     if (version & 0xFF) != 2
     {
         fail UnsupportedFormatError{"OpenEXR file version is not 2"}
-    }
-
-    if version & 0x800
-    {
-        fail UnsupportedFormatError{"deep OpenEXR images are not supported"}
     }
 
     return version

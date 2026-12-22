@@ -320,11 +320,13 @@ In an OpenEXR part, the unqualified channels come first, followed by each layer 
 that holds colors, then every remaining channel, such as depth, as a gray image. The frame name joins
 the part and layer names. Luminance with subsampled chroma becomes RGB, and integer samples become
 full floats. Frames of a part with several levels carry their horizontal level number, and their
-dimensions tell ripmap levels apart.
+dimensions tell ripmap levels apart. Deep parts are flattened: colors accumulate from the nearest
+sample behind the transparency of the others, and other channels show the nearest sample.
 
 [[Pixel.Exr.ChannelReader]] reads the stored samples instead. It lists the parts, channels and levels, then
 returns any selection of channels in the original half, float or integer type. An optional region
-restricts the work to the blocks it touches.
+restricts the work to the blocks it touches. Deep parts hold any number of samples per pixel, which
+[[Pixel.Exr.ChannelReader.readDeep]] returns with the position of each pixel's first sample.
 
 ```swag
 let reader  = try Exr.ChannelReader.load("render.exr")
@@ -354,8 +356,8 @@ finalize the file.
 [[Pixel.Image.load]] and [[Pixel.Image.decode]] retain a still-image contract:
 the first composited GIF/WebP frame, the PNG default image (which can be a separate
 APNG poster), the first TIFF page or EXR part, the PSD composite, the largest icon
-entry, or the base texture's first subresource. Unsupported compression, deep
-EXR, and unsupported channel layouts still fail explicitly.
+entry, or the base texture's first subresource. Unsupported compression and
+unsupported channel layouts still fail explicitly.
 
 [[Pixel.DecodeOptions]] bounds encoded bytes, indexed frames, pixels per image,
 and decoded buffer size. The reader checks geometry before pixel allocation;

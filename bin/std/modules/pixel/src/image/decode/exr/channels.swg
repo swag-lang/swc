@@ -39,6 +39,7 @@ public struct PartInfo
     public
     {
         name:     String                  // Part name; optional in files with a single part.
+        deep:     bool                    // Pixels hold any number of samples; see [[Pixel.Exr.ChannelReader.readDeep]].
         windows:  Windows                 // Original data and display windows.
         channels: Array!{ChannelInfo}     // Channels in file order.
         levels:   Array!{LevelInfo}       // Resolutions in file order, starting with the original size.
@@ -97,9 +98,16 @@ public struct ChannelReader
 }
 
 // Half-open bounds inside a level, measured from its top-left pixel.
-private struct SampleRegion
+struct SampleRegion
 {
     left, top, right, bottom: u64
+}
+
+// Resolved channels and bounds of a read.
+private struct SampleRequest
+{
+    members: Array!{u32}
+    region:  SampleRegion
 }
 
 public impl ChannelReader
@@ -123,6 +131,7 @@ public impl ChannelReader
         {
             var info: PartInfo
             info.name    = part.name
+            info.deep    = part.deep
             info.windows = part.windows
             for ref channel in part.channels
             {
@@ -168,14 +177,39 @@ public impl ChannelReader
     // outside the level report [[Core.Errors.BadParameterError]].
     mtd const read(part: u32, channels: [..] const string, level = 0_u32, region: maybe *const Window = null)->Array!{Samples} fail
     {
+        let request = try .prepare(part, channels, level, region, false)
+        let source  = ref .source[part]
+        return try source.readSamples(.bytes.toSlice(), part, .multipart, source.levels[level], request.members.toSlice(), request.region, .options)
+    }
+
+    // Reads every sample of the named channels of one deep part, in the requested order.
+    //
+    // The parameters and errors follow [[Pixel.Exr.ChannelReader.read]]. The samples keep the order of the
+    // file, which is not always sorted by depth. The total size is checked against the decoded byte
+    // limit before the channels are allocated.
+    mtd const readDeep(part: u32, channels: [..] const string, level = 0_u32, region: maybe *const Window = null)->DeepSamples fail
+    {
+        let request = try .prepare(part, channels, level, region, true)
+        let source  = ref .source[part]
+        return try source.readDeepSamples(.bytes.toSlice(), part, .multipart, source.levels[level], request.members.toSlice(), request.region, .options)
+    }
+
+    private mtd const prepare(part: u32, channels: [..] const string, level: u32, region: maybe *const Window, deep: bool)->SampleRequest fail
+    {
         if part >= .source.count or level >= .source[part].levels.count
         {
             fail BadParameterError{"OpenEXR part or level does not exist"}
         }
 
         let source = ref .source[part]
-        let size   = source.levels[level]
-        var bounds: SampleRegion = {0, 0, cast(u64, size.width), cast(u64, size.height)}
+        if source.deep != deep
+        {
+            fail BadParameterError{deep ? "OpenEXR part has no deep samples" : "OpenEXR part holds deep samples"}
+        }
+
+        let size = source.levels[level]
+        var result: SampleRequest
+        result.region = {0, 0, cast(u64, size.width), cast(u64, size.height)}
         if region
         {
             let origin = source.windows.data
@@ -193,10 +227,9 @@ public impl ChannelReader
                 fail BadParameterError{"OpenEXR region lies outside the level"}
             }
 
-            bounds = {cast(u64, left), cast(u64, top), cast(u64, right), cast(u64, bottom)}
+            result.region = {cast(u64, left), cast(u64, top), cast(u64, right), cast(u64, bottom)}
         }
 
-        var members: Array!{u32}
         for name in channels
         {
             var member = NoChannel
@@ -214,14 +247,14 @@ public impl ChannelReader
                 fail BadParameterError{"OpenEXR channel does not exist"}
             }
 
-            members.add(member)
+            result.members.add(member)
         }
 
-        return try source.readSamples(.bytes.toSlice(), part, .multipart, size, members.toSlice(), bounds, .options)
+        return result
     }
 }
 
-private func sampleTypeOf(pixelType: u32)->SampleType
+func sampleTypeOf(pixelType: u32)->SampleType
 {
     switch pixelType
     {

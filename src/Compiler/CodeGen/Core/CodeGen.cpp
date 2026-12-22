@@ -225,6 +225,13 @@ namespace
         return codeGen.typeMgr().unwrapAlias(codeGen.ctx(), typeRef);
     }
 
+    uint64_t lifecycleElementSize(CodeGen& codeGen, const TypeRef normalizedTypeRef)
+    {
+        const uint64_t sizeOf = codeGen.typeMgr().get(normalizedTypeRef).sizeOf(codeGen.ctx());
+        SWC_ASSERT(sizeOf > 0 && sizeOf <= std::numeric_limits<uint32_t>::max());
+        return sizeOf;
+    }
+
     void mergeNodeLoweringMetadata(CodeGenNodePayload& dst, const CodeGenLoweringPayload& src)
     {
         if (!dst.runtimeStorageOverridden && !dst.runtimeStorageSym && src.runtimeStorageSym)
@@ -1605,10 +1612,7 @@ Result CodeGen::emitLifecycle(const TypeRef typeRef, const LifecycleKind lifecyc
     if (normalizedTypeRef.isInvalid())
         return Result::Continue;
 
-    auto&           mutableCtx = const_cast<TaskContext&>(ctx());
-    const TypeInfo& typeInfo   = typeMgr().get(normalizedTypeRef);
-    const uint64_t  sizeOf     = typeInfo.sizeOf(mutableCtx);
-    SWC_ASSERT(sizeOf > 0 && sizeOf <= std::numeric_limits<uint32_t>::max());
+    const uint64_t sizeOf = lifecycleElementSize(*this, normalizedTypeRef);
 
     const MicroReg cursorReg = nextVirtualIntRegister();
     builder().emitLoadRegReg(cursorReg, addressReg, MicroOpBits::B64);
@@ -1629,10 +1633,7 @@ Result CodeGen::emitLifecycle(const TypeRef typeRef, const LifecycleKind lifecyc
     if (normalizedTypeRef.isInvalid())
         return Result::Continue;
 
-    auto&           mutableCtx = const_cast<TaskContext&>(ctx());
-    const TypeInfo& typeInfo   = typeMgr().get(normalizedTypeRef);
-    const uint64_t  sizeOf     = typeInfo.sizeOf(mutableCtx);
-    SWC_ASSERT(sizeOf > 0 && sizeOf <= std::numeric_limits<uint32_t>::max());
+    const uint64_t sizeOf = lifecycleElementSize(*this, normalizedTypeRef);
 
     const CodeGenMemoryHelpers::ElementLoop loop = CodeGenMemoryHelpers::beginElementLoop(*this, addressReg, countReg);
     SWC_RESULT(emitLifecycle(normalizedTypeRef, lifecycleKind, loop.cursorReg));

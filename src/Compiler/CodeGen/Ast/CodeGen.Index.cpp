@@ -658,8 +658,11 @@ namespace
     }
 
     // The function an index expression resolved to, through its symbol or else its stored one.
-    SymbolFunction* resolvedIndexFunction(CodeGen& codeGen)
+    SymbolFunction* resolvedIndexFunction(CodeGen& codeGen, const IndexSpecOpPayloadBase* payloadBase)
     {
+        if (payloadBase && payloadBase->kind == IndexSpecOpPayloadKind::Read)
+            return reinterpret_cast<const IndexSpecOpSemaPayload*>(payloadBase)->calledFn;
+
         const SemaNodeView symView = codeGen.curViewSymbol();
         if (symView.sym() && symView.sym()->isFunction())
             return &symView.sym()->cast<SymbolFunction>();
@@ -679,12 +682,7 @@ Result AstIndexExpr::codeGenPostNode(CodeGen& codeGen) const
         return Result::Continue;
 
     SymbolFunction* calledFn = nullptr;
-    if (payloadBase && payloadBase->kind == IndexSpecOpPayloadKind::Read)
-    {
-        const auto* specOpPayload = reinterpret_cast<const IndexSpecOpSemaPayload*>(payloadBase);
-        calledFn                  = specOpPayload->calledFn;
-    }
-    else if (payloadBase && payloadBase->kind == IndexSpecOpPayloadKind::ReadSlice)
+    if (payloadBase && payloadBase->kind == IndexSpecOpPayloadKind::ReadSlice)
     {
         const auto* specOpPayload = reinterpret_cast<const SliceSpecOpSemaPayload*>(payloadBase);
         calledFn                  = specOpPayload->calledFn;
@@ -692,7 +690,7 @@ Result AstIndexExpr::codeGenPostNode(CodeGen& codeGen) const
     }
     else
     {
-        calledFn = resolvedIndexFunction(codeGen);
+        calledFn = resolvedIndexFunction(codeGen, payloadBase);
     }
 
     if (codeGen.node(nodeArgRef).is(AstNodeId::RangeExpr) && (!payloadBase || payloadBase->kind != IndexSpecOpPayloadKind::ReadSlice))
@@ -733,18 +731,7 @@ Result AstIndexListExpr::codeGenPostNode(CodeGen& codeGen) const
     if (payloadBase && payloadBase->kind == IndexSpecOpPayloadKind::DeferredAssign)
         return Result::Continue;
 
-    SymbolFunction* calledFn = nullptr;
-    if (payloadBase && payloadBase->kind == IndexSpecOpPayloadKind::Read)
-    {
-        const auto* specOpPayload = reinterpret_cast<const IndexSpecOpSemaPayload*>(payloadBase);
-        calledFn                  = specOpPayload->calledFn;
-    }
-    else
-    {
-        calledFn = resolvedIndexFunction(codeGen);
-    }
-
-    if (calledFn != nullptr)
+    if (SymbolFunction* calledFn = resolvedIndexFunction(codeGen, payloadBase))
         return emitIndexSpecOpCall(codeGen, *calledFn);
 
     SmallVector<AstNodeRef> indexRefs;

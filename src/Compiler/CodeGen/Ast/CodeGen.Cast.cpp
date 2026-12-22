@@ -1156,6 +1156,18 @@ namespace
         return resultReg;
     }
 
+    // Panics when a dynamic cast that must succeed found no value.
+    Result emitDynCastNullCheck(CodeGen& codeGen, MicroReg resultReg)
+    {
+        MicroBuilder&       builder = codeGen.builder();
+        const MicroLabelRef okLabel = builder.createLabel();
+        builder.emitCmpRegImm(resultReg, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, okLabel);
+        SWC_RESULT(emitDynCastPanic(codeGen, codeGen.node(codeGen.curNodeRef())));
+        builder.placeLabel(okLabel);
+        return Result::Continue;
+    }
+
     Result emitAnyReferenceCast(CodeGen& codeGen, const CodeGenNodePayload& srcPayload, const TypeInfo& dstType, TypeRef dstTypeRef, const CodeGenLoweringPayload* castPayload, bool hasDynCastSafety, MicroReg valueAddrReg)
     {
         MicroBuilder& builder           = codeGen.builder();
@@ -1171,12 +1183,7 @@ namespace
 
             if (hasDynCastSafety)
             {
-                const MicroLabelRef okLabel = builder.createLabel();
-                builder.emitCmpRegImm(asResultReg, ApInt(0, 64), MicroOpBits::B64);
-                builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, okLabel);
-                SWC_RESULT(emitDynCastPanic(codeGen, codeGen.node(codeGen.curNodeRef())));
-                builder.placeLabel(okLabel);
-
+                SWC_RESULT(emitDynCastNullCheck(codeGen, asResultReg));
                 finalValueAddrReg = asResultReg;
             }
             else
@@ -1373,12 +1380,7 @@ namespace
 
             if (hasDynCastSafety)
             {
-                const MicroLabelRef okLabel = builder.createLabel();
-                builder.emitCmpRegImm(asResultReg, ApInt(0, 64), MicroOpBits::B64);
-                builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, okLabel);
-                SWC_RESULT(emitDynCastPanic(codeGen, codeGen.node(codeGen.curNodeRef())));
-                builder.placeLabel(okLabel);
-
+                SWC_RESULT(emitDynCastNullCheck(codeGen, asResultReg));
                 finalValueAddrReg = asResultReg;
             }
             else if (isImplicitNullableAnyStringCast)

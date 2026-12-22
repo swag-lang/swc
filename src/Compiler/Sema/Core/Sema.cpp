@@ -1521,6 +1521,18 @@ Result Sema::makeRuntimeTypeInfo(ConstantRef& outRef, TypeRef typeRef, AstNodeRe
     return cstMgr().makeTypeInfo(*this, outRef, typeRef, ownerNodeRef, ConstantManager::TypeInfoLockMode::TryLock);
 }
 
+Result Sema::makeRuntimeTypeInfo(ConstantRef& outRef, DataSegmentRef& outStorage, const TypeRef typeRef, const AstNodeRef ownerNodeRef)
+{
+    SWC_RESULT(makeRuntimeTypeInfo(outRef, typeRef, ownerNodeRef));
+
+    const ConstantValue& typeInfoCst = cstMgr().get(outRef);
+    SWC_ASSERT(typeInfoCst.isValuePointer());
+
+    const bool hasStorage = cstMgr().resolveConstantDataSegmentRef(outStorage, outRef, reinterpret_cast<const void*>(typeInfoCst.getValuePointer()));
+    SWC_ASSERT(hasStorage);
+    return hasStorage ? Result::Continue : Result::Error;
+}
+
 void Sema::setVisitors()
 {
     if (declPass_)

@@ -334,16 +334,10 @@ Result SymbolImpl::ensureInterfaceMethodTable(Sema& sema, ConstantRef& outRef) c
     SWC_RESULT(sema.waitSemaCompleted(objectStruct, objectStruct->codeRef()));
     SWC_RESULT(sema.waitSemaCompleted(itfSym, itfSym->codeRef()));
 
-    ConstantRef typeInfoCstRef = ConstantRef::invalid();
-    SWC_RESULT(sema.makeRuntimeTypeInfo(typeInfoCstRef, objectStruct->typeRef(), ctx.state().nodeRef));
-    const ConstantValue& typeInfoCst = sema.cstMgr().get(typeInfoCstRef);
-    SWC_ASSERT(typeInfoCst.isValuePointer());
-
+    ConstantRef    typeInfoCstRef = ConstantRef::invalid();
     DataSegmentRef typeInfoRef;
-    const bool     hasTypeInfoRef = sema.cstMgr().resolveConstantDataSegmentRef(typeInfoRef, typeInfoCstRef, reinterpret_cast<const void*>(typeInfoCst.getValuePointer()));
-    SWC_ASSERT(hasTypeInfoRef);
-    if (!hasTypeInfoRef)
-        return Result::Error;
+    SWC_RESULT(sema.makeRuntimeTypeInfo(typeInfoCstRef, typeInfoRef, objectStruct->typeRef(), ctx.state().nodeRef));
+    const ConstantValue& typeInfoCst = sema.cstMgr().get(typeInfoCstRef);
 
     const auto&    methods      = itfSym->functions();
     const uint32_t slotCount    = static_cast<uint32_t>(methods.size()) + 1;

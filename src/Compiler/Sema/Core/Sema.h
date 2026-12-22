@@ -703,7 +703,9 @@ public:
     // Records why this job cannot go on and hands the worker back to the scheduler.
     Result parkOnSymbol(TaskStateKind kind, const Symbol* blockingSymbol, AstNodeRef nodeRef, const SourceCodeRef& codeRef);
 
-    Result      makeRuntimeTypeInfo(ConstantRef& outRef, TypeRef typeRef, AstNodeRef ownerNodeRef);
+    Result makeRuntimeTypeInfo(ConstantRef& outRef, TypeRef typeRef, AstNodeRef ownerNodeRef);
+    // The same type information, and where its bytes live in the constant segments.
+    Result      makeRuntimeTypeInfo(ConstantRef& outRef, DataSegmentRef& outStorage, TypeRef typeRef, AstNodeRef ownerNodeRef);
     Result      prepareFunctionSignature(AstNodeRef functionRef);
     static void waitDone(TaskContext& ctx, JobClientId clientId);
 

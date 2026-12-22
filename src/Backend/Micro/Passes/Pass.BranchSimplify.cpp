@@ -1164,6 +1164,21 @@ namespace
             return getNumBits(outBits) != 0 && outBaseValue != MicroSsaState::K_INVALID_VALUE && outIndexValue != MicroSsaState::K_INVALID_VALUE;
         };
 
+        // Whether the instructions strictly between two ordinals run in a straight line, with no
+        // write to memory and no call.
+        const auto keepsMemoryBetween = [&](const uint32_t firstOrdinal, const uint32_t lastOrdinal) {
+            for (uint32_t at = firstOrdinal + 1; at < lastOrdinal; ++at)
+            {
+                const MicroInstr* between = storage.ptr(layout.order[at]);
+                if (!between || between->op == MicroInstrOpcode::Label || between->op == MicroInstrOpcode::JumpCond)
+                    return false;
+                const MicroInstrFlags flags = MicroInstr::info(between->op).flags;
+                if (flags.has(MicroInstrFlagsE::WritesMemory) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+                    return false;
+            }
+            return true;
+        };
+
         // `r = [base + offset]` then `cmp r, imm` before the jump at `jumpOrdinal`, with nothing
         // between the read and the jump that writes memory or joins another path: the compare
         // speaks of the cell as a memory compare would. `outRef` is the read.
@@ -1186,15 +1201,8 @@ namespace
             const uint32_t loadOrdinal = layout.ordinalOf(info->instRef);
             if (loadOrdinal >= compareAt)
                 return false;
-            for (uint32_t at = loadOrdinal + 1; at < jumpOrdinal; ++at)
-            {
-                const MicroInstr* between = storage.ptr(layout.order[at]);
-                if (!between || between->op == MicroInstrOpcode::Label || between->op == MicroInstrOpcode::JumpCond)
-                    return false;
-                const MicroInstrFlags flags = MicroInstr::info(between->op).flags;
-                if (flags.has(MicroInstrFlagsE::WritesMemory) || flags.has(MicroInstrFlagsE::IsCallInstruction))
-                    return false;
-            }
+            if (!keepsMemoryBetween(loadOrdinal, jumpOrdinal))
+                return false;
 
             outRef    = info->instRef;
             outBase   = loadOps[1].reg;
@@ -1260,16 +1268,7 @@ namespace
             const uint32_t loadOrdinal = layout.ordinalOf(info->instRef);
             if (loadOrdinal >= jumpOrdinal)
                 return false;
-            for (uint32_t at = loadOrdinal + 1; at < jumpOrdinal; ++at)
-            {
-                const MicroInstr* between = storage.ptr(layout.order[at]);
-                if (!between || between->op == MicroInstrOpcode::Label || between->op == MicroInstrOpcode::JumpCond)
-                    return false;
-                const MicroInstrFlags flags = MicroInstr::info(between->op).flags;
-                if (flags.has(MicroInstrFlagsE::WritesMemory) || flags.has(MicroInstrFlagsE::IsCallInstruction))
-                    return false;
-            }
-            return true;
+            return keepsMemoryBetween(loadOrdinal, jumpOrdinal);
         };
 
         // The value `reg` holds before `atRef`, seen through the copies that carry it: a test

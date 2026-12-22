@@ -1219,17 +1219,9 @@ Result Cast::castToAny(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRef,
     const TypeInfo& boxedAnyType    = sema.typeMgr().get(boxedAnyTypeRef);
     const bool      boxedAsTypeInfo = boxedAnyType.isTypeInfo();
 
-    ConstantRef typeInfoCstRef = ConstantRef::invalid();
-    SWC_RESULT(sema.makeRuntimeTypeInfo(typeInfoCstRef, boxedAnyTypeRef, castRequest.errorNodeRef));
-
-    const ConstantValue& typeInfoCst = sema.cstMgr().get(typeInfoCstRef);
-    SWC_ASSERT(typeInfoCst.isValuePointer());
-
+    ConstantRef    typeInfoCstRef = ConstantRef::invalid();
     DataSegmentRef typeInfoRef;
-    const bool     hasTypeInfoRef = sema.cstMgr().resolveConstantDataSegmentRef(typeInfoRef, typeInfoCstRef, reinterpret_cast<const void*>(typeInfoCst.getValuePointer()));
-    SWC_ASSERT(hasTypeInfoRef);
-    if (!hasTypeInfoRef)
-        return Result::Error;
+    SWC_RESULT(sema.makeRuntimeTypeInfo(typeInfoCstRef, typeInfoRef, boxedAnyTypeRef, castRequest.errorNodeRef));
 
     const uint64_t boxedValueSize   = boxedAnyType.sizeOf(ctx);
     const bool     needsEmptySlot   = boxedValueSize == 0;

@@ -2038,10 +2038,7 @@ namespace
             if (isAttributeTypeInfoCallArgument(sema, argRef, paramTy))
                 argTy = paramTy;
 
-            if (argTy.isInvalid())
-            {
-                // Likely an unresolved auto-member (`.Value`) without a type hint.
-                // Consider it not viable for this overload.
+            const auto refuseArgument = [&] {
                 if (cf.diagId == DiagnosticId::None)
                 {
                     cf.diagId     = DiagnosticId::sema_err_cannot_cast;
@@ -2051,6 +2048,13 @@ namespace
                 setCastFailureNodeIfMissing(cf, argNodeView.nodeRef());
                 attachCallCastFailureArgs(cf, fn, mapping.paramArgs[i], ctx);
                 failBadType(outFail, mapping.paramArgs[i].callArgIndex, i, cf);
+            };
+
+            if (argTy.isInvalid())
+            {
+                // Likely an unresolved auto-member (`.Value`) without a type hint.
+                // Consider it not viable for this overload.
+                refuseArgument();
                 return Result::Continue;
             }
 
@@ -2069,15 +2073,7 @@ namespace
                 SWC_RESULT(probeImplicitConversion(sema, r, argRef, argTy, paramTy, cf, conversion));
             if (r == ConvRank::Bad)
             {
-                if (cf.diagId == DiagnosticId::None)
-                {
-                    cf.diagId     = DiagnosticId::sema_err_cannot_cast;
-                    cf.srcTypeRef = argTy;
-                    cf.dstTypeRef = paramTy;
-                }
-                setCastFailureNodeIfMissing(cf, argNodeView.nodeRef());
-                attachCallCastFailureArgs(cf, fn, mapping.paramArgs[i], ctx);
-                failBadType(outFail, mapping.paramArgs[i].callArgIndex, i, cf);
+                refuseArgument();
                 return Result::Continue;
             }
 

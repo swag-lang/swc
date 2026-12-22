@@ -17,6 +17,7 @@ struct ScreenView
     camera:                 Vector4       // World position of the camera, then the frame index.
     exposure:               Vector4       // Exposure of this frame, of the previous one, and their ratio.
     samplers:               [4] u32       // Nearest and linear clamped samplers, then the previous fog bounds as bits.
+    lens:                   Vector4       // Near plane and depth range of an orthographic view, then those of the previous one; zero ranges in perspective.
 }
 
 // Push constants of `renderer/visibility/shaders/hzb.comp`.
@@ -1123,8 +1124,9 @@ impl ScreenSpaceLighting
         record.camera                 = {eye.x, eye.y, eye.z, cast(f32, temporal.frameIndex % 65536)}
         record.exposure               = {temporal.exposure, temporal.previousExposure, temporal.exposure / Math.max(temporal.previousExposure, 1e-8), .clearDepth}
         record.samplers               = [.nearest.index, .linear.index, cast #bit (u32, .fogBounds.x), cast #bit (u32, .fogBounds.y)]
+        record.lens                   = {temporal.lens.x, temporal.lens.y, temporal.previousLens.x, temporal.previousLens.y}
         try device.writeBuffer(.views, 0, Swag.makeSlice(cast([*] const u8, ref record), #sizeof(ScreenView)))
-        .clearDepth = record.projection.w / (1 + record.projection.z)
+        .clearDepth = temporal.lens.y != 0 ? temporal.lens.x + temporal.lens.y : record.projection.w / (1 + record.projection.z)
     }
 
     // Returns the guide of the signals of `size`, adding its dispatch to `dispatches` the first

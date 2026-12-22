@@ -97,13 +97,13 @@ void main()
 
     vec2 uv     = texelCenter(p, size);
     vec3 origin = viewPosition(view, uv, d);
-    vec3 v      = normalize(-origin);
+    vec3 v      = isOrthographic(view) ? vec3(0.0, 0.0, 1.0) : normalize(-origin);
     vec3 n      = normalize(mat3(view.view) * readGBuffer(pc.normals, p).normal);
 
     // A close-up can project the world radius many screens away. Limit the
     // search to a third of the frame height so the quadratic steps still
     // resolve nearby contacts. Use the same world distance for the falloff.
-    float pixelsPerUnit = 0.5 * size.y * view.projection.y / -origin.z;
+    float pixelsPerUnit = 0.5 * size.y * view.projection.y / viewSpread(view, -origin.z);
     float radius        = min(pc.radius, size.y / (3.0 * pixelsPerUnit));
     float screenRadius  = radius * pixelsPerUnit;
     if (screenRadius < 1.0)

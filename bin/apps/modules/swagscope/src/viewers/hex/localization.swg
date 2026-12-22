@@ -79,7 +79,8 @@ struct Texts
     ui_AnalysisProgress:          string = "Analyzing · %{f1}%%"                                                             // Progress through the selected range.
     ui_AnalysisCancelled:         string = "Stopped after %"                                                                 // Cancelled partial analysis.
     ui_AnalysisMetrics:           string = "Entropy %{f2}/8 · zero %{f1}%% · printable %{f1}%%"                              // Compact byte-distribution metrics.
-    ui_AnalysisEntropyBlocks:     string = "Entropy by Block · select a block to inspect its bytes"                          // Heading for bounded per-range entropy samples.
+    ui_AnalysisEntropyBlocks:     string = "Entropy by Block"                                                                // Heading for bounded per-range entropy samples.
+    ui_AnalysisEntropyHint:       string = "Select a block to inspect its bytes"                                             // Tooltip of the entropy heading.
     ui_AnalysisEntropy:           string = "Bits/byte"                                                                       // Entropy column header for one block.
     ui_AnalysisFindings:          string = "Strings · 64 KiB Repeats"                                                        // Heading for the shared navigable findings list.
     ui_AnalysisRepeatedBlockKind: string = "Block"                                                                           // Type of one repeated-block occurrence.

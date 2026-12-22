@@ -88,6 +88,23 @@ func countDifferent(a, b: Pixel.Image)->u32
     return result
 }
 
+// Returns how far apart the farthest channels of two images are, on average over the pixels.
+func meanDifference(a, b: Pixel.Image)->f32
+{
+    var total = 0.0_f32
+    for y in a.height
+    {
+        for x in a.width
+        {
+            let p = a.pixelColor(x, y)
+            let q = b.pixelColor(x, y)
+            total += cast(f32, Math.max(Math.abs(cast(s32, p.r) - cast(s32, q.r)), Math.abs(cast(s32, p.g) - cast(s32, q.g)), Math.abs(cast(s32, p.b) - cast(s32, q.b))))
+        }
+    }
+
+    return total / cast(f32, a.width * a.height)
+}
+
 // Compares `image` to the golden `name` under tests/goldens, recording it when missing. Goldens are
 // checked in the release configuration only.
 func goldenCheck(image: *const Pixel.Image, name: string, loc = #callerlocation)

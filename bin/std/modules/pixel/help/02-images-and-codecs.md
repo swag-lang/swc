@@ -31,7 +31,8 @@ default VP8 encoding.
 The TIFF decoder reads strips, tiles and separate planes in classic TIFF and BigTIFF. It accepts
 bilevel to 16-bit unsigned integers and 16-, 24-, 32- and 64-bit floating point samples, in grayscale,
 palette, RGB, CMYK, YCbCr and Lab. Blocks can use CCITT fax, LZW, PackBits, Deflate, LZMA,
-Zstandard, JPEG, JPEG 2000 or WebP compression. Signed integers and unsigned integers of 24, 32 or
+Zstandard, LERC, JPEG, JPEG 2000 or WebP compression. Missing samples of a LERC block become
+transparent, or not a number in a floating-point image without alpha. Signed integers and unsigned integers of 24, 32 or
 64 bits become full floats: grayscale samples, such as elevations, keep their value, and RGB and alpha
 samples are divided by their largest value.
 

@@ -86,7 +86,7 @@ impl FrameAnalysisPane
         with pane.overBudget = CheckButton.create(header, words.ui_OverBudget)
         {
             .dockStyle  = .Left
-            .margin.z   = size.action_Gap
+            .margin.z   = TraceSpacing
             .sigChanged += func|pane|(_)
             {
                 pane.sendCommandEvent(TraceCommands.SetFrameBudget, [pane.overBudget.isChecked() ? "--over-budget=true" : "--over-budget=false"])
@@ -96,13 +96,13 @@ impl FrameAnalysisPane
         with pane.budgetLabel = Label.create(header, words.ui_BudgetUnit, {0, 0, 0, size.control_InspectorHeight})
         {
             .dockStyle = .Left
-            .margin.z  = size.action_Gap
+            .margin.z  = TraceSpacing
         }
 
         with pane.budget = EditBox.create(header, "", {0, 0, size.inspector_LabelWidth * 0.7, 0}, "scope.trace.frameAnalysis.budget")
         {
             .dockStyle   = .Left
-            .margin.z    = size.action_Gap
+            .margin.z    = TraceSpacing
             .hookOnEvent = func|pane|(_, evt)
             {
                 switch evt
@@ -130,7 +130,7 @@ impl FrameAnalysisPane
             with let button = PushButton.create(summary, "", form: .Flat)
             {
                 .dockStyle  = .Left
-                .margin.z   = size.action_Gap
+                .margin.z   = TraceSpacing
                 .sigPressed += func|pane, index|(_)
                 {
                     if let frame = pane.timeline.document.frameStats.quantile(FrameQuantiles[index])
@@ -147,7 +147,7 @@ impl FrameAnalysisPane
         {
             .pane      = pane
             .dockStyle = .Top
-            .margin.w  = size.action_Gap
+            .margin.w  = TraceSpacing
         }
 
         with pane.list = ListCtrl.createMultiColumns(pane, {}, "scope.trace.frameAnalysis.rows")
@@ -323,7 +323,7 @@ impl FramePeriodChart
     {
         let box   = .clientRect()
         let size  = .themeMetrics()
-        let inset = size.action_Gap
+        let inset = TraceSpacing
         let band  = cast(f32, size.keycap_FontSize) + 2 * inset
         return {box.x + inset, box.y + inset, Math.max(0, box.width - 2 * inset), Math.max(0, box.height - inset - band)}
     }

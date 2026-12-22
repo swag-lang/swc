@@ -48,7 +48,7 @@ impl Inspector
         {
             .timeline        = timeline
             .dockStyle       = .Right
-            .margin.x        = 2 * size.action_Gap
+            .margin.x        = 2 * TraceSpacing
             .backgroundStyle = .View
             .refreshFonts()
         }
@@ -354,7 +354,7 @@ impl Inspector
     private mtd refreshFonts()
     {
         let size = .themeMetrics()
-        .titleFont    = .theme().createDefaultFont(size.inspector_TitleFontSize + cast(u32, size.action_Gap), .SemiBold)
+        .titleFont    = .theme().createDefaultFont(size.inspector_TitleFontSize + cast(u32, TraceSpacing), .SemiBold)
         .labelFont    = .theme().createDefaultFont(size.defaultFontSize)
         .monoFont     = .theme().createDefaultFontFs(size.keycap_FontSize + 1)
         .durationFont = .theme().createDefaultFontFs(2 * size.defaultFixedFontSize)
@@ -418,17 +418,17 @@ impl Inspector
 
         painter.fillRoundRect(box, radius, radius, colors.surface)
         painter.drawRoundRect(box, radius, radius, colors.line)
-        let heading = Painter.elideString(texts().ui_Selection, .monoFont, Math.max(0, .close.position.x - left - size.action_Gap))
-        painter.drawString(left, y + size.action_Gap, heading, .monoFont, colors.softText)
+        let heading = Painter.elideString(texts().ui_Selection, .monoFont, Math.max(0, .close.position.x - left - TraceSpacing))
+        painter.drawString(left, y + TraceSpacing, heading, .monoFont, colors.softText)
         let title = Painter.elideStringMiddle(.title.isEmpty() ? texts().ui_Unnamed : .title.toString(), .titleFont, width)
-        painter.drawString(left, y + row + size.action_Gap, title, .titleFont, colors.text)
+        painter.drawString(left, y + row + TraceSpacing, title, .titleFont, colors.text)
         let dot       = size.corner_Control
         let detail    = track.displayDetail()
         let tag       = detail.isEmpty() ? String.from(track.label) : Format.toString("% · %", track.label, detail)
-        let trackText = Painter.elideString(tag, .labelFont, Math.max(0, width - dot - 2 * size.action_Gap))
+        let trackText = Painter.elideString(tag, .labelFont, Math.max(0, width - dot - 2 * TraceSpacing))
         let tagY      = y + 2 * row
         painter.fillRoundRect({left, tagY + (.labelFont.height - dot) * 0.5, dot, dot}, size.corner_Chip, size.corner_Chip, colors.series[track.palette])
-        painter.drawString(left + dot + 2 * size.action_Gap, tagY, trackText, .labelFont, colors.softText)
+        painter.drawString(left + dot + 2 * TraceSpacing, tagY, trackText, .labelFont, colors.softText)
 
         let durationY = y + 3 * row
         let isCounter = track.role == .Counter
@@ -438,8 +438,8 @@ impl Inspector
         let label = isCounter ? texts().ui_Value : marker ? texts().ui_Start :
                     event.submissionEnd ? texts().ui_CpuSubmission : texts().ui_Duration
         painter.drawString(left, durationY, Painter.elideString(reading, .durationFont, width), .durationFont, colors.text)
-        painter.drawString(left, durationY + .durationFont.height + size.action_Gap, label, .labelFont, colors.softText)
-        painter.fillRect({left, .rowsTop() - size.action_Gap, width, 1}, colors.line)
+        painter.drawString(left, durationY + .durationFont.height + TraceSpacing, label, .labelFont, colors.softText)
+        painter.fillRect({left, .rowsTop() - TraceSpacing, width, 1}, colors.line)
     }
 
     private mtd paintReadings(painter: *Painter)
@@ -484,7 +484,7 @@ impl Inspector
 
             let value      = Painter.elideStringMiddle(reading.value, .monoFont, bounds.width * 0.56)
             let valueWidth = Painter.measureString(value, .monoFont).width
-            let field      = Painter.elideString(reading.label, .labelFont, Math.max(0, bounds.width - valueWidth - size.action_Gap))
+            let field      = Painter.elideString(reading.label, .labelFont, Math.max(0, bounds.width - valueWidth - TraceSpacing))
             let frameLink  = linked and reading.target.track != .timeline.selection.track
             painter.drawString(left, top, field, .labelFont, linked and not frameLink ? colors.link : colors.softText)
             painter.drawString(bounds.right() - valueWidth, top, value, .monoFont, frameLink ? colors.link : colors.text)

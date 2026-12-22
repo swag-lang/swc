@@ -327,6 +327,66 @@ var ToolDockDynamicId:   String
     Swag.require(sheet.pageIndex == 0 and sheet.action!.isLocallyVisible())
 }
 
+// Docked, the sheet fills the pane its host gives it, comes and goes at once, and floats again.
+#test
+{
+    var host: Testing.HeadlessHost
+    floatingHost(ref host, 640, 480, false)
+    host.setReducedMotion(false)
+    with let pane = Wnd.create!{Wnd}(ref host.root, null, {400, 0, 240, 480})
+    {
+        .dockStyle = .None
+    }
+
+    let sheet = InfoSheet.create(ref host.root)
+    sheet.setTitle("Notes")
+    sheet.setParent(pane)
+    sheet.setDocked(true)
+    sheet.margin.y = 52
+    sheet.open()
+    Swag.require(sheet.position == Math.Rectangle{0, 52, 240, 428} and sheet.presentationOpacity == 1)
+    sheet.close()
+    Swag.require(not sheet.isLocallyVisible() and not sheet.paintsWhenHidden)
+
+    let metrics = host.theme.metrics
+    sheet.setParent(ref host.root)
+    sheet.setDocked(false)
+    sheet.margin.y = 0
+    sheet.open()
+    Swag.require(sheet.position.right() == 640 - metrics.floating_Inset and sheet.position.width == metrics.infoSheet_Width)
+}
+
+// The figures and the tags stand in rows inside the sheet, under the tile of the subject, whose
+// kind gives the sheet its hue.
+#test
+{
+    var host: Testing.HeadlessHost
+    floatingHost(ref host, 640, 480, false)
+    let colors  = host.theme.colors
+    let metrics = host.theme.metrics
+    let sheet   = InfoSheet.create(ref host.root)
+    sheet.setTitle("Northbound.mp4")
+    sheet.setSubjectFile("Northbound.mp4")
+    for genre in ["Adventure", "Drama", "Documentary", "Travel", "Mountains"]
+    {
+        sheet.addTag(genre)
+    }
+
+    sheet.addFact("1920 × 1080", "px")
+    sheet.open()
+    let fact = ref sheet.blocks[5]
+    Swag.require(sheet.blocks[0].top > fact.top + fact.height and sheet.blocks[4].top > sheet.blocks[0].top)
+    Swag.require(fact.top >= sheet.headTop + metrics.infoSheet_TileSize)
+    for ref block in sheet.blocks
+    {
+        Swag.require(block.left + block.width <= metrics.infoSheet_Width - 2 * metrics.infoSheet_Padding)
+    }
+
+    Swag.require(Utf8.contains(sheet.text(), "Adventure\nDrama"))
+    Swag.require(InfoSheet.subjectHue(sheet, "Northbound.mp4") == colors.fileKind_Video)
+    Swag.require(InfoSheet.subjectHue(sheet, "notes.txt") == colors.arc and InfoSheet.subjectHue(sheet, "") == colors.arc)
+}
+
 // Page names keep every letter at a fractional display scale, including a longer translation.
 #test
 {

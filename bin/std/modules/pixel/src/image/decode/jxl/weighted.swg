@@ -4,6 +4,7 @@
 #global namespace Jxl
 #global private
 
+using Core.Math.Simd
 using Swag, Core, Core.Errors
 
 internal struct Weights
@@ -42,17 +43,12 @@ const Reciprocals: [64] u32 = [
     342392, 335544, 328965, 322638, 316551, 310689, 305040, 299593,
     294337, 289262, 284359, 279620, 275036, 270600, 266305, 262144]
 
-struct PredictionErrors
-{
-    individual: [4] u32
-    combined:   s64
-}
-
 internal struct WeightedRows
 {
-    line:       Array!{PredictionErrors}
-    candidates: [4] s64
-    combined:   s64
+    individual: Array!{U32x4}     // Rounded error of each predictor, with the errors of its next neighbor added.
+    combined:   Array!{s32}
+    candidates: [4] s32
+    guess:      s32
     rowSize, current, previous: u32
 }
 
@@ -61,7 +57,8 @@ impl WeightedRows
     internal mtd reset(width: u32)
     {
         .rowSize = width + 2
-        .line.resize(.rowSize * 2)
+        .individual.resize(.rowSize * 2)
+        .combined.resize(.rowSize * 2)
         .current = .rowSize
     }
 
@@ -72,18 +69,21 @@ impl WeightedRows
         .previous = completed
     }
 
-    internal mtd predict(config: *const Weights, samples: Neighbors, x, width: u32, property: *s32)->s32 fail
+    #[Swag.Inline]
+    internal mtd predict(config: *const Weights, samples: *const Neighbors, x, width: u32, property: *s32)->s32 fail
     {
-        let west      = x ? .line[.current + x - 1].combined : 0_s64
-        let north     = ref .line[.previous + x]
-        let northWest = ref .line[.previous + (x ? x - 1 : x)]
-        let northEast = ref .line[.previous + (x + 1 < width ? x + 1 : x)]
+        const Limit = 0x0800_0000_s64
+        let earlier   = .combined.storage() + .previous + x
+        let before    = x ? 1_u32 : 0_u32
+        let after     = x + 1 < width ? 1_u32 : 0_u32
+        let west      = cast(s64, x ? .combined.storage()[.current + x - 1] : 0_s32)
+        let north     = cast(s64, earlier[0])
+        let northWest = cast(s64, (earlier - before)[0])
+        let northEast = cast(s64, earlier[after])
         var extreme   = west
-        for candidate in [north.combined, northWest.combined, northEast.combined] where Math.abs(candidate) > Math.abs(extreme)
-        {
-            extreme = candidate
-        }
-
+        extreme        = Math.abs(north) > Math.abs(extreme) ? north : extreme
+        extreme        = Math.abs(northWest) > Math.abs(extreme) ? northWest : extreme
+        extreme        = Math.abs(northEast) > Math.abs(extreme) ? northEast : extreme
         deref property = cast(s32, extreme)
 
         let left       = cast(s64, samples.left) * 8
@@ -91,68 +91,68 @@ impl WeightedRows
         let ahead      = cast(s64, samples.ahead) * 8
         let diagonal   = cast(s64, samples.diagonal) * 8
         let above      = cast(s64, samples.above) * 8
-        let totalError = north.combined + west
+        let totalError = north + west
         let c          = ref config.coefficients
-        .candidates[0] = left + ahead - top
-        .candidates[1] = top - (((totalError + northEast.combined) * (deref c)[0]) >> 5)
-        .candidates[2] = left - (((totalError + northWest.combined) * (deref c)[1]) >> 5)
-        .candidates[3] = top - ((northWest.combined * (deref c)[2] + north.combined * (deref c)[3] +
-                                 northEast.combined * (deref c)[4] + (above - top) * (deref c)[5] +
+        let first      = left + ahead - top
+        let second     = top - (((totalError + northEast) * (deref c)[0]) >> 5)
+        let third      = left - (((totalError + northWest) * (deref c)[1]) >> 5)
+        let fourth     = top - ((northWest * (deref c)[2] + north * (deref c)[3] +
+                                 northEast * (deref c)[4] + (above - top) * (deref c)[5] +
                                  (diagonal - left) * (deref c)[6]) >> 5)
-
-        for candidate in .candidates
+        if Math.max(Math.max(first, second), Math.max(third, fourth)) > Limit or
+           Math.min(Math.min(first, second), Math.min(third, fourth)) < -Limit
         {
-            if Math.abs(candidate) > 0x0800_0000
-            {
-                fail InvalidFormatError{"JPEG XL weighted prediction exceeds the sample range"}
-            }
+            fail InvalidFormatError{"JPEG XL weighted prediction exceeds the sample range"}
         }
 
-        var scales: [4] u32
-        var total:  u32
-        for i in 4
-        {
-            let error     = north.individual[i] + northWest.individual[i] + northEast.individual[i]
-            let magnitude = 31 - Math.leadingZeros(error + 1)
-            let shift     = magnitude > 5 ? magnitude - 5 : 0_u32
-            let scale     = 4 + ((config.balance[i] * Reciprocals[error >> shift]) >> shift)
-            scales[i] = scale
-            total     += scale
-        }
+        .candidates[0] = cast(s32, first)
+        .candidates[1] = cast(s32, second)
+        .candidates[2] = cast(s32, third)
+        .candidates[3] = cast(s32, fourth)
 
-        let reduction = 27 - Math.leadingZeros(total)
-        var numerator:   s64
-        var denominator: u32
-        for i in 4
-        {
-            let scale = scales[i] >> reduction
-            numerator   += .candidates[i] * scale
-            denominator += scale
-        }
-
-        numerator += cast(s64, denominator >> 1) - 1
-        .combined = (numerator * Reciprocals[denominator - 1]) >> 24
-        if ((north.combined ^ west) | (north.combined ^ northWest.combined)) <= 0
+        var errors: [4] u32
+        let recent = .individual.storage() + .previous + x
+        Simd.store(errors.buffer, recent[0] + (recent - before)[0] + recent[after])
+        let scale0      = weightOf(errors[0], config.balance[0])
+        let scale1      = weightOf(errors[1], config.balance[1])
+        let scale2      = weightOf(errors[2], config.balance[2])
+        let scale3      = weightOf(errors[3], config.balance[3])
+        let reduction   = 27 - Math.leadingZeros(scale0 + scale1 + scale2 + scale3)
+        let share0      = scale0 >> reduction
+        let share1      = scale1 >> reduction
+        let share2      = scale2 >> reduction
+        let share3      = scale3 >> reduction
+        let denominator = share0 + share1 + share2 + share3
+        let numerator   = first * share0 + second * share1 + third * share2 + fourth * share3 + cast(s64, denominator >> 1) - 1
+        var guess       = (numerator * Reciprocals[denominator - 1]) >> 24
+        if ((north ^ west) | (north ^ northWest)) <= 0
         {
             let lo = Math.min(left, Math.min(top, ahead))
             let hi = Math.max(left, Math.max(top, ahead))
-            .combined = Math.clamp(.combined, lo, hi)
+            guess = Math.clamp(guess, lo, hi)
         }
 
-        return cast(s32, (.combined + 3) >> 3)
+        .guess = cast(s32, guess)
+        return cast(s32, (guess + 3) >> 3)
     }
 
+    #[Swag.Inline]
     internal mtd accept(x: u32, reconstructed: s32)
     {
-        let sample = cast(s64, reconstructed) * 8
-        let target = ref .line[.current + x]
-        let carry  = ref .line[.previous + x + 1]
-        target.combined = .combined - sample
-        for i in 4
-        {
-            let error = cast(u32, (Math.abs(.candidates[i] - sample) + 3) >> 3)
-            target.individual[i] = error
-            carry.individual[i]  += error
-        }
+        let sample = reconstructed * 8
+        let errors = (Math.abs(Simd.load(.candidates.buffer) - Simd.splat(sample)) + Simd.splat(3_s32)) >> 3
+        let target = .individual.storage() + x
+        .combined.storage()[.current + x] = .guess - sample
+        target[.current]      = cast #bit(U32x4, errors)
+        target[.previous + 1] += cast #bit(U32x4, errors)
     }
+}
+
+// Gives a predictor more influence the smaller its recent errors.
+#[Swag.Inline]
+func weightOf(error, balance: u32)->u32
+{
+    let magnitude = 31 - Math.leadingZeros(error + 1)
+    let shift     = Math.max(magnitude, 5_u32) - 5
+    return 4 + ((balance * Reciprocals[error >> shift]) >> shift)
 }

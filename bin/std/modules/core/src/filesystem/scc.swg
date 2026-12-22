@@ -245,47 +245,18 @@ private func tagBinBytes(value: [..] const u8)->Value => Value.fromBytes(value)
 
 private func tagBinText(value: String)->Value fail => try Value.fromText(value.toString())
 
+private func tagBinTexts(values: Array!{String})->Value fail
+{
+    var result = Value.array()
+    for value in values
+    {
+        try result.appendMove(try tagBinText(value))
+    }
+
+    return result
+}
+
 private func tagBinGuid(value: Guid128)->Value => tagBinBytes(cast([..] const u8, value.bytes))
-
-private func tagBinAdd(record: *Value, id: u32, value: #move Value) fail
-{
-    try record.reserveRecordFields(record.count() + 1)
-    var owned = #move value
-
-    // ReleaseSafe rejects a zero-length dynamic payload whose null backing store overlaps
-    // the destination record during the move. Give empty values independent backing first.
-    if owned.valueKind() == .Text
-    {
-        let text = owned.textBuffer()
-        if text.count == 0
-        {
-            text.reserve(1)
-        }
-    }
-    else if owned.valueKind() == .Bytes
-    {
-        let bytes = owned.bytesBuffer()
-        if bytes.count == 0
-        {
-            bytes.reserve(1)
-        }
-    }
-    else if owned.valueKind() == .Array
-    {
-        let items = owned.arrayBuffer()
-        if items.count == 0
-        {
-            items.reserve(1)
-        }
-    }
-
-    try record.addFieldMove(id, #move owned)
-}
-
-private func tagBinAppend(array: *Value, value: #move Value) fail
-{
-    try array.appendMove(#move value)
-}
 
 private func tagBinAppendUnknownFields(record: *Value, fields: [..] const Serialization.UnknownField) fail
 {
@@ -305,26 +276,14 @@ private func tagBinAppendUnknownFields(record: *Value, fields: [..] const Serial
     }
 }
 
-private func tagBinCaptureUnknownFields(value: *const Value, knownIds: [..] const u32)->Array!{Serialization.UnknownField} fail
+// Returns the fields of a record that a newer writer added after `lastKnownId`.
+private func tagBinCaptureUnknownFields(value: *const Value, lastKnownId: u32)->Array!{Serialization.UnknownField} fail
 {
-    var result: Array!{Serialization.UnknownField}
+    var result: #returntype
     let fields = try value.recordFields()
-    for ref field in fields
+    for ref field in fields where not field.id or field.id > lastKnownId
     {
-        var known = false
-        for id in knownIds
-        {
-            if field.id == id
-            {
-                known = true
-                break
-            }
-        }
-
-        if not known
-        {
-            result.add({id: field.id, value: field.value})
-        }
+        result.add({id: field.id, value: field.value})
     }
 
     return result
@@ -333,13 +292,13 @@ private func tagBinCaptureUnknownFields(value: *const Value, knownIds: [..] cons
 private func tagBinEncodeDateTime(value: Time.DateTime, unknownFields: [..] const Serialization.UnknownField)->Value fail
 {
     var result = try Value.record(tagBinTypeId(SccDateTimeTypeId), 1)
-    try tagBinAdd(ref result, 1, Value.fromU64(value.year))
-    try tagBinAdd(ref result, 2, Value.fromU64(value.month))
-    try tagBinAdd(ref result, 3, Value.fromU64(value.day))
-    try tagBinAdd(ref result, 4, Value.fromU64(value.hour))
-    try tagBinAdd(ref result, 5, Value.fromU64(value.minute))
-    try tagBinAdd(ref result, 6, Value.fromU64(value.second))
-    try tagBinAdd(ref result, 7, Value.fromU64(value.millisecond))
+    try result.addFieldMove(1, Value.fromU64(value.year))
+    try result.addFieldMove(2, Value.fromU64(value.month))
+    try result.addFieldMove(3, Value.fromU64(value.day))
+    try result.addFieldMove(4, Value.fromU64(value.hour))
+    try result.addFieldMove(5, Value.fromU64(value.minute))
+    try result.addFieldMove(6, Value.fromU64(value.second))
+    try result.addFieldMove(7, Value.fromU64(value.millisecond))
     try tagBinAppendUnknownFields(ref result, unknownFields)
     return result
 }
@@ -347,13 +306,13 @@ private func tagBinEncodeDateTime(value: Time.DateTime, unknownFields: [..] cons
 private func tagBinEncodeMetadata(value: *const MetadataValue)->Value fail
 {
     var result = try Value.record(tagBinTypeId(SccMetadataTypeId), 1)
-    try tagBinAdd(ref result, 1, Value.fromU64(cast(u64, value.kind)))
-    try tagBinAdd(ref result, 2, try tagBinText(value.textValue))
-    try tagBinAdd(ref result, 3, Value.fromS64(value.signedValue))
-    try tagBinAdd(ref result, 4, Value.fromU64(value.unsignedValue))
-    try tagBinAdd(ref result, 5, Value.fromF64(value.floatValue))
-    try tagBinAdd(ref result, 6, Value.fromBool(value.booleanValue))
-    try tagBinAdd(ref result, 7, tagBinBytes(value.bytesValue.toSlice()))
+    try result.addFieldMove(1, Value.fromU64(cast(u64, value.kind)))
+    try result.addFieldMove(2, try tagBinText(value.textValue))
+    try result.addFieldMove(3, Value.fromS64(value.signedValue))
+    try result.addFieldMove(4, Value.fromU64(value.unsignedValue))
+    try result.addFieldMove(5, Value.fromF64(value.floatValue))
+    try result.addFieldMove(6, Value.fromBool(value.booleanValue))
+    try result.addFieldMove(7, tagBinBytes(value.bytesValue.toSlice()))
     try tagBinAppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return result
 }
@@ -361,44 +320,43 @@ private func tagBinEncodeMetadata(value: *const MetadataValue)->Value fail
 private func tagBinEncodeProperty(value: *const Property)->Value fail
 {
     var result = try Value.record(tagBinTypeId(SccPropertyTypeId), 1)
-    try tagBinAdd(ref result, 1, try tagBinText(value.name))
-    try tagBinAdd(ref result, 2, try tagBinEncodeMetadata(ref value.value))
+    try result.addFieldMove(1, try tagBinText(value.name))
+    try result.addFieldMove(2, try tagBinEncodeMetadata(ref value.value))
     try tagBinAppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
+    return result
+}
+
+private func tagBinEncodeProperties(values: Array!{Property})->Value fail
+{
+    var result = Value.array()
+    for ref property in values
+    {
+        try result.appendMove(try tagBinEncodeProperty(property))
+    }
+
     return result
 }
 
 private func tagBinEncodeEntry(value: *const Entry)->Value fail
 {
     var result = try Value.record(tagBinTypeId(SccEntryTypeId), 1)
-    try tagBinAdd(ref result, 1, tagBinGuid(value.id))
-    try tagBinAdd(ref result, 2, tagBinGuid(value.parentId))
-    try tagBinAdd(ref result, 3, Value.fromU64(cast(u64, value.kind)))
-    try tagBinAdd(ref result, 4, try tagBinText(value.name))
+    try result.addFieldMove(1, tagBinGuid(value.id))
+    try result.addFieldMove(2, tagBinGuid(value.parentId))
+    try result.addFieldMove(3, Value.fromU64(cast(u64, value.kind)))
+    try result.addFieldMove(4, try tagBinText(value.name))
 
-    var tags = Value.array()
-    for tag in value.tags
-    {
-        try tagBinAppend(ref tags, try tagBinText(tag))
-    }
-
-    try tagBinAdd(ref result, 5, #move tags)
-    try tagBinAdd(ref result, 6, tagBinGuid(value.primaryChunk))
+    try result.addFieldMove(5, try tagBinTexts(value.tags))
+    try result.addFieldMove(6, tagBinGuid(value.primaryChunk))
 
     var variants = Value.array()
     for variant in value.variantChunks
     {
-        try tagBinAppend(ref variants, tagBinGuid(variant))
+        try variants.appendMove(tagBinGuid(variant))
     }
 
-    try tagBinAdd(ref result, 7, #move variants)
+    try result.addFieldMove(7, #move variants)
 
-    var properties = Value.array()
-    for ref property in value.properties
-    {
-        try tagBinAppend(ref properties, try tagBinEncodeProperty(property))
-    }
-
-    try tagBinAdd(ref result, 8, #move properties)
+    try result.addFieldMove(8, try tagBinEncodeProperties(value.properties))
     try tagBinAppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return result
 }
@@ -406,37 +364,25 @@ private func tagBinEncodeEntry(value: *const Entry)->Value fail
 private func tagBinEncodeManifest(value: *const Manifest)->Value fail
 {
     var result = try Value.record(tagBinTypeId(SccManifestTypeId), 1)
-    try tagBinAdd(ref result, 1, Value.fromU64(value.version))
-    try tagBinAdd(ref result, 2, Value.fromU64(value.profileVersion))
-    try tagBinAdd(ref result, 3, try tagBinText(value.name))
-    try tagBinAdd(ref result, 4, try tagBinText(value.description))
-    try tagBinAdd(ref result, 5, try tagBinEncodeDateTime(value.createdAt, value.tagBinCreatedAtUnknownFields.toSlice()))
-    try tagBinAdd(ref result, 6, try tagBinEncodeDateTime(value.modifiedAt, value.tagBinModifiedAtUnknownFields.toSlice()))
+    try result.addFieldMove(1, Value.fromU64(value.version))
+    try result.addFieldMove(2, Value.fromU64(value.profileVersion))
+    try result.addFieldMove(3, try tagBinText(value.name))
+    try result.addFieldMove(4, try tagBinText(value.description))
+    try result.addFieldMove(5, try tagBinEncodeDateTime(value.createdAt, value.tagBinCreatedAtUnknownFields.toSlice()))
+    try result.addFieldMove(6, try tagBinEncodeDateTime(value.modifiedAt, value.tagBinModifiedAtUnknownFields.toSlice()))
 
-    var tags = Value.array()
-    for tag in value.tags
-    {
-        try tagBinAppend(ref tags, try tagBinText(tag))
-    }
-
-    try tagBinAdd(ref result, 7, #move tags)
+    try result.addFieldMove(7, try tagBinTexts(value.tags))
 
     var entries = Value.array()
     for ref entry in value.entries
     {
-        try tagBinAppend(ref entries, try tagBinEncodeEntry(entry))
+        try entries.appendMove(try tagBinEncodeEntry(entry))
     }
 
-    try tagBinAdd(ref result, 8, #move entries)
+    try result.addFieldMove(8, #move entries)
 
-    var properties = Value.array()
-    for ref property in value.properties
-    {
-        try tagBinAppend(ref properties, try tagBinEncodeProperty(property))
-    }
-
-    try tagBinAdd(ref result, 9, #move properties)
-    try tagBinAdd(ref result, 10, tagBinBytes(value.profileData.toSlice()))
+    try result.addFieldMove(9, try tagBinEncodeProperties(value.properties))
+    try result.addFieldMove(10, tagBinBytes(value.profileData.toSlice()))
     try tagBinAppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return result
 }
@@ -444,17 +390,17 @@ private func tagBinEncodeManifest(value: *const Manifest)->Value fail
 private func tagBinEncodeChunk(value: *const ChunkInfo)->Value fail
 {
     var result = try Value.record(tagBinTypeId(SccChunkTypeId), 1)
-    try tagBinAdd(ref result, 1, tagBinGuid(value.id))
-    try tagBinAdd(ref result, 2, tagBinGuid(value.typeId))
-    try tagBinAdd(ref result, 3, tagBinGuid(value.roleId))
-    try tagBinAdd(ref result, 4, tagBinGuid(value.codecId))
-    try tagBinAdd(ref result, 5, Value.fromU64(value.schemaVersion))
-    try tagBinAdd(ref result, 6, Value.fromU64(cast(u64, value.flags)))
-    try tagBinAdd(ref result, 7, Value.fromU64(value.offset))
-    try tagBinAdd(ref result, 8, Value.fromU64(value.storedSize))
-    try tagBinAdd(ref result, 9, Value.fromU64(value.decodedSize))
-    try tagBinAdd(ref result, 10, Value.fromU64(value.storedChecksum))
-    try tagBinAdd(ref result, 11, Value.fromU64(value.decodedChecksum))
+    try result.addFieldMove(1, tagBinGuid(value.id))
+    try result.addFieldMove(2, tagBinGuid(value.typeId))
+    try result.addFieldMove(3, tagBinGuid(value.roleId))
+    try result.addFieldMove(4, tagBinGuid(value.codecId))
+    try result.addFieldMove(5, Value.fromU64(value.schemaVersion))
+    try result.addFieldMove(6, Value.fromU64(cast(u64, value.flags)))
+    try result.addFieldMove(7, Value.fromU64(value.offset))
+    try result.addFieldMove(8, Value.fromU64(value.storedSize))
+    try result.addFieldMove(9, Value.fromU64(value.decodedSize))
+    try result.addFieldMove(10, Value.fromU64(value.storedChecksum))
+    try result.addFieldMove(11, Value.fromU64(value.decodedChecksum))
     try tagBinAppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return result
 }
@@ -462,24 +408,24 @@ private func tagBinEncodeChunk(value: *const ChunkInfo)->Value fail
 private func tagBinEncodeHeader(value: *const Header)->Array!{u8} fail
 {
     var result = try Value.record(tagBinTypeId(SccHeaderTypeId), 1)
-    try tagBinAdd(ref result, 1, tagBinGuid(value.containerKind))
-    try tagBinAdd(ref result, 2, tagBinGuid(value.containerId))
-    try tagBinAdd(ref result, 3, Value.fromU64(value.generation))
-    try tagBinAdd(ref result, 4, Value.fromU64(value.declaredFileSize))
-    try tagBinAdd(ref result, 5, try tagBinEncodeManifest(ref value.manifest))
+    try result.addFieldMove(1, tagBinGuid(value.containerKind))
+    try result.addFieldMove(2, tagBinGuid(value.containerId))
+    try result.addFieldMove(3, Value.fromU64(value.generation))
+    try result.addFieldMove(4, Value.fromU64(value.declaredFileSize))
+    try result.addFieldMove(5, try tagBinEncodeManifest(ref value.manifest))
 
     var chunks = Value.array()
     for ref chunk in value.chunks
     {
-        try tagBinAppend(ref chunks, try tagBinEncodeChunk(chunk))
+        try chunks.appendMove(try tagBinEncodeChunk(chunk))
     }
 
-    try tagBinAdd(ref result, 6, #move chunks)
+    try result.addFieldMove(6, #move chunks)
     try tagBinAppendUnknownFields(ref result, value.tagBinUnknownFields.toSlice())
     return try TagBin.encode(ref result)
 }
 
-private func tagBinRequireRecord(value: *const Value, typeIdText: string)->u32 fail
+private func tagBinRequireRecord(value: *const Value, typeIdText: string) fail
 {
     if value.valueKind() != .Record or
        try value.getTypeId() != tagBinTypeId(typeIdText)
@@ -495,8 +441,6 @@ private func tagBinRequireRecord(value: *const Value, typeIdText: string)->u32 f
     {
         fail InvalidVersion{wantedVersion: 1, foundVersion: version}
     }
-
-    return version
 }
 
 private func tagBinField(value: *const Value, id: u32)->*const Value fail
@@ -510,31 +454,32 @@ private func tagBinField(value: *const Value, id: u32)->*const Value fail
     return field
 }
 
-private func tagBinU64(value: *const Value)->u64 fail => try value.asU64()
+private func tagBinU64(record: *const Value, id: u32)->u64 fail => try (tagBinField(record, id)).asU64()
 
-private func tagBinU32(value: *const Value)->u32 fail
+private func tagBinInteger!{T}(record: *const Value, id: u32)->T fail
 {
-    let result = try value.asU64()
-    if result > Swag.U32.Max
+    let result = try tagBinU64(record, id)
+    if result >> (#sizeof(T) * 8)
     {
-        fail InvalidFormatError{"SCC TagBin integer does not fit u32"}
+        fail InvalidFormatError{"SCC TagBin integer does not fit its field"}
     }
 
-    return cast(u32, result)
+    return cast(T, result)
 }
 
-private func tagBinU16(value: *const Value)->u16 fail
+private func tagBinTextValue(record: *const Value, id: u32)->String fail => try (tagBinField(record, id)).asText()
+
+private func tagBinTextValues(record: *const Value, id: u32)->Array!{String} fail
 {
-    let result = try value.asU64()
-    if result > Swag.U16.Max
+    var result: #returntype
+    let items = try (tagBinField(record, id)).arrayItems()
+    for ref item in items
     {
-        fail InvalidFormatError{"SCC TagBin integer does not fit u16"}
+        result.add(try item.asText())
     }
 
-    return cast(u16, result)
+    return result
 }
-
-private func tagBinTextValue(value: *const Value)->String fail => try value.asText()
 
 private func tagBinBytesValue(value: *const Value)->Array!{u8} fail
 {
@@ -554,92 +499,82 @@ private func tagBinDecodeGuid(value: *const Value)->Guid128 fail
         fail InvalidFormatError{"SCC TagBin GUID must contain 16 bytes"}
     }
 
-    var result: Guid128
-    for ref byte, index in result.bytes
-    {
-        deref byte = bytes[index]
-    }
-
+    var result: #returntype
+    Memory.copy(ref result, unwrap bytes.buffer, #sizeof(Guid128))
     return result
 }
 
 private func tagBinDecodeDateTime(value: *const Value, unknownFields: *Array!{Serialization.UnknownField})->Time.DateTime fail
 {
-    discard try tagBinRequireRecord(value, SccDateTimeTypeId)
-    deref unknownFields = try tagBinCaptureUnknownFields(value, [1_u32, 2, 3, 4, 5, 6, 7])
+    try tagBinRequireRecord(value, SccDateTimeTypeId)
+    deref unknownFields = try tagBinCaptureUnknownFields(value, 7)
     return Time.DateTime{
-        year: try tagBinU16(try tagBinField(value, 1)),
-        month: try tagBinU16(try tagBinField(value, 2)),
-        day: try tagBinU16(try tagBinField(value, 3)),
-        hour: try tagBinU16(try tagBinField(value, 4)),
-        minute: try tagBinU16(try tagBinField(value, 5)),
-        second: try tagBinU16(try tagBinField(value, 6)),
-        millisecond: try tagBinU16(try tagBinField(value, 7))}
+        year: try tagBinInteger!{u16}(value, 1),
+        month: try tagBinInteger!{u16}(value, 2),
+        day: try tagBinInteger!{u16}(value, 3),
+        hour: try tagBinInteger!{u16}(value, 4),
+        minute: try tagBinInteger!{u16}(value, 5),
+        second: try tagBinInteger!{u16}(value, 6),
+        millisecond: try tagBinInteger!{u16}(value, 7)}
 }
 
 private func tagBinDecodeMetadata(value: *const Value)->MetadataValue fail
 {
-    discard try tagBinRequireRecord(value, SccMetadataTypeId)
-    let kind = try tagBinU64(try tagBinField(value, 1))
-    if kind > cast(u64, MetadataKind.Bytes)
+    const Kinds: [?] MetadataKind = [.Text, .Signed, .Unsigned, .Float, .Boolean, .Bytes]
+
+    try tagBinRequireRecord(value, SccMetadataTypeId)
+    let kind = try tagBinU64(value, 1)
+    if kind >= Kinds.count
     {
         fail InvalidFormatError{"SCC TagBin metadata kind is invalid"}
     }
 
-    var metadataKind: MetadataKind
-    switch kind
-    {
-    case 0: metadataKind = .Text
-    case 1: metadataKind = .Signed
-    case 2: metadataKind = .Unsigned
-    case 3: metadataKind = .Float
-    case 4: metadataKind = .Boolean
-    case 5: metadataKind = .Bytes
-    }
-
     var bytes  = try tagBinBytesValue(try tagBinField(value, 7))
-    var text   = try tagBinTextValue(try tagBinField(value, 2))
+    var text   = try tagBinTextValue(value, 2)
     var result = MetadataValue{
-        kind: metadataKind,
+        kind: Kinds[kind],
         textValue: #move text,
         signedValue: try (tagBinField(value, 3)).asS64(),
-        unsignedValue: try tagBinU64(try tagBinField(value, 4)),
+        unsignedValue: try tagBinU64(value, 4),
         floatValue: try (tagBinField(value, 5)).asF64(),
         booleanValue: try (tagBinField(value, 6)).asBool(),
         bytesValue: #move bytes}
-    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(value, [1_u32, 2, 3, 4, 5, 6, 7])
+    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(value, 7)
     return result
 }
 
 private func tagBinDecodeProperty(value: *const Value)->Property fail
 {
-    discard try tagBinRequireRecord(value, SccPropertyTypeId)
-    var name     = try tagBinTextValue(try tagBinField(value, 1))
+    try tagBinRequireRecord(value, SccPropertyTypeId)
+    var name     = try tagBinTextValue(value, 1)
     let metadata = try tagBinDecodeMetadata(try tagBinField(value, 2))
     var result   = Property{name: #move name, value: metadata}
-    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(value, [1_u32, 2])
+    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(value, 2)
+    return result
+}
+
+private func tagBinDecodeProperties(record: *const Value, id: u32)->Array!{Property} fail
+{
+    var result: #returntype
+    let items = try (tagBinField(record, id)).arrayItems()
+    for ref item in items
+    {
+        result.add(try tagBinDecodeProperty(item))
+    }
+
     return result
 }
 
 private func tagBinDecodeEntry(value: *const Value)->Entry fail
 {
-    discard try tagBinRequireRecord(value, SccEntryTypeId)
-    let rawKind = try tagBinU64(try tagBinField(value, 3))
+    try tagBinRequireRecord(value, SccEntryTypeId)
+    let rawKind = try tagBinU64(value, 3)
     if rawKind > cast(u64, EntryKind.File)
     {
         fail InvalidFormatError{"SCC TagBin entry kind is invalid"}
     }
 
-    let entryKind = rawKind == 0 ? EntryKind.Directory : EntryKind.File
-
-    var name      = try tagBinTextValue(try tagBinField(value, 4))
-    var tags: Array!{String}
-    let tagValues = try (tagBinField(value, 5)).arrayItems()
-    for ref tag in tagValues
-    {
-        tags.add(try tag.asText())
-    }
-
+    var name = try tagBinTextValue(value, 4)
     var variants: Array!{Guid128}
     let variantValues = try (tagBinField(value, 7)).arrayItems()
     for ref variant in variantValues
@@ -647,38 +582,24 @@ private func tagBinDecodeEntry(value: *const Value)->Entry fail
         variants.add(try tagBinDecodeGuid(variant))
     }
 
-    var properties: Array!{Property}
-    let propertyValues = try (tagBinField(value, 8)).arrayItems()
-    for ref property in propertyValues
-    {
-        properties.add(try tagBinDecodeProperty(property))
-    }
-
     var result = Entry{
         id: try tagBinDecodeGuid(try tagBinField(value, 1)),
         parentId: try tagBinDecodeGuid(try tagBinField(value, 2)),
-        kind: entryKind,
+        kind: rawKind == 0 ? EntryKind.Directory : EntryKind.File,
         name: #move name,
-        tags: tags,
+        tags: try tagBinTextValues(value, 5),
         primaryChunk: try tagBinDecodeGuid(try tagBinField(value, 6)),
         variantChunks: variants,
-        properties: properties}
-    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(value, [1_u32, 2, 3, 4, 5, 6, 7, 8])
+        properties: try tagBinDecodeProperties(value, 8)}
+    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(value, 8)
     return result
 }
 
 private func tagBinDecodeManifest(value: *const Value)->Manifest fail
 {
-    discard try tagBinRequireRecord(value, SccManifestTypeId)
-    var name        = try tagBinTextValue(try tagBinField(value, 3))
-    var description = try tagBinTextValue(try tagBinField(value, 4))
-
-    var tags: Array!{String}
-    let tagValues = try (tagBinField(value, 7)).arrayItems()
-    for ref tag in tagValues
-    {
-        tags.add(try tag.asText())
-    }
+    try tagBinRequireRecord(value, SccManifestTypeId)
+    var name        = try tagBinTextValue(value, 3)
+    var description = try tagBinTextValue(value, 4)
 
     var entries: Array!{Entry}
     let entryValues = try (tagBinField(value, 8)).arrayItems()
@@ -687,30 +608,23 @@ private func tagBinDecodeManifest(value: *const Value)->Manifest fail
         entries.add(try tagBinDecodeEntry(entry))
     }
 
-    var properties: Array!{Property}
-    let propertyValues = try (tagBinField(value, 9)).arrayItems()
-    for ref property in propertyValues
-    {
-        properties.add(try tagBinDecodeProperty(property))
-    }
-
     var profileData = try tagBinBytesValue(try tagBinField(value, 10))
     var createdAtUnknownFields:  Array!{Serialization.UnknownField}
     var modifiedAtUnknownFields: Array!{Serialization.UnknownField}
     var createdAt   = try tagBinDecodeDateTime(try tagBinField(value, 5), ref createdAtUnknownFields)
     var modifiedAt  = try tagBinDecodeDateTime(try tagBinField(value, 6), ref modifiedAtUnknownFields)
     var result      = Manifest{
-        version: try tagBinU32(try tagBinField(value, 1)),
-        profileVersion: try tagBinU32(try tagBinField(value, 2)),
+        version: try tagBinInteger!{u32}(value, 1),
+        profileVersion: try tagBinInteger!{u32}(value, 2),
         name: #move name,
         description: #move description,
         createdAt: #move createdAt,
         modifiedAt: #move modifiedAt,
-        tags: tags,
+        tags: try tagBinTextValues(value, 7),
         entries: entries,
-        properties: properties,
+        properties: try tagBinDecodeProperties(value, 9),
         profileData: #move profileData}
-    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(value, [1_u32, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(value, 10)
     result.tagBinCreatedAtUnknownFields  = #move createdAtUnknownFields
     result.tagBinModifiedAtUnknownFields = #move modifiedAtUnknownFields
     return result
@@ -718,8 +632,8 @@ private func tagBinDecodeManifest(value: *const Value)->Manifest fail
 
 private func tagBinDecodeChunk(value: *const Value)->ChunkInfo fail
 {
-    discard try tagBinRequireRecord(value, SccChunkTypeId)
-    let rawFlags = try tagBinU64(try tagBinField(value, 6))
+    try tagBinRequireRecord(value, SccChunkTypeId)
+    let rawFlags = try tagBinU64(value, 6)
     if rawFlags > 0x1F
     {
         fail InvalidFormatError{"SCC TagBin chunk flags contain unsupported bits"}
@@ -730,21 +644,21 @@ private func tagBinDecodeChunk(value: *const Value)->ChunkInfo fail
         typeId: try tagBinDecodeGuid(try tagBinField(value, 2)),
         roleId: try tagBinDecodeGuid(try tagBinField(value, 3)),
         codecId: try tagBinDecodeGuid(try tagBinField(value, 4)),
-        schemaVersion: try tagBinU32(try tagBinField(value, 5)),
+        schemaVersion: try tagBinInteger!{u32}(value, 5),
         flags: cast(ChunkFlags, rawFlags),
-        offset: try tagBinU64(try tagBinField(value, 7)),
-        storedSize: try tagBinU64(try tagBinField(value, 8)),
-        decodedSize: try tagBinU64(try tagBinField(value, 9)),
-        storedChecksum: try tagBinU32(try tagBinField(value, 10)),
-        decodedChecksum: try tagBinU32(try tagBinField(value, 11))}
-    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(value, [1_u32, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
+        offset: try tagBinU64(value, 7),
+        storedSize: try tagBinU64(value, 8),
+        decodedSize: try tagBinU64(value, 9),
+        storedChecksum: try tagBinInteger!{u32}(value, 10),
+        decodedChecksum: try tagBinInteger!{u32}(value, 11)}
+    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(value, 11)
     return result
 }
 
 private func tagBinDecodeHeader(bytes: [..] const u8)->Header fail
 {
     var value = try TagBin.decode(bytes)
-    discard try tagBinRequireRecord(ref value, SccHeaderTypeId)
+    try tagBinRequireRecord(ref value, SccHeaderTypeId)
     var chunks: Array!{ChunkInfo}
     let chunkValues = try (tagBinField(ref value, 6)).arrayItems()
     for ref chunk in chunkValues
@@ -756,11 +670,11 @@ private func tagBinDecodeHeader(bytes: [..] const u8)->Header fail
     var result   = Header{
         containerKind: try tagBinDecodeGuid(try tagBinField(ref value, 1)),
         containerId: try tagBinDecodeGuid(try tagBinField(ref value, 2)),
-        generation: try tagBinU64(try tagBinField(ref value, 3)),
-        declaredFileSize: try tagBinU64(try tagBinField(ref value, 4)),
+        generation: try tagBinU64(ref value, 3),
+        declaredFileSize: try tagBinU64(ref value, 4),
         manifest: manifest,
         chunks: chunks}
-    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(ref value, [1_u32, 2, 3, 4, 5, 6])
+    result.tagBinUnknownFields = try tagBinCaptureUnknownFields(ref value, 6)
     return result
 }
 
@@ -776,6 +690,35 @@ internal struct PendingChunk
     patchOffset:    u64
     patchBytes:     Array!{u8}
     hasPatch:       bool
+}
+
+// Groups consecutive payloads so that the host writes them with one call.
+private struct SpanBatch
+{
+    spans: [File.WriteSpanBatchSize] File.WriteSpan
+    count: u64
+}
+
+private impl SpanBatch
+{
+    mtd add(output: *File.FileStream, bytes: [..] const u8) fail
+    {
+        .spans[.count] = bytes
+        .count         += 1
+        if .count == .spans.count
+        {
+            try .flush(output)
+        }
+    }
+
+    mtd flush(output: *File.FileStream) fail
+    {
+        if .count
+        {
+            try output.writeSpans(.spans[until .count])
+            .count = 0
+        }
+    }
 }
 
 // Builds a new SCC file from independently encoded chunks.
@@ -828,17 +771,14 @@ private func alignUp(value: u64, alignment: u32)->u64 fail
 func noCodecId()->Guid128 => {}
 
 // Returns the predefined zlib/Deflate codec identifier.
-func deflateCodecId()->Guid128
-{
-    func makeId(text: string)->Guid128
-    {
-        var result: Guid128
-        let valid = Guid128.tryParse(text, ref result)
-        Swag.assert(valid)
-        return result
-    }
+func deflateCodecId()->Guid128 => tagBinTypeId("21bf86c9-55f7-4c90-a454-2f070a0f6e9b")
 
-    return makeId("21bf86c9-55f7-4c90-a454-2f070a0f6e9b")
+private func addCodec(codecs: *Array!{ICodec}, codec: ICodec)
+{
+    Swag.assert(not codec.id().isNull())
+    Swag.assert(codec.id() != deflateCodecId())
+    Swag.assert(not findCodec(deref codecs, codec.id()))
+    codecs.add(codec)
 }
 
 private func findCodec(codecs: Array!{ICodec}, id: Guid128)->maybe ICodec
@@ -849,6 +789,46 @@ private func findCodec(codecs: Array!{ICodec}, id: Guid128)->maybe ICodec
     }
 
     return null
+}
+
+// Fails when `decoded` bytes are more than `maxRatio` times the `stored` ones.
+private func checkExpansion(stored, decoded: u64, maxRatio: u64) fail
+{
+    var excessive = decoded != 0
+    if stored
+    {
+        let ratio = decoded / stored
+        excessive = ratio > maxRatio or (ratio == maxRatio and decoded % stored)
+    }
+
+    if excessive
+    {
+        fail OverflowError{"SCC chunk expansion ratio exceeds the configured limit"}
+    }
+}
+
+// Fails when a mutable chunk is compressed or claims a checksum that later edits would break.
+private func checkMutable(info: *const ChunkInfo) fail
+{
+    if info.flags.has(.Mutable) and
+       (not info.codecId.isNull() or
+        info.decodedSize != info.storedSize or
+        info.storedChecksum or
+        info.decodedChecksum)
+    {
+        fail InvalidFormatError{"SCC mutable chunk metadata is invalid"}
+    }
+}
+
+// Overwrites the part of `block` that a patch covers; both offsets are relative to the chunk.
+private func applyPatch(block: [..] u8, blockOffset: u64, patch: [..] const u8, patchOffset: u64)
+{
+    let start = Math.max(blockOffset, patchOffset)
+    let end   = Math.min(blockOffset + block.count, patchOffset + patch.count)
+    if start < end
+    {
+        Memory.copy(block.buffer + start - blockOffset, patch.buffer + start - patchOffset, end - start)
+    }
 }
 
 private func validateManifest(manifest: *const Manifest, chunkIndices: *const HashTable!{Guid128, u64}) fail
@@ -975,16 +955,74 @@ impl Writer
     }
 
     // Registers a borrowed custom chunk codec.
-    mtd registerCodec(codec: ICodec)
+    mtd registerCodec(codec: ICodec) => addCodec(ref .codecs, codec)
+
+    private mtd const checkNewChunk(id: Guid128) fail
     {
-        Swag.assert(not codec.id().isNull())
-        Swag.assert(codec.id() != deflateCodecId())
-        for current in .codecs
+        if .chunks.count >= .limits.maxChunkCount
         {
-            Swag.assert(current.id() != codec.id())
+            fail OverflowError{"SCC writer chunk count exceeds its configured limit"}
         }
 
-        .codecs.add(codec)
+        if .chunkIndices.contains(id)
+        {
+            fail BadParameterError{"SCC chunk identifiers must be unique"}
+        }
+    }
+
+    private mtd const checkStoredSize(info: *const ChunkInfo) fail
+    {
+        if info.storedSize > .limits.maxStoredChunk or info.decodedSize > .limits.maxDecodedChunk
+        {
+            fail OverflowError{"SCC chunk exceeds the writer size limit"}
+        }
+
+        try checkExpansion(info.storedSize, info.decodedSize, .limits.maxExpansionRatio)
+    }
+
+    // Returns a chunk of an open reader that this writer can take.
+    private mtd const openSource(reader: *const Reader, id: Guid128)->*const ChunkInfo fail
+    {
+        if not reader.stream.isOpen()
+        {
+            fail BadParameterError{"SCC source reader has no open file"}
+        }
+
+        let info = reader.findChunk(id)
+        if not info
+        {
+            fail BadParameterError{"SCC reader has no chunk with this identifier"}
+        }
+
+        try .checkNewChunk(id)
+        return info
+    }
+
+    // Returns a chunk described by `options`, under a new identifier when they give none.
+    private mtd const preparePending(options: ChunkOptions)->PendingChunk fail
+    {
+        let id = options.id.isNull() ? Guid128.random() : options.id
+        try .checkNewChunk(id)
+        with var result: #returntype
+        {
+            .info.id            = id
+            .info.typeId        = options.typeId
+            .info.roleId        = options.roleId
+            .info.codecId       = options.codecId
+            .info.schemaVersion = options.schemaVersion
+            .info.flags         = options.flags
+            .alignment          = Math.max(options.alignment, 1)
+        }
+
+        return result
+    }
+
+    private mtd addPending(pending: #move PendingChunk)->Guid128
+    {
+        let id = pending.info.id
+        .chunkIndices.add(id, .chunks.count)
+        .chunks.add(#move pending)
+        return id
     }
 
     // Adds an independently addressable payload and returns its stable chunk identifier.
@@ -1014,11 +1052,6 @@ impl Writer
             return try codec.encode(source)
         }
 
-        if .chunks.count >= .limits.maxChunkCount
-        {
-            fail OverflowError{"SCC writer chunk count exceeds its configured limit"}
-        }
-
         if source.count > .limits.maxDecodedChunk
         {
             fail OverflowError{"SCC decoded chunk exceeds the writer size limit"}
@@ -1029,25 +1062,8 @@ impl Writer
             fail OverflowError{"SCC stored chunk exceeds the writer size limit"}
         }
 
-        var id = options.id
-        if id.isNull()
-        {
-            id = Guid128.random()
-        }
-
-        if .chunkIndices.contains(id)
-        {
-            fail BadParameterError{"SCC chunk identifiers must be unique"}
-        }
-
-        var pending: PendingChunk
-        pending.info.id            = id
-        pending.info.typeId        = options.typeId
-        pending.info.roleId        = options.roleId
-        pending.info.codecId       = options.codecId
-        pending.info.schemaVersion = options.schemaVersion
-        pending.info.flags         = options.flags
-        pending.info.decodedSize   = source.count
+        var pending = try .preparePending(options)
+        pending.info.decodedSize = source.count
         if options.flags.has(.Mutable)
         {
             if not options.codecId.isNull()
@@ -1062,34 +1078,18 @@ impl Writer
             pending.info.decodedChecksum = Hash.Crc32.compute(source)
         }
 
-        pending.alignment       = options.alignment ? options.alignment : 1
-        pending.bytes           = try encodePayload(.codecs, options.codecId, source)
+        pending.bytes = try encodePayload(.codecs, options.codecId, source)
         pending.info.storedSize = pending.bytes.count
         if pending.info.storedSize > .limits.maxStoredChunk
         {
             fail OverflowError{"SCC stored chunk exceeds the writer size limit"}
         }
 
-        if not pending.info.storedSize and pending.info.decodedSize
-        {
-            fail OverflowError{"SCC chunk expansion ratio exceeds the writer limit"}
-        }
-
-        if pending.info.storedSize
-        {
-            let quotient  = pending.info.decodedSize / pending.info.storedSize
-            let remainder = pending.info.decodedSize % pending.info.storedSize
-            if quotient > .limits.maxExpansionRatio or (quotient == .limits.maxExpansionRatio and remainder)
-            {
-                fail OverflowError{"SCC chunk expansion ratio exceeds the writer limit"}
-            }
-        }
+        try checkExpansion(pending.info.storedSize, pending.info.decodedSize, .limits.maxExpansionRatio)
 
         pending.info.storedChecksum = options.flags.has(.Mutable) ? 0 :
                                       options.codecId.isNull() ? pending.info.decodedChecksum : Hash.Crc32.compute(pending.bytes.toSlice())
-        .chunkIndices.add(id, .chunks.count)
-        .chunks.add(#move pending)
-        return id
+        return .addPending(#move pending)
     }
 
     // Restores the pending chunk list after a caller stages temporary metadata chunks.
@@ -1120,17 +1120,6 @@ impl Writer
             fail UnsupportedFormatError{"SCC file chunks do not support whole-payload compression"}
         }
 
-        if .chunks.count >= .limits.maxChunkCount
-        {
-            fail OverflowError{"SCC writer chunk count exceeds its configured limit"}
-        }
-
-        let id = options.id.isNull() ? Guid128.random() : options.id
-        if .chunkIndices.contains(id)
-        {
-            fail BadParameterError{"SCC chunk identifiers must be unique"}
-        }
-
         var source = try File.openRead(fileName)
         let size   = try source.size()
         if size > .limits.maxStoredChunk or size > .limits.maxDecodedChunk
@@ -1158,24 +1147,15 @@ impl Writer
             fail InvalidFormatError{"SCC source file changed while its checksum was computed"}
         }
 
-        var pending: PendingChunk
-        pending.info.id              = id
-        pending.info.typeId          = options.typeId
-        pending.info.roleId          = options.roleId
-        pending.info.codecId         = options.codecId
-        pending.info.schemaVersion   = options.schemaVersion
-        pending.info.flags           = options.flags
+        var pending = try .preparePending(options)
         pending.info.storedSize      = size
         pending.info.decodedSize     = size
         pending.info.storedChecksum  = checksum.value()
         pending.info.decodedChecksum = checksum.value()
-        pending.alignment            = options.alignment ? options.alignment : 1
         pending.sourceFile           = fileName
         pending.sourceFileSize       = size
         pending.sourceChecksum       = checksum.value()
-        .chunkIndices.add(id, .chunks.count)
-        .chunks.add(#move pending)
-        return id
+        return .addPending(#move pending)
     }
 
     // Adds a chunk's stored bytes without decoding or recompressing them.
@@ -1186,54 +1166,20 @@ impl Writer
     // including an unknown codec identifier, is preserved.
     mtd addStoredChunk(source: [..] const u8, info: *const ChunkInfo) fail
     {
-        if .chunks.count >= .limits.maxChunkCount
-        {
-            fail OverflowError{"SCC writer chunk count exceeds its configured limit"}
-        }
-
         if info.id.isNull()
         {
             fail BadParameterError{"SCC stored chunk needs an identifier"}
         }
 
-        if .chunkIndices.contains(info.id)
-        {
-            fail BadParameterError{"SCC chunk identifiers must be unique"}
-        }
-
+        try .checkNewChunk(info.id)
         if source.count != info.storedSize
         {
             fail BadParameterError{"SCC stored chunk size does not match its directory entry"}
         }
 
-        if info.storedSize > .limits.maxStoredChunk or info.decodedSize > .limits.maxDecodedChunk
-        {
-            fail OverflowError{"SCC chunk exceeds the writer size limit"}
-        }
+        try .checkStoredSize(info)
 
-        if not info.storedSize and info.decodedSize
-        {
-            fail OverflowError{"SCC chunk expansion ratio exceeds the writer limit"}
-        }
-
-        if info.storedSize
-        {
-            let quotient  = info.decodedSize / info.storedSize
-            let remainder = info.decodedSize % info.storedSize
-            if quotient > .limits.maxExpansionRatio or (quotient == .limits.maxExpansionRatio and remainder)
-            {
-                fail OverflowError{"SCC chunk expansion ratio exceeds the writer limit"}
-            }
-        }
-
-        if info.flags.has(.Mutable) and
-           (not info.codecId.isNull() or
-            info.decodedSize != info.storedSize or
-            info.storedChecksum or
-            info.decodedChecksum)
-        {
-            fail InvalidFormatError{"SCC mutable chunk metadata is invalid"}
-        }
+        try checkMutable(info)
 
         if not info.flags.has(.Mutable) and Hash.Crc32.compute(source) != info.storedChecksum
         {
@@ -1245,8 +1191,7 @@ impl Writer
         pending.alignment = 8
         pending.bytes.add(source)
         pending.sourceChecksum = Hash.Crc32.compute(source)
-        .chunkIndices.add(info.id, .chunks.count)
-        .chunks.add(#move pending)
+        discard .addPending(#move pending)
     }
 
     // Copies a stored chunk from an open reader without decoding or buffering its payload.
@@ -1255,46 +1200,8 @@ impl Writer
     // verified while copying, and all chunk metadata including an unknown codec is preserved.
     mtd addStoredChunkFrom(reader: *Reader, id: Guid128) fail
     {
-        if not reader.stream.isOpen()
-        {
-            fail BadParameterError{"SCC source reader has no open file"}
-        }
-
-        if .chunks.count >= .limits.maxChunkCount
-        {
-            fail OverflowError{"SCC writer chunk count exceeds its configured limit"}
-        }
-
-        let info = reader.findChunk(id)
-        if not info
-        {
-            fail BadParameterError{"SCC reader has no chunk with this identifier"}
-        }
-
-        if .chunkIndices.contains(info.id)
-        {
-            fail BadParameterError{"SCC chunk identifiers must be unique"}
-        }
-
-        if info.storedSize > .limits.maxStoredChunk or info.decodedSize > .limits.maxDecodedChunk
-        {
-            fail OverflowError{"SCC chunk exceeds the writer size limit"}
-        }
-
-        if not info.storedSize and info.decodedSize
-        {
-            fail OverflowError{"SCC chunk expansion ratio exceeds the writer limit"}
-        }
-
-        if info.storedSize
-        {
-            let quotient  = info.decodedSize / info.storedSize
-            let remainder = info.decodedSize % info.storedSize
-            if quotient > .limits.maxExpansionRatio or (quotient == .limits.maxExpansionRatio and remainder)
-            {
-                fail OverflowError{"SCC chunk expansion ratio exceeds the writer limit"}
-            }
-        }
+        let info = try .openSource(reader, id)
+        try .checkStoredSize(info)
 
         var pending: PendingChunk
         pending.info           = deref info
@@ -1323,8 +1230,7 @@ impl Writer
             pending.sourceChecksum = checksum.value()
         }
 
-        .chunkIndices.add(info.id, .chunks.count)
-        .chunks.add(#move pending)
+        discard .addPending(#move pending)
     }
 
     // Copies an uncompressed chunk and replaces a fixed range without buffering the full payload.
@@ -1334,27 +1240,7 @@ impl Writer
     // verifies the patched bytes against the new checksum before publishing the container.
     mtd addPatchedChunkFrom(reader: *Reader, id: Guid128, offset: u64, replacement: [..] const u8) fail
     {
-        if not reader.stream.isOpen()
-        {
-            fail BadParameterError{"SCC source reader has no open file"}
-        }
-
-        if .chunks.count >= .limits.maxChunkCount
-        {
-            fail OverflowError{"SCC writer chunk count exceeds its configured limit"}
-        }
-
-        let info = reader.findChunk(id)
-        if not info
-        {
-            fail BadParameterError{"SCC reader has no chunk with this identifier"}
-        }
-
-        if .chunkIndices.contains(info.id)
-        {
-            fail BadParameterError{"SCC chunk identifiers must be unique"}
-        }
-
+        let info = try .openSource(reader, id)
         if not info.codecId.isNull() or info.decodedSize != info.storedSize
         {
             fail UnsupportedFormatError{"SCC range patching requires an uncompressed chunk"}
@@ -1396,17 +1282,7 @@ impl Writer
             }
 
             sourceChecksum.update(buffer[until count])
-            let blockEnd          = copied + count
-            let patchEnd          = offset + replacement.count
-            let patchStartInBlock = Math.max(copied, offset)
-            let patchEndInBlock   = Math.min(blockEnd, patchEnd)
-            if patchStartInBlock < patchEndInBlock
-            {
-                for index in patchStartInBlock until patchEndInBlock
-                {
-                    buffer[index - copied] = replacement[index - offset]
-                }
-            }
+            applyPatch(buffer[until count], copied, replacement, offset)
 
             patchedChecksum.update(buffer[until count])
             copied += count
@@ -1429,8 +1305,7 @@ impl Writer
         pending.patchOffset          = offset
         pending.patchBytes.add(replacement)
         pending.hasPatch = true
-        .chunkIndices.add(info.id, .chunks.count)
-        .chunks.add(#move pending)
+        discard .addPending(#move pending)
     }
 
     // Writes a complete SCC v2 container to a temporary peer and atomically replaces `fileName`.
@@ -1457,224 +1332,39 @@ impl Writer
             fail OverflowError{"SCC writer chunk count exceeds its configured limit"}
         }
 
-        var headerBytes: ConcatBuffer
-        headerBytes.setBucketSize(16 * 1024)
-        var stable = false
-        if .chunks.count > (Swag.U64.Max - 1) / 9 - 1
-        {
-            fail OverflowError{"SCC fixed-point iteration bound overflows"}
-        }
-
-        // Each offset and the declared size can cross at most nine additional
-        // u64-varint widths. In the slowest cascade one value crosses per pass,
-        // followed by a final stable pass.
-        let maxIterations = (.chunks.count + 1) * 9 + 1
-        for maxIterations
-        {
-            let encoded = try tagBinEncodeHeader(ref .header)
-            headerBytes.clear()
-            headerBytes.addBytes(encoded.toSlice())
-            if headerBytes.count() > Swag.U64.Max - PrefixSize
-            {
-                fail OverflowError{"SCC header exceeds the addressable file size"}
-            }
-
-            if headerBytes.count() > .limits.maxHeaderSize
-            {
-                fail OverflowError{"SCC header exceeds the writer size limit"}
-            }
-
-            var changed    = false
-            var dataOffset = try alignUp(PrefixSize + headerBytes.count(), 8)
-            for i in .chunks.count
-            {
-                dataOffset = try alignUp(dataOffset, .chunks[i].alignment)
-                if .chunks[i].info.storedSize > Swag.U64.Max - dataOffset
-                {
-                    fail OverflowError{"SCC chunk layout exceeds the addressable file size"}
-                }
-
-                if .chunks[i].info.offset != dataOffset or .header.chunks[i].offset != dataOffset
-                {
-                    changed = true
-                }
-
-                .chunks[i].info.offset   = dataOffset
-                .header.chunks[i].offset = dataOffset
-                dataOffset += .chunks[i].info.storedSize
-            }
-
-            if .header.declaredFileSize != dataOffset
-            {
-                changed = true
-                .header.declaredFileSize = dataOffset
-            }
-
-            if not changed
-            {
-                stable = true
-                break
-            }
-        }
-
-        if not stable
-        {
-            fail SerializationError{"SCC TagBin header layout did not reach a stable offset encoding"}
-        }
-
-        let headerSize = headerBytes.count()
-        if headerSize > .limits.maxHeaderSize
-        {
-            fail OverflowError{"SCC header exceeds the writer size limit"}
-        }
-
-        if headerSize > Swag.U64.Max - PrefixSize
-        {
-            fail OverflowError{"SCC header exceeds the addressable file size"}
-        }
-
-        let finalHeaderEnd  = PrefixSize + headerSize
-        let firstDataOffset = .chunks.isEmpty() ? try alignUp(finalHeaderEnd, 8) : .chunks[0].info.offset
-        if finalHeaderEnd > firstDataOffset
-        {
-            fail OverflowError{"SCC header grew after chunk offsets were assigned"}
-        }
-
-        var checksum: Hash.Crc32
-        for bucket in headerBytes where bucket.count
-        {
-            checksum.update(Swag.makeSlice(unwrap bucket.data, bucket.count))
-        }
-
-        var prefix: Array!{u8}
-        prefix.add(cast([..] const u8, Magic))
-        appendLittleEndian!{u16}(ref prefix, FormatMajor)
-        var requiredMinor = 0_u16
-        for chunk in .chunks where chunk.info.flags.has(.Mutable)
-        {
-            requiredMinor = FormatMinor
-            break
-        }
-
-        appendLittleEndian!{u16}(ref prefix, requiredMinor)
-        appendLittleEndian!{u32}(ref prefix, 0)
-        appendLittleEndian!{u64}(ref prefix, headerSize)
-        appendLittleEndian!{u32}(ref prefix, checksum.value())
-        appendLittleEndian!{u32}(ref prefix, 0)
-        Swag.assert(prefix.count == PrefixSize)
-
-        let temporary     = Format.toString("%.scc-tmp-%", fileName, Guid64.random())
-        var ownsTemporary = false
-        defer
-        {
-            if ownsTemporary
-            {
-                discard catch File.delete(temporary)
-            }
-        }
-
-        var output = try File.open(temporary, .CreateNew, .Write, .Delete)
-        ownsTemporary = true
-        try output.writeAll(prefix.toSlice())
+        let headerBytes = try .layoutHeader()
+        let headerSize  = headerBytes.count()
+        let prefix      = .makePrefix(ref headerBytes)
+        let temporary   = Format.toString("%.scc-tmp-%", fileName, Guid64.random())
+        var output      = try File.open(temporary, .CreateNew, .Write, .Delete)
+        defer #fail discard catch File.delete(temporary)
+        try output.writeAll(prefix)
         try output.writeBuckets(ref headerBytes)
 
-        var spans: [File.WriteSpanBatchSize] File.WriteSpan
-        var spanCount = 0_u64
-        var position  = finalHeaderEnd
+        var batch: SpanBatch
+        var position = PrefixSize + headerSize
         for ref chunk in .chunks
         {
             if position < chunk.info.offset
             {
-                if spanCount
-                {
-                    try output.writeSpans(spans[until spanCount])
-                    spanCount = 0
-                }
-
+                try batch.flush(ref output)
                 try output.padNewFile(position, chunk.info.offset, final: false)
-                position = chunk.info.offset
             }
 
             if not chunk.sourceFile.isEmpty()
             {
-                if spanCount
-                {
-                    try output.writeSpans(spans[until spanCount])
-                    spanCount = 0
-                }
-
-                var source     = try File.openRead(chunk.sourceFile.toString())
-                let sourceSize = try source.size()
-                if sourceSize != chunk.sourceFileSize or
-                   chunk.sourceOffset > sourceSize or
-                   chunk.info.storedSize > sourceSize - chunk.sourceOffset
-                {
-                    fail InvalidFormatError{"SCC source file changed before the container was saved"}
-                }
-
-                try source.seek(.Begin, chunk.sourceOffset)
-
-                var sourceChecksum: Hash.Crc32
-                var copyChecksum:   Hash.Crc32
-                var buffer:         [64 * 1024] u8
-                var copied    = 0_u64
-                var remaining = chunk.info.storedSize
-                while remaining
-                {
-                    let count = Math.min(remaining, buffer.count)
-                    if not (try source.readExact(buffer[until count]))
-                    {
-                        fail InvalidFormatError{"SCC source file changed while the container was saved"}
-                    }
-
-                    sourceChecksum.update(buffer[until count])
-                    if chunk.hasPatch
-                    {
-                        let blockEnd          = copied + count
-                        let patchEnd          = chunk.patchOffset + chunk.patchBytes.count
-                        let patchStartInBlock = Math.max(copied, chunk.patchOffset)
-                        let patchEndInBlock   = Math.min(blockEnd, patchEnd)
-                        if patchStartInBlock < patchEndInBlock
-                        {
-                            for index in patchStartInBlock until patchEndInBlock
-                            {
-                                buffer[index - copied] = chunk.patchBytes[index - chunk.patchOffset]
-                            }
-                        }
-                    }
-
-                    copyChecksum.update(buffer[until count])
-                    try output.writeAll(buffer[until count])
-                    copied    += count
-                    remaining -= count
-                }
-
-                if sourceChecksum.value() != chunk.sourceChecksum or
-                   (not chunk.info.flags.has(.Mutable) and copyChecksum.value() != chunk.info.storedChecksum) or
-                   (chunk.info.flags.has(.Mutable) and copyChecksum.value() != chunk.sourceChecksum)
-                {
-                    fail InvalidFormatError{"SCC source file changed while the container was saved"}
-                }
+                try batch.flush(ref output)
+                try copySourceChunk(ref output, chunk)
             }
             else if chunk.bytes.count
             {
-                spans[spanCount] = chunk.bytes.toSlice()
-                spanCount        += 1
-                if spanCount == spans.count
-                {
-                    try output.writeSpans(spans)
-                    spanCount = 0
-                }
+                try batch.add(ref output, chunk.bytes.toSlice())
             }
 
             position = chunk.info.offset + chunk.info.storedSize
         }
 
-        if spanCount
-        {
-            try output.writeSpans(spans[until spanCount])
-        }
-
+        try batch.flush(ref output)
         if position < .header.declaredFileSize
         {
             try output.padNewFile(position, .header.declaredFileSize, final: false)
@@ -1687,12 +1377,203 @@ impl Writer
         try output.flush()
         try output.closeChecked()
         try File.move(fileName, temporary)
-        ownsTemporary = false
+    }
+
+    // Assigns every chunk offset and returns the encoded header that holds them.
+    //
+    // The offsets depend on the header size, which depends on how many bytes the offsets take.
+    // Encoding is repeated until both agree.
+    private mtd layoutHeader()->ConcatBuffer fail
+    {
+        var result: #returntype
+        result.setBucketSize(16 * 1024)
+        if .chunks.count > (Swag.U64.Max - 1) / 9 - 1
+        {
+            fail OverflowError{"SCC fixed-point iteration bound overflows"}
+        }
+
+        // Each offset and the declared size can cross at most nine additional
+        // u64-varint widths. In the slowest cascade one value crosses per pass,
+        // followed by a final stable pass.
+        let maxIterations = (.chunks.count + 1) * 9 + 1
+        for maxIterations
+        {
+            let encoded = try tagBinEncodeHeader(ref .header)
+            if encoded.count > .limits.maxHeaderSize
+            {
+                fail OverflowError{"SCC header exceeds the writer size limit"}
+            }
+
+            if encoded.count > Swag.U64.Max - PrefixSize
+            {
+                fail OverflowError{"SCC header exceeds the addressable file size"}
+            }
+
+            if not try .placeChunks(PrefixSize + encoded.count)
+            {
+                result.addBytes(encoded.toSlice())
+                return result
+            }
+        }
+
+        fail SerializationError{"SCC TagBin header layout did not reach a stable offset encoding"}
+    }
+
+    // Places the chunks after a header that ends at `headerEnd`, and returns whether anything moved.
+    private mtd placeChunks(headerEnd: u64)->bool fail
+    {
+        var changed = false
+        var offset  = try alignUp(headerEnd, 8)
+        for ref chunk, index in .chunks
+        {
+            offset = try alignUp(offset, chunk.alignment)
+            if chunk.info.storedSize > Swag.U64.Max - offset
+            {
+                fail OverflowError{"SCC chunk layout exceeds the addressable file size"}
+            }
+
+            if chunk.info.offset != offset or .header.chunks[index].offset != offset
+            {
+                changed = true
+            }
+
+            chunk.info.offset = offset
+            .header.chunks[index].offset = offset
+            offset += chunk.info.storedSize
+        }
+
+        if .header.declaredFileSize != offset
+        {
+            changed = true
+            .header.declaredFileSize = offset
+        }
+
+        return changed
+    }
+
+    // Builds the fixed bytes that precede the encoded header.
+    private mtd const makePrefix(header: *const ConcatBuffer)->[PrefixSize] u8
+    {
+        var checksum: Hash.Crc32
+        for bucket in header where bucket.count
+        {
+            checksum.update(Swag.makeSlice(unwrap bucket.data, bucket.count))
+        }
+
+        // Only a mutable chunk needs a reader that knows the current minor version.
+        var minor = 0_u16
+        for ref chunk in .chunks where chunk.info.flags.has(.Mutable)
+        {
+            minor = FormatMinor
+            break
+        }
+
+        var result: #returntype
+        Memory.copy(result.buffer, Magic.buffer, Magic.count)
+        Math.writeLittleEndian!{u16}(result.buffer + 8, FormatMajor)
+        Math.writeLittleEndian!{u16}(result.buffer + 10, minor)
+        Math.writeLittleEndian!{u64}(result.buffer + 16, header.count())
+        Math.writeLittleEndian!{u32}(result.buffer + 24, checksum.value())
+        return result
+    }
+
+    // Copies the source file range of `chunk`, with its patch, and checks that it did not change.
+    private func copySourceChunk(output: *File.FileStream, chunk: *const PendingChunk) fail
+    {
+        var source     = try File.openRead(chunk.sourceFile.toString())
+        let sourceSize = try source.size()
+        if sourceSize != chunk.sourceFileSize or
+           chunk.sourceOffset > sourceSize or
+           chunk.info.storedSize > sourceSize - chunk.sourceOffset
+        {
+            fail InvalidFormatError{"SCC source file changed before the container was saved"}
+        }
+
+        try source.seek(.Begin, chunk.sourceOffset)
+        var sourceChecksum: Hash.Crc32
+        var copyChecksum:   Hash.Crc32
+        var buffer:         [64 * 1024] u8
+        var copied = 0_u64
+        while copied < chunk.info.storedSize
+        {
+            let block = buffer[until Math.min(chunk.info.storedSize - copied, buffer.count)]
+            if not (try source.readExact(block))
+            {
+                fail InvalidFormatError{"SCC source file changed while the container was saved"}
+            }
+
+            sourceChecksum.update(block)
+            if chunk.hasPatch
+            {
+                applyPatch(block, copied, chunk.patchBytes.toSlice(), chunk.patchOffset)
+            }
+
+            copyChecksum.update(block)
+            try output.writeAll(block)
+            copied += block.count
+        }
+
+        // A mutable chunk stores no checksum of its own.
+        let expectedCopy = chunk.info.flags.has(.Mutable) ? chunk.sourceChecksum : chunk.info.storedChecksum
+        if sourceChecksum.value() != chunk.sourceChecksum or copyChecksum.value() != expectedCopy
+        {
+            fail InvalidFormatError{"SCC source file changed while the container was saved"}
+        }
     }
 }
 
 impl Reader
 {
+    // Checks every chunk of a header that ends at `headerEnd`, and indexes them by identifier.
+    private func indexChunks(chunks: [..] const ChunkInfo, headerEnd, fileSize: u64, minor: u16, limits: ReadLimits)->HashTable!{Guid128, u64} fail
+    {
+        var result: #returntype
+        result.reserve(chunks.count * 2)
+        var previousEnd = headerEnd
+        for ref chunk, index in chunks
+        {
+            if minor == 0 and chunk.flags.has(.Mutable)
+            {
+                fail UnsupportedFormatError{"SCC mutable chunks require format minor version 1"}
+            }
+
+            if chunk.id.isNull() or result.contains(chunk.id)
+            {
+                fail InvalidFormatError{"SCC chunk identifiers must be non-null and unique"}
+            }
+
+            result.add(chunk.id, index)
+            if chunk.storedSize > limits.maxStoredChunk or chunk.decodedSize > limits.maxDecodedChunk
+            {
+                fail OverflowError{"SCC chunk exceeds the configured size limit"}
+            }
+
+            if chunk.offset < headerEnd or
+               chunk.offset > fileSize or
+               chunk.storedSize > fileSize - chunk.offset
+            {
+                fail InvalidFormatError{"SCC chunk range runs outside the file"}
+            }
+
+            if chunk.offset < previousEnd
+            {
+                fail InvalidFormatError{"SCC chunk ranges overlap or are not ordered"}
+            }
+
+            previousEnd = chunk.offset + chunk.storedSize
+            if chunk.codecId.isNull() and chunk.decodedSize != chunk.storedSize
+            {
+                fail InvalidFormatError{"an uncompressed SCC chunk has different stored and decoded sizes"}
+            }
+
+            try checkMutable(chunk)
+
+            try checkExpansion(chunk.storedSize, chunk.decodedSize, limits.maxExpansionRatio)
+        }
+
+        return result
+    }
+
     // Initializes this reader and reads only the SCC prefix and header.
     //
     // A failed initialization leaves the previous file and metadata available.
@@ -1706,7 +1587,7 @@ impl Reader
             fail InvalidFormatError{"SCC prefix is truncated"}
         }
 
-        if Swag.memcmp(ref prefix[0], Magic.buffer, Magic.count) != 0
+        if not Slice.equals(prefix[until Magic.count], Magic)
         {
             fail InvalidFormatError{"file does not contain an SCC signature"}
         }
@@ -1773,70 +1654,7 @@ impl Reader
             fail InvalidFormatError{"SCC declared size does not match the file size"}
         }
 
-        var chunkIndices: HashTable!{Guid128, u64}
-        chunkIndices.reserve(header.chunks.count * 2)
-        var previousEnd = PrefixSize + headerSize
-        for ref chunk, index in header.chunks
-        {
-            if minor == 0 and chunk.flags.has(.Mutable)
-            {
-                fail UnsupportedFormatError{"SCC mutable chunks require format minor version 1"}
-            }
-
-            if chunk.id.isNull() or chunkIndices.contains(chunk.id)
-            {
-                fail InvalidFormatError{"SCC chunk identifiers must be non-null and unique"}
-            }
-
-            chunkIndices.add(chunk.id, index)
-            if chunk.storedSize > limits.maxStoredChunk or chunk.decodedSize > limits.maxDecodedChunk
-            {
-                fail OverflowError{"SCC chunk exceeds the configured size limit"}
-            }
-
-            if chunk.offset < PrefixSize + headerSize or
-               chunk.offset > fileSize or
-               chunk.storedSize > fileSize - chunk.offset
-            {
-                fail InvalidFormatError{"SCC chunk range runs outside the file"}
-            }
-
-            if chunk.offset < previousEnd
-            {
-                fail InvalidFormatError{"SCC chunk ranges overlap or are not ordered"}
-            }
-
-            previousEnd = chunk.offset + chunk.storedSize
-            if chunk.codecId.isNull() and chunk.decodedSize != chunk.storedSize
-            {
-                fail InvalidFormatError{"an uncompressed SCC chunk has different stored and decoded sizes"}
-            }
-
-            if chunk.flags.has(.Mutable) and
-               (not chunk.codecId.isNull() or
-                chunk.decodedSize != chunk.storedSize or
-                chunk.storedChecksum or
-                chunk.decodedChecksum)
-            {
-                fail InvalidFormatError{"SCC mutable chunk metadata is invalid"}
-            }
-
-            if not chunk.storedSize and chunk.decodedSize
-            {
-                fail OverflowError{"SCC chunk expansion ratio exceeds the configured limit"}
-            }
-
-            if chunk.storedSize
-            {
-                let quotient  = chunk.decodedSize / chunk.storedSize
-                let remainder = chunk.decodedSize % chunk.storedSize
-                if quotient > limits.maxExpansionRatio or (quotient == limits.maxExpansionRatio and remainder)
-                {
-                    fail OverflowError{"SCC chunk expansion ratio exceeds the configured limit"}
-                }
-            }
-        }
-
+        var chunkIndices = try indexChunks(header.chunks.toSlice(), PrefixSize + headerSize, fileSize, minor, limits)
         try validateManifest(ref header.manifest, ref chunkIndices)
         .stream.close()
         .stream       = #move stream
@@ -1858,17 +1676,7 @@ impl Reader
     }
 
     // Registers a borrowed custom chunk codec.
-    mtd registerCodec(codec: ICodec)
-    {
-        Swag.assert(not codec.id().isNull())
-        Swag.assert(codec.id() != deflateCodecId())
-        for current in .codecs
-        {
-            Swag.assert(current.id() != codec.id())
-        }
-
-        .codecs.add(codec)
-    }
+    mtd registerCodec(codec: ICodec) => addCodec(ref .codecs, codec)
 
     // Returns the container profile identifier.
     mtd const kind()->Guid128 => .header.containerKind
@@ -1900,6 +1708,17 @@ impl Reader
         return .header.chunks.storage() + found.value
     }
 
+    private mtd const requireChunk(id: Guid128)->*const ChunkInfo fail
+    {
+        let info = .findChunk(id)
+        if not info
+        {
+            fail BadParameterError{"SCC has no chunk with this identifier"}
+        }
+
+        return info
+    }
+
     // Finds the first chunk carrying `roleId`, or returns `null` when it is absent.
     mtd const findRole(roleId: Guid128)->maybe *const ChunkInfo
     {
@@ -1916,12 +1735,7 @@ impl Reader
     // A mutable chunk has no SCC-wide checksum; its owning format must validate its own integrity data.
     mtd readStoredChunk(id: Guid128)->Array!{u8} fail
     {
-        let info = .findChunk(id)
-        if not info
-        {
-            fail BadParameterError{"SCC has no chunk with this identifier"}
-        }
-
+        let info = try .requireChunk(id)
         return try .readStoredPayload(info)
     }
 
@@ -1934,12 +1748,7 @@ impl Reader
     // must be decoded with [[Core.Scc.Reader.readChunk]].
     mtd readChunkRange(id: Guid128, offset: u64, destination: [..] u8)->u64 fail
     {
-        let info = .findChunk(id)
-        if not info
-        {
-            fail BadParameterError{"SCC has no chunk with this identifier"}
-        }
-
+        let info = try .requireChunk(id)
         if not info.codecId.isNull()
         {
             fail UnsupportedFormatError{"SCC range reads require an uncompressed chunk"}
@@ -2015,12 +1824,7 @@ impl Reader
             return try codec.decode(source, info.decodedSize)
         }
 
-        let info = .findChunk(id)
-        if not info
-        {
-            fail BadParameterError{"SCC has no chunk with this identifier"}
-        }
-
+        let info   = try .requireChunk(id)
         let stored = try .readStoredPayload(info)
         if info.codecId.isNull()
         {
@@ -2064,12 +1868,7 @@ func patchMutableChunk(fileName: string,
 
     var reader: Reader
     try reader.initialize(fileName)
-    let info = reader.findChunk(id)
-    if not info
-    {
-        fail BadParameterError{"SCC has no chunk with this identifier"}
-    }
-
+    let info = try reader.requireChunk(id)
     if not info.flags.has(.Mutable)
     {
         fail BadParameterError{"SCC chunk is not mutable"}

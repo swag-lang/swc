@@ -25,6 +25,12 @@ struct OverlayContext
     }
 }
 
+impl OverlayContext
+{
+    // Reports whether the view keeps sizes at every depth.
+    mtd const isOrthographic()->bool => .viewProjection.m[0, 3] == 0 and .viewProjection.m[1, 3] == 0 and .viewProjection.m[2, 3] == 0
+}
+
 // Adds draws to the scene or draws directly into the final display.
 //
 // Overlays are what a caller adds to a frame without the renderer knowing what they are: editor

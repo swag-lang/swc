@@ -53,6 +53,7 @@ struct TraceFrameData
     uvec4 counts;                  // Emissive triangles, all punctual lights, directional prefix, then the flags below.
     uvec2 topAddress;              // Low and high words of the top-level address, zero for none.
     vec2  jitterStep;              // Change of the sub-pixel offset of the image since the previous frame, in pixels.
+    vec4  lens;                    // Near plane and depth range of an orthographic view, zero in perspective.
 };
 
 const uint TraceFrameEmittersLit = 2u;     // The emissive pass lights the surfaces of the image.
@@ -1624,6 +1625,21 @@ vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, uint draws,
     if (target <= 0.0 || !traceMeshVisible(position, geometric, point))
         return vec3(0.0);
     return chosen * (sum / (target * float(draws)));
+}
+
+// Returns the positive view depth of world point `position`.
+float traceViewDepth(vec3 position)
+{
+    vec4 clip = traceFrame.viewProjection * vec4(position, 1.0);
+    return traceFrame.lens.y == 0.0 ? clip.w : traceFrame.lens.x + (clip.z * 0.5 + 0.5) * traceFrame.lens.y;
+}
+
+// Returns the unit direction from world point `position` toward the camera.
+vec3 traceTowardCamera(vec3 position)
+{
+    mat4 toClip = traceFrame.viewProjection;
+    return normalize(traceFrame.lens.y == 0.0 ? traceFrame.cameraPosition.xyz - position
+                                              : -vec3(toClip[0][2], toClip[1][2], toClip[2][2]));
 }
 
 // Returns the primary ray through the given pixel coordinates.

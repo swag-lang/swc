@@ -55,7 +55,8 @@ impl Ktx2Levels
     // [[Pixel.Ktx2Levels.indexSize]] bytes.
     //
     // Fails when the header is malformed, when the texture has array layers, cube faces or depth
-    // slices, or when a level lies before the end of the metadata.
+    // slices, when a level lies before the end of the metadata, or when a stored range does not fit
+    // a file offset.
     func parse(prefix: [..] const u8)->Ktx2Levels fail
     {
         let needed = try indexSize(prefix)
@@ -91,6 +92,7 @@ impl Ktx2Levels
         let globalLength = Math.readLittleEndian!{u64}(bytes + 72)
         if globalLength
         {
+            try checkRange(globalOffset, globalLength)
             metadata = Math.max(metadata, globalOffset + globalLength)
         }
 
@@ -104,6 +106,7 @@ impl Ktx2Levels
                 fail InvalidFormatError{"a KTX2 level overlaps the metadata or is empty"}
             }
 
+            try checkRange(range.offset, range.size)
             result.ranges.add(range)
         }
 
@@ -156,6 +159,15 @@ impl Ktx2Levels
         if level >= .levelCount or metadata.count < .metadataSize or bytes.count != .ranges[level].size
         {
             fail BadParameterError{"the KTX2 level or its bytes do not match the index"}
+        }
+    }
+
+    // Refuses a stored range whose end does not fit a file offset.
+    private func checkRange(offset, size: u64) fail
+    {
+        if size > Swag.U64.Max - offset
+        {
+            fail InvalidFormatError{"a KTX2 data range is too large"}
         }
     }
 

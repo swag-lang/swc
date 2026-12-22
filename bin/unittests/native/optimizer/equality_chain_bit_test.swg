@@ -36,7 +36,7 @@ func hashWords(text: [..] const u8)->u64
         if c == ' ' or c == '\t' or c == '\n' or c == '\r'
         {
             result ^= hash
-            hash = 0
+            hash   = 0
             continue
         }
 
@@ -55,11 +55,11 @@ func escape(output: [*] u8, text: [..] const u8)->u64
         if c == '"' or c == '\\' or c == '$' or c == '`'
         {
             output[count] = '\\'
-            count += 1
+            count         += 1
         }
 
         output[count] = c
-        count += 1
+        count         += 1
     }
 
     return count
@@ -101,8 +101,8 @@ func signedKind(v: s32)->s32
     switch v
     {
     case -1, 2, 5, 60: return v + 100
-    case 70, 80: return v * 2
-    default: return v
+    case 70, 80:       return v * 2
+    default:           return v
     }
 }
 
@@ -120,7 +120,7 @@ func signedKind(v: s32)->s32
     Swag.require(smallSigned(-1) and smallSigned(0) and smallSigned(3))
     Swag.require(not smallSigned(1) and not smallSigned(-2) and not smallSigned(0x7FFFFFFF))
 
-    var text: [256] u8
+    var text:   [256] u8
     var output: [512] u8
     for i in 256
     {
@@ -136,7 +136,7 @@ func signedKind(v: s32)->s32
         if i == 9 or i == 10 or i == 13 or i == 32
         {
             words ^= hash
-            hash = 0
+            hash  = 0
         }
         else
         {
@@ -160,7 +160,7 @@ func signedKind(v: s32)->s32
     Swag.require(nameEnd(text, 33) == 60 and nameEnd(text, 61) == 256)
     for i in -70 to 140
     {
-        let v = cast(s32, i)
+        let v        = cast(s32, i)
         var expected = v
         if v == -1 or v == 2 or v == 5 or v == 60
         {

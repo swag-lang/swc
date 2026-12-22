@@ -75,7 +75,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Evidence: every profile matches libvpx on its conformance vectors and plays from Matroska, WebM
   and MP4, classic or fragmented. RGB pictures are refused, because planar pictures only name YUV
   matrices. A movie fragment that holds more than one track, as FFmpeg writes video with sound, is
-  refused for H.264 and VP9 alike. Reading coefficients takes about half of the instructions of a
+  refused for H.264, VP9 and AV1 alike. Reading coefficients takes about half of the instructions of a
   noisy 1080p clip.
   [FFmpeg VP9 decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/vp9.c)
 - Next: read every track of a movie fragment, then choose how planar output names RGB samples.
@@ -284,27 +284,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: end-to-end version 0 decode narrows the gap with byte-exact static, rotating, and
   alternate-reference controls.
 
-### std.video.045 — Extend AVIF beyond palette-based still images
+### std.video.045 — Write transform-coded AVIF and read its sequences
 
-- Evidence: the AVIF registry reads and writes monochrome 8-, 10- and 12-bit palette stills
-  and 8-bit RGB identity palettes. Ordinary transform-coded photos, chroma-subsampled color,
-  alpha and sequences remain unavailable. On two matched-fidelity photos, compact Swag output
-  was about 2.3–2.5 times the size of libaom output.
+- Evidence: AVIF stills of the three AV1 profiles decode, with grids, overlays and alpha. The writer
+  still codes palettes only: on two matched-fidelity photos, its compact output was about 2.3–2.5 times
+  the size of libaom output, and it writes no alpha. Image sequences and PQ or HLG stills are refused.
   [libavif converter and codec support](https://github.com/AOMediaCodec/libavif/blob/main/README.md)
-- Evidence: FFmpeg 7.1.5 decodes Save In's 3200 × 2133 product photograph. Its AV1 header
-  declares an 8-bit High still, 128-pixel superblocks, full-range YUV 4:4:4, BT.709 primaries,
-  sRGB transfer and SMPTE 170M matrix coefficients. The frame uses base quantizer 64, selectable
-  transform sizes and deblocking on all planes. Scope first rejects the superblock size.
-  Decoding this file also requires quantized transform reconstruction and YUV-to-RGB conversion.
-  The traced input has SHA-256
-  `eb07201440174dd07c6b99cd72d8880ca7ceda2bc41555ca0d270b33d5c13eac`.
+- Next: give the writer quantized transforms with an alpha item, then open `avis` tracks through the
+  timed AV1 decoder. Confirm the reader with a real 3200 × 2133 High 4:4:4 photograph of 128-pixel
+  superblocks; only synthetic pictures of that shape were compared.
   [Save In demo AVIF](https://github.com/gyng/save-in/blob/cb9b8a3a4e59b7f88bc24e735dc945481db1e4fd/docs/store/assets/demo-photo.avif)
-- Next: reconstruct bounded AV1 still keyframes using transform coefficients, inverse transforms
-  and reconstruction filters. Start with libaom-produced 8-bit Main-profile fixtures and
-  compare them against dav1d. Use the Save In photograph to verify the High-profile path and
-  its YUV 4:4:4 color conversion.
-- Done when: independently encoded 8-bit color AVIF keyframes decode, RGB and RGBA photo
-  fixtures round-trip within codec tolerance, and unsupported HDR or sequence features are explicit.
+- Done when: RGB and RGBA photos round-trip through dav1d within codec tolerance at a size close to
+  libaom, and an image sequence plays.
 - Related: std.video.046, std.pixel.image.036, app.scope.viewers.009
 
 ### std.video.046 — Preserve decoded precision and HDR color information
@@ -452,3 +443,14 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: independently maintained readers open the encoded HEIF still with the requested
   dimensions and color information, and native decode meets a declared quality and size target.
 - Related: std.video.046, app.scope.viewers.009
+
+### std.video.057 — Place chroma samples of odd-sized pictures on their luma pairs
+
+- Evidence: converting planes to RGB spreads the chroma plane over the whole picture. A 131-pixel row
+  has 66 chroma samples, so they drift by up to half a sample towards the right edge. On a 131×77 AVIF
+  the result differs from libavif by up to 86 levels; placing each sample on its two luma columns
+  leaves 4. Even sizes agree.
+- Next: use a step of exactly two luma samples in the packed conversion, in the renderer and in the
+  reference helper of the tests, which share the current rule.
+- Done when: odd-sized 4:2:0 and 4:2:2 pictures match libavif as closely as even ones, on both paths.
+- Related: std.video.046

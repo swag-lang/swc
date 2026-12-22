@@ -241,7 +241,7 @@ chroma planes.
 [[Video.Heif.registerImageDecoder]] adds HEIF pictures (`.heic`, `.heif`, `.hif`, `.hej2k`, `.heics`, `.heifs`)
 to the Pixel image registry. The decoder reads supported 8-, 9-, 10-, and 12-bit YCbCr HEVC
 with 4:2:0, 4:2:2, and 4:4:4 sampling, and monochrome HEVC up to 12 bits. It handles single
-pictures, tiled grids, overlays, and identity-derived images.
+pictures, tiled grids, overlays, and identity-derived images. AV1 items are read the same way.
 It rounds higher-depth HEVC samples to eight bits before RGB output and supports direct GBR
 declared by the identity color matrix. Overlays preserve canvas transparency and layer order.
 The decoder handles clipped layers, signed 16- and 32-bit offsets, and nested overlays.
@@ -264,7 +264,7 @@ They support full-range BT.601 YCbCr and the component roles in the item configu
 [[Video.Heif.loadReducedPreview]] reads a smaller native JPEG 2000 level of a whole primary picture
 and preserves its rotations and mirrors.
 The reader applies whole-pixel clean apertures, rotation, and mirroring. A matching auxiliary image
-can use HEVC, a grid of HEVC tiles, or an uncompressed grayscale item. Color and opacity
+can use HEVC, AV1, a grid of their tiles, or an uncompressed grayscale item. Color and opacity
 retain their highest 8- or 16-bit precision in RGBA, including straight and premultiplied alpha.
 Grid tiles support
 whole-pixel crops aligned with their chroma samples. Associated ICC profiles and EXIF are
@@ -290,10 +290,10 @@ Blocks with up to eight distinct coded values are preserved exactly. Other block
 are quantized to local palettes. In RGB8, the optional compact mode in
 [[Video.Avif.EncodeOptions]] reduces palette sizes using a shared quality budget.
 
-[[Video.Avif.registerImageDecoder]] reads the corresponding single-tile still
-images and compatible external streams with square palette blocks and zero
-transform coefficients. It supports fixed or adaptive entropy models and retains
-full-range samples. Ten- and twelve-bit luma are normalized to Gray16.
+[[Video.Avif.registerImageDecoder]] reads AVIF stills of the three AV1 profiles: RGB and YUV
+4:2:0, 4:2:2 and 4:4:4 of 8, 10 or 12 bits return RGB8, and monochrome samples return Gray8, or
+Gray16 above eight bits. Grids, overlays, alpha items, clean apertures, rotations and mirrors follow
+the same rules as in HEIF. Image sequences and HDR transfer functions are refused.
 
 H.264 readers support 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive

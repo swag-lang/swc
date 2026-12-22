@@ -472,6 +472,38 @@ and encoding settings as the 10-bit fixture. Its input code values are
 luma in dav1d and libaom. Its normalized 16-bit little-endian Pixel buffer
 has CRC32 `7a1706f1`. The fixture uses this repository's license.
 
+### AV1 transform-coded stills in AVIF
+
+Seven stills of a synthetic picture of waves, a checkered pattern and a disc. Pillow 13.0.0 encoded
+its files with libavif 1.4.2 and libaom at `speed=3` with one thread.
+
+| Local file | Content and encoder | Bytes | SHA-256 |
+| --- | --- | --- | --- |
+| `avif-libaom-lossless-rgb.avif` | 80×48 RGB with the identity matrix. FFmpeg 6.1.1, `-pix_fmt gbrp -c:v libaom-av1 -still-picture 1 -cpu-used 2 -aom-params lossless=1 -colorspace rgb -color_range pc` | 4,431 | `2fdbd9301a4555a0a8c3e4f7292bea080015983a9f0c5bf97fcfea422f3914ef` |
+| `avif-libaom-444-photo.avif` | 200×150 YUV 4:4:4 in the High profile. Pillow, `quality=70, subsampling="4:4:4"` | 6,284 | `afbd3fd11ddfa37e829ca3e3a99716a665269013cd9ca22109251318ba857794` |
+| `avif-libaom-420-odd.avif` | 131×77 YUV 4:2:0. Pillow, `quality=60, subsampling="4:2:0"` | 1,910 | `ad2fb6391034495cf9689bf0e6ddd2c5dbcb4faca861c1028ae2e522c8630368` |
+| `avif-libaom-transposed.avif` | 96×48 YUV 4:2:0 with EXIF orientation 7, which libavif writes as rotation and mirror properties. Pillow, `quality=60, subsampling="4:2:0"` | 1,083 | `bca08f58db93c569f94c457f1045c30fa0b0da6af6022e721ec380bb3f7ad89f` |
+| `avif-libaom-alpha.avif` | 96×64 YUV 4:2:2 with a monochrome alpha item. Pillow, `quality=75, subsampling="4:2:2"` | 2,134 | `f3672796e1b8615f5ffe01b03d1fc601c6194782c969b6231e0c3e0665465a26` |
+| `avif-libaom-422-10bit.avif` | 160×120 ten-bit YUV 4:2:2 in the Professional profile, limited range, BT.709. FFmpeg 6.1.1, `-vf format=yuv422p10le -c:v libaom-av1 -still-picture 1 -cpu-used 2 -crf 28` | 2,247 | `c8db0f3d2aa198e16d8f568e76abdb2cb5d47b1074668680e14cc8ab67c7834e` |
+| `avif-aomenc-grid.avif` | 116×100 grid of four 64×64 items from `aomenc --obu --passes=1 --end-usage=q --cq-level=20 --cpu-used=2 --limit=1`, laid out by a small deterministic box writer | 3,068 | `ebefb8626d0caf86f53e0dc369fd10c46ce4daa8bb2c49fd708f1890b0b351d2` |
+
+`stills.swg` compares five of them with the PNG of the same name in `fixtures/png`, the upright
+picture libavif 1.4.2 returns. Its chroma filter differs near odd edges and for ten-bit samples, so the
+two others are compared with the planes dav1d 1.4.1 decodes, in `fixtures/yuv`; ten-bit samples are
+rounded to eight.
+
+| Reference | Bytes | SHA-256 |
+| --- | --- | --- |
+| `avif-libaom-lossless-rgb.png` | 3,737 | `6ae78e2e57f36008ee322c510e57f1e80dc810da3f1ef587f0a48166c8df4400` |
+| `avif-libaom-444-photo.png` | 41,583 | `4e3fe28b12dac1cd42510fbdba14f4cda4e7a7769a0ac6f6cd9ed5c0e81b1ac9` |
+| `avif-libaom-420-odd.yuv` | 15,235 | `15259cbfcc0d868bc98fae2dafd469941b155131d139242d05ff64e8be37d126` |
+| `avif-libaom-transposed.png` | 7,481 | `784527174e038a79e51df85240416b1e89ad7276d42b1a1df32ef122fe8cee49` |
+| `avif-libaom-alpha.png` | 11,921 | `70622e7f7b89a87ffe72532b15b5432415f83c0eeda0caa2fb9e631c4f2e2ef3` |
+| `avif-libaom-422-10bit.yuv` | 38,400 | `90eea99d382a319a284243f49045e7c99d2fcd9588d781f9e05ceeba4ed22182` |
+| `avif-aomenc-grid.png` | 15,008 | `be9118e230a8c5e1efe6f50d7ba146072edb5d1713fc88b759bba128b5c3b654` |
+
+The files are covered by this repository's licence.
+
 ## Written by ffmpeg, then edited
 
 `edited-two-pcm-record-group.avi` uses two frames of synthetic grey video and two synthetic tones.

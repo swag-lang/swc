@@ -1,9 +1,9 @@
-//! Format: HEIF/HEIC still pictures containing HEVC, JPEG, JPEG 2000, or uncompressed samples.
+//! Format: HEIF/HEIC still pictures containing HEVC, AV1, JPEG, JPEG 2000, or uncompressed samples.
 //! Supported: HEVC 4:2:0, 4:2:2, and 4:4:4 stills through 12 bits, grids, overlays, identity-derived items, thumbnails, and whole-pixel apertures.
 //! Item rotations and mirrors follow the order declared in the file.
-//! Supported: Monochrome and GBR HEVC stills and HEVC alpha auxiliary images.
+//! Supported: Monochrome and GBR HEVC and AV1 stills and their alpha auxiliary images.
 //! Supported: The first displayable HEVC image when the container holds a picture track without a primary item.
-//! Role: Decodes an HEIF primary image through the native HEVC decoder and the Pixel registry.
+//! Role: Decodes an HEIF primary image through the native HEVC and AV1 decoders and the Pixel registry.
 //
 #global namespace Heif
 #global internal
@@ -17,8 +17,9 @@ public func matchesFileName(fileName: string)->bool => DecoderFormat.matches(fil
 
 // Registers the native decoder of HEIF still pictures with [[Pixel.Image]].
 //
-// Reads supported HEVC 4:2:0, monochrome, 4:2:2 and 4:4:4 stills and grids as upright RGB8 pixels.
-// JPEG and JPEG 2000 items use the native Pixel decoders. An HEVC alpha auxiliary image produces RGBA8
+// Reads supported HEVC and AV1 4:2:0, monochrome, 4:2:2 and 4:4:4 stills and grids as upright RGB8 pixels.
+// Monochrome AV1 items return Gray8, or Gray16 above eight bits.
+// JPEG and JPEG 2000 items use the native Pixel decoders. An alpha auxiliary image produces RGBA8
 // and preserves the container's alpha mode.
 // Identity-derived images apply their source transformations first. The decoder applies
 // whole-pixel clean apertures, rotations, and mirrors in item property order. Grid tile apertures must align
@@ -146,6 +147,7 @@ impl Container
             let item     = resolved.source
             let isHevc   = item.kind == Hvc1Id or item.kind == Hev1Id
             if not isHevc and
+               item.kind != Av1Id and
                item.kind != GridId and
                item.kind != OverlayId and
                item.kind != JpegId and
@@ -206,6 +208,7 @@ impl Container
         if item.kind != GridId and
            item.kind != Hvc1Id and
            item.kind != Hev1Id and
+           item.kind != Av1Id and
            not isJpeg and
            not isJpeg2000 and
            not isOverlay and
@@ -232,6 +235,12 @@ impl Container
                                 source.uncompressed.channels == 2
         var alpha       = ResolvedImage{source: item}
         var alphaFormat = PixelFormat.Gray8
+        var av1: Av1.Configuration
+        if item.kind == Av1Id
+        {
+            av1 = try Av1.readConfigurationRecord(source.configuration)
+        }
+
         if resolved.alpha.item
         {
             if hasIntrinsicAlpha
@@ -254,6 +263,7 @@ impl Container
 
         let sourceFormat = isUncompressed ? source.uncompressed.pixelFormat() :
                            isJpeg2000 ? jpeg2000.pixelFormat :
+                           av1.monochrome ? (av1.bitDepth > 8 ? PixelFormat.Gray16 : PixelFormat.Gray8) :
                            hasIntrinsicAlpha ? PixelFormat.RGBA8 : PixelFormat.RGB8
         var pixelFormat = sourceFormat
         if resolved.alpha.item
@@ -354,7 +364,11 @@ impl Container
             var decoder: ItemDecoder
             let frame = try decoder.decode(me, item, source, options)
             let color = decoder.color(layout, frame)
-            if frame.chromaWidth
+            if av1.monochrome
+            {
+                result = #move grayscaleImage(frame, sourceFormat, color.studioRange)
+            }
+            else if frame.chromaWidth
             {
                 if color.identityMatrix
                 {
@@ -421,7 +435,7 @@ impl Container
 
         switch mask.source.kind
         {
-        case Hvc1Id, Hev1Id, GridId:
+        case Hvc1Id, Hev1Id, Av1Id, GridId:
             break
 
         case UncompressedId:
@@ -431,7 +445,7 @@ impl Container
             }
 
         default:
-            fail UnsupportedFormatError{"HEIF alpha auxiliary image requires HEVC or uncompressed samples"}
+            fail UnsupportedFormatError{"HEIF alpha auxiliary image requires HEVC, AV1 or uncompressed samples"}
         }
 
         let dimensions = mask.outputLayout().displaySize()
@@ -882,7 +896,7 @@ impl Container
 
                 try result.readDimensions(ref stream)
 
-            case ConfigId:
+            case ConfigId, Av1ConfigId:
                 result.configuration = stream.remainingBytes()
 
             case JpegConfigId:
@@ -948,9 +962,11 @@ impl Container
 
             case RotationId:
                 result.addRotation(try stream.readNative!{u8}())
+                try checkPropertyEnd(ref stream)
 
             case MirrorId:
                 result.addMirror(try stream.readNative!{u8}())
+                try checkPropertyEnd(ref stream)
 
             case ApertureId:
                 if apertureBytes.count or stream.remainingBytes().count != 32
@@ -1192,16 +1208,22 @@ impl Container
             fail UnsupportedFormatError{"HEIF grid tile contains its own alpha auxiliary image"}
         }
 
-        if resolved.source.kind != Hvc1Id and resolved.source.kind != Hev1Id
+        let isAv1 = resolved.source.kind == Av1Id
+        if not isAv1 and resolved.source.kind != Hvc1Id and resolved.source.kind != Hev1Id
         {
-            fail UnsupportedFormatError{"HEIF grid requires coded HEVC tiles"}
+            fail UnsupportedFormatError{"HEIF grid requires coded HEVC or AV1 tiles"}
         }
 
         var layout = resolved.sourceLayout
         try checkGeometry(layout.width, layout.height, options, alpha ? .Gray8 : .RGB8)
         let configuration = layout.configuration
-        let chromaFormat  = configuration.count >= 23 ? configuration[16] & 3 : 1_u8
-        var region        = TileRegion{width: layout.width, height: layout.height}
+        var chromaFormat  = configuration.count >= 23 ? configuration[16] & 3 : 1_u8
+        if isAv1
+        {
+            chromaFormat = (try Av1.readConfigurationRecord(configuration)).chromaFormat()
+        }
+
+        var region = TileRegion{width: layout.width, height: layout.height}
         try region.applyCrop(ref layout)
         for ref step in resolved.transforms
         {
@@ -1370,6 +1392,14 @@ private func hasSupportedHevcConfiguration(configuration: [..] const u8)->bool
     let luma     = configuration[17] & 7
     let chroma   = configuration[18] & 7
     return (luma <= 2 or luma == 4) and (sampling == 0 or luma == chroma)
+}
+
+private func checkPropertyEnd(stream: *ByteStream) fail
+{
+    if stream.remainingBytes().count
+    {
+        fail InvalidFormatError{"HEIF image orientation property has an invalid length"}
+    }
 }
 
 private func apertureExtent(stream: *ByteStream)->s32 fail
@@ -1627,12 +1657,19 @@ private struct ItemDecoder
     configuration: [..] const u8 = ""
     lengthSize:    u32
     storage:       Array!{u8}
+    av1:           Av1StillDecoder
 }
 
 impl ItemDecoder
 {
     mtd decode(container: *const Container, item: *const Item, layout: *const Layout, options: DecodeOptions, opacity = false)->*Hevc.Frame fail
     {
+        if item.kind == Av1Id
+        {
+            let picture = try container.itemBytes(item, ref .storage)
+            return try .av1.decode(picture, layout, options, opacity)
+        }
+
         if item.kind != Hvc1Id and item.kind != Hev1Id
         {
             fail UnsupportedFormatError{"HEIF image item uses an unsupported image codec"}
@@ -1732,8 +1769,8 @@ impl ItemDecoder
             return {not layout.fullRange, layout.matrix, layout.identityMatrix}
         }
 
-        // HEIF uses BT.601 when neither the container nor SPS names a matrix.
-        let coefficients = .decoder.activeSps!.matrixCoefficients
+        // HEIF uses BT.601 when neither the container nor the coded picture names a matrix.
+        let coefficients = .av1.decoder ? .av1.matrixCoefficients : .decoder.activeSps!.matrixCoefficients
         let matrix       = coefficients == 2 ? YuvMatrix.Bt601 : frame.matrix
         return {frame.studioRange, matrix, coefficients == 0}
     }

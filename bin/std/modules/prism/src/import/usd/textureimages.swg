@@ -8,9 +8,6 @@ using Core, Core.Math
 // the input budget does not bound them.
 private const DerivedImageBudget = 8_u64
 
-// Part of the name of a tiled texture that stands for the number of the tile.
-private const UdimTag = "<UDIM>"
-
 // Where one channel of a texture slot comes from: `texel[channel] * scale + offset`, or the
 // constant `offset` without a source.
 struct TexelTerm
@@ -172,19 +169,6 @@ private impl TextureImages
 {
     mtd const isDeferred()->bool => .builder.options.deferImageFiles
 
-    // Returns the first tile of a tiled texture, the only one read, and other paths unchanged.
-    mtd filePath(source: u32)->String
-    {
-        var path = .sources[source].path
-        if path.contains(UdimTag)
-        {
-            .builder.ignore("USD texture tiles")
-            path.replace(UdimTag, "1001")
-        }
-
-        return path
-    }
-
     // Reports whether `source` can stay in its file: a plain one next to the document, not in a
     // package, that holds integers as every slot expects.
     mtd isStreamed(source: u32)->bool
@@ -202,7 +186,7 @@ private impl TextureImages
     mtd locate(source: u32)
     {
         let document = .builder.options.documentPath
-        let path     = .filePath(source)
+        let path     = .sources[source].path
         if not .isDeferred() or
            not document.count or
            Path.isRooted(path) or
@@ -268,7 +252,7 @@ private impl TextureImages
             return
         }
 
-        let path  = .filePath(source)
+        let path  = .sources[source].path
         let bytes = catch .builder.source.read(path) { return; }
         .loadedBytes += bytes.count
         if .loadedBytes > options.maxInputBytes

@@ -18,6 +18,7 @@ struct MaterialReader
     images:  TextureImages
     bound:   Array!{BoundMaterial}
     indices: HashTable!{u64, u32}     // Index in `bound` by material prim and sidedness.
+    tiled:   HashTable!{u32, TiledMaterial}     // Materials of the scene that have a variety per tile.
 }
 
 // Turns the look of one material into slots and factors.
@@ -28,6 +29,9 @@ struct MaterialAssembly
     sources:       Array!{u32}     // Image source of each read of the graph, `NoImage` when it is unusable.
     material:      Material
     texCoordNames: Array!{String}
+    spaces:        Array!{TileSpace}      // Where the tiled textures are read, empty without any.
+    tiles:         TileKey     // Tile assembled for each of `spaces`.
+    tangentSet:    u32 = Swag.U32.Max     // See [[TiledMaterial.tangentSet]].
 }
 
 impl MaterialReader
@@ -54,18 +58,26 @@ impl MaterialReader
 
         var result:   BoundMaterial
         var material: Material
+        var tiled:    TiledMaterial
         if let sibling = .indices.tryFind(Math.make64(source, isDoubleSided ? 0 : 1))
         {
             result   = .bound[sibling.value]
             material = .builder.scene.materials[result.material]
+            if let known = .tiled.tryFind(result.material)
+            {
+                tiled = known.value
+                tiled.isPlaced = false
+                tiled.materials.clear()
+            }
         }
         else
         {
             var assembly = MaterialAssembly{reader: me, graph: {builder: .builder}}
             assembly.assemble(source)
+            tiled                    = {source: source, spaces: assembly.spaces, texCoordNames: assembly.texCoordNames, tangentSet: assembly.tangentSet}
             result.texCoordNames     = #move assembly.texCoordNames
             result.readsDisplayColor = assembly.graph.readsDisplayColor
-            material = #move assembly.material
+            material                 = #move assembly.material
         }
 
         material.doubleSided = isDoubleSided
@@ -73,6 +85,11 @@ impl MaterialReader
         .builder.scene.materials.add(#move material)
         .indices.add(key, cast(u32, .bound.count))
         .bound.add(result)
+        if not tiled.spaces.isEmpty()
+        {
+            .tiled.add(result.material, #move tiled)
+        }
+
         return result
     }
 
@@ -99,9 +116,10 @@ private impl MaterialAssembly
         var surface = .readSurface(prim)
 
         // Find the files first: an input whose texture is unusable becomes a constant.
+        .findTiles(surface)
         for read in .graph.reads
         {
-            .sources.add(.reader.images.open(read.path))
+            .sources.add(.open(read))
         }
 
         let plain = Surface{}
@@ -292,23 +310,25 @@ private impl MaterialAssembly
         }
 
         let source = ref .graph.reads[read]
+        let placed = .placementOf(source)
         var reference: TextureRef
-        reference.texture   = .reader.images.textureFor(image, source.wrapS, source.wrapT)
-        reference.transform = source.coordinates.toTextureTransform()
-        reference.texCoord  = cast(u32, .texCoordNames.count)
-        for name, index in .texCoordNames where deref name == source.coordinates.primvar
-        {
-            reference.texCoord = cast(u32, index)
-            break
-        }
-
-        if reference.texCoord == .texCoordNames.count
-        {
-            .texCoordNames.add(source.coordinates.primvar)
-        }
-
+        reference.texture   = .reader.images.textureFor(image, placed.wrapS, placed.wrapT)
+        reference.transform = placed.transform
+        reference.texCoord  = .setOf(source.coordinates.primvar)
         .material.setTexture(slot, reference)
         return true
+    }
+
+    // Returns the texture coordinate set of the primvar `name`, a new one the first time.
+    mtd setOf(name: string)->u32
+    {
+        for known, index in .texCoordNames where deref known == name
+        {
+            return cast(u32, index)
+        }
+
+        .texCoordNames.add(name)
+        return cast(u32, .texCoordNames.count - 1)
     }
 
     // Reports whether two reads fetch the same texel for every vertex.
@@ -316,10 +336,7 @@ private impl MaterialAssembly
     {
         let a = ref .graph.reads[first]
         let b = ref .graph.reads[second]
-        return a.wrapS == b.wrapS and
-               a.wrapT == b.wrapT and
-               a.coordinates.primvar == b.coordinates.primvar and
-               a.coordinates.toTextureTransform() == b.coordinates.toTextureTransform()
+        return a.coordinates.primvar == b.coordinates.primvar and .placementOf(a) == .placementOf(b)
     }
 
     // Places the scalar `signal` in one channel of `slot` and returns its factor, at most

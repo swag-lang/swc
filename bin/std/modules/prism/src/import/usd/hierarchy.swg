@@ -348,6 +348,7 @@ impl SceneReader
         default:       primitives = try .readShape(source)
         }
 
+        try .splitTiles(source, ref primitives)
         var result = NoMesh
         if not primitives.isEmpty()
         {

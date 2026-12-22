@@ -313,6 +313,13 @@ void ByteArray::appendCString(const std::string_view text)
     pushBack(std::byte{0});
 }
 
+uint32_t ByteArray::appendStringEntry(const std::string_view text)
+{
+    const auto offset = static_cast<uint32_t>(size());
+    appendCString(text);
+    return offset;
+}
+
 void ByteArray::appendLe16(const uint16_t value)
 {
     appendLittleEndian(storage_, value);

@@ -86,6 +86,36 @@ namespace
         }
     }
 
+    // The registers and limits of one block transfer.
+    struct MemTransfer
+    {
+        MicroReg dstReg;
+        MicroReg srcReg;
+        MicroReg tmpIntReg;
+        MicroReg tmpFloatReg;
+        bool     allow128    = false;
+        uint32_t unrollLimit = 0;
+    };
+
+    // Copies both addresses into cursors the transfer can advance.
+    MemTransfer beginMemTransfer(CodeGen& codeGen, MicroReg dstAddressReg, MicroReg srcAddressReg, uint32_t sizeInBytes)
+    {
+        MicroBuilder&                   builder  = codeGen.builder();
+        const Runtime::BuildCfgBackend& buildCfg = builder.backendBuildCfg();
+
+        MemTransfer result;
+        result.allow128    = buildCfg.optimizes() && sizeInBytes >= 16;
+        result.unrollLimit = getUnrollMemLimit(buildCfg);
+        result.dstReg      = codeGen.nextVirtualIntRegister();
+        result.srcReg      = codeGen.nextVirtualIntRegister();
+        result.tmpIntReg   = codeGen.nextVirtualIntRegister();
+        result.tmpFloatReg = result.allow128 ? codeGen.nextVirtualFloatRegister() : MicroReg::invalid();
+
+        builder.emitLoadRegReg(result.dstReg, dstAddressReg, MicroOpBits::B64);
+        builder.emitLoadRegReg(result.srcReg, srcAddressReg, MicroOpBits::B64);
+        return result;
+    }
+
     void emitMemCopyUnrolled(MicroBuilder& builder, MicroReg dstReg, MicroReg srcReg, uint32_t sizeInBytes, bool allow128, MicroReg tmpIntReg, MicroReg tmpFloatReg, const SourceCodeRef& sourceCodeRef = SourceCodeRef::invalid(), const SourceCodeRef& destinationCodeRef = SourceCodeRef::invalid(), uint64_t startOffset = 0, std::optional<const WarningPolicy*> sourcePolicy = std::nullopt)
     {
         uint64_t offset = startOffset;
@@ -971,32 +1001,8 @@ void CodeGenMemoryHelpers::emitMemCopy(CodeGen& codeGen, MicroReg dstReg, MicroR
     if (!sizeInBytes)
         return;
 
-    MicroBuilder&                   builder     = codeGen.builder();
-    const Runtime::BuildCfgBackend& buildCfg    = builder.backendBuildCfg();
-    const bool                      optimize    = buildCfg.optimizes();
-    const bool                      allow128    = optimize && sizeInBytes >= 16;
-    const uint32_t                  unrollLimit = getUnrollMemLimit(buildCfg);
-
-    const MicroReg dstRegTmp   = codeGen.nextVirtualIntRegister();
-    const MicroReg srcReg      = codeGen.nextVirtualIntRegister();
-    const MicroReg tmpIntReg   = codeGen.nextVirtualIntRegister();
-    const MicroReg tmpFloatReg = allow128 ? codeGen.nextVirtualFloatRegister() : MicroReg::invalid();
-
-    builder.emitLoadRegReg(dstRegTmp, dstReg, MicroOpBits::B64);
-    builder.emitLoadRegReg(srcReg, srcAddressReg, MicroOpBits::B64);
-
-    if (!optimize)
-    {
-        if (sizeInBytes <= unrollLimit)
-        {
-            emitMemCopyUnrolled(builder, dstRegTmp, srcReg, sizeInBytes, false, tmpIntReg, tmpFloatReg, sourceCodeRef, destinationCodeRef, 0, sourcePolicy);
-            return;
-        }
-
-        const MicroReg countReg = codeGen.nextVirtualIntRegister();
-        emitMemCopyLoop(builder, dstRegTmp, srcReg, sizeInBytes, 8, tmpIntReg, tmpFloatReg, countReg, sourceCodeRef, destinationCodeRef, sourcePolicy);
-        return;
-    }
+    MicroBuilder& builder                                                         = codeGen.builder();
+    const auto [dstRegTmp, srcReg, tmpIntReg, tmpFloatReg, allow128, unrollLimit] = beginMemTransfer(codeGen, dstReg, srcAddressReg, sizeInBytes);
 
     if (sizeInBytes <= unrollLimit)
     {
@@ -1014,17 +1020,16 @@ void CodeGenMemoryHelpers::emitMemFill(CodeGen& codeGen, MicroReg dstReg, MicroR
     if (!elementSizeInBytes || !elementCount)
         return;
 
-    SWC_ASSERT(elementSizeInBytes == 1 || elementSizeInBytes == 2 || elementSizeInBytes == 4 || elementSizeInBytes == 8);
+    SWC_ASSERT(isScalarAccessSize(elementSizeInBytes));
 
     const uint64_t totalBytes64 = static_cast<uint64_t>(elementSizeInBytes) * elementCount;
     SWC_ASSERT(totalBytes64 <= std::numeric_limits<uint32_t>::max());
 
     MicroBuilder&                   builder     = codeGen.builder();
     const Runtime::BuildCfgBackend& buildCfg    = builder.backendBuildCfg();
-    const bool                      optimize    = buildCfg.optimizes();
     const uint32_t                  unrollLimit = getUnrollMemLimit(buildCfg);
     const uint32_t                  totalBytes  = static_cast<uint32_t>(totalBytes64);
-    const bool                      allow128    = optimize && totalBytes >= 32;
+    const bool                      allow128    = buildCfg.optimizes() && totalBytes >= 32;
 
     const MicroReg dstRegTmp   = codeGen.nextVirtualIntRegister();
     const MicroReg fill64Reg   = codeGen.nextVirtualIntRegister();
@@ -1181,8 +1186,7 @@ void CodeGenMemoryHelpers::emitMemZero(CodeGen& codeGen, MicroReg dstReg, uint32
 
     MicroBuilder&                   builder     = codeGen.builder();
     const Runtime::BuildCfgBackend& buildCfg    = builder.backendBuildCfg();
-    const bool                      optimize    = buildCfg.optimizes();
-    const bool                      allow128    = optimize && sizeInBytes >= 16;
+    const bool                      allow128    = buildCfg.optimizes() && sizeInBytes >= 16;
     const bool                      needs64Zero = !allow128 || (sizeInBytes % 16) != 0;
     const uint32_t                  unrollLimit = getUnrollMemLimit(buildCfg);
 
@@ -1194,19 +1198,6 @@ void CodeGenMemoryHelpers::emitMemZero(CodeGen& codeGen, MicroReg dstReg, uint32
         builder.emitClearReg(zeroReg, MicroOpBits::B64);
     if (allow128)
         builder.emitClearReg(zero128Reg, MicroOpBits::B128);
-
-    if (!optimize)
-    {
-        if (sizeInBytes <= unrollLimit)
-        {
-            emitMemZeroUnrolled(builder, dstRegTmp, sizeInBytes, false, zeroReg, zero128Reg);
-            return;
-        }
-
-        const MicroReg countReg = codeGen.nextVirtualIntRegister();
-        emitMemZeroLoop(builder, dstRegTmp, sizeInBytes, 8, zeroReg, zero128Reg, countReg);
-        return;
-    }
 
     if (sizeInBytes <= unrollLimit)
     {
@@ -1317,19 +1308,8 @@ void CodeGenMemoryHelpers::emitMemMove(CodeGen& codeGen, MicroReg dstReg, MicroR
     if (!sizeInBytes)
         return;
 
-    MicroBuilder&                   builder     = codeGen.builder();
-    const Runtime::BuildCfgBackend& buildCfg    = builder.backendBuildCfg();
-    const bool                      optimize    = buildCfg.optimizes();
-    const bool                      allow128    = optimize && sizeInBytes >= 16;
-    const uint32_t                  unrollLimit = getUnrollMemLimit(buildCfg);
-
-    const MicroReg dstRegTmp   = codeGen.nextVirtualIntRegister();
-    const MicroReg srcReg      = codeGen.nextVirtualIntRegister();
-    const MicroReg tmpIntReg   = codeGen.nextVirtualIntRegister();
-    const MicroReg tmpFloatReg = allow128 ? codeGen.nextVirtualFloatRegister() : MicroReg::invalid();
-
-    builder.emitLoadRegReg(dstRegTmp, dstReg, MicroOpBits::B64);
-    builder.emitLoadRegReg(srcReg, srcAddressReg, MicroOpBits::B64);
+    MicroBuilder& builder                                                         = codeGen.builder();
+    const auto [dstRegTmp, srcReg, tmpIntReg, tmpFloatReg, allow128, unrollLimit] = beginMemTransfer(codeGen, dstReg, srcAddressReg, sizeInBytes);
 
     const MicroLabelRef forwardLabel = builder.createLabel();
     const MicroLabelRef doneLabel    = builder.createLabel();
@@ -1344,63 +1324,31 @@ void CodeGenMemoryHelpers::emitMemMove(CodeGen& codeGen, MicroReg dstReg, MicroR
     builder.emitCmpRegReg(dstRegTmp, srcEndReg, MicroOpBits::B64);
     builder.emitJumpToLabel(MicroCond::AboveOrEqual, MicroOpBits::B32, forwardLabel);
 
-    if (!optimize)
+    if (sizeInBytes <= unrollLimit)
     {
-        if (sizeInBytes <= unrollLimit)
-        {
-            builder.emitOpBinaryRegImm(srcReg, ApInt(sizeInBytes, 64), MicroOp::Add, MicroOpBits::B64);
-            builder.emitOpBinaryRegImm(dstRegTmp, ApInt(sizeInBytes, 64), MicroOp::Add, MicroOpBits::B64);
-            emitMemCopyUnrolledBackward(builder, dstRegTmp, srcReg, sizeInBytes, false, tmpIntReg, tmpFloatReg);
-        }
-        else
-        {
-            const MicroReg countReg = codeGen.nextVirtualIntRegister();
-            emitMemCopyLoopBackward(builder, dstRegTmp, srcReg, sizeInBytes, 8, tmpIntReg, tmpFloatReg, countReg);
-        }
+        builder.emitOpBinaryRegImm(srcReg, ApInt(sizeInBytes, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(dstRegTmp, ApInt(sizeInBytes, 64), MicroOp::Add, MicroOpBits::B64);
+        emitMemCopyUnrolledBackward(builder, dstRegTmp, srcReg, sizeInBytes, allow128, tmpIntReg, tmpFloatReg);
     }
     else
     {
-        if (sizeInBytes <= unrollLimit)
-        {
-            builder.emitOpBinaryRegImm(srcReg, ApInt(sizeInBytes, 64), MicroOp::Add, MicroOpBits::B64);
-            builder.emitOpBinaryRegImm(dstRegTmp, ApInt(sizeInBytes, 64), MicroOp::Add, MicroOpBits::B64);
-            emitMemCopyUnrolledBackward(builder, dstRegTmp, srcReg, sizeInBytes, allow128, tmpIntReg, tmpFloatReg);
-        }
-        else
-        {
-            const MicroReg countReg  = codeGen.nextVirtualIntRegister();
-            const uint32_t chunkSize = allow128 ? 16 : 8;
-            emitMemCopyLoopBackward(builder, dstRegTmp, srcReg, sizeInBytes, chunkSize, tmpIntReg, tmpFloatReg, countReg);
-        }
+        const MicroReg countReg  = codeGen.nextVirtualIntRegister();
+        const uint32_t chunkSize = allow128 ? 16 : 8;
+        emitMemCopyLoopBackward(builder, dstRegTmp, srcReg, sizeInBytes, chunkSize, tmpIntReg, tmpFloatReg, countReg);
     }
 
     builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, doneLabel);
     builder.placeLabel(forwardLabel);
 
-    if (!optimize)
+    if (sizeInBytes <= unrollLimit)
     {
-        if (sizeInBytes <= unrollLimit)
-        {
-            emitMemCopyUnrolled(builder, dstRegTmp, srcReg, sizeInBytes, false, tmpIntReg, tmpFloatReg);
-        }
-        else
-        {
-            const MicroReg countReg = codeGen.nextVirtualIntRegister();
-            emitMemCopyLoop(builder, dstRegTmp, srcReg, sizeInBytes, 8, tmpIntReg, tmpFloatReg, countReg);
-        }
+        emitMemCopyUnrolled(builder, dstRegTmp, srcReg, sizeInBytes, allow128, tmpIntReg, tmpFloatReg);
     }
     else
     {
-        if (sizeInBytes <= unrollLimit)
-        {
-            emitMemCopyUnrolled(builder, dstRegTmp, srcReg, sizeInBytes, allow128, tmpIntReg, tmpFloatReg);
-        }
-        else
-        {
-            const MicroReg countReg  = codeGen.nextVirtualIntRegister();
-            const uint32_t chunkSize = allow128 ? 16 : 8;
-            emitMemCopyLoop(builder, dstRegTmp, srcReg, sizeInBytes, chunkSize, tmpIntReg, tmpFloatReg, countReg);
-        }
+        const MicroReg countReg  = codeGen.nextVirtualIntRegister();
+        const uint32_t chunkSize = allow128 ? 16 : 8;
+        emitMemCopyLoop(builder, dstRegTmp, srcReg, sizeInBytes, chunkSize, tmpIntReg, tmpFloatReg, countReg);
     }
 
     builder.placeLabel(doneLabel);

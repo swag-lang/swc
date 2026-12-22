@@ -63,16 +63,6 @@ namespace
         return static_cast<uint32_t>(std::min<uint64_t>(K_FRAME_ALIGNMENT, offset & (0 - offset)));
     }
 
-    bool isStackAdjust(const MicroInstr& inst, const MicroInstrOperand* ops, const MicroReg stackPointer, const MicroOp op, uint64_t& outValue)
-    {
-        if (inst.op != MicroInstrOpcode::OpBinaryRegImm || !ops || ops[0].reg != stackPointer || ops[1].opBits != MicroOpBits::B64 ||
-            ops[2].microOp != op || ops[3].hasWideImmediateValue())
-            return false;
-
-        outValue = ops[3].valueU64;
-        return true;
-    }
-
     // The bytes a memory-form instruction touches: its narrowest operand width, since an
     // extending load names both the memory width and the wider destination.
     uint64_t memoryAccessBytes(const MicroInstrDef& info, const MicroInstrOperand* ops)
@@ -179,7 +169,7 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
             if (it->op == MicroInstrOpcode::Nop || it->op == MicroInstrOpcode::Label)
                 continue;
 
-            if (isStackAdjust(*it, it->ops(operands), stackPointer, MicroOp::Subtract, frameSize))
+            if (MicroPassHelpers::matchStackAdjust(frameSize, *it, it->ops(operands), stackPointer, MicroOp::Subtract))
                 entryRef = it.current;
 
             break;
@@ -195,7 +185,7 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
             if (it->op == MicroInstrOpcode::Nop || it->op == MicroInstrOpcode::Label)
                 continue;
 
-            if (isStackAdjust(*it, it->ops(operands), stackPointer, MicroOp::Subtract, frameSize))
+            if (MicroPassHelpers::matchStackAdjust(frameSize, *it, it->ops(operands), stackPointer, MicroOp::Subtract))
                 entryRef = it.current;
 
             break;
@@ -232,7 +222,7 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
 
         const MicroInstrOperand* ops   = inst.ops(operands);
         uint64_t                 value = 0;
-        if (isStackAdjust(inst, ops, stackPointer, MicroOp::Add, value) && value == frameSize)
+        if (MicroPassHelpers::matchStackAdjust(value, inst, ops, stackPointer, MicroOp::Add) && value == frameSize)
         {
             // A release precedes its return directly; a call frame of the same size is
             // released anywhere else.
@@ -248,7 +238,7 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
             }
         }
 
-        if (isStackAdjust(inst, ops, stackPointer, MicroOp::Add, value) || isStackAdjust(inst, ops, stackPointer, MicroOp::Subtract, value))
+        if (MicroPassHelpers::matchStackAdjust(value, inst, ops, stackPointer, MicroOp::Add) || MicroPassHelpers::matchStackAdjust(value, inst, ops, stackPointer, MicroOp::Subtract))
         {
             spMoved = true;
             continue;
@@ -409,7 +399,7 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
 
         // The releases and the call frames move the stack pointer without naming an object.
         uint64_t adjust = 0;
-        if (isStackAdjust(inst, ops, stackPointer, MicroOp::Add, adjust) || isStackAdjust(inst, ops, stackPointer, MicroOp::Subtract, adjust))
+        if (MicroPassHelpers::matchStackAdjust(adjust, inst, ops, stackPointer, MicroOp::Add) || MicroPassHelpers::matchStackAdjust(adjust, inst, ops, stackPointer, MicroOp::Subtract))
             continue;
 
         const MicroInstrDef& info  = MicroInstr::info(inst.op);

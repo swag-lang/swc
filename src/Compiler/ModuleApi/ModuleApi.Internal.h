@@ -1,5 +1,7 @@
 #pragma once
 #include "Compiler/ModuleApi/ModuleApi.Source.h"
+#include "Support/Core/PagedStore.h"
+#include "Support/Core/SmallVector.h"
 #include "Support/Report/Assert.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -35,6 +37,9 @@ namespace ModuleApi
 
         return TokenRef::invalid();
     }
+
+    // The names given by the `#global namespace` directives of a file, in order.
+    SmallVector<SpanRef> globalNamespaceNames(const Ast& ast);
 
     bool       isDeclarationWrapper(const AstNode& node);
     AstNodeRef findEnclosingImplRef(const SourceFile& file, AstNodeRef declRef);

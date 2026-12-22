@@ -66,7 +66,7 @@ namespace InstructionCombine
             for (uint32_t depth = 0; depth < 4; ++depth)
             {
                 const auto def = ctx.ssa->reachingDef(reg, at);
-                if (!def.valid() || def.isPhi || !def.inst)
+                if (!def.isInstruction())
                     return def.valueId;
                 const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
                 if (!ops)

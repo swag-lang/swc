@@ -311,14 +311,12 @@ namespace SemaGeneric
             return Result::Continue;
 
         std::unique_ptr<Sema> sourceSemaHolder;
-        Sema*                 sourceSema = Internal::tryCreateSemaForGenericDecl(sema, function, sourceSemaHolder);
-        if (!sourceSema)
-            sourceSema = &sema;
+        Sema&                 sourceSema = Internal::semaForGenericDecl(sema, function, sourceSemaHolder);
 
         Internal::FunctionWhereInputs whereInputs;
-        Internal::buildFunctionWhereInputs(*sourceSema, function, whereInputs);
+        Internal::buildFunctionWhereInputs(sourceSema, function, whereInputs);
 
-        return Internal::checkFunctionWhereConstraints(*sourceSema, outSatisfied, function, whereInputs.bindings.span(), whereInputs.bindingText, outFailure, function.codeRef());
+        return Internal::checkFunctionWhereConstraints(sourceSema, outSatisfied, function, whereInputs.bindings.span(), whereInputs.bindingText, outFailure, function.codeRef());
     }
 }
 

@@ -81,10 +81,7 @@ AstNodeRef Parser::parseAccessModifier()
 
     if (topLevelAccessRef_.isValid() && ast_->srcView().token(topLevelAccessRef_).id == modifierId)
     {
-        Diagnostic diag = reportError(DiagnosticId::parser_err_duplicated_modifier, tokModifier);
-        diag.addRemoveEdit(ast_->srcView().tokenString(tokModifier));
-        diag.last().addSpan(ast_->srcView().tokenCodeRange(*ctx_, topLevelAccessRef_), DiagnosticId::parser_note_other_def, DiagnosticSeverity::Note);
-        diag.report(*ctx_);
+        reportRepeatedModifier(DiagnosticId::parser_err_duplicated_modifier, tokModifier, topLevelAccessRef_);
     }
 
     switch (id())
@@ -94,11 +91,7 @@ AstNodeRef Parser::parseAccessModifier()
         case TokenId::KwdPrivate:
         {
             const DiagnosticId diagId = id() == modifierId ? DiagnosticId::parser_err_duplicated_modifier : DiagnosticId::parser_err_duplicate_modifier;
-            Diagnostic         diag   = reportError(diagId, ref());
-            if (diagId == DiagnosticId::parser_err_duplicated_modifier)
-                diag.addRemoveEdit(ast_->srcView().tokenString(ref()));
-            diag.last().addSpan(ast_->srcView().tokenCodeRange(*ctx_, tokModifier), DiagnosticId::parser_note_other_def, DiagnosticSeverity::Note);
-            diag.report(*ctx_);
+            reportRepeatedModifier(diagId, ref(), tokModifier);
             skipTo({TokenId::SymSemiColon, TokenId::SymRightCurly}, SkipUntilFlagsE::EolBefore);
             return AstNodeRef::invalid();
         }
@@ -348,44 +341,6 @@ AstNodeRef Parser::parseWith()
         nodePtr->nodeExprRef = parseAssignStmt();
     }
     nodePtr->nodeBodyRef = parseEmbeddedStmt();
-    return nodeRef;
-}
-
-AstNodeRef Parser::parseIntrinsicInit()
-{
-    auto [nodeRef, nodePtr] = ast_->makeNode<AstNodeId::IntrinsicInit>(consume());
-    const TokenRef openRef  = ref();
-
-    expectAndConsume(TokenId::SymLeftParen, DiagnosticId::parser_err_expected_token_before);
-    nodePtr->nodeWhatRef = parseExpression();
-    if (consumeIf(TokenId::SymComma).isValid())
-        nodePtr->nodeCountRef = parseExpression();
-    else
-        nodePtr->nodeCountRef.setInvalid();
-    expectAndConsumeClosing(TokenId::SymRightParen, openRef);
-
-    if (is(TokenId::SymLeftParen))
-        nodePtr->spanArgsRef = parseCompoundContent(AstNodeId::UnnamedArgumentList, TokenId::SymLeftParen);
-    else
-        nodePtr->spanArgsRef.setInvalid();
-
-    return nodeRef;
-}
-
-template<AstNodeId NODE_ID>
-AstNodeRef Parser::parseLifecycleIntrinsic()
-{
-    auto [nodeRef, nodePtr] = ast_->makeNode<NODE_ID>(consume());
-    const TokenRef openRef  = ref();
-
-    expectAndConsume(TokenId::SymLeftParen, DiagnosticId::parser_err_expected_token_before);
-    nodePtr->nodeWhatRef = parseExpression();
-    if (consumeIf(TokenId::SymComma).isValid())
-        nodePtr->nodeCountRef = parseExpression();
-    else
-        nodePtr->nodeCountRef.setInvalid();
-    expectAndConsumeClosing(TokenId::SymRightParen, openRef);
-
     return nodeRef;
 }
 
@@ -1165,26 +1120,6 @@ AstNodeRef Parser::parseEmbeddedStmt()
         case TokenId::KwdStruct:
             return parseStructDecl();
 
-        case TokenId::IntrinsicBreakpoint:
-            return parseIntrinsicCallExpr(0);
-        case TokenId::IntrinsicSetContext:
-            return parseIntrinsicCallExpr(1);
-        case TokenId::IntrinsicCompilerError:
-        case TokenId::IntrinsicCompilerWarning:
-        case TokenId::IntrinsicPanic:
-        case TokenId::IntrinsicSafetyPanic:
-        case TokenId::IntrinsicAtomicAdd:
-            return parseIntrinsicCallExpr(2);
-        case TokenId::IntrinsicMemCpy:
-        case TokenId::IntrinsicMemMove:
-        case TokenId::IntrinsicMemSet:
-            return parseIntrinsicCallExpr(3);
-        case TokenId::IntrinsicAssert:
-        case TokenId::IntrinsicRequire:
-        case TokenId::IntrinsicCheck:
-        case TokenId::IntrinsicPrint:
-            return parseIntrinsicCallExpr(UINT32_MAX);
-
         case TokenId::SymAttrStart:
             return parseAttributeList<AstNodeId::EmbeddedBlock>();
 
@@ -1252,15 +1187,6 @@ AstNodeRef Parser::parseEmbeddedStmt()
         case TokenId::KwdAlias:
             return parseAlias();
 
-        case TokenId::IntrinsicInit:
-            return parseIntrinsicInit();
-        case TokenId::IntrinsicDrop:
-            return parseLifecycleIntrinsic<AstNodeId::IntrinsicDrop>();
-        case TokenId::IntrinsicPostCopy:
-            return parseLifecycleIntrinsic<AstNodeId::IntrinsicPostCopy>();
-        case TokenId::IntrinsicPostMove:
-            return parseLifecycleIntrinsic<AstNodeId::IntrinsicPostMove>();
-
         case TokenId::KwdExpect:
         case TokenId::KwdAssume:
         case TokenId::KwdCatch:
@@ -1292,12 +1218,6 @@ AstNodeRef Parser::parseEmbeddedStmt()
             return parseAssignStmt();
 
         default:
-            // An '@' intrinsic that yields a value is a primary expression like any other, so it
-            // opens a statement the same way. The statement-only
-            // intrinsics carry no 'Return' kind and are handled above.
-            if (Token::isIntrinsicReturn(id()) && !Token::isCompiler(id()))
-                return parseAssignStmt();
-
             raiseError(DiagnosticId::parser_err_unexpected_token, ref());
             skipTo({TokenId::SymSemiColon, TokenId::SymRightCurly}, SkipUntilFlagsE::EolBefore);
             return AstNodeRef::invalid();

@@ -56,8 +56,15 @@ point and its device depth when a surface was hit. Use [[Prism.View.cancelPick]]
 no longer needs the answer.
 
 [[Prism.Scene.load]] picks an importer from the file content, then from its extension. glTF 2.0
-(`.gltf`, `.glb`), Wavefront OBJ (`.obj`), STL (`.stl`) and PLY (`.ply`) are built in. [[Prism.Scene.registerImporter]] adds a
+(`.gltf`, `.glb`), Universal Scene Description (`.usd`, `.usda`, `.usdc`, `.usdz`), Wavefront OBJ
+(`.obj`), STL (`.stl`) and PLY (`.ply`) are built in. [[Prism.Scene.registerImporter]] adds a
 format the same way `std/pixel` adds an image codec.
+
+USD imports the composed stage: sublayers, references, payloads, variants and instances, then
+meshes, basic shapes, `UsdPreviewSurface` and common MaterialX surfaces, lights, cameras, skeletons
+and transform animation. A subdivision surface is drawn as its control mesh.
+[[Prism.Usd.Importer]] lists what a scene keeps, and [[Prism.Scene.ignoredExtensions]] what it left
+out. [[Prism.Usd.save]] writes a scene of any origin as a USD text, binary or package file.
 
 STL imports binary and ASCII triangle meshes with one unshared vertex per corner and the facet
 normals. PLY imports ASCII and binary meshes of either byte order, with shared vertices, normals,

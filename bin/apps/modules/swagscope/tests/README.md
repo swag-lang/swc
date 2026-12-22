@@ -1767,6 +1767,24 @@ no rule for the bar stop and puts `Bar two` at 3000 twips, as it does for a left
 specification, which Scope follows, makes a bar a rule that is not a tab position.
 SHA-256 `8c9a92f948c83e1c3e9ad4b717fb3a8d074ba61b78abf8dce8fffafbcd9a834a`.
 
+## rtf/lists.rtf and rtf/pages.rtf
+
+Both are repository-authored RTF documents, written by hand for Swag Scope tests; their text is original.
+
+`rtf/lists.rtf` holds one list table with three levels (decimal from 3, `3.a)` and a Symbol bullet), an override
+that starts at 7, a paragraph whose saved label differs from its list, and two Word 6 `\pn` paragraphs.
+LibreOffice 24.2 renders `3.`, `3.a)`, `3.b)`, a bullet, `4.` and `4.a)` like Scope. It ignores the start of the
+override, where Scope follows the RTF specification.
+SHA-256 `820af51a710257b1d6c1e6e2f71d9d1d489243e0fc535096689fa07adf125ef2`.
+
+`rtf/pages.rtf` holds three sheets in two sections, 10000 by 9000 and 6000 by 8000 twips, with a running header and
+a `Page X of Y` footer; a table with a vertical and a horizontal merge, a red shared edge, a shaded cell and a nested
+table; a footnote, a comment, a bookmark link, an address link, a boxed passage and a dotted tab leader.
+LibreOffice 24.2 lays out the same three pages, merged cells and edges.
+SHA-256 `3ab8bd0ca32c83f96c4af9347e04d82cc84760bf2bec6e0701b6c1fd666e6d12`.
+
+- License: same as this repository.
+
 ## docx/tracked-changes.docx
 
 `docx/tracked-changes.docx` is a repository-authored WordprocessingML package written for Swag Scope

@@ -233,38 +233,10 @@ const char* Os::hostCpuName()
 #endif
 }
 
-bool Os::isDebuggerAttached()
-{
-    std::ifstream status("/proc/self/status");
-    std::string   line;
-    while (std::getline(status, line))
-    {
-        if (!line.starts_with("TracerPid:"))
-            continue;
-        const size_t start = line.find_first_not_of(" \t", 10);
-        if (start == std::string::npos)
-            return false;
-        uint32_t   tracer = 0;
-        const auto result = std::from_chars(line.data() + start, line.data() + line.size(), tracer);
-        return result.ec == std::errc{} && tracer != 0;
-    }
-    return false;
-}
-
 size_t Os::peakProcessMemoryUsage()
 {
     rusage usage{};
     return getrusage(RUSAGE_SELF, &usage) == 0 ? static_cast<size_t>(usage.ru_maxrss) * 1024 : 0;
-}
-
-void Os::exit(const ExitCode code)
-{
-    std::exit(static_cast<int>(code));
-}
-
-void Os::terminate()
-{
-    _exit(static_cast<int>(ExitCode::ErrorCommand));
 }
 
 SWC_END_NAMESPACE();

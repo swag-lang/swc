@@ -1046,10 +1046,10 @@ namespace
 
                 case AstNodeId::DiscardExpr:
                 {
-                    const auto exprs = ast.nodeSpan(node.cast<AstDiscardExpr>().spanExprRef);
-                    if (exprs.chunksBegin() == exprs.chunksEnd() || exprs.chunksBegin()->count != 1)
+                    const auto exprs = ast.nodeRefs(node.cast<AstDiscardExpr>().spanExprRef);
+                    if (exprs.size() != 1)
                         return false;
-                    nodeRef = static_cast<const AstNodeRef*>(exprs.chunksBegin()->ptr)[0];
+                    nodeRef = exprs[0];
                     break;
                 }
 

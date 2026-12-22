@@ -274,3 +274,34 @@ func explorerShowsEntry(explorer: *Explorer, name: string)->bool
     Swag.require(explorer.filter.text().count == 0 and explorer.shown.count == 4)
     Swag.require(window.isExploring() and window.currentFile.isEmpty())
 }
+
+// The listing worker reads what every name says of its file, and the page asks nothing more of the
+// names: each key of a filter goes through every row of the folder.
+#test
+{
+    let root = searchFixture()
+    defer discard catch Directory.delete(root, recurse: true)
+    discard expect File.writeAllText(Path.combine(root, "holiday.mp4"), "film")
+    discard expect File.writeAllText(Path.combine(root, "holiday.png"), "picture")
+    var host: Testing.HeadlessHost
+    let window   = openSearchFolder(ref host, root)
+    let explorer = unwrap window.explorer
+    defer host.shutdown()
+    for ref entry in explorer.entries
+    {
+        Swag.require(entry.nameFacts.read != entry.directory)
+        if entry.name == "holiday.mp4"
+        {
+            Swag.require(entry.nameFacts.icon == .FileVideo and entry.nameFacts.media)
+            Swag.require(window.index.plugins[entry.nameFacts.plugin].key == "video")
+            entry.nameFacts.icon = .FileImage
+        }
+    }
+
+    // The three folders stay navigable; the film read above as a picture stands with the pictures.
+    explorer.setKindFilter(.Images)
+    Swag.require(explorer.shown.count == 5)
+    explorer.setKindFilter(.All)
+    explorer.setKindFilter(.Videos)
+    Swag.require(explorer.shown.count == 3)
+}

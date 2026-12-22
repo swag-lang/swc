@@ -65,9 +65,6 @@ public:
     void merge(const MicroGuardReport& other);
     void print(const TaskContext& ctx, bool withSites) const;
 
-    // Remaining value-borrow sites that carry one refinement, for deterministic tests.
-    uint64_t borrowSites(uint8_t refinedClass) const;
-
     // Remaining sites of one class, for deterministic tests.
     uint64_t sites(Runtime::SafetyWhat what) const;
 

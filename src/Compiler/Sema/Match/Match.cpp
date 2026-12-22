@@ -29,17 +29,6 @@ namespace
     using MatchPriority  = MatchContext::Priority;
     using VisibilityTier = MatchContext::VisibilityTier;
 
-    bool scopeUsesRedirectedLookupChain(const SemaScope* scope)
-    {
-        for (const SemaScope* it = scope; it; it = it->parent())
-        {
-            if (it->lookupParent() != it->parent())
-                return true;
-        }
-
-        return false;
-    }
-
     bool symbolDeclaredBefore(const Symbol& lhs, const Symbol& rhs)
     {
         if (lhs.srcViewRef() != rhs.srcViewRef())
@@ -318,15 +307,11 @@ namespace
         const SemaScope* scope = sema.lookupScope();
         while (scope)
         {
-            const bool skipRedirectedSymMap = sema.frame().ignoreRedirectedLookupSymMaps() && scopeUsesRedirectedLookupChain(scope);
-            if (!skipRedirectedSymMap)
+            if (const SymbolMap* symMap = scope->symMap())
             {
-                if (const SymbolMap* symMap = scope->symMap())
-                {
-                    const MatchPriority priority{.scopeDepth = scopeDepth, .visibility = VisibilityTier::LocalScope};
-                    addSymMap(lookup, symMap, priority);
-                    addPersistedUsingSymMaps(lookup, symMap, priority);
-                }
+                const MatchPriority priority{.scopeDepth = scopeDepth, .visibility = VisibilityTier::LocalScope};
+                addSymMap(lookup, symMap, priority);
+                addPersistedUsingSymMaps(lookup, symMap, priority);
             }
 
             if (scope->mayHaveSymbolNamed(idRef))

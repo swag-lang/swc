@@ -926,17 +926,14 @@ namespace
         if (!sourceAst.hasSpan(rawParamsRef))
             return;
 
-        const auto              rawParams = sourceAst.nodeSpan(rawParamsRef);
+        const auto              rawParams = sourceAst.nodeRefs(rawParamsRef);
         SmallVector<AstNodeRef> params;
-        for (auto chunk = rawParams.chunksBegin(); chunk != rawParams.chunksEnd(); ++chunk)
+        for (const AstNodeRef rawRef : rawParams)
         {
-            for (const AstNodeRef rawRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-            {
-                if (rawRef.isValid() && sourceAst.hasNode(rawRef) && sourceAst.node(rawRef).is(AstNodeId::VarDeclList))
-                    sourceAst.node(rawRef).collectChildrenFromAst(params, sourceAst);
-                else
-                    params.push_back(rawRef);
-            }
+            if (rawRef.isValid() && sourceAst.hasNode(rawRef) && sourceAst.node(rawRef).is(AstNodeId::VarDeclList))
+                sourceAst.node(rawRef).collectChildrenFromAst(params, sourceAst);
+            else
+                params.push_back(rawRef);
         }
 
         for (AstNodeRef paramRef : params)
@@ -954,15 +951,12 @@ namespace
             if (!codeType || codeType->spanParamsRef.isInvalid())
                 continue;
 
-            const auto codeParams = sourceAst.nodeSpan(codeType->spanParamsRef);
-            for (auto chunk = codeParams.chunksBegin(); chunk != codeParams.chunksEnd(); ++chunk)
+            const auto codeParams = sourceAst.nodeRefs(codeType->spanParamsRef);
+            for (const AstNodeRef codeParamRef : codeParams)
             {
-                for (const AstNodeRef codeParamRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-                {
-                    const auto* codeParam = sourceAst.node(codeParamRef).safeCast<AstCodeParam>();
-                    if (codeParam)
-                        outParams.push_back({SourceCodeRef{codeParam->srcViewRef(), codeParam->tokNameRef}, codeParam->nodeTypeRef, codeParam->hasFlag(AstCodeParamFlagsE::Var)});
-                }
+                const auto* codeParam = sourceAst.node(codeParamRef).safeCast<AstCodeParam>();
+                if (codeParam)
+                    outParams.push_back({SourceCodeRef{codeParam->srcViewRef(), codeParam->tokNameRef}, codeParam->nodeTypeRef, codeParam->hasFlag(AstCodeParamFlagsE::Var)});
             }
 
             if (!outParams.empty())

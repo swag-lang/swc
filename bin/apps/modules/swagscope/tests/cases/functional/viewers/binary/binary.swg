@@ -300,7 +300,7 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(doc.report.rows[doc.report.rowAt(chunk.offset)].label == id.toString())
 }
 
-// Both typed Capture payloads and unknown SCC chunks open from Explorer without a temporary file.
+// Both typed Capture payloads and unknown SCC chunks open from Explorer as files of their own.
 #test
 {
     let path = Testing.tempFilePath("scope-scc-contents-", ".scc")
@@ -320,16 +320,16 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     window.queueFile(path)
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView is Binary.Panel)
-    window.currentView!.sendCommandEvent("scope.binary.exploreContents")
+    window.sendCommandEvent(ViewerCommands.ExploreContents)
     host.pump()
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
-    Swag.require(window.isExploring() and explorer.listing.chunkContainer and explorer.entries.count == 2)
+    Swag.require(window.isExploring() and explorer.listing.showsContents() and explorer.entries.count == 2)
 
     for wanted in [id, rawId]
     {
         var index = Swag.U64.Max
-        for ref entry, position in explorer.entries where entry.chunkId == wanted
+        for ref entry, position in explorer.entries where Utf8.contains(entry.name, wanted.toString().toString())
         {
             index = position
             break
@@ -338,11 +338,11 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
         Swag.require(index != Swag.U64.Max)
         openArchiveMember(ref host, explorer, index)
         completeQueuedViewerFile(ref host, window)
-        Swag.require(window.hasCurrentContent and explorer.temporaryFiles.isEmpty())
+        let opened = expect File.readAllBytes(window.currentFile)
         if wanted == id
         {
             Swag.require(window.currentView is Picture.Panel)
-            Swag.require(Slice.equals(window.currentContent.toSlice(), png.toSlice()))
+            Swag.require(Slice.equals(opened.toSlice(), png.toSlice()))
         }
         else
         {

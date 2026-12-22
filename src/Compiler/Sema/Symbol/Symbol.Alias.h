@@ -1,4 +1,5 @@
 #pragma once
+#include "Compiler/Sema/Core/AttributeList.h"
 #include "Compiler/Sema/Symbol/Symbol.h"
 #include "Compiler/Sema/Type/TypeManager.h"
 #include "Support/Core/RefTypes.h"

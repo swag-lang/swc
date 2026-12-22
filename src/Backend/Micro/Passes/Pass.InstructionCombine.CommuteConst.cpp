@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroReg.h"
 #include "Backend/Micro/MicroStorage.h"
 #include "Backend/Micro/Passes/Pass.InstructionCombine.Internal.h"
@@ -84,28 +85,18 @@ namespace InstructionCombine
         if (!ctx.claimAll({binRef, dstReach.instRef}))
             return false;
 
-        MicroInstrOperand copyOps[3];
-        copyOps[0].reg    = dst;
-        copyOps[1].reg    = src;
-        copyOps[2].opBits = opBits;
+        const auto copyOps = MicroOperands::regReg(dst, src, opBits);
         ctx.emitRewrite(dstReach.instRef, MicroInstrOpcode::LoadRegReg, copyOps);
 
         // NEG computes the same value and arithmetic flags as zero minus src.
         if (negate)
         {
-            MicroInstrOperand unary[3];
-            unary[0].reg     = dst;
-            unary[1].opBits  = opBits;
-            unary[2].microOp = MicroOp::Negate;
+            const auto unary = MicroOperands::regOp(dst, opBits, MicroOp::Negate);
             ctx.emitRewrite(binRef, MicroInstrOpcode::OpUnaryReg, unary);
             return true;
         }
 
-        MicroInstrOperand newOps[4];
-        newOps[0].reg     = dst;
-        newOps[1].opBits  = opBits;
-        newOps[2].microOp = microOp;
-        newOps[3].setImmediateValue(ApInt(immOps[2].valueU64 & getBitsMask(opBits), getNumBits(opBits)));
+        const auto newOps = MicroOperands::regOpImm(dst, opBits, microOp, ApInt(immOps[2].valueU64 & getBitsMask(opBits), getNumBits(opBits)));
         ctx.emitRewrite(binRef, MicroInstrOpcode::OpBinaryRegImm, newOps);
         return true;
     }

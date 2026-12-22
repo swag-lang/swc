@@ -2,7 +2,19 @@
 
 using Core
 
-// A stalled write is charged to the queue. Overflow does not wait for disk.
+// Assembly must fit alongside the write in flight. One oversized file can still make progress.
+#test
+{
+    const Limit = 128 * 1024 * 1024_u64
+    Swag.check(Cook.canQueuePack(1, Limit - 1, 1))
+    Swag.check(not Cook.canQueuePack(1, Limit - 1, 2))
+    Swag.check(not Cook.canQueuePack(8, 8, 1))
+    Swag.check(Cook.canQueuePack(0, 0, Limit + 1))
+    Swag.check(not Cook.canQueuePack(1, Limit + 1, 1))
+}
+
+// Hold the writer across a burst larger than the queue. The ninth producer waits outside
+// the cache lock and resumes without another submit or a new scene activation.
 #test
 {
     if Swag.jit()
@@ -11,41 +23,54 @@ using Core
     }
 
     let directory = CookDirectory.create("publication-queue")
-    let tiers: [1] Cook.Tier = [{path: directory.path.toString()}]
-    var gate: CookWriteGate
-    var cache: Cook.Cache
+    let shared    = directory.file("shared")
+    let tiers:   [2] Cook.Tier = [{path: directory.path.toString()}, {path: shared, shared: true}]
+    var gate:    CookWriteGate
+    var network: CookWriteGate
+    var blocker: Swag.Work
+    var cache:   Cook.Cache
     cache.open({tiers: tiers})
-    defer gate.release()
+    let tier = cache.tiers[1]
+    blocker.submit(func|ref network|() { network.hold(Cook.Cache.PackExtension) }, executor: ref tier.executor)
     cache.beforeLocalWrite = func|ref gate|(name: string) { gate.hold(name) }
-    let cooker = Cook.Cooker{name: "queue", version: 1}
-    var keys: Array!{Cook.Key}
-    var receipts: Array!{Cook.Publication}
-    for number in 8
-    {
-        var builder = Cook.KeyBuilder.create(cooker)
-        builder.addNumber("pack", number)
-        let key = builder.finish()
-        var pack = cookPack(cooker, key, "payload")
-        receipts.add(cache.enqueuePublication(cooker, key, #move pack))
-        keys.add(key)
-    }
-
-    for receipt in receipts
-    {
-        Swag.require(receipt.state() == .Pending)
-    }
-
-    var overflow = cookPack(cooker, keys[0], "payload")
-    let rejected = cache.enqueuePublication(cooker, keys[0], #move overflow)
-    Swag.require(rejected.state() == .Unqueued and cache.stats().published == 0)
-
+    var burst: CookWriteBurst
+    defer network.release()
+    defer gate.release()
+    burst.saturate(ref cache, ref gate)
+    let writes       = ref cache.writes
+    let cooker       = CookWriteBurst.Cooker
+    let expectedSize = cookPack(cooker, burst.keys[0], "payload").count
+    writes.mutex.lock()
+    let bytesInUse = writes.bytes
+    writes.mutex.unlock()
+    Swag.check(bytesInUse == 8 * expectedSize)
+    Swag.require(not gate.timeout.isRaised())
     gate.release()
+
+    // The ninth pack must reach local storage before it waits for the shared tier.
+    while cache.stats().published < 9
+    {
+        Swag.require(not network.timeout.isRaised())
+        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+    }
+
+    Swag.check(cache.stats().sharedPublished == 8 and not network.timeout.isRaised())
+    network.release()
+    blocker.wait()
+    burst.finish()
     cache.waitPublications()
-    for receipt, index in receipts
+    tier.work.wait()
+    Swag.require(burst.receipts.count == burst.keys.count and cache.stats().published == burst.keys.count)
+    Swag.require(cache.stats().sharedPublished == burst.keys.count)
+    Swag.check(tier.queuedWrites == 0 and tier.queuedBytes == 0)
+    Swag.check(writes.pending == 0 and writes.bytes == 0)
+    for receipt, index in burst.receipts
     {
         Swag.require(receipt.state() == .Committed)
-        let bytes = expect File.readAllBytes(cache.localPath(cooker, keys[index]).toString())
-        let expected = cookPack(cooker, keys[index], "payload")
+        let bytes    = expect File.readAllBytes(cache.localPath(cooker, burst.keys[index]).toString())
+        let expected = cookPack(cooker, burst.keys[index], "payload")
         Swag.require(bytes.toSlice() == expected.toSlice())
+        let copy = expect File.readAllBytes(Path.combine(shared, Cook.Cache.fileName(cooker, burst.keys[index])))
+        Swag.require(copy.toSlice() == expected.toSlice())
     }
 }

@@ -254,6 +254,12 @@ impl TextureCook
 
     func pack(cooked: CookedLevels, key: Cook.Key)->Array!{u8}
     {
+        var writer = packWriter(cooked, key)
+        return writer.finish()
+    }
+
+    func packWriter(cooked: CookedLevels, key: Cook.Key)->Streaming.Pack.Writer
+    {
         var parts: Array!{[..] const u8}
         for index in cooked.levels.count
         {
@@ -265,7 +271,7 @@ impl TextureCook
         let descriptor = CookedTextureDescriptor{cast(u32, cooked.format), cooked.width, cooked.height, levelCount}
         var writer     = Streaming.Pack.Writer.create(cooker().producer(), key.value64())
         writer.addRaw(cast(u32, CookedSection.Texture), Resource, parts.toSlice(), Swag.makeSlice(cast([*] const u8, ref descriptor), #sizeof(CookedTextureDescriptor)), prefixParts: tailCount)
-        return writer.finish()
+        return #move writer
     }
 }
 
@@ -554,10 +560,10 @@ func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *
         context.sourceChanged = recipe.sourceKey(digests, []) != key
         if not context.sourceChanged and not context.isCancelled()
         {
-            var bytes = TextureCook.pack(cooked, key)
+            var writer = TextureCook.packWriter(cooked, key)
             if not context.isCancelled()
             {
-                discard cache.enqueuePublication(TextureCook.cooker(), key, #move bytes)
+                discard cache.enqueuePublication(TextureCook.cooker(), key, ref writer, context)
             }
         }
     }

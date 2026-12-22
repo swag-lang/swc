@@ -87,3 +87,63 @@ impl CookWriteGate
 
     mtd release() { discard .released.raise() }
 }
+
+// Drives the writer past capacity from a producer independent of the frame thread.
+struct CookWriteBurst
+{
+    const Cooker = Cook.Cooker{name: "queue", version: 1}
+    keys:     Array!{Cook.Key}
+    receipts: Array!{Cook.Publication}
+    work:     Work
+    worker:   Executor
+}
+
+impl CookWriteBurst
+{
+    mtd saturate(cache: *Cook.Cache, gate: *CookWriteGate)
+    {
+        for number in 32
+        {
+            var builder = Cook.KeyBuilder.create(Cooker)
+            builder.addNumber("pack", number)
+            .keys.add(builder.finish())
+        }
+
+        .worker.start()
+        let burst = me
+        .work.submit(func|burst, cache|()
+        {
+            for key in burst.keys
+            {
+                var writer = Streaming.Pack.Writer.create(Cooker.producer(), key.value64())
+                let parts: [1] [..] const u8 = ["payload"]
+                writer.add(1, "data", parts)
+                burst.receipts.add(cache.enqueuePublication(Cooker, key, ref writer))
+            }
+        },
+                     executor: ref .worker)
+
+        let writes = ref cache.writes
+        for
+        {
+            writes.mutex.lock()
+            let waiting = writes.turn != writes.next
+            let pending = writes.pending
+            writes.mutex.unlock()
+            if waiting
+            {
+                Swag.require(pending == 8 and cache.stats().published == 0)
+                return
+            }
+
+            Swag.require(.work.isPending() and not gate.timeout.isRaised())
+            Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+        }
+    }
+
+    mtd finish()
+    {
+        .work.wait()
+        .worker.close()
+    }
+}

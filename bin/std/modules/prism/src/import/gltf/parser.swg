@@ -72,7 +72,7 @@ private func isLocalFile(path: string)->bool
 }
 
 // Extensions the importer reads itself, whatever decoders are registered.
-private const BuiltinExtensions: [18] string = [
+private const BuiltinExtensions: [19] string = [
     "KHR_materials_emissive_strength",
     "KHR_materials_ior",
     "KHR_materials_specular",
@@ -90,7 +90,8 @@ private const BuiltinExtensions: [18] string = [
     "KHR_lights_punctual",
     "KHR_mesh_quantization",
     "EXT_mesh_gpu_instancing",
-    "KHR_node_visibility"]
+    "KHR_node_visibility",
+    "KHR_animation_pointer"]
 
 // glTF sampler filter and wrap codes.
 private const FilterNearest              = 9728_u32

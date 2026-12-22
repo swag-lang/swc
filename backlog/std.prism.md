@@ -91,7 +91,8 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   replaces a built-in decoder, and has none yet.
   Published Khronos samples for each feature are fixtures of `gltf.khronos.swg`. Animations,
   skins, morph targets and up to four `JOINTS_n`/`WEIGHTS_n` sets import (std.prism.025);
-  `KHR_animation_pointer` channels are listed as ignored and skipped. An import run as a
+  `KHR_animation_pointer` channels import when the scene model has their property, and the extension is
+  listed as ignored otherwise. An import run as a
   cancelled `Swag.Task` fails with `Prism.ImportCancelledError`.
   Import cost scales with the document: NodePerformanceTest (10 002 nodes, 10 000 meshes and
   materials, a 12.4 MB JSON chunk) imported in 4.3 s because the JSON decoder grew its arrays
@@ -132,7 +133,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   338 049 against 230 342). Decoding the images one after another takes 498, 1 040, 524 and
   333 ms of one core; the decoders themselves and the page faults that parallel decoding
   doubles are std.pixel.image.082.
-- Next: read `KHR_animation_pointer` with std.prism.025.
+- Next: import every scene of the benchmark ladder and list the extensions it still ignores.
 - Done when: every scene of the benchmark ladder whose extensions have decoders imports.
 - Related: std.prism.013, std.prism.streaming.001, std.prism.025, std.pixel.image.082, app.scope.model.001, app.scope.model.005
 
@@ -500,13 +501,16 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   `-animation FirstFrame` went from FLIP 0.0139, covered 0.162, PSNR 34.1 dB to 0.0069, 0.078,
   40.5 dB: the fireflies light the leaf as the reference does. The other animation and lighting
   scenes and DamagedHelmet kept their image scores exactly.
+- Evidence: clips also animate node visibility and the properties of materials, lights and cameras
+  (`AnimationPath`, `KHR_animation_pointer`). Materials are shared by the copies of a scene in one
+  world, and their shaders are chosen at upload for everything the clips can turn on. On an idle
+  four-core machine, 102 400 static nodes and no animated material add 0.4 us per frame to the
+  material tables; 256 animated materials take 0.24 ms (`stress/animation.properties.swg`).
 - Next: give the render world cameras and reflection probes placed by nodes, as new `NodeItem`
   kinds, so animated cameras and probes follow their nodes (the view takes its camera from the
   caller today); measure the Animator on an idle machine and against the frame budget, then
   cut the CPU work the measurement shows (the hierarchy and the joint poses use full 4x4
-  products of affine matrices); read `KHR_animation_pointer` (until then it stays listed in
-  `Scene.ignoredExtensions` and its channels, animated visibility among them, are dropped);
-  compare frames with the glTF Sample Viewer at fixed times in the benchmark.
+  products of affine matrices); compare frames with the glTF Sample Viewer at fixed times in the benchmark.
 - Done when: every animation-tier scene plays as in the glTF Sample Viewer, and a thousand
   skinned characters animate within frame budget.
 
@@ -1262,6 +1266,23 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Done when: `duo-split.glb` renders the same image after a round trip, and a scene with an
   instanced skinned mesh exports.
 - Related: std.prism.194
+
+### std.prism.196 — Share one mechanism that collects changed objects for batch work
+
+- Evidence: several systems collect what changed before processing it in a batch, each its own way.
+  `RenderWorld` appends slots to a change ring that jobs write with an atomic cursor. `DirtyRecords`
+  collects marked table records on one thread, keeps duplicates and sorts them when it writes.
+  `RenderWorld.casters` lists the instances of the meshes whose animated materials change their shadow.
+  `AnimationRig.livelyItems` lists the items a still pose can change. `VirtualShadows` merges its page
+  invalidations after a sort.
+- Lead: a dense set would give them stable storage, one mark per object, an atomic append and a state
+  bit: a slot array, a packed index list and a per-slot flag claimed with one atomic exchange. Reading
+  it would need no sort, and a steady frame no allocation.
+- Next: measure `DirtyRecords.write` and `VirtualShadows.mergeInvalidations` on a scene that changes
+  ten thousand records per frame. Prototype the set for `DirtyRecords` alone, where a duplicate mark
+  costs a sort, and compare both on that scene and on one that changes sixty-four records.
+- Done when: the measured callers share the set and none is slower, or the measurements reject it.
+- Related: std.prism.025
 
 ## Previous entry identifiers
 

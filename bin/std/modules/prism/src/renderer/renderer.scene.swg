@@ -137,6 +137,17 @@ impl Renderer
         }
 
         .addMaterial(scene, {})
+        .animatedMaterials = findAnimatedMaterials(scene)
+        .materialRevision  = 0
+        for ref material in .animatedMaterials
+        {
+            let reached = .gpuMaterial(scene, material.reach)
+            let gpu     = ref .materials[material.index]
+            gpu.key         = reached.key
+            gpu.transparent = reached.transparent
+            .thinShadows    = .thinShadows or material.filters
+        }
+
         .defaultMaterial = cast(u32, scene.materials.count)
 
         var meshBoxes: Array!{Bounds}
@@ -273,7 +284,8 @@ impl Renderer
             }
 
             if let vulkan = .deferredPipelines where .settings.tracedReflections.enabled and
-                                                     .rayStructures.isBuilt() and TracedReflections.supports(vulkan.caps)
+                                                     .rayStructures.isBuilt() and
+                                                     TracedReflections.supports(vulkan.caps)
             {
                 TracedReflections.prepareHardwareTrace(vulkan)
             }
@@ -316,6 +328,17 @@ impl Renderer
                 discard try .pipelineFor(gpu, .Opaque, false, deformed)
             }
         }
+
+        // An animated surface can cast an opaque shadow at one time and filter light at another.
+        for ref material in .animatedMaterials where material.filters
+        {
+            for index in .primitives.count where .primitives[index].indexCount and .primitives[index].material == material.index
+            {
+                let deformed = .deformation.deforms(cast(u32, index))
+                discard try .pipelineFor(ref .primitives[index], .Shadow, false, deformed)
+                discard try .pipelineFor(ref .primitives[index], .ShadowFilter, false, deformed)
+            }
+        }
     }
 
     // Deferred geometry describes its vertex inputs before any buffers arrive.
@@ -326,13 +349,13 @@ impl Renderer
         let savedVisibility  = .visibilityInGBuffer
         defer
         {
-            .multisample = savedMultisample
+            .multisample         = savedMultisample
             .visibilityInGBuffer = savedVisibility
         }
 
         let screen = .settings.screenSpace.enabled and ScreenSpaceLighting.supports(.device.features())
-        .multisample         = .settings.samples > 1
-        let visibility       = .supportsVisibilityBuffer()
+        .multisample = .settings.samples > 1
+        let visibility = .supportsVisibilityBuffer()
         .visibilityInGBuffer = screen and visibility and .device.features().maxColorImages >= 4
         var queued: HashSet!{u64}
         var index = 0_u32
@@ -710,6 +733,8 @@ internal impl Renderer
         .samplerEntries.clear()
 
         // Only the default material remains: a world draws nothing it does not know.
+        .animatedMaterials.clear()
+        .materialRevision = 0
         .materials.clear()
         .materialTable.clear()
         .materials.add(.gpuMaterial(null, {}))
@@ -867,17 +892,10 @@ private impl Renderer
             }
         }
 
-        result.key         = ShaderKey.ofMaterial(material, mask)
-        result.transparent = material.alphaMode == .Blend or (not material.unlit and material.transmission > 0)
-        let thinTransmission = not result.transparent and
-                               not material.unlit and
-                               material.diffuseTransmission.factor > 0 and
-                               material.diffuseTransmission.color != Vector3{} and
-                               (material.metallic < 1 or material.texture(.MetallicRoughness).isPresent())
-        result.filtersLight = (material.alphaMode == .Blend and material.baseColor.w > 0) or
-                              thinTransmission or
-                              RayScene.isThinGlass(material) or
-                              RayScene.isClearShell(material)
+        result.key           = ShaderKey.ofMaterial(material, mask)
+        result.transparent   = material.alphaMode == .Blend or (not material.unlit and material.transmission > 0)
+        result.filtersLight  = filtersLight(ref material)
+        result.castsNoShadow = castsNoShadow(ref material)
         return result
     }
 }

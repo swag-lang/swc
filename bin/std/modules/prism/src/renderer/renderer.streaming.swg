@@ -100,6 +100,7 @@ internal impl Renderer
             renderer.lodEye    = eye
             renderer.lodDepth  = cameraLodDepth(frame.viewProjection)
             renderer.lodPixels = viewPixels(camera, frame.outputHeight)
+            renderer.applyWorldMaterials(world)
             let mark = profiler.beginJob("prepare draws")
             defer profiler.endJob(mark)
             try renderer.prepareDraws(world, eye, forward, frame.viewProjection, frame.width, frame.height, picking, frame.screenSpace, frame: frame)
@@ -123,8 +124,8 @@ internal impl Renderer
             if request.settings.shadows.enabled
             {
                 let tracedShadows = request.settings.shadows.traced.enabled
-                let onGpu = gpuCulling and request.settings.gpuShadowCulling
-                let plan = jobs.device(func|renderer, profiler, prepared, world, frame, tracedShadows, onGpu|(_) fail
+                let onGpu         = gpuCulling and request.settings.gpuShadowCulling
+                let plan          = jobs.device(func|renderer, profiler, prepared, world, frame, tracedShadows, onGpu|(_) fail
                 {
                     if renderer.lightGrid.lightCount()
                     {
@@ -133,7 +134,7 @@ internal impl Renderer
                         try renderer.refreshShadowBias()
                         try renderer.shadows.prepare(renderer.device, renderer.settings.shadows)
                         var virtual = try renderer.prepareVirtualShadows(world)
-                        virtual.outputHeight = renderer.settings.resolution.dynamic ? frame.outputHeight : 0
+                        virtual.outputHeight  = renderer.settings.resolution.dynamic ? frame.outputHeight : 0
                         prepared.tracesShadow = tracedShadows and
                                                 frame.screenSpace and
                                                 (prepared.emissive or prepared.traces or prepared.reflects) and
@@ -230,6 +231,7 @@ internal impl Renderer
             if renderer.rayScene.uploaded
             {
                 let mark = profiler.beginJob("traced placements")
+                renderer.rayScene.applyMaterials(renderer)
                 renderer.rayScene.place(world)
                 profiler.endJob(mark)
             }
@@ -282,6 +284,11 @@ internal impl Renderer
 
         result.trace = trace
         jobs.precede(prepared.draws, result.uploads)
+        if not .animatedMaterials.isEmpty()
+        {
+            jobs.precede(prepared.draws, result.places)
+        }
+
         jobs.precede(result.uploads, trace)
         jobs.precede(result.places, trace)
         if prepared.tracedShadowPlan.isValid()
@@ -293,6 +300,7 @@ internal impl Renderer
         {
             jobs.precede(prepared.lists, trace)
         }
+
         return result
     }
 }

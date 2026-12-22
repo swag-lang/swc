@@ -45,6 +45,9 @@ struct Element
     next:       u32 = Missing
 }
 
+// First version whose objects have a number, a separate geometry, and their animation beside them.
+const FirstNumberedVersion = 7000_u32
+
 // The tree both containers decode to. Element zero is the document itself.
 #[Swag.NoCopy]
 struct Document
@@ -53,6 +56,7 @@ struct Document
     values:   Array!{Value}
     version:  u32
     ascii:    bool
+    swapped:  bool     // Whether binary arrays store the high byte of their numbers first.
 }
 
 impl Document
@@ -163,6 +167,31 @@ impl Document
         }
     }
 
+    // Returns a letter, which an ASCII file writes as a word and a binary one as a number, or zero.
+    mtd const letter(element: u32, index = 0_u32)->u8
+    {
+        let text = .text(element, index)
+        if text.count
+        {
+            return text.count == 1 ? text[0] : 0
+        }
+
+        let code = .integer(element, index)
+        return code > 0 and code < 0x80 ? cast(u8, code) : 0
+    }
+
+    // Reports whether the objects of the document are known by name, as versions 6.x write them.
+    mtd const isNamed()->bool => .version < FirstNumberedVersion
+
+    // Returns the element listing the properties of `element`, or `Missing`.
+    mtd const propertiesOf(element: u32)->u32 => .child(element, .isNamed() ? "Properties60" : "Properties70")
+
+    // Returns the first property of the list `properties`, or `Missing`.
+    mtd const firstProperty(properties: u32)->u32 => .child(properties, .isNamed() ? "Property" : "P")
+
+    // Returns where the value of a property starts: after its name, its types and its flags.
+    mtd const propertyValue()->u32 => .isNamed() ? 3 : 4
+
     mtd const text(element: u32, index = 0_u32)->string
     {
         let value = .value(element, index)
@@ -247,10 +276,10 @@ impl Document
             let offset = index * size
             switch first.element
             {
-            case 'f': result.add(try numberOf!{T}(readF32(bytes, offset), name))
-            case 'd': result.add(try numberOf!{T}(readF64(bytes, offset), name))
-            case 'l': result.add(cast(T, cast #bit(s64, readU64(bytes, offset))))
-            case 'i': result.add(cast(T, cast #bit(s32, readU32(bytes, offset))))
+            case 'f': result.add(try numberOf!{T}(readF32(bytes, offset, .swapped), name))
+            case 'd': result.add(try numberOf!{T}(readF64(bytes, offset, .swapped), name))
+            case 'l': result.add(cast(T, cast #bit(s64, readU64(bytes, offset, .swapped))))
+            case 'i': result.add(cast(T, cast #bit(s32, readU32(bytes, offset, .swapped))))
             default:  result.add(cast(T, cast #bit(s8, bytes[offset])))
             }
         }

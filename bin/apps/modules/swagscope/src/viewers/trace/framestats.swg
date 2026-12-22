@@ -12,27 +12,27 @@ enum FrameGpuClock
 
 struct FrameClock
 {
-    kind: FrameGpuClock
-    deviationNs: u64
+    kind:         FrameGpuClock
+    deviationNs:  u64
     hasDeviation: bool
 }
 
 struct FrameTiming
 {
-    frameIndex: s64 = -1
-    location:   Location
-    startUs, periodUs, durationUs: f64
-    submissionEnd: bool
+    frameIndex:                      s64 = -1
+    location:                        Location
+    startUs, periodUs, durationUs:   f64
+    submissionEnd:                   bool
     gpuStartUs, gpuEndUs, gpuBusyUs: f64
     gpuFirst, gpuCount, waitFirst, waitCount: u32
-    clock: FrameClock
+    clock:                           FrameClock
 }
 
 struct FrameLink
 {
-    sample: u32
+    sample:   u32
     location: Location
-    startUs: f64
+    startUs:  f64
 }
 
 struct UnlinkedWait
@@ -43,13 +43,13 @@ struct UnlinkedWait
 
 struct FrameStatsIndex
 {
-    samples: Array!{FrameTiming}
-    byFrame: HashTable!{s64, u32}
-    ranked:  Array!{u32}
-    gpu, waits: Array!{FrameLink}
+    samples:       Array!{FrameTiming}
+    byFrame:       HashTable!{s64, u32}
+    ranked:        Array!{u32}
+    gpu, waits:    Array!{FrameLink}
     unlinkedWaits: Array!{UnlinkedWait}
-    peaks: [OverviewBins] u32 // One-based sample index, so a zero bin has no period.
-    periodCount: u32
+    peaks:         [OverviewBins] u32     // One-based sample index, so a zero bin has no period.
+    periodCount:   u32
 }
 
 impl FrameStatsIndex
@@ -68,7 +68,7 @@ impl FrameStatsIndex
 
     mtd const firstWaitAfter(startUs: f64)->u64
     {
-        var low = 0_u64
+        var low  = 0_u64
         var high = .unlinkedWaits.count
         while low < high
         {
@@ -138,12 +138,12 @@ impl Document
     {
         // Samples retain track and event order independently of the period ranking.
         let samples = ref .frameStats.samples
-        var low = 0_u64
-        var high = samples.count
+        var low     = 0_u64
+        var high    = samples.count
         while low < high
         {
             let middle = low + (high - low) / 2
-            let entry = ref samples[middle]
+            let entry  = ref samples[middle]
             if entry.location.track < location.track or
                (entry.location.track == location.track and entry.location.event < location.event)
             {
@@ -155,7 +155,9 @@ impl Document
             }
         }
 
-        if low < samples.count and samples[low].location.track == location.track and samples[low].location.event == location.event
+        if low < samples.count and
+           samples[low].location.track == location.track and
+           samples[low].location.event == location.event
         {
             return ref samples[low]
         }
@@ -184,14 +186,15 @@ impl Document
                 let sample = cast(u32, stats.samples.count)
                 if previous != NoIndex
                 {
-                    let prior = ref stats.samples[previous]
-                    let consecutive = event.frame < 0 or prior.frameIndex < 0 or
+                    let prior       = ref stats.samples[previous]
+                    let consecutive = event.frame < 0 or
+                                      prior.frameIndex < 0 or
                                       (event.frame > prior.frameIndex and event.frame - prior.frameIndex == 1)
                     if consecutive and event.start > prior.startUs
                     {
-                        prior.periodUs = event.start - prior.startUs
+                        prior.periodUs    = event.start - prior.startUs
                         stats.periodCount += 1
-                        let bin = Math.min(OverviewBins - 1, cast(u32, prior.startUs / .duration * OverviewBins))
+                        let bin  = Math.min(OverviewBins - 1, cast(u32, prior.startUs / .duration * OverviewBins))
                         let peak = stats.peaks[bin]
                         if not peak or stats.samples[peak - 1].periodUs < prior.periodUs
                         {
@@ -284,7 +287,7 @@ impl Document
                 try checkCancelled()
             }
 
-            coveredUntil = Math.max(coveredUntil, wait.endUs)
+            coveredUntil        = Math.max(coveredUntil, wait.endUs)
             wait.coveredUntilUs = coveredUntil
         }
 
@@ -308,7 +311,7 @@ impl Document
 
             // Union of concurrent work across queues. Gaps contribute to extent only.
             timing.gpuBusyUs += Math.max(0.0, pass.end - Math.max(timing.gpuEndUs, pass.start))
-            timing.gpuEndUs   = Math.max(timing.gpuEndUs, pass.end)
+            timing.gpuEndUs  = Math.max(timing.gpuEndUs, pass.end)
             timing.gpuCount  += 1
         }
 

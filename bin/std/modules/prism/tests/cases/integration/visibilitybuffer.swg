@@ -209,14 +209,14 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
             }
 
             var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
-            renderer.settings.samples = 1
-            renderer.settings.screenSpace.enabled = screenSpace
-            renderer.settings.screenSpace.occlusion.enabled = false
+            renderer.settings.samples                         = 1
+            renderer.settings.screenSpace.enabled             = screenSpace
+            renderer.settings.screenSpace.occlusion.enabled   = false
             renderer.settings.screenSpace.reflections.enabled = false
-            renderer.settings.screenSpace.diffuse.enabled = false
-            renderer.settings.gpuCulling = onGpu
-            renderer.settings.gpuOcclusion = false
-            renderer.settings.visibilityBuffer = false
+            renderer.settings.screenSpace.diffuse.enabled     = false
+            renderer.settings.gpuCulling                      = onGpu
+            renderer.settings.gpuOcclusion                    = false
+            renderer.settings.visibilityBuffer                = false
             expect renderer.upload(ref scene)
             for 4
             {
@@ -269,7 +269,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let features = gpu.features()
+    let features     = gpu.features()
     if not features.primitiveIds or not features.fragmentInt64Atomics or not features.indirect
     {
         return
@@ -287,7 +287,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     let large = expect gpu.createTarget({width: 112, height: 64})
     defer gpu.destroyTarget(large)
     var renderer = visibilityRenderer(gpu)
-    renderer.settings.gpuCulling = false
+    renderer.settings.gpuCulling       = false
     renderer.settings.visibilityBuffer = true
     expect renderer.upload(ref scene)
     let clear = Vector4{0.025, 0.025, 0.03, 1}
@@ -330,8 +330,8 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
     var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
-    renderer.settings.gpuCulling = false
-    renderer.settings.samples = 1
+    renderer.settings.gpuCulling       = false
+    renderer.settings.samples          = 1
     renderer.settings.visibilityBuffer = true
     var scene = expect Prism.Scene.load(testFixturePath("cube.glb"))
     expect renderer.upload(ref scene)
@@ -357,13 +357,14 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     Swag.require(not renderer.frameSlots[renderer.frameSlot].pipelines.isEmpty())
     let resolve = renderer.frameSlots[renderer.frameSlot].pipelines[0].resolve
     Swag.require(resolve != Prism.PipelineCache.Missing)
-    let handle = renderer.pipelines.handle(resolve)
+    let handle   = renderer.pipelines.handle(resolve)
     let pipeline = expect device.pipeline(handle)
     catch { fail Errors.BadParameterError{"injected resolve cook failure"} } as failure
     {
         pipeline.cookError.capture(failure)
         pipeline.stageError = true
     }
+
     Swag.require(not (expect renderer.materialPipelineReady(resolve, ref renderer.pipelines, optional: true)))
     camera.yaw = Angle.fromDegrees(5)
     expect renderer.render(ref world, camera, target, clear)
@@ -398,14 +399,15 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     device.waitForShaderCooks()
     device.swapCooked()
     expect renderer.render(ref world, camera, target, clear)
-    let shading = renderer.frameSlots[renderer.frameSlot].pipelines[0].shading
+    let shading  = renderer.frameSlots[renderer.frameSlot].pipelines[0].shading
     let material = renderer.pipelines.handle(shading)
-    let exact = expect device.pipeline(material)
+    let exact    = expect device.pipeline(material)
     catch { fail Errors.BadParameterError{"injected material cook failure"} } as failure
     {
         exact.cookError.capture(failure)
         exact.stageError = true
     }
+
     camera.yaw = Angle.fromDegrees(15)
     expect renderer.render(ref world, camera, target, clear)
     let neutral = expect gpu.readTarget(target)
@@ -651,9 +653,9 @@ func levelRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: str
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: IDevice = device
-    var renderer = visibilityRenderer(gpu)
-    var scene: Scene
+    let gpu:    IDevice = device
+    var renderer        = visibilityRenderer(gpu)
+    var scene:  Scene
     let colors: [16] u8 = [240, 40, 20, 255, 40, 220, 30, 255, 20, 40, 240, 255, 190, 160, 30, 255]
     scene.images.add(Pixel.Image.create(2, 2, .RGBA8, colors))
     scene.textures.add(Texture{image: 0})

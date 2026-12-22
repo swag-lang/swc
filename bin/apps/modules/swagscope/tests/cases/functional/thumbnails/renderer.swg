@@ -36,12 +36,12 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     let markdown = expect renderThumbnail(ref registry, scopeTestFixturePath("md/markdown-images.md"))
     Swag.require(markdown.isValid() and markdown.height == 320 and markdown.width < markdown.height)
 
-    let htmlPath   = scopeTestFixturePath("html/sample.html")
-    let html       = expect renderThumbnail(ref registry, htmlPath)
+    let htmlPath = scopeTestFixturePath("html/sample.html")
+    let html     = expect renderThumbnail(ref registry, htmlPath)
     Swag.require(html.isValid())
 
-    let rtfPath   = scopeTestFixturePath("rtf/sample.rtf")
-    let rtf       = expect renderThumbnail(ref registry, rtfPath)
+    let rtfPath = scopeTestFixturePath("rtf/sample.rtf")
+    let rtf     = expect renderThumbnail(ref registry, rtfPath)
     Swag.require(rtf.isValid())
 
     let pdf = expect renderThumbnail(ref registry, scopeTestFixturePath("pdf/sample.pdf"))
@@ -129,7 +129,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 
     discard expect File.writeAllText(fileName, source)
 
-    let sample   = expect Viewer.readTextPrefix(fileName, ThumbnailSourceSize)
+    let sample = expect Viewer.readTextPrefix(fileName, ThumbnailSourceSize)
     Swag.require(source.count > 16 * 1024 and sample.count == 16 * 1024)
     var service: ThumbnailService
     let image = expect service.render(fileName)
@@ -161,9 +161,9 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 // The Explorer keys only reader-rendered previews by palette.
 #test
 {
-    var dark = ThumbnailSettings{palette: .Encre}.encode()
+    var dark  = ThumbnailSettings{palette: .Encre}.encode()
     var light = ThumbnailSettings{palette: .Papier}.encode()
-    let path = scopeTestFixturePath("md/comprehensive.md")
+    let path  = scopeTestFixturePath("md/comprehensive.md")
     let photo = scopeTestFixturePath("svg/sample.svg")
     Swag.require(ThumbnailSettings.cacheIdentity(dark, path, themed: true) !=
                  ThumbnailSettings.cacheIdentity(light, path, themed: true))
@@ -197,5 +197,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     service.palette = .Encre
     let image = expect service.render(path)
     let hex   = expect service.render(path, "hex")
-    Swag.require(image.isValid() and hex.isValid() and not Slice.equals(image.pixels.toSlice(), hex.pixels.toSlice()))
+    Swag.require(image.isValid() and
+                 hex.isValid() and
+                 not Slice.equals(image.pixels.toSlice(), hex.pixels.toSlice()))
 }

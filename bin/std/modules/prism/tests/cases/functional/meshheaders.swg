@@ -77,16 +77,16 @@ using Core
     let bytes = writer.finish()
     var files: Streaming.MemorySource
     files.add("last", bytes.toSlice())
-    let index = expect Streaming.Pack.Index.parse(bytes.toSlice())
+    let index     = expect Streaming.Pack.Index.parse(bytes.toSlice())
     let streaming = MeshStreaming.create(null, false)
     defer Memory.delete(streaming)
     streaming.meshes.resize(65)
     let mesh = ref streaming.meshes[64]
     mesh.stage = .Header
     var header = MeshPackHeader{mesh: 64}
-    let pack = Memory.new!{Streaming.Pack.Source}()
+    let pack   = Memory.new!{Streaming.Pack.Source}()
     pack.open(index, "last", ref files, localCook: false, directLocalRead: false)
-    header.pack = pack
+    header.pack     = pack
     mesh.proxyBound = 0
     for 3
     {
@@ -94,7 +94,9 @@ using Core
     }
 
     streaming.installHeader(ref header)
-    Swag.require(mesh.target == 0 and not mesh.levels[0].request.isValid() and not mesh.levels[1].request.isValid())
+    Swag.require(mesh.target == 0 and
+                 not mesh.levels[0].request.isValid() and
+                 not mesh.levels[1].request.isValid())
     let request = mesh.levels[2].request
     Swag.require(request.isValid())
     streaming.loader.waitFor(request)

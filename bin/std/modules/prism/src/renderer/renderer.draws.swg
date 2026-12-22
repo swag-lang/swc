@@ -182,15 +182,20 @@ internal impl Renderer
 
                     for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1]
                     {
-                        let seeded = seeds and primitive < seeds.seeds.count and seeds.seeds[primitive] and
-                                     not .gpuCulling.keepsClassicCamera(primitive, mirror ? 2 : 1) and .seedsClusterCut(primitive)
+                        let seeded = seeds and
+                                     primitive < seeds.seeds.count and
+                                     seeds.seeds[primitive] and
+                                     not .gpuCulling.keepsClassicCamera(primitive, mirror ? 2 : 1) and
+                                     .seedsClusterCut(primitive)
                         if seeded
                         {
                             ready = (try .checkVisibilityDraw(primitive, mirror != 0, false, false, true)) and ready
                         }
 
                         if .cullPrimitives[primitive] or
-                           (seeded and .gpuCulling.cut.cameraGates and .primitives[primitive].levelCount)
+                           (seeded and
+                            .gpuCulling.cut.cameraGates and
+                            .primitives[primitive].levelCount)
                         {
                             ready = (try .checkVisibilityDraw(primitive, mirror != 0, false, false, false)) and ready
                         }
@@ -203,8 +208,7 @@ internal impl Renderer
     }
 
     // Compacts resident draws, resolves their pipelines, and builds the sort keys for each pass.
-    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, viewProjection: Matrix4x4, width, height: u32, picking: bool,
-                     screenSpace: bool, advanceLevels = true, frame: maybe *const CameraFrame = null) fail
+    mtd prepareDraws(world: *const RenderWorld, eye, forward: Vector3, viewProjection: Matrix4x4, width, height: u32, picking: bool, screenSpace: bool, advanceLevels = true, frame: maybe *const CameraFrame = null) fail
     {
         // Coverage and the set of light integrals select the forward pipelines.
         let multisample     = .settings.samples > 1
@@ -235,8 +239,8 @@ internal impl Renderer
         .meshFrame           = .meshClustersFor(ref .settings)
         try .expandClusterDraws(world, viewProjection, screenSpace, frame)
 
-        .visibilityFrame     = .supportsVisibilityBuffer() and
-                               VisibilityTiles.fits(width, height, 0, .device.features().maxStorageBufferBytes)
+        .visibilityFrame = .supportsVisibilityBuffer() and
+                           VisibilityTiles.fits(width, height, 0, .device.features().maxStorageBufferBytes)
         .visibilityInGBuffer = screenSpace and .visibilityFrame and .device.features().maxColorImages >= 4
         if let device = .deferredPipelines where .visibilityFrame
         {
@@ -251,8 +255,13 @@ internal impl Renderer
                 .visibilityTiles.adoptPipelines(device)
             }
 
-            if .visibilityFrame and not .visibilityInGBuffer and .settings.softwareRaster and device.caps.compute and
-               device.caps.indirect and device.caps.fragmentInt64Atomics and not .visibilityRaster.ready()
+            if .visibilityFrame and
+               not .visibilityInGBuffer and
+               .settings.softwareRaster and
+               device.caps.compute and
+               device.caps.indirect and
+               device.caps.fragmentInt64Atomics and
+               not .visibilityRaster.ready()
             {
                 .visibilityRaster.adoptPipelines(device)
             }
@@ -334,6 +343,7 @@ internal impl Renderer
             }
 
             let pick = picking ? try .pipelineFor(gpu, .Picking, mirrored, deformed, cellFade != 0, paged) : PipelineCache.Missing
+
             // The finer level always gets the low dither ranks, including after a reversal.
             let incomingMask = choice.next < level ? choice.fade : choice.fade - 1
             .drawPipelines.add(DrawPipelines{depth, shading, gbuffer, level, fading ? -incomingMask : cellFade, 0, pick, visibility})
@@ -348,7 +358,7 @@ internal impl Renderer
                level != NoLevel and
                .meshLevels[level].indexCount <= MeshClusterTable.MaxIndices
             {
-                let state = .drawPipelines.backPtr()
+                let state  = .drawPipelines.backPtr()
                 let stages = try .cameraMeshPipelines(depth, shading, gbuffer, visibility)
                 state.meshDepth      = stages.depth
                 state.meshShading    = stages.shading

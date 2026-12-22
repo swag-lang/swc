@@ -3,11 +3,11 @@ using Core, Pixel
 const NavigationWidth = 112.0
 const NavigationGap   = 8.0
 
-const W        = 980
-const H        = 732
-const MaxPages = 13
-const PanelHeaderHeight = 76.0
-const PreviewCaptionGap = 8.0
+const W                    = 980
+const H                    = 732
+const MaxPages             = 13
+const PanelHeaderHeight    = 76.0
+const PreviewCaptionGap    = 8.0
 const PreviewCaptionHeight = 36.0
 
 var g_Window:      Env.Window

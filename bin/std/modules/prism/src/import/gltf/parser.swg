@@ -172,7 +172,7 @@ impl Parser
             result.variants.add(variant.name)
         }
 
-        result.meshes = try .importMeshes()
+        result.meshes = try .importMeshes(ref result.skippedPrimitives)
         result.generateTangents()     // glTF asks for MikkTSpace tangents where a file has none.
         try .importNodes(ref result)
         result.skins      = try .importSkins(ref result)
@@ -1188,7 +1188,8 @@ impl Parser
         return result
     }
 
-    mtd importMeshes()->Array!{Mesh} fail
+    // Imports every mesh, and counts in `skipped` the primitives that a scene cannot draw.
+    mtd importMeshes(skipped: *u64)->Array!{Mesh} fail
     {
         var result: #returntype
         for mesh, meshIndex in .document.meshes
@@ -1208,6 +1209,7 @@ impl Parser
                 // A scene draws triangles: points and lines are skipped.
                 if primitive.mode < TrianglesMode
                 {
+                    deref skipped += 1
                     continue
                 }
 

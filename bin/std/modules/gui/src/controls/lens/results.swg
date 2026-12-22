@@ -75,7 +75,7 @@ struct Entry
         arguments:  Array!{String}           // Owned argument tokens passed to the command.
         target:     maybe *Wnd               // Window receiving the command, defaulting to the owner of the lens.
         run:        maybe func||()           // Action run when the row is chosen, once the lens has left the screen.
-        openMenu:   maybe func||(*const Entry, Math.Point) // Opens a menu at a point in surface coordinates. Read the row before entering a modal loop.
+        openMenu:   maybe func||(*const Entry, Math.Point)     // Opens a menu at a point in surface coordinates. Read the row before entering a modal loop.
         bindId:     String                   // Stable identifier for a bindable action supplied by a lens source.
         defaultKey: KeyShortcut              // Default chord of that action, when it has one.
         alternateDefaultKey: KeyShortcut     // Optional second default chord for the same action.
@@ -222,14 +222,14 @@ struct Results
     }
 
     internal pending: bool
-    internal paging: ResultPaging
-    internal notice: Notice
+    internal paging:  ResultPaging
+    internal notice:  Notice
 }
 
 internal struct Notice
 {
-    text: String
-    action: String
+    text:    String
+    action:  String
     command: String
 }
 

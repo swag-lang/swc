@@ -86,10 +86,8 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 - Evidence: STL and PLY are common for scans, 3D printing, and exchange. Prism imports their
   geometry, normals, colors and textures. It draws a cloud as a tetrahedron per point, which costs
-  four vertices each, and Gaussian splats as the cloud of their centres. PLY `range_grid` scans
-  show as points and `material` elements are skipped.
-- Next: draw point clouds as points of a screen-space size, triangulate `range_grid`, and show
-  counts in the inspector.
+  four vertices each, and Gaussian splats as the cloud of their centres.
+- Next: draw point clouds as points of a screen-space size, and show counts in the inspector.
 - Done when: published STL and PLY fixtures open with correct geometry, materials where present,
   and counts in the inspector.
 - Related: app.scope.model.001, app.scope.model.003, std.prism.006

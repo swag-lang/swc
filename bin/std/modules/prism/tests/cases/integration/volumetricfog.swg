@@ -448,7 +448,7 @@ func layeredGround(gpu: IDevice, scene: *const Scene, dims: bool)->u8 fail
     commands.dispatch(1)
     commands.barrier(Barrier.ofTexture(output, .ShaderWrite, .ShaderRead))
     discard expect submitList(gpu, ref commands)
-    let result = expect gpu.readTexture({output})
+    let result   = expect gpu.readTexture({output})
     let crossing = 1.0_f32 + 0.2 * (1 - Math.exp(-1.0_f32))
     requireTexel(result, 0, 0, {crossing, crossing, 1.2 * Math.exp(-1.0_f32), 1.2}, 0.00001)
 }

@@ -6,41 +6,41 @@ struct Entry
 {
     public
     {
-    nameOffset: u64      // Byte offset in the index name buffer.
-    nameLength: u32      // UTF-8 byte length.
-    foldedOffset: u64     // Offset of the case-folded name.
-    foldedLength: u32     // Byte length of the case-folded name.
-    parent:     u32      // Parent entry, or NoParent for a root.
-    size:       u64      // Logical file size in bytes.
-    attributes: File.FileAttributes // Filesystem attributes.
-    modified:   Time.DateTime // Last write time in UTC.
-    identity:   u64      // Host file identity, or zero when unavailable.
-    allocated:  u64      // Allocated bytes when allocationKnown is true.
-    allocationKnown: bool // Whether the filesystem supplied an allocation size.
-    linkKey:    String   // Shared identity for hard links, empty for other entries.
+        nameOffset:      u64                     // Byte offset in the index name buffer.
+        nameLength:      u32                     // UTF-8 byte length.
+        foldedOffset:    u64                     // Offset of the case-folded name.
+        foldedLength:    u32                     // Byte length of the case-folded name.
+        parent:          u32                     // Parent entry, or NoParent for a root.
+        size:            u64                     // Logical file size in bytes.
+        attributes:      File.FileAttributes     // Filesystem attributes.
+        modified:        Time.DateTime           // Last write time in UTC.
+        identity:        u64                     // Host file identity, or zero when unavailable.
+        allocated:       u64                     // Allocated bytes when allocationKnown is true.
+        allocationKnown: bool                    // Whether the filesystem supplied an allocation size.
+        linkKey:         String                  // Shared identity for hard links, empty for other entries.
     }
 }
 
 // The parent identifier of a root entry.
 const NoParent = Swag.U32.Max
 
-private const SnapshotMagic = 0x5844494647415753_u64
-private const SnapshotRevision = 5_u32
+private const SnapshotMagic      = 0x5844494647415753_u64
+private const SnapshotRevision   = 5_u32
 private const SnapshotBlockBytes = 256 * 1024_u64
-private const SnapshotHasTotals = 16_u32
+private const SnapshotHasTotals  = 16_u32
 
 // Information stored in a file index snapshot header.
 struct SnapshotInfo
 {
     public
     {
-        volumeMetadata: bool       // Entries were read from volume records.
-        hasTotals: bool            // File and size totals are present.
-        files: u64                 // Non-directory entries.
-        logicalBytes: u64          // Logical size, including each hard-link name.
-        allocatedBytes: u64        // Known allocation, counted once per hard-link identity.
-        filesWithoutAllocation: u64 // Non-reparse files with no allocation measurement.
-        failedDirectories: u64     // Folders that could not be enumerated.
+        volumeMetadata:         bool     // Entries were read from volume records.
+        hasTotals:              bool     // File and size totals are present.
+        files:                  u64      // Non-directory entries.
+        logicalBytes:           u64      // Logical size, including each hard-link name.
+        allocatedBytes:         u64      // Known allocation, counted once per hard-link identity.
+        filesWithoutAllocation: u64      // Non-reparse files with no allocation measurement.
+        failedDirectories:      u64      // Folders that could not be enumerated.
     }
 }
 
@@ -52,8 +52,8 @@ struct VolumeLocation
 {
     public
     {
-        root: String       // Absolute path of the preferred mount point.
-        identity: String   // Opaque operating system identity shared by alternate mount points.
+        root:     String     // Absolute path of the preferred mount point.
+        identity: String     // Opaque operating system identity shared by alternate mount points.
     }
 }
 
@@ -99,57 +99,57 @@ struct JournalStamp
 {
     internal
     {
-        id: u64
-        next: s64
+        id:      u64
+        next:    s64
         unnamed: bool
     }
 }
 
 internal struct VolumeName
 {
-    id: u64
-    parent: u64
+    id:         u64
+    parent:     u64
     attributes: File.FileAttributes
-    name: String
+    name:       String
 }
 
 // Whether a saved index can be verified against its filesystem.
 enum Freshness
 {
-    Unavailable // The host cannot verify the snapshot.
-    Current     // No volume changes occurred since the scan started.
-    Changed     // The volume changed or its journal was replaced.
+    Unavailable     // The host cannot verify the snapshot.
+    Current         // No volume changes occurred since the scan started.
+    Changed         // The volume changed or its journal was replaced.
 }
 
 // Outcome of replaying the changes since a journal position into a name index.
 enum NameReplay
 {
-    Current    // The existing names remain current. The cursor may have advanced.
-    Updated    // The changes produced a replacement name index.
-    Rebuild    // The journal or topology could not verify the index, or the operation stopped.
+    Current     // The existing names remain current. The cursor may have advanced.
+    Updated     // The changes produced a replacement name index.
+    Rebuild     // The journal or topology could not verify the index, or the operation stopped.
 }
 
 private struct VolumeObservation
 {
-    info: File.FileInfo
-    allocated: u64
+    info:            File.FileInfo
+    allocated:       u64
     allocationKnown: bool
-    linkKey: String
-    links: Array!{String}
-    valid: bool
+    linkKey:         String
+    links:           Array!{String}
+    valid:           bool
 }
 
 private struct DirectoryBatch
 {
-    parent: u32
-    path: String
+    parent:  u32
+    path:    String
     entries: Array!{File.FileInfo}
-    error: String
+    error:   String
 }
 
 private struct SnapshotReader
 {
-    bytes: [..] const u8
+    bytes:    [..] const u8
     position: u64
 }
 
@@ -178,13 +178,13 @@ private impl SnapshotReader
 
 private struct SnapshotHeader
 {
-    flags: u32
-    count: u64
-    nameBytes: u64
+    flags:       u32
+    count:       u64
+    nameBytes:   u64
     foldedBytes: u64
-    journal: JournalStamp
-    nextDir: u32
-    info: SnapshotInfo
+    journal:     JournalStamp
+    nextDir:     u32
+    info:        SnapshotInfo
 }
 
 private func readSnapshotHeader(reader: *SnapshotReader)->SnapshotHeader fail
@@ -195,28 +195,32 @@ private func readSnapshotHeader(reader: *SnapshotReader)->SnapshotHeader fail
     }
 
     var header: #returntype
-    header.flags = try reader.readValue!{u32}()
+    header.flags       = try reader.readValue!{u32}()
     header.info.failedDirectories = try reader.readValue!{u64}()
-    header.count = try reader.readValue!{u64}()
-    header.nameBytes = try reader.readValue!{u64}()
+    header.count       = try reader.readValue!{u64}()
+    header.nameBytes   = try reader.readValue!{u64}()
     header.foldedBytes = try reader.readValue!{u64}()
-    header.journal = {try reader.readValue!{u64}(), try reader.readValue!{s64}()}
+    header.journal     = {try reader.readValue!{u64}(), try reader.readValue!{s64}()}
     let active = (header.flags & 8) != 0
     header.nextDir = active ? try reader.readValue!{u32}() : 0_u32
-    if header.flags > 31 or not header.count or header.count > Swag.U32.Max or
+    if header.flags > 31 or
+       not header.count or
+       header.count > Swag.U32.Max or
        (active and ((header.flags & 6) != 0 or header.nextDir > header.count))
     {
         fail Errors.BadParameterError{}
     }
+
     header.info.volumeMetadata = (header.flags & 4) != 0
-    header.info.hasTotals = (header.flags & SnapshotHasTotals) != 0
+    header.info.hasTotals      = (header.flags & SnapshotHasTotals) != 0
     if header.info.hasTotals
     {
-        header.info.files = try reader.readValue!{u64}()
-        header.info.logicalBytes = try reader.readValue!{u64}()
-        header.info.allocatedBytes = try reader.readValue!{u64}()
+        header.info.files                  = try reader.readValue!{u64}()
+        header.info.logicalBytes           = try reader.readValue!{u64}()
+        header.info.allocatedBytes         = try reader.readValue!{u64}()
         header.info.filesWithoutAllocation = try reader.readValue!{u64}()
     }
+
     return header
 }
 
@@ -225,11 +229,12 @@ func snapshotInfo(fileName: string)->SnapshotInfo fail
 {
     var stream = try File.open(fileName, .Open, .Read, .Read | .Delete)
     var buffer: [100] u8
-    let bytes = buffer[until Math.min(#sizeof(buffer), try stream.size())]
+    let bytes  = buffer[until Math.min(#sizeof(buffer), try stream.size())]
     if not (try stream.readExact(bytes))
     {
         fail Errors.InvalidFormatError{"File index snapshot is truncated"}
     }
+
     var reader = SnapshotReader{bytes: bytes}
     return (try readSnapshotHeader(ref reader)).info
 }
@@ -250,18 +255,18 @@ struct Index
 {
     private
     {
-        entries: Array!{Entry}
-        names:   Array!{u8}
-        folded:  Array!{u8}
-        nextDir: u32
-        errors:  u64
-        active:  bool
-        allocations: bool
+        entries:         Array!{Entry}
+        names:           Array!{u8}
+        folded:          Array!{u8}
+        nextDir:         u32
+        errors:          u64
+        active:          bool
+        allocations:     bool
         failedDirectory: u32
-        failure: String
-        journal: JournalStamp
-        namesOnly: bool
-        volumeMetadata: bool
+        failure:         String
+        journal:         JournalStamp
+        namesOnly:       bool
+        volumeMetadata:  bool
     }
 }
 
@@ -280,9 +285,9 @@ impl Index
 
         deref me = {}
         .append(root, NoParent, ref info)
-        .journal = journalNative(root)
+        .journal     = journalNative(root)
         .allocations = allocations
-        .active = true
+        .active      = true
     }
 
     // Reads at most one directory. Returns false when the scan has finished.
@@ -318,10 +323,11 @@ impl Index
                 {
                     return false
                 }
-                .nextDir += 1
-                .errors += 1
+
+                .nextDir         += 1
+                .errors          += 1
                 .failedDirectory = id
-                .failure = Errors.message(error)
+                .failure         = Errors.message(error)
                 return true
             }
 
@@ -329,11 +335,13 @@ impl Index
             {
                 return false
             }
+
             let firstEntry = .entries.count
             for ref child in children
             {
                 .appendChild(id, child)
             }
+
             .nextDir += 1
             if .allocations
             {
@@ -347,6 +355,7 @@ impl Index
         {
             .active = false
         }
+
         return false
     }
 
@@ -375,6 +384,7 @@ impl Index
             {
                 continue
             }
+
             let folder = .path(id)
             if not visitDirectory or visitDirectory(folder)
             {
@@ -386,10 +396,11 @@ impl Index
         {
             return false
         }
+
         if batches.isEmpty()
         {
             .nextDir = next
-            .active = false
+            .active  = false
             return false
         }
 
@@ -409,30 +420,35 @@ impl Index
         {
             return false
         }
+
         let firstEntry = .entries.count
         for ref batch in batches
         {
             if batch.error.count
             {
-                .errors += 1
+                .errors          += 1
                 .failedDirectory = batch.parent
-                .failure = batch.error
+                .failure         = batch.error
                 if onFailure
                 {
                     onFailure(batch.parent, batch.error)
                 }
+
                 continue
             }
+
             for ref child in batch.entries
             {
                 .appendChild(batch.parent, child)
             }
         }
+
         .nextDir = next
         if .allocations
         {
             .observeAllocations(firstEntry)
         }
+
         return true
     }
 
@@ -446,8 +462,10 @@ impl Index
     // [[Core.FileIndex.Index.failures]] to check for incomplete reads.
     mtd const directoryScanned(id: u32)->bool
     {
-        return id < .entries.count and .entries[id].attributes.has(.Directory) and
-               not .entries[id].attributes.has(.ReparsePoint) and (not .active or id < .nextDir)
+        return id < .entries.count and
+               .entries[id].attributes.has(.Directory) and
+               not .entries[id].attributes.has(.ReparsePoint) and
+               (not .active or id < .nextDir)
     }
 
     // Returns the number of directory reads that failed.
@@ -490,14 +508,16 @@ impl Index
         {
             deref denied = false
         }
+
         let absolute = catch Path.absolute(root) { return false }
 
         var records: Array!{VolumeName}
-        var stamp: JournalStamp
+        var stamp:   JournalStamp
         if not volumeNamesNative(absolute, ref records, ref stamp, checkpoint, progressPath, denied)
         {
             return false
         }
+
         return .buildVolumeNames(absolute, ref records, stamp, checkpoint)
     }
 
@@ -508,13 +528,14 @@ impl Index
     // request a full rebuild. This operation does not enumerate the MFT again.
     mtd tryRefreshVolumeNames(checkpoint: maybe Checkpoint = null)->bool
     {
-        var stamp = .journal
+        var stamp  = .journal
         var refreshed: Index
         let replay = .replayVolumeNames(ref stamp, ref refreshed, checkpoint)
         if replay == .Rebuild
         {
             return false
         }
+
         if replay == .Updated
         {
             deref me = #move refreshed
@@ -523,6 +544,7 @@ impl Index
         {
             .journal = stamp
         }
+
         return true
     }
 
@@ -536,7 +558,11 @@ impl Index
     // are left unchanged on Rebuild.
     mtd const replayVolumeNames(stamp: *JournalStamp, replacement: *Index, checkpoint: maybe Checkpoint = null)->NameReplay
     {
-        if not .namesOnly or .entries.isEmpty() or not stamp.id or stamp.id != .journal.id or stamp.next < .journal.next
+        if not .namesOnly or
+           .entries.isEmpty() or
+           not stamp.id or
+           stamp.id != .journal.id or
+           stamp.next < .journal.next
         {
             return .Rebuild
         }
@@ -563,7 +589,8 @@ impl Index
             {
                 return .Rebuild
             }
-            let entry = ref .entries[id + 1]
+
+            let entry  = ref .entries[id + 1]
             let parent = entry.parent == 0 ? 5_u64 : .entries[entry.parent].identity
             records.add({id: entry.identity, parent: parent, attributes: entry.attributes, name: .name(cast(u32, id + 1))})
         }
@@ -572,23 +599,24 @@ impl Index
         {
             return .Rebuild
         }
+
         replacement.errors = Math.max(replacement.errors, .errors)
-        deref stamp = next
+        deref stamp        = next
         return .Updated
     }
 
-    internal mtd buildVolumeNames(absolute: string, records: *Array!{VolumeName}, stamp: JournalStamp,
-                                 checkpoint: maybe Checkpoint = null)->bool
+    internal mtd buildVolumeNames(absolute: string, records: *Array!{VolumeName}, stamp: JournalStamp, checkpoint: maybe Checkpoint = null)->bool
     {
         let info = catch File.info(absolute) { return false }
         if not info.isDirectory()
         {
             return false
         }
+
         var staged: Index
         staged.append(absolute, NoParent, ref info)
-        staged.journal = stamp
-        staged.namesOnly = true
+        staged.journal        = stamp
+        staged.namesOnly      = true
         staged.volumeMetadata = true
         var directories: HashTable!{u64, u32}
         const RecordMask = 0x0000FFFFFFFFFFFF_u64
@@ -610,6 +638,7 @@ impl Index
                 remaining -= 1
             }
         }
+
         while remaining and not Swag.isCancelled()
         {
             var progress: u64
@@ -624,12 +653,13 @@ impl Index
                 {
                     continue
                 }
+
                 if (record.id & RecordMask) == RootRecord
                 {
                     directories.add(record.id, 0)
                     record.id = 0
                     remaining -= 1
-                    progress += 1
+                    progress  += 1
                     continue
                 }
 
@@ -639,7 +669,7 @@ impl Index
                     ignored.add(record.id)
                     record.id = 0
                     remaining -= 1
-                    progress += 1
+                    progress  += 1
                     continue
                 }
 
@@ -661,7 +691,8 @@ impl Index
                 {
                     return false
                 }
-                let id = cast(u32, staged.entries.count)
+
+                let id   = cast(u32, staged.entries.count)
                 let info = File.FileInfo{attributes: record.attributes, identity: record.id}
                 staged.append(record.name, parent, ref info)
                 if record.attributes.has(.Directory)
@@ -675,10 +706,12 @@ impl Index
                         directories.add(record.id, id)
                     }
                 }
+
                 record.id = 0
                 remaining -= 1
-                progress += 1
+                progress  += 1
             }
+
             if not progress
             {
                 // A missing directory record can strand an entire branch. Recover the
@@ -688,39 +721,46 @@ impl Index
                 {
                     pendingDirectories.add(record.id)
                 }
+
                 var missing: HashSet!{u64}
                 for ref record in records where record.id and not pendingDirectories.contains(record.parent)
                 {
                     missing.add(record.parent)
                 }
+
                 for id in missing where not attemptedParents.contains(id)
                 {
                     if not checkIndexWork(checkpoint)
                     {
                         return false
                     }
+
                     attemptedParents.add(id)
                     let path = journalPathNative(absolute, id)
                     if path.isEmpty()
                     {
                         continue
                     }
+
                     let directory = catch File.info(path) orelse File.FileInfo{}
                     if not directory.isDirectory() or directoryReferenceNative(path) != id
                     {
                         continue
                     }
-                    let parent = Path.directoryName(path) orelse ""
+
+                    let parent   = Path.directoryName(path) orelse ""
                     let parentId = directoryReferenceNative(parent)
-                    let name = Path.fileName(path) orelse ""
+                    let name     = Path.fileName(path) orelse ""
                     if not parentId or not name.count
                     {
                         continue
                     }
+
                     records.add({id: id, parent: parentId, attributes: directory.attributes, name: name})
                     remaining += 1
-                    progress += 1
+                    progress  += 1
                 }
+
                 if not progress
                 {
                     staged.errors = Math.max(1_u64, missing.count)
@@ -733,6 +773,7 @@ impl Index
         {
             return false
         }
+
         deref me = #move staged
         return true
     }
@@ -756,6 +797,7 @@ impl Index
         {
             return false
         }
+
         return .hydrateVolumeNames(ref staged, staged.journal)
     }
 
@@ -770,18 +812,16 @@ impl Index
         var refreshed: Index
         switch #complete names.replayVolumeNames(ref current, ref refreshed)
         {
-        case .Current:
-            return .hydrateVolumeNames(names, current)
-        case .Updated:
-            return .hydrateVolumeNames(ref refreshed, current)
-        case .Rebuild:
-            return false
+        case .Current: return .hydrateVolumeNames(names, current)
+        case .Updated: return .hydrateVolumeNames(ref refreshed, current)
+        case .Rebuild: return false
         }
     }
 
     internal mtd hydrateVolumeNames(staged: *const Index, stamp: JournalStamp)->bool
     {
         let count = staged.entries.count
+
         // Every child follows its parent. Build directory paths once before the
         // parallel observations so each file needs only one path join.
         var folderPaths: HashTable!{u32, String}
@@ -792,6 +832,7 @@ impl Index
             {
                 return false
             }
+
             if let parent = folderPaths.tryFind(entry.parent)
             {
                 let path = Path.combine(parent.value, staged.name(cast(u32, id)))
@@ -809,27 +850,35 @@ impl Index
             {
                 continue
             }
+
             let observation = ref observations[id]
-            let path = index.volumeEntryPath(paths, cast(u32, id))
+            let path        = index.volumeEntryPath(paths, cast(u32, id))
             if path.isEmpty()
             {
                 continue
             }
+
             catch
             {
                 let attributes = index.entries[id].attributes
                 observation.info.attributes = attributes
-                if not (attributes & (.Directory | .ReparsePoint | .Offline | .RecallOnOpen | .RecallOnDataAccess | .Device))
+                if not (attributes & (.Directory |
+                                      .ReparsePoint |
+                                      .Offline |
+                                      .RecallOnOpen |
+                                      .RecallOnDataAccess |
+                                      .Device))
                 {
                     let version = try File.version(path)
                     if version.id[0] != index.entries[id].identity
                     {
                         continue
                     }
-                    observation.info.size = version.size()
+
+                    observation.info.size          = version.size()
                     observation.info.lastWriteTime = volumeModifiedNative(version)
-                    observation.allocationKnown = version.allocatedSize(ref observation.allocated)
-                    observation.linkKey = version.hardLinkKey()
+                    observation.allocationKnown    = version.allocatedSize(ref observation.allocated)
+                    observation.linkKey            = version.hardLinkKey()
                     if observation.linkKey.count and not volumeLinksNative(path, ref observation.links)
                     {
                         continue
@@ -844,6 +893,7 @@ impl Index
                         continue
                     }
                 }
+
                 observation.valid = true
             }
         }
@@ -861,12 +911,12 @@ impl Index
         // Omit inaccessible entries and their descendants, counting each affected
         // directory once. The caller can present the result as partial.
         var compact: Index
-        compact.journal = stamp
+        compact.journal        = stamp
         compact.volumeMetadata = true
-        compact.allocations = true
+        compact.allocations    = true
         var remap: Array!{u32}
         remap.resize(count)
-        var failed: HashSet!{u32}
+        var failed:      HashSet!{u32}
         var directories: HashTable!{String, u32}
         for ref observation, id in observations
         {
@@ -876,6 +926,7 @@ impl Index
             {
                 continue
             }
+
             if not observation.valid
             {
                 failed.add(remap[item.parent])
@@ -883,15 +934,15 @@ impl Index
             }
 
             let parent = id ? remap[item.parent] : NoParent
-            let next = cast(u32, compact.entries.count)
-            var info = observation.info
+            let next   = cast(u32, compact.entries.count)
+            var info   = observation.info
             info.identity = item.identity
             compact.append(staged.name(cast(u32, id)), parent, ref info)
             let added = compact.entries.backPtr()
-            added.allocated = observation.allocated
+            added.allocated       = observation.allocated
             added.allocationKnown = observation.allocationKnown
-            added.linkKey = observation.linkKey
-            remap[id] = next
+            added.linkKey         = observation.linkKey
+            remap[id]             = next
             if added.attributes.has(.Directory) and not added.attributes.has(.ReparsePoint)
             {
                 let folder = unwrap paths.tryFind(cast(u32, id))
@@ -906,6 +957,7 @@ impl Index
             {
                 continue
             }
+
             let original = staged.volumeEntryPath(paths, cast(u32, id))
             var foundOriginal: bool
             for ref relative in observation.links
@@ -915,32 +967,37 @@ impl Index
                     failed.add(compact.entries[remap[id]].parent)
                     continue
                 }
+
                 let path = catch Path.absolute(Path.combine(absolute, relative.toString()[1 to])) { return false }
                 if Path.equals(path, original)
                 {
                     foundOriginal = true
                     continue
                 }
+
                 let parentPath = Path.directoryName(path) orelse ""
-                let parent = directories.tryFind(String.toLower(parentPath))
-                let name = Path.fileName(path) orelse ""
+                let parent     = directories.tryFind(String.toLower(parentPath))
+                let name       = Path.fileName(path) orelse ""
                 if not parentPath.count or not parent or not name.count
                 {
                     failed.add(compact.entries[remap[id]].parent)
                     continue
                 }
+
                 if compact.entries.count >= Swag.U32.Max
                 {
                     return false
                 }
+
                 var info = observation.info
                 info.identity = staged.entries[id].identity
                 compact.append(name, parent.value, ref info)
                 let added = compact.entries.backPtr()
-                added.allocated = observation.allocated
+                added.allocated       = observation.allocated
                 added.allocationKnown = observation.allocationKnown
-                added.linkKey = observation.linkKey
+                added.linkKey         = observation.linkKey
             }
+
             if not foundOriginal
             {
                 failed.add(compact.entries[remap[id]].parent)
@@ -948,18 +1005,19 @@ impl Index
         }
 
         compact.errors = staged.errors + failed.count
-        deref me = #move compact
+        deref me       = #move compact
         return true
     }
 
     private mtd const volumeEntryPath(folders: *const HashTable!{u32, String}, id: u32)->String
     {
-        let entry = ref .entries[id]
+        let entry     = ref .entries[id]
         let directory = entry.attributes.has(.Directory)
         if let folder = folders.tryFind(directory ? id : entry.parent)
         {
             return directory ? folder.value : Path.combine(folder.value, .name(id))
         }
+
         return {}
     }
 
@@ -977,6 +1035,7 @@ impl Index
         {
             return .Unavailable
         }
+
         return current.id == .journal.id and current.next == .journal.next ? .Current : .Changed
     }
 
@@ -994,12 +1053,14 @@ impl Index
         {
             return false
         }
+
         .allocations = false
         .observeAllocations(0)
         if Swag.isCancelled()
         {
             return false
         }
+
         .allocations = true
         return true
     }
@@ -1103,6 +1164,7 @@ impl Index
         {
             fail Errors.BadParameterError{}
         }
+
         try .saveProgress(fileName, checkpoint)
     }
 
@@ -1127,9 +1189,10 @@ impl Index
             var bytes: Array!{u8}
             writeSnapshotValue(ref bytes, SnapshotMagic)
             writeSnapshotValue(ref bytes, SnapshotRevision)
-            writeSnapshotValue(ref bytes, (.allocations ? 1_u32 : 0_u32) | (.namesOnly ? 2_u32 : 0_u32) |
-                                          (.volumeMetadata ? 4_u32 : 0_u32) | (.active ? 8_u32 : 0_u32) |
-                                          (.namesOnly ? 0_u32 : SnapshotHasTotals))
+            writeSnapshotValue(ref bytes,
+                               (.allocations ? 1_u32 : 0_u32) | (.namesOnly ? 2_u32 : 0_u32) |
+                               (.volumeMetadata ? 4_u32 : 0_u32) | (.active ? 8_u32 : 0_u32) |
+                               (.namesOnly ? 0_u32 : SnapshotHasTotals))
             writeSnapshotValue(ref bytes, .errors)
             writeSnapshotValue(ref bytes, .entries.count)
             writeSnapshotValue(ref bytes, .names.count)
@@ -1140,8 +1203,9 @@ impl Index
             {
                 writeSnapshotValue(ref bytes, .nextDir)
             }
+
             let totalsOffset = bytes.count
-            var totals: SnapshotInfo
+            var totals:    SnapshotInfo
             var seenLinks: HashSet!{String}
             if not .namesOnly
             {
@@ -1150,6 +1214,7 @@ impl Index
                     writeSnapshotValue(ref bytes, 0_u64)
                 }
             }
+
             try stream.writeAll(bytes.toSlice())
             try writeSnapshotBytes(ref stream, .names.toSlice(), checkpoint)
             try writeSnapshotBytes(ref stream, .folded.toSlice(), checkpoint)
@@ -1176,6 +1241,7 @@ impl Index
                 {
                     writeSnapshotValue(ref bytes, value)
                 }
+
                 writeSnapshotValue(ref bytes, item.identity)
                 writeSnapshotValue(ref bytes, item.allocated)
                 bytes.add(item.allocationKnown ? 1_u8 : 0_u8)
@@ -1184,7 +1250,7 @@ impl Index
 
                 if not .namesOnly and not item.attributes.has(.Directory)
                 {
-                    totals.files += 1
+                    totals.files        += 1
                     totals.logicalBytes += item.size
                     if not item.allocationKnown and not item.attributes.has(.ReparsePoint)
                     {
@@ -1200,6 +1266,7 @@ impl Index
                     }
                 }
             }
+
             try writeSnapshotBytes(ref stream, bytes.toSlice(), checkpoint)
             if not .namesOnly
             {
@@ -1210,8 +1277,10 @@ impl Index
                 writeSnapshotValue(ref bytes, totals.filesWithoutAllocation)
                 try stream.writeAllAt(totalsOffset, bytes.toSlice())
             }
+
             try stream.closeChecked()
         }
+
         try checkSnapshotWork(checkpoint)
         try File.move(fileName, temporary, replace: true)
     }
@@ -1254,11 +1323,11 @@ impl Index
         try checkSnapshotWork(checkpoint)
         var reader = SnapshotReader{bytes: bytes}
         let header = try readSnapshotHeader(ref reader)
-        let flags = header.flags
-        let count = header.count
+        let flags  = header.flags
+        let count  = header.count
         let active = (flags & 8) != 0
 
-        var names: Array!{u8}
+        var names:  Array!{u8}
         var folded: Array!{u8}
         try copySnapshotBytes(ref names, try reader.readBytes(header.nameBytes), checkpoint)
         try copySnapshotBytes(ref folded, try reader.readBytes(header.foldedBytes), checkpoint)
@@ -1287,23 +1356,27 @@ impl Index
             item.modified     = {try reader.readValue!{u16}(), try reader.readValue!{u16}(), try reader.readValue!{u16}(),
                                  try reader.readValue!{u16}(), try reader.readValue!{u16}(), try reader.readValue!{u16}(),
                                  try reader.readValue!{u16}()}
-            item.identity     = try reader.readValue!{u64}()
-            item.allocated    = try reader.readValue!{u64}()
-            let known        = try reader.readValue!{u8}()
+            item.identity  = try reader.readValue!{u64}()
+            item.allocated = try reader.readValue!{u64}()
+            let known = try reader.readValue!{u8}()
             item.allocationKnown = known != 0
             let keyLength = try reader.readValue!{u32}()
-            let key = try reader.readBytes(keyLength)
+            let key       = try reader.readBytes(keyLength)
             if known > 1 or not Utf8.isValid(key)
             {
                 fail Errors.BadParameterError{}
             }
+
             item.linkKey = String.from(cast(string, key))
             if (id == 0 ? item.parent != NoParent : item.parent >= id) or
-               item.nameOffset > names.count or item.nameLength > names.count - item.nameOffset or
-               item.foldedOffset > folded.count or item.foldedLength > folded.count - item.foldedOffset
+               item.nameOffset > names.count or
+               item.nameLength > names.count - item.nameOffset or
+               item.foldedOffset > folded.count or
+               item.foldedLength > folded.count - item.foldedOffset
             {
                 fail Errors.BadParameterError{}
             }
+
             entries.add(#move item)
         }
 
@@ -1311,6 +1384,7 @@ impl Index
         {
             fail Errors.BadParameterError{}
         }
+
         try checkSnapshotWork(checkpoint)
         deref me = {entries: #move entries, names: #move names, folded: #move folded, active: active, nextDir: header.nextDir,
                     errors: header.info.failedDirectories, allocations: (flags & 1) != 0, namesOnly: (flags & 2) != 0,
@@ -1321,7 +1395,7 @@ impl Index
     {
         // The entry and name buffers are stable while allocation metadata is read.
         // Each worker updates only its own entry.
-        let self = me
+        let self       = me
         let entryCount = .entries.count - firstEntry
         parallel for |self, firstEntry| offset in entryCount
         {
@@ -1329,7 +1403,8 @@ impl Index
             {
                 continue
             }
-            let id = cast(u32, firstEntry + offset)
+
+            let id         = cast(u32, firstEntry + offset)
             let attributes = self.entries[id].attributes
             if not (attributes & (.Directory | .ReparsePoint | .Offline | .RecallOnOpen | .RecallOnDataAccess | .Device))
             {
@@ -1340,16 +1415,16 @@ impl Index
 
     private mtd observeAllocation(id: u32, path: string)
     {
-        let version = catch File.version(path) orelse {}
+        let version   = catch File.version(path) orelse {}
         with let item = ref .entries[id]
         {
-            item.allocated = 0
+            item.allocated       = 0
             item.allocationKnown = false
-            item.linkKey = {}
+            item.linkKey         = {}
             if version.size() == .size
             {
                 .allocationKnown = version.allocatedSize(ref .allocated)
-                .linkKey = version.hardLinkKey()
+                .linkKey         = version.hardLinkKey()
                 if not .identity
                 {
                     .identity = fileReference(version)
@@ -1368,7 +1443,7 @@ impl Index
     {
         let offset = .names.count
         .names.add(cast([..] const u8, name))
-        let lower = String.toLower(name)
+        let lower        = String.toLower(name)
         let foldedOffset = .folded.count
         .folded.add(cast([..] const u8, lower.toString()))
         .entries.add({foldedOffset: foldedOffset,

@@ -32,8 +32,8 @@ impl Event
     {
         .start   -= origin
         .end     -= origin
-        .own      = .end - .start
-        .covered  = .start
+        .own     = .end - .start
+        .covered = .start
     }
 }
 
@@ -65,31 +65,31 @@ enum TrackRole
 
 struct Track
 {
-    label, group, id: String
-    sourceKey:        u64
-    process:          u32
+    label, group, id:   String
+    sourceKey:          u64
+    process:            u32
     isFrame, hasFrames: bool
-    role:             TrackRole = .Thread
-    palette:          u32
-    events:           Array!{Event}
-    rows:             Array!{Row}
-    frameEnds:        Array!{f64}
-    counter:          CounterSeries
+    role:               TrackRole = .Thread
+    palette:            u32
+    events:             Array!{Event}
+    rows:               Array!{Row}
+    frameEnds:          Array!{f64}
+    counter:            CounterSeries
 }
 
 struct Document
 {
-    names:      Array!{String}
-    tracks:     Array!{Track}
-    nameColors: Array!{u32}
+    names:       Array!{String}
+    tracks:      Array!{Track}
+    nameColors:  Array!{u32}
     frameClocks: Array!{FrameClock}
-    frameStats: FrameStatsIndex
-    flows:      FlowIndex
-    arguments:  Array!{u8}
-    overview:   [OverviewBins] f32
-    count:      u64
-    origin:     f64
-    duration:   f64
+    frameStats:  FrameStatsIndex
+    flows:       FlowIndex
+    arguments:   Array!{u8}
+    overview:    [OverviewBins] f32
+    count:       u64
+    origin:      f64
+    duration:    f64
 }
 
 private struct OccupiedRow
@@ -123,7 +123,7 @@ impl Track
     private mtd const canIndexInOneRow()->bool fail
     {
         var previousStart = Swag.F64.NegInf
-        var previousEnd = Swag.F64.NegInf
+        var previousEnd   = Swag.F64.NegInf
         for ref event, index in .events
         {
             if not (index & 4095)
@@ -159,7 +159,7 @@ impl Track
                 }
 
                 event.shiftOrigin(origin)
-                event.row = 0
+                event.row         = 0
                 row.events[index] = cast(u32, index)
             }
 
@@ -348,8 +348,8 @@ impl Document
             var frameCount: u64
             for ref event in track.events
             {
-                first = Math.min(first, event.start)
-                last  = Math.max(last, event.end)
+                first      = Math.min(first, event.start)
+                last       = Math.max(last, event.end)
                 frameCount += event.isFrame ? 1 : 0
             }
 

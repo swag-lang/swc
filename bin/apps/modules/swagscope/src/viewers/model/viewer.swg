@@ -697,6 +697,7 @@ struct ModelView
     nodeCount:       u64
     meshCount:       u64
     triangleCount:   u64
+    skippedCount:    u64     // Point and line primitives left out of the scene.
     sceneRadius:     f32  = 1
     hasSceneLights:  bool
     sunlight:        f32
@@ -896,6 +897,7 @@ impl ModelView
         .nodeCount      = model.summary.counts.nodes
         .meshCount      = model.summary.counts.meshes
         .triangleCount  = model.triangleCount
+        .skippedCount   = model.summary.counts.skippedPrimitives
         .hasSceneLights = model.summary.counts.lights != 0
         .sunlight       = model.sunlight
         .summary        = #move model.summary
@@ -934,7 +936,17 @@ impl ModelView
     }
 
     // Returns the line the host shows about this file.
-    mtd identity()->String => Format.toString(texts().ui_Identity, .triangleCount, .meshCount, .nodeCount)
+    mtd identity()->String
+    {
+        var result = Format.toString(texts().ui_Identity, .triangleCount, .meshCount, .nodeCount)
+        if .skippedCount
+        {
+            result += ", "
+            result += Format.toString(texts().ui_SkippedPrimitives, .skippedCount)
+        }
+
+        return result
+    }
 
     private mtd frameSettings()->Prism.RenderSettings
     {
@@ -2495,9 +2507,9 @@ impl ModelView
     {
         let elapsed = cast(f32, .animationClock.elapsedMicroseconds()) / 1000000
         .animationClock.restart()
-        let duration = .clipDurations[.player.clip]
+        let duration   = .clipDurations[.player.clip]
         let cameraClip = .selectedCamera != 0 and Slice.contains(.summary.cameras.items[.selectedCamera - 1].clips.toSlice(), .player.clip)
-        let step = cameraClip ? .cameraCadence.advance(elapsed) : elapsed
+        let step       = cameraClip ? .cameraCadence.advance(elapsed) : elapsed
         .player.advance(step, duration)
         if .selectedCamera != 0 and
            not .player.looping and

@@ -1,6 +1,6 @@
 //! Format: Sound frames of an elementary stream inside an MPEG-2 transport stream.
-//! Supported: ADTS AAC, AC-3, E-AC-3, DTS core, and MPEG Layer III frames, with silence where the stream has gaps.
-//! Not supported: MPEG Layers I and II, LATM, lossless extensions, and streams that change their sample rate or channel layout, whose other frames become silence.
+//! Supported: ADTS AAC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III frames, with silence where the stream has gaps.
+//! Not supported: MPEG Layer I, LATM, lossless extensions, and streams that change their sample rate or channel layout, whose other frames become silence.
 //! Role: This file builds the packet table of one sound track while the stream is read once.
 //
 #global namespace MpegTs
@@ -104,6 +104,12 @@ impl SoundIndex
                 continue
             }
 
+            // The stream type covers every layer of MPEG audio. The first frame tells which one it is.
+            if .packets.isEmpty() and (.encoding == .Mp3 or .encoding == .Mp2)
+            {
+                .encoding = mpegAudioEncoding(rest)
+            }
+
             let frame = catch elementaryFrame(.encoding, rest) orelse {}
             if not frame.byteSize or not .matchesShape(frame)
             {
@@ -158,10 +164,10 @@ impl SoundIndex
     {
         switch .encoding
         {
-        case .AacLc: return {0xFF, 0xF0, 0xF6}
-        case .Mp3:   return {0xFF, 0xE0, 0xE0}
-        case .Dts:   return {0x7F, 0xFE, 0xFF}
-        default:     return {0x0B, 0x77, 0xFF}
+        case .AacLc:     return {0xFF, 0xF0, 0xF6}
+        case .Mp3, .Mp2: return {0xFF, 0xE0, 0xE0}
+        case .Dts:       return {0x7F, 0xFE, 0xFF}
+        default:         return {0x0B, 0x77, 0xFF}
         }
     }
 

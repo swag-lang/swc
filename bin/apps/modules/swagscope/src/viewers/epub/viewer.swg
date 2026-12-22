@@ -636,8 +636,8 @@ private impl Panel
     {
         let cancelled = .overlayLoad.task.isCancelled()
         var ready: bool
-        let failure = .overlayLoad.finishDiagnostic(ref ready)
-        let pending = .overlayPendingCue
+        let failure   = .overlayLoad.finishDiagnostic(ref ready)
+        let pending   = .overlayPendingCue
         .overlayPendingCue = Swag.U64.Max
         if pending == Swag.U64.Max
         {
@@ -1671,7 +1671,7 @@ private impl Panel
 
     internal mtd retire()->bool
     {
-        let audioRetired = .overlayLoad.retire()
+        let audioRetired  = .overlayLoad.retire()
         let searchRetired = .regexSearch.retire()
         if not audioRetired or not searchRetired
         {

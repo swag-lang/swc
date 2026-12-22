@@ -194,7 +194,7 @@ private func requireMidiFormatFailure(fileName: string)
     let foot     = createTestViewerFoot(ref host.root)
     let fileName = midiViewerFixturePath()
     var result   = openTestViewer(Midi.viewerPlugin(), ref host.root, fileName, commandParent: foot.commands, infoParent: foot.readings)
-    Swag.require(result.view != null and result.commands == null and result.info != null)
+    Swag.require(result.view != null and result.commands != null and result.info != null)
 
     let viewer   = assume cast(*Midi.Panel, result.view)
     let progress = unwrap result.readLoadingProgress
@@ -374,7 +374,7 @@ func captureMidiFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureDi
                                 fileName,
                                 commandParent: ref host.root,
                                 services: {reportFailureDiagnostic: ref captureMidiFailureDiagnostic})
-    Swag.require(result.view != null and result.commands == null and result.info != null)
+    Swag.require(result.view != null and result.commands != null and result.info != null)
     let viewer = assume cast(*Midi.Panel, result.view)
     var failure: MidiFailureCapture
     viewer.userData = ref failure

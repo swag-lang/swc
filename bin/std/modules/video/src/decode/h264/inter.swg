@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Frames with a single field, interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns motion compensation, interpolation, and weighted prediction.
 //
 
@@ -102,12 +102,12 @@ private func tap6Row8(line: [*] const u8, stride: u64)->Simd.U8x16
 }
 
 // Copies the `width` by `height` window at `x`, `y` with edge clamping, including the two
-// extra samples each side the six-tap filter reads.
-private func copyClamped(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, x, y, width, height, planeWidth, planeHeight: s32)
+// extra samples each side the six-tap filter reads. The plane holds rows `firstRow` until `endRow`.
+private func copyClamped(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, x, y, width, height, planeWidth, firstRow, endRow: s32)
 {
     for row in cast(u64, height)
     {
-        let srcY = Math.clamp(y + cast(s32, row), -FramePadding, planeHeight + FramePadding - 1)
+        let srcY = Math.clamp(y + cast(s32, row), firstRow, endRow - 1)
         for column in cast(u64, width)
         {
             let srcX = Math.clamp(x + cast(s32, column), -FramePadding, planeWidth + FramePadding - 1)
@@ -513,16 +513,15 @@ func averagePlanes(dst: [*] u8, dstStride: u64, a: [*] u8, aStride: u64, b: [*] 
 // caller.
 func mcLuma(dst: [*] u8, dstStride: u64, reference: *Frame, plane: u32, x, y, fracX, fracY, width, height: s32)
 {
-    let planeWidth  = reference.mbWidth * 16
-    let planeHeight = reference.mbHeight * 16
-    var planeBase   = reference.cr.storage()
+    let planeWidth = reference.mbWidth * 16
+    var planeBase  = unwrap reference.crTarget
     if plane == 0
     {
-        planeBase = reference.luma.storage()
+        planeBase = unwrap reference.lumaTarget
     }
     else if plane == 1
     {
-        planeBase = reference.cb.storage()
+        planeBase = unwrap reference.cbTarget
     }
 
     let planePitch = reference.planeStride(plane)
@@ -533,12 +532,12 @@ func mcLuma(dst: [*] u8, dstStride: u64, reference: *Frame, plane: u32, x, y, fr
     // only: a local array is cleared where it is declared, and the vectors that stay
     // inside the padding, nearly all of them, have no use for one.
     if x - 2 < -FramePadding or
-       y - 2 < -FramePadding or
+       y - 2 < reference.firstRow or
        x + 19 > planeWidth + FramePadding or
-       y + height + 3 > planeHeight + FramePadding
+       y + height + 3 > reference.lumaEndRow
     {
         var window: [21 * 24] u8
-        copyClamped(window.buffer, 21, planeBase, planePitch, x - 2, y - 2, width + 5, height + 5, planeWidth, planeHeight)
+        copyClamped(window.buffer, 21, planeBase, planePitch, x - 2, y - 2, width + 5, height + 5, planeWidth, reference.firstRow, reference.lumaEndRow)
         interpolateLuma(dst, dstStride, window.buffer + 2 * 21 + 2, 21, fracX, fracY, width, height)
         return
     }
@@ -697,18 +696,17 @@ func mcChroma(dst: [*] u8, dstStride: u64, reference: *Frame, plane: u32, x, y, 
 #[Swag.Inline]
 func mcChromaPlane(dst: [*] u8, dstStride: u64, reference: *Frame, plane: u32, x, y, fracX, fracY, width, height: s32)
 {
-    let planeWidth  = reference.mbWidth * 8
-    let planeHeight = reference.mbHeight * (16 >> reference.chromaShiftY)
-    let base        = plane == 0 ? reference.cb.storage() : reference.cr.storage()
+    let planeWidth = reference.mbWidth * 8
+    let base       = plane == 0 ? unwrap reference.cbTarget : unwrap reference.crTarget
 
     // The right bound uses the sixteen-byte span of the packed row loads whatever the
     // block width, so the narrow blends may read wide.
     if x < -FramePadding or
-       y < -FramePadding or
+       y < reference.firstRow or
        x + 17 > planeWidth + FramePadding or
-       y + height + 1 > planeHeight + FramePadding
+       y + height + 1 > reference.chromaEndRow
     {
-        interpolateChromaClamped(dst, dstStride, base, reference.strideChroma, x, y, fracX, fracY, width, height, planeWidth, planeHeight)
+        interpolateChromaClamped(dst, dstStride, base, reference, x, y, fracX, fracY, width, height)
         return
     }
 
@@ -717,10 +715,10 @@ func mcChromaPlane(dst: [*] u8, dstStride: u64, reference: *Frame, plane: u32, x
 
 // Builds the padded source window only for vectors that reach past the frame padding.
 #[Swag.NoInline]
-private func interpolateChromaClamped(dst: [*] u8, dstStride: u64, base: [*] u8, srcStride: u64, x, y, fracX, fracY, width, height, planeWidth, planeHeight: s32)
+private func interpolateChromaClamped(dst: [*] u8, dstStride: u64, base: [*] u8, reference: *Frame, x, y, fracX, fracY, width, height: s32)
 {
     var window: [9 * 19] u8
-    copyClamped(window.buffer, 9, base, srcStride, x, y, width + 1, height + 1, planeWidth, planeHeight)
+    copyClamped(window.buffer, 9, base, reference.strideChroma, x, y, width + 1, height + 1, reference.mbWidth * 8, reference.firstRow, reference.chromaEndRow)
     interpolateChroma(dst, dstStride, window.buffer, 9, fracX, fracY, width, height)
 }
 
@@ -729,12 +727,11 @@ private func interpolateChromaClamped(dst: [*] u8, dstStride: u64, base: [*] u8,
 // and a whole-sample vector of a two-, four- or eight-wide block copies both planes in one loop.
 func mcChromaPair(dstB, dstR: [*] u8, dstStride: u64, reference: *Frame, x, y, fracX, fracY, width, height: s32)
 {
-    let planeWidth  = reference.mbWidth * 8
-    let planeHeight = reference.mbHeight * (16 >> reference.chromaShiftY)
+    let planeWidth = reference.mbWidth * 8
     if x < -FramePadding or
-       y < -FramePadding or
+       y < reference.firstRow or
        x + 17 > planeWidth + FramePadding or
-       y + height + 1 > planeHeight + FramePadding
+       y + height + 1 > reference.chromaEndRow
     {
         mcChroma(dstB, dstStride, reference, 0, x, y, fracX, fracY, width, height)
         mcChroma(dstR, dstStride, reference, 1, x, y, fracX, fracY, width, height)
@@ -742,8 +739,8 @@ func mcChromaPair(dstB, dstR: [*] u8, dstStride: u64, reference: *Frame, x, y, f
     }
 
     let offset = cast(u64, (y + FramePadding)) * reference.strideChroma + cast(u64, (x + FramePadding))
-    let srcB   = reference.cb.storage() + offset
-    let srcR   = reference.cr.storage() + offset
+    let srcB   = unwrap reference.cbTarget + offset
+    let srcR   = unwrap reference.crTarget + offset
     if fracX == 0 and fracY == 0
     {
         if width == 8

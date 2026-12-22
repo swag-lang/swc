@@ -5,7 +5,7 @@ using Core, Gui, Pixel
 struct PinFolderCall
 {
     name, target: String
-    arguments: Array!{String}
+    arguments:    Array!{String}
 }
 
 // Opening a different place must expose its loading state before the listing task can publish.

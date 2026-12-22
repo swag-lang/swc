@@ -49,7 +49,7 @@ func requireSameFrame(a, b: Pixel.Image)
     let device = openTestDevice()
     defer closeTestDevice(device)
     var renderer = expect Prism.Renderer.create(device, {quality: .Reference})
-    var scene = expect Prism.Scene.load(testFixturePath("cube.glb"), {deferMeshBuffers: true})
+    var scene    = expect Prism.Scene.load(testFixturePath("cube.glb"), {deferMeshBuffers: true})
     expect renderer.upload(ref scene)
     let meshes = unwrap renderer.meshStreaming
     meshes.meshes[0].seen = true
@@ -80,7 +80,7 @@ func requireSameFrame(a, b: Pixel.Image)
 
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: Prism.IDevice = device
+    let gpu:      Prism.IDevice = device
     var executor: Swag.Executor
     executor.start()
     defer executor.close()
@@ -94,9 +94,9 @@ func requireSameFrame(a, b: Pixel.Image)
     camera.fit(scene.bounds())
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
-    let prepare = func||(_: Threading.TaskJob) fail {}
+    let prepare   = func||(_: Threading.TaskJob) fail {}
     let completed = func||(failure: string) { Swag.require(failure == "") }
-    let request = Prism.RenderView{camera: camera, target: target, settings: renderer.settings, background: {0, 0, 1, 1}}
+    let request   = Prism.RenderView{camera: camera, target: target, settings: renderer.settings, background: {0, 0, 1, 1}}
     expect renderer.renderPrepared(ref world, prepare, request, completed, prepareScene: prepare)
     for 20
     {

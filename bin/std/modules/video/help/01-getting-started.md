@@ -45,9 +45,9 @@ The extension of the file selects the codec, so choosing one is choosing a name.
 | --- | --- | --- | --- |
 | `.y4m` | 8-bit monochrome, 4:1:1, 4:2:0, 4:2:2 and 4:4:4 planar YCbCr | 4:1:1, 4:2:0, 4:2:2 and 4:4:4 planar YCbCr | Frames are uncompressed; storage scales with resolution, plane layout, and frame rate. RGB-to-YCbCr conversion can change channel values. |
 | `.avi` | Motion JPEG, MPEG-4 Part 2, and uncompressed RGB555 16-bit, RGB 24-bit, or RGB 32-bit frames; integer PCM audio | Motion JPEG | BI_RGB 16-bit frames use the default RGB555 layout. The writer stores independent JPEG frames. Motion JPEG seeks directly; MPEG-4 Part 2 reconstructs prediction dependencies from a sync picture. |
-| `.mp4`, `.m4v`, `.mov` | Motion JPEG, MPEG-1, MPEG-2, H.264 or H.265 in ISO-BMFF sample tables; AAC-LC, AC-3, or Layer III audio | Motion JPEG | Motion JPEG seeks directly. A coded stream seeks to a sync sample and decodes forward while returning pictures in presentation order. |
-| `.mkv` | H.264, H.265, MPEG-1, MPEG-2, or MPEG-4 Part 2 in Matroska EBML blocks, including Xiph, fixed, and EBML video lacing; multiple AAC-LC, AC-3, E-AC-3, DTS Core, FLAC, Layer III, Vorbis, or Opus audio tracks | — | Opening reads seek, track, and cue metadata. Playback indexes cluster windows as needed; coded seeks restart at a suitable cue and reconstruct prediction dependencies. |
-| `.mpg`, `.mpeg`, `.vob`, `.m2v` | MPEG-1 or MPEG-2 pictures in a program stream or bare video stream; AC-3, DTS Core, Layer III, or AAC-LC audio | — | Opening reads the whole file once to index it. A seek decodes forward from the preceding intra picture. |
+| `.mp4`, `.m4v`, `.mov` | Motion JPEG, MPEG-1, MPEG-2, H.264 or H.265 in ISO-BMFF sample tables; AAC-LC, AC-3, or Layer II or III audio | Motion JPEG | Motion JPEG seeks directly. A coded stream seeks to a sync sample and decodes forward while returning pictures in presentation order. |
+| `.mkv` | H.264, H.265, MPEG-1, MPEG-2, or MPEG-4 Part 2 in Matroska EBML blocks, including Xiph, fixed, and EBML video lacing; multiple AAC-LC, AC-3, E-AC-3, DTS Core, FLAC, Layer II or III, Vorbis, or Opus audio tracks | — | Opening reads seek, track, and cue metadata. Playback indexes cluster windows as needed; coded seeks restart at a suitable cue and reconstruct prediction dependencies. |
+| `.mpg`, `.mpeg`, `.vob`, `.m2v` | MPEG-1 or MPEG-2 pictures in a program stream or bare video stream; DVD linear PCM, AC-3, DTS Core, Layer II or III, or AAC-LC audio | — | Opening reads the whole file once to index it. A seek decodes forward from the preceding intra picture. |
 | `.mjpeg`, `.mjpg` | Consecutive JPEG pictures of constant dimensions, with an assumed rate of 25 frames per second | — | Opening indexes picture boundaries. Each picture is a seek point. |
 
 YUV4MPEG2 computes frame offsets when its markers have a constant size; otherwise it walks the
@@ -70,8 +70,8 @@ every supported track and puts the container's default track at index zero.
 
 Memory-backed readers expose pictures but no sound track because a voice needs an independently
 owned streaming cursor. AVI exposes integer PCM tracks; ISO-BMFF exposes AAC-LC mono/stereo, AC-3,
-and Layer III tracks. Matroska exposes AAC-LC, AC-3, the supported independent E-AC-3 profile, DTS Core,
-FLAC, Layer III, Vorbis, and Opus
+and MPEG Layer II and III tracks. Matroska exposes AAC-LC, AC-3, the supported independent E-AC-3 profile, DTS Core,
+FLAC, MPEG Layers II and III, Vorbis, and Opus
 tracks within the channel counts their decoders support, preserves their speaker order, and
 subtracts `CodecDelay` priming from playback and seeking. Unsupported
 sound codecs remain unavailable while a supported picture track stays playable.
@@ -101,6 +101,9 @@ per-picture QP toward an average video rate. The reservoir smooths packet-size c
 not guarantee a per-frame bitrate or final file size; query
 `SoftwareRecording.videoQuantizationQp` to inspect the base QP selected for the latest video slot,
 and `SoftwareRecording.videoPacketByteCount` for the cumulative H.264 packet payload bytes accepted.
+`SoftwareRecording.videoEncodeLatency` and `SoftwareRecording.peakVideoEncodeLatency` tell whether
+encoding keeps up with the slots, and `SoftwareRecording.droppedFrameCount` how many slots the
+capture missed.
 
 ## Adding a format
 

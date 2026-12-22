@@ -1,7 +1,7 @@
 //! Format: H.264/AVC Annex B elementary byte stream.
-//! Supported: Progressive pictures, stable SPS, PPS changes at IDR, multiple slices, picture reordering, and IDR seeks.
+//! Supported: Frames and field pairs, stable SPS, PPS changes at IDR, multiple slices, picture reordering, and IDR seeks.
 //! Supported: MMCO 5 picture order resets.
-//! Not supported: SPS changes and container timestamps.
+//! Not supported: SPS changes, frames with a single field, and container timestamps.
 //! Role: This file indexes byte ranges and feeds the decoded-picture stream.
 //
 #global namespace H264
@@ -12,11 +12,12 @@ using Core, Core.Errors, Pixel
 // The decoder caps every slice-header reference list and marking-operation list.
 private const MaxAnnexSliceHeader = 16 * 1024_u64
 
-// Compares the fields that identify the primary coded picture, section 7.4.1.2.4.
+// Compares the elements that identify the primary coded picture, section 7.4.1.2.4.
 // Separate colour-plane slices of the picture share this identity.
 func samePicture(a, b: SliceHeader, aIsReference, bIsReference: bool)->bool
 {
     return a.frameNum == b.frameNum and
+           a.structure == b.structure and
            a.ppsId == b.ppsId and
            aIsReference == bIsReference and
            a.pocLsb == b.pocLsb and
@@ -27,7 +28,7 @@ func samePicture(a, b: SliceHeader, aIsReference, bIsReference: bool)->bool
            a.idrPicId == b.idrPicId
 }
 
-// One byte offset per access unit, and just enough codec state to compute display order.
+// One byte offset per frame, whose two fields are access units of their own, and just enough codec state to compute display order.
 #[Swag.NoCopy]
 private struct AnnexIndex
 {
@@ -47,6 +48,10 @@ private struct AnnexIndex
     order:        s64
     hasPicture:   bool
     isReference:  bool
+    startsIdr:    bool
+    awaitsField:  bool     // The current frame has only one field so far.
+    fieldResets:  bool     // That field restarts the picture order and the frame numbers.
+    leadStart:    u64      // Where the units found after that field begin, or zero.
 }
 
 impl AnnexIndex
@@ -75,7 +80,14 @@ impl AnnexIndex
             // These units lead the next picture even if it carries no access unit delimiter.
             if .hasPicture and (kind == 6 or kind == 7 or kind == 8 or kind == 9)
             {
-                try .finishPicture(unit.start)
+                if not .awaitsField
+                {
+                    try .finishPicture(unit.start)
+                }
+                else if not .leadStart
+                {
+                    .leadStart = unit.start
+                }
             }
 
             switch kind
@@ -198,12 +210,18 @@ impl AnnexIndex
             return
         }
 
-        if .hasPicture
+        // The second field of a frame has the other parity and the same frame number, which
+        // counts from zero again after a first field that resets the order.
+        let isSecondField = .hasPicture and
+                            .awaitsField and
+                            slice.header.structure == StructureFrame - .firstHeader.structure and
+                            slice.header.frameNum == (.fieldResets ? 0 : .firstHeader.frameNum)
+        if .hasPicture and not isSecondField
         {
-            try .finishPicture(unit.start)
+            try .finishPicture(.leadStart ? .leadStart : unit.start)
         }
 
-        if not .frames.count and not isIdr
+        if not .frames.count and not isSecondField and not isIdr
         {
             fail UnsupportedFormatError{"H.264 Annex B stream must start with an IDR picture"}
         }
@@ -230,7 +248,7 @@ impl AnnexIndex
             try .selectEarlierPictureSet(source, slice.header.ppsId)
         }
 
-        if (isIdr or resetsOrder) and .frames.count
+        if (isSecondField ? resetsOrder : isIdr or resetsOrder) and .frames.count
         {
             .group += 1
         }
@@ -248,10 +266,21 @@ impl AnnexIndex
         }
 
         // Each picture order group covers the complete signed POC range.
-        .order       = .group * (1_s64 << 32) + cast(s64, poc)
+        let order = .group * (1_s64 << 32) + cast(s64, poc)
+        if not isSecondField
+        {
+            .order     = order
+            .startsIdr = isIdr
+        }
+
+        // A frame displays from the earlier of its two fields.
+        .order       = Math.min(.order, order)
         .firstHeader = slice.header
         .isReference = isReference
         .hasPicture  = true
+        .awaitsField = slice.header.structure != StructureFrame and not isSecondField
+        .fieldResets = resetsOrder
+        .leadStart   = 0
     }
 
     // A prior PPS can be used again without an in-band copy at this IDR. Record its
@@ -282,7 +311,7 @@ impl AnnexIndex
             fail UnsupportedFormatError{"H.264 Annex B stream exceeds 1048576 pictures"}
         }
 
-        .frames.add({.start, size, .order, .firstHeader.isIdr})
+        .frames.add({.start, size, .order, .startsIdr})
         .start      = end
         .hasPicture = false
     }

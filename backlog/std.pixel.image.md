@@ -329,21 +329,17 @@ ships; history lives in Git, not here.
   samples without implicitly mixing groups or clamping values for display.
 - Related: std.pixel.001, std.pixel.image.050
 
-### std.pixel.image.070 — Decode remaining production OpenEXR compression methods
+### std.pixel.image.070 — Decode OpenEXR HTJ2K chunks
 
-- Evidence: the OpenEXR decoder accepts raw, RLE, ZIP and PIZ for flat parts, PXR24 for
-  unit-sampled HALF/FLOAT, and B44/B44A for unit-sampled HALF without `pLinear` and
-  stored FLOAT planes. ILM's published `Cannon.exr` (B44) and `Spirals.exr` (PXR24)
-  match libOpenEXR's decoded color samples. `Spirals.exr` includes edge tiles, a FLOAT
-  depth plane, and different data and display windows. B44/B44A with `pLinear` HALF
-  channels, DWA and HTJ2K remain unsupported.
-  [ILM B44 original](https://raw.githubusercontent.com/AcademySoftwareFoundation/openexr-images/e38ffb0790f62f05a6f083a6fa4cac150b3b7452/ScanLines/Cannon.exr)
-  [ILM PXR24 original](https://raw.githubusercontent.com/AcademySoftwareFoundation/openexr-images/e38ffb0790f62f05a6f083a6fa4cac150b3b7452/Tiles/Spirals.exr)
+- Evidence: the OpenEXR decoder reads every lossless and lossy method up to DWAB for flat parts with
+  unit-sampled HALF and FLOAT channels, in scanlines and tiles. OpenEXR 3.4 added HTJ2K256 and
+  HTJ2K32, which store each chunk as a high-throughput JPEG 2000 codestream. The Pixel JPEG 2000
+  decoder reads Part 1 code blocks and has no high-throughput block decoder.
   [OpenEXR header API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfHeader.h)
-- Next: cover the B44 linear lookup and survey production artwork for DWA files
-  that can isolate reconstruction from image layout.
-- Done when: the selected encodings match reference output within codec tolerance for
-  scanline and tiled parts, and unsupported encodings remain explicit.
+- Next: add the Part 15 block decoder to the JPEG 2000 codec, then map EXR chunks and their
+  channel order onto it.
+- Done when: HTJ2K scanline and tiled parts match libOpenEXR's samples exactly, and `.jph` files
+  decode through the same block decoder.
 - Related: std.pixel.image.036, std.pixel.image.050, std.pixel.image.069
 
 ### std.pixel.image.071 — Develop Fujifilm X-Trans RAF sensor data
@@ -370,29 +366,17 @@ ships; history lives in Git, not here.
   with multiple spans, start offsets and predictable behavior for unavailable fonts and paths.
 - Related: std.pixel.009, std.pixel.028, std.truetype.025
 
-### std.pixel.image.073 — Decode signed BC4/BC5 and expose compressed BC6H texture payloads
+### std.pixel.image.073 — Upload signed BC4/BC5 and wide ASTC payloads without decoding
 
-- Evidence: the DDS and KTX2 CPU paths reconstruct unsigned and signed BC6H as RGBF16.
-  The published DirectX MiniEngine [Atrium lighting cubemap](https://raw.githubusercontent.com/microsoft/DirectX-Graphics-Samples/f07dd946f12850a735847a3eff51e1245a2327aa/MiniEngine/ModelViewer/Textures/Atrium_diffuseIBL.dds)
-  has six faces and eight mip levels. Its samples match bcdec, including highlights above 1.
-  The compressed upload path accepts unsigned BC4/BC5 and BC7. DirectXTex also decodes
-  signed BC4/BC5 and preserves compressed BC6H.
-  [DirectXTex](https://github.com/microsoft/DirectXTex/blob/main/README.md)
-- Next: add signed normalized BC4/BC5 reconstruction and preserve the original BC6H block
-  payload on the compressed texture path when the renderer supports it.
-- Done when: signed normal-map fixtures match reference samples including odd edge blocks,
-  and BC6H uploads agree with the half-float CPU fallback at the same face and mip level.
+- Evidence: DDS and KTX2 decode every BC, ETC2, EAC and two-dimensional ASTC format on the CPU.
+  [[Pixel.CompressedTextureSource]] carries BC1 through BC7, ETC2 RGB8/RGBA8 and ASTC 4x4, so
+  signed BC4/BC5, EAC, punch-through ETC2 and the other ASTC footprints reach the renderer
+  uncompressed. OpenGL accepts signed RGTC payloads wherever it accepts BC4/BC5.
+- Next: add signed BC4/BC5 to the compressed formats, then a footprint for ASTC on devices that
+  report the extension.
+- Done when: signed normal maps and one wide ASTC texture upload unchanged, and their rendered
+  samples agree with the CPU fallback at the same face and mip level.
 - Related: std.pixel.002, std.pixel.image.042
-
-### std.pixel.image.074 — Write indexed PNG with an explicit palette policy
-
-- Evidence: the PNG reader expands palette files, and the still encoder writes grayscale and
-  true color with optional alpha. Palette decisions are currently private to other encoders.
-  [PNG reference writer](https://github.com/pnggroup/libpng/blob/libpng18/pngwrite.c)
-- Next: accept a caller palette or select an exact palette when colors fit, then add a separate
-  opt-in quantization mode with explicit alpha handling.
-- Done when: low-color fixtures write compact indexed PNGs with exact decoded RGBA, palette
-  bit depths are selected correctly, and quantized output meets a declared distortion limit.
 
 ### std.pixel.image.075 — Read deep OpenEXR data with bounded sample counts
 

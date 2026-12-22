@@ -665,6 +665,54 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     Swag.require(errorOutcome.value() is InvalidFormatError)
 }
 
+// Three codes of one bit cannot exist, so a table that counts them is damaged.
+#test
+{
+    var bytes = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
+    var table = U64.Max
+    for i in bytes.count - 21
+    {
+        if bytes[i] == 0xFF and bytes[i + 1] == 0xC4
+        {
+            table = i + 5
+        }
+    }
+
+    Swag.require(table != U64.Max)
+    for length in 16_u64
+    {
+        // The total stays the same, which keeps the marker length valid.
+        if length and bytes[table + length] >= 3
+        {
+            bytes[table + length] -= 3
+            bytes[table] += 3
+            break
+        }
+    }
+
+    Swag.require(bytes[table] >= 3)
+    var errorOutcome: Swag.Error
+    catch { discard try Image.decode("code-lengths.jpg", bytes.toSlice()) } into errorOutcome
+    Swag.require(errorOutcome.value() is InvalidFormatError)
+}
+
+// A component can only name one of the four quantization tables.
+#test
+{
+    var bytes = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
+    for i in bytes.count - 11
+    {
+        if bytes[i] == 0xFF and bytes[i + 1] == 0xC0
+        {
+            bytes[i + 12] = 10
+        }
+    }
+
+    var errorOutcome: Swag.Error
+    catch { discard try Image.decode("quant-table.jpg", bytes.toSlice()) } into errorOutcome
+    Swag.require(errorOutcome.value() is InvalidFormatError)
+}
+
 // The final MCU must be followed by an actual EOI marker, not synthetic EOF padding.
 #test
 {

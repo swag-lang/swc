@@ -79,25 +79,17 @@ func fieldCrc(type: typeinfo, name: string)->u32 => findField(type, name)?.crc o
 #[ConstExpr]
 func readFieldValue(destination: maybe *void, field: maybe *const TypeField, source: maybe *void)
 {
-    if not destination or not field or not source
+    if field and source
     {
-        return
+        Reflection.assign(destination, cast([*] u8, source) + field.offset, field.pointedType())
     }
-
-    let fieldType = field.pointedType()
-    if not fieldType
-    {
-        return
-    }
-
-    Reflection.assign(destination, cast([*] u8, source) + field.offset, fieldType)
 }
 
 // Copies the field described by a standalone value from `source` to `destination`.
 #[ConstExpr]
 func readFieldValue(destination: maybe *void, field: maybe *const TypeValue, source: maybe *void)
 {
-    if destination and field and source and field.pointedType
+    if field and source
     {
         Reflection.assign(destination, cast([*] u8, source) + field.offset, field.pointedType)
     }
@@ -109,25 +101,17 @@ func readFieldValue(destination: maybe *void, field: maybe *const TypeValue, sou
 #[ConstExpr]
 func writeFieldValue(destination: maybe *void, field: maybe *const TypeField, source: maybe *const void)
 {
-    if not destination or not field or not source
+    if destination and field
     {
-        return
+        Reflection.assign(cast([*] u8, destination) + field.offset, source, field.pointedType())
     }
-
-    let fieldType = field.pointedType()
-    if not fieldType
-    {
-        return
-    }
-
-    Reflection.assign(cast([*] u8, destination) + field.offset, source, fieldType)
 }
 
 // Copies `source` to the field described by a standalone value in `destination`.
 #[ConstExpr]
 func writeFieldValue(destination: maybe *void, field: maybe *const TypeValue, source: maybe *const void)
 {
-    if destination and field and source and field.pointedType
+    if destination and field
     {
         Reflection.assign(cast([*] u8, destination) + field.offset, source, field.pointedType)
     }

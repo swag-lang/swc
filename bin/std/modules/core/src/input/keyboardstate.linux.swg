@@ -49,6 +49,46 @@ private func keysymRune(symbol: u32)->rune
     }
 }
 
+// Returns the modifier bit that NumLock is bound to, or zero.
+//
+// It can be bound to any modifier slot, so the current mapping of the server is what tells.
+private func numLockModifier(context: *LinuxDesktop.Context, setup: Linux.xcb_setup_t, symbols: [*] const u32, columns: u8)->u16
+{
+    let connection = unwrap context.connection
+    let modifiers  = context.xcb_get_modifier_mapping_reply(connection, context.xcb_get_modifier_mapping(connection), null)
+    if not modifiers
+    {
+        return 0
+    }
+
+    defer Linux.free(modifiers)
+    let count  = cast(u32, modifiers.keycodes_per_modifier) * 8
+    let length = context.xcb_get_modifier_mapping_keycodes_length(modifiers)
+    if length < 0 or cast(u32, length) < count
+    {
+        return 0
+    }
+
+    let codes = context.xcb_get_modifier_mapping_keycodes(modifiers)
+    var result: u16
+    for index in count
+    {
+        let code = codes[index]
+        if code < setup.min_keycode or code > setup.max_keycode
+        {
+            continue
+        }
+
+        let offset = cast(u32, code - setup.min_keycode) * columns
+        for column in cast(u32, columns) where symbols[offset + column] == 0xFF7F
+        {
+            result |= cast(u16, 1 << (index / modifiers.keycodes_per_modifier))
+        }
+    }
+
+    return result
+}
+
 impl KeyboardStateNative
 {
     internal mtd updateNative()
@@ -96,40 +136,10 @@ impl KeyboardStateNative
             Linux.free(pointer)
         }
 
-        // NumLock can be bound to any modifier slot; inspect the server's current mapping.
-        let modifiers = context.xcb_get_modifier_mapping_reply(connection,
-                                                               context.xcb_get_modifier_mapping(connection),
-                                                               null)
-        if not modifiers
-        {
-            return
-        }
-
-        defer Linux.free(modifiers)
-        let modifierCount  = cast(u32, modifiers.keycodes_per_modifier) * 8
-        let modifierLength = context.xcb_get_modifier_mapping_keycodes_length(modifiers)
-        if modifierLength < 0 or cast(u32, modifierLength) < modifierCount
-        {
-            return
-        }
-
-        let codes = context.xcb_get_modifier_mapping_keycodes(modifiers)
-        var numLockMask: u16
-        for index in modifierCount
-        {
-            let code = codes[index]
-            if code < setup.min_keycode or code > setup.max_keycode
-            {
-                continue
-            }
-
-            let offset = cast(u32, code - setup.min_keycode) * columns
-            for column in cast(u32, columns) where symbols[offset + column] == 0xFF7F
-            {
-                numLockMask |= cast(u16, 1 << (index / modifiers.keycodes_per_modifier))
-            }
-        }
-
+        let numLockMask = numLockModifier(context, deref setup, symbols, columns)
+        let shift       = (mask & Linux.XCB_MOD_MASK_SHIFT) != 0
+        let capsLock    = (mask & Linux.XCB_MOD_MASK_LOCK) != 0
+        let numLock     = (mask & numLockMask) != 0
         for key in Key
         {
             let wanted = Keyboard.keyToVirtualKey(key)
@@ -143,11 +153,10 @@ impl KeyboardStateNative
                 let offset  = index * columns
                 let base    = symbols[offset]
                 let shifted = columns > 1 ? symbols[offset + 1] : 0_u32
-                var symbol  = (mask & 1) and shifted != 0 ? shifted : base
+                var symbol  = shift and shifted != 0 ? shifted : base
                 if base >= 0xFF80 and base <= 0xFFBD
                 {
-                    let shiftedLevel = (mask & numLockMask) != 0 and (mask & 1) == 0
-                    symbol = shiftedLevel and shifted != 0 ? shifted : base
+                    symbol = numLock and not shift and shifted != 0 ? shifted : base
                     if Keyboard.virtualKeyToKey(symbol) != Keyboard.virtualKeyToKey(wanted)
                     {
                         continue
@@ -166,8 +175,7 @@ impl KeyboardStateNative
 
                 if base >= 'a' and base <= 'z'
                 {
-                    let upper = ((mask & 1) != 0) != ((mask & 2) != 0)
-                    symbol = upper ? base - 'a' + 'A' : base
+                    symbol = shift != capsLock ? base - 'a' + 'A' : base
                 }
 
                 .nativeRunes[key] = keysymRune(symbol)
@@ -177,9 +185,9 @@ impl KeyboardStateNative
         .nativePressed[.Shift]    = .nativePressed[.LShift] or .nativePressed[.RShift]
         .nativePressed[.Control]  = .nativePressed[.LControl] or .nativePressed[.RControl]
         .nativePressed[.MenuCtrl] = .nativePressed[.LMenu] or .nativePressed[.RMenu]
-        .nativePressed[.LButton]  = (mask & (1 << 8)) != 0
-        .nativePressed[.MButton]  = (mask & (1 << 9)) != 0
-        .nativePressed[.RButton]  = (mask & (1 << 10)) != 0
+        .nativePressed[.LButton]  = (mask & Linux.XCB_BUTTON_MASK_1) != 0
+        .nativePressed[.MButton]  = (mask & Linux.XCB_BUTTON_MASK_2) != 0
+        .nativePressed[.RButton]  = (mask & Linux.XCB_BUTTON_MASK_3) != 0
     }
 
     internal mtd isKeyPressed(key: Key)->bool => .nativePressed[key]

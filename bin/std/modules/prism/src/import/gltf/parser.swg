@@ -5,16 +5,6 @@ using Core, Core.Math
 // Decodes the `%XX` escapes of a URI reference.
 private func percentDecode(uri: string)->String fail
 {
-    func hexValue(c: u8)->u8
-    {
-        switch
-        {
-        case c >= '0' and c <= '9': return c - '0'
-        case c >= 'a' and c <= 'f': return c - 'a' + 10
-        default: return c - 'A' + 10
-        }
-    }
-
     var result: #returntype
     var index = 0_u64
     while index < uri.count
@@ -26,14 +16,14 @@ private func percentDecode(uri: string)->String fail
             continue
         }
 
-        if index + 2 >= uri.count or
-           not Latin1.isHexDigit(uri[index + 1]) or
-           not Latin1.isHexDigit(uri[index + 2])
+        let high = index + 1 < uri.count ? Latin1.hexValue(uri[index + 1]) : 0xFF_u8
+        let low  = index + 2 < uri.count ? Latin1.hexValue(uri[index + 2]) : 0xFF_u8
+        if high == 0xFF or low == 0xFF
         {
             fail invalidError("glTF URI \"%\" has a malformed percent escape", uri)
         }
 
-        result += (hexValue(uri[index + 1]) << 4) | hexValue(uri[index + 2])
+        result += (high << 4) | low
         index  += 3
     }
 

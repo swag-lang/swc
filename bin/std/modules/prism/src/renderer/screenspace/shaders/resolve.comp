@@ -150,7 +150,9 @@ void main()
 #else
     float coneTan = alpha;
 #endif
-    float focalPixels = abs(view.projection.y) * float(textureExtent(pc.lit, 0).y) * 0.5;
+    // The lit color was drawn with the focal length of the previous frame.
+    float focalPixels = length(vec3(view.previousViewProjection[0].y, view.previousViewProjection[1].y, view.previousViewProjection[2].y)) *
+                        float(textureExtent(pc.lit, 0).y) * 0.5;
 
     float angle   = pc.samples > 1u ? interleavedGradientNoise(vec2(cell), frame) * 2.0 * Pi : 0.0;
     mat2  rotate  = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));

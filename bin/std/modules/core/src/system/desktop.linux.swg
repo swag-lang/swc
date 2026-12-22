@@ -98,6 +98,21 @@ internal func symbol!{T}(library: *void, name: string)->T fail
     return cast(T, address)
 }
 
+// Resolves every core XCB function of `state`, whose field names are the names of the symbols.
+//
+// The XFixes functions stay unresolved until a caller changes the cursor visibility.
+private func loadFunctions(state: *Context, library: *void) fail
+{
+    for ref field in #typeof(Context).fields
+    {
+        let name = field.name() orelse ""
+        if Utf8.startsWith(name, "xcb_") and not Utf8.startsWith(name, "xcb_xfixes_")
+        {
+            deref cast(*maybe *void, cast([*] u8, state) + field.offset) = try symbol!{*void}(library, String.from(name).toString())
+        }
+    }
+}
+
 internal func ensure()->*Context fail
 {
     g_ContextMutex.lock()
@@ -133,51 +148,9 @@ internal func ensure()->*Context fail
 
     let state = cast(*Context, unwrap allocation)
     defer #fail Linux.free(state)
-    state.library                                 = library
-    state.xcb_connect                             = try symbol!{Linux.xcb_connect_fn}(library, "xcb_connect")
-    state.xcb_disconnect                          = try symbol!{Linux.xcb_disconnect_fn}(library, "xcb_disconnect")
-    state.xcb_connection_has_error                = try symbol!{Linux.xcb_connection_has_error_fn}(library, "xcb_connection_has_error")
-    state.xcb_get_extension_data                  = try symbol!{Linux.xcb_get_extension_data_fn}(library, "xcb_get_extension_data")
-    state.xcb_get_setup                           = try symbol!{Linux.xcb_get_setup_fn}(library, "xcb_get_setup")
-    state.xcb_setup_roots_iterator                = try symbol!{Linux.xcb_setup_roots_iterator_fn}(library, "xcb_setup_roots_iterator")
-    state.xcb_screen_next                         = try symbol!{Linux.xcb_screen_next_fn}(library, "xcb_screen_next")
-    state.xcb_generate_id                         = try symbol!{Linux.xcb_generate_id_fn}(library, "xcb_generate_id")
-    state.xcb_request_check                       = try symbol!{Linux.xcb_request_check_fn}(library, "xcb_request_check")
-    state.xcb_flush                               = try symbol!{Linux.xcb_flush_fn}(library, "xcb_flush")
-    state.xcb_poll_for_event                      = try symbol!{Linux.xcb_poll_for_event_fn}(library, "xcb_poll_for_event")
-    state.xcb_create_window_checked               = try symbol!{Linux.xcb_create_window_checked_fn}(library, "xcb_create_window_checked")
-    state.xcb_destroy_window_checked              = try symbol!{Linux.xcb_destroy_window_checked_fn}(library, "xcb_destroy_window_checked")
-    state.xcb_map_window_checked                  = try symbol!{Linux.xcb_map_window_checked_fn}(library, "xcb_map_window_checked")
-    state.xcb_unmap_window_checked                = try symbol!{Linux.xcb_unmap_window_checked_fn}(library, "xcb_unmap_window_checked")
-    state.xcb_configure_window_checked            = try symbol!{Linux.xcb_configure_window_checked_fn}(library, "xcb_configure_window_checked")
-    state.xcb_change_window_attributes_checked    = try symbol!{Linux.xcb_change_window_attributes_checked_fn}(library, "xcb_change_window_attributes_checked")
-    state.xcb_change_property_checked             = try symbol!{Linux.xcb_change_property_checked_fn}(library, "xcb_change_property_checked")
-    state.xcb_intern_atom                         = try symbol!{Linux.xcb_intern_atom_fn}(library, "xcb_intern_atom")
-    state.xcb_intern_atom_reply                   = try symbol!{Linux.xcb_intern_atom_reply_fn}(library, "xcb_intern_atom_reply")
-    state.xcb_get_geometry                        = try symbol!{Linux.xcb_get_geometry_fn}(library, "xcb_get_geometry")
-    state.xcb_get_geometry_reply                  = try symbol!{Linux.xcb_get_geometry_reply_fn}(library, "xcb_get_geometry_reply")
-    state.xcb_get_property                        = try symbol!{Linux.xcb_get_property_fn}(library, "xcb_get_property")
-    state.xcb_get_property_reply                  = try symbol!{Linux.xcb_get_property_reply_fn}(library, "xcb_get_property_reply")
-    state.xcb_get_property_value                  = try symbol!{Linux.xcb_get_property_value_fn}(library, "xcb_get_property_value")
-    state.xcb_get_property_value_length           = try symbol!{Linux.xcb_get_property_value_length_fn}(library, "xcb_get_property_value_length")
-    state.xcb_query_pointer                       = try symbol!{Linux.xcb_query_pointer_fn}(library, "xcb_query_pointer")
-    state.xcb_query_pointer_reply                 = try symbol!{Linux.xcb_query_pointer_reply_fn}(library, "xcb_query_pointer_reply")
-    state.xcb_query_keymap                        = try symbol!{Linux.xcb_query_keymap_fn}(library, "xcb_query_keymap")
-    state.xcb_query_keymap_reply                  = try symbol!{Linux.xcb_query_keymap_reply_fn}(library, "xcb_query_keymap_reply")
-    state.xcb_get_keyboard_mapping                = try symbol!{Linux.xcb_get_keyboard_mapping_fn}(library, "xcb_get_keyboard_mapping")
-    state.xcb_get_keyboard_mapping_reply          = try symbol!{Linux.xcb_get_keyboard_mapping_reply_fn}(library, "xcb_get_keyboard_mapping_reply")
-    state.xcb_get_keyboard_mapping_keysyms        = try symbol!{Linux.xcb_get_keyboard_mapping_keysyms_fn}(library, "xcb_get_keyboard_mapping_keysyms")
-    state.xcb_get_keyboard_mapping_keysyms_length = try symbol!{Linux.xcb_get_keyboard_mapping_keysyms_length_fn}(library, "xcb_get_keyboard_mapping_keysyms_length")
+    state.library = library
+    try loadFunctions(state, library)
 
-    state.xcb_get_modifier_mapping                 = try symbol!{Linux.xcb_get_modifier_mapping_fn}(library, "xcb_get_modifier_mapping")
-    state.xcb_get_modifier_mapping_reply           = try symbol!{Linux.xcb_get_modifier_mapping_reply_fn}(library, "xcb_get_modifier_mapping_reply")
-    state.xcb_get_modifier_mapping_keycodes        = try symbol!{Linux.xcb_get_modifier_mapping_keycodes_fn}(library, "xcb_get_modifier_mapping_keycodes")
-    state.xcb_get_modifier_mapping_keycodes_length = try symbol!{Linux.xcb_get_modifier_mapping_keycodes_length_fn}(library, "xcb_get_modifier_mapping_keycodes_length")
-
-    state.xcb_warp_pointer_checked    = try symbol!{Linux.xcb_warp_pointer_checked_fn}(library, "xcb_warp_pointer_checked")
-    state.xcb_clear_area_checked      = try symbol!{Linux.xcb_clear_area_checked_fn}(library, "xcb_clear_area_checked")
-    state.xcb_send_event_checked      = try symbol!{Linux.xcb_send_event_checked_fn}(library, "xcb_send_event_checked")
-    state.xcb_set_input_focus_checked = try symbol!{Linux.xcb_set_input_focus_checked_fn}(library, "xcb_set_input_focus_checked")
     var screenIndex: s32
     let connection = state.xcb_connect(null, ref screenIndex)
     if not connection
@@ -225,6 +198,24 @@ internal func check(state: *Context, cookie: Linux.xcb_void_cookie_t) fail
     {
         fail Swag.SystemError{"X11 display connection was lost"}
     }
+}
+
+// Replaces a property of `window` with `count` items of `format` bits.
+internal func setProperty(state: *Context, window, property, type: u32, format: u8, count: u64, data: *const void) fail
+{
+    try check(state, state.xcb_change_property_checked(unwrap state.connection, 0, window, property, type, format, cast(u32, count), data))
+}
+
+// Sets the window fields that `mask` selects, whose `values` follow the order of its bits.
+internal func configure(state: *Context, window: u32, mask: u16, values: [2] u32) fail
+{
+    try check(state, state.xcb_configure_window_checked(unwrap state.connection, window, mask, values))
+}
+
+// Destroys a window that a failed operation leaves behind, whether or not the server still has it.
+internal func destroyWindow(state: *Context, window: u32)
+{
+    discard catch check(state, state.xcb_destroy_window_checked(unwrap state.connection, window))
 }
 
 // XCB assigns extension-cache identities to library-owned descriptors. Keep an acquired

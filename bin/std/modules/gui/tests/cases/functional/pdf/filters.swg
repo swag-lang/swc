@@ -25,10 +25,7 @@ using Core, Pdf
 
     // A clear code followed by code 259, which no entry defines yet.
     let unknownCode: [3] u8 = [0x80, 0x40, 0xC0]
-    var undefinedErrorOutcome: Swag.Error
-    discard catch decodeLzw(unknownCode) into undefinedErrorOutcome
-    let undefinedError = undefinedErrorOutcome.value()
-    Swag.require(undefinedError != null)
+    requireError(try decodeLzw(unknownCode))
 }
 
 // A long sequence of growing dictionary entries keeps its prefix on partial input.
@@ -87,14 +84,8 @@ using Core, Pdf
     Swag.require(partial.count == 2)
     Swag.require(cast(string, partial.toSlice()) == "Hi")
 
-    var terminatorErrorOutcome: Swag.Error
-    discard catch decodeAscii85("!~") into terminatorErrorOutcome
-    let terminatorError = terminatorErrorOutcome.value()
-    Swag.require(terminatorError != null)
-    var incompleteErrorOutcome: Swag.Error
-    discard catch decodeAscii85("!~>") into incompleteErrorOutcome
-    let incompleteError = incompleteErrorOutcome.value()
-    Swag.require(incompleteError != null)
+    requireError(try decodeAscii85("!~"))
+    requireError(try decodeAscii85("!~>"))
 }
 
 #test
@@ -105,10 +96,7 @@ using Core, Pdf
     Swag.require(cast(string, runLength.toSlice()) == "ABCZZZ")
 
     let truncated: [3] u8 = [4, 'A', 'B']
-    var truncatedErrorOutcome: Swag.Error
-    discard catch decodeRunLength(truncated) into truncatedErrorOutcome
-    let truncatedError = truncatedErrorOutcome.value()
-    Swag.require(truncatedError != null)
+    requireError(try decodeRunLength(truncated))
 }
 
 #test
@@ -120,10 +108,7 @@ using Core, Pdf
     let odd = expect decodeAsciiHex("4>")
     Swag.require(odd.count == 1 and odd[0] == 0x40)
 
-    var hexErrorOutcome: Swag.Error
-    discard catch decodeAsciiHex("4Z>") into hexErrorOutcome
-    let hexError = hexErrorOutcome.value()
-    Swag.require(hexError != null)
+    requireError(try decodeAsciiHex("4Z>"))
 }
 
 // An image stream carried by LZW reaches the sample decoder expanded.
@@ -213,10 +198,7 @@ using Core, Pdf
     }
 
     params.columns = 0
-    var widthErrorOutcome: Swag.Error
-    discard catch Ccitt.decodeFax(encoded.toSlice(), params) into widthErrorOutcome
-    let widthError = widthErrorOutcome.value()
-    Swag.require(widthError != null)
+    requireError(try Ccitt.decodeFax(encoded.toSlice(), params))
 }
 
 // Three complete groups include the maximum 32-bit value and match the spaced stream.
@@ -228,7 +210,5 @@ using Core, Pdf
     Swag.require(Slice.equals(dense.toSlice(), Packed))
     Swag.require(Slice.equals(dense.toSlice(), spaced.toSlice()))
 
-    var outcome: Swag.Error
-    discard catch decodeAscii85("<~s8W-\"9jqo^BlbD-~>") into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    requireError(try decodeAscii85("<~s8W-\"9jqo^BlbD-~>"), Errors.InvalidFormatError)
 }

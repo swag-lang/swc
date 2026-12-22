@@ -74,16 +74,12 @@ using Core
     var closedWindow: Env.Window
     for 3
     {
-        var outcome: Swag.Error
-        discard catch Platform.Xcb.createContext(ref closedWindow) into outcome
-        Swag.require(outcome.value() is Errors.BadParameterError)
+        requireError(try Platform.Xcb.createContext(ref closedWindow), Errors.BadParameterError)
     }
 
     var closed: Platform.Xcb.Context
     closed.destroy()
-    var outcome: Swag.Error
-    catch closed.makeCurrent() into outcome
-    Swag.require(outcome.value() is Errors.BadParameterError)
+    requireError(try closed.makeCurrent(), Errors.BadParameterError)
 }
 
 // Surfaces share one context's objects; releasing its first window keeps the second drawable alive.
@@ -119,12 +115,8 @@ using Core
 
     var invalid = drawable
     invalid.visual = 0
-    var outcome: Swag.Error
-    discard catch context.createSurface(invalid) into outcome
-    Swag.require(outcome.value() is Errors.BadParameterError)
-    outcome = {}
-    discard catch context.takeSurface() into outcome
-    Swag.require(outcome.value() is Errors.BadParameterError)
+    requireError(try context.createSurface(invalid), Errors.BadParameterError)
+    requireError(try context.takeSurface(), Errors.BadParameterError)
 }
 
 struct WorkerContextProbe

@@ -1197,7 +1197,7 @@ namespace PostRaPeephole
         if (!ctx.builder)
             return;
         const auto& cfg = ctx.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+        if (!cfg.hasExactFlow())
             return;
         const bool allowFusion = !eraseClears && ctx.encoder && ctx.encoder->supportsFusedFloatMultiplyAdd() && ctx.builder->backendBuildCfg().math.fma;
         const auto refs        = cfg.instructionRefs();
@@ -2789,13 +2789,8 @@ namespace PostRaPeephole
     // only when the logical shift itself proves the upper dword is zero.
     bool tryFoldMultiplyShiftResultCopy(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef) || !ctx.encoder)
-            return false;
-        const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg ||
-            ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg) ||
-            (copy[2].opBits != MicroOpBits::B32 && copy[2].opBits != MicroOpBits::B64) ||
-            !ctx.isRegDeadAfterCurrent(copy[1].reg))
+        const MicroInstrOperand* copy = scalarIntCopy(ctx, copyRef, copyInst);
+        if (!ctx.encoder || !copy || !ctx.isRegDeadAfterCurrent(copy[1].reg))
             return false;
         const MicroReg dst = copy[0].reg;
         const MicroReg src = copy[1].reg;

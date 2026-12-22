@@ -33,6 +33,8 @@ private struct GlyphLocationCacheEntry
     end:        u64
 }
 
+private func sameBytes(a, b: [..] const u8)->bool => a.buffer == b.buffer and a.count == b.count
+
 private struct FontSourceStorage
 {
     late allocator:  IAllocator
@@ -129,25 +131,24 @@ impl FontSource
     private mtd const prepareBytes(faceIndex: u32)->[..] const u8 fail
     {
         let input = .bytes()
-        if input.count < 4 or (try readU32(input, 0)) != TAG_WOFF
+        if peekU32(input, 0) != TAG_WOFF
         {
             return input
         }
 
         if faceIndex
         {
-            try fault(0x0F)
+            try fault(.FaceIndex)
         }
 
         let storage = unwrap .storage
         Sync.scopedLock(ref storage.parseMutex)
         if not storage.woffSfnt.count
         {
-            let context        = Swag.getContext()
-            let priorAllocator = context.allocator
-            context.allocator = storage.allocator
-            defer context.allocator = priorAllocator
-            storage.woffSfnt = try inflateWoff(input)
+            Memory.withAllocator(storage.allocator)
+            {
+                storage.woffSfnt = try inflateWoff(input)
+            }
         }
 
         return storage.woffSfnt.toSlice()
@@ -167,16 +168,15 @@ impl FontSource
             return program
         }
 
-        let context = Swag.getContext()
-        let previousAllocator = context.allocator
-        context.allocator = storage.allocator
-        defer context.allocator = previousAllocator
+        Memory.withAllocator(storage.allocator)
+        {
+            var parsed  = try parseType1Font(bytes)
+            let program = Memory.new!{Type1Font}(storage.allocator)
+            deref program        = #move parsed
+            storage.type1Program = program
+        }
 
-        var program = try parseType1Font(bytes)
-        let cached  = Memory.new!{Type1Font}(storage.allocator)
-        deref cached         = #move program
-        storage.type1Program = cached
-        return cached
+        return storage.type1Program
     }
 
     // Different faces of a collection can reference the same CFF byte range.
@@ -191,22 +191,20 @@ impl FontSource
         Sync.scopedLock(ref storage.parseMutex)
         for program in storage.cffPrograms
         {
-            if program.block.buffer == bytes.buffer and
-               program.block.count == bytes.count and
-               program.isCff2 == cff2
+            if sameBytes(program.block, bytes) and program.isCff2 == cff2
             {
                 return program
             }
         }
 
-        let context = Swag.getContext()
-        let previousAllocator = context.allocator
-        context.allocator = storage.allocator
-        defer context.allocator = previousAllocator
+        let allocator = storage.allocator
+        let program   = Memory.new!{CffFont}(allocator)
+        defer #fail Memory.delete(program, allocator)
+        Memory.withAllocator(allocator)
+        {
+            deref program = try parseCffProgram(bytes, cff2)
+        }
 
-        var parsed  = try parseCffProgram(bytes, cff2)
-        let program = Memory.new!{CffFont}(storage.allocator)
-        deref program = #move parsed
         storage.cffPrograms.add(program)
         return program
     }
@@ -230,12 +228,12 @@ impl FontSource
         let tables    = Memory.new!{ProgramTables}(allocator)
         defer #fail Memory.delete(tables, allocator)
         tables.advances.allocator = allocator
-        let context = Swag.getContext()
-        let previousAllocator = context.allocator
-        context.allocator = allocator
-        defer context.allocator = previousAllocator
-        try buildCharstringMetrics(face, ref tables.advances)
-        buildSyntheticCMap(face, ref tables.cmap)
+        Memory.withAllocator(allocator)
+        {
+            try buildCharstringMetrics(face, ref tables.advances)
+            buildSyntheticCMap(face, ref tables.cmap)
+        }
+
         storage.programTables = tables
         return tables
     }
@@ -252,9 +250,7 @@ impl FontSource
         Sync.scopedLock(ref storage.parseMutex)
         for entry in storage.cmapSelections
         {
-            if entry.bytes.buffer == bytes.buffer and
-               entry.bytes.count == bytes.count and
-               entry.glyphCount == glyphCount
+            if sameBytes(entry.bytes, bytes) and entry.glyphCount == glyphCount
             {
                 return entry.selection
             }
@@ -276,8 +272,7 @@ impl FontSource
         Sync.scopedLock(ref storage.parseMutex)
         for entry in storage.verticalMetrics
         {
-            if entry.bytes.buffer == bytes.buffer and
-               entry.bytes.count == bytes.count and
+            if sameBytes(entry.bytes, bytes) and
                entry.glyphCount == glyphCount and
                entry.longCount == longMetricCount
             {
@@ -301,24 +296,21 @@ impl FontSource
         Sync.scopedLock(ref storage.parseMutex)
         for entry in storage.postNames
         {
-            if entry.table.buffer == table.buffer and
-               entry.table.count == table.count and
-               entry.glyphCount == glyphCount
+            if sameBytes(entry.table, table) and entry.glyphCount == glyphCount
             {
                 return entry.names
             }
         }
 
-        let context = Swag.getContext()
-        let previousAllocator = context.allocator
-        context.allocator = storage.allocator
-        defer context.allocator = previousAllocator
-
         let allocator = storage.allocator
         let names     = Memory.new!{GlyphNames}(allocator)
         defer #fail Memory.delete(names, allocator)
-        names.entries.allocator = storage.allocator
-        try parsePostGlyphNames(names, glyphCount, table, format)
+        names.entries.allocator = allocator
+        Memory.withAllocator(allocator)
+        {
+            try parsePostGlyphNames(names, glyphCount, table, format)
+        }
+
         storage.postNames.add({table, glyphCount, names})
         return names
     }
@@ -336,9 +328,7 @@ impl FontSource
         // The bounded slice size and format identify the glyph count.
         for entry in storage.glyphLocations
         {
-            if entry.bytes.buffer == bytes.buffer and
-               entry.bytes.count == bytes.count and
-               entry.longFormat == longFormat
+            if sameBytes(entry.bytes, bytes) and entry.longFormat == longFormat
             {
                 return entry.end
             }
@@ -372,13 +362,13 @@ public impl FontSource
     // at the start of the call, must remain alive until all source copies and faces are gone.
     func loadFile(fileName: string, allocator: maybe IAllocator = null)->FontSource fail
     {
-        let context = Swag.getContext()
-        let previousAllocator = context.allocator
-        let resolvedAllocator = unwrap (allocator orelse previousAllocator)
-        context.allocator = resolvedAllocator
-        defer context.allocator = previousAllocator
+        let resolvedAllocator = unwrap (allocator orelse Swag.getContext().allocator)
+        var bytes = Array!{u8}{allocator: resolvedAllocator}
+        Memory.withAllocator(resolvedAllocator)
+        {
+            bytes = try readFontSnapshot(fileName)
+        }
 
-        var bytes = try readFontSnapshot(fileName)
         return takeBytes(#move bytes, resolvedAllocator)
     }
 

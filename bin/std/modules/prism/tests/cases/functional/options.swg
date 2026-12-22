@@ -68,9 +68,7 @@ func optionRow(prop: *Properties, name: string)->*PropertiesItem
     expect options.hide("solarSky.hour")
     expect options.hide("exposure")
     Swag.require(options.hidden.count == 2)
-    var error: Swag.Error
-    discard catch options.hide("solarSky.minute") into error
-    Swag.require(error.value() != null)
+    requireError(try options.hide("solarSky.minute"))
 
     var host: Testing.HeadlessHost
     host.setup(480, 640)

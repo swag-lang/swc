@@ -150,8 +150,6 @@ func meanSquaredError(a, b: Image)->f64
     let image = Image.create(2, 2, .RGB8)
     for colors in [0_u32, 1, 257]
     {
-        var error: Swag.Error
-        discard catch image.encodeToBytes("image.png", Png.EncodeOptions{palette: .Exact, paletteColors: colors}) into error
-        Swag.require(error.value() is BadParameterError)
+        requireError(try image.encodeToBytes("image.png", Png.EncodeOptions{palette: .Exact, paletteColors: colors}), BadParameterError)
     }
 }

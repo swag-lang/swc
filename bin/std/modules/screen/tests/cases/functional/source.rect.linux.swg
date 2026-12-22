@@ -5,9 +5,7 @@ using Core, Core.Errors
 
 private func assertInvalidScreenRect(options: SourceOptions, desktopWidth, desktopHeight: u16)
 {
-    var failure: Swag.Error
-    discard catch validateCaptureRect(options, desktopWidth, desktopHeight) into failure
-    Swag.require(failure.value() is BadParameterError)
+    requireError(try validateCaptureRect(options, desktopWidth, desktopHeight), BadParameterError)
 }
 
 // X11 rectangle bounds are validated without a live display, including sums near s32 limits.

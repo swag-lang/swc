@@ -106,12 +106,8 @@ private func makeRw2TestFile(preview, largest: [..] const u8, padded = false, co
 
     let noImage   = first.toSlice()[0 until 0]
     let truncated = makeRw2TestFile(noImage, largest.toSlice()[0 until largest.count - 2])
-    var invalidJpeg: Swag.Error
-    catch { discard try Image.decode("truncated.rw2", truncated.toSlice()) } into invalidJpeg
-    Swag.require(invalidJpeg.value() is InvalidFormatError)
+    requireError(try Image.decode("truncated.rw2", truncated.toSlice()), InvalidFormatError)
 
     let empty = makeRw2TestFile(noImage, noImage)
-    var missing: Swag.Error
-    catch { discard try Image.decode("empty.rw2", empty.toSlice()) } into missing
-    Swag.require(missing.value() is UnsupportedFormatError)
+    requireError(try Image.decode("empty.rw2", empty.toSlice()), UnsupportedFormatError)
 }

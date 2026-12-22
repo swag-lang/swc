@@ -154,10 +154,7 @@ private func sha256Text(bytes: [..] const u8)->String
     Swag.require(stream.encoding == .Jpeg and stream.bytes.count == 717)
     Swag.require(sha256Text(stream.bytes.toSlice()) == "310392DBA7063FA2816169A20D47500769D9CEDD4D6C149CC08BD3AF1E2A2487")
 
-    var rangeOutcome: Swag.Error
-    var beyond:       #decltype(expect reader.loadPageImages(2))
-    catch { beyond = try reader.loadPageImages(2) } into rangeOutcome
-    Swag.require(rangeOutcome.value() != null)
+    requireError(try reader.loadPageImages(2))
 }
 
 // Strings and streams of an RC4-protected file are decrypted, and the author's restrictions are

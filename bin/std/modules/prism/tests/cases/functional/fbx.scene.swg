@@ -482,9 +482,7 @@ func smoothed(layer: string)->Array!{Vector3}
 
     var bad = String.from(Format.toString(Edges, "1,0,0"))
     bad.replace("a: 3,0,8", "a: 99,0,8")
-    var error: Swag.Error
-    discard catch decode(mesh("0,0,0,1,0,0,0,1,0", "0,1,-3", bad), PlaceOne) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try decode(mesh("0,0,0,1,0,0,0,1,0", "0,1,-3", bad), PlaceOne), Errors.InvalidFormatError)
 }
 
 #test
@@ -514,4 +512,27 @@ func smoothed(layer: string)->Array!{Vector3}
     Swag.require(tangents.count == 3 and
                  tangents[0] == Vector4{0, 1, 0, -1} and
                  tangents[2] == Vector4{0, 1, 0, 1})
+}
+
+// Line geometry becomes the lines of the mesh of its model, with the material of the model.
+#test
+{
+    const Line = """
+                 Geometry: 10, "Geometry::Path", "Line" {
+                     Points: *15 {
+                         a: 0,0,0,1,0,0,1,1,0,2,0,0,3,0,0
+                     }
+                     PointsIndex: *5 {
+                         a: 0,1,-3,3,-5
+                     }
+                 }
+                 Material: 20, "Material::Red", "" {
+                 }
+
+                 """
+    let scene = expect decode(Format.toString("%\n%", Line, model(1, "")), "C: \"OO\",1,0\nC: \"OO\",10,1\nC: \"OO\",20,1")
+    Swag.require(scene.skippedPrimitives == 0 and scene.meshes.count == 1 and scene.meshes[0].primitives.isEmpty())
+    let marks = ref scene.meshes[0].marks[0]
+    Swag.require(marks.kind == .Lines and marks.indices.toSlice() == [0_u32, 1, 1, 2, 3, 4])
+    Swag.require(marks.positions[2] == Vector3{1, 1, 0} and scene.materials[marks.material].name == "Red")
 }

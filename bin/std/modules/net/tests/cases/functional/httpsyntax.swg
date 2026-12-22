@@ -92,9 +92,7 @@ func parseHeaders(response: *Http.Response, lines: [..] const string)->Http.Head
     Memory.set(bytes.storage(), 'x', bytes.count)
     let location = Format.toString("Location: %\r\n", cast(string, bytes.toSlice()))
     Swag.require(parseHeaders(ref response, ["HTTP/1.1 200 OK\r\n", location.toString()]) == .Accepted)
-    var error: Swag.Error
-    discard catch Http.resolveLocation(ref response) into error
-    Swag.require(error.value() is Errors.OverflowError)
+    requireError(try Http.resolveLocation(ref response), Errors.OverflowError)
 
     bytes.resize(Http.MaxResponseHeaderBytes)
     Swag.require(parseHeaders(ref response, ["HTTP/1.1 200 OK\r\n", cast(string, bytes.toSlice())]) == .Overflow)

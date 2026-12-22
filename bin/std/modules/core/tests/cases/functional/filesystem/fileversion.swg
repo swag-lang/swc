@@ -25,9 +25,7 @@
     Swag.require(replaced.token() != edited.token())
 
     expect File.delete(fileName)
-    var failure: Swag.Error
-    discard catch File.version(fileName) into failure
-    Swag.require(failure.value() is Errors.FileNotFoundError)
+    requireError(try File.version(fileName), Errors.FileNotFoundError)
 }
 
 // Open streams and mappings keep their file identity across path replacement.
@@ -55,12 +53,8 @@
 
     file.close()
     mapped.close()
-    var failure: Swag.Error
-    discard catch file.version() into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
-    discard catch mapped.version() into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
+    requireError(try file.version(), Errors.BadParameterError)
+    requireError(try mapped.version(), Errors.BadParameterError)
     var live = expect File.openReadLive(fileName)
-    discard catch live.version() into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
+    requireError(try live.version(), Errors.BadParameterError)
 }

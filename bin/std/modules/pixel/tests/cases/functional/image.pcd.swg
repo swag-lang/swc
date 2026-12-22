@@ -59,11 +59,8 @@ func matchesPixel(image: *const Image, x, y: u64, rgb: [..] const u8)->bool
     Swag.require(image.width == 512 and image.height == 768 and image.pixelFormat == .RGB8)
     Swag.require(image.pixels.isEmpty())
 
-    var error: Swag.Error
-    catch { discard try Image.decode("scan.pcd", header.toSlice(), {maxPixels: 100}) } into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    catch { discard try Image.decode("scan.pcd", header.toSlice()) } into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("scan.pcd", header.toSlice(), {maxPixels: 100}), UnsupportedFormatError)
+    requireError(try Image.decode("scan.pcd", header.toSlice()), InvalidFormatError)
 }
 
 // Bilinear chroma uses one rounding on diagonal neighbors, including after a quarter turn.
@@ -105,14 +102,11 @@ func matchesPixel(image: *const Image, x, y: u64, rgb: [..] const u8)->bool
 {
     var header = photoCdFixture(0, withPixels: false)
     header[2048] = 0
-    var error: Swag.Error
-    catch { discard try Image.decode("bad.pcd", header.toSlice(), {decodePixels: false}) } into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("bad.pcd", header.toSlice(), {decodePixels: false}), InvalidFormatError)
 
     header[2048]   = 'P'
     header[0x0E09] = 2
-    catch { discard try Image.decode("audio.pcd", header.toSlice(), {decodePixels: false}) } into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Image.decode("audio.pcd", header.toSlice(), {decodePixels: false}), UnsupportedFormatError)
 }
 
 #test
@@ -159,12 +153,9 @@ func matchesPixel(image: *const Image, x, y: u64, rgb: [..] const u8)->bool
     Swag.require(reader.info.frames[0].kind == .Page and matchesPixel(ref first, 0, 0, [50_u8, 50, 50]))
     Swag.require(reader.info.frames[1].kind == .Page and matchesPixel(ref second, 0, 0, [180_u8, 180, 180]))
 
-    var error: Swag.Error
-    catch { discard try ImageReader.decode("album.pcd", bytes.toSlice(), {maxFrames: 1}) } into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try ImageReader.decode("album.pcd", bytes.toSlice(), {maxFrames: 1}), UnsupportedFormatError)
     let cut = bytes[until bytes.count - 1]
-    catch { discard try ImageReader.decode("truncated.pcd", cut) } into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try ImageReader.decode("truncated.pcd", cut), InvalidFormatError)
 }
 
 func deltaFixtureRows(target: [*] u8, width, height, plane: u64)
@@ -232,7 +223,5 @@ func deltaFixtureRows(target: [*] u8, width, height, plane: u64)
 
     target[Data4] = 0     // Break the first synchronization marker.
     var invalid = expect ImageReader.decode("broken-delta.pcd", bytes.toSlice())
-    var error: Swag.Error
-    catch { discard try invalid.read(3) } into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try invalid.read(3), InvalidFormatError)
 }

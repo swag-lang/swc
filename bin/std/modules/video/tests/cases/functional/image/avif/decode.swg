@@ -62,9 +62,7 @@ using Swag, Core, Core.Errors, Pixel
     }
 
     Swag.require(found)
-    var rejected: Swag.Error
-    discard catch Image.decode("malformed-rotation.avif", bytes.toSlice()) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Image.decode("malformed-rotation.avif", bytes.toSlice()), InvalidFormatError)
 }
 
 #test
@@ -180,20 +178,14 @@ using Swag, Core, Core.Errors, Pixel
     Swag.require(image.width == 64 and image.height == 64 and image.pixelFormat == .Gray8)
     Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == 0x1C0BC27D)
 
-    var rejected: Swag.Error
-    discard catch Image.load(path, DecodeOptions{maxPixels: 4095}) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    requireError(try Image.load(path, DecodeOptions{maxPixels: 4095}), UnsupportedFormatError)
     var bytes = expect File.readAllBytes(path)
-    var truncated: Swag.Error
-    discard catch Image.decode(path, bytes[0 until bytes.count - 1]) into truncated
-    Swag.require(truncated.value() is InvalidFormatError)
+    requireError(try Image.decode(path, bytes[0 until bytes.count - 1]), InvalidFormatError)
 
     let container = expect Heif.openContainer(bytes.toSlice())
     let item      = expect container.requireItem(container.primary)
     bytes[item.extents[0].offset + 2] |= 0x40     // Change the sequence header to AV1 Professional profile.
-    var profile: Swag.Error
-    discard catch Image.decode(path, bytes.toSlice()) into profile
-    Swag.require(profile.value() is UnsupportedFormatError)
+    requireError(try Image.decode(path, bytes.toSlice()), UnsupportedFormatError)
 }
 
 #test

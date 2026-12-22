@@ -54,19 +54,14 @@ using Swag, Core, Core.Errors, Pixel
     expect frame.convertFrom(ref image)
     const Expected: [6] u8 = [235, 235, 235, 235, 128, 128]
 
-    var rejected: Swag.Error
-    var empty:    Image
-    discard catch frame.convertFrom(ref empty) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    var empty: Image
+    requireError(try frame.convertFrom(ref empty), BadParameterError)
     let oddHeight = Image.create(2, 3, .BGRA8)
-    discard catch frame.convertFrom(ref oddHeight) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try frame.convertFrom(ref oddHeight), BadParameterError)
     let oddWidth = Image.create(3, 2, .BGRA8)
-    discard catch frame.convertFrom(ref oddWidth) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try frame.convertFrom(ref oddWidth), BadParameterError)
     let gray = Image.create(2, 2, .Gray8)
-    discard catch frame.convertFrom(ref gray) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    requireError(try frame.convertFrom(ref gray), UnsupportedFormatError)
     Swag.require(frame.width == 2 and frame.height == 2)
     Swag.require(frame.luma().count == 4 and frame.chroma().count == 2)
     Swag.require(Memory.compare(frame.bytes.storage(), ref Expected[0], Expected.count) == 0)

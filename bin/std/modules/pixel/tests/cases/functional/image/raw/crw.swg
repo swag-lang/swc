@@ -102,16 +102,12 @@ func makeCrwTestFile(jpeg, thumbnail: [..] const u8, rotation: s32, littleEndian
     var writer = ByteStream.openWrite(ref file)
     writer.setPosition(directory + 2 + 6)
     writer.writeLittleEndian(Swag.U32.Max)
-    var rangeError: Swag.Error
-    discard catch Image.decode("bad-bound.crw", file.toSlice()) into rangeError
-    Swag.require(rangeError.value() is InvalidFormatError)
+    requireError(try Image.decode("bad-bound.crw", file.toSlice()), InvalidFormatError)
 
     // Image-like bytes in a sensor record do not qualify as a preview.
     writer.setPosition(directory + 2)
     writer.writeLittleEndian(0x2005_u16)
     writer.setPosition(directory + 2 + 10)
     writer.writeLittleEndian(0x2005_u16)
-    var missing: Swag.Error
-    discard catch Image.decode("sensor-only.crw", file.toSlice()) into missing
-    Swag.require(missing.value() is UnsupportedFormatError)
+    requireError(try Image.decode("sensor-only.crw", file.toSlice()), UnsupportedFormatError)
 }

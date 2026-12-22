@@ -17,12 +17,9 @@ using Swag, Core, Core.Errors
     expect Raw.decodePanasonicC8Tile(decoded, Encoded, 4, 4, ref tile, ref lookup, ref seeds, 65535)
     Swag.require(Memory.compare(decoded.buffer, Expected.buffer, #sizeof(Expected)) == 0)
 
-    var error: Swag.Error
     tile.bits -= 1
-    discard catch Raw.decodePanasonicC8Tile(decoded, Encoded, 4, 4, ref tile, ref lookup, ref seeds, 65535) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodePanasonicC8Tile(decoded, Encoded, 4, 4, ref tile, ref lookup, ref seeds, 65535), InvalidFormatError)
     tile.bits += 1
     tile.x    = 2
-    discard catch Raw.decodePanasonicC8Tile(decoded, Encoded, 4, 4, ref tile, ref lookup, ref seeds, 65535) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodePanasonicC8Tile(decoded, Encoded, 4, 4, ref tile, ref lookup, ref seeds, 65535), InvalidFormatError)
 }

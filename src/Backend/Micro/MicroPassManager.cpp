@@ -309,7 +309,7 @@ namespace
     // artifact - reads that state as final. It is a compiler defect, so it is reported as one, in
     // every configuration: a build that stops without saying why sends the reader looking for the
     // cause in their own source, where it is not.
-    Result reportUnconvergedLoop(const MicroPassContext& context, std::string_view loopName, uint32_t maxIterations)
+    Result reportUnconvergedLoop(const MicroPassContext& context, std::string_view loopName, uint32_t sweeps)
     {
         if (!context.taskContext)
             return Result::Error;
@@ -320,7 +320,7 @@ namespace
 
         auto diagnostic = Diagnostic::get(DiagnosticId::misc_err_internal_codegen_failure);
         diagnostic.addArgument(Diagnostic::ARG_WHAT, functionName);
-        diagnostic.addArgument(Diagnostic::ARG_BECAUSE, std::format("the {} still rewrites it after {} sweeps", loopName, maxIterations));
+        diagnostic.addArgument(Diagnostic::ARG_BECAUSE, std::format("the {} still rewrites it after {} sweeps", loopName, sweeps));
         diagnostic.report(*context.taskContext);
         return Result::Error;
     }
@@ -417,7 +417,13 @@ namespace
         bool     reachedFixedPoint = false;
         size_t   passesToRun       = passes.size();
         uint32_t sweeps            = 0;
-        for (uint32_t iteration = 0; iteration < settings.maxIterations; ++iteration)
+
+        // A long chain of tests can fold one link per sweep. A sweep that makes the function smaller
+        // than it has ever been is progress, and its size bounds how often that can happen, so the
+        // budget only counts the sweeps since the last one.
+        uint32_t smallestCount = context.instructions ? context.instructions->count() : 0;
+        uint32_t sweepLimit    = settings.maxIterations;
+        for (uint32_t iteration = 0; iteration < sweepLimit; ++iteration)
         {
             ++sweeps;
             context.isFirstAllocationSweep = iteration == 0;
@@ -463,6 +469,12 @@ namespace
                 break;
             }
 
+            if (context.instructions && context.instructions->count() < smallestCount)
+            {
+                smallestCount = context.instructions->count();
+                sweepLimit    = iteration + 1 + settings.maxIterations;
+            }
+
             // RA passes deliberately change behavior after their first sweep, so a
             // no-change result there is not reusable in the next iteration.
             passesToRun = settings.pruneStableSuffix ? lastChangedPassEnd : passes.size();
@@ -489,11 +501,11 @@ namespace
         }
 
         if (context.optimizerStats)
-            context.optimizerStats->observeBudget(settings.name, sweeps, settings.maxIterations, !reachedFixedPoint, !reachedFixedPoint && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
+            context.optimizerStats->observeBudget(settings.name, sweeps, sweepLimit, !reachedFixedPoint, !reachedFixedPoint && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
         if (!reachedFixedPoint)
         {
             context.ssaState = nullptr;
-            return reportUnconvergedLoop(context, settings.name, settings.maxIterations);
+            return reportUnconvergedLoop(context, settings.name, sweeps);
         }
 
         context.ssaState               = nullptr;

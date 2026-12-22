@@ -123,7 +123,7 @@ func lookupCMap6(cmap: [..] const u8, charCode: u32)->u32
         return 0
     }
 
-    return peekU16(cmap, 10 + cast(u64, (charCode - firstCode)) * 2)
+    return peekU16(cmap, 10 + cast(u64, charCode - firstCode) * 2)
 }
 
 // Format 10: a trimmed array of glyph IDs indexed by Unicode scalar value.
@@ -168,90 +168,77 @@ func lookupCMap8(cmap: [..] const u8, charCode: u32)->u32
         mappedCode = (high << 16) | low
     }
 
-    let numGroups = peekU32(cmap, 8204)
-    var left      = 0_u32
-    var right     = numGroups
+    let group = findCMapGroup(cmap, 8208, peekU32(cmap, 8204), mappedCode)
+    return group ? peekU32(cmap, group + 8) + (mappedCode - peekU32(cmap, group)) : 0
+}
+
+// Returns the offset of the group that covers `charCode`, or zero when none does.
+//
+// Formats 8, 12 and 13 store their sorted groups the same way: a first and a last code, then the
+// glyph the format derives its answer from.
+private func findCMapGroup(cmap: [..] const u8, groups: u64, count, charCode: u32)->u64
+{
+    var left  = 0_u32
+    var right = count
     while left < right
     {
-        let mid       = left + (right - left) / 2
-        let base      = 8208_u64 + cast(u64, mid) * 12
-        let startCode = peekU32(cmap, base)
-        let endCode   = peekU32(cmap, base + 4)
-        if mappedCode < startCode
+        let mid   = left + (right - left) / 2
+        let group = groups + cast(u64, mid) * 12
+        if charCode < peekU32(cmap, group)
         {
             right = mid
-            continue
         }
-
-        if mappedCode > endCode
+        else if charCode > peekU32(cmap, group + 4)
         {
             left = mid + 1
-            continue
         }
-
-        return peekU32(cmap, base + 8) + (mappedCode - startCode)
+        else
+        {
+            return group
+        }
     }
 
     return 0
 }
 
+// Format 12: groups of consecutive codes mapped to consecutive glyphs.
 func lookupCMap12(cmap: [..] const u8, charCode: u32)->u32
 {
-    let numGroups = peekU32(cmap, 12)
-    var left      = 0_u32
-    var right     = numGroups
-
-    while left < right
-    {
-        let mid       = left + (right - left) / 2
-        let base      = 16_u64 + cast(u64, mid) * 12
-        let startCode = peekU32(cmap, base + 0)
-        let endCode   = peekU32(cmap, base + 4)
-        if charCode < startCode
-        {
-            right = mid
-            continue
-        }
-
-        if charCode > endCode
-        {
-            left = mid + 1
-            continue
-        }
-
-        return peekU32(cmap, base + 8) + (charCode - startCode)
-    }
-
-    return 0
+    let group = findCMapGroup(cmap, 16, peekU32(cmap, 12), charCode)
+    return group ? peekU32(cmap, group + 8) + (charCode - peekU32(cmap, group)) : 0
 }
 
 // Format 13: the same group array as format 12, except every code in a group maps
 // to the one glyph the group names. This is what a last-resort face is made of.
 func lookupCMap13(cmap: [..] const u8, charCode: u32)->u32
 {
-    let numGroups = peekU32(cmap, 12)
-    var left      = 0_u32
-    var right     = numGroups
+    let group = findCMapGroup(cmap, 16, peekU32(cmap, 12), charCode)
+    return group ? peekU32(cmap, group + 8) : 0
+}
 
+// Returns the offset of the record keyed by the 24-bit `value`, or zero when there is none.
+private func findCodeRecord(cmap: [..] const u8, records: u64, count: u32, recordSize: u64, value: u32)->u64
+{
+    var left  = 0_u32
+    var right = count
     while left < right
     {
-        let mid       = left + (right - left) / 2
-        let base      = 16_u64 + cast(u64, mid) * 12
-        let startCode = peekU32(cmap, base + 0)
-        let endCode   = peekU32(cmap, base + 4)
-        if charCode < startCode
+        let mid    = left + (right - left) / 2
+        let record = records + cast(u64, mid) * recordSize
+        let key    = peekU24(cmap, record)
+        if value == key
+        {
+            return record
+        }
+
+        if value < key
         {
             right = mid
-            continue
         }
-
-        if charCode > endCode
+        else
         {
             left = mid + 1
-            continue
         }
-
-        return peekU32(cmap, base + 8)
     }
 
     return 0
@@ -259,63 +246,34 @@ func lookupCMap13(cmap: [..] const u8, charCode: u32)->u32
 
 // Returns the offset of the format-14 selector record for 'selector', or zero when
 // the face registers no sequence for it. Records are sorted by selector value.
-func findVariationSelector(cmap: [..] const u8, selector: u32)->u64
-{
-    let recordCount = peekU32(cmap, 6)
-    var left        = 0_u32
-    var right       = recordCount
-
-    while left < right
-    {
-        let mid   = left + (right - left) / 2
-        let base  = 10_u64 + cast(u64, mid) * 11
-        let value = peekU24(cmap, base)
-        if selector < value
-        {
-            right = mid
-            continue
-        }
-
-        if selector > value
-        {
-            left = mid + 1
-            continue
-        }
-
-        return base
-    }
-
-    return 0
-}
+func findVariationSelector(cmap: [..] const u8, selector: u32)->u64 =>
+    findCodeRecord(cmap, 10, peekU32(cmap, 6), 11, selector)
 
 // Returns whether the default-UVS range list registers 'charCode'. Such a sequence
 // resolves through the ordinary map, so the selector only confirms the default glyph.
 func isDefaultVariation(cmap: [..] const u8, listOffset, charCode: u32)->bool
 {
-    let rangeCount = peekU32(cmap, cast(u64, listOffset))
-    var left       = 0_u32
-    var right      = rangeCount
-
+    var left  = 0_u32
+    var right = peekU32(cmap, listOffset)
     while left < right
     {
         let mid   = left + (right - left) / 2
-        let base  = cast(u64, listOffset) + 4 + cast(u64, mid) * 4
-        let start = peekU24(cmap, base)
+        let range = cast(u64, listOffset) + 4 + cast(u64, mid) * 4
+        let start = peekU24(cmap, range)
         if charCode < start
         {
             right = mid
-            continue
         }
-
-        // The record stores how many code points follow the first one, so a lone
-        // code point carries a count of zero.
-        if charCode > start + peekU8(cmap, base + 3)
+        else if charCode > start + peekU8(cmap, range + 3)
         {
+            // The record stores how many code points follow the first one, so a lone
+            // code point carries a count of zero.
             left = mid + 1
-            continue
         }
-
-        return true
+        else
+        {
+            return true
+        }
     }
 
     return false
@@ -324,31 +282,8 @@ func isDefaultVariation(cmap: [..] const u8, listOffset, charCode: u32)->bool
 // Returns the glyph the non-default-UVS list assigns to 'charCode', or zero.
 func lookupNonDefaultVariation(cmap: [..] const u8, listOffset, charCode: u32)->u32
 {
-    let mappingCount = peekU32(cmap, cast(u64, listOffset))
-    var left         = 0_u32
-    var right        = mappingCount
-
-    while left < right
-    {
-        let mid   = left + (right - left) / 2
-        let base  = cast(u64, listOffset) + 4 + cast(u64, mid) * 5
-        let value = peekU24(cmap, base)
-        if charCode < value
-        {
-            right = mid
-            continue
-        }
-
-        if charCode > value
-        {
-            left = mid + 1
-            continue
-        }
-
-        return peekU16(cmap, base + 3)
-    }
-
-    return 0
+    let record = findCodeRecord(cmap, cast(u64, listOffset) + 4, peekU32(cmap, listOffset), 5, charCode)
+    return record ? peekU16(cmap, record + 3) : 0
 }
 
 // Resolves 'charCode' followed by 'selector' through the format-14 subtable.
@@ -357,7 +292,7 @@ func lookupNonDefaultVariation(cmap: [..] const u8, listOffset, charCode: u32)->
 // answer for a sequence the face declares to use its default glyph: the caller
 // then resolves 'charCode' alone through the selected map and reaches the same
 // glyph either way.
-func lookupVariationGlyph(faceData: *FaceImpl, charCode, selector: u32)->u32 fail
+func lookupVariationGlyph(faceData: *const FaceImpl, charCode, selector: u32)->u32
 {
     let cmap = faceData.variationCMap
     if not cmap
@@ -366,23 +301,13 @@ func lookupVariationGlyph(faceData: *FaceImpl, charCode, selector: u32)->u32 fai
     }
 
     let record = findVariationSelector(cmap, selector)
-    if not record
-    {
-        return 0
-    }
-
-    let nonDefaultOffset = peekU32(cmap, record + 7)
-    if nonDefaultOffset
-    {
-        return lookupNonDefaultVariation(cmap, nonDefaultOffset, charCode)
-    }
-
-    return 0
+    let nonDefaultOffset = record ? peekU32(cmap, record + 7) : 0
+    return nonDefaultOffset ? lookupNonDefaultVariation(cmap, nonDefaultOffset, charCode) : 0
 }
 
 // Returns whether the face declares 'charCode' followed by 'selector' at all, in
 // either the default or the non-default list.
-func hasVariationSequence(faceData: *FaceImpl, charCode, selector: u32)->bool fail
+func hasVariationSequence(faceData: *const FaceImpl, charCode, selector: u32)->bool
 {
     let cmap = faceData.variationCMap
     if not cmap
@@ -416,8 +341,8 @@ func lookupGlyphIndex(faceData: *const FaceImpl, charCode: u32)->u32 fail
         return glyphIndex < faceData.face.glyphCount ? glyphIndex : 0
     }
 
-    let cmap       = faceData.chosenCMap
-    var glyphIndex = 0_u32
+    let cmap = faceData.chosenCMap
+    var glyphIndex: u32
     switch faceData.cmapFormat
     {
     case 0:  glyphIndex = lookupCMap0(cmap, charCode)
@@ -427,7 +352,7 @@ func lookupGlyphIndex(faceData: *const FaceImpl, charCode: u32)->u32 fail
     case 10: glyphIndex = lookupCMap10(cmap, charCode)
     case 12: glyphIndex = lookupCMap12(cmap, charCode)
     case 13: glyphIndex = lookupCMap13(cmap, charCode)
-    default: try fault(0x96)
+    default: try fault(.CmapFormat)
     }
 
     return glyphIndex < faceData.face.glyphCount ? glyphIndex : 0

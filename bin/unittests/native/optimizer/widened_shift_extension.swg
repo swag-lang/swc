@@ -76,7 +76,7 @@ const Depths: [8] u8 = [1, 2, 4, 8, 16, 24, 128, 255]
 
 #test
 {
-    var rows: Rows
+    var rows:  Rows
     var bytes: [16] u8
     var words: [12] u64
     for i in 12

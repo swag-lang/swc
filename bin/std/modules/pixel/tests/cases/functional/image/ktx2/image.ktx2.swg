@@ -162,12 +162,9 @@ func ktx2Roundtrip(source: Image)->Image
     let retained = expect source.decode()
     Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
 
-    var badReader: #decltype(expect ImageReader.decode("bc4.ktx2", nnBytes(fixture.toSlice())))
-    var openError: Swag.Error
     let bytes     = nnBytes(fixture.toSlice())
     let truncated = bytes[until bytes.count - 1]
-    catch { badReader = try ImageReader.decode("bc4.ktx2", nnBytes(truncated)) } into openError
-    Swag.require(openError.value() != null)
+    requireError(try ImageReader.decode("bc4.ktx2", nnBytes(truncated)))
 }
 
 // KTX2 exposes unsigned BC5 with both unassociated channels and no alpha.
@@ -210,10 +207,7 @@ func ktx2Roundtrip(source: Image)->Image
 
     let bytes     = nnBytes(fixture.toSlice())
     let truncated = bytes[until bytes.count - 1]
-    var badReader: #decltype(expect ImageReader.decode("bc5.ktx2", nnBytes(truncated)))
-    var openError: Swag.Error
-    catch { badReader = try ImageReader.decode("bc5.ktx2", nnBytes(truncated)) } into openError
-    Swag.require(openError.value() != null)
+    requireError(try ImageReader.decode("bc5.ktx2", nnBytes(truncated)))
 }
 
 // KTX2 extracts owned BC blocks from Zstandard and ZLIB supercompressed levels.
@@ -281,10 +275,7 @@ func ktx2Roundtrip(source: Image)->Image
         invalidBytes.addBytes(invalidHeader[until 136])
         invalidBytes.addBytes(invalidCompressed.toSlice())
         var invalidReader = expect ImageReader.decode("oversized.ktx2", nnBytes(invalidBytes.toSlice()))
-        var invalidSource: CompressedTextureSource
-        var invalidError:  Swag.Error
-        catch { invalidSource = try invalidReader.readCompressedTexture(0) } into invalidError
-        Swag.require(invalidError.value() != null)
+        requireError(try invalidReader.readCompressedTexture(0))
         invalidReader.close()
     }
 
@@ -348,10 +339,7 @@ func ktx2Roundtrip(source: Image)->Image
 
     var options: DecodeOptions
     options.maxDecodedBytes = Bc3.count - 1
-    var limited: #decltype(expect ImageReader.decode("limited.ktx2", nnBytes(encoded.toSlice()), options))
-    var failure: Swag.Error
-    catch { limited = try ImageReader.decode("limited.ktx2", nnBytes(encoded.toSlice()), options) } into failure
-    Swag.require(failure.value() != null)
+    requireError(try ImageReader.decode("limited.ktx2", nnBytes(encoded.toSlice()), options))
 }
 
 // Compressed extraction rejects non-BC KTX2 before inflating its level.
@@ -371,10 +359,7 @@ func ktx2Roundtrip(source: Image)->Image
     encoded.addNative(0_u8)     // Not a valid Zstandard frame.
 
     var reader = expect ImageReader.decode("non-bc-compressed.ktx2", nnBytes(encoded.toSlice()))
-    var source:  CompressedTextureSource
-    var failure: Swag.Error
-    catch { source = try reader.readCompressedTexture(0) } into failure
-    Swag.require(failure.value() is UnsupportedFormatError)
+    requireError(try reader.readCompressedTexture(0), UnsupportedFormatError)
     reader.close()
 }
 
@@ -409,9 +394,7 @@ func ktx2Roundtrip(source: Image)->Image
 
             if invalid
             {
-                var failure: Swag.Error
-                discard catch Image.decode("compressed.ktx2", nnBytes(rebuilt.toSlice())) into failure
-                Swag.require(failure.value() != null)
+                requireError(try Image.decode("compressed.ktx2", nnBytes(rebuilt.toSlice())))
             }
             else
             {
@@ -475,10 +458,7 @@ func ktx2Roundtrip(source: Image)->Image
     fixture.addNative(0_u8)
     fixture.addNative('r')
 
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try Image.decode("short-orientation.ktx2", nnBytes(fixture.toSlice())) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("short-orientation.ktx2", nnBytes(fixture.toSlice())))
 }
 
 // Decode Khronos RGBA8 packed textures with both vertical orientations.
@@ -508,9 +488,7 @@ func ktx2Roundtrip(source: Image)->Image
     let entry    = cast(*u32, fixture.storage() + metadata)
     let suffix   = metadata + 4 + deref entry - 1
     fixture[suffix] = 'x'
-    var failure: Swag.Error
-    discard catch Image.decode(Name, fixture.toSlice()) into failure
-    Swag.require(failure.value() != null)
+    requireError(try Image.decode(Name, fixture.toSlice()))
 
     // The original padding still keeps the next metadata entry aligned.
     deref entry -= 1

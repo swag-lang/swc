@@ -25,7 +25,7 @@ using Swag, Core
     {
         let base   = 12 + index * 16
         let length = index ? LargeSize : 3
-        writeBigU32(ref original, base, imageTag('t', 'a', 'b', '0' + cast(u32, index)))
+        writeBigU32(ref original, base, tableTag("tab0") + cast(u32, index))
         writeBigU32(ref original, base + 8, cast(u32, offset))
         writeBigU32(ref original, base + 12, cast(u32, length))
         let seededBytes = index ? RandomSize : 3
@@ -45,7 +45,5 @@ using Swag, Core
     let badTable     = directory.tables[2]
     let checksumByte = cast(u64, badTable.offset) + badTable.compLength - 1
     woff[checksumByte] ^= 1
-    var outcome: Swag.Error
-    discard catch inflateWoff(woff.toSlice()) into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    requireError(try inflateWoff(woff.toSlice()), Errors.InvalidFormatError)
 }

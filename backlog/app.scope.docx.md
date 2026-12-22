@@ -278,3 +278,17 @@ lives in `app.scope.viewers.003`.
 - Done when: later body content and unrelated images do not delay the first page. Section
   geometry, navigation, search and print remain revision-consistent, with bounded cancellation.
 - Related: app.scope.docx.001, app.scope.viewers.004, app.scope.viewers.009
+
+### app.scope.docx.012 — Text boxes, tabs and paragraph gaps may lose DOCX structure
+
+- Evidence: four leads from reading the source, none reproduced yet. In `docx/reader.swg`, a `w:tab`
+  inside a run appears to close the run, so its later text would lose bold, color and size. A text box
+  is written as a `div` inside the paragraph's `p`, which the HTML parser closes, so text after the
+  box would lose its paragraph style. `bookmarkStart` and `commentRangeStart` are read only inside a
+  paragraph, so an anchor placed between two paragraphs is dropped. In `docx/tablepaint.swg`,
+  `scanTableShapes` counts the tables of text boxes and the reader may not, so a later table could take
+  the borders and regions of another.
+- Next: reproduce each lead with a small generated document compared with LibreOffice, then fix
+  those that hold.
+- Done when: each lead is either refuted, or fixed and held by a focused test.
+- Related: app.scope.docx.003, app.scope.docx.004, app.scope.docx.010

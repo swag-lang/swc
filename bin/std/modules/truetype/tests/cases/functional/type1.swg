@@ -170,9 +170,7 @@ func buildBinaryType1Fixture(firstCipher: [4] const u8,
 {
     // PFB segment kinds are 1 (ASCII), 2 (binary), and 3 (end of file).
     const UnknownSegment: [6] u8 = [0x80, 0x04, 0x00, 0x00, 0x00, 0x00]
-    var rejected: Swag.Error
-    discard catch unwrapPfb(UnknownSegment) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try unwrapPfb(UnknownSegment))
 }
 
 #test
@@ -186,9 +184,7 @@ func buildBinaryType1Fixture(firstCipher: [4] const u8,
 {
     // A complete PFB ends with its type-3 marker after the final data segment.
     const MissingEndMarker: [7] u8 = [0x80, 0x01, 0x01, 0x00, 0x00, 0x00, 'A']
-    var rejected: Swag.Error
-    discard catch unwrapPfb(MissingEndMarker) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try unwrapPfb(MissingEndMarker))
 }
 
 // A leading hsbw can be read directly. Computed widths and sbw use the interpreter.

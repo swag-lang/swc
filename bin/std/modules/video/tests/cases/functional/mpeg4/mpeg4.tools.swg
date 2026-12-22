@@ -28,22 +28,6 @@ const Mpeg4Cases = [
     Mpeg4Case{"ffmpeg-libxvid-global-motion.avi", 128, 96, 7, "7C68D23AA0085998062E93DFBDB099E1"},
     Mpeg4Case{"ffmpeg-libxvid-global-motion-quarter-sample.avi", 128, 96, 7, "4FDD3C2B392012A0675CF8F35FF6746C"}]
 
-func mpeg4Digest(reader: *Reader)->String
-{
-    var digest: Hash.Md5
-    digest.reset()
-    for index in reader.frameCount()
-    {
-        var planes: PlanarFrame
-        expect reader.decodeFramePlanesInto(ref planes, index)
-        digest.update(planes.luma.toSlice())
-        digest.update(planes.chromaB.toSlice())
-        digest.update(planes.chromaR.toSlice())
-    }
-
-    return Hash.Md5.toString(digest.finalize())
-}
-
 #test
 {
     for entry in Mpeg4Cases
@@ -51,7 +35,7 @@ func mpeg4Digest(reader: *Reader)->String
         var reader = expect Reader.open(videoFixturePath(entry.name))
         Swag.require(reader.width() == entry.width and reader.height() == entry.height, entry.name)
         Swag.require(reader.frameCount() == entry.count, entry.name)
-        Swag.require(mpeg4Digest(ref reader) == entry.digest, entry.name)
+        Swag.require(videoPlanesDigest(ref reader) == entry.digest, entry.name)
     }
 }
 
@@ -152,7 +136,7 @@ func mpeg4Digest(reader: *Reader)->String
 
         Swag.require(found > 0, signature.text)
         var reader = expect Reader.openMemory("mpeg4.avi", bytes.toSlice())
-        Swag.require(mpeg4Digest(ref reader) == signature.digest, signature.text)
+        Swag.require(videoPlanesDigest(ref reader) == signature.digest, signature.text)
     }
 }
 

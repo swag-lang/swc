@@ -331,10 +331,10 @@ func fill(values: [*] s32, count, seed, shape: u64)
         state ^= state << 17
         switch shape
         {
-        case 0: values[i] = (state & 0x80000000) ? -cast(s32, state & 0x7FFFFFFF) : cast(s32, state & 0x7FFFFFFF)
-        case 1: values[i] = cast(s32, state % 5) - 2
-        case 2: values[i] = 7
-        case 3: values[i] = cast(s32, count - i)
+        case 0:  values[i] = (state & 0x80000000) ? -cast(s32, state & 0x7FFFFFFF) : cast(s32, state & 0x7FFFFFFF)
+        case 1:  values[i] = cast(s32, state % 5) - 2
+        case 2:  values[i] = 7
+        case 3:  values[i] = cast(s32, count - i)
         default: values[i] = cast(s32, i) - 40
         }
     }
@@ -342,8 +342,8 @@ func fill(values: [*] s32, count, seed, shape: u64)
 
 #test
 {
-    var storage: [140] s32
-    let initials: [5] s32 = [0, 7, -2, 0x7FFFFFFF, -0x7FFFFFFF - 1]
+    var storage:          [140] s32
+    let initials:         [5] s32 = [0, 7, -2, 0x7FFFFFFF, -0x7FFFFFFF - 1]
     let unsignedInitials: [5] u32 = [0, 7, 0xFFFFFFFE, 0x7FFFFFFF, 0x80000000]
     for shape in 5
     {

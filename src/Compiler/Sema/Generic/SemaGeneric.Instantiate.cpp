@@ -169,36 +169,45 @@ namespace SemaGeneric
                 appendUnique(function);
         }
 
-        Utf8 formatResolvedGenericArg(Sema& sema, const GenericResolvedArg& arg)
+        namespace
         {
-            if (arg.cstRef.isValid())
-                return sema.cstMgr().get(arg.cstRef).toString(sema.ctx());
+            Utf8 formatResolvedGenericArg(Sema& sema, const GenericResolvedArg& arg)
+            {
+                if (arg.cstRef.isValid())
+                    return sema.cstMgr().get(arg.cstRef).toString(sema.ctx());
 
-            if (arg.typeRef.isValid())
-                return sema.typeMgr().get(arg.typeRef).toName(sema.ctx());
+                if (arg.typeRef.isValid())
+                    return sema.typeMgr().get(arg.typeRef).toName(sema.ctx());
 
-            return "?";
+                return "?";
+            }
         }
 
-        Utf8 formatGenericInstanceKey(Sema& sema, const GenericInstanceKey& key)
+        namespace
         {
-            if (key.typeRef.isValid())
-                return sema.typeMgr().get(key.typeRef).toName(sema.ctx());
+            Utf8 formatGenericInstanceKey(Sema& sema, const GenericInstanceKey& key)
+            {
+                if (key.typeRef.isValid())
+                    return sema.typeMgr().get(key.typeRef).toName(sema.ctx());
 
-            if (key.cstRef.isValid())
-                return sema.cstMgr().get(key.cstRef).toString(sema.ctx());
+                if (key.cstRef.isValid())
+                    return sema.cstMgr().get(key.cstRef).toString(sema.ctx());
 
-            return "?";
+                return "?";
+            }
         }
 
-        void appendFormattedBinding(Utf8& out, const std::string_view name, const Utf8& value)
+        namespace
         {
-            if (!out.empty())
-                out += ", ";
+            void appendFormattedBinding(Utf8& out, const std::string_view name, const Utf8& value)
+            {
+                if (!out.empty())
+                    out += ", ";
 
-            out += name;
-            out += " = ";
-            out += value;
+                out += name;
+                out += " = ";
+                out += value;
+            }
         }
 
         Utf8 formatResolvedGenericBindings(Sema& sema, const ResolvedGenericBindingSource& source)

@@ -100,15 +100,10 @@ func appendAnnexPacket(result: *Array!{u8}, packet: [..] const u8, startCode: [.
     const Empty:   [7] u8 = [0, 0, 1, 0, 0, 1, 0x65]
     const NoPps:   [8] u8 = [0, 0, 1, 0x67, 0x42, 0, 10, 0]
     const BadNal:  [4] u8 = [0, 0, 1, 0x80]
-    var rejected: Swag.Error
-    discard catch H264.AnnexBAccessUnit.parse(Swag.makeSlice(ref NoStart[0], NoStart.count)) into rejected
-    Swag.require((rejected.value() is InvalidFormatError))
-    discard catch H264.AnnexBAccessUnit.parse(Swag.makeSlice(ref Empty[0], Empty.count)) into rejected
-    Swag.require((rejected.value() is InvalidFormatError))
-    discard catch H264.AnnexBAccessUnit.parse(Swag.makeSlice(ref NoPps[0], NoPps.count)) into rejected
-    Swag.require((rejected.value() is InvalidFormatError))
-    discard catch H264.AnnexBAccessUnit.parse(Swag.makeSlice(ref BadNal[0], BadNal.count)) into rejected
-    Swag.require((rejected.value() is InvalidFormatError))
+    requireError(try H264.AnnexBAccessUnit.parse(Swag.makeSlice(ref NoStart[0], NoStart.count)), InvalidFormatError)
+    requireError(try H264.AnnexBAccessUnit.parse(Swag.makeSlice(ref Empty[0], Empty.count)), InvalidFormatError)
+    requireError(try H264.AnnexBAccessUnit.parse(Swag.makeSlice(ref NoPps[0], NoPps.count)), InvalidFormatError)
+    requireError(try H264.AnnexBAccessUnit.parse(Swag.makeSlice(ref BadNal[0], BadNal.count)), InvalidFormatError)
 }
 
 // A parameter-set-only buffer can initialize a writer before the first coded picture arrives.

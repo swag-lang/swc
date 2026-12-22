@@ -598,9 +598,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
             Swag.require(decoded[index] == Samples[index] << outputShift)
         }
 
-        var error: Swag.Error
-        discard catch decoder.decodePacket(cast([*] void, ref decoded[0]), #sizeof(decoded), frame.toSlice()[until frame.count - 9]) into error
-        Swag.require(error.value() is InvalidFormatError)
+        requireError(try decoder.decodePacket(cast([*] void, ref decoded[0]), #sizeof(decoded), frame.toSlice()[until frame.count - 9]), InvalidFormatError)
     }
 }
 
@@ -829,9 +827,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
             Swag.require(decoded[2 * index + 1] == Right[index] >> 16)
         }
 
-        var errorOutcome: Swag.Error
-        discard catch decoder.decodePacket(ref decoded[0], #sizeof(decoded), frame.toSlice()[until frame.count - 6]) into errorOutcome
-        Swag.require(errorOutcome.value() is InvalidFormatError)
+        requireError(try decoder.decodePacket(ref decoded[0], #sizeof(decoded), frame.toSlice()[until frame.count - 6]), InvalidFormatError)
     }
 }
 
@@ -893,11 +889,9 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     let config = flacLinearOverflowTestConfig()
     expect decoder.initialize(config.toSlice(), 48_000, 1)
 
-    var decoded:      [33] s16
+    var decoded: [33] s16
     let frame = flacOverflowingLinearShiftFrame()
-    var errorOutcome: Swag.Error
-    discard catch decoder.decodePacket(cast([*] void, ref decoded[0]), 33 * #sizeof(s16), frame.toSlice()) into errorOutcome
-    Swag.require(errorOutcome.value() is InvalidFormatError)
+    requireError(try decoder.decodePacket(cast([*] void, ref decoded[0]), 33 * #sizeof(s16), frame.toSlice()), InvalidFormatError)
 }
 
 // A representable prediction and residual can still overflow when added together.
@@ -908,11 +902,9 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     let config = flacLinearOverflowTestConfig(6)
     expect decoder.initialize(config.toSlice(), 48_000, 1)
 
-    var decoded:      [6] s16
+    var decoded: [6] s16
     let frame = flacOverflowingLinearAdditionFrame()
-    var errorOutcome: Swag.Error
-    discard catch decoder.decodePacket(cast([*] void, ref decoded[0]), 6 * #sizeof(s16), frame.toSlice()) into errorOutcome
-    Swag.require(errorOutcome.value() is InvalidFormatError)
+    requireError(try decoder.decodePacket(cast([*] void, ref decoded[0]), 6 * #sizeof(s16), frame.toSlice()), InvalidFormatError)
 }
 
 // 0xFE is FLAC's seven-byte number prefix; 0xFF is reserved and rejected.
@@ -923,11 +915,9 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     let config = flacWideStereoTestConfig()
     expect decoder.initialize(config.toSlice(), 48_000, 2)
 
-    var decoded:      [2] s16
+    var decoded: [2] s16
     let frame = flacFrameWithInvalidSampleNumberPrefix()
-    var errorOutcome: Swag.Error
-    discard catch decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), frame.toSlice()) into errorOutcome
-    Swag.require(errorOutcome.value() is InvalidFormatError)
+    requireError(try decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), frame.toSlice()), InvalidFormatError)
 
     // The container index must reject the same invalid prefix before exposing a packet.
     let path = audioTempPath("flac-invalid-number", "flac")
@@ -942,8 +932,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     fileBytes.add(frame.toSlice())
     expect File.writeAllBytes(path.toString(), fileBytes.toSlice())
 
-    discard catch SoundFile.load(path.toString()) into errorOutcome
-    Swag.require(errorOutcome.value() is InvalidFormatError)
+    requireError(try SoundFile.load(path.toString()), InvalidFormatError)
 }
 
 // A syntactically valid FLAC frame-number lead still needs UTF-8 continuation bytes.
@@ -954,11 +943,9 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     let config = flacWideStereoTestConfig()
     expect decoder.initialize(config.toSlice(), 48_000, 2)
 
-    var decoded:      [2] s16
+    var decoded: [2] s16
     let frame = flacFrameWithInvalidSampleNumberContinuation()
-    var errorOutcome: Swag.Error
-    discard catch decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), frame.toSlice()) into errorOutcome
-    Swag.require(errorOutcome.value() is InvalidFormatError)
+    requireError(try decoder.decodePacket(cast([*] void, ref decoded[0]), 2 * #sizeof(s16), frame.toSlice()), InvalidFormatError)
 
     let path = audioTempPath("flac-invalid-number-continuation", "flac")
     defer discard catch File.delete(path.toString())
@@ -972,8 +959,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     fileBytes.add(frame.toSlice())
     expect File.writeAllBytes(path.toString(), fileBytes.toSlice())
 
-    discard catch SoundFile.load(path.toString()) into errorOutcome
-    Swag.require(errorOutcome.value() is InvalidFormatError)
+    requireError(try SoundFile.load(path.toString()), InvalidFormatError)
 }
 
 // Opening a file walks its frame headers rather than its audio, and the index it builds agrees
@@ -998,10 +984,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     var bytes: Array!{u8}
     bytes.add("fLaC")
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
-    var errOutcome: Swag.Error
-    discard catch SoundFile.load(path.toString()) into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    requireError(try SoundFile.load(path.toString()))
 }
 
 // The first byte of a frame header can be the last byte in a read window.
@@ -1048,9 +1031,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
         flacTestSetTotalSamples(ref bytes, total)
         expect File.writeAllBytes(path.toString(), bytes.toSlice())
 
-        var error: Swag.Error
-        discard catch SoundFile.load(path.toString()) into error
-        Swag.require(error.value() is InvalidFormatError)
+        requireError(try SoundFile.load(path.toString()), InvalidFormatError)
     }
 }
 
@@ -1065,9 +1046,7 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     defer discard catch File.delete(path.toString())
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
 
-    var error: Swag.Error
-    discard catch SoundFile.load(path.toString()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try SoundFile.load(path.toString()), InvalidFormatError)
 }
 
 // The codec is reachable through the registry a container uses, and what a voice plays back is

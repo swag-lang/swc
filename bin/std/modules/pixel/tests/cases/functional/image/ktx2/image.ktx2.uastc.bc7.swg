@@ -211,9 +211,7 @@ const ModeFloors: [19] f64 = [44, 53, 48, 42, 52, 45, 53, 40, 100, 41, 43, 51, 4
     reserved[0] = 0x45
     let invalid = uastcBc7Fixture(reserved, 4, 4)
     var reader  = expect ImageReader.decode("reserved.ktx2", nnBytes(invalid.toSlice()))
-    var error: Swag.Error
-    discard catch reader.readCompressedTexture(0) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try reader.readCompressedTexture(0), Errors.InvalidFormatError)
 
     var decoded, rejected: u32
     for 300

@@ -108,9 +108,7 @@ private func sharedSegmentCount()->u64 fail
 {
     var capture = expect X11Capture.create()
     let x       = cast(s32, capture.desktopWidth())
-    var failure: Swag.Error
-    discard catch Source.open({x, 0, 1, 1, false}) into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
+    requireError(try Source.open({x, 0, 1, 1, false}), Errors.BadParameterError)
 }
 
 // Runs against an X11 server such as Xvfb, including its shared-memory path.
@@ -230,9 +228,7 @@ private func sharedSegmentCount()->u64 fail
     let connection  = native.capture.nativeConnection()
     let originalX   = native.options.x
     native.options.x = cast(s32, native.capture.desktopWidth())
-    var failure: Swag.Error
-    discard catch source.reopen() into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
+    requireError(try source.reopen(), Errors.BadParameterError)
     Swag.require(source.lastFrameCaptureMicroseconds() == captureTime and
                  native.capture.nativeConnection() == connection)
 
@@ -272,9 +268,7 @@ private func sharedSegmentCount()->u64 fail
             let fileDescriptor = expect X11Capture.symbol!{Linux.xcb_get_file_descriptor_fn}(unwrap capture.library, "xcb_get_file_descriptor")
             let socket         = fileDescriptor(unwrap capture.connection)
             Swag.require(socket >= 0 and Linux.shutdown(socket, 0) == 0)
-            var failure: Swag.Error
-            discard catch source.grabInto(ref image) into failure
-            Swag.require(failure.value() is Swag.SystemError)
+            requireError(try source.grabInto(ref image), Swag.SystemError)
             expect source.reopen()
             discard expect source.grabInto(ref image)
             Swag.require(image.pixels.storage() == storage)

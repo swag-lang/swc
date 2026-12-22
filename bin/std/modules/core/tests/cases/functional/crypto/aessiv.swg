@@ -92,9 +92,7 @@ func aesSivHexBytes(text: string)->Array!{u8}
     expect Crypto.aesSivEncrypt(key.toSlice(), plaintext, ciphertext, tag)
     tag[0] ^= 1
     Memory.set(plaintext.buffer, 0xA5_u8, plaintext.count)
-    var error: Swag.Error
-    discard catch Crypto.aesSivDecrypt(key.toSlice(), ciphertext, tag, plaintext) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try Crypto.aesSivDecrypt(key.toSlice(), ciphertext, tag, plaintext), Errors.BadParameterError)
     for byte in plaintext
     {
         Swag.require(byte == 0xA5)
@@ -104,8 +102,7 @@ func aesSivHexBytes(text: string)->Array!{u8}
     var authenticatedCiphertext: [8] u8
     expect Crypto.aesSivEncryptWithAssociatedData(key.toSlice(), associatedData, ciphertext, authenticatedCiphertext, tag)
     associatedData[0] ^= 1
-    discard catch Crypto.aesSivDecryptWithAssociatedData(key.toSlice(), associatedData, authenticatedCiphertext, tag, plaintext) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try Crypto.aesSivDecryptWithAssociatedData(key.toSlice(), associatedData, authenticatedCiphertext, tag, plaintext), Errors.BadParameterError)
     for byte in plaintext
     {
         Swag.require(byte == 0xA5)
@@ -147,9 +144,7 @@ func aesSivHexBytes(text: string)->Array!{u8}
             alteredTag[0] ^= 1
             var untouched: [33] u8
             Memory.set(ref untouched[0], 0xA5_u8, untouched.count)
-            var error: Swag.Error
-            discard catch Crypto.aesSivDecryptWithAssociatedData(key.toSlice(), associatedData, ciphertext[until plaintextSize], alteredTag, untouched[until plaintextSize]) into error
-            Swag.require(error.value() is Errors.BadParameterError)
+            requireError(try Crypto.aesSivDecryptWithAssociatedData(key.toSlice(), associatedData, ciphertext[until plaintextSize], alteredTag, untouched[until plaintextSize]), Errors.BadParameterError)
             for index in plaintextSize
             {
                 Swag.require(untouched[index] == 0xA5)

@@ -176,12 +176,9 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     let probe = expect Image.decode("layers.xcf", data.toSlice(), {decodePixels: false})
     Swag.require(probe.width == 2 and probe.height == 2 and not probe.isValid())
 
-    var outcome: Swag.Error
-    catch { discard try Image.decode("layers.xcf", data.toSlice(), {maxPixels: 3}) } into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try Image.decode("layers.xcf", data.toSlice(), {maxPixels: 3}), UnsupportedFormatError)
     xcfWord(data.toSlice(), top, cast(u32, data.count))
-    catch { discard try Image.decode("layers.xcf", data.toSlice()) } into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("layers.xcf", data.toSlice()), InvalidFormatError)
 }
 
 // Modern Normal composites in linear RGB. XCF v11 uses 64-bit offsets.
@@ -218,9 +215,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     let image = expect Image.decode("deflate.xcf", data.toSlice())
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 
-    var outcome: Swag.Error
-    catch { discard try Image.decode("deflate.xcf", data.toSlice()[until data.count - 1]) } into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("deflate.xcf", data.toSlice()[until data.count - 1]), InvalidFormatError)
 }
 
 // A group renders its children, then applies its mask. Hidden groups conceal visible children.
@@ -254,9 +249,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     const Expected: [8] u8 = [0, 0, 255, 255, 127, 0, 128, 255]
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 
-    var outcome: Swag.Error
-    catch { discard try Image.decode("group.xcf", data.toSlice(), {maxDecodedBytes: 40}) } into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try Image.decode("group.xcf", data.toSlice(), {maxDecodedBytes: 40}), UnsupportedFormatError)
 }
 
 // Overlay blends in encoded RGB and composites in linear light. Union includes source-only pixels.
@@ -284,9 +277,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
 
         xcfWord(data.toSlice(), top, cast(u32, data.count))
         xcfLayer(ref data, 3, 1, 1, 4, Above, wide: true, mode: 23, extended: true, effects: 1)
-        var outcome: Swag.Error
-        catch { discard try Image.decode("effect.xcf", data.toSlice()) } into outcome
-        Swag.require(outcome.value() is UnsupportedFormatError)
+        requireError(try Image.decode("effect.xcf", data.toSlice()), UnsupportedFormatError)
     }
 }
 
@@ -330,9 +321,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
         let probe = expect Image.decode("wide.xcf", data.toSlice(), {decodePixels: false})
         Swag.require(probe.pixelFormat == .RGBA16 and not probe.isValid())
 
-        var outcome: Swag.Error
-        catch { discard try Image.decode("wide.xcf", data.toSlice(), {maxDecodedBytes: 15}) } into outcome
-        Swag.require(outcome.value() is UnsupportedFormatError)
+        requireError(try Image.decode("wide.xcf", data.toSlice(), {maxDecodedBytes: 15}), UnsupportedFormatError)
     }
 }
 
@@ -353,9 +342,7 @@ private func xcfLayer(data: *Array!{u8}, width, height, kind, channels: u32, byt
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, image.byteCount) == 0)
 
     xcfWord(data.toSlice(), data.count - 16, 0x7F800000)
-    var outcome: Swag.Error
-    catch { discard try Image.decode("float.xcf", data.toSlice()) } into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("float.xcf", data.toSlice()), InvalidFormatError)
 }
 
 // Binary16 expands exactly to binary32. Unsigned 32-bit values normalize to linear floats.

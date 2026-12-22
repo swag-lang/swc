@@ -224,7 +224,7 @@ func requireEqual!{T}(actual, expected: Array!{T}, loc = #callerlocation)
     requireEqual(actual.targets[0].positions, expected.targets[0].positions)
 }
 
-// Points and lines are skipped, an unknown topology is refused.
+// Points and lines become marks, an unknown topology is refused.
 #test
 {
     var document = zigzagDocument()
@@ -495,29 +495,58 @@ func dracoPrimitive(mode: u32)->String
                  "glTF mesh 0 primitive 0 decompresses to 18 indices instead of 8")
     Swag.require(decodeFailure(dracoDocument(5, 8).json(dracoPrimitive(5)), {maxIndices: 17}) == "glTF scene exceeds the limit of 17 indices")
     Swag.require(decodeFailure(dracoDocument(5, 8).json(dracoPrimitive(6))) ==
-                 "glTF mesh 0 primitive 0 is a triangle fan, which KHR_draco_mesh_compression does not accept")
+                 "glTF mesh 0 primitive 0 is not a triangle list or strip, which KHR_draco_mesh_compression needs")
 
     // The counts a deferred list declares are bounded before its bytes are read.
     let hostile = dracoDocument(Swag.U64.Max, 18).json(dracoPrimitive(4), "mesh.bin")
     Swag.require(decodeFailure(hostile, {deferMeshBuffers: true, maxVertices: 100}, files.directory) == "glTF scene exceeds the limit of 100 vertices")
 }
 
-// Points, lines, line loops and line strips draw no triangle: they are left out and counted, whether
-// the geometry is read at import or left in its file.
+// Points, lines, line loops and line strips become points and segments beside the triangles, with or
+// without indices, whether the triangles are read at import or left in their file.
 #test
 {
     var files    = documentFiles()
     let document = zigzagDocument()
-    let triangles = #raw """{"attributes": {"POSITION": 0}, "mode": 5}"""
-    var mixed = String.from(triangles)
-    Swag.require((expect Scene.decode(document.json(mixed), "")).skippedPrimitives == 0)
+    var mixed    = String.from(#raw """{"attributes": {"POSITION": 0}, "mode": 5}""")
     for mode in 4
     {
         mixed += Format.toString(#raw """, {"attributes": {"POSITION": 0}, "mode": %}""", mode)
-        let scene = expect Scene.decode(document.json(mixed), "")
-        Swag.require(scene.skippedPrimitives == mode + 1 and scene.meshes[0].primitives.count == 1)
     }
 
-    let deferred = expect Scene.load(writeDocument(ref files, document, mixed), {deferMeshBuffers: true})
-    Swag.require(deferred.skippedPrimitives == 4 and deferred.meshes[0].primitives.count == 1)
+    let path = writeDocument(ref files, document, mixed)
+    for deferred in [false, true]
+    {
+        let scene = expect Scene.load(path, {deferMeshBuffers: deferred})
+        let mesh  = ref scene.meshes[0]
+        Swag.require(mesh.primitives.count == 1 and mesh.marks.count == 4 and scene.skippedPrimitives == 0)
+        Swag.require(mesh.marks[0].kind == .Points and mesh.marks[0].count() == 8)
+        Swag.require(mesh.marks[1].kind == .Lines and mesh.marks[1].count() == 4)
+        Swag.require(mesh.marks[2].kind == .Lines and
+                     mesh.marks[2].count() == 8 and
+                     mesh.marks[2].indices[14] == 7 and
+                     mesh.marks[2].indices[15] == 0)
+        Swag.require(mesh.marks[3].kind == .Lines and mesh.marks[3].count() == 7)
+        for marks in mesh.marks
+        {
+            Swag.require(marks.positions.count == 8 and
+                         marks.positions[7] == Vector3{3.5, 0, 0} and
+                         marks.material == NoMaterial)
+        }
+    }
+
+    var indexed  = zigzagDocument()
+    let accessor = indexed.addIndices([5, 1, 1, 3], 2)
+    let strip    = expect Scene.decode(indexed.json(indexedPrimitive(accessor, 3)), "")
+    Swag.require(strip.meshes[0].primitives.isEmpty())
+    requireIndices(strip.meshes[0].marks[0].indices, [5, 1, 1, 1, 1, 3])
+    let bounds = strip.meshes[0].bounds()
+    Swag.require(bounds.min == Vector3.Zero and bounds.max == Vector3{3.5, 1, 0})
+
+    // Indices are checked, whole segments are needed, and the limits hold.
+    let wild = indexed.addIndices([5, 9], 2)
+    Swag.require(decodeFailure(indexed.json(indexedPrimitive(wild, 1))) == "glTF accessor 2 holds the index 9 beyond the 8 vertices of mesh 0 primitive 0")
+    let odd = indexed.addIndices([5, 1, 2], 2)
+    Swag.require(decodeFailure(indexed.json(indexedPrimitive(odd, 1))) == "glTF mesh 0 primitive 0 has 3 vertices, which do not make whole lines")
+    Swag.require(decodeFailure(indexed.json(indexedPrimitive(accessor, 3)), {maxIndices: 5}) == "glTF scene exceeds the limit of 5 indices")
 }

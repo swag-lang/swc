@@ -232,10 +232,7 @@ func scalarChaCha20Xor(key, nonce, source: [..] const u8, destination: [..] u8, 
     // Reject the whole request before submitting work when the last block would wrap.
     Memory.set(actual.storage(), 0xA5, actual.count)
     let tooLong = actual.toSlice()[until 65537]
-    var overflowErrorOutcome: Swag.Error
-    discard catch Crypto.chacha20Xor(key, nonce, source.toSlice()[until 65537], tooLong, Swag.U32.Max - 1023) into overflowErrorOutcome
-    let overflowError = overflowErrorOutcome.value()
-    Swag.require((overflowError is Errors.OverflowError))
+    requireError(try Crypto.chacha20Xor(key, nonce, source.toSlice()[until 65537], tooLong, Swag.U32.Max - 1023), Errors.OverflowError)
     for index in actual.count
     {
         Swag.require(actual[index] == 0xA5)
@@ -268,10 +265,7 @@ func scalarChaCha20Xor(key, nonce, source: [..] const u8, destination: [..] u8, 
     expect Crypto.chacha20Xor(key, nonce, lastBlock, lastBlock, Swag.U32.Max)
 
     var twoBlocks: [Crypto.ChaCha20BlockSize + 1] u8
-    var overflowErrorOutcome: Swag.Error
-    discard catch Crypto.chacha20Xor(key, nonce, twoBlocks, twoBlocks, Swag.U32.Max) into overflowErrorOutcome
-    let overflowError = overflowErrorOutcome.value()
-    Swag.require((overflowError is Errors.OverflowError))
+    requireError(try Crypto.chacha20Xor(key, nonce, twoBlocks, twoBlocks, Swag.U32.Max), Errors.OverflowError)
 }
 
 // A wrong key, nonce, or destination length is a caller mistake, reported before anything is
@@ -282,20 +276,11 @@ func scalarChaCha20Xor(key, nonce, source: [..] const u8, destination: [..] u8, 
     let nonce = testNonce()
 
     var out: [16] u8
-    var keyErrorOutcome: Swag.Error
-    discard catch Crypto.chacha20Block(key[until 31], 0, nonce) into keyErrorOutcome
-    let keyError = keyErrorOutcome.value()
-    Swag.require((keyError is Errors.BadParameterError))
-    var nonceErrorOutcome: Swag.Error
-    discard catch Crypto.chacha20Block(key, 0, nonce[until 11]) into nonceErrorOutcome
-    let nonceError = nonceErrorOutcome.value()
-    Swag.require((nonceError is Errors.BadParameterError))
+    requireError(try Crypto.chacha20Block(key[until 31], 0, nonce), Errors.BadParameterError)
+    requireError(try Crypto.chacha20Block(key, 0, nonce[until 11]), Errors.BadParameterError)
 
     var shorter: [8] u8
-    var sizeErrorOutcome: Swag.Error
-    discard catch Crypto.chacha20Xor(key, nonce, out, shorter) into sizeErrorOutcome
-    let sizeError = sizeErrorOutcome.value()
-    Swag.require((sizeError is Errors.BadParameterError))
+    requireError(try Crypto.chacha20Xor(key, nonce, out, shorter), Errors.BadParameterError)
 
     // An empty message is not an error and touches nothing.
     var untouched: [1] u8 = [0x42]
@@ -310,9 +295,7 @@ func scalarChaCha20Xor(key, nonce, source: [..] const u8, destination: [..] u8, 
     var backing: [Crypto.ChaCha20BlockSize + 1] u8
     Swag.memset(ref backing[0], 0xA5, backing.count)
 
-    var overlapError: Swag.Error
-    discard catch Crypto.chacha20Xor(key, nonce, backing[until Crypto.ChaCha20BlockSize], backing[1 to], 1) into overlapError
-    Swag.require(overlapError.value() is Errors.BadParameterError)
+    requireError(try Crypto.chacha20Xor(key, nonce, backing[until Crypto.ChaCha20BlockSize], backing[1 to], 1), Errors.BadParameterError)
     for byte in backing
     {
         Swag.require(byte == 0xA5)
@@ -326,9 +309,7 @@ func scalarChaCha20Xor(key, nonce, source: [..] const u8, destination: [..] u8, 
     var plaintext:  [Crypto.ChaCha20KeySize] u8
     Swag.memset(ref keyBacking[0], 0xA5, keyBacking.count)
 
-    var keyOverlap: Swag.Error
-    discard catch Crypto.chacha20Xor(keyBacking[until Crypto.ChaCha20KeySize], nonce, plaintext, keyBacking[1 to], 1) into keyOverlap
-    Swag.require(keyOverlap.value() is Errors.BadParameterError)
+    requireError(try Crypto.chacha20Xor(keyBacking[until Crypto.ChaCha20KeySize], nonce, plaintext, keyBacking[1 to], 1), Errors.BadParameterError)
     for byte in keyBacking
     {
         Swag.require(byte == 0xA5)
@@ -336,9 +317,7 @@ func scalarChaCha20Xor(key, nonce, source: [..] const u8, destination: [..] u8, 
 
     var nonceBacking: [Crypto.ChaCha20NonceSize + 1] u8
     Swag.memset(ref nonceBacking[0], 0xA5, nonceBacking.count)
-    var nonceOverlap: Swag.Error
-    discard catch Crypto.chacha20Xor(testKey(), nonceBacking[until Crypto.ChaCha20NonceSize], plaintext[until Crypto.ChaCha20NonceSize], nonceBacking[1 to], 1) into nonceOverlap
-    Swag.require(nonceOverlap.value() is Errors.BadParameterError)
+    requireError(try Crypto.chacha20Xor(testKey(), nonceBacking[until Crypto.ChaCha20NonceSize], plaintext[until Crypto.ChaCha20NonceSize], nonceBacking[1 to], 1), Errors.BadParameterError)
     for byte in nonceBacking
     {
         Swag.require(byte == 0xA5)

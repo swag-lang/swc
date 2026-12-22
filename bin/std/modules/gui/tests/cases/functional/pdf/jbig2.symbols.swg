@@ -17,12 +17,10 @@ using Core, Core.Errors, Pixel, Pdf
     Swag.require(image.pixelFormat == .Gray8 and image.width == 399 and image.height == 400)
     Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == 0x5B714D6C)
 
-    var error: Swag.Error
     var budget = 1_u64
-    discard catch Jbig2.decodeSymbolDictionary(bytes.toSlice()[41 until 317], ref budget) into error
-    Swag.require(error.value() is UnsupportedFormatError and budget == 1)
+    requireError(try Jbig2.decodeSymbolDictionary(bytes.toSlice()[41 until 317], ref budget), UnsupportedFormatError)
+    Swag.require(budget == 1)
 
     bytes[323] = 0     // Refer to the page-information segment, which does not define symbols.
-    discard catch decodeJbig2Bitmap(bytes.toSlice(), 399, 400) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try decodeJbig2Bitmap(bytes.toSlice(), 399, 400), InvalidFormatError)
 }

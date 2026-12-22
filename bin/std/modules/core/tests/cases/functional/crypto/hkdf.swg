@@ -89,9 +89,7 @@ func hkdfHexBytes(text: string)->Array!{u8}
     Swag.require(Crypto.constantTimeEqual(overlapping, expected.toSlice()))
 
     var tooLong: [Crypto.HkdfSha512MaxOutputSize + 1] u8
-    var error:   Swag.Error
-    discard catch Crypto.hkdfSha512(Salt, inputKeyMaterial, Info, tooLong) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try Crypto.hkdfSha512(Salt, inputKeyMaterial, Info, tooLong), Errors.BadParameterError)
 
     var maximum: [Crypto.HkdfSha512MaxOutputSize] u8
     expect Crypto.hkdfSha512(Salt, inputKeyMaterial, Info, maximum)
@@ -119,9 +117,7 @@ func hkdfHexBytes(text: string)->Array!{u8}
     Swag.require(Crypto.constantTimeEqual(overlapping, expected.toSlice()))
 
     var tooLong: [Crypto.HkdfSha224MaxOutputSize + 1] u8
-    var error:   Swag.Error
-    discard catch Crypto.hkdfSha224(Salt, inputKeyMaterial, Info, tooLong) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try Crypto.hkdfSha224(Salt, inputKeyMaterial, Info, tooLong), Errors.BadParameterError)
 }
 
 #test
@@ -146,7 +142,5 @@ func hkdfHexBytes(text: string)->Array!{u8}
     Swag.require(Crypto.constantTimeEqual(overlapping, expected.toSlice()))
 
     var tooLong: [Crypto.HkdfSha384MaxOutputSize + 1] u8
-    var error:   Swag.Error
-    discard catch Crypto.hkdfSha384(Salt, inputKeyMaterial, Info, tooLong) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try Crypto.hkdfSha384(Salt, inputKeyMaterial, Info, tooLong), Errors.BadParameterError)
 }

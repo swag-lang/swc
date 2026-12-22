@@ -202,16 +202,12 @@ func checkRoundTrip(input: [..] const u8)
 {
     for size in Lz4Block.count
     {
-        var error: Swag.Error
-        discard catch Lz4.decompress(Lz4Block[until size], Sample.count) into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try Lz4.decompress(Lz4Block[until size], Sample.count), Errors.InvalidFormatError)
     }
 
     for size in SnappyBlock.count
     {
-        var error: Swag.Error
-        discard catch Snappy.decompress(SnappyBlock[until size]) into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try Snappy.decompress(SnappyBlock[until size]), Errors.InvalidFormatError)
     }
 
     const Lz4ZeroOffset:      [?] u8 = [0x18, 'a', 0, 0, 0x50, 0, 0, 0, 0, 0]

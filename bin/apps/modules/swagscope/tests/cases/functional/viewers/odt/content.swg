@@ -26,15 +26,25 @@ using Core, Gui, Viewers
     defer discard catch File.delete(path)
     let document = expect Odt.Document.load(path)
     Swag.require(document.paragraphs == 4)
-    for text in ["<h2", "id=\"later\"", "href=\"#later\"", "&emsp;", "<br>", "Outside", "7", "Nested", "<ul>"]
+    for text in ["<h2", "id=\"later\"", "href=\"#later\"", "&emsp;", "<br>", "Outside", "7", "Nested", "•"]
     {
         Swag.require(Utf8.contains(document.html, text), text)
     }
 
-    Swag.require(not Utf8.contains(document.html, "https://"))
+    Swag.require(Utf8.contains(document.html, "<a href=\"https://example.invalid\" rel=\"noopener noreferrer\">"))
 }
 
-// Revision records, hidden sections and scripts stay out; notes and annotations remain labeled.
+// A link that is not a plain web or mail address keeps its text and loses its target.
+#test
+{
+    let path = odtTestPackage("""<text:p><text:a xlink:href="javascript:alert(1)">Script</text:a> <text:a xlink:href="file:///etc/passwd">Local</text:a> <text:a xlink:href="../other.odt">Sibling</text:a></text:p>""")
+    defer discard catch File.delete(path)
+    let document = expect Odt.Document.load(path)
+    Swag.require(Utf8.contains(document.html, "Script") and Utf8.contains(document.html, "Sibling"))
+    Swag.require(not Utf8.contains(document.html, "href"), document.html)
+}
+
+// Revision records without a mark in the text, hidden sections and scripts stay out; notes and annotations leave a marker.
 #test
 {
     let path = odtTestPackage("""<text:tracked-changes><text:p>Deleted private wording</text:p></text:tracked-changes><text:section text:display="none"><text:p>Hidden private wording</text:p></text:section><office:scripts><text:p>Script wording</text:p></office:scripts><text:p>Before<office:annotation><text:p>Editor wording</text:p></office:annotation>After<text:note><text:note-body><text:p>Footnote body</text:p></text:note-body></text:note></text:p>""")
@@ -45,8 +55,9 @@ using Core, Gui, Viewers
         Swag.require(not Utf8.contains(document.html, hidden), hidden)
     }
 
-    Swag.require(Utf8.contains(document.html, "Comment: Editor wording"))
-    Swag.require(Utf8.contains(document.html, "Footnote: Footnote body"))
+    Swag.require(Utf8.contains(document.html, "Editor wording") and Utf8.contains(document.html, "Footnote body"))
+    Swag.require(Utf8.contains(document.html, "href=\"#odt-comment-1\"><sup>[1]</sup></a>") and Utf8.contains(document.html, "href=\"#odt-footnote-1\"><sup>1</sup></a>"))
+    Swag.require(Utf8.indexOf(document.html, "After") < Utf8.indexOf(document.html, "Footnote body"))
     Swag.require(Utf8.contains(document.html, "Before") and
                  Utf8.contains(document.html, "After") and
                  document.omitted == 0)

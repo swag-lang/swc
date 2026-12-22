@@ -79,9 +79,7 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     track.sizes.add(1)
     track.ctsEntries.add({compositionSamples, 0})
 
-    var rejected: Swag.Error
-    discard catch track.sampleTimes() into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try track.sampleTimes(), InvalidFormatError)
 }
 
 // Sync samples are one-based and must describe a strict, in-range sequence.
@@ -90,10 +88,8 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     const DescendingSamples: [16] u8 = [0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 1]
     var bytes  = DescendingSamples
     var source = ByteSource.openMemory(Swag.makeSlice(ref bytes[0], bytes.count))
-    var track:    Mp4.Track
-    var rejected: Swag.Error
-    discard catch track.parseSyncSamples(ref source, bytes.count) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    var track: Mp4.Track
+    requireError(try track.parseSyncSamples(ref source, bytes.count), InvalidFormatError)
 
     var rangeBytes: [12] u8 = [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 3]
     source = ByteSource.openMemory(Swag.makeSlice(ref rangeBytes[0], rangeBytes.count))
@@ -101,8 +97,7 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     boundedTrack.sizes.add(1)
     boundedTrack.sizes.add(1)
     expect boundedTrack.parseSyncSamples(ref source, rangeBytes.count)
-    discard catch boundedTrack.buildFrames(2) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try boundedTrack.buildFrames(2), InvalidFormatError)
 }
 
 // Pixel aspect ratio is stored beside the codec configuration in a visual sample entry.
@@ -202,12 +197,10 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
 // unreasonable count before expanding the track's sample-size array.
 #test
 {
-    var bytes:    [12] u8 = [0, 0, 0, 0, 0, 0, 0, 1, 0, 0x10, 0, 1]
-    var source = ByteSource.openMemory(Swag.makeSlice(ref bytes[0], bytes.count))
-    var track:    Mp4.Track
-    var rejected: Swag.Error
-    discard catch track.parseSampleSizes(ref source, bytes.count) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    var bytes: [12] u8 = [0, 0, 0, 0, 0, 0, 0, 1, 0, 0x10, 0, 1]
+    var source         = ByteSource.openMemory(Swag.makeSlice(ref bytes[0], bytes.count))
+    var track: Mp4.Track
+    requireError(try track.parseSampleSizes(ref source, bytes.count), UnsupportedFormatError)
     Swag.require(track.sizes.count == 0)
 }
 
@@ -467,9 +460,7 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
 
     var invalid = options
     invalid.pixelAspectHeight = 0
-    var invalidOutcome: Swag.Error
-    discard catch clip.encodeToBytes("invalid-aspect.mp4", invalid) into invalidOutcome
-    Swag.require((invalidOutcome.value() is BadParameterError))
+    requireError(try clip.encodeToBytes("invalid-aspect.mp4", invalid), BadParameterError)
 }
 
 // Track matrices declare exact clockwise quarter turns without altering decoded frame storage.
@@ -537,37 +528,30 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     discard expect File.writeAllText(path, "keep")
 
     let rate = expect FrameRate.create(24, 1)
-    var rejected: Swag.Error
-    discard catch Writer.create(path.toString(), 65_536, 16, rate) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    requireError(try Writer.create(path.toString(), 65_536, 16, rate), UnsupportedFormatError)
     Swag.require((expect File.readAllText(path)) == "keep")
 
     var options: Mp4.EncodeOptions
     options.pixelAspectWidth = 1
-    discard catch Writer.create(path.toString(), 16, 16, rate, options) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try Writer.create(path.toString(), 16, 16, rate, options), BadParameterError)
     Swag.require((expect File.readAllText(path)) == "keep")
 }
 
 // A failed MP4 finalization stays failed and cannot be reported as a successful retry.
 #test
 {
-    var buffer:   ConcatBuffer
+    var buffer: ConcatBuffer
     let rate   = expect FrameRate.create(24, 1)
     var writer = expect Writer.createMemory("empty.mp4", ref buffer, 16, 16, rate)
     let opened = buffer.toArray()
-    var rejected: Swag.Error
-    discard catch writer.end() into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try writer.end(), BadParameterError)
     Swag.require(Slice.equals(buffer.toSlice(), opened.toSlice()))
 
     let frame = videoGrayImage(16, 16, 96)
-    discard catch writer.addFrame(frame) into rejected
-    Swag.require(rejected.value() is BadParameterError and writer.frameCount() == 0)
+    requireError(try writer.addFrame(frame), BadParameterError)
+    Swag.require(writer.frameCount() == 0)
 
-    var repeated: Swag.Error
-    discard catch writer.end() into repeated
-    Swag.require(repeated.value() is BadParameterError)
+    requireError(try writer.end(), BadParameterError)
     Swag.require(Slice.equals(buffer.toSlice(), opened.toSlice()))
 }
 
@@ -580,15 +564,11 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     expect writer.sink.close()
 
     let frame = videoGrayImage(16, 16, 96)
-    var rejected: Swag.Error
-    discard catch writer.addFrame(frame) into rejected
-    Swag.require(rejected.value() is BadParameterError and writer.frameCount() == 0)
+    requireError(try writer.addFrame(frame), BadParameterError)
+    Swag.require(writer.frameCount() == 0)
 
-    var repeated: Swag.Error
-    discard catch writer.end() into repeated
-    Swag.require(repeated.value() is BadParameterError)
-    discard catch writer.addFrame(frame) into repeated
-    Swag.require(repeated.value() is BadParameterError)
+    requireError(try writer.end(), BadParameterError)
+    requireError(try writer.addFrame(frame), BadParameterError)
 }
 
 // File-backed patching produces the same seekable stream as memory-backed patching.
@@ -613,10 +593,7 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
 #test
 {
     let fixture = expect File.readAllBytes(videoFixturePath("ffmpeg-mjpeg.mp4").toString())
-    var truncatedOutcome: Swag.Error
-    discard catch Reader.openMemory("short.mp4", fixture.toSlice()[0 until 96]) into truncatedOutcome
-    let truncated = truncatedOutcome.value()
-    Swag.require((truncated is InvalidFormatError))
+    requireError(try Reader.openMemory("short.mp4", fixture.toSlice()[0 until 96]), InvalidFormatError)
 
     var unsupported = fixture
     let descriptor  = mp4FindTag(unsupported.toSlice(), "esds")
@@ -629,10 +606,7 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     Swag.require(objectType < unsupported.count)
     unsupported[objectType] = 0x21
 
-    var codecOutcome: Swag.Error
-    discard catch Reader.openMemory("h264.mp4", unsupported.toSlice()) into codecOutcome
-    let codec = codecOutcome.value()
-    Swag.require((codec is UnsupportedFormatError))
+    requireError(try Reader.openMemory("h264.mp4", unsupported.toSlice()), UnsupportedFormatError)
 }
 
 // A file-backed MP4 exposes its AAC-LC access units as a streamed std/audio track and keeps
@@ -762,7 +736,5 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     let path = videoTempPath("mp4-mpeg-layer-one", "mp4")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
-    var errOutcome: Swag.Error
-    discard catch Reader.open(path) into errOutcome
-    Swag.require(errOutcome.value() is UnsupportedFormatError)
+    requireError(try Reader.open(path), UnsupportedFormatError)
 }

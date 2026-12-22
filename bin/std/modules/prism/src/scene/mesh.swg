@@ -121,15 +121,7 @@ impl Primitive
     }
 
     // Returns the material drawn while `variant` is active, `material` when no mapping names it.
-    mtd const materialFor(variant: u32)->u32
-    {
-        for mapping in .variants where mapping.variant == variant
-        {
-            return mapping.material
-        }
-
-        return .material
-    }
+    mtd const materialFor(variant: u32)->u32 => variantMaterial(.variants.toSlice(), variant, .material)
 
     // Returns the box of the vertex positions in local space, the one the file gives for a
     // deferred primitive.
@@ -151,6 +143,8 @@ impl Primitive
 }
 
 // A named group of primitives that one or more nodes place in the scene.
+//
+// `primitives` holds its triangles, and `marks` the points and the lines drawn with them.
 struct Mesh
 {
     public
@@ -158,6 +152,7 @@ struct Mesh
         name:       String                // Name given by the source file, possibly empty.
         primitives: Array!{Primitive}     // Parts of the mesh, one per material.
         weights:    Array!{f32}           // Default morph target weights, one per target, or empty for zeros.
+        marks:      Array!{MarkSet}       // Points and line segments of the mesh, or empty.
     }
 }
 
@@ -198,13 +193,18 @@ impl Mesh
         return false
     }
 
-    // Returns the box of all primitives in local space.
+    // Returns the box of all primitives and marks in local space.
     mtd const bounds()->Bounds
     {
         var result: #returntype
         for primitive in .primitives
         {
             result.add(primitive.bounds())
+        }
+
+        for ref marks in .marks
+        {
+            result.add(marks.bounds())
         }
 
         return result

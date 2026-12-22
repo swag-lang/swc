@@ -119,9 +119,7 @@ func decodeRawFixture(bytes: [..] const u8, options: DecodeOptions = {}, preferr
         let fallback = expect Raw.loadPreview(fileName, {decodePixels: false, decodeMetadata: false}, 65536)
         Swag.require(fallback.image.width == main.width and fallback.image.height == main.height)
         Swag.require(not fallback.image.pixels.count and fallback.orientation == 6)
-        var outcome: Swag.Error
-        discard catch Raw.loadPreview(fileName, {maxInputBytes: raw.count - 1}) into outcome
-        Swag.require(outcome.value() is UnsupportedFormatError)
+        requireError(try Raw.loadPreview(fileName, {maxInputBytes: raw.count - 1}), UnsupportedFormatError)
     }
 }
 
@@ -152,22 +150,18 @@ func decodeRawFixture(bytes: [..] const u8, options: DecodeOptions = {}, preferr
     var invalid  = rawPreviewFixture(large.toSlice(), small.toSlice(), true)
     let fileName = makeTempImagePath(".DNG", prefix: "swag-dng-invalid-")
     defer discard catch File.delete(fileName)
-    var outcome: Swag.Error
     rawPutNumber(invalid.toSlice(), 46, 4, 8, true)
     expect File.writeAllBytes(fileName, invalid.toSlice())
-    discard catch Raw.loadPreview(fileName) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Raw.loadPreview(fileName), InvalidFormatError)
 
     rawPutNumber(invalid.toSlice(), 46, 4, 112, true)
     rawPutNumber(invalid.toSlice(), 164, 4, Swag.U32.Max, true)
     expect File.writeAllBytes(fileName, invalid.toSlice())
-    discard catch Raw.loadPreview(fileName) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Raw.loadPreview(fileName), InvalidFormatError)
 
     rawPutNumber(invalid.toSlice(), 34, 2, 0, true)
     expect File.writeAllBytes(fileName, invalid.toSlice())
-    discard catch Raw.loadPreview(fileName) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try Raw.loadPreview(fileName), UnsupportedFormatError)
 }
 
 const NikonScanSoftwareOffset = 136_u32
@@ -267,9 +261,7 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
 
         // The JPEG still lives in the outer file but its last byte falls outside the maker note.
         rawPutNumber(raw.toSlice(), 70, 4, cast(u32, raw.count - 161), false)
-        var outcome: Swag.Error
-        discard catch decodeRawFixture(raw.toSlice()) into outcome
-        Swag.require(outcome.value() is InvalidFormatError)
+        requireError(try decodeRawFixture(raw.toSlice()), InvalidFormatError)
     }
 }
 
@@ -284,15 +276,11 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
 
         // Ordinary Nikon MakerNotes must still contain their own preview range.
         raw[NikonScanSoftwareOffset] = 'X'
-        var ordinary: Swag.Error
-        discard catch decodeRawFixture(raw.toSlice()) into ordinary
-        Swag.require(ordinary.value() is InvalidFormatError)
+        requireError(try decodeRawFixture(raw.toSlice()), InvalidFormatError)
 
         raw[NikonScanSoftwareOffset] = 'N'
         raw.resize(raw.count - 1)
-        var truncated: Swag.Error
-        discard catch decodeRawFixture(raw.toSlice()) into truncated
-        Swag.require(truncated.value() is InvalidFormatError)
+        requireError(try decodeRawFixture(raw.toSlice()), InvalidFormatError)
     }
 }
 
@@ -315,9 +303,7 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
     // Non-fill trailing bytes still fail end-marker validation.
     padded.toSlice()[padded.count - 1] = 0x7F
     let malformed = rawNikonNoteFixture(padded.toSlice(), true)
-    var outcome: Swag.Error
-    discard catch decodeRawFixture(malformed.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decodeRawFixture(malformed.toSlice()), InvalidFormatError)
 }
 
 #test
@@ -352,9 +338,7 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
     jpegWithApp.resize(jpegWithApp.count - 2)
     jpegWithApp.add(App)
     let invalid = rawNikonNoteFixture(jpegWithApp.toSlice(), false, p7100: true)
-    var outcome: Swag.Error
-    discard catch decodeRawFixture(invalid.toSlice(), {decodePixels: false}) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decodeRawFixture(invalid.toSlice(), {decodePixels: false}), InvalidFormatError)
 }
 
 #test
@@ -465,8 +449,6 @@ func rawRicohNoteFixture(large, small: [..] const u8, innerLittleEndian: bool)->
         requireSameRawPixels(expect decodeRawFixture(raw.toSlice()).image, expected)
 
         rawPutNumber(raw.toSlice(), Child + 2 + 3 * 12 + 8, 2, 3, littleEndian)
-        var error: Swag.Error
-        discard catch decodeRawFixture(raw.toSlice()) into error
-        Swag.require(error.value() is InvalidFormatError)
+        requireError(try decodeRawFixture(raw.toSlice()), InvalidFormatError)
     }
 }

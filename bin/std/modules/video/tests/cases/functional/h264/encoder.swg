@@ -543,25 +543,17 @@ private impl Nv12Frame
     let wrong     = expect encoderFrame(34, 16)
     let first     = expect encoder.encode(ref frame, 0, 1_000)
     let firstSize = first.bytes.count
-    var rejected: Swag.Error
-    discard catch encoder.encode(ref wrong, 1_000, 1_000) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch encoder.encode(ref frame, 500, 1_000) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch encoder.encode(ref frame, 1_000, 0) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch encoder.encode(ref frame, Swag.U64.Max, 1) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try encoder.encode(ref wrong, 1_000, 1_000), BadParameterError)
+    requireError(try encoder.encode(ref frame, 500, 1_000), BadParameterError)
+    requireError(try encoder.encode(ref frame, 1_000, 0), BadParameterError)
+    requireError(try encoder.encode(ref frame, Swag.U64.Max, 1), BadParameterError)
     Swag.require(first.bytes.count == firstSize)
     let next = expect encoder.encode(ref frame, 1_000, 1_000)
     Swag.require(not next.isKeyFrame and next.bytes.count < firstSize / 20)
 
-    discard catch H264.Encoder.create(31, 16) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch H264.Encoder.create(32, 16, keyInterval: 0) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch H264.Encoder.create(4096, 4096) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    requireError(try H264.Encoder.create(31, 16), BadParameterError)
+    requireError(try H264.Encoder.create(32, 16, keyInterval: 0), BadParameterError)
+    requireError(try H264.Encoder.create(4096, 4096), UnsupportedFormatError)
 }
 
 // A P slice can mix changed PCM blocks with skip runs at the start, middle, and end.

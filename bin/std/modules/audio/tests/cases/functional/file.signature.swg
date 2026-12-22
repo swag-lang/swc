@@ -51,8 +51,8 @@ using Core
     let contained = SoundFile.tryDetectFormat(IsoMedia, ref unchanged)
     Swag.require(not contained and unchanged == "original" and not SoundFile.canLoad("clip.m4a"))
 
-    let unsupported = expect File.readAllBytes(audioGetTestFixturePath("opus-5.1-mapping-family1.opus"))
-    Swag.require(not SoundFile.tryDetectFormat(unsupported.toSlice()))
+    let multichannel = expect File.readAllBytes(audioGetTestFixturePath("opus-5.1-mapping-family1.opus"))
+    Swag.require(SoundFile.tryDetectFormat(multichannel.toSlice()))
     let supported = expect File.readAllBytes(audioGetTestFixturePath("opus-stereo-48000.opus"))
     Swag.require(not SoundFile.tryDetectFormat(supported.toSlice()[until 27]))
 }

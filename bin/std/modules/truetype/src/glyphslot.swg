@@ -137,16 +137,6 @@ public impl GlyphSlot
     }
 }
 
-func clearOutline(slot: *GlyphSlot)
-{
-    slot.outline.reset()
-}
-
-func clearBitmap(slot: *GlyphSlot)
-{
-    slot.resetBitmap()
-}
-
 func computeOutlineBounds(outline: *const Outline)->{ minX: s32, minY: s32, maxX: s32, maxY: s32 }
 {
     var result: #returntype

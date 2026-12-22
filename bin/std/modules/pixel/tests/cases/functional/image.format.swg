@@ -263,15 +263,9 @@ const PackedFormats: [18] PixelFormat = [
 
     var img = Image.create(2, 2, .RGBA8)
     img.clear()
-    var errEncodeOutcome: Swag.Error
-    discard catch img.encode("capture.unknown") into errEncodeOutcome
-    let errEncode = errEncodeOutcome.value()
-    Swag.require(errEncode != null)
+    requireError(try img.encode("capture.unknown"))
 
-    var errDecodeOutcome: Swag.Error
-    discard catch Image.decode("capture.unknown", img.pixels.toSlice()) into errDecodeOutcome
-    let errDecode = errDecodeOutcome.value()
-    Swag.require(errDecode != null)
+    requireError(try Image.decode("capture.unknown", img.pixels.toSlice()))
 }
 
 // Packed formats participate in the same geometric transforms without assuming a

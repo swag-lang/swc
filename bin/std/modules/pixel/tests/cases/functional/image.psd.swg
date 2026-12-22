@@ -181,9 +181,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
             }
         }
 
-        var outcome: Swag.Error
-        discard catch Image.decode("truncated-float-composite.psd", encoded[until encoded.count - 1]) into outcome
-        Swag.require(outcome.value() is Errors.InvalidFormatError)
+        requireError(try Image.decode("truncated-float-composite.psd", encoded[until encoded.count - 1]), Errors.InvalidFormatError)
     }
 }
 
@@ -235,9 +233,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
     Swag.require(image.pixelColor(0, 0) == Color.fromArgb(50, 1, 10, 30))
     Swag.require(image.pixelColor(0, 1) == Color.fromArgb(60, 2, 20, 40))
 
-    var outcome: Swag.Error
-    discard catch Image.decode("truncated-extra.psd", source[until source.count - 1]) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try Image.decode("truncated-extra.psd", source[until source.count - 1]))
 }
 
 // Raw 16-bit color and alpha preserve both sample bytes through a SIMD block and its tail.
@@ -323,10 +319,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
     options.maxDecodedBytes = 0
     options.decodePixels    = false
 
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try Image.decode("wide-row.psd", nnBytes(bytes.toSlice()), options) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("wide-row.psd", nnBytes(bytes.toSlice()), options))
 }
 
 #test
@@ -344,16 +337,10 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
 #test
 {
     const Invalid: [8] u8 = [0, 1, 2, 3, 4, 5, 6, 7]
-    var shortOutcome: Swag.Error
-    discard catch Image.decode("bad.psd", Invalid) into shortOutcome
-    let short = shortOutcome.value()
-    Swag.require(short != null)
+    requireError(try Image.decode("bad.psd", Invalid))
 
     var unsupported = psdHeader(4, 1, 1, 8, 7)
-    var multichannelOutcome: Swag.Error
-    discard catch Image.decode("multichannel.psd", nnBytes(unsupported.toSlice())) into multichannelOutcome
-    let multichannel = multichannelOutcome.value()
-    Swag.require((multichannel is UnsupportedFormatError))
+    requireError(try Image.decode("multichannel.psd", nnBytes(unsupported.toSlice())), UnsupportedFormatError)
 }
 
 // Several workers share the rows of a large composite. The stored form gives the reference.
@@ -404,13 +391,11 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
 
         // The first row now fills up before its packets end.
         var damaged = bytes.toArray()
-        var errorOutcome: Swag.Error
         for i in 8_u64
         {
             damaged[data + i * 2] = 129
         }
 
-        catch { discard try Image.decode("damaged.psd", damaged.toSlice()) } into errorOutcome
-        Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
+        requireError(try Image.decode("damaged.psd", damaged.toSlice()), Errors.InvalidFormatError)
     }
 }

@@ -107,13 +107,9 @@ func returnedDesktopWindow()->Env.Window fail
 #[Swag.TestTag("integration.desktop")]
 #test
 {
-    var outcome: Swag.Error
-    discard catch Env.createWindow({identifier: "invalid", title: "invalid", width: 0, height: 10}) into outcome
-    Swag.require(outcome.value() is Errors.BadParameterError)
-    discard catch Env.createWindow({identifier: "invalid", title: "invalid", width: 10, height: 65536}) into outcome
-    Swag.require(outcome.value() is Errors.BadParameterError)
-    discard catch Env.createWindow({identifier: "invalid", title: "bad\0title", width: 10, height: 10}) into outcome
-    Swag.require(outcome.value() is Errors.BadParameterError)
+    requireError(try Env.createWindow({identifier: "invalid", title: "invalid", width: 0, height: 10}), Errors.BadParameterError)
+    requireError(try Env.createWindow({identifier: "invalid", title: "invalid", width: 10, height: 65536}), Errors.BadParameterError)
+    requireError(try Env.createWindow({identifier: "invalid", title: "bad\0title", width: 10, height: 10}), Errors.BadParameterError)
 }
 
 // Run separately with DISPLAY naming an unavailable server, so no desktop is required.
@@ -134,9 +130,7 @@ func returnedDesktopWindow()->Env.Window fail
             Swag.require(not keyboard.isKeyPressed(key))
         }
 
-        var outcome: Swag.Error
-        discard catch returnedDesktopWindow() into outcome
-        Swag.require(outcome.value() is Swag.SystemError)
+        requireError(try returnedDesktopWindow(), Swag.SystemError)
     }
 }
 

@@ -388,17 +388,14 @@ using Swag, Core, Core.Errors
 // Invalid sample counts and configurations are rejected without consuming a pending block.
 #test
 {
-    var rejected: Swag.Error
-    discard catch Aac.Encoder.create(48_000, 3) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch Aac.Encoder.create(32_000, 1) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try Aac.Encoder.create(48_000, 3), BadParameterError)
+    requireError(try Aac.Encoder.create(32_000, 1), BadParameterError)
 
     var encoder = expect Aac.Encoder.create(48_000, 1)
     var short:  [1_023] s16
     var packet: Array!{u8}
-    discard catch encoder.encode(Swag.makeSlice(ref short[0], short.count), ref packet) into rejected
-    Swag.require(rejected.value() is BadParameterError and packet.isEmpty())
+    requireError(try encoder.encode(Swag.makeSlice(ref short[0], short.count), ref packet), BadParameterError)
+    Swag.require(packet.isEmpty())
     var complete: [1_024] s16
     expect encoder.encode(Swag.makeSlice(ref complete[0], complete.count), ref packet)
     Swag.require(not packet.isEmpty())

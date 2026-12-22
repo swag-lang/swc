@@ -31,19 +31,15 @@ func signalEventAfterDelay(thread: *const Threading.Thread)
 // Waiting on an event without native state fails instead of reporting a timeout.
 #test
 {
-    var event:       Sync.Event
-    var waitFailure: Swag.Error
-    discard catch event.waitFor(Time.Duration.fromMilliseconds(0)) into waitFailure
-    Swag.require(waitFailure.value() is SystemError)
+    var event: Sync.Event
+    requireError(try event.waitFor(Time.Duration.fromMilliseconds(0)), SystemError)
 }
 
 // Timeout validation runs before native-state access and rejects durations beyond the wait range.
 #test
 {
     var event: Sync.Event
-    var error: Swag.Error
-    discard catch event.waitFor(Time.Duration.fromSeconds(Swag.F64.Max)) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try event.waitFor(Time.Duration.fromSeconds(Swag.F64.Max)), Errors.BadParameterError)
 }
 
 // A pre-signaled auto-reset event can be consumed once, and release is safe to repeat.

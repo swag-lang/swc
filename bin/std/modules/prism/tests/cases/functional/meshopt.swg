@@ -265,16 +265,12 @@ func cubeView(mode: Meshopt.Mode, loc = #callerlocation)->{bytes: Array!{u8}, en
     Swag.require(decodeFails(empty, {mode: .Attributes, filter: .Octahedral, count: 1, byteStride: 12}))
     scope
     {
-        var error: Swag.Error
-        discard catch Meshopt.parseMode("STRIPS") into error
-        Swag.require(error.value() != null)
+        requireError(try Meshopt.parseMode("STRIPS"))
     }
 
     scope
     {
-        var error: Swag.Error
-        discard catch Meshopt.parseFilter("ZIGZAG") into error
-        Swag.require(error.value() != null)
+        requireError(try Meshopt.parseFilter("ZIGZAG"))
     }
 
     Swag.require(expect Meshopt.parseFilter("") == .None)
@@ -284,18 +280,14 @@ func cubeView(mode: Meshopt.Mode, loc = #callerlocation)->{bytes: Array!{u8}, en
     var small: [8] u8
     scope
     {
-        var error: Swag.Error
-        discard catch Meshopt.decodeInto(small, view.bytes.toSlice(), view.encoding) into error
-        Swag.require(error.value() != null)
+        requireError(try Meshopt.decodeInto(small, view.bytes.toSlice(), view.encoding))
     }
 
     var buffer = view.bytes
     buffer.resize(Math.max(view.bytes.count, view.encoding.decodedByteCount()))
     scope
     {
-        var error: Swag.Error
-        discard catch Meshopt.decodeVertexBuffer(buffer[until view.encoding.decodedByteCount()], view.encoding.count, view.encoding.byteStride, buffer[until view.bytes.count]) into error
-        Swag.require(error.value() != null)
+        requireError(try Meshopt.decodeVertexBuffer(buffer[until view.encoding.decodedByteCount()], view.encoding.count, view.encoding.byteStride, buffer[until view.bytes.count]))
     }
 }
 

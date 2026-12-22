@@ -37,35 +37,22 @@ func failDeep() fail
 
 #test
 {
-    var errOutcome: Swag.Error
-    catch failWithMessage() into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
-    Swag.require(Errors.message(err) == "the message text")
+    requireError(try failWithMessage(), message: "the message text")
 }
 
 #test
 {
-    var errOutcome: Swag.Error
-    catch failWithoutMessage() into errOutcome
-    let err = errOutcome.value()
-    Swag.require(Errors.message(err) == "BadParameterError")
+    requireError(try failWithoutMessage(), message: "BadParameterError")
 }
 
 #test
 {
-    var errOutcome: Swag.Error
-    catch failWithoutBase() into errOutcome
-    let err = errOutcome.value()
-    Swag.require(Errors.message(err) == "InvalidVersion")
+    requireError(try failWithoutBase(), message: "InvalidVersion")
 }
 
 #test
 {
-    var errOutcome: Swag.Error
-    catch failDeep() into errOutcome
-    let err = errOutcome.value()
-    Swag.require(Errors.message(err) == "the deep text")
+    requireError(try failDeep(), message: "the deep text")
 }
 
 #test
@@ -98,10 +85,7 @@ func failDeep() fail
     text.clear()
     Swag.require(persistent == "a name collision")
 
-    var errOutcome: Swag.Error
-    catch failWithMessage() into errOutcome
-    let err = errOutcome.value()
-    Swag.require(Errors.message(err) == "the message text")
+    requireError(try failWithMessage(), message: "the message text")
 }
 
 // Message copies that are never raised still belong to the context and are reclaimed there.

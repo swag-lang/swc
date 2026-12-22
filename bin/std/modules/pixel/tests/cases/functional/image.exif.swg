@@ -98,10 +98,7 @@ func exifCaptureTimeFixture()->Array!{u8}
     let bytes = exifFixture(true)
     for length in bytes.count
     {
-        var errorOutcome: Swag.Error
-        discard catch Exif.decode(bytes.toSlice()[until length]) into errorOutcome
-        let error = errorOutcome.value()
-        Swag.require(error != null)
+        requireError(try Exif.decode(bytes.toSlice()[until length]))
     }
 }
 
@@ -110,22 +107,13 @@ func exifCaptureTimeFixture()->Array!{u8}
 {
     var bytes = exifFixture(true)
     exifNumber(ref bytes, 42, 8, 4, true)
-    var cycleOutcome: Swag.Error
-    discard catch Exif.decode(bytes.toSlice()) into cycleOutcome
-    let cycle = cycleOutcome.value()
-    Swag.require(cycle != null)
+    requireError(try Exif.decode(bytes.toSlice()))
     exifNumber(ref bytes, 42, 64, 4, true)
     exifNumber(ref bytes, 18, 0xFFFFFFFF, 4, true)
-    var offsetOutcome: Swag.Error
-    discard catch Exif.decode(bytes.toSlice()) into offsetOutcome
-    let offset = offsetOutcome.value()
-    Swag.require(offset != null)
+    requireError(try Exif.decode(bytes.toSlice()))
     exifNumber(ref bytes, 18, 50, 4, true)
     exifNumber(ref bytes, 14, 0xFFFFFFFF, 4, true)
-    var countOutcome: Swag.Error
-    discard catch Exif.decode(bytes.toSlice()) into countOutcome
-    let count = countOutcome.value()
-    Swag.require(count != null)
+    requireError(try Exif.decode(bytes.toSlice()))
 }
 
 // GPS tags keep their own namespace, and a zero denominator remains readable without division.

@@ -21,7 +21,5 @@ using Swag, Core, Core.Errors
     let last = encoded.count - 40
     encoded[last]     = 0xFF
     encoded[last + 1] = 0xFF
-    var error: Swag.Error
-    discard catch Image.decode("workers.jp2", encoded.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("workers.jp2", encoded.toSlice()), InvalidFormatError)
 }

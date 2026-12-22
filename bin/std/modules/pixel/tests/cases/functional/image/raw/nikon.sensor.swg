@@ -93,13 +93,9 @@ func checkNikonSamples(sensor: *const Raw.NikonSensor, width, height: s32, bits:
     let file = expect Raw.loadNikonSensor(name)
     checkNikonSamples(ref file, 8, 2, 12, Samples)
 
-    var error: Swag.Error
-    discard catch Raw.loadNikonSensor(name, {maxInputBytes: fixture.count - 1}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Raw.decodeNikonSensor(fixture.toSlice(), {maxDecodedBytes: 31}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Raw.decodeNikonSensor(fixture.toSlice()[0 until fixture.count - 1], {}) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.loadNikonSensor(name, {maxInputBytes: fixture.count - 1}), UnsupportedFormatError)
+    requireError(try Raw.decodeNikonSensor(fixture.toSlice(), {maxDecodedBytes: 31}), UnsupportedFormatError)
+    requireError(try Raw.decodeNikonSensor(fixture.toSlice()[0 until fixture.count - 1], {}), InvalidFormatError)
 
     var padded = nikonSensorFixture(Packed, 8, 2, 12, 1, 0, "COOLPIX P7100\0", sectorPadding: true)
     padded[padded.count - 1] = 0xA5
@@ -107,8 +103,7 @@ func checkNikonSamples(sensor: *const Raw.NikonSensor, width, height: s32, bits:
     let p7100 = expect Raw.loadNikonSensor(name)
     checkNikonSamples(ref p7100, 8, 2, 12, Samples)
 
-    discard catch Raw.decodeNikonSensor(padded.toSlice()[0 until padded.count - 1], {decodePixels: false}) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodeNikonSensor(padded.toSlice()[0 until padded.count - 1], {decodePixels: false}), InvalidFormatError)
 }
 
 #test
@@ -129,7 +124,5 @@ func checkNikonSamples(sensor: *const Raw.NikonSensor, width, height: s32, bits:
     checkNikonSamples(ref sensor, 12, 1, 14, Samples)
 
     let unsupported = nikonSensorFixture(Packed, 12, 1, 14, 34713, 8)
-    var error: Swag.Error
-    discard catch Raw.decodeNikonSensor(unsupported.toSlice(), {}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Raw.decodeNikonSensor(unsupported.toSlice(), {}), UnsupportedFormatError)
 }

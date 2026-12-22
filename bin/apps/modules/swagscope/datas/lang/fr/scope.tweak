@@ -699,6 +699,8 @@ help_MarkdownOptions  Ouvrir les options de lecture.
 help_HtmlSetZoom  Régler le zoom de la page sur un pourcentage.
 help_HtmlReaderView  Afficher seulement l’article de la page, sans son environnement, ou la page entière.
 help_HtmlZoomMenu  Ouvrir le menu des niveaux de zoom.
+help_HtmlBack  Revenir au passage quitté avant le dernier lien suivi.
+help_HtmlForward  Retourner au passage quitté en revenant en arrière.
 help_ImageOptions  Ouvrir les options d’affichage de l’image.
 help_ImageTipPrevious  Afficher l’image précédente du dossier.
 help_ImageTipNext  Afficher l’image suivante du dossier.
@@ -862,6 +864,11 @@ help_PdfFit  Ajuster une page entière à la fenêtre.
 help_PdfFitWidth  Ajuster la largeur de la page à la fenêtre.
 help_PdfLayoutContinuous  Faire défiler les pages les unes après les autres.
 help_PdfLayoutSingle  Afficher une page à la fois.
+help_PdfLayoutFacing  Afficher deux pages côte à côte à la fois.
+help_PdfLayoutContinuousFacing  Faire défiler les pages deux par deux.
+help_PdfCoverPage  Laisser la première page seule quand les pages sont affichées deux par deux.
+help_PdfRotateClockwise  Faire pivoter les pages d’un quart de tour vers la droite, sans modifier le fichier.
+help_PdfRotateCounterClockwise  Faire pivoter les pages d’un quart de tour vers la gauche, sans modifier le fichier.
 help_PdfPresentation  Afficher les pages en plein écran, une à la fois.
 help_PdfZoomMenu  Ouvrir le menu des niveaux de zoom.
 help_PdfCopyText  Copier le texte sélectionné dans le presse-papiers.

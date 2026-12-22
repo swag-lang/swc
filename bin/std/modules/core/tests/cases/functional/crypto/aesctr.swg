@@ -91,9 +91,7 @@ func aesCtrHexBytes(text: string)->Array!{u8}
     var input:  [17] u8
     var output: [17] u8
     Memory.set(output.buffer, 0xA5_u8, output.count)
-    var error: Swag.Error
-    discard catch Crypto.aesCtrCrypt(key, counter, input, output) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try Crypto.aesCtrCrypt(key, counter, input, output), Errors.BadParameterError)
     for value in output
     {
         Swag.require(value == 0xA5)

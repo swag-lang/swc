@@ -259,11 +259,8 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
     Swag.require(second.width() == 64 and second.frameCount() == 10 and second.audioTrackCount() == 0)
     expect second.decodeFramePlanesInto(ref picture, 9)
 
-    var rejected: Swag.Error
-    discard catch Reader.open(path, program: 30) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch Reader.open(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.hevc"), program: 1) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try Reader.open(path, program: 30), BadParameterError)
+    requireError(try Reader.open(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.hevc"), program: 1), BadParameterError)
 }
 
 // A stream that follows another one restarts every counter, and the timeline goes on.
@@ -459,9 +456,7 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
     retypeTrack(ref bytes, PicturePid, 0x06)
     let sound = expect Reader.openMemory("stream.ts", bytes.toSlice())
     Swag.require(sound.frameCount() == 0)
-    var rejected: Swag.Error
-    discard catch Reader.openMemory("stream.ts", bytes.toSlice(), pictureOnly: true) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    requireError(try Reader.openMemory("stream.ts", bytes.toSlice(), pictureOnly: true), UnsupportedFormatError)
 
     // A map that does not match its checksum is not a map.
     bytes = fixtureBytes(AvcName)

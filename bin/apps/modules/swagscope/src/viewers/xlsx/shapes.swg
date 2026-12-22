@@ -22,6 +22,11 @@ struct WorksheetShape
     wrap:        bool = true
     round:       bool
     ellipse:     bool
+    corners:     Array!{Math.Vector2}     // A closed polygon outline, in fractions of the box.
+    textArea:    Math.Rectangle = {0, 0, 1, 1}     // The part of the box that holds the text, in fractions.
+    segment:     bool     // A straight line from `ends[0]` to `ends[1]`, in fractions of the box.
+    ends:        [2] Math.Vector2
+    arrows:      [2] f32     // The width of the arrow head at each end, or 0 for a bare end.
     horizontal:  StringHorzAlignment
     vertical:    StringVertAlignment
     link:        String
@@ -30,7 +35,91 @@ struct WorksheetShape
     textRuns: u32
 }
 
-private func shapeHexColor(source: string)->u32
+// Reads the corners of a CSS polygon such as `50% 0,100% 100%,0 100%` as fractions of the box.
+func shapeCorners(source: string)->Array!{Math.Vector2}
+{
+    var result: #returntype
+    for pair in Tokenize.split(source, ','_rune)
+    {
+        let words = Tokenize.split(Latin1.trim(pair), ' '_rune)
+        if words.count != 2 or result.count == 256
+        {
+            return {}
+        }
+
+        var corner: [2] f32
+        for word, axis in words
+        {
+            let digits = Utf8.endsWith(word, "%") ? word[until word.count - 1] : word
+            corner[axis] = (catch StrConv.toF32(digits) { return {} ; }) / 100
+        }
+
+        result.add({corner[0], corner[1]})
+    }
+
+    return result.count >= 3 ? result : {}
+}
+
+// The outline of a polygonal preset, named as OOXML or ODF saves it, or nothing for another shape.
+func shapePresetCorners(kind: string)->Array!{Math.Vector2}
+{
+    var outline: string = ""
+    switch kind
+    {
+    case "triangle", "isosceles-triangle", "flowChartExtract", "flowchart-extract": outline = "50% 0,100% 100%,0 100%"
+    case "flowChartMerge", "flowchart-merge":                         outline = "0 0,100% 0,50% 100%"
+    case "rtTriangle", "right-triangle":                              outline = "0 0,100% 100%,0 100%"
+    case "diamond", "flowChartDecision", "flowchart-decision":        outline = "50% 0,100% 50%,50% 100%,0 50%"
+    case "parallelogram":                                             outline = "25% 0,100% 0,75% 100%,0 100%"
+    case "flowChartInputOutput", "flowchart-data":                    outline = "20% 0,100% 0,80% 100%,0 100%"
+    case "trapezoid":                                                 outline = "25% 0,75% 0,100% 100%,0 100%"
+    case "hexagon", "flowChartPreparation", "flowchart-preparation":  outline = "20% 0,80% 0,100% 50%,80% 100%,20% 100%,0 50%"
+    case "octagon":                                                   outline = "29.3% 0,70.7% 0,100% 29.3%,100% 70.7%,70.7% 100%,29.3% 100%,0 70.7%,0 29.3%"
+    case "pentagon":                                                  outline = "50% 0,100% 38.2%,80.9% 100%,19.1% 100%,0 38.2%"
+    case "plus", "cross":                                             outline = "25% 0,75% 0,75% 25%,100% 25%,100% 75%,75% 75%,75% 100%,25% 100%,25% 75%,0 75%,0 25%,25% 25%"
+    case "rightArrow", "right-arrow":                                 outline = "0 25%,75% 25%,75% 0,100% 50%,75% 100%,75% 75%,0 75%"
+    case "leftArrow", "left-arrow":                                   outline = "100% 25%,25% 25%,25% 0,0 50%,25% 100%,25% 75%,100% 75%"
+    case "upArrow", "up-arrow":                                       outline = "25% 100%,25% 25%,0 25%,50% 0,100% 25%,75% 25%,75% 100%"
+    case "downArrow", "down-arrow":                                   outline = "25% 0,75% 0,75% 75%,100% 75%,50% 100%,0 75%,25% 75%"
+    case "leftRightArrow", "left-right-arrow":                        outline = "0 50%,20% 0,20% 25%,80% 25%,80% 0,100% 50%,80% 100%,80% 75%,20% 75%,20% 100%"
+    case "homePlate", "pentagon-right":                               outline = "0 0,75% 0,100% 50%,75% 100%,0 100%"
+    case "chevron":                                                   outline = "0 0,75% 0,100% 50%,75% 100%,0 100%,25% 50%"
+    case "flowChartOffpageConnector", "flowchart-off-page-connector": outline = "0 0,100% 0,100% 80%,50% 100%,0 80%"
+    case "star4":                                                     outline = "50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%"
+    case "star5":                                                     outline = "50% 0,61.8% 38.2%,100% 38.2%,69.1% 61.8%,80.9% 100%,50% 76.4%,19.1% 100%,30.9% 61.8%,0 38.2%,38.2% 38.2%"
+    }
+
+    return outline.count ? shapeCorners(outline) : {}
+}
+
+// The part of a preset's box that Excel and Calc give to its text, in fractions.
+func shapePresetTextArea(kind: string)->Math.Rectangle
+{
+    switch kind
+    {
+    case "ellipse", "flowChartConnector", "flowchart-connector":                            return {0.146, 0.146, 0.708, 0.708}
+    case "triangle", "isosceles-triangle", "flowChartExtract", "flowchart-extract":         return {0.25, 0.5, 0.5, 0.5}
+    case "flowChartMerge", "flowchart-merge":                                               return {0.25, 0, 0.5, 0.5}
+    case "rtTriangle", "right-triangle":                                                    return {0.083, 0.583, 0.5, 0.334}
+    case "diamond", "flowChartDecision", "flowchart-decision":                              return {0.25, 0.25, 0.5, 0.5}
+    case "parallelogram", "flowChartInputOutput", "flowchart-data", "hexagon", "trapezoid": return {0.15, 0.1, 0.7, 0.8}
+    case "octagon":                                                                         return {0.146, 0.146, 0.708, 0.708}
+    case "pentagon", "star4", "star5":                                                      return {0.25, 0.3, 0.5, 0.45}
+    case "plus", "cross":                                                                   return {0, 0.25, 1, 0.5}
+    case "rightArrow", "right-arrow":                                                       return {0, 0.25, 0.875, 0.5}
+    case "leftArrow", "left-arrow":                                                         return {0.125, 0.25, 0.875, 0.5}
+    case "upArrow", "up-arrow":                                                             return {0.25, 0.125, 0.5, 0.875}
+    case "downArrow", "down-arrow":                                                         return {0.25, 0, 0.5, 0.875}
+    case "leftRightArrow", "left-right-arrow":                                              return {0.1, 0.25, 0.8, 0.5}
+    case "homePlate", "pentagon-right":                                                     return {0, 0, 0.875, 1}
+    case "chevron":                                                                         return {0.25, 0, 0.5, 1}
+    case "flowChartOffpageConnector", "flowchart-off-page-connector":                       return {0, 0, 1, 0.8}
+    }
+
+    return {0, 0, 1, 1}
+}
+
+func shapeHexColor(source: string)->u32
 {
     if source.count == 7 and source[0] == '#'_u8
     {
@@ -55,7 +144,7 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
        shape.triangle or
        shape.octagon or
        shape.lineShape or
-       shape.rightBrace or
+       shape.geometryKind == "rightBrace" or
        shape.star4 or
        shape.star5 or
        shape.wedgeRectCallout or
@@ -262,7 +351,7 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
 
 impl WorksheetShape
 {
-    private mtd textPalette(color: u32)->u32
+    mtd textPalette(color: u32)->u32
     {
         if color == .color
         {
@@ -283,12 +372,19 @@ impl WorksheetShape
 
     mtd const readingBytes()->u64
     {
-        return #sizeof(WorksheetShape) + 2 * (.text.text.count + .fontName.count + .link.count + .textRuns * #sizeof(RichSpan)) +
+        return #sizeof(WorksheetShape) + 2 * (.text.text.count + .fontName.count + .link.count + .textRuns * #sizeof(RichSpan)) + .corners.count * #sizeof(Math.Vector2) +
                .gradient.stops.count * #sizeof(GradientStop) + .equation.retainedBytes()
     }
 
     mtd const visualBounds(rect: Math.Rectangle)->Math.Rectangle
     {
+        if .segment
+        {
+            // A line needs room for its stroke and heads beyond a box that can have no height.
+            let reach = Math.max(.lineWidth, .arrows[0], .arrows[1])
+            return {rect.x - reach, rect.y - reach, rect.width + 2 * reach, rect.height + 2 * reach}
+        }
+
         if not .rotation
         {
             return rect
@@ -317,8 +413,55 @@ impl WorksheetShape
         return rect.contains(Math.Point{rect.horzCenter() + x * cos + y * sin, rect.vertCenter() - x * sin + y * cos})
     }
 
-    mtd paint(painter: *Painter, rect: Math.Rectangle, theme: *Theme, zoom = 1.0_f32)
+    private mtd const paintSegment(painter: *Painter, rect: Math.Rectangle, zoom: f32)
     {
+        let ink = Color.fromArgb(.line)
+        var points: [2] Math.Vector2
+        for end, index in .ends
+        {
+            points[index] = {rect.x + end.x * rect.width, rect.y + end.y * rect.height}
+        }
+
+        let deltaX = points[1].x - points[0].x
+        let deltaY = points[1].y - points[0].y
+        let length = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
+        if length <= 0
+        {
+            return
+        }
+
+        // The stroke stops inside each head, whose tip stays on the saved end.
+        var stroke = points
+        for width, index in .arrows where width > 0
+        {
+            let sense = index ? 1.0_f32 : -1.0_f32
+            let along = Math.Vector2{sense * deltaX / length, sense * deltaY / length}
+            let half  = width * zoom / 2
+            let depth = Math.min(half * 3, length)
+            let tip   = points[index]
+            let base  = Math.Vector2{tip.x - along.x * depth, tip.y - along.y * depth}
+            var head  = [tip,
+                         Math.Vector2{base.x - along.y * half, base.y + along.x * half},
+                         Math.Vector2{base.x + along.y * half, base.y - along.x * half}]
+            painter.fillPolygon(head[until head.count], Brush.createSolid(ink))
+            stroke[index] = {tip.x - along.x * depth * 0.7, tip.y - along.y * depth * 0.7}
+        }
+
+        painter.drawLine(stroke[0].x, stroke[0].y, stroke[1].x, stroke[1].y, ink, Math.max(.lineWidth, 0.5))
+    }
+
+    // The box of the text before its insets.
+    private mtd const textBounds(rect: Math.Rectangle)->Math.Rectangle
+    {
+        return {rect.x + .textArea.x * rect.width,
+                rect.y + .textArea.y * rect.height,
+                .textArea.width * rect.width,
+                .textArea.height * rect.height}
+    }
+
+    mtd paint(painter: *Painter, bounds: Math.Rectangle, theme: *Theme, zoom = 1.0_f32)
+    {
+        var rect = bounds
         if .rotation
         {
             let pivot = painter.transform().transformPoint(Math.Vector2{rect.horzCenter(), rect.vertCenter()})
@@ -336,11 +479,40 @@ impl WorksheetShape
             }
         }
 
+        if .segment
+        {
+            .paintSegment(painter, rect, zoom)
+            return
+        }
+
+        var outline: LinePath
+        for corner, index in .corners
+        {
+            let point = Math.Vector2{rect.x + corner.x * rect.width, rect.y + corner.y * rect.height}
+            if index
+            {
+                outline.lineTo(point.x, point.y)
+            }
+            else
+            {
+                outline.start(point.x, point.y)
+            }
+        }
+
+        if not .corners.isEmpty()
+        {
+            outline.close()
+        }
+
         let radius = Math.min(rect.width, rect.height) / 6
         if .fill or not .gradient.stops.isEmpty()
         {
             let ink = .gradient.stops.isEmpty() ? Brush.createSolid(Color.fromArgb(.fill)) : .gradient.brush(rect)
-            if .ellipse
+            if not .corners.isEmpty()
+            {
+                painter.fillPath(ref outline, ink)
+            }
+            else if .ellipse
             {
                 painter.fillEllipse(rect, ink)
             }
@@ -357,7 +529,11 @@ impl WorksheetShape
         if .line and .lineWidth > 0
         {
             let ink = Color.fromArgb(.line)
-            if .ellipse
+            if not .corners.isEmpty()
+            {
+                painter.drawPath(ref outline, ink, .lineWidth)
+            }
+            else if .ellipse
             {
                 painter.drawEllipse(rect.horzCenter(), rect.vertCenter(), rect.width / 2, rect.height / 2, ink, .lineWidth)
             }
@@ -371,6 +547,7 @@ impl WorksheetShape
             }
         }
 
+        rect = .textBounds(rect)
         if .text.isEmpty()
         {
             if not .equation.isEmpty()
@@ -397,7 +574,7 @@ impl WorksheetShape
         format.horzAlignment = .horizontal
         format.vertAlignment = .vertical
         format.flags         = .wrap ? .WordWrap : .Default
-        if not .rotation
+        if not .rotation and .wrap
         {
             format.flags |= .Clip
         }
@@ -430,7 +607,7 @@ impl WorksheetShape
                 }
             }
 
-            format.flags = .rotation ? .Default : .Clip
+            format.flags = .rotation or not .wrap ? .Default : .Clip
         }
 
         let box = Math.Rectangle{rect.x + left, rect.y + top, rect.width - left - right, rect.height - top - bottom}

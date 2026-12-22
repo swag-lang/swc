@@ -63,9 +63,7 @@ using Core, Core.Math
     let result         = expect gpu.createBuffer(BufferDesc{size: 16, usage: .CopyDest, memory: .Readback}, [])
     Swag.require(device.stateOf(source.id) == .AnyRead and device.stateOf(result.id) == .CopyDest)
     Swag.require(gpu.bufferAddress(source) == 0)
-    var error: Swag.Error
-    discard catch gpu.mapBuffer(source) into error
-    Swag.require(Errors.message(error.value()) == "a buffer of device memory cannot be mapped")
+    requireError(try gpu.mapBuffer(source), message: "a buffer of device memory cannot be mapped")
 
     // Reading the resting state of a buffer is allowed, writing it is not.
     var commands: CommandList

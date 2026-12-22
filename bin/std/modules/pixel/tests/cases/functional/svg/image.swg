@@ -137,18 +137,12 @@ using Swag, Core
     Swag.require(image.pixelColor(2, 2).a > 0)
 
     const External = "<svg width='4' height='4'><image width='4' height='4' href='basi2c08.png'/></svg>"
-    var errOutcome: Swag.Error
-    discard catch Svg.Drawing.parse(External) into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    requireError(try Svg.Drawing.parse(External))
 
     var options: Svg.ParseOptions
     options.externalResourceRoot = unwrap Path.directoryName(getTestFixturePath("basi2c08.png").toString())
     const Escape = "<svg width='4' height='4'><image width='4' height='4' href='../basi2c08.png'/></svg>"
-    var escapeErrOutcome: Swag.Error
-    discard catch Svg.Drawing.parse(Escape, options) into escapeErrOutcome
-    let escapeErr = escapeErrOutcome.value()
-    Swag.require(escapeErr != null)
+    requireError(try Svg.Drawing.parse(Escape, options))
 }
 
 // The bitmap sampler reads sixteen-bit texels in the same eight-bit color domain.

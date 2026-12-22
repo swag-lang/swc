@@ -20,6 +20,7 @@
 #include "Compiler/Sema/Constant/ConstantValue.h"
 #include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
+#include "Compiler/Sema/Helpers/SemaHelpers.h"
 #include "Compiler/Sema/Helpers/SemaInline.h"
 #include "Compiler/Sema/Helpers/SemaRuntime.h"
 #include "Compiler/Sema/Symbol/IdentifierManager.h"
@@ -461,7 +462,10 @@ namespace
     {
         if (exprPayload.ownsValue)
             return true;
-        if (exprRef.isInvalid() || !exprPayload.isAddress())
+        if (exprRef.isInvalid())
+            return false;
+        // A narrow value can reach the return in a register. Only a hook makes its owner matter.
+        if (!exprPayload.isAddress() && !SemaHelpers::typeHasLifecycle(codeGen.ctx(), codeGen.viewType(exprRef).typeRef()))
             return false;
         if (exprPayload.runtimeStorageOverridden && exprPayload.runtimeStorageSym == nullptr)
             return false;
@@ -1004,7 +1008,7 @@ namespace
         if (!exprPayload.isAddress() || exprPayload.reg != outputStorageReg)
             SWC_RESULT(CodeGenMemoryHelpers::emitDynamicIdentity(codeGen, returnTypeRef, outputStorageReg));
 
-        if (!exprPayload.isAddress() || exprPayload.reg == outputStorageReg || !lifecycleKind)
+        if ((exprPayload.isAddress() && exprPayload.reg == outputStorageReg) || !lifecycleKind)
             return Result::Continue;
         if (!codeGen.hasLifecycle(returnTypeRef, *lifecycleKind))
             return Result::Continue;
@@ -1489,13 +1493,16 @@ bool CodeGenCallHelpers::isReturnedTryWithPlainFailure(CodeGen& codeGen, const S
     return !normalizedRet.isIndirect || resultInCallerStorage;
 }
 
-// Native Windows code can reach the thread's error flag through its TLS slot.
-// Inlining avoids a runtime context lookup and caller-saved register spills
-// after each fallible call, especially inside loops.
-bool CodeGenCallHelpers::canReadErrorFlagInline(const CodeGen& codeGen)
+namespace
 {
-    return codeGen.isNativeBuild() && codeGen.ctx().cmdLine().targetOs == Runtime::TargetOs::Windows &&
-           !SemaRuntime::isCompilerOnlyFunction(codeGen.compiler(), codeGen.function());
+    // Native Windows code can reach the thread's error flag through its TLS slot.
+    // Inlining avoids a runtime context lookup and caller-saved register spills
+    // after each fallible call, especially inside loops.
+    bool canReadErrorFlagInline(const CodeGen& codeGen)
+    {
+        return codeGen.isNativeBuild() && codeGen.ctx().cmdLine().targetOs == Runtime::TargetOs::Windows &&
+               !SemaRuntime::isCompilerOnlyFunction(codeGen.compiler(), codeGen.function());
+    }
 }
 
 // Native Linux code reads the context slot through the thread pointer, at the
@@ -1616,213 +1623,219 @@ Result CodeGenCallHelpers::emitFallibleFailureJumpIfHasError(CodeGen& codeGen)
     return Result::Continue;
 }
 
-Result CodeGenFunctionHelpers::emitFallibleWrapperPreNode(CodeGen& codeGen, AstNodeRef nodeRef)
+namespace
 {
-    CodeGenNodePayload* payload = fallibleWrapperOwnerPayload(codeGen, nodeRef);
-    if (!payload || !isHandledFallibleContext(payload->fallibleWrapperTokenId))
-        return Result::Continue;
-
-    MicroBuilder& builder      = codeGen.builder();
-    payload->fallibleFailLabel = builder.createLabel();
-    payload->fallibleDoneLabel = builder.createLabel();
-
-    const CodeGenLoweringPayload* lowering = codeGen.loweringPayload(nodeRef);
-    if (lowering && lowering->errHandlerOwnerSym)
+    Result emitFallibleWrapperPreNode(CodeGen& codeGen, AstNodeRef nodeRef)
     {
-        const SymbolVariable& handlerOwner = *lowering->errHandlerOwnerSym;
-        const MicroReg        ownerReg     = codeGen.resolveLocalStackPayload(handlerOwner).reg;
-        const uint32_t        sizeOf       = CodeGenFunctionHelpers::checkedTypeSizeInBytes(codeGen, codeGen.typeMgr().get(handlerOwner.typeRef()));
-        CodeGenMemoryHelpers::emitMemZero(codeGen, ownerReg, sizeOf);
-    }
+        CodeGenNodePayload* payload = fallibleWrapperOwnerPayload(codeGen, nodeRef);
+        if (!payload || !isHandledFallibleContext(payload->fallibleWrapperTokenId))
+            return Result::Continue;
 
-    codeGen.pushDeferScope(nodeRef);
+        MicroBuilder& builder      = codeGen.builder();
+        payload->fallibleFailLabel = builder.createLabel();
+        payload->fallibleDoneLabel = builder.createLabel();
 
-    if (payload->fallibleWrapperTokenId == TokenId::KwdAssume && !payload->hasRuntimeSafety(Runtime::SafetyWhat::Assume))
+        const CodeGenLoweringPayload* lowering = codeGen.loweringPayload(nodeRef);
+        if (lowering && lowering->errHandlerOwnerSym)
+        {
+            const SymbolVariable& handlerOwner = *lowering->errHandlerOwnerSym;
+            const MicroReg        ownerReg     = codeGen.resolveLocalStackPayload(handlerOwner).reg;
+            const uint32_t        sizeOf       = CodeGenFunctionHelpers::checkedTypeSizeInBytes(codeGen, codeGen.typeMgr().get(handlerOwner.typeRef()));
+            CodeGenMemoryHelpers::emitMemZero(codeGen, ownerReg, sizeOf);
+        }
+
+        codeGen.pushDeferScope(nodeRef);
+
+        if (payload->fallibleWrapperTokenId == TokenId::KwdAssume && !payload->hasRuntimeSafety(Runtime::SafetyWhat::Assume))
+            return Result::Continue;
+
+        const SymbolFunction* runtimePushErr = runtimeFunctionByKind(codeGen, IdentifierManager::RuntimeFunctionKind::PushErr);
+        SWC_ASSERT(runtimePushErr != nullptr);
+        if (!runtimePushErr)
+            return raiseInternalCodeGenError(codeGen, "missing runtime helper '__pushErr'", nodeRef);
+        SWC_RESULT(CodeGenCallHelpers::emitRuntimeCallWithDirectArgs(codeGen, *runtimePushErr, std::span<const MicroReg>{}));
+
+        // Return, break and continue bypass the wrapper's normal completion. Restore its
+        // outer error frame after the body's cleanup, just as on ordinary success.
+        codeGen.registerErrorScopePop();
+
         return Result::Continue;
-
-    const SymbolFunction* runtimePushErr = runtimeFunctionByKind(codeGen, IdentifierManager::RuntimeFunctionKind::PushErr);
-    SWC_ASSERT(runtimePushErr != nullptr);
-    if (!runtimePushErr)
-        return raiseInternalCodeGenError(codeGen, "missing runtime helper '__pushErr'", nodeRef);
-    SWC_RESULT(CodeGenCallHelpers::emitRuntimeCallWithDirectArgs(codeGen, *runtimePushErr, std::span<const MicroReg>{}));
-
-    // Return, break and continue bypass the wrapper's normal completion. Restore its
-    // outer error frame after the body's cleanup, just as on ordinary success.
-    codeGen.registerErrorScopePop();
-
-    return Result::Continue;
+    }
 }
 
-Result CodeGenFunctionHelpers::emitFallibleWrapperPostNode(CodeGen& codeGen, AstNodeRef nodeRef)
+namespace
 {
-    CodeGenNodePayload* payload = fallibleWrapperOwnerPayload(codeGen, nodeRef);
-    if (!payload || !payload->fallibleFailLabel.isValid() || !isHandledFallibleContext(payload->fallibleWrapperTokenId))
-        return Result::Continue;
-
-    const FallibleHandlerKind kind           = fallibleHandlerKind(payload->fallibleWrapperTokenId);
-    const AstNodeRef          ownerRef       = payload->fallibleWrapperOwnerRef.isValid() ? payload->fallibleWrapperOwnerRef : nodeRef;
-    const TypeRef             resultType     = codeGen.transparentPayloadTypeRef();
-    const bool                hasResult      = resultType.isValid() && resultType != codeGen.typeMgr().typeVoid();
-    const bool                hasFallthrough = !codeGen.currentInstructionBlocksFallthrough();
-    const AstNodeRef          parentRef      = codeGen.visit().parentNodeRef(0);
-    const bool                isDiscarded    = parentRef.isValid() && codeGen.node(parentRef).is(AstNodeId::DiscardExpr);
-    MicroBuilder&             builder        = codeGen.builder();
-    SWC_ASSERT(kind != FallibleHandlerKind::None);
-
-    if (hasResult && kind == FallibleHandlerKind::Catch)
+    Result emitFallibleWrapperPostNode(CodeGen& codeGen, AstNodeRef nodeRef)
     {
-        CodeGenNodePayload& resultPayload = codeGen.payload(nodeRef);
-        if (resultPayload.isAddress())
-        {
-            // The operand can share its address register with a local, or even the
-            // stack base. Catch rebinds its result on failure; keep that join private.
-            const MicroReg operandReg = resultPayload.reg;
-            resultPayload.reg         = codeGen.nextVirtualIntRegister();
-            if (hasFallthrough)
-                builder.emitLoadRegReg(resultPayload.reg, operandReg, MicroOpBits::B64);
-        }
-    }
+        CodeGenNodePayload* payload = fallibleWrapperOwnerPayload(codeGen, nodeRef);
+        if (!payload || !payload->fallibleFailLabel.isValid() || !isHandledFallibleContext(payload->fallibleWrapperTokenId))
+            return Result::Continue;
 
-    const CodeGenLoweringPayload* lowering = codeGen.loweringPayload(ownerRef);
-    if (hasFallthrough)
-    {
-        if (hasResult && isDiscarded)
+        const FallibleHandlerKind kind           = fallibleHandlerKind(payload->fallibleWrapperTokenId);
+        const AstNodeRef          ownerRef       = payload->fallibleWrapperOwnerRef.isValid() ? payload->fallibleWrapperOwnerRef : nodeRef;
+        const TypeRef             resultType     = codeGen.transparentPayloadTypeRef();
+        const bool                hasResult      = resultType.isValid() && resultType != codeGen.typeMgr().typeVoid();
+        const bool                hasFallthrough = !codeGen.currentInstructionBlocksFallthrough();
+        const AstNodeRef          parentRef      = codeGen.visit().parentNodeRef(0);
+        const bool                isDiscarded    = parentRef.isValid() && codeGen.node(parentRef).is(AstNodeId::DiscardExpr);
+        MicroBuilder&             builder        = codeGen.builder();
+        SWC_ASSERT(kind != FallibleHandlerKind::None);
+
+        if (hasResult && kind == FallibleHandlerKind::Catch)
         {
-            // Only success constructed a result. Destroy it before joining the failure
-            // path, which may have no result at all, including for non-defaultable types.
-            SWC_RESULT(emitDiscardedCallResult(codeGen, nodeRef, resultType));
+            CodeGenNodePayload& resultPayload = codeGen.payload(nodeRef);
+            if (resultPayload.isAddress())
+            {
+                // The operand can share its address register with a local, or even the
+                // stack base. Catch rebinds its result on failure; keep that join private.
+                const MicroReg operandReg = resultPayload.reg;
+                resultPayload.reg         = codeGen.nextVirtualIntRegister();
+                if (hasFallthrough)
+                    builder.emitLoadRegReg(resultPayload.reg, operandReg, MicroOpBits::B64);
+            }
         }
 
-        SWC_RESULT(emitFallibleCleanup(codeGen, kind, ownerRef, false));
-        if (kind == FallibleHandlerKind::Catch)
-            codeGen.registerImplicitDrop(*lowering->errHandlerOwnerSym);
-    }
-
-    SWC_RESULT(codeGen.popDeferScope());
-
-    if (hasFallthrough && !codeGen.currentInstructionBlocksFallthrough())
-        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, payload->fallibleDoneLabel);
-
-    builder.placeLabel(payload->fallibleFailLabel);
-    if (kind == FallibleHandlerKind::Catch)
-    {
-        if (!lowering || !lowering->errHandlerOwnerSym)
-            return raiseInternalCodeGenError(codeGen, "missing catch error owner", nodeRef);
-
-        // Failure jumps past the success cleanup. Give the handler its own ordinary scope so
-        // return, fail and break release the handled record as well as normal fallthrough.
-        codeGen.pushDeferScope(ownerRef);
-        codeGen.registerImplicitDrop(*lowering->errHandlerOwnerSym);
-    }
-
-    SWC_RESULT(emitFallibleCleanup(codeGen, kind, ownerRef, true));
-    const auto*      expression  = codeGen.node(ownerRef).safeCast<AstErrorManagementExpr>();
-    const AstNodeRef fallbackRef = expression ? expression->nodeFallbackRef : AstNodeRef::invalid();
-
-    const bool writesFallback = fallbackRef.isValid() && codeGen.node(fallbackRef).isNot(AstNodeId::EmbeddedBlock);
-    if (hasResult && kind == FallibleHandlerKind::Catch && writesFallback)
-    {
-        const CodeGenNodePayload& resultPayload = codeGen.payload(nodeRef);
-        const SymbolVariable*     resultStorage = resultPayload.runtimeStorageSym;
-
-        // The wrapper shares its payload slot with a contextual conversion. That slot
-        // can name the conversion's smaller result buffer while its register still
-        // addresses the operand. Reconstruct the operand's address on failure.
-        const SymbolVariable* operandStorage = codeGen.payload(expression->nodeExprRef).runtimeStorageSym;
-        if (!operandStorage)
-            operandStorage = codeGen.runtimeStorageSymbol(expression->nodeExprRef);
-        if (operandStorage)
-            resultStorage = operandStorage;
-
-        // An inlined callee whose only exit is fail emits no success-path definition
-        // of the result register. Define its address here too, from the local stack
-        // base that dominates both paths, before writing the explicit fallback.
-        MicroReg        directReturnReg = MicroReg::invalid();
-        SymbolVariable* directReturnSym = nullptr;
-        if (resultPayload.isAddress() && CodeGenFunctionHelpers::tryUseDirectReturnStorage(codeGen, nodeRef, resultType, directReturnReg, directReturnSym))
+        const CodeGenLoweringPayload* lowering = codeGen.loweringPayload(ownerRef);
+        if (hasFallthrough)
         {
-            // The failed call may have targeted the caller's return buffer. Its
-            // success-only result register cannot supply that address on failure.
-            builder.emitLoadRegReg(resultPayload.reg, directReturnReg, MicroOpBits::B64);
+            if (hasResult && isDiscarded)
+            {
+                // Only success constructed a result. Destroy it before joining the failure
+                // path, which may have no result at all, including for non-defaultable types.
+                SWC_RESULT(emitDiscardedCallResult(codeGen, nodeRef, resultType));
+            }
+
+            SWC_RESULT(emitFallibleCleanup(codeGen, kind, ownerRef, false));
+            if (kind == FallibleHandlerKind::Catch)
+                codeGen.registerImplicitDrop(*lowering->errHandlerOwnerSym);
         }
-        else if (resultPayload.isAddress() && resultStorage && codeGen.localStackBaseReg().isValid() &&
-                 resultStorage->hasExtraFlag(SymbolVariableFlagsE::CodeGenLocalStack))
-        {
-            builder.emitLoadAddressRegMem(resultPayload.reg, codeGen.localStackBaseReg(), resultStorage->offset(), MicroOpBits::B64);
-        }
-        else if (resultPayload.isAddress() && resultStorage && CodeGenFunctionHelpers::usesCallerReturnStorage(codeGen, *resultStorage))
-        {
-            // A declaration initialized by the call can live in the caller's return
-            // buffer. The callee hands that address back only when it succeeds.
-            const CodeGenNodePayload storagePayload = CodeGenFunctionHelpers::resolveCallerReturnStoragePayload(codeGen, *resultStorage);
-            SWC_ASSERT(storagePayload.isAddress());
-            builder.emitLoadRegReg(resultPayload.reg, storagePayload.reg, MicroOpBits::B64);
-        }
-    }
 
-    // A captured view and its owner exist only on the failure path. Register their
-    // cleanup in the handler scope so every handler exit releases the payload.
-    if (lowering && lowering->errBindingSym)
-    {
-        const SymbolFunction* clearErr = runtimeFunctionByKind(codeGen, IdentifierManager::RuntimeFunctionKind::ClearErr);
-        if (!clearErr || !lowering->errOwnerSym)
-            return raiseInternalCodeGenError(codeGen, "missing catch capture owner or runtime helper '__clearErr'", nodeRef);
-
-        codeGen.initializeLocalStorageAtScopeEntry(*lowering->errBindingSym);
-        codeGen.initializeLocalStorageAtScopeEntry(*lowering->errOwnerSym);
-
-        const MicroReg args[] = {
-            codeGen.resolveLocalStackPayload(*lowering->errBindingSym).reg,
-            codeGen.resolveLocalStackPayload(*lowering->errOwnerSym).reg,
-        };
-        SWC_RESULT(CodeGenCallHelpers::emitRuntimeCallWithDirectArgs(codeGen, *clearErr, args));
-        codeGen.registerImplicitDrop(*lowering->errOwnerSym);
-    }
-
-    const SymbolVariable* const errSym = lowering ? lowering->errBindingSym : nullptr;
-    if (errSym)
-    {
-        const SymbolFunction* bindErr = runtimeFunctionByKind(codeGen, IdentifierManager::RuntimeFunctionKind::BindErr);
-        if (!bindErr || !lowering->errOwnerSym)
-            return raiseInternalCodeGenError(codeGen, "missing catch capture owner or runtime helper '__bindErr'", nodeRef);
-
-        const MicroReg args[] = {
-            codeGen.resolveLocalStackPayload(*errSym).reg,
-            codeGen.resolveLocalStackPayload(*lowering->errOwnerSym).reg,
-        };
-        SWC_RESULT(CodeGenCallHelpers::emitRuntimeCallWithDirectArgs(codeGen, *bindErr, args));
-    }
-
-    // The operand's handler is finished. Errors raised by its fallback go outward.
-    payload->fallibleFailLabel = MicroLabelRef::invalid();
-
-    // 'catch e orelse V': evaluated on the failure path only, after the capture is bound so
-    // 'V' can read the name 'as e' gives the error. It writes the result slot the success value inherited, joining both
-    // paths.
-    if (fallbackRef.isValid())
-    {
-        SWC_RESULT(codeGen.emitNodeNow(fallbackRef));
-        if (isDiscarded && writesFallback)
-            SWC_RESULT(emitDiscardedCallResult(codeGen, fallbackRef, resultType));
-        else if (writesFallback)
-            assignFallibleExprResult(codeGen, codeGen.payload(nodeRef), codeGen.payload(fallbackRef), resultType);
-    }
-
-    // 'catch e { H }': the anonymous lazy handler runs here (failure path only).
-    if (codeGen.node(ownerRef).is(AstNodeId::ErrorManagementStmt))
-    {
-        const AstNodeRef handlerRef = codeGen.node(ownerRef).cast<AstErrorManagementStmt>().nodeHandlerRef;
-        if (handlerRef.isValid())
-            SWC_RESULT(codeGen.emitNodeNow(handlerRef));
-    }
-
-    // Both owners release their references when the handler ends.
-    if (kind == FallibleHandlerKind::Catch)
         SWC_RESULT(codeGen.popDeferScope());
 
-    builder.placeLabel(payload->fallibleDoneLabel);
-    clearFallibleWrapperPayload(*payload);
-    return Result::Continue;
+        if (hasFallthrough && !codeGen.currentInstructionBlocksFallthrough())
+            builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, payload->fallibleDoneLabel);
+
+        builder.placeLabel(payload->fallibleFailLabel);
+        if (kind == FallibleHandlerKind::Catch)
+        {
+            if (!lowering || !lowering->errHandlerOwnerSym)
+                return raiseInternalCodeGenError(codeGen, "missing catch error owner", nodeRef);
+
+            // Failure jumps past the success cleanup. Give the handler its own ordinary scope so
+            // return, fail and break release the handled record as well as normal fallthrough.
+            codeGen.pushDeferScope(ownerRef);
+            codeGen.registerImplicitDrop(*lowering->errHandlerOwnerSym);
+        }
+
+        SWC_RESULT(emitFallibleCleanup(codeGen, kind, ownerRef, true));
+        const auto*      expression  = codeGen.node(ownerRef).safeCast<AstErrorManagementExpr>();
+        const AstNodeRef fallbackRef = expression ? expression->nodeFallbackRef : AstNodeRef::invalid();
+
+        const bool writesFallback = fallbackRef.isValid() && codeGen.node(fallbackRef).isNot(AstNodeId::EmbeddedBlock);
+        if (hasResult && kind == FallibleHandlerKind::Catch && writesFallback)
+        {
+            const CodeGenNodePayload& resultPayload = codeGen.payload(nodeRef);
+            const SymbolVariable*     resultStorage = resultPayload.runtimeStorageSym;
+
+            // The wrapper shares its payload slot with a contextual conversion. That slot
+            // can name the conversion's smaller result buffer while its register still
+            // addresses the operand. Reconstruct the operand's address on failure.
+            const SymbolVariable* operandStorage = codeGen.payload(expression->nodeExprRef).runtimeStorageSym;
+            if (!operandStorage)
+                operandStorage = codeGen.runtimeStorageSymbol(expression->nodeExprRef);
+            if (operandStorage)
+                resultStorage = operandStorage;
+
+            // An inlined callee whose only exit is fail emits no success-path definition
+            // of the result register. Define its address here too, from the local stack
+            // base that dominates both paths, before writing the explicit fallback.
+            MicroReg        directReturnReg = MicroReg::invalid();
+            SymbolVariable* directReturnSym = nullptr;
+            if (resultPayload.isAddress() && CodeGenFunctionHelpers::tryUseDirectReturnStorage(codeGen, nodeRef, resultType, directReturnReg, directReturnSym))
+            {
+                // The failed call may have targeted the caller's return buffer. Its
+                // success-only result register cannot supply that address on failure.
+                builder.emitLoadRegReg(resultPayload.reg, directReturnReg, MicroOpBits::B64);
+            }
+            else if (resultPayload.isAddress() && resultStorage && codeGen.localStackBaseReg().isValid() &&
+                     resultStorage->hasExtraFlag(SymbolVariableFlagsE::CodeGenLocalStack))
+            {
+                builder.emitLoadAddressRegMem(resultPayload.reg, codeGen.localStackBaseReg(), resultStorage->offset(), MicroOpBits::B64);
+            }
+            else if (resultPayload.isAddress() && resultStorage && CodeGenFunctionHelpers::usesCallerReturnStorage(codeGen, *resultStorage))
+            {
+                // A declaration initialized by the call can live in the caller's return
+                // buffer. The callee hands that address back only when it succeeds.
+                const CodeGenNodePayload storagePayload = CodeGenFunctionHelpers::resolveCallerReturnStoragePayload(codeGen, *resultStorage);
+                SWC_ASSERT(storagePayload.isAddress());
+                builder.emitLoadRegReg(resultPayload.reg, storagePayload.reg, MicroOpBits::B64);
+            }
+        }
+
+        // A captured view and its owner exist only on the failure path. Register their
+        // cleanup in the handler scope so every handler exit releases the payload.
+        if (lowering && lowering->errBindingSym)
+        {
+            const SymbolFunction* clearErr = runtimeFunctionByKind(codeGen, IdentifierManager::RuntimeFunctionKind::ClearErr);
+            if (!clearErr || !lowering->errOwnerSym)
+                return raiseInternalCodeGenError(codeGen, "missing catch capture owner or runtime helper '__clearErr'", nodeRef);
+
+            codeGen.initializeLocalStorageAtScopeEntry(*lowering->errBindingSym);
+            codeGen.initializeLocalStorageAtScopeEntry(*lowering->errOwnerSym);
+
+            const MicroReg args[] = {
+                codeGen.resolveLocalStackPayload(*lowering->errBindingSym).reg,
+                codeGen.resolveLocalStackPayload(*lowering->errOwnerSym).reg,
+            };
+            SWC_RESULT(CodeGenCallHelpers::emitRuntimeCallWithDirectArgs(codeGen, *clearErr, args));
+            codeGen.registerImplicitDrop(*lowering->errOwnerSym);
+        }
+
+        const SymbolVariable* const errSym = lowering ? lowering->errBindingSym : nullptr;
+        if (errSym)
+        {
+            const SymbolFunction* bindErr = runtimeFunctionByKind(codeGen, IdentifierManager::RuntimeFunctionKind::BindErr);
+            if (!bindErr || !lowering->errOwnerSym)
+                return raiseInternalCodeGenError(codeGen, "missing catch capture owner or runtime helper '__bindErr'", nodeRef);
+
+            const MicroReg args[] = {
+                codeGen.resolveLocalStackPayload(*errSym).reg,
+                codeGen.resolveLocalStackPayload(*lowering->errOwnerSym).reg,
+            };
+            SWC_RESULT(CodeGenCallHelpers::emitRuntimeCallWithDirectArgs(codeGen, *bindErr, args));
+        }
+
+        // The operand's handler is finished. Errors raised by its fallback go outward.
+        payload->fallibleFailLabel = MicroLabelRef::invalid();
+
+        // 'catch e orelse V': evaluated on the failure path only, after the capture is bound so
+        // 'V' can read the name 'as e' gives the error. It writes the result slot the success value inherited, joining both
+        // paths.
+        if (fallbackRef.isValid())
+        {
+            SWC_RESULT(codeGen.emitNodeNow(fallbackRef));
+            if (isDiscarded && writesFallback)
+                SWC_RESULT(emitDiscardedCallResult(codeGen, fallbackRef, resultType));
+            else if (writesFallback)
+                assignFallibleExprResult(codeGen, codeGen.payload(nodeRef), codeGen.payload(fallbackRef), resultType);
+        }
+
+        // 'catch e { H }': the anonymous lazy handler runs here (failure path only).
+        if (codeGen.node(ownerRef).is(AstNodeId::ErrorManagementStmt))
+        {
+            const AstNodeRef handlerRef = codeGen.node(ownerRef).cast<AstErrorManagementStmt>().nodeHandlerRef;
+            if (handlerRef.isValid())
+                SWC_RESULT(codeGen.emitNodeNow(handlerRef));
+        }
+
+        // Both owners release their references when the handler ends.
+        if (kind == FallibleHandlerKind::Catch)
+            SWC_RESULT(codeGen.popDeferScope());
+
+        builder.placeLabel(payload->fallibleDoneLabel);
+        clearFallibleWrapperPayload(*payload);
+        return Result::Continue;
+    }
 }
 
 Result AstFunctionDecl::codeGenPostNode(CodeGen& codeGen) const
@@ -1887,7 +1900,7 @@ Result AstErrorManagementExpr::codeGenPreNodeChild(CodeGen& codeGen, const AstNo
 
     const AstNodeRef managedExprRef = codeGen.resolvedNodeRef(nodeExprRef);
     if (resolvedChildRef == managedExprRef)
-        SWC_RESULT(CodeGenFunctionHelpers::emitFallibleWrapperPreNode(codeGen, codeGen.curNodeRef()));
+        SWC_RESULT(emitFallibleWrapperPreNode(codeGen, codeGen.curNodeRef()));
 
     return Result::Continue;
 }
@@ -1902,7 +1915,7 @@ Result AstErrorManagementExpr::codeGenPostNode(CodeGen& codeGen) const
     // and its pending drop still belong to the operand's storage.
     if ((kind == TokenId::KwdTry || kind == TokenId::KwdExpect) && payload.isAddress() && operandStorage && codeGen.hasTemporaryDrop(*operandStorage))
         payload.setRuntimeStorageSymbol(operandStorage);
-    return CodeGenFunctionHelpers::emitFallibleWrapperPostNode(codeGen, codeGen.curNodeRef());
+    return emitFallibleWrapperPostNode(codeGen, codeGen.curNodeRef());
 }
 
 Result AstErrorManagementStmt::codeGenPreNodeChild(CodeGen& codeGen, const AstNodeRef& childRef) const
@@ -1916,14 +1929,14 @@ Result AstErrorManagementStmt::codeGenPreNodeChild(CodeGen& codeGen, const AstNo
 
     const AstNodeRef managedBodyRef = codeGen.resolvedNodeRef(nodeBodyRef);
     if (resolvedChildRef == managedBodyRef)
-        SWC_RESULT(CodeGenFunctionHelpers::emitFallibleWrapperPreNode(codeGen, codeGen.curNodeRef()));
+        SWC_RESULT(emitFallibleWrapperPreNode(codeGen, codeGen.curNodeRef()));
 
     return Result::Continue;
 }
 
 Result AstErrorManagementStmt::codeGenPostNode(CodeGen& codeGen)
 {
-    return CodeGenFunctionHelpers::emitFallibleWrapperPostNode(codeGen, codeGen.curNodeRef());
+    return emitFallibleWrapperPostNode(codeGen, codeGen.curNodeRef());
 }
 
 Result AstFailExpr::codeGenPostNode(CodeGen& codeGen) const

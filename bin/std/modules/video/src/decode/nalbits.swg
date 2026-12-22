@@ -216,6 +216,12 @@ impl BitReader
         return code & 1 ? magnitude : -magnitude
     }
 
+    // Reads one signed value of a header that its reader adds to others.
+    //
+    // A damaged code can hold any 32-bit value. This one stops at 24 bits, which is past every
+    // value of a real stream and leaves room for the sums.
+    mtd seBounded()->s32 => Math.clamp(.se(), -0x100_0000_s32, 0x100_0000_s32)
+
     // Reports whether more syntax follows, before the trailing stop bit of the payload.
     mtd const moreData()->bool
     {

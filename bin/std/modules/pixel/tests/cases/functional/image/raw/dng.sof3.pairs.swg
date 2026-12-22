@@ -105,7 +105,5 @@ func makePairJpeg(scan: [..] const u8)->Array!{u8}
 
     task.cancel()
     discard ready.raise()
-    var outcome: Swag.Error
-    catch { discard try task.take() } into outcome
-    Swag.require(outcome.value() is Jpg.DecodeCancelledError)
+    requireError(try task.take(), Jpg.DecodeCancelledError)
 }

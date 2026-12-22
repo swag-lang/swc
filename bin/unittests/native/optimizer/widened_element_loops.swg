@@ -89,7 +89,7 @@ func blendBytes(out: [*] u8, a, b, alpha: [*] const u8, count: u64)
     for i in count
     {
         let weight = cast(u32, alpha[i])
-        out[i]     = cast(u8, (cast(u32, a[i]) * weight + cast(u32, b[i]) * (255 - weight) + 255) >> 8)
+        out[i] = cast(u8, (cast(u32, a[i]) * weight + cast(u32, b[i]) * (255 - weight) + 255) >> 8)
     }
 }
 

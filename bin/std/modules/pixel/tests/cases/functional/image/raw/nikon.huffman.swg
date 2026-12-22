@@ -24,11 +24,8 @@ using Swag, Core, Core.Errors
     expect Raw.decodeNikonHuffman(samples, Entropy, metadata.toSlice(), 4, 3, 12, false)
     Swag.require(Memory.compare(samples.buffer, Expected.buffer, Expected.count * 2) == 0)
 
-    var error: Swag.Error
-    discard catch Raw.decodeNikonHuffman(samples, Entropy[until 2], metadata.toSlice(), 4, 3, 12, false) into error
-    Swag.require(error.value() is InvalidFormatError)
-    discard catch Raw.decodeNikonHuffman(samples, Entropy, metadata.toSlice()[until 15], 4, 3, 12, false) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodeNikonHuffman(samples, Entropy[until 2], metadata.toSlice(), 4, 3, 12, false), InvalidFormatError)
+    requireError(try Raw.decodeNikonHuffman(samples, Entropy, metadata.toSlice()[until 15], 4, 3, 12, false), InvalidFormatError)
 }
 
 // A split row changes codebook and introduces difference symbols with implicit bits.
@@ -60,14 +57,11 @@ using Swag, Core, Core.Errors
     expect Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 12, false)
     Swag.require(Memory.compare(samples.buffer, Expected.buffer, #sizeof(Expected)) == 0)
 
-    var error: Swag.Error
     note[3] = 0
-    discard catch Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 12, false) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 12, false), InvalidFormatError)
     note[3] = 1
     note[5] = 0xFF
-    discard catch Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 12, false) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 12, false), InvalidFormatError)
 }
 
 #test
@@ -79,14 +73,11 @@ using Swag, Core, Core.Errors
     expect Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 14, false)
     Swag.require(Memory.compare(samples.buffer, Expected.buffer, #sizeof(Expected)) == 0)
 
-    var error: Swag.Error
     note[3] = 0
-    discard catch Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 14, false) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 14, false), InvalidFormatError)
     note[3] = 1
     note[5] = 0xFF
-    discard catch Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 14, false) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodeNikonHuffman(samples, Entropy, note, 4, 2, 14, false), InvalidFormatError)
 }
 
 #test
@@ -108,7 +99,5 @@ using Swag, Core, Core.Errors
     var samples: [4] u16
     expect Raw.decodeNikonHuffman(samples, Entropy, note.toSlice(), 2, 2, 12, false)
     Swag.require(Memory.compare(samples.buffer, Expected.buffer, #sizeof(Expected)) == 0)
-    var error: Swag.Error
-    discard catch Raw.decodeNikonHuffman(samples, Invalid, note.toSlice(), 2, 2, 12, false) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodeNikonHuffman(samples, Invalid, note.toSlice(), 2, 2, 12, false), InvalidFormatError)
 }

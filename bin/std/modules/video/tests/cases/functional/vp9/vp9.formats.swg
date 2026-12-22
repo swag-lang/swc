@@ -60,9 +60,7 @@ struct KeyFixture
     var decoder: Vp9.Decoder
     discard expect decoder.decodeFrame(key)
     discard expect decoder.decodeFrame(packet[0 until index.frameSizes[0]])
-    var outcome: Swag.Error
-    discard catch decoder.decodeFrame(inter) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decoder.decodeFrame(inter), InvalidFormatError)
 
     // The next key restores the sequence.
     discard expect decoder.decodeFrame(key)

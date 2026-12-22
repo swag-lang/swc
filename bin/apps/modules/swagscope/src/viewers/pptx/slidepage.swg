@@ -16,19 +16,39 @@ struct SlidePage
     simplified:                  bool
     fittedWithOmissions:         bool
     omittedImages:               u64
+    omissions:                   u32     // The `SlideOmission` bits of what the canvas leaves out or approximates.
     bodyParagraphStyles:         SlideParagraphStyles
     showMasterShapes:            bool = true
     private inheritedShapeCount: u64
-    private groupOmissions:      bool
     private unplacedGroup:       bool
     private hasBackground:       bool
     private backgroundRefIndex:  u64
     private backgroundRef:       String
 }
 
+// The pictures that the relationships of a slide, layout, master or drawing part name.
+func slideImageCatalog(parts: *const Package.PartReader, path: string)->Package.ImageCatalog fail
+{
+    let directory = Package.parentPath(path)
+    let relations = Format.toString("%/_rels/%.rels", directory, Path.fileName(path) orelse "")
+    return try Package.ImageCatalog.load(parts.fileName,
+                                         parts.archive,
+                                         directory,
+                                         relations,
+                                         parts.invalidMessage,
+                                         parts.tooLargeMessage)
+}
+
 impl SlidePage
 {
-    func parse(source: string, theme: *const SlideTheme, images: maybe *Package.ImageCatalog = null, pageWidth = 960.0, charts: [..] const SlideChart = [], tableStyles: string = "")->SlidePage fail
+    // Marks the canvas as incomplete and records why.
+    private mtd simplify(omissions: u32)
+    {
+        .simplified = true
+        .omissions  |= omissions
+    }
+
+    func parse(source: string, theme: *const SlideTheme, images: maybe *Package.ImageCatalog = null, pageWidth = 960.0, charts: [..] const SlideChart = [], tableStyles: string = "", diagrams: [..] const SlideDiagram = [])->SlidePage fail
     {
         var result:    #returntype
         var scan                      = Package.Scanner.create(source)
@@ -47,6 +67,7 @@ impl SlidePage
         var insideAlternateContent    = false
         var skippingAlternateChoice   = false
         var alternateChoiceDepth      = 0_u32
+        let frames                    = SlideFrameContent{charts, diagrams, tableStyles}
         while true
         {
             let at = scan.offset
@@ -252,10 +273,13 @@ impl SlidePage
                 groupDepth -= 1
                 if groupDepth == 0
                 {
-                    let group = try SlideGroup.parse(source[groupStart until scan.offset], theme, images, pageWidth)
-                    result.simplified     = result.simplified or not group.supported
-                    result.groupOmissions = result.groupOmissions or (group.placementSupported and not group.supported)
-                    result.unplacedGroup  = result.unplacedGroup or not group.placementSupported
+                    let group = try SlideGroup.parse(source[groupStart until scan.offset], theme, images, pageWidth, ref frames)
+                    if not group.supported
+                    {
+                        result.simplify(group.omissions)
+                    }
+
+                    result.unplacedGroup = result.unplacedGroup or not group.placementSupported
                     for shape in group.shapes
                     {
                         result.omittedImages += shape.omittedImages
@@ -288,39 +312,19 @@ impl SlidePage
             {
                 let shapeSource = source[shapeStart until scan.offset]
                 var shape       = try SlideShape.parse(shapeSource, theme, images, pageWidth)
+                var extra: Array!{SlideShape}
                 if token.isElement("graphicFrame")
                 {
-                    if let chart = findSlideChart(charts, shapeSource)
-                    {
-                        let frameWidth  = shape.positioned ? cast(f64, shape.bounds.width) : 640.0
-                        let frameHeight = shape.positioned ? cast(f64, shape.bounds.height) : 360.0
-                        let markup      = try chart.render(frameWidth, frameHeight, cast(f64, pageWidth), theme)
-                        shape.html            = markup.html.toString()
-                        shape.readingTextHtml = markup.reading.toString()
-                        shape.plainText       = markup.plainText.toString()
-                    }
-                    else
-                    {
-                        let table = try SlideTable.parse(shapeSource, theme, pageWidth, tableStyles, images)
-                        if not table.html.isEmpty()
-                        {
-                            shape.html            = table.html.toString()
-                            shape.readingTextHtml = table.readingHtml.toString()
-                            shape.plainText       = table.plainText.toString()
-                            result.simplified     = result.simplified or table.requiresSimplified
-                            result.omittedImages  += table.omittedImages
-                        }
-                        else
-                        {
-                            result.simplified = true
-                        }
-                    }
+                    try shape.readFrame(shapeSource, ref frames, theme, images, pageWidth, {1, 1}, ref extra)
                 }
 
                 if not shape.hidden
                 {
-                    result.simplified = result.simplified or
-                                        (shape.unsupported and (shape.positioned or not shape.html.isEmpty()))
+                    if shape.isIncomplete()
+                    {
+                        result.simplify(shape.omissions)
+                    }
+
                     result.omittedImages += shape.omittedImages
                     if images
                     {
@@ -330,6 +334,17 @@ impl SlidePage
                     shape.bakeCallout()
 
                     result.shapes.add(shape)
+                    for ref part in extra
+                    {
+                        result.shapes.add(part)
+                        if part.isIncomplete()
+                        {
+                            result.simplify(part.omissions)
+                        }
+
+                        result.omittedImages += part.omittedImages
+                    }
+
                     if result.shapes.count > 2048
                     {
                         fail Errors.OverflowError{texts().err_TooLarge}
@@ -380,20 +395,8 @@ impl SlidePage
             }
         }
 
-        func imageCatalog(parts: *const Package.PartReader, path: string)->Package.ImageCatalog fail
-        {
-            let directory = Package.parentPath(path)
-            let relations = Format.toString("%/_rels/%.rels", directory, Path.fileName(path) orelse "")
-            return try Package.ImageCatalog.load(parts.fileName,
-                                                 parts.archive,
-                                                 directory,
-                                                 relations,
-                                                 parts.invalidMessage,
-                                                 parts.tooLargeMessage)
-        }
-
-        var masterImages        = try imageCatalog(parts, masterPath)
-        var layoutImages        = try imageCatalog(parts, layoutPath)
+        var masterImages        = try slideImageCatalog(parts, masterPath)
+        var layoutImages        = try slideImageCatalog(parts, layoutPath)
         var master              = try SlidePage.parse(masterSource, ref theme, ref masterImages, pageWidth)
         var layout              = try SlidePage.parse(layoutSource, ref theme, ref layoutImages, pageWidth)
         var bodyParagraphStyles = master.bodyParagraphStyles
@@ -415,8 +418,9 @@ impl SlidePage
         theme.read(layoutSource)
         theme.read(source)
         let charts    = try chartsForSlide(source, parts, path, ref theme)
-        var images    = try imageCatalog(parts, path)
-        var result    = try SlidePage.parse(source, ref theme, ref images, pageWidth, charts.toSlice(), tableStyles)
+        let diagrams  = try diagramsForSlide(source, parts, path, ref theme, pageWidth)
+        var images    = try slideImageCatalog(parts, path)
+        var result    = try SlidePage.parse(source, ref theme, ref images, pageWidth, charts.toSlice(), tableStyles, diagrams.toSlice())
         let notesPath = Package.relationshipPath(relations.toSlice(), "/notesSlide")
         if not notesPath.isEmpty()
         {
@@ -481,19 +485,35 @@ impl SlidePage
             shapeStyles.merge(ref shape.paragraphStyles)
             shape.applyParagraphStyles(ref shapeStyles, pageWidth, ref theme)
 
-            if (not shape.positioned and not shape.html.isEmpty()) or
-               (shape.unsupported and (shape.positioned or not shape.html.isEmpty()))
+            if not shape.positioned and not shape.html.isEmpty()
             {
-                result.simplified = true
+                result.simplify(SlideOmission.Placement)
             }
+
+            if shape.isIncomplete()
+            {
+                result.simplify(shape.omissions)
+            }
+
+            shape.hideUnknownOutline()
         }
 
         let showMasterShapes = result.showMasterShapes and layout.showMasterShapes
-        let slideSimplified  = result.simplified
-        result.simplified = result.simplified or
-                            backgroundOmitted or
-                            layout.simplified or
-                            (master.simplified and showMasterShapes)
+        result.updateFittedWithOmissions()
+        if backgroundOmitted
+        {
+            result.simplify(SlideOmission.Background)
+        }
+
+        if layout.simplified
+        {
+            result.simplify(layout.omissions)
+        }
+
+        if master.simplified and showMasterShapes
+        {
+            result.simplify(master.omissions)
+        }
 
         // Static master/layout shapes form the back of the slide; placeholder sample text does not.
         var inherited: Array!{SlideShape}
@@ -522,25 +542,17 @@ impl SlidePage
 
             shape.applyParagraphStyles(null, pageWidth, ref theme)
 
-            if (not shape.positioned and not shape.html.isEmpty()) or
-               (shape.unsupported and (shape.positioned or not shape.html.isEmpty()))
+            if not shape.positioned and not shape.html.isEmpty()
             {
-                result.simplified = true
+                result.simplify(SlideOmission.Placement)
             }
 
-            if shape.unsupported and shape.html.isEmpty()
+            if shape.isIncomplete()
             {
-                shape.positioned = false
+                result.simplify(shape.omissions)
             }
-        }
 
-        if result.groupOmissions
-        {
-            result.updateFittedWithOmissions()
-        }
-        else
-        {
-            result.fittedWithOmissions = result.simplified and not slideSimplified
+            shape.hideUnknownOutline()
         }
 
         result.inheritedShapeCount = inherited.count
@@ -646,7 +658,7 @@ impl SlidePage
     private mtd updateFittedWithOmissions()
     {
         .fittedWithOmissions = false
-        if not .groupOmissions or .unplacedGroup
+        if .unplacedGroup
         {
             return
         }
@@ -698,20 +710,6 @@ impl SlidePage
                 bounds.height += 2 * shape.pathPadding
             }
 
-            let horizontalBrace = shape.rightBrace and
-                                  (shape.rotation == 90 or
-                                   shape.rotation == 270 or
-                                   shape.rotation == -90 or
-                                   shape.rotation == -270)
-            let rotation = horizontalBrace ? 0.0_f32 : shape.rotation
-            if horizontalBrace
-            {
-                bounds = Math.Rectangle{shape.bounds.x + (shape.bounds.width - shape.bounds.height) * 0.5,
-                                        shape.bounds.y + (shape.bounds.height - shape.bounds.width) * 0.5,
-                                        shape.bounds.height,
-                                        shape.bounds.width}
-            }
-
             result += Format.toString("<div style=\"position:absolute;box-sizing:border-box;left:%{f4}%%;top:%{f4}%%;width:%{f4}%%;height:%{f4}%%;",
                                       bounds.x / width * 100,
                                       bounds.y / height * 100,
@@ -746,7 +744,7 @@ impl SlidePage
                not shape.lineShape and
                not shape.plainText.isEmpty()
             {
-                let inset = shape.inset
+                let inset = shape.textInset()
                 result += Format.toString("padding:%{f4}vw %{f4}vw %{f4}vw %{f4}vw;",
                                           inset.y / width * 100,
                                           inset.z / width * 100,
@@ -754,16 +752,21 @@ impl SlidePage
                                           inset.x / width * 100)
                 if shape.noWrap
                 {
-                    result += "white-space:pre;overflow:hidden;"
+                    // Clipping would also cut the outer half of an evaluated outline's stroke.
+                    result += shape.vector ? "white-space:pre;" : "white-space:pre;overflow:hidden;"
                 }
             }
 
-            if not shape.fill.isEmpty() and not (shape.wedgeRectCallout and not shape.calloutImage.isEmpty())
+            if not shape.vector and
+               not shape.fill.isEmpty() and
+               not (shape.wedgeRectCallout and not shape.calloutImage.isEmpty())
             {
                 result += Format.toString("background-color:%;", alphaColor(shape.fill.toString(), shape.fillAlpha))
             }
 
-            if not shape.fillGradient.isEmpty() and not (shape.wedgeRectCallout and not shape.calloutImage.isEmpty())
+            if not shape.vector and
+               not shape.fillGradient.isEmpty() and
+               not (shape.wedgeRectCallout and not shape.calloutImage.isEmpty())
             {
                 result += Format.toString("background:%;", shape.fillGradient)
             }
@@ -817,12 +820,16 @@ impl SlidePage
             }
             else if not shape.line.isEmpty() and
                     not (shape.wedgeRectCallout and not shape.calloutImage.isEmpty()) and
-                    not shape.rightBrace
+                    not shape.vector
             {
                 result += Format.toString("border:%{f4}vw % %;", shape.lineWidth / width * 100, shape.lineStyle, alphaColor(shape.line.toString(), shape.lineAlpha))
             }
 
-            if shape.ellipse
+            if shape.vector
+            {
+                // The outline is an image of its own, which may reach beyond the box.
+            }
+            else if shape.ellipse
             {
                 result += "border-radius:50%;"
                 result += "clip-path:polygon(50.00% 0.00%,56.53% 0.43%,62.94% 1.70%,69.13% 3.81%,75.00% 6.70%,80.44% 10.33%,85.36% 14.64%,89.67% 19.56%,93.30% 25.00%,96.19% 30.87%,98.30% 37.06%,99.57% 43.47%,100.00% 50.00%,99.57% 56.53%,98.30% 62.94%,96.19% 69.13%,93.30% 75.00%,89.67% 80.44%,85.36% 85.36%,80.44% 89.67%,75.00% 93.30%,69.13% 96.19%,62.94% 98.30%,56.53% 99.57%,50.00% 100.00%,43.47% 99.57%,37.06% 98.30%,30.87% 96.19%,25.00% 93.30%,19.56% 89.67%,14.64% 85.36%,10.33% 80.44%,6.70% 75.00%,3.81% 69.13%,1.70% 62.94%,0.43% 56.53%,0.00% 50.00%,0.43% 43.47%,1.70% 37.06%,3.81% 30.87%,6.70% 25.00%,10.33% 19.56%,14.64% 14.64%,19.56% 10.33%,25.00% 6.70%,30.87% 3.81%,37.06% 1.70%,43.47% 0.43%);"
@@ -836,15 +843,17 @@ impl SlidePage
                 result += Format.toString("border-radius:%{f4}vw;", Math.min(bounds.width, bounds.height) / width * 16.67)
             }
 
-            if shape.diamond
+            if shape.vector
+            {
+                // See above.
+            }
+            else if shape.diamond
             {
                 result += "clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);"
             }
             else if shape.triangle or shape.flowChartExtract
             {
-                result += shape.flowChartExtract ?
-                          "clip-path:polygon(0 0,100% 0,50% 100%);" :
-                          "clip-path:polygon(50% 0,100% 100%,0 100%);"
+                result += "clip-path:polygon(50% 0,100% 100%,0 100%);"
             }
             else if shape.rightArrow
             {
@@ -862,24 +871,18 @@ impl SlidePage
             {
                 result += "clip-path:polygon(29.3% 0,70.7% 0,100% 29.3%,100% 70.7%,70.7% 100%,29.3% 100%,0 70.7%,0 29.3%);"
             }
-            else if shape.rightBrace and not shape.line.isEmpty()
-            {
-                result += Format.toString("background-color:#%;", shape.line)
-                if horizontalBrace
-                {
-                    result += "clip-path:polygon(0 100%,4% 86%,17% 77%,32% 69%,43% 56%,47% 17%,53% 17%,57% 56%,68% 69%,83% 77%,96% 86%,100% 100%,92% 90%,80% 84%,65% 76%,55% 65%,51% 43%,49% 43%,45% 65%,35% 76%,20% 84%,8% 90%);"
-                }
-                else
-                {
-                    result += "clip-path:polygon(100% 0,86% 4%,77% 17%,69% 32%,56% 43%,17% 47%,17% 53%,56% 57%,69% 68%,77% 83%,86% 96%,100% 100%,90% 92%,84% 80%,76% 65%,65% 55%,43% 51%,43% 49%,65% 45%,76% 35%,84% 20%,90% 8%);"
-                }
-            }
             else if shape.clipPolygon.count
             {
                 result += Format.toString("clip-path:polygon(%);", shape.clipPolygon)
             }
 
-            if shape.centered
+            if shape.omissionFrame
+            {
+                // A quiet frame stands where the slide's own content would be.
+                result += "border:1px dashed #8A8A8A;color:#8A8A8A;font-size:1.4vw;text-align:center;"
+            }
+
+            if shape.centered or shape.omissionFrame
             {
                 result += "display:flex;flex-direction:column;justify-content:center;"
             }
@@ -888,12 +891,12 @@ impl SlidePage
                 result += "display:flex;flex-direction:column;justify-content:flex-end;"
             }
 
-            if not shape.connector and (rotation or shape.flipHorizontal or shape.flipVertical)
+            if not shape.connector and (shape.rotation or shape.flipHorizontal or shape.flipVertical)
             {
                 var transform: String
-                if rotation
+                if shape.rotation
                 {
-                    transform = Format.toString("rotate(%{f4}deg)", rotation)
+                    transform = Format.toString("rotate(%{f4}deg)", shape.rotation)
                 }
 
                 if shape.flipHorizontal
@@ -927,6 +930,11 @@ impl SlidePage
                                           bounds.width / width * 100,
                                           bounds.height / height * 100,
                                           shape.fillImage)
+            }
+
+            if shape.vector and not shape.picture
+            {
+                result += shape.vectorHtml(width, height)
             }
 
             result += shape.strokeHtml
@@ -1016,7 +1024,7 @@ impl SlidePage
             else if not shape.omissionOnly
             {
                 var html = shape.html
-                if not shape.fillLayers.isEmpty() or not shape.strokeHtml.isEmpty()
+                if not shape.fillLayers.isEmpty() or not shape.strokeHtml.isEmpty() or shape.vector
                 {
                     // Positioned layers paint above plain text, so the text rises above them.
                     html = Format.toString("<div style=\"position:relative;z-index:1\">%</div>", html)

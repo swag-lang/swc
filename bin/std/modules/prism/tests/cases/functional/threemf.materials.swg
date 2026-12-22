@@ -100,12 +100,9 @@ const TextureGroup = """<m:texture2d id="6" path="/3D/a.png" contenttype="image/
                  sampler.magFilter == .Nearest)
 
     // A missing image fails, as does one of another type.
-    var error: Swag.Error
-    discard catch loadColored(groups) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try loadColored(groups), Errors.InvalidFormatError)
     groups.replace("image/png", "image/tiff")
-    discard catch loadColored(groups, ref image) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try loadColored(groups, ref image), Errors.UnsupportedFormatError)
 }
 
 // Returns a group that layers `pids`, whose corners read the last layer at 0, 1 and 0.
@@ -167,8 +164,6 @@ func layeredGroups(pids, methods: string)->String
                    "<m:compositematerials id=\"9\" matid=\"9\" matindices=\"0\"/>",
                    "<m:texture2dgroup id=\"9\" texid=\"3\"><m:tex2coord u=\"0\" v=\"0\"/><m:tex2coord u=\"0\" v=\"0\"/><m:tex2coord u=\"0\" v=\"0\"/></m:texture2dgroup>"]
     {
-        var error: Swag.Error
-        discard catch loadColored(groups) into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try loadColored(groups), Errors.InvalidFormatError)
     }
 }

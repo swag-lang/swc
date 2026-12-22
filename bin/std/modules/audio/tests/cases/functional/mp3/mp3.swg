@@ -56,9 +56,7 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
 #test
 {
     const Truncated: [3] u8 = [0xFF, 0xFB, 0x90]
-    var error: Swag.Error
-    discard catch Mp3.readHeader(Swag.makeSlice(ref Truncated[0], Truncated.count)) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Mp3.readHeader(Swag.makeSlice(ref Truncated[0], Truncated.count)), InvalidFormatError)
 }
 
 // A too-small output buffer must not consume the packet or disturb decoder history.
@@ -118,9 +116,7 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
     var broken = expect SoundFile.load(temporary.toString())
-    var error: Swag.Error
-    discard catch mp3DecodeAll(ref broken) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try mp3DecodeAll(ref broken), InvalidFormatError)
 }
 
 // Device-independent decoding follows the same audible timeline as playback, including the MP3
@@ -370,10 +366,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     var bytes: Array!{u8}
     bytes.add("not an elementary stream")
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
-    var errOutcome: Swag.Error
-    discard catch SoundFile.load(path.toString()) into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    requireError(try SoundFile.load(path.toString()))
 }
 
 // A frame header whose final frame is cut short must not silently shorten the sound.
@@ -389,9 +382,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
-    var error: Swag.Error
-    discard catch SoundFile.load(temporary) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try SoundFile.load(temporary), InvalidFormatError)
 }
 
 // A valid later frame cannot silently change the sample rate and truncate the indexed stream.
@@ -412,9 +403,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
-    var error: Swag.Error
-    discard catch SoundFile.load(temporary.toString()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try SoundFile.load(temporary.toString()), InvalidFormatError)
 }
 
 // A valid later frame cannot silently change the channel count and truncate the indexed stream.
@@ -435,9 +424,7 @@ private func mp3AssertCloseTo(name: string, sampleRate, channels: u32)
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
-    var error: Swag.Error
-    discard catch SoundFile.load(temporary.toString()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try SoundFile.load(temporary.toString()), InvalidFormatError)
 }
 
 // Lookahead must keep the consumed position while seeking and zero-padding truncated input.

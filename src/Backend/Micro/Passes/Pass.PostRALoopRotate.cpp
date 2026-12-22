@@ -255,7 +255,7 @@ namespace
                 continue;
 
             const auto& cfg = builder.controlFlowGraph();
-            if (cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness() ||
+            if (!cfg.hasExactFlow() ||
                 !MicroPassHelpers::areCpuFlagsDeadAfterInCfg(builder, order[at + 10]))
                 continue;
             bool addressTaken = false;
@@ -426,7 +426,7 @@ namespace
             if (!analyzed)
             {
                 const auto& cfg = builder.controlFlowGraph();
-                if (cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+                if (!cfg.hasExactFlow())
                     return false;
                 MicroPassHelpers::computePhysicalLiveness(liveness, context, MicroPassHelpers::MicroPhysLivenessMode::LiveOutOnly);
                 if (!liveness.valid)
@@ -1018,7 +1018,7 @@ namespace
                 continue;
 
             const auto& cfg = context.builder->controlFlowGraph();
-            if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness() || cfg.instructionCount() != order.size())
+            if (!cfg.hasExactFlow() || cfg.instructionCount() != order.size())
                 return false;
             const uint32_t     header     = cfg.indexOfLabel(static_cast<uint32_t>(branch[2].valueU64));
             constexpr uint32_t K_MAX_BODY = 32;
@@ -1335,7 +1335,7 @@ namespace
     MicroInstrRef scanReloadFrontier(const MicroPassContext& context, const ScanReloadQuery& query)
     {
         const auto& cfg = context.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+        if (!cfg.hasExactFlow())
             return MicroInstrRef::invalid();
         const auto refs = cfg.instructionRefs();
         const auto at   = cfg.indexOf(query.exit);

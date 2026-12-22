@@ -247,7 +247,7 @@ func sliceTestSameDecoded(left, right: *const PlanarFrame)
         let frame = unwrap (expect lane.decodePreparedAccessUnit())
         defer lane.releaseFrame(frame)
         var decoded: PlanarFrame
-        frame.copyPlanes(ref decoded, Width, Height, 0, 0)
+        frame.copyPlanes(ref decoded)
         sliceTestExact(ref source, ref decoded)
     }
 
@@ -257,9 +257,7 @@ func sliceTestSameDecoded(left, right: *const PlanarFrame)
     expect decoder.configure(encoder.decoderConfig())
     Swag.require(expect decoder.prepareAccessUnit(incomplete))
     Swag.require(decoder.inlineRecon)
-    var rejected: Swag.Error
-    discard catch decoder.decodePreparedAccessUnit() into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try decoder.decodePreparedAccessUnit(), InvalidFormatError)
     let unfinished = unwrap decoder.current
     Swag.require(Atomic.get(ref unfinished.parseProgress) < unfinished.progressComplete())
     Swag.require(Atomic.get(ref unfinished.progressRows) < unfinished.progressComplete())
@@ -292,9 +290,7 @@ func sliceTestSameDecoded(left, right: *const PlanarFrame)
             discard Atomic.add(ref failed.reconstructionHolds, 1)
         }
 
-        var lateFailure: Swag.Error
-        discard catch next.decodePreparedAccessUnit() into lateFailure
-        Swag.require(lateFailure.value() is InvalidFormatError)
+        requireError(try next.decodePreparedAccessUnit(), InvalidFormatError)
         Swag.require(next.decodedMbs == cast(u64, (Width / 16) * (Height / 16)))
         let picture = unwrap next.current
         Swag.require(Atomic.get(ref picture.parseProgress) < picture.progressComplete())
@@ -315,11 +311,7 @@ func sliceTestSameDecoded(left, right: *const PlanarFrame)
     Swag.require(defaultPacket.bytes.count == explicitPacket.bytes.count)
     Swag.require(Memory.compare(defaultPacket.bytes.buffer, explicitPacket.bytes.buffer, defaultPacket.bytes.count) == 0)
 
-    var rejected: Swag.Error
-    discard catch H264.Encoder.create(64, 64, sliceCount: 0) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch H264.Encoder.create(64, 64, sliceCount: 5) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch H264.Encoder.create(64, 64, sliceCount: 9) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try H264.Encoder.create(64, 64, sliceCount: 0), BadParameterError)
+    requireError(try H264.Encoder.create(64, 64, sliceCount: 5), BadParameterError)
+    requireError(try H264.Encoder.create(64, 64, sliceCount: 9), BadParameterError)
 }

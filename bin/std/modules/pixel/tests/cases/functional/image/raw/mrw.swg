@@ -107,10 +107,7 @@ func makeMrwFixture(jpeg, thumb: [..] const u8, repair, badPreview: bool, usePai
     Swag.require(image.width == 1 and image.height == 1)
 
     let broken = makeMrwFixture(large.toSlice(), small.toSlice()[0 until 0], false, true)
-    var outcome: Swag.Error
-    discard catch Image.decode("invalid.mrw", broken.toSlice()) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("invalid.mrw", broken.toSlice()), InvalidFormatError)
 
-    discard catch Image.decode("truncated.mrw", file.toSlice()[0 until file.count - 1]) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("truncated.mrw", file.toSlice()[0 until file.count - 1]), InvalidFormatError)
 }

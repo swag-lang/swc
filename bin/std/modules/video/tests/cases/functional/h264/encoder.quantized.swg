@@ -267,7 +267,5 @@ private func requireQuantizedFrameNear(expected: *const Nv12Frame, actual: *cons
     let defaultP = expect defaultMode.encode(ref changed, 3_000, 3_000)
     Swag.require(exactP.bytes.count == defaultP.bytes.count and
                  Memory.compare(exactP.bytes.buffer, defaultP.bytes.buffer, exactP.bytes.count) == 0)
-    var rejected: Swag.Error
-    discard catch H264.Encoder.create(32, 32, quantizationQp: 52) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try H264.Encoder.create(32, 32, quantizationQp: 52), BadParameterError)
 }

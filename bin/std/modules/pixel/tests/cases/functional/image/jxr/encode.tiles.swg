@@ -23,7 +23,5 @@ using Swag, Core, Core.Errors
     Swag.require(Memory.compare(decoded.pixels.storage(), image.pixels.storage(), image.byteCount) == 0)
 
     // The second tile is decoded by a worker, and its missing end must refuse the picture.
-    var error: Swag.Error
-    discard catch Image.decode("tiles.jxr", encoded.toSlice()[until encoded.count - 500]) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("tiles.jxr", encoded.toSlice()[until encoded.count - 500]), InvalidFormatError)
 }

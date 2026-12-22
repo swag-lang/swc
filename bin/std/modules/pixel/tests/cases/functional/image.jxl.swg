@@ -135,16 +135,11 @@ func createMetadataContainer(packet: [..] const u8)->{bytes: Array!{u8}, secondP
     var image     = Image.create(3, 5, .RGBA8)
     let packet    = expect image.encodeToBytes("image.jxl")
     var container = createMetadataContainer(packet.toSlice())
-    var error: Swag.Error
-    discard catch Image.decode("image.jxl", container.bytes.toSlice(), {maxPixels: 14}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Image.decode("image.jxl", container.bytes.toSlice(), {maxDecodedBytes: 59}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Image.decode("image.jxl", container.bytes.toSlice(), {maxPixels: 14}), UnsupportedFormatError)
+    requireError(try Image.decode("image.jxl", container.bytes.toSlice(), {maxDecodedBytes: 59}), UnsupportedFormatError)
     container.bytes[container.secondPartStart + 11] = 2
-    discard catch Image.decode("image.jxl", container.bytes.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
-    discard catch Image.decode("image.jxl", packet.toSlice()[until packet.count - 1]) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("image.jxl", container.bytes.toSlice()), InvalidFormatError)
+    requireError(try Image.decode("image.jxl", packet.toSlice()[until packet.count - 1]), InvalidFormatError)
 }
 
 #test

@@ -39,6 +39,9 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
     return try renderRichDocumentThumbnail(doc.html, maxSide, {doc.readingWidth, doc.readingHeight})
 }
 
+// The commands of the reader: the display of tracked changes and the way from one change to the next.
+private const ReviewCommands = ChangeCommands{"scope.odt.setMarkup", "scope.odt.nextChange", "scope.odt.previousChange", "scope.odt.goToChange"}
+
 alias Panel = RichDocumentPage!{Document}
 
 func createViewer(host: Viewer.Host)
@@ -50,6 +53,10 @@ func createViewer(host: Viewer.Host)
         style.followTheme     = false
         return style
     })
+    view.openLinks     = true
+    view.commandPrefix = "scope.odt."
+    view.lensSource    = func(page, entries) { describeChangeReview(page, entries, ReviewCommands) }
+    host.setLensSource(func|view|(entries) { view.describeLens(entries) })
     host.setInformation(func|view|(sheet)
     {
         var data: MediaInfoData

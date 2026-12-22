@@ -27,12 +27,12 @@ impl SizeMetrics
     {
         let xScale     = try checkedScaleFixed(pixelWidth, face.unitsPerEm)
         let yScale     = try checkedScaleFixed(pixelHeight, face.unitsPerEm)
-        let ascender   = try checkedScale26_6(face.ascender, pixelHeight, face.unitsPerEm)
-        let descender  = try checkedScale26_6(face.descender, pixelHeight, face.unitsPerEm)
-        let height     = try checkedScale26_6(face.height, pixelHeight, face.unitsPerEm)
-        let maxAdvance = try checkedScale26_6(face.maxAdvanceWidth, pixelWidth, face.unitsPerEm)
-        let capHeight  = try checkedScale26_6(face.capHeight, pixelHeight, face.unitsPerEm)
-        let xHeight    = try checkedScale26_6(face.xHeight, pixelHeight, face.unitsPerEm)
+        let ascender   = try scale26_6(face.ascender, pixelHeight, face.unitsPerEm)
+        let descender  = try scale26_6(face.descender, pixelHeight, face.unitsPerEm)
+        let height     = try scale26_6(face.height, pixelHeight, face.unitsPerEm)
+        let maxAdvance = try scale26_6(face.maxAdvanceWidth, pixelWidth, face.unitsPerEm)
+        let capHeight  = try scale26_6(face.capHeight, pixelHeight, face.unitsPerEm)
+        let xHeight    = try scale26_6(face.xHeight, pixelHeight, face.unitsPerEm)
 
         .xPpem      = cast(u16, pixelWidth)
         .yPpem      = cast(u16, pixelHeight)
@@ -76,7 +76,7 @@ impl Size
     {
         if not .metrics.xScale
         {
-            try fault(0x17)
+            try fault(.InvalidPixelSize)
         }
 
         return try checkedRoundDiv(cast(s64, designUnits) * .metrics.xScale, 65536)
@@ -89,40 +89,12 @@ impl Size
     {
         if not .metrics.yScale
         {
-            try fault(0x17)
+            try fault(.InvalidPixelSize)
         }
 
         return try checkedRoundDiv(cast(s64, designUnits) * .metrics.yScale, 65536)
     }
 }
 
-private func checkedRoundDiv(value, divisor: s64)->s32 fail
-{
-    if not divisor
-    {
-        try fault(0x17)
-    }
-
-    var rounded: s64
-    if value >= 0
-    {
-        rounded = (value + divisor / 2) / divisor
-    }
-    else
-    {
-        rounded = -(((-value) + divisor / 2) / divisor)
-    }
-
-    if rounded < Swag.S32.Min or rounded > Swag.S32.Max
-    {
-        try fault(0x17)
-    }
-
-    return cast(s32, rounded)
-}
-
 private func checkedScaleFixed(ppem, unitsPerEm: u32)->s32 fail =>
     try checkedRoundDiv(cast(s64, ppem) * 64 * 65536, unitsPerEm)
-
-private func checkedScale26_6(value: s32, ppem, unitsPerEm: u32)->s32 fail =>
-    try checkedRoundDiv(cast(s64, value) * cast(s64, ppem) * 64, unitsPerEm)

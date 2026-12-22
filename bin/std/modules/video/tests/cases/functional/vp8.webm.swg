@@ -90,14 +90,11 @@ func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u3
     let body = bytes.toSlice()[Offset until Offset + Size]
     Swag.require(body[3] == 0x9D and body[4] == 0x01 and body[5] == 0x2A)
     var decoder: Pixel.Vp8.Decoder
-    var outcome: Swag.Error
 
-    discard catch decoder.decodeFrame(body, 80, 53) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try decoder.decodeFrame(body, 80, 53), InvalidFormatError)
     for count in [0_u64, 3, 9, 20, body.count - 32]
     {
-        discard catch decoder.decodeFrame(body[until count], 79, 53) into outcome
-        Swag.require(outcome.value() is InvalidFormatError)
+        requireError(try decoder.decodeFrame(body[until count], 79, 53), InvalidFormatError)
     }
 
     // A reserved version and an undisplayed key picture fail as unsupported.
@@ -106,8 +103,7 @@ func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u3
     for flag in [0x08_u8, 0x10]
     {
         mutated[0] = body[0] ^ flag
-        discard catch decoder.decodeFrame(mutated.toSlice(), 79, 53) into outcome
-        Swag.require(outcome.value() is UnsupportedFormatError)
+        requireError(try decoder.decodeFrame(mutated.toSlice(), 79, 53), UnsupportedFormatError)
     }
 
     let picture = expect decoder.decodeFrame(body, 79, 53)
@@ -462,8 +458,6 @@ private func checkLargeVp8Picture(reader: *Reader, picture: *PlanarFrame, rank: 
     reader = expect Reader.open(path, pictureOnly: true)
     for 2
     {
-        var outcome: Swag.Error
-        discard catch reader.decodeKeyPicture(0.18) into outcome
-        Swag.require(outcome.value() is InvalidFormatError)
+        requireError(try reader.decodeKeyPicture(0.18), InvalidFormatError)
     }
 }

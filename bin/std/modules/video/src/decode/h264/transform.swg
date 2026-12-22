@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns inverse transforms and coefficient scaling.
 //
 #global namespace H264
@@ -260,16 +260,18 @@ func hadamard4x4(block: [*] s16)
 }
 
 // Inverse 2x2 Hadamard transform of the chroma DC coefficients, section 8.5.11.
-func hadamard2x2(block: [*] s16)
+//
+// Only a damaged picture holds levels whose sums leave the type, and wrapping costs nothing.
+func hadamard2x2!{C}(block: [*] C)
 {
     let c0 = cast(s32, block[0])
     let c1 = cast(s32, block[1])
     let c2 = cast(s32, block[2])
     let c3 = cast(s32, block[3])
-    block[0] = cast(s16, (c0 + c1 + c2 + c3))
-    block[1] = cast(s16, (c0 - c1 + c2 - c3))
-    block[2] = cast(s16, (c0 + c1 - c2 - c3))
-    block[3] = cast(s16, (c0 - c1 - c2 + c3))
+    block[0] = cast #wrap(C, (c0 + c1 + c2 + c3))
+    block[1] = cast #wrap(C, (c0 - c1 + c2 - c3))
+    block[2] = cast #wrap(C, (c0 + c1 - c2 - c3))
+    block[3] = cast #wrap(C, (c0 - c1 - c2 + c3))
 }
 
 // The inverse 8x8 transform of section 8.5.13.1 in 32-bit scalar arithmetic: the reference
@@ -409,7 +411,7 @@ private func idct8Lanes()
 // Transposes the caller's eight vectors `r0`..`r7` of eight 16-bit lanes, in registers, so
 // the lane that walked the rows now walks the columns and back.
 #[Swag.Mixin]
-private func transpose8x8Lanes()
+func transpose8x8Lanes()
 {
     scope
     {

@@ -250,7 +250,7 @@ impl GeometrySource
         result.object = object
 
         // The arrays are independent. Read them together, and check them in the order of the file format.
-        let cornerLimit = Math.min(options.maxIndices, cast(u64, Swag.U32.Max / 4))
+        let cornerLimit = maxCorners(options)
         let element     = graph.objects[object].element
         let isShared    = pieceCount(document.numberCount(graph.member(object, "PolygonVertexIndex"))) > 1
         var coordinates: NumbersRead!{f32}
@@ -271,47 +271,8 @@ impl GeometrySource
             set = set == Missing ? Missing : document.nextNamed(set)
         }
 
-        let values = try coordinates.take()
-        if values.count % 3
-        {
-            fail invalidError("FBX geometry % has % coordinates, not a multiple of 3", graph.idOf(object), values.count)
-        }
-
-        setSize(ref result.points, values.count / 3)
-        for ref point, index in result.points
-        {
-            deref point = {values[index * 3], values[index * 3 + 1], values[index * 3 + 2]}
-            if not point.isFinite()
-            {
-                fail invalidError("FBX geometry % has a vertex that is not finite", graph.idOf(object))
-            }
-        }
-
-        // The last corner of a polygon is stored as the bitwise complement of its index.
-        let stored = try stops.take()
-        var first  = 0_u32
-        setSize(ref result.corners, stored.count)
-        for value, index in stored
-        {
-            let point = value < 0 ? ~value : value
-            if cast(u64, point) >= result.points.count
-            {
-                fail invalidError("FBX geometry % refers to vertex % of %", graph.idOf(object), point, result.points.count)
-            }
-
-            result.corners[index] = cast(u32, point)
-            if value < 0
-            {
-                result.polygons.add({first, cast(u32, index) + 1 - first})
-                first = cast(u32, index) + 1
-            }
-        }
-
-        if first != stored.count
-        {
-            fail invalidError("FBX geometry % ends inside a polygon", graph.idOf(object))
-        }
-
+        try result.setPoints(graph, try coordinates.take())
+        try result.setPolygons(graph, try stops.take())
         result.normals   = try normals.take()
         result.colors    = try colors.take()
         result.materials = try materials.take()
@@ -336,6 +297,74 @@ impl GeometrySource
         result.prepareNormals()
         result.colors.clean()
         return result
+    }
+
+    // Reads the polylines of the `Line` object `object`, each as a polygon that stays open.
+    func readLines(graph: *const ObjectGraph, object: u32, options: ImportOptions)->GeometrySource fail
+    {
+        var result: #returntype
+        result.object = object
+        var coordinates: NumbersRead!{f32}
+        var stops:       NumbersRead!{s64}
+        coordinates.start(graph.document, graph.member(object, "Points"), options.maxVertices * 3, false)
+        stops.start(graph.document, graph.member(object, "PointsIndex"), maxCorners(options), false)
+        try result.setPoints(graph, try coordinates.take())
+        try result.setPolygons(graph, try stops.take(), isLines: true)
+        return result
+    }
+
+    private func maxCorners(options: ImportOptions)->u64 => Math.min(options.maxIndices, cast(u64, Swag.U32.Max / 4))
+
+    // Takes the control points from the coordinates `values`.
+    private mtd setPoints(graph: *const ObjectGraph, values: Array!{f32}) fail
+    {
+        if values.count % 3
+        {
+            fail invalidError("FBX geometry % has % coordinates, not a multiple of 3", graph.idOf(.object), values.count)
+        }
+
+        setSize(ref .points, values.count / 3)
+        for ref point, index in .points
+        {
+            deref point = {values[index * 3], values[index * 3 + 1], values[index * 3 + 2]}
+            if not point.isFinite()
+            {
+                fail invalidError("FBX geometry % has a vertex that is not finite", graph.idOf(.object))
+            }
+        }
+    }
+
+    // Takes the runs of control points in `stored`: the polygons of a mesh, or its polylines. The last
+    // corner of a run is stored as the bitwise complement of its index.
+    private mtd setPolygons(graph: *const ObjectGraph, stored: Array!{s64}, isLines = false) fail
+    {
+        var first = 0_u32
+        setSize(ref .corners, stored.count)
+        for value, index in stored
+        {
+            let point = value < 0 ? ~value : value
+            if cast(u64, point) >= .points.count
+            {
+                fail invalidError("FBX geometry % refers to vertex % of %", graph.idOf(.object), point, .points.count)
+            }
+
+            .corners[index] = cast(u32, point)
+            if value < 0
+            {
+                .polygons.add({first, cast(u32, index) + 1 - first})
+                first = cast(u32, index) + 1
+            }
+        }
+
+        if first != stored.count and isLines
+        {
+            // Nothing forbids a last line without its mark.
+            .polygons.add({first, cast(u32, stored.count) - first})
+        }
+        else if first != stored.count
+        {
+            fail invalidError("FBX geometry % ends inside a polygon", graph.idOf(.object))
+        }
     }
 
     // Adds the coordinate set `read` when it has values.

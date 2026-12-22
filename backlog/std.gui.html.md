@@ -144,21 +144,15 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   unsupported figures with meaningful labels retain legible fallbacks.
 - Related: app.scope.epub.008.
 
-### std.gui.html.010 — Complete CSS background positioning, sizing and layers
+### std.gui.html.010 — Complete CSS background layers and radial gradients
 
-- Evidence: an explicit `background-repeat` longhand repeats one raster at its intrinsic size on
-  one or both axes. Scope and Chromium spread the original 1×12 Doxygen header texture across
-  the “Markdown support” chapter at the texture's original height.
-  [Doxygen 1.9.8 manual, `markdown.html`](https://deb.debian.org/debian/pool/main/d/doxygen/doxygen-doc_1.9.8+ds-2.1_all.deb)
-- Evidence: single-image fitting uses a centered contain path for unconfigured repetition and
-  SVG backgrounds. Authored size and position, default and shorthand repetition, `space` and
-  `round`, per-stylesheet image bases, multiple layers and radial gradients need coverage.
-- Next: resolve background layers with their stylesheets' bounded local origins. Apply authored
-  sizing, positioning and tiling to raster and vector sources, then paint radial gradients with
-  the existing brushes.
-- Done when: reference fixtures cover local image origins, cover and contain, positioning,
-  raster and vector repetition and layer order. Radial gradients honor color stops and the
-  canvas color stays visible when a resource cannot be displayed.
+- Evidence: one local picture, raster or vector, is placed, sized and repeated as authored and
+  resolves from its own stylesheet's folder, above or below one linear gradient. Further pictures of
+  a layered declaration, `space` and `round` repetition, `background-origin`, `background-clip`,
+  the size and position of a gradient, and radial gradients are not painted.
+- Next: retain the ordered layers in the computed style and paint each with its own placement.
+- Done when: browser-checked cases cover layer order, origin and clip boxes, sized gradients and
+  radial gradients that honor their color stops.
 - Related: std.gui.html.028, std.gui.html.029
 
 ### std.gui.html.011 — Complete CSS shadow painting
@@ -232,7 +226,6 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   focused tests.
 - Done when: layers retain their declared order, ordinary layered rules order below unlayered
   rules, and important declarations reverse layer precedence, with focused cascade tests.
-- Related: std.gui.html.026
 
 ### std.gui.html.016 — Extend CSS-wide resets past the inherited text subset
 
@@ -245,20 +238,6 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Done when: inherited and noninherited properties, shorthand resets, `all`, fallback to a former
   origin and fallback to a former layer have independent tests.
 - Related: std.gui.html.015
-
-### std.gui.html.018 — A search cannot cross a text-node boundary
-
-- Intent: `findText` runs `Utf8.indexOf` inside one text node at a time, so a phrase
-  interrupted by any inline markup — `find <b>this</b> phrase` — can never be found, and the
-  highlight cannot span nodes either. The document already assembles `textContent` per subtree,
-  so the pieces exist.
-- Next: search concatenated document text with a map back to node ranges and use Unicode case
-  folding.
-- Done when: a search runs over a concatenated text with a map back to node-and-offset
-  ranges, a match spanning markup highlights each covered run, and case folding goes through
-  Unicode rather than `Latin1NoCase`.
-- Note: the Markdown view solved the same problem with a position model of its own — a text view
-  plus a byte offset into its text — which is the shape this entry needs here.
 
 ### std.gui.html.019 — Verify parser limits and graceful truncation
 
@@ -295,58 +274,34 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   holds the overlay idiom.
 - Related: std.gui.html.006
 
-### std.gui.html.025 — Text-transform applies Latin-1 casing to UTF-8 bytes
+### std.gui.html.027 — Read WOFF2 fonts and choose split faces per character
 
-- Evidence: `HtmlLayout.storeText` applies `Latin1.toUpper` and `Latin1.toLower` to each byte
-  of a UTF-8 text range. A Latin-1 letter byte can also be a UTF-8 lead or continuation byte,
-  so non-ASCII casing can corrupt the encoded run instead of transforming its Unicode text.
-  This is separate from the corrected whitespace scanner's no-break-space split.
-- Next: reduce accented text under lowercase, uppercase and capitalize to layout fixtures,
-  then transform decoded runes with the supported Unicode casing rules and retain source offsets.
-- Done when: transformed text remains valid UTF-8, accented words render correctly and logical
-  reading/search locations still address the original decoded source.
-
-### std.gui.html.026 — Respect CSS conditional rule predicates
-
-- Evidence: `HtmlStyleSheet.parseAtRule` evaluates `@media` through media state, then applies
-  `@supports`, `@scope` and `@container` bodies as unconditional rules. A document's fallback can
-  therefore be overwritten by declarations intended for a different engine or container size.
-  [CSS Conditional Rules](https://www.w3.org/TR/css-conditional-3/#at-supports).
-- Next: preserve each rule's condition and evaluate `@supports` for accepted declarations and
-  selectors. Skip unsupported scope and container conditions until their matching rules exist.
-- Done when: supported and unsupported feature branches agree with the documented capability
-  matrix, nested conditions combine correctly, and a nonmatching container or scope cannot
-  overwrite fallback declarations.
-
-### std.gui.html.027 — Resolve author fonts from offline document resources
-
-- Evidence: `font-family` can choose installed named faces; linked CSS and images already have an
-  offline resource root. `parseAtRule` has no `@font-face` path and `HtmlLayout` therefore falls
-  back on the host's available fonts even when an EPUB ships its own files.
-  The Rust Book ownership chapter shows missing-glyph marks for its navigation icons. Chromium
-  renders those icons using the bundled Font Awesome font.
+- Evidence: `@font-face` loads local and embedded TrueType, OpenType and WOFF files under the
+  stylesheet's resource root and picks a face by weight and style. The Rust 1.90.0 offline book
+  ships WOFF2 only, which the font reader does not decode, so its Font Awesome icons still show
+  missing-glyph marks. A family split by `unicode-range` draws every run with the file that covers
+  Latin letters, and faces stay cached for the life of the process.
   [CSS Fonts font resources](https://www.w3.org/TR/css-fonts-4/#font-resources).
   [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
-- Next: resolve bounded local `@font-face` assets under the stylesheet's resource root and
-  register them for that document, with a deterministic fallback for missing or unknown formats.
-- Done when: a local embedded face with separate regular and bold files changes only its own
-  document, participates in normal family fallback, and releases its resources on close.
+- Next: decode WOFF2 in the font reader, then split runs at `unicode-range` boundaries.
+- Done when: the Rust Book navigation icons draw from the bundled font, and a family split into
+  Latin and Cyrillic files draws each script from its own file.
 - Related: std.gui.html.010
 
-### std.gui.html.028 — Complete CSS import qualifiers and diagnostics
+### std.gui.html.028 — Complete layered CSS imports and diagnostics
 
 - Evidence: Scope loads the versioned local CSS links in the published Python 3.13 `pathlib`
   manual and applies the nested `basic.css` import. Relative imports use their stylesheet's
   directory and keep source order and enclosing media conditions. The loader bounds the active
-  import chain and local reads. It skips `layer` and `supports` import qualifiers and gives no
-  diagnostic for missing files, cycles or limits.
+  import chain and local reads. It evaluates `supports()` qualifiers, skips layered imports and gives
+  no diagnostic for missing files, cycles or limits.
   [Python 3.13 documentation package](https://deb.debian.org/debian/pool/main/p/python3.13/python3.13-doc_3.13.5-2+deb13u5_all.deb).
   [CSS Cascade Level 5](https://www.w3.org/TR/css-cascade-5/#at-import).
-- Next: resolve `layer` and `supports` qualifiers with the existing media conjunction and expose
+- Next: resolve `layer` qualifiers with the existing media conjunction and expose
   file-resolution failures in the document's diagnostic surface.
 - Done when: imported rules obey both conditional and layer ordering, and missing files, cycles,
   and size limits have focused diagnostics.
-- Related: std.gui.html.010, std.gui.html.015, std.gui.html.026, std.gui.html.027
+- Related: std.gui.html.010, std.gui.html.015, std.gui.html.027
 
 ### std.gui.html.029 — Apply CSS masks to the composed element
 
@@ -369,7 +324,6 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   or export path without changing the open screen layout.
 - Done when: a document's local `media="print"` sheet and `@media print` rules apply to its print
   layout and the same document keeps its screen navigation in the interactive view.
-- Related: std.gui.html.026
 
 ### std.gui.html.035 — Support vertical writing modes in HTML layout
 
@@ -410,13 +364,12 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   The original LibreOffice Draw help chapter again shows its styled masthead, command card and
   media when opened directly from its installed directory tree.
   [LibreOffice French help 25.2.3, `fr/text/sdraw/01/insert_layer.html`](https://deb.debian.org/debian/pool/main/libr/libreoffice/libreoffice-help-fr_25.2.3-2+deb13u12_all.deb)
-- Evidence: unsupported base URLs retain the document directory, while percent-encoded local
-  path components and fragment-only links still use the viewer's original path and navigation rules.
-- Next: share URL resolution across resource types and navigation, with percent-encoded local
-  paths, base-relative fragment destinations and passive handling of nonlocal base schemes.
-- Done when: an encoded resource path reaches its authored local file, a fragment resolves
-  against a local base naming a document, and a remote base keeps its relative destinations
-  passive without opening files of the same name nearby.
+- Evidence: local paths and fragments are percent-decoded for every resource and link. An unsupported
+  base URL keeps the document directory, and a fragment-only link stays in the page under any base.
+- Next: resolve fragment destinations against a base naming another document and treat relative links
+  under a nonlocal base as remote.
+- Done when: a fragment resolves against a local base naming a document, and a remote base keeps its
+  relative destinations passive without opening files of the same name nearby.
 - Related: std.gui.html.028
 
 ### std.gui.html.038 — Complete HTML disclosure semantics and keyboard access
@@ -464,3 +417,21 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Done when: the original five markers match Chromium, a nested list can select its own image,
   and a missing or disallowed URL uses the authored text fallback without changing item order.
 - Related: std.gui.html.010, std.gui.html.028
+
+### std.gui.html.041 — Raise the inline children of superscript and subscript text
+
+- Evidence: layout reads `vertical-align` from the style of each text item, and the property does not
+  inherit, so `<sup><a href="#n">1</a></sup>` stays on the baseline while `<a href="#n"><sup>1</sup></a>` is
+  raised. Browsers raise both. The Word reader writes its note and comment marks in the first form.
+- Next: carry the shift of an aligned inline box to its inline descendants when their line is placed.
+- Done when: both forms draw the mark at the same height, and nested shifts add up as in Chromium.
+
+### std.gui.html.042 — Split HTML attributes on ASCII white space only
+
+- Evidence: `parser.swg` and the class reader of `document.swg` test single bytes with
+  `Latin1.isSpace`, which accepts 0x85 and 0xA0. Those bytes also end UTF-8 characters:
+  `Р` is `D0 A0`. An unquoted attribute value or a class name holding one is cut inside
+  the character. The page's text reader had the same defect and no longer does.
+- Next: give the module one HTML white-space test (tab, line feed, form feed, carriage
+  return, space) and use it at these sites.
+- Done when: `class="РР"` matches `.РР`, and `id=РР` is found by its fragment.

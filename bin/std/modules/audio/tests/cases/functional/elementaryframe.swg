@@ -117,10 +117,8 @@ func requireLayoutPlayback(fileName: string, encoding: SoundFileEncoding)
     bytes.resize(1000)
     expect File.writeAllBytes(path, bytes.toSlice())
     var layout = ScatteredBytes{500}
-    let packet:   [1] SoundPacket = [SoundPacket{400, 101, 1152}]
-    var rejected: Swag.Error
-    discard catch SoundFile.openPacketStream(path, .Mp3, 44_100, 2, 1152, packet, [], PacketStreamOptions{layout: ref layout}) into rejected
-    Swag.require(rejected.value() != null)
+    let packet: [1] SoundPacket = [SoundPacket{400, 101, 1152}]
+    requireError(try SoundFile.openPacketStream(path, .Mp3, 44_100, 2, 1152, packet, [], PacketStreamOptions{layout: ref layout}))
     discard expect SoundFile.openPacketStream(path, .Mp3, 44_100, 2, 1152, packet, [])
 }
 
@@ -149,16 +147,12 @@ func requireLayoutPlayback(fileName: string, encoding: SoundFileEncoding)
     let extension = expect elementaryFrame(.Eac3, eac3.toSlice())
     Swag.require(extension.byteSize == whole.byteSize and not extension.sampleFrames)
 
-    var rejected: Swag.Error
-    var noise:    [18] u8
+    var noise: [18] u8
     for encoding in [SoundFileEncoding.AacLc, .Mp3, .Ac3, .Eac3, .Dts]
     {
-        discard catch elementaryFrame(encoding, noise) into rejected
-        Swag.require(rejected.value() is Errors.InvalidFormatError)
-        discard catch elementaryFrame(encoding, noise[0 until 0]) into rejected
-        Swag.require(rejected.value() is Errors.InvalidFormatError)
+        requireError(try elementaryFrame(encoding, noise), Errors.InvalidFormatError)
+        requireError(try elementaryFrame(encoding, noise[0 until 0]), Errors.InvalidFormatError)
     }
 
-    discard catch elementaryFrame(.Vorbis, noise) into rejected
-    Swag.require(rejected.value() is Errors.UnsupportedFormatError)
+    requireError(try elementaryFrame(.Vorbis, noise), Errors.UnsupportedFormatError)
 }

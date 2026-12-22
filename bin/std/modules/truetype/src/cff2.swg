@@ -14,32 +14,22 @@ struct Cff2VariationStore
     data: Array!{Cff2VariationData}
 }
 
-func cff2UInt(value: f64)->u32 fail
-{
-    if not Math.isFinite(value) or value < 0.0 or value > Swag.U32.Max or Math.floor(value) != value
-    {
-        try fault(0x08)
-    }
-
-    return cast(u32, value)
-}
-
 // Replaces the trailing defaults and deltas with their evaluated values. Each
 // default is followed, in the delta section, by one delta per selected region.
 func blendCff2Operands(store: *const Cff2VariationStore, vsIndex: u32, stack: [..] f64)->u64 fail
 {
     if not stack.count or vsIndex >= store.data.count
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
-    let blendCount   = try cff2UInt(stack[stack.count - 1])
+    let blendCount   = try cffUInt(stack[stack.count - 1])
     let data         = ref store.data[vsIndex]
     let regionCount  = data.indices.count / 2
     let operandCount = cast(u64, blendCount) * (regionCount + 1)
     if not blendCount or operandCount >= stack.count
     {
-        try fault(0x08)
+        try fault(.BrokenTable)
     }
 
     let first = stack.count - operandCount - 1
@@ -81,7 +71,7 @@ private func regionAtDefault(region: [..] const u8, axisCount: u32)->bool fail
            Math.abs(cast(s32, peak)) > 16_384 or
            Math.abs(cast(s32, end)) > 16_384
         {
-            try fault(0x08)
+            try fault(.BrokenTable)
         }
 
         if peak and start <= peak and peak <= end and (start >= 0 or end <= 0)
@@ -110,7 +100,7 @@ func readCff2VariationStore(block: [..] const u8, offset: u64)->Cff2VariationSto
     let store       = getSlice(block, start, size)
     if readU16(store, 0) != 1
     {
-        fault(0x08)
+        fault(.BrokenTable)
     }
 
     let regionOffset = cast(u64, readU32(store, 2))
@@ -119,7 +109,7 @@ func readCff2VariationStore(block: [..] const u8, offset: u64)->Cff2VariationSto
     assertRange(store, 0, headerSize)
     if regionOffset < headerSize
     {
-        fault(0x08)
+        fault(.BrokenTable)
     }
 
     let axisCount   = readU16(store, regionOffset)
@@ -141,7 +131,7 @@ func readCff2VariationStore(block: [..] const u8, offset: u64)->Cff2VariationSto
         let position = readU32(store, 8 + cast(u64, index) * 4)
         if position < headerSize
         {
-            fault(0x08)
+            fault(.BrokenTable)
         }
 
         locations.add({position, cast(u32, index)})
@@ -167,7 +157,7 @@ func readCff2VariationStore(block: [..] const u8, offset: u64)->Cff2VariationSto
            readU16(store, dataOffset) != 0 or
            readU16(store, dataOffset + 2) != 0
         {
-            fault(0x08)
+            fault(.BrokenTable)
         }
 
         let count   = readU16(store, dataOffset + 4)
@@ -175,7 +165,7 @@ func readCff2VariationStore(block: [..] const u8, offset: u64)->Cff2VariationSto
         let dataEnd = dataOffset + 6 + indices.count
         if dataOffset < regionEnd and dataEnd > regionOffset
         {
-            fault(0x08)
+            fault(.BrokenTable)
         }
 
         var hasDefaultDeltas = false
@@ -184,7 +174,7 @@ func readCff2VariationStore(block: [..] const u8, offset: u64)->Cff2VariationSto
             let ordinal = peekU16(indices, cast(u64, region) * 2)
             if ordinal >= regionCount
             {
-                fault(0x08)
+                fault(.BrokenTable)
             }
 
             hasDefaultDeltas = hasDefaultDeltas or result.activeRegions[ordinal]
@@ -199,58 +189,19 @@ func readCff2VariationStore(block: [..] const u8, offset: u64)->Cff2VariationSto
     return result
 }
 
-// Format 4 extends FDSelect format 3 with wider glyph and dictionary indices.
-#[Swag.Propagate]
-func readCff2FdSelect(font: *const CffFont, offset: u64)->[..] const u8 fail
-{
-    let glyphCount = font.charStrings.count()
-    let count      = readU32(font.block, offset + 1)
-    if not count or count > glyphCount
-    {
-        fault(0x08)
-    }
-
-    let table = getSlice(font.block, offset, 9_u64 + cast(u64, count) * 6)
-    var range = table.buffer + 5
-    var start = readPackedOffset(range, 4)
-    if start
-    {
-        fault(0x08)
-    }
-
-    for count
-    {
-        let end = readPackedOffset(range + 6, 4)
-        if end <= start or end > glyphCount or readPackedOffset(range + 4, 2) >= font.fdPrivate.count
-        {
-            fault(0x08)
-        }
-
-        start = end
-        range += 6
-    }
-
-    if start != glyphCount
-    {
-        fault(0x08)
-    }
-
-    return table
-}
-
 #[Swag.Propagate]
 func parseCff2Font(block: [..] const u8)->CffFont fail
 {
     if readU16(block, 0) != 0x0200
     {
-        fault(0x07)
+        fault(.Unimplemented)
     }
 
     let headerSize = cast(u64, readU8(block, 2))
     let topSize    = cast(u64, readU16(block, 3))
     if headerSize < 5 or not topSize
     {
-        fault(0x08)
+        fault(.BrokenTable)
     }
 
     var result: #returntype
@@ -260,17 +211,17 @@ func parseCff2Font(block: [..] const u8)->CffFont fail
     var top: CffDict
     top.decodeEntries!{true}(getSlice(block, headerSize, topSize))
     result.globalSubrs = readCffIndexWithCount!{4}(block, headerSize + topSize)
-    let glyphOffset = cff2UInt(top.value(CFF_OP_CHARSTRINGS, 0, 0))
-    let fdOffset    = cff2UInt(top.value(CFF_OP_FD_ARRAY, 0, 0))
-    let vsOffset    = cff2UInt(top.value(CFF2_OP_VAR_STORE, 0, 0))
-    let select      = cff2UInt(top.value(CFF_OP_FD_SELECT, 0, 0))
+    let glyphOffset = top.unsigned(CFF_OP_CHARSTRINGS)
+    let fdOffset    = top.unsigned(CFF_OP_FD_ARRAY)
+    let vsOffset    = top.unsigned(CFF2_OP_VAR_STORE)
+    let select      = top.unsigned(CFF_OP_FD_SELECT)
     let dataStart   = result.globalSubrs.end
     if glyphOffset < dataStart or
        fdOffset < dataStart or
        (vsOffset and vsOffset < dataStart) or
        (select and select < dataStart)
     {
-        fault(0x08)
+        fault(.BrokenTable)
     }
 
     if top.has(CFF_OP_FONT_MATRIX)
@@ -283,7 +234,7 @@ func parseCff2Font(block: [..] const u8)->CffFont fail
            top.value(CFF_OP_FONT_MATRIX, 4, 1) or
            top.value(CFF_OP_FONT_MATRIX, 5, 1)
         {
-            fault(0x07)
+            fault(.Unimplemented)
         }
 
         result.matrixScale = scale
@@ -297,7 +248,7 @@ func parseCff2Font(block: [..] const u8)->CffFont fail
        fdArray.count() > Swag.U16.Max + 1_u32 or
        (fdArray.count() != 1 and not select)
     {
-        fault(0x08)
+        fault(.BrokenTable)
     }
 
     if vsOffset
@@ -312,27 +263,27 @@ func parseCff2Font(block: [..] const u8)->CffFont fail
         fd.decodeEntries!{true}(fdArray.item(index))
         if fd.has(CFF_OP_FONT_MATRIX)
         {
-            fault(0x07)
+            fault(.Unimplemented)
         }
 
-        let length   = cff2UInt(fd.value(CFF_OP_PRIVATE, 0, 0))
-        let position = cff2UInt(fd.value(CFF_OP_PRIVATE, 1, 0))
+        let length   = fd.unsigned(CFF_OP_PRIVATE)
+        let position = fd.unsigned(CFF_OP_PRIVATE, 1)
         if length and position < dataStart
         {
-            fault(0x08)
+            fault(.BrokenTable)
         }
 
         var privateData: CffPrivate
         if length
         {
             privateDict.decodeEntries!{true}(getSlice(block, position, length), ref result.variations)
-            privateData.vsIndex = cff2UInt(privateDict.value(CFF2_OP_VSINDEX, 0, 0))
-            let subrs = cff2UInt(privateDict.value(CFF_OP_SUBRS, 0, 0))
+            privateData.vsIndex = privateDict.unsigned(CFF2_OP_VSINDEX)
+            let subrs = privateDict.unsigned(CFF_OP_SUBRS)
             if subrs
             {
                 if subrs < length
                 {
-                    fault(0x08)
+                    fault(.BrokenTable)
                 }
 
                 privateData.subrs = readCffIndexWithCount!{4}(block, cast(u64, position) + subrs)

@@ -11,11 +11,9 @@ using Swag
     var compressed: Array!{u8}
     expect deflater.compress(ref compressed, Input)
 
-    var inflater:     Compress.Inflate
-    var decoded:      Array!{u8}
-    var errorOutcome: Swag.Error
-    catch inflater.decompress(ref decoded, compressed.toSlice(), winSize: 0) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.BadParameterError)
+    var inflater: Compress.Inflate
+    var decoded:  Array!{u8}
+    requireError(try inflater.decompress(ref decoded, compressed.toSlice(), winSize: 0), Errors.BadParameterError)
     Swag.require(decoded.isEmpty())
 }
 
@@ -56,9 +54,7 @@ using Swag
     {
         var inflater: Compress.Inflate
         var decoded:  Array!{u8}
-        var outcome:  Swag.Error
-        catch inflater.decompress(ref decoded, compressed.toSlice()[until length]) into outcome
-        Swag.require(outcome.value() is Errors.InvalidFormatError)
+        requireError(try inflater.decompress(ref decoded, compressed.toSlice()[until length]), Errors.InvalidFormatError)
     }
 }
 
@@ -79,10 +75,7 @@ using Swag
 
     var inflater: Compress.Inflate
     var decoded:  Array!{u8}
-    var limitErrorOutcome: Swag.Error
-    catch inflater.decompress(ref decoded, compressed.toSlice(), maxOutputSize: 128) into limitErrorOutcome
-    let limitError = limitErrorOutcome.value()
-    Swag.require((limitError is Errors.UnsupportedFormatError))
+    requireError(try inflater.decompress(ref decoded, compressed.toSlice(), maxOutputSize: 128), Errors.UnsupportedFormatError)
     Swag.require(decoded.count <= 128)
 }
 
@@ -112,9 +105,7 @@ using Swag
 
     var tooShort: Array!{u8}
     tooShort.add(Prefix)
-    var errorOutcome: Swag.Error
-    catch inflater.decompress(ref tooShort, compressed.toSlice(), maxOutputSize: original.count - 1) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.UnsupportedFormatError)
+    requireError(try inflater.decompress(ref tooShort, compressed.toSlice(), maxOutputSize: original.count - 1), Errors.UnsupportedFormatError)
     Swag.require(tooShort.count >= Prefix.count)
     Swag.require(tooShort.count - Prefix.count <= original.count - 1)
     Swag.require(Slice.equals(tooShort.toSlice()[until Prefix.count], Prefix))
@@ -339,25 +330,19 @@ func roundTrip(input: [..] const u8, level: Compress.Deflate.CompressionLevel)
     var compressed: Array!{u8}
     expect deflater.compress(ref compressed, original)
 
-    var inflater:         Compress.Inflate
-    var decoded:          Array!{u8}
-    var truncatedOutcome: Swag.Error
-    catch inflater.decompress(ref decoded, compressed.toSlice()[until compressed.count / 2]) into truncatedOutcome
-    let truncated = truncatedOutcome.value()
-    Swag.require(truncated is Errors.InvalidFormatError)
+    var inflater: Compress.Inflate
+    var decoded:  Array!{u8}
+    requireError(try inflater.decompress(ref decoded, compressed.toSlice()[until compressed.count / 2]), Errors.InvalidFormatError)
 }
 
 // A stored block longer than the remaining input fails instead of reading past it.
 #test
 {
     // Final stored block announcing 0xFFFF bytes, followed by two.
-    let stored:          [7] u8 = [0x01, 0xFF, 0xFF, 0x00, 0x00, 0x41, 0x42]
-    var inflater:        Compress.Inflate
-    var decoded:         Array!{u8}
-    var overlongOutcome: Swag.Error
-    catch inflater.decompress(ref decoded, stored) into overlongOutcome
-    let overlong = overlongOutcome.value()
-    Swag.require(overlong is Errors.InvalidFormatError)
+    let stored:   [7] u8 = [0x01, 0xFF, 0xFF, 0x00, 0x00, 0x41, 0x42]
+    var inflater: Compress.Inflate
+    var decoded:  Array!{u8}
+    requireError(try inflater.decompress(ref decoded, stored), Errors.InvalidFormatError)
 }
 
 // Fixed length-three matches with reserved distance symbols or missing distance extra bits.
@@ -371,9 +356,8 @@ func roundTrip(input: [..] const u8, level: Compress.Deflate.CompressionLevel)
     {
         var inflater: Compress.Inflate
         var decoded:  Array!{u8}
-        var error:    Swag.Error
-        catch inflater.decompress(ref decoded, Invalid[index]) into error
-        Swag.require(error.value() is Errors.InvalidFormatError and decoded.isEmpty())
+        requireError(try inflater.decompress(ref decoded, Invalid[index]), Errors.InvalidFormatError)
+        Swag.require(decoded.isEmpty())
     }
 }
 
@@ -384,9 +368,7 @@ func roundTrip(input: [..] const u8, level: Compress.Deflate.CompressionLevel)
     let reservedLength: [3] u8 = [0x1B, 0x03, 0x00]
     var inflater:       Compress.Inflate
     var decoded:        Array!{u8}
-    var errorOutcome:   Swag.Error
-    catch inflater.decompress(ref decoded, reservedLength) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
+    requireError(try inflater.decompress(ref decoded, reservedLength), Errors.InvalidFormatError)
     Swag.require(decoded.isEmpty())
 }
 
@@ -396,9 +378,7 @@ func roundTrip(input: [..] const u8, level: Compress.Deflate.CompressionLevel)
     let reservedLength: [3] u8 = [0x1B, 0x07, 0x00]
     var inflater:       Compress.Inflate
     var decoded:        Array!{u8}
-    var errorOutcome:   Swag.Error
-    catch inflater.decompress(ref decoded, reservedLength) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
+    requireError(try inflater.decompress(ref decoded, reservedLength), Errors.InvalidFormatError)
     Swag.require(decoded.isEmpty())
 }
 
@@ -408,9 +388,7 @@ func roundTrip(input: [..] const u8, level: Compress.Deflate.CompressionLevel)
     let tooManyCodes: [3] u8 = [0x05, 0xF8, 0x00]
     var inflater:     Compress.Inflate
     var decoded:      Array!{u8}
-    var errorOutcome: Swag.Error
-    catch inflater.decompress(ref decoded, tooManyCodes) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
+    requireError(try inflater.decompress(ref decoded, tooManyCodes), Errors.InvalidFormatError)
 }
 
 // A stream may use no back-reference farther away than the window announced by its container.
@@ -427,11 +405,9 @@ func roundTrip(input: [..] const u8, level: Compress.Deflate.CompressionLevel)
     var compressed: Array!{u8}
     expect deflater.compress(ref compressed, input)
 
-    var inflater:     Compress.Inflate
-    var decoded:      Array!{u8}
-    var errorOutcome: Swag.Error
-    catch inflater.decompress(ref decoded, compressed.toSlice(), winSize: 1) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
+    var inflater: Compress.Inflate
+    var decoded:  Array!{u8}
+    requireError(try inflater.decompress(ref decoded, compressed.toSlice(), winSize: 1), Errors.InvalidFormatError)
 }
 
 // Every strict prefix of a complete stored Deflate stream is rejected. This
@@ -446,11 +422,9 @@ func roundTrip(input: [..] const u8, level: Compress.Deflate.CompressionLevel)
 
     for length in compressed.count
     {
-        var inflater:     Compress.Inflate
-        var decoded:      Array!{u8}
-        var errorOutcome: Swag.Error
-        catch inflater.decompress(ref decoded, compressed.toSlice()[until length]) into errorOutcome
-        Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
+        var inflater: Compress.Inflate
+        var decoded:  Array!{u8}
+        requireError(try inflater.decompress(ref decoded, compressed.toSlice()[until length]), Errors.InvalidFormatError)
         Swag.require(decoded.isEmpty())
     }
 }
@@ -464,8 +438,6 @@ func roundTrip(input: [..] const u8, level: Compress.Deflate.CompressionLevel)
     output.add(Prefix)
 
     var decoder: Compress.Inflate
-    var outcome: Swag.Error
-    catch decoder.decompress(ref output, MatchWithoutHistory) into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    requireError(try decoder.decompress(ref output, MatchWithoutHistory), Errors.InvalidFormatError)
     Swag.require(Slice.equals(output.toSlice(), Prefix))
 }

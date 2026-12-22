@@ -174,7 +174,10 @@ impl EncodedStreamCheck
         }
 
         var picture: PlanarFrame
-        encoder.lossy.reference().copyPlanes(ref picture, encoder.lossy.width, encoder.lossy.height, 0, 0)
+        let reference = encoder.lossy.reference()
+        reference.width  = encoder.lossy.width
+        reference.height = encoder.lossy.height
+        reference.copyPlanes(ref picture)
         .pictures.add(#move picture)
     }
 
@@ -205,4 +208,21 @@ func waitForMatroskaAudio(reader: *Reader, count: u32)
     }
 
     Swag.require(reader.audioTrackCount() == count)
+}
+
+// Returns the MD5 of every picture as planes, luminance then both chrominances.
+func videoPlanesDigest(reader: *Reader)->String
+{
+    var digest: Hash.Md5
+    digest.reset()
+    for index in reader.frameCount()
+    {
+        var planes: PlanarFrame
+        expect reader.decodeFramePlanesInto(ref planes, index)
+        digest.update(planes.luma.toSlice())
+        digest.update(planes.chromaB.toSlice())
+        digest.update(planes.chromaR.toSlice())
+    }
+
+    return Hash.Md5.toString(digest.finalize())
 }

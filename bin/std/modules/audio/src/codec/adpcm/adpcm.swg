@@ -1,5 +1,5 @@
-//! Format: WAVE ADPCM block decoder component.
-//! Supported: Microsoft ADPCM and IMA ADPCM blocks of one or two channels at four bits a sample, the coefficient table a Microsoft `fmt ` chunk carries, and a shortened final block.
+//! Format: WAVE and QuickTime ADPCM block decoder component.
+//! Supported: Microsoft ADPCM and IMA ADPCM blocks of one or two channels at four bits a sample, the coefficient table a Microsoft `fmt ` chunk carries, a shortened final block, and packets of consecutive QuickTime IMA blocks.
 //! Not supported: IMA ADPCM at two, three, or five bits a sample, more than two channels, and other WAVE compression tags.
 //! Role: This file owns ADPCM block syntax, predictor adaptation, and PCM output.
 //
@@ -15,6 +15,10 @@ private const MsHeaderBytes = 7_u64
 
 // Bytes every IMA ADPCM block spends on one channel: the seed sample and the step index.
 private const ImaHeaderBytes = 4_u64
+
+// QuickTime stores 64 samples of one channel behind a two-byte seed, a block for each channel.
+internal const ImaQtBlockBytes   = 34_u64
+internal const ImaQtBlockSamples = 64_u64
 
 // IMA nibbles are grouped four bytes a channel, eight samples a group.
 private const ImaGroupBytes   = 4_u64
@@ -73,6 +77,9 @@ internal func blockFrameCount(encoding: SoundFileEncoding, channels: u32, blockB
         let completeGroups    = payloadBytes / (ImaGroupBytes * channelCount)
         let partialMonoFrames = channels == 1 ? payloadBytes % ImaGroupBytes * 2 : 0
         return 1 + completeGroups * ImaGroupSamples + partialMonoFrames
+
+    case .AdpcmImaQt:
+        return blockBytes / (ImaQtBlockBytes * channelCount) * ImaQtBlockSamples
 
     default:
         return 0
@@ -169,8 +176,9 @@ private impl ImaChannel
 
 // Decodes the ADPCM blocks a WAVE file indexes, one complete block per call.
 //
-// Every block restarts its predictors from the header it carries, so the codec keeps no state
-// between calls beyond the coefficient table the container declared.
+// Every WAVE block restarts its predictors from the header it carries, so the codec keeps no state
+// between calls beyond the coefficient table the container declared. A QuickTime block only states
+// the high bits of its seed, and continues the previous block when both agree.
 private struct Codec
 {
     // Every registered codec starts with the registry's own header: a voice destroys one through
@@ -179,6 +187,7 @@ private struct Codec
 
     channels:     u32
     coefficients: Array!{s32}     // Microsoft predictor pairs, first then second coefficient of each.
+    quickTime:    [MaxChannels] ImaChannel     // State the last QuickTime block ended on.
 }
 
 private impl Codec
@@ -305,9 +314,44 @@ private impl Codec
     }
 }
 
+private impl Codec
+{
+    // Decodes consecutive QuickTime blocks, one for each channel in turn.
+    mtd decodeImaQt(destination: [*] s16, packet: [..] const u8, frames: u64) fail
+    {
+        for block in frames / ImaQtBlockSamples * .channels
+        {
+            let bytes   = packet[block * ImaQtBlockBytes until (block + 1) * ImaQtBlockBytes]
+            let channel = block % .channels
+            let state   = ref .quickTime[channel]
+            let word    = Math.make16(bytes[0], bytes[1])
+            let index   = cast(s32, word & 0x7F)
+            let seed    = cast(s32, cast #bit(s16, cast(u16, word & 0xFF80)))
+            if index > 88
+            {
+                fail InvalidFormatError{"QuickTime ADPCM block states an invalid step"}
+            }
+
+            // The seed drops the low bits of the predictor the encoder went on with.
+            if state.stepIndex != index or Math.abs(seed - state.predictor) > 0x7F
+            {
+                state.predictor = seed
+                state.stepIndex = index
+            }
+
+            let target = destination + block / .channels * ImaQtBlockSamples * .channels + channel
+            for byte, at in bytes[2 until]
+            {
+                target[2 * at * .channels]       = state.expand(cast(u32, byte & 15))
+                target[(2 * at + 1) * .channels] = state.expand(cast(u32, byte >> 4))
+            }
+        }
+    }
+}
+
 impl IPacketCodec for Codec
 {
-    mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .AdpcmMs or encoding == .AdpcmIma
+    mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .AdpcmMs or encoding == .AdpcmIma or encoding == .AdpcmImaQt
 
     mtd impl initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
     {
@@ -317,13 +361,20 @@ impl IPacketCodec for Codec
         }
 
         .channels = channels
+        .reset()
         if .sourceEncoding == .AdpcmMs
         {
             .readCoefficients(config)
         }
     }
 
-    mtd impl reset() {}
+    mtd impl reset()
+    {
+        for ref state in .quickTime
+        {
+            deref state = {}
+        }
+    }
 
     mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
@@ -343,6 +394,10 @@ impl IPacketCodec for Codec
         if .sourceEncoding == .AdpcmMs
         {
             try .decodeMs(samples, packet, frames)
+        }
+        else if .sourceEncoding == .AdpcmImaQt
+        {
+            try .decodeImaQt(samples, packet, frames)
         }
         else
         {

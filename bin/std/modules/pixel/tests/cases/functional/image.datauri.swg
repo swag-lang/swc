@@ -24,9 +24,7 @@ using Swag, Core
     let mixedCase = expect Image.fromDataUri(mixedCaseUri.toString())
     Swag.require(Memory.compare(source.pixels.storage(), mixedCase.pixels.storage(), source.byteCount) == 0)
 
-    var limitOutcome: Swag.Error
-    discard catch Image.fromDataUri(plain.toString(), {maxInputBytes: 1}) into limitOutcome
-    Swag.require(limitOutcome.value() is Errors.UnsupportedFormatError)
+    requireError(try Image.fromDataUri(plain.toString(), {maxInputBytes: 1}), Errors.UnsupportedFormatError)
 
     var withParameter: String = "data:image/png;name=figure;base64,"
     withParameter += Base64.encode(bytes.toSlice())
@@ -52,23 +50,11 @@ using Swag, Core
 // decode of garbage: wrong scheme, missing base64 marker, unknown media type, broken payload.
 #test
 {
-    var notImageOutcome: Swag.Error
-    discard catch Image.fromDataUri("data:text/plain;base64,aGk=") into notImageOutcome
-    let notImage = notImageOutcome.value()
-    Swag.require(notImage != null)
+    requireError(try Image.fromDataUri("data:text/plain;base64,aGk="))
 
-    var notBase64Outcome: Swag.Error
-    discard catch Image.fromDataUri("data:image/png,plain") into notBase64Outcome
-    let notBase64 = notBase64Outcome.value()
-    Swag.require(notBase64 != null)
+    requireError(try Image.fromDataUri("data:image/png,plain"))
 
-    var noCodecOutcome: Swag.Error
-    discard catch Image.fromDataUri("data:image/unknown;base64,aGk=") into noCodecOutcome
-    let noCodec = noCodecOutcome.value()
-    Swag.require(noCodec != null)
+    requireError(try Image.fromDataUri("data:image/unknown;base64,aGk="))
 
-    var badPayloadOutcome: Swag.Error
-    discard catch Image.fromDataUri("data:image/png;base64,!!!") into badPayloadOutcome
-    let badPayload = badPayloadOutcome.value()
-    Swag.require(badPayload != null)
+    requireError(try Image.fromDataUri("data:image/png;base64,!!!"))
 }

@@ -58,17 +58,12 @@ struct StorageConstants
     device.featureSet.volumeTextures  = false
     device.featureSet.arrayTextures   = false
     device.featureSet.storageTextures = false
-    let gpu:   IDevice = ref device
-    var error: Swag.Error
-    discard catch gpu.createTexture({width: 4, height: 4, depth: 4, dimension: .Texture3D}, []) into error
-    Swag.require(Errors.message(error.value()) == "the recording device lacks a feature of the texture")
-    discard catch gpu.createTexture({width: 4, height: 4, layers: 2, dimension: .Array2D}, []) into error
-    Swag.require(error.value() != null)
-    discard catch gpu.createTexture({width: 4, height: 4, format: .Rgba16Float, storage: true}, []) into error
-    Swag.require(error.value() != null)
+    let gpu: IDevice = ref device
+    requireError(try gpu.createTexture({width: 4, height: 4, depth: 4, dimension: .Texture3D}, []), message: "the recording device lacks a feature of the texture")
+    requireError(try gpu.createTexture({width: 4, height: 4, layers: 2, dimension: .Array2D}, []))
+    requireError(try gpu.createTexture({width: 4, height: 4, format: .Rgba16Float, storage: true}, []))
     let plain = expect gpu.createTexture({width: 4, height: 4, format: .Rgba16Float}, [])
-    discard catch gpu.createStorageTextureDescriptor(plain, 0) into error
-    Swag.require(Errors.message(error.value()) == "the recording device has no storage textures")
+    requireError(try gpu.createStorageTextureDescriptor(plain, 0), message: "the recording device has no storage textures")
 }
 
 // A storage texture has one storage descriptor per level beside its sampled one. A compute pass

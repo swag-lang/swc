@@ -317,6 +317,8 @@ struct WorksheetChart
     depthRotation:            u32
     depthPercent:             f32 = 100
     pieHole:                  u32 = 50
+    pieReversed:              bool     // Calc turns the slices counter-clockwise from the start angle.
+    pieOuterFirst:            bool     // Calc puts the first series of a ring chart on the outer ring.
     pieVaryColors:            bool
     pieColors:                [MaxChartSeries] u32 = ChartSeriesColors
     pieLabels:                PieLabels

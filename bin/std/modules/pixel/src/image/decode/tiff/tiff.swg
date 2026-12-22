@@ -262,7 +262,8 @@ private func checkCompression(reader: *const BlockReader) fail
             return
         }
 
-        if byteSamples and
+        // A separate plane keeps the packed rows of its file, which only bytes already have.
+        if (byteSamples or (samples.storage == .U16 and not reader.planar)) and
            colors and
            photometric <= PHOTO_YCBCR and
            photometric != PHOTO_PALETTE and
@@ -465,7 +466,7 @@ private func parsePage(file: FileLayout, directory: *const Directory, options: D
     {
         reader.format = .RGB8
     }
-    else if jpeg and not reader.planar
+    else if jpeg and not reader.planar and storage == .U8
     {
         reader.format = .BGR8
     }

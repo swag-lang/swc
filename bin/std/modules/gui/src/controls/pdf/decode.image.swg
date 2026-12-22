@@ -2988,6 +2988,22 @@ private func retainedSoftMaskDescriptor(parser: *PdfParser, nodeId, decodeId: u3
             intent: String.from(parser.name(intent))}
 }
 
+// A PDF image holds eight-bit JPEG samples, so deeper files that a viewer meets anyway are rounded.
+private func decodeEightBitJpeg(bytes: [..] const u8, options: DecodeOptions)->Image fail
+{
+    var image = try Jpg.decode(bytes, options)
+    if image.pixelFormat == .Gray16
+    {
+        image.convertTo(.Gray8)
+    }
+    else if image.pixelFormat == .RGB16
+    {
+        image.convertTo(.BGR8)
+    }
+
+    return #move image
+}
+
 // Reads an image XObject as an 8-bit coverage plane, which is what a soft mask carries.
 private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, encoded: maybe *EncodedSoftMask = null)->SamplePlane fail
 {
@@ -3013,7 +3029,7 @@ private func readMaskPlane(parser: *PdfParser, nodeId, _: u32, stencil: bool, en
     {
         var owned: Array!{u8}
         let raw     = try jpegStreamBytes(parser, nodeId, ref owned)
-        var decoded = #move try Jpg.decode(raw, {keepJpegGrayscale: true})
+        var decoded = #move try decodeEightBitJpeg(raw, {keepJpegGrayscale: true})
         result.width  = decoded.width
         result.height = decoded.height
         if decoded.pixelFormat == .Gray8
@@ -4578,7 +4594,7 @@ internal func decodeImage(parser: *PdfParser, nodeId, resourcesId: u32, fillColo
         }
         else
         {
-            decoded = #move try Jpg.decode(raw, options)
+            decoded = #move try decodeEightBitJpeg(raw, options)
             if (keyComponents == 1 and decoded.pixelFormat == .Gray8) or
                (keyComponents == 3 and matchesJpegFrame(raw, decoded.width, decoded.height, 3))
             {

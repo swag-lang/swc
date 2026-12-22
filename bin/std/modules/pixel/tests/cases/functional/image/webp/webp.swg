@@ -104,9 +104,7 @@ using Swag, Core
         Swag.require(value == Fields[i])
     }
 
-    var error: Swag.Error
-    discard catch reader.read(1) into error
-    Swag.require(error.value() != null)
+    requireError(try reader.read(1))
 }
 
 // Wide refills preserve the arithmetic state and stop at every partition boundary.
@@ -666,9 +664,7 @@ func assertEncodedWebpRoundtrip(source: Image)
 {
     var image = Image.create(1, 1, .Gray16)
     cast([*] u16, image.pixels.storage())[0] = 0x1234
-    var errorOutcome: Swag.Error
-    catch { discard try image.encodeToBytes("unsupported.webp") } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try image.encodeToBytes("unsupported.webp"))
 }
 
 // Lossless encoding preserves every channel and the image row orientation.
@@ -931,10 +927,7 @@ func assertEncodedWebpRoundtrip(source: Image)
 #test
 {
     var source: Image
-    var encodeErrorOutcome: Swag.Error
-    discard catch source.encode("memory.webp") into encodeErrorOutcome
-    let encodeError = encodeErrorOutcome.value()
-    Swag.require(encodeError != null)
+    requireError(try source.encode("memory.webp"))
 }
 
 // Decode an official VP8L fixture and compare every pixel with its PNG golden image.
@@ -1054,10 +1047,7 @@ func assertEncodedWebpRoundtrip(source: Image)
 {
     var bytes = expect File.readAllBytes(getTestFixturePath("imageset-animation.webp"))
     bytes[67] |= 4     // First ANMF frame flags: only bits 0 and 1 are defined.
-    var reader:       ImageReader
-    var errorOutcome: Swag.Error
-    catch { reader = try ImageReader.decode("reserved-frame-flags.webp", bytes.toSlice()) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try ImageReader.decode("reserved-frame-flags.webp", bytes.toSlice()))
 }
 
 // Decode a VP8 fixture and compare it with the official split-plane YCbCr golden image.
@@ -1134,11 +1124,7 @@ func assertEncodedWebpRoundtrip(source: Image)
         'R', 'I', 'F', 'F', 22, 0, 0, 0, 'W', 'E', 'B', 'P',
         'V', 'P', '8', 'X', 10, 0, 0, 0,
         2, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    var decoded: Image
-    var decodeErrorOutcome: Swag.Error
-    catch { decoded = try Image.decode("animated.webp", Swag.makeSlice(ref animated[0], animated.count), {}) } into decodeErrorOutcome
-    let decodeError = decodeErrorOutcome.value()
-    Swag.require(decodeError != null)
+    requireError(try Image.decode("animated.webp", Swag.makeSlice(ref animated[0], animated.count), {}))
 }
 
 // Equivalent byte trees may ignore the tile map. Different constant alpha values still use it.

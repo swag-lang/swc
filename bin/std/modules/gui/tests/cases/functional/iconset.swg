@@ -53,9 +53,7 @@ impl IWnd for IconTintProbe
 
     for cell in [0, -1, 31]
     {
-        var failure: Swag.Error
-        catch atlas.setRaster(cell, pixels) into failure
-        Swag.require(failure.value() != null)
+        requireError(try atlas.setRaster(cell, pixels))
         Swag.require(atlas.image(32).pixelColor(16, 16).argb == cast(u32, Argb.Blue))
     }
 

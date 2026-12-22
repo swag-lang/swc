@@ -714,8 +714,10 @@ namespace
 
     TypeRef borrowedAggregateStorageTypeRef(CodeGen& codeGen, const TypeInfo& typeInfo)
     {
-        const TypeInfo& storageType         = typeInfo.unwrapAliasEnumTypeOrSelf(codeGen.ctx());
-        const bool      isBorrowedAggregate = SemaHelpers::isByValueAggregateType(storageType) || (storageType.isFunction() && storageType.isLambdaClosure());
+        const TypeInfo& storageType = typeInfo.unwrapAliasEnumTypeOrSelf(codeGen.ctx());
+
+        // A wide vector also travels by address, and its computed value lives in a register.
+        const bool isBorrowedAggregate = SemaHelpers::isByValueAggregateType(storageType) || storageType.isSimd() || (storageType.isFunction() && storageType.isLambdaClosure());
         return isBorrowedAggregate ? storageType.typeRef() : TypeRef::invalid();
     }
 

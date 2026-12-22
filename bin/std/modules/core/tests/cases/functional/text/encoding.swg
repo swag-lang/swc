@@ -169,9 +169,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 
     func requireInvalid(text: string, encoding: Text.Encoding)
     {
-        var outcome: Swag.Error
-        catch encodeText(text, encoding) into outcome
-        Swag.require(outcome.value() is Errors.InvalidFormatError)
+        requireError(try encodeText(text, encoding), Errors.InvalidFormatError)
     }
 
     struct Corruption
@@ -269,9 +267,7 @@ func encodeText(text: string, encoding: Text.Encoding) fail
     for unsupported in ["\u008C", "\u0101", "\u0808", "\U00010000"]
     {
         let text = String.join(Ascii, latin, unsupported, Extensions)
-        var outcome: Swag.Error
-        catch encodeText(text, .Windows1252) into outcome
-        Swag.require(outcome.value() is Errors.InvalidFormatError)
+        requireError(try encodeText(text, .Windows1252), Errors.InvalidFormatError)
     }
 }
 
@@ -279,13 +275,9 @@ func encodeText(text: string, encoding: Text.Encoding) fail
 #test
 {
     let invalidBytes: [2] u8 = [0xC0, 0x80]
-    var utf8Outcome:  Swag.Error
-    catch encodeText(Swag.makeString(ref invalidBytes[0], invalidBytes.count), .Utf8) into utf8Outcome
-    Swag.require(utf8Outcome.value() is Errors.InvalidFormatError)
+    requireError(try encodeText(Swag.makeString(ref invalidBytes[0], invalidBytes.count), .Utf8), Errors.InvalidFormatError)
 
-    var windowsOutcome: Swag.Error
-    catch encodeText("😀", .Windows1252) into windowsOutcome
-    Swag.require(windowsOutcome.value() is Errors.InvalidFormatError)
+    requireError(try encodeText("😀", .Windows1252), Errors.InvalidFormatError)
 }
 
 // Compare the vector mask split with the original scalar definition for every tail and for

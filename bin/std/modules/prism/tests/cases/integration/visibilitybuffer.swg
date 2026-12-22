@@ -418,9 +418,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     let neutral = expect gpu.readTarget(target)
     Swag.require(renderer.frameSlots[renderer.frameSlot].pipelines[0].shading != shading)
     Swag.require(neutral.pixelColor(48, 32).r != neutral.pixelColor(0, 0).r)
-    var strictError: Swag.Error
-    discard catch device.materialPipelineReady(material) into strictError
-    Swag.require(not strictError.isEmpty())
+    requireError(try device.materialPipelineReady(material))
     let failed = expect device.pipeline(material)
     failed.stageError = false
     catch Prism.Vulkan.check(.VK_ERROR_DEVICE_LOST, "injected device loss") as failure

@@ -62,6 +62,7 @@ const CueTimeId              = 0xB3_u32
 const CueTrackPositionsId    = 0xB7_u32
 const CueTrackId             = 0xF7_u32
 const CueClusterPositionId   = 0xF1_u32
+const VoidId                 = 0xEC_u32
 const ClusterId              = 0x1F43B675_u32
 const ClusterTimestampId     = 0xE7_u32
 const SimpleBlockId          = 0xA3_u32
@@ -96,6 +97,7 @@ struct Cursor
 {
     bytes:    [..] const u8
     position: u64
+    isCut:    bool     // The stream ends before the element that holds all others does.
 }
 
 impl Cursor
@@ -167,15 +169,53 @@ impl Cursor
         return .position >= end or not .bytes[.position]
     }
 
-    // Reads an element header and bounds it by its parent. A prefix can contain just the
-    // beginning of a Segment; all its inspected children still need to fit entirely.
-    mtd readElement(limit: u64, allowSegmentPrefix = false)->Element fail
+    // Reads an element header and bounds it by its parent. A Segment that the stream does not hold
+    // entirely comes back without a known size when the caller allows it.
+    mtd readElement(limit: u64, allowCutSegment = false)->Element fail
     {
         if limit > (.bytes).count
         {
             fail InvalidFormatError{"Matroska parent element exceeds the stream size"}
         }
 
+        if .isCut and limit == (.bytes).count
+        {
+            return try .readLastElement(limit)
+        }
+
+        return try .readWholeElement(limit, allowCutSegment)
+    }
+
+    // Reads an element that can be the one a cut stream ends in. What a Cluster still holds is read,
+    // and any other incomplete element is passed over as nothing.
+    private mtd readLastElement(limit: u64)->Element fail
+    {
+        let start   = .position
+        var refusal: Swag.Error
+        let element = catch .readWholeElement(limit, false) into refusal orelse {}
+        if refusal.value() == null
+        {
+            return element
+        }
+
+        .position = start
+        let idBytes = .bytes[start until Math.min(start + 4, limit)]
+        if idBytes.count == 4 and Math.make32(idBytes[0], idBytes[1], idBytes[2], idBytes[3]) == ClusterId
+        {
+            discard catch .readVint(limit, 4, true)
+            let size = catch .readVint(limit, 8, false) orelse {}
+            if size.width
+            {
+                return Element{ClusterId, .position, limit, false}
+            }
+        }
+
+        .position = limit
+        return Element{VoidId, limit, limit, false}
+    }
+
+    private mtd readWholeElement(limit: u64, allowCutSegment: bool)->Element fail
+    {
         let idVint = try .readVint(limit, 4, true)
         if idVint.value > Swag.U32.Max
         {
@@ -201,9 +241,9 @@ impl Cursor
 
         if size > limit - .position
         {
-            if allowSegmentPrefix and idVint.value == SegmentId
+            if allowCutSegment and idVint.value == SegmentId
             {
-                return Element{SegmentId, .position, limit, false}
+                return Element{SegmentId, .position, limit, true}
             }
 
             fail InvalidFormatError{"Matroska element size exceeds its parent"}

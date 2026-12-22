@@ -82,33 +82,8 @@ private func addSplitPart(result: *Array!{string}, value: string, removeEmpty: b
 // of `src`, which must outlive them.
 func split(src: string, separator: u8, maxSplit: u32 = 0, removeEmpty = true)->Array!{string}
 {
-    let byteCount = src.count
-    var result: #returntype
-    if not byteCount
-    {
-        addSplitPart(ref result, src, removeEmpty)
-        return result
-    }
-
-    let separators: [1] u8 = [separator]
-    var startByte:  u64
-    var splitCount: u32
-
-    while startByte != byteCount and (not maxSplit or splitCount != maxSplit)
-    {
-        let endByte = Utf8.indexOfAny(src, separators, startByte)
-        if endByte == Swag.U64.Max
-        {
-            break
-        }
-
-        addSplitPart(ref result, src[startByte until endByte], removeEmpty)
-        startByte  = endByte + 1
-        splitCount += 1
-    }
-
-    addSplitPart(ref result, src[startByte until byteCount], removeEmpty)
-    return result
+    let bytes: [1] u8 = [separator]
+    return split(src, cast(string, Swag.makeSlice(ref bytes[0], 1)), maxSplit, removeEmpty)
 }
 
 // Splits `src` at each occurrence of `separator`, like the byte overload.
@@ -205,12 +180,9 @@ func prefixToWhitespace(str: string)->string
     while offset < byteCount
     {
         let {c, eat} = Utf8.decodeRune(str[offset to])
-        if Unicode.isLatin1(c)
+        if Unicode.isLatin1(c) and Latin1.isSpace(cast(u8, c))
         {
-            if Latin1.isSpace(cast(u8, c))
-            {
-                break
-            }
+            break
         }
 
         offset += eat
@@ -227,12 +199,7 @@ func alphanumericPrefix(str: string)->string
     while offset < byteCount
     {
         let {c, eat} = Utf8.decodeRune(str[offset to])
-        if not Unicode.isLatin1(c)
-        {
-            break
-        }
-
-        if not Latin1.isLetterOrDigit(cast(u8, c))
+        if not Unicode.isLatin1(c) or not Latin1.isLetterOrDigit(cast(u8, c))
         {
             break
         }

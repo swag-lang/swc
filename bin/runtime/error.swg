@@ -93,12 +93,7 @@ namespace Swag
         #[BorrowSummary(1, returnsPayload: 1, observesExternal: false)]
         mtd const value()->maybe any
         {
-            if .record
-            {
-                return .record.value
-            }
-
-            return null
+            return .record?.value
         }
 
         // Raises a copy of the retained error, or succeeds when this owner is empty.
@@ -220,7 +215,7 @@ namespace Swag
     {
         // Returns the panic message, cut to at most 256 bytes without splitting a character.
         // It is empty when the call did not panic.
-        mtd message()->string => Swag.makeString(ref .buffer[0], .length)
+        mtd const message()->string => Swag.makeString(ref .buffer[0], .length)
     }
 
     // Calls `fn` and reports whether it panicked.
@@ -312,21 +307,11 @@ private func catchPanicHook(message: maybe string, loc: SourceCodeLocation)
     let frame = cast(*PanicCatchFrame, unwrap cxt.panicCatch)
 
     // The message can live in a frame the resume abandons.
-    if message
+    let text = __clipPanicText(message, #sizeof(frame.caught.buffer))
+    if text.count
     {
-        // A cut never splits a UTF-8 sequence: it ends before the lead byte of a character
-        // that does not fit whole.
-        var count = Swag.min(message.count, #sizeof(frame.caught.buffer))
-        if count < message.count
-        {
-            while count and (message[count] & 0xC0) == 0x80
-            {
-                count -= 1
-            }
-        }
-
-        Swag.memcpy(ref frame.caught.buffer[0], message.buffer, count)
-        frame.caught.length = cast(u32, count)
+        Swag.memcpy(ref frame.caught.buffer[0], text.buffer, text.count)
+        frame.caught.length = cast(u32, text.count)
     }
 
     frame.caught.loc = loc
@@ -998,55 +983,30 @@ func __failedExpect(loc: SourceCodeLocation)
     let raised = __errorValue(cxt, cxt.errorIndex).value
     let type   = Swag.kindOf(raised)
 
-    var str: [512] u8
-    var len: u64
-
-    const U = "uncaught runtime error "
-    Swag.memcpy(ref str[len], U.buffer, U.count)
-    len += U.count
-    var maxLen = Swag.min(type.fullname.count, 128)
-    str[len] = '['
-    len      += 1
-    str[len] = '['
-    len      += 1
-    if maxLen
-    {
-        Swag.memcpy(ref str[len], type.fullname!.buffer, maxLen)
-    }
-
-    len      += maxLen
-    str[len] = ']'
-    len      += 1
-    str[len] = ']'
-    len      += 1
+    // The type name and the message are each cut to 128 bytes; the rest is fixed text.
+    var buffer:  [512] u8
+    let message: [*] u8 = ref buffer[0]
+    var cursor = __appendPanicText(message, "uncaught runtime error [[")
+    cursor = __appendPanicText(cursor, __clipPanicText(type.fullname, 128))
+    cursor = __appendPanicText(cursor, "]]")
 
     if type is Swag.TypeInfoStruct as typeStruct
     {
         let fields = typeStruct.fields
-        if (fields != null and fields.count > 0 and fields[0].pointedType() == Swag.BaseError) or
-           (type == Swag.BaseError)
+        if type == Swag.BaseError or
+           (fields != null and fields.count > 0 and fields[0].pointedType() == Swag.BaseError)
         {
-            let data = raised.buffer
-            let val  = cast(*const Swag.BaseError, unwrap data)
-            maxLen = Swag.min(val.message.count, 128)
-            if maxLen
+            let text = __clipPanicText(cast(*const Swag.BaseError, unwrap raised.buffer).message, 128)
+            if text.count
             {
-                str[len] = ' '
-                len      += 1
-                str[len] = '$'
-                len      += 1
-                str[len] = ' '
-                len      += 1
-                Swag.memcpy(ref str[len], val.message!.buffer, maxLen)
-                len += maxLen
+                cursor = __appendPanicText(cursor, " $ ")
+                cursor = __appendPanicText(cursor, text)
             }
         }
     }
 
     cxt.hasError = 0
-
-    str[len] = 0
-    Swag.panic(Swag.makeString(ref str[0], len), loc)
+    Swag.panic(Swag.makeString(message, cast(u64, cursor - message)), loc)
 }
 
 func __stackTrace(loc: SourceCodeLocation)
@@ -1061,23 +1021,21 @@ func __stackTrace(loc: SourceCodeLocation)
     cxt.traceIndex += 1
 }
 
-// Raise a compiler error at the given source location
+// Raises a compiler error at the given source location. Does nothing outside compile-time execution.
 func compilerError(message: string, loc: SourceCodeLocation)
 {
     if Swag.jit()
     {
         __raiseException666(message, loc, .Error)
-        return
     }
 }
 
-// Raise a compiler warning at the given source location
+// Raises a compiler warning at the given source location. Does nothing outside compile-time execution.
 func compilerWarning(message: string, loc: SourceCodeLocation)
 {
     if Swag.jit()
     {
         __raiseException666(message, loc, .Warning)
-        return
     }
 }
 
@@ -1091,9 +1049,7 @@ func __printPanicReport(message: maybe string, loc: SourceCodeLocation)
     Swag.print("\nruntime panic\n")
     Swag.print("-------------\n")
     Swag.print("message: ", message, "\n")
-    Swag.print("source:  ")
-    Swag.print(loc.fileName, ":", loc.lineStart, ":", loc.colStart, "\n")
-    Swag.print("\n")
+    Swag.print("source:  ", loc.fileName, ":", loc.lineStart, ":", loc.colStart, "\n\n")
 
     // Print the error stack trace if available
     if cxt.traceIndex
@@ -1101,13 +1057,8 @@ func __printPanicReport(message: maybe string, loc: SourceCodeLocation)
         Swag.print("error trace\n")
         for var i = cast(s32, cxt.traceIndex) - 1; i >= 0; i -= 1
         {
-            Swag.print("  originates at ")
-            Swag.print(cxt.traces[i].fileName)
-            Swag.print(":")
-            Swag.print(cast(s64, cxt.traces[i].lineStart))
-            Swag.print(":")
-            Swag.print(cast(s64, cxt.traces[i].colStart))
-            Swag.print("\n")
+            let trace = ref cxt.traces[i]
+            Swag.print("  originates at ", trace.fileName, ":", trace.lineStart, ":", trace.colStart, "\n")
         }
 
         Swag.print("\n")
@@ -1180,6 +1131,40 @@ func safetyPanic(message: string, loc: SourceCodeLocation)
     }
 
     Swag.panic(message, loc)
+}
+
+// Returns the first `maxCount` bytes of `text`, or fewer: a cut never splits a UTF-8 sequence, it
+// ends before the lead byte of a character that does not fit whole.
+#[Swag.Safety(.All, false)]
+private func __clipPanicText(text: maybe string, maxCount: u64)->string
+{
+    if not text
+    {
+        return ""
+    }
+
+    var count = Swag.min(text.count, maxCount)
+    if count < text.count
+    {
+        while count and (text[count] & 0xC0) == 0x80
+        {
+            count -= 1
+        }
+    }
+
+    return Swag.makeString(text.buffer, count)
+}
+
+// The text of a failure raised without a message of its own.
+func __defaultPanicText(kind: ExceptionKind)->string
+{
+    switch kind
+    {
+    case .Assert: return "assertion does not hold"
+    case .Safety: return "runtime safety contract does not hold"
+    case .Check:  return "check does not hold"
+    default:      return "runtime error"
+    }
 }
 
 #[Swag.Safety(.All, false)]

@@ -286,14 +286,12 @@ alias ConstF64 = Const!{f64}
     // [[Core.Math.interpHermite]]. The two edges must differ.
     func smoothstep(edge0, edge1, x: f32)->f32
     {
-        let t = clamp((x - edge0) / (edge1 - edge0), 0_f32, 1_f32)
-        return t * t * (3 - 2 * t)
+        return interpHermite(saturate(inverseLerp(edge0, edge1, x)))
     }
 
     func smoothstep(edge0, edge1, x: f64)->f64
     {
-        let t = clamp((x - edge0) / (edge1 - edge0), 0_f64, 1_f64)
-        return t * t * (3 - 2 * t)
+        return interpHermite(saturate(inverseLerp(edge0, edge1, x)))
     }
 
     // Returns `val` mapped linearly from the range [`minSrc`, `maxSrc`] to [`minDst`, `maxDst`].
@@ -301,14 +299,12 @@ alias ConstF64 = Const!{f64}
     // The result is not clamped, and `minSrc` and `maxSrc` must differ.
     func map(val, minSrc, maxSrc, minDst, maxDst: f32)->f32
     {
-        let r = (val - minSrc) / (maxSrc - minSrc)
-        return minDst + r * (maxDst - minDst)
+        return minDst + inverseLerp(minSrc, maxSrc, val) * (maxDst - minDst)
     }
 
     func map(val, minSrc, maxSrc, minDst, maxDst: f64)->f64
     {
-        let r = (val - minSrc) / (maxSrc - minSrc)
-        return minDst + r * (maxDst - minDst)
+        return minDst + inverseLerp(minSrc, maxSrc, val) * (maxDst - minDst)
     }
 
     // Returns the smallest power of ten, at least 1, that is strictly greater than `value`.
@@ -539,8 +535,7 @@ alias ConstF64 = Const!{f64}
         // rounding to odd prevents the conversion to binary32 from double-rounding.
         let product = cast(f64, x) * cast(f64, y)
         let addend  = cast(f64, z)
-        if (cast #bit (u64, product) & 0x7FF0_0000_0000_0000) == 0x7FF0_0000_0000_0000 or
-           (cast #bit (u64, addend) & 0x7FF0_0000_0000_0000) == 0x7FF0_0000_0000_0000
+        if not isFinite(product) or not isFinite(addend)
         {
             return cast(f32, product + addend)
         }

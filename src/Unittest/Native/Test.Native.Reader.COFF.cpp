@@ -210,7 +210,7 @@ SWC_TEST_BEGIN(CoffReader_DiscardsDuplicateComdatsWithTheirAssociativeSections)
             text.name              = ".text$mn";
             text.characteristics   = PE::SCN_LNK_COMDAT | PE::SCN_CNT_CODE | PE::SCN_MEM_EXECUTE | PE::SCN_MEM_READ;
             text.comdatSelection   = PE::COMDAT_SELECT_ANY;
-            text.bytes.appendLe32(100 + index);
+            text.bytes.appendLe32(static_cast<uint32_t>(100 + index));
             object.definedSymbols.push_back({.name = "template_function"});
 
             CoffInputSection& unwind = object.sections[1];
@@ -218,7 +218,7 @@ SWC_TEST_BEGIN(CoffReader_DiscardsDuplicateComdatsWithTheirAssociativeSections)
             unwind.characteristics   = PE::SCN_LNK_COMDAT | PE::SCN_CNT_INITIALIZED_DATA | PE::SCN_MEM_READ;
             unwind.comdatSelection   = PE::COMDAT_ASSOCIATIVE;
             unwind.comdatParent      = 1;
-            unwind.bytes.appendLe32(200 + index);
+            unwind.bytes.appendLe32(static_cast<uint32_t>(200 + index));
             const Utf8 unwindSymbol = std::format("unwind_{}", index);
             object.definedSymbols.push_back({.name = unwindSymbol, .sectionIndex = 1, .local = true});
 

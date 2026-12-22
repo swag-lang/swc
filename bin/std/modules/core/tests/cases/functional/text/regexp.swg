@@ -1957,3 +1957,84 @@ func buildSubject(rng: *Rng)->String
 
     Swag.require((expect task.take()) == .Cancelled)
 }
+
+// A complement stays one when case is ignored: neither spelling of what it leaves out matches,
+// even when some other scalar value, such as the Kelvin sign, folds to that letter.
+#test
+{
+    struct Case
+    {
+        pattern:  string
+        rejected: string
+        accepted: string
+    }
+
+    const Cases: [?] Case = [{"[^k]", "kK", "a\u212A"},
+                             {"[^s]", "sS", "a\u017F"},
+                             {"\\W", "kKsS", " \u212A"},
+                             {"[^\\w]", "kKsS", " \u212A"},
+                             {"[\\W_]", "kKsS", " _"},
+                             {"\\U", "aA", "1 "},
+                             {"\\P{Lu}", "aA", "1 "},
+                             {"[[:^alpha:]]", "kKsS", "1 "}]
+    for testCase in Cases
+    {
+        var expression = expect Parser.RegExp.create(testCase.pattern, ignoreCase: true)
+        Swag.require(expression.grep(testCase.rejected) == null, testCase.pattern)
+        Swag.require(expression.findAll(testCase.accepted).count == 2, testCase.pattern)
+    }
+}
+
+// The leftmost occurrence may go through a later copy of the literal than the first one found.
+#test
+{
+    let span = expect firstSpan("(?:a[^z]{6}|b)@", "a00b@00@")
+    Swag.require(span.start == 0 and span.end == 8)
+
+    var expression = expect Parser.RegExp.create("(?:a[^z]{6}|b)@")
+    let all        = expression.findAll("b@ a00b@00@ b@")
+    Swag.require(all.count == 3)
+    Swag.require(all[1].start == 3 and all[1].end == 11)
+}
+
+// A scan that compares two offsets at once still accepts a third byte at either of them.
+#test
+{
+    var expression = expect Parser.RegExp.create("[@b]a", ignoreCase: true)
+    Swag.require(expression.grep("..............@A..............") == "@A")
+    Swag.require(expression.grep("..............Ba..............") == "Ba")
+    Swag.require(expression.grep("..............bA..............") == "bA")
+}
+
+// An empty occurrence never sits inside the encoding of a scalar value.
+#test
+{
+    var expression = expect Parser.RegExp.create("\\B")
+    Swag.require(not expression.find("é").found)
+
+    let between = expression.find("éa")
+    Swag.require(between.found and between.span.start == 2 and between.span.end == 2)
+}
+
+// A subject full of refused candidates is still read a bounded number of times. Restarting at
+// every candidate would take minutes here.
+#test
+{
+    for testCase in [["x.*y", "x"], [".+@\\d", "@"], ["[a-z]+q[a-z]*7", "q"]]
+    {
+        var subject: String
+        for 200_000
+        {
+            subject.append(testCase[1])
+        }
+
+        var expression = expect Parser.RegExp.create(testCase[0])
+        Swag.require(not expression.find(subject).found, testCase[0])
+    }
+}
+
+func firstSpan(pattern: string, subject: string)->Parser.Span fail
+{
+    var expression = try Parser.RegExp.create(pattern)
+    return expression.find(subject).span
+}

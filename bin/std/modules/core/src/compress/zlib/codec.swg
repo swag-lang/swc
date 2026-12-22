@@ -11,7 +11,7 @@ using Core.Errors
 //
 // ```swag
 // var zlib: Compress.ZLib
-// let packed   = try zlib.compress(cast([..] const u8) "hello, hello, hello")
+// let packed   = try zlib.compress("hello, hello, hello")
 // let unpacked = try zlib.decompress(packed.toSlice())
 // ```
 #[Swag.Opaque]

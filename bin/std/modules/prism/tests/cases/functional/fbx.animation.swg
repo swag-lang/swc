@@ -11,7 +11,10 @@ const Constant = 0x2_u32
 const Linear   = 0x4_u32
 const Cubic    = 0x8_u32
 const Next     = 0x100_u32
+const Tcb      = 0x200_u32
 const User     = 0x400_u32
+const Flat     = 0x1000_u32
+const Even     = 0x2000_u32
 const Clamped  = 0x4000_u32
 
 const Geometry = """
@@ -68,14 +71,15 @@ impl Builder
         .connect(id, target, property)
     }
 
-    // Adds a curve with a key per second. Every key shares `flags` and both `slopes`.
-    mtd addCurve(id, node: s64, component: string, values: [..] const f64, flags: u32, slopes: [2] f64 = [0, 0])
+    // Adds a curve with a key per second, or at the `seconds` given. Every key shares `flags`, both
+    // `slopes` and the attribute `third`.
+    mtd addCurve(id, node: s64, component: string, values: [..] const f64, flags: u32, slopes: [2] f64 = [0, 0], third = 0_f64, seconds: [..] const s64 = [])
     {
         var times:   String
         var numbers: String
         for value, index in values
         {
-            times.append(Format.toString(index ? ",%" : "%", cast(s64, index) * Tick))
+            times.append(Format.toString(index ? ",%" : "%", (seconds.count ? seconds[index] : cast(s64, index)) * Tick))
             numbers.append(Format.toString(index ? ",%" : "%", value))
         }
 
@@ -91,14 +95,14 @@ impl Builder
                                                 a: %
                                             }
                                             KeyAttrDataFloat: *4 {
-                                                a: %,%,0,0
+                                                a: %,%,%,0
                                             }
                                             KeyAttrRefCount: *1 {
                                                 a: %
                                             }
                                         }
 
-                                        """, id, values.count, times, values.count, numbers, flags, slopes[0], slopes[1], values.count))
+                                        """, id, values.count, times, values.count, numbers, flags, slopes[0], slopes[1], third, values.count))
         .connect(id, node, component)
     }
 
@@ -132,14 +136,20 @@ func valueAt(sampler: *const AnimationSampler, time: f32)->Vector3
 func near(a, b: Vector3)->bool => a.distanceTo(b) < Epsilon
 
 // Returns a clip moving model 20 along X with one curve.
-func moving(values: [..] const f64, flags: u32, slopes: [2] f64 = [0, 0])->Scene
+func moving(values: [..] const f64, flags: u32, slopes: [2] f64 = [0, 0], third = 0_f64, seconds: [..] const s64 = [])->Scene
 {
     var builder: Builder
     builder.addModel(20, 0, "Null", "P: \"Lcl Translation\", \"\", \"\", \"A\",0,4,0")
     builder.addStack()
     builder.addNode(110, 101, 20, "Lcl Translation", "P: \"d|Z\", \"Number\", \"\", \"A\",7")
-    builder.addCurve(120, 110, "d|X", values, flags, slopes)
+    builder.addCurve(120, 110, "d|X", values, flags, slopes, third, seconds)
     return expect builder.load()
+}
+
+// Requires the clip of `scene` to place model 20 at `x` after `time` seconds.
+func requireX(scene: Scene, time, x: f32)
+{
+    Swag.require(near(valueAt(samplerOf(ref scene, .Translation), time), {x, 4, 7}))
 }
 
 #test
@@ -177,6 +187,47 @@ func moving(values: [..] const f64, flags: u32, slopes: [2] f64 = [0, 0])->Scene
     Swag.require(near(valueAt(samplerOf(ref smooth, .Translation), 1.5), {2.25, 4, 7}))
     let clamped = moving([0, 2, 2, 0], Cubic | Clamped)
     Swag.require(near(valueAt(samplerOf(ref clamped, .Translation), 1.5), {2, 4, 7}))
+}
+
+// The middle of a one-second segment lies at the mean of its ends, plus an eighth of the slope leaving
+// it minus the one reaching its end.
+#test
+{
+    // The bias of an automatic key pulls its slope toward the segment after it or before it. The
+    // side before the key stores it with the opposite sign.
+    let curve: [3] f64 = [0, 1, 4]
+    requireX(moving(curve, Cubic), 0.5, 0.375)
+    requireX(moving(curve, Cubic, [100, -100]), 0.5, 0.25)
+    requireX(moving(curve, Cubic, [100, -100]), 1.5, 2.5)
+    requireX(moving(curve, Cubic, [-100, 100]), 0.5, 0.5)
+    requireX(moving(curve, Cubic, [-100, 100]), 1.5, 2.25)
+
+    // The two sides can lean apart.
+    requireX(moving(curve, Cubic, [100, 100]), 0.5, 0.5)
+    requireX(moving(curve, Cubic, [100, 100]), 1.5, 2.5)
+
+    // Past 500 percent the bias tilts even a flat curve, here by 40 per second.
+    requireX(moving([0, 0, 0], Cubic, [600, -600]), 0.3, 3.36)
+    requireX(moving([0, 0, 0], Cubic, [-600, 600]), 0.3, -3.36)
+
+    // Keys at uneven distances weigh the segments beside them, unless the key says not to.
+    requireX(moving([0, 1, 5], Cubic, seconds: [0, 1, 3]), 0.5, 0.4375)
+    requireX(moving([0, 1, 5], Cubic | Even, seconds: [0, 1, 3]), 0.5, 0.416667)
+
+    // A key beside one of nearly the same value is flat.
+    requireX(moving([0, 1, 1.0005], Cubic | Flat), 0.5, 0.625)
+}
+
+#test
+{
+    // Tension shortens the tangents, continuity breaks them apart and bias leans them back.
+    let curve: [3] f64 = [0, 1, 4]
+    requireX(moving(curve, Cubic | Tcb), 0.5, 0.375)
+    requireX(moving(curve, Cubic | Tcb, [0.5, 0]), 0.5, 0.4375)
+    requireX(moving(curve, Cubic | Tcb, [0, 1]), 0.5, 0.125)
+    requireX(moving(curve, Cubic | Tcb, [0, 1]), 1.5, 2.625)
+    requireX(moving(curve, Cubic | Tcb, third: 1), 0.5, 0.375)
+    requireX(moving(curve, Cubic | Tcb, third: 1), 1.5, 1.875)
 }
 
 #test

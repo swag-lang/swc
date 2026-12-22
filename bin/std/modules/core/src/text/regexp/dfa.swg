@@ -94,6 +94,7 @@ struct Dfa
     reverse:     bool            // Whether the automaton walks the subject backwards.
     matchAll:    bool            // Whether a match keeps the lower-priority branches alive.
     quitHigh:    bool            // Whether a byte outside ASCII must stop the automaton.
+    walked:      u64             // Bytes the anchored and the reverse walks read since a caller last cleared it.
     exhausted:   bool            // Whether the cache filled up, so the automaton no longer answers.
 
     stack:      Array!{u32}     // Closure walk.
@@ -139,11 +140,7 @@ impl Dfa
             .strideShift += 1
         }
 
-        .maxStates = MaxCachedTransitions / .stride
-        if .maxStates > MaxCachedStates
-        {
-            .maxStates = MaxCachedStates
-        }
+        .maxStates = Math.min(MaxCachedTransitions / .stride, MaxCachedStates)
 
         .reverse  = program.reverse
         .matchAll = program.reverse
@@ -163,13 +160,9 @@ impl Dfa
         .stateFlags.clear()
         .stateData.clear()
         .trans.clear()
-        .hashSlots.clear()
-        .hashSlots.resize(InitialIndexSize)
-        .hashSlots.fill(0)
-        .hashMask  = .hashSlots.count - 1
+        .resetIndex(InitialIndexSize)
         .exhausted = false
-
-        for var i = 0; i < 32; i += 1
+        for i in .startCache.count
         {
             .startCache[i] = UnknownState
         }
@@ -178,6 +171,14 @@ impl Dfa
         // exactly "nothing can match from here".
         .stepped.clear()
         discard .intern(.stepped.toSlice(), 0)
+    }
+
+    // Empties the index of the interned states and gives it a new size, a power of two.
+    mtd resetIndex(size: u64)
+    {
+        .hashSlots.resize(size)
+        .hashSlots.fill(0)
+        .hashMask = size - 1
     }
 
     //
@@ -225,7 +226,7 @@ impl Dfa
 
         let base = .trans.count
         .trans.resize(base + .stride)
-        for var i = 0_u64; i < .stride; i += 1
+        for i in .stride
         {
             .trans[base + i] = UnknownState
         }
@@ -259,30 +260,15 @@ impl Dfa
             return false
         }
 
-        for var i = 0_u64; i < pcs.count; i += 1
-        {
-            if .stateData[offset + 1 + i] != pcs[i]
-            {
-                return false
-            }
-        }
-
-        return true
+        return Slice.equals(.stateData[offset + 1 until offset + 1 + pcs.count], pcs)
     }
 
     mtd growIndex()
     {
-        let wanted = .hashSlots.count * 2
-        .hashSlots.clear()
-        .hashSlots.resize(wanted)
-        .hashSlots.fill(0)
-        .hashMask = .hashSlots.count - 1
-
-        for var stateId = 0_u64; stateId < .stateOffset.count; stateId += 1
+        .resetIndex(.hashSlots.count * 2)
+        for offset, stateId in .stateOffset
         {
-            let offset = .stateOffset[stateId]
-            let count  = .stateData[offset]
-            let pcs    = Swag.makeSlice(cast([*] const u32, ref .stateData[offset + 1]), cast(u64, count))
+            let pcs = .stateData[offset + 1 until offset + 1 + .stateData[offset]]
 
             var slot = hashState(.stateFlags[stateId], pcs) & .hashMask
             while .hashSlots[slot] != 0
@@ -320,41 +306,17 @@ impl Dfa
 
         // The state remembers the side it came from; the byte being read is on the other side,
         // and the two sides swap when the automaton walks backwards.
-        let fromStart   = (flags & FlagFromStart) != 0
-        let fromWord    = (flags & FlagFromWord) != 0
-        let fromNewline = (flags & FlagFromNewline) != 0
-        let byteWord    = not atEnd and isWordByte(byte)
-        let byteNewline = not atEnd and byte == '\n'
-
-        var previousIsStart, previousIsWord, previousIsNewline: bool
-        var nextIsEnd, nextIsWord, nextIsNewline: bool
-
-        if .reverse
-        {
-            previousIsStart   = atEnd
-            previousIsWord    = byteWord
-            previousIsNewline = byteNewline
-            nextIsEnd         = fromStart
-            nextIsWord        = fromWord
-            nextIsNewline     = fromNewline
-        }
-        else
-        {
-            previousIsStart   = fromStart
-            previousIsWord    = fromWord
-            previousIsNewline = fromNewline
-            nextIsEnd         = atEnd
-            nextIsWord        = byteWord
-            nextIsNewline     = byteNewline
-        }
+        let ahead    = atEnd ? FlagFromStart : neighbourFlags(byte)
+        let previous = .reverse ? ahead : flags
+        let next     = .reverse ? flags : ahead
 
         .closure.clear()
         .stack.clear()
         .generation += 1
 
-        for var i = count; i > 0; i -= 1
+        for i in reversed(count)
         {
-            .stack.add(.stateData[offset + i])
+            .stack.add(.stateData[offset + 1 + i])
         }
 
         var isMatch = false
@@ -379,15 +341,16 @@ impl Dfa
                 .stack.add(inst.next)
 
             case .Assert:
+                const FlagsLineEdge = FlagFromStart | FlagFromNewline
                 var holds = false
                 switch inst.assertion
                 {
-                case .StartText:       holds = previousIsStart
-                case .EndText:         holds = nextIsEnd
-                case .StartLine:       holds = previousIsStart or previousIsNewline
-                case .EndLine:         holds = nextIsEnd or nextIsNewline
-                case .WordBoundary:    holds = previousIsWord != nextIsWord
-                case .NotWordBoundary: holds = previousIsWord == nextIsWord
+                case .StartText:       holds = (previous & FlagFromStart) != 0
+                case .EndText:         holds = (next & FlagFromStart) != 0
+                case .StartLine:       holds = (previous & FlagsLineEdge) != 0
+                case .EndLine:         holds = (next & FlagsLineEdge) != 0
+                case .WordBoundary:    holds = ((previous ^ next) & FlagFromWord) != 0
+                case .NotWordBoundary: holds = ((previous ^ next) & FlagFromWord) == 0
                 }
 
                 if holds
@@ -429,20 +392,10 @@ impl Dfa
             }
         }
 
-        var newFlags = 0_u32
+        var newFlags = atEnd ? 0_u32 : ahead
         if isMatch
         {
             newFlags |= FlagIsMatch
-        }
-
-        if byteWord
-        {
-            newFlags |= FlagFromWord
-        }
-
-        if byteNewline
-        {
-            newFlags |= FlagFromNewline
         }
 
         // A state holding nothing but the entry point has matched nothing yet, so a search
@@ -455,48 +408,35 @@ impl Dfa
         return .intern(.stepped.toSlice(), newFlags)
     }
 
-    // The state a forward search starts in, at one offset of the subject.
+    // The state a search starts in, at one offset of the subject.
+    //
+    // Every search begins here, so the answer is a table read and the state is built only the
+    // first time each look-behind context is seen.
     mtd startState(program: *const Program, hay: [..] const u8, at: u64, anchored: bool)->u32
     {
-        // Every search begins here, so the answer is a table read and the state is built only
-        // the first time each look-behind context is seen.
-        //
-        // A word boundary reads the scalar value before the offset, not the byte, so a search
-        // that begins just after a byte outside ASCII has to be refused the same way one that
-        // reads such a byte is: what stands there may be a letter, and only the simulation
-        // knows.
         var flags = FlagIsStart
-        if at == 0
+        if at == (.reverse ? hay.count : 0_u64)
         {
             flags |= FlagFromStart
         }
         else
         {
-            let previous = hay[at - 1]
-            if .quitHigh and previous >= 0x80
+            // A word boundary reads the scalar value on that side, not the byte, so a search
+            // that begins next to a byte outside ASCII has to be refused the same way one that
+            // reads such a byte is: what stands there may be a letter, and only the simulation
+            // knows.
+            let neighbour = hay[.reverse ? at : at - 1]
+            if .quitHigh and neighbour >= 0x80
             {
                 return QuitState
             }
 
-            if isWordByte(previous)
-            {
-                flags |= FlagFromWord
-            }
-
-            if previous == '\n'
-            {
-                flags |= FlagFromNewline
-            }
+            flags |= neighbourFlags(neighbour)
         }
 
         let index  = cast(u64, ((flags >> 1) & 0x0F)) | (anchored ? 16_u64 : 0_u64)
         let cached = .startCache[index]
-        if cached != UnknownState
-        {
-            return cached
-        }
-
-        return .createStartState(program, flags, index, anchored)
+        return cached != UnknownState ? cached : .createStartState(program, flags, index, anchored)
     }
 
     // Builds one start state, the first time its look-behind context is met.
@@ -514,71 +454,20 @@ impl Dfa
         return stateId
     }
 
-    // The state a reverse search starts in, at the offset a match ends at.
-    mtd startStateReverse(program: *const Program, hay: [..] const u8, at: u64)->u32
-    {
-        var flags = FlagIsStart
-        if at == hay.count
-        {
-            flags |= FlagFromStart
-        }
-        else
-        {
-            let following = hay[at]
-            if .quitHigh and following >= 0x80
-            {
-                return QuitState
-            }
-
-            if isWordByte(following)
-            {
-                flags |= FlagFromWord
-            }
-
-            if following == '\n'
-            {
-                flags |= FlagFromNewline
-            }
-        }
-
-        let index  = cast(u64, ((flags >> 1) & 0x0F)) | 16_u64
-        let cached = .startCache[index]
-        if cached != UnknownState
-        {
-            return cached
-        }
-
-        return .createStartState(program, flags, index, true)
-    }
-
     //
     // Searching.
     //
 
-    // Finds where the leftmost match ends, reading the subject forwards.
+    // Finds where the leftmost match ends, reading the subject forwards. A search that has one
+    // place to look, and no scan to skip ahead with, is 'searchAnchoredEnd'.
     //
     // 'quit' means the automaton refused the subject — a byte outside ASCII where a word
     // boundary needs the whole scalar value, or a cache that filled up — and the caller must
     // run the simulation instead. It never means "no match".
-    mtd searchForward(program: *const Program, prefilter: *const Prefilter, hay: [..] const u8, start, limit: u64, anchored: bool)->{ found: bool, quit: bool, end: u64 }
+    mtd searchForward(program: *const Program, prefilter: *const Prefilter, hay: [..] const u8, start, limit: u64)->{ found: bool, quit: bool, end: u64 }
     {
         var result: #returntype
         .ensure(program)
-
-        // An anchored search has one place to look and no scan to skip ahead with, which is a
-        // shorter loop and a cheaper call; a caller that only wants the end asks for it
-        // directly.
-        if anchored
-        {
-            let end = .searchAnchoredEnd(program, hay, start, limit)
-            if end == QuitOffset
-            {
-                result.quit = true
-                return result
-            }
-
-            return forwardResult(end)
-        }
 
         if .exhausted
         {
@@ -586,7 +475,7 @@ impl Dfa
             return result
         }
 
-        var stateId = .startState(program, hay, start, anchored)
+        var stateId = .startState(program, hay, start, false)
         if stateId == QuitState
         {
             result.quit = true
@@ -596,7 +485,7 @@ impl Dfa
         // The loop below sees every byte of the subject, so everything it needs is read once
         // into a local: the tables as raw pointers, and the two settings it tests. Everything
         // that happens rarely is a call, to keep this function — and its stack frame — small.
-        let usePrefilter = not anchored and prefilter.isEnabled()
+        let usePrefilter = prefilter.isEnabled()
         let classes      = cast([*] const u8, ref program.byteClass[0])
         let data         = hay.buffer
         let quitHigh     = .quitHigh
@@ -732,6 +621,7 @@ impl Dfa
         var transitions = .trans.storage()
         var lastMatch   = NoOffset
         var pos         = start
+        defer .walked += pos - start
 
         while pos < limit
         {
@@ -801,7 +691,7 @@ impl Dfa
             return result
         }
 
-        var stateId = .startStateReverse(program, hay, end)
+        var stateId = .startState(program, hay, end, true)
         if stateId == QuitState
         {
             result.quit = true
@@ -815,6 +705,7 @@ impl Dfa
         var lastMatch   = NoOffset
         var alive       = true
         var pos         = end
+        defer .walked += end - pos
 
         // A match starting at one offset is only seen by the step that reads the byte before
         // it, so the walk has to take that step for the lowest offset it may report — the
@@ -894,21 +785,26 @@ impl Dfa
         }
 
         let computed = .computeTransition(program, stateId, symbol)
-        if computed == QuitState
+        if computed != QuitState
         {
-            return QuitState
+            .trans[slot] = computed
         }
 
-        .trans[slot] = computed
         return computed
     }
 }
 
 // The outcome of a forward search that did not have to give up.
-func forwardResult(lastMatch: u64)->{ found: bool, quit: bool, end: u64 }
+func forwardResult(lastMatch: u64)->{ found: bool, quit: bool, end: u64 } => {lastMatch != NoOffset, false, lastMatch}
+
+// What a state remembers of the byte beside its position.
+#[Swag.Inline]
+func neighbourFlags(byte: u8)->u32
 {
-    var result: #returntype
-    result.found = lastMatch != NoOffset
-    result.end   = lastMatch
-    return result
+    if isWordByte(byte)
+    {
+        return FlagFromWord
+    }
+
+    return byte == '\n' ? FlagFromNewline : 0
 }

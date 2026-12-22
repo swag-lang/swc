@@ -46,7 +46,7 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
   at the demonstrated saved sizes, tests establish locale and width conversions, upright text and
   chart cases retain authored placement, and unsupported constructs are named without evaluating
   formulas or sacrificing bounded sheet rendering.
-- Related: app.scope.table.001, app.scope.table.003, app.scope.viewers.009
+- Related: app.scope.table.001, app.scope.viewers.009
 
 ### app.scope.xlsx.002 — Extend XLSX conditional formatting coverage
 

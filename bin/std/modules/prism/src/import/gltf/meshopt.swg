@@ -34,10 +34,13 @@ enum Filter
 // [[Prism.Meshopt.Mode.Indices]], `count` counts indices and `byteStride` is the index size, 2 or 4.
 struct Encoding
 {
-    mode:       Mode   = .Attributes
-    filter:     Filter = .None
-    count:      u64     // Number of decoded elements.
-    byteStride: u64     // Size of one decoded element in bytes.
+    public
+    {
+        mode:       Mode   = .Attributes     // What the encoded bytes describe.
+        filter:     Filter = .None           // Component transform undone after decoding.
+        count:      u64                      // Number of decoded elements.
+        byteStride: u64                      // Size of one decoded element in bytes.
+    }
 }
 
 impl Encoding

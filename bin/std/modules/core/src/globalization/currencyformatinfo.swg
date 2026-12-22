@@ -77,23 +77,10 @@ public impl CurrencyFormatInfo
             .appendPositive(ref result, number)
 
         case .SignBeforeNumber:
-            switch .positivePattern
-            {
-            case .SymbolBefore:
-                result.append(.symbol)
-                result.append(numberFormat.negativeSign)
-                result.append(number)
-
-            case .SymbolBeforeWithSpace:
-                result.append(.symbol)
-                result.append(' '_u8)
-                result.append(numberFormat.negativeSign)
-                result.append(number)
-
-            default:
-                result.append(numberFormat.negativeSign)
-                .appendPositive(ref result, number)
-            }
+            var signed: String
+            signed.append(numberFormat.negativeSign)
+            signed.append(number)
+            .appendPositive(ref result, signed)
 
         case .Parentheses:
             result.append('('_u8)

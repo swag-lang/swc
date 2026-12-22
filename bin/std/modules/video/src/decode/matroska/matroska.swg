@@ -182,6 +182,11 @@ internal struct Track
     hasEncodings:          bool           // The track states an encoding this reader does not undo.
     headerStrip:           Array!{u8}     // Bytes a writer took off the front of every frame.
     videoSamples:          Array!{SampleEntry}
+    fields:                H264.FieldPairing     // Recognizes the blocks that hold one field of an H.264 frame.
+    knowsFields:           bool
+    joinsFields:           bool            // Two blocks were joined into one picture.
+    waitingField:          SampleEntry     // A first field, held back until the block with the other one.
+    hasWaitingField:       bool
     matrixCoefficients:    u16  = Vp9.UnspecifiedMatrix     // H.273 code the track declares for its pictures.
     undisplayed:           Array!{SampleEntry}     // Packets that show no picture, in decode order.
     pendingUndisplayed:    u32     // Those not yet followed by a displayed picture.
@@ -204,6 +209,82 @@ private impl Track
     // The undisplayed packets that a displayed picture already follows.
     mtd const attachedUndisplayed()->[..] const SampleEntry
         => .undisplayed.toSlice()[until .undisplayed.count - cast(u64, .pendingUndisplayed)]
+
+    // Joins the two fields of an H.264 frame stored as two blocks. Returns whether `sample`, the
+    // next one in decoding order, belongs to a picture that is not complete without it.
+    mtd takeField(bytes: [..] const u8, sample: SampleEntry)->bool fail
+    {
+        if not .knowsFields
+        {
+            try .fields.configure(.codecPrivate.toSlice())
+            .knowsFields = true
+        }
+
+        if not .fields.codesFields()
+        {
+            return false
+        }
+
+        var source  = ByteSource.openMemory(bytes)
+        let content = .fields.readSample(ref source, sample, .headerStrip.toSlice())
+        if content == .SecondField
+        {
+            .waitingField.fieldOffset = sample.offset
+            .waitingField.fieldSize   = sample.size
+            .joinsFields = true
+            .flushField()
+            return true
+        }
+
+        .flushField()
+        if content == .FirstField
+        {
+            .waitingField    = sample
+            .hasWaitingField = true
+        }
+
+        return .hasWaitingField
+    }
+
+    // Indexes the picture held back by [[takeField]], whether or not it got its second field.
+    mtd flushField()
+    {
+        if .hasWaitingField
+        {
+            .videoSamples.add(.waitingField)
+            .hasWaitingField = false
+        }
+    }
+
+    // Returns how long a picture lasts when `observed` is what its timestamps show on average.
+    //
+    // `DefaultDuration` is that of one block. When fields have their own, it is half a picture, or
+    // an average over fields and frames that says nothing about either.
+    mtd const pictureDuration(observed: u64)->u64
+    {
+        if not .defaultDuration
+        {
+            return observed
+        }
+
+        if not .joinsFields or not observed
+        {
+            return .defaultDuration
+        }
+
+        // Timestamps rounded to milliseconds stay well within this distance of the exact duration.
+        let tolerance = observed / 50
+        for blocks in 1 to 2
+        {
+            let duration = .defaultDuration * cast(u64, blocks)
+            if duration + tolerance >= observed and duration <= observed + tolerance
+            {
+                return duration
+            }
+        }
+
+        return observed
+    }
 
     // Adds the silence between the end of the sound indexed so far and a block starting at
     // `timestamp`, when the two are further apart than rounding explains.
@@ -697,6 +778,11 @@ private impl Layout
         }
 
         let video = ref .tracks[.selectedVideo]
+        if not .audioOnly
+        {
+            video.flushField()
+        }
+
         if indexPictures and not .audioOnly and video.videoSamples.isEmpty()
         {
             fail InvalidFormatError{"Matroska video track has no blocks"}
@@ -844,6 +930,7 @@ private impl Layout
         {
             .scanPosition  = .segment.end
             .indexComplete = true
+            .tracks[.selectedVideo].flushField()
             if .indexPictures and not .tracks[.selectedVideo].videoSamples.count
             {
                 fail InvalidFormatError{"Matroska video track has no blocks"}
@@ -1005,6 +1092,8 @@ private impl Layout
         for ref track in .tracks
         {
             track.videoSamples.clear()
+            track.fields.restart()
+            track.hasWaitingField = false
             track.undisplayed.clear()
             track.pendingUndisplayed    = 0
             track.pendingUndisplayedKey = false
@@ -2370,6 +2459,12 @@ private impl Layout
                     track.pendingUndisplayedKey = false
                 }
 
+                if track.codecId == AvcCodecId and (try track.takeField(cursor.bytes, sample))
+                {
+                    frameOffset += size
+                    continue
+                }
+
                 track.videoSamples.add(sample)
                 if track.videoSamples.count == 1 and track.needsInlineSetup()
                 {
@@ -2778,6 +2873,7 @@ struct Decoder
         keyWindow:                   bool     // The window holds a key picture read alone, which the next frame seek replaces.
         pictureOnly:                 bool     // The reader exposes no sound or subtitle track, so none is indexed.
         variableVideoTiming:         bool     // Indexed picture ranks cannot be estimated from one frame rate.
+        codesFields:                 bool     // An H.264 picture can be stored as two blocks.
         countsPictures:              bool     // Packets without a picture make ranks countable from the first cluster alone.
     }
 }
@@ -2894,6 +2990,7 @@ private impl Decoder
             .info.height = sps.height()
             aspectWidth  = sps.sampleAspectWidth
             aspectHeight = sps.sampleAspectHeight
+            .codesFields = not sps.frameMbsOnly
         }
 
         let display = video.displaySize(.info.width, .info.height)
@@ -2938,13 +3035,8 @@ private impl Decoder
         .presentationOrigin     = .video.presentationTimeAtRank(0)
         let lastTimestamp = .video.presentationTimeAtRank(.info.frameCount - 1)
         let timestampSpan = cast(u64, (lastTimestamp - .presentationOrigin))
-        var frameDuration = video.defaultDuration
-        if not frameDuration and .info.frameCount > 1
-        {
-            frameDuration = Math.max(timestampSpan / (.info.frameCount - 1), 1)
-        }
-
-        .info.frameRate = try frameRateFromDuration(frameDuration)
+        let observed      = .info.frameCount > 1 ? Math.max(timestampSpan / (.info.frameCount - 1), 1) : 0
+        .info.frameRate = try frameRateFromDuration(video.pictureDuration(observed))
         let period = cast(f64, .info.frameRate.denominator()) / cast(f64, .info.frameRate.numerator())
         .durationSeconds = cast(f64, .info.frameCount) * period
         if .streamUndisplayedCount
@@ -3238,6 +3330,27 @@ private impl Decoder
         }
     }
 
+    // Returns the time between two pictures of the window that no other picture comes between.
+    //
+    // A window that ends inside a reordered group misses pictures, which inflates `average`. The
+    // shortest distance is free of those gaps. It only gives way to the average when rounding to
+    // milliseconds explains the difference.
+    mtd shortestSpacing(average: u64)->u64
+    {
+        var shortest = average
+        for rank in 1 until .streamSampleCount
+        {
+            let spacing = .video.presentationTimeAtRank(rank) - .video.presentationTimeAtRank(rank - 1)
+            if spacing > 0
+            {
+                shortest = Math.min(shortest, cast(u64, spacing))
+            }
+        }
+
+        const RoundingNanoseconds = 1_000_000_u64
+        return average - shortest <= RoundingNanoseconds ? average : shortest
+    }
+
     // Replaces a declared frame duration the pictures themselves contradict.
     //
     // `DefaultDuration` is what a track states about itself, and a muxer can state anything: one
@@ -3259,7 +3372,15 @@ private impl Decoder
             return
         }
 
-        let observed  = Math.max(span / (.streamSampleCount - 1), 1)
+        var observed = Math.max(span / (.streamSampleCount - 1), 1)
+        let layout   = unwrap .fileIndex!.progressive
+        let track    = ref layout.tracks[layout.selectedVideo]
+        if track.joinsFields and track.defaultDuration
+        {
+            observed        = track.pictureDuration(.shortestSpacing(observed))
+            .info.frameRate = catch frameRateFromDuration(observed) orelse {}
+        }
+
         let declared  = .info.frameRate.isValid() ? cast(u64, Math.round(1_000_000_000.0 * cast(f64, .info.frameRate.denominator()) / cast(f64, .info.frameRate.numerator()))) : 0
         let reference = declared ? declared : observed
         for rank in 1 until .streamSampleCount
@@ -3525,6 +3646,11 @@ impl IDecoder for Decoder
             }
 
             try .configureMetadata(.fileIndex.progressive)
+            if .codesFields
+            {
+                // The declared duration can be that of one field. Only the first blocks tell.
+                try .ensureFrames(0)
+            }
 
             // The opening window reads a minute of interleaved clusters and the complete scan reads
             // the whole file. A reader that wants pictures alone needs neither: across a network

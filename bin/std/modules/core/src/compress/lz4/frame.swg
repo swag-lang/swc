@@ -79,14 +79,9 @@ private func encode!{Compact: bool}(buffer: [..] const u8)->Array!{u8} fail
     cast([*] u64, header + 6)[0] = Math.nativeToLittleEndian(buffer.count)
     header[14]                   = headerChecksum(Swag.makeSlice(header + 4, 10))
 
-    let allocator = Swag.getContext().allocator
-    let allocatorType: typeinfo = Swag.Allocator
-    if buffer.count >= MinBlocks * EncodeBlockSize and
-       allocator and
-       Swag.kindOf(allocator) == allocatorType and
-       Swag.workerCount() > 1
+    if buffer.count >= MinBlocks * EncodeBlockSize and canUseWorkers()
     {
-        try encodeParallelBlocks!{Compact}(ref result, buffer, allocator)
+        try encodeParallelBlocks!{Compact}(ref result, buffer)
     }
     else
     {
@@ -130,9 +125,10 @@ private func appendBlock(result: *Array!{u8}, block, packed: [..] const u8)
     result.add(data)
 }
 
-private func encodeParallelBlocks!{Compact: bool}(result: *Array!{u8}, buffer: [..] const u8, allocator: Swag.IAllocator) fail
+private func encodeParallelBlocks!{Compact: bool}(result: *Array!{u8}, buffer: [..] const u8) fail
 {
     const BatchSize = 16_u64
+    let allocator  = unwrap Swag.getContext().allocator
     let blockCount = (buffer.count - 1) / EncodeBlockSize + 1
     var first      = 0_u64
     while first < blockCount
@@ -141,13 +137,12 @@ private func encodeParallelBlocks!{Compact: bool}(result: *Array!{u8}, buffer: [
         let count = Math.min(BatchSize, blockCount - first)
         try parallel for |ref packed, buffer, first, allocator| index in count
         {
-            let start    = (first + index) * EncodeBlockSize
-            let size     = Math.min(EncodeBlockSize, buffer.count - start)
-            let context  = Swag.getContext()
-            let previous = context.allocator
-            context.allocator = allocator
-            defer context.allocator = previous
-            packed[index] = #move (try encodeBlock!{Compact}(buffer[start until start + size]))
+            let start = (first + index) * EncodeBlockSize
+            let size  = Math.min(EncodeBlockSize, buffer.count - start)
+            Memory.withAllocator(allocator)
+            {
+                packed[index] = #move (try encodeBlock!{Compact}(buffer[start until start + size]))
+            }
         }
 
         // Wait for the batch, then append blocks in frame order.
@@ -212,7 +207,7 @@ private func decodeFrames!{Owned: bool}(result: *Array!{u8}, buffer: [..] const 
             fail InvalidFormatError{"truncated LZ4 frame magic"}
         }
 
-        let magic = readU32(frame.buffer)
+        let magic = readLe32(frame.buffer)
         if magic == FrameMagic
         {
             offset += try decodeFrame!{Owned}(result, frame, limit)
@@ -224,7 +219,7 @@ private func decodeFrames!{Owned: bool}(result: *Array!{u8}, buffer: [..] const 
                 fail InvalidFormatError{"truncated LZ4 skippable frame header"}
             }
 
-            let size = cast(u64, readU32(frame.buffer + 4))
+            let size = cast(u64, readLe32(frame.buffer + 4))
             if size > frame.count - 8
             {
                 fail InvalidFormatError{"truncated LZ4 skippable frame"}
@@ -277,7 +272,7 @@ private func readDescriptor(frame: [..] const u8)->FrameDescriptor fail
         fail UnsupportedFormatError{"LZ4 frame requires an external dictionary"}
     }
 
-    let size = hasSize ? Math.littleEndianToNative(cast([*] const u64, frame.buffer + 6)[0]) : Swag.U64.Max
+    let size = hasSize ? readLe64(frame.buffer + 6) : Swag.U64.Max
     return {flags: flags, body: body, blockSize: 1_u64 << (8 + 2 * sizeCode), size: size}
 }
 
@@ -377,7 +372,7 @@ private func readBlock!{VerifyChecksum: bool = true}(frame: [..] const u8, offse
         fail InvalidFormatError{"truncated LZ4 frame block header"}
     }
 
-    let field = readU32(frame.buffer + offset)
+    let field = readLe32(frame.buffer + offset)
     let start = offset + 4
     let size  = cast(u64, field & ~StoredBlock)
     if size > desc.blockSize or size > frame.count - start
@@ -541,16 +536,13 @@ private func checkDigest(frame: [..] const u8, offset: u64, bytes: [..] const u8
         fail InvalidFormatError{"truncated LZ4 frame checksum"}
     }
 
-    if readU32(frame.buffer + offset) != checksum(bytes)
+    if readLe32(frame.buffer + offset) != checksum(bytes)
     {
         fail InvalidFormatError{"LZ4 frame checksum mismatch"}
     }
 
     return offset + 4
 }
-
-#[Swag.Inline]
-private func readU32(source: [*] const u8)->u32 => Math.littleEndianToNative(cast([*] const u32, source)[0])
 
 private func headerChecksum(bytes: [..] const u8)->u8 => cast(u8, (checksum(bytes) >> 8) & 255)
 
@@ -577,10 +569,10 @@ private func checksum(bytes: [..] const u8)->u32
             while bytes.count - offset >= 16
             {
                 let input = bytes.buffer + offset
-                lane0  = Swag.rol(lane0 + readU32(input) * Prime2, 13) * Prime1
-                lane1  = Swag.rol(lane1 + readU32(input + 4) * Prime2, 13) * Prime1
-                lane2  = Swag.rol(lane2 + readU32(input + 8) * Prime2, 13) * Prime1
-                lane3  = Swag.rol(lane3 + readU32(input + 12) * Prime2, 13) * Prime1
+                lane0  = Swag.rol(lane0 + readLe32(input) * Prime2, 13) * Prime1
+                lane1  = Swag.rol(lane1 + readLe32(input + 4) * Prime2, 13) * Prime1
+                lane2  = Swag.rol(lane2 + readLe32(input + 8) * Prime2, 13) * Prime1
+                lane3  = Swag.rol(lane3 + readLe32(input + 12) * Prime2, 13) * Prime1
                 offset += 16
             }
 
@@ -621,7 +613,7 @@ private func checksum(bytes: [..] const u8)->u32
     hash += cast #wrap (u32, bytes.count)
     while bytes.count - offset >= 4
     {
-        hash   = Swag.rol(hash + readU32(bytes.buffer + offset) * Prime3, 17) * Prime4
+        hash   = Swag.rol(hash + readLe32(bytes.buffer + offset) * Prime3, 17) * Prime4
         offset += 4
     }
 

@@ -25,10 +25,14 @@ The importer reads these extensions itself: `KHR_materials_emissive_strength`, `
 `_specular`, `_clearcoat`, `_sheen`, `_transmission`, `_volume`, `_iridescence`, `_anisotropy`,
 `_dispersion`, `_diffuse_transmission`, `_unlit` and `_variants`, `KHR_texture_transform`,
 `KHR_lights_punctual`, `KHR_mesh_quantization`, `EXT_mesh_gpu_instancing`, `KHR_node_visibility`,
-`EXT_texture_webp`, `MSFT_texture_dds`, `KHR_texture_basisu`, `KHR_meshopt_compression`,
+`KHR_animation_pointer`, `EXT_texture_webp`, `MSFT_texture_dds`, `KHR_texture_basisu`, `KHR_meshopt_compression`,
 `EXT_meshopt_compression` and `KHR_draco_mesh_compression`. Other texture formats are read
 through decoders registered with [[Prism.Gltf.registerDecoder]], which also replace the built-in
 ones. Any other extension the document uses is listed in [[Prism.Scene.ignoredExtensions]].
+
+`KHR_animation_pointer` channels animate every property of [[Prism.AnimationPath]] that glTF has.
+A channel that points to another property, or to an object the document lacks, is skipped, and the
+extension is then listed in [[Prism.Scene.ignoredExtensions]].
 
 A required extension that cannot be read reports `UnsupportedFormatError`; an index or a byte
 range that does not hold, a cycle in the node graph, or a node with two parents reports

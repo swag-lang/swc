@@ -16,7 +16,7 @@ private const MaxSegmentSteps = 4096_f32
 struct ClipTracks
 {
     clip:      maybe *const Animation
-    tracks:    Array!{[4] u32}     // Sampler driving each [[Prism.AnimationPath]] of each node, or `NoTrack`.
+    tracks:    Array!{[4] u32}     // Sampler driving the translation, rotation, scale and weights of each node, or `NoTrack`.
     codesRate: f64     // Time codes per second.
 }
 
@@ -31,9 +31,9 @@ impl ClipTracks
         result.tracks.fill([NoTrack, NoTrack, NoTrack, NoTrack])
         if clip
         {
-            for ref channel in clip.channels
+            for ref channel in clip.channels where channel.path <= .Weights
             {
-                result.tracks[channel.node][cast(u32, channel.path)] = channel.sampler
+                result.tracks[channel.target][cast(u32, channel.path)] = channel.sampler
             }
         }
 

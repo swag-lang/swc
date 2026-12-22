@@ -173,17 +173,6 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 - Done when: the combined call survives repeated runs from the maximized mixed-DPI state with a
   regression test at the owning boundary, or the current `Surface` is shown not to reproduce it.
 
-### app.capture.021 — Encode the linked pictures of the in-place editor off the interface thread
-
-- Evidence: every other export runs on a worker, private captures included. The in-place editor
-  still encodes and writes a linked picture on the interface thread, because its window closes
-  right after the save and would wait for its own worker.
-- Next: hand the composed picture to the main window's image writes, which outlive the in-place
-  editor, and report its result there.
-- Done when: saving a full-screen capture in place closes the editor without waiting for the
-  encoder, and a failed write is still reported.
-- Related: app.capture.025, app.capture.037, language.parallelism.001
-
 ### app.capture.025 — Capture image chunks have no measured alternative to deflate
 
 - Evidence: capture persistence reuses unchanged stored background blocks and uses `Core.Scc`
@@ -193,7 +182,6 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
   decode CPU, peak memory and file size. Keep existing files readable through their codec id.
 - Done when: a documented selection rule has measured benefits on representative captures,
   and any new encoding round-trips with compatibility tests for existing deflate files.
-- Related: app.capture.021
 
 ### app.capture.030 — Assert recording-control exclusion in Windows capture pixels
 
@@ -248,7 +236,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
   in std.video.016.
 - Done when: the user can predict whether export copies or converts, stop slow work safely,
   and select a supported conversion setting.
-- Related: app.capture.011, app.capture.014, app.capture.021, std.video.016, std.video.017, std.audio.015
+- Related: app.capture.011, app.capture.014, std.video.016, std.video.017, std.audio.015
 
 ### app.capture.038 — The kind menu still needs sound-only and scrolling capture
 

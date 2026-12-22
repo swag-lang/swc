@@ -354,11 +354,10 @@ private func derivePbkdf2!{Hmac, DigestSize: u64}(password, salt: [..] const u8,
     if blockCount > Swag.U32.Max
     {
         fail OverflowError{"PBKDF2 output exceeds its maximum length"}
-
-        // Capture both inputs before any output write. Later iterations only need
-        // the keyed pads, while each output block starts with the salted prefix.
     }
 
+    // Capture both inputs before any output write. Later iterations only need
+    // the keyed pads, while each output block starts with the salted prefix.
     let keyed = Hmac.create(password)
     var salted: Hmac
     restoreHmacPrefix(ref salted, ref keyed)

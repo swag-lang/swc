@@ -1408,7 +1408,7 @@ private func readChannelMantissas!{Guarded: bool, WideDither: bool, Dither: bool
         {
             let firstBits  = cast(u32, code - 1)
             let secondBits = cast(u32, codes[bin + 1] - 1)
-            if (((deref mantissas.reader).bitPos & 7) + firstBits + secondBits) <= 32
+            if ((mantissas.reader.bitPos & 7) + firstBits + secondBits) <= 32
             {
                 let values = mantissas.readSignedPair!{Guarded}(firstBits, secondBits)
                 output[bin]     = cast(f64, values[0]) * gains[bin]

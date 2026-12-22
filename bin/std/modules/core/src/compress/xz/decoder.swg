@@ -80,50 +80,26 @@ private func applyFilter(id: u64, properties: [..] const u8, data: [..] u8) fail
     }
 }
 
-// Verifies the CRC-32, CRC-64 or SHA-256 integrity check that follows a block.
+// Verifies the CRC-32, CRC-64 or SHA-256 integrity check that follows a block. `stored` holds the
+// size that [[checkSize]] gives for `kind`.
 private func verifyCheck(kind: u32, stored: [..] const u8, plain: [..] const u8) fail
 {
     var matches = true
     switch kind
     {
     case 1:
-        let value = Hash.Crc32.compute(plain)
-        matches = stored.count == 4 and
-                  stored[0] == cast(u8, value & 0xFF) and
-                  stored[1] == cast(u8, (value >> 8) & 0xFF) and
-                  stored[2] == cast(u8, (value >> 16) & 0xFF) and
-                  stored[3] == cast(u8, value >> 24)
+        matches = readLe32(stored.buffer) == Hash.Crc32.compute(plain)
 
     case 4:
-        let value = Hash.Crc64.compute(plain, .IsoXz)
-        for index in 8
-        {
-            if stored.count != 8 or stored[index] != cast(u8, (value >> (index * 8)) & 0xFF)
-            {
-                matches = false
-            }
-        }
+        matches = readLe64(stored.buffer) == Hash.Crc64.compute(plain, .IsoXz)
 
     case 10:
         var sha: Hash.Sha256
         sha.update(plain)
         let digest = sha.finalize()
-        for word, index in digest
+        for word, index in digest where readBe32(stored.buffer + index * 4) != word
         {
-            if stored.count != 32
-            {
-                matches = false
-                break
-            }
-
-            let packed = cast(u32, stored[index * 4]) << 24 |
-                         cast(u32, stored[index * 4 + 1]) << 16 |
-                         cast(u32, stored[index * 4 + 2]) << 8 |
-                         cast(u32, stored[index * 4 + 3])
-            if packed != word
-            {
-                matches = false
-            }
+            matches = false
         }
 
     default:
@@ -134,6 +110,86 @@ private func verifyCheck(kind: u32, stored: [..] const u8, plain: [..] const u8)
     {
         fail InvalidFormatError{"xz integrity check does not match"}
     }
+}
+
+// One filter of a block, with its properties inside the block header.
+private struct Filter
+{
+    id:         u64
+    properties: [..] const u8
+}
+
+// Reads the filter chain of a block header. The last one must be LZMA2, which is left out.
+private func readFilters(header: [..] const u8)->Array!{Filter} fail
+{
+    // The header may state the packed and the plain size of the block.
+    let flags  = cast(u32, header[1])
+    var cursor = 2_u64
+    if flags & 0x40
+    {
+        discard try readVarint(header, ref cursor)
+    }
+
+    if flags & 0x80
+    {
+        discard try readVarint(header, ref cursor)
+    }
+
+    var filters: #returntype
+    for (flags & 3) + 1
+    {
+        let id   = try readVarint(header, ref cursor)
+        let size = try readVarint(header, ref cursor)
+        if size > header.count - cursor
+        {
+            fail InvalidFormatError{"xz filter properties are cut"}
+        }
+
+        filters.add({id: id, properties: header[cursor until cursor + size]})
+        cursor += size
+    }
+
+    if filters.popBack().id != Lzma2Filter
+    {
+        fail UnsupportedFormatError{"xz filter is not supported"}
+    }
+
+    return filters
+}
+
+// Returns the bytes that pad `size` to a multiple of four.
+private func paddingOf(size: u64)->u64 => (4 - size % 4) % 4
+
+// Decodes the block at the start of `buffer` into `result`, and returns the bytes it spans.
+private func decodeBlock(buffer: [..] const u8, check: u32, maxOutputSize: u64, result: *Array!{u8})->u64 fail
+{
+    let headerSize = (cast(u64, buffer[0]) + 1) * 4
+    if headerSize > buffer.count
+    {
+        fail InvalidFormatError{"xz block header is cut"}
+    }
+
+    // The header ends with its own CRC-32.
+    let filters = try readFilters(buffer[until headerSize - 4])
+    let room    = maxOutputSize - Math.min(maxOutputSize, result.count)
+    var block: Array!{u8}
+    var at      = headerSize + try Lzma.decodeLzma2(buffer[headerSize to], room, ref block)
+    for index in filters.count
+    {
+        let filter = filters[filters.count - 1 - index]
+        try applyFilter(filter.id, filter.properties, block.toSlice())
+    }
+
+    at += paddingOf(at)
+    let size = checkSize(check)
+    if at + size > buffer.count
+    {
+        fail InvalidFormatError{"xz block check is cut"}
+    }
+
+    try verifyCheck(check, buffer[at until at + size], block.toSlice())
+    result.add(block.toSlice())
+    return at + size
 }
 
 // Decompresses the xz streams in `buffer` into an owned array.
@@ -147,118 +203,41 @@ private func verifyCheck(kind: u32, stored: [..] const u8, plain: [..] const u8)
 // [[Core.Errors.OverflowError]].
 public func decompress(buffer: [..] const u8, maxOutputSize: u64)->Array!{u8} fail
 {
+    const HeaderSize = 12_u64
+    const FooterSize = 12_u64
     var result: #returntype
     var at      = 0_u64
     var streams = 0_u32
     while at < buffer.count
     {
         // Streams may be separated by zero padding in multiples of four bytes.
-        if streams > 0
+        if streams
         {
-            while at + 4 <= buffer.count and
-                  buffer[at] == 0 and
-                  buffer[at + 1] == 0 and
-                  buffer[at + 2] == 0 and
-                  buffer[at + 3] == 0
+            while at + 4 <= buffer.count and not readLe32(buffer.buffer + at)
             {
                 at += 4
             }
-
-            if at >= buffer.count
-            {
-                break
-            }
         }
 
-        if at + 12 > buffer.count or not Slice.equals(buffer[at until at + 6], Magic)
+        if at + HeaderSize > buffer.count or not Slice.equals(buffer[at until at + 6], Magic)
         {
-            if streams == 0
-            {
-                fail InvalidFormatError{"data is not an xz stream"}
-            }
-
             break
         }
 
-        streams += 1
         let check = cast(u32, buffer[at + 7]) & 0x0F
-        at += 12
-        while true
+        streams += 1
+        at      += HeaderSize
+        while at < buffer.count and buffer[at]
         {
-            if at >= buffer.count
-            {
-                fail InvalidFormatError{"xz stream ends before its index"}
-            }
-
-            if buffer[at] == 0
-            {
-                break
-            }
-
-            let blockStart = at
-            let headerSize = (cast(u64, buffer[at]) + 1) * 4
-            if at + headerSize > buffer.count
-            {
-                fail InvalidFormatError{"xz block header is cut"}
-            }
-
-            let header = buffer[at until at + headerSize - 4]
-            let flags  = cast(u32, header[1])
-            var cursor = 2_u64
-            if (flags & 0x40) != 0
-            {
-                discard try readVarint(header, ref cursor)
-            }
-
-            if (flags & 0x80) != 0
-            {
-                discard try readVarint(header, ref cursor)
-            }
-
-            let filters = (flags & 3) + 1
-            var ids:        Array!{u64}
-            var properties: Array!{[..] const u8}
-            for filters
-            {
-                ids.add(try readVarint(header, ref cursor))
-                let size = try readVarint(header, ref cursor)
-                if size > header.count - cursor
-                {
-                    fail InvalidFormatError{"xz filter properties are cut"}
-                }
-
-                properties.add(header[cursor until cursor + size])
-                cursor += size
-            }
-
-            if ids[ids.count - 1] != Lzma2Filter
-            {
-                fail UnsupportedFormatError{"xz filter is not supported"}
-            }
-
-            at += headerSize
-            var block: Array!{u8}
-            let used = try Lzma.decodeLzma2(buffer[at to], maxOutputSize - Math.min(maxOutputSize, result.count), ref block)
-            for index in ids.count - 1
-            {
-                let last = ids.count - 2 - index
-                try applyFilter(ids[last], properties[last], block.toSlice())
-            }
-
-            at += used
-            at += (4 - (at - blockStart) % 4) % 4
-            let size = checkSize(check)
-            if at + size > buffer.count
-            {
-                fail InvalidFormatError{"xz block check is cut"}
-            }
-
-            try verifyCheck(check, buffer[at until at + size], block.toSlice())
-            result.add(block.toSlice())
-            at += size
+            at += try decodeBlock(buffer[at to], check, maxOutputSize, ref result)
         }
 
-        // The index lists the blocks; the blocks have been read, so it is only skipped.
+        if at >= buffer.count
+        {
+            fail InvalidFormatError{"xz stream ends before its index"}
+        }
+
+        // The index lists the blocks, which have been read. It is only skipped, with its CRC-32.
         at += 1
         let records = try readVarint(buffer, ref at)
         for records * 2
@@ -266,11 +245,10 @@ public func decompress(buffer: [..] const u8, maxOutputSize: u64)->Array!{u8} fa
             discard try readVarint(buffer, ref at)
         }
 
-        at += (4 - (at % 4)) % 4
-        at += 4 + 12
+        at += paddingOf(at) + 4 + FooterSize
     }
 
-    if streams == 0
+    if not streams
     {
         fail InvalidFormatError{"data is not an xz stream"}
     }

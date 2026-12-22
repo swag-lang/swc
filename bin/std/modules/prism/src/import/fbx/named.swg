@@ -32,6 +32,7 @@ private struct NamedReader
     document:    *const Document
     objects:     HashTable!{string, u32}     // First object of each name.
     geometries:  HashTable!{u32, u32}        // Geometry of each model that holds one.
+    attributes:  HashTable!{u32, u32}        // Camera or light of each model that holds one.
     channels:    HashTable!{String, u32}     // Channel of each blend shape, by model and name.
     connections: Array!{Connection}
 }
@@ -170,7 +171,9 @@ private impl NamedReader
         case "Camera", "Light", "LodGroup":
             var attribute = source
             attribute.kind = .Attribute
-            .connect(.addObject(attribute), model)
+            let index = .addObject(attribute)
+            .attributes.add(model, index)
+            .connect(index, model)
 
         default:
             break
@@ -362,8 +365,8 @@ private impl NamedReader
         }
     }
 
-    // Adds the curves of `channel`: the transform of model `object`, or the percentage of one of
-    // its shapes.
+    // Adds the curves of `channel`: the transform of model `object`, the percentage of one of its
+    // shapes, or another property of the object. A model holds the properties of its camera or light.
     mtd readChannel(layer, object, channel: u32)
     {
         let document = .document
@@ -380,6 +383,20 @@ private impl NamedReader
                 .connect(.addObject({kind: .Curve, element: channel, name: name}), node, Percent)
             }
 
+            if not shape
+            {
+                let attribute = .attributes.tryFind(object)
+                let owner     = attribute and name != "Visibility" ? attribute.value : object
+                .readAxes(layer, owner, channel, name)
+                if document.child(channel, "Key") != Missing
+                {
+                    let node = .addObject({kind: .CurveNode, element: channel, class: name})
+                    .connect(node, layer)
+                    .connect(node, owner, name)
+                    .connect(.addObject({kind: .Curve, element: channel, name: name}), node, name)
+                }
+            }
+
             return
         }
 
@@ -388,9 +405,9 @@ private impl NamedReader
         {
             switch document.text(part)
             {
-            case "T": .readTransform(layer, object, part, "Lcl Translation")
-            case "R": .readTransform(layer, object, part, "Lcl Rotation")
-            case "S": .readTransform(layer, object, part, "Lcl Scaling")
+            case "T": .readAxes(layer, object, part, "Lcl Translation")
+            case "R": .readAxes(layer, object, part, "Lcl Rotation")
+            case "S": .readAxes(layer, object, part, "Lcl Scaling")
             default:  break
             }
 
@@ -398,7 +415,8 @@ private impl NamedReader
         }
     }
 
-    mtd readTransform(layer, object, part: u32, property: string)
+    // Adds the curves `part` holds for the axes of `property`, or the components of a color.
+    mtd readAxes(layer, object, part: u32, property: string)
     {
         let document = .document
         var node     = Missing

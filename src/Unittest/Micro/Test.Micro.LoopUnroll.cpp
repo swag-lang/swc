@@ -283,7 +283,7 @@ SWC_TEST_BEGIN(LoopUnroll_IndexedStreamVectorizesAndKeepsScalarLoop)
             builder.emitLoadRegReg(scalar, conv.floatArgRegs[0], bits);
             builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
             builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
-            builder.emitLoadRegImm(index, ApInt(control == 4 ? 1 : 0, 64), MicroOpBits::B64);
+            builder.emitLoadRegImm(index, ApInt(control == 4 ? 0x10000000 : 0, 64), MicroOpBits::B64);
             builder.placeLabel(header);
             builder.emitLoadRegReg(product, scalar, bits);
             builder.emitLoadAmcRegMem(element, bits, baseB, index, elementSize, 0, MicroOpBits::B64);
@@ -467,7 +467,7 @@ SWC_TEST_BEGIN(LoopUnroll_FloatElementwiseVectorizesAnyExpressionShape)
             builder.emitLoadRegReg(carried, conv.floatArgRegs[0], bits);
             builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
             builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
-            builder.emitLoadRegImm(index, ApInt(control == 6 ? 1 : 0, 64), MicroOpBits::B64);
+            builder.emitLoadRegImm(index, ApInt(control == 6 ? 0x10000000 : 0, 64), MicroOpBits::B64);
             builder.placeLabel(header);
             builder.emitLoadAmcRegMem(left, bits, baseA, index, elementSize, 0, MicroOpBits::B64);
             builder.emitLoadAmcRegMem(right, bits, baseB, index, elementSize, 0, MicroOpBits::B64);
@@ -1134,6 +1134,103 @@ SWC_TEST_BEGIN(LoopUnroll_ClampedNarrowSumBecomesSaturatingLanes)
         if (shape.expected == MicroOp::Move ? packed != 0 : saturating == 0 || packed != saturating)
             return Result::Error;
     }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// Bytes and words extended to 32 bits, computed on there and stored back run on lanes of twice
+// their width while an interval shows the lanes hold every value the result depends on. A byte
+// computation that leaves a word before a right shift, or that needs the sign bits of a negative
+// dword, keeps the scalar loop.
+SWC_TEST_BEGIN(LoopUnroll_ExtendedElementsRunOnWiderLanes)
+{
+    constexpr MicroReg out   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg left  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg right = MicroReg::virtualIntReg(3);
+    constexpr MicroReg count = MicroReg::virtualIntReg(4);
+    constexpr MicroReg index = MicroReg::virtualIntReg(5);
+    constexpr MicroReg a     = MicroReg::virtualIntReg(6);
+    constexpr MicroReg b     = MicroReg::virtualIntReg(7);
+
+    struct Shape
+    {
+        MicroOpBits width;
+        bool        isSigned;
+        MicroOp     operation; // a = a operation b
+        uint64_t    factor;    // then a *= factor
+        MicroOp     shift;     // then a shifted right by eight
+        MicroOp     expected;  // the packing of the result, Move when the loop must stay scalar
+    };
+    const Shape shapes[] = {
+        {MicroOpBits::B8, false, MicroOp::Add, 100, MicroOp::ShiftRight, MicroOp::VecPackUS16},
+        {MicroOpBits::B8, false, MicroOp::Subtract, 100, MicroOp::ShiftArithmeticRight, MicroOp::VecPackSS16},
+        {MicroOpBits::B8, true, MicroOp::Add, 100, MicroOp::ShiftArithmeticRight, MicroOp::VecPackSS16},
+        {MicroOpBits::B16, true, MicroOp::MultiplySigned, 1, MicroOp::ShiftArithmeticRight, MicroOp::VecPackUS32},
+        {MicroOpBits::B16, false, MicroOp::MultiplySigned, 1, MicroOp::ShiftRight, MicroOp::VecPackUS32},
+        {MicroOpBits::B8, false, MicroOp::Add, 129, MicroOp::ShiftRight, MicroOp::Move},
+        {MicroOpBits::B8, false, MicroOp::Subtract, 129, MicroOp::ShiftArithmeticRight, MicroOp::Move},
+        {MicroOpBits::B8, false, MicroOp::Subtract, 1, MicroOp::ShiftRight, MicroOp::Move},
+        {MicroOpBits::B8, true, MicroOp::Xor, 1, MicroOp::ShiftArithmeticRight, MicroOp::Move},
+    };
+
+    // The counter starts at zero, and at a small constant as in a loop over the interior of a row.
+    for (const uint64_t start : {uint64_t{0}, uint64_t{3}})
+        for (const Shape& shape : shapes)
+        {
+            MicroBuilder             builder(ctx);
+            Runtime::BuildCfgBackend config{};
+            config.vectorize = true;
+            builder.setBackendBuildCfg(config);
+
+            const auto&    conv   = CallConv::get(CallConvKind::Swag);
+            const auto     header = builder.createLabel();
+            const auto     exit   = builder.createLabel();
+            const uint64_t scale  = getNumBytes(shape.width);
+            builder.emitLoadRegReg(out, conv.intArgRegs[0], MicroOpBits::B64);
+            builder.emitLoadRegReg(left, conv.intArgRegs[1], MicroOpBits::B64);
+            builder.emitLoadRegReg(right, conv.intArgRegs[2], MicroOpBits::B64);
+            builder.emitLoadRegReg(count, conv.intArgRegs[3], MicroOpBits::B64);
+            builder.emitCmpRegImm(count, ApInt(start, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::BelowOrEqual, MicroOpBits::B32, exit);
+            builder.emitLoadRegImm(index, ApInt(start, 64), MicroOpBits::B64);
+            builder.placeLabel(header);
+            for (const auto& [value, base] : {std::pair{a, left}, std::pair{b, right}})
+            {
+                const MicroReg address = MicroReg::virtualIntReg(value == a ? 10 : 11);
+                builder.emitLoadAddressAmcRegMem(address, MicroOpBits::B64, base, index, scale, 0, MicroOpBits::B64);
+                if (shape.isSigned)
+                    builder.emitLoadSignedExtendRegMem(value, address, 0, MicroOpBits::B32, shape.width);
+                else
+                    builder.emitLoadZeroExtendRegMem(value, address, 0, MicroOpBits::B32, shape.width);
+            }
+
+            builder.emitOpBinaryRegReg(a, b, shape.operation, MicroOpBits::B32);
+            if (shape.factor != 1)
+                builder.emitOpBinaryRegImm(a, ApInt(shape.factor, 64), MicroOp::MultiplySigned, MicroOpBits::B32);
+            builder.emitOpBinaryRegImm(a, ApInt(8, 64), shape.shift, MicroOpBits::B32);
+            builder.emitLoadAmcMemReg(out, index, scale, 0, MicroOpBits::B64, a, shape.width);
+            builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+            builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+            builder.placeLabel(exit);
+            builder.emitRet();
+
+            SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+            uint32_t packs  = 0;
+            uint32_t packed = 0;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                const auto* ops = inst.ops(builder.operands());
+                if (!ops || inst.op != MicroInstrOpcode::OpBinaryRegRegReg || ops[3].opBits != MicroOpBits::B256)
+                    continue;
+                ++packed;
+                packs += ops[4].microOp == shape.expected;
+            }
+
+            if (shape.expected == MicroOp::Move ? packed != 0 : packs == 0)
+                return Result::Error;
+        }
     return Result::Continue;
 }
 SWC_TEST_END()

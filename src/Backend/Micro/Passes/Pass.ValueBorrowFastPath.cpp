@@ -93,7 +93,7 @@ namespace
         for (uint32_t depth = 0; depth < 8; ++depth)
         {
             const auto def = ssa.reachingDef(reg, at);
-            if (!def.valid() || def.isPhi || !def.inst)
+            if (!def.isInstruction())
                 break;
             const auto* ops = def.inst->ops(*context.operands);
             if (def.inst->op == MicroInstrOpcode::LoadRegReg && ops[2].opBits == MicroOpBits::B64)
@@ -121,7 +121,7 @@ namespace
         for (uint32_t depth = 0; depth < 8; ++depth)
         {
             const auto def = ssa.reachingDef(reg, at);
-            if (!def.valid() || def.isPhi || !def.inst)
+            if (!def.isInstruction())
                 break;
             const auto* ops = def.inst->ops(*context.operands);
             if (def.inst->op == MicroInstrOpcode::LoadRegReg && ops[2].opBits == MicroOpBits::B64 && ops[1].reg.isVirtualInt())
@@ -162,7 +162,7 @@ namespace
         for (uint32_t depth = 0; depth < 8; ++depth)
         {
             const auto def = ssa.reachingDef(reg, useRef);
-            if (!def.valid() || def.isPhi || !def.inst || ssa.transitiveInstructionUseCount(def.valueId, 2) != 1)
+            if (!def.isInstruction() || ssa.transitiveInstructionUseCount(def.valueId, 2) != 1)
                 break;
             const auto* ops    = def.inst->ops(*context.operands);
             MicroReg    source = MicroReg::invalid();

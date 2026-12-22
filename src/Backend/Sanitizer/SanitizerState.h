@@ -101,6 +101,29 @@ struct SanitizerRegInfo
                hasAddressLocation == o.hasAddressLocation && addressLocation == o.addressLocation;
     }
 
+    // Names a field of the object this register points to, when the object has a place of its own:
+    // a frame object, the object a frame slot points to, or one already named by its address.
+    bool fieldLocation(SanitizerLocation& outLocation, int64_t fieldOffset) const
+    {
+        if (value.isStackAddr())
+        {
+            outLocation = {.fromSlot = true, .slot = value.stackOffset, .offset = fieldOffset};
+            return true;
+        }
+        if (hasOriginSlot)
+        {
+            outLocation = {.fromSlot = true, .slot = originSlot, .offset = fieldOffset};
+            return true;
+        }
+        if (hasAddressLocation)
+        {
+            outLocation = addressLocation;
+            outLocation.offset += fieldOffset;
+            return true;
+        }
+        return false;
+    }
+
     bool operator==(const SanitizerRegInfo& o) const
     {
         return value == o.value && sameProvenance(o);

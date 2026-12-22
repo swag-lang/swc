@@ -78,7 +78,7 @@ namespace
                 branch[0].cpuCond == MicroCond::Unconditional ||
                 cfg.indexOfLabel(branch[2].valueU64) != index + 6 ||
                 first[2].reg != element || first[3].opBits != MicroOpBits::B64 || first[4].opBits != MicroOpBits::B64 ||
-                (first[5].valueU64 != 1 && first[5].valueU64 != 2 && first[5].valueU64 != 4 && first[5].valueU64 != 8) ||
+                !isAmcScale(first[5].valueU64) ||
                 compare[0].reg != base || compare[1].reg != element || compare[2].reg != temporary ||
                 compare[3].opBits != MicroOpBits::B64 || compare[4].opBits != MicroOpBits::B64 ||
                 compare[5].valueU64 != first[5].valueU64 || compare[6].valueU64 != first[6].valueU64 + first[5].valueU64 ||
@@ -1807,15 +1807,8 @@ namespace
             return false;
 
         const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-        if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
-            return false;
-        const uint32_t n     = cfg.instructionCount();
-        const uint32_t entry = MicroPassHelpers::findSingleCfgEntry(cfg);
-        if (entry == MicroPassHelpers::MicroDomTree::K_INVALID_NODE)
-            return false;
-        const auto dom           = MicroPassHelpers::computeInstructionDominators(cfg, entry);
-        const auto loopsByHeader = MicroPassHelpers::findNaturalLoops(cfg, dom);
-        if (loopsByHeader.empty())
+        MicroPassHelpers::LoopNest   nest;
+        if (!MicroPassHelpers::findLoopNest(nest, cfg))
             return false;
 
         MicroPassHelpers::MicroPhysLiveness liveness;
@@ -1824,24 +1817,14 @@ namespace
             return false;
         const auto refs = cfg.instructionRefs();
 
-        for (const auto& loop : loopsByHeader | std::views::values)
+        for (const auto& loop : nest.loops | std::views::values)
         {
             // The entry edge is the fallthrough into the header, so a clear
             // placed right before the header runs on it and on nothing else.
             const uint32_t header = loop.header;
             if (!header || loop.inBody[header - 1] || std::ranges::find(cfg.addressTakenLabelIndices(), header) != cfg.addressTakenLabelIndices().end())
                 continue;
-            uint32_t externalPredCount    = 0;
-            bool     hasOtherExternalPred = false;
-            for (const uint32_t pred : cfg.predecessors(header))
-            {
-                if (pred < n && !loop.inBody[pred])
-                {
-                    ++externalPredCount;
-                    hasOtherExternalPred |= pred != header - 1;
-                }
-            }
-            if (externalPredCount != 1 || hasOtherExternalPred)
+            if (!MicroPassHelpers::entersOnlyFromAbove(cfg, loop))
                 continue;
 
             // Registers defined in the body by anything but a float clear,
@@ -1865,7 +1848,7 @@ namespace
 
                 const uint64_t bit = MicroPassHelpers::MicroPhysLiveness::maskOf(ops[0].reg);
                 clearedRegs |= bit;
-                const bool runsEveryIteration = std::ranges::all_of(loop.tails, [&](const uint32_t tail) { return dom.dominates(i, tail); });
+                const bool runsEveryIteration = std::ranges::all_of(loop.tails, [&](const uint32_t tail) { return nest.dom.dominates(i, tail); });
                 if (runsEveryIteration)
                     everyRound |= bit;
             }

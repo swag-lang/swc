@@ -343,9 +343,7 @@ namespace InstructionCombine
 
                 // Once the flags are clobbered we can stop scanning: later
                 // instructions don't observe our cmp's flags.
-                if (info.flags.has(MicroInstrFlagsE::DefinesCpuFlags) &&
-                    MicroPassHelpers::instructionActuallyDefinesCpuFlags(
-                        inst, MicroPassHelpers::instructionCpuFlagsDependOnOperands(inst) ? inst.ops(*ctx.operands) : nullptr))
+                if (MicroPassHelpers::instructionActuallyDefinesCpuFlags(inst, *ctx.operands))
                     return true;
 
                 // Control flow other than a conditional jump we already
@@ -1010,9 +1008,7 @@ namespace InstructionCombine
             return false;
 
         const auto reaching = ctx.ssa->reachingDef(base, ref);
-        if (!reaching.valid() || reaching.isPhi || !reaching.inst)
-            return false;
-        if (reaching.inst->op != MicroInstrOpcode::LoadRegPtrReloc)
+        if (!reaching.isInstruction(MicroInstrOpcode::LoadRegPtrReloc))
             return false;
 
         // The address materialization owns the relocation naming the segment.
@@ -1392,9 +1388,7 @@ namespace InstructionCombine
                 uses.push_back({walker.current, taken});
             }
 
-            if (info.flags.has(MicroInstrFlagsE::DefinesCpuFlags) &&
-                MicroPassHelpers::instructionActuallyDefinesCpuFlags(
-                    inst, MicroPassHelpers::instructionCpuFlagsDependOnOperands(inst) ? inst.ops(*ctx.operands) : nullptr))
+            if (MicroPassHelpers::instructionActuallyDefinesCpuFlags(inst, *ctx.operands))
             {
                 windowClosed = true;
                 break;

@@ -210,11 +210,7 @@ namespace PostRaPeephole
             if (ctx.isClaimed(cur))
                 return false;
 
-            const MicroInstrDef& info = MicroInstr::info(inst->op);
-            if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                inst->op == MicroInstrOpcode::Label)
+            if (MicroPassHelpers::endsStraightLine(*inst))
                 return false;
 
             const MicroInstrOperand* ops          = inst->ops(*ctx.operands);
@@ -275,8 +271,7 @@ namespace PostRaPeephole
         for (uint8_t i = 0; i < op->numOperands; ++i)
             rewritten[i] = ops[i];
         rewritten[0].reg = copy[1].reg;
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && ctx.encoder->queryConformanceIssue(issue, *op, rewritten)) || !ctx.claimAll({copyRef, opRef, backRef}))
+        if (hasConformanceIssue(ctx, *op, rewritten) || !ctx.claimAll({copyRef, opRef, backRef}))
             return false;
         ctx.emitErase(copyRef);
         ctx.emitRewrite(opRef, op->op, std::span{rewritten, op->numOperands});
@@ -311,10 +306,7 @@ namespace PostRaPeephole
         {
             const auto  cursor  = walker.current;
             const auto& current = *walker;
-            const auto& info    = MicroInstr::info(current.op);
-            if (ctx.isClaimed(cursor) || current.op == MicroInstrOpcode::Label ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction) || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            if (ctx.isClaimed(cursor) || MicroPassHelpers::endsStraightLine(current))
                 return false;
             observed.push_back(cursor);
             const auto* ops      = current.ops(*ctx.operands);
@@ -463,8 +455,7 @@ namespace PostRaPeephole
             if (ctx.isClaimed(cursor))
                 return false;
             const MicroInstrDef& info = MicroInstr::info(current->op);
-            if (current->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            if (MicroPassHelpers::endsStraightLine(*current))
                 return false;
             window[step]    = cursor;
             const auto* ops = current->ops(*ctx.operands);
@@ -485,8 +476,7 @@ namespace PostRaPeephole
                 for (uint32_t operand = 0; operand < info.regModes.size(); ++operand)
                     if (info.regModes[operand] != MicroInstrRegMode::None && rewritten[operand].reg == dst)
                         rewritten[operand].reg = src;
-                MicroConformanceIssue issue;
-                if (ctx.encoder->queryConformanceIssue(issue, *current, rewritten.data()))
+                if (hasConformanceIssue(ctx, *current, rewritten.data()))
                     return false;
                 rewrittenRefs[rewriteCount++] = cursor;
                 sourceChanged |= writesDestination;
@@ -538,10 +528,8 @@ namespace PostRaPeephole
         --back;
         for (int step = 0; step < K_MAX_SAME_COPY_WINDOW && back.current.isValid(); ++step, --back)
         {
-            const MicroInstr*    inst = &*back;
-            const MicroInstrDef& info = MicroInstr::info(inst->op);
-            if (inst->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            const MicroInstr* inst = &*back;
+            if (MicroPassHelpers::endsStraightLine(*inst))
                 return false;
             const MicroInstrOperand* ops = inst->ops(*ctx.operands);
             if (inst->op == MicroInstrOpcode::LoadRegReg && ops && ops[1].reg == source && ops[2].opBits == MicroOpBits::B64 &&
@@ -576,8 +564,7 @@ namespace PostRaPeephole
             const MicroInstrRef  cursor  = walker.current;
             const MicroInstr*    current = &*walker;
             const MicroInstrDef& info    = MicroInstr::info(current->op);
-            if (ctx.isClaimed(cursor) || current->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            if (ctx.isClaimed(cursor) || MicroPassHelpers::endsStraightLine(*current))
                 return false;
             window[step]                         = cursor;
             const MicroInstrOperand* ops         = current->ops(*ctx.operands);
@@ -592,8 +579,7 @@ namespace PostRaPeephole
                 for (uint32_t operand = 0; operand < info.regModes.size(); ++operand)
                     if (info.regModes[operand] != MicroInstrRegMode::None && rewritten[operand].reg == second)
                         rewritten[operand].reg = first;
-                MicroConformanceIssue issue;
-                if (ctx.encoder->queryConformanceIssue(issue, *current, rewritten.data()))
+                if (hasConformanceIssue(ctx, *current, rewritten.data()))
                     return false;
                 rewrittenRefs[rewriteCount++] = cursor;
             }
@@ -666,16 +652,14 @@ namespace PostRaPeephole
             }
             std::copy_n(read, 4, rewrittenReader);
             rewrittenReader[1].reg = result;
-            MicroConformanceIssue issue;
-            if (ctx.encoder && ctx.encoder->queryConformanceIssue(issue, *reader, rewrittenReader))
+            if (hasConformanceIssue(ctx, *reader, rewrittenReader))
                 return false;
             proof.push_back(readerRef);
         }
         MicroInstrOperand rewritten[Action::K_MAX_OPS] = {};
         std::copy_n(ops, address->numOperands, rewritten);
         rewritten[0].reg = result;
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && ctx.encoder->queryConformanceIssue(issue, *address, rewritten)) || !ctx.claimAll(proof.span()))
+        if (hasConformanceIssue(ctx, *address, rewritten) || !ctx.claimAll(proof.span()))
             return false;
         ctx.emitRewrite(addressRef, address->op, std::span{rewritten, address->numOperands});
         ctx.emitErase(copyRef);
@@ -699,17 +683,13 @@ namespace PostRaPeephole
             return false;
         const MicroOpBits bits = copy[2].opBits;
 
-        const MicroInstrRef      andRef  = ctx.previousRef(copyRef);
-        const MicroInstr*        andInst = ctx.instruction(andRef);
-        const MicroInstrOperand* andOps  = andInst ? andInst->ops(*ctx.operands) : nullptr;
+        const auto [andRef, andInst, andOps] = ctx.previousView(copyRef);
         if (!andInst || (andInst->op != MicroInstrOpcode::OpBinaryRegMem && andInst->op != MicroInstrOpcode::OpBinaryRegReg) || !andOps ||
             andInst->numOperands > 5 || andOps[0].reg != copy[1].reg || andOps[1].reg == copy[0].reg || andOps[1].reg == copy[1].reg ||
             andOps[2].opBits != bits || andOps[3].microOp != MicroOp::And)
             return false;
 
-        const MicroInstrRef      addressRef = ctx.previousRef(andRef);
-        const MicroInstr*        address    = ctx.instruction(addressRef);
-        const MicroInstrOperand* lea        = address ? address->ops(*ctx.operands) : nullptr;
+        const auto [addressRef, address, lea] = ctx.previousView(andRef);
         if (!address || address->op != MicroInstrOpcode::LoadAddrRegMem || !lea ||
             lea[0].reg != copy[1].reg || lea[1].reg != copy[0].reg ||
             lea[2].opBits != bits || lea[3].hasWideImmediateValue() || lea[3].valueU64 != 1)
@@ -722,15 +702,11 @@ namespace PostRaPeephole
         MicroInstrOperand masked[5];
         std::copy_n(andOps, andInst->numOperands, masked);
         masked[0].reg = copy[0].reg;
-        MicroInstr incrementProbe;
-        incrementProbe.op          = MicroInstrOpcode::OpUnaryReg;
-        incrementProbe.numOperands = 3;
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && (ctx.encoder->queryConformanceIssue(issue, incrementProbe, increment) ||
-                             ctx.encoder->queryConformanceIssue(issue, *andInst, masked))) ||
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::OpUnaryReg, increment) ||
+            hasConformanceIssue(ctx, *andInst, masked) ||
             !ctx.claimAll({addressRef, andRef, copyRef}))
             return false;
-        ctx.emitRewrite(addressRef, incrementProbe.op, increment, true);
+        ctx.emitRewrite(addressRef, MicroInstrOpcode::OpUnaryReg, increment, true);
         ctx.emitRewrite(andRef, andInst->op, std::span{masked, andInst->numOperands});
         ctx.emitErase(copyRef);
         return true;
@@ -777,9 +753,8 @@ namespace PostRaPeephole
         const MicroInstrUseDef useDef = binary->collectUseDef(*ctx.operands, ctx.encoder);
         if (useDef.defs.size() != 1 || useDef.defs[0] != copy[0].reg || !ctx.isRegDeadAfter(copy[1].reg, ctx.instructionIndex + 2))
             return false;
-        MicroInstrOperand     rewritten[4] = {copy[0], copy[1], lea[2], lea[3]};
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && ctx.encoder->queryConformanceIssue(issue, *address, rewritten)) || !ctx.claimAll({ref, addressRef, binaryRef}))
+        MicroInstrOperand rewritten[4] = {copy[0], copy[1], lea[2], lea[3]};
+        if (hasConformanceIssue(ctx, *address, rewritten) || !ctx.claimAll({ref, addressRef, binaryRef}))
             return false;
         ctx.emitRewrite(ref, address->op, rewritten, true);
         ctx.emitErase(addressRef);
@@ -819,9 +794,8 @@ namespace PostRaPeephole
         const MicroInstrUseDef useDef = binary->collectUseDef(*ctx.operands, ctx.encoder);
         if (useDef.defs.size() != 1 || useDef.defs[0] != copy[1].reg)
             return false;
-        MicroInstrOperand     swapped[4] = {ops[1], ops[0], ops[2], ops[3]};
-        MicroConformanceIssue issue;
-        if (ctx.encoder && ctx.encoder->queryConformanceIssue(issue, *binary, swapped))
+        MicroInstrOperand swapped[4] = {ops[1], ops[0], ops[2], ops[3]};
+        if (hasConformanceIssue(ctx, *binary, swapped))
             return false;
         if (ctx.isRegDeadAfterCurrent(copy[1].reg))
         {
@@ -851,8 +825,7 @@ namespace PostRaPeephole
             if (ctx.isClaimed(cursor))
                 return false;
             const MicroInstrDef& info = MicroInstr::info(current->op);
-            if (current->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            if (MicroPassHelpers::endsStraightLine(*current))
                 return false;
             window[step + 2]         = cursor;
             const RegTouch oldTouch  = regTouch(ctx, *current, copy[1].reg);
@@ -870,7 +843,7 @@ namespace PostRaPeephole
                 for (uint32_t operand = 0; operand < info.regModes.size(); ++operand)
                     if (info.regModes[operand] != MicroInstrRegMode::None && compareOps[operand].reg == copy[1].reg)
                         compareOps[operand].reg = copy[0].reg;
-                if (ctx.encoder && ctx.encoder->queryConformanceIssue(issue, *current, compareOps))
+                if (hasConformanceIssue(ctx, *current, compareOps))
                     return false;
                 compareRef = cursor;
             }
@@ -903,9 +876,7 @@ namespace PostRaPeephole
             copy[0].reg == copy[1].reg || ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg))
             return false;
 
-        const MicroInstrRef producerRef = ctx.previousRef(copyRef);
-        const MicroInstr*   producer    = ctx.instruction(producerRef);
-        const auto*         produced    = producer ? producer->ops(*ctx.operands) : nullptr;
+        const auto [producerRef, producer, produced] = ctx.previousView(copyRef);
         if (!producer || producer->op != MicroInstrOpcode::OpBinaryRegReg || !produced ||
             produced[0].reg != copy[1].reg || !produced[1].reg.isFloat() ||
             produced[2].opBits != MicroOpBits::B64 || produced[3].microOp != MicroOp::ConvertFloatToInt ||
@@ -924,9 +895,7 @@ namespace PostRaPeephole
             const MicroInstr*   current = &*walker;
             if (ctx.isClaimed(cursor))
                 return false;
-            const MicroInstrDef& info = MicroInstr::info(current->op);
-            if (current->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            if (MicroPassHelpers::endsStraightLine(*current))
                 return false;
             window[step + 1] = cursor;
             if (regTouch(ctx, *current, copy[0].reg).def)
@@ -945,9 +914,8 @@ namespace PostRaPeephole
             newProducer[0].reg               = copy[0].reg;
             MicroInstrOperand newCompare[3]  = {compared[0], compared[1], compared[2]};
             newCompare[0].reg                = copy[0].reg;
-            MicroConformanceIssue issue;
-            if (ctx.encoder->queryConformanceIssue(issue, *producer, newProducer) ||
-                ctx.encoder->queryConformanceIssue(issue, *current, newCompare) ||
+            if (hasConformanceIssue(ctx, *producer, newProducer) ||
+                hasConformanceIssue(ctx, *current, newCompare) ||
                 !ctx.claimAll(std::span{window.data(), step + 2}))
                 return false;
             ctx.emitRewrite(producerRef, producer->op, newProducer);
@@ -1011,9 +979,7 @@ namespace PostRaPeephole
             const MicroInstr*   current = &*walker;
             if (ctx.isClaimed(cursor))
                 return false;
-            const MicroInstrDef& info = MicroInstr::info(current->op);
-            if (current->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            if (MicroPassHelpers::endsStraightLine(*current))
                 return false;
             window[step]         = cursor;
             const RegTouch touch = regTouch(ctx, *current, copy[0].reg);
@@ -1077,12 +1043,10 @@ namespace PostRaPeephole
         if (!copy || copy[2].opBits != MicroOpBits::B64 ||
             !copy[0].reg.isInt() || !copy[1].reg.isInt() || ctx.isPrivateFrameBase(copy[0].reg))
             return false;
-        const MicroInstrRef producerRef = ctx.previousRef(ref);
-        const MicroInstr*   producer    = ctx.instruction(producerRef);
-        const auto*         ops         = producer ? producer->ops(*ctx.operands) : nullptr;
+        const auto [producerRef, producer, ops] = ctx.previousView(ref);
         if (!ops)
             return false;
-        MicroOpBits bits;
+        MicroOpBits bits = MicroOpBits::Zero;
         switch (producer->op)
         {
             case MicroInstrOpcode::ClearReg:
@@ -1234,11 +1198,9 @@ namespace PostRaPeephole
             (extend[3].opBits != MicroOpBits::B8 && extend[3].opBits != MicroOpBits::B16))
             return false;
 
-        const MicroReg      reg      = extend[0].reg;
-        const MicroOpBits   bits     = extend[3].opBits;
-        const MicroInstrRef unaryRef = ctx.previousRef(extendRef);
-        const MicroInstr*   unary    = ctx.instruction(unaryRef);
-        const auto*         unaryOps = unary ? unary->ops(*ctx.operands) : nullptr;
+        const MicroReg    reg                  = extend[0].reg;
+        const MicroOpBits bits                 = extend[3].opBits;
+        const auto [unaryRef, unary, unaryOps] = ctx.previousView(extendRef);
         if (!unaryOps || unaryOps[0].reg != reg || unaryOps[1].opBits != bits)
             return false;
         if (unary->op == MicroInstrOpcode::OpBinaryRegImm)
@@ -1250,9 +1212,7 @@ namespace PostRaPeephole
         else if (unary->op != MicroInstrOpcode::OpUnaryReg || unaryOps[2].microOp != MicroOp::ByteSwap)
             return false;
 
-        const MicroInstrRef loadRef = ctx.previousRef(unaryRef);
-        const MicroInstr*   load    = ctx.instruction(loadRef);
-        const auto*         loadOps = load ? load->ops(*ctx.operands) : nullptr;
+        const auto [loadRef, load, loadOps] = ctx.previousView(unaryRef);
         if (!loadOps || loadOps[0].reg != reg)
             return false;
 
@@ -1279,8 +1239,7 @@ namespace PostRaPeephole
         else
             return false;
 
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, probe, widened) || !ctx.claimAll({loadRef, extendRef}))
+        if (hasConformanceIssue(ctx, probe, widened) || !ctx.claimAll({loadRef, extendRef}))
             return false;
         ctx.emitRewrite(loadRef, probe.op, std::span{widened, probe.numOperands}, true);
         ctx.emitErase(extendRef);
@@ -1328,8 +1287,7 @@ namespace PostRaPeephole
             probe.numOperands = 5;
         }
 
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, probe, folded) || !ctx.claimAll({loadRef, swapRef}))
+        if (hasConformanceIssue(ctx, probe, folded) || !ctx.claimAll({loadRef, swapRef}))
             return false;
 
         ctx.emitRewrite(loadRef, probe.op, std::span{folded, probe.numOperands}, true);
@@ -1337,36 +1295,41 @@ namespace PostRaPeephole
         return true;
     }
 
+    namespace
+    {
+        // The byte or word value a function widens into its result register, from a register
+        // nothing reads afterwards.
+        bool matchFinalNarrowExtend(Context& ctx, MicroReg& outResult, MicroReg& outSource, MicroOpBits& outBits, const MicroInstrRef extendRef, const MicroInstr& extendInst)
+        {
+            if (ctx.isClaimed(extendRef) || !ctx.encoder)
+                return false;
+            const auto* extend = extendInst.ops(*ctx.operands);
+            if (!extend || extend[2].opBits != MicroOpBits::B64 ||
+                (extend[3].opBits != MicroOpBits::B8 && extend[3].opBits != MicroOpBits::B16) ||
+                !extend[0].reg.isInt() || !extend[1].reg.isInt() || extend[0].reg == extend[1].reg)
+                return false;
+            outResult = extend[0].reg;
+            outSource = extend[1].reg;
+            outBits   = extend[3].opBits;
+            return ctx.isRegDeadAfterCurrent(outSource);
+        }
+    }
+
     // Keep a narrow subtraction in its original register and select zero into
     // it on borrow. Zero-extending the first load makes the final extension
     // redundant even though the subtraction itself remains byte/word sized.
     bool tryRetargetNarrowZeroSelect(Context& ctx, const MicroInstrRef extendRef, const MicroInstr& extendInst)
     {
-        if (ctx.isClaimed(extendRef) || !ctx.encoder)
-            return false;
-        const auto* extend = extendInst.ops(*ctx.operands);
-        if (!extend || extend[2].opBits != MicroOpBits::B64 ||
-            (extend[3].opBits != MicroOpBits::B8 && extend[3].opBits != MicroOpBits::B16) ||
-            !extend[0].reg.isInt() || !extend[1].reg.isInt() || extend[0].reg == extend[1].reg)
-            return false;
-        const MicroReg    result    = extend[0].reg;
-        const MicroReg    temporary = extend[1].reg;
-        const MicroOpBits bits      = extend[3].opBits;
-        if (!ctx.isRegDeadAfterCurrent(temporary))
+        MicroReg    result;
+        MicroReg    temporary;
+        MicroOpBits bits = MicroOpBits::Zero;
+        if (!matchFinalNarrowExtend(ctx, result, temporary, bits, extendRef, extendInst))
             return false;
 
-        const MicroInstrRef selectRef = ctx.previousRef(extendRef);
-        const MicroInstr*   select    = ctx.instruction(selectRef);
-        const auto*         selected  = select ? select->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef subRef    = ctx.previousRef(selectRef);
-        const MicroInstr*   sub       = ctx.instruction(subRef);
-        const auto*         subOps    = sub ? sub->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef clearRef  = ctx.previousRef(subRef);
-        const MicroInstr*   clear     = ctx.instruction(clearRef);
-        const auto*         cleared   = clear ? clear->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef loadRef   = ctx.previousRef(clearRef);
-        const MicroInstr*   load      = ctx.instruction(loadRef);
-        const auto*         loadOps   = load ? load->ops(*ctx.operands) : nullptr;
+        const auto [selectRef, select, selected] = ctx.previousView(extendRef);
+        const auto [subRef, sub, subOps]         = ctx.previousView(selectRef);
+        const auto [clearRef, clear, cleared]    = ctx.previousView(subRef);
+        const auto [loadRef, load, loadOps]      = ctx.previousView(clearRef);
         if (!select || select->op != MicroInstrOpcode::LoadCondRegReg || !selected ||
             selected[0].reg != temporary || selected[1].reg != result ||
             selected[2].cpuCond != MicroCond::AboveOrEqual || selected[3].opBits != MicroOpBits::B32 ||
@@ -1398,9 +1361,6 @@ namespace PostRaPeephole
         std::copy_n(loadOps, 7, widenedLoad);
         widenedLoad[3].opBits = MicroOpBits::B32;
         widenedLoad[4].opBits = bits;
-        MicroInstr loadProbe;
-        loadProbe.op          = MicroInstrOpcode::LoadZeroExtAmcRegMem;
-        loadProbe.numOperands = 7;
 
         MicroInstrOperand rewrittenSelect[4] = {selected[0], selected[1], selected[2], selected[3]};
         rewrittenSelect[0].reg               = result;
@@ -1408,12 +1368,11 @@ namespace PostRaPeephole
         if (!MicroPassHelpers::invertCondition(rewrittenSelect[2].cpuCond, selected[2].cpuCond))
             return false;
 
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, loadProbe, widenedLoad) ||
-            ctx.encoder->queryConformanceIssue(issue, *select, rewrittenSelect) ||
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedLoad) ||
+            hasConformanceIssue(ctx, *select, rewrittenSelect) ||
             !ctx.claimAll({loadRef, clearRef, subRef, selectRef, extendRef}))
             return false;
-        ctx.emitRewrite(loadRef, loadProbe.op, widenedLoad, true);
+        ctx.emitRewrite(loadRef, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedLoad, true);
         ctx.emitRewrite(selectRef, select->op, rewrittenSelect);
         ctx.emitErase(extendRef);
         return true;
@@ -1424,31 +1383,16 @@ namespace PostRaPeephole
     // subtractions preserve clear upper bits, so no final extension is needed.
     bool tryRetargetNarrowAbsoluteDifference(Context& ctx, const MicroInstrRef extendRef, const MicroInstr& extendInst)
     {
-        if (ctx.isClaimed(extendRef) || !ctx.encoder)
-            return false;
-        const auto* extend = extendInst.ops(*ctx.operands);
-        if (!extend || extend[2].opBits != MicroOpBits::B64 ||
-            (extend[3].opBits != MicroOpBits::B8 && extend[3].opBits != MicroOpBits::B16) ||
-            !extend[0].reg.isInt() || !extend[1].reg.isInt() || extend[0].reg == extend[1].reg)
-            return false;
-        const MicroReg    result    = extend[0].reg;
-        const MicroReg    temporary = extend[1].reg;
-        const MicroOpBits bits      = extend[3].opBits;
-        if (!ctx.isRegDeadAfterCurrent(temporary))
+        MicroReg    result;
+        MicroReg    temporary;
+        MicroOpBits bits = MicroOpBits::Zero;
+        if (!matchFinalNarrowExtend(ctx, result, temporary, bits, extendRef, extendInst))
             return false;
 
-        const MicroInstrRef selectRef    = ctx.previousRef(extendRef);
-        const MicroInstr*   select       = ctx.instruction(selectRef);
-        const auto*         selected     = select ? select->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef resultSubRef = ctx.previousRef(selectRef);
-        const MicroInstr*   resultSub    = ctx.instruction(resultSubRef);
-        const auto*         resultSubOps = resultSub ? resultSub->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef tempSubRef   = ctx.previousRef(resultSubRef);
-        const MicroInstr*   tempSub      = ctx.instruction(tempSubRef);
-        const auto*         tempSubOps   = tempSub ? tempSub->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef copyRef      = ctx.previousRef(tempSubRef);
-        const MicroInstr*   copy         = ctx.instruction(copyRef);
-        const auto*         copyOps      = copy ? copy->ops(*ctx.operands) : nullptr;
+        const auto [selectRef, select, selected]           = ctx.previousView(extendRef);
+        const auto [resultSubRef, resultSub, resultSubOps] = ctx.previousView(selectRef);
+        const auto [tempSubRef, tempSub, tempSubOps]       = ctx.previousView(resultSubRef);
+        const auto [copyRef, copy, copyOps]                = ctx.previousView(tempSubRef);
         if (!select || select->op != MicroInstrOpcode::LoadCondRegReg || !selected ||
             selected[0].reg != temporary || selected[1].reg != result || selected[3].opBits != MicroOpBits::B32 ||
             !resultSub || resultSub->op != MicroInstrOpcode::OpBinaryRegReg || !resultSubOps ||
@@ -1467,10 +1411,6 @@ namespace PostRaPeephole
         if (!loads.match(ctx, copyRef, result, other, bits))
             return false;
 
-        MicroInstr loadProbe;
-        loadProbe.op          = MicroInstrOpcode::LoadZeroExtAmcRegMem;
-        loadProbe.numOperands = 7;
-
         MicroInstrOperand narrowedCopy[3]    = {copyOps[0], copyOps[1], copyOps[2]};
         narrowedCopy[2].opBits               = MicroOpBits::B32;
         MicroInstrOperand rewrittenSelect[4] = {selected[0], selected[1], selected[2], selected[3]};
@@ -1479,15 +1419,14 @@ namespace PostRaPeephole
         if (!MicroPassHelpers::invertCondition(rewrittenSelect[2].cpuCond, selected[2].cpuCond))
             return false;
 
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, loadProbe, loads.resultOps) ||
-            ctx.encoder->queryConformanceIssue(issue, loadProbe, loads.otherOps) ||
-            ctx.encoder->queryConformanceIssue(issue, *copy, narrowedCopy) ||
-            ctx.encoder->queryConformanceIssue(issue, *select, rewrittenSelect) ||
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, loads.resultOps) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, loads.otherOps) ||
+            hasConformanceIssue(ctx, *copy, narrowedCopy) ||
+            hasConformanceIssue(ctx, *select, rewrittenSelect) ||
             !ctx.claimAll({loads.resultRef, loads.otherRef, copyRef, tempSubRef, resultSubRef, selectRef, extendRef}))
             return false;
-        ctx.emitRewrite(loads.resultRef, loadProbe.op, loads.resultOps, true);
-        ctx.emitRewrite(loads.otherRef, loadProbe.op, loads.otherOps, true);
+        ctx.emitRewrite(loads.resultRef, MicroInstrOpcode::LoadZeroExtAmcRegMem, loads.resultOps, true);
+        ctx.emitRewrite(loads.otherRef, MicroInstrOpcode::LoadZeroExtAmcRegMem, loads.otherOps, true);
         ctx.emitRewrite(copyRef, copy->op, narrowedCopy);
         ctx.emitRewrite(selectRef, select->op, rewrittenSelect);
         ctx.emitErase(extendRef);
@@ -1498,46 +1437,21 @@ namespace PostRaPeephole
     // registers instead of copying each selected value through a temporary.
     bool tryRetargetNarrowSelectCascade(Context& ctx, const MicroInstrRef extendRef, const MicroInstr& extendInst)
     {
-        if (ctx.isClaimed(extendRef) || !ctx.encoder)
-            return false;
-        const auto* extend = extendInst.ops(*ctx.operands);
-        if (!extend || extend[2].opBits != MicroOpBits::B64 ||
-            (extend[3].opBits != MicroOpBits::B8 && extend[3].opBits != MicroOpBits::B16) ||
-            !extend[0].reg.isInt() || !extend[1].reg.isInt() || extend[0].reg == extend[1].reg)
-            return false;
-        const MicroReg    result = extend[0].reg;
-        const MicroReg    final  = extend[1].reg;
-        const MicroOpBits bits   = extend[3].opBits;
-        if (!ctx.isRegDeadAfterCurrent(final))
+        MicroReg    result;
+        MicroReg    final;
+        MicroOpBits bits = MicroOpBits::Zero;
+        if (!matchFinalNarrowExtend(ctx, result, final, bits, extendRef, extendInst))
             return false;
 
-        const MicroInstrRef secondSelectRef = ctx.previousRef(extendRef);
-        const MicroInstr*   secondSelect    = ctx.instruction(secondSelectRef);
-        const auto*         secondSelected  = secondSelect ? secondSelect->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef secondCmpRef    = ctx.previousRef(secondSelectRef);
-        const MicroInstr*   secondCmp       = ctx.instruction(secondCmpRef);
-        const auto*         secondCompared  = secondCmp ? secondCmp->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef finalCopyRef    = ctx.previousRef(secondCmpRef);
-        const MicroInstr*   finalCopy       = ctx.instruction(finalCopyRef);
-        const auto*         finalCopied     = finalCopy ? finalCopy->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef thirdLoadRef    = ctx.previousRef(finalCopyRef);
-        const MicroInstr*   thirdLoad       = ctx.instruction(thirdLoadRef);
-        const auto*         thirdLoaded     = thirdLoad ? thirdLoad->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef firstSelectRef  = ctx.previousRef(thirdLoadRef);
-        const MicroInstr*   firstSelect     = ctx.instruction(firstSelectRef);
-        const auto*         firstSelected   = firstSelect ? firstSelect->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef firstCmpRef     = ctx.previousRef(firstSelectRef);
-        const MicroInstr*   firstCmp        = ctx.instruction(firstCmpRef);
-        const auto*         firstCompared   = firstCmp ? firstCmp->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef firstCopyRef    = ctx.previousRef(firstCmpRef);
-        const MicroInstr*   firstCopy       = ctx.instruction(firstCopyRef);
-        const auto*         firstCopied     = firstCopy ? firstCopy->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef otherLoadRef    = ctx.previousRef(firstCopyRef);
-        const MicroInstr*   otherLoad       = ctx.instruction(otherLoadRef);
-        const auto*         otherLoaded     = otherLoad ? otherLoad->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef firstLoadRef    = ctx.previousRef(otherLoadRef);
-        const MicroInstr*   firstLoad       = ctx.instruction(firstLoadRef);
-        const auto*         firstLoaded     = firstLoad ? firstLoad->ops(*ctx.operands) : nullptr;
+        const auto [secondSelectRef, secondSelect, secondSelected] = ctx.previousView(extendRef);
+        const auto [secondCmpRef, secondCmp, secondCompared]       = ctx.previousView(secondSelectRef);
+        const auto [finalCopyRef, finalCopy, finalCopied]          = ctx.previousView(secondCmpRef);
+        const auto [thirdLoadRef, thirdLoad, thirdLoaded]          = ctx.previousView(finalCopyRef);
+        const auto [firstSelectRef, firstSelect, firstSelected]    = ctx.previousView(thirdLoadRef);
+        const auto [firstCmpRef, firstCmp, firstCompared]          = ctx.previousView(firstSelectRef);
+        const auto [firstCopyRef, firstCopy, firstCopied]          = ctx.previousView(firstCmpRef);
+        const auto [otherLoadRef, otherLoad, otherLoaded]          = ctx.previousView(firstCopyRef);
+        const auto [firstLoadRef, firstLoad, firstLoaded]          = ctx.previousView(otherLoadRef);
         if (!secondSelect || secondSelect->op != MicroInstrOpcode::LoadCondRegReg || !secondSelected ||
             secondSelected[0].reg != final || secondSelected[3].opBits != MicroOpBits::B32 ||
             !secondCmp || secondCmp->op != MicroInstrOpcode::CmpRegReg || !secondCompared ||
@@ -1578,9 +1492,6 @@ namespace PostRaPeephole
             loadOps[4].opBits = bits;
         }
         widenedThirdLoad[0].reg = final;
-        MicroInstr loadProbe;
-        loadProbe.op          = MicroInstrOpcode::LoadZeroExtAmcRegMem;
-        loadProbe.numOperands = 7;
 
         MicroInstrOperand rewrittenFirstSelect[4]  = {firstSelected[0], firstSelected[1], firstSelected[2], firstSelected[3]};
         rewrittenFirstSelect[0].reg                = result;
@@ -1600,21 +1511,20 @@ namespace PostRaPeephole
             default: return false;
         }
 
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, loadProbe, widenedFirstLoad) ||
-            ctx.encoder->queryConformanceIssue(issue, loadProbe, widenedOtherLoad) ||
-            ctx.encoder->queryConformanceIssue(issue, loadProbe, widenedThirdLoad) ||
-            ctx.encoder->queryConformanceIssue(issue, *firstSelect, rewrittenFirstSelect) ||
-            ctx.encoder->queryConformanceIssue(issue, *secondCmp, rewrittenSecondCmp) ||
-            ctx.encoder->queryConformanceIssue(issue, *secondSelect, rewrittenSecondSelect) ||
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedFirstLoad) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedOtherLoad) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedThirdLoad) ||
+            hasConformanceIssue(ctx, *firstSelect, rewrittenFirstSelect) ||
+            hasConformanceIssue(ctx, *secondCmp, rewrittenSecondCmp) ||
+            hasConformanceIssue(ctx, *secondSelect, rewrittenSecondSelect) ||
             !ctx.claimAll({firstLoadRef, otherLoadRef, firstCopyRef, firstCmpRef, firstSelectRef, thirdLoadRef,
                            finalCopyRef, secondCmpRef, secondSelectRef, extendRef}))
             return false;
-        ctx.emitRewrite(firstLoadRef, loadProbe.op, widenedFirstLoad, true);
-        ctx.emitRewrite(otherLoadRef, loadProbe.op, widenedOtherLoad, true);
+        ctx.emitRewrite(firstLoadRef, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedFirstLoad, true);
+        ctx.emitRewrite(otherLoadRef, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedOtherLoad, true);
         ctx.emitErase(firstCopyRef);
         ctx.emitRewrite(firstSelectRef, firstSelect->op, rewrittenFirstSelect);
-        ctx.emitRewrite(thirdLoadRef, loadProbe.op, widenedThirdLoad, true);
+        ctx.emitRewrite(thirdLoadRef, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedThirdLoad, true);
         ctx.emitErase(finalCopyRef);
         ctx.emitRewrite(secondCmpRef, secondCmp->op, rewrittenSecondCmp);
         ctx.emitRewrite(secondSelectRef, secondSelect->op, rewrittenSecondSelect);
@@ -1774,7 +1684,6 @@ namespace PostRaPeephole
             rewritten[14][1].reg     = minimum;
             rewritten[14][2].cpuCond = invertedLast;
 
-            MicroConformanceIssue issue;
             for (size_t i = 0; i < expected.size(); ++i)
             {
                 if (erase[i])
@@ -1782,7 +1691,7 @@ namespace PostRaPeephole
                 MicroInstr probe  = *ctx.instruction(refs[i]);
                 probe.op          = opcodes[i];
                 probe.numOperands = counts[i];
-                if (ctx.encoder->queryConformanceIssue(issue, probe, rewritten[i].data()))
+                if (hasConformanceIssue(ctx, probe, rewritten[i].data()))
                     return false;
             }
 
@@ -1802,23 +1711,19 @@ namespace PostRaPeephole
             return true;
         }
 
-        MicroConformanceIssue issue;
         for (size_t i = 0; i < expected.size(); ++i)
         {
             MicroInstr probe  = *ctx.instruction(refs[i]);
             probe.op          = opcodes[i];
             probe.numOperands = counts[i];
-            if (ctx.encoder->queryConformanceIssue(issue, probe, rewritten[i].data()))
+            if (hasConformanceIssue(ctx, probe, rewritten[i].data()))
                 return false;
         }
         MicroInstrOperand resultCopy[3] = {};
         resultCopy[0]                   = extend[0];
         resultCopy[1]                   = extend[1];
         resultCopy[2].opBits            = MicroOpBits::B32;
-        MicroInstr copyProbe;
-        copyProbe.op          = MicroInstrOpcode::LoadRegReg;
-        copyProbe.numOperands = 3;
-        if (ctx.encoder->queryConformanceIssue(issue, copyProbe, resultCopy))
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, resultCopy))
             return false;
 
         std::array<MicroInstrRef, expected.size() + 1> claimed;
@@ -1828,7 +1733,7 @@ namespace PostRaPeephole
             return false;
         for (size_t i = 0; i < expected.size(); ++i)
             ctx.emitRewrite(refs[i], opcodes[i], std::span{rewritten[i].data(), counts[i]}, allocate[i]);
-        ctx.emitRewrite(extendRef, copyProbe.op, resultCopy, true);
+        ctx.emitRewrite(extendRef, MicroInstrOpcode::LoadRegReg, resultCopy, true);
         return true;
     }
 
@@ -1878,20 +1783,16 @@ namespace PostRaPeephole
         address[3].opBits            = copy[2].opBits;
         address[4].opBits            = MicroOpBits::B64;
         address[5].valueU64          = 1;
-        MicroInstr probe;
-        probe.op          = MicroInstrOpcode::LoadAddrAmcRegMem;
-        probe.numOperands = 8;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, probe, address))
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrAmcRegMem, address))
             return false;
         MicroInstrOperand product[4];
         std::copy_n(mul, 4, product);
         product[0].reg = dst;
         if (square || product[1].reg == src)
             product[1].reg = dst;
-        if (ctx.encoder->queryConformanceIssue(issue, *multiply, product) || !ctx.claimAll({addRef, multiplyRef, copyRef}))
+        if (hasConformanceIssue(ctx, *multiply, product) || !ctx.claimAll({addRef, multiplyRef, copyRef}))
             return false;
-        ctx.emitRewrite(addRef, probe.op, address, true);
+        ctx.emitRewrite(addRef, MicroInstrOpcode::LoadAddrAmcRegMem, address, true);
         ctx.emitRewrite(multiplyRef, multiply->op, product);
         ctx.emitErase(copyRef);
         return true;
@@ -1908,9 +1809,7 @@ namespace PostRaPeephole
             copy[0].reg == copy[1].reg || ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg))
             return false;
 
-        const MicroInstrRef loadRef = ctx.previousRef(copyRef);
-        const MicroInstr*   load    = ctx.instruction(loadRef);
-        const auto*         loaded  = load ? load->ops(*ctx.operands) : nullptr;
+        const auto [loadRef, load, loaded] = ctx.previousView(copyRef);
         if (!loaded || loaded[0].reg != copy[1].reg)
             return false;
         if (load->op == MicroInstrOpcode::LoadRegMem)
@@ -1926,9 +1825,7 @@ namespace PostRaPeephole
         else
             return false;
 
-        const MicroInstrRef addRef = ctx.nextRef(copyRef);
-        const MicroInstr*   add    = ctx.instruction(addRef);
-        const auto*         added  = add ? add->ops(*ctx.operands) : nullptr;
+        const auto [addRef, add, added] = ctx.nextView(copyRef);
         if (!add || add->op != MicroInstrOpcode::OpBinaryRegImm || !added || added[0].reg != copy[1].reg ||
             added[1].opBits != MicroOpBits::B64 || added[2].microOp != MicroOp::Add || added[3].hasWideImmediateValue() ||
             !ctx.areCpuFlagsDeadAfter(addRef))
@@ -1942,15 +1839,11 @@ namespace PostRaPeephole
         address[1].reg               = copy[0].reg;
         address[2].opBits            = MicroOpBits::B64;
         address[3].valueU64          = added[3].valueU64;
-        MicroInstr probe;
-        probe.op          = MicroInstrOpcode::LoadAddrRegMem;
-        probe.numOperands = 4;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, *load, savedLoad) ||
-            ctx.encoder->queryConformanceIssue(issue, probe, address) || !ctx.claimAll({loadRef, copyRef, addRef}))
+        if (hasConformanceIssue(ctx, *load, savedLoad) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrRegMem, address) || !ctx.claimAll({loadRef, copyRef, addRef}))
             return false;
         ctx.emitRewrite(loadRef, load->op, std::span{savedLoad, load->numOperands});
-        ctx.emitRewrite(addRef, probe.op, address, true);
+        ctx.emitRewrite(addRef, MicroInstrOpcode::LoadAddrRegMem, address, true);
         ctx.emitErase(copyRef);
         return true;
     }
@@ -2005,15 +1898,11 @@ namespace PostRaPeephole
                 if (stored[i].reg == temporary)
                     return false;
 
-        const MicroInstrRef compareRef = ctx.previousRef(selectRef);
-        const MicroInstr*   compare    = ctx.instruction(compareRef);
-        const auto*         compared   = compare ? compare->ops(*ctx.operands) : nullptr;
+        const auto [compareRef, compare, compared] = ctx.previousView(selectRef);
         if (!compare || compare->op != MicroInstrOpcode::CmpRegReg || !compared || compared[2].opBits != MicroOpBits::B64 ||
             !((compared[0].reg == temporary && compared[1].reg == other) || (compared[0].reg == other && compared[1].reg == temporary)))
             return false;
-        const MicroInstrRef addressRef = ctx.previousRef(compareRef);
-        const MicroInstr*   address    = ctx.instruction(addressRef);
-        const auto*         offset     = address ? address->ops(*ctx.operands) : nullptr;
+        const auto [addressRef, address, offset] = ctx.previousView(compareRef);
         if (!address || address->op != MicroInstrOpcode::LoadAddrRegMem || !offset ||
             offset[0].reg != temporary || offset[1].reg != result || offset[2].opBits != MicroOpBits::B64)
             return false;
@@ -2027,11 +1916,10 @@ namespace PostRaPeephole
         rewrittenSelect[1].reg                                     = other;
         if (!MicroPassHelpers::invertCondition(rewrittenSelect[2].cpuCond, selected[2].cpuCond))
             return false;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, *address, rewrittenAddress) ||
-            ctx.encoder->queryConformanceIssue(issue, *compare, rewrittenCompare) ||
-            ctx.encoder->queryConformanceIssue(issue, *select, rewrittenSelect) ||
-            (store && ctx.encoder->queryConformanceIssue(issue, *store, stored)))
+        if (hasConformanceIssue(ctx, *address, rewrittenAddress) ||
+            hasConformanceIssue(ctx, *compare, rewrittenCompare) ||
+            hasConformanceIssue(ctx, *select, rewrittenSelect) ||
+            (store && hasConformanceIssue(ctx, *store, stored)))
             return false;
         const std::array refs = {addressRef, compareRef, selectRef, copyRef};
         if ((store && ctx.isClaimed(storeRef)) || !ctx.claimAll(refs))
@@ -2075,15 +1963,46 @@ namespace PostRaPeephole
         address[3].opBits            = ops[2].opBits;
         address[4].opBits            = MicroOpBits::B64;
         address[5].valueU64          = 1;
-        MicroInstr probe;
-        probe.op          = MicroInstrOpcode::LoadAddrAmcRegMem;
-        probe.numOperands = 8;
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && ctx.encoder->queryConformanceIssue(issue, probe, address)) || !ctx.claimAll({addRef, copyRef}))
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrAmcRegMem, address) || !ctx.claimAll({addRef, copyRef}))
             return false;
-        ctx.emitRewrite(addRef, probe.op, address, true);
+        ctx.emitRewrite(addRef, MicroInstrOpcode::LoadAddrAmcRegMem, address, true);
         ctx.emitErase(copyRef);
         return true;
+    }
+
+    namespace
+    {
+        // The indexed dword loads of `result` then `other` that end before `afterRef`, rewritten
+        // to sign-extend into the full registers.
+        struct SignExtendedLoadPair
+        {
+            MicroInstrRef     resultRef;
+            MicroInstrRef     otherRef;
+            MicroInstrOperand resultOps[7];
+            MicroInstrOperand otherOps[7];
+
+            bool match(const Context& ctx, MicroInstrRef afterRef, MicroReg result, MicroReg other)
+            {
+                const auto [otherLoadRef, otherLoad, otherLoadOps]    = ctx.previousView(afterRef);
+                const auto [resultLoadRef, resultLoad, resultLoadOps] = ctx.previousView(otherLoadRef);
+                if (!otherLoad || otherLoad->op != MicroInstrOpcode::LoadAmcRegMem || !otherLoadOps ||
+                    otherLoadOps[0].reg != other || otherLoadOps[3].opBits != MicroOpBits::B32 ||
+                    !resultLoad || resultLoad->op != MicroInstrOpcode::LoadAmcRegMem || !resultLoadOps ||
+                    resultLoadOps[0].reg != result || resultLoadOps[3].opBits != MicroOpBits::B32 ||
+                    result == otherLoadOps[1].reg || result == otherLoadOps[2].reg)
+                    return false;
+
+                resultRef = resultLoadRef;
+                otherRef  = otherLoadRef;
+                std::copy_n(resultLoadOps, 7, resultOps);
+                std::copy_n(otherLoadOps, 7, otherOps);
+                resultOps[3].opBits = MicroOpBits::B64;
+                resultOps[4].opBits = MicroOpBits::B32;
+                otherOps[3].opBits  = MicroOpBits::B64;
+                otherOps[4].opBits  = MicroOpBits::B32;
+                return true;
+            }
+        };
     }
 
     // The signed ceiling-average identity can use a widened sum plus one when
@@ -2103,12 +2022,8 @@ namespace PostRaPeephole
         const MicroReg merged = copy[0].reg;
         const MicroReg result = copy[1].reg;
 
-        const MicroInstrRef orRef   = ctx.nextRef(copyRef);
-        const MicroInstr*   orInst  = ctx.instruction(orRef);
-        const auto*         orOps   = orInst ? orInst->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef xorRef  = ctx.nextRef(orRef);
-        const MicroInstr*   xorInst = ctx.instruction(xorRef);
-        const auto*         xorOps  = xorInst ? xorInst->ops(*ctx.operands) : nullptr;
+        const auto [orRef, orInst, orOps]    = ctx.nextView(copyRef);
+        const auto [xorRef, xorInst, xorOps] = ctx.nextView(orRef);
         if (!orInst || orInst->op != MicroInstrOpcode::OpBinaryRegReg || !orOps ||
             orOps[0].reg != merged || orOps[2].opBits != MicroOpBits::B32 || orOps[3].microOp != MicroOp::Or ||
             !xorInst || xorInst->op != MicroInstrOpcode::OpBinaryRegReg || !xorOps ||
@@ -2119,15 +2034,9 @@ namespace PostRaPeephole
         if (!other.isInt() || other == merged || other == result)
             return false;
 
-        const MicroInstrRef shiftRef    = ctx.nextRef(xorRef);
-        const MicroInstr*   shift       = ctx.instruction(shiftRef);
-        const auto*         shifted     = shift ? shift->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef subtractRef = ctx.nextRef(shiftRef);
-        const MicroInstr*   subtract    = ctx.instruction(subtractRef);
-        const auto*         sub         = subtract ? subtract->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef extendRef   = ctx.nextRef(subtractRef);
-        const MicroInstr*   extend      = ctx.instruction(extendRef);
-        const auto*         extended    = extend ? extend->ops(*ctx.operands) : nullptr;
+        const auto [shiftRef, shift, shifted]    = ctx.nextView(xorRef);
+        const auto [subtractRef, subtract, sub]  = ctx.nextView(shiftRef);
+        const auto [extendRef, extend, extended] = ctx.nextView(subtractRef);
         if (!shift || shift->op != MicroInstrOpcode::OpBinaryRegImm || !shifted ||
             shifted[0].reg != result || shifted[1].opBits != MicroOpBits::B32 ||
             shifted[2].microOp != MicroOp::ShiftArithmeticRight || shifted[3].hasWideImmediateValue() || shifted[3].valueU64 != 1 ||
@@ -2139,27 +2048,10 @@ namespace PostRaPeephole
             !ctx.areCpuFlagsDeadAfter(subtractRef))
             return false;
 
-        const MicroInstrRef otherLoadRef  = ctx.previousRef(copyRef);
-        const MicroInstr*   otherLoad     = ctx.instruction(otherLoadRef);
-        const auto*         otherLoadOps  = otherLoad ? otherLoad->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef resultLoadRef = ctx.previousRef(otherLoadRef);
-        const MicroInstr*   resultLoad    = ctx.instruction(resultLoadRef);
-        const auto*         resultLoadOps = resultLoad ? resultLoad->ops(*ctx.operands) : nullptr;
-        if (!otherLoad || otherLoad->op != MicroInstrOpcode::LoadAmcRegMem || !otherLoadOps ||
-            otherLoadOps[0].reg != other || otherLoadOps[3].opBits != MicroOpBits::B32 ||
-            !resultLoad || resultLoad->op != MicroInstrOpcode::LoadAmcRegMem || !resultLoadOps ||
-            resultLoadOps[0].reg != result || resultLoadOps[3].opBits != MicroOpBits::B32 ||
-            result == otherLoadOps[1].reg || result == otherLoadOps[2].reg)
+        SignExtendedLoadPair loads;
+        if (!loads.match(ctx, copyRef, result, other))
             return false;
 
-        MicroInstrOperand signedResultLoad[7];
-        MicroInstrOperand signedOtherLoad[7];
-        std::copy_n(resultLoadOps, 7, signedResultLoad);
-        std::copy_n(otherLoadOps, 7, signedOtherLoad);
-        signedResultLoad[3].opBits      = MicroOpBits::B64;
-        signedResultLoad[4].opBits      = MicroOpBits::B32;
-        signedOtherLoad[3].opBits       = MicroOpBits::B64;
-        signedOtherLoad[4].opBits       = MicroOpBits::B32;
         MicroInstrOperand widenedAdd[4] = {xorOps[0], xorOps[1], xorOps[2], {}};
         widenedAdd[2].opBits            = MicroOpBits::B64;
         widenedAdd[3].microOp           = MicroOp::Add;
@@ -2170,28 +2062,18 @@ namespace PostRaPeephole
         MicroInstrOperand widenedShift[4] = {shifted[0], shifted[1], shifted[2], shifted[3]};
         widenedShift[1].opBits            = MicroOpBits::B64;
 
-        MicroInstr signedLoadProbe;
-        signedLoadProbe.op          = MicroInstrOpcode::LoadSignedExtAmcRegMem;
-        signedLoadProbe.numOperands = 7;
-        MicroInstr addProbe;
-        addProbe.op          = MicroInstrOpcode::OpBinaryRegReg;
-        addProbe.numOperands = 4;
-        MicroInstr incrementProbe;
-        incrementProbe.op          = MicroInstrOpcode::OpUnaryReg;
-        incrementProbe.numOperands = 3;
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && (ctx.encoder->queryConformanceIssue(issue, signedLoadProbe, signedResultLoad) ||
-                             ctx.encoder->queryConformanceIssue(issue, signedLoadProbe, signedOtherLoad) ||
-                             ctx.encoder->queryConformanceIssue(issue, addProbe, widenedAdd) ||
-                             ctx.encoder->queryConformanceIssue(issue, incrementProbe, increment) ||
-                             ctx.encoder->queryConformanceIssue(issue, *shift, widenedShift))) ||
-            !ctx.claimAll({resultLoadRef, otherLoadRef, copyRef, orRef, xorRef, shiftRef, subtractRef, extendRef}))
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadSignedExtAmcRegMem, loads.resultOps) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadSignedExtAmcRegMem, loads.otherOps) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegReg, widenedAdd) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::OpUnaryReg, increment) ||
+            hasConformanceIssue(ctx, *shift, widenedShift) ||
+            !ctx.claimAll({loads.resultRef, loads.otherRef, copyRef, orRef, xorRef, shiftRef, subtractRef, extendRef}))
             return false;
-        ctx.emitRewrite(resultLoadRef, signedLoadProbe.op, signedResultLoad, true);
-        ctx.emitRewrite(otherLoadRef, signedLoadProbe.op, signedOtherLoad, true);
+        ctx.emitRewrite(loads.resultRef, MicroInstrOpcode::LoadSignedExtAmcRegMem, loads.resultOps, true);
+        ctx.emitRewrite(loads.otherRef, MicroInstrOpcode::LoadSignedExtAmcRegMem, loads.otherOps, true);
         ctx.emitErase(copyRef);
-        ctx.emitRewrite(orRef, addProbe.op, widenedAdd);
-        ctx.emitRewrite(xorRef, incrementProbe.op, increment);
+        ctx.emitRewrite(orRef, MicroInstrOpcode::OpBinaryRegReg, widenedAdd);
+        ctx.emitRewrite(xorRef, MicroInstrOpcode::OpUnaryReg, increment);
         ctx.emitRewrite(shiftRef, shift->op, widenedShift);
         ctx.emitErase(subtractRef);
         ctx.emitErase(extendRef);
@@ -2216,12 +2098,8 @@ namespace PostRaPeephole
         const MicroReg mask   = copy[0].reg;
         const MicroReg result = copy[1].reg;
 
-        const MicroInstrRef andRef  = ctx.nextRef(copyRef);
-        const MicroInstr*   andInst = ctx.instruction(andRef);
-        const auto*         andOps  = andInst ? andInst->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef xorRef  = ctx.nextRef(andRef);
-        const MicroInstr*   xorInst = ctx.instruction(xorRef);
-        const auto*         xorOps  = xorInst ? xorInst->ops(*ctx.operands) : nullptr;
+        const auto [andRef, andInst, andOps] = ctx.nextView(copyRef);
+        const auto [xorRef, xorInst, xorOps] = ctx.nextView(andRef);
         if (!andInst || andInst->op != MicroInstrOpcode::OpBinaryRegReg || !andOps ||
             andOps[0].reg != mask || andOps[2].opBits != MicroOpBits::B32 || andOps[3].microOp != MicroOp::And ||
             !xorInst || xorInst->op != MicroInstrOpcode::OpBinaryRegReg || !xorOps ||
@@ -2232,15 +2110,9 @@ namespace PostRaPeephole
         if (!other.isInt() || other == mask || other == result)
             return false;
 
-        const MicroInstrRef shiftRef  = ctx.nextRef(xorRef);
-        const MicroInstr*   shift     = ctx.instruction(shiftRef);
-        const auto*         shifted   = shift ? shift->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef addRef    = ctx.nextRef(shiftRef);
-        const MicroInstr*   add       = ctx.instruction(addRef);
-        const auto*         addOps    = add ? add->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef extendRef = ctx.nextRef(addRef);
-        const MicroInstr*   extend    = ctx.instruction(extendRef);
-        const auto*         extended  = extend ? extend->ops(*ctx.operands) : nullptr;
+        const auto [shiftRef, shift, shifted]    = ctx.nextView(xorRef);
+        const auto [addRef, add, addOps]         = ctx.nextView(shiftRef);
+        const auto [extendRef, extend, extended] = ctx.nextView(addRef);
         if (!shift || shift->op != MicroInstrOpcode::OpBinaryRegImm || !shifted ||
             shifted[0].reg != result || shifted[1].opBits != MicroOpBits::B32 ||
             shifted[2].microOp != MicroOp::ShiftArithmeticRight || shifted[3].hasWideImmediateValue() || shifted[3].valueU64 != 1 ||
@@ -2252,45 +2124,24 @@ namespace PostRaPeephole
             !ctx.areCpuFlagsDeadAfter(addRef))
             return false;
 
-        const MicroInstrRef otherLoadRef  = ctx.previousRef(copyRef);
-        const MicroInstr*   otherLoad     = ctx.instruction(otherLoadRef);
-        const auto*         otherLoadOps  = otherLoad ? otherLoad->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef resultLoadRef = ctx.previousRef(otherLoadRef);
-        const MicroInstr*   resultLoad    = ctx.instruction(resultLoadRef);
-        const auto*         resultLoadOps = resultLoad ? resultLoad->ops(*ctx.operands) : nullptr;
-        if (!otherLoad || otherLoad->op != MicroInstrOpcode::LoadAmcRegMem || !otherLoadOps ||
-            otherLoadOps[0].reg != other || otherLoadOps[3].opBits != MicroOpBits::B32 ||
-            !resultLoad || resultLoad->op != MicroInstrOpcode::LoadAmcRegMem || !resultLoadOps ||
-            resultLoadOps[0].reg != result || resultLoadOps[3].opBits != MicroOpBits::B32 ||
-            result == otherLoadOps[1].reg || result == otherLoadOps[2].reg)
+        SignExtendedLoadPair loads;
+        if (!loads.match(ctx, copyRef, result, other))
             return false;
 
-        MicroInstrOperand signedResultLoad[7];
-        MicroInstrOperand signedOtherLoad[7];
-        std::copy_n(resultLoadOps, 7, signedResultLoad);
-        std::copy_n(otherLoadOps, 7, signedOtherLoad);
-        signedResultLoad[3].opBits        = MicroOpBits::B64;
-        signedResultLoad[4].opBits        = MicroOpBits::B32;
-        signedOtherLoad[3].opBits         = MicroOpBits::B64;
-        signedOtherLoad[4].opBits         = MicroOpBits::B32;
         MicroInstrOperand widenedAdd[4]   = {xorOps[0], xorOps[1], xorOps[2], xorOps[3]};
         widenedAdd[2].opBits              = MicroOpBits::B64;
         widenedAdd[3].microOp             = MicroOp::Add;
         MicroInstrOperand widenedShift[4] = {shifted[0], shifted[1], shifted[2], shifted[3]};
         widenedShift[1].opBits            = MicroOpBits::B64;
 
-        MicroInstr signedLoadProbe;
-        signedLoadProbe.op          = MicroInstrOpcode::LoadSignedExtAmcRegMem;
-        signedLoadProbe.numOperands = 7;
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && (ctx.encoder->queryConformanceIssue(issue, signedLoadProbe, signedResultLoad) ||
-                             ctx.encoder->queryConformanceIssue(issue, signedLoadProbe, signedOtherLoad) ||
-                             ctx.encoder->queryConformanceIssue(issue, *xorInst, widenedAdd) ||
-                             ctx.encoder->queryConformanceIssue(issue, *shift, widenedShift))) ||
-            !ctx.claimAll({resultLoadRef, otherLoadRef, copyRef, andRef, xorRef, shiftRef, addRef, extendRef}))
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadSignedExtAmcRegMem, loads.resultOps) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadSignedExtAmcRegMem, loads.otherOps) ||
+            hasConformanceIssue(ctx, *xorInst, widenedAdd) ||
+            hasConformanceIssue(ctx, *shift, widenedShift) ||
+            !ctx.claimAll({loads.resultRef, loads.otherRef, copyRef, andRef, xorRef, shiftRef, addRef, extendRef}))
             return false;
-        ctx.emitRewrite(resultLoadRef, signedLoadProbe.op, signedResultLoad, true);
-        ctx.emitRewrite(otherLoadRef, signedLoadProbe.op, signedOtherLoad, true);
+        ctx.emitRewrite(loads.resultRef, MicroInstrOpcode::LoadSignedExtAmcRegMem, loads.resultOps, true);
+        ctx.emitRewrite(loads.otherRef, MicroInstrOpcode::LoadSignedExtAmcRegMem, loads.otherOps, true);
         ctx.emitErase(copyRef);
         ctx.emitErase(andRef);
         ctx.emitRewrite(xorRef, xorInst->op, widenedAdd);
@@ -2318,21 +2169,11 @@ namespace PostRaPeephole
         const MicroReg result = resultCopy[0].reg;
         const MicroReg merged = resultCopy[1].reg;
 
-        const MicroInstrRef subtractRef     = ctx.previousRef(resultCopyRef);
-        const MicroInstr*   subtract        = ctx.instruction(subtractRef);
-        const auto*         sub             = subtract ? subtract->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef shiftRef        = ctx.previousRef(subtractRef);
-        const MicroInstr*   shift           = ctx.instruction(shiftRef);
-        const auto*         shifted         = shift ? shift->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef xorRef          = ctx.previousRef(shiftRef);
-        const MicroInstr*   xorInst         = ctx.instruction(xorRef);
-        const auto*         xorOps          = xorInst ? xorInst->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef orRef           = ctx.previousRef(xorRef);
-        const MicroInstr*   orInst          = ctx.instruction(orRef);
-        const auto*         orOps           = orInst ? orInst->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef initialCopyRef  = ctx.previousRef(orRef);
-        const MicroInstr*   initialCopyInst = ctx.instruction(initialCopyRef);
-        const auto*         initialCopy     = initialCopyInst ? initialCopyInst->ops(*ctx.operands) : nullptr;
+        const auto [subtractRef, subtract, sub]                   = ctx.previousView(resultCopyRef);
+        const auto [shiftRef, shift, shifted]                     = ctx.previousView(subtractRef);
+        const auto [xorRef, xorInst, xorOps]                      = ctx.previousView(shiftRef);
+        const auto [orRef, orInst, orOps]                         = ctx.previousView(xorRef);
+        const auto [initialCopyRef, initialCopyInst, initialCopy] = ctx.previousView(orRef);
         if (!subtract || subtract->op != MicroInstrOpcode::OpBinaryRegReg || !sub ||
             sub[0].reg != merged || sub[1].reg != result || sub[2].opBits != MicroOpBits::B64 || sub[3].microOp != MicroOp::Subtract ||
             !shift || shift->op != MicroInstrOpcode::OpBinaryRegImm || !shifted || shifted[0].reg != result ||
@@ -2358,11 +2199,10 @@ namespace PostRaPeephole
         rewrittenSubtract[0].reg               = result;
         rewrittenSubtract[1].reg               = merged;
 
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && (ctx.encoder->queryConformanceIssue(issue, *orInst, rewrittenXor) ||
-                             ctx.encoder->queryConformanceIssue(issue, *xorInst, rewrittenOr) ||
-                             ctx.encoder->queryConformanceIssue(issue, *shift, rewrittenShift) ||
-                             ctx.encoder->queryConformanceIssue(issue, *subtract, rewrittenSubtract))) ||
+        if (hasConformanceIssue(ctx, *orInst, rewrittenXor) ||
+            hasConformanceIssue(ctx, *xorInst, rewrittenOr) ||
+            hasConformanceIssue(ctx, *shift, rewrittenShift) ||
+            hasConformanceIssue(ctx, *subtract, rewrittenSubtract) ||
             !ctx.claimAll({initialCopyRef, orRef, xorRef, shiftRef, subtractRef, resultCopyRef}))
             return false;
         ctx.emitRewrite(orRef, orInst->op, rewrittenXor);
@@ -2391,37 +2231,27 @@ namespace PostRaPeephole
         const MicroReg result = resultCopy[0].reg;
         const MicroReg merged = resultCopy[1].reg;
 
-        const MicroInstrRef subtractRef = ctx.previousRef(resultCopyRef);
-        const MicroInstr*   subtract    = ctx.instruction(subtractRef);
-        const auto*         sub         = subtract ? subtract->ops(*ctx.operands) : nullptr;
+        const auto [subtractRef, subtract, sub] = ctx.previousView(resultCopyRef);
         if (!subtract || subtract->op != MicroInstrOpcode::OpBinaryRegReg || !sub ||
             sub[0].reg != merged || sub[1].reg != result || sub[2].opBits != MicroOpBits::B32 || sub[3].microOp != MicroOp::Subtract ||
             !ctx.areCpuFlagsDeadAfter(subtractRef))
             return false;
 
-        const MicroInstrRef shiftRef = ctx.previousRef(subtractRef);
-        const MicroInstr*   shift    = ctx.instruction(shiftRef);
-        const auto*         shifted  = shift ? shift->ops(*ctx.operands) : nullptr;
+        const auto [shiftRef, shift, shifted] = ctx.previousView(subtractRef);
         if (!shift || shift->op != MicroInstrOpcode::OpBinaryRegImm || !shifted || shifted[0].reg != result ||
             shifted[1].opBits != MicroOpBits::B32 || shifted[2].microOp != MicroOp::ShiftRight ||
             shifted[3].hasWideImmediateValue() || shifted[3].valueU64 != 1)
             return false;
 
-        const MicroInstrRef xorRef  = ctx.previousRef(shiftRef);
-        const MicroInstr*   xorInst = ctx.instruction(xorRef);
-        const auto*         xorOps  = xorInst ? xorInst->ops(*ctx.operands) : nullptr;
+        const auto [xorRef, xorInst, xorOps] = ctx.previousView(shiftRef);
         if (!xorInst || xorInst->op != MicroInstrOpcode::OpBinaryRegReg || !xorOps || xorOps[0].reg != result ||
             !xorOps[1].reg.isInt() || xorOps[1].reg == result || xorOps[1].reg == merged ||
             xorOps[2].opBits != MicroOpBits::B32 || xorOps[3].microOp != MicroOp::Xor)
             return false;
         const MicroReg other = xorOps[1].reg;
 
-        const MicroInstrRef orRef           = ctx.previousRef(xorRef);
-        const MicroInstr*   orInst          = ctx.instruction(orRef);
-        const auto*         orOps           = orInst ? orInst->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef initialCopyRef  = ctx.previousRef(orRef);
-        const MicroInstr*   initialCopyInst = ctx.instruction(initialCopyRef);
-        const auto*         initialCopy     = initialCopyInst ? initialCopyInst->ops(*ctx.operands) : nullptr;
+        const auto [orRef, orInst, orOps]                         = ctx.previousView(xorRef);
+        const auto [initialCopyRef, initialCopyInst, initialCopy] = ctx.previousView(orRef);
         if (!orInst || orInst->op != MicroInstrOpcode::OpBinaryRegReg || !orOps ||
             orOps[0].reg != merged || orOps[1].reg != other || orOps[2].opBits != MicroOpBits::B32 || orOps[3].microOp != MicroOp::Or ||
             !initialCopyInst || initialCopyInst->op != MicroInstrOpcode::LoadRegReg || !initialCopy ||
@@ -2439,21 +2269,14 @@ namespace PostRaPeephole
         MicroInstrOperand widenedShift[4] = {shifted[0], shifted[1], shifted[2], shifted[3]};
         widenedShift[1].opBits            = MicroOpBits::B64;
 
-        MicroInstr addProbe;
-        addProbe.op          = MicroInstrOpcode::OpBinaryRegReg;
-        addProbe.numOperands = 4;
-        MicroInstr incrementProbe;
-        incrementProbe.op          = MicroInstrOpcode::OpUnaryReg;
-        incrementProbe.numOperands = 3;
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && (ctx.encoder->queryConformanceIssue(issue, addProbe, widenedAdd) ||
-                             ctx.encoder->queryConformanceIssue(issue, incrementProbe, increment) ||
-                             ctx.encoder->queryConformanceIssue(issue, *shift, widenedShift))) ||
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegReg, widenedAdd) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::OpUnaryReg, increment) ||
+            hasConformanceIssue(ctx, *shift, widenedShift) ||
             !ctx.claimAll({initialCopyRef, orRef, xorRef, shiftRef, subtractRef, resultCopyRef}))
             return false;
         ctx.emitErase(initialCopyRef);
-        ctx.emitRewrite(orRef, addProbe.op, widenedAdd);
-        ctx.emitRewrite(xorRef, incrementProbe.op, increment);
+        ctx.emitRewrite(orRef, MicroInstrOpcode::OpBinaryRegReg, widenedAdd);
+        ctx.emitRewrite(xorRef, MicroInstrOpcode::OpUnaryReg, increment);
         ctx.emitRewrite(shiftRef, shift->op, widenedShift);
         ctx.emitErase(subtractRef);
         ctx.emitErase(resultCopyRef);
@@ -2475,18 +2298,10 @@ namespace PostRaPeephole
         const MicroReg result   = copy[0].reg;
         const MicroReg selected = copy[1].reg;
 
-        const MicroInstrRef firstSelectRef  = ctx.previousRef(copyRef);
-        const MicroInstr*   firstSelect     = ctx.instruction(firstSelectRef);
-        const auto*         first           = firstSelect ? firstSelect->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef firstCmpRef     = ctx.previousRef(firstSelectRef);
-        const MicroInstr*   firstCmp        = ctx.instruction(firstCmpRef);
-        const auto*         firstCompared   = firstCmp ? firstCmp->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef secondCmpRef    = ctx.nextRef(copyRef);
-        const MicroInstr*   secondCmp       = ctx.instruction(secondCmpRef);
-        const auto*         secondCompared  = secondCmp ? secondCmp->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef secondSelectRef = ctx.nextRef(secondCmpRef);
-        const MicroInstr*   secondSelect    = ctx.instruction(secondSelectRef);
-        const auto*         second          = secondSelect ? secondSelect->ops(*ctx.operands) : nullptr;
+        const auto [firstSelectRef, firstSelect, first]      = ctx.previousView(copyRef);
+        const auto [firstCmpRef, firstCmp, firstCompared]    = ctx.previousView(firstSelectRef);
+        const auto [secondCmpRef, secondCmp, secondCompared] = ctx.nextView(copyRef);
+        const auto [secondSelectRef, secondSelect, second]   = ctx.nextView(secondCmpRef);
         if (!firstSelect || firstSelect->op != MicroInstrOpcode::LoadCondRegReg || !first ||
             first[0].reg != selected || first[1].reg != result ||
             (first[3].opBits != MicroOpBits::B32 && first[3].opBits != MicroOpBits::B64) ||
@@ -2513,9 +2328,8 @@ namespace PostRaPeephole
         if (rewrittenCompare[1].reg == selected)
             rewrittenCompare[1].reg = result;
 
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, *firstSelect, rewrittenFirst) ||
-            ctx.encoder->queryConformanceIssue(issue, *secondCmp, rewrittenCompare) ||
+        if (hasConformanceIssue(ctx, *firstSelect, rewrittenFirst) ||
+            hasConformanceIssue(ctx, *secondCmp, rewrittenCompare) ||
             !ctx.claimAll({firstCmpRef, firstSelectRef, copyRef, secondCmpRef, secondSelectRef}))
             return false;
         ctx.emitRewrite(firstSelectRef, firstSelect->op, rewrittenFirst);
@@ -2544,9 +2358,7 @@ namespace PostRaPeephole
         const MicroReg temporary = copy[0].reg;
         const MicroReg result    = copy[1].reg;
 
-        const MicroInstrRef firstSelectRef = ctx.nextRef(copyRef);
-        const MicroInstr*   firstSelect    = ctx.instruction(firstSelectRef);
-        const auto*         first          = firstSelect ? firstSelect->ops(*ctx.operands) : nullptr;
+        const auto [firstSelectRef, firstSelect, first] = ctx.nextView(copyRef);
         if (!firstSelect || firstSelect->op != MicroInstrOpcode::LoadCondRegReg || !first ||
             first[0].reg != temporary || first[1].reg == temporary || first[1].reg == result ||
             (first[3].opBits != MicroOpBits::B32 && first[3].opBits != MicroOpBits::B64) ||
@@ -2556,9 +2368,7 @@ namespace PostRaPeephole
             return false;
         const MicroOpBits bits = first[3].opBits;
 
-        const MicroInstrRef compareRef = ctx.nextRef(firstSelectRef);
-        const MicroInstr*   compare    = ctx.instruction(compareRef);
-        const auto*         cmp        = compare ? compare->ops(*ctx.operands) : nullptr;
+        const auto [compareRef, compare, cmp] = ctx.nextView(firstSelectRef);
         if (!compare || compare->op != MicroInstrOpcode::CmpRegReg || !cmp || cmp[2].opBits != bits)
             return false;
         MicroReg other;
@@ -2571,9 +2381,7 @@ namespace PostRaPeephole
         if (!other.isInt() || other == temporary || other == result)
             return false;
 
-        const MicroInstrRef secondSelectRef = ctx.nextRef(compareRef);
-        const MicroInstr*   secondSelect    = ctx.instruction(secondSelectRef);
-        const auto*         second          = secondSelect ? secondSelect->ops(*ctx.operands) : nullptr;
+        const auto [secondSelectRef, secondSelect, second] = ctx.nextView(compareRef);
         if (!secondSelect || secondSelect->op != MicroInstrOpcode::LoadCondRegReg || !second ||
             second[0].reg != other || second[1].reg != temporary || second[3].opBits != bits ||
             !regIsDeadAfter(ctx, secondSelectRef, result) ||
@@ -2590,10 +2398,9 @@ namespace PostRaPeephole
         MicroInstrOperand rewrittenSecond[4] = {second[0], second[1], second[2], second[3]};
         rewrittenSecond[1].reg               = result;
 
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && (ctx.encoder->queryConformanceIssue(issue, *firstSelect, rewrittenFirst) ||
-                             ctx.encoder->queryConformanceIssue(issue, *compare, rewrittenCompare) ||
-                             ctx.encoder->queryConformanceIssue(issue, *secondSelect, rewrittenSecond))) ||
+        if (hasConformanceIssue(ctx, *firstSelect, rewrittenFirst) ||
+            hasConformanceIssue(ctx, *compare, rewrittenCompare) ||
+            hasConformanceIssue(ctx, *secondSelect, rewrittenSecond) ||
             !ctx.claimAll({copyRef, firstSelectRef, compareRef, secondSelectRef}))
             return false;
         ctx.emitErase(copyRef);
@@ -2625,11 +2432,9 @@ namespace PostRaPeephole
             !ctx.isRegDeadAfterCurrent(copy[1].reg))
             return false;
 
-        const MicroReg      result          = copy[0].reg;
-        const MicroReg      secondResult    = copy[1].reg;
-        const MicroInstrRef secondSelectRef = ctx.previousRef(copyRef);
-        const MicroInstr*   secondSelect    = ctx.instruction(secondSelectRef);
-        const auto*         second          = secondSelect ? secondSelect->ops(*ctx.operands) : nullptr;
+        const MicroReg result                              = copy[0].reg;
+        const MicroReg secondResult                        = copy[1].reg;
+        const auto [secondSelectRef, secondSelect, second] = ctx.previousView(copyRef);
         if (!secondSelect || secondSelect->op != MicroInstrOpcode::LoadCondRegReg || !second ||
             second[0].reg != secondResult || !second[1].reg.isInt() || second[1].reg == result ||
             second[1].reg == secondResult || (second[3].opBits != MicroOpBits::B32 && second[3].opBits != MicroOpBits::B64))
@@ -2642,28 +2447,20 @@ namespace PostRaPeephole
             !ctx.isRegDeadAfterCurrent(firstResult))
             return false;
 
-        const MicroInstrRef secondCompareRef = ctx.previousRef(secondSelectRef);
-        const MicroInstr*   secondCompare    = ctx.instruction(secondCompareRef);
-        const auto*         secondCmp        = secondCompare ? secondCompare->ops(*ctx.operands) : nullptr;
+        const auto [secondCompareRef, secondCompare, secondCmp] = ctx.previousView(secondSelectRef);
         if (!secondCompare || secondCompare->op != MicroInstrOpcode::CmpRegReg || !secondCmp ||
             secondCmp[2].opBits != bits ||
             !((secondCmp[0].reg == firstResult && secondCmp[1].reg == secondResult) ||
               (secondCmp[1].reg == firstResult && secondCmp[0].reg == secondResult)))
             return false;
 
-        const MicroInstrRef firstSelectRef = ctx.previousRef(secondCompareRef);
-        const MicroInstr*   firstSelect    = ctx.instruction(firstSelectRef);
-        const auto*         first          = firstSelect ? firstSelect->ops(*ctx.operands) : nullptr;
+        const auto [firstSelectRef, firstSelect, first] = ctx.previousView(secondCompareRef);
         if (!firstSelect || firstSelect->op != MicroInstrOpcode::LoadCondRegReg || !first ||
             first[0].reg != firstResult || first[1].reg != result || first[3].opBits != bits)
             return false;
 
-        const MicroInstrRef firstCompareRef = ctx.previousRef(firstSelectRef);
-        const MicroInstr*   firstCompare    = ctx.instruction(firstCompareRef);
-        const auto*         firstCmp        = firstCompare ? firstCompare->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef initialRef      = ctx.previousRef(firstCompareRef);
-        const MicroInstr*   initial         = ctx.instruction(initialRef);
-        const auto*         initialCopy     = initial ? initial->ops(*ctx.operands) : nullptr;
+        const auto [firstCompareRef, firstCompare, firstCmp] = ctx.previousView(firstSelectRef);
+        const auto [initialRef, initial, initialCopy]        = ctx.previousView(firstCompareRef);
         if (!firstCompare || firstCompare->op != MicroInstrOpcode::CmpRegReg || !firstCmp ||
             firstCmp[2].opBits != bits || !initial || initial->op != MicroInstrOpcode::LoadRegReg || !initialCopy ||
             initialCopy[0].reg != firstResult || !initialCopy[1].reg.isInt() || getNumBits(initialCopy[2].opBits) < getNumBits(bits) ||
@@ -2700,11 +2497,10 @@ namespace PostRaPeephole
             rewrittenCopy[3]     = copy[3];
         }
 
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && (ctx.encoder->queryConformanceIssue(issue, *firstSelect, rewrittenFirst) ||
-                             ctx.encoder->queryConformanceIssue(issue, *secondCompare, rewrittenCompare) ||
-                             ctx.encoder->queryConformanceIssue(issue, *secondSelect, rewrittenSecond) ||
-                             (signExtend && ctx.encoder->queryConformanceIssue(issue, copyInst, rewrittenCopy)))) ||
+        if (hasConformanceIssue(ctx, *firstSelect, rewrittenFirst) ||
+            hasConformanceIssue(ctx, *secondCompare, rewrittenCompare) ||
+            hasConformanceIssue(ctx, *secondSelect, rewrittenSecond) ||
+            (signExtend && hasConformanceIssue(ctx, copyInst, rewrittenCopy)) ||
             !ctx.claimAll({initialRef, firstCompareRef, firstSelectRef, secondCompareRef, secondSelectRef, copyRef}))
             return false;
         ctx.emitErase(initialRef);
@@ -2736,11 +2532,9 @@ namespace PostRaPeephole
             !ctx.isRegDeadAfterCurrent(copy[1].reg))
             return false;
 
-        const MicroReg      result          = copy[0].reg;
-        const MicroReg      temporary       = copy[1].reg;
-        const MicroInstrRef secondSelectRef = ctx.previousRef(copyRef);
-        const MicroInstr*   secondSelect    = ctx.instruction(secondSelectRef);
-        const auto*         second          = secondSelect ? secondSelect->ops(*ctx.operands) : nullptr;
+        const MicroReg result                              = copy[0].reg;
+        const MicroReg temporary                           = copy[1].reg;
+        const auto [secondSelectRef, secondSelect, second] = ctx.previousView(copyRef);
         if (!secondSelect || secondSelect->op != MicroInstrOpcode::LoadCondRegReg || !second ||
             second[0].reg != temporary || second[1].reg == result || second[1].reg == temporary ||
             (second[3].opBits != MicroOpBits::B32 && second[3].opBits != MicroOpBits::B64))
@@ -2750,17 +2544,13 @@ namespace PostRaPeephole
             !(copy[2].opBits == MicroOpBits::B64 && bits == MicroOpBits::B32 && ctx.isUpperHalfZeroBefore(copyRef, temporary)))
             return false;
 
-        const MicroInstrRef compareRef = ctx.previousRef(secondSelectRef);
-        const MicroInstr*   compare    = ctx.instruction(compareRef);
-        const auto*         cmp        = compare ? compare->ops(*ctx.operands) : nullptr;
+        const auto [compareRef, compare, cmp] = ctx.previousView(secondSelectRef);
         if (!compare || compare->op != MicroInstrOpcode::CmpRegReg || !cmp || cmp[2].opBits != bits ||
             !((cmp[0].reg == temporary && cmp[1].reg == second[1].reg) ||
               (cmp[1].reg == temporary && cmp[0].reg == second[1].reg)))
             return false;
 
-        const MicroInstrRef firstSelectRef = ctx.previousRef(compareRef);
-        const MicroInstr*   firstSelect    = ctx.instruction(firstSelectRef);
-        const auto*         first          = firstSelect ? firstSelect->ops(*ctx.operands) : nullptr;
+        const auto [firstSelectRef, firstSelect, first] = ctx.previousView(compareRef);
         if (!firstSelect || firstSelect->op != MicroInstrOpcode::LoadCondRegReg || !first ||
             first[0].reg != temporary || first[1].reg != result || first[3].opBits != bits)
             return false;
@@ -2781,10 +2571,9 @@ namespace PostRaPeephole
         MicroInstrOperand rewrittenSecond[4] = {second[0], second[1], second[2], second[3]};
         rewrittenSecond[0].reg               = result;
 
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && (ctx.encoder->queryConformanceIssue(issue, *firstSelect, rewrittenFirst) ||
-                             ctx.encoder->queryConformanceIssue(issue, *compare, rewrittenCompare) ||
-                             ctx.encoder->queryConformanceIssue(issue, *secondSelect, rewrittenSecond))) ||
+        if (hasConformanceIssue(ctx, *firstSelect, rewrittenFirst) ||
+            hasConformanceIssue(ctx, *compare, rewrittenCompare) ||
+            hasConformanceIssue(ctx, *secondSelect, rewrittenSecond) ||
             !ctx.claimAll({firstSelectRef, compareRef, secondSelectRef, copyRef}))
             return false;
         ctx.emitRewrite(firstSelectRef, firstSelect->op, rewrittenFirst);
@@ -2809,9 +2598,7 @@ namespace PostRaPeephole
             !ctx.isRegDeadAfterCurrent(copy[1].reg))
             return false;
 
-        const MicroInstrRef selectRef = ctx.previousRef(copyRef);
-        const MicroInstr*   select    = ctx.instruction(selectRef);
-        const auto*         ops       = select ? select->ops(*ctx.operands) : nullptr;
+        const auto [selectRef, select, ops] = ctx.previousView(copyRef);
         if (!select || select->op != MicroInstrOpcode::LoadCondRegReg || !ops ||
             ops[0].reg != copy[1].reg || ops[1].reg != copy[0].reg ||
             (ops[3].opBits != copy[2].opBits &&
@@ -2826,8 +2613,7 @@ namespace PostRaPeephole
         rewritten[0].reg               = copy[0].reg;
         rewritten[1].reg               = copy[1].reg;
         rewritten[2].cpuCond           = inverted;
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && ctx.encoder->queryConformanceIssue(issue, *select, rewritten)) ||
+        if (hasConformanceIssue(ctx, *select, rewritten) ||
             !ctx.claimAll({selectRef, copyRef}))
             return false;
         ctx.emitRewrite(selectRef, select->op, rewritten);
@@ -2849,23 +2635,17 @@ namespace PostRaPeephole
             !ctx.isRegDeadAfterCurrent(result[1].reg))
             return false;
 
-        const MicroInstrRef selectRef = ctx.previousRef(copyRef);
-        const MicroInstr*   select    = ctx.instruction(selectRef);
-        const auto*         selected  = select ? select->ops(*ctx.operands) : nullptr;
+        const auto [selectRef, select, selected] = ctx.previousView(copyRef);
         if (!select || select->op != MicroInstrOpcode::LoadCondRegReg || !selected ||
             selected[0].reg != result[1].reg || selected[1].reg != result[0].reg || selected[3].opBits != result[2].opBits)
             return false;
 
-        const MicroInstrRef negateRef = ctx.previousRef(selectRef);
-        const MicroInstr*   negate    = ctx.instruction(negateRef);
-        const auto*         negated   = negate ? negate->ops(*ctx.operands) : nullptr;
+        const auto [negateRef, negate, negated] = ctx.previousView(selectRef);
         if (!negate || negate->op != MicroInstrOpcode::OpUnaryReg || !negated ||
             negated[0].reg != result[1].reg || negated[1].opBits != result[2].opBits || negated[2].microOp != MicroOp::Negate)
             return false;
 
-        const MicroInstrRef initialRef = ctx.previousRef(negateRef);
-        const MicroInstr*   initial    = ctx.instruction(initialRef);
-        const auto*         copied     = initial ? initial->ops(*ctx.operands) : nullptr;
+        const auto [initialRef, initial, copied] = ctx.previousView(negateRef);
         if (!initial || initial->op != MicroInstrOpcode::LoadRegReg || !copied ||
             copied[0].reg != result[1].reg || copied[1].reg != result[0].reg || copied[2].opBits != result[2].opBits)
             return false;
@@ -2875,9 +2655,8 @@ namespace PostRaPeephole
         MicroInstrOperand rewrittenSelect[4] = {selected[0], selected[1], selected[2], selected[3]};
         rewrittenSelect[0].reg               = result[0].reg;
         rewrittenSelect[1].reg               = result[1].reg;
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && (ctx.encoder->queryConformanceIssue(issue, *negate, rewrittenNegate) ||
-                             ctx.encoder->queryConformanceIssue(issue, *select, rewrittenSelect))) ||
+        if (hasConformanceIssue(ctx, *negate, rewrittenNegate) ||
+            hasConformanceIssue(ctx, *select, rewrittenSelect) ||
             !ctx.claimAll({initialRef, negateRef, selectRef, copyRef}))
             return false;
         ctx.emitRewrite(negateRef, negate->op, rewrittenNegate);
@@ -2912,8 +2691,7 @@ namespace PostRaPeephole
         for (uint8_t i = 0; i < op->numOperands; ++i)
             rewritten[i] = ops[i];
         rewritten[0].reg = copy[0].reg;
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && ctx.encoder->queryConformanceIssue(issue, *op, rewritten)) || !ctx.claimAll({opRef, copyRef}))
+        if (hasConformanceIssue(ctx, *op, rewritten) || !ctx.claimAll({opRef, copyRef}))
             return false;
         ctx.emitRewrite(opRef, copyInst.op, std::span{copy, copyInst.numOperands}, true);
         ctx.emitRewrite(copyRef, op->op, std::span{rewritten, op->numOperands}, true);
@@ -2940,9 +2718,7 @@ namespace PostRaPeephole
         if (!compare || (compare->op != MicroInstrOpcode::CmpRegImm && compare->op != MicroInstrOpcode::CmpRegReg))
             return false;
 
-        const MicroInstrRef firstShiftRef = ctx.nextRef(compareRef);
-        const MicroInstr*   firstShift    = ctx.instruction(firstShiftRef);
-        const auto*         first         = firstShift ? firstShift->ops(*ctx.operands) : nullptr;
+        const auto [firstShiftRef, firstShift, first] = ctx.nextView(compareRef);
         if (!firstShift || firstShift->op != MicroInstrOpcode::OpBinaryRegRegReg || !first ||
             first[0].reg != common || first[1].reg != common || !first[2].reg.isInt() ||
             (first[3].opBits != MicroOpBits::B32 && first[3].opBits != MicroOpBits::B64))
@@ -2960,9 +2736,7 @@ namespace PostRaPeephole
         const MicroReg    firstCount = first[2].reg;
         const MicroOpBits bits       = first[3].opBits;
 
-        const MicroInstrRef secondShiftRef = ctx.nextRef(firstShiftRef);
-        const MicroInstr*   secondShift    = ctx.instruction(secondShiftRef);
-        const auto*         second         = secondShift ? secondShift->ops(*ctx.operands) : nullptr;
+        const auto [secondShiftRef, secondShift, second] = ctx.nextView(firstShiftRef);
         if (!secondShift || secondShift->op != MicroInstrOpcode::OpBinaryRegRegReg || !second ||
             second[0].reg != result || second[1].reg != result || !second[2].reg.isInt() ||
             second[2].reg == firstCount || second[3].opBits != bits || second[4].microOp != first[4].microOp)
@@ -2972,9 +2746,7 @@ namespace PostRaPeephole
             ctx.isPrivateFrameBase(firstCount) || ctx.isPrivateFrameBase(secondCount))
             return false;
 
-        const MicroInstrRef selectRef = ctx.nextRef(secondShiftRef);
-        const MicroInstr*   select    = ctx.instruction(selectRef);
-        const auto*         selected  = select ? select->ops(*ctx.operands) : nullptr;
+        const auto [selectRef, select, selected] = ctx.nextView(secondShiftRef);
         if (!select || select->op != MicroInstrOpcode::LoadCondRegReg || !selected ||
             selected[0].reg != result || selected[1].reg != common || selected[3].opBits != bits ||
             !ctx.isRegDeadAfter(firstCount, ctx.instructionIndex + 4) ||
@@ -2987,43 +2759,33 @@ namespace PostRaPeephole
         MicroCond inverted;
         if (!MicroPassHelpers::invertCondition(inverted, selected[2].cpuCond))
             return false;
-        MicroInstrOperand choose[4] = {};
-        choose[0].reg               = firstCount;
-        choose[1].reg               = secondCount;
-        choose[2].cpuCond           = inverted;
-        choose[3].opBits            = bits;
-        MicroInstr chooseProbe;
-        chooseProbe.op            = MicroInstrOpcode::LoadCondRegReg;
-        chooseProbe.numOperands   = 4;
-        MicroInstrOperand move[3] = {};
-        move[0].reg               = common;
-        move[1].reg               = firstCount;
-        move[2].opBits            = MicroOpBits::B32;
-        MicroInstr moveProbe;
-        moveProbe.op               = MicroInstrOpcode::LoadRegReg;
-        moveProbe.numOperands      = 3;
-        MicroInstrOperand shift[4] = {};
-        shift[0].reg               = result;
-        shift[1].reg               = common;
-        shift[2].opBits            = bits;
-        shift[3].microOp           = first[4].microOp;
-        MicroInstr shiftProbe;
-        shiftProbe.op                     = MicroInstrOpcode::OpBinaryRegReg;
-        shiftProbe.numOperands            = 4;
+        MicroInstrOperand choose[4]       = {};
+        choose[0].reg                     = firstCount;
+        choose[1].reg                     = secondCount;
+        choose[2].cpuCond                 = inverted;
+        choose[3].opBits                  = bits;
+        MicroInstrOperand move[3]         = {};
+        move[0].reg                       = common;
+        move[1].reg                       = firstCount;
+        move[2].opBits                    = MicroOpBits::B32;
+        MicroInstrOperand shift[4]        = {};
+        shift[0].reg                      = result;
+        shift[1].reg                      = common;
+        shift[2].opBits                   = bits;
+        shift[3].microOp                  = first[4].microOp;
         MicroInstrOperand narrowedCopy[3] = {copy[0], copy[1], copy[2]};
         narrowedCopy[2].opBits            = bits;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, copyInst, narrowedCopy) ||
-            ctx.encoder->queryConformanceIssue(issue, chooseProbe, choose) ||
-            ctx.encoder->queryConformanceIssue(issue, moveProbe, move) ||
-            ctx.encoder->queryConformanceIssue(issue, shiftProbe, shift) ||
+        if (hasConformanceIssue(ctx, copyInst, narrowedCopy) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadCondRegReg, choose) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, move) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegReg, shift) ||
             !ctx.claimAll({copyRef, compareRef, firstShiftRef, secondShiftRef, selectRef}))
             return false;
 
         ctx.emitRewrite(copyRef, copyInst.op, narrowedCopy);
-        ctx.emitRewrite(firstShiftRef, chooseProbe.op, choose);
-        ctx.emitRewrite(secondShiftRef, moveProbe.op, move);
-        ctx.emitRewrite(selectRef, shiftProbe.op, shift);
+        ctx.emitRewrite(firstShiftRef, MicroInstrOpcode::LoadCondRegReg, choose);
+        ctx.emitRewrite(secondShiftRef, MicroInstrOpcode::LoadRegReg, move);
+        ctx.emitRewrite(selectRef, MicroInstrOpcode::OpBinaryRegReg, shift);
         return true;
     }
 
@@ -3037,17 +2799,13 @@ namespace PostRaPeephole
             (compareInst.op != MicroInstrOpcode::CmpRegImm && compareInst.op != MicroInstrOpcode::CmpRegReg))
             return false;
 
-        const MicroInstrRef firstCopyRef = ctx.nextRef(compareRef);
-        const MicroInstr*   firstCopy    = ctx.instruction(firstCopyRef);
-        const auto*         firstCopyOps = firstCopy ? firstCopy->ops(*ctx.operands) : nullptr;
+        const auto [firstCopyRef, firstCopy, firstCopyOps] = ctx.nextView(compareRef);
         if (!firstCopy || firstCopy->op != MicroInstrOpcode::LoadRegReg || !firstCopyOps ||
             firstCopyOps[0].reg != firstCopyOps[1].reg || firstCopyOps[2].opBits != MicroOpBits::B32)
             return false;
         const MicroReg firstCount = firstCopyOps[0].reg;
 
-        const MicroInstrRef firstShiftRef = ctx.nextRef(firstCopyRef);
-        const MicroInstr*   firstShift    = ctx.instruction(firstShiftRef);
-        const auto*         first         = firstShift ? firstShift->ops(*ctx.operands) : nullptr;
+        const auto [firstShiftRef, firstShift, first] = ctx.nextView(firstCopyRef);
         if (!firstShift || firstShift->op != MicroInstrOpcode::OpBinaryRegRegReg || !first ||
             first[2].reg != firstCount || (first[3].opBits != MicroOpBits::B32 && first[3].opBits != MicroOpBits::B64))
             return false;
@@ -3067,9 +2825,7 @@ namespace PostRaPeephole
         if (result == common || result == firstCount || common == firstCount)
             return false;
 
-        const MicroInstrRef secondCopyRef = ctx.nextRef(firstShiftRef);
-        const MicroInstr*   secondCopy    = ctx.instruction(secondCopyRef);
-        const auto*         secondCopyOps = secondCopy ? secondCopy->ops(*ctx.operands) : nullptr;
+        const auto [secondCopyRef, secondCopy, secondCopyOps] = ctx.nextView(firstShiftRef);
         if (!secondCopy || secondCopy->op != MicroInstrOpcode::LoadRegReg || !secondCopyOps ||
             secondCopyOps[0].reg != secondCopyOps[1].reg || secondCopyOps[2].opBits != MicroOpBits::B32)
             return false;
@@ -3077,17 +2833,13 @@ namespace PostRaPeephole
         if (secondCount == result || secondCount == common || secondCount == firstCount)
             return false;
 
-        const MicroInstrRef secondShiftRef = ctx.nextRef(secondCopyRef);
-        const MicroInstr*   secondShift    = ctx.instruction(secondShiftRef);
-        const auto*         second         = secondShift ? secondShift->ops(*ctx.operands) : nullptr;
+        const auto [secondShiftRef, secondShift, second] = ctx.nextView(secondCopyRef);
         if (!secondShift || secondShift->op != MicroInstrOpcode::OpBinaryRegRegReg || !second ||
             second[0].reg != common || second[1].reg != common || second[2].reg != secondCount ||
             second[3].opBits != bits || second[4].microOp != first[4].microOp)
             return false;
 
-        const MicroInstrRef selectRef = ctx.nextRef(secondShiftRef);
-        const MicroInstr*   select    = ctx.instruction(selectRef);
-        const auto*         selected  = select ? select->ops(*ctx.operands) : nullptr;
+        const auto [selectRef, select, selected] = ctx.nextView(secondShiftRef);
         if (!select || select->op != MicroInstrOpcode::LoadCondRegReg || !selected ||
             selected[0].reg != result || selected[1].reg != common || selected[3].opBits != bits)
             return false;
@@ -3103,44 +2855,31 @@ namespace PostRaPeephole
         copyValue[0].reg               = result;
         copyValue[1].reg               = common;
         copyValue[2].opBits            = bits;
-        MicroInstr copyValueProbe;
-        copyValueProbe.op           = MicroInstrOpcode::LoadRegReg;
-        copyValueProbe.numOperands  = 3;
-        MicroInstrOperand choose[4] = {};
-        choose[0].reg               = firstCount;
-        choose[1].reg               = secondCount;
-        choose[2].cpuCond           = selected[2].cpuCond;
-        choose[3].opBits            = MicroOpBits::B32;
-        MicroInstr chooseProbe;
-        chooseProbe.op                 = MicroInstrOpcode::LoadCondRegReg;
-        chooseProbe.numOperands        = 4;
+        MicroInstrOperand choose[4]    = {};
+        choose[0].reg                  = firstCount;
+        choose[1].reg                  = secondCount;
+        choose[2].cpuCond              = selected[2].cpuCond;
+        choose[3].opBits               = MicroOpBits::B32;
         MicroInstrOperand moveCount[3] = {};
         moveCount[0].reg               = common;
         moveCount[1].reg               = firstCount;
         moveCount[2].opBits            = MicroOpBits::B32;
-        MicroInstr moveCountProbe;
-        moveCountProbe.op          = MicroInstrOpcode::LoadRegReg;
-        moveCountProbe.numOperands = 3;
-        MicroInstrOperand shift[4] = {};
-        shift[0].reg               = result;
-        shift[1].reg               = common;
-        shift[2].opBits            = bits;
-        shift[3].microOp           = first[4].microOp;
-        MicroInstr shiftProbe;
-        shiftProbe.op          = MicroInstrOpcode::OpBinaryRegReg;
-        shiftProbe.numOperands = 4;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, copyValueProbe, copyValue) ||
-            ctx.encoder->queryConformanceIssue(issue, chooseProbe, choose) ||
-            ctx.encoder->queryConformanceIssue(issue, moveCountProbe, moveCount) ||
-            ctx.encoder->queryConformanceIssue(issue, shiftProbe, shift) ||
+        MicroInstrOperand shift[4]     = {};
+        shift[0].reg                   = result;
+        shift[1].reg                   = common;
+        shift[2].opBits                = bits;
+        shift[3].microOp               = first[4].microOp;
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, copyValue) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadCondRegReg, choose) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, moveCount) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegReg, shift) ||
             !ctx.claimAll({firstCopyRef, firstShiftRef, secondCopyRef, secondShiftRef, selectRef}))
             return false;
 
-        ctx.emitRewrite(firstCopyRef, copyValueProbe.op, copyValue);
-        ctx.emitRewrite(firstShiftRef, chooseProbe.op, choose);
-        ctx.emitRewrite(secondCopyRef, moveCountProbe.op, moveCount);
-        ctx.emitRewrite(secondShiftRef, shiftProbe.op, shift);
+        ctx.emitRewrite(firstCopyRef, MicroInstrOpcode::LoadRegReg, copyValue);
+        ctx.emitRewrite(firstShiftRef, MicroInstrOpcode::LoadCondRegReg, choose);
+        ctx.emitRewrite(secondCopyRef, MicroInstrOpcode::LoadRegReg, moveCount);
+        ctx.emitRewrite(secondShiftRef, MicroInstrOpcode::OpBinaryRegReg, shift);
         ctx.emitErase(selectRef);
         return true;
     }
@@ -3153,9 +2892,7 @@ namespace PostRaPeephole
         if (ctx.isClaimed(compareRef) || !ctx.encoder ||
             (compareInst.op != MicroInstrOpcode::CmpRegImm && compareInst.op != MicroInstrOpcode::CmpRegReg))
             return false;
-        const MicroInstrRef firstShiftRef = ctx.nextRef(compareRef);
-        const MicroInstr*   firstShift    = ctx.instruction(firstShiftRef);
-        const auto*         first         = firstShift ? firstShift->ops(*ctx.operands) : nullptr;
+        const auto [firstShiftRef, firstShift, first] = ctx.nextView(compareRef);
         if (!firstShift || firstShift->op != MicroInstrOpcode::OpBinaryRegRegReg || !first ||
             (first[3].opBits != MicroOpBits::B32 && first[3].opBits != MicroOpBits::B64))
             return false;
@@ -3176,9 +2913,7 @@ namespace PostRaPeephole
         if (result == common || result == firstCount || common == firstCount)
             return false;
 
-        const MicroInstrRef secondShiftRef = ctx.nextRef(firstShiftRef);
-        const MicroInstr*   secondShift    = ctx.instruction(secondShiftRef);
-        const auto*         second         = secondShift ? secondShift->ops(*ctx.operands) : nullptr;
+        const auto [secondShiftRef, secondShift, second] = ctx.nextView(firstShiftRef);
         if (!secondShift || secondShift->op != MicroInstrOpcode::OpBinaryRegRegReg || !second ||
             second[0].reg != common || second[1].reg != common || second[3].opBits != bits ||
             second[4].microOp != first[4].microOp)
@@ -3187,9 +2922,7 @@ namespace PostRaPeephole
         if (secondCount == result || secondCount == common || secondCount == firstCount)
             return false;
 
-        const MicroInstrRef selectRef = ctx.nextRef(secondShiftRef);
-        const MicroInstr*   select    = ctx.instruction(selectRef);
-        const auto*         selected  = select ? select->ops(*ctx.operands) : nullptr;
+        const auto [selectRef, select, selected] = ctx.nextView(secondShiftRef);
         if (!select || select->op != MicroInstrOpcode::LoadCondRegReg || !selected ||
             selected[0].reg != result || selected[1].reg != common || selected[3].opBits != bits ||
             !ctx.isRegDeadAfter(firstCount, ctx.instructionIndex + 3) ||
@@ -3203,36 +2936,26 @@ namespace PostRaPeephole
         copyValue[0].reg               = result;
         copyValue[1].reg               = common;
         copyValue[2].opBits            = bits;
-        MicroInstr copyValueProbe;
-        copyValueProbe.op           = MicroInstrOpcode::LoadRegReg;
-        copyValueProbe.numOperands  = 3;
-        MicroInstrOperand choose[4] = {};
-        choose[0].reg               = firstCount;
-        choose[1].reg               = secondCount;
-        choose[2].cpuCond           = selected[2].cpuCond;
-        choose[3].opBits            = MicroOpBits::B32;
-        MicroInstr chooseProbe;
-        chooseProbe.op             = MicroInstrOpcode::LoadCondRegReg;
-        chooseProbe.numOperands    = 4;
-        MicroInstrOperand shift[5] = {};
-        shift[0].reg               = result;
-        shift[1].reg               = result;
-        shift[2].reg               = firstCount;
-        shift[3].opBits            = bits;
-        shift[4].microOp           = first[4].microOp;
-        MicroInstr shiftProbe;
-        shiftProbe.op          = MicroInstrOpcode::OpBinaryRegRegReg;
-        shiftProbe.numOperands = 5;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, copyValueProbe, copyValue) ||
-            ctx.encoder->queryConformanceIssue(issue, chooseProbe, choose) ||
-            ctx.encoder->queryConformanceIssue(issue, shiftProbe, shift) ||
+        MicroInstrOperand choose[4]    = {};
+        choose[0].reg                  = firstCount;
+        choose[1].reg                  = secondCount;
+        choose[2].cpuCond              = selected[2].cpuCond;
+        choose[3].opBits               = MicroOpBits::B32;
+        MicroInstrOperand shift[5]     = {};
+        shift[0].reg                   = result;
+        shift[1].reg                   = result;
+        shift[2].reg                   = firstCount;
+        shift[3].opBits                = bits;
+        shift[4].microOp               = first[4].microOp;
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, copyValue) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadCondRegReg, choose) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegRegReg, shift) ||
             !ctx.claimAll({firstShiftRef, secondShiftRef, selectRef}))
             return false;
 
-        ctx.emitRewrite(firstShiftRef, copyValueProbe.op, copyValue);
-        ctx.emitRewrite(secondShiftRef, chooseProbe.op, choose);
-        ctx.emitRewrite(selectRef, shiftProbe.op, shift);
+        ctx.emitRewrite(firstShiftRef, MicroInstrOpcode::LoadRegReg, copyValue);
+        ctx.emitRewrite(secondShiftRef, MicroInstrOpcode::LoadCondRegReg, choose);
+        ctx.emitRewrite(selectRef, MicroInstrOpcode::OpBinaryRegRegReg, shift);
         return true;
     }
 
@@ -3251,17 +2974,13 @@ namespace PostRaPeephole
         const MicroReg result = copy[0].reg;
         const MicroReg common = copy[1].reg;
 
-        const MicroInstrRef alternateCopyRef = ctx.nextRef(copyRef);
-        const MicroInstr*   alternateCopy    = ctx.instruction(alternateCopyRef);
-        const auto*         alternateCopyOps = alternateCopy ? alternateCopy->ops(*ctx.operands) : nullptr;
+        const auto [alternateCopyRef, alternateCopy, alternateCopyOps] = ctx.nextView(copyRef);
         if (!alternateCopy || alternateCopy->op != MicroInstrOpcode::LoadRegReg || !alternateCopyOps ||
             alternateCopyOps[1].reg != common || alternateCopyOps[0].reg == result || alternateCopyOps[0].reg == common)
             return false;
         const MicroReg alternate = alternateCopyOps[0].reg;
 
-        const MicroInstrRef firstCountMoveRef = ctx.nextRef(alternateCopyRef);
-        const MicroInstr*   firstCountMove    = ctx.instruction(firstCountMoveRef);
-        const auto*         firstCountMoveOps = firstCountMove ? firstCountMove->ops(*ctx.operands) : nullptr;
+        const auto [firstCountMoveRef, firstCountMove, firstCountMoveOps] = ctx.nextView(alternateCopyRef);
         if (!firstCountMove || firstCountMove->op != MicroInstrOpcode::LoadRegReg || !firstCountMoveOps ||
             !firstCountMoveOps[0].reg.isInt() || !firstCountMoveOps[1].reg.isInt())
             return false;
@@ -3270,9 +2989,7 @@ namespace PostRaPeephole
         if (firstCount == result || firstCount == common || firstCount == alternate || firstCount == countReg)
             return false;
 
-        const MicroInstrRef firstShiftRef = ctx.nextRef(firstCountMoveRef);
-        const MicroInstr*   firstShift    = ctx.instruction(firstShiftRef);
-        const auto*         first         = firstShift ? firstShift->ops(*ctx.operands) : nullptr;
+        const auto [firstShiftRef, firstShift, first] = ctx.nextView(firstCountMoveRef);
         if (!firstShift || firstShift->op != MicroInstrOpcode::OpBinaryRegReg || !first ||
             first[0].reg != alternate || first[1].reg != countReg ||
             (first[2].opBits != MicroOpBits::B8 && first[2].opBits != MicroOpBits::B16))
@@ -3289,9 +3006,7 @@ namespace PostRaPeephole
         }
         const MicroOpBits narrowBits = first[2].opBits;
 
-        const MicroInstrRef secondCountMoveRef = ctx.nextRef(firstShiftRef);
-        const MicroInstr*   secondCountMove    = ctx.instruction(secondCountMoveRef);
-        const auto*         secondCountMoveOps = secondCountMove ? secondCountMove->ops(*ctx.operands) : nullptr;
+        const auto [secondCountMoveRef, secondCountMove, secondCountMoveOps] = ctx.nextView(firstShiftRef);
         if (!secondCountMove || secondCountMove->op != MicroInstrOpcode::LoadRegReg || !secondCountMoveOps ||
             secondCountMoveOps[0].reg != countReg || !secondCountMoveOps[1].reg.isInt())
             return false;
@@ -3300,9 +3015,7 @@ namespace PostRaPeephole
             secondCount == countReg || secondCount == firstCount)
             return false;
 
-        const MicroInstrRef secondShiftRef = ctx.nextRef(secondCountMoveRef);
-        const MicroInstr*   secondShift    = ctx.instruction(secondShiftRef);
-        const auto*         second         = secondShift ? secondShift->ops(*ctx.operands) : nullptr;
+        const auto [secondShiftRef, secondShift, second] = ctx.nextView(secondCountMoveRef);
         if (!secondShift || secondShift->op != MicroInstrOpcode::OpBinaryRegReg || !second ||
             second[0].reg != result || second[1].reg != countReg || second[2].opBits != narrowBits ||
             second[3].microOp != first[3].microOp)
@@ -3315,9 +3028,7 @@ namespace PostRaPeephole
         if (instructionMentionsAny(ctx, *compare, {result, common, alternate, countReg, firstCount, secondCount}))
             return false;
 
-        const MicroInstrRef selectRef = ctx.nextRef(compareRef);
-        const MicroInstr*   select    = ctx.instruction(selectRef);
-        const auto*         selected  = select ? select->ops(*ctx.operands) : nullptr;
+        const auto [selectRef, select, selected] = ctx.nextView(compareRef);
         if (!select || select->op != MicroInstrOpcode::LoadCondRegReg || !selected ||
             selected[0].reg != result || selected[1].reg != alternate || selected[3].opBits != MicroOpBits::B32 ||
             !ctx.isRegDeadAfter(alternate, ctx.instructionIndex + 7) ||
@@ -3336,45 +3047,35 @@ namespace PostRaPeephole
         extend[2].opBits             = MicroOpBits::B32;
         extend[3].opBits             = narrowBits;
         MicroInstr extendProbe;
-        extendProbe.op              = first[3].microOp == MicroOp::ShiftArithmeticRight ? MicroInstrOpcode::LoadSignedExtRegReg : MicroInstrOpcode::LoadZeroExtRegReg;
-        extendProbe.numOperands     = 4;
-        MicroInstrOperand choose[4] = {};
-        choose[0].reg               = firstCount;
-        choose[1].reg               = secondCount;
-        choose[2].cpuCond           = inverted;
-        choose[3].opBits            = MicroOpBits::B32;
-        MicroInstr chooseProbe;
-        chooseProbe.op                 = MicroInstrOpcode::LoadCondRegReg;
-        chooseProbe.numOperands        = 4;
+        extendProbe.op                 = first[3].microOp == MicroOp::ShiftArithmeticRight ? MicroInstrOpcode::LoadSignedExtRegReg : MicroInstrOpcode::LoadZeroExtRegReg;
+        extendProbe.numOperands        = 4;
+        MicroInstrOperand choose[4]    = {};
+        choose[0].reg                  = firstCount;
+        choose[1].reg                  = secondCount;
+        choose[2].cpuCond              = inverted;
+        choose[3].opBits               = MicroOpBits::B32;
         MicroInstrOperand moveCount[3] = {};
         moveCount[0].reg               = countReg;
         moveCount[1].reg               = firstCount;
         moveCount[2].opBits            = MicroOpBits::B32;
-        MicroInstr moveCountProbe;
-        moveCountProbe.op          = MicroInstrOpcode::LoadRegReg;
-        moveCountProbe.numOperands = 3;
-        MicroInstrOperand shift[4] = {};
-        shift[0].reg               = result;
-        shift[1].reg               = countReg;
-        shift[2].opBits            = MicroOpBits::B32;
-        shift[3].microOp           = first[3].microOp;
-        MicroInstr shiftProbe;
-        shiftProbe.op          = MicroInstrOpcode::OpBinaryRegReg;
-        shiftProbe.numOperands = 4;
-        MicroConformanceIssue issue;
-        if (!compareOps || ctx.encoder->queryConformanceIssue(issue, *compare, compareOps) ||
-            ctx.encoder->queryConformanceIssue(issue, extendProbe, extend) ||
-            ctx.encoder->queryConformanceIssue(issue, chooseProbe, choose) ||
-            ctx.encoder->queryConformanceIssue(issue, moveCountProbe, moveCount) ||
-            ctx.encoder->queryConformanceIssue(issue, shiftProbe, shift) ||
+        MicroInstrOperand shift[4]     = {};
+        shift[0].reg                   = result;
+        shift[1].reg                   = countReg;
+        shift[2].opBits                = MicroOpBits::B32;
+        shift[3].microOp               = first[3].microOp;
+        if (!compareOps || hasConformanceIssue(ctx, *compare, compareOps) ||
+            hasConformanceIssue(ctx, extendProbe, extend) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadCondRegReg, choose) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, moveCount) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegReg, shift) ||
             !ctx.claimAll({copyRef, alternateCopyRef, firstCountMoveRef, firstShiftRef, secondCountMoveRef, secondShiftRef, compareRef, selectRef}))
             return false;
 
         ctx.emitRewrite(copyRef, compare->op, std::span{compareOps, compare->numOperands});
         ctx.emitRewrite(alternateCopyRef, extendProbe.op, extend);
-        ctx.emitRewrite(firstCountMoveRef, chooseProbe.op, choose);
-        ctx.emitRewrite(firstShiftRef, moveCountProbe.op, moveCount);
-        ctx.emitRewrite(secondCountMoveRef, shiftProbe.op, shift);
+        ctx.emitRewrite(firstCountMoveRef, MicroInstrOpcode::LoadCondRegReg, choose);
+        ctx.emitRewrite(firstShiftRef, MicroInstrOpcode::LoadRegReg, moveCount);
+        ctx.emitRewrite(secondCountMoveRef, MicroInstrOpcode::OpBinaryRegReg, shift);
         ctx.emitErase(secondShiftRef);
         ctx.emitErase(compareRef);
         ctx.emitErase(selectRef);
@@ -3394,46 +3095,34 @@ namespace PostRaPeephole
             return false;
         const MicroReg chosen = copy[0].reg;
 
-        const MicroInstrRef temporaryCopyRef = ctx.nextRef(copyRef);
-        const MicroInstr*   temporaryCopy    = ctx.instruction(temporaryCopyRef);
-        const auto*         temporaryCopyOps = temporaryCopy ? temporaryCopy->ops(*ctx.operands) : nullptr;
+        const auto [temporaryCopyRef, temporaryCopy, temporaryCopyOps] = ctx.nextView(copyRef);
         if (!temporaryCopy || temporaryCopy->op != MicroInstrOpcode::LoadRegReg || !temporaryCopyOps ||
             temporaryCopyOps[2].opBits != MicroOpBits::B8 || temporaryCopyOps[0].reg == temporaryCopyOps[1].reg)
             return false;
         const MicroReg temporary = temporaryCopyOps[0].reg;
 
-        const MicroInstrRef selectRef = ctx.nextRef(temporaryCopyRef);
-        const MicroInstr*   select    = ctx.instruction(selectRef);
-        const auto*         selected  = select ? select->ops(*ctx.operands) : nullptr;
+        const auto [selectRef, select, selected] = ctx.nextView(temporaryCopyRef);
         if (!select || select->op != MicroInstrOpcode::LoadCondRegReg || !selected ||
             selected[0].reg != chosen || selected[1].reg != temporary || selected[3].opBits != MicroOpBits::B32)
             return false;
 
-        const MicroInstrRef accumulatorCopyRef = ctx.nextRef(selectRef);
-        const MicroInstr*   accumulatorCopy    = ctx.instruction(accumulatorCopyRef);
-        const auto*         accumulatorCopyOps = accumulatorCopy ? accumulatorCopy->ops(*ctx.operands) : nullptr;
+        const auto [accumulatorCopyRef, accumulatorCopy, accumulatorCopyOps] = ctx.nextView(selectRef);
         if (!accumulatorCopy || accumulatorCopy->op != MicroInstrOpcode::LoadRegReg || !accumulatorCopyOps ||
             accumulatorCopyOps[2].opBits != MicroOpBits::B64)
             return false;
         const MicroReg accumulator = accumulatorCopyOps[0].reg;
         const MicroReg carrier     = accumulatorCopyOps[1].reg;
 
-        const MicroInstrRef multiplyRef = ctx.nextRef(accumulatorCopyRef);
-        const MicroInstr*   multiply    = ctx.instruction(multiplyRef);
-        const auto*         multiplied  = multiply ? multiply->ops(*ctx.operands) : nullptr;
+        const auto [multiplyRef, multiply, multiplied] = ctx.nextView(accumulatorCopyRef);
         if (!multiply || multiply->op != MicroInstrOpcode::OpBinaryRegReg || !multiplied ||
             multiplied[0].reg != accumulator || multiplied[1].reg != chosen || multiplied[2].opBits != MicroOpBits::B8 ||
             (multiplied[3].microOp != MicroOp::MultiplySigned && multiplied[3].microOp != MicroOp::MultiplyUnsigned))
             return false;
 
-        const MicroInstrRef resultByteRef = ctx.nextRef(multiplyRef);
-        const MicroInstr*   resultByte    = ctx.instruction(resultByteRef);
-        const auto*         resultByteOps = resultByte ? resultByte->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef returnCopyRef = ctx.nextRef(resultByteRef);
-        const MicroInstr*   returnCopy    = ctx.instruction(returnCopyRef);
-        const auto*         returnCopyOps = returnCopy ? returnCopy->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef returnRef     = ctx.nextRef(returnCopyRef);
-        const MicroInstr*   returnInst    = ctx.instruction(returnRef);
+        const auto [resultByteRef, resultByte, resultByteOps] = ctx.nextView(multiplyRef);
+        const auto [returnCopyRef, returnCopy, returnCopyOps] = ctx.nextView(resultByteRef);
+        const MicroInstrRef returnRef                         = ctx.nextRef(returnCopyRef);
+        const MicroInstr*   returnInst                        = ctx.instruction(returnRef);
         if (!resultByte || resultByte->op != MicroInstrOpcode::LoadRegReg || !resultByteOps ||
             resultByteOps[0].reg != carrier || resultByteOps[1].reg != accumulator || resultByteOps[2].opBits != MicroOpBits::B8 ||
             !returnCopy || returnCopy->op != MicroInstrOpcode::LoadRegReg || !returnCopyOps ||
@@ -3443,8 +3132,7 @@ namespace PostRaPeephole
 
         MicroInstrOperand rewrittenSelect[4] = {selected[0], selected[1], selected[2], selected[3]};
         rewrittenSelect[1].reg               = temporaryCopyOps[1].reg;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, *select, rewrittenSelect) ||
+        if (hasConformanceIssue(ctx, *select, rewrittenSelect) ||
             !ctx.claimAll({temporaryCopyRef, selectRef, resultByteRef, returnCopyRef}))
             return false;
 
@@ -3466,35 +3154,23 @@ namespace PostRaPeephole
             return false;
         const MicroReg first = firstLoad[0].reg;
 
-        const MicroInstrRef secondLoadRef  = ctx.nextRef(firstLoadRef);
-        const MicroInstr*   secondLoadInst = ctx.instruction(secondLoadRef);
-        const auto*         secondLoad     = secondLoadInst ? secondLoadInst->ops(*ctx.operands) : nullptr;
+        const auto [secondLoadRef, secondLoadInst, secondLoad] = ctx.nextView(firstLoadRef);
         if (!secondLoadInst || secondLoadInst->op != MicroInstrOpcode::LoadAmcRegMem || !secondLoad ||
             secondLoad[3].opBits != MicroOpBits::B8 || secondLoad[4].opBits != MicroOpBits::B64 ||
             secondLoad[0].reg == first)
             return false;
         const MicroReg second = secondLoad[0].reg;
 
-        const MicroInstrRef copyRef = ctx.nextRef(secondLoadRef);
-        const MicroInstr*   copy    = ctx.instruction(copyRef);
-        const auto*         copyOps = copy ? copy->ops(*ctx.operands) : nullptr;
+        const auto [copyRef, copy, copyOps] = ctx.nextView(secondLoadRef);
         if (!copy || copy->op != MicroInstrOpcode::LoadRegReg || !copyOps ||
             copyOps[1].reg != first || copyOps[2].opBits != MicroOpBits::B64)
             return false;
         const MicroReg work = copyOps[0].reg;
 
-        const MicroInstrRef andRef    = ctx.nextRef(copyRef);
-        const MicroInstr*   andInst   = ctx.instruction(andRef);
-        const auto*         andOps    = andInst ? andInst->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef xorRef    = ctx.nextRef(andRef);
-        const MicroInstr*   xorInst   = ctx.instruction(xorRef);
-        const auto*         xorOps    = xorInst ? xorInst->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef shiftRef  = ctx.nextRef(xorRef);
-        const MicroInstr*   shiftInst = ctx.instruction(shiftRef);
-        const auto*         shiftOps  = shiftInst ? shiftInst->ops(*ctx.operands) : nullptr;
-        const MicroInstrRef addRef    = ctx.nextRef(shiftRef);
-        const MicroInstr*   addInst   = ctx.instruction(addRef);
-        const auto*         addOps    = addInst ? addInst->ops(*ctx.operands) : nullptr;
+        const auto [andRef, andInst, andOps]       = ctx.nextView(copyRef);
+        const auto [xorRef, xorInst, xorOps]       = ctx.nextView(andRef);
+        const auto [shiftRef, shiftInst, shiftOps] = ctx.nextView(xorRef);
+        const auto [addRef, addInst, addOps]       = ctx.nextView(shiftRef);
         if (!andInst || andInst->op != MicroInstrOpcode::OpBinaryRegReg || !andOps ||
             andOps[0].reg != work || andOps[1].reg != second || andOps[2].opBits != MicroOpBits::B8 ||
             (andOps[3].microOp != MicroOp::And && andOps[3].microOp != MicroOp::Or) ||
@@ -3510,11 +3186,9 @@ namespace PostRaPeephole
         if (addOps[3].microOp != (ceil ? MicroOp::Subtract : MicroOp::Add))
             return false;
 
-        const MicroInstrRef resultCopyRef = ctx.nextRef(addRef);
-        const MicroInstr*   resultCopy    = ctx.instruction(resultCopyRef);
-        const auto*         resultCopyOps = resultCopy ? resultCopy->ops(*ctx.operands) : nullptr;
-        MicroInstrRef       returnRef     = ctx.nextRef(resultCopyRef);
-        const MicroInstr*   returnInst    = ctx.instruction(returnRef);
+        const auto [resultCopyRef, resultCopy, resultCopyOps] = ctx.nextView(addRef);
+        MicroInstrRef     returnRef                           = ctx.nextRef(resultCopyRef);
+        const MicroInstr* returnInst                          = ctx.instruction(returnRef);
         if (returnInst && returnInst->op == MicroInstrOpcode::OpBinaryRegImm)
         {
             const auto* epilogOps = returnInst->ops(*ctx.operands);
@@ -3532,52 +3206,39 @@ namespace PostRaPeephole
         MicroInstrOperand widenedSecond[8];
         std::copy_n(firstLoad, 8, widenedFirst);
         std::copy_n(secondLoad, 8, widenedSecond);
-        widenedFirst[3].opBits  = MicroOpBits::B32;
-        widenedFirst[4].opBits  = MicroOpBits::B8;
-        widenedSecond[3].opBits = MicroOpBits::B32;
-        widenedSecond[4].opBits = MicroOpBits::B8;
-        MicroInstr loadProbe;
-        loadProbe.op             = MicroInstrOpcode::LoadZeroExtAmcRegMem;
-        loadProbe.numOperands    = 8;
-        MicroInstrOperand sum[4] = {};
-        sum[0].reg               = first;
-        sum[1].reg               = second;
-        sum[2].opBits            = MicroOpBits::B32;
-        sum[3].microOp           = MicroOp::Add;
-        MicroInstr sumProbe;
-        sumProbe.op                = MicroInstrOpcode::OpBinaryRegReg;
-        sumProbe.numOperands       = 4;
-        MicroInstrOperand shift[4] = {};
-        shift[0].reg               = first;
-        shift[1].opBits            = MicroOpBits::B32;
-        shift[2].microOp           = MicroOp::ShiftRight;
-        shift[3].valueU64          = 1;
-        MicroInstr shiftProbe;
-        shiftProbe.op                  = MicroInstrOpcode::OpBinaryRegImm;
-        shiftProbe.numOperands         = 4;
+        widenedFirst[3].opBits         = MicroOpBits::B32;
+        widenedFirst[4].opBits         = MicroOpBits::B8;
+        widenedSecond[3].opBits        = MicroOpBits::B32;
+        widenedSecond[4].opBits        = MicroOpBits::B8;
+        MicroInstrOperand sum[4]       = {};
+        sum[0].reg                     = first;
+        sum[1].reg                     = second;
+        sum[2].opBits                  = MicroOpBits::B32;
+        sum[3].microOp                 = MicroOp::Add;
+        MicroInstrOperand shift[4]     = {};
+        shift[0].reg                   = first;
+        shift[1].opBits                = MicroOpBits::B32;
+        shift[2].microOp               = MicroOp::ShiftRight;
+        shift[3].valueU64              = 1;
         MicroInstrOperand increment[4] = {};
         increment[0].reg               = first;
         increment[1].opBits            = MicroOpBits::B32;
         increment[2].microOp           = MicroOp::Add;
         increment[3].valueU64          = 1;
-        MicroInstr incrementProbe;
-        incrementProbe.op          = MicroInstrOpcode::OpBinaryRegImm;
-        incrementProbe.numOperands = 4;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, loadProbe, widenedFirst) ||
-            ctx.encoder->queryConformanceIssue(issue, loadProbe, widenedSecond) ||
-            ctx.encoder->queryConformanceIssue(issue, sumProbe, sum) ||
-            ctx.encoder->queryConformanceIssue(issue, shiftProbe, shift) ||
-            (ceil && ctx.encoder->queryConformanceIssue(issue, incrementProbe, increment)) ||
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedFirst) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedSecond) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegReg, sum) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegImm, shift) ||
+            (ceil && hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegImm, increment)) ||
             !ctx.claimAll({firstLoadRef, secondLoadRef, copyRef, andRef, xorRef, shiftRef, addRef, resultCopyRef}))
             return false;
 
-        ctx.emitRewrite(firstLoadRef, loadProbe.op, widenedFirst, true);
-        ctx.emitRewrite(secondLoadRef, loadProbe.op, widenedSecond, true);
-        ctx.emitRewrite(copyRef, sumProbe.op, sum);
-        ctx.emitRewrite(andRef, ceil ? incrementProbe.op : shiftProbe.op, ceil ? std::span{increment, 4} : std::span{shift, 4});
+        ctx.emitRewrite(firstLoadRef, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedFirst, true);
+        ctx.emitRewrite(secondLoadRef, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedSecond, true);
+        ctx.emitRewrite(copyRef, MicroInstrOpcode::OpBinaryRegReg, sum);
+        ctx.emitRewrite(andRef, ceil ? MicroInstrOpcode::OpBinaryRegImm : MicroInstrOpcode::OpBinaryRegImm, ceil ? std::span{increment, 4} : std::span{shift, 4});
         if (ceil)
-            ctx.emitRewrite(xorRef, shiftProbe.op, shift);
+            ctx.emitRewrite(xorRef, MicroInstrOpcode::OpBinaryRegImm, shift);
         else
             ctx.emitErase(xorRef);
         ctx.emitErase(shiftRef);
@@ -3596,40 +3257,30 @@ namespace PostRaPeephole
         const auto* copy = copyInst.ops(*ctx.operands);
         if (!copy || copy[2].opBits != MicroOpBits::B64 || copy[0].reg == copy[1].reg)
             return false;
-        const MicroReg      sum      = copy[0].reg;
-        const MicroReg      original = copy[1].reg;
-        const MicroInstrRef loadRef  = ctx.previousRef(copyRef);
-        const MicroInstr*   load     = ctx.instruction(loadRef);
-        const auto*         loadOps  = load ? load->ops(*ctx.operands) : nullptr;
+        const MicroReg sum                  = copy[0].reg;
+        const MicroReg original             = copy[1].reg;
+        const auto [loadRef, load, loadOps] = ctx.previousView(copyRef);
         if (!load || load->op != MicroInstrOpcode::LoadAmcRegMem || !loadOps ||
             loadOps[0].reg != original || loadOps[3].opBits != MicroOpBits::B8)
             return false;
 
-        const MicroInstrRef addRef = ctx.nextRef(copyRef);
-        const MicroInstr*   add    = ctx.instruction(addRef);
-        const auto*         addOps = add ? add->ops(*ctx.operands) : nullptr;
+        const auto [addRef, add, addOps] = ctx.nextView(copyRef);
         if (!add || add->op != MicroInstrOpcode::OpBinaryRegAmcMem || !addOps ||
             addOps[0].reg != sum || addOps[3].opBits != MicroOpBits::B8 || addOps[7].microOp != MicroOp::Add)
             return false;
 
-        const MicroInstrRef compareRef = ctx.nextRef(addRef);
-        const MicroInstr*   compare    = ctx.instruction(compareRef);
-        const auto*         compared   = compare ? compare->ops(*ctx.operands) : nullptr;
+        const auto [compareRef, compare, compared] = ctx.nextView(addRef);
         if (!compare || compare->op != MicroInstrOpcode::CmpRegReg || !compared ||
             compared[0].reg != sum || compared[1].reg != original || compared[2].opBits != MicroOpBits::B8)
             return false;
 
-        const MicroInstrRef constantRef = ctx.nextRef(compareRef);
-        const MicroInstr*   constant    = ctx.instruction(constantRef);
-        const auto*         constantOps = constant ? constant->ops(*ctx.operands) : nullptr;
+        const auto [constantRef, constant, constantOps] = ctx.nextView(compareRef);
         if (!constant || constant->op != MicroInstrOpcode::LoadRegImm || !constantOps ||
             constantOps[1].opBits != MicroOpBits::B32 || constantOps[2].hasWideImmediateValue() || constantOps[2].valueU64 != 0xFF)
             return false;
         const MicroReg result = constantOps[0].reg;
 
-        const MicroInstrRef selectRef = ctx.nextRef(constantRef);
-        const MicroInstr*   select    = ctx.instruction(selectRef);
-        const auto*         selected  = select ? select->ops(*ctx.operands) : nullptr;
+        const auto [selectRef, select, selected] = ctx.nextView(constantRef);
         if (!select || select->op != MicroInstrOpcode::LoadCondRegReg || !selected ||
             selected[0].reg != result || selected[1].reg != sum || selected[2].cpuCond != MicroCond::AboveOrEqual ||
             selected[3].opBits != MicroOpBits::B32)
@@ -3641,26 +3292,22 @@ namespace PostRaPeephole
 
         MicroInstrOperand rewrittenAdd[8];
         std::copy_n(addOps, 8, rewrittenAdd);
-        rewrittenAdd[0].reg         = original;
-        MicroInstrOperand extend[4] = {};
-        extend[0].reg               = widened;
-        extend[1].reg               = original;
-        extend[2].opBits            = MicroOpBits::B32;
-        extend[3].opBits            = MicroOpBits::B8;
-        MicroInstr extendProbe;
-        extendProbe.op                       = MicroInstrOpcode::LoadZeroExtRegReg;
-        extendProbe.numOperands              = 4;
+        rewrittenAdd[0].reg                  = original;
+        MicroInstrOperand extend[4]          = {};
+        extend[0].reg                        = widened;
+        extend[1].reg                        = original;
+        extend[2].opBits                     = MicroOpBits::B32;
+        extend[3].opBits                     = MicroOpBits::B8;
         MicroInstrOperand rewrittenSelect[4] = {selected[0], selected[1], selected[2], selected[3]};
         rewrittenSelect[1].reg               = widened;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, *add, rewrittenAdd) ||
-            ctx.encoder->queryConformanceIssue(issue, extendProbe, extend) ||
-            ctx.encoder->queryConformanceIssue(issue, *select, rewrittenSelect) ||
+        if (hasConformanceIssue(ctx, *add, rewrittenAdd) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtRegReg, extend) ||
+            hasConformanceIssue(ctx, *select, rewrittenSelect) ||
             !ctx.claimAll({copyRef, addRef, compareRef, selectRef}))
             return false;
 
         ctx.emitRewrite(copyRef, add->op, rewrittenAdd, true);
-        ctx.emitRewrite(addRef, extendProbe.op, extend);
+        ctx.emitRewrite(addRef, MicroInstrOpcode::LoadZeroExtRegReg, extend);
         ctx.emitErase(compareRef);
         ctx.emitRewrite(selectRef, select->op, rewrittenSelect);
         return true;
@@ -3681,9 +3328,7 @@ namespace PostRaPeephole
         const MicroReg result = copy[0].reg;
         const MicroReg common = copy[1].reg;
 
-        const MicroInstrRef firstOpRef = ctx.nextRef(copyRef);
-        const MicroInstr*   firstOp    = ctx.instruction(firstOpRef);
-        const auto*         first      = firstOp ? firstOp->ops(*ctx.operands) : nullptr;
+        const auto [firstOpRef, firstOp, first] = ctx.nextView(copyRef);
         if (!firstOp || firstOp->op != MicroInstrOpcode::OpBinaryRegReg || !first ||
             first[0].reg != result || !first[1].reg.isInt() ||
             (first[2].opBits != MicroOpBits::B16 && first[2].opBits != MicroOpBits::B32 && first[2].opBits != MicroOpBits::B64) ||
@@ -3696,9 +3341,7 @@ namespace PostRaPeephole
         const MicroOp     operation    = first[3].microOp;
         const MicroOpBits bits         = first[2].opBits;
 
-        const MicroInstrRef secondOpRef = ctx.nextRef(firstOpRef);
-        const MicroInstr*   secondOp    = ctx.instruction(secondOpRef);
-        const auto*         second      = secondOp ? secondOp->ops(*ctx.operands) : nullptr;
+        const auto [secondOpRef, secondOp, second] = ctx.nextView(firstOpRef);
         if (!secondOp || secondOp->op != MicroInstrOpcode::OpBinaryRegReg || !second ||
             second[0].reg != common || !second[1].reg.isInt() || second[1].reg == firstVarying ||
             second[2].opBits != bits || second[3].microOp != operation)
@@ -3715,9 +3358,7 @@ namespace PostRaPeephole
         if (instructionMentionsAny(ctx, *compare, {result, common, firstVarying, secondVarying}))
             return false;
 
-        const MicroInstrRef selectRef = ctx.nextRef(compareRef);
-        const MicroInstr*   select    = ctx.instruction(selectRef);
-        const auto*         selected  = select ? select->ops(*ctx.operands) : nullptr;
+        const auto [selectRef, select, selected] = ctx.nextView(compareRef);
         if (!select || select->op != MicroInstrOpcode::LoadCondRegReg || !selected ||
             selected[0].reg != result || selected[1].reg != common ||
             (selected[3].opBits != bits && !(bits == MicroOpBits::B16 && selected[3].opBits == MicroOpBits::B32)) ||
@@ -3755,10 +3396,9 @@ namespace PostRaPeephole
         }
         MicroInstrOperand narrowedCopy[3] = {copy[0], copy[1], copy[2]};
         narrowedCopy[2].opBits            = resultBits;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, *select, rewrittenSelect) ||
-            ctx.encoder->queryConformanceIssue(issue, finalProbe, finalOps) ||
-            (operation != MicroOp::Add && ctx.encoder->queryConformanceIssue(issue, copyInst, narrowedCopy)) ||
+        if (hasConformanceIssue(ctx, *select, rewrittenSelect) ||
+            hasConformanceIssue(ctx, finalProbe, finalOps) ||
+            (operation != MicroOp::Add && hasConformanceIssue(ctx, copyInst, narrowedCopy)) ||
             !ctx.claimAll({copyRef, firstOpRef, secondOpRef, compareRef, selectRef}))
             return false;
 
@@ -3787,18 +3427,14 @@ namespace PostRaPeephole
         const MicroReg result      = copy[0].reg;
         const MicroReg alternative = copy[1].reg;
 
-        const MicroInstrRef compareRef = ctx.nextRef(copyRef);
-        const MicroInstr*   compare    = ctx.instruction(compareRef);
-        const auto*         compared   = compare ? compare->ops(*ctx.operands) : nullptr;
+        const auto [compareRef, compare, compared] = ctx.nextView(copyRef);
         if (!compare || compare->op != MicroInstrOpcode::CmpRegReg || !compared ||
             (compared[2].opBits != MicroOpBits::B32 && compared[2].opBits != MicroOpBits::B64))
             return false;
         if (instructionMentionsAny(ctx, *compare, {result}))
             return false;
 
-        const MicroInstrRef selectRef = ctx.nextRef(compareRef);
-        const MicroInstr*   select    = ctx.instruction(selectRef);
-        const auto*         selected  = select ? select->ops(*ctx.operands) : nullptr;
+        const auto [selectRef, select, selected] = ctx.nextView(compareRef);
         if (!select || select->op != MicroInstrOpcode::LoadCondRegReg || !selected ||
             selected[0].reg != result || !selected[1].reg.isInt() || selected[1].reg == result ||
             selected[1].reg == alternative || selected[3].opBits != compared[2].opBits ||
@@ -3806,9 +3442,7 @@ namespace PostRaPeephole
              !(copy[2].opBits == MicroOpBits::B64 && selected[3].opBits == MicroOpBits::B32)))
             return false;
 
-        const MicroInstrRef addRef = ctx.nextRef(selectRef);
-        const MicroInstr*   add    = ctx.instruction(addRef);
-        const auto*         added  = add ? add->ops(*ctx.operands) : nullptr;
+        const auto [addRef, add, added] = ctx.nextView(selectRef);
         if (!add || add->op != MicroInstrOpcode::OpBinaryRegReg || !added ||
             added[0].reg != result || !added[1].reg.isInt() || added[1].reg == result || added[1].reg == alternative ||
             added[2].opBits != selected[3].opBits || added[3].microOp != MicroOp::Add ||
@@ -3825,18 +3459,14 @@ namespace PostRaPeephole
         address[3].opBits                    = added[2].opBits;
         address[4].opBits                    = MicroOpBits::B64;
         address[5].valueU64                  = 1;
-        MicroInstr addressProbe;
-        addressProbe.op          = MicroInstrOpcode::LoadAddrAmcRegMem;
-        addressProbe.numOperands = 8;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, *select, rewrittenSelect) ||
-            ctx.encoder->queryConformanceIssue(issue, addressProbe, address) ||
+        if (hasConformanceIssue(ctx, *select, rewrittenSelect) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrAmcRegMem, address) ||
             !ctx.claimAll({copyRef, compareRef, selectRef, addRef}))
             return false;
 
         ctx.emitErase(copyRef);
         ctx.emitRewrite(selectRef, select->op, rewrittenSelect);
-        ctx.emitRewrite(addRef, addressProbe.op, address, true);
+        ctx.emitRewrite(addRef, MicroInstrOpcode::LoadAddrAmcRegMem, address, true);
         return true;
     }
 
@@ -3868,13 +3498,9 @@ namespace PostRaPeephole
         address[3].opBits            = ops[2].opBits;
         address[4].opBits            = MicroOpBits::B64;
         address[5].valueU64          = 1;
-        MicroInstr probe;
-        probe.op          = MicroInstrOpcode::LoadAddrAmcRegMem;
-        probe.numOperands = 8;
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && ctx.encoder->queryConformanceIssue(issue, probe, address)) || !ctx.claimAll({copyRef, addRef}))
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrAmcRegMem, address) || !ctx.claimAll({copyRef, addRef}))
             return false;
-        ctx.emitRewrite(addRef, probe.op, address, true);
+        ctx.emitRewrite(addRef, MicroInstrOpcode::LoadAddrAmcRegMem, address, true);
         // Other readers, including implicit ABI uses, remain the DCE's job.
         return true;
     }
@@ -3921,8 +3547,7 @@ namespace PostRaPeephole
             if (ctx.isClaimed(nextRef))
                 return false;
             const auto& info = MicroInstr::info(next->op);
-            if (next->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::JumpInstruction))
+            if (MicroPassHelpers::endsStraightLine(*next))
                 return false;
             observed.push_back(nextRef);
             const bool extends        = next->op == MicroInstrOpcode::LoadZeroExtRegReg || next->op == MicroInstrOpcode::LoadSignedExtRegReg;
@@ -3976,8 +3601,7 @@ namespace PostRaPeephole
                             changed          = true;
                         }
                     }
-                    MicroConformanceIssue issue;
-                    if (changed && (!ctx.encoder || !ctx.encoder->queryConformanceIssue(issue, *next, rewritten)))
+                    if (changed && (!ctx.encoder || !hasConformanceIssue(ctx, *next, rewritten)))
                     {
                         if (!ctx.claimAll(observed.span()))
                             return false;
@@ -4021,10 +3645,8 @@ namespace PostRaPeephole
         --scan;
         for (; scan.current.isValid() && count <= K_VECTOR_PRODUCER_WINDOW; --scan)
         {
-            const MicroInstr*    inst = &*scan;
-            const MicroInstrDef& info = MicroInstr::info(inst->op);
-            if (ctx.isClaimed(scan.current) || inst->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            const MicroInstr* inst = &*scan;
+            if (ctx.isClaimed(scan.current) || MicroPassHelpers::endsStraightLine(*inst))
                 return false;
             window[count++]         = scan.current;
             const RegTouch srcTouch = regTouch(ctx, *inst, src);
@@ -4059,8 +3681,7 @@ namespace PostRaPeephole
         MicroInstrOperand retargeted[Action::K_MAX_OPS] = {};
         std::copy_n(ops, producer.numOperands, retargeted);
         retargeted[0].reg = dst;
-        MicroConformanceIssue issue;
-        if (ctx.encoder->queryConformanceIssue(issue, producer, retargeted) || !ctx.claimAll(std::span{window.data(), count}))
+        if (hasConformanceIssue(ctx, producer, retargeted) || !ctx.claimAll(std::span{window.data(), count}))
             return false;
         ctx.emitRewrite(scan.current, producer.op, std::span{retargeted, producer.numOperands});
         ctx.emitErase(copyRef);
@@ -4184,8 +3805,7 @@ namespace PostRaPeephole
             probe.op          = prev->op;
             probe.numOperands = numOps;
 
-            MicroConformanceIssue issue;
-            if (ctx.encoder->queryConformanceIssue(issue, probe, probeOps))
+            if (hasConformanceIssue(ctx, probe, probeOps))
                 return false;
         }
 

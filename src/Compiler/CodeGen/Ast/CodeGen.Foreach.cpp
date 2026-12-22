@@ -351,7 +351,7 @@ namespace
             }
             else
             {
-                SWC_ASSERT(loopState.valueSize == 1 || loopState.valueSize == 2 || loopState.valueSize == 4 || loopState.valueSize == 8);
+                SWC_ASSERT(isScalarAccessSize(loopState.valueSize));
                 builder.emitLoadRegMem(valuePayload.reg, elementAddressReg, 0, microOpBitsFromChunkSize(static_cast<uint32_t>(loopState.valueSize)));
             }
 

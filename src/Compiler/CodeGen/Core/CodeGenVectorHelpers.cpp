@@ -558,7 +558,7 @@ namespace
     // deduplicates the lane masks and small tables that share each pattern.
     MicroReg repeatedConstant(CodeGen& codeGen, uint32_t patternBytes, uint64_t pattern, MicroOpBits vectorBits = MicroOpBits::B128)
     {
-        SWC_ASSERT(patternBytes == 1 || patternBytes == 2 || patternBytes == 4 || patternBytes == 8);
+        SWC_ASSERT(isScalarAccessSize(patternBytes));
 
         const uint32_t            vectorBytes = getNumBytes(vectorBits);
         std::array<std::byte, 32> bytes{};

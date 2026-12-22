@@ -991,7 +991,7 @@ namespace
         SWC_RESULT(emitConstantToPayload(codeGen, fillPayload, payload.runtimeArrayFillCstRef, codeGen.cstMgr().get(payload.runtimeArrayFillCstRef), payload.runtimeArrayFillTypeRef));
 
         const MicroReg dstReg = codeGen.runtimeStorageAddressReg(nodeRef);
-        if (fillPayload.isValue() && (elementSize == 1 || elementSize == 2 || elementSize == 4 || elementSize == 8))
+        if (fillPayload.isValue() && isScalarAccessSize(elementSize))
             CodeGenMemoryHelpers::emitMemFill(codeGen, dstReg, fillPayload.reg, elementSize, elementCount);
         else
             CodeGenMemoryHelpers::emitMemRepeatCopy(codeGen, dstReg, fillPayload.reg, elementSize, elementCount);

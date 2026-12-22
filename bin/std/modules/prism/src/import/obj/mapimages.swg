@@ -50,7 +50,7 @@ private func hasTransparency(image: *const Pixel.Image)->bool
     return false
 }
 
-private func scalarImage(image: *const Pixel.Image, channel: MapChannel)->Pixel.Image
+func scalarImage(image: *const Pixel.Image, channel: MapChannel)->Pixel.Image
 {
     var scalar = Pixel.Image.create(image.width, image.height, .Gray8)
     for row in image.height
@@ -109,7 +109,7 @@ private func normalByte(value: f32)->u8 => cast(u8, Math.round(127.5 * (1 + valu
 
 private func unitByte(value: f32)->u8 => cast(u8, Math.round(255 * Math.clamp(value, 0, 1)))
 
-private func normalImage(height: *const Pixel.Image, map: *const MaterialMap)->Pixel.Image
+func normalImage(height: *const Pixel.Image, map: *const MaterialMap)->Pixel.Image
 {
     var normal = Pixel.Image.create(height.width, height.height, .RGB8)
     let stepU  = Math.sign(map.transform.scale.x) * cast(f32, height.width) / 510

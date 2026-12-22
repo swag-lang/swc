@@ -307,14 +307,6 @@ namespace
 
     constexpr uint32_t K_NO_PARENT = UINT32_MAX;
 
-    AstNodeRef stripParens(Sema& sema, AstNodeRef ref)
-    {
-        ref = sema.resolvedNodeRef(ref);
-        while (ref.isValid() && sema.node(ref).is(AstNodeId::ParenExpr))
-            ref = sema.resolvedNodeRef(sema.node(ref).cast<AstParenExpr>().nodeExprRef);
-        return ref;
-    }
-
     const TypeInfo* storedType(Sema& sema, AstNodeRef ref)
     {
         const TypeRef typeRef = SemaNodeView(sema, ref, SemaNodeViewPartE::Type, SemaNodeViewResolveE::Stored).typeRef();
@@ -385,7 +377,7 @@ namespace
         }
 
         const AstNode& parentNode = sema.node(visits[visits[top].parent].ref);
-        if (stripParens(sema, visits[top].ref) == visits[index].ref)
+        if (SemaHelpers::stripParens(sema, visits[top].ref) == visits[index].ref)
             return parentNode.is(AstNodeId::ReturnStmt);
 
         const TypeInfo* topType = storedType(sema, visits[top].ref);
@@ -449,7 +441,7 @@ namespace
             {
                 hasReturn = true;
 
-                const AstNodeRef exprRef = stripParens(sema, node.cast<AstReturnStmt>().nodeExprRef);
+                const AstNodeRef exprRef = SemaHelpers::stripParens(sema, node.cast<AstReturnStmt>().nodeExprRef);
                 if (exprRef.isInvalid() || storedType(sema, exprRef) != &returnType)
                     return false;
 
@@ -463,7 +455,7 @@ namespace
             {
                 // A returned local must itself be built blind.
                 const SemaNodeView declView = sema.viewSymbol(ref);
-                const AstNodeRef   initRef  = stripParens(sema, node.cast<AstSingleVarDecl>().nodeInitRef);
+                const AstNodeRef   initRef  = SemaHelpers::stripParens(sema, node.cast<AstSingleVarDecl>().nodeInitRef);
                 if (declView.hasSymbol() && declView.sym() && declView.sym()->isVariable() && initRef.isValid() &&
                     (storedType(sema, initRef) != &returnType || (!sema.viewTypeConstant(initRef).hasConstant() && !sema.node(initRef).is(AstNodeId::Identifier) && !sema.node(initRef).is(AstNodeId::MemberAccessExpr))))
                     hidden.insert(&declView.sym()->cast<SymbolVariable>());

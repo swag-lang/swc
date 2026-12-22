@@ -151,26 +151,8 @@ namespace
         if (const SymbolNamespace* moduleNamespace = file.moduleNamespace())
             moduleNamespaceIdRef = moduleNamespace->idRef();
 
-        const AstNode& rootNode = file.ast().node(rootRef);
-        if (rootNode.is(AstNodeId::File))
-        {
-            SmallVector<AstNodeRef> globalRefs;
-            file.ast().appendNodes(globalRefs, rootNode.cast<AstFile>().spanGlobalsRef);
-
-            for (const AstNodeRef globalRef : globalRefs)
-            {
-                if (globalRef.isInvalid())
-                    continue;
-
-                const AstNode& globalNode = file.ast().node(globalRef);
-                if (globalNode.isNot(AstNodeId::CompilerGlobal))
-                    continue;
-
-                const auto& global = globalNode.cast<AstCompilerGlobal>();
-                if (global.mode == AstCompilerGlobal::Mode::Namespace)
-                    appendNamespacePathTokens(ctx, file.ast(), global.spanNameRef, moduleNamespaceIdRef, outNamespacePath);
-            }
-        }
+        for (const SpanRef nameRef : ModuleApi::globalNamespaceNames(file.ast()))
+            appendNamespacePathTokens(ctx, file.ast(), nameRef, moduleNamespaceIdRef, outNamespacePath);
 
         for (const AstNodeRef nodeRef : nodePath)
         {
@@ -195,6 +177,29 @@ namespace
 
 namespace ModuleApi
 {
+    SmallVector<SpanRef> globalNamespaceNames(const Ast& ast)
+    {
+        SmallVector<SpanRef> result;
+        const AstNodeRef     rootRef = ast.root();
+        if (rootRef.isInvalid())
+            return result;
+
+        const AstNode& rootNode = ast.node(rootRef);
+        if (rootNode.isNot(AstNodeId::File))
+            return result;
+
+        SmallVector<AstNodeRef> globalRefs;
+        ast.appendNodes(globalRefs, rootNode.cast<AstFile>().spanGlobalsRef);
+        for (const AstNodeRef globalRef : globalRefs)
+        {
+            const auto* global = globalRef.isValid() ? ast.node(globalRef).safeCast<AstCompilerGlobal>() : nullptr;
+            if (global && global->mode == AstCompilerGlobal::Mode::Namespace)
+                result.push_back(global->spanNameRef);
+        }
+
+        return result;
+    }
+
     bool isDeclarationWrapper(const AstNode& node)
     {
         return node.is(AstNodeId::AccessModifier) ||

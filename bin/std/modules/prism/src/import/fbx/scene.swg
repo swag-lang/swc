@@ -1,0 +1,500 @@
+#global namespace Fbx
+
+using Core, Core.Math
+
+// Models nested deeper than this are refused: poses are computed by walking the hierarchy.
+private const MaxHierarchyDepth = 1024_u32
+
+// Joints over all skins, one bind matrix each.
+private const MaxSkinJoints = 1024 * 1024_u64
+
+// Entries over the material lists of all distinct meshes.
+private const MaxMaterialSlots = 16 * 1024 * 1024_u64
+
+// One `Model` object and the scene node it became.
+struct ModelEntry
+{
+    object:    u32
+    parent:    u32 = Missing     // Index in `SceneBuilder.models`.
+    node:      u32 = Missing
+    depth:     u32
+    transform: ModelTransform
+}
+
+// A mesh built from a geometry for one list of materials.
+private struct BuiltMesh
+{
+    geometry:  u32
+    materials: Array!{u32}      // Material object of each slot.
+    mesh:      u32 = NoMesh     // Scene mesh, or `NoMesh` when the geometry has no triangle.
+    clusters:  Array!{Cluster}
+    targets:   Array!{ShapeTarget}
+    ownJoint:  bool     // Whether vertices follow the node placing the mesh.
+}
+
+// A mesh placed by a node.
+private struct Placement
+{
+    node:      u32
+    built:     u32           // Index in `SceneBuilder.built`.
+    geometric: Matrix4x4     // From the mesh to its model, for row vectors.
+}
+
+// A mesh with morph targets placed by a node, which weight curves animate.
+struct MorphPlacement
+{
+    node:    u32
+    targets: Array!{ShapeTarget}
+}
+
+// Builds a scene from the objects of a document.
+#[Swag.NoCopy]
+struct SceneBuilder
+{
+    graph:      *const ObjectGraph
+    options:    ImportOptions
+    scene:      *Scene
+    space:      SceneSpace
+    models:     Array!{ModelEntry}     // Parents before children.
+    modelOf:    Array!{u32}            // Index in `models` of each object, or `Missing`.
+    materials:  MaterialLibrary
+    budget:     MeshBudget
+    built:      Array!{BuiltMesh}
+    placements: Array!{Placement}
+    morphs:     Array!{MorphPlacement}
+    slots:      u64     // Material slots the distinct meshes hold.
+}
+
+impl SceneBuilder
+{
+    mtd run() fail
+    {
+        try .orderModels()
+        try .addNodes()
+        for index in .models.count
+        {
+            try checkImportCancellation("FBX")
+            try .addAttributes(cast(u32, index))
+        }
+
+        try .addSkins()
+    }
+
+    private mtd addNode(node: #move Node, parent: u32)->u32 fail
+    {
+        if .scene.nodes.count >= .options.maxNodes
+        {
+            fail limitError("FBX scene exceeds the limit of % nodes", .options.maxNodes)
+        }
+
+        let index = cast(u32, .scene.nodes.count)
+        .scene.nodes.add(#move node)
+        if parent == Missing
+        {
+            .scene.roots.add(index)
+        }
+        else
+        {
+            .scene.nodes[parent].children.add(index)
+        }
+
+        return index
+    }
+
+    // Lists the models from the roots down. A model connected to several models keeps the first as
+    // its parent. One that no root reaches is part of a cycle.
+    private mtd orderModels() fail
+    {
+        let graph = .graph
+        var parents: Array!{u32}     // Parent object of each model object.
+        var pending: Array!{ModelEntry}
+        var total:   u64
+        parents.resize(graph.objects.count)
+        .modelOf.resize(graph.objects.count)
+        for index in graph.objects.count
+        {
+            .modelOf[index] = Missing
+            parents[index]  = Missing
+            if graph.objects[index].kind != .Model
+            {
+                continue
+            }
+
+            total += 1
+            for link in graph.parentsOf(cast(u32, index)) where not link.property.count and graph.objects[link.object].kind == .Model
+            {
+                parents[index] = link.object
+                break
+            }
+        }
+
+        if total > .options.maxNodes
+        {
+            fail limitError("FBX scene exceeds the limit of % nodes", .options.maxNodes)
+        }
+
+        for index in reversed(graph.objects.count)
+        {
+            if graph.objects[index].kind == .Model and parents[index] == Missing
+            {
+                pending.add({object: cast(u32, index)})
+            }
+        }
+
+        while not pending.isEmpty()
+        {
+            var entry = pending.popBack()
+            if entry.depth >= MaxHierarchyDepth
+            {
+                fail limitError("FBX models are nested deeper than the limit of %", MaxHierarchyDepth)
+            }
+
+            let index = cast(u32, .models.count)
+            entry.transform        = ModelTransform.read(graph, entry.object)
+            .modelOf[entry.object] = index
+            .models.add(entry)
+
+            // A connection written twice lists its child twice, so a child is queued once.
+            for link in reversed(graph.childrenOf(entry.object)) where parents[link.object] == entry.object
+            {
+                parents[link.object] = Missing
+                pending.add({object: link.object, parent: index, depth: entry.depth + 1})
+            }
+        }
+
+        if .models.count != total
+        {
+            fail invalidError("FBX models form a cycle")
+        }
+    }
+
+    // Adds one node per model, under a node that converts the space of the file when it differs.
+    private mtd addNodes() fail
+    {
+        var root = Missing
+        if not .space.isIdentity()
+        {
+            root = try .addNode(.spaceNode(), Missing)
+        }
+
+        for ref entry in .models
+        {
+            var parentScale = Vector3{1, 1, 1}
+            var parentNode  = root
+            if entry.parent != Missing
+            {
+                parentScale = .models[entry.parent].transform.scale
+                parentNode  = .models[entry.parent].node
+            }
+
+            let local = entry.transform.rest(parentScale)
+            if not local.position.isFinite()
+            {
+                fail invalidError("FBX model % has a transform that is not finite", .graph.idOf(entry.object))
+            }
+
+            with var node: Node
+            {
+                .name        = me.graph.nameOf(entry.object)
+                .translation = local.position
+                .rotation    = local.rotation
+                .scale       = local.scale
+                .visible     = me.graph.realProperty(entry.object, "Visibility", 1) != 0
+            }
+
+            entry.node = try .addNode(#move node, parentNode)
+        }
+    }
+
+    // Returns the node that takes the space of the file to Prism's.
+    private mtd const spaceNode()->Node
+    {
+        var node: Node
+        let matrix = .space.matrix()
+        if .space.axes.determinant() < 0
+        {
+            // A mirrored space is not a rotation and a scale.
+            node.matrix    = matrix
+            node.hasMatrix = true
+            return node
+        }
+
+        node.scale    = {.space.meters, .space.meters, .space.meters}
+        node.rotation = .space.rotation()
+        return node
+    }
+
+    // Places what is attached to model `index`: meshes, a camera or a light.
+    private mtd addAttributes(index: u32) fail
+    {
+        let graph = .graph
+        let model = .models[index].object
+        var slots: Array!{u32}
+        for link in graph.childrenOf(model) where graph.objects[link.object].kind == .Material
+        {
+            slots.add(link.object)
+        }
+
+        let geometric = ModelTransform.readGeometric(graph, model)
+        for link in graph.childrenOf(model)
+        {
+            switch graph.objects[link.object].kind
+            {
+            case .Geometry:
+                if graph.classOf(link.object) == "Mesh"
+                {
+                    try .placeMesh(index, link.object, slots, geometric)
+                }
+
+            case .Attribute:
+                try .placeAttribute(index, link.object)
+
+            default:
+                break
+            }
+        }
+    }
+
+    // Places geometry `object` on model `index`, on a node of its own when the model gives the
+    // geometry a transform its children do not have.
+    private mtd placeMesh(index, object: u32, slots: Array!{u32}, geometric: Transform3) fail
+    {
+        let built = try .meshOf(object, slots)
+        let mesh  = .built[built].mesh
+        if mesh == NoMesh
+        {
+            return
+        }
+
+        var node = .models[index].node
+        if geometric != Transform3.Identity or .scene.nodes[node].mesh != NoMesh
+        {
+            with var holder: Node
+            {
+                .name        = me.scene.nodes[node].name
+                .translation = geometric.position
+                .rotation    = geometric.rotation
+                .scale       = geometric.scale
+            }
+
+            node = try .addNode(#move holder, node)
+        }
+
+        .scene.nodes[node].mesh = mesh
+        .placements.add({node, built, geometric.toMatrix4x4()})
+        if not .built[built].targets.isEmpty()
+        {
+            .morphs.add({node, .built[built].targets})
+        }
+    }
+
+    // Returns the index in `built` of geometry `object` with the materials in `slots`, building it
+    // once for all the models that share both.
+    private mtd meshOf(object: u32, slots: Array!{u32})->u32 fail
+    {
+        for ref existing, index in .built where existing.geometry == object and existing.materials == slots
+        {
+            return cast(u32, index)
+        }
+
+        .slots += slots.count
+        if .slots > MaxMaterialSlots or .built.count >= .options.maxNodes
+        {
+            fail limitError("FBX scene holds too many distinct meshes or materials")
+        }
+
+        let graph  = .graph
+        let source = try GeometrySource.read(graph, object, .options)
+        var partSlots: Array!{u32}
+        var parts  = try source.build(cast(u32, slots.count), ref partSlots, ref .budget)
+        var result = BuiltMesh{geometry: object, materials: slots}
+        if not parts.isEmpty()
+        {
+            // Deform the parts, whose vertices still name their control points.
+            let weights = try PointWeights.read(graph, object, source.points.count)
+            if not weights.clusters.isEmpty()
+            {
+                for ref part in parts
+                {
+                    result.ownJoint = weights.apply(part) or result.ownJoint
+                }
+
+                result.clusters = weights.clusters
+            }
+
+            var mesh: Mesh
+            mesh.name = graph.nameOf(object)
+            let targets = ShapeTarget.readAll(graph, object)
+            if not targets.isEmpty()
+            {
+                var offsetSlots: Array!{u32}
+                offsetSlots.resize(source.points.count)
+                for target in targets
+                {
+                    try checkImportCancellation("FBX")
+                    try target.apply(graph, parts.toSlice(), offsetSlots.toSlice(), ref .budget)
+                    mesh.weights.add(ShapeTarget.restWeight(graph, target.channel))
+                }
+
+                result.targets = targets
+            }
+
+            for ref part, index in parts
+            {
+                let slot = partSlots[index]
+                part.primitive.material = slot < slots.count ? .materials.resolve(slots[slot], ref source) : NoMaterial
+                mesh.primitives.add(#move part.primitive)
+            }
+
+            result.mesh = cast(u32, .scene.meshes.count)
+            .scene.meshes.add(#move mesh)
+        }
+
+        .built.add(#move result)
+        return cast(u32, .built.count - 1)
+    }
+
+    // Adds one skin per node placing a skinned mesh, once every bone has its node.
+    private mtd addSkins() fail
+    {
+        var remaining = MaxSkinJoints
+        for placement in .placements where not .built[placement.built].clusters.isEmpty()
+        {
+            let built = ref .built[placement.built]
+            let count = built.clusters.count + (built.ownJoint ? 1 : 0)
+            if count > remaining
+            {
+                fail limitError("FBX scene exceeds the limit of % skin joints", MaxSkinJoints)
+            }
+
+            remaining -= count
+            with var skin: Skin
+            {
+                .name = me.scene.meshes[built.mesh].name
+                .joints.reserve(count)
+                .inverseBindMatrices.reserve(count)
+            }
+
+            for cluster in built.clusters
+            {
+                skin.joints.add(.models[.modelOf[cluster.bone]].node)
+                skin.inverseBindMatrices.add(placement.geometric.multiplied(cluster.inverseBind))
+            }
+
+            if built.ownJoint
+            {
+                skin.joints.add(placement.node)
+                skin.inverseBindMatrices.add(Matrix4x4.createIdentity())
+            }
+
+            .scene.nodes[placement.node].skin = cast(u32, .scene.skins.count)
+            .scene.skins.add(#move skin)
+        }
+    }
+
+    // Places the camera or the light `attribute` on model `index`. FBX cameras look along X and
+    // its lights shine along -Y, so a turned node brings them to Prism's -Z.
+    private mtd placeAttribute(index, attribute: u32) fail
+    {
+        let graph  = .graph
+        let parent = .models[index].node
+        var node   = Node{name: .scene.nodes[parent].name}
+        switch graph.classOf(attribute)
+        {
+        case "Camera":
+            node.rotation = Quaternion.fromAxisAngle(Vector3.UnitY, -Math.ConstF32.Pi / 2)
+            node.camera   = cast(u32, .scene.cameras.count)
+            .scene.cameras.add(.cameraOf(attribute, node.name))
+
+        case "Light":
+
+            // Kinds 3 and 4, area and volume lights, state no size Prism could use.
+            let kind = graph.integerProperty(attribute, "LightType", 0)
+            if kind < 0 or kind > 2
+            {
+                return
+            }
+
+            node.rotation = Quaternion.fromAxisAngle(Vector3.UnitX, -Math.ConstF32.Pi / 2)
+            node.light    = cast(u32, .scene.lights.count)
+            .scene.lights.add(.lightOf(attribute, kind, node.name))
+
+        default:
+            return
+        }
+
+        discard try .addNode(#move node, parent)
+    }
+
+    private mtd const cameraOf(attribute: u32, name: string)->Camera
+    {
+        let graph = .graph
+        func number(graph: *const ObjectGraph, attribute: u32, name: string, fallback: f64)->f32
+            => cast(f32, graph.realProperty(attribute, name, fallback))
+
+        let width     = number(graph, attribute, "AspectWidth", 0)
+        let height    = number(graph, attribute, "AspectHeight", 0)
+        let ratio     = width > 0 and height > 0 ? width / height : 0_f32
+        let nearPlane = number(graph, attribute, "NearPlane", 10) * .space.meters
+        let farPlane  = number(graph, attribute, "FarPlane", 4000) * .space.meters
+        var result    = Camera{name: String.from(name), aspect: ratio}
+        result.nearPlane = nearPlane > 0 ? nearPlane : result.nearPlane
+        result.farPlane  = farPlane > result.nearPlane ? farPlane : 0
+
+        // The aperture mode says which of the redundant angles is the authored one.
+        let half = func(degrees: f32)->f32 => Math.tan(Math.toRadians(Math.clamp(degrees, 0.01, 179)) / 2)
+        var slope: f32     // Half the height of the view at a distance of one.
+        switch graph.integerProperty(attribute, "ApertureMode", 2)
+        {
+        case 0:
+            slope = half(number(graph, attribute, "FieldOfViewY", 40))
+
+        case 1:
+            slope = half(number(graph, attribute, "FieldOfView", 40)) / (ratio > 0 ? ratio : 1)
+
+        case 3:
+            const MillimetersPerInch = 25.4_f32
+            let film  = number(graph, attribute, "FilmHeight", 0.612) * MillimetersPerInch
+            let focal = number(graph, attribute, "FocalLength", 35)
+            slope = film > 0 and focal > 0 ? film / 2 / focal : 0
+
+        default:
+            slope = half(number(graph, attribute, "FieldOfView", 40))
+        }
+
+        if slope > 0
+        {
+            result.verticalFov = Angle.fromRadians(2 * Math.atan(slope))
+        }
+
+        return result
+    }
+
+    private mtd const lightOf(attribute: u32, kind: s64, name: string)->Light
+    {
+        let graph = .graph
+        with var result: #returntype
+        {
+            .name      = name
+            .kind      = kind == 0 ? .Point : kind == 1 ? .Directional : .Spot
+            .color     = graph.vectorProperty(attribute, "Color", {1, 1, 1})
+            .intensity = cast(f32, Math.max(graph.realProperty(attribute, "Intensity", 100), 0) / 100)
+        }
+
+        if graph.integerProperty(attribute, "EnableFarAttenuation", 0)
+        {
+            result.range = Math.max(cast(f32, graph.realProperty(attribute, "FarAttenuationEnd", 0)) * .space.meters, 0)
+        }
+
+        // The file states full cone angles, and Prism angles from the axis.
+        if result.kind == .Spot
+        {
+            let outer = Math.clamp(cast(f32, graph.realProperty(attribute, "OuterAngle", 45)), 0.01, 179)
+            let inner = Math.clamp(cast(f32, graph.realProperty(attribute, "InnerAngle", 0)), 0, outer)
+            result.outerConeAngle = Angle.fromDegrees(outer / 2)
+            result.innerConeAngle = Angle.fromDegrees(inner / 2)
+        }
+
+        return result
+    }
+}

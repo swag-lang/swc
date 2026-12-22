@@ -50,6 +50,15 @@ namespace MicroPeephole
         bool              allocOps       = false;
     };
 
+    // An instruction with its reference and operands. The last two are null past either end of
+    // the function.
+    struct InstrView
+    {
+        MicroInstrRef            ref;
+        const MicroInstr*        inst = nullptr;
+        const MicroInstrOperand* ops  = nullptr;
+    };
+
     // Collected rewrites and the instructions already spoken for. A pass derives its Context
     // from this and adds whatever else its patterns read.
     template<typename ACTION>
@@ -106,6 +115,16 @@ namespace MicroPeephole
             SWC_ASSERT(storage != nullptr);
             return storage->findPreviousInstructionRef(ref);
         }
+
+        InstrView view(MicroInstrRef ref) const
+        {
+            SWC_ASSERT(operands != nullptr);
+            const MicroInstr* inst = instruction(ref);
+            return {.ref = ref, .inst = inst, .ops = inst ? inst->ops(*operands) : nullptr};
+        }
+
+        InstrView nextView(MicroInstrRef ref) const { return view(nextRef(ref)); }
+        InstrView previousView(MicroInstrRef ref) const { return view(previousRef(ref)); }
     };
 
     // Applies one queued rewrite. Operands are patched in place when the new count fits the

@@ -432,9 +432,7 @@ bool MicroRegisterAllocationPass::commuteCopiesTowardDyingOperand() const
             {
                 // Anything between the two must leave all three values as they are, and be
                 // on the copy's straight line.
-                const MicroInstrFlags flags = MicroInstr::info(inst->op).flags;
-                if (inst->op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                    flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+                if (MicroPassHelpers::endsStraightLine(*inst))
                     break;
                 const auto& uses = useVirtualIndices_[opIdx];
                 const auto& defs = defVirtualIndices_[opIdx];

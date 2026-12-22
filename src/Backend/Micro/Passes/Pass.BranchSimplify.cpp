@@ -1442,6 +1442,18 @@ namespace
             return known.empty() ? uint64_t{0} : known.back().second;
         };
 
+        // The label a phi's block starts with, when only named jumps reach it, and its position.
+        const auto joinHeader = [&](uint32_t& outLabelId, uint32_t& outOrdinal, const MicroSsaState::PhiInfo& phi) {
+            const std::span<const MicroInstrRef> header = ssaState.blockInstructions(phi.blockIndex);
+            if (header.empty())
+                return false;
+            const MicroInstr* label = storage.ptr(header.front());
+            if (!label || label->op != MicroInstrOpcode::Label || !tryGetLabelId(outLabelId, *label, label->ops(operands)) || computedReferences.find(outLabelId))
+                return false;
+            outOrdinal = layout.ordinalOf(header.front());
+            return outOrdinal < count && outOrdinal;
+        };
+
         // A loop counter is a phi of the loop header: the value it enters with, and the value
         // the back edge carries when its test `next < limit` jumps. The header must have one way
         // in, falling through from above, and one back edge: then a limit defined above the loop
@@ -1452,15 +1464,9 @@ namespace
             const MicroSsaState::PhiInfo*   phi  = info && info->isPhi() ? ssaState.phiInfo(info->phiIndex) : nullptr;
             if (!phi || phi->incomingValueIds.size() != 2 || phi->predecessorBlocks.size() != 2)
                 return false;
-            const std::span<const MicroInstrRef> header = ssaState.blockInstructions(phi->blockIndex);
-            if (header.empty())
-                return false;
-            const MicroInstr* headerLabel = storage.ptr(header.front());
-            uint32_t          labelId     = 0;
-            if (!headerLabel || headerLabel->op != MicroInstrOpcode::Label || !tryGetLabelId(labelId, *headerLabel, headerLabel->ops(operands)) || computedReferences.find(labelId))
-                return false;
-            const uint32_t headerOrdinal = layout.ordinalOf(header.front());
-            if (headerOrdinal >= count || !headerOrdinal || !fallsIntoLabel(headerOrdinal))
+            uint32_t labelId       = 0;
+            uint32_t headerOrdinal = 0;
+            if (!joinHeader(labelId, headerOrdinal, *phi) || !fallsIntoLabel(headerOrdinal))
                 return false;
             const LabelUse* labelUse = labelUses.find(labelId);
             if (!labelUse || labelUse->references != 1 || labelUse->jumpOrdinal <= headerOrdinal)
@@ -1507,7 +1513,7 @@ namespace
             if (limitReg.isValid())
             {
                 const uint32_t limitValueId = rootValue(limitReg, compareRef, bits);
-                if (limitValueId == MicroSsaState::K_INVALID_VALUE || !ssaState.definitionDominates(limitValueId, header.front()))
+                if (limitValueId == MicroSsaState::K_INVALID_VALUE || !ssaState.definitionDominates(limitValueId, layout.order[headerOrdinal]))
                     return false;
                 const MicroSsaState::ValueInfo* limitInfo = ssaState.valueInfo(limitValueId);
                 if (!limitInfo || limitInfo->isPhi() || limitInfo->blockIndex == phi->blockIndex)
@@ -1530,15 +1536,9 @@ namespace
             const MicroSsaState::PhiInfo*   phi  = info && info->isPhi() ? ssaState.phiInfo(info->phiIndex) : nullptr;
             if (!phi || phi->incomingValueIds.empty() || phi->incomingValueIds.size() != phi->predecessorBlocks.size() || phi->incomingValueIds.size() > 4)
                 return false;
-            const std::span<const MicroInstrRef> header = ssaState.blockInstructions(phi->blockIndex);
-            if (header.empty())
-                return false;
-            const MicroInstr* headerLabel = storage.ptr(header.front());
-            uint32_t          labelId     = 0;
-            if (!headerLabel || headerLabel->op != MicroInstrOpcode::Label || !tryGetLabelId(labelId, *headerLabel, headerLabel->ops(operands)) || computedReferences.find(labelId))
-                return false;
-            const uint32_t headerOrdinal = layout.ordinalOf(header.front());
-            if (headerOrdinal >= count || !headerOrdinal)
+            uint32_t labelId       = 0;
+            uint32_t headerOrdinal = 0;
+            if (!joinHeader(labelId, headerOrdinal, *phi))
                 return false;
 
             const uint64_t mask   = getBitsMask(bits);
@@ -2545,8 +2545,7 @@ namespace
             ++it;
 
             const MicroInstrFlags flags = MicroInstr::info(inst.op).flags;
-            if (inst.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                flags.has(MicroInstrFlagsE::IsCallInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            if (MicroPassHelpers::endsStraightLine(inst))
             {
                 currentFlagDef = MicroInstrRef::invalid();
                 continue;
@@ -2619,10 +2618,7 @@ namespace
             const MicroInstr&   scanInst = *walker;
 
             const MicroInstrFlags flags = MicroInstr::info(scanInst.op).flags;
-            if (scanInst.op == MicroInstrOpcode::Label ||
-                flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                flags.has(MicroInstrFlagsE::IsCallInstruction))
+            if (MicroPassHelpers::endsStraightLine(scanInst))
                 return MicroInstrRef::invalid();
 
             const MicroInstrDef& info                = MicroInstr::info(scanInst.op);
@@ -5292,9 +5288,7 @@ namespace
                     const MicroInstr* inst = instAt(start - back);
                     if (!inst)
                         break;
-                    const MicroInstrFlags flags = MicroInstr::info(inst->op).flags;
-                    if (inst->op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                        flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+                    if (MicroPassHelpers::endsStraightLine(*inst))
                         break;
                     const MicroInstrOperand* ops = nullptr;
                     if (inst->op == MicroInstrOpcode::LoadRegImm)
@@ -6063,6 +6057,53 @@ namespace
         return false;
     }
 
+    // An instruction next to another one. Everything but the iterator is null past either end.
+    struct InstrCursor
+    {
+        MicroStorage::Iterator   it;
+        MicroInstrRef            ref;
+        const MicroInstr*        inst = nullptr;
+        const MicroInstrOperand* ops  = nullptr;
+    };
+
+    InstrCursor instrAt(MicroStorage::Iterator it, const MicroOperandStorage& operands)
+    {
+        const MicroInstr* inst = it.current.isValid() ? &*it : nullptr;
+        return {.it = it, .ref = it.current, .inst = inst, .ops = inst ? inst->ops(operands) : nullptr};
+    }
+
+    InstrCursor instrAfter(MicroStorage::Iterator it, const MicroOperandStorage& operands)
+    {
+        ++it;
+        return instrAt(it, operands);
+    }
+
+    InstrCursor instrBefore(MicroStorage::Iterator it, const MicroOperandStorage& operands)
+    {
+        --it;
+        return instrAt(it, operands);
+    }
+
+    // Counts the mentions of the virtual integer registers `counts` already names.
+    void countSeededMentions(RetainedCountTable& counts, const MicroStorage& storage, const MicroOperandStorage& operands)
+    {
+        for (const MicroInstr& inst : storage.view())
+        {
+            const MicroInstrOperand* ops = inst.ops(operands);
+            if (!ops)
+                continue;
+            const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
+            for (size_t i = 0; i < modes.size(); ++i)
+            {
+                if (modes[i] == MicroInstrRegMode::None || !ops[i].reg.isVirtualInt())
+                    continue;
+                uint32_t* found = counts.find(ops[i].reg.index());
+                if (found)
+                    ++*found;
+            }
+        }
+    }
+
     bool convertShortCircuitBooleans(MicroStorage& storage, MicroOperandStorage& operands, MicroPassContext& context, const BranchScanCache& scanCache)
     {
         if (!context.builder)
@@ -6267,21 +6308,7 @@ namespace
                     counts.getOrInsert(candidate.skippedMask.index())      = 0;
                 }
             }
-            for (const MicroInstr& inst : storage.view())
-            {
-                const MicroInstrOperand* ops = inst.ops(operands);
-                if (!ops)
-                    continue;
-                const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-                for (size_t i = 0; i < modes.size(); ++i)
-                {
-                    if (modes[i] == MicroInstrRegMode::None || !ops[i].reg.isVirtualInt())
-                        continue;
-                    uint32_t* found = counts.find(ops[i].reg.index());
-                    if (found)
-                        ++*found;
-                }
-            }
+            countSeededMentions(counts, storage, operands);
         }
         const auto mentionCount = [&](const MicroReg reg) {
             const uint32_t* count = mentions->find(reg.index());
@@ -6424,21 +6451,7 @@ namespace
             mentions     = &counts;
             for (const Candidate& candidate : candidates)
                 counts.getOrInsert(candidate.rhs.index()) = 0;
-            for (const MicroInstr& inst : storage.view())
-            {
-                const MicroInstrOperand* ops = inst.ops(operands);
-                if (!ops)
-                    continue;
-                const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-                for (size_t i = 0; i < modes.size(); ++i)
-                {
-                    if (modes[i] == MicroInstrRegMode::None || !ops[i].reg.isVirtualInt())
-                        continue;
-                    uint32_t* found = counts.find(ops[i].reg.index());
-                    if (found)
-                        ++*found;
-                }
-            }
+            countSeededMentions(counts, storage, operands);
         }
         const auto mentionCount = [&](const MicroReg reg) {
             const uint32_t* count = mentions->find(reg.index());
@@ -7972,6 +7985,51 @@ namespace
         return cache.usable ? &cache.scan : nullptr;
     }
 
+    bool isLabelAt(const MicroStorage::Iterator& it, const MicroOperandStorage& operands, uint32_t labelId)
+    {
+        if (!it.current.isValid())
+            return false;
+
+        uint32_t foundLabelId = 0;
+        return tryGetLabelId(foundLabelId, *it, it->ops(operands)) && foundLabelId == labelId;
+    }
+
+    // Between the two arms of a diamond: the jump that ends the fall-through arm, then the
+    // label that opens the taken one.
+    struct DiamondJoin
+    {
+        MicroInstrRef          jumpRef = MicroInstrRef::invalid();
+        MicroStorage::Iterator armLabelIt;
+        uint32_t               joinLabelId = 0;
+    };
+
+    // `fallthroughEndIt` is the last instruction of the fall-through arm. The taken arm must be
+    // entered from `jump` alone, so that removing the branch leaves its label unreferenced.
+    bool matchDiamondJoin(DiamondJoin& out, const DiamondScan& scan, const MicroOperandStorage& operands, const MicroInstr& jump, const MicroInstrOperand* jumpOps, MicroStorage::Iterator fallthroughEndIt)
+    {
+        MicroStorage::Iterator it = fallthroughEndIt;
+        ++it;
+        if (!it.current.isValid() || it->op != MicroInstrOpcode::JumpCond || scan.relocated->contains(it.current.get()))
+            return false;
+        const MicroInstrOperand* joinJumpOps = it->ops(operands);
+        if (!joinJumpOps || joinJumpOps[0].cpuCond != MicroCond::Unconditional)
+            return false;
+
+        uint32_t armLabelId = 0;
+        if (!tryGetJumpTargetLabelId(armLabelId, jump, jumpOps) ||
+            !tryGetJumpTargetLabelId(out.joinLabelId, *it, joinJumpOps) || armLabelId == out.joinLabelId)
+            return false;
+        if (scan.labelReferenceCount(armLabelId) != 1)
+            return false;
+
+        out.jumpRef = it.current;
+        ++it;
+        if (!isLabelAt(it, operands, armLabelId))
+            return false;
+        out.armLabelIt = it;
+        return true;
+    }
+
     // The compared value is already available in a register before the
     // branch, so an arm that reloads the exact same cell can reuse it. This
     // exposes an ordinary two-copy diamond to the generic if-converter:
@@ -8007,80 +8065,37 @@ namespace
                 !cmpOps[0].reg.isVirtualInt() || !cmpOps[1].reg.isVirtualInt())
                 continue;
 
-            MicroStorage::Iterator sourceLoadIt = it;
-            --sourceLoadIt;
-            const MicroInstrRef sourceLoadRef = sourceLoadIt.current;
-            const MicroInstr*   sourceLoad    = sourceLoadRef.isValid() ? &*sourceLoadIt : nullptr;
+            const auto [sourceLoadIt, sourceLoadRef, sourceLoad, sourceLoadOps] = instrBefore(it, operands);
             if (!sourceLoad)
                 continue;
-            const auto* sourceLoadOps = sourceLoad->ops(operands);
             if (sourceLoad->op != MicroInstrOpcode::LoadAmcRegMem || !sourceLoadOps ||
                 scan.relocated->contains(sourceLoadRef.get()) || sourceLoadOps[0].reg != cmpOps[1].reg ||
                 sourceLoadOps[3].opBits != cmpOps[2].opBits)
                 continue;
 
-            MicroStorage::Iterator jumpIt = it;
-            ++jumpIt;
-            const MicroInstrRef jumpRef = jumpIt.current;
-            const MicroInstr*   jump    = jumpRef.isValid() ? &*jumpIt : nullptr;
+            const auto [jumpIt, jumpRef, jump, jumpOps] = instrAfter(it, operands);
             if (!jump)
                 continue;
-            const auto* jumpOps = jump->ops(operands);
             if (jump->op != MicroInstrOpcode::JumpCond || !jumpOps ||
                 jumpOps[0].cpuCond == MicroCond::Unconditional || !conditionSupportsConditionalMove(jumpOps[0].cpuCond) ||
                 scan.relocated->contains(jumpRef.get()))
                 continue;
 
-            MicroStorage::Iterator fallthroughIt = jumpIt;
-            ++fallthroughIt;
-            const MicroInstrRef fallthroughRef = fallthroughIt.current;
-            const MicroInstr*   fallthrough    = fallthroughRef.isValid() ? &*fallthroughIt : nullptr;
+            const auto [fallthroughIt, fallthroughRef, fallthrough, fallthroughOps] = instrAfter(jumpIt, operands);
             if (!fallthrough)
                 continue;
-            const auto* fallthroughOps = fallthrough->ops(operands);
             if (fallthrough->op != MicroInstrOpcode::LoadRegReg || !fallthroughOps ||
                 fallthroughOps[1].reg != cmpOps[0].reg || fallthroughOps[2].opBits != cmpOps[2].opBits ||
                 scan.relocated->contains(fallthroughRef.get()))
                 continue;
 
-            MicroStorage::Iterator joinJumpIt = fallthroughIt;
-            ++joinJumpIt;
-            const MicroInstrRef joinJumpRef = joinJumpIt.current;
-            const MicroInstr*   joinJump    = joinJumpRef.isValid() ? &*joinJumpIt : nullptr;
-            if (!joinJump)
-                continue;
-            if (joinJump->op != MicroInstrOpcode::JumpCond || scan.relocated->contains(joinJumpRef.get()))
-                continue;
-            const auto* joinJumpOps = joinJump->ops(operands);
-            if (!joinJumpOps || joinJumpOps[0].cpuCond != MicroCond::Unconditional)
+            DiamondJoin join;
+            if (!matchDiamondJoin(join, scan, operands, *jump, jumpOps, fallthroughIt) || scan.relocated->contains(join.armLabelIt.current.get()))
                 continue;
 
-            uint32_t armLabelId  = 0;
-            uint32_t joinLabelId = 0;
-            if (!tryGetJumpTargetLabelId(armLabelId, *jump, jumpOps) ||
-                !tryGetJumpTargetLabelId(joinLabelId, *joinJump, joinJumpOps) || armLabelId == joinLabelId)
-                continue;
-            if (scan.labelReferenceCount(armLabelId) != 1)
-                continue;
-
-            MicroStorage::Iterator armLabelIt = joinJumpIt;
-            ++armLabelIt;
-            const MicroInstrRef armLabelRef = armLabelIt.current;
-            const MicroInstr*   armLabel    = armLabelRef.isValid() ? &*armLabelIt : nullptr;
-            if (!armLabel)
-                continue;
-            uint32_t foundLabelId = 0;
-            if (armLabel->op != MicroInstrOpcode::Label || scan.relocated->contains(armLabelRef.get()) ||
-                !tryGetLabelId(foundLabelId, *armLabel, armLabel->ops(operands)) || foundLabelId != armLabelId)
-                continue;
-
-            MicroStorage::Iterator reloadIt = armLabelIt;
-            ++reloadIt;
-            const MicroInstrRef reloadRef = reloadIt.current;
-            const MicroInstr*   reload    = reloadRef.isValid() ? &*reloadIt : nullptr;
+            const auto [reloadIt, reloadRef, reload, reloadOps] = instrAfter(join.armLabelIt, operands);
             if (!reload)
                 continue;
-            const auto* reloadOps = reload->ops(operands);
             if (reload->op != MicroInstrOpcode::LoadAmcRegMem || !reloadOps ||
                 scan.relocated->contains(reloadRef.get()) || reloadOps[0].reg != fallthroughOps[0].reg ||
                 reloadOps[1].reg != sourceLoadOps[1].reg || reloadOps[2].reg != sourceLoadOps[2].reg ||
@@ -8090,10 +8105,7 @@ namespace
 
             MicroStorage::Iterator joinLabelIt = reloadIt;
             ++joinLabelIt;
-            const MicroInstrRef joinLabelRef = joinLabelIt.current;
-            const MicroInstr*   joinLabel    = joinLabelRef.isValid() ? &*joinLabelIt : nullptr;
-            if (!joinLabel || joinLabel->op != MicroInstrOpcode::Label ||
-                !tryGetLabelId(foundLabelId, *joinLabel, joinLabel->ops(operands)) || foundLabelId != joinLabelId)
+            if (!isLabelAt(joinLabelIt, operands, join.joinLabelId))
                 continue;
 
             bool                   safe      = true;
@@ -8160,20 +8172,12 @@ namespace
             if (!cmpOps || (cmpOps[2].opBits != MicroOpBits::B32 && cmpOps[2].opBits != MicroOpBits::B64))
                 continue;
 
-            MicroStorage::Iterator rightSourceIt = it;
-            --rightSourceIt;
-            const MicroInstrRef rightSourceRef = rightSourceIt.current;
-            if (!rightSourceRef.isValid())
+            const auto [rightSourceIt, rightSourceRef, rightSource, rightSourceOps] = instrBefore(it, operands);
+            if (!rightSource)
                 continue;
-            const MicroInstr*      rightSource  = &*rightSourceIt;
-            MicroStorage::Iterator leftSourceIt = rightSourceIt;
-            --leftSourceIt;
-            const MicroInstrRef leftSourceRef = leftSourceIt.current;
-            const MicroInstr*   leftSource    = leftSourceRef.isValid() ? &*leftSourceIt : nullptr;
+            const auto [leftSourceIt, leftSourceRef, leftSource, leftSourceOps] = instrBefore(rightSourceIt, operands);
             if (!leftSource)
                 continue;
-            const auto* rightSourceOps = rightSource->ops(operands);
-            const auto* leftSourceOps  = leftSource->ops(operands);
             if (rightSource->op != MicroInstrOpcode::LoadAmcRegMem || !rightSourceOps ||
                 leftSource->op != MicroInstrOpcode::LoadAmcRegMem || !leftSourceOps ||
                 rightSourceOps[0].reg != cmpOps[1].reg || leftSourceOps[0].reg != cmpOps[0].reg ||
@@ -8181,113 +8185,58 @@ namespace
                 scan.relocated->contains(rightSourceRef.get()) || scan.relocated->contains(leftSourceRef.get()))
                 continue;
 
-            MicroStorage::Iterator jumpIt = it;
-            ++jumpIt;
-            const MicroInstrRef jumpRef = jumpIt.current;
-            const MicroInstr*   jump    = jumpRef.isValid() ? &*jumpIt : nullptr;
+            const auto [jumpIt, jumpRef, jump, jumpOps] = instrAfter(it, operands);
             if (!jump)
                 continue;
-            const auto* jumpOps = jump->ops(operands);
             if (jump->op != MicroInstrOpcode::JumpCond || !jumpOps ||
                 jumpOps[0].cpuCond == MicroCond::Unconditional || !conditionSupportsConditionalMove(jumpOps[0].cpuCond) ||
                 scan.relocated->contains(jumpRef.get()))
                 continue;
 
-            MicroStorage::Iterator forwardCopyIt = jumpIt;
-            ++forwardCopyIt;
-            const MicroInstrRef forwardCopyRef = forwardCopyIt.current;
-            const MicroInstr*   forwardCopy    = forwardCopyRef.isValid() ? &*forwardCopyIt : nullptr;
+            const auto [forwardCopyIt, forwardCopyRef, forwardCopy, forwardCopyOps] = instrAfter(jumpIt, operands);
             if (!forwardCopy)
                 continue;
-            const auto* forwardCopyOps = forwardCopy->ops(operands);
             if (forwardCopy->op != MicroInstrOpcode::LoadRegReg || !forwardCopyOps ||
                 forwardCopyOps[1].reg != cmpOps[0].reg || forwardCopyOps[2].opBits != cmpOps[2].opBits)
                 continue;
 
-            MicroStorage::Iterator forwardSubIt = forwardCopyIt;
-            ++forwardSubIt;
-            const MicroInstrRef forwardSubRef = forwardSubIt.current;
-            const MicroInstr*   forwardSub    = forwardSubRef.isValid() ? &*forwardSubIt : nullptr;
+            const auto [forwardSubIt, forwardSubRef, forwardSub, forwardSubOps] = instrAfter(forwardCopyIt, operands);
             if (!forwardSub)
                 continue;
-            const auto* forwardSubOps = forwardSub->ops(operands);
             if (forwardSub->op != MicroInstrOpcode::OpBinaryRegAmcMem || !forwardSubOps ||
                 forwardSubOps[0].reg != forwardCopyOps[0].reg || forwardSubOps[7].microOp != MicroOp::Subtract ||
                 !sameAddress(rightSourceOps, forwardSubOps))
                 continue;
 
-            MicroStorage::Iterator forwardResultIt = forwardSubIt;
-            ++forwardResultIt;
-            const MicroInstrRef forwardResultRef = forwardResultIt.current;
-            const MicroInstr*   forwardResult    = forwardResultRef.isValid() ? &*forwardResultIt : nullptr;
+            const auto [forwardResultIt, forwardResultRef, forwardResult, forwardResultOps] = instrAfter(forwardSubIt, operands);
             if (!forwardResult)
                 continue;
-            const auto* forwardResultOps = forwardResult->ops(operands);
             if (forwardResult->op != MicroInstrOpcode::LoadRegReg || !forwardResultOps ||
                 forwardResultOps[1].reg != forwardCopyOps[0].reg || forwardResultOps[2].opBits != cmpOps[2].opBits)
                 continue;
 
-            MicroStorage::Iterator joinJumpIt = forwardResultIt;
-            ++joinJumpIt;
-            const MicroInstrRef joinJumpRef = joinJumpIt.current;
-            const MicroInstr*   joinJump    = joinJumpRef.isValid() ? &*joinJumpIt : nullptr;
-            if (!joinJump)
-                continue;
-            if (joinJump->op != MicroInstrOpcode::JumpCond || scan.relocated->contains(joinJumpRef.get()))
-                continue;
-            const auto* joinJumpOps = joinJump->ops(operands);
-            if (!joinJumpOps || joinJumpOps[0].cpuCond != MicroCond::Unconditional)
+            DiamondJoin join;
+            if (!matchDiamondJoin(join, scan, operands, *jump, jumpOps, forwardResultIt))
                 continue;
 
-            uint32_t armLabelId  = 0;
-            uint32_t joinLabelId = 0;
-            if (!tryGetJumpTargetLabelId(armLabelId, *jump, jumpOps) ||
-                !tryGetJumpTargetLabelId(joinLabelId, *joinJump, joinJumpOps) || armLabelId == joinLabelId)
-                continue;
-            if (scan.labelReferenceCount(armLabelId) != 1)
-                continue;
-
-            MicroStorage::Iterator armLabelIt = joinJumpIt;
-            ++armLabelIt;
-            const MicroInstrRef armLabelRef = armLabelIt.current;
-            const MicroInstr*   armLabel    = armLabelRef.isValid() ? &*armLabelIt : nullptr;
-            if (!armLabel)
-                continue;
-            uint32_t foundLabelId = 0;
-            if (armLabel->op != MicroInstrOpcode::Label ||
-                !tryGetLabelId(foundLabelId, *armLabel, armLabel->ops(operands)) || foundLabelId != armLabelId)
-                continue;
-
-            MicroStorage::Iterator reverseLoadIt = armLabelIt;
-            ++reverseLoadIt;
-            const MicroInstrRef reverseLoadRef = reverseLoadIt.current;
-            const MicroInstr*   reverseLoad    = reverseLoadRef.isValid() ? &*reverseLoadIt : nullptr;
+            const auto [reverseLoadIt, reverseLoadRef, reverseLoad, reverseLoadOps] = instrAfter(join.armLabelIt, operands);
             if (!reverseLoad)
                 continue;
-            const auto* reverseLoadOps = reverseLoad->ops(operands);
             if (reverseLoad->op != MicroInstrOpcode::LoadAmcRegMem || !reverseLoadOps ||
                 !sameAddress(rightSourceOps, reverseLoadOps))
                 continue;
 
-            MicroStorage::Iterator reverseSubIt = reverseLoadIt;
-            ++reverseSubIt;
-            const MicroInstrRef reverseSubRef = reverseSubIt.current;
-            const MicroInstr*   reverseSub    = reverseSubRef.isValid() ? &*reverseSubIt : nullptr;
+            const auto [reverseSubIt, reverseSubRef, reverseSub, reverseSubOps] = instrAfter(reverseLoadIt, operands);
             if (!reverseSub)
                 continue;
-            const auto* reverseSubOps = reverseSub->ops(operands);
             if (reverseSub->op != MicroInstrOpcode::OpBinaryRegAmcMem || !reverseSubOps ||
                 reverseSubOps[0].reg != reverseLoadOps[0].reg || reverseSubOps[7].microOp != MicroOp::Subtract ||
                 !sameAddress(leftSourceOps, reverseSubOps))
                 continue;
 
-            MicroStorage::Iterator reverseResultIt = reverseSubIt;
-            ++reverseResultIt;
-            const MicroInstrRef reverseResultRef = reverseResultIt.current;
-            const MicroInstr*   reverseResult    = reverseResultRef.isValid() ? &*reverseResultIt : nullptr;
+            const auto [reverseResultIt, reverseResultRef, reverseResult, reverseResultOps] = instrAfter(reverseSubIt, operands);
             if (!reverseResult)
                 continue;
-            const auto* reverseResultOps = reverseResult->ops(operands);
             if (reverseResult->op != MicroInstrOpcode::LoadRegReg || !reverseResultOps ||
                 reverseResultOps[0].reg != forwardResultOps[0].reg || reverseResultOps[1].reg != reverseLoadOps[0].reg ||
                 reverseResultOps[2].opBits != cmpOps[2].opBits)
@@ -8295,10 +8244,7 @@ namespace
 
             MicroStorage::Iterator joinLabelIt = reverseResultIt;
             ++joinLabelIt;
-            const MicroInstrRef joinLabelRef = joinLabelIt.current;
-            const MicroInstr*   joinLabel    = joinLabelRef.isValid() ? &*joinLabelIt : nullptr;
-            if (!joinLabel || joinLabel->op != MicroInstrOpcode::Label ||
-                !tryGetLabelId(foundLabelId, *joinLabel, joinLabel->ops(operands)) || foundLabelId != joinLabelId)
+            if (!isLabelAt(joinLabelIt, operands, join.joinLabelId))
                 continue;
 
             MicroInstrOperand reverseCopyOps[3];
@@ -8335,8 +8281,8 @@ namespace
             storage.erase(forwardCopyRef);
             storage.erase(forwardSubRef);
             storage.erase(forwardResultRef);
-            storage.erase(joinJumpRef);
-            storage.erase(armLabelRef);
+            storage.erase(join.jumpRef);
+            storage.erase(join.armLabelIt.current);
             storage.erase(reverseLoadRef);
             storage.erase(reverseSubRef);
             storage.erase(reverseResultRef);
@@ -8373,7 +8319,7 @@ namespace
         if (inst.op != MicroInstrOpcode::LoadRegMem || ops[3].valueU64 != 0)
             return false;
         const MicroSsaState::ReachingDef address = ssa.reachingDef(ops[1].reg, ref);
-        if (!address.valid() || address.isPhi || !address.inst || address.inst->op != MicroInstrOpcode::LoadAddrAmcRegMem)
+        if (!address.isInstruction(MicroInstrOpcode::LoadAddrAmcRegMem))
             return false;
         const MicroInstrOperand* addressOps = address.inst->ops(operands);
         if (!addressOps || addressOps[3].opBits != MicroOpBits::B64 || addressOps[4].opBits != MicroOpBits::B64)
@@ -8416,123 +8362,61 @@ namespace
                 continue;
             const MicroOpBits bits = cmpOps[4].opBits;
 
-            MicroStorage::Iterator rightSourceIt = it;
-            --rightSourceIt;
-            const MicroInstrRef rightSourceRef = rightSourceIt.current;
-            const MicroInstr*   rightSource    = rightSourceRef.isValid() ? &*rightSourceIt : nullptr;
+            const auto [rightSourceIt, rightSourceRef, rightSource, rightSourceOps] = instrBefore(it, operands);
             if (!rightSource)
                 continue;
-            const auto* rightSourceOps = rightSource->ops(operands);
             if (rightSource->op != MicroInstrOpcode::LoadAmcRegMem || !rightSourceOps ||
                 rightSourceOps[0].reg != cmpOps[2].reg || rightSourceOps[3].opBits != bits ||
                 rightSourceOps[4].opBits != MicroOpBits::B64 || scan.relocated->contains(rightSourceRef.get()))
                 continue;
 
-            MicroStorage::Iterator jumpIt = it;
-            ++jumpIt;
-            const MicroInstrRef jumpRef = jumpIt.current;
-            const MicroInstr*   jump    = jumpRef.isValid() ? &*jumpIt : nullptr;
+            const auto [jumpIt, jumpRef, jump, jumpOps] = instrAfter(it, operands);
             if (!jump)
                 continue;
-            const auto* jumpOps = jump->ops(operands);
             if (jump->op != MicroInstrOpcode::JumpCond || !jumpOps ||
                 jumpOps[0].cpuCond != MicroCond::AboveOrEqual || scan.relocated->contains(jumpRef.get()))
                 continue;
 
-            MicroStorage::Iterator zeroIt = jumpIt;
-            ++zeroIt;
-            const MicroInstrRef zeroRef = zeroIt.current;
-            const MicroInstr*   zero    = zeroRef.isValid() ? &*zeroIt : nullptr;
+            const auto [zeroIt, zeroRef, zero, zeroOps] = instrAfter(jumpIt, operands);
             if (!zero)
                 continue;
-            const auto* zeroOps = zero->ops(operands);
             if (zero->op != MicroInstrOpcode::LoadRegImm || !zeroOps || zeroOps[2].valueU64 != 0 ||
                 !zeroOps[0].reg.isVirtualInt() || scan.relocated->contains(zeroRef.get()))
                 continue;
 
-            MicroStorage::Iterator joinJumpIt = zeroIt;
-            ++joinJumpIt;
-            const MicroInstrRef joinJumpRef = joinJumpIt.current;
-            const MicroInstr*   joinJump    = joinJumpRef.isValid() ? &*joinJumpIt : nullptr;
-            if (!joinJump)
-                continue;
-            if (joinJump->op != MicroInstrOpcode::JumpCond || scan.relocated->contains(joinJumpRef.get()))
-                continue;
-            const auto* joinJumpOps = joinJump->ops(operands);
-            if (!joinJumpOps || joinJumpOps[0].cpuCond != MicroCond::Unconditional)
+            DiamondJoin join;
+            if (!matchDiamondJoin(join, scan, operands, *jump, jumpOps, zeroIt) || scan.relocated->contains(join.armLabelIt.current.get()))
                 continue;
 
-            uint32_t armLabelId  = 0;
-            uint32_t joinLabelId = 0;
-            if (!tryGetJumpTargetLabelId(armLabelId, *jump, jumpOps) ||
-                !tryGetJumpTargetLabelId(joinLabelId, *joinJump, joinJumpOps) || armLabelId == joinLabelId)
-                continue;
-            if (scan.labelReferenceCount(armLabelId) != 1)
-                continue;
-
-            MicroStorage::Iterator armLabelIt = joinJumpIt;
-            ++armLabelIt;
-            const MicroInstrRef armLabelRef = armLabelIt.current;
-            const MicroInstr*   armLabel    = armLabelRef.isValid() ? &*armLabelIt : nullptr;
-            if (!armLabel)
-                continue;
-            uint32_t foundLabelId = 0;
-            if (armLabel->op != MicroInstrOpcode::Label || scan.relocated->contains(armLabelRef.get()) ||
-                !tryGetLabelId(foundLabelId, *armLabel, armLabel->ops(operands)) || foundLabelId != armLabelId)
-                continue;
-
-            MicroStorage::Iterator leftLoadIt = armLabelIt;
-            ++leftLoadIt;
-            const MicroInstrRef leftLoadRef = leftLoadIt.current;
-            const MicroInstr*   leftLoad    = leftLoadRef.isValid() ? &*leftLoadIt : nullptr;
+            const auto [leftLoadIt, leftLoadRef, leftLoad, leftLoadOps] = instrAfter(join.armLabelIt, operands);
             if (!leftLoad)
                 continue;
-            const auto*            leftLoadOps = leftLoad->ops(operands);
-            MicroStorage::Iterator rightLoadIt = leftLoadIt;
-            ++rightLoadIt;
-            const MicroInstrRef rightLoadRef = rightLoadIt.current;
-            const MicroInstr*   rightLoad    = rightLoadRef.isValid() ? &*rightLoadIt : nullptr;
+            const auto [rightLoadIt, rightLoadRef, rightLoad, rightLoadOps] = instrAfter(leftLoadIt, operands);
             if (!rightLoad)
                 continue;
-            const auto*            rightLoadOps = rightLoad->ops(operands);
-            MicroStorage::Iterator subIt        = rightLoadIt;
-            ++subIt;
-            const MicroInstrRef subRef = subIt.current;
-            const MicroInstr*   sub    = subRef.isValid() ? &*subIt : nullptr;
+            const auto [subIt, subRef, sub, subOps] = instrAfter(rightLoadIt, operands);
             if (!sub)
                 continue;
-            const auto* subOps = sub->ops(operands);
             if (!leftLoadOps || !rightLoadOps || sub->op != MicroInstrOpcode::OpBinaryRegReg || !subOps ||
                 subOps[0].reg != leftLoadOps[0].reg || subOps[1].reg != rightLoadOps[0].reg ||
                 subOps[2].opBits != bits || subOps[3].microOp != MicroOp::Subtract)
                 continue;
 
-            MicroStorage::Iterator resultCopyIt = subIt;
-            ++resultCopyIt;
-            const MicroInstrRef resultCopyRef = resultCopyIt.current;
-            const MicroInstr*   resultCopy    = resultCopyRef.isValid() ? &*resultCopyIt : nullptr;
+            const auto [resultCopyIt, resultCopyRef, resultCopy, resultCopyOps] = instrAfter(subIt, operands);
             if (!resultCopy)
                 continue;
-            const auto* resultCopyOps = resultCopy->ops(operands);
             if (resultCopy->op != MicroInstrOpcode::LoadRegReg || !resultCopyOps ||
                 resultCopyOps[0].reg != zeroOps[0].reg || resultCopyOps[1].reg != leftLoadOps[0].reg)
                 continue;
 
             MicroStorage::Iterator joinLabelIt = resultCopyIt;
             ++joinLabelIt;
-            const MicroInstrRef joinLabelRef = joinLabelIt.current;
-            const MicroInstr*   joinLabel    = joinLabelRef.isValid() ? &*joinLabelIt : nullptr;
-            if (!joinLabel || joinLabel->op != MicroInstrOpcode::Label ||
-                !tryGetLabelId(foundLabelId, *joinLabel, joinLabel->ops(operands)) || foundLabelId != joinLabelId)
+            if (!isLabelAt(joinLabelIt, operands, join.joinLabelId))
                 continue;
 
-            MicroStorage::Iterator finalExtendIt = joinLabelIt;
-            ++finalExtendIt;
-            const MicroInstrRef finalExtendRef = finalExtendIt.current;
-            const MicroInstr*   finalExtend    = finalExtendRef.isValid() ? &*finalExtendIt : nullptr;
+            const auto [finalExtendIt, finalExtendRef, finalExtend, finalExtendOps] = instrAfter(joinLabelIt, operands);
             if (!finalExtend)
                 continue;
-            const auto* finalExtendOps = finalExtend->ops(operands);
             if (finalExtend->op != MicroInstrOpcode::LoadZeroExtRegReg || !finalExtendOps ||
                 finalExtendOps[1].reg != zeroOps[0].reg || finalExtendOps[2].opBits != MicroOpBits::B64 ||
                 finalExtendOps[3].opBits != bits)
@@ -8592,8 +8476,8 @@ namespace
             storage.erase(cmpRef);
             storage.erase(jumpRef);
             storage.erase(zeroRef);
-            storage.erase(joinJumpRef);
-            storage.erase(armLabelRef);
+            storage.erase(join.jumpRef);
+            storage.erase(join.armLabelIt.current);
             storage.erase(leftLoadRef);
             storage.erase(rightLoadRef);
             storage.erase(subRef);
@@ -8627,20 +8511,12 @@ namespace
                 continue;
             const MicroOpBits bits = cmpOps[2].opBits;
 
-            MicroStorage::Iterator rightSourceIt = it;
-            --rightSourceIt;
-            const MicroInstrRef rightSourceRef = rightSourceIt.current;
-            if (!rightSourceRef.isValid())
+            const auto [rightSourceIt, rightSourceRef, rightSource, rightSourceOps] = instrBefore(it, operands);
+            if (!rightSource)
                 continue;
-            const MicroInstr*      rightSource  = &*rightSourceIt;
-            MicroStorage::Iterator leftSourceIt = rightSourceIt;
-            --leftSourceIt;
-            const MicroInstrRef leftSourceRef = leftSourceIt.current;
-            const MicroInstr*   leftSource    = leftSourceRef.isValid() ? &*leftSourceIt : nullptr;
+            const auto [leftSourceIt, leftSourceRef, leftSource, leftSourceOps] = instrBefore(rightSourceIt, operands);
             if (!leftSource)
                 continue;
-            const auto* rightSourceOps = rightSource->ops(operands);
-            const auto* leftSourceOps  = leftSource->ops(operands);
             if (rightSource->op != MicroInstrOpcode::LoadAmcRegMem || !rightSourceOps ||
                 leftSource->op != MicroInstrOpcode::LoadAmcRegMem || !leftSourceOps ||
                 rightSourceOps[0].reg != cmpOps[1].reg || leftSourceOps[0].reg != cmpOps[0].reg ||
@@ -8649,140 +8525,70 @@ namespace
                 scan.relocated->contains(rightSourceRef.get()) || scan.relocated->contains(leftSourceRef.get()))
                 continue;
 
-            MicroStorage::Iterator jumpIt = it;
-            ++jumpIt;
-            const MicroInstrRef jumpRef = jumpIt.current;
-            const MicroInstr*   jump    = jumpRef.isValid() ? &*jumpIt : nullptr;
+            const auto [jumpIt, jumpRef, jump, jumpOps] = instrAfter(it, operands);
             if (!jump)
                 continue;
-            const auto* jumpOps = jump->ops(operands);
             if (jump->op != MicroInstrOpcode::JumpCond || !jumpOps ||
                 jumpOps[0].cpuCond != MicroCond::AboveOrEqual || scan.relocated->contains(jumpRef.get()))
                 continue;
 
-            MicroStorage::Iterator forwardCopyIt = jumpIt;
-            ++forwardCopyIt;
-            const MicroInstrRef forwardCopyRef = forwardCopyIt.current;
-            const MicroInstr*   forwardCopy    = forwardCopyRef.isValid() ? &*forwardCopyIt : nullptr;
+            const auto [forwardCopyIt, forwardCopyRef, forwardCopy, forwardCopyOps] = instrAfter(jumpIt, operands);
             if (!forwardCopy)
                 continue;
-            const auto* forwardCopyOps = forwardCopy->ops(operands);
             if (forwardCopy->op != MicroInstrOpcode::LoadRegReg || !forwardCopyOps ||
                 forwardCopyOps[1].reg != cmpOps[1].reg)
                 continue;
 
-            MicroStorage::Iterator forwardLoadIt = forwardCopyIt;
-            ++forwardLoadIt;
-            const MicroInstrRef forwardLoadRef = forwardLoadIt.current;
-            const MicroInstr*   forwardLoad    = forwardLoadRef.isValid() ? &*forwardLoadIt : nullptr;
+            const auto [forwardLoadIt, forwardLoadRef, forwardLoad, forwardLoadOps] = instrAfter(forwardCopyIt, operands);
             if (!forwardLoad)
                 continue;
-            const auto*            forwardLoadOps = forwardLoad->ops(operands);
-            MicroStorage::Iterator forwardSubIt   = forwardLoadIt;
-            ++forwardSubIt;
-            const MicroInstrRef forwardSubRef = forwardSubIt.current;
-            const MicroInstr*   forwardSub    = forwardSubRef.isValid() ? &*forwardSubIt : nullptr;
+            const auto [forwardSubIt, forwardSubRef, forwardSub, forwardSubOps] = instrAfter(forwardLoadIt, operands);
             if (!forwardSub)
                 continue;
-            const auto* forwardSubOps = forwardSub->ops(operands);
             if (!forwardLoadOps || forwardSub->op != MicroInstrOpcode::OpBinaryRegReg || !forwardSubOps ||
                 forwardSubOps[0].reg != forwardCopyOps[0].reg || forwardSubOps[1].reg != forwardLoadOps[0].reg ||
                 forwardSubOps[2].opBits != bits || forwardSubOps[3].microOp != MicroOp::Subtract)
                 continue;
 
-            MicroStorage::Iterator forwardResultIt = forwardSubIt;
-            ++forwardResultIt;
-            const MicroInstrRef forwardResultRef = forwardResultIt.current;
-            const MicroInstr*   forwardResult    = forwardResultRef.isValid() ? &*forwardResultIt : nullptr;
+            const auto [forwardResultIt, forwardResultRef, forwardResult, forwardResultOps] = instrAfter(forwardSubIt, operands);
             if (!forwardResult)
                 continue;
-            const auto* forwardResultOps = forwardResult->ops(operands);
             if (forwardResult->op != MicroInstrOpcode::LoadRegReg || !forwardResultOps ||
                 forwardResultOps[1].reg != forwardCopyOps[0].reg)
                 continue;
 
-            MicroStorage::Iterator joinJumpIt = forwardResultIt;
-            ++joinJumpIt;
-            const MicroInstrRef joinJumpRef = joinJumpIt.current;
-            const MicroInstr*   joinJump    = joinJumpRef.isValid() ? &*joinJumpIt : nullptr;
-            if (!joinJump)
-                continue;
-            if (joinJump->op != MicroInstrOpcode::JumpCond || scan.relocated->contains(joinJumpRef.get()))
-                continue;
-            const auto* joinJumpOps = joinJump->ops(operands);
-            if (!joinJumpOps || joinJumpOps[0].cpuCond != MicroCond::Unconditional)
+            DiamondJoin join;
+            if (!matchDiamondJoin(join, scan, operands, *jump, jumpOps, forwardResultIt) || scan.relocated->contains(join.armLabelIt.current.get()))
                 continue;
 
-            uint32_t armLabelId  = 0;
-            uint32_t joinLabelId = 0;
-            if (!tryGetJumpTargetLabelId(armLabelId, *jump, jumpOps) ||
-                !tryGetJumpTargetLabelId(joinLabelId, *joinJump, joinJumpOps) || armLabelId == joinLabelId)
-                continue;
-            if (scan.labelReferenceCount(armLabelId) != 1)
-                continue;
-
-            MicroStorage::Iterator armLabelIt = joinJumpIt;
-            ++armLabelIt;
-            const MicroInstrRef armLabelRef = armLabelIt.current;
-            const MicroInstr*   armLabel    = armLabelRef.isValid() ? &*armLabelIt : nullptr;
-            if (!armLabel)
-                continue;
-            uint32_t foundLabelId = 0;
-            if (armLabel->op != MicroInstrOpcode::Label || scan.relocated->contains(armLabelRef.get()) ||
-                !tryGetLabelId(foundLabelId, *armLabel, armLabel->ops(operands)) || foundLabelId != armLabelId)
-                continue;
-
-            MicroStorage::Iterator reverseLeftIt = armLabelIt;
-            ++reverseLeftIt;
-            const MicroInstrRef reverseLeftRef = reverseLeftIt.current;
-            const MicroInstr*   reverseLeft    = reverseLeftRef.isValid() ? &*reverseLeftIt : nullptr;
+            const auto [reverseLeftIt, reverseLeftRef, reverseLeft, reverseLeftOps] = instrAfter(join.armLabelIt, operands);
             if (!reverseLeft)
                 continue;
-            const auto*            reverseLeftOps = reverseLeft->ops(operands);
-            MicroStorage::Iterator reverseRightIt = reverseLeftIt;
-            ++reverseRightIt;
-            const MicroInstrRef reverseRightRef = reverseRightIt.current;
-            const MicroInstr*   reverseRight    = reverseRightRef.isValid() ? &*reverseRightIt : nullptr;
+            const auto [reverseRightIt, reverseRightRef, reverseRight, reverseRightOps] = instrAfter(reverseLeftIt, operands);
             if (!reverseRight)
                 continue;
-            const auto*            reverseRightOps = reverseRight->ops(operands);
-            MicroStorage::Iterator reverseSubIt    = reverseRightIt;
-            ++reverseSubIt;
-            const MicroInstrRef reverseSubRef = reverseSubIt.current;
-            const MicroInstr*   reverseSub    = reverseSubRef.isValid() ? &*reverseSubIt : nullptr;
+            const auto [reverseSubIt, reverseSubRef, reverseSub, reverseSubOps] = instrAfter(reverseRightIt, operands);
             if (!reverseSub)
                 continue;
-            const auto* reverseSubOps = reverseSub->ops(operands);
             if (!reverseLeftOps || !reverseRightOps || reverseSub->op != MicroInstrOpcode::OpBinaryRegReg || !reverseSubOps ||
                 reverseSubOps[0].reg != reverseLeftOps[0].reg || reverseSubOps[1].reg != reverseRightOps[0].reg ||
                 reverseSubOps[2].opBits != bits || reverseSubOps[3].microOp != MicroOp::Subtract)
                 continue;
 
-            MicroStorage::Iterator reverseResultIt = reverseSubIt;
-            ++reverseResultIt;
-            const MicroInstrRef reverseResultRef = reverseResultIt.current;
-            const MicroInstr*   reverseResult    = reverseResultRef.isValid() ? &*reverseResultIt : nullptr;
+            const auto [reverseResultIt, reverseResultRef, reverseResult, reverseResultOps] = instrAfter(reverseSubIt, operands);
             if (!reverseResult)
                 continue;
-            const auto* reverseResultOps = reverseResult->ops(operands);
             if (reverseResult->op != MicroInstrOpcode::LoadRegReg || !reverseResultOps ||
                 reverseResultOps[0].reg != forwardResultOps[0].reg || reverseResultOps[1].reg != reverseLeftOps[0].reg)
                 continue;
 
             MicroStorage::Iterator joinLabelIt = reverseResultIt;
             ++joinLabelIt;
-            const MicroInstrRef joinLabelRef = joinLabelIt.current;
-            const MicroInstr*   joinLabel    = joinLabelRef.isValid() ? &*joinLabelIt : nullptr;
-            if (!joinLabel || joinLabel->op != MicroInstrOpcode::Label ||
-                !tryGetLabelId(foundLabelId, *joinLabel, joinLabel->ops(operands)) || foundLabelId != joinLabelId)
+            if (!isLabelAt(joinLabelIt, operands, join.joinLabelId))
                 continue;
-            MicroStorage::Iterator finalExtendIt = joinLabelIt;
-            ++finalExtendIt;
-            const MicroInstrRef finalExtendRef = finalExtendIt.current;
-            const MicroInstr*   finalExtend    = finalExtendRef.isValid() ? &*finalExtendIt : nullptr;
+            const auto [finalExtendIt, finalExtendRef, finalExtend, finalExtendOps] = instrAfter(joinLabelIt, operands);
             if (!finalExtend)
                 continue;
-            const auto* finalExtendOps = finalExtend->ops(operands);
             if (finalExtend->op != MicroInstrOpcode::LoadZeroExtRegReg || !finalExtendOps ||
                 finalExtendOps[1].reg != forwardResultOps[0].reg || finalExtendOps[2].opBits != MicroOpBits::B64 ||
                 finalExtendOps[3].opBits != bits)
@@ -8859,8 +8665,8 @@ namespace
             storage.erase(forwardLoadRef);
             storage.erase(forwardSubRef);
             storage.erase(forwardResultRef);
-            storage.erase(joinJumpRef);
-            storage.erase(armLabelRef);
+            storage.erase(join.jumpRef);
+            storage.erase(join.armLabelIt.current);
             storage.erase(reverseLeftRef);
             storage.erase(reverseRightRef);
             storage.erase(reverseSubRef);
@@ -8903,68 +8709,29 @@ namespace
             if (!cmpOps)
                 continue;
 
-            MicroStorage::Iterator jumpIt = it;
-            ++jumpIt;
-            const MicroInstrRef jumpRef = jumpIt.current;
-            const MicroInstr*   jump    = jumpIt.current.isValid() ? &*jumpIt : nullptr;
+            const auto [jumpIt, jumpRef, jump, jumpOps] = instrAfter(it, operands);
             if (!jump)
                 continue;
-            const auto* jumpOps = jump->ops(operands);
             if (jump->op != MicroInstrOpcode::JumpCond || !jumpOps ||
                 jumpOps[0].cpuCond == MicroCond::Unconditional || !conditionSupportsConditionalMove(jumpOps[0].cpuCond) ||
                 scan.relocated->contains(jumpRef.get()))
                 continue;
 
-            MicroStorage::Iterator fallthroughIt = jumpIt;
-            ++fallthroughIt;
-            const MicroInstrRef fallthroughRef = fallthroughIt.current;
-            const MicroInstr*   fallthrough    = fallthroughIt.current.isValid() ? &*fallthroughIt : nullptr;
+            const auto [fallthroughIt, fallthroughRef, fallthrough, fallthroughOps] = instrAfter(jumpIt, operands);
             if (!fallthrough)
                 continue;
-            const auto* fallthroughOps       = fallthrough->ops(operands);
-            const bool  hasFallbackCopy      = fallthrough->op == MicroInstrOpcode::LoadRegReg && fallthroughOps && !scan.relocated->contains(fallthroughRef.get());
-            const bool  hasFallbackImmediate = fallthrough->op == MicroInstrOpcode::LoadRegImm && fallthroughOps &&
+            const bool hasFallbackCopy      = fallthrough->op == MicroInstrOpcode::LoadRegReg && fallthroughOps && !scan.relocated->contains(fallthroughRef.get());
+            const bool hasFallbackImmediate = fallthrough->op == MicroInstrOpcode::LoadRegImm && fallthroughOps &&
                                               !scan.relocated->contains(fallthroughRef.get());
             if (!hasFallbackCopy && !hasFallbackImmediate)
                 continue;
-            MicroStorage::Iterator joinJumpIt = fallthroughIt;
-            ++joinJumpIt;
-            const MicroInstrRef joinJumpRef = joinJumpIt.current;
-            const MicroInstr*   joinJump    = joinJumpIt.current.isValid() ? &*joinJumpIt : nullptr;
-            if (!joinJump)
-                continue;
-            if (joinJump->op != MicroInstrOpcode::JumpCond || scan.relocated->contains(joinJumpRef.get()))
-                continue;
-            const auto* joinJumpOps = joinJump->ops(operands);
-            if (!joinJumpOps || joinJumpOps[0].cpuCond != MicroCond::Unconditional)
+            DiamondJoin join;
+            if (!matchDiamondJoin(join, scan, operands, *jump, jumpOps, fallthroughIt) || scan.relocated->contains(join.armLabelIt.current.get()))
                 continue;
 
-            uint32_t armLabelId  = 0;
-            uint32_t joinLabelId = 0;
-            if (!tryGetJumpTargetLabelId(armLabelId, *jump, jumpOps) ||
-                !tryGetJumpTargetLabelId(joinLabelId, *joinJump, joinJumpOps) || armLabelId == joinLabelId)
-                continue;
-            if (scan.labelReferenceCount(armLabelId) != 1)
-                continue;
-
-            MicroStorage::Iterator armLabelIt = joinJumpIt;
-            ++armLabelIt;
-            const MicroInstrRef armLabelRef = armLabelIt.current;
-            const MicroInstr*   armLabel    = armLabelIt.current.isValid() ? &*armLabelIt : nullptr;
-            if (!armLabel)
-                continue;
-            uint32_t foundLabelId = 0;
-            if (armLabel->op != MicroInstrOpcode::Label || scan.relocated->contains(armLabelRef.get()) ||
-                !tryGetLabelId(foundLabelId, *armLabel, armLabel->ops(operands)) || foundLabelId != armLabelId)
-                continue;
-
-            MicroStorage::Iterator loadIt = armLabelIt;
-            ++loadIt;
-            const MicroInstrRef loadRef = loadIt.current;
-            const MicroInstr*   load    = loadIt.current.isValid() ? &*loadIt : nullptr;
+            const auto [loadIt, loadRef, load, loadOps] = instrAfter(join.armLabelIt, operands);
             if (!load)
                 continue;
-            const auto* loadOps = load->ops(operands);
             if (load->op != MicroInstrOpcode::LoadAmcRegMem || !loadOps || scan.relocated->contains(loadRef.get()) ||
                 loadOps[1].reg != cmpOps[0].reg || loadOps[2].reg != cmpOps[1].reg ||
                 loadOps[3].opBits != cmpOps[2].opBits || loadOps[4].opBits != cmpOps[3].opBits ||
@@ -8976,10 +8743,7 @@ namespace
 
             MicroStorage::Iterator joinLabelIt = loadIt;
             ++joinLabelIt;
-            const MicroInstrRef joinLabelRef = joinLabelIt.current;
-            const MicroInstr*   joinLabel    = joinLabelIt.current.isValid() ? &*joinLabelIt : nullptr;
-            if (!joinLabel || joinLabel->op != MicroInstrOpcode::Label ||
-                !tryGetLabelId(foundLabelId, *joinLabel, joinLabel->ops(operands)) || foundLabelId != joinLabelId)
+            if (!isLabelAt(joinLabelIt, operands, join.joinLabelId))
                 continue;
 
             MicroCond fallbackCond;
@@ -9017,14 +8781,14 @@ namespace
             storage.insertDerivedBefore(operands, cmpRef, MicroInstrOpcode::LoadAmcRegMem, loadBefore);
             storage.insertDerivedBefore(operands, cmpRef, MicroInstrOpcode::CmpRegImm, regCmp);
             if (hasFallbackImmediate)
-                storage.insertDerivedBefore(operands, joinLabelRef, MicroInstrOpcode::LoadRegImm, immediateOps);
-            storage.insertDerivedBefore(operands, joinLabelRef, MicroInstrOpcode::LoadCondRegReg, selectOps);
+                storage.insertDerivedBefore(operands, joinLabelIt.current, MicroInstrOpcode::LoadRegImm, immediateOps);
+            storage.insertDerivedBefore(operands, joinLabelIt.current, MicroInstrOpcode::LoadCondRegReg, selectOps);
 
             storage.erase(cmpRef);
             storage.erase(jumpRef);
             storage.erase(fallthroughRef);
-            storage.erase(joinJumpRef);
-            storage.erase(armLabelRef);
+            storage.erase(join.jumpRef);
+            storage.erase(join.armLabelIt.current);
             storage.erase(loadRef);
             return true;
         }
@@ -9059,8 +8823,7 @@ namespace
             const MicroInstr*   flags    = flagsRef.isValid() ? &*flagsIt : nullptr;
             if (!flags || scan.relocated->contains(flagsRef.get()))
                 continue;
-            const MicroInstrOperand* flagOps = MicroPassHelpers::instructionCpuFlagsDependOnOperands(*flags) ? flags->ops(operands) : nullptr;
-            if (!MicroPassHelpers::instructionActuallyDefinesCpuFlags(*flags, flagOps))
+            if (!MicroPassHelpers::instructionActuallyDefinesCpuFlags(*flags, operands))
                 continue;
 
             MicroStorage::Iterator firstLoadIt = it;
@@ -9074,37 +8837,11 @@ namespace
                 continue;
             const MicroInstrOperand* firstOps = firstLoad->ops(operands);
 
-            MicroStorage::Iterator joinJumpIt = firstLoadIt;
-            ++joinJumpIt;
-            const MicroInstrRef joinJumpRef = joinJumpIt.current;
-            const MicroInstr*   joinJump    = joinJumpRef.isValid() ? &*joinJumpIt : nullptr;
-            if (!joinJump)
-                continue;
-            if (joinJump->op != MicroInstrOpcode::JumpCond || scan.relocated->contains(joinJumpRef.get()))
-                continue;
-            const auto* joinJumpOps = joinJump->ops(operands);
-            if (!joinJumpOps || joinJumpOps[0].cpuCond != MicroCond::Unconditional)
+            DiamondJoin join;
+            if (!matchDiamondJoin(join, scan, operands, jumpInst, jumpOps, firstLoadIt) || scan.relocated->contains(join.armLabelIt.current.get()))
                 continue;
 
-            uint32_t armLabelId  = 0;
-            uint32_t joinLabelId = 0;
-            if (!tryGetJumpTargetLabelId(armLabelId, jumpInst, jumpOps) || !tryGetJumpTargetLabelId(joinLabelId, *joinJump, joinJumpOps) || armLabelId == joinLabelId)
-                continue;
-            if (scan.labelReferenceCount(armLabelId) != 1)
-                continue;
-
-            MicroStorage::Iterator armLabelIt = joinJumpIt;
-            ++armLabelIt;
-            const MicroInstrRef armLabelRef = armLabelIt.current;
-            const MicroInstr*   armLabel    = armLabelRef.isValid() ? &*armLabelIt : nullptr;
-            if (!armLabel)
-                continue;
-            uint32_t foundLabelId = 0;
-            if (armLabel->op != MicroInstrOpcode::Label || scan.relocated->contains(armLabelRef.get()) ||
-                !tryGetLabelId(foundLabelId, *armLabel, armLabel->ops(operands)) || foundLabelId != armLabelId)
-                continue;
-
-            MicroStorage::Iterator secondLoadIt = armLabelIt;
+            MicroStorage::Iterator secondLoadIt = join.armLabelIt;
             ++secondLoadIt;
             const MicroInstrRef secondLoadRef = secondLoadIt.current;
             const MicroInstr*   secondLoad    = secondLoadRef.isValid() ? &*secondLoadIt : nullptr;
@@ -9116,10 +8853,7 @@ namespace
 
             MicroStorage::Iterator joinLabelIt = secondLoadIt;
             ++joinLabelIt;
-            const MicroInstrRef joinLabelRef = joinLabelIt.current;
-            const MicroInstr*   joinLabel    = joinLabelRef.isValid() ? &*joinLabelIt : nullptr;
-            if (!joinLabel || joinLabel->op != MicroInstrOpcode::Label ||
-                !tryGetLabelId(foundLabelId, *joinLabel, joinLabel->ops(operands)) || foundLabelId != joinLabelId)
+            if (!isLabelAt(joinLabelIt, operands, join.joinLabelId))
                 continue;
 
             uint32_t selectedOperand = UINT32_MAX;
@@ -9164,8 +8898,8 @@ namespace
 
                 storage.erase(it.current);
                 storage.erase(firstLoadRef);
-                storage.erase(joinJumpRef);
-                storage.erase(armLabelRef);
+                storage.erase(join.jumpRef);
+                storage.erase(join.armLabelIt.current);
                 storage.erase(secondLoadRef);
                 return true;
             }
@@ -9235,8 +8969,8 @@ namespace
 
             storage.erase(it.current);
             storage.erase(firstLoadRef);
-            storage.erase(joinJumpRef);
-            storage.erase(armLabelRef);
+            storage.erase(join.jumpRef);
+            storage.erase(join.armLabelIt.current);
             storage.erase(secondLoadRef);
             return true;
         }
@@ -10251,8 +9985,7 @@ namespace
                     continue;
                 if (next.op == MicroInstrOpcode::Ret)
                     return true;
-                if (flags.has(MicroInstrFlagsE::UsesCpuFlags) || flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                    flags.has(MicroInstrFlagsE::IsCallInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction))
+                if (flags.has(MicroInstrFlagsE::UsesCpuFlags) || MicroPassHelpers::transfersControl(next))
                     return false;
                 if (flags.has(MicroInstrFlagsE::DefinesCpuFlags) && MicroPassHelpers::instructionActuallyDefinesCpuFlags(next, next.ops(operands)))
                     return true;
